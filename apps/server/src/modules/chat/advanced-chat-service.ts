@@ -8,6 +8,8 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import type {
 	ChatBookmarkBody,
+	ChatCanvasDto,
+	ChatChannelCanvasResponse,
 	ChatDraftBody,
 	ChatSavedItemBody,
 	ChatScheduleMessageBody,
@@ -16,6 +18,7 @@ import type {
 	CreatePollBody,
 	CreateUserGroupBody,
 	CreateWorkspaceEmojiBody,
+	EnsureChannelCanvasBody,
 	ForwardMessageBody,
 	StartHuddleBody,
 	UpdateChatSavedItemBody,
@@ -26,9 +29,11 @@ import type {
 import type { Queryable, Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import { type ActorContext, generateKeyBetween } from '@huriro/domain'
+import { getChannelCanvasTemplate } from '@huriro/editor'
+import { canPostToChannel } from '../../api/channel-access'
 import { HttpError } from '../../api/error'
 import { getMyAvailability, updateMyAvailability } from '../availability'
-import { createDocPage } from '../docs'
+import { createDocPage, getDocPageDetail } from '../docs'
 import { resolveActor, resolveResourceAcl } from '../tenancy'
 import { authorizeChannel } from './policy'
 import {
@@ -1122,15 +1127,12 @@ export async function getActiveChannelHuddle(
 	return row ?? null
 }
 
-export async function ensureChannelCanvas(
+export async function getChannelCanvas(
 	tx: Queryable,
 	actor: ActorContext,
 	channelId: string
-): Promise<{
-	readonly canvas: { readonly pageId: string; readonly slug: string; readonly title: string }
-	readonly cursor?: number
-}> {
-	const channel = await requireChannel(tx, actor, channelId, 'channel.read')
+): Promise<ChatChannelCanvasResponse> {
+	await requireChannel(tx, actor, channelId, 'channel.read')
 	const existing = await tx<{ pageId: string; slug: string; title: string }[]>`
 		SELECT d.id AS "pageId", d.slug, d.title
 		FROM chat_channels c
@@ -1139,16 +1141,87 @@ export async function ensureChannelCanvas(
 		LIMIT 1
 	`
 	if (existing[0]) {
-		return { canvas: existing[0] }
+		const detail = await getDocPageDetail(tx, actor, existing[0].pageId)
+		return {
+			exists: true,
+			canCreate: false,
+			canvas: { ...existing[0], created: false, detail },
+			detail
+		}
 	}
+	const canCreate = await canPostToChannel(tx, actor, channelId)
+	return {
+		exists: false,
+		canCreate,
+		canvas: null,
+		detail: null
+	}
+}
+
+export async function ensureChannelCanvas(
+	tx: Queryable,
+	actor: ActorContext,
+	channelId: string,
+	input?: EnsureChannelCanvasBody
+): Promise<{ readonly canvas: ChatCanvasDto }> {
+	const channel = await requireChannel(tx, actor, channelId, 'channel.read')
+
+	// Serialize concurrent canvas creation for the same channel across transactions.
+	await tx<{ id: string }[]>`
+		SELECT id
+		FROM chat_channels
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${channelId}
+		FOR UPDATE
+	`
+
+	const existing = await tx<{ pageId: string; slug: string; title: string }[]>`
+		SELECT d.id AS "pageId", d.slug, d.title
+		FROM chat_channels c
+		JOIN doc_pages d ON d.workspace_id = c.workspace_id AND d.id = c.canvas_page_id
+		WHERE c.workspace_id = ${actor.workspaceId} AND c.id = ${channelId} AND d.archived_at IS NULL
+		LIMIT 1
+	`
+	if (existing[0]) {
+		const detail = await getDocPageDetail(tx, actor, existing[0].pageId)
+		return {
+			canvas: { ...existing[0], created: false, detail }
+		}
+	}
+
 	await requireChannel(tx, actor, channelId, 'channel.post')
-	const label = channel.name ? `#${channel.name}` : 'Channel'
-	const created = await createDocPage(tx, actor, {
-		title: `${label} Canvas`,
-		slug: `canvas-${channelId.slice(0, 8)}`,
-		visibility: 'workspace',
-		markdown: `# ${label} Canvas\n\nShared channel notes, decisions, and runbooks.`
-	})
+	if (channel.archivedAt !== null) {
+		throw new HttpError(409, 'conflict', 'Archived channels are read-only')
+	}
+
+	const template = input?.templateId
+		? getChannelCanvasTemplate(input.templateId)
+		: getChannelCanvasTemplate('channel-hub')
+	if (input?.templateId && !template) {
+		throw new HttpError(422, 'validation_failed', 'Unknown channel canvas template')
+	}
+
+	const label = channel.kind === 'dm' ? 'Direct Message' : channel.name ? `#${channel.name}` : 'Channel'
+	const title = input?.title?.trim() || `${label} Canvas`
+	const icon = input?.icon !== undefined ? input.icon : (template?.icon ?? '📋')
+	const markdown = input?.markdown !== undefined ? input.markdown : (template?.markdown ?? '')
+
+	const created = await createDocPage(
+		tx,
+		actor,
+		{
+			title,
+			slug: `canvas-${channelId}`,
+			icon,
+			visibility: channel.kind === 'public' ? 'workspace' : 'private',
+			markdown
+		},
+		{
+			skipChangeLog: true,
+			canvasChannelId: channelId,
+			bypassWorkspaceDocWriteAuth: true
+		}
+	)
+
 	await tx`
 		UPDATE chat_channels
 		SET canvas_page_id = ${created.data.id}
@@ -1162,13 +1235,16 @@ export async function ensureChannelCanvas(
 		targetType: 'doc_page',
 		payload: { channelId, pageId: created.data.id }
 	})
+
+	const detail = await getDocPageDetail(tx, actor, created.data.id)
 	return {
 		canvas: {
 			pageId: created.data.id,
 			slug: created.data.slug,
-			title: created.data.title
-		},
-		cursor: created.cursor
+			title: created.data.title,
+			created: true,
+			detail
+		}
 	}
 }
 

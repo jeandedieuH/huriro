@@ -1,5 +1,6 @@
 import type {
 	ChatBookmarkBody,
+	ChatCanvasDto,
 	ChatChannelBookmarkDto,
 	ChatChannelDto,
 	ChatDraftBody,
@@ -20,10 +21,14 @@ import type {
 	CreatePollBody,
 	CreateUserGroupBody,
 	CreateWorkspaceEmojiBody,
+	DocPageDetailDto,
+	DocPageDto,
+	EnsureChannelCanvasBody,
 	ForwardMessageBody,
 	SendMessageBody,
 	UpdateChatSavedItemBody,
 	UpdateChatSidebarSectionBody,
+	UpdateDocPageBody,
 	UpdateMessageBody,
 	UserGroupDto,
 	WorkspaceEmojiDto
@@ -32,6 +37,21 @@ import { create } from 'zustand'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 
 export type ChatNavView = 'channel' | 'threads' | 'unreads' | 'later' | 'drafts' | 'groups'
+export type ChatCanvasViewMode = 'messages' | 'split' | 'canvas'
+
+export type ChannelCanvasEntry =
+	| {
+			readonly status: 'empty'
+			readonly canCreate: boolean
+			readonly canvas: null
+			readonly detail: null
+	  }
+	| {
+			readonly status: 'ready'
+			readonly canCreate: false
+			readonly canvas: ChatCanvasDto
+			readonly detail: DocPageDetailDto | null
+	  }
 
 export interface ChatPresenceEntry {
 	readonly userId: string
@@ -70,6 +90,10 @@ export interface ChatStoreState {
 	loading: boolean
 	loadingMessages: boolean
 	error: string | null
+	canvasMode: ChatCanvasViewMode
+	canvasByChannel: Record<string, ChannelCanvasEntry>
+	loadingCanvas: boolean
+	canvasError: string | null
 
 	loadChannels: (api: TaskApiBridge) => Promise<void>
 	loadChatV2Metadata: (api: TaskApiBridge) => Promise<void>
@@ -153,6 +177,25 @@ export interface ChatStoreState {
 	setCreateChannelOpen: (open: boolean) => void
 	setCreateDmOpen: (open: boolean) => void
 	setMembersDialogOpen: (open: boolean) => void
+	setCanvasMode: (api: TaskApiBridge, mode: ChatCanvasViewMode) => void
+	loadChannelCanvas: (api: TaskApiBridge, channelId: string) => Promise<ChannelCanvasEntry | null>
+	createChannelCanvas: (
+		api: TaskApiBridge,
+		channelId: string,
+		body?: EnsureChannelCanvasBody
+	) => Promise<ChatCanvasDto & { readonly detail: DocPageDetailDto }>
+	updateChannelCanvasMeta: (
+		api: TaskApiBridge,
+		channelId: string,
+		pageId: string,
+		body: UpdateDocPageBody
+	) => Promise<DocPageDto>
+	appendMessageToCanvas: (
+		api: TaskApiBridge,
+		channelId: string,
+		markdown: string
+	) => Promise<DocPageDetailDto>
+	setChannelCanvasDetail: (channelId: string, detail: DocPageDetailDto) => void
 	applyPresence: (users: readonly ChatPresenceEntry[]) => void
 	applyTyping: (ev: { readonly channelId: string; readonly userId: string; readonly until: number }) => void
 	handleChatSignal: (
@@ -205,6 +248,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	loading: false,
 	loadingMessages: false,
 	error: null,
+	canvasMode: 'messages',
+	canvasByChannel: {},
+	loadingCanvas: false,
+	canvasError: null,
 
 	loadChannels: async (api) => {
 		set({ loading: true, error: null })
@@ -255,6 +302,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	},
 
 	selectChannel: async (api, channelId) => {
+		const shouldLoadCanvas = get().canvasMode !== 'messages'
 		void get().loadPins(api, channelId)
 		void get().loadBookmarks(api, channelId)
 		void get().loadPolls(api, channelId)
@@ -264,8 +312,12 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			activeView: 'channel',
 			loadingMessages: true,
 			error: null,
+			canvasError: null,
 			quotingMessage: null
 		})
+		if (shouldLoadCanvas) {
+			void get().loadChannelCanvas(api, channelId)
+		}
 		try {
 			const [detail, res] = await Promise.all([api.getChannel(channelId), api.listMessages(channelId)])
 			set((s) => ({
@@ -524,7 +576,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		}))
 	},
 	setPinsPanelOpen: (open) => {
-		set({ pinsPanelOpen: open })
+		set((state) => ({
+			pinsPanelOpen: open,
+			...(open && state.canvasMode === 'split' ? { canvasMode: 'messages' as const } : {})
+		}))
 	},
 
 	saveDraft: async (api, channelId, body) => {
@@ -772,7 +827,11 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	},
 
 	openThread: async (api, parentId) => {
-		set({ activeThreadParentId: parentId })
+		set((state) => ({
+			activeThreadParentId: parentId,
+			pinsPanelOpen: false,
+			...(state.canvasMode === 'split' ? { canvasMode: 'messages' as const } : {})
+		}))
 		const res = await api.listThread(parentId)
 		set((s) => ({
 			threadsByParent: { ...s.threadsByParent, [parentId]: res }
@@ -834,6 +893,189 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	setCreateChannelOpen: (createChannelOpen) => set({ createChannelOpen }),
 	setCreateDmOpen: (createDmOpen) => set({ createDmOpen }),
 	setMembersDialogOpen: (membersDialogOpen) => set({ membersDialogOpen }),
+
+	setCanvasMode: (api, mode) => {
+		const activeChannelId = get().activeChannelId
+		set((state) => ({
+			canvasMode: mode,
+			canvasError: null,
+			...(mode === 'split' || mode === 'canvas' ? { pinsPanelOpen: false, activeThreadParentId: null } : {}),
+			...(mode !== 'messages' && activeChannelId && !state.canvasByChannel[activeChannelId]
+				? { loadingCanvas: true }
+				: {})
+		}))
+		if (mode !== 'messages' && activeChannelId && !get().canvasByChannel[activeChannelId]) {
+			void get().loadChannelCanvas(api, activeChannelId)
+		}
+	},
+
+	loadChannelCanvas: async (api, channelId) => {
+		if (get().activeChannelId === channelId) {
+			set({ loadingCanvas: true, canvasError: null })
+		}
+		try {
+			const res = await api.getChannelCanvas(channelId)
+			// Guard against stale responses after switching channels mid-flight.
+			if (get().activeChannelId !== channelId) return null
+			const entry: ChannelCanvasEntry =
+				res.exists && res.canvas
+					? {
+							status: 'ready',
+							canCreate: false,
+							canvas: res.canvas,
+							detail: res.detail
+						}
+					: {
+							status: 'empty',
+							canCreate: res.canCreate,
+							canvas: null,
+							detail: null
+						}
+			set((state) => ({
+				canvasByChannel: { ...state.canvasByChannel, [channelId]: entry },
+				loadingCanvas: false,
+				canvasError: null
+			}))
+			return entry
+		} catch (err) {
+			if (get().activeChannelId !== channelId) return null
+			set({
+				loadingCanvas: false,
+				canvasError: err instanceof Error ? err.message : 'Failed to load channel canvas'
+			})
+			return null
+		}
+	},
+
+	createChannelCanvas: async (api, channelId, body) => {
+		set({ loadingCanvas: true, canvasError: null })
+		try {
+			const canvas = await api.ensureChannelCanvas(channelId, body)
+			const detail = canvas.detail ?? (await api.getDocDetail(canvas.pageId))
+			const entry: ChannelCanvasEntry = {
+				status: 'ready',
+				canCreate: false,
+				canvas: { ...canvas, detail },
+				detail
+			}
+			set((state) => ({
+				canvasByChannel: { ...state.canvasByChannel, [channelId]: entry },
+				channels: state.channels.map((c) => (c.id === channelId ? { ...c, canvasPageId: canvas.pageId } : c)),
+				loadingCanvas: false,
+				canvasError: null
+			}))
+			return { ...canvas, detail }
+		} catch (err) {
+			set({
+				loadingCanvas: false,
+				canvasError: err instanceof Error ? err.message : 'Failed to create channel canvas'
+			})
+			throw err
+		}
+	},
+
+	updateChannelCanvasMeta: async (api, channelId, pageId, body) => {
+		const updatedPage = await api.updateDocPage(pageId, body)
+		set((state) => {
+			const prev = state.canvasByChannel[channelId]
+			if (prev?.status !== 'ready') return state
+			if (updatedPage.archivedAt !== null) {
+				return {
+					canvasByChannel: {
+						...state.canvasByChannel,
+						[channelId]: { status: 'empty', canCreate: true, canvas: null, detail: null }
+					},
+					channels: state.channels.map((c) => (c.id === channelId ? { ...c, canvasPageId: null } : c))
+				}
+			}
+			const nextDetail: DocPageDetailDto | null = prev.detail
+				? {
+						...prev.detail,
+						page: updatedPage,
+						canWrite: !(updatedPage.isLocked ?? false)
+					}
+				: null
+			const nextCanvas: ChatCanvasDto = {
+				...prev.canvas,
+				slug: updatedPage.slug,
+				title: updatedPage.title,
+				...(nextDetail ? { detail: nextDetail } : {})
+			}
+			return {
+				canvasByChannel: {
+					...state.canvasByChannel,
+					[channelId]: {
+						status: 'ready',
+						canCreate: false,
+						canvas: nextCanvas,
+						detail: nextDetail
+					}
+				}
+			}
+		})
+		return updatedPage
+	},
+
+	appendMessageToCanvas: async (api, channelId, markdown) => {
+		const current = get().canvasByChannel[channelId]
+		let pageId = current?.status === 'ready' ? current.canvas.pageId : null
+		if (!pageId) {
+			const created = await get().createChannelCanvas(api, channelId)
+			pageId = created.pageId
+		}
+		const updatedDetail = await api.appendDocPage(pageId, { markdown })
+		set((state) => {
+			const prev = state.canvasByChannel[channelId]
+			const baseCanvas: ChatCanvasDto =
+				prev?.status === 'ready'
+					? prev.canvas
+					: {
+							pageId: updatedDetail.page.id,
+							slug: updatedDetail.page.slug,
+							title: updatedDetail.page.title
+						}
+			return {
+				canvasByChannel: {
+					...state.canvasByChannel,
+					[channelId]: {
+						status: 'ready',
+						canCreate: false,
+						canvas: {
+							...baseCanvas,
+							slug: updatedDetail.page.slug,
+							title: updatedDetail.page.title,
+							detail: updatedDetail
+						},
+						detail: updatedDetail
+					}
+				}
+			}
+		})
+		return updatedDetail
+	},
+
+	setChannelCanvasDetail: (channelId, detail) => {
+		set((state) => {
+			const prev = state.canvasByChannel[channelId]
+			if (prev?.status !== 'ready') return state
+			return {
+				canvasByChannel: {
+					...state.canvasByChannel,
+					[channelId]: {
+						status: 'ready',
+						canCreate: false,
+						canvas: {
+							...prev.canvas,
+							slug: detail.page.slug,
+							title: detail.page.title,
+							detail
+						},
+						detail
+					}
+				}
+			}
+		})
+	},
 
 	applyPresence: (users) => {
 		const map: Record<string, ChatPresenceEntry> = {}
@@ -927,7 +1169,11 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			membersDialogOpen: false,
 			loading: false,
 			loadingMessages: false,
-			error: null
+			error: null,
+			canvasMode: 'messages',
+			canvasByChannel: {},
+			loadingCanvas: false,
+			canvasError: null
 		})
 }))
 

@@ -9,7 +9,9 @@ import type {
 	AiMailAssistResponse,
 	AiProviderDto,
 	AvailabilityWindowDto,
+	ChatCanvasDto,
 	ChatChannelBookmarkDto,
+	ChatChannelCanvasResponse,
 	ChatChannelDto,
 	ChatChannelMemberDto,
 	ChatDraftDto,
@@ -26,6 +28,7 @@ import type {
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocCommentDto,
+	DocHeadingDto,
 	DocPageDetailDto,
 	DocPageDto,
 	DocPublicShareDto,
@@ -34,6 +37,7 @@ import type {
 	DocVerificationDto,
 	DocVersionDto,
 	EmailPipelineStatusDto,
+	EnsureChannelCanvasBody,
 	EntityLinkDto,
 	FileDto,
 	GithubInstallationDto,
@@ -93,6 +97,7 @@ import {
 	diffVersionText,
 	extractDocumentContent,
 	extractSuggestionsFromYDoc,
+	getChannelCanvasTemplate,
 	markdownToProseMirrorJson,
 	proposeSuggestionOnYDoc,
 	proseMirrorJsonToSafeHtml,
@@ -820,6 +825,30 @@ export function createPreviewApiBridge(
 	const previewSuggestionsByPage = new Map<string, DocSuggestionDto[]>()
 	const previewVerificationsByPage = new Map<string, DocVerificationDto>()
 	const previewPublicSharesByPage = new Map<string, DocPublicShareDto>()
+	// Channel canvases live outside `engine.collections.docPages` so they remain isolated from the Docs sidebar/tree.
+	const previewCanvasPages = new Map<string, DocPageDto>()
+
+	function findPreviewPage(pageId: string): DocPageDto | undefined {
+		return engine.collections.docPages.get(pageId) ?? previewCanvasPages.get(pageId)
+	}
+
+	function findPreviewPageBySlug(slug: string): DocPageDto | undefined {
+		const regular = engine.collections.docPages.toArray.find((p) => p.slug === slug && p.archivedAt === null)
+		if (regular) return regular
+		for (const canvas of previewCanvasPages.values()) {
+			if (canvas.slug === slug && canvas.archivedAt === null) return canvas
+		}
+		return undefined
+	}
+
+	async function savePreviewPage(page: DocPageDto): Promise<void> {
+		if (page.canvasChannelId || previewCanvasPages.has(page.id)) {
+			previewCanvasPages.set(page.id, page)
+			return
+		}
+		engine.collections.docPagesManaged.upsertMany([page])
+		await engine.persistReplica()
+	}
 
 	// Seed preview teamspace membership, synced block, verification, and public share for M9.
 	const seedNow = '2026-11-22T12:00:00Z'
@@ -868,12 +897,37 @@ export function createPreviewApiBridge(
 	})
 
 	function buildPreviewM9Extras(pageId: string) {
+		const page = findPreviewPage(pageId)
+		const isCanvas = Boolean(page?.canvasChannelId)
+		const channel = isCanvas ? previewChannels.find((c) => c.id === page?.canvasChannelId) : undefined
+		const channelArchived = Boolean(channel?.archivedAt)
 		return {
-			canVerify: true,
-			canPublish: true,
+			canVerify: !channelArchived,
+			canPublish: !isCanvas,
 			verification: previewVerificationsByPage.get(pageId) ?? null,
 			publicShare: previewPublicSharesByPage.get(pageId) ?? null,
 			suggestions: previewSuggestionsByPage.get(pageId) ?? []
+		}
+	}
+
+	function buildPreviewDocDetail(
+		page: DocPageDto,
+		st: { state: Uint8Array; stateVector: Uint8Array; plainText: string; headings: DocHeadingDto[] }
+	): DocPageDetailDto {
+		const isCanvas = Boolean(page.canvasChannelId)
+		const channel = isCanvas ? previewChannels.find((c) => c.id === page.canvasChannelId) : undefined
+		const channelArchived = Boolean(channel?.archivedAt)
+		return {
+			page,
+			stateBase64: bytesToBase64(st.state),
+			stateVectorBase64: bytesToBase64(st.stateVector),
+			byteSize: st.state.byteLength,
+			plainText: st.plainText,
+			headings: st.headings,
+			comments: docCommentsByPage.get(page.id) ?? [],
+			canWrite: !(page.isLocked ?? false) && !channelArchived,
+			canShare: !isCanvas,
+			...buildPreviewM9Extras(page.id)
 		}
 	}
 
@@ -2310,46 +2364,105 @@ export function createPreviewApiBridge(
 			}
 		},
 		async getDocBySlug(slug) {
-			const page = engine.collections.docPages.toArray.find((p) => p.slug === slug && p.archivedAt === null)
+			const page = findPreviewPageBySlug(slug)
 			if (!page) {
 				const err = new Error(`Document "${slug}" not found`) as Error & { status?: number }
 				err.status = 404
 				throw err
 			}
 			const st = ensurePreviewDocState(page)
-			return {
-				page,
-				stateBase64: bytesToBase64(st.state),
-				stateVectorBase64: bytesToBase64(st.stateVector),
-				byteSize: st.state.byteLength,
-				plainText: st.plainText,
-				headings: st.headings,
-				comments: docCommentsByPage.get(page.id) ?? [],
-				canWrite: true,
-				canShare: true,
-				...buildPreviewM9Extras(page.id)
-			}
+			return buildPreviewDocDetail(page, st)
 		},
 		async getDocDetail(pageId) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page || page.archivedAt !== null) {
 				const err = new Error('Document not found') as Error & { status?: number }
 				err.status = 404
 				throw err
 			}
 			const st = ensurePreviewDocState(page)
-			return {
-				page,
-				stateBase64: bytesToBase64(st.state),
-				stateVectorBase64: bytesToBase64(st.stateVector),
-				byteSize: st.state.byteLength,
-				plainText: st.plainText,
-				headings: st.headings,
-				comments: docCommentsByPage.get(page.id) ?? [],
-				canWrite: true,
-				canShare: true,
-				...buildPreviewM9Extras(page.id)
+			return buildPreviewDocDetail(page, st)
+		},
+		async updateDocPage(pageId, body) {
+			const page = findPreviewPage(pageId)
+			if (!page || page.archivedAt !== null) {
+				const err = new Error('Document not found') as Error & { status?: number }
+				err.status = 404
+				throw err
 			}
+			if (page.canvasChannelId) {
+				const channel = previewChannels.find((c) => c.id === page.canvasChannelId)
+				if (channel?.archivedAt) {
+					const err = new Error('Archived channels are read-only') as Error & { status?: number }
+					err.status = 409
+					throw err
+				}
+				if (
+					(body.visibility !== undefined && body.visibility !== page.visibility) ||
+					(body.teamspaceId !== undefined && body.teamspaceId !== page.teamspaceId) ||
+					(body.isTemplate !== undefined && body.isTemplate !== page.isTemplate)
+				) {
+					const err = new Error(
+						'Channel canvas visibility follows its channel and cannot be changed'
+					) as Error & { status?: number }
+					err.status = 422
+					throw err
+				}
+			}
+			if (page.isLocked && body.isLocked !== false) {
+				const err = new Error('Document is locked and cannot be edited') as Error & { status?: number }
+				err.status = 409
+				throw err
+			}
+			const nowTs = new Date().toISOString()
+			const nextIsLocked = body.isLocked === undefined ? (page.isLocked ?? false) : body.isLocked
+			const nextArchivedAt = body.archived === true ? nowTs : body.archived === false ? null : page.archivedAt
+			const updated: DocPageDto = {
+				...page,
+				...(body.title !== undefined ? { title: body.title } : {}),
+				...(body.slug !== undefined ? { slug: body.slug } : {}),
+				...(body.icon !== undefined ? { icon: body.icon } : {}),
+				...(body.coverFileId !== undefined ? { coverFileId: body.coverFileId } : {}),
+				...(body.coverGradient !== undefined ? { coverGradient: body.coverGradient } : {}),
+				...(body.coverPositionY !== undefined ? { coverPositionY: body.coverPositionY } : {}),
+				...(body.fontStyle !== undefined ? { fontStyle: body.fontStyle } : {}),
+				...(body.fullWidth !== undefined ? { fullWidth: body.fullWidth } : {}),
+				...(body.smallText !== undefined ? { smallText: body.smallText } : {}),
+				isLocked: nextIsLocked,
+				lockedBy:
+					body.isLocked === undefined ? (page.lockedBy ?? null) : nextIsLocked ? PREVIEW_USER_ID : null,
+				lockedAt: body.isLocked === undefined ? (page.lockedAt ?? null) : nextIsLocked ? nowTs : null,
+				...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
+				...(body.isTemplate !== undefined ? { isTemplate: body.isTemplate } : {}),
+				...(body.teamspaceId !== undefined ? { teamspaceId: body.teamspaceId } : {}),
+				archivedAt: nextArchivedAt,
+				version: page.version + 1,
+				updatedAt: nowTs
+			}
+			if (nextArchivedAt && updated.canvasChannelId) {
+				previewChannels = previewChannels.map((c) =>
+					c.id === updated.canvasChannelId && c.canvasPageId === updated.id ? { ...c, canvasPageId: null } : c
+				)
+			}
+			await savePreviewPage(updated)
+			return updated
+		},
+		savePreviewDocState(pageId, state, plainText, headings) {
+			const page = findPreviewPage(pageId)
+			if (!page) return
+			const ydoc = new Y.Doc()
+			if (state.byteLength > 0) Y.applyUpdate(ydoc, state)
+			docStatesByPage.set(pageId, {
+				state,
+				stateVector: Y.encodeStateVector(ydoc),
+				plainText,
+				headings: [...headings]
+			})
+			void savePreviewPage({
+				...page,
+				byteSize: state.byteLength,
+				updatedAt: new Date().toISOString()
+			})
 		},
 		async issueCollabTicket(pageId) {
 			return {
@@ -2361,15 +2474,17 @@ export function createPreviewApiBridge(
 			}
 		},
 		async setDocFavorite(pageId, favorite) {
-			const current = engine.collections.docPages.get(pageId)
+			const current = findPreviewPage(pageId)
 			if (!current) throw new Error('Document not found')
 			const next = { ...current, isFavorite: favorite }
-			engine.collections.docPagesManaged.upsertMany([next])
-			await engine.persistReplica()
+			await savePreviewPage(next)
 			return next
 		},
 		async splitDocPage(pageId, title, _headingBlockId, markdown) {
-			const parent = engine.collections.docPages.get(pageId)
+			const parent = findPreviewPage(pageId)
+			if (parent?.canvasChannelId) {
+				throw new Error('Channel canvases cannot have subpages')
+			}
 			const created = await engine.createDocPage({
 				parentId: parent ? pageId : null,
 				title,
@@ -2385,8 +2500,21 @@ export function createPreviewApiBridge(
 			return created
 		},
 		async appendDocPage(pageId, body) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
+			if (page.isLocked) {
+				const err = new Error('Document is locked and cannot be edited') as Error & { status?: number }
+				err.status = 409
+				throw err
+			}
+			if (page.canvasChannelId) {
+				const channel = previewChannels.find((c) => c.id === page.canvasChannelId)
+				if (channel?.archivedAt) {
+					const err = new Error('Archived channels are read-only') as Error & { status?: number }
+					err.status = 409
+					throw err
+				}
+			}
 			const st = ensurePreviewDocState(page)
 			const currentDoc = new Y.Doc()
 			Y.applyUpdate(currentDoc, st.state)
@@ -2405,27 +2533,23 @@ export function createPreviewApiBridge(
 			const nextDoc = prosemirrorJsonToYDoc({ type: 'doc', content: [...existing, ...appended] })
 			const state = Y.encodeStateAsUpdate(nextDoc)
 			const extracted = extractDocumentContent(nextDoc)
-			docStatesByPage.set(pageId, {
+			const nextState = {
 				state,
 				stateVector: Y.encodeStateVector(nextDoc),
 				plainText: extracted.plainText,
 				headings: extracted.headings
-			})
-			return {
-				page,
-				stateBase64: bytesToBase64(state),
-				stateVectorBase64: bytesToBase64(Y.encodeStateVector(nextDoc)),
-				byteSize: state.byteLength,
-				plainText: extracted.plainText,
-				headings: extracted.headings,
-				comments: docCommentsByPage.get(page.id) ?? [],
-				canWrite: true,
-				canShare: true,
-				...buildPreviewM9Extras(page.id)
 			}
+			docStatesByPage.set(pageId, nextState)
+			const updatedPage: DocPageDto = {
+				...page,
+				byteSize: state.byteLength,
+				updatedAt: new Date().toISOString()
+			}
+			await savePreviewPage(updatedPage)
+			return buildPreviewDocDetail(updatedPage, nextState)
 		},
 		async exportDocMarkdown(pageId) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -2455,7 +2579,7 @@ export function createPreviewApiBridge(
 			return (docVersionsByPage.get(pageId) ?? []).map(({ state: _s, ...dto }) => dto)
 		},
 		async createDocVersion(pageId, label) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const st = ensurePreviewDocState(page)
 			const next = {
@@ -2488,7 +2612,7 @@ export function createPreviewApiBridge(
 			}
 		},
 		async restoreDocVersion(pageId, versionId, label) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			const list = docVersionsByPage.get(pageId) ?? []
 			const target = list.find((v) => v.id === versionId)
 			if (!page || !target) throw new Error('Version not found')
@@ -2509,28 +2633,18 @@ export function createPreviewApiBridge(
 			const restoredDoc = new Y.Doc()
 			Y.applyUpdate(restoredDoc, target.state)
 			const extracted = extractDocumentContent(restoredDoc)
-			docStatesByPage.set(pageId, {
+			const nextState = {
 				state: target.state,
 				stateVector: Y.encodeStateVector(restoredDoc),
 				plainText: extracted.plainText,
 				headings: extracted.headings
-			})
+			}
+			docStatesByPage.set(pageId, nextState)
 			docVersionsByPage.set(pageId, [checkpoint, ...list])
 			const { state: _s, ...checkpointDto } = checkpoint
 			return {
 				checkpointVersion: checkpointDto,
-				detail: {
-					page,
-					stateBase64: bytesToBase64(target.state),
-					stateVectorBase64: bytesToBase64(Y.encodeStateVector(restoredDoc)),
-					byteSize: target.state.byteLength,
-					plainText: extracted.plainText,
-					headings: extracted.headings,
-					comments: docCommentsByPage.get(pageId) ?? [],
-					canWrite: true,
-					canShare: true,
-					...buildPreviewM9Extras(pageId)
-				}
+				detail: buildPreviewDocDetail(page, nextState)
 			}
 		},
 		async createDocComment(pageId, body) {
@@ -3650,32 +3764,132 @@ export function createPreviewApiBridge(
 			)
 			return created
 		},
-		async ensureChannelCanvas(channelId) {
+		async getChannelCanvas(channelId): Promise<ChatChannelCanvasResponse> {
 			const c = previewChannels.find((item) => item.id === channelId)
-			if (!c) throw new Error('Channel not found')
-			if (c.canvasPageId) {
-				const existing = engine.collections.docPages.get(c.canvasPageId)
-				if (existing) return { pageId: existing.id, slug: existing.slug, title: existing.title }
+			if (!c) {
+				const err = new Error('Channel not found') as Error & { status?: number }
+				err.status = 404
+				throw err
 			}
-			const label = c.name ? `#${c.name}` : 'Channel'
-			const created = await engine.createDocPage({
-				title: `${label} Canvas`,
-				visibility: 'workspace'
-			})
-			const built = buildPreviewYDocState(
-				`# ${label} Canvas\n\nShared channel notes, decisions, and runbooks.`,
-				created.id
-			)
-			docStatesByPage.set(created.id, {
+			if (c.canvasPageId) {
+				const existing = findPreviewPage(c.canvasPageId)
+				if (existing && existing.archivedAt === null) {
+					const st = ensurePreviewDocState(existing)
+					const detail = buildPreviewDocDetail(existing, st)
+					return {
+						exists: true,
+						canCreate: false,
+						canvas: {
+							pageId: existing.id,
+							slug: existing.slug,
+							title: existing.title,
+							created: false,
+							detail
+						},
+						detail
+					}
+				}
+			}
+			return {
+				exists: false,
+				canCreate: c.archivedAt === null,
+				canvas: null,
+				detail: null
+			}
+		},
+		async ensureChannelCanvas(channelId, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
+			const c = previewChannels.find((item) => item.id === channelId)
+			if (!c) {
+				const err = new Error('Channel not found') as Error & { status?: number }
+				err.status = 404
+				throw err
+			}
+			if (c.canvasPageId) {
+				const existing = findPreviewPage(c.canvasPageId)
+				if (existing && existing.archivedAt === null) {
+					const st = ensurePreviewDocState(existing)
+					const detail = buildPreviewDocDetail(existing, st)
+					return {
+						pageId: existing.id,
+						slug: existing.slug,
+						title: existing.title,
+						created: false,
+						detail
+					}
+				}
+			}
+			if (c.archivedAt !== null) {
+				const err = new Error('Archived channels are read-only') as Error & { status?: number }
+				err.status = 409
+				throw err
+			}
+			const template = body?.templateId
+				? getChannelCanvasTemplate(body.templateId)
+				: getChannelCanvasTemplate('channel-hub')
+			if (body?.templateId && !template) {
+				const err = new Error('Unknown channel canvas template') as Error & { status?: number }
+				err.status = 422
+				throw err
+			}
+			const label = c.kind === 'dm' ? 'Direct Message' : c.name ? `#${c.name}` : 'Channel'
+			const title = body?.title?.trim() || `${label} Canvas`
+			const icon = body?.icon !== undefined ? body.icon : (template?.icon ?? '📋')
+			const markdown = body?.markdown !== undefined ? body.markdown : (template?.markdown ?? '')
+			const id = generateUuidV7()
+			const nowTs = new Date().toISOString()
+			const built = buildPreviewYDocState(markdown, id)
+			const st = {
 				state: built.state,
 				stateVector: built.stateVector,
 				plainText: built.extracted.plainText,
 				headings: built.extracted.headings
-			})
+			}
+			const canvasPage: DocPageDto = {
+				id,
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				parentId: null,
+				teamspaceId: null,
+				path: id,
+				depth: 0,
+				slug: `canvas-${channelId}`,
+				title,
+				icon,
+				coverFileId: null,
+				coverGradient: null,
+				coverPositionY: 50,
+				fontStyle: 'sans',
+				fullWidth: false,
+				smallText: false,
+				isLocked: false,
+				lockedBy: null,
+				lockedAt: null,
+				verificationStatus: 'unverified',
+				verificationExpiresAt: null,
+				visibility: c.kind === 'public' ? 'workspace' : 'private',
+				isTemplate: false,
+				isFavorite: false,
+				canvasChannelId: channelId,
+				position: 'a0',
+				createdBy: PREVIEW_USER_ID,
+				archivedAt: null,
+				createdAt: nowTs,
+				updatedAt: nowTs,
+				version: 1,
+				byteSize: built.state.byteLength
+			}
+			previewCanvasPages.set(id, canvasPage)
+			docStatesByPage.set(id, st)
 			previewChannels = previewChannels.map((item) =>
-				item.id === channelId ? { ...item, canvasPageId: created.id } : item
+				item.id === channelId ? { ...item, canvasPageId: id } : item
 			)
-			return { pageId: created.id, slug: created.slug, title: created.title }
+			const detail = buildPreviewDocDetail(canvasPage, st)
+			return {
+				pageId: canvasPage.id,
+				slug: canvasPage.slug,
+				title: canvasPage.title,
+				created: true,
+				detail
+			}
 		},
 		async getActiveChannelHuddle(channelId) {
 			return previewHuddlesByChannel.get(channelId) ?? null
@@ -5446,7 +5660,7 @@ export function createPreviewApiBridge(
 			}
 		},
 		async listDocSuggestions(pageId) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) return previewSuggestionsByPage.get(pageId) ?? []
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -5483,7 +5697,7 @@ export function createPreviewApiBridge(
 			return merged
 		},
 		async proposeDocSuggestion(pageId, body) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -5529,7 +5743,7 @@ export function createPreviewApiBridge(
 			return dto
 		},
 		async decideDocSuggestion(pageId, groupId, decision) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -5584,7 +5798,7 @@ export function createPreviewApiBridge(
 			return updatedDto
 		},
 		async decideAllDocSuggestions(pageId, decision) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) return { updatedCount: 0 }
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -5623,7 +5837,7 @@ export function createPreviewApiBridge(
 			return previewVerificationsByPage.get(pageId) ?? null
 		},
 		async setDocVerification(pageId, body) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const vNow = new Date().toISOString()
 			const existing = previewVerificationsByPage.get(pageId)
@@ -5647,36 +5861,39 @@ export function createPreviewApiBridge(
 				version: (existing?.version ?? 0) + 1
 			}
 			previewVerificationsByPage.set(pageId, next)
-			engine.collections.docPagesManaged.upsertMany([
-				{
-					...page,
-					verificationStatus: next.status,
-					verificationExpiresAt: next.expiresAt,
-					updatedAt: vNow
-				}
-			])
+			await savePreviewPage({
+				...page,
+				verificationStatus: next.status,
+				verificationExpiresAt: next.expiresAt,
+				updatedAt: vNow
+			})
 			return next
 		},
 		async clearDocVerification(pageId) {
 			previewVerificationsByPage.delete(pageId)
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (page) {
-				engine.collections.docPagesManaged.upsertMany([
-					{
-						...page,
-						verificationStatus: 'unverified',
-						verificationExpiresAt: null,
-						updatedAt: new Date().toISOString()
-					}
-				])
+				await savePreviewPage({
+					...page,
+					verificationStatus: 'unverified',
+					verificationExpiresAt: null,
+					updatedAt: new Date().toISOString()
+				})
 			}
 		},
 		async getDocPublicShare(pageId) {
 			return previewPublicSharesByPage.get(pageId) ?? null
 		},
 		async upsertDocPublicShare(pageId, body) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
+			if (page.canvasChannelId) {
+				const err = new Error('Channel canvases cannot be published independently') as Error & {
+					status?: number
+				}
+				err.status = 403
+				throw err
+			}
 			const existing = previewPublicSharesByPage.get(pageId)
 			const psNow = new Date().toISOString()
 			const next: DocPublicShareDto = {
@@ -5701,7 +5918,7 @@ export function createPreviewApiBridge(
 			previewPublicSharesByPage.delete(pageId)
 		},
 		async exportDocHtml(pageId, print) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const st = ensurePreviewDocState(page)
 			const ydoc = new Y.Doc()
@@ -5718,7 +5935,7 @@ export function createPreviewApiBridge(
 			return { pageId: page.id, slug: page.slug, title: page.title, html }
 		},
 		async exportDocZip(pageId, includeChildren) {
-			const page = engine.collections.docPages.get(pageId)
+			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const { zipSync, strToU8 } = await import('fflate')
 			const pagesToPack = [page]

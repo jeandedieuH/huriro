@@ -175,6 +175,8 @@ export async function executeSearchQuery(
 				ON proj.workspace_id = sd.workspace_id AND proj.id = sd.project_id
 			LEFT JOIN doc_pages dp
 				ON sd.entity_type = 'doc_page' AND dp.workspace_id = sd.workspace_id AND dp.id = sd.entity_id AND dp.archived_at IS NULL
+			LEFT JOIN chat_channels canvas_cc
+				ON dp.canvas_channel_id IS NOT NULL AND canvas_cc.workspace_id = dp.workspace_id AND canvas_cc.id = dp.canvas_channel_id
 			LEFT JOIN chat_messages cm
 				ON sd.entity_type = 'message' AND cm.workspace_id = sd.workspace_id AND cm.id = sd.entity_id AND cm.deleted_at IS NULL
 			LEFT JOIN chat_channels cc
@@ -237,19 +239,69 @@ export async function executeSearchQuery(
 					OR (
 						sd.entity_type <> 'message'
 						AND (
-							${args.bypassAcl}
-							OR (
+							(
 								sd.entity_type = 'doc_page'
 								AND dp.id IS NOT NULL
 								AND (
-									(${args.isGuest} = false AND dp.visibility = 'workspace')
-									OR can_read(sd.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+									(
+										dp.canvas_channel_id IS NULL
+										AND (
+											${args.bypassAcl}
+											OR (${args.isGuest} = false AND dp.visibility = 'workspace')
+											OR can_read(sd.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+										)
+									)
+									OR (
+										dp.canvas_channel_id IS NOT NULL
+										AND canvas_cc.id IS NOT NULL
+										AND (
+											(
+												canvas_cc.kind = 'dm'
+												AND EXISTS (
+													SELECT 1 FROM chat_channel_members ccm
+													WHERE ccm.workspace_id = canvas_cc.workspace_id
+														AND ccm.channel_id = canvas_cc.id
+														AND ccm.principal_type = 'user'
+														AND ccm.principal_id = ${args.userId}
+												)
+											)
+											OR (
+												canvas_cc.kind = 'private'
+												AND (
+													${args.bypassAcl}
+													OR EXISTS (
+														SELECT 1 FROM chat_channel_members ccm
+														WHERE ccm.workspace_id = canvas_cc.workspace_id
+															AND ccm.channel_id = canvas_cc.id
+															AND ccm.principal_type = 'user'
+															AND ccm.principal_id = ${args.userId}
+													)
+													OR can_read(sd.workspace_id, 'channel', canvas_cc.id, ${args.userId}, 'read')
+												)
+											)
+											OR (
+												canvas_cc.kind = 'public'
+												AND (
+													${args.isGuest} = false
+													OR EXISTS (
+														SELECT 1 FROM chat_channel_members ccm
+														WHERE ccm.workspace_id = canvas_cc.workspace_id
+															AND ccm.channel_id = canvas_cc.id
+															AND ccm.principal_type = 'user'
+															AND ccm.principal_id = ${args.userId}
+													)
+													OR can_read(sd.workspace_id, 'channel', canvas_cc.id, ${args.userId}, 'read')
+												)
+											)
+										)
+									)
 								)
 							)
 							OR (
 								sd.entity_type <> 'doc_page'
 								AND (
-									(
+									${args.bypassAcl}
+									OR (
 										${args.isGuest} = false
 										AND (proj.id IS NULL OR proj.visibility = 'workspace' OR can_read(sd.workspace_id, 'project', proj.id, ${args.userId}, 'read'))
 									)

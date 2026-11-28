@@ -184,14 +184,16 @@ export async function proposeDocSuggestionInTx(
 		metadata: { groupId, kind: input.kind }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: page as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: page as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { data: created, cursor }
 }
@@ -264,14 +266,16 @@ export async function proposeDocSuggestion(
 			targetId: pre.page.id,
 			metadata: { groupId, kind: input.kind, liveRoom: true }
 		})
-		const cursor = await appendChange(tx, actor.workspaceId, {
-			entityType: 'doc_page',
-			entityId: pre.page.id,
-			action: 'upsert',
-			scope: [`doc_page:${pre.page.id}`, `visibility:${pre.page.visibility}`],
-			payload: pre.page as unknown as Record<string, unknown>,
-			actorId: actor.principalId
-		})
+		const cursor = pre.page.canvasChannelId
+			? 0
+			: await appendChange(tx, actor.workspaceId, {
+					entityType: 'doc_page',
+					entityId: pre.page.id,
+					action: 'upsert',
+					scope: [`doc_page:${pre.page.id}`, `visibility:${pre.page.visibility}`],
+					payload: pre.page as unknown as Record<string, unknown>,
+					actorId: actor.principalId
+				})
 		return { data: created, cursor }
 	})
 }
@@ -299,6 +303,9 @@ async function emitDecisionSideEffects(
 		targetId: page.id,
 		metadata: { groupId, decision }
 	})
+	if (page.canvasChannelId) {
+		return 0
+	}
 	return appendChange(tx, actor.workspaceId, {
 		entityType: 'doc_page',
 		entityId: page.id,

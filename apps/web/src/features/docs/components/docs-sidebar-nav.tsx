@@ -66,7 +66,10 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	const dragIdRef = useRef<string | null>(null)
 	const dragZoneRef = useRef<DocsDropZone | null>(null)
 
-	const activePages = useMemo(() => pages.filter((p) => p.archivedAt === null && !p.isTemplate), [pages])
+	const activePages = useMemo(
+		() => pages.filter((p) => p.archivedAt === null && !p.isTemplate && !p.canvasChannelId),
+		[pages]
+	)
 	const pagesById = useMemo(() => new Map(activePages.map((p) => [p.id, p])), [activePages])
 	const activeTeamspaces = useMemo(
 		() => sortTeamspaces(teamspaces.filter((ts) => ts.archivedAt === null)),

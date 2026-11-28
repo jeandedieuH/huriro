@@ -59,16 +59,16 @@ import {
 import { DOCS_EVENTS } from './events'
 import {
 	assertPageUnlocked,
-	assertPrivateTeamspaceMembershipIfApplicable,
 	assertValidClientId,
 	assertWithinMaxDocSize,
+	authorizeLoadedDocPage,
 	authorizeWorkspaceDocAction,
 	ensureUniqueDocSlug,
 	requireDocPageAccess,
 	slugifyDocTitle,
 	throwStaleVersion
 } from './page-access'
-import { authorizeDocPage, canActorDocPage, isAdminDocBypass } from './policy'
+import { authorizeDocPage, isAdminDocBypass } from './policy'
 import {
 	acquireOrRenewRoomLease,
 	archiveDocSubtreeRows,
@@ -280,18 +280,16 @@ export async function getDocPageBySlugDetail(
 	actor: ActorContext,
 	slug: string
 ): Promise<DocPageDetailDto> {
-	const page = await getDocPageBySlug(tx, actor.workspaceId, slug, actor.userId)
-	if (!page || page.archivedAt !== null) {
+	const loaded = await getDocPageBySlug(tx, actor.workspaceId, slug, actor.userId)
+	if (!loaded || loaded.archivedAt !== null) {
 		throw new HttpError(404, 'not_found', 'Document page not found')
 	}
-	const acl = await resolveResourceAcl(tx, {
-		workspaceId: actor.workspaceId,
-		resourceType: 'doc_page',
-		resourceId: page.id,
-		userId: actor.userId
-	})
-	await assertPrivateTeamspaceMembershipIfApplicable(tx, actor, page, acl)
-	await authorizeDocPage(tx, actor, 'doc.read', page, acl)
+	const { page, canWrite, canShare, canVerify, canPublish } = await authorizeLoadedDocPage(
+		tx,
+		actor,
+		loaded,
+		'doc.read'
+	)
 	const [stateRow, comments, verification, publicShare, suggestions] = await Promise.all([
 		getDocStateRow(tx, actor.workspaceId, page.id),
 		listDocCommentsForPage(tx, actor.workspaceId, page.id),
@@ -299,10 +297,6 @@ export async function getDocPageBySlugDetail(
 		getDocPublicShareByPageId(tx, actor.workspaceId, page.id),
 		listDocSuggestionRows(tx, actor.workspaceId, page.id)
 	])
-	const canWrite = canActorDocPage(actor, 'doc.write', page, acl) && !(page.isLocked ?? false)
-	const canShare = canActorDocPage(actor, 'doc.share', page, acl)
-	const canVerify = canActorDocPage(actor, 'doc.verify', page, acl)
-	const canPublish = canActorDocPage(actor, 'doc.publish', page, acl)
 	if (!stateRow) {
 		const empty = createEmptyYDocState()
 		return buildDetailDto({
@@ -346,7 +340,11 @@ export async function createDocPage(
 	tx: Queryable,
 	actor: ActorContext,
 	input: CreateDocPageBody,
-	opts?: { readonly skipChangeLog?: boolean }
+	opts?: {
+		readonly skipChangeLog?: boolean
+		readonly canvasChannelId?: string | null
+		readonly bypassWorkspaceDocWriteAuth?: boolean
+	}
 ): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'doc_page.id')
 
@@ -354,10 +352,13 @@ export async function createDocPage(
 	if (input.parentId) {
 		const access = await requireDocPageAccess(tx, actor, input.parentId, 'doc.write')
 		parent = access.page
+		if (parent.canvasChannelId) {
+			throw new HttpError(422, 'validation_failed', 'Channel canvases cannot contain child pages')
+		}
 		if (parent.depth + 1 > MAX_DOC_DEPTH) {
 			throw new HttpError(422, 'validation_failed', `Maximum page nesting depth (${MAX_DOC_DEPTH}) reached`)
 		}
-	} else {
+	} else if (!opts?.bypassWorkspaceDocWriteAuth) {
 		await authorizeWorkspaceDocAction(tx, actor, 'doc.write')
 	}
 
@@ -435,7 +436,8 @@ export async function createDocPage(
 		isTemplate: input.isTemplate ?? false,
 		position,
 		createdBy: actor.userId,
-		byteSize: stateBytes.byteLength
+		byteSize: stateBytes.byteLength,
+		canvasChannelId: opts?.canvasChannelId ?? null
 	})
 
 	await insertDocStateRow(tx, {
@@ -529,16 +531,42 @@ export async function updateDocPage(
 		assertPageUnlocked(page)
 	}
 
-	if (input.visibility !== undefined && input.visibility !== page.visibility) {
-		await requireDocPageAccess(tx, actor, pageId, 'doc.share')
-	}
+	if (page.canvasChannelId) {
+		if (input.visibility !== undefined && input.visibility !== page.visibility) {
+			throw new HttpError(
+				422,
+				'validation_failed',
+				'Channel canvas visibility follows its channel and cannot be changed'
+			)
+		}
+		if (input.teamspaceId !== undefined && input.teamspaceId !== page.teamspaceId) {
+			throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be moved into a teamspace')
+		}
+		if (input.isTemplate !== undefined && input.isTemplate !== page.isTemplate) {
+			throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be converted into templates')
+		}
+		if (input.archived === false && page.archivedAt !== null) {
+			throw new HttpError(
+				422,
+				'validation_failed',
+				'Archived channel canvases cannot be restored; create a fresh canvas'
+			)
+		}
+		if (input.isLocked !== undefined && input.isLocked !== (page.isLocked ?? false)) {
+			await requireDocPageAccess(tx, actor, pageId, 'doc.verify')
+		}
+	} else {
+		if (input.visibility !== undefined && input.visibility !== page.visibility) {
+			await requireDocPageAccess(tx, actor, pageId, 'doc.share')
+		}
 
-	if (
-		input.teamspaceId !== undefined &&
-		input.teamspaceId !== page.teamspaceId &&
-		input.teamspaceId !== null
-	) {
-		await requireTeamspaceWriteAccess(tx, actor, input.teamspaceId)
+		if (
+			input.teamspaceId !== undefined &&
+			input.teamspaceId !== page.teamspaceId &&
+			input.teamspaceId !== null
+		) {
+			await requireTeamspaceWriteAccess(tx, actor, input.teamspaceId)
+		}
 	}
 
 	if (page.version !== input.version) {
@@ -572,7 +600,10 @@ export async function updateDocPage(
 		expectedVersion: input.version,
 		teamspaceId: input.teamspaceId === undefined ? (page.teamspaceId ?? null) : input.teamspaceId,
 		title: input.title ?? page.title,
-		slug: nextSlug,
+		slug:
+			page.canvasChannelId && page.archivedAt === null && nextArchivedAt !== null
+				? `${nextSlug}--archived-${page.id}`
+				: nextSlug,
 		icon: input.icon === undefined ? page.icon : input.icon,
 		coverFileId: input.coverFileId === undefined ? (page.coverFileId ?? null) : input.coverFileId,
 		coverGradient: input.coverGradient === undefined ? (page.coverGradient ?? null) : input.coverGradient,
@@ -639,18 +670,29 @@ export async function updateDocPage(
 	})
 
 	const isNewlyArchived = page.archivedAt === null && updated.archivedAt !== null
+	if (isNewlyArchived && updated.canvasChannelId) {
+		await tx`
+			UPDATE chat_channels
+			SET canvas_page_id = NULL
+			WHERE workspace_id = ${actor.workspaceId}
+				AND id = ${updated.canvasChannelId}
+				AND canvas_page_id = ${updated.id}
+		`
+	}
 	const changePayload: Record<string, unknown> = {
 		...(updated as unknown as Record<string, unknown>),
 		...(nextVisibility !== page.visibility ? { previousVisibility: page.visibility } : {})
 	}
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: updated.id,
-		action: isNewlyArchived ? 'delete' : 'upsert',
-		scope: [`doc_page:${updated.id}`, `visibility:${updated.visibility}`],
-		payload: isNewlyArchived ? null : changePayload,
-		actorId: actor.principalId
-	})
+	const cursor = updated.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: updated.id,
+				action: isNewlyArchived ? 'delete' : 'upsert',
+				scope: [`doc_page:${updated.id}`, `visibility:${updated.visibility}`],
+				payload: isNewlyArchived ? null : changePayload,
+				actorId: actor.principalId
+			})
 
 	return { data: updated, cursor, lockedTransition }
 }
@@ -662,6 +704,9 @@ export async function moveDocPage(
 	input: MoveDocPageBody
 ): Promise<{ readonly data: DocPageDto; readonly rebalanced: boolean; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	if (page.canvasChannelId) {
+		throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be moved into the docs hierarchy')
+	}
 	if (page.version !== input.version) {
 		throwStaleVersion(
 			'Document page',
@@ -679,6 +724,9 @@ export async function moveDocPage(
 	if (input.parentId !== null) {
 		const parentAccess = await requireDocPageAccess(tx, actor, input.parentId, 'doc.write')
 		targetParent = parentAccess.page
+		if (targetParent.canvasChannelId) {
+			throw new HttpError(422, 'validation_failed', 'Pages cannot be moved under a channel canvas')
+		}
 		if (targetParent.path === page.path || targetParent.path.startsWith(`${page.path}/`)) {
 			throw new HttpError(422, 'validation_failed', 'Cannot move a page into its own descendant')
 		}
@@ -809,6 +857,9 @@ export async function deleteDocPage(
 	expectedVersion?: number
 ): Promise<{ readonly id: string; readonly archivedIds: string[]; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	if (page.canvasChannelId) {
+		assertPageUnlocked(page)
+	}
 	if (expectedVersion !== undefined && page.version !== expectedVersion) {
 		throwStaleVersion(
 			'Document page',
@@ -819,6 +870,15 @@ export async function deleteDocPage(
 	}
 
 	const archived = await archiveDocSubtreeRows(tx, actor.workspaceId, page.path)
+	if (page.canvasChannelId) {
+		await tx`
+			UPDATE chat_channels
+			SET canvas_page_id = NULL
+			WHERE workspace_id = ${actor.workspaceId}
+				AND id = ${page.canvasChannelId}
+				AND canvas_page_id = ${page.id}
+		`
+	}
 	const archivedIds = archived.map((r) => r.id)
 	for (const row of archived) {
 		await emitDocsEvent(tx, {
@@ -860,7 +920,7 @@ export async function deleteDocPage(
 		payload: null,
 		actorId: actor.principalId
 	}))
-	const cursor = await appendChanges(tx, actor.workspaceId, changes)
+	const cursor = page.canvasChannelId ? 0 : await appendChanges(tx, actor.workspaceId, changes)
 
 	return { id: page.id, archivedIds, cursor }
 }
@@ -888,6 +948,9 @@ export async function splitDocPage(
 ): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	assertPageUnlocked(page)
+	if (page.canvasChannelId) {
+		throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be split into the docs hierarchy')
+	}
 	let markdown = input.markdown ?? ''
 	if (!markdown && input.headingBlockId) {
 		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
@@ -1020,14 +1083,16 @@ export async function appendToDocPage(
 	})
 
 	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { nodes, cursor, appliedInDb: true }
 }
@@ -1285,9 +1350,16 @@ export async function persistCollabDocumentState(
 	}
 
 	const [page] = await tx<
-		{ id: string; title: string; slug: string; visibility: 'workspace' | 'private'; createdBy: string }[]
+		{
+			id: string
+			title: string
+			slug: string
+			visibility: 'workspace' | 'private'
+			createdBy: string
+			canvasChannelId: string | null
+		}[]
 	>`
-		SELECT id, title, slug, visibility, created_by AS "createdBy"
+		SELECT id, title, slug, visibility, created_by AS "createdBy", canvas_channel_id AS "canvasChannelId"
 		FROM doc_pages
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.pageId} AND archived_at IS NULL
 	`
@@ -1358,20 +1430,19 @@ export async function persistCollabDocumentState(
 		}
 	})
 
-	const updatedPage = await getDocPageById(
-		tx,
-		args.workspaceId,
-		args.pageId,
-		args.actorId ?? args.workspaceId
-	)
-	const cursor = await appendChange(tx, args.workspaceId, {
-		entityType: 'doc_page',
-		entityId: args.pageId,
-		action: 'upsert',
-		scope: [`doc_page:${args.pageId}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: args.actorId
-	})
+	const updatedPage = page.canvasChannelId
+		? null
+		: await getDocPageById(tx, args.workspaceId, args.pageId, args.actorId ?? args.workspaceId)
+	const cursor = page.canvasChannelId
+		? null
+		: await appendChange(tx, args.workspaceId, {
+				entityType: 'doc_page',
+				entityId: args.pageId,
+				action: 'upsert',
+				scope: [`doc_page:${args.pageId}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: args.actorId
+			})
 
 	return { fenced: false, currentEpoch: args.leaseEpoch, cursor }
 }
@@ -1572,14 +1643,16 @@ export async function prepareRestoreDocVersion(
 	})
 
 	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return {
 		checkpointVersion: checkpoint,
@@ -1652,14 +1725,16 @@ export async function createDocComment(
 		metadata: { pageId: page.id, anchorBlockId: comment.anchorBlockId }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_comment',
-		entityId: comment.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: comment as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_comment',
+				entityId: comment.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: comment as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { data: comment, cursor }
 }
@@ -1719,14 +1794,16 @@ export async function updateDocComment(
 		}
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_comment',
-		entityId: updated.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: updated as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_comment',
+				entityId: updated.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: updated as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { data: updated, cursor }
 }
@@ -1779,14 +1856,16 @@ export async function resolveDocComment(
 		metadata: { pageId: page.id }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_comment',
-		entityId: updated.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: updated as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_comment',
+				entityId: updated.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: updated as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { data: updated, cursor }
 }
@@ -1827,14 +1906,16 @@ export async function deleteDocComment(
 		metadata: { pageId: page.id }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_comment',
-		entityId: commentId,
-		action: 'delete',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: null,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_comment',
+				entityId: commentId,
+				action: 'delete',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: null,
+				actorId: actor.principalId
+			})
 
 	return { id: commentId, cursor }
 }

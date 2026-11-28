@@ -483,7 +483,7 @@ export function docsModule(
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => updateDocPage(tx, actor, params.id, body))
 					if (pubsub) {
-						await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+						if (result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 						// Trigger live session access re-check when visibility tightens, archived, or locked.
 						if (body.visibility === 'private' || body.archived === true) {
 							await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'doc_visibility_changed')
@@ -499,7 +499,7 @@ export function docsModule(
 				{ params: PageIdParam, body: MoveDocPageBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => moveDocPage(tx, actor, params.id, body))
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { page: result.data, rebalanced: result.rebalanced }
 				}
 			)
@@ -507,7 +507,7 @@ export function docsModule(
 				const result = await inWorkspace((tx, actor) => deleteDocPage(tx, actor, params.id))
 				if (pubsub) {
 					await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'doc_deleted')
-					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				}
 				return { deleted: true, id: result.id, archivedIds: result.archivedIds }
 			})
@@ -663,7 +663,7 @@ export function docsModule(
 				{ params: PageIdParam, body: SetDocVerificationBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => setDocVerification(tx, actor, params.id, body))
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
@@ -672,7 +672,7 @@ export function docsModule(
 				{ params: PageIdParam },
 				async ({ params, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => clearDocVerification(tx, actor, params.id))
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { cleared: result.cleared }
 				}
 			)
@@ -687,7 +687,7 @@ export function docsModule(
 				{ params: PageIdParam, body: UpsertDocPublicShareBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => upsertDocPublicShare(tx, actor, params.id, body))
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
@@ -696,7 +696,7 @@ export function docsModule(
 				{ params: PageIdParam },
 				async ({ params, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => revokeDocPublicShare(tx, actor, params.id))
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { revoked: result.revoked }
 				}
 			)
@@ -737,7 +737,7 @@ export function docsModule(
 							workspaceCtx.session.userId
 						)
 					}
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, prep.cursor)
+					if (pubsub && prep.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, prep.cursor)
 					const detail = await inWorkspace((tx, actor) => getDocPageDetail(tx, actor, params.id))
 					return { detail, checkpointVersion: prep.checkpointVersion }
 				}
@@ -758,7 +758,9 @@ export function docsModule(
 						})
 					)
 					set.status = res.status
-					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					if (!res.replayed && pubsub && res.body.cursor > 0) {
+						await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					}
 					return res.body.data
 				}
 			)
@@ -769,7 +771,7 @@ export function docsModule(
 					const result = await inWorkspace((tx, actor) =>
 						updateDocComment(tx, actor, params.id, params.commentId, body)
 					)
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
@@ -780,7 +782,7 @@ export function docsModule(
 					const result = await inWorkspace((tx, actor) =>
 						resolveDocComment(tx, actor, params.id, params.commentId, body)
 					)
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
@@ -791,7 +793,7 @@ export function docsModule(
 					const result = await inWorkspace((tx, actor) =>
 						deleteDocComment(tx, actor, params.id, params.commentId)
 					)
-					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { deleted: true, id: result.id }
 				}
 			)

@@ -133,6 +133,92 @@ export const BUILTIN_DOC_TEMPLATES: readonly DocTemplate[] = [
 	}
 ]
 
+export const CHANNEL_CANVAS_TEMPLATES: readonly DocTemplate[] = [
+	{
+		id: 'channel-hub',
+		title: 'Channel Hub',
+		description: 'Shared overview with purpose, key links, decisions, and action items.',
+		icon: '📋',
+		markdown: [
+			'## Purpose',
+			'',
+			'Summarize what this channel covers and how the team works together here.',
+			'',
+			'## Key links & resources',
+			'',
+			'- ',
+			'',
+			'## Active decisions',
+			'',
+			'- ',
+			'',
+			'## Action items',
+			'',
+			'- [ ] Capture first channel milestone'
+		].join('\n')
+	},
+	{
+		id: 'meeting-notes',
+		title: 'Meeting Notes',
+		description: 'Recurring sync notes with attendees, agenda, and follow-ups.',
+		icon: '📝',
+		markdown: [
+			'## Attendees',
+			'',
+			'- ',
+			'',
+			'## Agenda',
+			'',
+			'1. ',
+			'',
+			'## Discussion',
+			'',
+			'- ',
+			'',
+			'## Decisions & action items',
+			'',
+			'- [ ] Follow up with owner'
+		].join('\n')
+	},
+	{
+		id: 'runbook',
+		title: 'Ops Runbook',
+		description: 'Incident response overview, preconditions, recovery steps, and escalation.',
+		icon: '🛠️',
+		markdown: [
+			'## Overview',
+			'',
+			'Service scope, SLOs, and primary dashboards.',
+			'',
+			'## Preconditions',
+			'',
+			'```bash',
+			'huriro doctor',
+			'```',
+			'',
+			'## Recovery procedure',
+			'',
+			'1. Verify health checks and recent deploys.',
+			'2. Execute mitigation and post status in channel.',
+			'',
+			'## Escalation',
+			'',
+			'- Primary on-call: '
+		].join('\n')
+	},
+	{
+		id: 'blank',
+		title: 'Blank Canvas',
+		description: 'Start from a clean collaborative canvas.',
+		icon: '✨',
+		markdown: ''
+	}
+]
+
 export function getBuiltinDocTemplate(templateId: string): DocTemplate | null {
 	return BUILTIN_DOC_TEMPLATES.find((t) => t.id === templateId) ?? null
+}
+
+export function getChannelCanvasTemplate(templateId: string): DocTemplate | null {
+	return CHANNEL_CANVAS_TEMPLATES.find((t) => t.id === templateId) ?? null
 }

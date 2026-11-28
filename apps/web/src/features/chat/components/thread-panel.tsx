@@ -42,6 +42,7 @@ export interface ThreadPanelProps {
 	readonly onSave?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onForward?: ((message: ChatMessageDto) => void) | undefined
 	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 }
 
@@ -66,6 +67,7 @@ export function ThreadPanel({
 	onSave,
 	onForward,
 	onCreateIssue,
+	onAddToCanvas,
 	onCopyLink
 }: ThreadPanelProps) {
 	const [broadcastToChannel, setBroadcastToChannel] = useState(false)
@@ -97,6 +99,7 @@ export function ThreadPanel({
 						onSave={onSave}
 						onForward={onForward}
 						onCreateIssue={onCreateIssue}
+						onAddToCanvas={onAddToCanvas}
 						onCopyLink={onCopyLink}
 					/>
 
@@ -122,6 +125,7 @@ export function ThreadPanel({
 									onSave={onSave}
 									onForward={onForward}
 									onCreateIssue={onCreateIssue}
+									onAddToCanvas={onAddToCanvas}
 									onCopyLink={onCopyLink}
 								/>
 							))}

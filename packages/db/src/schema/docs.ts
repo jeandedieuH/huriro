@@ -102,6 +102,7 @@ export const docPages = pgTable(
 		fullWidth: boolean('full_width').notNull().default(false),
 		smallText: boolean('small_text').notNull().default(false),
 		isDatabaseRow: boolean('is_database_row').notNull().default(false),
+		canvasChannelId: uuid('canvas_channel_id'),
 		isLocked: boolean('is_locked').notNull().default(false),
 		lockedBy: uuid('locked_by').references(() => users.id, { onDelete: 'set null' }),
 		lockedAt: timestamp('locked_at', { withTimezone: true }),

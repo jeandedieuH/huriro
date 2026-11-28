@@ -7,7 +7,7 @@ import { type BootstrappedWorkspace, createPreviewWorkspace } from '@/lib/sync-b
 import { WorkspaceProvider } from '@/lib/workspace'
 import { ChatSidebarNav } from './components/chat-sidebar-nav'
 import { ChatWorkspace } from './components/chat-workspace'
-import { type ChatNavView, useChatStore } from './store/chat-store'
+import { type ChatCanvasViewMode, type ChatNavView, useChatStore } from './store/chat-store'
 
 activateI18n('en')
 
@@ -16,13 +16,17 @@ function PreviewChatStory({
 	openPinsOnMount = false,
 	emptyPins = false,
 	empty = false,
-	initialView
+	initialView,
+	initialCanvasMode = 'messages',
+	seedCanvasOnMount = false
 }: {
 	readonly openThreadOnMount?: boolean
 	readonly openPinsOnMount?: boolean
 	readonly emptyPins?: boolean
 	readonly empty?: boolean
 	readonly initialView?: ChatNavView
+	readonly initialCanvasMode?: ChatCanvasViewMode
+	readonly seedCanvasOnMount?: boolean
 }) {
 	const [boot, setBoot] = useState<BootstrappedWorkspace | null>(null)
 
@@ -43,6 +47,14 @@ function PreviewChatStory({
 					useChatStore.getState().setActiveView(initialView)
 				}
 				const firstChan = useChatStore.getState().channels[0]
+				if (seedCanvasOnMount && firstChan) {
+					await useChatStore.getState().createChannelCanvas(b.api, firstChan.id, {
+						templateId: 'channel-hub'
+					})
+				}
+				if (initialCanvasMode !== 'messages') {
+					useChatStore.getState().setCanvasMode(b.api, initialCanvasMode)
+				}
 				if (openThreadOnMount && firstChan) {
 					const msgs = useChatStore.getState().messagesByChannel[firstChan.id] ?? []
 					if (msgs[0]) {
@@ -70,7 +82,15 @@ function PreviewChatStory({
 			cancelled = true
 			active?.engine.dispose()
 		}
-	}, [empty, emptyPins, initialView, openPinsOnMount, openThreadOnMount])
+	}, [
+		empty,
+		emptyPins,
+		initialCanvasMode,
+		initialView,
+		openPinsOnMount,
+		openThreadOnMount,
+		seedCanvasOnMount
+	])
 
 	if (!boot) return null
 	return (
@@ -162,5 +182,26 @@ export const DraftsAndScheduledView: Story = {
 export const UserGroupsView: Story = {
 	args: {
 		initialView: 'groups'
+	}
+}
+
+export const CanvasEmpty: Story = {
+	args: {
+		initialCanvasMode: 'split',
+		seedCanvasOnMount: false
+	}
+}
+
+export const CanvasSplit: Story = {
+	args: {
+		initialCanvasMode: 'split',
+		seedCanvasOnMount: true
+	}
+}
+
+export const CanvasFull: Story = {
+	args: {
+		initialCanvasMode: 'canvas',
+		seedCanvasOnMount: true
 	}
 }

@@ -1,3 +1,4 @@
+import { EnsureChannelCanvasBody } from '@huriro/contracts'
 import { Type } from 'typebox'
 
 export {
@@ -14,6 +15,7 @@ export {
 	CreatePollBody,
 	CreateUserGroupBody,
 	CreateWorkspaceEmojiBody,
+	EnsureChannelCanvasBody,
 	ForwardMessageBody,
 	ListMessagesQuery,
 	MarkChannelReadBody,
@@ -67,3 +69,5 @@ export const CancelScheduledMessageBody = Type.Object({
 export const SetUserGroupMembersBody = Type.Object({
 	memberIds: Type.Array(Type.String({ format: 'uuid' }), { maxItems: 500 })
 })
+
+export const OptionalEnsureChannelCanvasBody = Type.Optional(EnsureChannelCanvasBody)

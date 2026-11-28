@@ -407,15 +407,27 @@ export async function removeChannelMemberRow(
 	workspaceId: string,
 	channelId: string,
 	principalId: string
-): Promise<boolean> {
-	const deleted = await tx<{ principalId: string }[]>`
+): Promise<{ readonly removed: boolean; readonly isGuest: boolean }> {
+	const deleted = await tx<{ principalId: string; principalType: string }[]>`
 		DELETE FROM chat_channel_members
 		WHERE workspace_id = ${workspaceId}
 			AND channel_id = ${channelId}
 			AND principal_id = ${principalId}
-		RETURNING principal_id AS "principalId"
+		RETURNING principal_id AS "principalId", principal_type AS "principalType"
 	`
-	return deleted.length > 0
+	const first = deleted[0]
+	if (!first) return { removed: false, isGuest: false }
+	if (first.principalType !== 'user') return { removed: true, isGuest: false }
+	const [roleRow] = await tx<{ key: string }[]>`
+		SELECT r.key
+		FROM memberships m
+		JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+		WHERE m.workspace_id = ${workspaceId}
+			AND m.user_id = ${principalId}
+			AND m.status = 'active'
+		LIMIT 1
+	`
+	return { removed: true, isGuest: roleRow?.key === 'guest' }
 }
 
 export async function filterActiveWorkspaceUserIds(

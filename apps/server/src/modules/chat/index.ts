@@ -22,6 +22,7 @@ import {
 	ensureChannelCanvas,
 	forwardMessage,
 	getActiveChannelHuddle,
+	getChannelCanvas,
 	getMyWorkspaceProfile,
 	getPollResults,
 	type HuddleConfig,
@@ -72,6 +73,7 @@ import {
 	ListMessagesQuery,
 	MarkChannelReadBody,
 	MessageIdParam,
+	OptionalEnsureChannelCanvasBody,
 	ReactionParam,
 	SendMessageBody,
 	SetUserGroupMembersBody,
@@ -155,7 +157,13 @@ export function chatModule(
 		.patch(
 			'/chat/channels/:id',
 			{ params: ChannelIdParam, body: UpdateChannelBody },
-			({ params, body, inWorkspace }) => inWorkspace((tx, actor) => updateChannel(tx, actor, params.id, body))
+			async ({ params, body, workspaceCtx, inWorkspace }) => {
+				const channel = await inWorkspace((tx, actor) => updateChannel(tx, actor, params.id, body))
+				if (pubsub && body.archived === true && channel.archivedAt !== null) {
+					await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'channel_archived')
+				}
+				return channel
+			}
 		)
 		.post(
 			'/chat/channels/:id/members',
@@ -173,7 +181,7 @@ export function chatModule(
 				const res = await inWorkspace((tx, actor) =>
 					removeChannelMember(tx, actor, params.id, params.principalId)
 				)
-				if (pubsub && res.channelKind === 'private') {
+				if (pubsub && (res.channelKind === 'private' || res.removedUserIsGuest)) {
 					await pubsub.publishRevoke(workspaceCtx.workspaceId, params.principalId, 'channel_removed')
 				}
 				return { removed: true, channelId: params.id, principalId: params.principalId }
@@ -470,14 +478,16 @@ export function chatModule(
 				return out.data
 			}
 		)
+		.get('/chat/channels/:id/canvas', { params: ChannelIdParam }, ({ params, inWorkspace }) =>
+			inWorkspace((tx, actor) => getChannelCanvas(tx, actor, params.id))
+		)
 		.post(
 			'/chat/channels/:id/canvas',
-			{ params: ChannelIdParam },
-			async ({ params, workspaceCtx, inWorkspace }) => {
-				const out = await inWorkspace((tx, actor) => ensureChannelCanvas(tx, actor, params.id))
-				if (pubsub && out.cursor !== undefined) {
-					await pubsub.publishCursor(workspaceCtx.workspaceId, out.cursor)
-				}
+			{ params: ChannelIdParam, body: OptionalEnsureChannelCanvasBody },
+			async ({ params, body, inWorkspace }) => {
+				const out = await inWorkspace((tx, actor) =>
+					ensureChannelCanvas(tx, actor, params.id, body ?? undefined)
+				)
 				return out.canvas
 			}
 		)

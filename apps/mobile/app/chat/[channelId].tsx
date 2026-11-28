@@ -1,11 +1,11 @@
 import type { ChatMessageDto, ChatPinnedMessageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, useSyncEngine } from '@huriro/sync-client'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Button, Card, Chip } from 'heroui-native'
-import { Bookmark, CornerUpRight, Pin, PinOff, X } from 'lucide-react-native'
+import { Bookmark, CornerUpRight, FileText, Pin, PinOff, X } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Alert, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { MobilePinsSheet } from '../../src/components/chat/mobile-pins-sheet'
 import { NativeChatComposer } from '../../src/components/chat/native-chat-composer'
@@ -24,6 +24,7 @@ export default function ChannelDetailScreen() {
 	const [pinsOpen, setPinsOpen] = useState(false)
 	const [highlightedId, setHighlightedId] = useState<string | null>(null)
 	const [replyToThreadId, setReplyToThreadId] = useState<string | null>(null)
+	const [openingCanvas, setOpeningCanvas] = useState(false)
 
 	useEffect(() => {
 		if (!runtime || runtime.isPreview || !channelId) return
@@ -125,6 +126,35 @@ export default function ChannelDetailScreen() {
 		}
 	}
 
+	async function handleOpenCanvas() {
+		if (openingCanvas) return
+		if (!runtime || runtime.isPreview) {
+			router.push(`/doc/${encodeURIComponent(`canvas-${channelId}`)}`)
+			return
+		}
+		setOpeningCanvas(true)
+		try {
+			const existing = await runtime.api.getChannelCanvas(channelId)
+			if (existing.exists && existing.canvas) {
+				router.push(`/doc/${encodeURIComponent(existing.canvas.slug)}`)
+				return
+			}
+			if (!existing.canCreate) {
+				Alert.alert(t('chat.header.canvas'), t('chat.canvas.empty-readonly'))
+				return
+			}
+			const created = await runtime.api.ensureChannelCanvas(channelId)
+			router.push(`/doc/${encodeURIComponent(created.slug)}`)
+		} catch (err) {
+			Alert.alert(
+				t('chat.canvas.error-load'),
+				err instanceof Error ? err.message : t('chat.canvas.error-load')
+			)
+		} finally {
+			setOpeningCanvas(false)
+		}
+	}
+
 	return (
 		<>
 			<Stack.Screen
@@ -132,15 +162,27 @@ export default function ChannelDetailScreen() {
 					headerShown: true,
 					title: `#${channelId}`,
 					headerRight: () => (
-						<Button
-							size="sm"
-							variant="secondary"
-							onPress={() => setPinsOpen(true)}
-							accessibilityLabel={t('chat.pins.title')}
-						>
-							<Pin size={14} color={colors.accent} />
-							<Button.Label>{String(pins.length)}</Button.Label>
-						</Button>
+						<View className="flex-row items-center gap-2">
+							<Button
+								size="sm"
+								variant="secondary"
+								isDisabled={openingCanvas}
+								onPress={() => void handleOpenCanvas()}
+								accessibilityLabel={t('chat.header.canvas')}
+							>
+								<FileText size={14} color={colors.accent} />
+								<Button.Label>{t('chat.header.canvas')}</Button.Label>
+							</Button>
+							<Button
+								size="sm"
+								variant="secondary"
+								onPress={() => setPinsOpen(true)}
+								accessibilityLabel={t('chat.pins.title')}
+							>
+								<Pin size={14} color={colors.accent} />
+								<Button.Label>{String(pins.length)}</Button.Label>
+							</Button>
+						</View>
 					)
 				}}
 			/>

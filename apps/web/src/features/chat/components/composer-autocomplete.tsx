@@ -27,6 +27,7 @@ export interface AutocompleteMemberEntry {
 }
 
 const SLASH_COMMANDS = [
+	{ cmd: 'canvas', descKey: 'chat.slash.canvas' },
 	{ cmd: 'poll', descKey: 'chat.poll.title' },
 	{ cmd: 'remind', descKey: 'chat.saved.add-reminder' },
 	{ cmd: 'topic', descKey: 'chat.create-channel.topic' },

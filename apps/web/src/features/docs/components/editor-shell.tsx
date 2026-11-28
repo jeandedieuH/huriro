@@ -51,6 +51,14 @@ export interface EditorShellProps {
 	readonly pages?: readonly DocPageDto[] | undefined
 	readonly openCommentCount?: number | undefined
 	readonly openSuggestionCount?: number | undefined
+	readonly hideTopBar?: boolean | undefined
+	readonly compact?: boolean | undefined
+	readonly hideBacklinks?: boolean | undefined
+	readonly activePanelOverride?: DocSidePanel | undefined
+	readonly onTogglePanelOverride?: ((panel: Exclude<DocSidePanel, null>) => void) | undefined
+	readonly onConnStatusChange?: ((status: string) => void) | undefined
+	readonly onWordCountChange?: ((count: number) => void) | undefined
+	readonly onLocalYDocUpdate?: ((ydoc: Y.Doc) => void) | undefined
 	readonly onSelectSlug?: ((slug: string) => void) | undefined
 	readonly onUpdateTitle: (title: string) => Promise<void>
 	readonly onToggleFavorite: (favorite: boolean) => Promise<void>
@@ -96,6 +104,14 @@ export function EditorShell({
 	pages = [],
 	openCommentCount = 0,
 	openSuggestionCount = 0,
+	hideTopBar = false,
+	compact = false,
+	hideBacklinks = false,
+	activePanelOverride,
+	onTogglePanelOverride,
+	onConnStatusChange,
+	onWordCountChange,
+	onLocalYDocUpdate,
 	onSelectSlug,
 	onUpdateTitle,
 	onToggleFavorite,
@@ -109,8 +125,9 @@ export function EditorShell({
 	onStartAnchoredComment,
 	onHeadingsChange
 }: EditorShellProps) {
-	const activePanel = useUiStore((s) => s.activeDocSidePanel)
+	const storeActivePanel = useUiStore((s) => s.activeDocSidePanel)
 	const setActivePanel = useUiStore((s) => s.setActiveDocSidePanel)
+	const activePanel = activePanelOverride !== undefined ? activePanelOverride : storeActivePanel
 	const setShareOpen = useUiStore((s) => s.setDocShareOpen)
 	const setPublishOpen = useUiStore((s) => s.setDocPublishOpen)
 
@@ -165,17 +182,28 @@ export function EditorShell({
 	})
 
 	useEffect(() => {
-		const handleUpdate = () => {
+		onConnStatusChange?.(connStatus)
+	}, [connStatus, onConnStatusChange])
+
+	useEffect(() => {
+		onWordCountChange?.(wordCount)
+	}, [onWordCountChange, wordCount])
+
+	useEffect(() => {
+		const handleUpdate = (_update: Uint8Array, origin: unknown) => {
 			setByteSize(Y.encodeStateAsUpdate(ydoc).byteLength)
 			const extracted = extractDocumentContent(ydoc)
 			setLiveHeadings(extracted.headings)
 			onHeadingsChange(extracted.headings)
+			if (origin !== 'huriro:seed' && origin !== 'huriro:load') {
+				onLocalYDocUpdate?.(ydoc)
+			}
 		}
 		ydoc.on('update', handleUpdate)
 		return () => {
 			ydoc.off('update', handleUpdate)
 		}
-	}, [onHeadingsChange, ydoc])
+	}, [onHeadingsChange, onLocalYDocUpdate, ydoc])
 
 	const effectiveEditable = detail.canWrite && !detail.page.isLocked
 	const authorId = currentUserId ?? detail.page.createdBy
@@ -276,6 +304,10 @@ export function EditorShell({
 	}, [editor, effectiveEditable])
 
 	function togglePanel(panel: Exclude<DocSidePanel, null>) {
+		if (onTogglePanelOverride) {
+			onTogglePanelOverride(panel)
+			return
+		}
 		setActivePanel(activePanel === panel ? null : panel)
 	}
 
@@ -310,33 +342,35 @@ export function EditorShell({
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
-			<EditorTopBar
-				page={detail.page}
-				pages={pages}
-				titleDraft={titleDraft}
-				effectiveEditable={effectiveEditable}
-				canShare={detail.canShare}
-				canWrite={detail.canWrite}
-				canPublish={detail.canPublish ?? detail.canShare}
-				isPreview={isPreview}
-				connStatus={connStatus}
-				suggestingMode={suggestingMode}
-				activePanel={activePanel}
-				openCommentCount={openCommentCount}
-				openSuggestionCount={openSuggestionCount}
-				wordCount={wordCount}
-				onSelectSlug={onSelectSlug}
-				onToggleSuggesting={() => setSuggestingMode((prev) => !prev)}
-				onToggleFavorite={() => void onToggleFavorite(!detail.page.isFavorite)}
-				onOpenShare={() => setShareOpen(true)}
-				onTogglePanel={togglePanel}
-				onUpdateMeta={onUpdatePageMeta ?? (async () => {})}
-				onSplitPage={handleSplitPage}
-				onExportMarkdown={onExportMarkdown}
-				onExportHtml={onExportHtml ?? (async () => {})}
-				onExportZip={onExportZip ?? (async () => {})}
-				onOpenPublish={() => setPublishOpen(true)}
-			/>
+			{!hideTopBar ? (
+				<EditorTopBar
+					page={detail.page}
+					pages={pages}
+					titleDraft={titleDraft}
+					effectiveEditable={effectiveEditable}
+					canShare={detail.canShare}
+					canWrite={detail.canWrite}
+					canPublish={detail.canPublish ?? detail.canShare}
+					isPreview={isPreview}
+					connStatus={connStatus}
+					suggestingMode={suggestingMode}
+					activePanel={activePanel}
+					openCommentCount={openCommentCount}
+					openSuggestionCount={openSuggestionCount}
+					wordCount={wordCount}
+					onSelectSlug={onSelectSlug}
+					onToggleSuggesting={() => setSuggestingMode((prev) => !prev)}
+					onToggleFavorite={() => void onToggleFavorite(!detail.page.isFavorite)}
+					onOpenShare={() => setShareOpen(true)}
+					onTogglePanel={togglePanel}
+					onUpdateMeta={onUpdatePageMeta ?? (async () => {})}
+					onSplitPage={handleSplitPage}
+					onExportMarkdown={onExportMarkdown}
+					onExportHtml={onExportHtml ?? (async () => {})}
+					onExportZip={onExportZip ?? (async () => {})}
+					onOpenPublish={() => setPublishOpen(true)}
+				/>
+			) : null}
 
 			{byteSize > DOCUMENT_SIZE_WARN_BYTES ? (
 				<div
@@ -349,30 +383,39 @@ export function EditorShell({
 			) : null}
 
 			<div className="relative min-h-0 flex-1 overflow-y-auto">
-				<PageHeaderControls
-					page={detail.page}
-					verification={detail.verification ?? null}
-					canWrite={detail.canWrite}
-					canShare={detail.canShare}
-					canVerify={detail.canVerify ?? detail.canWrite}
-					canPublish={detail.canPublish ?? detail.canShare}
-					titleDraft={titleDraft}
-					onTitleChange={setTitleDraft}
-					onTitleCommit={handleCommitTitle}
-					onTitleEnter={() => editor?.commands.focus('start')}
-					onAddComment={handleStartComment}
-					articleMaxWidth={articleMaxWidth}
-					showStandaloneUtilities={false}
-					onUpdateMeta={onUpdatePageMeta ?? (async () => {})}
-					onVerify={onVerifyPage ?? (async () => {})}
-					onClearVerification={onClearVerification ?? (async () => {})}
-					onExportMarkdown={onExportMarkdown}
-					onExportHtml={onExportHtml ?? (async () => {})}
-					onExportZip={onExportZip ?? (async () => {})}
-					onOpenPublish={() => setPublishOpen(true)}
-				/>
+				{!hideTopBar ? (
+					<PageHeaderControls
+						page={detail.page}
+						verification={detail.verification ?? null}
+						canWrite={detail.canWrite}
+						canShare={detail.canShare}
+						canVerify={detail.canVerify ?? detail.canWrite}
+						canPublish={detail.canPublish ?? detail.canShare}
+						titleDraft={titleDraft}
+						onTitleChange={setTitleDraft}
+						onTitleCommit={handleCommitTitle}
+						onTitleEnter={() => editor?.commands.focus('start')}
+						onAddComment={handleStartComment}
+						articleMaxWidth={articleMaxWidth}
+						showStandaloneUtilities={false}
+						onUpdateMeta={onUpdatePageMeta ?? (async () => {})}
+						onVerify={onVerifyPage ?? (async () => {})}
+						onClearVerification={onClearVerification ?? (async () => {})}
+						onExportMarkdown={onExportMarkdown}
+						onExportHtml={onExportHtml ?? (async () => {})}
+						onExportZip={onExportZip ?? (async () => {})}
+						onOpenPublish={() => setPublishOpen(true)}
+					/>
+				) : null}
 
-				<div ref={canvasRef} className={cn('relative mx-auto px-12 pt-2 pb-44 sm:px-16', articleMaxWidth)}>
+				<div
+					ref={canvasRef}
+					className={cn(
+						'relative mx-auto',
+						compact ? 'px-5 pt-3 pb-16 sm:px-8' : 'px-12 pt-2 pb-44 sm:px-16',
+						articleMaxWidth
+					)}
+				>
 					<BlockGutterMenu
 						editor={editor}
 						canWrite={effectiveEditable}
@@ -400,17 +443,19 @@ export function EditorShell({
 					</div>
 
 					{/* Bottom canvas hit target lets writers click below the last block to continue writing. */}
-					<div ref={bottomSpacerRef} className="min-h-24 cursor-text" />
+					<div ref={bottomSpacerRef} className={cn('cursor-text', compact ? 'min-h-12' : 'min-h-24')} />
 
-					<BacklinksSection
-						api={api}
-						pageId={detail.page.id}
-						pages={pages}
-						onSelectSlug={(slug) => onSelectSlug?.(slug)}
-					/>
+					{!hideBacklinks ? (
+						<BacklinksSection
+							api={api}
+							pageId={detail.page.id}
+							pages={pages}
+							onSelectSlug={(slug) => onSelectSlug?.(slug)}
+						/>
+					) : null}
 				</div>
 
-				<OutlineFloatingRail headings={liveHeadings} hidden={activePanel !== null} />
+				<OutlineFloatingRail headings={liveHeadings} hidden={compact || activePanel !== null} />
 			</div>
 
 			<FloatingToolbar

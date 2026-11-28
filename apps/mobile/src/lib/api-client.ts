@@ -1,6 +1,8 @@
 import type {
 	AvailabilityWindowDto,
 	BillingSummaryResponse,
+	ChatCanvasDto,
+	ChatChannelCanvasResponse,
 	ChatChannelDto,
 	ChatMessageDto,
 	ChatPinnedMessageDto,
@@ -9,7 +11,9 @@ import type {
 	CompleteDraftReviewBody,
 	CreateAvailabilityWindowBody,
 	CreateMailNoteBody,
+	DocExportMarkdownResponse,
 	DocPageDetailDto,
+	EnsureChannelCanvasBody,
 	MailConversationDto,
 	MailDraftDto,
 	MailIdentityDto,
@@ -406,6 +410,25 @@ export class HuriroMobileApiClient {
 
 	async getDocBySlug(slug: string): Promise<DocPageDetailDto> {
 		return this.request<DocPageDetailDto>(`/api/v1/docs/by-slug/${encodeURIComponent(slug)}`)
+	}
+
+	async exportDocMarkdown(pageId: string): Promise<DocExportMarkdownResponse> {
+		return this.request<DocExportMarkdownResponse>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/export?format=markdown`
+		)
+	}
+
+	async getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {
+		return this.request<ChatChannelCanvasResponse>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`
+		)
+	}
+
+	async ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
+		return this.request<ChatCanvasDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`, {
+			method: 'POST',
+			body: JSON.stringify(body ?? {})
+		})
 	}
 
 	async getNotificationPreferences(): Promise<NotificationPreferencesDto> {

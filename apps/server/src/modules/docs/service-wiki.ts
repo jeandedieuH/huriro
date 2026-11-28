@@ -114,14 +114,16 @@ export async function setDocVerification(
 	})
 
 	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { data: row, cursor }
 }
@@ -159,14 +161,16 @@ export async function clearDocVerification(
 	}
 
 	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 
 	return { cleared: deleted, cursor }
 }
@@ -211,15 +215,19 @@ export async function runDocVerificationExpiryCheckOnce(
 						actorId: null
 					}
 				})
-				const refreshed = await getDocPageById(tx, item.workspaceId, page.id, item.workspaceId)
-				const cursor = await appendChange(tx, item.workspaceId, {
-					entityType: 'doc_page',
-					entityId: page.id,
-					action: 'upsert',
-					scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-					payload: (refreshed ?? page) as unknown as Record<string, unknown>,
-					actorId: null
-				})
+				const refreshed = page.canvasChannelId
+					? null
+					: await getDocPageById(tx, item.workspaceId, page.id, item.workspaceId)
+				const cursor = page.canvasChannelId
+					? null
+					: await appendChange(tx, item.workspaceId, {
+							entityType: 'doc_page',
+							entityId: page.id,
+							action: 'upsert',
+							scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+							payload: (refreshed ?? page) as unknown as Record<string, unknown>,
+							actorId: null
+						})
 				return { kind: 'stale' as const, cursor }
 			}
 
@@ -560,13 +568,15 @@ export async function triggerDocButton(
 	}
 
 	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'doc_page',
-		entityId: page.id,
-		action: 'upsert',
-		scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-		payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
 	return { triggered: true, cursor }
 }

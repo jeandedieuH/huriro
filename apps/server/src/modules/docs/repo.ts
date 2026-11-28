@@ -70,6 +70,7 @@ export async function listVisibleDocPages(
 				dv.expires_at::text AS "verificationExpiresAt",
 				dp.visibility,
 				dp.is_template AS "isTemplate",
+				dp.canvas_channel_id AS "canvasChannelId",
 				EXISTS(
 					SELECT 1 FROM doc_favorites df
 					WHERE df.workspace_id = dp.workspace_id AND df.page_id = dp.id AND df.user_id = ${args.userId}
@@ -86,6 +87,7 @@ export async function listVisibleDocPages(
 			LEFT JOIN doc_verifications dv ON dv.workspace_id = dp.workspace_id AND dv.page_id = dp.id
 			WHERE dp.workspace_id = ${args.workspaceId}
 				AND dp.is_database_row = false
+				AND dp.canvas_channel_id IS NULL
 				${archiveFilter}
 				${templateFilter}
 				${parentFilter}
@@ -122,6 +124,7 @@ export async function listVisibleDocPages(
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
 			dp.is_template AS "isTemplate",
+			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
 				SELECT 1 FROM doc_favorites df
 				WHERE df.workspace_id = dp.workspace_id AND df.page_id = dp.id AND df.user_id = ${args.userId}
@@ -138,6 +141,8 @@ export async function listVisibleDocPages(
 		LEFT JOIN doc_verifications dv ON dv.workspace_id = dp.workspace_id AND dv.page_id = dp.id
 		LEFT JOIN teamspaces ts ON ts.workspace_id = dp.workspace_id AND ts.id = dp.teamspace_id
 		WHERE dp.workspace_id = ${args.workspaceId}
+			AND dp.is_database_row = false
+			AND dp.canvas_channel_id IS NULL
 			${archiveFilter}
 			${templateFilter}
 			${parentFilter}
@@ -189,6 +194,7 @@ export async function getDocPageById(
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
 			dp.is_template AS "isTemplate",
+			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
 				SELECT 1 FROM doc_favorites df
 				WHERE df.workspace_id = dp.workspace_id AND df.page_id = dp.id AND df.user_id = ${userId}
@@ -238,6 +244,7 @@ export async function getDocPageBySlug(
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
 			dp.is_template AS "isTemplate",
+			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
 				SELECT 1 FROM doc_favorites df
 				WHERE df.workspace_id = dp.workspace_id AND df.page_id = dp.id AND df.user_id = ${userId}
@@ -348,12 +355,13 @@ export async function insertDocPageRow(
 		readonly position: string
 		readonly createdBy: string
 		readonly byteSize: number
+		readonly canvasChannelId?: string | null | undefined
 	}
 ): Promise<DocPageDto> {
 	const [row] = await tx<Omit<DocPageDto, 'isFavorite' | 'byteSize'>[]>`
 		INSERT INTO doc_pages (
 			${args.id ? tx`id, ` : tx``}
-			workspace_id, parent_id, teamspace_id, path, depth, slug, title, icon,
+			workspace_id, parent_id, teamspace_id, canvas_channel_id, path, depth, slug, title, icon,
 			cover_file_id, cover_gradient, cover_position_y, font_style, full_width, small_text,
 			visibility, is_template, position, created_by
 		)
@@ -362,6 +370,7 @@ export async function insertDocPageRow(
 			${args.workspaceId},
 			${args.parentId},
 			${args.teamspaceId ?? null},
+			${args.canvasChannelId ?? null},
 			${args.path},
 			${args.depth},
 			${args.slug},
@@ -383,6 +392,7 @@ export async function insertDocPageRow(
 			workspace_id AS "workspaceId",
 			parent_id AS "parentId",
 			teamspace_id AS "teamspaceId",
+			canvas_channel_id AS "canvasChannelId",
 			path,
 			depth,
 			slug,
@@ -691,6 +701,10 @@ export async function archiveDocSubtreeRows(
 	return tx<Array<{ id: string; title: string; slug: string; visibility: DocVisibility }>>`
 		UPDATE doc_pages
 		SET archived_at = now(),
+			slug = CASE
+				WHEN canvas_channel_id IS NOT NULL THEN slug || '--archived-' || id::text
+				ELSE slug
+			END,
 			version = version + 1
 		WHERE workspace_id = ${workspaceId}
 			AND (path = ${rootPath} OR path LIKE ${`${rootPath}/%`})

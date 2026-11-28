@@ -3,6 +3,7 @@ import { t } from '@huriro/i18n'
 import {
 	Bookmark,
 	CheckSquare,
+	FilePlus2,
 	Forward,
 	Link2,
 	MailOpen,
@@ -45,6 +46,7 @@ export interface MessageActionBarProps {
 	readonly onStartEdit: () => void
 	readonly onDelete: (messageId: string) => Promise<void>
 	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onMarkUnreadFromHere?: ((channelSeq: number) => void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 }
@@ -69,6 +71,7 @@ export function MessageActionBar({
 	onStartEdit,
 	onDelete,
 	onCreateIssue,
+	onAddToCanvas,
 	onMarkUnreadFromHere,
 	onCopyLink
 }: MessageActionBarProps) {
@@ -76,7 +79,11 @@ export function MessageActionBar({
 	const [menuOpen, setMenuOpen] = useState(false)
 
 	const hasMoreActions = Boolean(
-		isMine || onCreateIssue || (onMarkUnreadFromHere && message.channelSeq !== null) || onCopyLink
+		isMine ||
+			onCreateIssue ||
+			onAddToCanvas ||
+			(onMarkUnreadFromHere && message.channelSeq !== null) ||
+			onCopyLink
 	)
 	const keepVisible = reactionOpen || menuOpen
 	const pinLabel = isPinned ? t('chat.message.unpin') : t('chat.message.pin')
@@ -295,6 +302,12 @@ export function MessageActionBar({
 							<DropdownMenuItem onSelect={() => void onCreateIssue(message)}>
 								<CheckSquare className="size-3.5" aria-hidden />
 								<span>{t('chat.message.create-issue')}</span>
+							</DropdownMenuItem>
+						) : null}
+						{onAddToCanvas ? (
+							<DropdownMenuItem onSelect={() => void onAddToCanvas(message)}>
+								<FilePlus2 className="size-3.5" aria-hidden />
+								<span>{t('chat.message.add-to-canvas')}</span>
 							</DropdownMenuItem>
 						) : null}
 						{onMarkUnreadFromHere && message.channelSeq !== null ? (

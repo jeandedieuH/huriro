@@ -7,6 +7,7 @@ import type { DocPageDto } from '@huriro/contracts'
 import { isAcceptableClientId, type Queryable } from '@huriro/db'
 import type { ActorContext as DomainActor } from '@huriro/domain'
 import { DOCUMENT_SIZE_MAX_BYTES, DOCUMENT_SIZE_WARN_BYTES } from '@huriro/editor'
+import { authorizeChannelCanvasAction } from '../../api/channel-access'
 import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
 import { resolveResourceAcl } from '../tenancy'
@@ -120,10 +121,10 @@ export async function authorizeWorkspaceDocAction(
 	await authorizeDocPage(tx, actor, action, { id: actor.workspaceId, visibility: 'workspace' }, null)
 }
 
-export async function requireDocPageAccess(
+export async function authorizeLoadedDocPage(
 	tx: Queryable,
 	actor: DomainActor,
-	pageId: string,
+	page: DocPageDto,
 	action: 'doc.read' | 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
 ): Promise<{
 	readonly page: DocPageDto
@@ -132,9 +133,20 @@ export async function requireDocPageAccess(
 	readonly canVerify: boolean
 	readonly canPublish: boolean
 }> {
-	const page = await getDocPageById(tx, actor.workspaceId, pageId, actor.userId)
-	if (!page || page.archivedAt !== null) {
+	if (page.archivedAt !== null) {
 		throw new HttpError(404, 'not_found', 'Document page not found')
+	}
+	if (page.canvasChannelId) {
+		const canvasAccess = await authorizeChannelCanvasAction(tx, actor, page.canvasChannelId, action, {
+			isLocked: page.isLocked ?? false
+		})
+		return {
+			page,
+			canWrite: canvasAccess.canWrite,
+			canShare: false,
+			canVerify: canvasAccess.canVerify,
+			canPublish: false
+		}
 	}
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -153,6 +165,25 @@ export async function requireDocPageAccess(
 		canVerify: canActorDocPage(actor, 'doc.verify', page, acl),
 		canPublish: canActorDocPage(actor, 'doc.publish', page, acl)
 	}
+}
+
+export async function requireDocPageAccess(
+	tx: Queryable,
+	actor: DomainActor,
+	pageId: string,
+	action: 'doc.read' | 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
+): Promise<{
+	readonly page: DocPageDto
+	readonly canWrite: boolean
+	readonly canShare: boolean
+	readonly canVerify: boolean
+	readonly canPublish: boolean
+}> {
+	const page = await getDocPageById(tx, actor.workspaceId, pageId, actor.userId)
+	if (!page || page.archivedAt !== null) {
+		throw new HttpError(404, 'not_found', 'Document page not found')
+	}
+	return authorizeLoadedDocPage(tx, actor, page, action)
 }
 
 export function assertPageUnlocked(page: DocPageDto): void {

@@ -1,19 +1,31 @@
 import type { ChatChannelDto, ChatMessageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useSyncEngine } from '@huriro/sync-client'
-import { Bell, BellOff, FileText, FolderInput, Hash, Headphones, Lock, Pin, Users } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+	Bell,
+	BellOff,
+	Columns2,
+	FileText,
+	FolderInput,
+	Hash,
+	Headphones,
+	Lock,
+	MessageSquare,
+	Pin,
+	Users
+} from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
-import { navigateToDoc } from '@/lib/navigation'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
+import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
-import { useChatStore } from '../store/chat-store'
+import { type ChatCanvasViewMode, useChatStore } from '../store/chat-store'
 import { ChannelBookmarksBar } from './channel-bookmarks-bar'
 import { ChannelMembersDialog } from './channel-members-dialog'
 import type { AutocompleteMemberEntry } from './composer-autocomplete'
@@ -30,6 +42,11 @@ import { ThreadPanel } from './thread-panel'
 import { TypingIndicator } from './typing-indicator'
 import { UserGroupsView } from './user-groups-view'
 
+// Lazy-load ChannelCanvasPanel so TipTap/Yjs/Hocuspocus remain outside the initial entry bundle (§21.4).
+const ChannelCanvasPanel = lazy(() =>
+	import('./canvas/channel-canvas-panel').then((m) => ({ default: m.ChannelCanvasPanel }))
+)
+
 function formatChannelLabel(channel: ChatChannelDto, currentUserId: string): string {
 	if (channel.kind === 'dm') {
 		const others = (channel.members ?? []).filter((m) => m.principalId !== currentUserId)
@@ -42,10 +59,12 @@ function formatChannelLabel(channel: ChatChannelDto, currentUserId: string): str
 
 export function ChatWorkspace({
 	requestedChannelId,
-	highlightedMessageId
+	highlightedMessageId,
+	requestedCanvasMode
 }: {
 	readonly requestedChannelId?: string | undefined
 	readonly highlightedMessageId?: string | undefined
+	readonly requestedCanvasMode?: ChatCanvasViewMode | undefined
 }) {
 	const { api, currentUserId } = useWorkspace()
 	const engine = useSyncEngine()
@@ -79,11 +98,13 @@ export function ChatWorkspace({
 	const quotingMessage = useChatStore((s) => s.quotingMessage)
 	const forwardingMessage = useChatStore((s) => s.forwardingMessage)
 	const pollDialogOpen = useChatStore((s) => s.pollDialogOpen)
+	const canvasMode = useChatStore((s) => s.canvasMode)
+	const canvasByChannel = useChatStore((s) => s.canvasByChannel)
 
 	const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
 	const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberSummary[]>([])
-	const [openingCanvas, setOpeningCanvas] = useState(false)
 	const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const appliedRequestedViewRef = useRef<ChatCanvasViewMode | undefined>(undefined)
 
 	useEffect(() => {
 		return () => {
@@ -140,6 +161,15 @@ export function ChatWorkspace({
 	const setQuotingMessage = useChatStore((s) => s.setQuotingMessage)
 	const setForwardingMessage = useChatStore((s) => s.setForwardingMessage)
 	const setPollDialogOpen = useChatStore((s) => s.setPollDialogOpen)
+	const setCanvasMode = useChatStore((s) => s.setCanvasMode)
+	const appendMessageToCanvas = useChatStore((s) => s.appendMessageToCanvas)
+
+	useEffect(() => {
+		if (requestedCanvasMode && requestedCanvasMode !== appliedRequestedViewRef.current) {
+			appliedRequestedViewRef.current = requestedCanvasMode
+			setCanvasMode(api, requestedCanvasMode)
+		}
+	}, [api, requestedCanvasMode, setCanvasMode])
 
 	useEffect(() => {
 		if (channels.length === 0) {
@@ -186,10 +216,23 @@ export function ChatWorkspace({
 				return
 			}
 			if (ev.key === 'Escape') {
+				const target = ev.target instanceof HTMLElement ? ev.target : null
+				if (
+					target &&
+					(target.closest('.ProseMirror') ||
+						target.isContentEditable ||
+						target.tagName === 'INPUT' ||
+						target.tagName === 'TEXTAREA' ||
+						target.tagName === 'SELECT')
+				) {
+					return
+				}
 				if (activeThreadParentId) {
 					closeThread()
 				} else if (pinsPanelOpen) {
 					setPinsPanelOpen(false)
+				} else if (canvasMode !== 'messages') {
+					setCanvasMode(api, 'messages')
 				}
 			}
 		}
@@ -199,10 +242,12 @@ export function ChatWorkspace({
 		activeChannelId,
 		activeThreadParentId,
 		api,
+		canvasMode,
 		channels,
 		closeThread,
 		pinsPanelOpen,
 		selectChannel,
+		setCanvasMode,
 		setPinsPanelOpen
 	])
 
@@ -223,6 +268,8 @@ export function ChatWorkspace({
 		}
 		return map
 	}, [channels, workspaceMembers])
+
+	const membersById = useMemo(() => new Map(workspaceMembers.map((m) => [m.userId, m])), [workspaceMembers])
 
 	const autocompleteMembers = useMemo<AutocompleteMemberEntry[]>(() => {
 		const byId = new Map<string, AutocompleteMemberEntry>()
@@ -301,6 +348,30 @@ export function ChatWorkspace({
 			pushToast({ title: t('chat.saved.title'), tone: 'success' })
 		},
 		[api, pushToast, saveItem]
+	)
+
+	const handleAddToCanvas = useCallback(
+		async (msg: ChatMessageDto) => {
+			if (!activeChannel) return
+			const author = msg.authorDisplayName ?? memberNamesById.get(msg.authorId) ?? msg.authorId.slice(0, 8)
+			const timestamp = new Date(msg.createdAt).toLocaleString()
+			const lines = (msg.bodyText || '').split(/\r?\n/)
+			const quoteMarkdown = [
+				`> **${author}** — ${timestamp}`,
+				...lines.map((line) => (line.length > 0 ? `> ${line}` : '>'))
+			].join('\n')
+			try {
+				await appendMessageToCanvas(api, activeChannel.id, quoteMarkdown)
+				pushToast({ title: t('chat.canvas.added-toast'), tone: 'success' })
+			} catch (err) {
+				pushToast({
+					title: t('chat.canvas.error-load'),
+					description: err instanceof Error ? err.message : undefined,
+					tone: 'danger'
+				})
+			}
+		},
+		[activeChannel, api, appendMessageToCanvas, memberNamesById, pushToast]
 	)
 
 	if (loading && channels.length === 0) {
@@ -484,6 +555,37 @@ export function ChatWorkspace({
 	async function handleChannelSend(bodyText: string, attachmentFileIds: string[]) {
 		if (!activeChannel) return
 		const trimmed = bodyText.trim()
+		if (trimmed === '/canvas') {
+			setCanvasMode(api, 'split')
+			return
+		}
+		if (trimmed === '/canvas full') {
+			setCanvasMode(api, 'canvas')
+			return
+		}
+		if (trimmed === '/canvas close') {
+			setCanvasMode(api, 'messages')
+			return
+		}
+		if (trimmed.startsWith('/canvas ')) {
+			const noteText = trimmed.slice('/canvas '.length).trim()
+			if (noteText) {
+				try {
+					await appendMessageToCanvas(api, activeChannel.id, noteText)
+					if (canvasMode === 'messages') {
+						setCanvasMode(api, 'split')
+					}
+					pushToast({ title: t('chat.canvas.added-toast'), tone: 'success' })
+				} catch (err) {
+					pushToast({
+						title: t('chat.canvas.error-load'),
+						description: err instanceof Error ? err.message : undefined,
+						tone: 'danger'
+					})
+				}
+			}
+			return
+		}
 		if (trimmed === '/poll') {
 			setPollDialogOpen(true)
 			return
@@ -527,334 +629,382 @@ export function ChatWorkspace({
 		if (quotingMessage) setQuotingMessage(null)
 	}
 
-	async function handleOpenCanvas() {
-		if (!activeChannel || openingCanvas) return
-		setOpeningCanvas(true)
-		try {
-			const canvas = await api.ensureChannelCanvas(activeChannel.id)
-			navigateToDoc(canvas.slug)
-		} finally {
-			setOpeningCanvas(false)
-		}
-	}
+	const hasActiveCanvas =
+		Boolean(activeChannel.canvasPageId) || canvasByChannel[activeChannel.id]?.status === 'ready'
 
 	return (
-		<div className="flex h-full min-h-0">
-			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
-					<div className="flex min-w-0 items-center gap-2">
-						{activeChannel.kind === 'private' ? (
-							<Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-						) : activeChannel.kind === 'dm' ? (
-							<Users className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-						) : (
-							<Hash className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-						)}
-						<h1 className="truncate text-sm font-semibold text-foreground">{label}</h1>
-						{activeChannel.topic ? (
-							<span className="hidden truncate text-xs text-muted-foreground sm:inline">
-								— {activeChannel.topic}
-							</span>
-						) : null}
-						{activeChannel.archivedAt ? <Badge tone="secondary">{t('chat.header.archived')}</Badge> : null}
-					</div>
+		<div className="flex h-full min-h-0 flex-col">
+			<header className="flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
+				<div className="flex min-w-0 items-center gap-2">
+					{activeChannel.kind === 'private' ? (
+						<Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+					) : activeChannel.kind === 'dm' ? (
+						<Users className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+					) : (
+						<Hash className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+					)}
+					<h1 className="truncate text-sm font-semibold text-foreground">{label}</h1>
+					{activeChannel.topic ? (
+						<span className="hidden truncate text-xs text-muted-foreground sm:inline">
+							— {activeChannel.topic}
+						</span>
+					) : null}
+					{activeChannel.archivedAt ? <Badge tone="secondary">{t('chat.header.archived')}</Badge> : null}
+				</div>
 
-					<div className="flex shrink-0 items-center gap-1.5">
+				<div className="flex shrink-0 items-center gap-1.5">
+					<fieldset
+						aria-label={t('chat.header.canvas')}
+						className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
+					>
+						{(
+							[
+								{ mode: 'messages', label: t('chat.canvas.view-messages'), Icon: MessageSquare },
+								{ mode: 'split', label: t('chat.canvas.view-split'), Icon: Columns2 },
+								{ mode: 'canvas', label: t('chat.canvas.view-canvas'), Icon: FileText }
+							] as const
+						).map(({ mode, label: modeLabel, Icon }) => {
+							const active = canvasMode === mode
+							return (
+								<button
+									key={mode}
+									type="button"
+									aria-pressed={active}
+									onClick={() => setCanvasMode(api, mode)}
+									className={cn(
+										'inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+										active
+											? 'bg-background text-foreground shadow-xs'
+											: 'text-muted-foreground hover:text-foreground'
+									)}
+								>
+									<Icon className="size-3.5" aria-hidden />
+									<span>{modeLabel}</span>
+									{mode !== 'messages' && hasActiveCanvas ? (
+										<span aria-hidden className="size-1.5 rounded-full bg-primary" />
+									) : null}
+								</button>
+							)
+						})}
+					</fieldset>
+
+					<div className="flex items-center gap-1">
 						<Button
 							size="sm"
-							tone="outline"
+							tone={huddleActive ? 'secondary' : 'outline'}
 							type="button"
-							loading={openingCanvas}
-							onClick={() => void handleOpenCanvas()}
+							onClick={async () => {
+								if (huddleActive && activeHuddle) {
+									const joined = await api.joinChatHuddle(activeHuddle.id)
+									pushToast({ title: t('chat.huddle.join'), description: joined.roomName, tone: 'success' })
+								} else {
+									const started = await startHuddle(api, activeChannel.id)
+									pushToast({
+										title: t('chat.huddle.started'),
+										description: started.roomName,
+										tone: 'success'
+									})
+								}
+							}}
 						>
-							<FileText className="size-3.5" aria-hidden />
-							<span>{t('chat.header.canvas')}</span>
+							<Headphones className="size-3.5" aria-hidden />
+							<span>{huddleActive ? t('chat.header.huddle-active') : t('chat.header.huddle')}</span>
 						</Button>
-
-						<div className="flex items-center gap-1">
+						{huddleActive && activeHuddle ? (
 							<Button
 								size="sm"
-								tone={huddleActive ? 'secondary' : 'outline'}
+								tone="ghost"
 								type="button"
-								onClick={async () => {
-									if (huddleActive && activeHuddle) {
-										const joined = await api.joinChatHuddle(activeHuddle.id)
-										pushToast({ title: t('chat.huddle.join'), description: joined.roomName, tone: 'success' })
-									} else {
-										const started = await startHuddle(api, activeChannel.id)
-										pushToast({
-											title: t('chat.huddle.started'),
-											description: started.roomName,
-											tone: 'success'
-										})
-									}
-								}}
+								onClick={() => void endHuddle(api, activeChannel.id, activeHuddle.id)}
 							>
-								<Headphones className="size-3.5" aria-hidden />
-								<span>{huddleActive ? t('chat.header.huddle-active') : t('chat.header.huddle')}</span>
+								{t('chat.header.huddle-end')}
 							</Button>
-							{huddleActive && activeHuddle ? (
-								<Button
-									size="sm"
-									tone="ghost"
-									type="button"
-									onClick={() => void endHuddle(api, activeChannel.id, activeHuddle.id)}
-								>
-									{t('chat.header.huddle-end')}
-								</Button>
-							) : null}
-						</div>
-
-						<Button
-							size="sm"
-							tone="ghost"
-							type="button"
-							aria-label={t('chat.pins.title')}
-							onClick={() => setPinsPanelOpen(!pinsPanelOpen)}
-						>
-							<Pin className="size-4 text-muted-foreground" aria-hidden />
-							{channelPins.length > 0 ? <Badge tone="secondary">{channelPins.length}</Badge> : null}
-						</Button>
-
-						<Button size="sm" tone="outline" type="button" onClick={() => setMembersDialogOpen(true)}>
-							<Users className="size-3.5" aria-hidden />
-							<span>{t('chat.header.members', { count: activeChannel.memberCount })}</span>
-						</Button>
-
-						{sidebarSections.length > 0 ? (
-							<Popover>
-								<PopoverTrigger asChild>
-									<Button size="icon" tone="ghost" type="button" aria-label={t('chat.header.add-to-section')}>
-										<FolderInput className="size-4 text-muted-foreground" aria-hidden />
-									</Button>
-								</PopoverTrigger>
-								<PopoverContent align="end" className="w-56 space-y-1.5">
-									<p className="text-xs font-semibold text-foreground">{t('chat.header.add-to-section')}</p>
-									{sidebarSections.map((sec) => {
-										const inSection = (sec.items ?? []).some((i) => i.channelId === activeChannel.id)
-										return (
-											<button
-												key={sec.id}
-												type="button"
-												onClick={() =>
-													inSection
-														? void removeChannelFromSection(api, sec.id, activeChannel.id)
-														: void addChannelToSection(api, sec.id, activeChannel.id)
-												}
-												className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs hover:bg-accent ${
-													inSection ? 'bg-primary/10 font-medium text-primary' : 'text-foreground'
-												}`}
-											>
-												<span className="truncate">{sec.name}</span>
-												{inSection ? <span>✓</span> : null}
-											</button>
-										)
-									})}
-								</PopoverContent>
-							</Popover>
 						) : null}
+					</div>
 
+					<Button
+						size="sm"
+						tone="ghost"
+						type="button"
+						aria-label={t('chat.pins.title')}
+						onClick={() => setPinsPanelOpen(!pinsPanelOpen)}
+					>
+						<Pin className="size-4 text-muted-foreground" aria-hidden />
+						{channelPins.length > 0 ? <Badge tone="secondary">{channelPins.length}</Badge> : null}
+					</Button>
+
+					<Button size="sm" tone="outline" type="button" onClick={() => setMembersDialogOpen(true)}>
+						<Users className="size-3.5" aria-hidden />
+						<span>{t('chat.header.members', { count: activeChannel.memberCount })}</span>
+					</Button>
+
+					{sidebarSections.length > 0 ? (
 						<Popover>
 							<PopoverTrigger asChild>
-								<Button
-									size="icon"
-									tone="ghost"
-									type="button"
-									aria-label={activeChannel.muted ? t('chat.header.unmute') : t('chat.header.notifications')}
-								>
-									{activeChannel.muted ? (
-										<BellOff className="size-4 text-muted-foreground" aria-hidden />
-									) : (
-										<Bell className="size-4 text-muted-foreground" aria-hidden />
-									)}
+								<Button size="icon" tone="ghost" type="button" aria-label={t('chat.header.add-to-section')}>
+									<FolderInput className="size-4 text-muted-foreground" aria-hidden />
 								</Button>
 							</PopoverTrigger>
 							<PopoverContent align="end" className="w-56 space-y-1.5">
-								<p className="text-xs font-semibold text-foreground">{t('chat.header.notifications')}</p>
-								{(
-									[
-										['default', t('chat.header.notify.default')],
-										['all', t('chat.header.notify.all')],
-										['mentions', t('chat.header.notify.mentions')],
-										['none', t('chat.header.notify.none')]
-									] as const
-								).map(([level, textLabel]) => (
-									<button
-										key={level}
-										type="button"
-										onClick={() =>
-											void toggleMute(api, activeChannel.id, level === 'none', { notifyLevel: level })
-										}
-										className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs hover:bg-accent ${
-											!activeChannel.muted && currentNotifyLevel === level
-												? 'bg-primary/10 font-medium text-primary'
-												: 'text-foreground'
-										}`}
-									>
-										<span>{textLabel}</span>
-										{!activeChannel.muted && currentNotifyLevel === level ? <span>✓</span> : null}
-									</button>
-								))}
-								<div className="border-t border-border pt-1.5">
-									<Button
-										size="sm"
-										tone="outline"
-										type="button"
-										className="w-full"
-										onClick={() =>
-											void toggleMute(api, activeChannel.id, !activeChannel.muted, {
-												notifyLevel: activeChannel.muted ? 'default' : 'none'
-											})
-										}
-									>
-										{activeChannel.muted ? t('chat.header.unmute') : t('chat.header.mute-forever')}
-									</Button>
-								</div>
+								<p className="text-xs font-semibold text-foreground">{t('chat.header.add-to-section')}</p>
+								{sidebarSections.map((sec) => {
+									const inSection = (sec.items ?? []).some((i) => i.channelId === activeChannel.id)
+									return (
+										<button
+											key={sec.id}
+											type="button"
+											onClick={() =>
+												inSection
+													? void removeChannelFromSection(api, sec.id, activeChannel.id)
+													: void addChannelToSection(api, sec.id, activeChannel.id)
+											}
+											className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs hover:bg-accent ${
+												inSection ? 'bg-primary/10 font-medium text-primary' : 'text-foreground'
+											}`}
+										>
+											<span className="truncate">{sec.name}</span>
+											{inSection ? <span>✓</span> : null}
+										</button>
+									)
+								})}
 							</PopoverContent>
 						</Popover>
-					</div>
-				</header>
+					) : null}
 
-				<ChannelBookmarksBar
-					bookmarks={channelBookmarks}
-					onAddBookmark={async (body) => {
-						await addBookmark(api, activeChannel.id, body)
-					}}
-					onRemoveBookmark={(id) => removeBookmark(api, activeChannel.id, id)}
-				/>
+					<Popover>
+						<PopoverTrigger asChild>
+							<Button
+								size="icon"
+								tone="ghost"
+								type="button"
+								aria-label={activeChannel.muted ? t('chat.header.unmute') : t('chat.header.notifications')}
+							>
+								{activeChannel.muted ? (
+									<BellOff className="size-4 text-muted-foreground" aria-hidden />
+								) : (
+									<Bell className="size-4 text-muted-foreground" aria-hidden />
+								)}
+							</Button>
+						</PopoverTrigger>
+						<PopoverContent align="end" className="w-56 space-y-1.5">
+							<p className="text-xs font-semibold text-foreground">{t('chat.header.notifications')}</p>
+							{(
+								[
+									['default', t('chat.header.notify.default')],
+									['all', t('chat.header.notify.all')],
+									['mentions', t('chat.header.notify.mentions')],
+									['none', t('chat.header.notify.none')]
+								] as const
+							).map(([level, textLabel]) => (
+								<button
+									key={level}
+									type="button"
+									onClick={() =>
+										void toggleMute(api, activeChannel.id, level === 'none', { notifyLevel: level })
+									}
+									className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs hover:bg-accent ${
+										!activeChannel.muted && currentNotifyLevel === level
+											? 'bg-primary/10 font-medium text-primary'
+											: 'text-foreground'
+									}`}
+								>
+									<span>{textLabel}</span>
+									{!activeChannel.muted && currentNotifyLevel === level ? <span>✓</span> : null}
+								</button>
+							))}
+							<div className="border-t border-border pt-1.5">
+								<Button
+									size="sm"
+									tone="outline"
+									type="button"
+									className="w-full"
+									onClick={() =>
+										void toggleMute(api, activeChannel.id, !activeChannel.muted, {
+											notifyLevel: activeChannel.muted ? 'default' : 'none'
+										})
+									}
+								>
+									{activeChannel.muted ? t('chat.header.unmute') : t('chat.header.mute-forever')}
+								</Button>
+							</div>
+						</PopoverContent>
+					</Popover>
+				</div>
+			</header>
 
-				{loadingMessages ? (
-					<div className="flex-1 space-y-3 p-4">
-						<Skeleton className="h-12 w-3/4" />
-						<Skeleton className="h-12 w-2/3" />
+			<div className="flex min-h-0 flex-1 overflow-hidden">
+				<div
+					className={cn(
+						'flex min-h-0 min-w-0 flex-col',
+						canvasMode === 'canvas'
+							? 'hidden'
+							: canvasMode === 'split'
+								? 'flex-1 border-e border-border'
+								: 'flex-1'
+					)}
+				>
+					<ChannelBookmarksBar
+						bookmarks={channelBookmarks}
+						onAddBookmark={async (body) => {
+							await addBookmark(api, activeChannel.id, body)
+						}}
+						onRemoveBookmark={(id) => removeBookmark(api, activeChannel.id, id)}
+					/>
+
+					{loadingMessages ? (
+						<div className="flex-1 space-y-3 p-4">
+							<Skeleton className="h-12 w-3/4" />
+							<Skeleton className="h-12 w-2/3" />
+						</div>
+					) : (
+						<MessageList
+							messages={messages}
+							currentUserId={currentUserId}
+							highlightedMessageId={jumpedMessageId ?? highlightedMessageId}
+							pinnedMessageIds={pinnedMessageIds}
+							savedMessageIds={savedMessageIds}
+							memberNamesById={memberNamesById}
+							workspaceEmojis={workspaceEmojis}
+							pollsById={pollsById}
+							activeHuddleId={activeHuddle?.id ?? null}
+							onReply={(parentId) => void openThread(api, parentId)}
+							onEdit={async (messageId, bodyText, version) => {
+								await editMessage(api, messageId, { bodyText, version })
+							}}
+							onDelete={(messageId) => deleteMessage(api, messageId)}
+							onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
+							onPin={(messageId) => pinMessage(api, activeChannel.id, messageId)}
+							onUnpin={(messageId) => unpinMessage(api, activeChannel.id, messageId)}
+							onQuote={(msg) => setQuotingMessage(msg)}
+							onSave={handleSaveMessage}
+							onForward={(msg) => setForwardingMessage(msg)}
+							onCreateIssue={handleCreateIssueFromMessage}
+							onAddToCanvas={handleAddToCanvas}
+							onMarkUnreadFromHere={(seq) => markUnreadFromMessage(activeChannel.id, seq)}
+							onCopyLink={handleCopyPermalink}
+							onJumpToMessage={handleJumpToMessage}
+							onVotePoll={(pollId, optionIds) => votePoll(api, activeChannel.id, pollId, optionIds)}
+							onClosePoll={(pollId) => closePoll(api, activeChannel.id, pollId)}
+							onJoinHuddle={async (huddleId) => {
+								const joined = await api.joinChatHuddle(huddleId)
+								pushToast({ title: t('chat.huddle.join'), description: joined.roomName, tone: 'success' })
+							}}
+							onEndHuddle={(huddleId) => endHuddle(api, activeChannel.id, huddleId)}
+							onClickChannel={(channelName) => {
+								const target = channels.find((c) => c.name === channelName)
+								if (target) void selectChannel(api, target.id)
+							}}
+						/>
+					)}
+
+					<div className="border-t border-border/50 bg-background px-4 pt-1.5 pb-3.5">
+						<TypingIndicator
+							channelId={activeChannel.id}
+							currentUserId={currentUserId}
+							memberNamesById={memberNamesById}
+						/>
+						<MessageComposer
+							channelKey={activeChannel.id}
+							initialDraftText={channelDraftText}
+							quotingMessage={quotingMessage}
+							onCancelQuote={() => setQuotingMessage(null)}
+							channels={channels}
+							members={autocompleteMembers}
+							userGroups={userGroups}
+							workspaceEmojis={workspaceEmojis}
+							placeholder={t('chat.composer.placeholder', {
+								target: activeChannel.kind === 'dm' ? label : `#${label}`
+							})}
+							disabled={Boolean(activeChannel.archivedAt)}
+							onDraftChange={(txt) => saveDraft(api, activeChannel.id, { bodyText: txt })}
+							onOpenPollDialog={() => setPollDialogOpen(true)}
+							onSchedule={async (scheduledFor, bodyText, attachmentFileIds) => {
+								await scheduleMessage(api, activeChannel.id, {
+									scheduledFor,
+									bodyText,
+									...(attachmentFileIds.length > 0 ? { attachmentFileIds } : {})
+								})
+								pushToast({ title: t('chat.schedule.title'), tone: 'success' })
+							}}
+							onUploadFile={(file) => api.uploadFile(file)}
+							onTyping={() => engine.sendTyping(activeChannel.id)}
+							onSend={handleChannelSend}
+						/>
 					</div>
-				) : (
-					<MessageList
-						messages={messages}
+				</div>
+
+				{canvasMode !== 'messages' ? (
+					<div
+						className={cn(
+							'flex min-h-0 min-w-0 flex-col',
+							canvasMode === 'split' ? 'w-full shrink-0 md:w-[52%] lg:w-1/2' : 'flex-1'
+						)}
+					>
+						<Suspense fallback={<Skeleton className="m-6 h-48 w-full" />}>
+							<ChannelCanvasPanel
+								channel={activeChannel}
+								channelLabel={label}
+								layout={canvasMode === 'canvas' ? 'full' : 'split'}
+								membersById={membersById}
+								onSetLayout={(mode) => setCanvasMode(api, mode)}
+							/>
+						</Suspense>
+					</div>
+				) : null}
+
+				{pinsPanelOpen ? (
+					<PinsPanel
+						pins={channelPins}
+						displayNameFor={(userId) => memberNamesById.get(userId) ?? userId}
+						onJumpToMessage={handleJumpToMessage}
+						onUnpin={async (messageId) => {
+							await unpinMessage(api, activeChannel.id, messageId)
+						}}
+						onClose={() => setPinsPanelOpen(false)}
+					/>
+				) : null}
+
+				{activeThread ? (
+					<ThreadPanel
+						parent={activeThread.parent}
+						replies={activeThread.replies}
 						currentUserId={currentUserId}
-						highlightedMessageId={jumpedMessageId ?? highlightedMessageId}
-						pinnedMessageIds={pinnedMessageIds}
 						savedMessageIds={savedMessageIds}
 						memberNamesById={memberNamesById}
 						workspaceEmojis={workspaceEmojis}
-						pollsById={pollsById}
-						activeHuddleId={activeHuddle?.id ?? null}
-						onReply={(parentId) => void openThread(api, parentId)}
+						channels={channels}
+						members={autocompleteMembers}
+						userGroups={userGroups}
+						initialDraftText={threadDraftText}
+						onDraftChange={(txt) =>
+							saveDraft(api, activeChannel.id, {
+								bodyText: txt,
+								threadParentId: activeThread.parent.id
+							})
+						}
+						onClose={closeThread}
+						onUploadFile={(file) => api.uploadFile(file)}
+						onSendReply={async (bodyText, attachmentFileIds, broadcastToChannel) => {
+							await sendMessage(api, activeChannel.id, {
+								bodyText,
+								threadParentId: activeThread.parent.id,
+								...(broadcastToChannel ? { broadcastToChannel: true } : {}),
+								...(attachmentFileIds.length > 0 ? { attachmentFileIds } : {})
+							})
+						}}
 						onEdit={async (messageId, bodyText, version) => {
 							await editMessage(api, messageId, { bodyText, version })
 						}}
 						onDelete={(messageId) => deleteMessage(api, messageId)}
 						onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
-						onPin={(messageId) => pinMessage(api, activeChannel.id, messageId)}
-						onUnpin={(messageId) => unpinMessage(api, activeChannel.id, messageId)}
-						onQuote={(msg) => setQuotingMessage(msg)}
 						onSave={handleSaveMessage}
 						onForward={(msg) => setForwardingMessage(msg)}
 						onCreateIssue={handleCreateIssueFromMessage}
-						onMarkUnreadFromHere={(seq) => markUnreadFromMessage(activeChannel.id, seq)}
+						onAddToCanvas={handleAddToCanvas}
 						onCopyLink={handleCopyPermalink}
-						onJumpToMessage={handleJumpToMessage}
-						onVotePoll={(pollId, optionIds) => votePoll(api, activeChannel.id, pollId, optionIds)}
-						onClosePoll={(pollId) => closePoll(api, activeChannel.id, pollId)}
-						onJoinHuddle={async (huddleId) => {
-							const joined = await api.joinChatHuddle(huddleId)
-							pushToast({ title: t('chat.huddle.join'), description: joined.roomName, tone: 'success' })
-						}}
-						onEndHuddle={(huddleId) => endHuddle(api, activeChannel.id, huddleId)}
-						onClickChannel={(channelName) => {
-							const target = channels.find((c) => c.name === channelName)
-							if (target) void selectChannel(api, target.id)
-						}}
 					/>
-				)}
-
-				<div className="border-t border-border/50 bg-background px-4 pt-1.5 pb-3.5">
-					<TypingIndicator
-						channelId={activeChannel.id}
-						currentUserId={currentUserId}
-						memberNamesById={memberNamesById}
-					/>
-					<MessageComposer
-						channelKey={activeChannel.id}
-						initialDraftText={channelDraftText}
-						quotingMessage={quotingMessage}
-						onCancelQuote={() => setQuotingMessage(null)}
-						channels={channels}
-						members={autocompleteMembers}
-						userGroups={userGroups}
-						workspaceEmojis={workspaceEmojis}
-						placeholder={t('chat.composer.placeholder', {
-							target: activeChannel.kind === 'dm' ? label : `#${label}`
-						})}
-						disabled={Boolean(activeChannel.archivedAt)}
-						onDraftChange={(txt) => saveDraft(api, activeChannel.id, { bodyText: txt })}
-						onOpenPollDialog={() => setPollDialogOpen(true)}
-						onSchedule={async (scheduledFor, bodyText, attachmentFileIds) => {
-							await scheduleMessage(api, activeChannel.id, {
-								scheduledFor,
-								bodyText,
-								...(attachmentFileIds.length > 0 ? { attachmentFileIds } : {})
-							})
-							pushToast({ title: t('chat.schedule.title'), tone: 'success' })
-						}}
-						onUploadFile={(file) => api.uploadFile(file)}
-						onTyping={() => engine.sendTyping(activeChannel.id)}
-						onSend={handleChannelSend}
-					/>
-				</div>
+				) : null}
 			</div>
-
-			{pinsPanelOpen ? (
-				<PinsPanel
-					pins={channelPins}
-					displayNameFor={(userId) => memberNamesById.get(userId) ?? userId}
-					onJumpToMessage={handleJumpToMessage}
-					onUnpin={async (messageId) => {
-						await unpinMessage(api, activeChannel.id, messageId)
-					}}
-					onClose={() => setPinsPanelOpen(false)}
-				/>
-			) : null}
-
-			{activeThread ? (
-				<ThreadPanel
-					parent={activeThread.parent}
-					replies={activeThread.replies}
-					currentUserId={currentUserId}
-					savedMessageIds={savedMessageIds}
-					memberNamesById={memberNamesById}
-					workspaceEmojis={workspaceEmojis}
-					channels={channels}
-					members={autocompleteMembers}
-					userGroups={userGroups}
-					initialDraftText={threadDraftText}
-					onDraftChange={(txt) =>
-						saveDraft(api, activeChannel.id, {
-							bodyText: txt,
-							threadParentId: activeThread.parent.id
-						})
-					}
-					onClose={closeThread}
-					onUploadFile={(file) => api.uploadFile(file)}
-					onSendReply={async (bodyText, attachmentFileIds, broadcastToChannel) => {
-						await sendMessage(api, activeChannel.id, {
-							bodyText,
-							threadParentId: activeThread.parent.id,
-							...(broadcastToChannel ? { broadcastToChannel: true } : {}),
-							...(attachmentFileIds.length > 0 ? { attachmentFileIds } : {})
-						})
-					}}
-					onEdit={async (messageId, bodyText, version) => {
-						await editMessage(api, messageId, { bodyText, version })
-					}}
-					onDelete={(messageId) => deleteMessage(api, messageId)}
-					onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
-					onSave={handleSaveMessage}
-					onForward={(msg) => setForwardingMessage(msg)}
-					onCreateIssue={handleCreateIssueFromMessage}
-					onCopyLink={handleCopyPermalink}
-				/>
-			) : null}
 
 			<PollDialog
 				open={pollDialogOpen}

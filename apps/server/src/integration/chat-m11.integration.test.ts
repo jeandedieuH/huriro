@@ -3,6 +3,7 @@
  * user groups, ACL-safe forwarding, optional huddles. Real PostgreSQL/RLS.
  */
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { randomUUID } from 'node:crypto'
 import type { TestDb } from '@huriro/test-utils'
 import { runChatSavedRemindersOnce, runChatScheduledMessagesOnce } from '../modules/chat'
 import { apiRequest, createIntegrationServer, getTestDb, seedM1Fixture } from './test-harness'
@@ -509,5 +510,344 @@ describe('M11 chat Slack parity (PostgreSQL 18)', () => {
 		if (get.status === 200) {
 			expect(get.json['statusText']).toBe('On vacation')
 		}
+	})
+
+	test('8. channel canvas redesign: templates, concurrency, ACLs, DM isolation, archive, search & docs isolation', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app } = createIntegrationServer(db)
+		const ws = fixture.workspaceId
+		const owner = fixture.ownerId
+		const admin = fixture.adminId
+		const a = fixture.memberAId
+		const b = fixture.memberBId
+
+		const pubA = await makeChannel(app, ws, a, 'canvas-alpha')
+		const pubB = await makeChannel(app, ws, a, 'canvas-beta')
+
+		// 1. GET before creation reflects empty state & create capability
+		const emptyGet = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${pubA}/canvas`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(emptyGet.status).toBe(200)
+		expect(emptyGet.json['exists']).toBe(false)
+		expect(emptyGet.json['canCreate']).toBe(true)
+		expect(emptyGet.json['canvas']).toBeNull()
+
+		// 2. Concurrent POST creation on the same channel returns the single canvas without errors
+		const [c1, c2] = await Promise.all([
+			apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${pubA}/canvas`,
+				workspaceId: ws,
+				userId: a,
+				body: { templateId: 'meeting-notes' }
+			}),
+			apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${pubA}/canvas`,
+				workspaceId: ws,
+				userId: b,
+				body: { templateId: 'runbook' }
+			})
+		])
+		expect(c1.status).toBe(200)
+		expect(c2.status).toBe(200)
+		expect(c1.json['pageId']).toBe(c2.json['pageId'])
+		expect(String(c1.json['slug'])).toBe(`canvas-${pubA}`)
+
+		// Second public channel gets a distinct slug without UUIDv7 prefix collision
+		const cBeta = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${pubB}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { templateId: 'runbook' }
+		})
+		expect(cBeta.status).toBe(200)
+		expect(cBeta.json['pageId']).not.toBe(c1.json['pageId'])
+		expect(String(cBeta.json['slug'])).toBe(`canvas-${pubB}`)
+
+		// Unknown template returns 422
+		const pubEmpty = await makeChannel(app, ws, a, 'canvas-bad-tpl')
+		const badTpl = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${pubEmpty}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { templateId: 'nonexistent-template' }
+		})
+		expect(badTpl.status).toBe(422)
+
+		// Channel canvases are hidden from GET /api/v1/docs list
+		const docsList = await apiRequest(app, {
+			path: '/api/v1/docs',
+			workspaceId: ws,
+			userId: a
+		})
+		expect(docsList.status).toBe(200)
+		const docRows = (docsList.json['data'] ?? []) as Record<string, unknown>[]
+		expect(docRows.some((d) => d['id'] === c1.json['pageId'])).toBe(false)
+		expect(docRows.some((d) => d['id'] === cBeta.json['pageId'])).toBe(false)
+
+		// 3. Cannot move, change visibility, or publish a channel canvas
+		const pageIdAlpha = String(c1.json['pageId'])
+		const moveRes = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${pageIdAlpha}/move`,
+			workspaceId: ws,
+			userId: a,
+			body: { parentId: null, version: 1 }
+		})
+		expect(moveRes.status).toBe(422)
+
+		const visRes = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/docs/${pageIdAlpha}`,
+			workspaceId: ws,
+			userId: a,
+			body: { visibility: 'private', version: 1 }
+		})
+		expect(visRes.status).toBe(422)
+
+		const publishRes = await apiRequest(app, {
+			method: 'PUT',
+			path: `/api/v1/docs/${pageIdAlpha}/public-share`,
+			workspaceId: ws,
+			userId: owner,
+			body: { allowSearchIndexing: false }
+		})
+		expect(publishRes.status).toBe(403)
+
+		// Canvases stay root-only collaborative surfaces: no child pages, moves underneath them, or splits into Docs.
+		const ordinaryDoc = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: ws,
+			userId: a,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { title: 'Ordinary Doc', visibility: 'workspace' }
+		})
+		expect(ordinaryDoc.status).toBe(201)
+		const ordinaryDocId = String(ordinaryDoc.json['id'])
+		const childUnderCanvas = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: ws,
+			userId: a,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { parentId: pageIdAlpha, title: 'Illegal child' }
+		})
+		expect(childUnderCanvas.status).toBe(422)
+		const moveUnderCanvas = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${ordinaryDocId}/move`,
+			workspaceId: ws,
+			userId: a,
+			body: { parentId: pageIdAlpha, version: 1 }
+		})
+		expect(moveUnderCanvas.status).toBe(422)
+		const splitCanvas = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${pageIdAlpha}/split`,
+			workspaceId: ws,
+			userId: a,
+			body: { title: 'Illegal split', markdown: '# Illegal split' }
+		})
+		expect(splitCanvas.status).toBe(422)
+
+		// 4. Private channel dynamic ACL inheritance
+		const privRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/chat/channels',
+			workspaceId: ws,
+			userId: a,
+			body: { kind: 'private', name: 'canvas-priv', memberIds: [a] }
+		})
+		expect(privRes.status).toBe(201)
+		const privId = String(privRes.json['id'])
+
+		const privCanvas = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${privId}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { templateId: 'channel-hub' }
+		})
+		expect(privCanvas.status).toBe(200)
+		const privPageId = String(privCanvas.json['pageId'])
+		const privSlug = String(privCanvas.json['slug'])
+
+		for (const path of [
+			`/api/v1/chat/channels/${privId}/canvas`,
+			`/api/v1/docs/${privPageId}`,
+			`/api/v1/docs/by-slug/${privSlug}`
+		]) {
+			const denied = await apiRequest(app, { path, workspaceId: ws, userId: b })
+			expect(denied.status).toBe(403)
+		}
+		const deniedTicket = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${privPageId}/collab-ticket`,
+			workspaceId: ws,
+			userId: b
+		})
+		expect(deniedTicket.status).toBe(403)
+
+		const addMember = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${privId}/members`,
+			workspaceId: ws,
+			userId: a,
+			body: { principalId: b }
+		})
+		expect(addMember.status).toBe(201)
+		const allowedAfterJoin = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${privId}/canvas`,
+			workspaceId: ws,
+			userId: b
+		})
+		expect(allowedAfterJoin.status).toBe(200)
+
+		const rmMember = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/chat/channels/${privId}/members/${b}`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(rmMember.status).toBe(200)
+		const deniedAfterLeave = await apiRequest(app, {
+			path: `/api/v1/docs/${privPageId}`,
+			workspaceId: ws,
+			userId: b
+		})
+		expect(deniedAfterLeave.status).toBe(403)
+
+		// 5. DM canvas participant isolation (NO workspace owner/admin bypass)
+		const dmRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/chat/dms',
+			workspaceId: ws,
+			userId: a,
+			body: { memberIds: [b] }
+		})
+		expect([200, 201]).toContain(dmRes.status)
+		const dmId = String(dmRes.json['id'])
+		const secretMarker = 'dm_secret_canvas_token_991'
+		const dmCanvas = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${dmId}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { title: secretMarker, markdown: `# ${secretMarker}` }
+		})
+		expect(dmCanvas.status).toBe(200)
+		const dmPageId = String(dmCanvas.json['pageId'])
+		const dmSlug = String(dmCanvas.json['slug'])
+
+		for (const actorId of [owner, admin]) {
+			for (const path of [
+				`/api/v1/chat/channels/${dmId}/canvas`,
+				`/api/v1/docs/${dmPageId}`,
+				`/api/v1/docs/by-slug/${dmSlug}`
+			]) {
+				const dmDenied = await apiRequest(app, { path, workspaceId: ws, userId: actorId })
+				expect(dmDenied.status).toBe(403)
+			}
+			const dmTicketDenied = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/docs/${dmPageId}/collab-ticket`,
+				workspaceId: ws,
+				userId: actorId
+			})
+			expect(dmTicketDenied.status).toBe(403)
+			const searchDenied = await apiRequest(app, {
+				path: `/api/v1/search?q=${encodeURIComponent(secretMarker)}`,
+				workspaceId: ws,
+				userId: actorId
+			})
+			expect(searchDenied.status).toBe(200)
+			const searchHits = (searchDenied.json['hits'] ?? []) as Record<string, unknown>[]
+			expect(searchHits.some((h) => h['entityId'] === dmPageId)).toBe(false)
+		}
+
+		// 6. Archive makes existing canvas read-only (409 on writes) and prevents new creation
+		const archEmpty = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/chat/channels/${pubEmpty}`,
+			workspaceId: ws,
+			userId: a,
+			body: { archived: true, version: 1 }
+		})
+		expect(archEmpty.status).toBe(200)
+		const emptyArchGet = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${pubEmpty}/canvas`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(emptyArchGet.status).toBe(200)
+		expect(emptyArchGet.json['canCreate']).toBe(false)
+		const createOnArch = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${pubEmpty}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { templateId: 'blank' }
+		})
+		expect(createOnArch.status).toBe(409)
+
+		const archAlpha = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/chat/channels/${pubA}`,
+			workspaceId: ws,
+			userId: a,
+			body: { archived: true, version: 1 }
+		})
+		expect(archAlpha.status).toBe(200)
+		const readArchived = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${pubA}/canvas`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(readArchived.status).toBe(200)
+		const readDetail = readArchived.json['detail'] as Record<string, unknown>
+		expect(readDetail['canWrite']).toBe(false)
+		const writeArchived = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${pageIdAlpha}/append`,
+			workspaceId: ws,
+			userId: a,
+			body: { markdown: 'Should fail' }
+		})
+		expect(writeArchived.status).toBe(409)
+
+		// 7. Delete canvas clears link cleanly and allows fresh re-creation without slug conflict
+		const delRes = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/docs/${String(cBeta.json['pageId'])}`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(delRes.status).toBe(200)
+		const afterDel = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${pubB}/canvas`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(afterDel.status).toBe(200)
+		expect(afterDel.json['exists']).toBe(false)
+		expect(afterDel.json['canCreate']).toBe(true)
+
+		const recreated = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${pubB}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { templateId: 'blank' }
+		})
+		expect(recreated.status).toBe(200)
+		expect(recreated.json['pageId']).not.toBe(cBeta.json['pageId'])
 	})
 })

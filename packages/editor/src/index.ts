@@ -83,7 +83,13 @@ export {
 	type ProposeSuggestionInput,
 	proposeSuggestionOnYDoc
 } from './suggestions'
-export { BUILTIN_DOC_TEMPLATES, type DocTemplate, getBuiltinDocTemplate } from './templates'
+export {
+	BUILTIN_DOC_TEMPLATES,
+	CHANNEL_CANVAS_TEMPLATES,
+	type DocTemplate,
+	getBuiltinDocTemplate,
+	getChannelCanvasTemplate
+} from './templates'
 export {
 	appendProseMirrorNodesToYDoc,
 	createEmptyYDocState,

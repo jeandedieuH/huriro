@@ -19053,6 +19053,20 @@
 			}
 		},
 		"/api/v1/chat/channels/{id}/canvas": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1ChatChannelsByIdCanvas"
+			},
 			"post": {
 				"parameters": [
 					{
@@ -19065,6 +19079,95 @@
 						}
 					}
 				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"markdown": {
+										"type": "string",
+										"maxLength": 200000
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"markdown": {
+										"type": "string",
+										"maxLength": 200000
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"markdown": {
+										"type": "string",
+										"maxLength": 200000
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									}
+								}
+							}
+						}
+					}
+				},
 				"operationId": "postApiV1ChatChannelsByIdCanvas"
 			}
 		},

@@ -511,7 +511,11 @@ export async function removeChannelMember(
 	actor: ActorContext,
 	channelId: string,
 	principalId: string
-): Promise<{ readonly removed: boolean; readonly channelKind: string }> {
+): Promise<{
+	readonly removed: boolean
+	readonly channelKind: string
+	readonly removedUserIsGuest: boolean
+}> {
 	const channel = await loadAndAuthorizeChannel(
 		tx,
 		actor,
@@ -522,8 +526,8 @@ export async function removeChannelMember(
 		throw new HttpError(422, 'validation_failed', 'Cannot remove participants from a DM')
 	}
 
-	const removed = await removeChannelMemberRow(tx, actor.workspaceId, channel.id, principalId)
-	if (!removed) throw new HttpError(404, 'not_found', 'Channel member not found')
+	const removal = await removeChannelMemberRow(tx, actor.workspaceId, channel.id, principalId)
+	if (!removal.removed) throw new HttpError(404, 'not_found', 'Channel member not found')
 
 	await emitChatEvent(tx, {
 		workspaceId: actor.workspaceId,
@@ -543,7 +547,7 @@ export async function removeChannelMember(
 		metadata: { principalId }
 	})
 
-	return { removed: true, channelKind: channel.kind }
+	return { removed: true, channelKind: channel.kind, removedUserIsGuest: removal.isGuest }
 }
 
 export async function listMessages(

@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { DocPageDetailDto } from './docs'
 import { FileScanStatus } from './files'
 
 export const ChatChannelKind = Type.Union([
@@ -570,6 +571,24 @@ export type ChatHuddleJoinDto = Static<typeof ChatHuddleJoinDto>
 export const ChatCanvasDto = Type.Object({
 	pageId: Type.String({ format: 'uuid' }),
 	slug: Type.String(),
-	title: Type.String()
+	title: Type.String(),
+	created: Type.Optional(Type.Boolean()),
+	detail: Type.Optional(DocPageDetailDto)
 })
 export type ChatCanvasDto = Static<typeof ChatCanvasDto>
+
+export const EnsureChannelCanvasBody = Type.Object({
+	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	markdown: Type.Optional(Type.String({ maxLength: 200_000 })),
+	icon: Type.Optional(Type.Union([Type.String({ maxLength: 32 }), Type.Null()]))
+})
+export type EnsureChannelCanvasBody = Static<typeof EnsureChannelCanvasBody>
+
+export const ChatChannelCanvasResponse = Type.Object({
+	exists: Type.Boolean(),
+	canCreate: Type.Boolean(),
+	canvas: Type.Union([ChatCanvasDto, Type.Null()]),
+	detail: Type.Union([DocPageDetailDto, Type.Null()])
+})
+export type ChatChannelCanvasResponse = Static<typeof ChatChannelCanvasResponse>

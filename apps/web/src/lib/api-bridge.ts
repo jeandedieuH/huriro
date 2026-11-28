@@ -31,6 +31,7 @@ import type {
 	ChatBookmarkBody,
 	ChatCanvasDto,
 	ChatChannelBookmarkDto,
+	ChatChannelCanvasResponse,
 	ChatChannelDto,
 	ChatChannelMemberDto,
 	ChatDraftBody,
@@ -87,6 +88,7 @@ import type {
 	DocCommentDto,
 	DocExportHtmlResponse,
 	DocExportMarkdownResponse,
+	DocHeadingDto,
 	DocImportMarkdownBody,
 	DocPageDetailDto,
 	DocPageDto,
@@ -97,6 +99,7 @@ import type {
 	DocVersionDetailDto,
 	DocVersionDto,
 	EmailPipelineStatusDto,
+	EnsureChannelCanvasBody,
 	EntityLinkDto,
 	EntityType,
 	EraseAccountBody,
@@ -167,6 +170,7 @@ import type {
 	UpdateChatSidebarSectionBody,
 	UpdateConversationBody,
 	UpdateDocCommentBody,
+	UpdateDocPageBody,
 	UpdateGithubInstallationBody,
 	UpdateMailAccountBody,
 	UpdateMessageBody,
@@ -262,6 +266,13 @@ export interface TaskApiBridge {
 	// Docs & ACLs
 	getDocBySlug(slug: string): Promise<DocPageDetailDto>
 	getDocDetail(pageId: string): Promise<DocPageDetailDto>
+	updateDocPage(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto>
+	savePreviewDocState?(
+		pageId: string,
+		state: Uint8Array,
+		plainText: string,
+		headings: readonly DocHeadingDto[]
+	): void
 	issueCollabTicket(pageId: string): Promise<CollabTicketResponse>
 	setDocFavorite(pageId: string, favorite: boolean): Promise<DocPageDto>
 	splitDocPage(pageId: string, title: string, headingBlockId?: string, markdown?: string): Promise<DocPageDto>
@@ -389,7 +400,8 @@ export interface TaskApiBridge {
 		pollId: string
 	): Promise<{ readonly id: string; readonly status: string; readonly version: number }>
 	forwardChatMessage(messageId: string, body: ForwardMessageBody): Promise<ChatMessageDto>
-	ensureChannelCanvas(channelId: string): Promise<ChatCanvasDto>
+	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse>
+	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto>
 	getActiveChannelHuddle(channelId: string): Promise<ChatHuddleSessionDto | null>
 	startChatHuddle(channelId: string): Promise<ChatHuddleSessionDto>
 	joinChatHuddle(huddleId: string): Promise<ChatHuddleJoinDto>

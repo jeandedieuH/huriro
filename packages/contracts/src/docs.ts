@@ -198,6 +198,7 @@ export const DocPageDto = Type.Object({
 	fullWidth: Type.Optional(Type.Boolean()),
 	smallText: Type.Optional(Type.Boolean()),
 	isLocked: Type.Optional(Type.Boolean()),
+	canvasChannelId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	lockedBy: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	lockedAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	verificationStatus: Type.Optional(Type.Union([DocVerificationStatus, Type.Null()])),
