@@ -1,11 +1,4 @@
-import type {
-	ChatChannelDto,
-	ChatMessageDto,
-	ChatSavedItemDto,
-	UpdateUserStatusBody,
-	UserAvailabilityDto,
-	UserWorkspaceProfileDto
-} from '@huriro/contracts'
+import type { ChatChannelDto, ChatMessageDto, ChatSavedItemDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
@@ -14,7 +7,6 @@ import { Bookmark, ExternalLink, Hash, MessageSquare, Trash2 } from 'lucide-reac
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
-import { MobileStatusBar } from '../../src/components/chat/mobile-status-bar'
 import { NativeChatComposer } from '../../src/components/chat/native-chat-composer'
 import { EmptyStateCard } from '../../src/components/common/empty-state-card'
 import { FlashList } from '../../src/components/common/flash-list'
@@ -54,8 +46,6 @@ export default function ChatTabScreen() {
 	const [messages, setMessages] = useState<ChatMessageDto[]>([])
 	const [showSaved, setShowSaved] = useState(false)
 	const [savedItems, setSavedItems] = useState<ChatSavedItemDto[]>([])
-	const [statusProfile, setStatusProfile] = useState<UserWorkspaceProfileDto | null>(null)
-	const [availability, setAvailability] = useState<UserAvailabilityDto | null>(null)
 
 	useEffect(() => {
 		if (!runtime || runtime.isPreview) return
@@ -66,18 +56,6 @@ export default function ChatTabScreen() {
 				if (cancelled || list.length === 0) return
 				setChannels(list)
 				if (list[0]) setActiveChannelId(list[0].id)
-			})
-			.catch(() => {})
-		void runtime.api
-			.getMyStatus()
-			.then((profile) => {
-				if (!cancelled) setStatusProfile(profile)
-			})
-			.catch(() => {})
-		void runtime.api
-			.getMyAvailability()
-			.then((row) => {
-				if (!cancelled) setAvailability(row)
 			})
 			.catch(() => {})
 		void runtime.api
@@ -151,23 +129,6 @@ export default function ChatTabScreen() {
 		setMessages((prev) => [...prev, sent])
 	}
 
-	async function handleUpdateStatus(body: UpdateUserStatusBody) {
-		if (!runtime || runtime.isPreview) {
-			setStatusProfile((prev) => ({
-				statusEmoji: body.statusEmoji !== undefined ? body.statusEmoji : (prev?.statusEmoji ?? null),
-				statusText: body.statusText !== undefined ? body.statusText : (prev?.statusText ?? ''),
-				statusExpiresAt:
-					body.statusExpiresAt !== undefined ? body.statusExpiresAt : (prev?.statusExpiresAt ?? null),
-				dndUntil: body.dndUntil !== undefined ? body.dndUntil : (prev?.dndUntil ?? null),
-				workingHours: prev?.workingHours ?? {},
-				lastSeenAt: new Date().toISOString()
-			}))
-			return
-		}
-		const updated = await runtime.api.updateMyStatus(body)
-		setStatusProfile(updated)
-	}
-
 	async function handleSaveMessage(msg: ChatMessageDto) {
 		if (!runtime || runtime.isPreview) {
 			const now = new Date().toISOString()
@@ -205,11 +166,6 @@ export default function ChatTabScreen() {
 			header={
 				<>
 					<SyncStatusBanner />
-					<MobileStatusBar
-						profile={statusProfile}
-						availability={availability}
-						onUpdate={handleUpdateStatus}
-					/>
 					{/* Channel picker + Saved view toggle stays a horizontal scroll */}
 					<View className="border-b border-default-soft bg-surface flex-row items-center justify-between pr-3">
 						<ScrollView

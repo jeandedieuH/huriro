@@ -1262,6 +1262,7 @@ export function createPreviewApiBridge(
 		]
 	])
 	const previewFiles = new Map<string, FileDto>()
+	const previewFileUrls = new Map<string, string>()
 	let previewNotifPrefs: NotificationPreferencesDto = {
 		workspaceId: PREVIEW_WORKSPACE_ID,
 		userId: PREVIEW_USER_ID,
@@ -2814,7 +2815,7 @@ export function createPreviewApiBridge(
 					contentType: f.contentType,
 					byteSize: f.byteSize,
 					scanStatus: f.scanStatus,
-					downloadUrl: `/api/v1/files/${f.id}/download`
+					downloadUrl: previewFileUrls.get(f.id) ?? `/api/v1/files/${f.id}/download`
 				}))
 			const msgId = body.id ?? generateUuidV7()
 			const created: ChatMessageDto = {
@@ -3743,6 +3744,9 @@ export function createPreviewApiBridge(
 				promotedAt: ts
 			}
 			previewFiles.set(dto.id, dto)
+			if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+				previewFileUrls.set(dto.id, URL.createObjectURL(file))
+			}
 			return dto
 		},
 		async getNotificationPreferences() {

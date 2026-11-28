@@ -161,30 +161,15 @@ describe('ChatWorkspace', () => {
 		}
 	})
 
-	it('updates status/DND, manages custom sidebar sections, and adds/removes channel bookmarks', async () => {
+	it('manages custom sidebar sections and adds/removes channel bookmarks', async () => {
 		const { boot, container } = await renderChatWorkspace()
 		try {
 			await waitFor(() => {
 				expect(screen.getByText(/Welcome to Huriro M4!/)).toBeInTheDocument()
 			})
 
-			// Update status text
-			fireEvent.click(screen.getByRole('button', { name: 'Set a status' }))
-			const statusInput = await screen.findByLabelText('What is your status?')
-			fireEvent.change(statusInput, { target: { value: 'In deep focus' } })
-			fireEvent.submit(statusInput.closest('form')!)
-			await waitFor(() => {
-				expect(screen.getByText('In deep focus')).toBeInTheDocument()
-				expect(screen.queryByLabelText('What is your status?')).not.toBeInTheDocument()
-			})
-
-			// Enable 1h DND
-			fireEvent.click(screen.getByRole('button', { name: 'Set a status' }))
-			fireEvent.click(await screen.findByRole('button', { name: '1h DND' }))
-			await waitFor(() => {
-				expect(screen.getByText('DND')).toBeInTheDocument()
-				expect(screen.queryByLabelText('What is your status?')).not.toBeInTheDocument()
-			})
+			// Legacy chat status editing is owned by global availability settings now.
+			expect(screen.queryByRole('button', { name: 'Set a status' })).not.toBeInTheDocument()
 
 			// Create custom sidebar section
 			fireEvent.click(screen.getByRole('button', { name: 'New section' }))

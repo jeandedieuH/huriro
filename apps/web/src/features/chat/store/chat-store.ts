@@ -25,9 +25,7 @@ import type {
 	UpdateChatSavedItemBody,
 	UpdateChatSidebarSectionBody,
 	UpdateMessageBody,
-	UpdateUserStatusBody,
 	UserGroupDto,
-	UserWorkspaceProfileDto,
 	WorkspaceEmojiDto
 } from '@huriro/contracts'
 import { create } from 'zustand'
@@ -58,7 +56,6 @@ export interface ChatStoreState {
 	savedItems: ChatSavedItemDto[]
 	sidebarSections: ChatSidebarSectionDto[]
 	bookmarksByChannel: Record<string, ChatChannelBookmarkDto[]>
-	myStatus: UserWorkspaceProfileDto | null
 	userGroups: UserGroupDto[]
 	workspaceEmojis: WorkspaceEmojiDto[]
 	pollsByChannel: Record<string, ChatPollDto[]>
@@ -117,7 +114,6 @@ export interface ChatStoreState {
 		body: ChatBookmarkBody
 	) => Promise<ChatChannelBookmarkDto>
 	removeBookmark: (api: TaskApiBridge, channelId: string, id: string) => Promise<void>
-	updateMyStatus: (api: TaskApiBridge, body: UpdateUserStatusBody) => Promise<UserWorkspaceProfileDto>
 	createUserGroup: (api: TaskApiBridge, body: CreateUserGroupBody) => Promise<UserGroupDto>
 	setUserGroupMembers: (api: TaskApiBridge, groupId: string, memberIds: readonly string[]) => Promise<void>
 	createWorkspaceEmoji: (api: TaskApiBridge, body: CreateWorkspaceEmojiBody) => Promise<WorkspaceEmojiDto>
@@ -195,7 +191,6 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	savedItems: [],
 	sidebarSections: [],
 	bookmarksByChannel: {},
-	myStatus: null,
 	userGroups: [],
 	workspaceEmojis: [],
 	pollsByChannel: {},
@@ -232,12 +227,11 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	},
 
 	loadChatV2Metadata: async (api) => {
-		const [drafts, scheduled, saved, sections, status, groups, emojis] = await Promise.allSettled([
+		const [drafts, scheduled, saved, sections, groups, emojis] = await Promise.allSettled([
 			api.listChatDrafts(),
 			api.listScheduledChatMessages(),
 			api.listSavedChatItems(),
 			api.listChatSidebarSections(),
-			api.getMyChatStatus(),
 			api.listUserGroups(),
 			api.listWorkspaceEmojis()
 		])
@@ -246,7 +240,6 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			...(scheduled.status === 'fulfilled' ? { scheduledMessages: scheduled.value } : {}),
 			...(saved.status === 'fulfilled' ? { savedItems: saved.value } : {}),
 			...(sections.status === 'fulfilled' ? { sidebarSections: sections.value } : {}),
-			...(status.status === 'fulfilled' ? { myStatus: status.value } : {}),
 			...(groups.status === 'fulfilled' ? { userGroups: groups.value } : {}),
 			...(emojis.status === 'fulfilled' ? { workspaceEmojis: emojis.value } : {})
 		})
@@ -652,12 +645,6 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		}))
 	},
 
-	updateMyStatus: async (api, body) => {
-		const updated = await api.updateMyChatStatus(body)
-		set({ myStatus: updated })
-		return updated
-	},
-
 	createUserGroup: async (api, body) => {
 		const created = await api.createUserGroup(body)
 		const normalized: UserGroupDto = { ...created, memberIds: created.memberIds ?? body.memberIds ?? [] }
@@ -927,7 +914,6 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			savedItems: [],
 			sidebarSections: [],
 			bookmarksByChannel: {},
-			myStatus: null,
 			userGroups: [],
 			workspaceEmojis: [],
 			pollsByChannel: {},

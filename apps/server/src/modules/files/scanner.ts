@@ -7,8 +7,10 @@ import { connect } from 'node:net'
 // Standard EICAR anti-malware test signature (constructed via concat so static scanners don't flag source).
 const EICAR_SIGNATURE = `${'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-'}ANTIVIRUS-TEST-FILE!$H+H*`
 
-/** Sniff content type strictly from magic bytes / structure; never trust client header (§12.6). */
-export function sniffContentType(bytes: Uint8Array, filename?: string): string {
+const MP4_BRANDS = new Set(['isom', 'iso2', 'mp41', 'mp42', 'avc1', 'mp71', 'M4V ', 'dash', 'msnv'])
+
+/** Sniff content type strictly from magic bytes / structure; never trust client header for active content (§12.6). */
+export function sniffContentType(bytes: Uint8Array, filename?: string, declaredContentType?: string): string {
 	if (bytes.byteLength >= 8) {
 		// PNG: 89 50 4E 47 0D 0A 1A 0A
 		if (
@@ -43,13 +45,88 @@ export function sniffContentType(bytes: Uint8Array, filename?: string): string {
 		bytes[0] === 0x52 &&
 		bytes[1] === 0x49 &&
 		bytes[2] === 0x46 &&
-		bytes[3] === 0x46 &&
-		bytes[8] === 0x57 &&
-		bytes[9] === 0x45 &&
-		bytes[10] === 0x42 &&
-		bytes[11] === 0x50
+		bytes[3] === 0x46
 	) {
-		return 'image/webp'
+		if (bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+			return 'image/webp'
+		}
+		if (bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) {
+			return 'audio/wav'
+		}
+	}
+	// EBML / WebM / Matroska: 1A 45 DF A3
+	if (
+		bytes.byteLength >= 4 &&
+		bytes[0] === 0x1a &&
+		bytes[1] === 0x45 &&
+		bytes[2] === 0xdf &&
+		bytes[3] === 0xa3
+	) {
+		const ebmlHead = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 64)))
+			.toString('latin1')
+			.toLowerCase()
+		if (ebmlHead.includes('webm')) {
+			const declaredAudio = declaredContentType?.toLowerCase().startsWith('audio/')
+			const audioExt = filename?.toLowerCase().endsWith('.weba')
+			return declaredAudio || audioExt ? 'audio/webm' : 'video/webm'
+		}
+		if (ebmlHead.includes('matroska')) {
+			return 'video/x-matroska'
+		}
+	}
+	// ISO BMFF / MP4 / M4A / QuickTime: ....ftyp<brand>
+	if (
+		bytes.byteLength >= 12 &&
+		bytes[4] === 0x66 &&
+		bytes[5] === 0x74 &&
+		bytes[6] === 0x79 &&
+		bytes[7] === 0x70
+	) {
+		const brand = String.fromCharCode(bytes[8] ?? 0, bytes[9] ?? 0, bytes[10] ?? 0, bytes[11] ?? 0)
+		if (brand === 'M4A ' || brand === 'M4B ') {
+			return 'audio/mp4'
+		}
+		if (brand === 'qt  ') {
+			return 'video/quicktime'
+		}
+		if (MP4_BRANDS.has(brand)) {
+			const declaredAudio = declaredContentType?.toLowerCase().startsWith('audio/')
+			const audioExt = filename?.toLowerCase().endsWith('.m4a')
+			return declaredAudio || audioExt ? 'audio/mp4' : 'video/mp4'
+		}
+	}
+	// Ogg container: OggS
+	if (
+		bytes.byteLength >= 4 &&
+		bytes[0] === 0x4f &&
+		bytes[1] === 0x67 &&
+		bytes[2] === 0x67 &&
+		bytes[3] === 0x53
+	) {
+		const oggHead = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 64)))
+			.toString('latin1')
+			.toLowerCase()
+		return oggHead.includes('theora') ? 'video/ogg' : 'audio/ogg'
+	}
+	// FLAC: fLaC
+	if (
+		bytes.byteLength >= 4 &&
+		bytes[0] === 0x66 &&
+		bytes[1] === 0x4c &&
+		bytes[2] === 0x61 &&
+		bytes[3] === 0x43
+	) {
+		return 'audio/flac'
+	}
+	// MP3: ID3 tag or MPEG-1 Layer 3 frame sync
+	if (
+		(bytes.byteLength >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+		(bytes.byteLength >= 2 &&
+			bytes[0] === 0xff &&
+			((bytes[1] ?? 0) & 0xe0) === 0xe0 &&
+			((bytes[1] ?? 0) & 0x06) === 0x02)
+	) {
+		return 'audio/mpeg'
 	}
 	if (
 		bytes.byteLength >= 5 &&

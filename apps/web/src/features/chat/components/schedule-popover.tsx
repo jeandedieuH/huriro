@@ -1,11 +1,12 @@
 import { t } from '@huriro/i18n'
-import { Clock } from 'lucide-react'
+import { ChevronDown, Clock } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export interface SchedulePopoverProps {
 	readonly disabled?: boolean | undefined
+	readonly splitTrigger?: boolean | undefined
 	readonly onSchedule: (scheduledForIso: string) => Promise<void> | void
 }
 
@@ -15,7 +16,7 @@ function toDatetimeLocalValue(date: Date): string {
 }
 
 /** Popover offering preset and custom future send times for scheduled messages. */
-export function SchedulePopover({ disabled, onSchedule }: SchedulePopoverProps) {
+export function SchedulePopover({ disabled, splitTrigger = false, onSchedule }: SchedulePopoverProps) {
 	const [open, setOpen] = useState(false)
 	const [busy, setBusy] = useState(false)
 	const [customValue, setCustomValue] = useState(() => toDatetimeLocalValue(new Date(Date.now() + 3_600_000)))
@@ -47,16 +48,31 @@ export function SchedulePopover({ disabled, onSchedule }: SchedulePopoverProps) 
 			}}
 		>
 			<PopoverTrigger asChild>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-8"
-					disabled={disabled || busy}
-					aria-label={t('chat.composer.schedule')}
-				>
-					<Clock className="size-3.5" aria-hidden />
-				</Button>
+				{splitTrigger ? (
+					<Button
+						size="icon"
+						tone="default"
+						type="button"
+						className="h-8 w-7 rounded-none border-0 px-0"
+						disabled={disabled || busy}
+						aria-label={t('chat.composer.schedule')}
+						title={t('chat.composer.schedule')}
+					>
+						<ChevronDown className="size-3.5" aria-hidden />
+					</Button>
+				) : (
+					<Button
+						size="icon"
+						tone="ghost"
+						type="button"
+						className="size-8"
+						disabled={disabled || busy}
+						aria-label={t('chat.composer.schedule')}
+						title={t('chat.composer.schedule')}
+					>
+						<Clock className="size-3.5" aria-hidden />
+					</Button>
+				)}
 			</PopoverTrigger>
 			<PopoverContent align="end" className="w-64 space-y-2.5">
 				<p className="text-xs font-semibold text-foreground">{t('chat.schedule.title')}</p>

@@ -239,7 +239,7 @@ export async function scanAndPromoteQuarantinedFile(
 		`
 		return toPublicFileDto(missing ?? existing)
 	}
-	const sniffedType = sniffContentType(rawBytes, existing.filename)
+	const sniffedType = sniffContentType(rawBytes, existing.filename, existing.declaredContentType ?? undefined)
 	const scan = await scanBufferForMalware(rawBytes, scanOpts)
 
 	fileScansTotal.labels(scan.status).inc()

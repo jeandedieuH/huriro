@@ -124,7 +124,6 @@ export function ChatWorkspace({
 	const loadBookmarks = useChatStore((s) => s.loadBookmarks)
 	const addBookmark = useChatStore((s) => s.addBookmark)
 	const removeBookmark = useChatStore((s) => s.removeBookmark)
-	const updateMyStatus = useChatStore((s) => s.updateMyStatus)
 	const createUserGroup = useChatStore((s) => s.createUserGroup)
 	const setUserGroupMembers = useChatStore((s) => s.setUserGroupMembers)
 	const createWorkspaceEmoji = useChatStore((s) => s.createWorkspaceEmoji)
@@ -470,6 +469,8 @@ export function ChatWorkspace({
 	const pollsById = new Map(channelPolls.map((p) => [p.id, p]))
 	const channelBookmarks = bookmarksByChannel[activeChannel.id] ?? []
 	const channelPins = pinsByChannel[activeChannel.id] ?? []
+	const pinnedMessageIds = new Set(channelPins.map((p) => p.messageId))
+	const savedMessageIds = new Set(savedItems.flatMap((item) => (item.messageId ? [item.messageId] : [])))
 	const activeHuddle = activeHuddleByChannel[activeChannel.id] ?? null
 	const huddleActive = activeHuddle?.status === 'active'
 	const channelDraftText =
@@ -493,12 +494,6 @@ export function ChatWorkspace({
 				await saveItem(api, { customText: noteText })
 				pushToast({ title: t('chat.saved.title'), tone: 'success' })
 			}
-			return
-		}
-		if (trimmed.startsWith('/status ')) {
-			const nextStatus = trimmed.slice('/status '.length).trim()
-			await updateMyStatus(api, { statusText: nextStatus })
-			pushToast({ title: t('chat.status.title'), tone: 'success' })
 			return
 		}
 		if (trimmed.startsWith('/topic ')) {
@@ -738,6 +733,8 @@ export function ChatWorkspace({
 						messages={messages}
 						currentUserId={currentUserId}
 						highlightedMessageId={jumpedMessageId ?? highlightedMessageId}
+						pinnedMessageIds={pinnedMessageIds}
+						savedMessageIds={savedMessageIds}
 						memberNamesById={memberNamesById}
 						workspaceEmojis={workspaceEmojis}
 						pollsById={pollsById}
@@ -749,12 +746,14 @@ export function ChatWorkspace({
 						onDelete={(messageId) => deleteMessage(api, messageId)}
 						onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
 						onPin={(messageId) => pinMessage(api, activeChannel.id, messageId)}
+						onUnpin={(messageId) => unpinMessage(api, activeChannel.id, messageId)}
 						onQuote={(msg) => setQuotingMessage(msg)}
 						onSave={handleSaveMessage}
 						onForward={(msg) => setForwardingMessage(msg)}
 						onCreateIssue={handleCreateIssueFromMessage}
 						onMarkUnreadFromHere={(seq) => markUnreadFromMessage(activeChannel.id, seq)}
 						onCopyLink={handleCopyPermalink}
+						onJumpToMessage={handleJumpToMessage}
 						onVotePoll={(pollId, optionIds) => votePoll(api, activeChannel.id, pollId, optionIds)}
 						onClosePoll={(pollId) => closePoll(api, activeChannel.id, pollId)}
 						onJoinHuddle={async (huddleId) => {
@@ -769,7 +768,7 @@ export function ChatWorkspace({
 					/>
 				)}
 
-				<div className="border-t border-border bg-background px-4 pb-3 pt-1">
+				<div className="border-t border-border/50 bg-background px-4 pt-1.5 pb-3.5">
 					<TypingIndicator
 						channelId={activeChannel.id}
 						currentUserId={currentUserId}
@@ -822,6 +821,7 @@ export function ChatWorkspace({
 					parent={activeThread.parent}
 					replies={activeThread.replies}
 					currentUserId={currentUserId}
+					savedMessageIds={savedMessageIds}
 					memberNamesById={memberNamesById}
 					workspaceEmojis={workspaceEmojis}
 					channels={channels}

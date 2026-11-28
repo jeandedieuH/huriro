@@ -29,7 +29,6 @@ import { useOptionalWorkspace } from '@/lib/workspace'
 import { useChatStore } from '../store/chat-store'
 import { ChatChannelRow } from './sidebar/chat-channel-row'
 import { ChatCustomSection } from './sidebar/chat-custom-section'
-import { ChatStatusCard } from './sidebar/chat-status-card'
 
 export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | undefined }) {
 	const ctxCollapsed = useSidebarCollapsed()
@@ -46,7 +45,6 @@ export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | u
 	const scheduledMessages = useChatStore((s) => s.scheduledMessages)
 	const savedItems = useChatStore((s) => s.savedItems)
 	const sidebarSections = useChatStore((s) => s.sidebarSections)
-	const myStatus = useChatStore((s) => s.myStatus)
 
 	const loadChannels = useChatStore((s) => s.loadChannels)
 	const loadChatV2Metadata = useChatStore((s) => s.loadChatV2Metadata)
@@ -159,16 +157,13 @@ export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | u
 		<TooltipProvider delayDuration={300}>
 			<nav data-feature-sidebar aria-label={t('nav.chat')} className="space-y-0.5">
 				{!isCollapsed ? (
-					<>
-						<ChatStatusCard api={api} myStatus={myStatus} />
-						<SidebarFilterInput
-							value={filter}
-							onChange={setFilter}
-							placeholder={t('chat.sidebar.filter-placeholder')}
-							ariaLabel={t('chat.sidebar.filter-label')}
-							clearLabel={t('shell.sidebar.filter-clear')}
-						/>
-					</>
+					<SidebarFilterInput
+						value={filter}
+						onChange={setFilter}
+						placeholder={t('chat.sidebar.filter-placeholder')}
+						ariaLabel={t('chat.sidebar.filter-label')}
+						clearLabel={t('shell.sidebar.filter-clear')}
+					/>
 				) : null}
 
 				{needle && !hasFilterMatches ? (

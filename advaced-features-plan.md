@@ -495,7 +495,7 @@ V1 implemented clean plain/markdown messaging with attachments and link previews
   - `@` People, Agent Principals, **User Groups (`@backend`)**, `@channel`, `@here`
   - `#` Public & private channels the user can access
   - `:` Standard Unicode emoji + **Custom Workspace Emoji (`workspace_emojis`)** uploaded through `files` quarantine (`name`, `file_id`, `created_by`, normalized `:shortcode:`)
-  - **`/` Slash Command Registry:** Built-in extensible palette (`/issue <title>`, `/doc <title>`, `/remind <when> <text>`, `/poll "<q>" "a" "b"`, `/status <emoji> <text>`, `/topic <text>`, `/invite @user`, `/mute`, `/huddle`, `/agent @name <prompt>`).
+  - **`/` Slash Command Registry:** Built-in extensible palette (`/issue <title>`, `/doc <title>`, `/remind <when> <text>`, `/poll "<q>" "a" "b"`, `/topic <text>`, `/invite @user`, `/mute`, `/huddle`, `/agent @name <prompt>`).
 - **Broadcast Thread Replies:** Adding `broadcast_to_channel boolean NOT NULL DEFAULT false` to `chat_messages`. When true, the server transaction allocates **both** `thread_seq` (inside the thread) **and** `channel_seq` (in the main channel feed), removing V1's strict XOR check in favor of `CHECK ((thread_parent_id IS NULL) OR (thread_seq IS NOT NULL))` so broadcast replies render inline in the channel with a subtle `"replied to a thread:"` header!
 - **Quoted Replies & Secure Forwarding:** `reply_to_message_id` for inline quoting; **Forward Message** to another channel/DM, Issue comment, or Mail note. _Security invariant:_ forwarding from a private channel checks target membership and inserts an attributed copy snapshot rather than a live reference that could bypass channel ACLs.
 

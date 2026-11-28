@@ -6,34 +6,23 @@ import type {
 	WorkspaceEmojiDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import {
-	BarChart3,
-	Bold,
-	Code,
-	FileCode2,
-	Italic,
-	List,
-	Paperclip,
-	Quote,
-	Send,
-	Smile,
-	Strikethrough,
-	X
-} from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { ComposerAttachmentTray, type StagedAttachment } from './composer/composer-attachment-tray'
+import { ComposerBottomBar } from './composer/composer-bottom-bar'
+import { ComposerFormattingBar } from './composer/composer-formatting-bar'
+import { MediaClipRecorder } from './composer/media-clip-recorder'
+import type { ClipKind } from './composer/media-clip-utils'
 import {
 	type AutocompleteMemberEntry,
 	type AutocompleteSuggestion,
 	buildAutocompleteSuggestions,
 	ComposerAutocomplete,
-	detectAutocompleteTrigger,
-	QUICK_UNICODE_EMOJIS
+	detectAutocompleteTrigger
 } from './composer-autocomplete'
-import { SchedulePopover } from './schedule-popover'
 
 export interface MessageComposerProps {
 	readonly placeholder: string
@@ -56,6 +45,37 @@ export interface MessageComposerProps {
 	readonly disabled?: boolean | undefined
 }
 
+function createPreviewUrl(file: File): string | undefined {
+	const lower = file.type.toLowerCase()
+	const isPreviewable =
+		lower.startsWith('audio/') ||
+		lower.startsWith('video/') ||
+		(lower.startsWith('image/') && lower !== 'image/svg+xml')
+	if (!isPreviewable) return undefined
+	if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined
+	return URL.createObjectURL(file)
+}
+
+function revokeAttachmentUrls(items: readonly StagedAttachment[]) {
+	if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return
+	for (const item of items) {
+		if (item.previewUrl) {
+			URL.revokeObjectURL(item.previewUrl)
+		}
+	}
+}
+
+function resolveBodyText(trimmed: string, attachments: readonly StagedAttachment[]): string {
+	if (trimmed) return trimmed
+	const first = attachments[0]
+	if (attachments.length === 1 && first) {
+		const lower = first.file.contentType.toLowerCase()
+		if (lower.startsWith('audio/')) return t('chat.composer.sent-audio-clip')
+		if (lower.startsWith('video/')) return t('chat.composer.sent-video-clip')
+	}
+	return attachments.map((item) => item.file.filename).join(', ')
+}
+
 export function MessageComposer({
 	placeholder,
 	channelKey,
@@ -75,12 +95,15 @@ export function MessageComposer({
 	disabled
 }: MessageComposerProps) {
 	const [text, setText] = useState(initialDraftText ?? '')
-	const [uploadedFiles, setUploadedFiles] = useState<FileDto[]>([])
+	const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
 	const [uploading, setUploading] = useState(false)
 	const [sending, setSending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [draftSavedHint, setDraftSavedHint] = useState(false)
 	const [emojiOpen, setEmojiOpen] = useState(false)
+	const [showFormatting, setShowFormatting] = useState(true)
+	const [activeClipKind, setActiveClipKind] = useState<ClipKind | null>(null)
+	const [isDragging, setIsDragging] = useState(false)
 	const [caretPos, setCaretPos] = useState(0)
 	const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0)
 	const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null)
@@ -91,14 +114,18 @@ export function MessageComposer({
 	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const prevChannelKeyRef = useRef<string | undefined>(channelKey)
 	const onDraftChangeRef = useRef(onDraftChange)
+	const stagedRef = useRef<StagedAttachment[]>(stagedAttachments)
 	onDraftChangeRef.current = onDraftChange
+	stagedRef.current = stagedAttachments
 
-	// Sync textarea text when switching channels/threads or applying initial draft on mount.
+	// Sync textarea text and clear transient media state when switching channels or threads.
 	useEffect(() => {
 		if (prevChannelKeyRef.current !== channelKey) {
 			prevChannelKeyRef.current = channelKey
+			revokeAttachmentUrls(stagedRef.current)
 			setText(initialDraftText ?? '')
-			setUploadedFiles([])
+			setStagedAttachments([])
+			setActiveClipKind(null)
 			setDraftSavedHint(false)
 		}
 	}, [channelKey, initialDraftText])
@@ -110,9 +137,21 @@ export function MessageComposer({
 		}
 	}, [initialDraftText, text.length])
 
+	// Auto-grow textarea between compact 2-line base and 12rem ceiling.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: text changes drive scrollHeight re-measurement
+	useEffect(() => {
+		const el = textareaRef.current
+		if (!el) return
+		el.style.height = 'auto'
+		if (el.scrollHeight > 0) {
+			el.style.height = `${Math.min(el.scrollHeight, 192)}px`
+		}
+	}, [text])
+
 	useEffect(() => {
 		return () => {
 			if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
+			revokeAttachmentUrls(stagedRef.current)
 		}
 	}, [])
 
@@ -183,6 +222,23 @@ export function MessageComposer({
 		el?.focus()
 	}
 
+	function insertAtCaret(token: string) {
+		const pos = textareaRef.current?.selectionStart ?? text.length
+		updateText(`${text.slice(0, pos)}${token}${text.slice(pos)}`, pos + token.length)
+		textareaRef.current?.focus()
+	}
+
+	function handleInsertTrigger(sigil: '@' | '/') {
+		const pos = textareaRef.current?.selectionStart ?? text.length
+		const before = text.slice(0, pos)
+		const needsLeadingSpace =
+			sigil === '@' ? Boolean(before && !/\s$/.test(before)) : Boolean(before && !before.endsWith('\n'))
+		const prefix = needsLeadingSpace ? (sigil === '@' ? ' ' : '\n') : ''
+		const insertion = `${prefix}${sigil}`
+		updateText(`${before}${insertion}${text.slice(pos)}`, pos + insertion.length)
+		textareaRef.current?.focus()
+	}
+
 	function handleSelectSuggestion(item: AutocompleteSuggestion) {
 		if (!trigger) return
 		const nextText = `${text.slice(0, trigger.startIndex)}${item.insertText}${text.slice(caretPos)}`
@@ -193,18 +249,20 @@ export function MessageComposer({
 
 	async function submit() {
 		const trimmed = text.trim()
-		if (!trimmed && uploadedFiles.length === 0) return
+		if (!trimmed && stagedAttachments.length === 0) return
 		if (sending || disabled) return
 		setSending(true)
 		setError(null)
 		if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
 		try {
 			await onSend(
-				trimmed || uploadedFiles.map((f) => f.filename).join(', '),
-				uploadedFiles.map((f) => f.id)
+				resolveBodyText(trimmed, stagedAttachments),
+				stagedAttachments.map((item) => item.file.id)
 			)
+			revokeAttachmentUrls(stagedAttachments)
 			setText('')
-			setUploadedFiles([])
+			setStagedAttachments([])
+			setActiveClipKind(null)
 			setDraftSavedHint(false)
 			if (onDraftChangeRef.current) void onDraftChangeRef.current('')
 		} catch (err) {
@@ -217,18 +275,20 @@ export function MessageComposer({
 	async function handleSchedule(scheduledForIso: string) {
 		if (!onSchedule || sending || disabled) return
 		const trimmed = text.trim()
-		if (!trimmed && uploadedFiles.length === 0) return
+		if (!trimmed && stagedAttachments.length === 0) return
 		setSending(true)
 		setError(null)
 		if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
 		try {
 			await onSchedule(
 				scheduledForIso,
-				trimmed || uploadedFiles.map((f) => f.filename).join(', '),
-				uploadedFiles.map((f) => f.id)
+				resolveBodyText(trimmed, stagedAttachments),
+				stagedAttachments.map((item) => item.file.id)
 			)
+			revokeAttachmentUrls(stagedAttachments)
 			setText('')
-			setUploadedFiles([])
+			setStagedAttachments([])
+			setActiveClipKind(null)
 			setDraftSavedHint(false)
 			if (onDraftChangeRef.current) void onDraftChangeRef.current('')
 		} catch (err) {
@@ -243,11 +303,12 @@ export function MessageComposer({
 		setUploading(true)
 		setError(null)
 		try {
-			const uploaded: FileDto[] = []
+			const staged: StagedAttachment[] = []
 			for (const file of Array.from(files)) {
-				uploaded.push(await onUploadFile(file))
+				const dto = await onUploadFile(file)
+				staged.push({ file: dto, previewUrl: createPreviewUrl(file) })
 			}
-			setUploadedFiles((prev) => [...prev, ...uploaded])
+			setStagedAttachments((prev) => [...prev, ...staged])
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Attachment upload failed')
 		} finally {
@@ -256,357 +317,238 @@ export function MessageComposer({
 		}
 	}
 
-	const hasContent = Boolean(text.trim() || uploadedFiles.length > 0)
+	async function handleAttachRecordedClip(file: File) {
+		if (!onUploadFile) return
+		setUploading(true)
+		setError(null)
+		try {
+			const dto = await onUploadFile(file)
+			setStagedAttachments((prev) => [...prev, { file: dto, previewUrl: createPreviewUrl(file) }])
+		} finally {
+			setUploading(false)
+		}
+	}
+
+	function handleRemoveAttachment(fileId: string) {
+		setStagedAttachments((prev) => {
+			const target = prev.find((item) => item.file.id === fileId)
+			if (target) revokeAttachmentUrls([target])
+			return prev.filter((item) => item.file.id !== fileId)
+		})
+	}
+
+	const hasContent = Boolean(text.trim() || stagedAttachments.length > 0)
 
 	return (
-		<div className="relative space-y-2 rounded-lg border border-border bg-card p-2.5">
-			<ComposerAutocomplete
-				suggestions={suggestions}
-				activeIndex={activeSuggestionIdx}
-				onSelect={handleSelectSuggestion}
-				onHoverIndex={setActiveSuggestionIdx}
-			/>
-
-			{quotingMessage ? (
-				<div className="flex items-center justify-between gap-2 rounded-md border-l-2 border-primary bg-muted/60 px-2.5 py-1.5 text-xs">
-					<div className="min-w-0 flex-1">
-						<p className="font-medium text-foreground">
-							{t('chat.composer.quoting', {
-								name: quotingMessage.authorDisplayName ?? quotingMessage.authorId.slice(0, 8)
-							})}
-						</p>
-						<p className="truncate text-muted-foreground">{quotingMessage.bodyText}</p>
-					</div>
-					{onCancelQuote ? (
-						<Button
-							size="icon"
-							tone="ghost"
-							type="button"
-							className="size-6 shrink-0"
-							aria-label={t('chat.composer.cancel-quote')}
-							onClick={onCancelQuote}
-						>
-							<X className="size-3.5" aria-hidden />
-						</Button>
-					) : null}
-				</div>
-			) : null}
-
-			<div className="flex flex-wrap items-center gap-0.5 border-b border-border/60 pb-1.5">
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.bold')}
-					onClick={() => applyWrapFormat('**')}
-				>
-					<Bold className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.italic')}
-					onClick={() => applyWrapFormat('*')}
-				>
-					<Italic className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.strike')}
-					onClick={() => applyWrapFormat('~~')}
-				>
-					<Strikethrough className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.code')}
-					onClick={() => applyWrapFormat('`')}
-				>
-					<Code className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.code-block')}
-					onClick={() => applyWrapFormat('\n```\n', '\n```')}
-				>
-					<FileCode2 className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.quote-block')}
-					onClick={() => applyLinePrefix('> ')}
-				>
-					<Quote className="size-3.5" aria-hidden />
-				</Button>
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					className="size-7"
-					disabled={disabled}
-					aria-label={t('chat.composer.bullet-list')}
-					onClick={() => applyLinePrefix('- ')}
-				>
-					<List className="size-3.5" aria-hidden />
-				</Button>
-				{draftSavedHint ? (
-					<span className="ml-auto text-[11px] text-muted-foreground">{t('chat.composer.draft-saved')}</span>
-				) : null}
-			</div>
-
-			{uploadedFiles.length > 0 ? (
-				<div className="flex flex-wrap gap-1.5">
-					{uploadedFiles.map((f) => (
-						<Badge key={f.id} tone="secondary" className="gap-1">
-							<span>{f.filename}</span>
-							<button
-								type="button"
-								aria-label={`Remove ${f.filename}`}
-								onClick={() => setUploadedFiles((prev) => prev.filter((item) => item.id !== f.id))}
-								className="rounded hover:text-destructive"
-							>
-								<X className="size-3" aria-hidden />
-							</button>
-						</Badge>
-					))}
-				</div>
-			) : null}
-
-			<textarea
-				ref={textareaRef}
-				value={text}
-				disabled={disabled}
-				onChange={(ev) => {
-					setCaretPos(ev.target.selectionStart ?? ev.target.value.length)
-					updateText(ev.target.value)
-					const now = Date.now()
-					if (onTyping && now - lastTypingAt.current > 3_000) {
-						lastTypingAt.current = now
-						onTyping()
-					}
-				}}
-				onClick={(ev) => setCaretPos(ev.currentTarget.selectionStart ?? text.length)}
-				onKeyUp={(ev) => setCaretPos(ev.currentTarget.selectionStart ?? text.length)}
-				onPaste={(ev) => {
-					if (!onUploadFile) return
-					const files = ev.clipboardData.files
-					if (files && files.length > 0) {
-						void handleFileSelect(files)
-					}
-				}}
+		<TooltipProvider delayDuration={250}>
+			<section
+				aria-label={placeholder}
 				onDragOver={(ev) => {
-					if (onUploadFile) ev.preventDefault()
+					if (!onUploadFile || disabled) return
+					ev.preventDefault()
+					setIsDragging(true)
+				}}
+				onDragLeave={(ev) => {
+					if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+						setIsDragging(false)
+					}
 				}}
 				onDrop={(ev) => {
-					if (!onUploadFile || !ev.dataTransfer.files.length) return
+					setIsDragging(false)
+					if (!onUploadFile || disabled || !ev.dataTransfer.files.length) return
 					ev.preventDefault()
 					void handleFileSelect(ev.dataTransfer.files)
 				}}
-				onKeyDown={(ev) => {
-					if (suggestions.length > 0) {
-						if (ev.key === 'ArrowDown') {
-							ev.preventDefault()
-							setActiveSuggestionIdx((idx) => (idx + 1) % suggestions.length)
-							return
-						}
-						if (ev.key === 'ArrowUp') {
-							ev.preventDefault()
-							setActiveSuggestionIdx((idx) => (idx - 1 + suggestions.length) % suggestions.length)
-							return
-						}
-						if (ev.key === 'Enter' || ev.key === 'Tab') {
-							const picked = suggestions[activeSuggestionIdx]
-							if (picked) {
-								ev.preventDefault()
-								handleSelectSuggestion(picked)
-								return
-							}
-						}
-						if (ev.key === 'Escape') {
-							ev.preventDefault()
-							setDismissedTriggerKey(triggerKey)
-							return
-						}
-					}
-
-					if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey) {
-						if (ev.key.toLowerCase() === 'b') {
-							ev.preventDefault()
-							applyWrapFormat('**')
-							return
-						}
-						if (ev.key.toLowerCase() === 'i') {
-							ev.preventDefault()
-							applyWrapFormat('*')
-							return
-						}
-						if (ev.key.toLowerCase() === 'e') {
-							ev.preventDefault()
-							applyWrapFormat('`')
-							return
-						}
-					}
-
-					if (ev.key === 'Enter' && !ev.shiftKey) {
-						ev.preventDefault()
-						void submit()
-					}
-				}}
-				placeholder={placeholder}
-				aria-label={placeholder}
-				rows={2}
 				className={cn(
-					'flex min-h-14 w-full resize-none rounded-md border-0 bg-transparent p-1 text-sm',
-					'placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50'
+					'relative rounded-2xl border border-border/90 bg-card shadow-(--shadow-1) transition-[border-color,box-shadow] duration-(--motion-duration-fast)',
+					'focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/15',
+					isDragging && 'border-primary ring-2 ring-primary/25'
 				)}
-			/>
+			>
+				<ComposerAutocomplete
+					suggestions={suggestions}
+					activeIndex={activeSuggestionIdx}
+					onSelect={handleSelectSuggestion}
+					onHoverIndex={setActiveSuggestionIdx}
+				/>
 
-			{error ? (
-				<p role="alert" className="text-xs text-destructive">
-					{error}
-				</p>
-			) : null}
+				{isDragging ? (
+					<div className="pointer-events-none absolute inset-0 z-(--z-raised) flex items-center justify-center rounded-2xl border-2 border-dashed border-primary bg-primary/8 text-xs font-medium text-primary backdrop-blur-xs">
+						{t('chat.composer.drop-hint')}
+					</div>
+				) : null}
 
-			<div className="flex items-center justify-between gap-2">
-				<div className="flex items-center gap-1">
-					{onUploadFile ? (
-						<>
-							<input
-								ref={fileInputRef}
-								type="file"
-								multiple
-								aria-label={t('chat.composer.attach')}
-								className="hidden"
-								onChange={(ev) => void handleFileSelect(ev.target.files)}
-							/>
-							<Button
-								size="sm"
-								tone="ghost"
-								type="button"
-								disabled={disabled || uploading}
-								onClick={() => fileInputRef.current?.click()}
-							>
-								<Paperclip className="size-3.5" aria-hidden />
-								<span>{uploading ? t('chat.composer.uploading') : t('chat.composer.attach')}</span>
-							</Button>
-						</>
-					) : null}
+				{onUploadFile ? (
+					<input
+						ref={fileInputRef}
+						type="file"
+						multiple
+						aria-hidden="true"
+						tabIndex={-1}
+						className="hidden"
+						onChange={(ev) => void handleFileSelect(ev.target.files)}
+					/>
+				) : null}
 
-					<Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
-						<PopoverTrigger asChild>
+				{showFormatting ? (
+					<ComposerFormattingBar
+						disabled={disabled}
+						draftSavedHint={draftSavedHint}
+						onWrapFormat={applyWrapFormat}
+						onLinePrefix={applyLinePrefix}
+					/>
+				) : null}
+
+				{quotingMessage ? (
+					<div className="mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-e-lg rounded-s-xs border-s-2 border-primary bg-surface-2/90 px-3 py-1.5 text-xs">
+						<div className="min-w-0 flex-1">
+							<p className="font-medium text-foreground">
+								{t('chat.composer.quoting', {
+									name: quotingMessage.authorDisplayName ?? quotingMessage.authorId.slice(0, 8)
+								})}
+							</p>
+							<p className="truncate text-muted-foreground">{quotingMessage.bodyText}</p>
+						</div>
+						{onCancelQuote ? (
 							<Button
 								size="icon"
 								tone="ghost"
 								type="button"
-								className="size-8"
-								disabled={disabled}
-								aria-label={t('chat.composer.emoji')}
+								className="size-6 shrink-0"
+								aria-label={t('chat.composer.cancel-quote')}
+								onClick={onCancelQuote}
 							>
-								<Smile className="size-3.5" aria-hidden />
+								<X className="size-3.5" aria-hidden />
 							</Button>
-						</PopoverTrigger>
-						<PopoverContent align="start" className="w-64 space-y-2 p-2">
-							<div className="flex flex-wrap gap-1">
-								{QUICK_UNICODE_EMOJIS.map((em) => (
-									<button
-										key={em.shortcode}
-										type="button"
-										aria-label={`:${em.shortcode}:`}
-										onClick={() => {
-											const pos = textareaRef.current?.selectionStart ?? text.length
-											updateText(
-												`${text.slice(0, pos)}${em.glyph} ${text.slice(pos)}`,
-												pos + em.glyph.length + 1
-											)
-											setEmojiOpen(false)
-										}}
-										className="rounded p-1.5 text-sm hover:bg-accent"
-									>
-										{em.glyph}
-									</button>
-								))}
-							</div>
-							{workspaceEmojis.length > 0 ? (
-								<div className="flex flex-wrap gap-1 border-t border-border pt-2">
-									{workspaceEmojis.map((em) => (
-										<button
-											key={em.id}
-											type="button"
-											title={`:${em.shortcode}:`}
-											onClick={() => {
-												const token = `:${em.shortcode}: `
-												const pos = textareaRef.current?.selectionStart ?? text.length
-												updateText(`${text.slice(0, pos)}${token}${text.slice(pos)}`, pos + token.length)
-												setEmojiOpen(false)
-											}}
-											className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-xs hover:bg-accent"
-										>
-											<img
-												src={`/api/v1/files/${encodeURIComponent(em.fileId)}/download`}
-												alt={`:${em.shortcode}:`}
-												className="size-3.5 object-contain"
-											/>
-											<span>:{em.shortcode}:</span>
-										</button>
-									))}
-								</div>
-							) : null}
-						</PopoverContent>
-					</Popover>
+						) : null}
+					</div>
+				) : null}
 
-					{onOpenPollDialog ? (
-						<Button
-							size="icon"
-							tone="ghost"
-							type="button"
-							className="size-8"
-							disabled={disabled}
-							aria-label={t('chat.composer.poll')}
-							onClick={onOpenPollDialog}
-						>
-							<BarChart3 className="size-3.5" aria-hidden />
-						</Button>
-					) : null}
+				{activeClipKind ? (
+					<MediaClipRecorder
+						kind={activeClipKind}
+						onAttachClip={handleAttachRecordedClip}
+						onFallbackUpload={handleFileSelect}
+						onClose={() => setActiveClipKind(null)}
+					/>
+				) : null}
+
+				<ComposerAttachmentTray
+					attachments={stagedAttachments}
+					uploading={uploading}
+					onRemove={handleRemoveAttachment}
+				/>
+
+				<div className="px-3 pt-2.5 pb-1">
+					<textarea
+						ref={textareaRef}
+						value={text}
+						disabled={disabled}
+						onChange={(ev) => {
+							setCaretPos(ev.target.selectionStart ?? ev.target.value.length)
+							updateText(ev.target.value)
+							const now = Date.now()
+							if (onTyping && now - lastTypingAt.current > 3_000) {
+								lastTypingAt.current = now
+								onTyping()
+							}
+						}}
+						onClick={(ev) => setCaretPos(ev.currentTarget.selectionStart ?? text.length)}
+						onKeyUp={(ev) => setCaretPos(ev.currentTarget.selectionStart ?? text.length)}
+						onPaste={(ev) => {
+							if (!onUploadFile) return
+							const files = ev.clipboardData.files
+							if (files && files.length > 0) {
+								void handleFileSelect(files)
+							}
+						}}
+						onKeyDown={(ev) => {
+							if (suggestions.length > 0) {
+								if (ev.key === 'ArrowDown') {
+									ev.preventDefault()
+									setActiveSuggestionIdx((idx) => (idx + 1) % suggestions.length)
+									return
+								}
+								if (ev.key === 'ArrowUp') {
+									ev.preventDefault()
+									setActiveSuggestionIdx((idx) => (idx - 1 + suggestions.length) % suggestions.length)
+									return
+								}
+								if (ev.key === 'Enter' || ev.key === 'Tab') {
+									const picked = suggestions[activeSuggestionIdx]
+									if (picked) {
+										ev.preventDefault()
+										handleSelectSuggestion(picked)
+										return
+									}
+								}
+								if (ev.key === 'Escape') {
+									ev.preventDefault()
+									setDismissedTriggerKey(triggerKey)
+									return
+								}
+							}
+
+							if ((ev.metaKey || ev.ctrlKey) && !ev.shiftKey) {
+								if (ev.key.toLowerCase() === 'b') {
+									ev.preventDefault()
+									applyWrapFormat('**')
+									return
+								}
+								if (ev.key.toLowerCase() === 'i') {
+									ev.preventDefault()
+									applyWrapFormat('*')
+									return
+								}
+								if (ev.key.toLowerCase() === 'e') {
+									ev.preventDefault()
+									applyWrapFormat('`')
+									return
+								}
+							}
+
+							if (ev.key === 'Enter' && !ev.shiftKey) {
+								ev.preventDefault()
+								void submit()
+							}
+						}}
+						placeholder={placeholder}
+						aria-label={placeholder}
+						rows={2}
+						className={cn(
+							'flex min-h-11 max-h-48 w-full resize-none border-0 bg-transparent p-0 text-base leading-[1.55] text-foreground',
+							'placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50'
+						)}
+					/>
 				</div>
 
-				<div className="flex items-center gap-1">
-					{onSchedule ? (
-						<SchedulePopover disabled={disabled || uploading || !hasContent} onSchedule={handleSchedule} />
-					) : null}
+				{error ? (
+					<p role="alert" className="px-3 pb-1 text-xs text-destructive">
+						{error}
+					</p>
+				) : null}
 
-					<Button
-						size="sm"
-						type="button"
-						loading={sending}
-						disabled={disabled || uploading || !hasContent}
-						onClick={() => void submit()}
-					>
-						<Send className="size-3.5" aria-hidden />
-						<span>{t('chat.composer.send')}</span>
-					</Button>
-				</div>
-			</div>
-		</div>
+				<ComposerBottomBar
+					disabled={disabled}
+					uploading={uploading}
+					sending={sending}
+					hasContent={hasContent}
+					showFormatting={showFormatting}
+					activeClipKind={activeClipKind}
+					emojiOpen={emojiOpen}
+					onEmojiOpenChange={setEmojiOpen}
+					workspaceEmojis={workspaceEmojis}
+					canUpload={Boolean(onUploadFile)}
+					onTriggerFilePicker={() => fileInputRef.current?.click()}
+					onToggleFormatting={() => setShowFormatting((prev) => !prev)}
+					onInsertEmoji={insertAtCaret}
+					onInsertTrigger={handleInsertTrigger}
+					onToggleClipRecorder={(kind) => setActiveClipKind((prev) => (prev === kind ? null : kind))}
+					onOpenPollDialog={onOpenPollDialog}
+					onSchedule={onSchedule ? handleSchedule : undefined}
+					onSend={() => void submit()}
+				/>
+			</section>
+		</TooltipProvider>
 	)
 }

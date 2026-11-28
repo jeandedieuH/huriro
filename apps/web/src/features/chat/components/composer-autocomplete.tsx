@@ -29,7 +29,6 @@ export interface AutocompleteMemberEntry {
 const SLASH_COMMANDS = [
 	{ cmd: 'poll', descKey: 'chat.poll.title' },
 	{ cmd: 'remind', descKey: 'chat.saved.add-reminder' },
-	{ cmd: 'status', descKey: 'chat.status.set' },
 	{ cmd: 'topic', descKey: 'chat.create-channel.topic' },
 	{ cmd: 'issue', descKey: 'chat.message.create-issue' },
 	{ cmd: 'mute', descKey: 'chat.header.mute' }

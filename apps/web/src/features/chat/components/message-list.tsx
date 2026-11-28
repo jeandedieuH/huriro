@@ -1,13 +1,18 @@
 import type { ChatMessageDto, ChatPollDto, WorkspaceEmojiDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { useEffect, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef } from 'react'
 import { EmptyState } from '@/components/ui/empty-state'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { MessageDateDivider } from './message/message-date-divider'
+import { isSameCalendarDay, shouldGroupMessages } from './message/message-utils'
 import { MessageItem } from './message-item'
 
 export interface MessageListProps {
 	readonly messages: readonly ChatMessageDto[]
 	readonly currentUserId: string
 	readonly highlightedMessageId?: string | null | undefined
+	readonly pinnedMessageIds?: ReadonlySet<string> | undefined
+	readonly savedMessageIds?: ReadonlySet<string> | undefined
 	readonly memberNamesById?: ReadonlyMap<string, string> | undefined
 	readonly workspaceEmojis?: readonly WorkspaceEmojiDto[] | undefined
 	readonly pollsById?: ReadonlyMap<string, ChatPollDto> | undefined
@@ -17,12 +22,14 @@ export interface MessageListProps {
 	readonly onDelete: (messageId: string) => Promise<void>
 	readonly onToggleReaction: (messageId: string, emoji: string, currentlyReacted: boolean) => Promise<void>
 	readonly onPin?: ((messageId: string) => Promise<void>) | undefined
+	readonly onUnpin?: ((messageId: string) => Promise<void>) | undefined
 	readonly onQuote?: ((message: ChatMessageDto) => void) | undefined
 	readonly onSave?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onForward?: ((message: ChatMessageDto) => void) | undefined
 	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onMarkUnreadFromHere?: ((channelSeq: number) => void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onJumpToMessage?: ((messageId: string) => void) | undefined
 	readonly onVotePoll?: ((pollId: string, optionIds: readonly string[]) => Promise<void> | void) | undefined
 	readonly onClosePoll?: ((pollId: string) => Promise<void> | void) | undefined
 	readonly onJoinHuddle?: ((huddleId: string) => Promise<void> | void) | undefined
@@ -34,6 +41,8 @@ export function MessageList({
 	messages,
 	currentUserId,
 	highlightedMessageId,
+	pinnedMessageIds,
+	savedMessageIds,
 	memberNamesById,
 	workspaceEmojis,
 	pollsById,
@@ -43,12 +52,14 @@ export function MessageList({
 	onDelete,
 	onToggleReaction,
 	onPin,
+	onUnpin,
 	onQuote,
 	onSave,
 	onForward,
 	onCreateIssue,
 	onMarkUnreadFromHere,
 	onCopyLink,
+	onJumpToMessage,
 	onVotePoll,
 	onClosePoll,
 	onJoinHuddle,
@@ -77,37 +88,51 @@ export function MessageList({
 	}
 
 	return (
-		<div className="flex-1 space-y-1 overflow-y-auto px-4 py-3">
-			{messages.map((msg) => (
-				<MessageItem
-					key={msg.id}
-					message={msg}
-					currentUserId={currentUserId}
-					highlighted={highlightedMessageId === msg.id}
-					messagesById={messagesById}
-					memberNamesById={memberNamesById}
-					workspaceEmojis={workspaceEmojis}
-					pollsById={pollsById}
-					activeHuddleId={activeHuddleId}
-					onReply={onReply}
-					onEdit={onEdit}
-					onDelete={onDelete}
-					onToggleReaction={onToggleReaction}
-					onPin={onPin}
-					onQuote={onQuote}
-					onSave={onSave}
-					onForward={onForward}
-					onCreateIssue={onCreateIssue}
-					onMarkUnreadFromHere={onMarkUnreadFromHere}
-					onCopyLink={onCopyLink}
-					onVotePoll={onVotePoll}
-					onClosePoll={onClosePoll}
-					onJoinHuddle={onJoinHuddle}
-					onEndHuddle={onEndHuddle}
-					onClickChannel={onClickChannel}
-				/>
-			))}
-			<div ref={endRef} />
-		</div>
+		<TooltipProvider delayDuration={250}>
+			<div className="flex-1 space-y-0.5 overflow-y-auto px-3 pt-5 pb-4">
+				{messages.map((msg, idx) => {
+					const prev = idx > 0 ? messages[idx - 1] : undefined
+					const showDateDivider = !prev || !isSameCalendarDay(prev.createdAt, msg.createdAt)
+					const grouped = shouldGroupMessages(prev, msg, pinnedMessageIds)
+					return (
+						<Fragment key={msg.id}>
+							{showDateDivider ? <MessageDateDivider dateIso={msg.createdAt} /> : null}
+							<MessageItem
+								message={msg}
+								currentUserId={currentUserId}
+								grouped={grouped}
+								highlighted={highlightedMessageId === msg.id}
+								isPinned={pinnedMessageIds?.has(msg.id)}
+								isSaved={savedMessageIds?.has(msg.id)}
+								messagesById={messagesById}
+								memberNamesById={memberNamesById}
+								workspaceEmojis={workspaceEmojis}
+								pollsById={pollsById}
+								activeHuddleId={activeHuddleId}
+								onReply={onReply}
+								onEdit={onEdit}
+								onDelete={onDelete}
+								onToggleReaction={onToggleReaction}
+								onPin={onPin}
+								onUnpin={onUnpin}
+								onQuote={onQuote}
+								onSave={onSave}
+								onForward={onForward}
+								onCreateIssue={onCreateIssue}
+								onMarkUnreadFromHere={onMarkUnreadFromHere}
+								onCopyLink={onCopyLink}
+								onJumpToMessage={onJumpToMessage}
+								onVotePoll={onVotePoll}
+								onClosePoll={onClosePoll}
+								onJoinHuddle={onJoinHuddle}
+								onEndHuddle={onEndHuddle}
+								onClickChannel={onClickChannel}
+							/>
+						</Fragment>
+					)
+				})}
+				<div ref={endRef} />
+			</div>
+		</TooltipProvider>
 	)
 }

@@ -11,7 +11,9 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Separator } from '@/components/ui/separator'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { AutocompleteMemberEntry } from './composer-autocomplete'
+import { shouldGroupMessages } from './message/message-utils'
 import { MessageComposer } from './message-composer'
 import { MessageItem } from './message-item'
 
@@ -19,6 +21,7 @@ export interface ThreadPanelProps {
 	readonly parent: ChatMessageDto
 	readonly replies: readonly ChatMessageDto[]
 	readonly currentUserId: string
+	readonly savedMessageIds?: ReadonlySet<string> | undefined
 	readonly memberNamesById?: ReadonlyMap<string, string> | undefined
 	readonly workspaceEmojis?: readonly WorkspaceEmojiDto[] | undefined
 	readonly channels?: readonly ChatChannelDto[] | undefined
@@ -46,6 +49,7 @@ export function ThreadPanel({
 	parent,
 	replies,
 	currentUserId,
+	savedMessageIds,
 	memberNamesById,
 	workspaceEmojis,
 	channels,
@@ -69,7 +73,7 @@ export function ThreadPanel({
 	return (
 		<aside
 			aria-label={t('chat.thread.title')}
-			className="flex h-full w-96 shrink-0 flex-col border-l border-border bg-card text-card-foreground"
+			className="flex h-full w-96 shrink-0 flex-col border-s border-border bg-card text-card-foreground"
 		>
 			<header className="flex items-center justify-between border-b border-border px-4 py-2.5">
 				<h2 className="text-sm font-semibold">{t('chat.thread.title')}</h2>
@@ -78,48 +82,53 @@ export function ThreadPanel({
 				</Button>
 			</header>
 
-			<div className="flex-1 space-y-3 overflow-y-auto p-3">
-				<MessageItem
-					message={parent}
-					currentUserId={currentUserId}
-					isThreadView
-					memberNamesById={memberNamesById}
-					workspaceEmojis={workspaceEmojis}
-					onEdit={onEdit}
-					onDelete={onDelete}
-					onToggleReaction={onToggleReaction}
-					onSave={onSave}
-					onForward={onForward}
-					onCreateIssue={onCreateIssue}
-					onCopyLink={onCopyLink}
-				/>
+			<TooltipProvider delayDuration={250}>
+				<div className="flex-1 space-y-3 overflow-y-auto px-3 pt-4 pb-3">
+					<MessageItem
+						message={parent}
+						currentUserId={currentUserId}
+						isThreadView
+						isSaved={savedMessageIds?.has(parent.id)}
+						memberNamesById={memberNamesById}
+						workspaceEmojis={workspaceEmojis}
+						onEdit={onEdit}
+						onDelete={onDelete}
+						onToggleReaction={onToggleReaction}
+						onSave={onSave}
+						onForward={onForward}
+						onCreateIssue={onCreateIssue}
+						onCopyLink={onCopyLink}
+					/>
 
-				<Separator />
+					<Separator />
 
-				{replies.length === 0 ? (
-					<p className="px-2 py-4 text-center text-xs text-muted-foreground">{t('chat.thread.empty')}</p>
-				) : (
-					<div className="space-y-1">
-						{replies.map((reply) => (
-							<MessageItem
-								key={reply.id}
-								message={reply}
-								currentUserId={currentUserId}
-								isThreadView
-								memberNamesById={memberNamesById}
-								workspaceEmojis={workspaceEmojis}
-								onEdit={onEdit}
-								onDelete={onDelete}
-								onToggleReaction={onToggleReaction}
-								onSave={onSave}
-								onForward={onForward}
-								onCreateIssue={onCreateIssue}
-								onCopyLink={onCopyLink}
-							/>
-						))}
-					</div>
-				)}
-			</div>
+					{replies.length === 0 ? (
+						<p className="px-2 py-4 text-center text-xs text-muted-foreground">{t('chat.thread.empty')}</p>
+					) : (
+						<div className="space-y-0.5">
+							{replies.map((reply, idx) => (
+								<MessageItem
+									key={reply.id}
+									message={reply}
+									currentUserId={currentUserId}
+									isThreadView
+									grouped={shouldGroupMessages(replies[idx - 1], reply)}
+									isSaved={savedMessageIds?.has(reply.id)}
+									memberNamesById={memberNamesById}
+									workspaceEmojis={workspaceEmojis}
+									onEdit={onEdit}
+									onDelete={onDelete}
+									onToggleReaction={onToggleReaction}
+									onSave={onSave}
+									onForward={onForward}
+									onCreateIssue={onCreateIssue}
+									onCopyLink={onCopyLink}
+								/>
+							))}
+						</div>
+					)}
+				</div>
+			</TooltipProvider>
 
 			<div className="space-y-2 border-t border-border p-3">
 				<div className="inline-flex items-center gap-2">

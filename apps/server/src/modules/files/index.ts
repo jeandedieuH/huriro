@@ -2,6 +2,7 @@ import type { Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
+import { parseByteRange } from './range'
 import { FileIdParam, InitUploadBody } from './schema'
 import {
 	finalizeFileUpload,
@@ -57,20 +58,45 @@ export function filesModule(
 		.get('/files/:id', { params: FileIdParam }, ({ params, inWorkspace }) =>
 			inWorkspace((tx, actor) => getFileMetadata(tx, actor, params.id))
 		)
-		.get('/files/:id/download', { params: FileIdParam }, async ({ params, inWorkspace }) => {
+		.get('/files/:id/download', { params: FileIdParam }, async ({ params, request, inWorkspace }) => {
 			const { file, bytes } = await inWorkspace((tx, actor) =>
 				loadFileForDownload(tx, actor, params.id, storage)
 			)
 			const safeName = sanitizeDisplayFilename(file.filename)
+			const baseHeaders = {
+				'content-type': file.contentType,
+				'content-disposition': `attachment; filename="${safeName}"`,
+				'content-security-policy': 'sandbox',
+				'x-content-type-options': 'nosniff',
+				'accept-ranges': 'bytes',
+				'cache-control': 'private, max-age=3600'
+			}
+			const range = parseByteRange(request.headers.get('range'), bytes.byteLength)
+			if (range.kind === 'unsatisfiable') {
+				return new Response(null, {
+					status: 416,
+					headers: {
+						...baseHeaders,
+						'content-range': `bytes */${bytes.byteLength}`
+					}
+				})
+			}
+			if (range.kind === 'partial') {
+				const slice = bytes.subarray(range.start, range.end + 1)
+				return new Response(slice as unknown as BodyInit, {
+					status: 206,
+					headers: {
+						...baseHeaders,
+						'content-length': String(slice.byteLength),
+						'content-range': `bytes ${range.start}-${range.end}/${bytes.byteLength}`
+					}
+				})
+			}
 			return new Response(bytes as unknown as BodyInit, {
 				status: 200,
 				headers: {
-					'content-type': file.contentType,
-					'content-length': String(bytes.byteLength),
-					'content-disposition': `attachment; filename="${safeName}"`,
-					'content-security-policy': 'sandbox',
-					'x-content-type-options': 'nosniff',
-					'cache-control': 'private, max-age=3600'
+					...baseHeaders,
+					'content-length': String(bytes.byteLength)
 				}
 			})
 		})

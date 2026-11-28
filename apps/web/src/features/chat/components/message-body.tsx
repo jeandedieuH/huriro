@@ -52,7 +52,7 @@ function renderInlineTokens(
 
 		if (token.startsWith('**') && token.endsWith('**')) {
 			nodes.push(
-				<strong key={key} className="font-semibold">
+				<strong key={key} className="font-semibold text-foreground">
 					{token.slice(2, -2)}
 				</strong>
 			)
@@ -70,7 +70,10 @@ function renderInlineTokens(
 			)
 		} else if (token.startsWith('`') && token.endsWith('`')) {
 			nodes.push(
-				<code key={key} className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-foreground">
+				<code
+					key={key}
+					className="rounded border border-border/70 bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] text-foreground"
+				>
 					{token.slice(1, -1)}
 				</code>
 			)
@@ -92,7 +95,7 @@ function renderInlineTokens(
 			}
 		} else if (token.startsWith('@')) {
 			nodes.push(
-				<span key={key} className="rounded bg-primary/10 px-1 font-medium text-primary">
+				<span key={key} className="rounded bg-primary/10 px-1 py-0.5 font-medium text-primary">
 					{token}
 				</span>
 			)
@@ -104,12 +107,12 @@ function renderInlineTokens(
 						key={key}
 						type="button"
 						onClick={() => onClickChannel(channelName)}
-						className="rounded bg-secondary px-1 font-medium text-secondary-foreground hover:underline"
+						className="rounded bg-secondary px-1 py-0.5 font-medium text-secondary-foreground hover:underline"
 					>
 						{token}
 					</button>
 				) : (
-					<span key={key} className="rounded bg-secondary px-1 font-medium text-secondary-foreground">
+					<span key={key} className="rounded bg-secondary px-1 py-0.5 font-medium text-secondary-foreground">
 						{token}
 					</span>
 				)
@@ -148,7 +151,7 @@ function renderTextLines(
 			out.push(
 				<blockquote
 					key={`quote-${i}`}
-					className="my-1 border-l-2 border-primary/40 pl-3 text-sm italic text-muted-foreground"
+					className="my-1 border-s-2 border-primary/40 ps-3 text-base leading-[1.55] italic text-muted-foreground"
 				>
 					{quoteLines.map((ql, idx) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: sequential quote lines within static snapshot
@@ -169,7 +172,10 @@ function renderTextLines(
 				i++
 			}
 			out.push(
-				<ul key={`list-${i}`} className="my-1 list-disc space-y-0.5 pl-5 text-sm leading-relaxed">
+				<ul
+					key={`list-${i}`}
+					className="my-1 list-disc space-y-0.5 ps-5 text-base leading-[1.55] text-foreground/95"
+				>
 					{listItems.map((item, idx) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: ordered list items rendered inline
 						<li key={idx}>{renderInlineTokens(item, emojiMap, onClickChannel)}</li>
@@ -180,7 +186,10 @@ function renderTextLines(
 		}
 
 		out.push(
-			<p key={`line-${i}`} className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+			<p
+				key={`line-${i}`}
+				className="wrap-break-word whitespace-pre-wrap text-base leading-[1.55] text-foreground/95"
+			>
 				{line.length > 0 ? renderInlineTokens(line, emojiMap, onClickChannel) : '\u00A0'}
 			</p>
 		)
@@ -200,13 +209,13 @@ export function MessageBody({ bodyText, workspaceEmojis, onClickChannel }: Messa
 	const segments = splitFencedCodeBlocks(bodyText)
 
 	return (
-		<div className="mt-1 space-y-1">
+		<div className="mt-0.5 space-y-1">
 			{segments.map((seg, idx) =>
 				seg.kind === 'code' ? (
 					<pre
 						// biome-ignore lint/suspicious/noArrayIndexKey: ordered parsed message segments
 						key={`code-${idx}`}
-						className="overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground"
+						className="overflow-x-auto rounded-lg border border-border/80 bg-surface-2 px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground"
 					>
 						<code>{seg.content}</code>
 					</pre>
