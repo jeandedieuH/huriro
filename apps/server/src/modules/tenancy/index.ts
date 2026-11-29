@@ -32,10 +32,12 @@ import {
 	CreateWorkspaceResponse,
 	GrantAclBody,
 	InviteBody,
-	SetupStatusResponse
+	SetupStatusResponse,
+	WorkspaceListResponse
 } from './schema'
 import {
 	acceptInvitation,
+	canCreateWorkspace,
 	createInvitation,
 	createWorkspace,
 	grantAcl,
@@ -180,12 +182,17 @@ export function tenancyModule(
 					throw err
 				}
 			})
-			.get('/workspaces/current', async ({ request }) => {
+			.get('/workspaces/current', { response: WorkspaceListResponse }, async ({ request }) => {
 				if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
 				const session = await requireSession(auth, request)
 				return sql.begin(async (tx) => {
 					await tx`SELECT set_config('app.user_id', ${session.userId}, true)`
-					return { data: await listUserWorkspaces(tx, session.userId) }
+					return {
+						data: await listUserWorkspaces(tx, session.userId),
+						// Lets workspace-switcher UIs hide or disable the create affordance
+						// up front instead of surfacing a 403 at submit time.
+						capabilities: { canCreateWorkspace: await canCreateWorkspace(tx, session.userId) }
+					}
 				})
 			})
 			.post(
@@ -200,6 +207,13 @@ export function tenancyModule(
 							403,
 							'setup_required',
 							'Instance setup must be completed before creating workspaces'
+						)
+					}
+					if (!(await withSystem(sql, (tx) => canCreateWorkspace(tx, session.userId)))) {
+						throw new HttpError(
+							403,
+							'workspace_creation_restricted',
+							'Only the instance admin may create workspaces on this instance'
 						)
 					}
 					try {

@@ -52,6 +52,16 @@ export interface MobileApiClientOptions {
 	readonly httpAdapter?: AxiosRequestConfig['adapter'] | undefined
 }
 
+export interface MobileWorkspaceListResult {
+	readonly workspaces: readonly {
+		readonly id: string
+		readonly slug: string
+		readonly name: string
+		readonly roleKey: string
+	}[]
+	readonly canCreateWorkspace: boolean
+}
+
 export class MobileApiError extends Error {
 	readonly status: number
 	readonly code: string
@@ -127,11 +137,28 @@ export class HuriroMobileApiClient {
 		return res.data as T
 	}
 
-	async listWorkspaces(): Promise<{ readonly id: string; readonly slug: string; readonly name: string }[]> {
-		const res = await this.request<{ data: { id: string; slug: string; name: string }[] }>(
-			'/api/v1/workspaces/current'
-		)
-		return res.data
+	async listWorkspaces(): Promise<MobileWorkspaceListResult> {
+		const res = await this.request<{
+			data: { id: string; slug: string; name: string; roleKey: string }[]
+			// Older servers omit capabilities — treated as creation-allowed downstream.
+			capabilities?: { canCreateWorkspace?: boolean }
+		}>('/api/v1/workspaces/current')
+		return { workspaces: res.data, canCreateWorkspace: res.capabilities?.canCreateWorkspace ?? true }
+	}
+
+	/**
+	 * POST /api/v1/workspaces is session-only — the bearer session token
+	 * authenticates it; the client's x-workspace-id header is ignored there.
+	 * May fail with 403 `workspace_creation_restricted` on locked-down self-hosts.
+	 */
+	async createWorkspace(input: {
+		readonly name: string
+		readonly slug: string
+	}): Promise<{ readonly id: string; readonly slug: string; readonly name: string }> {
+		return this.request('/api/v1/workspaces', {
+			method: 'POST',
+			body: JSON.stringify({ name: input.name, slug: input.slug })
+		})
 	}
 
 	async listChannels(): Promise<ChatChannelDto[]> {

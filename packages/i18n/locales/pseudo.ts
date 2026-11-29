@@ -32,6 +32,13 @@ export const pseudo = {
 	'shell.sidebar.filter-empty': '⟪Nóó mààtchéés fóór “{qúúéérýý}”.⟫ ~~~~~~~~~',
 	'shell.sidebar.filter-clear': '⟪Clééààr fííltéér⟫ ~~~~',
 	'shell.workspace-switcher': '⟪Swíítch wóórkspààcéé⟫ ~~~~~~',
+	'shell.workspace-switcher.create': '⟪Crééààtéé wóórkspààcéé⟫ ~~~~~~',
+	'shell.workspace-switcher.restricted':
+		'⟪Óónlýý théé íínstààncéé ààdmíín cààn crééààtéé wóórkspààcéés óón thíís íínstààncéé⟫ ~~~~~~~~~~~~~~~~~~~~~~',
+	'workspaces.create.title': '⟪Crééààtéé wóórkspààcéé⟫ ~~~~~~',
+	'workspaces.create.subtitle':
+		'⟪Àà wóórkspààcéé íís fúúllýý séépààrààtéé — ííts méémbéérs, cóóntéént, àànd bííllííng dóó nóót cààrrýý óóvéér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'workspaces.create.failed': '⟪Cóóúúld nóót crééààtéé théé wóórkspààcéé⟫ ~~~~~~~~~~~',
 	'shell.workspace-settings': '⟪Wóórkspààcéé sééttííngs⟫ ~~~~~~',
 	'shell.theme.to-dark': '⟪Dààrk móódéé⟫ ~~~',
 	'shell.theme.to-light': '⟪Lííght móódéé⟫ ~~~~',
@@ -59,6 +66,7 @@ export const pseudo = {
 	'common.save': '⟪Sààvéé⟫ ~',
 	'common.edit': '⟪Éédíít⟫ ~',
 	'common.close': '⟪Clóóséé⟫ ~~',
+	'common.back': '⟪Bààck⟫ ~',
 	'common.delete': '⟪Dééléétéé⟫ ~~',
 	'common.undo': '⟪Úúndóó⟫ ~',
 	'common.date-picker.placeholder': '⟪Séélééct dààtéé⟫ ~~~~',
@@ -1161,6 +1169,19 @@ export const pseudo = {
 	'mobile.auth.password': '⟪Pààsswóórd⟫ ~~~',
 	'mobile.auth.sign-in': '⟪Síígn íín⟫ ~~',
 	'mobile.auth.preview-demo': '⟪Ééxplóóréé óófflíínéé déémóó⟫ ~~~~~~~',
+	'mobile.workspaces.pick-title': '⟪Chóóóóséé àà wóórkspààcéé⟫ ~~~~~~',
+	'mobile.workspaces.pick-subtitle':
+		'⟪Ýýóóúúr ààccóóúúnt béélóóngs tóó múúltíípléé wóórkspààcéés. Pííck óónéé tóó cóóntíínúúéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
+	'mobile.workspaces.create-title': '⟪Crééààtéé àà wóórkspààcéé⟫ ~~~~~~',
+	'mobile.workspaces.create-subtitle':
+		'⟪Àà wóórkspààcéé íís fúúllýý séépààrààtéé — ííts méémbéérs, cóóntéént, àànd bííllííng dóó nóót cààrrýý óóvéér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mobile.workspaces.create': '⟪Crééààtéé wóórkspààcéé⟫ ~~~~~~',
+	'mobile.workspaces.create-failed': '⟪Cóóúúld nóót crééààtéé théé wóórkspààcéé⟫ ~~~~~~~~~~~',
+	'mobile.workspaces.restricted':
+		'⟪Óónlýý théé íínstààncéé ààdmíín cààn crééààtéé wóórkspààcéés óón thíís íínstààncéé⟫ ~~~~~~~~~~~~~~~~~~~~~~',
+	'mobile.workspaces.switch': '⟪Swíítch wóórkspààcéé⟫ ~~~~~~',
+	'mobile.workspaces.current': '⟪Cúúrréént wóórkspààcéé⟫ ~~~~~~',
+	'mobile.workspaces.back-sign-in': '⟪Úúséé àà dííffééréént ààccóóúúnt⟫ ~~~~~~~~',
 	'mobile.sync.offline': '⟪Óófflíínéé — chààngéés qúúééúúééd ({cóóúúnt})⟫ ~~~~~~~~~~~~',
 	'mobile.sync.synced': '⟪Sýýncééd ({móódéé})⟫ ~~~~~',
 	'mobile.push.register': '⟪Éénààbléé móóbííléé púúsh nóótíífíícààtííóóns⟫ ~~~~~~~~~~~',

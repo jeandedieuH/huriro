@@ -15,7 +15,16 @@ import { log } from './api/observability'
 import { doctor } from './cli/doctor'
 import { genenv } from './cli/genenv'
 import { init } from './cli/init'
-import { backup, createAdmin, deadLettersCmd, health, migrateCmd, restore, setupTokenCmd } from './cli/ops'
+import {
+	backup,
+	createAdmin,
+	deadLettersCmd,
+	health,
+	migrateCmd,
+	restore,
+	settingsCmd,
+	setupTokenCmd
+} from './cli/ops'
 import { createEmailPipelineFromConfig } from './email'
 import { loadEnv } from './env'
 import { FilesystemBlobStorage } from './modules/files'
@@ -43,6 +52,7 @@ const USAGE = `huriro <command>
   restore <file> --yes                   pg_restore over DATABASE_ADMIN_URL's db
   genenv [--check]                       emit .env.example from the env schema
   health                                 exit 0 iff the app db answers (container healthcheck)
+  settings [list] | get K | set K V      inspect/flip instance settings (workspace_creation)
   dead-letters [--limit N]               list outbox events parked in dead-letter state (§5.5)
   dead-letters show <id>                 print one dead letter's full payload + error
   dead-letters replay <id> | --all       re-arm dead letters for another round of draining
@@ -69,6 +79,8 @@ async function main() {
 			return restore(args)
 		case 'genenv':
 			return genenv(args)
+		case 'settings':
+			return settingsCmd(args)
 		case 'dead-letters':
 			return deadLettersCmd(args)
 		case 'health':

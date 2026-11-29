@@ -614,14 +614,27 @@ export interface CreateInvitationResponse {
 	readonly emailProvider: string
 }
 
+/** Workspace membership summary as returned by GET /api/v1/workspaces/current. */
+export interface WorkspaceMembershipSummary {
+	readonly id: string
+	readonly slug: string
+	readonly name: string
+	readonly roleKey: string
+}
+
 export interface BootstrappedWorkspace {
 	readonly engine: HuriroSyncEngine
 	readonly api: TaskApiBridge
+	readonly workspaceId: string
 	readonly workspaceName: string
 	readonly currentUserId: string
 	readonly userDisplayName: string
 	readonly isPreview: boolean
 	readonly mode: 'selfhost' | 'cloud'
+	/** All active memberships of the signed-in user — powers the sidebar switcher. */
+	readonly workspaces: readonly WorkspaceMembershipSummary[]
+	/** Server-computed `workspace_creation` policy — hides the create affordance when restricted. */
+	readonly canCreateWorkspace: boolean
 }
 
 /** Gate rendered instead of a workspace when the api requires a session first. */

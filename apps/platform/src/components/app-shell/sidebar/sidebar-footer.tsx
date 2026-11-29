@@ -1,16 +1,6 @@
 import { t } from '@huriro/i18n'
-import {
-	Check,
-	ChevronDown,
-	Keyboard,
-	LogOut,
-	Moon,
-	PanelLeft,
-	PanelLeftClose,
-	Settings,
-	Sun
-} from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ChevronDown, Keyboard, LogOut, Moon, PanelLeft, PanelLeftClose, Settings, Sun } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import {
 	DropdownMenu,
@@ -22,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AvailabilitySwitcher } from '@/features/availability'
+import { CreateWorkspaceDialog, WorkspaceSwitcherItems } from '@/features/workspaces'
 
 export interface SidebarFooterProps {
 	readonly userName?: string | undefined
@@ -68,6 +59,10 @@ export function SidebarFooter({
 	const displayName = userName ?? t('shell.profile')
 	const initials = getUserInitials(userName)
 
+	// Dialog lives outside the dropdown: Radix unmounts menu content on close,
+	// so a dialog owned by the menu items would die in the frame it opens.
+	const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false)
+
 	const collapseButton = onToggleCollapsed ? (
 		<Tooltip>
 			<TooltipTrigger asChild>
@@ -102,10 +97,10 @@ export function SidebarFooter({
 				<>
 					<DropdownMenuSeparator />
 					<DropdownMenuLabel>{t('shell.workspace-switcher')}</DropdownMenuLabel>
-					<DropdownMenuItem disabled>
-						<Check className="size-3.5 text-primary" aria-hidden />
-						<span className="truncate font-medium">{workspaceName}</span>
-					</DropdownMenuItem>
+					<WorkspaceSwitcherItems
+						fallbackWorkspaceName={workspaceName}
+						onCreateWorkspace={() => setCreateWorkspaceOpen(true)}
+					/>
 				</>
 			) : null}
 			<DropdownMenuSeparator />
@@ -145,6 +140,7 @@ export function SidebarFooter({
 
 	return (
 		<div className="mt-auto space-y-2 pt-2">
+			<CreateWorkspaceDialog open={createWorkspaceOpen} onOpenChange={setCreateWorkspaceOpen} />
 			{utilitySlot ? <div className="space-y-0.5">{utilitySlot}</div> : null}
 			<div className="border-t border-sidebar-border/60 pt-1.5">
 				<AvailabilitySwitcher collapsed={collapsed} />

@@ -11,6 +11,8 @@ export interface MobileAuthSession {
 	readonly userId: string
 	readonly email: string
 	readonly displayName: string
+	/** Denormalized for the settings UI — absent on sessions saved before multi-workspace support. */
+	readonly workspaceName?: string | undefined
 }
 
 const SESSION_KEY = 'huriro_mobile_session_v1'
@@ -86,7 +88,8 @@ export class MobileAuthStore {
 				workspaceId: parsed.workspaceId,
 				userId: parsed.userId,
 				email: typeof parsed.email === 'string' ? parsed.email : '',
-				displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'User'
+				displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'User',
+				workspaceName: typeof parsed.workspaceName === 'string' ? parsed.workspaceName : undefined
 			}
 		} catch {
 			return null

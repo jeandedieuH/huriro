@@ -8,6 +8,7 @@ import { createMemorySecureKvStore, MobileAuthStore } from '../lib/auth-store'
 import { parseHuriroDeepLink } from '../lib/deep-links'
 import { resolvePushHintTarget } from '../lib/push'
 import { bootstrapMobileRuntime, MOBILE_PREVIEW_PROJ_ID } from '../lib/workspace-bootstrap'
+import { resolvePostSignInAction, slugifyWorkspaceName } from '../lib/workspace-join'
 
 activateI18n('en')
 
@@ -292,5 +293,35 @@ describe('Huriro mobile core (§18)', () => {
 			threadParentId: 'msg-1',
 			broadcastToChannel: true
 		})
+	})
+})
+
+describe('post-sign-in workspace resolution (multi-workspace)', () => {
+	test('zero memberships routes to workspace creation', () => {
+		expect(resolvePostSignInAction([])).toEqual({ kind: 'create' })
+	})
+
+	test('exactly one membership boots straight into it', () => {
+		expect(resolvePostSignInAction([{ id: 'ws-1', slug: 'acme', name: 'Acme', roleKey: 'owner' }])).toEqual({
+			kind: 'boot',
+			workspaceId: 'ws-1',
+			workspaceName: 'Acme'
+		})
+	})
+
+	test('multiple memberships route to the picker', () => {
+		expect(
+			resolvePostSignInAction([
+				{ id: 'ws-1', slug: 'a', name: 'A', roleKey: 'owner' },
+				{ id: 'ws-2', slug: 'b', name: 'B', roleKey: 'member' }
+			])
+		).toEqual({ kind: 'pick' })
+	})
+
+	test('shared slugify derivation matches the wire slug contract', () => {
+		expect(slugifyWorkspaceName('Acme Engineering!')).toBe('acme-engineering')
+		expect(slugifyWorkspaceName('  --Weird Name-- ')).toBe('weird-name')
+		expect(slugifyWorkspaceName('')).toBe('')
+		expect(slugifyWorkspaceName('x'.repeat(80)).length).toBeLessThanOrEqual(48)
 	})
 })

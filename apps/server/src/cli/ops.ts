@@ -313,6 +313,80 @@ export async function deadLettersCmd(args: string[]): Promise<void> {
 	}
 }
 
+/**
+ * `huriro settings` — inspect/flip instance-level settings (§19.2). Keys are
+ * validated where the app semantics are enumerated; unknown keys are accepted
+ * (the app ignores keys it doesn't know) so forward-compat ops scripts don't
+ * break on older binaries.
+ */
+const VALIDATED_SETTINGS: Record<string, readonly string[]> = {
+	workspace_creation: ['open', 'restricted']
+}
+
+export async function settingsCmd(args: string[]): Promise<void> {
+	const [sub, key, ...rest] = args
+	const env = await loadEnv()
+	const sql = postgres(env.databaseAdminUrl, { max: 1 })
+	try {
+		if (sub === 'list' || sub === undefined) {
+			const rows = await sql<{ key: string; value: unknown }[]>`
+				SELECT key, value FROM instance_settings ORDER BY key
+			`
+			if (rows.length === 0) {
+				console.log('no instance settings (setup not completed yet?)')
+				return
+			}
+			for (const row of rows) console.log(`${row.key} = ${JSON.stringify(row.value)}`)
+			return
+		}
+		if (sub === 'get') {
+			if (!key) {
+				console.error('usage: huriro settings get <key>')
+				process.exit(1)
+			}
+			const [row] = await sql<{ value: unknown }[]>`
+				SELECT value FROM instance_settings WHERE key = ${key}
+			`
+			if (!row) {
+				console.error(`setting "${key}" is not set`)
+				process.exit(1)
+			}
+			console.log(JSON.stringify(row.value))
+			return
+		}
+		if (sub === 'set') {
+			const value = rest.join(' ')
+			if (!key || !value) {
+				console.error('usage: huriro settings set <key> <value>')
+				process.exit(1)
+			}
+			const allowed = VALIDATED_SETTINGS[key]
+			if (allowed && !allowed.includes(value)) {
+				console.error(`invalid value for ${key}: "${value}" — expected one of: ${allowed.join(', ')}`)
+				process.exit(1)
+			}
+			await sql`
+				INSERT INTO instance_settings (key, value) VALUES (${key}, to_jsonb(${value}::text))
+				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+			`
+			if (key === 'workspace_creation') {
+				console.log(
+					value === 'restricted'
+						? 'workspace_creation = restricted — only the instance admin may create workspaces'
+						: 'workspace_creation = open — any authenticated user may create workspaces'
+				)
+			} else {
+				console.log(`${key} = ${JSON.stringify(value)}`)
+			}
+			return
+		}
+		console.error('usage: huriro settings [list] | get <key> | set <key> <value>')
+		process.exit(1)
+	} finally {
+		await sql.end()
+	}
+}
+
 function flag(args: string[], name: string): string | undefined {
 	const i = args.indexOf(name)
 	return i >= 0 ? args[i + 1] : undefined

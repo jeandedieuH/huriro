@@ -10,6 +10,28 @@
   ```
 - Role hierarchy (`packages/domain`): `owner`, `admin`, `member`, and `guest`, enforced via PostgreSQL `FORCE ROW LEVEL SECURITY`, resource ACLs, and centralized `can()` checks.
 
+## 1a. Multiple Workspaces per Instance
+
+Huriro's tenant boundary **is** the workspace: every workspace is a fully isolated tenant with its own roles, memberships, sync cursors, and (in `cloud` mode) its own billing subscription. One user account can belong to many workspaces and switch between them in the web sidebar footer menu or the mobile Settings → Workspace screen. There is no organization layer above workspaces — use projects, teamspaces, and private channels/inboxes to segment departments *inside* one workspace so cross-linking and unified search keep working.
+
+### Workspace creation policy
+
+Any authenticated user can create a workspace by default (`open`). On a company self-host you usually want only the instance admin creating workspaces, so invited staff can't spin up shadow tenants:
+
+```bash
+# restrict creation to the instance admin
+bun apps/server/src/index.ts settings set workspace_creation restricted
+
+# restore the default
+bun apps/server/src/index.ts settings set workspace_creation open
+
+# inspect current settings
+bun apps/server/src/index.ts settings list
+```
+
+- `open` (default): any signed-in user can create workspaces — the right default for `cloud` and homelab/agency self-hosts.
+- `restricted`: only the user referenced by `instance_admin_user_id` can create them; everyone else gets `403 workspace_creation_restricted`, and the web/mobile workspace switchers hide or disable the create affordance up front (the server exposes a computed `capabilities.canCreateWorkspace` flag on `GET /api/v1/workspaces/current`).
+
 ## 2. Read-Only Maintenance Mode
 
 During database maintenance, storage migrations, or disaster recovery rehearsals, set `HURIRO_READ_ONLY=true` to pause all mutating endpoints while keeping reads, exports, and health probes online:

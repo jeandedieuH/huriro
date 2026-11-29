@@ -170,12 +170,8 @@ export async function resendVerificationEmail(input: {
 	})
 }
 
-/** Convert a workspace display name into a valid URL slug (`^[a-z0-9][a-z0-9-]*$`). */
-export function slugifyWorkspaceName(name: string): string {
-	return name
-		.toLowerCase()
-		.trim()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 48)
-}
+/**
+ * Convert a workspace display name into a valid URL slug — re-exported from
+ * `@huriro/contracts` so web/mobile share one derivation (§7.2 no duplicated shapes).
+ */
+export { slugifyWorkspaceName } from '@huriro/contracts'

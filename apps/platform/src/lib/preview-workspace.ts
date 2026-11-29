@@ -6074,10 +6074,14 @@ export async function createPreviewWorkspace(
 	return {
 		engine,
 		api: createPreviewApiBridge(engine, opts),
+		workspaceId: PREVIEW_WORKSPACE_ID,
 		workspaceName: 'Huriro Preview',
 		currentUserId: PREVIEW_USER_ID,
 		userDisplayName: 'Hagen (Owner)',
 		isPreview: true,
-		mode: opts?.mode ?? 'selfhost'
+		mode: opts?.mode ?? 'selfhost',
+		// Preview boots without a server: a single fake membership, no creation.
+		workspaces: [{ id: PREVIEW_WORKSPACE_ID, slug: 'preview', name: 'Huriro Preview', roleKey: 'owner' }],
+		canCreateWorkspace: false
 	}
 }

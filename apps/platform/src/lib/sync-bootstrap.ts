@@ -106,6 +106,7 @@ import type {
 import { t } from '@huriro/i18n'
 import { generateUuidV7, HttpSyncTransport, HuriroSyncEngine, type ReplicaStorage } from '@huriro/sync-client'
 import { useUiStore } from '@/stores/ui-store'
+import { resolveActiveWorkspaceId } from './active-workspace'
 import type {
 	AgentApiKeyDto,
 	BootResult,
@@ -133,7 +134,8 @@ export type {
 	OnboardingRequired,
 	ResourceAclItemDto,
 	TaskApiBridge,
-	WorkspaceMemberSummary
+	WorkspaceMemberSummary,
+	WorkspaceMembershipSummary
 } from './api-bridge'
 // The bridge contract (TaskApiBridge, boot gates, preview ids) lives in
 // ./api-bridge — extracted so the lazy preview-workspace import below stays a
@@ -1617,6 +1619,8 @@ export async function bootstrapWorkspace(opts?: {
 		if (res.status < 300) {
 			const payload = res.data as {
 				data: { id: string; slug: string; name: string; roleKey: string }[]
+				// Older servers omit capabilities — default to allowing creation.
+				capabilities?: { canCreateWorkspace?: boolean }
 			}
 			let userId = PREVIEW_USER_ID
 			let userEmail = ''
@@ -1636,7 +1640,10 @@ export async function bootstrapWorkspace(opts?: {
 			}
 
 			const setupState = await fetchSetupState()
-			const workspace = payload.data[0]
+			// Multi-workspace: boot the stored selection when still a valid
+			// membership, otherwise fall back to the first (server sorts by name).
+			const activeId = resolveActiveWorkspaceId(payload.data)
+			const workspace = payload.data.find((w) => w.id === activeId)
 			if (!workspace) {
 				return {
 					kind: 'onboarding',
@@ -1679,11 +1686,14 @@ export async function bootstrapWorkspace(opts?: {
 			return {
 				engine,
 				api: bridge,
+				workspaceId: workspace.id,
 				workspaceName: workspace.name,
 				currentUserId: userId,
 				userDisplayName,
 				isPreview: false,
-				mode: setupState.mode
+				mode: setupState.mode,
+				workspaces: payload.data,
+				canCreateWorkspace: payload.capabilities?.canCreateWorkspace ?? true
 			}
 		}
 	} catch {

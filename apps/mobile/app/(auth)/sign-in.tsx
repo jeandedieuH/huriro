@@ -22,6 +22,7 @@ import { HuriroMobileApiClient } from '../../src/lib/api-client'
 import { defaultServerUrl } from '../../src/lib/env'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
+import { resolvePostSignInAction, setPendingSignIn } from '../../src/lib/workspace-join'
 
 const SignInSchema = z.object({
 	serverUrl: z.url('Enter a valid Huriro server URL'),
@@ -100,21 +101,38 @@ export default function SignInScreen() {
 				platform: Platform.OS === 'android' ? 'android' : 'ios',
 				getToken: () => bearer
 			})
-			const workspaces = await probeClient.listWorkspaces()
-			const ws = workspaces[0]
-			if (!ws) {
-				throw new Error('No workspaces available for this account')
+			const list = await probeClient.listWorkspaces()
+			const email = authBody.user.email ?? parsed.data.email
+			const displayName = authBody.user.name ?? parsed.data.email
+			const action = resolvePostSignInAction(list.workspaces)
+			if (action.kind === 'boot') {
+				await signInWithSession({
+					serverUrl: cleanUrl,
+					token: bearer,
+					workspaceId: action.workspaceId,
+					userId: authBody.user.id,
+					email,
+					displayName,
+					workspaceName: action.workspaceName
+				})
+				router.replace('/(tabs)/inbox' as never)
+				return
 			}
-
-			await signInWithSession({
+			// Zero or many memberships: hand the bearer to the picker/create screens
+			// (the password never leaves this screen, so re-authenticating there is
+			// impossible — the hand-off carries everything they need).
+			setPendingSignIn({
 				serverUrl: cleanUrl,
 				token: bearer,
-				workspaceId: ws.id,
 				userId: authBody.user.id,
-				email: authBody.user.email ?? parsed.data.email,
-				displayName: authBody.user.name ?? parsed.data.email
+				email,
+				displayName,
+				workspaces: list.workspaces,
+				canCreateWorkspace: list.canCreateWorkspace
 			})
-			router.replace('/(tabs)/inbox' as never)
+			router.push(
+				action.kind === 'pick' ? ('/(auth)/pick-workspace' as never) : ('/(auth)/create-workspace' as never)
+			)
 		} catch (err) {
 			setSubmitError(err instanceof Error ? err.message : 'Unable to sign in')
 		} finally {

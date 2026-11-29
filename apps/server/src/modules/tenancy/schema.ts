@@ -36,6 +36,20 @@ export const CreateWorkspaceResponse = Type.Object({
 	name: Type.String()
 })
 
+export const WorkspaceListResponse = Type.Object({
+	data: Type.Array(
+		Type.Object({
+			id: Type.String({ format: 'uuid' }),
+			slug: Type.String(),
+			name: Type.String(),
+			roleKey: Type.String()
+		})
+	),
+	// Server-computed so clients can hide/disable the create affordance up front
+	// (policy: `workspace_creation` instance setting — open vs instance-admin-only).
+	capabilities: Type.Object({ canCreateWorkspace: Type.Boolean() })
+})
+
 export const HealthResponse = Type.Object({ status: Type.Literal('ok') })
 
 export const ReadyResponse = Type.Object({

@@ -466,6 +466,62 @@
 		},
 		"/api/v1/workspaces/current": {
 			"get": {
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"data",
+										"capabilities"
+									],
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"required": [
+													"id",
+													"slug",
+													"name",
+													"roleKey"
+												],
+												"properties": {
+													"id": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"slug": {
+														"type": "string"
+													},
+													"name": {
+														"type": "string"
+													},
+													"roleKey": {
+														"type": "string"
+													}
+												}
+											}
+										},
+										"capabilities": {
+											"type": "object",
+											"required": [
+												"canCreateWorkspace"
+											],
+											"properties": {
+												"canCreateWorkspace": {
+													"type": "boolean"
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				},
 				"operationId": "getApiV1WorkspacesCurrent"
 			}
 		},

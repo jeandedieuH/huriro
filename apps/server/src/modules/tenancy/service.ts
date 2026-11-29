@@ -26,6 +26,7 @@ import {
 	findMembershipByEmail,
 	findPendingInvitation,
 	getActorMembershipAndPermissions,
+	getSetting,
 	insertAclEntry,
 	insertMembership,
 	insertRole,
@@ -112,6 +113,28 @@ export async function seedWorkspace(
 	})
 
 	return { id: ws.id, slug: ws.slug, ownerRoleId }
+}
+
+// ---------- workspace creation policy (instance-level gate) ----------
+//
+// `open` (default): any authenticated user may create a workspace — the right
+// default for Cloud and homelab/agency self-hosts. `restricted`: only the
+// instance admin (`instance_admin_user_id`) may create workspaces, so a team
+// self-hosting for one organization can't grow shadow workspaces. Operators
+// flip it with `huriro settings set workspace_creation restricted`.
+export type WorkspaceCreationPolicy = 'open' | 'restricted'
+
+export const WORKSPACE_CREATION_SETTING_KEY = 'workspace_creation'
+
+export async function getWorkspaceCreationPolicy(tx: Queryable): Promise<WorkspaceCreationPolicy> {
+	const raw = await getSetting(tx, WORKSPACE_CREATION_SETTING_KEY)
+	return raw === 'restricted' ? 'restricted' : 'open'
+}
+
+export async function canCreateWorkspace(tx: Queryable, userId: string): Promise<boolean> {
+	if ((await getWorkspaceCreationPolicy(tx)) === 'open') return true
+	const adminId = await getSetting(tx, 'instance_admin_user_id')
+	return typeof adminId === 'string' && adminId === userId
 }
 
 // ---------- invitations (§12.3: role-gated create, token-gated accept) ----------

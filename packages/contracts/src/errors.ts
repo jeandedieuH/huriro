@@ -25,6 +25,7 @@ export const ERROR_CODES = [
 	'workspace_required',
 	'not_workspace_member',
 	'insufficient_role',
+	'workspace_creation_restricted',
 	'resource_private',
 	// auth & sessions
 	'session_expired',

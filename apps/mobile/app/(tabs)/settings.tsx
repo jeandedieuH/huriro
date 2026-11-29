@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router'
 import { Alert, Avatar, Button, Card, Chip, Separator, Switch } from 'heroui-native'
 import {
 	Bell,
+	Building2,
 	CalendarClock,
 	CreditCard,
 	Database,
@@ -98,6 +99,30 @@ export default function SettingsTabScreen() {
 					</Chip>
 				</View>
 			</Card>
+
+			{/* Workspace — multi-workspace switching + creation (hidden in preview) */}
+			{session && !runtime?.isPreview ? (
+				<Card className="p-4 rounded-2xl border border-border/60 gap-3">
+					<View className="flex-row items-center justify-between gap-3">
+						<View className="flex-row items-center gap-2.5 flex-1">
+							<Building2 size={18} color={colors.muted} />
+							<View className="flex-1">
+								<Card.Title className="text-sm font-semibold">{t('mobile.workspaces.switch')}</Card.Title>
+								<Card.Description className="text-xs">
+									{session.workspaceName ?? session.workspaceId}
+								</Card.Description>
+							</View>
+						</View>
+						<Button
+							size="sm"
+							variant="secondary"
+							onPress={() => router.push('/settings/workspaces' as never)}
+						>
+							<Button.Label>{t('common.edit')}</Button.Label>
+						</Button>
+					</View>
+				</Card>
+			) : null}
 
 			{/* Availability & working hours */}
 			<Card className="p-4 rounded-2xl border border-border/60 gap-3">

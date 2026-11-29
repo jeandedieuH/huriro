@@ -1,20 +1,17 @@
 import { t } from '@huriro/i18n'
 import { AlertCircle, Building2, KeyRound, Loader2, LogOut, Sparkles } from 'lucide-react'
-import { type ChangeEvent, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { acceptInvitation, createWorkspace, slugifyWorkspaceName } from '@/lib/auth'
+import { WorkspaceCreateForm } from '@/features/workspaces'
+import { setStoredActiveWorkspaceId } from '@/lib/active-workspace'
+import { acceptInvitation } from '@/lib/auth'
 import type { OnboardingRequired } from '@/lib/sync-bootstrap'
 import { zodResolver } from '@/lib/zod-resolver'
 import { AuthNavLink } from '../context'
-import {
-	type AcceptInviteValues,
-	type CreateWorkspaceValues,
-	createAcceptInviteSchema,
-	createWorkspaceSchema
-} from '../schemas'
+import { type AcceptInviteValues, createAcceptInviteSchema } from '../schemas'
 import { FormField } from './form-field'
 
 export interface OnboardingFormProps {
@@ -38,41 +35,14 @@ export function OnboardingForm({
 	onComplete,
 	onSignOut
 }: OnboardingFormProps) {
-	const workspaceSchema = useMemo(() => createWorkspaceSchema(), [])
 	const inviteSchema = useMemo(() => createAcceptInviteSchema(), [])
 	const [serverError, setServerError] = useState<string | null>(null)
 	const [isSigningOut, setIsSigningOut] = useState(false)
-	const isSlugManuallyEdited = useRef(false)
-
-	const workspaceForm = useForm<CreateWorkspaceValues>({
-		resolver: zodResolver(workspaceSchema),
-		defaultValues: { name: '', slug: '' }
-	})
 
 	const inviteForm = useForm<AcceptInviteValues>({
 		resolver: zodResolver(inviteSchema),
 		defaultValues: { token: defaultInviteToken ?? '' }
 	})
-
-	const slugValue = workspaceForm.watch('slug')
-
-	function handleNameChange(event: ChangeEvent<HTMLInputElement>) {
-		if (!isSlugManuallyEdited.current) {
-			workspaceForm.setValue('slug', slugifyWorkspaceName(event.target.value), {
-				shouldValidate: workspaceForm.formState.isSubmitted
-			})
-		}
-	}
-
-	async function onCreateWorkspace(values: CreateWorkspaceValues) {
-		setServerError(null)
-		try {
-			await createWorkspace({ name: values.name, slug: values.slug })
-			onComplete(redirectTo)
-		} catch (err) {
-			setServerError(err instanceof Error ? err.message : t('auth.error'))
-		}
-	}
 
 	async function onAcceptInvite(values: AcceptInviteValues) {
 		setServerError(null)
@@ -141,72 +111,15 @@ export function OnboardingForm({
 					</TabsList>
 
 					<TabsContent value="create" className="mt-4">
-						<form
-							noValidate
-							onSubmit={(ev) => void workspaceForm.handleSubmit(onCreateWorkspace)(ev)}
-							className="flex flex-col gap-3.5"
-						>
-							<FormField
-								id="onboarding-ws-name"
-								label={t('auth.workspace-name')}
-								error={workspaceForm.formState.errors.name?.message}
-							>
-								<Input
-									id="onboarding-ws-name"
-									placeholder={t('auth.setup.workspace-placeholder')}
-									invalid={Boolean(workspaceForm.formState.errors.name)}
-									aria-describedby={
-										workspaceForm.formState.errors.name ? 'onboarding-ws-name-error' : undefined
-									}
-									{...workspaceForm.register('name', { onChange: handleNameChange })}
-								/>
-							</FormField>
-
-							<FormField
-								id="onboarding-ws-slug"
-								label={t('auth.workspace-slug')}
-								hint={t('auth.slug.hint')}
-								error={workspaceForm.formState.errors.slug?.message}
-								action={
-									slugValue ? (
-										<span className="font-mono text-[11px] text-muted-foreground">/{slugValue}</span>
-									) : undefined
-								}
-							>
-								<Input
-									id="onboarding-ws-slug"
-									placeholder={t('auth.setup.slug-placeholder')}
-									invalid={Boolean(workspaceForm.formState.errors.slug)}
-									aria-describedby={
-										workspaceForm.formState.errors.slug
-											? 'onboarding-ws-slug-error'
-											: 'onboarding-ws-slug-hint'
-									}
-									{...workspaceForm.register('slug', {
-										onChange: () => {
-											isSlugManuallyEdited.current = true
-										}
-									})}
-								/>
-							</FormField>
-
-							{serverError ? (
-								<div
-									role="alert"
-									className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-								>
-									<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-									<span>{serverError}</span>
-								</div>
-							) : null}
-
-							<Button type="submit" className="mt-1 w-full" loading={workspaceForm.formState.isSubmitting}>
-								{workspaceForm.formState.isSubmitting ? (
-									<Loader2 className="size-4 animate-spin" aria-hidden />
-								) : null}
-								<span>{t('auth.onboarding.create-submit')}</span>
-							</Button>
-						</form>
+						<WorkspaceCreateForm
+							idPrefix="onboarding"
+							onCreated={(workspace) => {
+								// Pin the fresh workspace as active so the post-onboarding boot
+								// resolves it even if a stale selection from another account lingers.
+								setStoredActiveWorkspaceId(workspace.id)
+								onComplete(redirectTo)
+							}}
+						/>
 					</TabsContent>
 
 					<TabsContent value="invite" className="mt-4">
