@@ -1,0 +1,49 @@
+{
+	"light": {
+		"mk-hairline": { "$type": "color", "$value": "oklch(0.24 0.01 265 / 0.10)" },
+		"mk-glow-brand": { "$type": "color", "$value": "oklch(0.8 0.115 12.21 / 0.20)" },
+		"mk-agent": { "$type": "color", "$value": "oklch(0.55 0.14 200)" },
+		"mk-agent-ink": { "$type": "color", "$value": "oklch(0.42 0.11 200)" },
+		"mk-brand-ink": { "$type": "color", "$value": "{color.brand.700}" },
+		"mk-canvas": { "$type": "color", "$value": "{color.neutral.0}" },
+		"mk-shadow-float": {
+			"$type": "shadow",
+			"$value": "0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px oklch(0.575 0.215 12.21 / 0.10), 0 32px 64px rgb(0 0 0 / 0.08)"
+		}
+	},
+	"dark": {
+		"mk-hairline": { "$type": "color", "$value": "oklch(0.96 0.003 265 / 0.08)" },
+		"mk-glow-brand": { "$type": "color", "$value": "oklch(0.6656 0.2067 12.21 / 0.16)" },
+		"mk-agent": { "$type": "color", "$value": "oklch(0.70 0.16 200)" },
+		"mk-agent-ink": { "$type": "color", "$value": "oklch(0.78 0.13 200)" },
+		"mk-brand-ink": { "$type": "color", "$value": "{color.brand.400}" },
+		"mk-canvas": { "$type": "color", "$value": "{color.neutral.950}" },
+		"mk-shadow-float": {
+			"$type": "shadow",
+			"$value": "0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px oklch(0.6656 0.2067 12.21 / 0.14), 0 32px 72px rgb(0 0 0 / 0.55)"
+		}
+	},
+	"marketing": {
+		"display": {
+			"xl": { "$type": "dimension", "$value": "clamp(2.75rem, 1.6rem + 5vw, 5.5rem)" },
+			"lg": { "$type": "dimension", "$value": "clamp(2.125rem, 1.4rem + 3vw, 3.75rem)" },
+			"md": { "$type": "dimension", "$value": "clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem)" },
+			"sm": { "$type": "dimension", "$value": "0.8125rem" }
+		},
+		"ease": {
+			"showcase": { "$type": "cubicBezier", "$value": "cubic-bezier(0.16, 1, 0.3, 1)" }
+		},
+		"duration": {
+			"reveal": { "$type": "duration", "$value": "600ms" }
+		},
+		"font": {
+			"family": {
+				"serif": { "$type": "fontFamily", "$value": "'Instrument Serif', Georgia, serif" },
+				"mono": {
+					"$type": "fontFamily",
+					"$value": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+				}
+			}
+		}
+	}
+}

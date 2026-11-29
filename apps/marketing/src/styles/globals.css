@@ -1,0 +1,246 @@
+/* Generated token layer (css vars) + tailwind theme mapping — shadcn contract. */
+@import 'tailwindcss';
+@import '../../../../packages/design-tokens/dist/css/tokens.css';
+@import '../../../../packages/design-tokens/dist/tailwind/theme.css';
+/* Additive marketing layer (display scale, hairline, glow, agent accent, showcase motion). */
+@import '../../../../packages/design-tokens/dist/marketing/theme.css';
+
+/* Shared primitives live in @huriro/ui — scan them so their utilities exist (ADR-0036). */
+@source '../../../../packages/ui/src';
+
+/* Self-hosted variable fonts — no runtime font CDN requests (§4.4, §9.4). */
+@font-face {
+	font-family: 'InterVariable';
+	src: url('/fonts/InterVariable.woff2') format('woff2');
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Instrument Serif';
+	src: url('/fonts/instrument-serif-italic.woff2') format('woff2');
+	font-weight: 400;
+	font-style: italic;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'JetBrains Mono';
+	src: url('/fonts/jetbrains-mono-var.woff2') format('woff2');
+	font-weight: 100 800;
+	font-style: normal;
+	font-display: swap;
+}
+
+/* Size-adjusted fallbacks keep font swapping from shifting layout (§4.4). */
+@font-face {
+	font-family: 'InterVariable-fallback';
+	src: local('Arial');
+	size-adjust: 107%;
+	ascent-override: 90%;
+	descent-override: 22%;
+	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'Instrument Serif-fallback';
+	src: local('Georgia');
+	size-adjust: 94%;
+	ascent-override: 95%;
+	descent-override: 25%;
+	line-gap-override: 0%;
+}
+
+@theme inline {
+	--font-sans: 'InterVariable', 'InterVariable-fallback', Inter, system-ui, sans-serif;
+	--font-serif: 'Instrument Serif', 'Instrument Serif-fallback', Georgia, serif;
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	html {
+		scroll-behavior: smooth;
+		overflow-x: clip;
+	}
+	body {
+		@apply bg-canvas text-foreground font-sans antialiased;
+		font-feature-settings: 'cv05', 'ss01';
+		overflow-x: clip;
+	}
+	/* programmatic focus targets (route-change focus to H1) never draw the ring */
+	[tabindex='-1']:focus {
+		outline: none;
+	}
+	/* IDs, counts, install commands use tabular figures (§17.5) */
+	.tnum,
+	time,
+	data {
+		font-variant-numeric: tabular-nums;
+	}
+	/* 2px outline + 2px offset focus ring, ≥3:1 vs adjacent colors */
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+	h1,
+	h2 {
+		text-wrap: balance;
+	}
+	p {
+		text-wrap: pretty;
+	}
+}
+
+/* Serif accent — at most one or two words per headline (§4.4). */
+.serif-accent {
+	font-family: var(--font-serif);
+	font-style: italic;
+	font-weight: 400;
+	letter-spacing: -0.01em;
+}
+
+/* Scroll-driven reveal: fade + 12px rise, once per element (§4.7).
+   Chrome/Edge use animation-timeline: view(); the useReveal hook in
+   components/effects/reveal.tsx is the IntersectionObserver fallback. */
+@keyframes mk-reveal {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@supports (animation-timeline: view()) {
+	@media (prefers-reduced-motion: no-preference) {
+		.reveal {
+			animation: mk-reveal var(--duration-reveal, 600ms) var(--ease-showcase) both;
+			animation-timeline: view();
+			animation-range: entry 0% entry 40%;
+		}
+	}
+}
+
+/* JS fallback path — the hook adds .reveal-in when the element enters. */
+@media (prefers-reduced-motion: no-preference) {
+	@supports not (animation-timeline: view()) {
+		.reveal {
+			opacity: 0;
+			transform: translateY(12px);
+			transition:
+				opacity var(--duration-reveal, 600ms) var(--ease-showcase),
+				transform var(--duration-reveal, 600ms) var(--ease-showcase);
+		}
+		.reveal.reveal-in {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html {
+		scroll-behavior: auto;
+	}
+	.reveal {
+		/* Reduced motion: 100ms opacity-only fade, never movement (§4.7). */
+		animation: none;
+		opacity: 1;
+		transform: none;
+		transition: opacity 100ms ease-out;
+	}
+}
+
+/* Border beam — @property enables angle animation of the conic gradient (§4.6). */
+@property --mk-beam-angle {
+	syntax: '<angle>';
+	initial-value: 0deg;
+	inherits: false;
+}
+
+@keyframes mk-beam-rotate {
+	to {
+		--mk-beam-angle: 360deg;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mk-beam {
+		animation: none !important;
+	}
+}
+
+/* S2 import-strip marquee — mobile only, the one permitted decorative loop
+   (§4.7), pausable via the strip's control and disabled for reduced motion. */
+@keyframes marquee {
+	to {
+		transform: translateX(-50%);
+	}
+}
+
+/* S3 consolidation: scattered tool cards assemble into the 2×2 tile grid as
+   the section scrolls into view (§6.1). Default styles ARE the assembled end
+   state — no-support browsers and reduced motion render it statically. */
+@keyframes mk-assemble-0 {
+	from {
+		transform: translate(-18%, 30%) rotate(-7deg);
+	}
+}
+@keyframes mk-assemble-1 {
+	from {
+		transform: translate(20%, 26%) rotate(6deg);
+	}
+}
+@keyframes mk-assemble-2 {
+	from {
+		transform: translate(-24%, -22%) rotate(5deg);
+	}
+}
+@keyframes mk-assemble-3 {
+	from {
+		transform: translate(16%, -28%) rotate(-6deg);
+	}
+}
+@keyframes mk-merge-in {
+	from {
+		opacity: 0;
+		transform: scale(0.85);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@supports (animation-timeline: view()) {
+	@media (prefers-reduced-motion: no-preference) {
+		.assemble-card-0,
+		.assemble-card-1,
+		.assemble-card-2,
+		.assemble-card-3 {
+			animation-timing-function: var(--ease-showcase);
+			animation-fill-mode: both;
+			animation-timeline: view();
+			animation-range: entry 0% entry 55%;
+		}
+		.assemble-card-0 {
+			animation-name: mk-assemble-0;
+		}
+		.assemble-card-1 {
+			animation-name: mk-assemble-1;
+		}
+		.assemble-card-2 {
+			animation-name: mk-assemble-2;
+		}
+		.assemble-card-3 {
+			animation-name: mk-assemble-3;
+		}
+		.assemble-merge {
+			animation: mk-merge-in var(--duration-reveal, 600ms) var(--ease-showcase) both;
+			animation-timeline: view();
+			animation-range: entry 20% entry 60%;
+		}
+	}
+}

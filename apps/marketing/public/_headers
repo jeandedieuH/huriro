@@ -1,0 +1,23 @@
+# Cloudflare Pages headers for huriro.app (§9.4).
+# CSP notes:
+#  - script-src 'self' + sha256 hashes of every executable inline script,
+#    filled in at build time by scripts/postbuild-static.ts (the placeholder
+#    placeholder token below must stay in this template).
+#  - when OpenPanel analytics is configured, its API origin must be added to
+#    connect-src and its script origin to script-src (self-hosted, first-party).
+#  - style-src 'unsafe-inline' covers React inline style attributes (spotlight
+#    --x/--y vars, beam masks); all authored CSS is compiled into stylesheets.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' __INLINE_SCRIPT_HASHES__; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/brand/*
+  Cache-Control: public, max-age=86400

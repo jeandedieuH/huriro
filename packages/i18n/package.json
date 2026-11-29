@@ -2,7 +2,7 @@
 	"name": "@huriro/i18n",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Lingui catalogs + i18n setup + pseudo-locale (§17.8)",
+	"description": "Lingui catalogs + i18n setup + pseudo-locale (\u00c2\u00a717.8)",
 	"type": "module",
 	"exports": {
 		".": {
@@ -12,10 +12,15 @@
 		"./locales/*": {
 			"types": "./locales/*.ts",
 			"default": "./locales/*.ts"
+		},
+		"./marketing": {
+			"types": "./src/marketing.ts",
+			"default": "./src/marketing.ts"
 		}
 	},
 	"dependencies": {
 		"@lingui/core": "6.12.0",
+		"@lingui/message-utils": "6.12.0",
 		"@lingui/react": "6.12.0"
 	},
 	"scripts": {

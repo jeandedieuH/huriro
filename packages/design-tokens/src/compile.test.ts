@@ -75,3 +75,41 @@ describe('token outputs', () => {
 		expect(css).not.toContain('{color.')
 	})
 })
+
+describe('marketing theme', () => {
+	test('emits --mk-* vars on :root + .dark and the @theme inline utility mapping', () => {
+		const css = readFileSync(join(DIST, 'marketing/theme.css'), 'utf8')
+		expect(css).toContain(':root {')
+		expect(css).toContain('.dark {')
+		for (const v of [
+			'--mk-hairline:',
+			'--mk-glow-brand:',
+			'--mk-agent:',
+			'--mk-agent-ink:',
+			'--mk-brand-ink:',
+			'--mk-canvas:',
+			'--mk-shadow-float:',
+			'--mk-display-xl:',
+			'--mk-ease-showcase:',
+			'--mk-duration-reveal:'
+		]) {
+			expect(css).toContain(v)
+		}
+		for (const u of [
+			'--color-hairline: var(--mk-hairline);',
+			'--color-agent: var(--mk-agent);',
+			'--text-display-xl: var(--mk-display-xl);',
+			'--ease-showcase: var(--mk-ease-showcase);',
+			'--shadow-float: var(--mk-shadow-float);',
+			'--font-serif: var(--mk-font-family-serif);',
+			'--font-mono: var(--mk-font-family-mono);'
+		]) {
+			expect(css).toContain(u)
+		}
+		// aliases like {color.brand.700} must be resolved away
+		expect(css).not.toContain('{color.')
+		// additive only: core semantic utilities are never redefined here
+		expect(css).not.toContain('--color-primary')
+		expect(css).not.toContain('--color-background')
+	})
+})

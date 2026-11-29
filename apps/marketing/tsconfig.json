@@ -1,0 +1,14 @@
+{
+	"extends": "../../packages/config/tsconfig.base.json",
+	"compilerOptions": {
+		"jsx": "react-jsx",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"types": ["vite/client", "bun"],
+		"moduleResolution": "bundler",
+		"allowImportingTsExtensions": true,
+		"noEmit": true,
+		// TS7 removed baseUrl — paths must be relative to this file.
+		"paths": { "@/*": ["./src/*"] }
+	},
+	"include": ["src", "scripts", "vite.config.ts"]
+}

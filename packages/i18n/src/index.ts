@@ -3,6 +3,7 @@
  * `t(id)` is the typed shortcut; `<Trans>` works for JSX interpolation.
  */
 import { i18n } from '@lingui/core'
+import { compileMessage } from '@lingui/message-utils/compileMessage'
 import { en, type MessageId } from '../locales/en'
 import { pseudo } from '../locales/pseudo'
 
@@ -12,6 +13,9 @@ export const locales = { en: 'English', pseudo: 'Pseudo (test)' } as const
 export type Locale = keyof typeof locales
 
 const catalogs: Record<Locale, Record<string, string>> = { en, pseudo }
+
+// @lingui/core only auto-registers the ICU compiler in development; production bundles need it set explicitly.
+i18n.setMessagesCompiler(compileMessage)
 
 export function activateI18n(locale: Locale = 'en') {
 	i18n.load(locale, catalogs[locale])

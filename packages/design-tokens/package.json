@@ -15,7 +15,8 @@
 		},
 		"./tailwind": "./dist/tailwind/theme.css",
 		"./uniwind": "./dist/uniwind/theme.css",
-		"./css": "./dist/css/tokens.css"
+		"./css": "./dist/css/tokens.css",
+		"./marketing": "./dist/marketing/theme.css"
 	},
 	"files": [
 		"src",

@@ -1,0 +1,37 @@
+{
+	"root": false,
+	"extends": ["../../packages/config/biome.base.json"],
+	"files": {
+		"includes": [
+			"src",
+			"scripts",
+			"vite.config.ts",
+			"!dist",
+			"!.output",
+			"!src/styles",
+			"!src/routeTree.gen.ts"
+		]
+	},
+	"overrides": [
+		{
+			"includes": ["src/components/sections/landing/oss-section.tsx"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"noNoninteractiveTabindex": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["scripts/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		}
+	]
+}

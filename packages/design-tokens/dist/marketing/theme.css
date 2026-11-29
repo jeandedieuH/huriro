@@ -1,0 +1,48 @@
+/* GENERATED from packages/design-tokens/tokens/marketing.json — additive marketing layer.
+ * Import AFTER tokens.css + tailwind theme.css. Never overrides core semantic tokens. */
+
+:root {
+	--mk-hairline: oklch(0.24 0.01 265 / 0.10);
+	--mk-glow-brand: oklch(0.8 0.115 12.21 / 0.20);
+	--mk-agent: oklch(0.55 0.14 200);
+	--mk-agent-ink: oklch(0.42 0.11 200);
+	--mk-brand-ink: oklch(0.495 0.19 12.21);
+	--mk-canvas: oklch(1 0 0);
+	--mk-shadow-float: 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px oklch(0.575 0.215 12.21 / 0.10), 0 32px 64px rgb(0 0 0 / 0.08);
+	--mk-display-xl: clamp(2.75rem, 1.6rem + 5vw, 5.5rem);
+	--mk-display-lg: clamp(2.125rem, 1.4rem + 3vw, 3.75rem);
+	--mk-display-md: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem);
+	--mk-display-sm: 0.8125rem;
+	--mk-ease-showcase: cubic-bezier(0.16, 1, 0.3, 1);
+	--mk-duration-reveal: 600ms;
+	--mk-font-family-serif: 'Instrument Serif', Georgia, serif;
+	--mk-font-family-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dark {
+	--mk-hairline: oklch(0.96 0.003 265 / 0.08);
+	--mk-glow-brand: oklch(0.6656 0.2067 12.21 / 0.16);
+	--mk-agent: oklch(0.70 0.16 200);
+	--mk-agent-ink: oklch(0.78 0.13 200);
+	--mk-brand-ink: oklch(0.72 0.17 12.21);
+	--mk-canvas: oklch(0.13 0.005 265);
+	--mk-shadow-float: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px oklch(0.6656 0.2067 12.21 / 0.14), 0 32px 72px rgb(0 0 0 / 0.55);
+}
+
+@theme inline {
+	--color-hairline: var(--mk-hairline);
+	--color-glow-brand: var(--mk-glow-brand);
+	--color-agent: var(--mk-agent);
+	--color-agent-ink: var(--mk-agent-ink);
+	--color-brand-ink: var(--mk-brand-ink);
+	--color-canvas: var(--mk-canvas);
+	--text-display-sm: var(--mk-display-sm);
+	--text-display-md: var(--mk-display-md);
+	--text-display-lg: var(--mk-display-lg);
+	--text-display-xl: var(--mk-display-xl);
+	--ease-showcase: var(--mk-ease-showcase);
+	--duration-reveal: var(--mk-duration-reveal);
+	--shadow-float: var(--mk-shadow-float);
+	--font-serif: var(--mk-font-family-serif);
+	--font-mono: var(--mk-font-family-mono);
+}

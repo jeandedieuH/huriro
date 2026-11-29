@@ -7,6 +7,7 @@ compiled by `src/compile.ts` to:
 - `dist/tailwind/theme.css` — Tailwind v4 `@theme` + `@custom-variant dark`
 - `dist/uniwind/theme.css` — Uniwind / HeroUI Native `@variant light` + `@variant dark` overrides (`@huriro/design-tokens/uniwind`)
 - `dist/rn/theme.ts` — Uniwind/React Native theme object (hex colors)
+- `dist/marketing/theme.css` — additive marketing layer (`--mk-*` + `@theme inline` utilities; `@huriro/design-tokens/marketing`)
 - `dist/docs/tokens.html` — token reference page
 
 ## Rules

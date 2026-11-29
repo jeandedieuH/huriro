@@ -1,0 +1,13 @@
+{
+	"name": "Huriro",
+	"short_name": "Huriro",
+	"description": "The workspace where your team's work meets.",
+	"start_url": "/",
+	"display": "browser",
+	"background_color": "#0c0c0f",
+	"theme_color": "#0c0c0f",
+	"icons": [
+		{ "src": "/brand/icon.png", "sizes": "512x512", "type": "image/png" },
+		{ "src": "/brand/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+	]
+}

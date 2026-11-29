@@ -13,6 +13,9 @@ Environment validation for every app (§7.5): zod schemas parsed through
   passes `import.meta.env` as `runtimeEnv`.
 - `mobile/index.ts` — `mobileSchemas` + `createMobileEnv()` (`EXPO_PUBLIC_`
   prefix), for the future Expo app.
+- `marketing/index.ts` — `marketingSchemas` + `createMarketingEnv()` (`VITE_`
+  prefix). Public URLs only — the marketing site is a static, cookie-free
+  public tier, so no secret can ever live in this module.
 - `index.ts` — `describeEnvSchemas()` + `renderEnvExample()`: schema
   introspection used by the `genenv` CLIs to generate `.env.example` files.
 

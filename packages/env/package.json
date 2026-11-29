@@ -2,7 +2,7 @@
 	"name": "@huriro/env",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Environment validation: zod schemas + t3-env createEnv, one module per app (§7.5)",
+	"description": "Environment validation: zod schemas + t3-env createEnv, one module per app (\u00c2\u00a77.5)",
 	"type": "module",
 	"exports": {
 		".": {
@@ -20,6 +20,10 @@
 		"./mobile": {
 			"types": "./mobile/index.ts",
 			"default": "./mobile/index.ts"
+		},
+		"./marketing": {
+			"types": "./marketing/index.ts",
+			"default": "./marketing/index.ts"
 		}
 	},
 	"dependencies": {

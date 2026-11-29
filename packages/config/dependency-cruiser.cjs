@@ -115,8 +115,16 @@ module.exports = {
 			name: 'no-server-only-in-clients',
 			severity: 'error',
 			comment: 'Server-only code must never reach a client bundle (§7.4)',
-			from: { path: '(apps/(web|mobile)|packages/(sync-client|editor))/' },
+			from: { path: '(apps/(platform|mobile|marketing)|packages/(sync-client|editor))/' },
 			to: { path: '(packages/(db|test-utils)|apps/server)/' }
+		},
+		{
+			name: 'marketing-allowed-deps',
+			severity: 'error',
+			comment:
+				'apps/marketing is the static public tier (§22): only design-tokens/env/i18n/ui — never server-side or product-runtime code (ADR-0036)',
+			from: { path: 'apps/marketing/' },
+			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|contracts|agent-tools|cli)|apps/server)/' }
 		},
 		{
 			name: 'cli-is-client-only',

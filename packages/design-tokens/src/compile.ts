@@ -41,7 +41,8 @@ function flatten(tree: Tree, prefix: string[] = [], out: Map<string, Leaf> = new
 const color = flatten(loadJson('color.json'))
 const semantic = flatten(loadJson('semantic.json'))
 const core = flatten(loadJson('core.json'))
-const all = new Map([...color, ...semantic, ...core])
+const marketing = flatten(loadJson('marketing.json'))
+const all = new Map([...color, ...semantic, ...core, ...marketing])
 
 /** Resolve `{a.b.c}` aliases one level (semantic tokens only reference primitives). */
 function resolve(value: string): string {
@@ -345,6 +346,52 @@ const rn = [
 	''
 ].join('\n')
 
+// ---------- marketing/theme.css ----------
+// Marketing-only additive layer (§4.3 of the marketing plan): themed values ride
+// `--mk-*` vars on :root/.dark, and an `@theme inline` block maps them to Tailwind
+// utilities. It only ADDS tokens — core semantic tokens are never overridden.
+const mkThemedKeys = [...marketing]
+	.filter(([k]) => k.startsWith('light.mk-'))
+	.map(([k]) => k.slice('light.'.length))
+const mkResolve = (theme: 'light' | 'dark', key: string) => {
+	const leaf = marketing.get(`${theme}.${key}`)
+	if (!leaf) throw new Error(`missing marketing token: ${theme}.${key}`)
+	return resolve(leaf.$value)
+}
+const mkCore = [...marketing].filter(([k]) => k.startsWith('marketing.'))
+const marketingCss = [
+	'/* GENERATED from packages/design-tokens/tokens/marketing.json — additive marketing layer.',
+	' * Import AFTER tokens.css + tailwind theme.css. Never overrides core semantic tokens. */',
+	'',
+	':root {',
+	...mkThemedKeys.map((k) => `\t--${k}: ${mkResolve('light', k)};`),
+	...mkCore.map(([k, v]) => `\t--mk-${k.slice('marketing.'.length).replaceAll('.', '-')}: ${v.$value};`),
+	'}',
+	'',
+	'.dark {',
+	...mkThemedKeys.map((k) => `\t--${k}: ${mkResolve('dark', k)};`),
+	'}',
+	'',
+	'@theme inline {',
+	'\t--color-hairline: var(--mk-hairline);',
+	'\t--color-glow-brand: var(--mk-glow-brand);',
+	'\t--color-agent: var(--mk-agent);',
+	'\t--color-agent-ink: var(--mk-agent-ink);',
+	'\t--color-brand-ink: var(--mk-brand-ink);',
+	'\t--color-canvas: var(--mk-canvas);',
+	'\t--text-display-sm: var(--mk-display-sm);',
+	'\t--text-display-md: var(--mk-display-md);',
+	'\t--text-display-lg: var(--mk-display-lg);',
+	'\t--text-display-xl: var(--mk-display-xl);',
+	'\t--ease-showcase: var(--mk-ease-showcase);',
+	'\t--duration-reveal: var(--mk-duration-reveal);',
+	'\t--shadow-float: var(--mk-shadow-float);',
+	'\t--font-serif: var(--mk-font-family-serif);',
+	'\t--font-mono: var(--mk-font-family-mono);',
+	'}',
+	''
+].join('\n')
+
 // ---------- docs/tokens.html ----------
 const swatch = (k: string, v: string) =>
 	`<tr><td><code>--${k}</code></td><td><span style="display:inline-block;width:1.5rem;height:1rem;background:${v};border:1px solid #ccc;vertical-align:middle"></span> ${v}</td></tr>`
@@ -360,6 +407,7 @@ const outputs: Record<string, string> = {
 	'tailwind/theme.css': tw,
 	'uniwind/theme.css': uniwindCss,
 	'rn/theme.ts': rn,
+	'marketing/theme.css': marketingCss,
 	'docs/tokens.html': html
 }
 
