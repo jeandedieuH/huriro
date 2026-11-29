@@ -13,9 +13,9 @@
 			"types": "./server/index.ts",
 			"default": "./server/index.ts"
 		},
-		"./web": {
-			"types": "./web/index.ts",
-			"default": "./web/index.ts"
+		"./platform": {
+			"types": "./platform/index.ts",
+			"default": "./platform/index.ts"
 		},
 		"./mobile": {
 			"types": "./mobile/index.ts",

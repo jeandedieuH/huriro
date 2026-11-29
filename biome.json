@@ -6,7 +6,7 @@
 			"includes": [
 				"apps/server/src/cli/**",
 				"apps/server/src/index.ts",
-				"apps/web/scripts/**",
+				"apps/platform/scripts/**",
 				"scripts/**",
 				"packages/cli/src/gen.ts",
 				"packages/cli/src/bin.ts"

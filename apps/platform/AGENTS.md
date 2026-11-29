@@ -1,4 +1,4 @@
-# @huriro/web
+# @huriro/platform
 
 React 19 + TanStack Start 1.x on the Vite+ toolchain (rolldown-vite 8), Tailwind
 v4 (§6, §17). shadcn-contract components live in `src/components/ui` — owned

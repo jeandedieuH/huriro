@@ -3,5 +3,5 @@
 	"compilerOptions": {
 		"rootDir": "."
 	},
-	"include": ["index.ts", "server", "web", "mobile"]
+	"include": ["index.ts", "server", "platform", "mobile"]
 }

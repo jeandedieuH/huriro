@@ -9,7 +9,7 @@ import { defineConfig } from 'vite-plus/test/config'
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	server: {
-		// Web dev port is 3000; api serves on :3001, realtime on :3005.
+		// platform dev port is 3000; api serves on :3001, realtime on :3005.
 		port: 3000
 	},
 	// react's vite plugin must come after start's vite plugin.

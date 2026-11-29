@@ -3,13 +3,13 @@
  * (single source of truth, §7.5). `--check` fails CI if the file drifted.
  */
 import { renderEnvExample } from '@huriro/env'
-import { webSchemas } from '@huriro/env/web'
+import { webSchemas } from '@huriro/env/platform'
 
 export function renderWebEnvExample(): string {
 	return renderEnvExample({
 		schemas: webSchemas,
 		generatedBy: '`bun run gen`',
-		source: 'packages/env/web'
+		source: 'packages/env/platform'
 	})
 }
 
