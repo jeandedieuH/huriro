@@ -18,8 +18,8 @@
 		"@huriro/db": "workspace:*",
 		"@huriro/domain": "workspace:*",
 		"postgres": "4.1.1",
-		"testcontainers": "12.2.1",
-		"@testcontainers/postgresql": "12.2.1"
+		"testcontainers": "12.2.2",
+		"@testcontainers/postgresql": "12.2.2"
 	},
 	"scripts": {
 		"lint": "biome check .",
