@@ -31,9 +31,9 @@
 		"vite-plus": "1.8.0",
 		"vitest": "5.1.0",
 		"vitest-axe": "0.1.0",
-		"@testing-library/user-event": "14.6.1",
+		"@testing-library/user-event": "14.6.13",
 		"@playwright/test": "1.65.1",
-		"@axe-core/playwright": "4.14.0"
+		"@axe-core/playwright": "4.14.1"
 	},
 	"scripts": {
 		"dev": "vp dev",

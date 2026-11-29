@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg width="100%" height="100%" viewBox="0 0 500 500" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <title>Huriro</title>
     <g id="icon" transform="matrix(0.682623,0,0,0.682623,-91.311463,-9.221282)">
         <g transform="matrix(1.692691,-0.021841,0.021841,1.692691,-374.640963,-288.285287)">
             <path d="M331.68,288.362C336.648,280.889 349.642,274.702 349.642,274.702L480.191,211.082C480.191,211.082 491.923,205.978 500,210.665C509.73,216.31 509.944,227.316 509.944,227.316L505.2,324.946C505.2,324.946 503.015,347.383 495.824,355.005C482.095,369.556 462.246,378.541 462.246,378.541L363.956,421.592C363.956,421.592 347.523,429.366 336.457,426.525C327.062,424.112 325.943,408.73 325.943,408.73L326.901,306.837C326.901,306.837 328.081,293.775 331.68,288.362Z" style="fill:rgb(227,175,190);"/>
