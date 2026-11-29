@@ -11,7 +11,7 @@ import { pillars } from '@/content/nav'
  */
 export function MegaMenuContent() {
 	return (
-		<div className="flex w-[34rem] gap-1 p-3">
+		<div className="flex w-136 gap-1 p-3">
 			<div className="grid flex-1 grid-cols-1 gap-0.5">
 				{pillars.map((pillar) => (
 					<Link
@@ -32,7 +32,7 @@ export function MegaMenuContent() {
 					hash="agents"
 					className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors duration-(--motion-duration-fast) hover:bg-accent"
 				>
-					<span className="mt-0.5 inline-flex size-[26px] items-center justify-center">
+					<span className="mt-0.5 inline-flex size-6.5 items-center justify-center">
 						<Sparkles className="size-4 text-agent-ink" aria-hidden />
 					</span>
 					<span>

@@ -91,6 +91,90 @@
 	}
 }
 
+/* Features subnav: horizontal overflow stays scrollable without showing the
+   platform scrollbar. Edge fades replace it as the scroll affordance; the JS
+   fallback in features-subnav.tsx toggles .more-start/.more-end where
+   scroll-driven animations are unavailable. */
+@property --features-subnav-fade-start {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+@property --features-subnav-fade-end {
+	syntax: '<length>';
+	initial-value: 0px;
+	inherits: false;
+}
+
+.features-subnav-scroller {
+	--features-subnav-fade-size: 2.5rem;
+	--features-subnav-fade-start: 0px;
+	--features-subnav-fade-end: 0px;
+	--features-subnav-fade-dir: right;
+	--features-subnav-fade-start-pos: 0;
+	--features-subnav-fade-end-pos: 100%;
+	scrollbar-width: none;
+	-ms-overflow-style: none;
+	scroll-padding-inline: var(--features-subnav-fade-size);
+	mask:
+		linear-gradient(black, black) no-clip subtract,
+		linear-gradient(to var(--features-subnav-fade-dir), black, transparent) var(--features-subnav-fade-start-pos) 0 /
+			var(--features-subnav-fade-start) 100% no-repeat no-clip,
+		linear-gradient(to var(--features-subnav-fade-dir), transparent, black) var(--features-subnav-fade-end-pos) 0 /
+			var(--features-subnav-fade-end) 100% no-repeat no-clip;
+}
+
+.features-subnav-scroller::-webkit-scrollbar {
+	display: none;
+}
+
+.features-subnav-scroller:dir(rtl) {
+	--features-subnav-fade-dir: left;
+	--features-subnav-fade-start-pos: 100%;
+	--features-subnav-fade-end-pos: 0;
+}
+
+@keyframes features-subnav-reveal-fade-start {
+	to {
+		--features-subnav-fade-start: var(--features-subnav-fade-size);
+	}
+}
+
+@keyframes features-subnav-hide-fade-end {
+	from {
+		--features-subnav-fade-end: var(--features-subnav-fade-size);
+	}
+}
+
+@supports (animation-timeline: scroll()) {
+	.features-subnav-scroller {
+		animation:
+			features-subnav-reveal-fade-start linear both,
+			features-subnav-hide-fade-end linear both;
+		animation-timeline: scroll(self inline);
+		animation-range:
+			0 var(--features-subnav-fade-size),
+			calc(100% - var(--features-subnav-fade-size)) 100%;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.features-subnav-scroller {
+		transition:
+			--features-subnav-fade-start 160ms ease,
+			--features-subnav-fade-end 160ms ease;
+	}
+}
+
+.features-subnav-scroller.more-start {
+	--features-subnav-fade-start: var(--features-subnav-fade-size);
+}
+
+.features-subnav-scroller.more-end {
+	--features-subnav-fade-end: var(--features-subnav-fade-size);
+}
+
 /* Serif accent — at most one or two words per headline (§4.4). */
 .serif-accent {
 	font-family: var(--font-serif);

@@ -34,16 +34,18 @@ export function CopyCommand({ className }: CopyCommandProps) {
 	}, [])
 
 	return (
-		<span className={cn('inline-flex items-center', className)}>
+		<span className={cn('inline-flex max-w-full items-center', className)}>
 			<button
 				type="button"
 				onClick={copy}
-				className="inline-flex h-10 items-center gap-2 rounded-md border border-hairline bg-muted px-4 font-mono text-xs text-muted-foreground transition-colors duration-(--motion-duration-fast) hover:bg-accent hover:text-accent-foreground"
+				className="inline-flex h-10 max-w-full items-center gap-2 whitespace-nowrap rounded-md border border-hairline bg-muted px-4 font-mono text-xs text-muted-foreground transition-colors duration-(--motion-duration-fast) hover:bg-accent hover:text-accent-foreground"
 			>
-				<Terminal className="size-3.5" aria-hidden />
-				<span className="hidden sm:inline">$ curl -fsSL get.huriro.app …</span>
+				<Terminal className="size-3.5 shrink-0" aria-hidden />
+				{/* Teaser only — the real command lands on the clipboard. In narrow
+				    containers (mega menu column) it truncates instead of wrapping. */}
+				<span className="hidden min-w-0 truncate sm:inline">$ curl -fsSL get.huriro.app …</span>
 				<span className="sm:hidden">{mt('cta.copy-install')}</span>
-				<span className="relative inline-flex size-3.5 items-center justify-center">
+				<span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
 					<Copy
 						className={cn(
 							'absolute size-3.5 transition-all duration-(--motion-duration-fast)',

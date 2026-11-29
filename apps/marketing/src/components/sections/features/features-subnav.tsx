@@ -1,5 +1,5 @@
 import { mt } from '@huriro/i18n/marketing'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FEATURE_NAV_IDS, type FeatureNavId } from '@/content/features'
 import { cn } from '@/lib/utils'
 
@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
  */
 export function FeaturesSubnav() {
 	const [active, setActive] = useState<FeatureNavId>('tasks')
+	const scrollerRef = useRef<HTMLDivElement>(null)
 
 	useEffect(() => {
 		const sections = FEATURE_NAV_IDS.map((id) => document.getElementById(id)).filter(
@@ -35,15 +36,77 @@ export function FeaturesSubnav() {
 		return () => observer.disconnect()
 	}, [])
 
+	// Browsers without scroll-driven animations still need edge fades: observe
+	// the first/last pills and toggle the fallback classes used in globals.css.
+	useEffect(() => {
+		const scroller = scrollerRef.current
+		if (
+			!scroller ||
+			typeof IntersectionObserver === 'undefined' ||
+			(typeof CSS !== 'undefined' && CSS.supports('animation-timeline', 'scroll()'))
+		) {
+			return
+		}
+
+		const items = scroller.querySelectorAll('li')
+		const first = items[0]
+		const last = items[items.length - 1]
+		if (!first || !last || first === last) return
+
+		const observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					scroller.classList.toggle(
+						entry.target === first ? 'more-start' : 'more-end',
+						entry.intersectionRatio < 1
+					)
+				}
+			},
+			{ root: scroller, threshold: 1, rootMargin: '1px' }
+		)
+		observer.observe(first)
+		observer.observe(last)
+		return () => {
+			observer.disconnect()
+			scroller.classList.remove('more-start', 'more-end')
+		}
+	}, [])
+
+	// Keep the scroll-spy's current pill reachable when the row overflows. This
+	// adjusts only the horizontal scroller: scrollIntoView's `container` option
+	// is not yet cross-browser, and without it the page itself can be scrolled.
+	useEffect(() => {
+		const scroller = scrollerRef.current
+		const activeLink = scroller?.querySelector<HTMLAnchorElement>(`a[href="#${active}"]`)
+		if (!scroller || !activeLink) return
+
+		const fadeSize = Number.parseFloat(getComputedStyle(scroller).scrollPaddingInlineStart) || 0
+		const scrollerRect = scroller.getBoundingClientRect()
+		const linkRect = activeLink.getBoundingClientRect()
+		const visibleStart = scrollerRect.left + fadeSize
+		const visibleEnd = scrollerRect.right - fadeSize
+
+		let delta = 0
+		if (linkRect.left < visibleStart) {
+			delta = linkRect.left - visibleStart
+		} else if (linkRect.right > visibleEnd) {
+			delta = linkRect.right - visibleEnd
+		}
+		if (delta !== 0) scroller.scrollLeft += delta
+	}, [active])
+
 	return (
 		<nav
 			aria-label={mt('features.nav.aria')}
-			className="sticky top-14 z-30 overflow-x-auto border-b border-hairline bg-canvas/80 py-2.5 backdrop-blur-md md:top-16"
+			className="sticky top-14 z-30 border-b border-hairline bg-canvas/80 py-2.5 backdrop-blur-md md:top-16"
 		>
-			<div className="mx-auto max-w-[1200px] px-6 md:px-8">
+			<div
+				ref={scrollerRef}
+				className="features-subnav-scroller mx-auto max-w-300 overflow-x-auto px-6 md:px-8"
+			>
 				<ul className="flex w-max items-center gap-1 md:w-auto md:flex-wrap">
 					{FEATURE_NAV_IDS.map((id) => (
-						<li key={id}>
+						<li key={id} className="shrink-0">
 							<a
 								href={`#${id}`}
 								aria-current={active === id ? 'true' : undefined}

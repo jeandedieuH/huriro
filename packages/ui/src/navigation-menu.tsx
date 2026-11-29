@@ -69,6 +69,12 @@ export function NavigationMenuViewport({
 		<div className="absolute start-0 top-full flex justify-start">
 			<NavigationMenuPrimitive.Viewport
 				className={cn(
+					// Radix measures the open content and exposes the size ONLY as CSS
+					// vars on this element — wiring them here is what gives the viewport
+					// its dimensions. Without this the absolutely-positioned content
+					// contributes no intrinsic size and the viewport collapses to 0×0.
+					'h-(--radix-navigation-menu-viewport-height) w-(--radix-navigation-menu-viewport-width)',
+					'transition-[width,height] duration-(--motion-duration-base)',
 					'relative mt-2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-(--shadow-3)',
 					'origin-top data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-none',
 					className
