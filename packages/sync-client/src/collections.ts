@@ -40,6 +40,8 @@ interface ManagedCollection<T extends { readonly id: string }> {
 	deleteMany(keys: readonly string[]): void
 	markReady(): void
 	values(): T[]
+	hasLostState(): boolean
+	clearLostState(): void
 }
 
 interface ManagedCollectionOptions<T> {
@@ -57,10 +59,14 @@ function makeManagedCollection<T extends { readonly id: string }>(
 	opts?: ManagedCollectionOptions<T>
 ): ManagedCollection<T> {
 	let driver: SyncDriver<T> | null = null
+	let lost = false
 
 	const collection = createCollection<T, string>({
 		id,
 		getKey: (item) => item.id,
+		// These collections are the replica's source of truth (exportState reads
+		// them), so idle garbage collection must never wipe them.
+		gcTime: 0,
 		startSync: true,
 		sync: {
 			rowUpdateMode: 'full',
@@ -82,6 +88,12 @@ function makeManagedCollection<T extends { readonly id: string }>(
 	}
 
 	function ensureDriver(): SyncDriver<T> {
+		if (collection.status === 'cleaned-up') {
+			// Defense in depth for a pre-gcTime runtime or explicit cleanup: restart
+			// the sync adapter so writes land, but remember that rows may be missing.
+			lost = true
+			collection.startSyncImmediate()
+		}
 		if (!driver) {
 			throw new Error(`Sync driver for collection "${id}" is not initialized`)
 		}
@@ -133,12 +145,23 @@ function makeManagedCollection<T extends { readonly id: string }>(
 			ensureDriver().markReady()
 		},
 		values() {
+			if (collection.status === 'cleaned-up') lost = true
 			return [...collection.values()]
+		},
+		hasLostState() {
+			return lost || collection.status === 'cleaned-up'
+		},
+		clearLostState() {
+			lost = false
 		}
 	}
 }
 
-export const REPLICA_SCHEMA_VERSION = 4
+// Replicas persisted by builds affected by the idle-GC bug can carry an
+// advanced cursor beside rows the GC silently removed. Bumping the schema makes
+// bootstrap render those rows locally but reset the cursor to 0, so one
+// authoritative full snapshot heals the replica.
+export const REPLICA_SCHEMA_VERSION = 5
 
 /** Tier-2 retention window — must mirror the server's 30d core-snapshot cutoff (§8.1). */
 export const TIER2_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -211,6 +234,39 @@ export class HuriroSyncCollections {
 	readonly userAvailabilityManaged = makeManagedCollection<UserAvailabilityDto>('user_availability', {
 		guardWrite: (incoming, existing) => incoming.version >= existing.version
 	})
+
+	private get allManagedCollections(): readonly { hasLostState(): boolean; clearLostState(): void }[] {
+		return [
+			this.projectsManaged,
+			this.statusesManaged,
+			this.labelsManaged,
+			this.cyclesManaged,
+			this.issuesManaged,
+			this.issueRelationsManaged,
+			this.initiativesManaged,
+			this.milestonesManaged,
+			this.projectUpdatesManaged,
+			this.viewsManaged,
+			this.notificationsManaged,
+			this.docPagesManaged,
+			this.teamspacesManaged,
+			this.docDatabasesManaged,
+			this.docDatabasePropertiesManaged,
+			this.docDatabaseRowsManaged,
+			this.docDatabaseViewsManaged,
+			this.userAvailabilityManaged
+		]
+	}
+
+	hasLostState(): boolean {
+		return this.allManagedCollections.some((managed) => managed.hasLostState())
+	}
+
+	clearLostState(): void {
+		for (const managed of this.allManagedCollections) {
+			managed.clearLostState()
+		}
+	}
 
 	get projects(): Collection<ProjectDto, string> {
 		return this.projectsManaged.collection

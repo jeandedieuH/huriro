@@ -68,8 +68,8 @@ function emptySnapshot(userAvailability: UserAvailabilityDto[] = [], cursor = 1)
 }
 
 describe('user availability sync collection & engine', () => {
-	test('exportState preserves userAvailability, clearAll removes it, and REPLICA_SCHEMA_VERSION is 4', () => {
-		expect(REPLICA_SCHEMA_VERSION).toBe(4)
+	test('exportState preserves userAvailability, clearAll removes it, and exportState stamps the current replica schema', () => {
+		expect(REPLICA_SCHEMA_VERSION).toBeGreaterThanOrEqual(5)
 
 		const engine = new HuriroSyncEngine({
 			workspaceId: WS_ID,
@@ -80,7 +80,7 @@ describe('user availability sync collection & engine', () => {
 			engine.collections.userAvailabilityManaged.upsertMany([row], { force: true })
 
 			const exported = engine.collections.exportState(7)
-			expect(exported.schemaVersion).toBe(4)
+			expect(exported.schemaVersion).toBe(REPLICA_SCHEMA_VERSION)
 			expect(exported.userAvailability).toHaveLength(1)
 			expect(exported.userAvailability?.[0]?.statusText).toBe('Focusing')
 

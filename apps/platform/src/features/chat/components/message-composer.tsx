@@ -113,6 +113,7 @@ export function MessageComposer({
 	const lastTypingAt = useRef(0)
 	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const prevChannelKeyRef = useRef<string | undefined>(channelKey)
+	const hasDraftEditsRef = useRef(false)
 	const onDraftChangeRef = useRef(onDraftChange)
 	const stagedRef = useRef<StagedAttachment[]>(stagedAttachments)
 	onDraftChangeRef.current = onDraftChange
@@ -122,6 +123,7 @@ export function MessageComposer({
 	useEffect(() => {
 		if (prevChannelKeyRef.current !== channelKey) {
 			prevChannelKeyRef.current = channelKey
+			hasDraftEditsRef.current = false
 			revokeAttachmentUrls(stagedRef.current)
 			setText(initialDraftText ?? '')
 			setStagedAttachments([])
@@ -130,9 +132,10 @@ export function MessageComposer({
 		}
 	}, [channelKey, initialDraftText])
 
-	// Hydrate late-arriving initial draft only when user has not started typing yet.
+	// Hydrate a late-arriving initial draft only until the user edits, clears, or sends this composer.
+	// Otherwise a stale non-empty draft prop can repaint the textarea immediately after a successful send.
 	useEffect(() => {
-		if (initialDraftText && text.length === 0) {
+		if (initialDraftText && text.length === 0 && !hasDraftEditsRef.current) {
 			setText(initialDraftText)
 		}
 	}, [initialDraftText, text.length])
@@ -182,6 +185,7 @@ export function MessageComposer({
 	}
 
 	function updateText(nextText: string, nextCaret?: number) {
+		hasDraftEditsRef.current = true
 		setText(nextText)
 		setDismissedTriggerKey(null)
 		setActiveSuggestionIdx(0)
@@ -260,6 +264,7 @@ export function MessageComposer({
 				stagedAttachments.map((item) => item.file.id)
 			)
 			revokeAttachmentUrls(stagedAttachments)
+			hasDraftEditsRef.current = true
 			setText('')
 			setStagedAttachments([])
 			setActiveClipKind(null)
@@ -286,6 +291,7 @@ export function MessageComposer({
 				stagedAttachments.map((item) => item.file.id)
 			)
 			revokeAttachmentUrls(stagedAttachments)
+			hasDraftEditsRef.current = true
 			setText('')
 			setStagedAttachments([])
 			setActiveClipKind(null)

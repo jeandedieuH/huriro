@@ -383,6 +383,7 @@ export class HuriroSyncEngine {
 	private revokedReason: string | null = null
 	private disposed = false
 	private syncPromise: Promise<void> | null = null
+	private syncAgain = false
 	private snapshotResyncPromise: Promise<boolean> | null = null
 	private retryTimer: ReturnType<typeof setTimeout> | null = null
 	private syncRetryTimer: ReturnType<typeof setTimeout> | null = null
@@ -1270,9 +1271,19 @@ export class HuriroSyncEngine {
 
 	async syncNow(): Promise<void> {
 		if (!this.transport || !this.online || this.disposed) return
-		if (this.syncPromise) return this.syncPromise
+		if (this.syncPromise) {
+			// A cursor signal that arrives after the in-flight page was read would
+			// otherwise be dropped; make the active run take one trailing pass.
+			this.syncAgain = true
+			return this.syncPromise
+		}
 
-		const run = this.runSync().finally(() => {
+		const run = (async () => {
+			do {
+				this.syncAgain = false
+				await this.runSync()
+			} while (this.syncAgain && !this.disposed && this.online && this.transport)
+		})().finally(() => {
 			if (this.syncPromise === run) {
 				this.syncPromise = null
 			}
@@ -1305,6 +1316,11 @@ export class HuriroSyncEngine {
 			if (runVoid && this.syncPromise === runVoid) {
 				this.syncPromise = null
 			}
+			if (this.syncAgain) {
+				// Snapshot resyncs do not run the trailing-pass loop, so a cursor
+				// signal that landed meanwhile still needs a fresh delta sync.
+				void this.syncNow()
+			}
 		})
 		runVoid = run.then(() => undefined)
 		this.snapshotResyncPromise = run
@@ -1322,6 +1338,7 @@ export class HuriroSyncEngine {
 		try {
 			const snap = await this.transport.fetchSnapshot()
 			this.collections.applyFullSnapshot(snap)
+			this.collections.clearLostState()
 			this.cursor = snap.cursor
 			this.emitEntityChanges({ changes: [], resync: true })
 			// Keep pending local creates/edits visible when a full snapshot replaces collections.
@@ -1354,9 +1371,10 @@ export class HuriroSyncEngine {
 		this.emit()
 
 		try {
-			if (this.cursor === 0) {
+			if (this.cursor === 0 || this.collections.hasLostState()) {
 				const snap = await this.transport.fetchSnapshot()
 				this.collections.applyFullSnapshot(snap)
+				this.collections.clearLostState()
 				this.cursor = snap.cursor
 				this.emitEntityChanges({ changes: [], resync: true })
 				// Keep pending local creates/edits visible when a full snapshot replaces collections.
@@ -1410,6 +1428,7 @@ export class HuriroSyncEngine {
 				// Retention expired → full snapshot resync (§9.3).
 				const snap = await this.transport.fetchSnapshot()
 				this.collections.applyFullSnapshot(snap)
+				this.collections.clearLostState()
 				this.cursor = snap.cursor
 				this.emitEntityChanges({ changes: [], resync: true })
 				this.reapplyPendingOptimisticState()
@@ -3017,7 +3036,10 @@ export class HuriroSyncEngine {
 		const next = this.replicaPersistChain
 			.catch(() => {})
 			.then(async () => {
-				const state = this.collections.exportState(this.cursor)
+				// Never persist an advanced cursor beside rows known to be missing;
+				// cursor 0 forces one authoritative snapshot on the next boot/sync.
+				const cursor = this.collections.hasLostState() ? 0 : this.cursor
+				const state = this.collections.exportState(cursor)
 				await this.storage.set(REPLICA_KEY, JSON.stringify(state))
 			})
 		this.replicaPersistChain = next

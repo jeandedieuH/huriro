@@ -21,3 +21,4 @@ Client local-first replication adapter over Huriro's change feed (§9.5).
 
 - Never import `@huriro/db` or server modules.
 - Never copy replicated server data into Zustand — query TanStack DB collections directly.
+- Never create replica collections without `gcTime: 0` — TanStack DB's idle GC wipes unsubscribed collections after 5 min, and the next `persistReplica` would save an advanced cursor beside rows that no longer exist (M-sync durability postmortem).

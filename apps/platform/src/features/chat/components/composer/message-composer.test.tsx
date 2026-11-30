@@ -1,6 +1,6 @@
 import type { ChatChannelDto, ChatMessageDto, FileDto } from '@huriro/contracts'
 import { activateI18n, t } from '@huriro/i18n'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expectNoViolations } from '@/lib/test-setup'
 import { MessageComposer, type MessageComposerProps } from '../message-composer'
@@ -318,6 +318,44 @@ describe('media-clip-utils', () => {
 })
 
 describe('MessageComposer', () => {
+	it('stays cleared after send while the parent draft value is still stale', async () => {
+		const { props } = renderComposer({ initialDraftText: 'Saved draft', onDraftChange: vi.fn() })
+		const input = screen.getByPlaceholderText('Message #daily-updates') as HTMLTextAreaElement
+		expect(input).toHaveValue('Saved draft')
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.composer.send') }))
+		await waitFor(() => {
+			expect(props.onSend).toHaveBeenCalledWith('Saved draft', [])
+		})
+
+		// Draft deletion reaches the parent asynchronously; the composer must not hydrate the stale value back.
+		await act(async () => {
+			await Promise.resolve()
+		})
+		expect(input).toHaveValue('')
+	})
+
+	it('hydrates a late-arriving draft before the user edits the composer', async () => {
+		const { props, rerender } = renderComposer()
+		const input = screen.getByPlaceholderText('Message #daily-updates') as HTMLTextAreaElement
+
+		rerender(<MessageComposer {...props} initialDraftText="Late draft" />)
+		await waitFor(() => {
+			expect(input).toHaveValue('Late draft')
+		})
+	})
+
+	it('does not hydrate a stale draft after the user clears the composer manually', async () => {
+		renderComposer({ initialDraftText: 'Saved draft', onDraftChange: vi.fn() })
+		const input = screen.getByPlaceholderText('Message #daily-updates') as HTMLTextAreaElement
+
+		fireEvent.change(input, { target: { value: '', selectionStart: 0 } })
+		await act(async () => {
+			await Promise.resolve()
+		})
+		expect(input).toHaveValue('')
+	})
+
 	it('supports formatting toggle, mention/slash autocomplete buttons, split send/schedule, and zero axe violations', async () => {
 		const { container, props } = renderComposer()
 
