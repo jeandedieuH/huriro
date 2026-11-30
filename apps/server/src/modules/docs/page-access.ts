@@ -105,10 +105,11 @@ function higherAcl(a: AclLevel | null, b: AclLevel | null): AclLevel | null {
 }
 
 /**
- * Closed/private teamspaces are a container boundary around their page tree.
- * Membership or a teamspace ACL is required before the page's own visibility is
- * considered; a closed teamspace may still intentionally share one page through
- * a page ACL, while private teamspaces require container access first.
+ * Teamspaces are a container boundary around their page tree. Open teamspaces
+ * give workspace members read access by default, while edit access requires
+ * membership or an explicit write grant. Closed/private teamspaces start from
+ * no non-member access; private teamspaces require container access before page
+ * ACLs may elevate it.
  */
 export async function assertTeamspaceContentAccessIfApplicable(
 	tx: Queryable,
@@ -116,12 +117,12 @@ export async function assertTeamspaceContentAccessIfApplicable(
 	page: DocPageDto,
 	explicitPageAcl: AclLevel | null,
 	action: 'doc.read' | 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
-): Promise<{ readonly isRestricted: boolean; readonly effectiveAcl: AclLevel | null }> {
-	if (!page.teamspaceId) return { isRestricted: false, effectiveAcl: null }
-	if (isAdminDocBypass(actor)) return { isRestricted: false, effectiveAcl: null }
+): Promise<{ readonly isTeamspaceScoped: boolean; readonly effectiveAcl: AclLevel | null }> {
+	if (!page.teamspaceId) return { isTeamspaceScoped: false, effectiveAcl: null }
+	if (isAdminDocBypass(actor)) return { isTeamspaceScoped: false, effectiveAcl: null }
 
 	const teamspace = await getTeamspaceById(tx, actor.workspaceId, page.teamspaceId)
-	if (!teamspace || teamspace.visibility === 'open') return { isRestricted: false, effectiveAcl: null }
+	if (!teamspace) return { isTeamspaceScoped: false, effectiveAcl: null }
 
 	const [memberRole, tsAcl] = await Promise.all([
 		getTeamspaceMemberRole(tx, actor.workspaceId, teamspace.id, actor.userId),
@@ -137,13 +138,16 @@ export async function assertTeamspaceContentAccessIfApplicable(
 		throw new HttpError(403, 'resource_private', 'Private teamspace document access denied')
 	}
 
-	const effectiveAcl =
-		teamspace.visibility === 'closed' ? higherAcl(containerAcl, explicitPageAcl) : containerAcl
+	// Open means readable and joinable, not implicitly editable. Explicit page
+	// ACLs can intentionally elevate access in open/closed teamspaces; in private
+	// teamspaces they can elevate an existing member but cannot admit outsiders.
+	const defaultAcl = teamspace.visibility === 'open' ? ('read' as const) : null
+	const effectiveAcl = higherAcl(higherAcl(defaultAcl, containerAcl), explicitPageAcl)
 	const required = requiredAclLevel(action)
 	if (effectiveAcl === null || !aclSatisfies(effectiveAcl, required)) {
 		throw new HttpError(403, 'resource_private', 'Restricted teamspace document access denied')
 	}
-	return { isRestricted: true, effectiveAcl }
+	return { isTeamspaceScoped: true, effectiveAcl }
 }
 
 export async function authorizeWorkspaceDocAction(
@@ -162,6 +166,7 @@ export async function authorizeLoadedDocPage(
 ): Promise<{
 	readonly page: DocPageDto
 	readonly canWrite: boolean
+	readonly canComment: boolean
 	readonly canShare: boolean
 	readonly canVerify: boolean
 	readonly canPublish: boolean
@@ -176,6 +181,7 @@ export async function authorizeLoadedDocPage(
 		return {
 			page,
 			canWrite: canvasAccess.canWrite,
+			canComment: canvasAccess.canWrite,
 			canShare: false,
 			canVerify: canvasAccess.canVerify,
 			canPublish: false
@@ -190,11 +196,13 @@ export async function authorizeLoadedDocPage(
 	const teamspaceAccess = await assertTeamspaceContentAccessIfApplicable(tx, actor, page, acl, action)
 	await authorizeDocPage(tx, actor, action, page, acl)
 
-	// Inside a restricted teamspace, workspace-wide page visibility no longer
+	// Inside a teamspace, workspace-wide page visibility no longer
 	// decides capabilities on its own: the teamspace role/ACL is the container
-	// permission, with page ACLs able to elevate closed-teamspace shares.
-	const canPerform = (capability: 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'): boolean => {
-		if (!teamspaceAccess.isRestricted) return canActorDocPage(actor, capability, page, acl)
+	// permission, with deliberate page ACLs able to elevate access.
+	const canPerform = (
+		capability: 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
+	): boolean => {
+		if (!teamspaceAccess.isTeamspaceScoped) return canActorDocPage(actor, capability, page, acl)
 		return (
 			teamspaceAccess.effectiveAcl !== null &&
 			aclSatisfies(teamspaceAccess.effectiveAcl, requiredAclLevel(capability))
@@ -204,6 +212,7 @@ export async function authorizeLoadedDocPage(
 	return {
 		page,
 		canWrite: canWriteAcl && !(page.isLocked ?? false),
+		canComment: canPerform('doc.comment'),
 		canShare: canPerform('doc.share'),
 		canVerify: canPerform('doc.verify'),
 		canPublish: canPerform('doc.publish')
@@ -218,6 +227,7 @@ export async function requireDocPageAccess(
 ): Promise<{
 	readonly page: DocPageDto
 	readonly canWrite: boolean
+	readonly canComment: boolean
 	readonly canShare: boolean
 	readonly canVerify: boolean
 	readonly canPublish: boolean

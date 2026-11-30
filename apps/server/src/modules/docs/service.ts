@@ -151,6 +151,7 @@ function buildDetailDto(args: {
 	readonly headings: readonly { blockId: string; level: number; text: string; offset: number }[]
 	readonly comments: DocCommentDto[]
 	readonly canWrite: boolean
+	readonly canComment: boolean
 	readonly canShare: boolean
 	readonly canVerify: boolean
 	readonly canPublish: boolean
@@ -167,6 +168,7 @@ function buildDetailDto(args: {
 		headings: [...args.headings],
 		comments: args.comments,
 		canWrite: args.canWrite,
+		canComment: args.canComment,
 		canShare: args.canShare,
 		canVerify: args.canVerify,
 		canPublish: args.canPublish,
@@ -225,7 +227,7 @@ export async function getDocPageDetail(
 	actor: ActorContext,
 	pageId: string
 ): Promise<DocPageDetailDto> {
-	const { page, canWrite, canShare, canVerify, canPublish } = await requireDocPageAccess(
+	const { page, canWrite, canComment, canShare, canVerify, canPublish } = await requireDocPageAccess(
 		tx,
 		actor,
 		pageId,
@@ -249,6 +251,7 @@ export async function getDocPageDetail(
 			headings: [],
 			comments,
 			canWrite,
+			canComment,
 			canShare,
 			canVerify,
 			canPublish,
@@ -266,6 +269,7 @@ export async function getDocPageDetail(
 		headings: stateRow.headings,
 		comments,
 		canWrite,
+		canComment,
 		canShare,
 		canVerify,
 		canPublish,
@@ -284,7 +288,7 @@ export async function getDocPageBySlugDetail(
 	if (!loaded || loaded.archivedAt !== null) {
 		throw new HttpError(404, 'not_found', 'Document page not found')
 	}
-	const { page, canWrite, canShare, canVerify, canPublish } = await authorizeLoadedDocPage(
+	const { page, canWrite, canComment, canShare, canVerify, canPublish } = await authorizeLoadedDocPage(
 		tx,
 		actor,
 		loaded,
@@ -308,6 +312,7 @@ export async function getDocPageBySlugDetail(
 			headings: [],
 			comments,
 			canWrite,
+			canComment,
 			canShare,
 			canVerify,
 			canPublish,
@@ -325,6 +330,7 @@ export async function getDocPageBySlugDetail(
 		headings: stateRow.headings,
 		comments,
 		canWrite,
+		canComment,
 		canShare,
 		canVerify,
 		canPublish,

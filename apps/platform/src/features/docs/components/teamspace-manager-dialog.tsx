@@ -31,6 +31,7 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 	const [visibility, setVisibility] = useState<TeamspaceVisibility>('open')
 	const [selectedId, setSelectedId] = useState<string>('')
 	const [tsMembers, setTsMembers] = useState<TeamspaceMemberDto[]>([])
+	const [membersLoading, setMembersLoading] = useState(false)
 	const [addUserId, setAddUserId] = useState<string>('')
 	const [addRole, setAddRole] = useState<TeamspaceRole>('member')
 	const [busy, setBusy] = useState(false)
@@ -48,6 +49,7 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 	useEffect(() => {
 		if (!open || !selectedId) return
 		let cancelled = false
+		setMembersLoading(true)
 		void api
 			.listTeamspaceMembers(selectedId)
 			.then((rows) => {
@@ -55,6 +57,9 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 			})
 			.catch(() => {
 				if (!cancelled) setTsMembers([])
+			})
+			.finally(() => {
+				if (!cancelled) setMembersLoading(false)
 			})
 		return () => {
 			cancelled = true
@@ -97,6 +102,19 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 		}
 	}
 
+	async function handleJoinSelectedTeamspace() {
+		if (!selectedId || busy) return
+		setBusy(true)
+		try {
+			const added = await api.addTeamspaceMember(selectedId, { userId: currentUserId, role: 'member' })
+			setTsMembers((prev) => [...prev.filter((m) => m.userId !== added.userId), added])
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : 'Failed to join teamspace' })
+		} finally {
+			setBusy(false)
+		}
+	}
+
 	async function handleRemoveMember(userId: string) {
 		if (!selectedId || busy) return
 		setBusy(true)
@@ -127,9 +145,17 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 	const currentTeamspaceRole =
 		tsMembers.find((m) => m.teamspaceId === selectedId && m.userId === currentUserId)?.role ?? null
 	// The backend is still the enforcement boundary; this keeps owner-only
-	// membership controls out of reach instead of presenting actions that will 403.
-	const canManageMembers =
-		currentWorkspaceRole === 'owner' || currentWorkspaceRole === 'admin' || currentTeamspaceRole === 'owner'
+	// membership/archive controls out of reach instead of presenting actions that will 403.
+	const isWorkspaceTeamspaceAdmin = currentWorkspaceRole === 'owner' || currentWorkspaceRole === 'admin'
+	const canManageSelectedTeamspace = isWorkspaceTeamspaceAdmin || currentTeamspaceRole === 'owner'
+	const canArchiveTeamspace = (teamspaceId: string): boolean =>
+		isWorkspaceTeamspaceAdmin || (teamspaceId === selectedId && currentTeamspaceRole === 'owner')
+	const canJoinSelectedTeamspace =
+		!membersLoading &&
+		selectedTeamspace?.visibility === 'open' &&
+		currentWorkspaceRole !== 'guest' &&
+		currentTeamspaceRole === null &&
+		membersById.has(currentUserId)
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
@@ -196,16 +222,18 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 											<span className="truncate">{ts.name}</span>
 										</button>
 										<Badge tone="outline">{ts.visibility}</Badge>
-										<Button
-											type="button"
-											size="icon"
-											tone="ghost"
-											className="size-6 text-destructive"
-											aria-label={t('docs.teamspaces.archive')}
-											onClick={() => void handleArchive(ts)}
-										>
-											<Trash2 className="size-3" aria-hidden />
-										</Button>
+										{canArchiveTeamspace(ts.id) ? (
+											<Button
+												type="button"
+												size="icon"
+												tone="ghost"
+												className="size-6 text-destructive"
+												aria-label={t('docs.teamspaces.archive')}
+												onClick={() => void handleArchive(ts)}
+											>
+												<Trash2 className="size-3" aria-hidden />
+											</Button>
+										) : null}
 									</li>
 								))}
 							</ul>
@@ -219,7 +247,19 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 										{selectedTeamspace.name} — {t('docs.teamspaces.members')}
 									</span>
 								</div>
-								{canManageMembers ? (
+								{canJoinSelectedTeamspace ? (
+									<Button
+										type="button"
+										size="sm"
+										className="h-7 gap-1 px-2 text-xs"
+										disabled={busy}
+										onClick={() => void handleJoinSelectedTeamspace()}
+									>
+										<Plus className="size-3" aria-hidden />
+										{t('docs.teamspaces.join')}
+									</Button>
+								) : null}
+								{canManageSelectedTeamspace ? (
 									<>
 										{/* Keep the member picker full-width so the compact members panel never has to fit all three controls on one line. */}
 										<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
@@ -271,7 +311,7 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 											</span>
 											<div className="flex items-center gap-1">
 												<Badge tone="secondary">{m.role}</Badge>
-												{canManageMembers ? (
+												{canManageSelectedTeamspace ? (
 													<Button
 														type="button"
 														size="icon"

@@ -71,6 +71,58 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 				})
 				expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
 				expect(screen.queryByLabelText('Delete')).not.toBeInTheDocument()
+				expect(screen.queryByLabelText('Archive teamspace')).not.toBeInTheDocument()
+			} finally {
+				unmount()
+				useUiStore.setState({ teamspaceManagerOpen: false })
+			}
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('lets workspace non-members join an open teamspace themselves', async () => {
+		const boot = await createPreviewWorkspace(new MemoryReplicaStorage())
+		try {
+			const teamspace = boot.engine.collections.teamspaces.toArray[0]
+			expect(teamspace).toBeDefined()
+			if (!teamspace) return
+			const joinedRow = {
+				workspaceId: teamspace.workspaceId,
+				teamspaceId: teamspace.id,
+				userId: boot.currentUserId,
+				role: 'member' as const,
+				createdAt: new Date().toISOString()
+			}
+			const addTeamspaceMember = vi.fn(async () => joinedRow)
+			const memberApi = {
+				...boot.api,
+				listTeamspaceMembers: async () => [],
+				addTeamspaceMember
+			}
+			const workspaceMembers = (await boot.api.listMembers()).map((member) =>
+				member.userId === boot.currentUserId ? { ...member, role: 'member' } : member
+			)
+
+			useUiStore.setState({ teamspaceManagerOpen: true })
+			const { unmount } = render(
+				<SyncProvider engine={boot.engine}>
+					<TeamspaceManagerDialog
+						api={memberApi}
+						members={workspaceMembers}
+						currentUserId={boot.currentUserId}
+					/>
+				</SyncProvider>
+			)
+			try {
+				const joinButton = await screen.findByRole('button', { name: 'Join teamspace' })
+				fireEvent.click(joinButton)
+				await waitFor(() => {
+					expect(addTeamspaceMember).toHaveBeenCalledWith(teamspace.id, {
+						userId: boot.currentUserId,
+						role: 'member'
+					})
+				})
 			} finally {
 				unmount()
 				useUiStore.setState({ teamspaceManagerOpen: false })

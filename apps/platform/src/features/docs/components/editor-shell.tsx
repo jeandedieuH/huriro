@@ -375,7 +375,7 @@ export function EditorShell({
 			{byteSize > DOCUMENT_SIZE_WARN_BYTES ? (
 				<div
 					role="status"
-					className="flex items-center gap-2 border-b border-(--warning)/40 bg-(--warning)/10 px-4 py-2 text-xs text-(--warning)"
+					className="flex items-center gap-2 border-b border-(--warning)/40 bg-(--warning)/10 px-4 py-2 text-xs text-warning"
 				>
 					<AlertTriangle className="size-4 shrink-0" aria-hidden />
 					<span>{t('docs.editor.size-warn')}</span>
@@ -461,7 +461,7 @@ export function EditorShell({
 			<FloatingToolbar
 				editor={editor}
 				canWrite={effectiveEditable}
-				canComment={true}
+				canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
 				onAddComment={handleStartComment}
 			/>
 			<LinkPreviewCard editor={editor} />

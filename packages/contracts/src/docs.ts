@@ -274,6 +274,7 @@ export const DocPageDetailDto = Type.Object({
 	headings: Type.Array(DocHeadingDto),
 	comments: Type.Array(DocCommentDto),
 	canWrite: Type.Boolean(),
+	canComment: Type.Optional(Type.Boolean()),
 	canShare: Type.Boolean(),
 	canVerify: Type.Optional(Type.Boolean()),
 	canPublish: Type.Optional(Type.Boolean()),

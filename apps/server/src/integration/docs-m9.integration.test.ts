@@ -119,6 +119,7 @@ describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 1
 			body: { name: 'Engineering Open', visibility: 'open' }
 		})
 		expect(openRes.status).toBe(201)
+		const openId = String(openRes.json['id'])
 
 		const closedRes = await apiRequest(app, {
 			method: 'POST',
@@ -152,6 +153,109 @@ describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 1
 		expect(memberNames).toContain('Engineering Open')
 		expect(memberNames).toContain('Architecture Closed')
 		expect(memberNames).not.toContain('Exec Private')
+
+		// Open teamspace content is readable by workspace non-members, but only
+		// teamspace members can create or edit it. This is what makes membership
+		// meaningful even when the teamspace is visible to everyone.
+		const openPageRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { title: 'Open Engineering Handbook', teamspaceId: openId, visibility: 'workspace' }
+		})
+		expect(openPageRes.status).toBe(201)
+		const openPageId = String(openPageRes.json['id'])
+
+		const openReadBeforeJoin = await apiRequest(app, {
+			path: `/api/v1/docs/${openPageId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(openReadBeforeJoin.status).toBe(200)
+		expect(openReadBeforeJoin.json['canWrite']).toBe(false)
+		expect(openReadBeforeJoin.json['canComment']).toBe(false)
+		const openPageVersion = Number((openReadBeforeJoin.json['page'] as { version: number }).version)
+
+		const openPatchBeforeJoin = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/docs/${openPageId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { title: 'Non-member edit', version: openPageVersion }
+		})
+		expect(openPatchBeforeJoin.status).toBe(403)
+
+		const openCreateBeforeJoin = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { title: 'Non-member page', teamspaceId: openId, visibility: 'workspace' }
+		})
+		expect(openCreateBeforeJoin.status).toBe(403)
+
+		const openTicketBeforeJoin = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${openPageId}/collab-ticket`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(openTicketBeforeJoin.status).toBe(200)
+		expect(openTicketBeforeJoin.json['permission']).toBe('read')
+
+		// Open teamspaces remain joinable; after self-joining, the same user can edit.
+		const selfJoinOpen = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${openId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { userId: fixture.memberAId, role: 'member' }
+		})
+		expect(selfJoinOpen.status).toBe(201)
+		const openReadAfterJoin = await apiRequest(app, {
+			path: `/api/v1/docs/${openPageId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(openReadAfterJoin.status).toBe(200)
+		expect(openReadAfterJoin.json['canWrite']).toBe(true)
+		expect(openReadAfterJoin.json['canComment']).toBe(true)
+		const openTicketAfterJoin = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${openPageId}/collab-ticket`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(openTicketAfterJoin.status).toBe(200)
+		expect(openTicketAfterJoin.json['permission']).toBe('write')
+
+		// Self-join is deliberately narrow: it is only for non-members, cannot
+		// grant ownership, and guests cannot use it to widen their workspace access.
+		const duplicateSelfJoinAttempt = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${openId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { userId: fixture.memberAId, role: 'member' }
+		})
+		expect(duplicateSelfJoinAttempt.status).toBe(403)
+		const selfJoinOwnerAttempt = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${openId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberBId,
+			body: { userId: fixture.memberBId, role: 'owner' }
+		})
+		expect(selfJoinOwnerAttempt.status).toBe(403)
+		const guestSelfJoinAttempt = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${openId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.guestId,
+			body: { userId: fixture.guestId, role: 'member' }
+		})
+		expect(guestSelfJoinAttempt.status).toBe(403)
 
 		// Non-member cannot create doc inside closed teamspace
 		const denyCreate = await apiRequest(app, {
@@ -375,6 +479,24 @@ describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 1
 			userId: fixture.memberBId
 		})
 		expect(memberRemovesOwner.status).toBe(403)
+
+		// Archiving is the teamspace delete operation. It is a manage-level action:
+		// plain members are denied, while a non-workspace-admin teamspace owner can do it.
+		const memberArchives = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/teamspaces/${teamspaceId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberBId
+		})
+		expect(memberArchives.status).toBe(403)
+		const ownerArchives = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/teamspaces/${teamspaceId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(ownerArchives.status).toBe(200)
+		expect(ownerArchives.json['archived']).toBe(true)
 	})
 
 	test('page locking enforces HTTP 423 doc_locked, read-only tickets, and live WS readOnly downgrade', async () => {

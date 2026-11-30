@@ -43,6 +43,18 @@ function higherAcl(a: AclLevel | null, b: AclLevel | null): AclLevel | null {
 	return aclSatisfies(a, b) ? a : b
 }
 
+export function authorizeTeamspaceCreation(actor: ActorContext): void {
+	const decision = can(actor, 'teamspace.manage', { type: 'workspace' })
+	if (decision.effect === 'allow') return
+	if (decision.reason === 'not_member' || decision.reason === 'suspended') {
+		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership is required')
+	}
+	if (decision.reason === 'agent_scope') {
+		throw new HttpError(403, 'agent_scope_exceeded', 'Action exceeds agent scope ceiling')
+	}
+	throw new HttpError(403, 'insufficient_role', 'Missing permission for teamspace.manage')
+}
+
 export async function authorizeTeamspace(
 	tx: Queryable,
 	actor: ActorContext,
@@ -52,10 +64,13 @@ export async function authorizeTeamspace(
 	memberRole: TeamspaceRole | null
 ): Promise<void> {
 	const effectiveAcl = higherAcl(acl, teamspaceRoleToAcl(memberRole))
+	// Read/write follow teamspace visibility, but management is always an
+	// object-level capability: teamspace owners (manage ACL) and explicitly
+	// authorized workspace admins must not be bypassed by open/closed visibility.
 	const decision = can(actor, action, {
 		type: 'teamspace',
 		id: teamspace.id,
-		visibility: teamspace.visibility === 'private' ? 'private' : 'workspace',
+		visibility: teamspace.visibility === 'private' || action === 'teamspace.manage' ? 'private' : 'workspace',
 		acl: effectiveAcl
 	})
 	if (decision.effect === 'deny') {

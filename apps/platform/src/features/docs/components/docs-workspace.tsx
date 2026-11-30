@@ -592,7 +592,7 @@ export function DocsWorkspace({
 								<SuggestionReviewPanel
 									suggestions={suggestions}
 									canWrite={detail.canWrite && !detail.page.isLocked}
-									canComment={!detail.page.isLocked}
+									canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
 									onPropose={handleProposeSuggestion}
 									onDecide={handleDecideSuggestion}
 									onDecideAll={handleDecideAllSuggestions}

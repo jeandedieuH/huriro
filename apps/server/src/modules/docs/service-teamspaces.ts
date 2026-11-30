@@ -23,7 +23,7 @@ import { HttpError } from '../../api/error'
 import { grantAcl, listAclEntriesForResource, resolveResourceAcl } from '../tenancy'
 import { DOCS_EVENTS } from './events'
 import { slugifyDocTitle, throwStaleVersion } from './page-access'
-import { authorizeTeamspace, isAdminTeamspaceBypass } from './policy'
+import { authorizeTeamspace, authorizeTeamspaceCreation, isAdminTeamspaceBypass } from './policy'
 import { auditDocsAction, emitDocsEvent } from './repo'
 import {
 	deleteTeamspaceMemberRow,
@@ -132,10 +132,9 @@ export async function requireTeamspaceWriteAccess(
 	])
 	await authorizeTeamspace(tx, actor, 'doc.write', teamspace, acl, memberRole)
 
-	if (
-		(teamspace.visibility === 'closed' || teamspace.visibility === 'private') &&
-		!isAdminTeamspaceBypass(actor)
-	) {
+	// Open teamspaces are readable by the workspace, but write access still
+	// comes from teamspace membership or an explicit teamspace ACL.
+	if (!isAdminTeamspaceBypass(actor)) {
 		const isMemberEditor = memberRole === 'owner' || memberRole === 'member'
 		const hasAclWrite = acl !== null && aclSatisfies(acl, 'write')
 		if (!isMemberEditor && !hasAclWrite) {
@@ -150,14 +149,7 @@ export async function createTeamspace(
 	actor: ActorContext,
 	input: CreateTeamspaceBody
 ): Promise<{ readonly data: TeamspaceDto; readonly cursor: number }> {
-	await authorizeTeamspace(
-		tx,
-		actor,
-		'teamspace.manage',
-		{ id: actor.workspaceId, visibility: 'open' },
-		null,
-		null
-	)
+	authorizeTeamspaceCreation(actor)
 
 	const defaultAcl = input.defaultAcl ?? []
 	validateDefaultAclEntries(defaultAcl)
@@ -402,7 +394,12 @@ export async function addTeamspaceMember(
 	])
 
 	const role: TeamspaceRole = input.role ?? 'member'
-	const isSelfJoinOpen = teamspace.visibility === 'open' && input.userId === actor.userId && role === 'member'
+	const isSelfJoinOpen =
+		teamspace.visibility === 'open' &&
+		actor.roleKey !== 'guest' &&
+		actorRole === null &&
+		input.userId === actor.userId &&
+		role === 'member'
 	if (!isSelfJoinOpen && actorRole !== 'owner') {
 		await authorizeTeamspace(tx, actor, 'teamspace.manage', teamspace, acl, actorRole)
 	}

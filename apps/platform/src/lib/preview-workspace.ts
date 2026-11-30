@@ -547,7 +547,10 @@ export function createPreviewSeedSnapshot() {
 			icon: '⚙️',
 			description: 'Core architecture, specs, and operational runbooks.',
 			visibility: 'open',
-			defaultAcl: [{ principalType: 'workspace', principalId: null, permission: 'write' }],
+			// Open teamspaces are readable workspace-wide by default; editing comes
+			// from membership. A workspace-write default ACL would intentionally
+			// override that, so the demo seed keeps the default empty.
+			defaultAcl: [],
 			position: 'F',
 			archivedAt: null,
 			createdBy: PREVIEW_USER_ID,
@@ -5493,9 +5496,7 @@ export function createPreviewApiBridge(
 				icon: body.icon ?? '📁',
 				description: body.description ?? '',
 				visibility: body.visibility ?? 'open',
-				defaultAcl: body.defaultAcl ?? [
-					{ principalType: 'workspace', principalId: null, permission: 'write' }
-				],
+				defaultAcl: body.defaultAcl ?? [],
 				position: `z${Date.now()}`,
 				archivedAt: null,
 				createdBy: PREVIEW_USER_ID,
