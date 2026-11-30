@@ -150,7 +150,7 @@ export async function listVisibleDocPages(
 			${aclFilter}
 			AND (
 				dp.teamspace_id IS NULL
-				OR ts.visibility IN ('open', 'closed')
+				OR ts.visibility = 'open'
 				OR EXISTS (
 					SELECT 1 FROM teamspace_members tm
 					WHERE tm.workspace_id = dp.workspace_id
@@ -158,7 +158,10 @@ export async function listVisibleDocPages(
 						AND tm.user_id = ${args.userId}
 				)
 				OR can_read(dp.workspace_id, 'teamspace', dp.teamspace_id, ${args.userId}, 'read')
-				OR can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+				OR (
+					ts.visibility = 'closed'
+					AND can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+				)
 			)
 		ORDER BY dp.depth ASC, dp.position COLLATE "C" ASC, dp.id ASC
 	`

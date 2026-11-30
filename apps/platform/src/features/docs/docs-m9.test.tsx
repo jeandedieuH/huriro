@@ -30,6 +30,56 @@ import { TocBlockNodeViewExtension } from './components/toc-node-view'
 activateI18n('en')
 
 describe('M9 Docs Notion authoring & wiki surfaces', () => {
+	it('hides teamspace member-management controls from plain teamspace members', async () => {
+		const boot = await createPreviewWorkspace(new MemoryReplicaStorage())
+		try {
+			const teamspace = boot.engine.collections.teamspaces.toArray[0]
+			expect(teamspace).toBeDefined()
+			if (!teamspace) return
+
+			// Simulate the backend truth for a plain member: no workspace admin role
+			// and no owner row in the selected teamspace.
+			const memberApi = {
+				...boot.api,
+				listTeamspaceMembers: async () => [
+					{
+						workspaceId: teamspace.workspaceId,
+						teamspaceId: teamspace.id,
+						userId: boot.currentUserId,
+						role: 'member' as const,
+						createdAt: new Date().toISOString()
+					}
+				]
+			}
+			const workspaceMembers = (await boot.api.listMembers()).map((member) =>
+				member.userId === boot.currentUserId ? { ...member, role: 'member' } : member
+			)
+
+			useUiStore.setState({ teamspaceManagerOpen: true })
+			const { unmount } = render(
+				<SyncProvider engine={boot.engine}>
+					<TeamspaceManagerDialog
+						api={memberApi}
+						members={workspaceMembers}
+						currentUserId={boot.currentUserId}
+					/>
+				</SyncProvider>
+			)
+			try {
+				await waitFor(() => {
+					expect(screen.getByText('Manage teamspaces')).toBeInTheDocument()
+				})
+				expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+				expect(screen.queryByLabelText('Delete')).not.toBeInTheDocument()
+			} finally {
+				unmount()
+				useUiStore.setState({ teamspaceManagerOpen: false })
+			}
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('renders Mermaid, KaTeX math, ToC, Bookmark, and Button NodeViews with zero axe violations', async () => {
 		const boot = await createPreviewWorkspace(new MemoryReplicaStorage())
 		try {
@@ -258,7 +308,7 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 						onStartAnchoredComment={() => {}}
 						onHeadingsChange={() => {}}
 					/>
-					<TeamspaceManagerDialog api={boot.api} members={members} />
+					<TeamspaceManagerDialog api={boot.api} members={members} currentUserId={boot.currentUserId} />
 					<DocPublishDialog api={boot.api} page={page} />
 					<KnowledgeGraphView api={boot.api} onSelectSlug={onSelectSlug} />
 				</SyncProvider>

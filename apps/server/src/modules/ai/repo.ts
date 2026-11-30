@@ -316,6 +316,8 @@ export async function vectorSearch(
 		LEFT JOIN doc_pages dp
 			ON sd.entity_type = 'doc_page'
 			AND dp.workspace_id = sd.workspace_id AND dp.id = sd.entity_id AND dp.archived_at IS NULL
+		LEFT JOIN teamspaces ts
+			ON ts.workspace_id = dp.workspace_id AND ts.id = dp.teamspace_id
 		WHERE (sd.entity_type <> 'doc_page' OR dp.id IS NOT NULL)
 			AND (
 				$5
@@ -325,6 +327,22 @@ export async function vectorSearch(
 					AND (
 						($4 = false AND dp.visibility = 'workspace')
 						OR can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
+					)
+					AND (
+						$5
+						OR dp.teamspace_id IS NULL
+						OR ts.visibility = 'open'
+						OR EXISTS (
+							SELECT 1 FROM teamspace_members tm
+							WHERE tm.workspace_id = dp.workspace_id
+								AND tm.teamspace_id = dp.teamspace_id
+								AND tm.user_id = $3
+						)
+						OR can_read(sd.workspace_id, 'teamspace', dp.teamspace_id, $3, 'read')
+						OR (
+							ts.visibility = 'closed'
+							AND can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
+						)
 					)
 				)
 				OR (

@@ -175,6 +175,8 @@ export async function executeSearchQuery(
 				ON proj.workspace_id = sd.workspace_id AND proj.id = sd.project_id
 			LEFT JOIN doc_pages dp
 				ON sd.entity_type = 'doc_page' AND dp.workspace_id = sd.workspace_id AND dp.id = sd.entity_id AND dp.archived_at IS NULL
+			LEFT JOIN teamspaces ts
+				ON ts.workspace_id = dp.workspace_id AND ts.id = dp.teamspace_id
 			LEFT JOIN chat_channels canvas_cc
 				ON dp.canvas_channel_id IS NOT NULL AND canvas_cc.workspace_id = dp.workspace_id AND canvas_cc.id = dp.canvas_channel_id
 			LEFT JOIN chat_messages cm
@@ -249,6 +251,22 @@ export async function executeSearchQuery(
 											${args.bypassAcl}
 											OR (${args.isGuest} = false AND dp.visibility = 'workspace')
 											OR can_read(sd.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+										)
+										AND (
+											${args.bypassAcl}
+											OR dp.teamspace_id IS NULL
+											OR ts.visibility = 'open'
+											OR EXISTS (
+												SELECT 1 FROM teamspace_members tm
+												WHERE tm.workspace_id = dp.workspace_id
+													AND tm.teamspace_id = dp.teamspace_id
+													AND tm.user_id = ${args.userId}
+											)
+											OR can_read(sd.workspace_id, 'teamspace', dp.teamspace_id, ${args.userId}, 'read')
+											OR (
+												ts.visibility = 'closed'
+												AND can_read(sd.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+											)
 										)
 									)
 									OR (

@@ -648,7 +648,9 @@ export function DocsWorkspace({
 			<DocImportDialog api={api} onImported={() => void engine.syncNow()} />
 
 			<Suspense fallback={null}>
-				{teamspaceManagerOpen ? <TeamspaceManagerDialog api={api} members={members} /> : null}
+				{teamspaceManagerOpen ? (
+					<TeamspaceManagerDialog api={api} members={members} currentUserId={currentUserId} />
+				) : null}
 				{docPublishOpen ? (
 					<DocPublishDialog api={api} page={activePageSummary ?? detail?.page ?? null} />
 				) : null}

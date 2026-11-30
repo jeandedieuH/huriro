@@ -14,9 +14,10 @@ import { useUiStore } from '@/stores/ui-store'
 export interface TeamspaceManagerDialogProps {
 	readonly api: TaskApiBridge
 	readonly members: readonly WorkspaceMemberSummary[]
+	readonly currentUserId: string
 }
 
-export function TeamspaceManagerDialog({ api, members }: TeamspaceManagerDialogProps) {
+export function TeamspaceManagerDialog({ api, members, currentUserId }: TeamspaceManagerDialogProps) {
 	const engine = useSyncEngine()
 	const teamspaces = useCollectionItems(engine.collections.teamspaces)
 	const open = useUiStore((s) => s.teamspaceManagerOpen)
@@ -122,6 +123,13 @@ export function TeamspaceManagerDialog({ api, members }: TeamspaceManagerDialogP
 
 	const membersById = new Map(members.map((m) => [m.userId, m]))
 	const selectedTeamspace = activeTeamspaces.find((ts) => ts.id === selectedId) ?? null
+	const currentWorkspaceRole = membersById.get(currentUserId)?.role
+	const currentTeamspaceRole =
+		tsMembers.find((m) => m.teamspaceId === selectedId && m.userId === currentUserId)?.role ?? null
+	// The backend is still the enforcement boundary; this keeps owner-only
+	// membership controls out of reach instead of presenting actions that will 403.
+	const canManageMembers =
+		currentWorkspaceRole === 'owner' || currentWorkspaceRole === 'admin' || currentTeamspaceRole === 'owner'
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
@@ -211,42 +219,47 @@ export function TeamspaceManagerDialog({ api, members }: TeamspaceManagerDialogP
 										{selectedTeamspace.name} — {t('docs.teamspaces.members')}
 									</span>
 								</div>
-								<div className="flex items-center gap-1.5">
-									<Select value={addUserId} onValueChange={setAddUserId}>
-										<SelectTrigger
-											aria-label={t('docs.teamspaces.add-member')}
-											className="h-7 flex-1 text-xs"
-										>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{members.map((m) => (
-												<SelectItem key={m.userId} value={m.userId}>
-													{m.displayName}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-									<Select value={addRole} onValueChange={(v) => setAddRole(v as TeamspaceRole)}>
-										<SelectTrigger className="h-7 w-24 text-xs">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="owner">owner</SelectItem>
-											<SelectItem value="member">member</SelectItem>
-											<SelectItem value="viewer">viewer</SelectItem>
-										</SelectContent>
-									</Select>
-									<Button
-										type="button"
-										size="sm"
-										className="h-7 px-2 text-xs"
-										disabled={busy || !addUserId}
-										onClick={() => void handleAddMember()}
-									>
-										{t('docs.teamspaces.add-member')}
-									</Button>
-								</div>
+								{canManageMembers ? (
+									<>
+										{/* Keep the member picker full-width so the compact members panel never has to fit all three controls on one line. */}
+										<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
+											<Select value={addUserId} onValueChange={setAddUserId}>
+												<SelectTrigger
+													aria-label={t('docs.teamspaces.add-member')}
+													className="col-span-2 h-7 min-w-0 text-xs"
+												>
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent>
+													{members.map((m) => (
+														<SelectItem key={m.userId} value={m.userId}>
+															{m.displayName}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+											<Select value={addRole} onValueChange={(v) => setAddRole(v as TeamspaceRole)}>
+												<SelectTrigger className="h-7 min-w-0 text-xs">
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="owner">owner</SelectItem>
+													<SelectItem value="member">member</SelectItem>
+													<SelectItem value="viewer">viewer</SelectItem>
+												</SelectContent>
+											</Select>
+											<Button
+												type="button"
+												size="sm"
+												className="h-7 shrink-0 px-2 text-xs whitespace-nowrap"
+												disabled={busy || !addUserId}
+												onClick={() => void handleAddMember()}
+											>
+												{t('docs.teamspaces.add-member')}
+											</Button>
+										</div>
+									</>
+								) : null}
 								<ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
 									{tsMembers.map((m) => (
 										<li
@@ -258,16 +271,18 @@ export function TeamspaceManagerDialog({ api, members }: TeamspaceManagerDialogP
 											</span>
 											<div className="flex items-center gap-1">
 												<Badge tone="secondary">{m.role}</Badge>
-												<Button
-													type="button"
-													size="icon"
-													tone="ghost"
-													className="size-5"
-													aria-label={t('common.delete')}
-													onClick={() => void handleRemoveMember(m.userId)}
-												>
-													<Trash2 className="size-3" aria-hidden />
-												</Button>
+												{canManageMembers ? (
+													<Button
+														type="button"
+														size="icon"
+														tone="ghost"
+														className="size-5"
+														aria-label={t('common.delete')}
+														onClick={() => void handleRemoveMember(m.userId)}
+													>
+														<Trash2 className="size-3" aria-hidden />
+													</Button>
+												) : null}
 											</div>
 										</li>
 									))}

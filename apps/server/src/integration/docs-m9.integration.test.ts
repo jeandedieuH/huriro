@@ -199,6 +199,184 @@ describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 1
 		expect([403, 404]).toContain(otherTenantMembers.status)
 	})
 
+	test('closed teamspace pages are member-only and only teamspace owners manage members', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app } = createIntegrationServer(db)
+
+		const closedRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/teamspaces',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { name: 'Managers Closed', visibility: 'closed' }
+		})
+		expect(closedRes.status).toBe(201)
+		const teamspaceId = String(closedRes.json['id'])
+
+		const pageRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: {
+				title: 'Managers Only Runbook',
+				teamspaceId,
+				visibility: 'workspace',
+				markdown: '# Managers only\n\nCompensation review process.'
+			}
+		})
+		expect(pageRes.status).toBe(201)
+		const pageId = String(pageRes.json['id'])
+		await drainOutboxOnce(db.app, new InProcessPubSub(), { onlyWorkspaceId: fixture.workspaceId })
+
+		// A closed teamspace is visible as metadata, but its page tree is not
+		// workspace-public: non-members must not receive it through REST, search, or sync.
+		const listBefore = await apiRequest(app, {
+			path: '/api/v1/docs',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(listBefore.status).toBe(200)
+		expect((listBefore.json['data'] as Array<{ id: string }>).map((p) => p.id)).not.toContain(pageId)
+
+		const readBefore = await apiRequest(app, {
+			path: `/api/v1/docs/${pageId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(readBefore.status).toBe(403)
+		expect(readBefore.json['code']).toBe('resource_private')
+
+		const snapshotBefore = await apiRequest(app, {
+			path: '/api/v1/sync/snapshot',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(snapshotBefore.status).toBe(200)
+		expect((snapshotBefore.json['docPages'] as Array<{ id: string }>).map((p) => p.id)).not.toContain(pageId)
+
+		const searchBefore = await apiRequest(app, {
+			path: `/api/v1/search?q=${encodeURIComponent('Compensation')}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(searchBefore.status).toBe(200)
+		expect((searchBefore.json['hits'] as Array<{ entityId: string }>).map((h) => h.entityId)).not.toContain(
+			pageId
+		)
+
+		// Teamspace members can read the content, but a plain member still cannot
+		// grow the membership set — that operation is reserved for owners (plus
+		// the explicitly audited workspace-admin bypass).
+		const addMemberA = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { userId: fixture.memberAId, role: 'member' }
+		})
+		expect(addMemberA.status).toBe(201)
+
+		const readAsMember = await apiRequest(app, {
+			path: `/api/v1/docs/${pageId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		expect(readAsMember.status).toBe(200)
+
+		const memberAddsOther = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { userId: fixture.memberBId, role: 'member' }
+		})
+		expect(memberAddsOther.status).toBe(403)
+
+		const ownerAddsOther = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { userId: fixture.memberBId, role: 'viewer' }
+		})
+		expect(ownerAddsOther.status).toBe(201)
+	})
+
+	test('plain teamspace members cannot add or remove members', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app } = createIntegrationServer(db)
+
+		const created = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/teamspaces',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { name: 'Member Management Closed', visibility: 'closed' }
+		})
+		expect(created.status).toBe(201)
+		const teamspaceId = String(created.json['id'])
+
+		const addMemberA = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { userId: fixture.memberAId, role: 'member' }
+		})
+		expect(addMemberA.status).toBe(201)
+
+		const memberAddsOther = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { userId: fixture.memberBId, role: 'member' }
+		})
+		expect(memberAddsOther.status).toBe(403)
+
+		// Promote member A to teamspace owner. The positive control matters because
+		// prior successful additions used the workspace-owner bypass path, which is
+		// separate from teamspace-owner authorization.
+		const removeMemberA = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/teamspaces/${teamspaceId}/members/${fixture.memberAId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId
+		})
+		expect(removeMemberA.status).toBe(200)
+		const promoteMemberA = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { userId: fixture.memberAId, role: 'owner' }
+		})
+		expect(promoteMemberA.status).toBe(201)
+
+		const teamspaceOwnerAddsOther = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/teamspaces/${teamspaceId}/members`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { userId: fixture.memberBId, role: 'member' }
+		})
+		expect(teamspaceOwnerAddsOther.status).toBe(201)
+
+		const memberRemovesOwner = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/teamspaces/${teamspaceId}/members/${fixture.memberAId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberBId
+		})
+		expect(memberRemovesOwner.status).toBe(403)
+	})
+
 	test('page locking enforces HTTP 423 doc_locked, read-only tickets, and live WS readOnly downgrade', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

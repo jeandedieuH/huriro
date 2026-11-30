@@ -1460,7 +1460,7 @@ export const en = {
 	'docs.teamspaces.name': 'Teamspace name',
 	'docs.teamspaces.visibility': 'Visibility',
 	'docs.teamspaces.vis.open': 'Open — all members can edit',
-	'docs.teamspaces.vis.closed': 'Closed — members read, join required to edit',
+	'docs.teamspaces.vis.closed': 'Closed — visible, content limited to members',
 	'docs.teamspaces.vis.private': 'Private — invite-only',
 	'docs.teamspaces.description': 'Description',
 	'docs.teamspaces.members': 'Members',

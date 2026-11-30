@@ -1535,8 +1535,7 @@ export const pseudo = {
 	'docs.teamspaces.name': '⟪Tééààmspààcéé nààméé⟫ ~~~~~',
 	'docs.teamspaces.visibility': '⟪Víísííbíílíítýý⟫ ~~~~',
 	'docs.teamspaces.vis.open': '⟪Óópéén — ààll méémbéérs cààn éédíít⟫ ~~~~~~~~~',
-	'docs.teamspaces.vis.closed':
-		'⟪Clóósééd — méémbéérs rééààd, jóóíín rééqúúíírééd tóó éédíít⟫ ~~~~~~~~~~~~~~~',
+	'docs.teamspaces.vis.closed': '⟪Clóósééd — víísííbléé, cóóntéént líímíítééd tóó méémbéérs⟫ ~~~~~~~~~~~~~~~',
 	'docs.teamspaces.vis.private': '⟪Príívààtéé — íínvíítéé-óónlýý⟫ ~~~~~~~',
 	'docs.teamspaces.description': '⟪Dééscrííptííóón⟫ ~~~~',
 	'docs.teamspaces.members': '⟪Méémbéérs⟫ ~~',
