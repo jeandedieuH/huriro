@@ -20,6 +20,7 @@ import { type Queryable, withWorkspace } from '@huriro/db'
 import type { Action, ActorContext } from '@huriro/domain'
 import { isAgentScope } from '@huriro/domain'
 import { Value } from 'typebox/value'
+import { appendChanges } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { deleteDocPage, prepareRestoreDocVersion } from '../docs'
 import { deleteIssue, deleteIssueComment, updateIssue } from '../tasks'
@@ -339,6 +340,18 @@ export async function decideApproval(
 					if (!a) throw new HttpError(404, 'not_found', 'Approval not found')
 					return { status: a.status }
 				}
+				// ADR-0037: hint so other approvers' queues drop the item live
+				// (last write in tx).
+				await appendChanges(tx, actor.workspaceId, [
+					{
+						entityType: 'agent_approval',
+						entityId: approvalId,
+						action: 'upsert',
+						scope: [`perm:approval.decide`],
+						payload: { id: approvalId, status: 'denied' },
+						actorId: actor.principalId
+					}
+				])
 				return { status: 'denied' }
 			}
 		)
@@ -470,14 +483,26 @@ export async function decideApproval(
 		}
 	)
 
-	await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		finishApprovalExecution(
+	await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
+		await finishApprovalExecution(
 			tx,
 			actor.workspaceId,
 			approvalId,
 			outcome.ok ? { ok: true, result: outcome.result } : { ok: false, errorCode: outcome.errorCode }
 		)
-	)
+		// ADR-0037: the approval left 'pending' at claim time and now has a
+		// terminal status — hint so open queues invalidate (last write in tx).
+		await appendChanges(tx, actor.workspaceId, [
+			{
+				entityType: 'agent_approval',
+				entityId: approvalId,
+				action: 'upsert',
+				scope: [`perm:approval.decide`],
+				payload: { id: approvalId, status: outcome.ok ? 'executed' : 'failed' },
+				actorId: actor.principalId
+			}
+		])
+	})
 	return {
 		status: outcome.ok ? 'executed' : 'failed',
 		executionResult: outcome.ok ? outcome.result : outcome.errorCode

@@ -482,14 +482,12 @@ export function docsModule(
 				{ params: PageIdParam, body: UpdateDocPageBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => updateDocPage(tx, actor, params.id, body))
-					if (pubsub) {
-						if (result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
-						// Trigger live session access re-check when visibility tightens, archived, or locked.
-						if (body.visibility === 'private' || body.archived === true) {
-							await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'doc_visibility_changed')
-						} else if (result.lockedTransition) {
-							await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'doc_locked')
-						}
+					// ADR-0037: visibility/lock/archive transitions travel as cursor
+					// bumps + delete-tombstone change rows (the sync filter emits a
+					// tombstone when visibility tightens past the reader). The old
+					// '*' socket revoke matched no socket and never fired.
+					if (pubsub && result.cursor > 0) {
+						await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					}
 					return result.data
 				}
@@ -505,9 +503,10 @@ export function docsModule(
 			)
 			.delete('/docs/:id', { params: PageIdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
 				const result = await inWorkspace((tx, actor) => deleteDocPage(tx, actor, params.id))
-				if (pubsub) {
-					await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'doc_deleted')
-					if (result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				// ADR-0037: delete tombstones flow through the change feed; the old
+				// '*' socket revoke matched no socket and never fired.
+				if (pubsub && result.cursor > 0) {
+					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				}
 				return { deleted: true, id: result.id, archivedIds: result.archivedIds }
 			})

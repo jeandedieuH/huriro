@@ -22,6 +22,14 @@ export const SyncEntityType = Type.Union([
 	Type.Literal('doc_database_view'),
 	Type.Literal('mail_inbox'),
 	Type.Literal('mail_conversation'),
+	// Chat channel metadata (ADR-0037): create/rename/archive, membership, pins,
+	// bookmarks. Chat MESSAGES deliberately stay off this feed — they ride the
+	// per-channel rev/seq feed (§15.1) so the workspace counter never takes
+	// high-rate traffic.
+	Type.Literal('chat_channel'),
+	// Agent approval lifecycle (ADR-0037): insert + decide. Payload is a minimal
+	// `{id, status}` hint — never the tool args or preview.
+	Type.Literal('agent_approval'),
 	// Shared user availability (ADR-0035) — durable profile rows only; live
 	// presence remains an ephemeral WS signal.
 	Type.Literal('user_availability'),
@@ -48,9 +56,29 @@ export const SyncChangeDto = Type.Object({
 	action: SyncAction,
 	scope: Type.Array(Type.String()),
 	data: Type.Union([Type.Record(Type.String(), Type.Unknown()), Type.Null()]),
-	changedAt: Type.String()
+	changedAt: Type.String(),
+	// The change_log column already exists for audit; passing it through lets
+	// clients skip self-echo UX (remote-change highlights, arrival toasts).
+	actorId: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 })
 export type SyncChangeDto = Static<typeof SyncChangeDto>
+
+/**
+ * Payload of a `chat_channel` change-feed hint (ADR-0037). Content-free by
+ * design: `kind` tells the client WHICH channel metadata surface to refetch —
+ * `channel` (create/rename/topic/archive), `members` (join/leave/remove),
+ * `pins` or `bookmarks` — never the metadata itself.
+ */
+export const ChatChannelHintPayload = Type.Object({
+	channelId: Type.String({ format: 'uuid' }),
+	kind: Type.Union([
+		Type.Literal('channel'),
+		Type.Literal('members'),
+		Type.Literal('pins'),
+		Type.Literal('bookmarks')
+	])
+})
+export type ChatChannelHintPayload = Static<typeof ChatChannelHintPayload>
 
 export const SyncChangesQuery = Type.Object({
 	since: Type.Optional(Type.Integer({ minimum: 0, default: 0 })),

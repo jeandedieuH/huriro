@@ -39,12 +39,13 @@ import {
 	UpdateSavedViewBody
 } from '@huriro/contracts'
 import { isUuid, type Queryable } from '@huriro/db'
-import type { ActorContext } from '@huriro/domain'
+import { type ActorContext, can } from '@huriro/domain'
 import type { TSchema } from 'typebox'
 import { Value } from 'typebox/value'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
 import { getAvailabilitySnapshot, updateMyAvailability } from '../availability'
+import { canUserAccessChannel } from '../chat'
 import {
 	createDocDatabase,
 	createDocDatabaseProperty,
@@ -67,6 +68,7 @@ import {
 	updateDocPage
 } from '../docs'
 import { getNotificationsSnapshot, markNotificationRead } from '../notifications'
+import { accessibleInboxIds } from '../mail'
 import {
 	createInitiative,
 	createIssue,
@@ -116,6 +118,20 @@ function extractDocPageIdFromScope(scope: readonly string[]): string | null {
 function extractTeamspaceIdFromScope(scope: readonly string[]): string | null {
 	for (const s of scope) {
 		if (s.startsWith('teamspace:')) return s.slice('teamspace:'.length)
+	}
+	return null
+}
+
+function extractMailInboxIdFromScope(scope: readonly string[]): string | null {
+	for (const s of scope) {
+		if (s.startsWith('mail_inbox:')) return s.slice('mail_inbox:'.length)
+	}
+	return null
+}
+
+function extractChatChannelIdFromScope(scope: readonly string[]): string | null {
+	for (const s of scope) {
+		if (s.startsWith('chat_channel:')) return s.slice('chat_channel:'.length)
 	}
 	return null
 }
@@ -285,14 +301,87 @@ export async function getScopeSnapshot(
 	}
 }
 
+/**
+ * Lazily-computed access sets for change-feed hint rows (ADR-0037). Each set is
+ * populated by `getSyncChanges` ONLY when the page actually contains rows of
+ * that entity type — mail/chat metadata are low-volume, so most pages never
+ * pay for these queries. `undefined` means "no rows of this type in the page".
+ */
+interface HintAccessSets {
+	/** Inbox ids the actor can read; `null` = admin bypass across all inboxes. */
+	readonly mailInboxIds?: ReadonlySet<string> | null
+	/** channelId → canUserAccessChannel result, memoized per page. */
+	readonly chatChannelAccess?: ReadonlyMap<string, boolean>
+	/** domain `can(actor, 'approval.decide')` — pure, no DB cost. */
+	readonly canDecideApprovals?: boolean
+}
+
 function filterRowForActor(
 	row: RawChangeLogRow,
 	actor: ActorContext,
 	accessibleProjects: ReadonlySet<string>,
 	accessibleDocPages: ReadonlySet<string>,
 	accessibleArchivedDocPages: ReadonlySet<string>,
-	accessibleTeamspaces: ReadonlySet<string>
+	accessibleTeamspaces: ReadonlySet<string>,
+	hintAccess: HintAccessSets = {}
 ): SyncChangeDto | null {
+	// ADR-0037 hint rows: mail metadata is delivered only to actors who can read
+	// the owning inbox. Rows WITHOUT a `mail_inbox:` scope fail closed — legacy
+	// writers never set one, which is why these rows used to be dropped here.
+	if (row.entityType === 'mail_inbox' || row.entityType === 'mail_conversation') {
+		const inboxId = extractMailInboxIdFromScope(row.scope)
+		if (!inboxId) return null
+		const inboxSet = hintAccess.mailInboxIds
+		if (inboxSet === undefined) return null
+		if (inboxSet !== null && !inboxSet.has(inboxId)) return null
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: row.action,
+			scope: row.scope,
+			data: row.action === 'delete' ? null : row.payload,
+			changedAt: row.changedAt
+		}
+	}
+
+	// ADR-0037 hint rows: chat channel metadata. The payload is content-free
+	// (`{channelId, kind}`) so the only question is WHO may know the channel
+	// changed: actors with channel access, plus the affected user on membership
+	// rows (`user:<id>` scope) — a removed member must still learn of their own
+	// removal so their client can drop the channel. The `chat_channel:` prefix
+	// deliberately differs from the tier-2 `channel:` subscription kind, which
+	// would otherwise ship these rows raw through scope intersection.
+	if (row.entityType === 'chat_channel') {
+		const isAffectedUser = row.scope.includes(`user:${actor.principalId}`)
+		const channelId = extractChatChannelIdFromScope(row.scope)
+		const hasAccess = channelId !== null && hintAccess.chatChannelAccess?.get(channelId) === true
+		if (!isAffectedUser && !hasAccess) return null
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: row.action,
+			scope: row.scope,
+			data: row.payload,
+			changedAt: row.changedAt
+		}
+	}
+
+	// ADR-0037 hint rows: approvals go only to actors who could decide them.
+	if (row.entityType === 'agent_approval') {
+		if (hintAccess.canDecideApprovals !== true) return null
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: row.action,
+			scope: row.scope,
+			data: row.payload,
+			changedAt: row.changedAt
+		}
+	}
+
 	if (row.entityType === 'user_availability') {
 		if (actor.membership !== 'active') return null
 		// Guests receive only their own durable row through the change feed; the
@@ -624,6 +713,43 @@ export async function getSyncChanges(
 	const accessibleTeamspaces = new Set(
 		accessibleTeamspaceRows.filter((ts) => ts.archivedAt === null).map((ts) => ts.id)
 	)
+
+	// ADR-0037: compute hint access sets lazily — only when the page actually
+	// contains rows of that entity type. Mail/chat metadata are low-volume, so
+	// most pages skip these queries entirely.
+	const pageHasMailRows = rows.some((r) => r.entityType === 'mail_inbox' || r.entityType === 'mail_conversation')
+	const pageHasChatRows = rows.some((r) => r.entityType === 'chat_channel')
+	const pageHasApprovalRows = rows.some((r) => r.entityType === 'agent_approval')
+
+	let mailInboxIds: ReadonlySet<string> | null | undefined
+	if (pageHasMailRows) {
+		const inboxIds = await accessibleInboxIds(tx, actor)
+		mailInboxIds = inboxIds === null ? null : new Set(inboxIds)
+	}
+	let chatChannelAccess: ReadonlyMap<string, boolean> | undefined
+	if (pageHasChatRows) {
+		const channelIds = new Set<string>()
+		for (const row of rows) {
+			if (row.entityType !== 'chat_channel') continue
+			const id = extractChatChannelIdFromScope(row.scope)
+			if (id) channelIds.add(id)
+		}
+		const access = new Map<string, boolean>()
+		await Promise.all(
+			[...channelIds].map(async (id) => {
+				access.set(id, await canUserAccessChannel(tx, actor, id))
+			})
+		)
+		chatChannelAccess = access
+	}
+	const hintAccess: HintAccessSets = {
+		...(mailInboxIds !== undefined ? { mailInboxIds } : {}),
+		...(chatChannelAccess !== undefined ? { chatChannelAccess } : {}),
+		...(pageHasApprovalRows
+			? { canDecideApprovals: can(actor, 'approval.decide', { type: 'workspace' }).effect === 'allow' }
+			: {})
+	}
+
 	const filtered: SyncChangeDto[] = []
 	for (const row of rows) {
 		const mapped = filterRowForActor(
@@ -632,10 +758,11 @@ export async function getSyncChanges(
 			accessibleProjects,
 			accessibleDocPages,
 			accessibleArchivedDocPages,
-			accessibleTeamspaces
+			accessibleTeamspaces,
+			hintAccess
 		)
 		if (mapped) {
-			filtered.push(mapped)
+			filtered.push({ ...mapped, actorId: row.actorId })
 			continue
 		}
 		// Scope-intersected delivery: core filtering dropped the row, but the
@@ -648,7 +775,8 @@ export async function getSyncChanges(
 				action: row.action,
 				scope: row.scope,
 				data: row.payload,
-				changedAt: row.changedAt
+				changedAt: row.changedAt,
+				actorId: row.actorId
 			})
 		}
 	}

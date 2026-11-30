@@ -1,8 +1,10 @@
-import type { Sql } from '@huriro/db'
+import type { Queryable, Sql } from '@huriro/db'
+import type { ActorContext } from '@huriro/domain'
 import { Elysia } from 'elysia'
+import { readWorkspaceCursor } from '../../api/changelog'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { Auth } from '../identity'
-import { workspaceDerive } from '../tenancy'
+import { type WorkspaceScope, workspaceDerive } from '../tenancy'
 import {
 	addSidebarSectionItem,
 	cancelScheduledChatMessage,
@@ -136,57 +138,67 @@ export function chatModule(
 	pubsub?: RealtimePubSub,
 	huddles: HuddleConfig = { enabled: false }
 ) {
+	// ADR-0037: mutation routes that emit chat_channel hints must publish the
+	// workspace cursor post-commit, or connected clients never learn about the
+	// hint in realtime. The cursor is read INSIDE the same tx (monotonic, so
+	// reading after the hint write can never under-signal).
+	const withCursorPublish = async <T>(
+		scope: WorkspaceScope,
+		fn: (tx: Queryable, actor: ActorContext) => Promise<T>
+	): Promise<T> => {
+		const { result, cursor } = await scope.inWorkspace(async (tx, actor) => ({
+			result: await fn(tx, actor),
+			cursor: await readWorkspaceCursor(tx, scope.workspaceCtx.workspaceId)
+		}))
+		if (pubsub) await pubsub.publishCursor(scope.workspaceCtx.workspaceId, cursor)
+		return result
+	}
 	return new Elysia({ name: 'huriro.chat' })
 		.derive(workspaceDerive(sql, auth))
 		.get('/chat/channels', ({ inWorkspace }) =>
 			inWorkspace(async (tx, actor) => ({ data: await listChannels(tx, actor) }))
 		)
-		.post('/chat/channels', { body: CreateChannelBody }, async ({ body, inWorkspace, set }) => {
-			const data = await inWorkspace((tx, actor) => createChannel(tx, actor, body))
-			set.status = 201
+		.post('/chat/channels', { body: CreateChannelBody }, async (ctx) => {
+			const data = await withCursorPublish(ctx, (tx, actor) => createChannel(tx, actor, ctx.body))
+			ctx.set.status = 201
 			return data
 		})
-		.post('/chat/dms', { body: CreateDmBody }, async ({ body, inWorkspace, set }) => {
-			const result = await inWorkspace((tx, actor) => createOrGetDm(tx, actor, body))
-			set.status = result.created ? 201 : 200
+		.post('/chat/dms', { body: CreateDmBody }, async (ctx) => {
+			const result = await withCursorPublish(ctx, (tx, actor) => createOrGetDm(tx, actor, ctx.body))
+			ctx.set.status = result.created ? 201 : 200
 			return result.channel
 		})
 		.get('/chat/channels/:id', { params: ChannelIdParam }, ({ params, inWorkspace }) =>
 			inWorkspace((tx, actor) => getChannelDetail(tx, actor, params.id))
 		)
-		.patch(
-			'/chat/channels/:id',
-			{ params: ChannelIdParam, body: UpdateChannelBody },
-			async ({ params, body, workspaceCtx, inWorkspace }) => {
-				const channel = await inWorkspace((tx, actor) => updateChannel(tx, actor, params.id, body))
-				if (pubsub && body.archived === true && channel.archivedAt !== null) {
-					await pubsub.publishRevoke(workspaceCtx.workspaceId, '*', 'channel_archived')
-				}
-				return channel
-			}
-		)
+		.patch('/chat/channels/:id', { params: ChannelIdParam, body: UpdateChannelBody }, async (ctx) => {
+			// ADR-0037: archival propagates as a chat_channel change-feed hint
+			// (emitted inside updateChannel, published by withCursorPublish).
+			// The old '*' socket revoke matched no socket and never fired.
+			return withCursorPublish(ctx, (tx, actor) => updateChannel(tx, actor, ctx.params.id, ctx.body))
+		})
 		.post(
 			'/chat/channels/:id/members',
 			{ params: ChannelIdParam, body: AddChannelMemberBody },
-			async ({ params, body, inWorkspace, set }) => {
-				const data = await inWorkspace((tx, actor) => addChannelMember(tx, actor, params.id, body))
-				set.status = 201
+			async (ctx) => {
+				const data = await withCursorPublish(ctx, (tx, actor) =>
+					addChannelMember(tx, actor, ctx.params.id, ctx.body)
+				)
+				ctx.set.status = 201
 				return data
 			}
 		)
-		.delete(
-			'/chat/channels/:id/members/:principalId',
-			{ params: ChannelMemberParam },
-			async ({ params, workspaceCtx, inWorkspace }) => {
-				const res = await inWorkspace((tx, actor) =>
-					removeChannelMember(tx, actor, params.id, params.principalId)
-				)
-				if (pubsub && (res.channelKind === 'private' || res.removedUserIsGuest)) {
-					await pubsub.publishRevoke(workspaceCtx.workspaceId, params.principalId, 'channel_removed')
-				}
-				return { removed: true, channelId: params.id, principalId: params.principalId }
-			}
-		)
+		.delete('/chat/channels/:id/members/:principalId', { params: ChannelMemberParam }, async (ctx) => {
+			await withCursorPublish(ctx, (tx, actor) =>
+				removeChannelMember(tx, actor, ctx.params.id, ctx.params.principalId)
+			)
+			// ADR-0037: removal propagates as an actor-targeted chat_channel
+			// change-feed hint (emitted inside removeChannelMember). The old
+			// socket revoke closed ALL the removed user's sockets and wiped
+			// their entire local replica — vastly disproportionate for losing
+			// access to one channel.
+			return { removed: true, channelId: ctx.params.id, principalId: ctx.params.principalId }
+		})
 		.get(
 			'/chat/channels/:id/messages',
 			{ params: ChannelIdParam, query: ListMessagesQuery },
@@ -352,26 +364,24 @@ export function chatModule(
 		.get('/chat/channels/:id/bookmarks', { params: ChannelIdParam }, ({ params, inWorkspace }) =>
 			inWorkspace(async (tx, actor) => ({ data: await listChannelBookmarks(tx, actor, params.id) }))
 		)
-		.post(
-			'/chat/channels/:id/bookmarks',
-			{ params: ChannelIdParam, body: ChatBookmarkBody },
-			async ({ params, body, inWorkspace, set }) => {
-				const data = await inWorkspace((tx, actor) => createChannelBookmark(tx, actor, params.id, body))
-				set.status = 201
-				return data
-			}
-		)
-		.delete('/chat/bookmarks/:id', { params: ChatEntityParam }, ({ params, inWorkspace }) =>
-			inWorkspace((tx, actor) => deleteChannelBookmark(tx, actor, params.id))
+		.post('/chat/channels/:id/bookmarks', { params: ChannelIdParam, body: ChatBookmarkBody }, async (ctx) => {
+			const data = await withCursorPublish(ctx, (tx, actor) =>
+				createChannelBookmark(tx, actor, ctx.params.id, ctx.body)
+			)
+			ctx.set.status = 201
+			return data
+		})
+		.delete('/chat/bookmarks/:id', { params: ChatEntityParam }, (ctx) =>
+			withCursorPublish(ctx, (tx, actor) => deleteChannelBookmark(tx, actor, ctx.params.id))
 		)
 		.get('/chat/channels/:id/pins', { params: ChannelIdParam }, ({ params, inWorkspace }) =>
 			inWorkspace(async (tx, actor) => ({ data: await listPinnedMessages(tx, actor, params.id) }))
 		)
-		.post('/chat/messages/:id/pin', { params: MessageIdParam }, ({ params, inWorkspace }) =>
-			inWorkspace((tx, actor) => pinMessage(tx, actor, params.id))
+		.post('/chat/messages/:id/pin', { params: MessageIdParam }, (ctx) =>
+			withCursorPublish(ctx, (tx, actor) => pinMessage(tx, actor, ctx.params.id))
 		)
-		.delete('/chat/messages/:id/pin', { params: MessageIdParam }, ({ params, inWorkspace }) =>
-			inWorkspace((tx, actor) => unpinMessage(tx, actor, params.id))
+		.delete('/chat/messages/:id/pin', { params: MessageIdParam }, (ctx) =>
+			withCursorPublish(ctx, (tx, actor) => unpinMessage(tx, actor, ctx.params.id))
 		)
 		.get('/chat/me/status', ({ inWorkspace }) => inWorkspace((tx, actor) => getMyWorkspaceProfile(tx, actor)))
 		.put('/chat/me/status', { body: UpdateUserStatusBody }, async ({ body, workspaceCtx, inWorkspace }) => {

@@ -13,10 +13,12 @@
  */
 import { TOOLS, toolManifest } from '@huriro/agent-tools'
 import type { ToolResult } from '@huriro/contracts'
-import type { Sql } from '@huriro/db'
+import { type Sql, withWorkspace } from '@huriro/db'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
+import { readWorkspaceCursor } from '../../api/changelog'
 import { HttpError } from '../../api/error'
+import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { revokeAgentGrants } from '../identity'
@@ -98,7 +100,8 @@ function operationId(toolName: string): string {
 export function agentsModule(
 	sql: Sql,
 	auth: Auth | null,
-	opts: { readonly baseUrl: string; readonly collabBridge?: CollabDirectBridge | undefined }
+	opts: { readonly baseUrl: string; readonly collabBridge?: CollabDirectBridge | undefined },
+	pubsub?: RealtimePubSub
 ) {
 	assertRegistryCoverage()
 
@@ -177,13 +180,24 @@ export function agentsModule(
 		.post(
 			'/approvals/:id/decide',
 			{ params: ApprovalIdParam, body: DecideApprovalBody },
-			({ params, body, inWorkspace }) =>
-				inWorkspace(async (_tx, actor) => ({
+			async ({ params, body, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace(async (_tx, actor) => ({
 					data: await decideApproval(sql, actor, params.id, body, {
 						baseUrl: opts.baseUrl,
 						hasCollabBridge: Boolean(opts.collabBridge)
 					})
 				}))
+				// ADR-0037: the hint was written inside decideApproval's own txs.
+				// Read the cursor post-commit (monotonic — a later cursor still
+				// covers the hint) and publish so open approval queues invalidate.
+				if (pubsub) {
+					const cursor = await withWorkspace(sql, { workspaceId: workspaceCtx.workspaceId }, (tx) =>
+						readWorkspaceCursor(tx, workspaceCtx.workspaceId)
+					)
+					if (cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, cursor)
+				}
+				return result
+			}
 		)
 
 	// Bearer-only surface — verifyAgentBearer is the ONLY credential accepted.

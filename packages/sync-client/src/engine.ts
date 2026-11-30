@@ -632,6 +632,11 @@ export class HuriroSyncEngine {
 			onRevokeSignal: (reason) => {
 				void this.handleRevocation(reason)
 			},
+			onUnauthorized: () => {
+				// Terminal 4001 close — the session/ticket is rejected, so surface
+				// it through the same path as a 401 sync response.
+				this.onSessionInvalid?.()
+			},
 			onPollFallback: () => {
 				if (!this.online) return
 				if (this.outbox.getPendingCount() > 0) {
@@ -2901,16 +2906,35 @@ export class HuriroSyncEngine {
 
 	private async handleRevocation(reason: string): Promise<void> {
 		this.clearRetryTimer()
+		this.clearSyncRetryTimer()
 		this.lastFlushError = null
 		this.lastSyncError = null
 		this.lastError = null
 		this.revokedReason = reason
+		// ADR-0037: revocation is now workspace-level only (membership loss or
+		// account erasure), so the whole replica is dropped AND the cursor resets
+		// to zero — keeping the old cursor would make the next sync a no-op delta
+		// against an empty replica. The socket is stopped so a removed member
+		// does not reconnect forever against a 4003 wall.
+		this.wsClient?.stop()
 		// Drop all scope registrations WITHOUT purging — the hard collection wipe
 		// below already removes every row, and purge scans would be wasted work.
 		this.scopedSync.reset()
+		this.cursor = 0
 		await this.outbox.clearAll()
 		this.collections.clearAll()
 		await this.persistReplica()
+		this.emit()
+	}
+
+	/**
+	 * Clear the revoked state so the engine can be started again — used when
+	 * switching workspaces or after the user re-joins. Callers are expected to
+	 * construct a fresh engine (or reload) afterwards; this only unblocks the
+	 * status banner.
+	 */
+	clearRevocation(): void {
+		this.revokedReason = null
 		this.emit()
 	}
 

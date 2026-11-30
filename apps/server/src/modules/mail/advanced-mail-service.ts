@@ -24,6 +24,7 @@ import { insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
 import { getUsersAvailabilityMap } from '../availability'
+import { appendMailConversationHint } from './hints'
 import {
 	accessibleInboxIds,
 	authorizeMailAccountAction,
@@ -275,7 +276,7 @@ export async function setConversationTags(
 	conversationId: string,
 	tagIds: readonly string[]
 ): Promise<{ tagIds: readonly string[] }> {
-	await requireConversation(tx, actor, conversationId, 'mail.assign')
+	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
 	await tx`DELETE FROM mail_conversation_tags WHERE workspace_id = ${actor.workspaceId} AND conversation_id = ${conversationId}`
 	for (const tagId of new Set(tagIds)) {
 		const [tag] = await tx<{ id: string; name: string }[]>`
@@ -288,6 +289,12 @@ export async function setConversationTags(
 		`
 		await insertEvent(tx, actor, conversationId, 'tag_added', { tagId, name: tag.name })
 	}
+	// ADR-0037: tags show in the list rows — invalidate live viewers.
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
+	})
 	return { tagIds }
 }
 
@@ -713,6 +720,15 @@ export async function splitConversation(
 		newConversationId: shell.id,
 		messageCount: moved.length
 	})
+	// ADR-0037: both the source (messages moved out) and the new shell
+	// (new thread in the list) invalidate viewers of this inbox.
+	for (const id of [conversationId, shell.id]) {
+		await appendMailConversationHint(tx, actor.workspaceId, {
+			conversationId: id,
+			inboxId: conversation.inboxId,
+			actorId: actor.principalId
+		})
+	}
 	return { conversationId: shell.id }
 }
 
@@ -723,8 +739,11 @@ export async function bulkTriageConversations(
 	input: MailBulkTriageBody
 ): Promise<{ updatedCount: number }> {
 	let updatedCount = 0
+	// ADR-0037: track inbox per mutated conversation for the hint fan-out.
+	const inboxByConversation = new Map<string, string>()
 	for (const conversationId of input.conversationIds) {
-		await requireConversation(tx, actor, conversationId, 'mail.assign')
+		const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
+		inboxByConversation.set(conversationId, conversation.inboxId)
 		const changed: string[] = []
 		if (input.status) {
 			await tx`UPDATE mail_conversations SET status = ${input.status}, version = version + 1 WHERE workspace_id = ${actor.workspaceId} AND id = ${conversationId}`
@@ -758,6 +777,17 @@ export async function bulkTriageConversations(
 			updatedCount
 		}
 	)
+	// ADR-0037: hints last (cursor allocated after audit per write-order rule) —
+	// one per mutated conversation so every inbox's viewers invalidate.
+	if (updatedCount > 0) {
+		for (const [conversationId, inboxId] of inboxByConversation) {
+			await appendMailConversationHint(tx, actor.workspaceId, {
+				conversationId,
+				inboxId,
+				actorId: actor.principalId
+			})
+		}
+	}
 	return { updatedCount }
 }
 

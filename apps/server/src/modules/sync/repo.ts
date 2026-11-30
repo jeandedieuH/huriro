@@ -9,6 +9,7 @@ export interface RawChangeLogRow {
 	readonly scope: string[]
 	readonly payload: Record<string, unknown> | null
 	readonly changedAt: string
+	readonly actorId: string | null
 }
 
 export async function getWorkspaceCursorBounds(
@@ -46,6 +47,7 @@ export async function readChangeLogAfter(
 			scope: string[]
 			payload: Record<string, unknown> | null
 			changedAt: string
+			actorId: string | null
 		}[]
 	>`
 		SELECT
@@ -55,7 +57,8 @@ export async function readChangeLogAfter(
 			action,
 			scope,
 			payload,
-			changed_at::text AS "changedAt"
+			changed_at::text AS "changedAt",
+			actor_id::text AS "actorId"
 		FROM change_log
 		WHERE workspace_id = ${workspaceId} AND cursor > ${since}
 		ORDER BY cursor ASC

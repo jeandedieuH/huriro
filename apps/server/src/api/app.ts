@@ -338,10 +338,15 @@ export function createApp(deps: AppDeps) {
 				.use(webhooksModule(sql, auth, webhookOpts))
 				.use(integrationsModule(sql, auth, integrationOpts))
 				.use(
-					agentsModule(sql, auth, {
-						baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
-						...(collabBridge ? { collabBridge } : {})
-					})
+					agentsModule(
+						sql,
+						auth,
+						{
+							baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
+							...(collabBridge ? { collabBridge } : {})
+						},
+						pubsub
+					)
 				)
 				.use(
 					aiModule(sql, auth, {

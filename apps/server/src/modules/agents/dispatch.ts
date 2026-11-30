@@ -18,6 +18,7 @@ import type { Queryable, Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import { isAgentExecutable, isAgentScope } from '@huriro/domain'
 import { Value } from 'typebox/value'
+import { appendChanges } from '../../api/changelog'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
 import type { VerifiedAgentCredential } from '../identity'
@@ -288,6 +289,19 @@ async function invokeInTx(
 					started
 				})
 			)
+			// ADR-0037: hint for live approval-queue consumers, scoped to
+			// approval.decide holders (last write in tx — cursor allocated here).
+			// Payload is id+status only; the queue refetches details.
+			await appendChanges(tx, args.workspaceId, [
+				{
+					entityType: 'agent_approval',
+					entityId: approval.id,
+					action: 'upsert',
+					scope: [`perm:approval.decide`],
+					payload: { id: approval.id, status: 'pending' },
+					actorId: resolved.principal.id
+				}
+			])
 			return {
 				status: 'approval_required',
 				approvalId: approval.id,

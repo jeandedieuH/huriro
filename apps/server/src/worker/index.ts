@@ -36,6 +36,7 @@ import {
 import {
 	type MailModuleConfig,
 	processMailOutboxEvent,
+	readWorkspaceCursor,
 	runMailFollowupsOnce,
 	runRetentionSweep,
 	sendDueDraft,
@@ -211,23 +212,25 @@ export async function drainOutboxOnce(
 						if (opts?.blobStorage) {
 							await processFileQuarantineOutboxEvent(tx, row, opts.blobStorage, scanOpts)
 						}
-						if (mailDeps) {
-							await processMailOutboxEvent(tx, row, mailDeps)
-						}
+						// ADR-0037: mail ingestion writes change-feed hint rows inside
+						// this same tx; the allocated cursor must ride the post-commit
+						// publish or connected clients never learn inbound mail arrived.
+						const mailRes = mailDeps ? await processMailOutboxEvent(tx, row, mailDeps) : null
 						await tx`
 						INSERT INTO processed_events (consumer, event_id)
 						VALUES ('outbox-drain', ${row.id})
 						ON CONFLICT (consumer, event_id) DO NOTHING
 					`
 						await tx`UPDATE outbox SET published_at = now() WHERE id = ${row.id}`
-						return { ...notifRes, automationRunRefs }
+						return { ...notifRes, mailCursor: mailRes?.cursor ?? null, automationRunRefs }
 					}
 				)
-				if (txResult.cursor !== null) {
+				const publishCursor = Math.max(txResult.cursor ?? 0, txResult.mailCursor ?? 0)
+				if (publishCursor > 0) {
 					const prev = cursorsToPublish.get(row.workspaceId)
 					cursorsToPublish.set(
 						row.workspaceId,
-						prev === undefined ? txResult.cursor : Math.max(prev, txResult.cursor)
+						prev === undefined ? publishCursor : Math.max(prev, publishCursor)
 					)
 				}
 
@@ -554,8 +557,8 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 					`
 			)
 			for (const acct of due) {
-				await withWorkspace(deps.app, { workspaceId: acct.workspaceId }, async (tx) => {
-					await syncAccount(tx, acct.workspaceId, acct.id, md)
+				const syncResult = await withWorkspace(deps.app, { workspaceId: acct.workspaceId }, async (tx) => {
+					return syncAccount(tx, acct.workspaceId, acct.id, md)
 				}).catch(async (err) => {
 					log.warn({ err, accountId: acct.id }, 'mail account sync failed')
 					await withWorkspace(
@@ -568,7 +571,13 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 							WHERE workspace_id = ${acct.workspaceId} AND id = ${acct.id}
 						`
 					).catch(() => {})
+					return null
 				})
+				// ADR-0037: inbound poll wrote change-feed hints inside the tx —
+				// publish the cursor post-commit so connected clients refetch.
+				if (syncResult && syncResult.cursor !== null && deps.pubsub) {
+					await deps.pubsub.publishCursor(acct.workspaceId, syncResult.cursor).catch(() => {})
+				}
 			}
 		})
 
@@ -585,9 +594,18 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 					`
 			)
 			for (const d of due) {
-				await withWorkspace(deps.app, { workspaceId: d.workspaceId }, (tx) =>
-					sendDueDraft(tx, d.workspaceId, d.id, md)
-				).catch((err) => log.warn({ err, draftId: d.id }, 'outbound mail send failed'))
+				const sentCursor = await withWorkspace(deps.app, { workspaceId: d.workspaceId }, async (tx) => {
+					const sent = await sendDueDraft(tx, d.workspaceId, d.id, md)
+					// ADR-0037: a successful send wrote a conversation hint inside this
+					// tx — capture the allocated cursor for post-commit publish.
+					return sent ? readWorkspaceCursor(tx, d.workspaceId) : null
+				}).catch((err) => {
+					log.warn({ err, draftId: d.id }, 'outbound mail send failed')
+					return null
+				})
+				if (sentCursor !== null && deps.pubsub) {
+					await deps.pubsub.publishCursor(d.workspaceId, sentCursor).catch(() => {})
+				}
 			}
 		})
 

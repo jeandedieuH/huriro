@@ -80,3 +80,18 @@ export async function appendChanges(
 export function appendChange(tx: Queryable, workspaceId: string, entry: ChangeLogEntry): Promise<number> {
 	return appendChanges(tx, workspaceId, [entry])
 }
+
+/**
+ * Read the workspace's current change-feed cursor INSIDE the caller's tx.
+ * Routes use this to capture the cursor a hint write allocated so it can be
+ * published to websocket clients after commit — the hint writes themselves
+ * happen inside service functions whose return shapes are frozen (ADR-0037).
+ * Because cursors are monotonic, reading after the hint write yields a cursor
+ * >= the hint's own — publishing it is always correct (never under-signals).
+ */
+export async function readWorkspaceCursor(tx: Queryable, workspaceId: string): Promise<number> {
+	const [row] = await tx<{ lastCursor: string | number }[]>`
+		SELECT last_cursor AS "lastCursor" FROM workspace_seq WHERE workspace_id = ${workspaceId}
+	`
+	return row ? Number(row.lastCursor) : 0
+}

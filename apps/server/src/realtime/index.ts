@@ -229,6 +229,15 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 					broadcastPresence(wsId)
 					void pubsub.publishPresence?.(wsId, userId, 'offline', Date.now(), nodeId).catch(() => {})
 				}
+				// Bound the ephemera maps: the user's throttle/publish keys are
+				// useless once their last socket is gone (they would otherwise
+				// grow unboundedly with distinct user×channel pairs).
+				lastPresencePublish.delete(`${wsId}:${userId}`)
+				const typingPrefix = `${wsId}:`
+				const typingSuffix = `:${userId}`
+				for (const key of typingThrottle.keys()) {
+					if (key.startsWith(typingPrefix) && key.endsWith(typingSuffix)) typingThrottle.delete(key)
+				}
 			}
 		}
 	}
@@ -273,6 +282,14 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 	}
 
 	function revokeUserSockets(workspaceId: string, userId: string, reason: string) {
+		// ADR-0037: socket revocation is reserved for WORKSPACE-LEVEL loss
+		// (membership revoked, account erased). Resource-level revokes flow
+		// through the change feed. '*' broadcast revokes never matched any
+		// socket and are rejected explicitly so no caller reintroduces them.
+		if (userId === '*') {
+			log.warn({ workspaceId, reason }, 'ignoring wildcard socket revoke — use change-feed rows instead')
+			return
+		}
 		const set = workspaceSockets.get(workspaceId)
 		if (!set) return
 		for (const ws of [...set]) {
@@ -470,6 +487,20 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			}
 		}
 	}, REAUTH_INTERVAL_MS)
+
+	// Sweep ephemera whose owners left without the removeSocket cleanup
+	// (unauthenticated sockets, crashed close paths). Typing entries are
+	// meaningful for ~5 s and presence republish keys for ~45 s, so anything
+	// twice that age is garbage.
+	const ephemeraSweepInterval = setInterval(() => {
+		const now = Date.now()
+		for (const [key, at] of typingThrottle) {
+			if (now - at > 10_000) typingThrottle.delete(key)
+		}
+		for (const [key, at] of lastPresencePublish) {
+			if (now - at > 90_000) lastPresencePublish.delete(key)
+		}
+	}, 60_000)
 
 	const server = Bun.serve<SocketData>({
 		port: deps.port,
@@ -676,6 +707,7 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 		stop: async () => {
 			clearInterval(heartbeatInterval)
 			clearInterval(reauthInterval)
+			clearInterval(ephemeraSweepInterval)
 			for (const entry of pendingCursors.values()) clearTimeout(entry.timer)
 			pendingCursors.clear()
 			unsubscribe()

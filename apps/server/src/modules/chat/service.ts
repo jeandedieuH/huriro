@@ -43,6 +43,7 @@ import { getFilesByIdsForAttachment } from '../files'
 import { getIssueByIdentifier } from '../tasks'
 import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { CHAT_EVENTS } from './events'
+import { appendChatChannelHint } from './hints'
 import { authorizeChannel, authorizeCreateChannel } from './policy'
 import {
 	addReactionRow,
@@ -337,6 +338,15 @@ export async function createChannel(
 		metadata: { kind, name: normalizedName }
 	})
 
+	// ADR-0037: metadata hint (last write) — members' sidebars refetch the
+	// channel list. Invited members pass canUserAccessChannel, so the
+	// chat_channel scope reaches them.
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: created.id,
+		kind: 'channel',
+		actorId: actor.principalId
+	})
+
 	return getChannelDetail(tx, actor, created.id)
 }
 
@@ -391,6 +401,14 @@ export async function createOrGetDm(
 			participantIds,
 			actorId: actor.principalId
 		}
+	})
+
+	// ADR-0037: DM creation is invisible to the other participants without a
+	// hint — the sidebar channel list never refetches otherwise.
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: inserted.id,
+		kind: 'channel',
+		actorId: actor.principalId
 	})
 
 	return { channel: await getChannelDetail(tx, actor, inserted.id), created: true }
@@ -448,6 +466,15 @@ export async function updateChannel(
 		payload: { channelId: current.id, name: nextName, actorId: actor.principalId }
 	})
 
+	// ADR-0037: rename/topic/archive hint (last write). Archive previously
+	// relied on a publishRevoke('*') broadcast that never matched any socket —
+	// this scoped hint is the working replacement.
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: current.id,
+		kind: 'channel',
+		actorId: actor.principalId
+	})
+
 	return getChannelDetail(tx, actor, current.id)
 }
 
@@ -503,6 +530,16 @@ export async function addChannelMember(
 		metadata: { principalType, principalId: input.principalId, role: member.role }
 	})
 
+	// ADR-0037: the user: scope is what reaches the ADDED user — they had no
+	// access to the channel before this write, so a channel-scoped row alone
+	// might fail closed for them depending on filter evaluation order.
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: channel.id,
+		kind: 'members',
+		affectedUserId: input.principalId,
+		actorId: actor.principalId
+	})
+
 	return member
 }
 
@@ -545,6 +582,17 @@ export async function removeChannelMember(
 		targetType: 'channel',
 		targetId: channel.id,
 		metadata: { principalId }
+	})
+
+	// ADR-0037: the user: scope is ESSENTIAL here — the removed user no longer
+	// passes canUserAccessChannel, so the channel-scoped row fails closed for
+	// them. This replaces the old publishRevoke(channel_removed) that wiped
+	// their entire replica.
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: channel.id,
+		kind: 'members',
+		affectedUserId: principalId,
+		actorId: actor.principalId
 	})
 
 	return { removed: true, channelKind: channel.kind, removedUserIsGuest: removal.isGuest }

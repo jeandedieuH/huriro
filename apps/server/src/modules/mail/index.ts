@@ -38,14 +38,16 @@ import {
 	UpdateMailAccountBody,
 	UpsertMailDraftBody
 } from '@huriro/contracts'
-import { type Sql, withSystem, withWorkspace } from '@huriro/db'
+import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
+import type { ActorContext } from '@huriro/domain'
 import { Elysia } from 'elysia'
+import { readWorkspaceCursor } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { BlobStorage } from '../files'
 import type { Auth } from '../identity'
-import { workspaceDerive } from '../tenancy'
+import { type WorkspaceScope, workspaceDerive } from '../tenancy'
 import * as mailV2 from './advanced-mail-service'
 import { MAIL_EVENTS } from './events'
 import { MAIL_PARSE_LIMITS } from './mime'
@@ -73,7 +75,13 @@ export {
 } from './collab'
 export { MAIL_EVENTS } from './events'
 export { runMailFollowupsOnce } from './followups'
+// Worker seam: capture the workspace cursor a mail write allocated inside the
+// tx so it can be published post-commit (ADR-0037).
+export { readWorkspaceCursor } from './hints'
 export { MAIL_PARSE_LIMITS, MimeParseError, parseMime, sanitizeMailHtml } from './mime'
+// Cross-module seam for the sync change-feed filter (ADR-0037): the sync
+// module permission-filters mail hint rows by inbox access.
+export { accessibleInboxIds } from './policy'
 export type { DnsLike, MailPoller, MailTransport, OutboundMail } from './providers'
 export {
 	createImapPoller,
@@ -107,6 +115,21 @@ export function mailModule(
 	pubsub?: RealtimePubSub,
 	presence?: PresenceRegistry
 ) {
+	// ADR-0037: mail mutations write change-feed hints inside the tx — the
+	// workspace cursor must be published post-commit or connected clients
+	// never learn about them in realtime. readWorkspaceCursor is monotonic,
+	// so reading it after the hint write can never under-signal.
+	const withCursorPublish = async <T>(
+		scope: WorkspaceScope,
+		fn: (tx: Queryable, actor: ActorContext) => Promise<T>
+	): Promise<T> => {
+		const { result, cursor } = await scope.inWorkspace(async (tx, actor) => ({
+			result: await fn(tx, actor),
+			cursor: await readWorkspaceCursor(tx, scope.workspaceCtx.workspaceId)
+		}))
+		if (pubsub) await pubsub.publishCursor(scope.workspaceCtx.workspaceId, cursor)
+		return result
+	}
 	return (
 		new Elysia({ name: 'huriro.mail' })
 			// ---- pre-tenant webhook routes (§12.4: token → workspace resolution) ----
@@ -279,18 +302,17 @@ export function mailModule(
 					return res.data
 				}
 			)
-			.post(
-				'/mail/conversations/:id/merge',
-				{ params: MailIdParam, body: MergeConversationsBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.mergeConversations(tx, actor, params.id, body))
+			.post('/mail/conversations/:id/merge', { params: MailIdParam, body: MergeConversationsBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => svc.mergeConversations(tx, actor, ctx.params.id, ctx.body))
 			)
 			.post(
 				'/mail/conversations/:id/notes',
 				{ params: MailIdParam, body: CreateMailNoteBody },
-				async ({ params, body, inWorkspace, set }) => {
-					const data = await inWorkspace((tx, actor) => svc.createNote(tx, actor, params.id, body))
-					set.status = 201
+				async (ctx) => {
+					const data = await withCursorPublish(ctx, (tx, actor) =>
+						svc.createNote(tx, actor, ctx.params.id, ctx.body)
+					)
+					ctx.set.status = 201
 					return data
 				}
 			)
@@ -365,23 +387,20 @@ export function mailModule(
 			.delete('/mail/drafts/:draftId/lock', { params: MailDraftParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => svc.unlockDraft(tx, actor, params.draftId))
 			)
-			.post(
-				'/mail/drafts/:draftId/send',
-				{ params: MailDraftParam, body: SendMailDraftBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) =>
-						svc.sendDraft(
-							tx,
-							actor,
-							params.draftId,
-							{
-								undoSeconds: body.undoSeconds,
-								scheduledSendAt: body.scheduledSendAt,
-								expectedVersion: body.expectedVersion
-							},
-							cfg
-						)
+			.post('/mail/drafts/:draftId/send', { params: MailDraftParam, body: SendMailDraftBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) =>
+					svc.sendDraft(
+						tx,
+						actor,
+						ctx.params.draftId,
+						{
+							undoSeconds: ctx.body.undoSeconds,
+							scheduledSendAt: ctx.body.scheduledSendAt,
+							expectedVersion: ctx.body.expectedVersion
+						},
+						cfg
 					)
+				)
 			)
 			.post(
 				'/mail/drafts/:draftId/review',
@@ -429,9 +448,11 @@ export function mailModule(
 			.post(
 				'/mail/conversations/:id/split',
 				{ params: MailIdParam, body: SplitConversationBody },
-				async ({ params, body, inWorkspace, set }) => {
-					const data = await inWorkspace((tx, actor) => mailV2.splitConversation(tx, actor, params.id, body))
-					set.status = 201
+				async (ctx) => {
+					const data = await withCursorPublish(ctx, (tx, actor) =>
+						mailV2.splitConversation(tx, actor, ctx.params.id, ctx.body)
+					)
+					ctx.set.status = 201
 					return data
 				}
 			)
@@ -488,11 +509,10 @@ export function mailModule(
 			.get('/mail/conversations/:id/tags', { params: MailIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => mailV2.listConversationTags(tx, actor, params.id))
 			)
-			.put(
-				'/mail/conversations/:id/tags',
-				{ params: MailIdParam, body: ConversationTagsBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => mailV2.setConversationTags(tx, actor, params.id, body.tagIds))
+			.put('/mail/conversations/:id/tags', { params: MailIdParam, body: ConversationTagsBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) =>
+					mailV2.setConversationTags(tx, actor, ctx.params.id, ctx.body.tagIds)
+				)
 			)
 			// Templates/snippets.
 			.get('/mail/templates', ({ inWorkspace, query }) =>
@@ -554,8 +574,8 @@ export function mailModule(
 				({ params, body, inWorkspace }) =>
 					inWorkspace((tx, actor) => mailV2.applyMailMacro(tx, actor, params.id, body.conversationIds))
 			)
-			.post('/mail/bulk-triage', { body: MailBulkTriageBody }, ({ body, inWorkspace }) =>
-				inWorkspace((tx, actor) => mailV2.bulkTriageConversations(tx, actor, body))
+			.post('/mail/bulk-triage', { body: MailBulkTriageBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => mailV2.bulkTriageConversations(tx, actor, ctx.body))
 			)
 			// Split-inbox metadata, routing and SLA administration.
 			.patch(

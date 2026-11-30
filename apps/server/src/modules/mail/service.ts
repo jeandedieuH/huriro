@@ -44,6 +44,7 @@ import { createIssue } from '../tasks'
 import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { issueMailDraftCollabTicket } from './collab'
 import { MAIL_EVENTS } from './events'
+import { appendMailConversationHint, readWorkspaceCursor } from './hints'
 import { MAIL_PARSE_LIMITS, MimeParseError, type ParsedMime, parseMime } from './mime'
 import {
 	accessibleInboxIds,
@@ -608,11 +609,14 @@ export async function createInbox(
 			grantedBy: actor.userId
 		})
 	}
+	// ADR-0037: the `mail_inbox:` scope is what the sync filter authorizes
+	// against — without it the row fails closed and no client ever sees it.
 	const cursor = await appendChanges(tx, actor.workspaceId, [
 		{
 			entityType: 'mail_inbox',
 			entityId: row.id,
 			action: 'upsert',
+			scope: [`mail_inbox:${row.id}`],
 			payload: toInboxDto(row) as unknown as Record<string, unknown>,
 			actorId: actor.principalId
 		}
@@ -792,11 +796,13 @@ export async function updateConversation(
 			}
 		)
 	}
+	// ADR-0037: scope authorizes delivery in the sync filter (fail-closed without it).
 	const cursor = await appendChanges(tx, actor.workspaceId, [
 		{
 			entityType: 'mail_conversation',
 			entityId: conversationId,
 			action: 'upsert',
+			scope: [`mail_inbox:${row.inboxId}`],
 			payload: toConversationDto(row) as unknown as Record<string, unknown>,
 			actorId: actor.principalId
 		}
@@ -812,7 +818,7 @@ export async function createNote(
 	conversationId: string,
 	body: CreateMailNoteBody
 ): Promise<MailNoteDto> {
-	await requireConversation(tx, actor, conversationId, 'mail.read')
+	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.read')
 	const row = await repo.insertConversationComment(tx, {
 		workspaceId: actor.workspaceId,
 		conversationId,
@@ -840,6 +846,12 @@ export async function createNote(
 			bodyText: body.bodyText.slice(0, 300)
 		})
 	}
+	// ADR-0037: notes land in the timeline — invalidate it for live viewers.
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
+	})
 	return toNoteDto(row)
 }
 
@@ -1424,7 +1436,7 @@ export async function resolveInboundRoute(tx: Queryable, rawToken: string): Prom
 			default_inbox_id AS "defaultInboxId", account_status AS "accountStatus"
 		FROM resolve_mail_inbound_route(${tokenHash})
 	`
-	if (!row || row.accountStatus !== 'active') return null
+	if (row?.accountStatus !== 'active') return null
 	return { accountId: row.accountId, workspaceId: row.workspaceId, defaultInboxId: row.defaultInboxId }
 }
 
@@ -1443,7 +1455,7 @@ export async function ingestRawMime(
 		readonly providerRef?: Record<string, unknown> | undefined
 	},
 	storage: BlobStorage
-): Promise<{ messageId: string; conversationId: string } | null> {
+): Promise<{ messageId: string; conversationId: string; cursor: number } | null> {
 	if (args.raw.byteLength === 0 || args.raw.byteLength > MAIL_PARSE_LIMITS.maxBytes) {
 		throw new HttpError(
 			413,
@@ -1492,7 +1504,14 @@ export async function ingestRawMime(
 				providerRef: { ...args.providerRef, parseError: err.reason },
 				createdBy: null
 			})
-			return msg ? { messageId: msg.id, conversationId: conv.id } : null
+			if (!msg) return null
+			// ADR-0037: quarantined conversations still invalidate mail clients —
+			// they land in the inbox list like any other conversation.
+			const cursor = await appendMailConversationHint(tx, args.workspaceId, {
+				conversationId: conv.id,
+				inboxId: args.inboxId
+			})
+			return { messageId: msg.id, conversationId: conv.id, cursor }
 		}
 		throw err
 	}
@@ -1615,7 +1634,14 @@ export async function ingestRawMime(
 		customerEmail: parsed.from?.email ?? null,
 		direction: 'inbound'
 	})
-	return { messageId: msg.id, conversationId: conversation.id }
+	// ADR-0037: LAST write in the tx — the change-feed hint that makes inbound
+	// mail live for permissioned clients (previously inbound mail wrote no
+	// change row at all, so mail never updated until a manual refetch).
+	const cursor = await appendMailConversationHint(tx, args.workspaceId, {
+		conversationId: conversation.id,
+		inboxId: args.inboxId
+	})
+	return { messageId: msg.id, conversationId: conversation.id, cursor }
 }
 
 /**
@@ -1705,9 +1731,9 @@ export async function syncAccount(
 	workspaceId: string,
 	accountId: string,
 	deps: MailWorkerDeps
-): Promise<{ ingested: number }> {
+): Promise<{ ingested: number; cursor: number | null }> {
 	const account = await repo.getMailAccount(tx, workspaceId, accountId)
-	if (!account || account.status === 'disconnected') return { ingested: 0 }
+	if (!account || account.status === 'disconnected') return { ingested: 0, cursor: null }
 	const creds = decryptedCreds(account, deps.cfg.rootSecret)
 
 	let poller: MailPoller
@@ -1730,7 +1756,7 @@ export async function syncAccount(
 		)
 		poller = createGraphPoller(token.accessToken)
 	} else {
-		return { ingested: 0 } // inbound_parse accounts have no poller
+		return { ingested: 0, cursor: null } // inbound_parse accounts have no poller
 	}
 
 	const batch = await poller.poll({
@@ -1740,6 +1766,7 @@ export async function syncAccount(
 		maxMessages: 500
 	})
 	let ingested = 0
+	let maxCursor: number | null = null
 	for (const m of batch.messages) {
 		const inboxId = account.defaultInboxId ?? (await ensureDefaultInbox(tx, workspaceId, account.createdBy))
 		const res = await ingestRawMime(
@@ -1753,7 +1780,12 @@ export async function syncAccount(
 			},
 			deps.storage
 		)
-		if (res) ingested++
+		if (res) {
+			ingested++
+			// Cursors allocate monotonically per workspace, so the last ingest's
+			// cursor covers all earlier ones in this batch.
+			maxCursor = res.cursor
+		}
 	}
 	await repo.updateMailAccount(tx, workspaceId, accountId, {
 		syncState: batch.nextSyncState,
@@ -1761,7 +1793,7 @@ export async function syncAccount(
 		status: 'active',
 		statusDetail: null
 	})
-	return { ingested }
+	return { ingested, cursor: maxCursor }
 }
 
 async function ensureDefaultInbox(
@@ -1911,6 +1943,12 @@ export async function sendDueDraft(
 			lastMessageAt: new Date().toISOString(),
 			firstReplyAt: conv.firstReplyAt ?? new Date().toISOString()
 		})
+		// ADR-0037: the outbound-due sweep adds a message to the timeline —
+		// invalidate it for live viewers (LAST write in the tx).
+		await appendMailConversationHint(tx, workspaceId, {
+			conversationId: conv.id,
+			inboxId: conv.inboxId
+		})
 		return true
 	} catch (err) {
 		await repo.updateMailDraft(tx, workspaceId, draftId, { status: 'draft' })
@@ -1982,56 +2020,60 @@ export interface MailOutboxEvent {
 
 /**
  * Worker drain entry — claims the event (idempotent), then dispatches to the
- * matching handler. `true` means fully handled.
+ * matching handler. Returns the highest change-feed cursor the handler
+ * allocated (ADR-0037) so the drain can publish it post-commit; `null` when
+ * the event wrote no hint rows or was already processed.
  */
 export async function processMailOutboxEvent(
 	tx: Queryable,
 	event: MailOutboxEvent,
 	deps: MailWorkerDeps
-): Promise<boolean> {
-	if (!event.workspaceId) return false
+): Promise<{ readonly cursor: number | null }> {
+	if (!event.workspaceId) return { cursor: null }
 	const [claimed] = await tx<{ id: string }[]>`
 		INSERT INTO processed_events (consumer, event_id)
 		VALUES (${MAIL_CONSUMER}, ${event.id})
 		ON CONFLICT (consumer, event_id) DO NOTHING
 		RETURNING event_id AS "id"
 	`
-	if (!claimed) return false
+	if (!claimed) return { cursor: null }
 
 	const p = event.payload
 	if (event.eventType === MAIL_EVENTS.InboundReceived) {
 		const rawKey = typeof p['rawBlobKey'] === 'string' ? p['rawBlobKey'] : null
 		const accountId = typeof p['accountId'] === 'string' ? p['accountId'] : null
 		const inboxId = typeof p['inboxId'] === 'string' ? p['inboxId'] : null
-		if (!rawKey || !accountId || !inboxId) return true
+		if (!rawKey || !accountId || !inboxId) return { cursor: null }
 		const raw = await deps.storage.readQuarantine(rawKey)
-		await ingestRawMime(
+		const ingested = await ingestRawMime(
 			tx,
 			{ workspaceId: event.workspaceId, accountId, inboxId, raw, providerRef: { origin: 'inbound_parse' } },
 			deps.storage
 		)
-		return true
+		return { cursor: ingested?.cursor ?? null }
 	}
 	if (event.eventType === MAIL_EVENTS.AccountSyncRequested) {
 		const accountId = typeof p['accountId'] === 'string' ? p['accountId'] : null
-		if (!accountId) return true
-		await syncAccount(tx, event.workspaceId, accountId, deps)
-		return true
+		if (!accountId) return { cursor: null }
+		const res = await syncAccount(tx, event.workspaceId, accountId, deps)
+		return { cursor: res.cursor }
 	}
 	if (event.eventType === MAIL_EVENTS.OutboundDue) {
 		const draftId = typeof p['draftId'] === 'string' ? p['draftId'] : null
-		if (!draftId) return true
-		await sendDueDraft(tx, event.workspaceId, draftId, deps)
-		return true
+		if (!draftId) return { cursor: null }
+		const sent = await sendDueDraft(tx, event.workspaceId, draftId, deps)
+		// sendDueDraft's boolean shape is frozen by integration tests; when it
+		// sent, the hint write inside allocated the workspace cursor — read it back.
+		return { cursor: sent ? await readWorkspaceCursor(tx, event.workspaceId) : null }
 	}
 	if (event.eventType === MAIL_EVENTS.RetentionSweep) {
 		await runRetentionSweep(tx, event.workspaceId, deps.storage)
-		return true
+		return { cursor: null }
 	}
 	if (event.eventType === 'tasks.issue.status_changed.v1') {
 		const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
 		const statusId = typeof p['statusId'] === 'string' ? p['statusId'] : null
-		if (!issueId || !statusId) return true
+		if (!issueId || !statusId) return { cursor: null }
 		const [status] = await tx<{ category: string }[]>`
 			SELECT category FROM project_statuses
 			WHERE workspace_id = ${event.workspaceId} AND id = ${statusId}
@@ -2041,6 +2083,9 @@ export async function processMailOutboxEvent(
 			FROM mail_conversation_tasks
 			WHERE workspace_id = ${event.workspaceId} AND task_id = ${issueId}
 		`
+		// Conversations whose status flipped in this pass — each gets a
+		// change-feed hint (ADR-0037) so open timelines refresh live.
+		const changedConversations: { id: string; inboxId: string }[] = []
 		for (const link of links) {
 			const [conv] = await tx<
 				{
@@ -2049,9 +2094,10 @@ export async function processMailOutboxEvent(
 					assigneeId: string | null
 					subject: string
 					customerEmail: string | null
+					inboxId: string
 				}[]
 			>`
-				SELECT id, status, assignee_id AS "assigneeId", subject, customer_email AS "customerEmail"
+				SELECT id, status, assignee_id AS "assigneeId", subject, customer_email AS "customerEmail", inbox_id AS "inboxId"
 				FROM mail_conversations
 				WHERE workspace_id = ${event.workspaceId} AND id = ${link.conversationId}
 				FOR UPDATE
@@ -2070,6 +2116,7 @@ export async function processMailOutboxEvent(
 					SET status = 'closed', version = version + 1
 					WHERE workspace_id = ${event.workspaceId} AND id = ${conv.id}
 				`
+				changedConversations.push({ id: conv.id, inboxId: conv.inboxId })
 				await repo.insertConversationEvent(tx, {
 					workspaceId: event.workspaceId,
 					conversationId: conv.id,
@@ -2106,6 +2153,7 @@ export async function processMailOutboxEvent(
 					SET status = 'open', version = version + 1
 					WHERE workspace_id = ${event.workspaceId} AND id = ${conv.id}
 				`
+				changedConversations.push({ id: conv.id, inboxId: conv.inboxId })
 				await repo.insertConversationEvent(tx, {
 					workspaceId: event.workspaceId,
 					conversationId: conv.id,
@@ -2122,9 +2170,24 @@ export async function processMailOutboxEvent(
 				}
 			}
 		}
-		return true
+		if (changedConversations.length > 0) {
+			const cursor = await appendChanges(
+				tx,
+				event.workspaceId,
+				changedConversations.map((c) => ({
+					entityType: 'mail_conversation' as const,
+					entityId: c.id,
+					action: 'upsert' as const,
+					scope: [`mail_inbox:${c.inboxId}`],
+					payload: { conversationId: c.id, inboxId: c.inboxId },
+					actorId: null
+				}))
+			)
+			return { cursor }
+		}
+		return { cursor: null }
 	}
 	// mail.conversation.changed → nothing to do here; search/notifications
 	// consume the same event via their own processed_events consumers.
-	return true
+	return { cursor: null }
 }

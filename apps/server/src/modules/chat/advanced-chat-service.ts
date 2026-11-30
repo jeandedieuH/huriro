@@ -35,6 +35,7 @@ import { HttpError } from '../../api/error'
 import { getMyAvailability, updateMyAvailability } from '../availability'
 import { createDocPage, getDocPageDetail } from '../docs'
 import { resolveActor, resolveResourceAcl } from '../tenancy'
+import { appendChatChannelHint } from './hints'
 import { authorizeChannel } from './policy'
 import {
 	allocateChannelSeqAndRev,
@@ -596,6 +597,13 @@ export async function createChannelBookmark(
 		targetType: 'chat_channel_bookmark',
 		payload: { channelId }
 	})
+	// ADR-0037: bookmarks render in the channel header/sidebar — hint so other
+	// members refetch the bookmark list (last write in tx).
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId,
+		kind: 'bookmarks',
+		actorId: actor.principalId
+	})
 	return row
 }
 
@@ -604,16 +612,22 @@ export async function deleteChannelBookmark(
 	actor: ActorContext,
 	id: string
 ): Promise<{ deleted: true }> {
-	const rows = await tx<{ id: string }[]>`
+	const rows = await tx<{ id: string; channelId: string }[]>`
 		DELETE FROM chat_channel_bookmarks
 		WHERE workspace_id = ${actor.workspaceId} AND id = ${id}
 			AND (created_by = ${actor.userId} OR EXISTS (
 				SELECT 1 FROM chat_channels c
 				WHERE c.workspace_id = ${actor.workspaceId} AND c.id = chat_channel_bookmarks.channel_id
 			))
-		RETURNING id
+		RETURNING id, channel_id AS "channelId"
 	`
 	if (rows.length === 0) throw new HttpError(404, 'not_found', 'Bookmark not found')
+	// ADR-0037: bookmark list invalidation hint (last write in tx).
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: rows[0]!.channelId,
+		kind: 'bookmarks',
+		actorId: actor.principalId
+	})
 	return { deleted: true }
 }
 
@@ -636,6 +650,12 @@ export async function pinMessage(tx: Queryable, actor: ActorContext, messageId: 
 		targetType: 'chat_message',
 		payload: { messageId }
 	})
+	// ADR-0037: pins render in the channel header — hint (last write in tx).
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: msg.channelId,
+		kind: 'pins',
+		actorId: actor.principalId
+	})
 	return result
 }
 
@@ -644,12 +664,18 @@ export async function unpinMessage(
 	actor: ActorContext,
 	messageId: string
 ): Promise<{ deleted: true }> {
-	const rows = await tx<{ messageId: string }[]>`
+	const rows = await tx<{ messageId: string; channelId: string }[]>`
 		DELETE FROM chat_pinned_messages
 		WHERE workspace_id = ${actor.workspaceId} AND message_id = ${messageId}
-		RETURNING message_id AS "messageId"
+		RETURNING message_id AS "messageId", channel_id AS "channelId"
 	`
 	if (rows.length === 0) throw new HttpError(404, 'not_found', 'Pinned message not found')
+	// ADR-0037: pins hint (last write in tx).
+	await appendChatChannelHint(tx, actor.workspaceId, {
+		channelId: rows[0]!.channelId,
+		kind: 'pins',
+		actorId: actor.principalId
+	})
 	return { deleted: true }
 }
 

@@ -431,10 +431,11 @@ export function tenancyModule(
 						revokedBy: workspaceCtx.session.userId
 					})
 				})
+				// ADR-0037: resource-level revocations no longer close sockets.
+				// The `revoke` change rows written by revokeAcl drive the scoped
+				// purge client-side through the normal sync feed — socket revoke
+				// is reserved for workspace-level membership loss.
 				if (pubsub) {
-					if (result.entry.principalType === 'user' && result.entry.principalId) {
-						await pubsub.publishRevoke(workspaceCtx.workspaceId, result.entry.principalId, 'acl_revoked')
-					}
 					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				}
 				return { revoked: true, id: params.id }

@@ -18,6 +18,8 @@ export interface WsSignalClientOptions {
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
 	readonly onRevokeSignal: (reason: string) => void
+	/** Fired once when the server closes the socket with 4001 (unauthorized) — the session is dead and reconnecting is pointless. */
+	readonly onUnauthorized?: (() => void) | undefined
 	readonly onPollFallback: () => void
 	readonly onConnectionChange?: ((connected: boolean) => void) | undefined
 	readonly onReconnect?: (() => void) | undefined
@@ -40,6 +42,7 @@ export class WsSignalClient {
 	private lastActivityAt = 0
 	private hasConnectedOnce = false
 	private connectGeneration = 0
+	private revokeNotified = false
 
 	constructor(opts: WsSignalClientOptions) {
 		this.opts = opts
@@ -306,6 +309,7 @@ export class WsSignalClient {
 					ws.send(JSON.stringify({ t: 'pong' } satisfies WsClientMessage))
 				} else if (msg.t === 'revoke') {
 					this.channel?.postMessage({ t: 'revoke', reason: msg.reason })
+					this.revokeNotified = true
 					this.opts.onRevokeSignal(msg.reason)
 				}
 			} catch {
@@ -313,14 +317,31 @@ export class WsSignalClient {
 			}
 		}
 
-		ws.onclose = () => {
+		ws.onclose = (ev: CloseEvent) => {
 			if (this.socket !== ws) return
 			this.socket = null
 			this.stopHeartbeatWatchdog()
 			this.setConnected(false)
-			if (!this.stopped) {
-				this.scheduleReconnect()
+			if (this.stopped) return
+			// ADR-0037: 4001/4003 are terminal — the server has rejected the
+			// ticket/session or the membership itself, so reconnecting would
+			// loop forever against the same wall (bug: removed members kept
+			// sending hello and getting not_member).
+			if (ev.code === 4003) {
+				// The server normally sends an explicit revoke message before
+				// closing; handshake-time rejections (not_member) close directly,
+				// so surface those as a revocation here if none arrived.
+				if (!this.revokeNotified) {
+					this.revokeNotified = true
+					this.opts.onRevokeSignal(ev.reason || 'not_member')
+				}
+				return
 			}
+			if (ev.code === 4001) {
+				this.opts.onUnauthorized?.()
+				return
+			}
+			this.scheduleReconnect()
 		}
 
 		ws.onerror = () => {
