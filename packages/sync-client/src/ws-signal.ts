@@ -18,6 +18,8 @@ export interface WsSignalClientOptions {
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
 	readonly onRevokeSignal: (reason: string) => void
+	/** ADR-0037: app-level cross-tab messages posted via broadcastLocal. */
+	readonly onLocalMessage?: ((message: Record<string, unknown>) => void) | undefined
 	/** Fired once when the server closes the socket with 4001 (unauthorized) — the session is dead and reconnecting is pointless. */
 	readonly onUnauthorized?: (() => void) | undefined
 	readonly onPollFallback: () => void
@@ -74,6 +76,10 @@ export class WsSignalClient {
 						})
 					} else if (data.t === 'revoke' && typeof data.reason === 'string') {
 						this.opts.onRevokeSignal(data.reason)
+					} else if (data.t === 'local') {
+						// ADR-0037: app-level cross-tab messages (e.g. chat read
+						// state) — opaque to the signal client, routed through.
+						this.opts.onLocalMessage?.(data)
 					}
 				}
 			} catch {
@@ -142,6 +148,12 @@ export class WsSignalClient {
 
 	broadcastCursor(cursor: number): void {
 		this.channel?.postMessage({ t: 'cursor', cursor })
+	}
+
+	/** ADR-0037: post an app-level message to other tabs of this workspace
+	 * (e.g. `{ t: 'local', kind: 'chat_read', channelId, lastReadSeq }`). */
+	broadcastLocal(message: Record<string, unknown>): void {
+		this.channel?.postMessage({ ...message, t: 'local' })
 	}
 
 	sendPresence(status: 'online' | 'away'): void {

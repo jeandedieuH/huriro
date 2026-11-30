@@ -8,6 +8,13 @@ Client local-first replication adapter over Huriro's change feed (§9.5).
 - `src/collections.ts` — TanStack DB collections (`projects`, `projectStatuses`, `labels`, `cycles`, `issues`, `savedViews`, `notifications`)
 - `src/outbox.ts` — `@tanstack/offline-transactions` durable mutation queue (5,000 / 25 MB cap) + 3-way conflict handling
 - `src/ws-signal.ts` — WebSocket signal client (`/ws?v=1`) + 10 s degraded HTTP poll + multi-tab leader coordination
+- ADR-0037 entity-change bus: `engine.subscribeEntityChanges` fires per applied
+  delta page with EVERY change (replicated or invalidation hint) and
+  `resync: true` on full/410 snapshots; `useSyncInvalidation(match, cb)` in
+  react.tsx is the debounced hook non-replicated surfaces (mail, chat metadata,
+  approvals, comments) use to refetch live. `onDegradedPoll` fires per poll
+  tick for catch-up while the socket is down; `broadcastLocal`/`onLocalMessage`
+  carry app-level cross-tab messages (chat read state).
 - `src/engine.ts` & `src/react.tsx` — `HuriroSyncEngine`, `SyncProvider`, `useLiveQuery`
 
 ## Never do

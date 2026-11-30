@@ -299,6 +299,11 @@ export interface HuriroSyncEngineOptions {
 	readonly useRealtimeTicket?: boolean | undefined
 	readonly onMutationRejected?: ((error: string) => void) | undefined
 	readonly onSessionInvalid?: (() => void) | undefined
+	/** ADR-0037: fired on each degraded-mode HTTP poll tick so non-replicated
+	 * surfaces (e.g. the open chat channel) can catch up while the socket is down. */
+	readonly onDegradedPoll?: (() => void) | undefined
+	/** ADR-0037: app-level cross-tab messages (e.g. chat read state sync). */
+	readonly onLocalMessage?: ((message: Record<string, unknown>) => void) | undefined
 	readonly onResume?: (() => void) | undefined
 	readonly syncRetryBaseMs?: number | undefined
 	readonly wsHeartbeatTimeoutMs?: number | undefined
@@ -314,6 +319,27 @@ export interface HuriroSyncEngineOptions {
 	readonly onScopeEvicted?: ((scope: string) => void) | undefined
 }
 
+/**
+ * ADR-0037: entity-change bus. Every applied change — replicated or pure
+ * invalidation hint (mail_conversation, chat_channel, agent_approval,
+ * issue_comment, doc_comment) — is emitted here so non-replicated surfaces
+ * can refetch live. Payloads are deliberately content-free for hints.
+ */
+export interface SyncEntityChange {
+	readonly entity: string
+	readonly id: string
+	readonly action: string
+	readonly scope: readonly string[]
+	readonly data: Record<string, unknown> | null
+	readonly actorId?: string | null
+}
+export interface SyncEntityChangeBatch {
+	readonly changes: readonly SyncEntityChange[]
+	/** true after a full or 410 snapshot resync: hints may have been skipped,
+	 * so every subscriber must refetch regardless of entity matching. */
+	readonly resync: boolean
+}
+
 export class HuriroSyncEngine {
 	readonly workspaceId: string
 	readonly currentUserId: string
@@ -327,6 +353,8 @@ export class HuriroSyncEngine {
 	private readonly useRealtimeTicket: boolean
 	private readonly onMutationRejected: ((error: string) => void) | undefined
 	private readonly onSessionInvalid: (() => void) | undefined
+	private readonly onDegradedPoll: (() => void) | undefined
+	private readonly onLocalMessage: ((message: Record<string, unknown>) => void) | undefined
 	private readonly onResume: (() => void) | undefined
 	private readonly syncRetryBaseMs: number
 	private readonly wsHeartbeatTimeoutMs: number | undefined
@@ -360,6 +388,7 @@ export class HuriroSyncEngine {
 	private syncRetryTimer: ReturnType<typeof setTimeout> | null = null
 	private syncRetryAttempt = 0
 	private listeners = new Set<() => void>()
+	private entityChangeListeners = new Set<(batch: SyncEntityChangeBatch) => void>()
 	private cachedStatus: SyncEngineStatus | null = null
 	private onlineHandler: (() => void) | null = null
 	private offlineHandler: (() => void) | null = null
@@ -381,6 +410,8 @@ export class HuriroSyncEngine {
 		this.useRealtimeTicket = opts.useRealtimeTicket ?? false
 		this.onMutationRejected = opts.onMutationRejected
 		this.onSessionInvalid = opts.onSessionInvalid
+		this.onDegradedPoll = opts.onDegradedPoll
+		this.onLocalMessage = opts.onLocalMessage
 		this.onResume = opts.onResume
 		this.syncRetryBaseMs = opts.syncRetryBaseMs ?? 1_000
 		this.wsHeartbeatTimeoutMs = opts.wsHeartbeatTimeoutMs
@@ -443,6 +474,32 @@ export class HuriroSyncEngine {
 				this.emit()
 			}
 		})
+	}
+
+	/** ADR-0037: subscribe to the entity-change bus. Fires once per applied
+	 * delta page with EVERY change (replicated or hint), and with
+	 * `resync: true` after full/410 snapshot resyncs. */
+	subscribeEntityChanges(listener: (batch: SyncEntityChangeBatch) => void): () => void {
+		this.entityChangeListeners.add(listener)
+		return () => {
+			this.entityChangeListeners.delete(listener)
+		}
+	}
+
+	private emitEntityChanges(batch: SyncEntityChangeBatch): void {
+		for (const l of this.entityChangeListeners) {
+			try {
+				l(batch)
+			} catch {
+				// A throwing subscriber must not break sync or other subscribers.
+			}
+		}
+	}
+
+	/** ADR-0037: post an app-level message to other tabs of this workspace
+	 * (cross-tab read state, etc). No-op when BroadcastChannel is unavailable. */
+	broadcastLocal(message: Record<string, unknown>): void {
+		this.wsClient?.broadcastLocal(message)
 	}
 
 	subscribe(listener: () => void): () => void {
@@ -632,6 +689,9 @@ export class HuriroSyncEngine {
 			onRevokeSignal: (reason) => {
 				void this.handleRevocation(reason)
 			},
+			onLocalMessage: (message) => {
+				this.onLocalMessage?.(message)
+			},
 			onUnauthorized: () => {
 				// Terminal 4001 close — the session/ticket is rejected, so surface
 				// it through the same path as a 401 sync response.
@@ -639,6 +699,9 @@ export class HuriroSyncEngine {
 			},
 			onPollFallback: () => {
 				if (!this.online) return
+				// ADR-0037: surfaces that ride their own feeds (chat per-channel
+				// seq) must catch up on degraded polls too, not just on reconnect.
+				this.onDegradedPoll?.()
 				if (this.outbox.getPendingCount() > 0) {
 					void this.flushOutbox().then(() => this.syncNow())
 				} else {
@@ -1260,6 +1323,7 @@ export class HuriroSyncEngine {
 			const snap = await this.transport.fetchSnapshot()
 			this.collections.applyFullSnapshot(snap)
 			this.cursor = snap.cursor
+			this.emitEntityChanges({ changes: [], resync: true })
 			// Keep pending local creates/edits visible when a full snapshot replaces collections.
 			this.reapplyPendingOptimisticState()
 			await this.persistReplica()
@@ -1294,6 +1358,7 @@ export class HuriroSyncEngine {
 				const snap = await this.transport.fetchSnapshot()
 				this.collections.applyFullSnapshot(snap)
 				this.cursor = snap.cursor
+				this.emitEntityChanges({ changes: [], resync: true })
 				// Keep pending local creates/edits visible when a full snapshot replaces collections.
 				this.reapplyPendingOptimisticState()
 				await this.persistReplica()
@@ -1317,6 +1382,9 @@ export class HuriroSyncEngine {
 				)
 				if (page.changes.length > 0) {
 					const { grantScopes } = this.collections.applyChanges(page.changes)
+					// ADR-0037: fan every change — replicated or hint — out to the
+					// bus so non-replicated surfaces invalidate live.
+					this.emitEntityChanges({ changes: page.changes, resync: false })
 					for (const scope of grantScopes) {
 						const scopedSnap = await this.transport.fetchSnapshot(scope)
 						this.collections.applyScopedSnapshot(scopedSnap)
@@ -1343,6 +1411,7 @@ export class HuriroSyncEngine {
 				const snap = await this.transport.fetchSnapshot()
 				this.collections.applyFullSnapshot(snap)
 				this.cursor = snap.cursor
+				this.emitEntityChanges({ changes: [], resync: true })
 				this.reapplyPendingOptimisticState()
 				await this.persistReplica()
 				this.syncRetryAttempt = 0

@@ -1,7 +1,15 @@
 import type { Collection } from '@tanstack/db'
 import { eq, useLiveQuery } from '@tanstack/react-db'
-import { createContext, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from 'react'
-import type { HuriroSyncEngine, SyncEngineStatus } from './engine'
+import {
+	createContext,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore
+} from 'react'
+import type { HuriroSyncEngine, SyncEngineStatus, SyncEntityChange } from './engine'
 import type { SyncConflict } from './outbox'
 import type { ScopeSyncState } from './scoped-sync'
 
@@ -118,4 +126,46 @@ export function useSyncScope(scope: string | null, opts?: { readonly pinned?: bo
 		(): ScopeSyncState | 'idle' => 'idle'
 	)
 	return { state, ready: state === 'ready' }
+}
+
+/**
+ * ADR-0037: invalidate a non-replicated surface when matching change-feed
+ * hints arrive. `match` receives each change (entity/id/scope/data/actorId);
+ * on any match — or on a full/410 resync — `onInvalidate` fires, trailing-
+ * debounced (default 300 ms) so a burst of hints collapses into one refetch.
+ * The latest callback is always used (ref-updated), so callers can close
+ * over current state without re-subscribing.
+ */
+export function useSyncInvalidation(
+	match: (change: SyncEntityChange) => boolean,
+	onInvalidate: () => void,
+	opts?: { readonly debounceMs?: number }
+): void {
+	const engine = useOptionalSyncEngine()
+	const debounceMs = opts?.debounceMs ?? 300
+	const cbRef = useRef(onInvalidate)
+	cbRef.current = onInvalidate
+	const matchRef = useRef(match)
+	matchRef.current = match
+
+	useEffect(() => {
+		if (!engine) return
+		let timer: ReturnType<typeof setTimeout> | null = null
+		const schedule = () => {
+			if (timer !== null) return
+			timer = setTimeout(() => {
+				timer = null
+				cbRef.current()
+			}, debounceMs)
+		}
+		const unsub = engine.subscribeEntityChanges((batch) => {
+			if (batch.resync || batch.changes.some((c) => matchRef.current(c))) {
+				schedule()
+			}
+		})
+		return () => {
+			unsub()
+			if (timer !== null) clearTimeout(timer)
+		}
+	}, [engine, debounceMs])
 }

@@ -11,6 +11,8 @@ export {
 	HuriroSyncEngine,
 	type HuriroSyncEngineOptions,
 	type SyncEngineStatus,
+	type SyncEntityChange,
+	type SyncEntityChangeBatch,
 	type SyncTransport
 } from './engine'
 export {
@@ -41,6 +43,7 @@ export {
 	useOptionalSyncEngine,
 	useSyncConflicts,
 	useSyncEngine,
+	useSyncInvalidation,
 	useSyncScope,
 	useSyncStatus
 } from './react'
