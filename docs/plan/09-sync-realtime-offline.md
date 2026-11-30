@@ -58,6 +58,12 @@ Properties:
 
 ## 9.3 The delta endpoint
 
+> **Amended by ADR-0037.** Non-replicated surfaces (mail conversations, chat
+> channel metadata, agent approvals) now ride this feed as content-free
+> invalidation hints — writers append the hint as the LAST write in their
+> transaction and routes publish the workspace cursor post-commit. Every hint
+> is permission-filtered server-side (fail-closed when scope is missing).
+
 ```http
 GET /api/v1/sync/changes?since=1842&limit=500
 ```
@@ -88,12 +94,19 @@ Rules:
 - **Cursor too old** → `410 Gone` with `{ "resync": "/v1/sync/snapshot?resource=…" }`. Clients silently perform a snapshot resync and show a subtle "syncing" affordance only if it takes > 1 s.
 - **Cheap no-op responses** when `since` equals the current head: `{ changes: [], nextCursor: 1844, hasMore: false }` — safe to poll every 10 s in degraded mode.
 - **Tombstones are mandatory.** Deletes appear as `action: "delete"` rows so clients remove local copies; never rely on absence.
-- **Revocation is an event.** When a member loses workspace access, is removed from a private channel, or an ACL is revoked, the server writes `action: "revoke"` entries **and** closes that user's sockets. Clients then purge the affected scope. Without this, a delta-based client can keep showing content it can no longer read.
+- **Revocation is an event.** When a member loses workspace access, is removed from a private channel, or an ACL is revoked, the server writes `action: "revoke"` entries. Clients then purge the affected scope. Without this, a delta-based client can keep showing content it can no longer read. **ADR-0037 narrowing:** only loss of *workspace* membership closes sockets now — single-item access loss propagates exclusively through the scoped change feed, so losing one channel no longer wipes the whole local replica.
 - **Grants are events too (added in v1.1).** The change log only contains _changes_, so a user who is newly added to a private project or channel would never receive the entities that already existed there. A grant writes `action: "grant"` with the scope; on receiving it the client fetches `GET /api/v1/sync/snapshot?scope=project:<id>` for that scope, then continues from its cursor. The same applies when a user's role is raised.
 - **Scope moves are a revoke + grant.** When an entity changes scope (an issue moves from a public project to a private one, a doc page is made private), the server writes a `delete` for audiences that lost access and an `upsert` for those who gained it. The filter evaluates the **current** permission of the requester against the entity's **current** scope, never the scope stored at write time.
 - **Collapse per entity.** A page of changes returns only the latest row per `(entity, id)` within the page, so a field edited 200 times syncs once. `payload` stores the minimal synced representation (no rich-text bodies, no comments — those hydrate lazily, §9.5).
 
 ## 9.4 Signal plane (WebSocket)
+
+> **Amended by ADR-0037.** Terminal close codes 4001 (unauthorized) and 4003
+> (not member/revoked) stop client reconnection instead of looping forever;
+> the revoke path resets the sync cursor so a re-granted user resyncs from
+> snapshot. Clients expose an entity-change bus (`subscribeEntityChanges`)
+> over this plane plus a degraded-poll hook for surfaces that need catch-up
+> while the socket is down.
 
 ```text
 wss://<app-origin>/ws?v=1

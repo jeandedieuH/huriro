@@ -77,7 +77,7 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   (net-total scope delta until M8 `issue_activity`) — repeat runs with the same `now` write nothing.
   Discovery rides SECURITY DEFINER `list_cycle_maintenance_projects()` (0022);
   `GET /cycles/:cycleId/snapshots` serves the ascending series (`issue.read`).
-- Chat partitioned sync (§15.1–§15.2): `chat` allocates per-channel monotonic `channel_seq` and `rev` under `chat_channels` lock order, exposes `/api/v1/chat/channels/:id/changes?since=`, and never writes chat rows to workspace `change_log`.
+- Chat partitioned sync (§15.1–§15.2): `chat` allocates per-channel monotonic `channel_seq` and `rev` under `chat_channels` lock order, exposes `/api/v1/chat/channels/:id/changes?since=`, and never writes chat MESSAGE rows to workspace `change_log`. Metadata DOES ride the workspace feed as invalidation hints (ADR-0037): channel create/DM/rename/archive/member add-remove/pin/bookmark append content-free `chat_channel` rows (scoped `chat_channel:<id>`, plus `user:<affectedId>` on membership changes) as the LAST write in their tx; the sync filter permission-checks them per reader. Mail (`mail_conversation`/`mail_inbox` scoped `mail_inbox:<inboxId>` — scopeless rows fail closed) and approvals (`agent_approval` scoped `perm:approval.decide`) work the same way. Any route or worker path writing hints must capture `readWorkspaceCursor` in-transaction and `publishCursor` post-commit — skipping it makes the write invisible until the next unrelated signal.
 - Egress & secrets: every outbound URL fetch (OpenGraph unfurling, outbound webhooks) goes through `api/egress.ts`; webhook/GitHub secrets use `api/crypto.ts` and are never logged or returned after creation/rotation.
 - Agent credentials (M3, ADR-0019): identity also exposes
   `verifyAgentBearer(auth, request, {audience: 'mcp'|'rest'})` →
@@ -103,7 +103,12 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   payload + error, operator surface is `huriro dead-letters [show|replay]`.
 - `src/realtime/` — `/ws` signal fan-out (cursor + revoke) + `/collab` Hocuspocus
   runtime (`collab.ts`): single-use tickets, room leases with epoch fencing,
-  live readOnly enforcement, fenced Yjs persistence.
+  live readOnly enforcement, fenced Yjs persistence. ADR-0037: sockets close
+  ONLY on workspace-membership loss — resource-level access loss (ACL entry,
+  channel removal, doc visibility) propagates exclusively through scoped
+  `change_log` revoke rows; `revokeUserSockets` refuses `'*'`; terminal
+  close codes are 4001 (auth) / 4003 (revoked), and typing/presence ephemera
+  maps are pruned periodically.
 - `scripts/collab-soak.ts` — Gate G2 multi-editor soak; `bun run soak:collab`.
 
 ## Hard rules
