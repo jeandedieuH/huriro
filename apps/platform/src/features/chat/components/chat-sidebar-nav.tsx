@@ -44,6 +44,7 @@ export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | u
 	const drafts = useChatStore((s) => s.drafts)
 	const scheduledMessages = useChatStore((s) => s.scheduledMessages)
 	const savedItems = useChatStore((s) => s.savedItems)
+	const subscribedThreads = useChatStore((s) => s.subscribedThreads)
 	const sidebarSections = useChatStore((s) => s.sidebarSections)
 
 	const loadChannels = useChatStore((s) => s.loadChannels)
@@ -88,6 +89,12 @@ export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | u
 	const unreadChannelsCount = useMemo(
 		() => channels.filter((c) => c.unreadCount > 0 || c.hasUnread).length,
 		[channels]
+	)
+	// ADR-0037: thread replies don't move channel unread counts — their badges
+	// come from the subscribed-threads read state instead.
+	const unreadThreadRepliesCount = useMemo(
+		() => subscribedThreads.reduce((sum, th) => sum + th.unreadReplyCount, 0),
+		[subscribedThreads]
 	)
 	const draftChannelIds = useMemo(
 		() =>
@@ -188,6 +195,8 @@ export function ChatSidebarNav({ collapsed }: { readonly collapsed?: boolean | u
 									label={t('chat.sidebar.threads')}
 									active={activeView === 'threads'}
 									isCurrentPage={activeView === 'threads'}
+									badgeCount={unreadThreadRepliesCount > 0 ? unreadThreadRepliesCount : undefined}
+									badgeTone="primary"
 									collapsed={isCollapsed}
 									onClick={() => setActiveView('threads')}
 								/>

@@ -12,6 +12,7 @@ import {
 	EmailDeliveryError,
 	type EmailMessage,
 	type EmailTransport,
+	HURIRO_BRAND_ICON_URL,
 	parseSmtpConfig,
 	renderEmail,
 	resolveEmailTransport,

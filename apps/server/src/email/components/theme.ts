@@ -19,6 +19,13 @@ export const EMAIL_FONT_SANS =
 export const EMAIL_FONT_MONO =
 	'"JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace'
 
+/**
+ * Canonical hosted Huriro brand mark — transparent 500x500 PNG on BunnyCDN.
+ * Rendered small (28x28) in the email header, so the retina source stays crisp;
+ * the pink/crimson artwork reads on both light and dark client backgrounds.
+ */
+export const HURIRO_BRAND_ICON_URL = 'https://prestige-xperience.b-cdn.net/logos/Huriro/icon.png'
+
 export const EMAIL_COLORS = {
 	// Brand crimson-rose palette (color.brand.50..700)
 	brand50: '#FFF1F3',

@@ -808,6 +808,7 @@ export const en = {
 	'chat.message.attachment-download': 'Download',
 	'chat.thread.title': 'Thread',
 	'chat.thread.empty': 'No replies yet. Start a focused discussion here.',
+	'chat.thread.new-replies': '{count} new',
 	'chat.typing.one': '{name} is typing…',
 	'chat.typing.many': 'Several people are typing…',
 	'chat.presence.online': 'Online',

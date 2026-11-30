@@ -7,13 +7,21 @@ import {
 	Heading,
 	Hr,
 	Html,
+	Img,
 	Link,
 	Preview,
 	Row,
 	Section,
 	Text
 } from 'react-email'
-import { EMAIL_COLORS, EMAIL_FONT_SANS, EMAIL_TONES, type EmailTone, toSafeEmailHref } from './theme'
+import {
+	EMAIL_COLORS,
+	EMAIL_FONT_SANS,
+	EMAIL_TONES,
+	type EmailTone,
+	HURIRO_BRAND_ICON_URL,
+	toSafeEmailHref
+} from './theme'
 
 export interface HuriroEmailLayoutProps {
 	readonly previewText: string
@@ -26,6 +34,8 @@ export interface HuriroEmailLayoutProps {
 	readonly baseUrl?: string | undefined
 	readonly footerReason?: string | undefined
 	readonly preferencesUrl?: string | undefined
+	/** Hosted brand icon for the header. Pass an empty string to fall back to the letter badge. */
+	readonly brandIconUrl?: string | undefined
 	readonly children: ReactNode
 }
 
@@ -107,6 +117,16 @@ const brandBadgeStyle: CSSProperties = {
 	fontWeight: 700,
 	textAlign: 'center',
 	letterSpacing: '-0.02em'
+}
+
+// Email-client-safe image resets: no borders/underlines in clients that wrap imgs in links
+const brandIconStyle: CSSProperties = {
+	display: 'block',
+	width: '28px',
+	height: '28px',
+	border: 'none',
+	outline: 'none',
+	textDecoration: 'none'
 }
 
 const wordmarkStyle: CSSProperties = {
@@ -206,11 +226,14 @@ export function HuriroEmailLayout({
 	baseUrl,
 	footerReason,
 	preferencesUrl,
+	brandIconUrl = HURIRO_BRAND_ICON_URL,
 	children
 }: HuriroEmailLayoutProps) {
 	const accentColor = EMAIL_TONES[tone].accent
 	const safeAppUrl = baseUrl ? toSafeEmailHref(baseUrl, '') : ''
 	const safePrefsUrl = preferencesUrl ? toSafeEmailHref(preferencesUrl, '') : ''
+	// Only http(s) icon URLs are renderable — anything else falls back to the letter badge
+	const safeBrandIconUrl = brandIconUrl ? toSafeEmailHref(brandIconUrl, '') : ''
 	const year = new Date().getUTCFullYear()
 
 	return (
@@ -227,7 +250,11 @@ export function HuriroEmailLayout({
 					<Section style={headerSectionStyle}>
 						<Row>
 							<Column style={brandMarkCellStyle}>
-								<div style={brandBadgeStyle}>{(appName.trim()[0] ?? 'H').toUpperCase()}</div>
+								{safeBrandIconUrl ? (
+									<Img src={safeBrandIconUrl} alt={appName} width="28" height="28" style={brandIconStyle} />
+								) : (
+									<div style={brandBadgeStyle}>{(appName.trim()[0] ?? 'H').toUpperCase()}</div>
+								)}
 							</Column>
 							<Column style={{ verticalAlign: 'middle' }}>
 								<Text style={wordmarkStyle} className="email-heading">

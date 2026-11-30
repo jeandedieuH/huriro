@@ -241,6 +241,12 @@ function scheduleChannelListRefresh(
 			.listChannels()
 			.then((channels) => set({ channels }))
 			.catch(() => {})
+		// Thread replies move `rev` but not `lastMsgSeq`, so exact thread unread
+		// counts can only come from a refetch — ride the same debounce window.
+		void api
+			.listThreads()
+			.then((subscribedThreads) => set({ subscribedThreads }))
+			.catch(() => {})
 	}, 1500)
 }
 
@@ -334,14 +340,20 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		void get().loadBookmarks(api, channelId)
 		void get().loadPolls(api, channelId)
 		void get().loadActiveHuddle(api, channelId)
-		set({
+		set((s) => ({
 			activeChannelId: channelId,
 			activeView: 'channel',
 			loadingMessages: true,
 			error: null,
 			canvasError: null,
-			quotingMessage: null
-		})
+			quotingMessage: null,
+			// Opening a channel means reading it — clear the badges immediately
+			// instead of after the mark-read roundtrip. The exact state is
+			// re-patched from the server response below.
+			channels: s.channels.map((c) =>
+				c.id === channelId ? { ...c, unreadCount: 0, hasUnread: false, mentionCount: 0 } : c
+			)
+		}))
 		if (shouldLoadCanvas) {
 			void get().loadChannelCanvas(api, channelId)
 		}
@@ -429,6 +441,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 									...c,
 									lastRev: delta.nextRev,
 									lastMsgSeq: delta.lastMsgSeq,
+									unreadCount:
+										s.activeChannelId === channelId
+											? 0
+											: c.unreadCount + Math.max(0, delta.lastMsgSeq - c.lastMsgSeq),
 									hasUnread: s.activeChannelId === channelId ? false : delta.lastMsgSeq > c.lastReadSeq
 								}
 							: c
@@ -869,8 +885,16 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			...(state.canvasMode === 'split' ? { canvasMode: 'messages' as const } : {})
 		}))
 		const res = await api.listThread(parentId)
+		// listThread upserts the thread read state server-side — mirror it here
+		// so the Threads-row badge clears immediately instead of next refetch.
+		const lastThreadSeq = res.replies.reduce((max, r) => Math.max(max, r.threadSeq ?? 0), 0)
 		set((s) => ({
-			threadsByParent: { ...s.threadsByParent, [parentId]: res }
+			threadsByParent: { ...s.threadsByParent, [parentId]: res },
+			subscribedThreads: s.subscribedThreads.map((th) =>
+				th.parentMessage.id === parentId
+					? { ...th, unreadReplyCount: 0, lastReadThreadSeq: Math.max(th.lastReadThreadSeq, lastThreadSeq) }
+					: th
+			)
 		}))
 	},
 
@@ -1157,6 +1181,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		// ADR-0037: patch unread state optimistically from the signal itself,
 		// then trailing-debounce the exact-count listChannels refetch (1.5 s) —
 		// before this, EVERY signal in ANY channel refetched the full list.
+		// unreadCount increments by the channel-seq delta: exact when the user was
+		// fully caught up (the common case), briefly approximate across deletes —
+		// the debounced refetch corrects any drift.
 		set((s) => ({
 			channels: s.channels.map((c) =>
 				c.id === ev.channelId
@@ -1164,6 +1191,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 							...c,
 							lastRev: Math.max(c.lastRev, ev.rev),
 							lastMsgSeq: Math.max(c.lastMsgSeq, ev.lastMsgSeq),
+							unreadCount: c.unreadCount + Math.max(0, ev.lastMsgSeq - c.lastMsgSeq),
 							hasUnread: ev.lastMsgSeq > c.lastReadSeq
 						}
 					: c

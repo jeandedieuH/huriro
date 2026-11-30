@@ -14,7 +14,13 @@ export {
 	SecondaryButton,
 	StatusBadge
 } from './components/email-primitives'
-export { EMAIL_COLORS, EMAIL_TONES, type EmailTone, toSafeEmailHref } from './components/theme'
+export {
+	EMAIL_COLORS,
+	EMAIL_TONES,
+	type EmailTone,
+	HURIRO_BRAND_ICON_URL,
+	toSafeEmailHref
+} from './components/theme'
 export { type RenderedEmail, renderEmail } from './render'
 export {
 	createEmailPipeline,

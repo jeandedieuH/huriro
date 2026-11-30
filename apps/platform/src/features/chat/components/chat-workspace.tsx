@@ -417,13 +417,30 @@ export function ChatWorkspace({
 								onClick={() => {
 									void selectChannel(api, th.channelId).then(() => openThread(api, th.parentMessage.id))
 								}}
-								className="block w-full rounded-lg border border-border bg-card p-3 text-left hover:bg-accent/30"
+								className={cn(
+									'block w-full rounded-lg border bg-card p-3 text-left hover:bg-accent/30',
+									th.unreadReplyCount > 0 ? 'border-primary/40' : 'border-border'
+								)}
 							>
 								<div className="flex items-center justify-between text-xs text-muted-foreground">
 									<span>#{th.channelName ?? 'dm'}</span>
-									<span>{t('chat.message.replies-count', { count: th.parentMessage.replyCount })}</span>
+									<span className="flex items-center gap-2">
+										{th.unreadReplyCount > 0 ? (
+											<Badge tone="info" className="px-1.5 py-0 text-[10px]">
+												{t('chat.thread.new-replies', { count: th.unreadReplyCount })}
+											</Badge>
+										) : null}
+										<span>{t('chat.message.replies-count', { count: th.parentMessage.replyCount })}</span>
+									</span>
 								</div>
-								<p className="mt-1 text-sm font-medium text-foreground">{th.parentMessage.bodyText}</p>
+								<p
+									className={cn(
+										'mt-1 text-sm text-foreground',
+										th.unreadReplyCount > 0 ? 'font-semibold' : 'font-medium'
+									)}
+								>
+									{th.parentMessage.bodyText}
+								</p>
 							</button>
 						))
 					)}

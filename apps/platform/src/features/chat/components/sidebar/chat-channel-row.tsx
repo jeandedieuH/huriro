@@ -49,7 +49,12 @@ export function ChatChannelRow({
 	const pushToast = useUiStore((s) => s.pushToast)
 	const peerAvailability = useUserAvailability(peerUserId)
 
-	const isUnread = channel.unreadCount > 0 || channel.hasUnread
+	// Muted channels stay visually quiet for ordinary messages but still
+	// surface mentions — same rule as the badge below. `hasAnyUnread` stays
+	// mute-agnostic so the mark-read action remains reachable.
+	const isUnread =
+		channel.mentionCount > 0 || (!channel.muted && (channel.unreadCount > 0 || channel.hasUnread))
+	const hasAnyUnread = channel.unreadCount > 0 || channel.hasUnread
 
 	async function guarded(action: () => Promise<void>) {
 		try {
@@ -144,14 +149,23 @@ export function ChatChannelRow({
 			emphasized={isUnread}
 			muted={channel.muted}
 			collapsed={collapsed}
-			badgeCount={channel.unreadCount > 0 ? channel.unreadCount : undefined}
-			badgeTone="primary"
+			badgeCount={
+				// Mentions take precedence and render in danger tone (Slack
+				// convention) — the mention count is always a subset of unread.
+				// Muted channels suppress the plain count badge but never mentions.
+				channel.mentionCount > 0
+					? channel.mentionCount
+					: !channel.muted && channel.unreadCount > 0
+						? channel.unreadCount
+						: undefined
+			}
+			badgeTone={channel.mentionCount > 0 ? 'danger' : 'primary'}
 			trailingIcon={trailingIcon}
 			menuAriaLabel={t('chat.sidebar.channel-actions')}
 			onClick={onSelect}
 			menuContent={
 				<>
-					{isUnread && api ? (
+					{hasAnyUnread && api ? (
 						<SidebarMenuAction
 							icon={<CheckCheck className={MENU_ICON_CLASS} aria-hidden />}
 							label={t('chat.sidebar.mark-read')}

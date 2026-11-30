@@ -861,6 +861,7 @@ export const pseudo = {
 	'chat.thread.title': '⟪Thrééààd⟫ ~~',
 	'chat.thread.empty':
 		'⟪Nóó rééplííéés ýýéét. Stààrt àà fóócúúsééd dííscúússííóón hééréé.⟫ ~~~~~~~~~~~~~~~~~',
+	'chat.thread.new-replies': '⟪{cóóúúnt} nééw⟫ ~~~~',
 	'chat.typing.one': '⟪{nààméé} íís týýpííng…⟫ ~~~~~~',
 	'chat.typing.many': '⟪Séévéérààl pééóópléé ààréé týýpííng…⟫ ~~~~~~~~~',
 	'chat.presence.online': '⟪Óónlíínéé⟫ ~~',
