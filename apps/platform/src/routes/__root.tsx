@@ -20,7 +20,7 @@ import { AuthFlowProvider } from '@/features/auth/context'
 import { usePresenceAutoIdle } from '@/features/availability/hooks/use-availability'
 import { useAvailabilityStore } from '@/features/availability/store/availability-store'
 import { ChatSidebarHeaderAction, ChatSidebarNav } from '@/features/chat/components/chat-sidebar-nav'
-import { selectTotalChatUnread, useChatStore } from '@/features/chat/store/chat-store'
+import { selectTotalChatUnread, setChatReadBroadcaster, useChatStore } from '@/features/chat/store/chat-store'
 import {
 	DocsSidebarFooterUtility,
 	DocsSidebarHeaderAction,
@@ -235,7 +235,23 @@ function RootComponent() {
 				useChatStore.getState().applyPresence(users)
 				useAvailabilityStore.getState().setPresence(users)
 			},
-			onTyping: (ev) => useChatStore.getState().applyTyping(ev)
+			onTyping: (ev) => useChatStore.getState().applyTyping(ev),
+			// ADR-0037: while the socket is down the 10 s poll only catches up the
+			// workspace change feed — the open channel's own seq feed must poll too.
+			onDegradedPoll: () => {
+				if (!activeBoot) return
+				const chat = useChatStore.getState()
+				if (chat.activeChannelId) void chat.syncChannelDelta(activeBoot.api, chat.activeChannelId)
+			},
+			// ADR-0037: cross-tab read state — another tab marked a channel read.
+			onLocalMessage: (message) => {
+				if (message['kind'] === 'chat_read') {
+					useChatStore.getState().applyCrossTabRead({
+						channelId: message['channelId'] as string,
+						lastReadSeq: message['lastReadSeq'] as number
+					})
+				}
+			}
 		}).then((result) => {
 			if (cancelled) {
 				if (!isAuthRequired(result) && !isOnboardingRequired(result)) result.engine.dispose()
@@ -258,10 +274,15 @@ function RootComponent() {
 				return
 			}
 			activeBoot = result
+			// ADR-0037: chat read state fans out to other tabs through the engine.
+			setChatReadBroadcaster((channelId, lastReadSeq) =>
+				result.engine.broadcastLocal({ kind: 'chat_read', channelId, lastReadSeq })
+			)
 			setPhase({ kind: 'ready', boot: result })
 		})
 		return () => {
 			cancelled = true
+			setChatReadBroadcaster(null)
 			activeBoot?.engine.dispose()
 		}
 	}, [bootAttempt, isPublicDoc])

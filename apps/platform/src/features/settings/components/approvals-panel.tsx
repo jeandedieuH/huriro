@@ -1,5 +1,6 @@
 import type { AgentApprovalDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { useSyncInvalidation } from '@huriro/sync-client'
 import { CheckCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +51,19 @@ export function ApprovalsSettingsPanel() {
 			cancelled = true
 		}
 	}, [api])
+
+	// ADR-0037: agent_approval hints ({id, status}) — refetch the pending queue
+	// so another approver's decision drops the item live, and new requests appear.
+	useSyncInvalidation(
+		(change) => change.entity === 'agent_approval',
+		() => {
+			void api
+				.listApprovals('pending')
+				.then((res) => setPending([...res.data]))
+				.catch(() => {})
+			setHistory(null)
+		}
+	)
 
 	function loadHistory() {
 		if (history !== null) return

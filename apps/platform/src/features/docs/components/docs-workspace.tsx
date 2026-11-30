@@ -10,7 +10,7 @@ import type {
 } from '@huriro/contracts'
 import type { EncodedAnchor } from '@huriro/editor'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { FilePlus2, FileText, Star, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -203,6 +203,26 @@ export function DocsWorkspace({
 			}
 		},
 		[api, engine, isPreview, selectSlug]
+	)
+
+	// ADR-0037: doc_comment/doc_suggestion rows are scoped `doc_page:<id>` —
+	// refetch comments + suggestions when a hint targets the open page.
+	// Versions refetch only while the versions panel is open (low value churn).
+	useSyncInvalidation(
+		(change) =>
+			(change.entity === 'doc_comment' || change.entity === 'doc_suggestion') &&
+			detail !== null &&
+			change.scope.includes(`doc_page:${detail.page.id}`),
+		() => {
+			if (!detail) return
+			void api
+				.getDocBySlug(detail.page.slug)
+				.then((loaded) => {
+					setComments(loaded.comments)
+					setSuggestions(loaded.suggestions ?? [])
+				})
+				.catch(() => {})
+		}
 	)
 
 	useEffect(() => {

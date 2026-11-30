@@ -1608,6 +1608,8 @@ export async function bootstrapWorkspace(opts?: {
 		| ((users: readonly { userId: string; status: 'online' | 'away'; lastSeenAt: number }[]) => void)
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
+	readonly onDegradedPoll?: (() => void) | undefined
+	readonly onLocalMessage?: ((message: Record<string, unknown>) => void) | undefined
 }): Promise<BootResult> {
 	if (opts?.preferPreview) return createPreviewWorkspace()
 	try {
@@ -1680,7 +1682,9 @@ export async function bootstrapWorkspace(opts?: {
 				onResume: opts?.onResume,
 				onChatSignal: opts?.onChatSignal,
 				onPresence: opts?.onPresence,
-				onTyping: opts?.onTyping
+				onTyping: opts?.onTyping,
+				onDegradedPoll: opts?.onDegradedPoll,
+				onLocalMessage: opts?.onLocalMessage
 			})
 			await engine.bootstrap()
 			return {

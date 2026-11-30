@@ -95,6 +95,7 @@ export interface MailStoreState {
 	lastSentAt: number | null
 
 	loadInboxes: (api: TaskApiBridge) => Promise<void>
+	refreshInPlace: (api: TaskApiBridge) => Promise<void>
 	loadConversations: (api: TaskApiBridge) => Promise<void>
 	loadMore: (api: TaskApiBridge) => Promise<void>
 	selectConversation: (api: TaskApiBridge, conversationId: string | null) => Promise<void>
@@ -284,6 +285,26 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 				loading: false,
 				error: err instanceof Error ? err.message : 'Failed to load mail'
 			})
+		}
+	},
+
+	// ADR-0037: merge-refresh the first page by id so scroll position,
+	// pagination cursor and selection survive a realtime invalidation —
+	// unlike loadConversations, which resets the list wholesale.
+	refreshInPlace: async (api) => {
+		try {
+			const res = await api.listMailConversations(resolveConversationQuery(get()))
+			set((s) => {
+				const merged = [...s.conversations]
+				for (const item of res.data) {
+					const idx = merged.findIndex((c) => c.id === item.id)
+					if (idx >= 0) merged[idx] = item
+					else merged.unshift(item)
+				}
+				return { conversations: merged }
+			})
+		} catch {
+			// Realtime refresh is best-effort — the next hint retries.
 		}
 	},
 

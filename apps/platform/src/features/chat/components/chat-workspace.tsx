@@ -25,6 +25,7 @@ import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
+import { useChatRealtime } from '../hooks/use-chat-realtime'
 import { type ChatCanvasViewMode, useChatStore } from '../store/chat-store'
 import { ChannelBookmarksBar } from './channel-bookmarks-bar'
 import { ChannelMembersDialog } from './channel-members-dialog'
@@ -100,6 +101,9 @@ export function ChatWorkspace({
 	const pollDialogOpen = useChatStore((s) => s.pollDialogOpen)
 	const canvasMode = useChatStore((s) => s.canvasMode)
 	const canvasByChannel = useChatStore((s) => s.canvasByChannel)
+
+	// ADR-0037: live chat metadata — channel list/pins/bookmarks refresh on hints.
+	useChatRealtime(api)
 
 	const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
 	const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberSummary[]>([])

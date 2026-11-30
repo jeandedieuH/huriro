@@ -13,6 +13,7 @@ import { navigateToDoc } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
+import { useMailRealtime } from '../hooks/use-mail-realtime'
 import { type MailNavView, parseInboxSplitTabs, useMailStore } from '../store/mail-store'
 import { BulkTriageBar } from './bulk-triage-bar'
 import { ComposeOutboundDialog } from './compose-outbound-dialog'
@@ -131,6 +132,9 @@ export function MailWorkspace({
 	}, [])
 
 	// Boot: inboxes, identities, workspace members, first page of conversations.
+	// ADR-0037: live mail — list/inbox-badge/timeline refresh on hints.
+	useMailRealtime(api)
+
 	useEffect(() => {
 		if (accountsLoaded) return
 		setAccountsLoaded(true)

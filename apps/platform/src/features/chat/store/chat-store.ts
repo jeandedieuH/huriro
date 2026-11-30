@@ -198,6 +198,7 @@ export interface ChatStoreState {
 	setChannelCanvasDetail: (channelId: string, detail: DocPageDetailDto) => void
 	applyPresence: (users: readonly ChatPresenceEntry[]) => void
 	applyTyping: (ev: { readonly channelId: string; readonly userId: string; readonly until: number }) => void
+	applyCrossTabRead: (ev: { readonly channelId: string; readonly lastReadSeq: number }) => void
 	handleChatSignal: (
 		api: TaskApiBridge,
 		ev: { readonly channelId: string; readonly rev: number; readonly lastMsgSeq: number }
@@ -215,6 +216,32 @@ function mergeMessageIntoList(list: readonly ChatMessageDto[], msg: ChatMessageD
 		return list.map((m, i) => (i === idx ? msg : m))
 	}
 	return [...list, msg].sort((a, b) => (a.channelSeq ?? 0) - (b.channelSeq ?? 0))
+}
+
+// ADR-0037: cross-tab read-state broadcast. The engine isn't reachable from
+// the store, so root registers a broadcaster once at boot; markChannelRead
+// call-sites fan out through it. No-op until registered (tests, previews).
+let chatReadBroadcaster: ((channelId: string, lastReadSeq: number) => void) | null = null
+export function setChatReadBroadcaster(fn: ((channelId: string, lastReadSeq: number) => void) | null): void {
+	chatReadBroadcaster = fn
+}
+
+// ADR-0037: trailing-debounce exact-count channel list refetches. Chat
+// signals arrive per message; bursting them into one fetch per 1.5 s keeps
+// unread/mention counts accurate without a fetch per message.
+let channelListRefreshTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleChannelListRefresh(
+	api: TaskApiBridge,
+	set: (partial: Partial<ChatStoreState> | ((s: ChatStoreState) => Partial<ChatStoreState>)) => void
+): void {
+	if (channelListRefreshTimer !== null) return
+	channelListRefreshTimer = setTimeout(() => {
+		channelListRefreshTimer = null
+		void api
+			.listChannels()
+			.then((channels) => set({ channels }))
+			.catch(() => {})
+	}, 1500)
 }
 
 export const useChatStore = create<ChatStoreState>((set, get) => ({
@@ -328,6 +355,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			if (detail.lastMsgSeq > detail.lastReadSeq) {
 				const readRes = await api.markChannelRead(channelId, detail.lastMsgSeq).catch(() => null)
 				if (readRes) {
+					chatReadBroadcaster?.(channelId, readRes.lastReadSeq)
 					set((s) => ({
 						channels: s.channels.map((c) =>
 							c.id === channelId
@@ -384,9 +412,17 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 					}
 				}
 
+				// ADR-0037: a message from an author supersedes their typing indicator —
+				// clear it or the "… is typing" row lingers until the timeout.
+				const channelTyping = { ...(s.typingByChannel[channelId] ?? {}) }
+				for (const msg of delta.changes) {
+					if (msg.authorId in channelTyping) delete channelTyping[msg.authorId]
+				}
+
 				return {
 					messagesByChannel: { ...s.messagesByChannel, [channelId]: topLevel },
 					threadsByParent: nextThreads,
+					typingByChannel: { ...s.typingByChannel, [channelId]: channelTyping },
 					channels: s.channels.map((c) =>
 						c.id === channelId
 							? {
@@ -1094,15 +1130,46 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			}
 		})),
 
+	// ADR-0037: another tab marked this channel read — mirror the read state so
+	// unread badges agree across tabs (cross-device sync is deferred by design).
+	applyCrossTabRead: (ev) =>
+		set((s) => ({
+			channels: s.channels.map((c) =>
+				c.id === ev.channelId && ev.lastReadSeq > c.lastReadSeq
+					? {
+							...c,
+							lastReadSeq: ev.lastReadSeq,
+							unreadCount: Math.max(0, c.lastMsgSeq - ev.lastReadSeq),
+							hasUnread: c.lastMsgSeq > ev.lastReadSeq
+						}
+					: c
+			)
+		})),
+
 	handleChatSignal: async (api, ev) => {
 		const state = get()
 		if (state.activeChannelId === ev.channelId) {
 			await state.syncChannelDelta(api, ev.channelId)
-			await api.markChannelRead(ev.channelId, ev.lastMsgSeq).catch(() => {})
+			const readRes = await api.markChannelRead(ev.channelId, ev.lastMsgSeq).catch(() => null)
+			if (readRes) chatReadBroadcaster?.(ev.channelId, readRes.lastReadSeq)
 			return
 		}
-		const channels = await api.listChannels().catch(() => null)
-		if (channels) set({ channels })
+		// ADR-0037: patch unread state optimistically from the signal itself,
+		// then trailing-debounce the exact-count listChannels refetch (1.5 s) —
+		// before this, EVERY signal in ANY channel refetched the full list.
+		set((s) => ({
+			channels: s.channels.map((c) =>
+				c.id === ev.channelId
+					? {
+							...c,
+							lastRev: Math.max(c.lastRev, ev.rev),
+							lastMsgSeq: Math.max(c.lastMsgSeq, ev.lastMsgSeq),
+							hasUnread: ev.lastMsgSeq > c.lastReadSeq
+						}
+					: c
+			)
+		}))
+		scheduleChannelListRefresh(api, set)
 	},
 
 	handleResume: async (api) => {
@@ -1120,6 +1187,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			if (active && active.lastMsgSeq > active.lastReadSeq) {
 				const readRes = await api.markChannelRead(activeId, active.lastMsgSeq).catch(() => null)
 				if (readRes) {
+					chatReadBroadcaster?.(activeId, readRes.lastReadSeq)
 					set((s) => ({
 						channels: s.channels.map((c) =>
 							c.id === activeId

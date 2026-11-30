@@ -11,6 +11,7 @@ import type {
 	UpdateIssueBody
 } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
+import { useSyncInvalidation } from '@huriro/sync-client'
 import {
 	AlertTriangle,
 	ExternalLink,
@@ -137,6 +138,31 @@ export function IssueDetailPanel({
 			cancelled = true
 		}
 	}, [api, issue.id])
+
+	// ADR-0037: issue_comment change rows carry the full comment DTO —
+	// refetch when one targets this issue (or on resync). Relations ride the
+	// tier-2 scoped feed; entity_link rows use targetType/targetId in scope
+	// but the simplest correct invalidation is to refetch on any issue-scoped
+	// comment/relation burst, trailing-debounced by the hook.
+	useSyncInvalidation(
+		(change) =>
+			change.entity === 'issue_comment' && (change.data as { issueId?: string } | null)?.issueId === issue.id,
+		() => {
+			void api
+				.listComments(issue.id)
+				.then(setComments)
+				.catch(() => {})
+		}
+	)
+	useSyncInvalidation(
+		(change) => change.entity === 'entity_link',
+		() => {
+			void api
+				.listRelations(issue.id)
+				.then(setRelations)
+				.catch(() => {})
+		}
+	)
 
 	async function handleRetryGithubPush(linkId: string) {
 		setRetryingLinkId(linkId)
