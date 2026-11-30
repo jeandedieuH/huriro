@@ -475,7 +475,9 @@ describe('React Email composition & EmailPipeline templates', () => {
 					heading: 'heading',
 					// neutral tone keeps #D91E48 out of the accent bar so only the badge can carry it
 					tone: 'neutral',
-					brandIconUrl
+					brandIconUrl,
+					// biome-ignore lint/correctness/noChildrenProp: createElement in a .ts test has no JSX children alternative
+					children: 'body'
 				}),
 				'layout_fallback'
 			)
