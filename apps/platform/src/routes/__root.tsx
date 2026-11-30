@@ -32,8 +32,10 @@ import {
 	InboxSidebarHeaderAction,
 	InboxSidebarNav
 } from '@/features/notifications/components/inbox-sidebar-nav'
+import { useNotificationArrivals } from '@/features/notifications/hooks/use-notification-arrivals'
 import { SettingsSidebarNav } from '@/features/settings/components/settings-sidebar-nav'
 import { isSettingsSection } from '@/features/settings/settings-sections'
+import { ConnectionIndicator } from '@/features/sync/components/connection-indicator'
 import { SyncStatusBanner } from '@/features/sync/components/sync-status-banner'
 import {
 	TasksSidebarFooterUtility,
@@ -62,6 +64,7 @@ import {
 	isOnboardingRequired,
 	type OnboardingRequired
 } from '@/lib/sync-bootstrap'
+import { useUnreadBadge } from '@/lib/use-unread-badge'
 import { startWebVitalsRum } from '@/lib/web-vitals'
 import { useWorkspace, WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -537,6 +540,9 @@ function WorkspaceFrame() {
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const pathname = useRouterState({ select: (s) => s.location.pathname })
 	usePresenceAutoIdle()
+	// ADR-0037 Phase 4: tab-title/app-badge unread count + arrival toasts.
+	useUnreadBadge(workspaceName ? `${workspaceName} — Huriro` : 'Huriro')
+	useNotificationArrivals()
 
 	const destination = useUiStore((s) => s.destination)
 	const sidebarLevel = useUiStore((s) => s.sidebarLevel)
@@ -677,6 +683,7 @@ function WorkspaceFrame() {
 				{importDialogOpen ? <ImportDialog api={api} /> : null}
 			</Suspense>
 
+			<ConnectionIndicator />
 			<Toaster toasts={toasts} onDismiss={dismissToast} />
 		</>
 	)

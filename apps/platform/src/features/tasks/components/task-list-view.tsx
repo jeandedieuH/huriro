@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useRemoteChangeHighlight } from '@/features/sync/hooks/use-remote-change-highlight'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
@@ -32,6 +33,8 @@ export function IssueListView({
 	const tasksDisplay = useUiStore((s) => s.tasksDisplay)
 	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
 	const resetFilters = useUiStore((s) => s.resetFilters)
+	// ADR-0037: ids of issues changed remotely in the last ~2.5 s — rows flash.
+	const remoteChanged = useRemoteChangeHighlight('issue')
 
 	// Sort + tree-shape + group — display options are ephemeral ui-store state
 	// (§3.4). Sub-issue nesting only applies to the flat (ungrouped) list:
@@ -161,6 +164,7 @@ export function IssueListView({
 								statusesById={statusesById}
 								membersById={membersById}
 								isPending={pendingEntityIds.has(row.issue.id)}
+								remoteChanged={remoteChanged.has(row.issue.id)}
 							/>
 						))}
 					</ul>
@@ -215,7 +219,8 @@ export function IssueRow({
 	rollup,
 	statusesById,
 	membersById,
-	isPending
+	isPending,
+	remoteChanged = false
 }: {
 	readonly issue: IssueDto
 	readonly depth: number
@@ -223,6 +228,7 @@ export function IssueRow({
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
 	readonly isPending: boolean
+	readonly remoteChanged?: boolean
 }) {
 	const density = useUiStore((s) => s.density)
 	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
@@ -249,7 +255,10 @@ export function IssueRow({
 					? 'bg-accent/70'
 					: isFocused
 						? 'bg-accent/40 ring-1 ring-inset ring-ring'
-						: 'hover:bg-accent/30'
+						: 'hover:bg-accent/30',
+				// ADR-0037: remote-change flash — fades via the background-color
+				// transition already on the row; suppressed under reduced-motion.
+				remoteChanged && 'bg-(--info)/15 motion-reduce:bg-transparent'
 			)}
 			style={depth > 0 ? { paddingLeft: `${1 + depth * 1.5}rem` } : undefined}
 		>

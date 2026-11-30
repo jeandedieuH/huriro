@@ -14,6 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useWorkspace } from '@/lib/workspace'
+import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
 import { useUiStore } from '@/stores/ui-store'
 import {
 	SettingsCard,
@@ -29,6 +30,10 @@ import {
 export function NotificationsSettingsPanel() {
 	const { api } = useWorkspace()
 	const pushToast = useUiStore((s) => s.pushToast)
+	// ADR-0037: per-device desktop-notification opt-in — independent of the
+	// server-side prefs form (local only, never POSTed).
+	const desktopEnabled = useDesktopNotificationsStore((s) => s.enabled)
+	const setDesktopEnabled = useDesktopNotificationsStore((s) => s.setEnabled)
 
 	const [prefs, setPrefs] = useState<NotificationPreferencesDto | null>(null)
 	const [savedPrefs, setSavedPrefs] = useState<NotificationPreferencesDto | null>(null)
@@ -335,6 +340,45 @@ export function NotificationsSettingsPanel() {
 									/>
 									<span>{t('settings.notifications.mobile-push')}</span>
 								</label>
+							</div>
+
+							{/* ADR-0037: per-device opt-in — clicking Enable requests the
+								browser permission immediately (must be a user gesture). */}
+							<div className="mt-2.5">
+								<label
+									htmlFor="notif-desktop"
+									className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/50"
+								>
+									<Checkbox
+										id="notif-desktop"
+										checked={desktopEnabled}
+										onCheckedChange={(checked) => {
+											if (checked !== true) {
+												setDesktopEnabled(false)
+												return
+											}
+											if (typeof Notification === 'undefined') {
+												pushToast({ tone: 'warning', title: t('settings.notifications.desktop.unsupported') })
+												return
+											}
+											void Notification.requestPermission().then((perm) => {
+												if (perm === 'granted') {
+													setDesktopEnabled(true)
+												} else {
+													pushToast({ tone: 'warning', title: t('settings.notifications.desktop.denied') })
+												}
+											})
+										}}
+									/>
+									<span>
+										{desktopEnabled
+											? t('settings.notifications.desktop.enabled')
+											: t('settings.notifications.desktop.enable')}
+									</span>
+								</label>
+								<p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
+									{t('settings.notifications.desktop.desc')}
+								</p>
 							</div>
 						</div>
 

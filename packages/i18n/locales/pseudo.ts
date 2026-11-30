@@ -292,6 +292,9 @@ export const pseudo = {
 	'sync.mutation-rejected': '⟪Chààngéé cóóúúld nóót béé sààvééd⟫ ~~~~~~~~~',
 	'sync.revoked':
 		'⟪Ààccééss tóó thíís wóórkspààcéé wààs réévóókééd. Lóócààl dààtàà hààs béééén clééààrééd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
+	'sync.reconnecting': '⟪Réécóónnééctííng…⟫ ~~~~~',
+	'sync.back-live': '⟪Bààck líívéé⟫ ~~~',
+	'notifications.arrival.open': '⟪Óópéén⟫ ~',
 	'sync.conflict.title': '⟪Réésóólvéé sýýnc cóónflííct⟫ ~~~~~~~',
 	'sync.conflict.subtitle':
 		'⟪Thíís réécóórd chààngééd óón théé séérvéér whííléé ýýóóúú wééréé óófflíínéé.⟫ ~~~~~~~~~~~~~~~~~~~~',
@@ -606,6 +609,15 @@ export const pseudo = {
 	'settings.notifications.detect-timezone': '⟪Úúséé lóócààl tííméézóónéé⟫ ~~~~~~',
 	'settings.notifications.push-empty':
 		'⟪Nóó bróówséér púúsh déévíícéés réégíístéérééd ýýéét.⟫ ~~~~~~~~~~~~~~',
+	'settings.notifications.desktop.title': '⟪Déésktóóp nóótíífíícààtííóóns⟫ ~~~~~~~',
+	'settings.notifications.desktop.desc':
+		'⟪Shóów àà sýýstéém nóótíífíícààtííóón fóór mééntííóóns, ààssíígnméénts àànd díírééct mééssààgéés whéén thíís tààb íís íín théé bààckgróóúúnd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'settings.notifications.desktop.enable': '⟪Éénààbléé déésktóóp nóótíífíícààtííóóns⟫ ~~~~~~~~~~',
+	'settings.notifications.desktop.enabled': '⟪Déésktóóp nóótíífíícààtííóóns óón⟫ ~~~~~~~~',
+	'settings.notifications.desktop.denied':
+		'⟪Nóótíífíícààtííóóns ààréé blóóckééd býý théé bróówséér. Éénààbléé théém íín ýýóóúúr bróówséér síítéé sééttííngs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'settings.notifications.desktop.unsupported':
+		'⟪Thíís bróówséér dóóéés nóót súúppóórt déésktóóp nóótíífíícààtííóóns.⟫ ~~~~~~~~~~~~~~~~~~',
 	'settings.notifications.vapid-ready': '⟪Wééb Púúsh cóónfíígúúrééd⟫ ~~~~~~~',
 	'settings.webhooks.create-title': '⟪Réégíístéér ééndpóóíínt⟫ ~~~~~~',
 	'settings.webhooks.list-title': '⟪Cóónfíígúúrééd ééndpóóíínts⟫ ~~~~~~~',
