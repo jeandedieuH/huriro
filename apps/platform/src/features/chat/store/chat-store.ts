@@ -1274,5 +1274,8 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 }))
 
 export function selectTotalChatUnread(state: ChatStoreState): number {
-	return state.channels.reduce((sum, ch) => (ch.muted ? sum : sum + ch.unreadCount), 0)
+	// Muted channels contribute only their mentions (a subset of unreadCount,
+	// so nothing double-counts) — matching the sidebar rule that mention
+	// badges survive muting while plain count badges don't.
+	return state.channels.reduce((sum, ch) => sum + (ch.muted ? ch.mentionCount : ch.unreadCount), 0)
 }

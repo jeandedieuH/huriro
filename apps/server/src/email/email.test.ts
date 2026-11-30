@@ -13,6 +13,7 @@ import {
 	type EmailMessage,
 	type EmailTransport,
 	HURIRO_BRAND_ICON_URL,
+	HuriroEmailLayout,
 	parseSmtpConfig,
 	renderEmail,
 	resolveEmailTransport,
@@ -466,6 +467,24 @@ describe('React Email composition & EmailPipeline templates', () => {
 		expect(rendered.text.length).toBeGreaterThan(20)
 	})
 
+	test('falls back to the letter badge when the brand icon is disabled or unsafe', async () => {
+		for (const brandIconUrl of ['', 'javascript:alert(1)']) {
+			const rendered = await renderEmail(
+				createElement(HuriroEmailLayout, {
+					previewText: 'preview',
+					heading: 'heading',
+					// neutral tone keeps #D91E48 out of the accent bar so only the badge can carry it
+					tone: 'neutral',
+					brandIconUrl
+				}),
+				'layout_fallback'
+			)
+			expect(rendered.html).not.toContain(HURIRO_BRAND_ICON_URL)
+			expect(rendered.html).not.toContain('javascript:alert(1)')
+			expect(rendered.html).toContain('#D91E48')
+		}
+	})
+
 	test('renders and delivers all 14 transactional, notification, billing, and governance templates', async () => {
 		const { transport, messages } = createRecorderTransport()
 		const pipeline = createEmailPipeline(
@@ -606,7 +625,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			expect(msg.from).toBe('Huriro <noreply@huriro.dev>')
 			expect(msg.replyTo).toBe('support@huriro.dev')
 			expect(msg.html).toContain('<!DOCTYPE html')
-			expect(msg.html).toContain('#D91E48')
+			expect(msg.html).toContain(HURIRO_BRAND_ICON_URL)
 			expect(msg.text.trim().length).toBeGreaterThan(20)
 		}
 		expect(messages[4]?.html).toContain('invite=tok_invite_12345')
