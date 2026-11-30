@@ -67,8 +67,8 @@ import {
 	moveDocPage,
 	updateDocPage
 } from '../docs'
-import { getNotificationsSnapshot, markNotificationRead } from '../notifications'
 import { accessibleInboxIds } from '../mail'
+import { getNotificationsSnapshot, markNotificationRead } from '../notifications'
 import {
 	createInitiative,
 	createIssue,
@@ -717,7 +717,9 @@ export async function getSyncChanges(
 	// ADR-0037: compute hint access sets lazily — only when the page actually
 	// contains rows of that entity type. Mail/chat metadata are low-volume, so
 	// most pages skip these queries entirely.
-	const pageHasMailRows = rows.some((r) => r.entityType === 'mail_inbox' || r.entityType === 'mail_conversation')
+	const pageHasMailRows = rows.some(
+		(r) => r.entityType === 'mail_inbox' || r.entityType === 'mail_conversation'
+	)
 	const pageHasChatRows = rows.some((r) => r.entityType === 'chat_channel')
 	const pageHasApprovalRows = rows.some((r) => r.entityType === 'agent_approval')
 

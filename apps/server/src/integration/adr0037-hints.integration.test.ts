@@ -90,7 +90,8 @@ describe('ADR-0037 hint permission filtering (PostgreSQL 18)', () => {
 		const bAfter = await fetchChanges(app, fixture, memberB)
 		expect(
 			bAfter.find(
-				(c) => c.entity === 'chat_channel' && c.id === channelId && c.scope.some((s) => s === `user:${memberA}`)
+				(c) =>
+					c.entity === 'chat_channel' && c.id === channelId && c.scope.some((s) => s === `user:${memberA}`)
 			)
 		).toBeUndefined()
 	})
@@ -128,7 +129,9 @@ describe('ADR-0037 hint permission filtering (PostgreSQL 18)', () => {
 		// Owner has full access — sees the scoped hint. The scopeless row must
 		// fail closed even for the owner (scope is the security boundary).
 		const ownerChanges = await fetchChanges(app, fixture, owner)
-		expect(ownerChanges.find((c) => c.entity === 'mail_conversation' && c.id === conversationId)).toBeDefined()
+		expect(
+			ownerChanges.find((c) => c.entity === 'mail_conversation' && c.id === conversationId)
+		).toBeDefined()
 		expect(
 			ownerChanges.filter((c) => c.entity === 'mail_conversation').every((c) => c.scope.length > 0)
 		).toBe(true)
@@ -136,10 +139,14 @@ describe('ADR-0037 hint permission filtering (PostgreSQL 18)', () => {
 		// memberA (member role, mail.read) — inbox is workspace-visible by
 		// default, so accessible. Guest has NO mail.read — must see nothing.
 		const memberChanges = await fetchChanges(app, fixture, memberA)
-		expect(memberChanges.find((c) => c.entity === 'mail_conversation' && c.id === conversationId)).toBeDefined()
+		expect(
+			memberChanges.find((c) => c.entity === 'mail_conversation' && c.id === conversationId)
+		).toBeDefined()
 
 		const guestChanges = await fetchChanges(app, fixture, guest)
-		expect(guestChanges.filter((c) => c.entity === 'mail_conversation' || c.entity === 'mail_inbox')).toHaveLength(0)
+		expect(
+			guestChanges.filter((c) => c.entity === 'mail_conversation' || c.entity === 'mail_inbox')
+		).toHaveLength(0)
 
 		// Approval hints: member role HAS approval.decide, guest does not.
 		const approvalId = randomUUID()
@@ -155,7 +162,5 @@ describe('ADR-0037 hint permission filtering (PostgreSQL 18)', () => {
 		expect(memberAfter.find((c) => c.entity === 'agent_approval' && c.id === approvalId)).toBeDefined()
 		const guestAfter = await fetchChanges(app, fixture, guest)
 		expect(guestAfter.find((c) => c.entity === 'agent_approval')).toBeUndefined()
-
-
 	})
 })

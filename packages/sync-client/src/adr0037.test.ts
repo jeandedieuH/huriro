@@ -2,12 +2,7 @@
  * revocation cursor reset. */
 import { describe, expect, test } from 'bun:test'
 import type { SyncChangesResponse, SyncSnapshotResponse } from '@huriro/contracts'
-import {
-	HuriroSyncEngine,
-	MemoryReplicaStorage,
-	type SyncTransport,
-	WsSignalClient
-} from './index'
+import { HuriroSyncEngine, MemoryReplicaStorage, type SyncTransport, WsSignalClient } from './index'
 
 const WS_ID = '0190a0b1-9a9a-7000-8000-000000000001'
 const USER_ID = '0190a0b1-9a9a-7000-8000-000000000002'
@@ -166,7 +161,12 @@ describe('HuriroSyncEngine entity-change bus (ADR-0037)', () => {
 			async fetchChanges(since): Promise<SyncChangesResponse> {
 				changesCalls += 1
 				if (changesCalls > 1 || since >= 3) {
-					return { changes: [], nextCursor: Math.max(since, 3), hasMore: false, serverTime: new Date().toISOString() }
+					return {
+						changes: [],
+						nextCursor: Math.max(since, 3),
+						hasMore: false,
+						serverTime: new Date().toISOString()
+					}
 				}
 				return {
 					changes: [

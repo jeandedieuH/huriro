@@ -569,10 +569,12 @@ export const en = {
 	'settings.notifications.detect-timezone': 'Use local timezone',
 	'settings.notifications.push-empty': 'No browser push devices registered yet.',
 	'settings.notifications.desktop.title': 'Desktop notifications',
-	'settings.notifications.desktop.desc': 'Show a system notification for mentions, assignments and direct messages when this tab is in the background.',
+	'settings.notifications.desktop.desc':
+		'Show a system notification for mentions, assignments and direct messages when this tab is in the background.',
 	'settings.notifications.desktop.enable': 'Enable desktop notifications',
 	'settings.notifications.desktop.enabled': 'Desktop notifications on',
-	'settings.notifications.desktop.denied': 'Notifications are blocked by the browser. Enable them in your browser site settings.',
+	'settings.notifications.desktop.denied':
+		'Notifications are blocked by the browser. Enable them in your browser site settings.',
 	'settings.notifications.desktop.unsupported': 'This browser does not support desktop notifications.',
 	'settings.notifications.vapid-ready': 'Web Push configured',
 	'settings.webhooks.create-title': 'Register endpoint',
