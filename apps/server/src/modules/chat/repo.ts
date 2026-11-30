@@ -1211,6 +1211,42 @@ export async function upsertThreadReadState(
 	`
 }
 
+export async function hasUserReadChatMessageRow(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly channelId: string
+		readonly userId: string
+		readonly channelSeq: number | null
+		readonly threadParentId: string | null
+		readonly threadSeq: number | null
+		readonly broadcastToChannel?: boolean | null
+	}
+): Promise<boolean> {
+	if (args.threadParentId !== null && args.threadSeq !== null) {
+		const [threadRead] = await tx<{ lastReadThreadSeq: number }[]>`
+			SELECT last_read_thread_seq::int AS "lastReadThreadSeq"
+			FROM chat_thread_read_state
+			WHERE workspace_id = ${args.workspaceId}
+				AND thread_parent_id = ${args.threadParentId}
+				AND user_id = ${args.userId}
+		`
+		if ((threadRead?.lastReadThreadSeq ?? 0) >= args.threadSeq) return true
+	}
+	const visibleInChannel = args.threadParentId === null || args.broadcastToChannel === true
+	if (visibleInChannel && args.channelSeq !== null) {
+		const [channelRead] = await tx<{ lastReadSeq: number }[]>`
+			SELECT last_read_seq::int AS "lastReadSeq"
+			FROM chat_read_state
+			WHERE workspace_id = ${args.workspaceId}
+				AND channel_id = ${args.channelId}
+				AND user_id = ${args.userId}
+		`
+		if ((channelRead?.lastReadSeq ?? 0) >= args.channelSeq) return true
+	}
+	return false
+}
+
 export async function listSubscribedThreadParents(
 	tx: Queryable,
 	workspaceId: string,

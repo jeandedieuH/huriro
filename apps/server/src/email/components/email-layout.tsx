@@ -39,6 +39,9 @@ export interface HuriroEmailLayoutProps {
 	readonly children: ReactNode
 }
 
+// NOTE: react-email splits padding onto the inner <td> of Container/Section,
+// so mobile overrides must target the td (via tdClassName), never the table —
+// a class on the table cannot override the td's inline padding.
 const DARK_MODE_CSS = `
 :root {
 	color-scheme: light dark;
@@ -47,10 +50,12 @@ const DARK_MODE_CSS = `
 @media only screen and (max-width: 600px) {
 	.email-container {
 		width: 100% !important;
-		padding: 20px 12px !important;
 	}
-	.email-card-body {
-		padding: 24px 20px !important;
+	.email-container-cell {
+		padding: 16px 8px 24px !important;
+	}
+	.email-card-cell {
+		padding: 24px 20px 20px !important;
 	}
 }
 @media (prefers-color-scheme: dark) {
@@ -93,11 +98,11 @@ const bodyStyle: CSSProperties = {
 const containerStyle: CSSProperties = {
 	maxWidth: '580px',
 	margin: '0 auto',
-	padding: '32px 16px 40px'
+	padding: '28px 12px 32px'
 }
 
 const headerSectionStyle: CSSProperties = {
-	padding: '0 4px 18px'
+	padding: '0 4px 16px'
 }
 
 const brandMarkCellStyle: CSSProperties = {
@@ -239,13 +244,16 @@ export function HuriroEmailLayout({
 	return (
 		<Html lang="en" dir="ltr">
 			<Head>
+				{/* Without this, Android webview clients (Gmail app) can render at a wide
+				    fallback viewport and scale the whole email down with huge margins. */}
+				<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 				<meta name="color-scheme" content="light dark" />
 				<meta name="supported-color-schemes" content="light dark" />
 				<style>{DARK_MODE_CSS}</style>
 			</Head>
 			<Preview>{previewText}</Preview>
 			<Body style={bodyStyle} className="email-canvas">
-				<Container style={containerStyle} className="email-container">
+				<Container style={containerStyle} className="email-container" tdClassName="email-container-cell">
 					{/* Top Brand & Workspace Bar */}
 					<Section style={headerSectionStyle}>
 						<Row>
@@ -275,7 +283,7 @@ export function HuriroEmailLayout({
 					<Section style={cardStyle} className="email-card">
 						{/* Subtle Top Tone Accent Bar */}
 						<div style={{ height: '3px', width: '100%', backgroundColor: accentColor }} />
-						<Section style={cardBodyStyle} className="email-card-body">
+						<Section style={cardBodyStyle} tdClassName="email-card-cell">
 							{eyebrow ? <Text style={eyebrowPillStyle(tone)}>{eyebrow}</Text> : null}
 							<Heading as="h1" style={headingStyle} className="email-heading">
 								{heading}

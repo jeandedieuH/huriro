@@ -85,6 +85,7 @@ export async function findCollapsibleUnreadNotification(
 		readonly kind: NotificationKind
 		readonly entityType: string
 		readonly entityId: string
+		readonly threadParentId?: string | null
 		readonly withinMinutes?: number
 	}
 ): Promise<NotificationDto | null> {
@@ -111,6 +112,7 @@ export async function findCollapsibleUnreadNotification(
 			AND kind = ${args.kind}
 			AND entity_type = ${args.entityType}
 			AND entity_id = ${args.entityId}
+			AND COALESCE(metadata->>'threadParentId', '') = COALESCE(${args.threadParentId ?? null}, '')
 			AND read_at IS NULL
 			AND archived_at IS NULL
 			AND created_at >= now() - (${mins} || ' minutes')::interval

@@ -15,11 +15,15 @@ import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import { type ActorContext, evaluateNotificationSuppression, isWithinQuietHours } from '@huriro/domain'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
+import {
+	updateChannelChatNotificationsRead,
+	updateThreadChatNotificationsRead
+} from '../../api/chat-notification-read'
 import { validateAndResolveEgressUrl } from '../../api/egress'
 import { HttpError } from '../../api/error'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
 import { getUsersAvailabilityMap } from '../availability'
-import { getChannelNotificationContext, incrementChannelMentionCount } from '../chat'
+import { getChannelNotificationContext, hasUserReadChatMessage, incrementChannelMentionCount } from '../chat'
 import { NOTIFICATIONS_CONSUMER } from './events'
 import { assertActiveWorkspaceMember } from './policy'
 import {
@@ -95,6 +99,7 @@ export async function processNotificationOutboxEvent(
 	const actorId = typeof p['actorId'] === 'string' ? p['actorId'] : null
 	const actorType = asActorType(p['actorType'])
 	const createdNotifications: NotificationDto[] = []
+	const readProjectedNotifications: NotificationDto[] = []
 	const pendingWebPush: PendingWebPushDispatch[] = []
 	const pendingMobilePush: PendingWebPushDispatch[] = []
 	const pendingEmail: PendingWebPushDispatch[] = []
@@ -352,6 +357,9 @@ export async function processNotificationOutboxEvent(
 		const channelId = typeof p['channelId'] === 'string' ? p['channelId'] : null
 		const messageId = typeof p['messageId'] === 'string' ? p['messageId'] : null
 		const threadParentId = typeof p['threadParentId'] === 'string' ? p['threadParentId'] : null
+		const channelSeq = typeof p['channelSeq'] === 'number' ? p['channelSeq'] : null
+		const threadSeq = typeof p['threadSeq'] === 'number' ? p['threadSeq'] : null
+		const broadcastToChannel = p['broadcastToChannel'] === true
 		if (channelId && messageId) {
 			const ctx = await getChannelNotificationContext(tx, event.workspaceId, channelId, threadParentId)
 			if (ctx) {
@@ -401,13 +409,33 @@ export async function processNotificationOutboxEvent(
 
 					if (!kind) continue
 
-					// Collapse repeated unread notifications for the same (recipient, kind, channel) within 5m.
+					// Notification creation is asynchronous. The recipient may already have
+					// read the message before this outbox row is drained; never resurrect an
+					// unread inbox item for a message covered by their current read cursor.
+					if (
+						await hasUserReadChatMessage(tx, {
+							workspaceId: event.workspaceId,
+							channelId,
+							userId: uid,
+							channelSeq,
+							threadParentId,
+							threadSeq,
+							broadcastToChannel
+						})
+					) {
+						continue
+					}
+
+					// Collapse repeats for the same recipient/kind/channel/thread within 5m.
+					// Keeping threads distinct lets thread read receipts clear exactly one
+					// collapsed inbox row instead of accidentally clearing another thread.
 					const existing = await findCollapsibleUnreadNotification(tx, {
 						workspaceId: event.workspaceId,
 						recipientUserId: uid,
 						kind,
 						entityType: 'channel',
 						entityId: channelId,
+						threadParentId,
 						withinMinutes: 5
 					})
 
@@ -491,6 +519,35 @@ export async function processNotificationOutboxEvent(
 						}
 					}
 					chatMobileHandled.add(notif.id)
+				}
+
+				// Sending also advances the author's read cursor. Keep that projection
+				// off the hot chat-write path and reconcile it here, where the message
+				// created event is already being drained; the rows join this consumer's
+				// regular notification change batch below.
+				if (actorType === 'user' && actorId) {
+					if (threadParentId !== null && threadSeq !== null) {
+						readProjectedNotifications.push(
+							...(await updateThreadChatNotificationsRead(tx, {
+								workspaceId: event.workspaceId,
+								userId: actorId,
+								channelId,
+								threadParentId,
+								lastReadThreadSeq: threadSeq,
+								actorId
+							}))
+						)
+					} else if (channelSeq !== null) {
+						readProjectedNotifications.push(
+							...(await updateChannelChatNotificationsRead(tx, {
+								workspaceId: event.workspaceId,
+								userId: actorId,
+								channelId,
+								lastReadSeq: channelSeq,
+								actorId
+							}))
+						)
+					}
 				}
 			}
 		}
@@ -629,7 +686,7 @@ export async function processNotificationOutboxEvent(
 		}
 	}
 
-	if (createdNotifications.length === 0) {
+	if (createdNotifications.length === 0 && readProjectedNotifications.length === 0) {
 		return { cursor: null, pendingWebPush, pendingMobilePush, pendingEmail }
 	}
 
@@ -701,7 +758,8 @@ export async function processNotificationOutboxEvent(
 		pendingEmail.splice(0, pendingEmail.length, ...emailKept)
 	}
 
-	const changes: ChangeLogEntry[] = createdNotifications.map((n) => ({
+	const changedNotifications = [...createdNotifications, ...readProjectedNotifications]
+	const changes: ChangeLogEntry[] = changedNotifications.map((n) => ({
 		entityType: 'notification',
 		entityId: n.id,
 		action: 'upsert',

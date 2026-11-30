@@ -101,6 +101,7 @@ import {
 	getChannelDetail,
 	getChannelNotificationContext,
 	getChatMessageEndpoint,
+	hasUserReadChatMessage,
 	importChatMessage,
 	incrementChannelMentionCount,
 	listChannels,
@@ -125,6 +126,7 @@ export {
 	ensureChannelForImport,
 	getChannelNotificationContext,
 	getChatMessageEndpoint,
+	hasUserReadChatMessage,
 	importChatMessage,
 	incrementChannelMentionCount,
 	listThread,
@@ -151,6 +153,23 @@ export function chatModule(
 			cursor: await readWorkspaceCursor(tx, scope.workspaceCtx.workspaceId)
 		}))
 		if (pubsub) await pubsub.publishCursor(scope.workspaceCtx.workspaceId, cursor)
+		return result
+	}
+
+	// Read receipts only allocate a workspace cursor when they clear at least one
+	// inbox row. Publishing an unchanged cursor would wake every replica for a
+	// no-op read, so this variant compares the cursor inside the transaction.
+	const withReadReceiptCursorPublish = async <T>(
+		scope: WorkspaceScope,
+		fn: (tx: Queryable, actor: ActorContext) => Promise<T>
+	): Promise<T> => {
+		const { result, cursor, cursorAdvanced } = await scope.inWorkspace(async (tx, actor) => {
+			const cursorBefore = await readWorkspaceCursor(tx, scope.workspaceCtx.workspaceId)
+			const result = await fn(tx, actor)
+			const cursor = await readWorkspaceCursor(tx, scope.workspaceCtx.workspaceId)
+			return { result, cursor, cursorAdvanced: cursor !== cursorBefore }
+		})
+		if (pubsub && cursorAdvanced) await pubsub.publishCursor(scope.workspaceCtx.workspaceId, cursor)
 		return result
 	}
 	return new Elysia({ name: 'huriro.chat' })
@@ -223,8 +242,8 @@ export function chatModule(
 			({ params, query, inWorkspace }) =>
 				inWorkspace((tx, actor) => getChannelChanges(tx, actor, params.id, query))
 		)
-		.get('/chat/messages/:id/thread', { params: MessageIdParam }, ({ params, inWorkspace }) =>
-			inWorkspace((tx, actor) => listThread(tx, actor, params.id))
+		.get('/chat/messages/:id/thread', { params: MessageIdParam }, async (ctx) =>
+			withReadReceiptCursorPublish(ctx, (tx, actor) => listThread(tx, actor, ctx.params.id))
 		)
 		.patch(
 			'/chat/messages/:id',
@@ -270,11 +289,8 @@ export function chatModule(
 				return res.data
 			}
 		)
-		.post(
-			'/chat/channels/:id/read',
-			{ params: ChannelIdParam, body: MarkChannelReadBody },
-			({ params, body, inWorkspace }) =>
-				inWorkspace((tx, actor) => markChannelRead(tx, actor, params.id, body))
+		.post('/chat/channels/:id/read', { params: ChannelIdParam, body: MarkChannelReadBody }, async (ctx) =>
+			withReadReceiptCursorPublish(ctx, (tx, actor) => markChannelRead(tx, actor, ctx.params.id, ctx.body))
 		)
 		.patch(
 			'/chat/channels/:id/mute',

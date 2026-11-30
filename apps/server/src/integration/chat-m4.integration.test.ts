@@ -1016,6 +1016,464 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		expect((listSubsAfter.json as unknown as unknown[]).length).toBe(0)
 	})
 
+	test('8b. reading a thread clears its reply notification across the sync feed', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db)
+		const publishedCursors: number[] = []
+		const unsubscribe = pubsub.subscribe((ev) => {
+			if (ev.type === 'cursor') publishedCursors.push(ev.cursor)
+		})
+
+		try {
+			const chanRes = await apiRequest(app, {
+				method: 'POST',
+				path: '/api/v1/chat/channels',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { kind: 'public', name: 'thread-read-sync', topic: 'Thread read state' }
+			})
+			expect(chanRes.status).toBe(201)
+			const channelId = String(chanRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/members`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { principalId: fixture.memberBId }
+			})
+
+			// B authors the parent, so A's reply creates the same chat.reply inbox
+			// notification a user receives before opening the thread.
+			const parentRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { bodyText: 'How do we handle the launch?' }
+			})
+			expect(parentRes.status).toBe(201)
+			const parentId = String(parentRes.json['id'])
+
+			const replyRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: 'We ship it in slices', threadParentId: parentId }
+			})
+			expect(replyRes.status).toBe(201)
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const unreadBefore = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(unreadBefore.status).toBe(200)
+			const unreadBeforeRows = (unreadBefore.json['data'] ?? []) as { id: string; kind: string }[]
+			const replyNotification = unreadBeforeRows.find((n) => n.kind === 'chat.reply')
+			expect(replyNotification).toBeDefined()
+
+			const cursorBeforeRead = Math.max(0, ...publishedCursors)
+			const cursorEventsBeforeRead = publishedCursors.length
+			const threadRes = await apiRequest(app, {
+				path: `/api/v1/chat/messages/${parentId}/thread`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(threadRes.status).toBe(200)
+
+			const unreadAfter = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(unreadAfter.status).toBe(200)
+			expect((unreadAfter.json['data'] as unknown[]).length).toBe(0)
+
+			// The inbox is replica-driven: the read write must both allocate a
+			// notification change and publish a cursor, or open clients stay stale.
+			expect(publishedCursors.length).toBeGreaterThan(cursorEventsBeforeRead)
+			const changesRes = await apiRequest(app, {
+				path: `/api/v1/sync/changes?since=${cursorBeforeRead}`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(changesRes.status).toBe(200)
+			const changes = (changesRes.json['changes'] ?? []) as {
+				entity: string
+				id: string
+				data: unknown
+			}[]
+			const readChange = changes.find((c) => c.entity === 'notification' && c.id === replyNotification?.id)
+			expect(readChange).toBeDefined()
+			expect((readChange?.data as { readAt?: string | null } | null)?.readAt ?? null).not.toBeNull()
+		} finally {
+			unsubscribe()
+			await pubsub.close()
+		}
+	})
+
+	test('8c. reading before notification drain does not resurrect a thread reply notification', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db)
+		try {
+			const chanRes = await apiRequest(app, {
+				method: 'POST',
+				path: '/api/v1/chat/channels',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { kind: 'public', name: 'read-before-drain', topic: 'Outbox race' }
+			})
+			const channelId = String(chanRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/members`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { principalId: fixture.memberBId }
+			})
+			const parentRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { bodyText: 'Parent before drain' }
+			})
+			const parentId = String(parentRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: 'Reply before drain', threadParentId: parentId }
+			})
+
+			// B opens the thread before the asynchronous notification consumer runs.
+			const threadRes = await apiRequest(app, {
+				path: `/api/v1/chat/messages/${parentId}/thread`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(threadRes.status).toBe(200)
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const unread = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect((unread.json['data'] as unknown[]).length).toBe(0)
+		} finally {
+			await pubsub.close()
+		}
+	})
+
+	test('8d. marking a channel read clears covered top-level chat notifications', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db)
+		try {
+			const chanRes = await apiRequest(app, {
+				method: 'POST',
+				path: '/api/v1/chat/channels',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { kind: 'public', name: 'channel-read-sync', topic: 'Channel read state' }
+			})
+			const channelId = String(chanRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/members`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { principalId: fixture.memberBId }
+			})
+			const bHandle = fixture.memberBEmail.split('@')[0] ?? ''
+			const messageRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: `Please review this @${bHandle}` }
+			})
+			expect(messageRes.status).toBe(201)
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const before = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(
+				((before.json['data'] ?? []) as { kind: string }[]).some((n) => n.kind === 'chat.mentioned')
+			).toBe(true)
+
+			const readRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/read`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { seq: Number(messageRes.json['channelSeq']) }
+			})
+			expect(readRes.status).toBe(200)
+			const after = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect((after.json['data'] as unknown[]).length).toBe(0)
+		} finally {
+			await pubsub.close()
+		}
+	})
+
+	test('8e. author read projection is reconciled by the notification drain without a hot-path write', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db)
+		const publishedCursors: number[] = []
+		const unsubscribe = pubsub.subscribe((ev) => {
+			if (ev.type === 'cursor') publishedCursors.push(ev.cursor)
+		})
+		try {
+			const chanRes = await apiRequest(app, {
+				method: 'POST',
+				path: '/api/v1/chat/channels',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { kind: 'public', name: 'author-read-projection', topic: 'Author read state' }
+			})
+			const channelId = String(chanRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/members`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { principalId: fixture.memberBId }
+			})
+			const bHandle = fixture.memberBEmail.split('@')[0] ?? ''
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: `Please review this @${bHandle}` }
+			})
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const before = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			const unreadBefore = (before.json['data'] ?? []) as { id: string; kind: string }[]
+			const mention = unreadBefore.find((n) => n.kind === 'chat.mentioned')
+			expect(mention).toBeDefined()
+			const cursorBeforeSend = Math.max(0, ...publishedCursors)
+
+			// B's send advances B's read cursor synchronously, but the inbox row is
+			// reconciled by the already-queued chat event rather than by another write
+			// inside the latency-critical send transaction.
+			const sendRes = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { bodyText: 'I am looking at it now' }
+			})
+			expect(sendRes.status).toBe(201)
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const after = await apiRequest(app, {
+				path: '/api/v1/notifications?unreadOnly=true',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect((after.json['data'] as unknown[]).length).toBe(0)
+			const changesRes = await apiRequest(app, {
+				path: `/api/v1/sync/changes?since=${cursorBeforeSend}`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			const changes = (changesRes.json['changes'] ?? []) as { entity: string; id: string; data: unknown }[]
+			const readChange = changes.find((c) => c.entity === 'notification' && c.id === mention?.id)
+			expect((readChange?.data as { readAt?: string | null } | undefined)?.readAt ?? null).not.toBeNull()
+		} finally {
+			unsubscribe()
+			await pubsub.close()
+		}
+	})
+
+	test('8f. partial channel reads and thread-scoped collapsing clear exactly the covered inbox rows', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db)
+		try {
+			const chanRes = await apiRequest(app, {
+				method: 'POST',
+				path: '/api/v1/chat/channels',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { kind: 'public', name: 'precise-read-projection', topic: 'Precise read projection' }
+			})
+			const channelId = String(chanRes.json['id'])
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/members`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { principalId: fixture.memberBId }
+			})
+
+			const bHandle = fixture.memberBEmail.split('@')[0] ?? ''
+			const firstMention = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: `First precise alert @${bHandle}` }
+			})
+			const secondMention = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId,
+				body: { bodyText: `Second precise alert @${bHandle}` }
+			})
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const unreadMentions = async () => {
+				const res = await apiRequest(app, {
+					path: '/api/v1/notifications?unreadOnly=true',
+					workspaceId: fixture.workspaceId,
+					userId: fixture.memberBId
+				})
+				return (
+					(res.json['data'] ?? []) as { id: string; kind: string; metadata: Record<string, unknown> }[]
+				).filter((n) => n.kind === 'chat.mentioned')
+			}
+			const collapsedMentions = await unreadMentions()
+			expect(collapsedMentions).toHaveLength(1)
+			expect(collapsedMentions[0]?.metadata['collapsedCount']).toBe(2)
+
+			// A stale/partial cursor must not clear a collapsed row whose latest
+			// represented message is still ahead of that cursor.
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/read`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { seq: Number(firstMention.json['channelSeq']) }
+			})
+			expect(await unreadMentions()).toHaveLength(1)
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/read`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { seq: Number(secondMention.json['channelSeq']) }
+			})
+			expect(await unreadMentions()).toHaveLength(0)
+
+			const parentOne = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { bodyText: 'Thread one parent' }
+			})
+			const parentTwo = await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/messages`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { bodyText: 'Thread two parent' }
+			})
+			const parentOneId = String(parentOne.json['id'])
+			const parentTwoId = String(parentTwo.json['id'])
+			let latestReplyChannelSeq = 0
+			for (const parentId of [parentOneId, parentTwoId]) {
+				const replyRes = await apiRequest(app, {
+					method: 'POST',
+					path: `/api/v1/chat/channels/${channelId}/messages`,
+					workspaceId: fixture.workspaceId,
+					userId: fixture.memberAId,
+					body: { bodyText: `Reply to ${parentId}`, threadParentId: parentId }
+				})
+				latestReplyChannelSeq = Math.max(latestReplyChannelSeq, Number(replyRes.json['channelSeq']))
+			}
+			await drainOutboxOnce(db.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+			const unreadReplies = async () => {
+				const res = await apiRequest(app, {
+					path: '/api/v1/notifications?unreadOnly=true',
+					workspaceId: fixture.workspaceId,
+					userId: fixture.memberBId
+				})
+				return ((res.json['data'] ?? []) as { kind: string; metadata: Record<string, unknown> }[]).filter(
+					(n) => n.kind === 'chat.reply'
+				)
+			}
+			const repliesBefore = await unreadReplies()
+			expect(repliesBefore).toHaveLength(2)
+			expect(new Set(repliesBefore.map((n) => n.metadata['threadParentId'])).size).toBe(2)
+
+			// Non-broadcast replies are not visible in the top-level channel feed,
+			// so even a latest channel read cursor must leave their thread inbox rows alone.
+			await apiRequest(app, {
+				method: 'POST',
+				path: `/api/v1/chat/channels/${channelId}/read`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId,
+				body: { seq: latestReplyChannelSeq }
+			})
+			expect(await unreadReplies()).toHaveLength(2)
+
+			const threadRes = await apiRequest(app, {
+				path: `/api/v1/chat/messages/${parentOneId}/thread`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(threadRes.status).toBe(200)
+			const repliesAfter = await unreadReplies()
+			expect(repliesAfter).toHaveLength(1)
+			expect(repliesAfter[0]?.metadata['threadParentId']).toBe(parentTwoId)
+		} finally {
+			await pubsub.close()
+		}
+	})
+
 	test('9. Slack & Jira importers: dry-run, execute, idempotent re-run, and redirect mappings', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

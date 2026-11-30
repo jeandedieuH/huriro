@@ -36,6 +36,10 @@ import {
 	extractUrls
 } from '@huriro/domain'
 import { isSafeUrl, sanitizeHtml } from '@huriro/editor'
+import {
+	markChannelChatNotificationsRead,
+	markThreadChatNotificationsRead
+} from '../../api/chat-notification-read'
 import { HttpError } from '../../api/error'
 import { chatFeedLatencyMs, chatMessagesTotal } from '../../api/observability'
 import { getDocPageBySlugDetail } from '../docs'
@@ -61,6 +65,7 @@ import {
 	getChannelByName,
 	getChannelNotificationContextRows,
 	getRawMessageById,
+	hasUserReadChatMessageRow,
 	hydrateRawMessages,
 	incrementChannelMentionCountRow,
 	insertChannelRow,
@@ -646,6 +651,18 @@ export async function listThread(
 			userId: actor.userId,
 			lastReadThreadSeq: lastThreadSeq
 		})
+		// Opening a thread is a read receipt: clear the inbox projection in the
+		// same transaction so the replicated inbox cannot disagree with chat.
+		if (lastThreadSeq > 0) {
+			await markThreadChatNotificationsRead(tx, {
+				workspaceId: actor.workspaceId,
+				userId: actor.userId,
+				channelId: parentRaw.channelId,
+				threadParentId: parentRaw.id,
+				lastReadThreadSeq: lastThreadSeq,
+				actorId: actor.principalId
+			})
+		}
 	}
 
 	return { parent, replies }
@@ -838,6 +855,7 @@ export async function sendMessage(
 			threadParentId: input.threadParentId ?? null,
 			threadParentAuthorId,
 			threadSeq,
+			broadcastToChannel: input.broadcastToChannel === true,
 			rev: lastRev,
 			authorDisplayName: inserted.authorDisplayName ?? null,
 			bodyText,
@@ -1107,6 +1125,15 @@ export async function markChannelRead(
 		seq: targetSeq,
 		clearMentions: targetSeq >= Number(channel.lastMsgSeq)
 	})
+	if (res.lastReadSeq > 0) {
+		await markChannelChatNotificationsRead(tx, {
+			workspaceId: actor.workspaceId,
+			userId: actor.userId,
+			channelId: channel.id,
+			lastReadSeq: res.lastReadSeq,
+			actorId: actor.principalId
+		})
+	}
 	const updatedChannel = await getChannelByIdForUser(tx, actor.workspaceId, channel.id, actor.principalId)
 	return {
 		channelId: channel.id,
@@ -1248,6 +1275,21 @@ export async function incrementChannelMentionCount(
 	userId: string
 ): Promise<void> {
 	await incrementChannelMentionCountRow(tx, workspaceId, channelId, userId)
+}
+
+export async function hasUserReadChatMessage(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly channelId: string
+		readonly userId: string
+		readonly channelSeq: number | null
+		readonly threadParentId: string | null
+		readonly threadSeq: number | null
+		readonly broadcastToChannel?: boolean | null
+	}
+): Promise<boolean> {
+	return hasUserReadChatMessageRow(tx, args)
 }
 
 export async function ensureChannelForImport(

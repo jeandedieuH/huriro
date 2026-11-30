@@ -5,6 +5,7 @@ import type {
 	IssueDto,
 	MutationEnvelope,
 	MutationsBatchResponse,
+	NotificationDto,
 	ProjectDto,
 	ProjectStatusDto,
 	SyncChangesResponse,
@@ -1241,6 +1242,96 @@ describe('HuriroSyncEngine', () => {
 		expect(engine3.collections.docPages.get(forbiddenDocId)?.title).toBe('Protected Doc')
 		expect(rejected2).toEqual(['Forbidden'])
 		engine3.dispose()
+	})
+
+	test('notification mark_read applies authoritative rows and rolls back terminal rejections', async () => {
+		const storage = new MemoryReplicaStorage()
+		const appliedNotificationId = generateUuidV7()
+		const rejectedNotificationId = generateUuidV7()
+		const channelId = generateUuidV7()
+		const nowIso = '2026-11-24T00:00:00Z'
+		const serverReadAt = '2026-11-24T00:01:00Z'
+		const rejectedErrors: string[] = []
+		const makeNotification = (id: string): NotificationDto => ({
+			id,
+			workspaceId: WS_ID,
+			recipientUserId: USER_ID,
+			actorType: 'user',
+			actorId: null,
+			kind: 'chat.reply',
+			entityType: 'channel',
+			entityId: channelId,
+			title: '#general',
+			body: 'A reply',
+			metadata: {},
+			readAt: null,
+			archivedAt: null,
+			createdAt: nowIso
+		})
+		const notifications = [makeNotification(appliedNotificationId), makeNotification(rejectedNotificationId)]
+
+		const transport: SyncTransport = {
+			async fetchSnapshot() {
+				return {
+					cursor: 1,
+					serverTime: nowIso,
+					projects: [],
+					projectStatuses: [],
+					labels: [],
+					cycles: [],
+					issues: [],
+					savedViews: [],
+					notifications,
+					docPages: []
+				}
+			},
+			async fetchChanges(since) {
+				return { changes: [], nextCursor: since, hasMore: false, serverTime: nowIso }
+			},
+			async sendBatch(mutations) {
+				return {
+					cursor: 2,
+					results: mutations.map((m) => {
+						if (m.entityId === rejectedNotificationId) {
+							return {
+								mutationId: m.mutationId,
+								status: 403,
+								outcome: 'forbidden',
+								error: 'Forbidden'
+							}
+						}
+						const source = notifications.find((n) => n.id === m.entityId)
+						return {
+							mutationId: m.mutationId,
+							status: 200,
+							outcome: 'applied',
+							data: { ...source, readAt: serverReadAt }
+						}
+					})
+				}
+			}
+		}
+
+		const engine = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			storage,
+			transport,
+			onMutationRejected: (err) => rejectedErrors.push(err)
+		})
+		await engine.bootstrap()
+		engine.setOnline(false)
+		await engine.markNotificationRead(appliedNotificationId)
+		await engine.markNotificationRead(rejectedNotificationId)
+		expect(engine.collections.notifications.get(appliedNotificationId)?.readAt).not.toBeNull()
+		expect(engine.collections.notifications.get(rejectedNotificationId)?.readAt).not.toBeNull()
+
+		engine.setOnline(true)
+		await engine.flushOutbox()
+		expect(engine.collections.notifications.get(appliedNotificationId)?.readAt).toBe(serverReadAt)
+		expect(engine.collections.notifications.get(rejectedNotificationId)?.readAt).toBeNull()
+		expect(rejectedErrors).toEqual(['Forbidden'])
+		engine.dispose()
 	})
 
 	test('resyncSnapshot purges stale ghost docPages while preserving pending optimistic creates', async () => {

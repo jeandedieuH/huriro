@@ -1498,6 +1498,8 @@ export class HuriroSyncEngine {
 			this.collections.projectsManaged.upsertMany([result.data as unknown as ProjectDto])
 		} else if (entity === 'saved_view') {
 			this.collections.viewsManaged.upsertMany([result.data as unknown as SavedViewDto])
+		} else if (entity === 'notification') {
+			this.collections.notificationsManaged.upsertMany([result.data as unknown as NotificationDto])
 		} else if (entity === 'doc_page') {
 			this.collections.docPagesManaged.upsertMany([result.data as unknown as DocPageDto])
 		} else if (entity === 'initiative') {
@@ -1542,6 +1544,10 @@ export class HuriroSyncEngine {
 				this.collections.viewsManaged.deleteMany([entityId])
 			} else if (item.base) {
 				this.collections.viewsManaged.upsertMany([item.base as unknown as SavedViewDto])
+			}
+		} else if (entity === 'notification') {
+			if (item.base) {
+				this.collections.notificationsManaged.upsertMany([item.base as unknown as NotificationDto])
 			}
 		} else if (entity === 'doc_page') {
 			if (op === 'create') {

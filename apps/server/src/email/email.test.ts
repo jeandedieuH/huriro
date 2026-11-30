@@ -487,6 +487,26 @@ describe('React Email composition & EmailPipeline templates', () => {
 		}
 	})
 
+	test('mobile media query padding overrides reach the padded td elements', async () => {
+		const rendered = await renderEmail(
+			createElement(HuriroEmailLayout, {
+				previewText: 'preview',
+				heading: 'heading',
+				// biome-ignore lint/correctness/noChildrenProp: createElement in a .ts test has no JSX children alternative
+				children: 'body'
+			}),
+			'layout_mobile_padding'
+		)
+		// react-email splits padding onto the inner <td> of Container/Section, so the
+		// mobile media query can only work if those exact tds carry the targeted classes —
+		// a class on the outer <table> can never override the td's inline padding.
+		expect(rendered.html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0"')
+		expect(rendered.html).toMatch(/<td class="email-container-cell" style="padding:28px 12px 32px">/)
+		expect(rendered.html).toMatch(/<td class="email-card-cell" style="padding:32px 32px 28px">/)
+		expect(rendered.html).toMatch(/\.email-container-cell \{\s*padding: 16px 8px 24px !important;/)
+		expect(rendered.html).toMatch(/\.email-card-cell \{\s*padding: 24px 20px 20px !important;/)
+	})
+
 	test('renders and delivers all 14 transactional, notification, billing, and governance templates', async () => {
 		const { transport, messages } = createRecorderTransport()
 		const pipeline = createEmailPipeline(
