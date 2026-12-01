@@ -1,0 +1,14 @@
+---
+title: Configure environment and secrets
+description: Required configuration for a secure self-hosted Huriro instance.
+---
+
+## Configuration model
+
+Huriro validates environment variables at startup and fails closed when required configuration is missing or inconsistent. Secret values are mounted through `*_FILE` variables rather than committed to Compose files or printed in logs.
+
+## Core settings
+
+- `HURIRO_PUBLIC_URL` — canonical external HTTPS URL
+- `DATABASE_URL` / database secret files — PostgreSQL connection
+- `VALKEY_URL` / cache secret files — Val

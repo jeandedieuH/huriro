@@ -7,7 +7,16 @@
 		"useIgnoreFile": true
 	},
 	"files": {
-		"includes": ["**", "!**/node_modules", "!**/dist", "!**/.turbo", "!**/coverage"]
+		"includes": [
+			"**",
+			"!**/node_modules",
+			"!**/dist",
+			"!**/.turbo",
+			"!**/coverage",
+			"!apps/docs/src/generated",
+			"!apps/docs/content/api/reference",
+			"!apps/docs/content/errors", "!apps/docs/src/styles", "!apps/docs/src/routeTree.gen.ts"
+		]
 	},
 	"formatter": {
 		"enabled": true,

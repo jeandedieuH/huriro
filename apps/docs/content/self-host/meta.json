@@ -1,0 +1,6 @@
+{
+	"title": "Self-host",
+	"description": "Operator documentation",
+	"root": true,
+	"pages": ["index", "install", "configure", "backup-restore", "operate", "security"]
+}

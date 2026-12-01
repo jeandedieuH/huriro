@@ -1,0 +1,6 @@
+.output/
+.turbo/
+src/generated/
+content/api/reference/
+content/errors/
+content/cli/reference.mdx

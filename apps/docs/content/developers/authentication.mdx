@@ -1,0 +1,15 @@
+---
+title: Authentication
+description: Sessions, REST API keys, MCP credentials, scopes, and audience separation.
+---
+
+Interactive users authenticate with sessions. Machine integrations use purpose-specific bearer credentials: REST API keys for `/api/v1/*` and MCP credentials for `/mcp`. Audiences are intentionally separated; `token_audience_mismatch` means the credential belongs to the other surface.
+
+```bash
+curl https://huriro.example.com/api/v1/workspaces/current \
+  -H "Authorization: Bearer $HURIRO_API_KEY"
+```
+
+Store keys in a secret manager, use HTTPS, rotate them when ownership or risk changes, and log request IDs rather than bearer tokens.
+
+Agent and MCP credentials carry explicit scopes. Effective access is the intersection of credential scopes, principal permissions, workspace policy, and resource visibility. Handle `insufficient_scope` by requesting the minimum missing scope, not by minting unrestricted credentials.

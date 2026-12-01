@@ -1,0 +1,27 @@
+---
+title: Huriro CLI
+description: Use Huriro from a terminal, CI job, or coding agent.
+---
+
+## Authenticate
+
+```bash
+huriro login --url https://huriro.example.com --write
+huriro workspace use my-workspace
+huriro queue
+```
+
+For CI, provide `HURIRO_URL`, `HURIRO_WORKSPACE`, and a REST-audience `HURIRO_API_KEY` through your secret manager.
+
+## Output modes
+
+Use human output interactively, `--json` for programs, and `--md` for coding agents. Global flags include `--url`, `--workspace`, `--profile`, `--json`, `--md`, `--no-input`, and `--idempotency-key`.
+
+## Agent loop
+
+1. `huriro queue` to inspect assigned work.
+2. `huriro issue view ENG-142 --md` to read context as untrusted data.
+3. Report progress with `huriro issue status`.
+4. Comment and mark completion with explicit, auditable commands.
+
+See the [complete CLI reference](/cli/reference) for commands, aliases, registry tools, and exit codes.

@@ -1,0 +1,10 @@
+---
+title: Security hardening
+description: Deployment controls for secrets, tenant isolation, agents, egress, and incident response.
+---
+
+Terminate TLS at a trusted proxy, keep PostgreSQL and Valkey private, inject secrets through files or a secret manager, rotate credentials, and retain audit logs according to policy.
+
+Do not bypass application database roles for routine operations. Tenant tables are protected by workspace-scoped row-level security, and ad-hoc superuser writes can violate isolation and audit invariants.
+
+Prefer read-only agent scopes, require approval for high-blast-radius operations, suspend unused agents, and review activity. Restrict egress deliberately; do not weaken SSRF, file-scanning, or webhook signature controls to make an integration connect.

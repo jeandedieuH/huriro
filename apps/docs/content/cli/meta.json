@@ -1,0 +1,9 @@
+{
+  "title": "CLI",
+  "description": "Terminal and coding-agent interface",
+  "root": true,
+  "pages": [
+    "index",
+    "reference"
+  ]
+}

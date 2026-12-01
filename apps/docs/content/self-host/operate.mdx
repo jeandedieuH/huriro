@@ -1,0 +1,10 @@
+---
+title: Operate and upgrade
+description: Health checks, logs, upgrades, incident response, and routine operations.
+---
+
+Monitor `/ready`, `/metrics`, container health, PostgreSQL disk/connections/WAL archiving, backup completion, worker queue age, failed jobs, email delivery, and webhook egress.
+
+Upgrade deliberately: read release notes, verify a restorable backup, pull the target image, run `huriro migrate`, restart services, and watch readiness plus worker health. Do not roll back casually after migrations unless the release notes support it.
+
+During incidents, contain first: enable read-only mode for data-integrity risk, revoke compromised agent credentials, or disable a failing integration. Capture request IDs, timestamps, deployment version, affected workspaces, and audit context without copying secrets or tenant content into public channels.

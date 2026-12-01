@@ -1,0 +1,10 @@
+---
+title: Backup and restore
+description: Protect PostgreSQL, object storage, and encryption secrets; rehearse recovery.
+---
+
+Back up PostgreSQL (the system of record), file/object payloads, encryption-key inventory, and deployment configuration. A database backup without the required encryption keys can still be unrecoverable.
+
+Use pgBackRest or an equivalent PostgreSQL 18 backup system with WAL archiving, monitored completion, retention, and off-host copies. Object storage needs independent versioning or replication.
+
+Rehearse restore on isolated infrastructure before production launch and after major changes: restore, run migrations/checks, start a throwaway instance, verify sign-in, workspace isolation, documents, search, and files, then record timings. Never let a rehearsal send production email or mutate production object storage.

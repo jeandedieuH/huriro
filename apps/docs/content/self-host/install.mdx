@@ -1,0 +1,51 @@
+---
+title: Install with Compose
+description: Create a small production Huriro deployment with Docker Compose.
+---
+
+## Outcome
+
+A running Huriro instance with API, worker, realtime, PostgreSQL, and Valkey services behind HTTPS.
+
+## Prerequisites
+
+- Docker Engine and Docker Compose v2
+- A DNS name pointed at the host
+- At least 2 CPU cores, 4 GB RAM, and reliable disk for PostgreSQL
+- A secret manager or Docker secrets location
+
+## Install
+
+```bash
+curl -fsSL https://get.huriro.app/compose.yml -o compose.yml
+mkdir -p secrets
+# create postgres_password, valkey_password, session_secret, and encryption_key files
+docker compose run --rm huriro init
+docker compose up -d
+```
+
+The `init` command validates required secrets, applies database migrations, and prints first-run setup instructions. Do not paste secret values directly into shell commands; use files mounted through `*_FILE` variables.
+
+## First-run setup
+
+Open the instance URL and finish setup promptly. The setup token is single-purpose: after the first administrator exists, setup is closed. Create the first workspace only after confirming email delivery and backup configuration.
+
+## Verify
+
+```bash
+docker compose ps
+docker compose logs --tail=100 api worker realtime
+curl -fsS https://huriro.example.com/ready
+```
+
+The readiness endpoint must return success before exposing the instance broadly.
+
+## Upgrade
+
+```bash
+docker compose pull
+docker compose run --rm huriro migrate
+docker compose up -d
+```
+
+Read release notes before upgrading. Migrations are expand-migrate-contract; rollback is not always a reverse migration, so take a verified backup first.

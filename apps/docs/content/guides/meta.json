@@ -1,0 +1,5 @@
+{
+	"title": "Use Huriro",
+	"root": true,
+	"pages": ["index", "tasks", "docs-collaboration", "chat", "inbox", "agents", "search-mobile"]
+}

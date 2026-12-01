@@ -1,0 +1,26 @@
+---
+title: Self-host Huriro
+description: Install, configure, secure, back up, and operate a production Huriro instance.
+---
+
+## What you operate
+
+Huriro is packaged as one application image with three process roles:
+
+- **api** — REST API, authentication, background HTTP surface, and the `huriro` CLI
+- **worker** — asynchronous jobs, email, indexing, automations, imports, and AI work
+- **realtime** — collaboration and realtime subscriptions
+
+A production deployment also runs PostgreSQL 18 with pgvector, Valkey/Redis-compatible cache and pub/sub, object storage for files, and an outbound email provider.
+
+## Operator path
+
+1. [Install with Compose](/self-host/install) and complete first-run setup.
+2. [Configure environment and secrets](/self-host/configure) before inviting users.
+3. [Back up and rehearse restore](/self-host/backup-restore) before production data matters.
+4. [Operate upgrades and incidents](/self-host/operate) with health checks, logs, and runbooks.
+5. Review [security hardening](/self-host/security) for network, secrets, agents, and egress controls.
+
+## Production baseline
+
+Do not expose Postgres or Valkey publicly. Put the API behind TLS, use `*_FILE` secret injection, keep the setup token out of shell history, restrict agent egress deliberately, and test disaster recovery before launch.

@@ -1,0 +1,6 @@
+{
+	"title": "API",
+	"description": "Huriro REST API reference",
+	"root": true,
+	"pages": ["index", "reference"]
+}

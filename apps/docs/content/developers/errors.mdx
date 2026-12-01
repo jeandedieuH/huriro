@@ -1,0 +1,10 @@
+---
+title: Errors and problem details
+description: Handle RFC 9457 problem+json responses and stable machine error codes.
+---
+
+Errors use `application/problem+json` with `type`, `title`, `status`, `code`, optional `detail`/`instance`, and `requestId`. Branch on stable `code` values, never on human-readable titles or details. Endpoints may add machine-readable extension fields such as versions, retry hints, or missing scopes.
+
+Correct validation and authorization failures before retrying. For concurrency errors, re-read, merge, and retry. For rate limits, honor retry hints and use jittered backoff. For 5xx responses, retry only idempotent operations or first query whether the write landed.
+
+Capture `requestId` in integration logs and support output. See the complete [error reference](/errors).

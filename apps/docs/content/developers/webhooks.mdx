@@ -1,0 +1,10 @@
+---
+title: Webhooks
+description: Receive event notifications securely and reliably.
+---
+
+Webhook endpoints must be public HTTPS URLs reachable from the Huriro instance. Treat deliveries as asynchronous notifications: verify, durably accept, respond quickly, then process in your own queue.
+
+Verify the exact raw request body before JSON parsing, enforce timestamp tolerance, and only then parse the payload. Deduplicate by event or delivery id, expect retries and out-of-order delivery, and fetch current resource state when ordering matters.
+
+Never expose webhook secrets in client-side code or logs. For local development, use a deliberate tunnel or replay tool and confirm the instance egress policy can reach it.

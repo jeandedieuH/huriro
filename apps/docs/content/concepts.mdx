@@ -1,0 +1,12 @@
+---
+title: Concepts
+description: The workspace model behind tasks, docs, chat, inbox, files, and agents.
+---
+
+A workspace is the tenant boundary. Membership, roles, visibility, audit data, sync cursors, and row-level security resolve within it.
+
+Tasks, documents, chat channels, mail threads, files, comments, and agent activity form one work graph. Search and realtime sync use the same identity and permission model across those surfaces.
+
+People act through sessions. Agents act through explicit scoped principals with auditable tool activity; they never become user-impersonation layers.
+
+Clients synchronize through cursor-based rep
