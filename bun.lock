@@ -16,6 +16,7 @@
       "name": "@huriro/docs",
       "version": "0.0.0",
       "dependencies": {
+        "@huriro/agent-tools": "workspace:*",
         "@huriro/contracts": "workspace:*",
         "@huriro/design-tokens": "workspace:*",
         "@huriro/env": "workspace:*",

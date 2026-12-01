@@ -13,6 +13,70 @@ const schemaPath = path.resolve(root, '../../docs/api/openapi.json')
 const schemaOutDir = path.resolve(root, 'src/generated/api-schemas')
 const contentOutDir = path.resolve(root, 'content/api/reference')
 
+interface SurfaceSpec {
+	readonly title: string
+	readonly description: string
+	readonly segments: readonly string[]
+}
+
+// Intentional information architecture: REST resources are grouped by reader
+// task, not by whichever path segment happened to come first in the schema.
+const SURFACES = {
+	work: {
+		title: 'Work management',
+		description: 'Issues, projects, cycles, initiatives, labels, statuses, views, and mutation workflows.',
+		segments: ['issues', 'projects', 'cycles', 'initiatives', 'labels', 'statuses', 'views', 'mutations']
+	},
+	workspace: {
+		title: 'Workspace and people',
+		description: 'Workspaces, membership, invitations, teamspaces, settings, and the current user.',
+		segments: ['workspaces', 'members', 'invitations', 'teamspaces', 'settings', 'me', 'auth']
+	},
+	content: {
+		title: 'Content and knowledge',
+		description: 'Docs, files, imports, graph traversal, and search across workspace knowledge.',
+		segments: ['docs', 'files', 'imports', 'graph', 'search']
+	},
+	communication: {
+		title: 'Communication',
+		description: 'Chat, shared-inbox mail, and notification operations.',
+		segments: ['chat', 'mail', 'notifications']
+	},
+	agents: {
+		title: 'Agents and automation',
+		description: 'AI agents, approvals, automations, and AI-provider operations.',
+		segments: ['agents', 'agent', 'ai', 'approvals', 'automations']
+	},
+	integrations: {
+		title: 'Integrations and sync',
+		description: 'External integrations, webhooks, realtime delivery, and offline sync.',
+		segments: ['integrations', 'webhooks', 'realtime', 'sync']
+	},
+	administration: {
+		title: 'Administration',
+		description:
+			'Access control, billing, availability, feature flags, governance, setup, and system operations.',
+		segments: [
+			'acl',
+			'availability',
+			'billing',
+			'flags',
+			'governance',
+			'public',
+			'setup',
+			'system',
+			'metrics',
+			'ready'
+		]
+	}
+} as const satisfies Record<string, SurfaceSpec>
+
+type SurfaceKey = keyof typeof SURFACES
+const SURFACE_ORDER = Object.keys(SURFACES) as SurfaceKey[]
+const SEGMENT_TO_SURFACE = new Map<string, SurfaceKey>(
+	SURFACE_ORDER.flatMap((surface) => SURFACES[surface].segments.map((segment) => [segment, surface] as const))
+)
+
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'])
 
 function humanizeSegment(segment: string) {
@@ -91,22 +155,19 @@ function operationSummary(method: string, apiPath: string) {
 	return `${method.toUpperCase()} ${leaf}`
 }
 
-function groupForPath(apiPath: string) {
+function groupForPath(apiPath: string): SurfaceKey {
 	const parts = apiPath.split('/').filter(Boolean)
-	if (parts[0] === 'api' && parts[1] === 'v1') return parts[2] ?? 'core'
-	return 'system'
-}
-
-function titleForGroup(group: string) {
-	return group
-		.split('-')
-		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-		.join(' ')
+	const segment = parts[0] === 'api' && parts[1] === 'v1' ? parts[2] : parts[0]
+	const surface = segment ? SEGMENT_TO_SURFACE.get(segment) : undefined
+	if (!surface) {
+		throw new Error(`OpenAPI path ${apiPath} has no curated documentation surface; update SURFACES`)
+	}
+	return surface
 }
 
 async function main() {
 	const document = JSON.parse(await readFile(schemaPath, 'utf8')) as OpenApiDocument
-	const groupedPaths = new Map<string, Record<string, unknown>>()
+	const groupedPaths = new Map<SurfaceKey, Record<string, unknown>>()
 
 	for (const [apiPath, pathItem] of Object.entries(document.paths ?? {})) {
 		const group = groupForPath(apiPath)
@@ -129,7 +190,9 @@ async function main() {
 	await mkdir(contentOutDir, { recursive: true })
 
 	const input: Record<string, OpenApiDocument> = {}
-	for (const [group, paths] of [...groupedPaths.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+	for (const [group, paths] of [...groupedPaths.entries()].sort(
+		([a], [b]) => SURFACE_ORDER.indexOf(a) - SURFACE_ORDER.indexOf(b)
+	)) {
 		const operations = Object.values(paths).reduce<number>(
 			(count, pathItem) =>
 				count +
@@ -140,8 +203,8 @@ async function main() {
 			...document,
 			info: {
 				...(document['info'] as Record<string, unknown>),
-				title: `Huriro API — ${titleForGroup(group)}`,
-				description: `${operations} operations in the ${titleForGroup(group)} API surface.`
+				title: `Huriro API — ${SURFACES[group].title}`,
+				description: `${SURFACES[group].description} ${operations} operations.`
 			},
 			paths
 		}
@@ -161,7 +224,7 @@ async function main() {
 
 	// `generateFiles({ meta: true })` writes once per input schema rather than
 	// merging inputs, so the docs app owns the folder ordering metadata itself.
-	const pages = Object.keys(input).sort((a, b) => a.localeCompare(b))
+	const pages = SURFACE_ORDER.filter((surface) => surface in input)
 	await writeFile(
 		path.join(contentOutDir, 'meta.json'),
 		`${JSON.stringify({ title: 'Reference', description: 'Operations grouped by API surface', pages }, null, 2)}

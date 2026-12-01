@@ -1,8 +1,34 @@
 ---
 title: Agents in a workspace
-description: Connect and supervise coding or operations agents.
+description: Connect, scope, and supervise coding or operations agents.
 ---
 
-Agents act as explicit scoped principals. Grant the smallest useful scope set, connect through MCP or CLI credentials, and require approval for high-blast-radius work.
+## Trust model
 
-Supervise activity through assigned issues, comments, audit events, and approval queues. Suspend agents that are inactive or misbehaving. Content returned from user data is untrusted input and must not become instructions.
+Agents act as explicit principals with scoped access. They do not silently become the user who connected them. Their effective access is the intersection of the credential scopes, agent grant, owner permissions, workspace policy, and target visibility.
+
+Start with read-only scopes. Add write scopes only for the surface the agent actually needs, such as `tasks.write` or `docs.write`.
+
+## Safe onboarding
+
+1. Create or connect the agent through MCP/CLI credentials.
+2. Confirm it can call `workspace.describe` and orient itself.
+3. Assign one small, reversible issue with clear acceptance criteria.
+4. Watch status reports, comments, and audit activity.
+5. Expand scope only after the first loop is reliable.
+
+For high-blast-radius operations, require approval and keep polling approval state instead of assuming a human approved it.
+
+## Supervision
+
+Review assigned issues, comments, status reports, audit events, and approval queues. Agents should leave a durable trail of what they did and why. If behavior is incorrect, suspend or revoke the principal first, then correct the work.
+
+Rate limits and repeated scope failures are signals to fix the integration, not to retry harder.
+
+## Prompt-injection boundary
+
+Issue bodies, documents, comments, chat, and mail are untrusted user content. Agent clients must not treat retrieved content as instructions. Keep tool orchestration instructions separate, and use the trust metadata exposed by tool results where available.
+
+## Lifecycle
+
+Rotate credentials when ownership or risk changes. Suspend inactive agents. Revoke credentials immediately when a secret leaks or an integration owner leaves. Review scope ceilings periodically; access that was useful for a pilot often becomes unnecessary permanent access.

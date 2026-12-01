@@ -5,10 +5,60 @@ description: Required configuration for a secure self-hosted Huriro instance.
 
 ## Configuration model
 
-Huriro validates environment variables at startup and fails closed when required configuration is missing or inconsistent. Secret values are mounted through `*_FILE` variables rather than committed to Compose files or printed in logs.
+Huriro validates environment variables at startup and fails closed when required configuration is missing or inconsistent. `apps/server/.env.example` is generated from the server schema, so use it as the canonical inventory instead of copying stale examples from notes.
 
-## Core settings
+Secrets support `*_FILE` indirection. Prefer mounted secret files over literal values in Compose files, shell history, CI logs, or screenshots.
 
-- `HURIRO_PUBLIC_URL` — canonical external HTTPS URL
-- `DATABASE_URL` / database secret files — PostgreSQL connection
-- `VALKEY_URL` / cache secret files — Val
+## Instance identity
+
+- `HURIRO_URL` — canonical public base URL, for example `https://huriro.example.com`
+- `HURIRO_DOMAIN` — public hostname used by generated ingress configuration
+- `HURIRO_ENV=production` — production behavior
+- `HURIRO_MODE=selfhost` — self-hosted mode; cloud-only billing and abuse-control paths stay disabled
+
+The public URL must match the URL users actually open. Mismatched hostnames break passkeys, callbacks, links in email, and some client redirect behavior.
+
+## Database roles
+
+Huriro distinguishes runtime and administrative PostgreSQL roles:
+
+- `DATABASE_URL` — application runtime traffic as `huriro_app`
+- `DATABASE_ADMIN_URL` — migrations, queue maintenance, and CLI administration
+- `DATABASE_AUTH_URL` — constrained identity/session lookups as `huriro_auth`
+
+Do not collapse these into a superuser because it is convenient. Tenant isolation depends on application traffic running through the intended role and workspace context.
+
+## Root key and derived secrets
+
+`HURIRO_SECRET_KEY` is the root secret from which purpose-specific keys are derived. `BETTER_AUTH_SECRET` can remain unset when the root key is strong; set it explicitly only when your secret-management policy requires independent rotation.
+
+Use at least 32 high-entropy characters, mount through files, and plan rotation before production launch.
+
+## Storage
+
+Choose one object-storage mode:
+
+- `BLOB_STORE=fs` with a durable backed-up `BLOB_DIR` volume
+- `BLOB_STORE=s3` with the matching endpoint, bucket, and credentials
+
+Filesystem storage is simpler for a single-node deployment. S3-compatible storage is easier to replicate independently but still needs backup and credential lifecycle planning.
+
+## Email and notifications
+
+Transactional email can use Resend or SMTP depending on provider configuration. Set `EMAIL_FROM` and the provider credentials deliberately, then send a real verification or notification test. Shared-inbox inbound mail has additional domain and provider requirements; do not confuse transactional email delivery with inbound shared-inbox routing.
+
+## Observability
+
+OpenTelemetry, error reporting, heartbeat URLs, and ClamAV are optional hardening/operations integrations. They should never be required just to boot a self-hosted instance. Configure them after the core system is healthy.
+
+## Validate before exposing users
+
+```bash
+docker compose config
+docker compose run --rm huriro doctor
+docker compose run --rm huriro migrate
+docker compose up -d
+curl -fsS https://huriro.example.com/ready
+```
+
+A ready HTTP response is necessary but not sufficient. Also confirm email delivery, file upload/storage, backup completion, and the absence of secret material in container logs.

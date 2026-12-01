@@ -24,6 +24,10 @@
 		"./marketing": {
 			"types": "./marketing/index.ts",
 			"default": "./marketing/index.ts"
+		},
+		"./docs": {
+			"types": "./docs/index.ts",
+			"default": "./docs/index.ts"
 		}
 	},
 	"dependencies": {

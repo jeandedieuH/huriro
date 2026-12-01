@@ -17,7 +17,8 @@
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"shiki": "4.6.0",
-		"@huriro/contracts": "workspace:*"
+		"@huriro/contracts": "workspace:*",
+		"@huriro/agent-tools": "workspace:*"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",
@@ -39,12 +40,14 @@
 		"vitest-axe": "0.1.0"
 	},
 	"scripts": {
-		"dev": "bun scripts/prepare-openapi.ts && bun scripts/prepare-errors.ts && bun scripts/prepare-cli.ts && vp dev",
-		"build": "bun scripts/prepare-openapi.ts && bun scripts/prepare-errors.ts && bun scripts/prepare-cli.ts && vp build",
+		"dev": "bun scripts/prepare-openapi.ts && bun scripts/prepare-errors.ts && bun scripts/prepare-cli.ts && bun scripts/prepare-mcp.ts && vp dev",
+		"build": "bun scripts/prepare-openapi.ts && bun scripts/prepare-errors.ts && bun scripts/prepare-cli.ts && bun scripts/prepare-mcp.ts && vp build",
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
 		"test": "vp test",
 		"test:e2e": "playwright test",
-		"postbuild": "bun scripts/postbuild-static.ts"
+		"postbuild": "bun scripts/postbuild-static.ts && bun scripts/verify-static.ts",
+		"gen": "bun scripts/genenv.ts",
+		"gen:check": "bun scripts/genenv.ts --check"
 	}
 }

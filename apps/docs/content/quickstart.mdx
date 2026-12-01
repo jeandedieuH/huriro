@@ -3,21 +3,44 @@ title: Quickstart
 description: Create a workspace and complete a first useful workflow in Huriro.
 ---
 
-## Choose your path
+## Choose a deployment
 
-Use Huriro Cloud for the fastest start, or self-host when you need infrastructure control.
+Use Huriro Cloud when you want the fastest start. Use a self-hosted instance when your organization needs infrastructure control, network isolation, or direct ownership of backups and data residency.
+
+For a small self-hosted evaluation deployment:
 
 ```bash
-curl -fsSL https://get.huriro.app/compose.yml -o compose.yml && docker compose run --rm huriro init && docker compose up -d
+curl -fsSL https://get.huriro.app/compose.yml -o compose.yml
+docker compose run --rm huriro init
+docker compose up -d
 ```
 
-## Create your first workspace
+The installer validates required configuration, applies database migrations, and prints the first-run instructions. Production operators should continue with [installation](/self-host/install) and [configuration](/self-host/configure) before inviting a team.
 
-1. Sign in or create an account.
-2. Create a workspace.
-3. Invite the people who should collaborate with you.
-4. Create one task, one document, and one channel.
+## Create the workspace
+
+1. Open the instance and create the first account.
+2. Complete first-run setup and create a workspace.
+3. Invite one teammate, or keep the workspace private while evaluating.
+4. Create a project for a real area of work rather than a disposable test project.
+5. Create one issue with a specific outcome, an accountable assignee, and enough context for someone else to act.
+
+## Connect the surrounding work
+
+Create one document for the decision or brief behind the issue. Link the issue and document instead of duplicating content. If your team uses chat, create or select the channel where progress updates should happen.
+
+This small loop is the core Huriro workflow: executable work in issues, durable context in docs, coordination in chat, and one permission-aware work graph across all three.
 
 ## Verify the setup
 
-Open the workspace switcher, search for the task you created, and confirm it appears in unified search.
+- Open the workspace switcher and confirm the correct workspace is active.
+- Search for the issue title and confirm unified search finds it.
+- Open the document and confirm the issue link resolves.
+- Invite a second user or sign in on another device to confirm membership and sync.
+
+## Next steps
+
+- Learn the [workspace concepts](/concepts).
+- Set up daily workflows in [tasks and projects](/guides/tasks).
+- Operators should finish [security hardening](/self-host/security) and [backup rehearsal](/self-host/backup-restore).
+- Developers can continue to [authentication](/developers/authentication) and the [API reference](/api).

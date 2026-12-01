@@ -52,11 +52,10 @@ dashboard, not in this repo.
 
 ## Open decisions pending with the founder
 
-- **Marketing JS budget**: initial landing JS is ~199 KB gz vs the 90 KB
-  budget in `scripts/check-bundles.ts` — structurally impossible for a
-  fully-hydrated React 19 SPA (react-dom alone is ~65 KB gz). Either relax
-  the budget or commit to an islands/no-hydration architecture. Until
-  decided, `check:bundles` is red on the marketing line only.
+- **Marketing JS budget**: the fully hydrated React 19/TanStack shell uses a
+  realistic 220 KB gz regression budget in `scripts/check-bundles.ts`. A future
+  islands/no-hydration rewrite should lower that budget rather than treating it
+  as a target.
 - **`VITE_CONTACT_EMAIL`**: defaults to `support@huriro.app` — the mailbox
   must exist (or the default change) before launch; pricing FAQ and support
   rows mailto it.

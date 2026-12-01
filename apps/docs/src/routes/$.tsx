@@ -5,6 +5,7 @@ import { Suspense, use } from 'react'
 import { useMDXComponents } from '@/components/mdx'
 import { docs } from '@/lib/collections'
 import { baseOptions } from '@/lib/layout.shared'
+import { buildHead } from '@/lib/seo'
 import { source } from '@/lib/source'
 
 export const Route = createFileRoute('/$')({
@@ -17,11 +18,23 @@ export const Route = createFileRoute('/$')({
 		// Keep the loader fully isomorphic: the content manifest and plain page
 		// tree are already client-serializable, so static navigation never needs a
 		// server function endpoint after deployment.
-		await docs.getPage(page.path)?.preload()
+		const entry = docs.getPage(page.path)
+		await entry?.preload()
 		return {
 			path: page.path,
+			url: page.url,
+			title: entry?.title ?? 'Documentation',
+			description: entry?.description,
 			pageTree: source.getPageTree()
 		}
+	},
+	head: ({ loaderData }) => {
+		const title = loaderData ? `${loaderData.title} | Huriro Docs` : 'Huriro Docs'
+		return buildHead({
+			title,
+			description: loaderData?.description || 'Huriro documentation and reference material.',
+			path: loaderData?.url || '/'
+		})
 	}
 })
 

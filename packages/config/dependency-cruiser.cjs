@@ -1,18 +1,18 @@
 /**
- * Module-boundary rules (§5.4, §7.2).
+ * Module-boundary rules (Â§5.4, Â§7.2).
  *
  * Enforced invariants:
  *  - no app imports another app
  *  - packages/domain stays pure (no I/O-capable imports, no other workspace packages)
- *  - a server module may not import another module's repo/service/policy internals —
+ *  - a server module may not import another module's repo/service/policy internals â€”
  *    cross-module access goes through the other module's exported service seam
  *  - no circular dependencies anywhere in our code
  *  - server-only packages (@huriro/db) may not be imported by client bundles (apps/web,
- *    apps/mobile) when those exist — rule lives here already so it can't be forgotten
+ *    apps/mobile) when those exist â€” rule lives here already so it can't be forgotten
  */
 
 // Server modules and the schema file each one owns in packages/db.
-// New module? Add it here AND give it a schema file — one place per kind of code.
+// New module? Add it here AND give it a schema file â€” one place per kind of code.
 const MODULE_SCHEMA_OWNERSHIP = {
 	identity: ['identity'],
 	tenancy: ['tenancy'],
@@ -40,7 +40,7 @@ const MODULE_SCHEMA_OWNERSHIP = {
 const modules = Object.keys(MODULE_SCHEMA_OWNERSHIP)
 
 // Backreference rules (apps/(?!\1)...) proved unreliable across cruiser
-// versions — enumerate the apps/ directory and emit one rule per app pair so
+// versions â€” enumerate the apps/ directory and emit one rule per app pair so
 // "no app imports another app" stays exact and readable in the report.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -57,7 +57,7 @@ const appPairRules = appNames.flatMap((a) =>
 		.map((b) => ({
 			name: `no-app-to-app-${a}-to-${b}`,
 			severity: 'error',
-			comment: `apps/${a} must not import apps/${b}; shared code lives in packages/* (§7.2)`,
+			comment: `apps/${a} must not import apps/${b}; shared code lives in packages/* (Â§7.2)`,
 			from: { path: `apps/${a}/` },
 			to: { path: `apps/${b}/` }
 		}))
@@ -81,7 +81,7 @@ const moduleInternalRules = modules.map((mod) => {
 	return {
 		name: `module-${mod}-no-foreign-internals`,
 		severity: 'error',
-		comment: `modules/${mod} must not import another module's internals; use its exported service (§7.3)`,
+		comment: `modules/${mod} must not import another module's internals; use its exported service (Â§7.3)`,
 		from: { path: `apps/server/src/modules/${mod}/` },
 		to: { path: `apps/server/src/modules/(${others})/(repo|policy|service|schema|events)\\.ts` }
 	}
@@ -93,17 +93,17 @@ module.exports = {
 		{
 			name: 'no-circular',
 			severity: 'error',
-			comment: 'No circular dependencies (§7.2 — they break tree-shaking and reasoning)',
+			comment: 'No circular dependencies (Â§7.2 â€” they break tree-shaking and reasoning)',
 			from: {},
 			to: { circular: true }
 		},
 		{
 			name: 'domain-is-pure',
 			severity: 'error',
-			comment: 'packages/domain is pure: no I/O, no workspace packages, no node builtins (§7.2)',
+			comment: 'packages/domain is pure: no I/O, no workspace packages, no node builtins (Â§7.2)',
 			from: {
 				path: 'packages/domain/src/',
-				// Test files may pull in bun:test — dev-only, never shipped.
+				// Test files may pull in bun:test â€” dev-only, never shipped.
 				pathNot: '\\.test\\.ts$'
 			},
 			to: {
@@ -114,7 +114,7 @@ module.exports = {
 		{
 			name: 'no-server-only-in-clients',
 			severity: 'error',
-			comment: 'Server-only code must never reach a client bundle (§7.4)',
+			comment: 'Server-only code must never reach a client bundle (Â§7.4)',
 			from: { path: '(apps/(platform|mobile|marketing|docs)|packages/(sync-client|editor))/' },
 			to: { path: '(packages/(db|test-utils)|apps/server)/' }
 		},
@@ -122,15 +122,15 @@ module.exports = {
 			name: 'docs-allowed-deps',
 			severity: 'error',
 			comment:
-				'apps/docs is the static public documentation tier: design-tokens/env/ui/contracts generation inputs only � never server internals or product runtime code (ADR-0038)',
+				'apps/docs is the static public documentation tier: design-tokens/env/ui/contracts/agent-tools generation inputs only — never server internals or product runtime code (ADR-0038)',
 			from: { path: 'apps/docs/' },
-			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|agent-tools|cli)|apps/server)/' }
+			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|cli)|apps/server)/' }
 		},
 		{
 			name: 'marketing-allowed-deps',
 			severity: 'error',
 			comment:
-				'apps/marketing is the static public tier (§22): only design-tokens/env/i18n/ui — never server-side or product-runtime code (ADR-0036)',
+				'apps/marketing is the static public tier (Â§22): only design-tokens/env/i18n/ui â€” never server-side or product-runtime code (ADR-0036)',
 			from: { path: 'apps/marketing/' },
 			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|contracts|agent-tools|cli)|apps/server)/' }
 		},

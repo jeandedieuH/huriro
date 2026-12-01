@@ -110,7 +110,8 @@ function words(code: string) {
 }
 
 function explain(code: ErrorCode) {
-	const group = groups.find(([match]) => match.test(code)) ?? groups[0]!
+	const group = groups.find(([match]) => match.test(code)) ?? groups[0]
+	if (!group) throw new Error(`No error explanation group matched ${code}`)
 	return {
 		label: group[1],
 		summary:

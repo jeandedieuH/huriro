@@ -32,6 +32,20 @@
 	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+
+:root {
+	--color-fd-primary: oklch(0.495 0.19 12.21);
+	--color-fd-primary-foreground: oklch(0.99 0 0);
+}
+
+/* Fumadocs uses the primary token for both accents and active text. The
+   shared brand-600 does not meet 4.5:1 on dark documentation surfaces, so the
+   docs shell uses the lighter brand step in dark mode with a dark foreground. */
+.dark {
+	--color-fd-primary: oklch(0.8 0.115 12.21);
+	--color-fd-primary-foreground: oklch(0.18 0.03 12.21);
+}
+
 @layer base {
 	html {
 		scroll-behavior: smooth;

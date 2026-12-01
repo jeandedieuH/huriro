@@ -15,7 +15,10 @@
 			"!**/coverage",
 			"!apps/docs/src/generated",
 			"!apps/docs/content/api/reference",
-			"!apps/docs/content/errors", "!apps/docs/src/styles", "!apps/docs/src/routeTree.gen.ts"
+			"!apps/docs/content/errors",
+			"!apps/docs/content/mcp/tools",
+			"!apps/docs/src/styles",
+			"!apps/docs/src/routeTree.gen.ts"
 		]
 	},
 	"formatter": {

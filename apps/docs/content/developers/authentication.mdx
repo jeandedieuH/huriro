@@ -3,13 +3,44 @@ title: Authentication
 description: Sessions, REST API keys, MCP credentials, scopes, and audience separation.
 ---
 
-Interactive users authenticate with sessions. Machine integrations use purpose-specific bearer credentials: REST API keys for `/api/v1/*` and MCP credentials for `/mcp`. Audiences are intentionally separated; `token_audience_mismatch` means the credential belongs to the other surface.
+## Credential surfaces
+
+Interactive users authenticate with sessions. Machine integrations use bearer credentials. Huriro intentionally separates REST and MCP audiences:
+
+- REST credentials call `/api/v1/*`.
+- MCP credentials call `/mcp`.
+
+`token_audience_mismatch` means a valid credential is being used on the wrong surface. Mint or authorize the correct credential rather than widening one credential to everything.
+
+## REST requests
+
+Send the bearer token on every API request:
 
 ```bash
 curl https://huriro.example.com/api/v1/workspaces/current \
   -H "Authorization: Bearer $HURIRO_API_KEY"
 ```
 
-Store keys in a secret manager, use HTTPS, rotate them when ownership or risk changes, and log request IDs rather than bearer tokens.
+Never expose a server-side integration token in browser JavaScript, mobile app binaries, source control, logs, analytics events, or support screenshots.
 
-Agent and MCP credentials carry explicit scopes. Effective access is the intersection of credential scopes, principal permissions, workspace policy, and resource visibility. Handle `insufficient_scope` by requesting the minimum missing scope, not by minting unrestricted credentials.
+## Workspace context
+
+Most resources are workspace-scoped. A token may have access to more than one workspace through its owner or principals. Follow the API operation's workspace resolution rules and make workspace selection explicit in your integration configuration. Do not infer tenancy from object IDs alone.
+
+## Scopes and effective permission
+
+Agent and MCP credentials carry explicit scopes. Effective access is the intersection of:
+
+- credential scopes;
+- the agent principal's grant or ceiling;
+- owner/user permissions;
+- workspace policy;
+- resource visibility.
+
+Handle `insufficient_scope` by requesting the smallest missing scope. Do not respond by minting broad credentials.
+
+## Secret lifecycle
+
+Store keys in a secret manager. Rotate them when ownership changes, when a deployment boundary changes, or after any suspected leak. Prefer several purpose-specific credentials over one shared key used by many systems.
+
+Log request IDs, status codes, and stable error codes. Never log bearer tokens, webhook secrets, cookies, or session identifiers.
