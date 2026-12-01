@@ -36,12 +36,13 @@ import { agentAudienceUris, HURIRO_CLI_CLIENT_ID, type VerifiedAgentCredential }
 import { argsHashOf, type InvokeResult, invokeTool } from './dispatch'
 import { getPrincipalByClient, insertToolCall } from './repo'
 import { type ConfirmationState, mintRequestState, verifyRequestState } from './request-state'
-import type { ToolDeps } from './tool-handlers'
+import type { AutomationToolBridge, ToolDeps } from './tool-handlers'
 
 export interface McpDeps {
 	readonly baseUrl: string
 	readonly requestStateSecret: string
 	readonly hasCollabBridge: boolean
+	readonly automations?: AutomationToolBridge | undefined
 }
 
 /** TypeBox 1.4 → the SDK's Standard-Schema + JSON-Schema converter shape. */
@@ -345,7 +346,10 @@ async function invoke(
 }
 
 function toolDepsOf(deps: McpDeps): ToolDeps {
-	return { hasCollabBridge: deps.hasCollabBridge }
+	return {
+		hasCollabBridge: deps.hasCollabBridge,
+		...(deps.automations ? { automations: deps.automations } : {})
+	}
 }
 
 function shapeInvoke(result: InvokeResult): CallToolResult {

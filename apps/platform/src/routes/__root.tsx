@@ -84,6 +84,11 @@ const ShortcutsDialog = lazy(() =>
 const ImportDialog = lazy(() =>
 	import('@/features/imports/components/import-dialog').then((m) => ({ default: m.ImportDialog }))
 )
+const AiAssistantDrawer = lazy(() =>
+	import('@/features/ai-assistant/components/ai-assistant-drawer').then((m) => ({
+		default: m.AiAssistantDrawer
+	}))
+)
 
 activateI18n('en')
 
@@ -553,6 +558,7 @@ function WorkspaceFrame() {
 	const theme = useUiStore((s) => s.theme)
 	const toggleTheme = useUiStore((s) => s.toggleTheme)
 	const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen)
+	const aiAssistantOpen = useUiStore((s) => s.aiAssistantOpen)
 	const conflictDialogOpen = useUiStore((s) => s.conflictDialogOpen)
 	const shortcutsDialogOpen = useUiStore((s) => s.shortcutsDialogOpen)
 	const importDialogOpen = useUiStore((s) => s.importDialogOpen)
@@ -678,6 +684,7 @@ function WorkspaceFrame() {
 
 			<Suspense fallback={null}>
 				{commandPaletteOpen ? <CommandPalette api={api} /> : null}
+				{aiAssistantOpen ? <AiAssistantDrawer api={api} /> : null}
 				{conflictDialogOpen ? <ConflictResolverDialog /> : null}
 				{shortcutsDialogOpen ? <ShortcutsDialog /> : null}
 				{importDialogOpen ? <ImportDialog api={api} /> : null}

@@ -23,5 +23,5 @@ ${body}`
 )
 await writeFile(
 	path.join(outDir, 'meta.json'),
-	`${JSON.stringify({ title: 'CLI', description: 'Terminal and coding-agent interface', root: true, pages: ['index', 'reference'] }, null, 2)}\n`
+	`{\n\t"title": "CLI",\n\t"description": "Terminal and coding-agent interface",\n\t"root": true,\n\t"pages": ["index", "reference"]\n}\n`
 )

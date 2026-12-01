@@ -139,7 +139,7 @@ export async function deleteAiProvider(sql: Sql, actor: ActorContext, id: string
 
 // ---------- enabled gate ----------
 
-async function requireAiReady(
+export async function requireAiReady(
 	sql: Sql,
 	actor: ActorContext
 ): Promise<{ provider: AiProviderRow; tracePrompts: boolean }> {

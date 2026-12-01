@@ -7,22 +7,40 @@ import type { ToolSpec } from '@huriro/agent-tools'
 import { TOOLS } from '@huriro/agent-tools'
 import type {
 	ApprovalsStatusInput,
+	AutomationsListToolInput,
+	AutomationsSimulateToolInput,
 	AvailabilityGetToolInput,
 	AvailabilityListToolInput,
 	AvailabilitySetMyStatusToolInput,
+	ChatListChannelsToolInput,
+	ChatPostMessageToolInput,
 	ChatReadThreadInput,
+	ChatSearchToolInput,
 	DocsAppendInput,
+	DocsCreateDbRowToolInput,
 	DocsCreateInput,
 	DocsGetInput,
+	DocsProposeSuggestionToolInput,
+	DocsQueryDatabaseToolInput,
 	DocsSearchInput,
+	DocsUpdateDbRowToolInput,
+	GraphGetLinksToolInput,
+	MailAddNoteToolInput,
+	MailDraftReplyToolInput,
+	MailGetThreadToolInput,
+	MailSearchToolInput,
+	MailTagToolInput,
 	SearchUnifiedInput,
 	TasksBulkUpdateInput,
 	TasksCommentInput,
 	TasksCreateInput,
 	TasksGetInput,
+	TasksListCyclesToolInput,
+	TasksManageMilestonesToolInput,
 	TasksMyQueueInput,
 	TasksReportStatusInput,
 	TasksSearchInput,
+	TasksTriageToolInput,
 	TasksUpdateInput
 } from '@huriro/contracts'
 import { decodeCursor, encodeCursor } from '@huriro/contracts'
@@ -34,24 +52,40 @@ import {
 	listWorkspaceAvailability,
 	updateMyAvailability
 } from '../availability'
-import { listThread } from '../chat'
+import { listChannels, listThread, sendMessage } from '../chat'
+import { createDocDatabaseRow, queryDocDatabaseRows, updateDocDatabaseRow } from '../doc-databases'
 import {
 	appendToDocPage,
 	createDocPage,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
-	getDocPageDetail
+	getDocPageDetail,
+	proposeDocSuggestionInTx
 } from '../docs'
+import { listEntityLinksFor } from '../graph'
+import {
+	createAgentDraftReply,
+	createAgentNote,
+	getConversationTimeline,
+	listConversations,
+	setConversationTagsForAgent
+} from '../mail'
 import { searchWorkspace } from '../search'
 import {
 	createIssue,
 	createIssueComment,
+	createProjectMilestone,
 	getIssueByIdentifier,
 	getIssueDetail,
 	listAccessibleProjects,
+	listCycleSnapshots,
+	listCycles,
 	listIssues,
+	listProjectMilestones,
 	listProjectStatuses,
-	updateIssue
+	triageIssue,
+	updateIssue,
+	updateProjectMilestone
 } from '../tasks'
 import { listWorkspaceMembers } from '../tenancy'
 import {
@@ -84,8 +118,36 @@ export type ToolHandler = (
 	deps: ToolDeps
 ) => Promise<ToolCallResult>
 
+export interface AutomationToolBridge {
+	listRules(
+		tx: Queryable,
+		actor: import('@huriro/domain').ActorContext,
+		enabled?: boolean
+	): Promise<
+		readonly {
+			readonly id: string
+			readonly name: string
+			readonly enabled: boolean
+			readonly triggerKind: string
+		}[]
+	>
+	requirePermission(actor: import('@huriro/domain').ActorContext, perm: 'automation.read'): void
+	dryRunRuleInTx(
+		tx: Queryable,
+		workspaceId: string,
+		ruleId: string,
+		input: { readonly eventType: string; readonly payload?: Record<string, unknown> }
+	): Promise<{
+		readonly ruleName: string
+		readonly matchedTrigger: boolean
+		readonly depthOk: boolean
+		readonly simulatedSteps: readonly unknown[]
+	}>
+}
+
 export interface ToolDeps {
 	readonly hasCollabBridge: boolean
+	readonly automations?: AutomationToolBridge | undefined
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -545,6 +607,382 @@ const HANDLERS: Record<string, ToolHandler> = {
 					dndUntil: before.dndUntil
 				}
 			}
+		}
+	},
+
+	'tasks.triage': async (tx, resolved, raw) => {
+		const input = raw as TasksTriageToolInput
+		const target = await resolveIssue(tx, resolved, input.issue)
+		const version = input.version ?? target.version
+		const body =
+			input.action === 'accept'
+				? {
+						action: 'accept' as const,
+						...(input.statusId !== undefined ? { statusId: input.statusId } : {}),
+						...(input.assigneeId !== undefined ? { assigneeId: input.assigneeId } : {}),
+						...(input.priority !== undefined ? { priority: input.priority } : {}),
+						version
+					}
+				: input.action === 'snooze'
+					? {
+							action: 'snooze' as const,
+							until: input.until ?? new Date(Date.now() + 24 * 3600_000).toISOString(),
+							version
+						}
+					: input.action === 'decline'
+						? {
+								action: 'decline' as const,
+								reason: input.reason ?? 'Declined via agent triage',
+								version
+							}
+						: {
+								action: 'merge' as const,
+								duplicateOfIssueId: input.duplicateOfIssueId ?? '',
+								version
+							}
+		if (body.action === 'merge' && !body.duplicateOfIssueId) {
+			throw new HttpError(422, 'validation_failed', 'duplicateOfIssueId is required for merge')
+		}
+		const { data: updated } = await triageIssue(tx, resolved.actor, target.id, body)
+		const statuses = await listProjectStatuses(tx, resolved.actor, updated.projectId)
+		const statusName = statuses.find((s) => s.id === updated.statusId)?.name ?? null
+		const summary = issueSummary({ ...updated, statusName })
+		return {
+			data: { issue: summary },
+			markdown: `Triaged ${renderIssue(summary)} (action: **${input.action}**, triageStatus: **${updated.triageStatus}**)\n`,
+			undo: {
+				entityType: 'issue',
+				entityId: target.id,
+				before: {
+					statusId: target.statusId,
+					priority: target.priority,
+					assigneeId: target.assigneeId,
+					assigneeType: target.assigneeType,
+					version: updated.version
+				}
+			}
+		}
+	},
+
+	'tasks.list_cycles': async (tx, resolved, raw) => {
+		const input = raw as TasksListCyclesToolInput
+		const cycles = await listCycles(tx, resolved.actor, input.projectId)
+		const enriched = input.includeSnapshots
+			? await Promise.all(
+					cycles.map(async (c) => ({
+						...c,
+						snapshots: await listCycleSnapshots(tx, resolved.actor, c.id)
+					}))
+				)
+			: cycles
+		return {
+			data: { data: enriched },
+			markdown: `# Project Cycles (${enriched.length})\n\n${
+				enriched
+					.map((c) => `- **${c.name}** (${c.status}): ${c.startsAt.slice(0, 10)} → ${c.endsAt.slice(0, 10)}`)
+					.join('\n') || '_No cycles_'
+			}\n`
+		}
+	},
+
+	'tasks.manage_milestones': async (tx, resolved, raw) => {
+		const input = raw as TasksManageMilestonesToolInput
+		if (input.operation === 'list') {
+			const milestones = await listProjectMilestones(tx, resolved.actor, input.projectId)
+			return {
+				data: { data: milestones },
+				markdown: `# Milestones (${milestones.length})\n\n${
+					milestones
+						.map((m) => `- **${m.name}** (${m.status}${m.targetDate ? `, due ${m.targetDate}` : ''})`)
+						.join('\n') || '_No milestones_'
+				}\n`
+			}
+		}
+		if (input.operation === 'create') {
+			if (!input.name) throw new HttpError(422, 'validation_failed', 'name is required to create a milestone')
+			const res = await createProjectMilestone(tx, resolved.actor, input.projectId, {
+				name: input.name,
+				...(input.description !== undefined ? { description: input.description } : {}),
+				...(input.targetDate !== undefined ? { targetDate: input.targetDate } : {}),
+				...(input.status !== undefined ? { status: input.status } : {})
+			})
+			return {
+				data: res.data,
+				markdown: `Created milestone **${res.data.name}** (${res.data.status})\n`
+			}
+		}
+		if (!input.milestoneId) {
+			throw new HttpError(422, 'validation_failed', 'milestoneId is required to update a milestone')
+		}
+		const existing = (await listProjectMilestones(tx, resolved.actor, input.projectId)).find(
+			(m) => m.id === input.milestoneId
+		)
+		if (!existing) throw new HttpError(404, 'not_found', 'Milestone not found')
+		const res = await updateProjectMilestone(tx, resolved.actor, input.projectId, input.milestoneId, {
+			...(input.name !== undefined ? { name: input.name } : {}),
+			...(input.description !== undefined ? { description: input.description } : {}),
+			...(input.targetDate !== undefined ? { targetDate: input.targetDate } : {}),
+			...(input.status !== undefined ? { status: input.status } : {}),
+			version: input.version ?? existing.version
+		})
+		return {
+			data: res.data,
+			markdown: `Updated milestone **${res.data.name}** (${res.data.status})\n`
+		}
+	},
+
+	'docs.query_database': async (tx, resolved, raw) => {
+		const input = raw as DocsQueryDatabaseToolInput
+		const page = await queryDocDatabaseRows(tx, resolved.actor, input.databaseId, {
+			...(input.limit !== undefined ? { limit: input.limit } : {}),
+			...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+			...(input.query
+				? {
+						filter: {
+							op: 'contains',
+							propertyId: 'title',
+							value: input.query
+						} as never
+					}
+				: {})
+		})
+		return {
+			data: page,
+			nextCursor: page.nextCursor,
+			markdown: `# Database Rows (${page.rows.length})\n\n${
+				page.rows.map((r) => `- \`${r.id}\` ${untrustedBlock(r.title || '(untitled)')}`).join('\n') ||
+				'_No rows_'
+			}\n`
+		}
+	},
+
+	'docs.create_db_row': async (tx, resolved, raw) => {
+		const input = raw as DocsCreateDbRowToolInput
+		const res = await createDocDatabaseRow(tx, resolved.actor, input.databaseId, {
+			...(input.title !== undefined ? { title: input.title } : {}),
+			...(input.cells !== undefined ? { cells: input.cells as never } : {})
+		})
+		return {
+			data: res.data,
+			markdown: `Created database row \`${res.data.id}\` (${res.data.title || 'untitled'})\n`,
+			undo: {
+				entityType: 'doc_database_row',
+				entityId: res.data.id,
+				before: { databaseId: input.databaseId, action: 'create', version: res.data.version }
+			}
+		}
+	},
+
+	'docs.update_db_row': async (tx, resolved, raw) => {
+		const input = raw as DocsUpdateDbRowToolInput
+		const currentPage = await queryDocDatabaseRows(tx, resolved.actor, input.databaseId, { limit: 100 })
+		const before = currentPage.rows.find((r) => r.id === input.rowId)
+		if (!before) throw new HttpError(404, 'not_found', 'Database row not found')
+		const res = await updateDocDatabaseRow(tx, resolved.actor, input.databaseId, input.rowId, {
+			...(input.title !== undefined ? { title: input.title } : {}),
+			...(input.archived !== undefined ? { archived: input.archived } : {}),
+			...(input.cells !== undefined ? { cells: input.cells as never } : {}),
+			version: input.version ?? before.version
+		})
+		return {
+			data: res.data,
+			markdown: `Updated database row \`${res.data.id}\`\n`,
+			undo: {
+				entityType: 'doc_database_row',
+				entityId: res.data.id,
+				before: {
+					databaseId: input.databaseId,
+					action: 'update',
+					title: before.title,
+					archived: before.archivedAt !== null,
+					cells: before.cells,
+					version: res.data.version
+				}
+			}
+		}
+	},
+
+	'docs.propose_suggestion': async (tx, resolved, raw) => {
+		const input = raw as DocsProposeSuggestionToolInput
+		const page = UUID_RE.test(input.page)
+			? (await getDocPageDetail(tx, resolved.actor, input.page)).page
+			: (await getDocPageBySlugDetail(tx, resolved.actor, input.page)).page
+		const result = await proposeDocSuggestionInTx(tx, resolved.actor, page.id, {
+			kind: input.kind,
+			...(input.anchorBlockId !== undefined ? { anchorBlockId: input.anchorBlockId } : {}),
+			...(input.targetText !== undefined ? { targetText: input.targetText } : {}),
+			...(input.replacementText !== undefined ? { replacementText: input.replacementText } : {})
+		})
+		return {
+			data: result,
+			markdown: `Proposed ${input.kind} suggestion on **${page.title}**\n`
+		}
+	},
+
+	'chat.list_channels': async (tx, resolved, raw) => {
+		const input = raw as ChatListChannelsToolInput
+		const all = await listChannels(tx, resolved.actor)
+		const filtered = (input.kind ? all.filter((c) => c.kind === input.kind) : all).slice(0, input.limit ?? 50)
+		return {
+			data: { data: filtered },
+			markdown: `# Chat Channels (${filtered.length})\n\n${
+				filtered
+					.map(
+						(c) =>
+							`- **#${untrustedBlock(c.name)}** (${c.kind})${c.topic ? `: ${untrustedBlock(c.topic)}` : ''}`
+					)
+					.join('\n') || '_No channels_'
+			}\n`
+		}
+	},
+
+	'chat.search': async (tx, resolved, raw) => {
+		const input = raw as ChatSearchToolInput
+		const hits = await searchWorkspace(tx, resolved.actor, input.query, input.limit ?? 20)
+		const chatHits = hits.hits
+			.filter((h) => h.entityType === 'message')
+			.map((h) => ({
+				type: 'chat_message',
+				id: h.entityId,
+				title: h.title,
+				snippet: h.snippet,
+				url: h.deepLink
+			}))
+		return {
+			data: { data: chatHits, nextCursor: null, hasMore: false },
+			markdown: renderSearchHits(chatHits, input.query)
+		}
+	},
+
+	'chat.post_message': async (tx, resolved, raw) => {
+		const input = raw as ChatPostMessageToolInput
+		const res = await sendMessage(tx, resolved.actor, input.channelId, {
+			bodyText: input.bodyText,
+			...(input.parentMessageId !== undefined ? { threadParentId: input.parentMessageId } : {}),
+			...(input.replyBroadcast !== undefined ? { replyBroadcast: input.replyBroadcast } : {})
+		})
+		return {
+			data: res.data,
+			markdown: `Posted message \`${res.data.id}\` to channel \`${input.channelId}\`\n`
+		}
+	},
+
+	'mail.search': async (tx, resolved, raw) => {
+		const input = raw as MailSearchToolInput
+		const res = await listConversations(tx, resolved.actor, {
+			...(input.inboxId !== undefined ? { inboxId: input.inboxId } : {}),
+			...(input.status !== undefined ? { status: input.status } : {}),
+			...(input.limit !== undefined ? { limit: input.limit } : {}),
+			...(input.cursor !== undefined ? { cursor: input.cursor } : {})
+		})
+		const q = input.query?.trim().toLowerCase()
+		const filtered = q
+			? res.data.filter((c) => c.subject.toLowerCase().includes(q) || c.snippet.toLowerCase().includes(q))
+			: res.data
+		return {
+			data: { data: filtered, nextCursor: res.nextCursor, hasMore: res.nextCursor !== null },
+			nextCursor: res.nextCursor,
+			markdown: `# Mail Conversations (${filtered.length})\n\n${
+				filtered
+					.map(
+						(c) =>
+							`- \`${c.id}\` **${untrustedBlock(c.subject)}** (${c.status}) — ${untrustedBlock(c.snippet)}`
+					)
+					.join('\n') || '_No conversations_'
+			}\n`
+		}
+	},
+
+	'mail.get_thread': async (tx, resolved, raw) => {
+		const input = raw as MailGetThreadToolInput
+		const timeline = await getConversationTimeline(tx, resolved.actor, input.conversationId)
+		return {
+			data: timeline,
+			markdown: `# Mail Thread: ${untrustedBlock(timeline.conversation.subject)}\n\n${
+				timeline.messages
+					.map((m) => `### ${m.direction} (${m.fromAddr.email})\n${untrustedBlock(m.bodyText ?? m.snippet)}`)
+					.join('\n\n') || '_No messages_'
+			}\n`
+		}
+	},
+
+	'mail.draft_reply': async (tx, resolved, raw) => {
+		const input = raw as MailDraftReplyToolInput
+		const draft = await createAgentDraftReply(tx, resolved.actor, input.conversationId, {
+			bodyText: input.bodyText,
+			...(input.subject !== undefined ? { subject: input.subject } : {})
+		})
+		return {
+			data: draft,
+			markdown: `Created reply draft \`${draft.id}\` on conversation \`${input.conversationId}\` (draft only; human review/send required).\n`
+		}
+	},
+
+	'mail.add_note': async (tx, resolved, raw) => {
+		const input = raw as MailAddNoteToolInput
+		const note = await createAgentNote(tx, resolved.actor, input.conversationId, input.bodyText)
+		return {
+			data: note,
+			markdown: `Added internal team note \`${note.id}\` on conversation \`${input.conversationId}\`.\n`
+		}
+	},
+
+	'mail.tag': async (tx, resolved, raw) => {
+		const input = raw as MailTagToolInput
+		const res = await setConversationTagsForAgent(tx, resolved.actor, input.conversationId, input.tagIds)
+		return {
+			data: res,
+			markdown: `Updated tags on conversation \`${input.conversationId}\` (${res.tagIds.length} tag(s)).\n`
+		}
+	},
+
+	'automations.list': async (tx, resolved, raw, deps) => {
+		if (!deps.automations) {
+			throw new HttpError(501, 'not_implemented', 'Automations bridge not wired')
+		}
+		const input = raw as AutomationsListToolInput
+		const rules = await deps.automations.listRules(tx, resolved.actor, input.enabled)
+		return {
+			data: { data: rules },
+			markdown: `# Automation Rules (${rules.length})\n\n${
+				rules
+					.map(
+						(r) =>
+							`- \`${r.id}\` **${untrustedBlock(r.name)}** (${r.enabled ? 'enabled' : 'disabled'}, ${r.triggerKind})`
+					)
+					.join('\n') || '_No automation rules_'
+			}\n`
+		}
+	},
+
+	'automations.simulate': async (tx, resolved, raw, deps) => {
+		if (!deps.automations) {
+			throw new HttpError(501, 'not_implemented', 'Automations bridge not wired')
+		}
+		const input = raw as AutomationsSimulateToolInput
+		deps.automations.requirePermission(resolved.actor, 'automation.read')
+		const sim = await deps.automations.dryRunRuleInTx(tx, resolved.actor.workspaceId, input.ruleId, {
+			eventType: input.eventType ?? 'issue.created',
+			...(input.payload !== undefined ? { payload: input.payload } : {})
+		})
+		return {
+			data: sim,
+			markdown: `Dry-run simulation for **${sim.ruleName}**: matchedTrigger=${sim.matchedTrigger}, depthOk=${sim.depthOk}, steps=${sim.simulatedSteps.length}\n`
+		}
+	},
+
+	'graph.get_links': async (tx, resolved, raw) => {
+		const input = raw as GraphGetLinksToolInput
+		const links = await listEntityLinksFor(tx, resolved.actor, input.entityType, input.entityId)
+		return {
+			data: { data: links },
+			markdown: `# Entity Links (${links.length})\n\n${
+				links
+					.map(
+						(l) => `- \`${l.relationKind}\`: ${l.sourceType}:${l.sourceId} → ${l.targetType}:${l.targetId}`
+					)
+					.join('\n') || '_No links_'
+			}\n`
 		}
 	}
 }

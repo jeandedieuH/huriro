@@ -29,8 +29,19 @@ const SURFACES = {
 	},
 	workspace: {
 		title: 'Workspace and people',
-		description: 'Workspaces, membership, invitations, teamspaces, settings, and the current user.',
-		segments: ['workspaces', 'members', 'invitations', 'teamspaces', 'settings', 'me', 'auth']
+		description:
+			'Workspaces, membership, invitations, teamspaces, settings, identity SSO/SCIM, and the current user.',
+		segments: [
+			'workspaces',
+			'members',
+			'invitations',
+			'teamspaces',
+			'settings',
+			'me',
+			'auth',
+			'identity',
+			'scim'
+		]
 	},
 	content: {
 		title: 'Content and knowledge',

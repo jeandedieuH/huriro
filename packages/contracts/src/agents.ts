@@ -373,3 +373,269 @@ export const WorkspaceDescribeInput = Type.Object(
 	{ $id: 'WorkspaceDescribeInput', additionalProperties: false }
 )
 export type WorkspaceDescribeInput = Static<typeof WorkspaceDescribeInput>
+
+// ---------- V2 agent tool inputs (§7.3) ----------
+
+export const TasksTriageToolInput = Type.Object(
+	{
+		issue: Type.String({ minLength: 1, maxLength: 64, description: 'UUID or identifier (ENG-142)' }),
+		action: Type.Union([
+			Type.Literal('accept'),
+			Type.Literal('snooze'),
+			Type.Literal('decline'),
+			Type.Literal('merge')
+		]),
+		statusId: Type.Optional(Uuid),
+		assigneeId: Type.Optional(Type.Union([Uuid, Type.Null()])),
+		priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
+		until: Type.Optional(Type.String({ format: 'date-time' })),
+		reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+		duplicateOfIssueId: Type.Optional(Uuid),
+		version: Type.Optional(Type.Integer({ minimum: 1 }))
+	},
+	{ $id: 'TasksTriageToolInput', additionalProperties: false }
+)
+export type TasksTriageToolInput = Static<typeof TasksTriageToolInput>
+
+export const TasksListCyclesToolInput = Type.Object(
+	{
+		projectId: Uuid,
+		includeSnapshots: Type.Optional(Type.Boolean())
+	},
+	{ $id: 'TasksListCyclesToolInput', additionalProperties: false }
+)
+export type TasksListCyclesToolInput = Static<typeof TasksListCyclesToolInput>
+
+export const TasksManageMilestonesToolInput = Type.Object(
+	{
+		operation: Type.Union([Type.Literal('list'), Type.Literal('create'), Type.Literal('update')]),
+		projectId: Uuid,
+		milestoneId: Type.Optional(Uuid),
+		name: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
+		description: Type.Optional(Type.String({ maxLength: 5000 })),
+		targetDate: Type.Optional(Type.Union([Type.String({ minLength: 8, maxLength: 32 }), Type.Null()])),
+		status: Type.Optional(
+			Type.Union([Type.Literal('planned'), Type.Literal('completed'), Type.Literal('missed')])
+		),
+		version: Type.Optional(Type.Integer({ minimum: 1 }))
+	},
+	{ $id: 'TasksManageMilestonesToolInput', additionalProperties: false }
+)
+export type TasksManageMilestonesToolInput = Static<typeof TasksManageMilestonesToolInput>
+
+export const DocsQueryDatabaseToolInput = Type.Object(
+	{
+		databaseId: Uuid,
+		query: Type.Optional(Type.String({ maxLength: 200 })),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+		cursor: Type.Optional(Type.String())
+	},
+	{ $id: 'DocsQueryDatabaseToolInput', additionalProperties: false }
+)
+export type DocsQueryDatabaseToolInput = Static<typeof DocsQueryDatabaseToolInput>
+
+export const DocsCreateDbRowToolInput = Type.Object(
+	{
+		databaseId: Uuid,
+		title: Type.Optional(Type.String({ maxLength: 500 })),
+		cells: Type.Optional(Type.Record(Type.String({ format: 'uuid' }), Type.Unknown()))
+	},
+	{ $id: 'DocsCreateDbRowToolInput', additionalProperties: false }
+)
+export type DocsCreateDbRowToolInput = Static<typeof DocsCreateDbRowToolInput>
+
+export const DocsUpdateDbRowToolInput = Type.Object(
+	{
+		databaseId: Uuid,
+		rowId: Uuid,
+		title: Type.Optional(Type.String({ maxLength: 500 })),
+		archived: Type.Optional(Type.Boolean()),
+		cells: Type.Optional(Type.Record(Type.String({ format: 'uuid' }), Type.Unknown())),
+		version: Type.Optional(Type.Integer({ minimum: 1 }))
+	},
+	{ $id: 'DocsUpdateDbRowToolInput', additionalProperties: false }
+)
+export type DocsUpdateDbRowToolInput = Static<typeof DocsUpdateDbRowToolInput>
+
+export const DocsProposeSuggestionToolInput = Type.Object(
+	{
+		page: Type.String({ minLength: 1, maxLength: 200, description: 'Page UUID or slug' }),
+		kind: Type.Union([Type.Literal('insert'), Type.Literal('delete'), Type.Literal('replace')]),
+		anchorBlockId: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+		targetText: Type.Optional(Type.String({ maxLength: 2000 })),
+		replacementText: Type.Optional(Type.String({ maxLength: 8000 }))
+	},
+	{ $id: 'DocsProposeSuggestionToolInput', additionalProperties: false }
+)
+export type DocsProposeSuggestionToolInput = Static<typeof DocsProposeSuggestionToolInput>
+
+export const ChatListChannelsToolInput = Type.Object(
+	{
+		kind: Type.Optional(Type.Union([Type.Literal('public'), Type.Literal('private'), Type.Literal('dm')])),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 }))
+	},
+	{ $id: 'ChatListChannelsToolInput', additionalProperties: false }
+)
+export type ChatListChannelsToolInput = Static<typeof ChatListChannelsToolInput>
+
+export const ChatSearchToolInput = Type.Object(
+	{
+		query: Type.String({ minLength: 1, maxLength: 500 }),
+		channelId: Type.Optional(Uuid),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }))
+	},
+	{ $id: 'ChatSearchToolInput', additionalProperties: false }
+)
+export type ChatSearchToolInput = Static<typeof ChatSearchToolInput>
+
+export const ChatPostMessageToolInput = Type.Object(
+	{
+		channelId: Uuid,
+		bodyText: Type.String({ minLength: 1, maxLength: 40_000 }),
+		parentMessageId: Type.Optional(Uuid),
+		replyBroadcast: Type.Optional(Type.Boolean())
+	},
+	{ $id: 'ChatPostMessageToolInput', additionalProperties: false }
+)
+export type ChatPostMessageToolInput = Static<typeof ChatPostMessageToolInput>
+
+export const MailSearchToolInput = Type.Object(
+	{
+		query: Type.Optional(Type.String({ maxLength: 500 })),
+		inboxId: Type.Optional(Uuid),
+		status: Type.Optional(
+			Type.Union([Type.Literal('open'), Type.Literal('snoozed'), Type.Literal('closed')])
+		),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+		cursor: Type.Optional(Type.String())
+	},
+	{ $id: 'MailSearchToolInput', additionalProperties: false }
+)
+export type MailSearchToolInput = Static<typeof MailSearchToolInput>
+
+export const MailGetThreadToolInput = Type.Object(
+	{
+		conversationId: Uuid
+	},
+	{ $id: 'MailGetThreadToolInput', additionalProperties: false }
+)
+export type MailGetThreadToolInput = Static<typeof MailGetThreadToolInput>
+
+export const MailDraftReplyToolInput = Type.Object(
+	{
+		conversationId: Uuid,
+		bodyText: Type.String({ minLength: 1, maxLength: 100_000 }),
+		subject: Type.Optional(Type.String({ maxLength: 500 }))
+	},
+	{ $id: 'MailDraftReplyToolInput', additionalProperties: false }
+)
+export type MailDraftReplyToolInput = Static<typeof MailDraftReplyToolInput>
+
+export const MailAddNoteToolInput = Type.Object(
+	{
+		conversationId: Uuid,
+		bodyText: Type.String({ minLength: 1, maxLength: 50_000 })
+	},
+	{ $id: 'MailAddNoteToolInput', additionalProperties: false }
+)
+export type MailAddNoteToolInput = Static<typeof MailAddNoteToolInput>
+
+export const MailTagToolInput = Type.Object(
+	{
+		conversationId: Uuid,
+		tagIds: Type.Array(Uuid, { maxItems: 50 })
+	},
+	{ $id: 'MailTagToolInput', additionalProperties: false }
+)
+export type MailTagToolInput = Static<typeof MailTagToolInput>
+
+export const AutomationsListToolInput = Type.Object(
+	{
+		enabled: Type.Optional(Type.Boolean())
+	},
+	{ $id: 'AutomationsListToolInput', additionalProperties: false }
+)
+export type AutomationsListToolInput = Static<typeof AutomationsListToolInput>
+
+export const AutomationsSimulateToolInput = Type.Object(
+	{
+		ruleId: Uuid,
+		eventType: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+		payload: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
+	},
+	{ $id: 'AutomationsSimulateToolInput', additionalProperties: false }
+)
+export type AutomationsSimulateToolInput = Static<typeof AutomationsSimulateToolInput>
+
+export const GraphGetLinksToolInput = Type.Object(
+	{
+		entityType: Type.Union([
+			Type.Literal('issue'),
+			Type.Literal('doc_page'),
+			Type.Literal('doc_database_row'),
+			Type.Literal('chat_message'),
+			Type.Literal('mail_conversation'),
+			Type.Literal('contact_org'),
+			Type.Literal('vcs_pr')
+		]),
+		entityId: Uuid
+	},
+	{ $id: 'GraphGetLinksToolInput', additionalProperties: false }
+)
+export type GraphGetLinksToolInput = Static<typeof GraphGetLinksToolInput>
+
+// ---------- Live Agent Run Inspector (§7.3) ----------
+
+export const AgentRunSummaryDto = Type.Object(
+	{
+		id: Type.String({ format: 'uuid' }),
+		runType: Type.String(),
+		model: Type.Union([Type.String(), Type.Null()]),
+		userId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		tokensIn: Type.Union([Type.Integer(), Type.Null()]),
+		tokensOut: Type.Union([Type.Integer(), Type.Null()]),
+		latencyMs: Type.Union([Type.Integer(), Type.Null()]),
+		outcome: Type.String(),
+		errorCode: Type.Union([Type.String(), Type.Null()]),
+		createdAt: Type.String({ format: 'date-time' })
+	},
+	{ $id: 'AgentRunSummaryDto', additionalProperties: false }
+)
+export type AgentRunSummaryDto = Static<typeof AgentRunSummaryDto>
+
+export const AgentInspectorCallDto = Type.Object(
+	{
+		id: Type.String({ format: 'uuid' }),
+		agentId: Type.String({ format: 'uuid' }),
+		agentName: Type.String(),
+		tool: Type.String(),
+		effectiveTier: Type.String(),
+		status: ToolCallOutcome,
+		errorCode: Type.Union([Type.String(), Type.Null()]),
+		approvalId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		undoId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		undoneAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+		durationMs: Type.Integer(),
+		createdAt: Type.String({ format: 'date-time' })
+	},
+	{ $id: 'AgentInspectorCallDto', additionalProperties: false }
+)
+export type AgentInspectorCallDto = Static<typeof AgentInspectorCallDto>
+
+export const AgentInspectorResponse = Type.Object(
+	{
+		principals: Type.Array(AgentPrincipalDto),
+		toolCalls: Type.Array(AgentInspectorCallDto),
+		aiRuns: Type.Array(AgentRunSummaryDto),
+		pendingApprovals: Type.Array(AgentApprovalDto),
+		telemetry: Type.Object({
+			totalCalls24h: Type.Integer(),
+			deniedCalls24h: Type.Integer(),
+			totalTokensIn24h: Type.Integer(),
+			totalTokensOut24h: Type.Integer(),
+			avgLatencyMs: Type.Integer()
+		})
+	},
+	{ $id: 'AgentInspectorResponse', additionalProperties: false }
+)
+export type AgentInspectorResponse = Static<typeof AgentInspectorResponse>

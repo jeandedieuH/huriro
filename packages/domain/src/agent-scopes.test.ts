@@ -79,6 +79,11 @@ describe('actionsForScopes', () => {
 		)
 		expect(actionsForScopes(['mail.write'], ['mail.write'])).toEqual(new Set(['mail.read', 'mail.assign']))
 		expect(actionsForScopes(['mail.write'], ['mail.read'])).toEqual(new Set())
+		expect(actionsForScopes(['docs.comment'], ['docs.comment'])).toEqual(new Set(['doc.read', 'doc.comment']))
+		expect(actionsForScopes(['automations.read'], ['automations.read'])).toEqual(new Set(['automation.read']))
+		expect(actionsForScopes(['automations.write'], ['automations.write'])).toEqual(
+			new Set(['automation.read', 'automation.manage'])
+		)
 	})
 
 	test('marker scopes map to no actions', () => {

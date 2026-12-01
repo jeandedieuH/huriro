@@ -104,6 +104,7 @@ import {
 	hasUserReadChatMessage,
 	importChatMessage,
 	incrementChannelMentionCount,
+	inspectChatPostRisk,
 	listChannels,
 	listMessages,
 	listSubscribedThreads,
@@ -129,6 +130,9 @@ export {
 	hasUserReadChatMessage,
 	importChatMessage,
 	incrementChannelMentionCount,
+	inspectChatPostRisk,
+	listChannels,
+	listMessages,
 	listThread,
 	processChatLinkPreviewOutboxEvent,
 	sendMessage

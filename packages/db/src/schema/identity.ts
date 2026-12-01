@@ -1,4 +1,4 @@
-// Identity tables — owned by the `identity` module (§5.4).
+// Identity tables — owned by the `identity` module (§5.4, §8.5).
 // `users` is instance-level: Better Auth adopts this table in the auth
 // increment (§8.3); until then the identity module is the only writer.
 

@@ -41,16 +41,20 @@ import {
 	createAgent,
 	decideApproval,
 	getAgent,
+	getAgentInspector,
 	getWorkspaceApproval,
 	listAgentActivity,
 	listAgents,
 	listConnectedApps,
 	listWorkspaceApprovals,
+	pauseAgent,
+	resumeAgent,
 	revokeAgent,
 	revokeConnectedApp,
 	undoAgentAction,
 	updateAgent
 } from './service'
+import type { AutomationToolBridge } from './tool-handlers'
 import { assertRegistryCoverage } from './tool-handlers'
 
 export { invokeTool } from './dispatch'
@@ -58,7 +62,7 @@ export { AGENTS_EVENTS } from './events'
 export { markdownResponse, renderDocument, renderIssue, splitMdParam } from './markdown'
 export { type ResolvedAgent, resolveAgentActor, resolveAutomationActor } from './principal'
 export { findActiveAutomationPrincipalByName, getPrincipalById, insertPrincipal } from './repo'
-export { sweepExpiredApprovals } from './service'
+export { ensureBuiltinAssistantPrincipal, sweepExpiredApprovals } from './service'
 export { assertRegistryCoverage }
 
 const AgentHeaders = Type.Object(
@@ -97,12 +101,22 @@ function operationId(toolName: string): string {
 	return toolName.replaceAll('.', '_')
 }
 
+export type { AutomationToolBridge } from './tool-handlers'
+
 export function agentsModule(
 	sql: Sql,
 	auth: Auth | null,
-	opts: { readonly baseUrl: string; readonly collabBridge?: CollabDirectBridge | undefined },
+	opts: {
+		readonly baseUrl: string
+		readonly collabBridge?: CollabDirectBridge | undefined
+		readonly automations?: AutomationToolBridge | undefined
+	},
 	pubsub?: RealtimePubSub
 ) {
+	const toolDeps = {
+		hasCollabBridge: Boolean(opts.collabBridge),
+		...(opts.automations ? { automations: opts.automations } : {})
+	}
 	assertRegistryCoverage()
 
 	const human = new Elysia({ name: 'huriro.agents' })
@@ -110,11 +124,36 @@ export function agentsModule(
 		.get('/agents', ({ inWorkspace }) =>
 			inWorkspace(async (tx, actor) => ({ data: await listAgents(tx, actor) }))
 		)
+		.get(
+			'/agents/inspector',
+			{
+				query: Type.Object(
+					{
+						agentId: Type.Optional(Type.String({ format: 'uuid' })),
+						limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 }))
+					},
+					{ additionalProperties: false }
+				)
+			},
+			({ query, inWorkspace }) =>
+				inWorkspace((tx, actor) =>
+					getAgentInspector(tx, actor, {
+						...(query.agentId !== undefined ? { agentId: query.agentId } : {}),
+						...(query.limit !== undefined ? { limit: query.limit } : {})
+					})
+				)
+		)
 		.post('/agents', { body: CreateAgentBody }, async ({ body, inWorkspace }) => ({
 			data: await inWorkspace((tx, actor) => createAgent(tx, actor, body))
 		}))
 		.get('/agents/:id', { params: AgentIdParam }, async ({ params, inWorkspace }) => ({
 			data: await inWorkspace((tx, actor) => getAgent(tx, actor, params.id))
+		}))
+		.post('/agents/:id/pause', { params: AgentIdParam }, async ({ params, inWorkspace }) => ({
+			data: await inWorkspace((tx, actor) => pauseAgent(tx, actor, params.id))
+		}))
+		.post('/agents/:id/resume', { params: AgentIdParam }, async ({ params, inWorkspace }) => ({
+			data: await inWorkspace((tx, actor) => resumeAgent(tx, actor, params.id))
 		}))
 		.patch(
 			'/agents/:id',
@@ -184,7 +223,7 @@ export function agentsModule(
 				const result = await inWorkspace(async (_tx, actor) => ({
 					data: await decideApproval(sql, actor, params.id, body, {
 						baseUrl: opts.baseUrl,
-						hasCollabBridge: Boolean(opts.collabBridge)
+						...toolDeps
 					})
 				}))
 				// ADR-0037: the hint was written inside decideApproval's own txs.
@@ -259,7 +298,7 @@ export function agentsModule(
 					transport: 'rest',
 					idempotencyKey: headers['idempotency-key'],
 					...(requestId ? { requestId } : {}),
-					deps: { hasCollabBridge: Boolean(opts.collabBridge) },
+					deps: toolDeps,
 					baseUrl: opts.baseUrl
 				})
 				return shapeResult(result)
@@ -317,7 +356,7 @@ export function agentsModule(
 					toolName,
 					rawInput: { [inputKey]: id },
 					transport: 'rest',
-					deps: { hasCollabBridge: Boolean(opts.collabBridge) },
+					deps: toolDeps,
 					baseUrl: opts.baseUrl
 				})
 				if (result.status !== 'ok') throw new HttpError(500, 'internal', 'Tool call failed')

@@ -18,6 +18,7 @@ export const AGENT_SCOPES = [
 	'tasks.read',
 	'tasks.write',
 	'docs.read',
+	'docs.comment',
 	'docs.write',
 	'chat.read',
 	'chat.write',
@@ -26,7 +27,9 @@ export const AGENT_SCOPES = [
 	'mail.draft',
 	'search.read',
 	'members.read',
-	'availability.write'
+	'availability.write',
+	'automations.read',
+	'automations.write'
 ] as const
 
 export type AgentScope = (typeof AGENT_SCOPES)[number]
@@ -46,6 +49,7 @@ export const SCOPE_ACTIONS: Record<AgentScope, readonly Action[]> = {
 	'tasks.read': ['project.read', 'issue.read'],
 	'tasks.write': ['issue.read', 'issue.write', 'project.read'],
 	'docs.read': ['doc.read'],
+	'docs.comment': ['doc.read', 'doc.comment'],
 	'docs.write': ['doc.read', 'doc.comment', 'doc.write'],
 	'chat.read': ['channel.read'],
 	'chat.write': ['channel.read', 'channel.post'],
@@ -55,7 +59,9 @@ export const SCOPE_ACTIONS: Record<AgentScope, readonly Action[]> = {
 	'search.read': [],
 	'members.read': ['member.read'],
 	// Self-scoped: the handler always targets the agent owner's own profile.
-	'availability.write': []
+	'availability.write': [],
+	'automations.read': ['automation.read'],
+	'automations.write': ['automation.read', 'automation.manage']
 }
 
 /**

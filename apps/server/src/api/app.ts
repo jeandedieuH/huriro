@@ -12,7 +12,12 @@ import type { EmailPipeline } from '../email'
 import { agentsModule } from '../modules/agents'
 import { mcpEndpoint } from '../modules/agents/mcp'
 import { aiModule } from '../modules/ai'
-import { automationsModule } from '../modules/automations'
+import {
+	automationsModule,
+	dryRunAutomationRuleInTx,
+	listAutomationRules,
+	requireAutomationPermission
+} from '../modules/automations'
 import { availabilityModule } from '../modules/availability'
 import { type BillingModuleConfig, billingModule, billingWebhookPublicModule } from '../modules/billing'
 import { chatModule } from '../modules/chat'
@@ -21,7 +26,14 @@ import { type CollabDirectBridge, docsModule, docsPublicModule } from '../module
 import { type BlobStorage, filesModule, MemoryBlobStorage } from '../modules/files'
 import { governanceModule } from '../modules/governance'
 import { graphModule } from '../modules/graph'
-import { type Auth, identityModule } from '../modules/identity'
+import {
+	type Auth,
+	identityModule,
+	scimAdminModule,
+	scimProvisioningModule,
+	ssoAdminModule,
+	ssoPublicModule
+} from '../modules/identity'
 import { importsModule } from '../modules/imports'
 import { type GithubApiClient, githubWebhookPublicModule, integrationsModule } from '../modules/integrations'
 import { type MailModuleConfig, mailModule } from '../modules/mail'
@@ -29,7 +41,7 @@ import { notificationsModule, type VapidConfig } from '../modules/notifications'
 import { searchModule } from '../modules/search'
 import { syncModule } from '../modules/sync'
 import { tasksModule } from '../modules/tasks'
-import { setupStatus, tenancyModule } from '../modules/tenancy'
+import { setupStatus, tenancyModule, workspaceDerive } from '../modules/tenancy'
 import { webhooksModule } from '../modules/webhooks'
 import type { PresenceRegistry } from '../realtime/presence-registry'
 import type { RealtimePubSub } from '../realtime/pubsub'
@@ -300,17 +312,30 @@ export function createApp(deps: AppDeps) {
 					) {
 						return
 					}
-					// Mail webhooks and public published docs unlock do not rely on cookie CSRF tokens.
+					// Mail webhooks, SCIM bearer ingress, SAML ACS form POSTs, and public docs unlock do not rely on cookie CSRF tokens.
 					if (
 						path.startsWith('/api/v1/mail/inbound/') ||
 						path.startsWith('/api/v1/mail/webhook/') ||
-						path.startsWith('/api/v1/public/docs/')
+						path.startsWith('/api/v1/public/docs/') ||
+						path.startsWith('/api/v1/scim/v2/') ||
+						(path.startsWith('/api/v1/identity/sso/') && path.endsWith('/acs'))
 					) {
 						return
 					}
 					assertCookieCsrf(request, deps.allowedOrigins)
 				})
 				.use(identityModule(auth))
+				.use(
+					ssoPublicModule(sql, {
+						rootSecret,
+						baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
+						...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
+						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+					})
+				)
+				.use(ssoAdminModule(workspaceDerive(sql, auth), rootSecret))
+				.use(scimAdminModule(workspaceDerive(sql, auth)))
+				.use(scimProvisioningModule(sql))
 				.use(tenancyModule(sql, mode, auth, pubsub, { email: deps.email }))
 				.use(tasksModule(sql, auth, pubsub))
 				.use(automationsModule(sql, auth))
@@ -343,7 +368,12 @@ export function createApp(deps: AppDeps) {
 						auth,
 						{
 							baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
-							...(collabBridge ? { collabBridge } : {})
+							...(collabBridge ? { collabBridge } : {}),
+							automations: {
+								listRules: listAutomationRules,
+								requirePermission: requireAutomationPermission,
+								dryRunRuleInTx: dryRunAutomationRuleInTx
+							}
 						},
 						pubsub
 					)
@@ -352,6 +382,7 @@ export function createApp(deps: AppDeps) {
 					aiModule(sql, auth, {
 						sql,
 						rootSecret,
+						baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
 						...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
 						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 					})
@@ -368,7 +399,12 @@ export function createApp(deps: AppDeps) {
 				mcpEndpoint(sql, auth, {
 					baseUrl: (auth.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
 					requestStateSecret: collabTicketSecret ?? '',
-					hasCollabBridge: collabBridge !== undefined
+					hasCollabBridge: collabBridge !== undefined,
+					automations: {
+						listRules: listAutomationRules,
+						requirePermission: requireAutomationPermission,
+						dryRunRuleInTx: dryRunAutomationRuleInTx
+					}
 				})
 			)
 		: base

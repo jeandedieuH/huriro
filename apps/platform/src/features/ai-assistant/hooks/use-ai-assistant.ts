@@ -1,0 +1,225 @@
+import type {
+	AiAssistantChatRequest,
+	AiAssistantCitationDto,
+	AiAssistantMessageDto,
+	AiAssistantThreadDto,
+	AiAssistantToolTraceDto
+} from '@huriro/contracts'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { TaskApiBridge } from '@/lib/api-bridge'
+import { useUiStore } from '@/stores/ui-store'
+
+export interface UseAiAssistantResult {
+	readonly threads: readonly AiAssistantThreadDto[]
+	readonly activeThreadId: string | null
+	readonly messages: readonly AiAssistantMessageDto[]
+	readonly streamingText: string
+	readonly streamingCitations: readonly AiAssistantCitationDto[]
+	readonly streamingTools: readonly AiAssistantToolTraceDto[]
+	readonly loading: boolean
+	readonly sending: boolean
+	readonly error: string | null
+	readonly loadThread: (threadId: string) => Promise<void>
+	readonly startNewThread: () => void
+	readonly removeThread: (threadId: string) => Promise<void>
+	readonly sendMessage: (message: string) => Promise<void>
+	readonly undoTool: (undoId: string) => Promise<boolean>
+	readonly decideToolApproval: (approvalId: string, decision: 'approve' | 'deny') => Promise<boolean>
+}
+
+export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistantResult {
+	const destination = useUiStore((s) => s.destination)
+	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
+	const activeProjectId = useUiStore((s) => s.activeProjectId)
+
+	const [threads, setThreads] = useState<AiAssistantThreadDto[]>([])
+	const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
+	const [messages, setMessages] = useState<AiAssistantMessageDto[]>([])
+	const [streamingText, setStreamingText] = useState('')
+	const [streamingCitations, setStreamingCitations] = useState<AiAssistantCitationDto[]>([])
+	const [streamingTools, setStreamingTools] = useState<AiAssistantToolTraceDto[]>([])
+	const [loading, setLoading] = useState(false)
+	const [sending, setSending] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const abortRef = useRef<AbortController | null>(null)
+
+	useEffect(() => {
+		if (!open) return
+		let cancelled = false
+		setLoading(true)
+		api
+			.listAssistantThreads()
+			.then((list) => {
+				if (cancelled) return
+				setThreads(list)
+			})
+			.catch((err) => {
+				if (cancelled) return
+				setError(err instanceof Error ? err.message : 'Failed to load assistant history')
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [api, open])
+
+	useEffect(() => {
+		return () => {
+			abortRef.current?.abort()
+		}
+	}, [])
+
+	const loadThread = useCallback(
+		async (threadId: string) => {
+			setError(null)
+			setLoading(true)
+			try {
+				const detail = await api.getAssistantThread(threadId)
+				setActiveThreadId(detail.thread.id)
+				setMessages(detail.messages)
+			} catch (err) {
+				setError(err instanceof Error ? err.message : 'Failed to open thread')
+			} finally {
+				setLoading(false)
+			}
+		},
+		[api]
+	)
+
+	const startNewThread = useCallback(() => {
+		abortRef.current?.abort()
+		setActiveThreadId(null)
+		setMessages([])
+		setStreamingText('')
+		setStreamingCitations([])
+		setStreamingTools([])
+		setError(null)
+	}, [])
+
+	const removeThread = useCallback(
+		async (threadId: string) => {
+			await api.deleteAssistantThread(threadId)
+			setThreads((prev) => prev.filter((t) => t.id !== threadId))
+			if (activeThreadId === threadId) {
+				startNewThread()
+			}
+		},
+		[activeThreadId, api, startNewThread]
+	)
+
+	const sendMessage = useCallback(
+		async (rawMessage: string) => {
+			const trimmed = rawMessage.trim()
+			if (!trimmed || sending) return
+			setError(null)
+			setSending(true)
+			setStreamingText('')
+			setStreamingCitations([])
+			setStreamingTools([])
+
+			const optimisticId = `optimistic-${Date.now()}`
+			const optimisticUser: AiAssistantMessageDto = {
+				id: optimisticId,
+				threadId: activeThreadId ?? 'pending',
+				role: 'user',
+				content: trimmed,
+				citations: [],
+				toolCalls: [],
+				model: null,
+				createdAt: new Date().toISOString()
+			}
+			setMessages((prev) => [...prev, optimisticUser])
+
+			const controller = new AbortController()
+			abortRef.current = controller
+
+			const req: AiAssistantChatRequest = {
+				...(activeThreadId ? { threadId: activeThreadId } : {}),
+				message: trimmed,
+				...(destination === 'tasks' && selectedIssueId
+					? { contextType: 'issue' as const, contextId: selectedIssueId }
+					: destination === 'tasks' && activeProjectId
+						? { contextType: 'project' as const, contextId: activeProjectId }
+						: {}),
+				allowTools: true
+			}
+
+			try {
+				const res = await api.chatWithAssistant(req, {
+					signal: controller.signal,
+					onEvent: (event, data) => {
+						if (event === 'delta') {
+							const text = (data as { text?: string })?.text ?? ''
+							setStreamingText((prev) => prev + text)
+						} else if (event === 'citation') {
+							setStreamingCitations((prev) => [...prev, data as AiAssistantCitationDto])
+						} else if (event === 'tool_call') {
+							setStreamingTools((prev) => [...prev, data as AiAssistantToolTraceDto])
+						}
+					}
+				})
+				setActiveThreadId(res.thread.id)
+				setThreads((prev) => [res.thread, ...prev.filter((t) => t.id !== res.thread.id)])
+				setMessages((prev) => [
+					...prev.filter((m) => m.id !== optimisticId),
+					res.userMessage,
+					res.assistantMessage
+				])
+				setStreamingText('')
+				setStreamingCitations([])
+				setStreamingTools([])
+			} catch (err) {
+				setError(err instanceof Error ? err.message : 'Assistant request failed')
+			} finally {
+				setSending(false)
+			}
+		},
+		[activeProjectId, activeThreadId, api, destination, selectedIssueId, sending]
+	)
+
+	const undoTool = useCallback(
+		async (undoId: string) => {
+			try {
+				const res = await api.undoAgentAction(undoId)
+				return res.undone
+			} catch (err) {
+				setError(err instanceof Error ? err.message : 'Failed to undo tool action')
+				return false
+			}
+		},
+		[api]
+	)
+
+	const decideToolApproval = useCallback(
+		async (approvalId: string, decision: 'approve' | 'deny') => {
+			try {
+				await api.decideApproval(approvalId, { decision })
+				return true
+			} catch (err) {
+				setError(err instanceof Error ? err.message : 'Failed to record approval decision')
+				return false
+			}
+		},
+		[api]
+	)
+
+	return {
+		threads,
+		activeThreadId,
+		messages,
+		streamingText,
+		streamingCitations,
+		streamingTools,
+		loading,
+		sending,
+		error,
+		loadThread,
+		startNewThread,
+		removeThread,
+		sendMessage,
+		undoTool,
+		decideToolApproval
+	}
+}

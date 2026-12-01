@@ -61,6 +61,13 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 				return
 			}
 
+			// Mod+Shift+A toggles the AI Assistant drawer (§7.3); must precede Mod+A.
+			if (mod && ev.shiftKey && key === 'a') {
+				ev.preventDefault()
+				state.setAiAssistantOpen(!state.aiAssistantOpen)
+				return
+			}
+
 			// Mod+A selects every issue in the current view order (§3.4). Unlike
 			// the other Mod chords it must NEVER hijack native text selection, so the
 			// editable-target guard applies here.
@@ -82,6 +89,10 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 			}
 
 			if (ev.key === 'Escape') {
+				if (state.aiAssistantOpen) {
+					state.setAiAssistantOpen(false)
+					return
+				}
 				if (state.commandPaletteOpen) {
 					state.setCommandPaletteOpen(false)
 					return

@@ -18,7 +18,15 @@ export { isAcceptableClientId, isUuid, isUuidV7, uuid7, uuid7TimestampMs } from 
 export type { AppliedMigration } from './migrate'
 export { listMigrationFiles, migrate, migrationsDir, pendingMigrations } from './migrate'
 export { agentPrincipals } from './schema/agents'
-export { aiCache, aiProviders, aiRuns, chunkEmbeddings, embeddingModels } from './schema/ai'
+export {
+	aiAssistantMessages,
+	aiAssistantThreads,
+	aiCache,
+	aiProviders,
+	aiRuns,
+	chunkEmbeddings,
+	embeddingModels
+} from './schema/ai'
 export {
 	authAccounts,
 	authPasskeys,
@@ -77,7 +85,7 @@ export {
 	teamspaces
 } from './schema/docs'
 export { files } from './schema/files'
-export { workspaceExports } from './schema/governance'
+export { retentionHolds, workspaceExports } from './schema/governance'
 export { entityLinks } from './schema/graph'
 export { users } from './schema/identity'
 export { importJobs, importMappings } from './schema/imports'
@@ -111,6 +119,7 @@ export {
 	webPushSubscriptions
 } from './schema/notifications'
 export { searchDocuments } from './schema/search'
+export { scimTokens, ssoProviders } from './schema/sso'
 export { realtimeTickets } from './schema/sync'
 export {
 	auditLog,

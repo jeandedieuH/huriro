@@ -21,6 +21,7 @@ import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
+import { inspectChatPostRisk } from '../chat'
 import type { VerifiedAgentCredential } from '../identity'
 import { AGENTS_EVENTS, emitAgentsEvent } from './events'
 import { MAX_RESULT_BYTES, truncateBytes, trustForTool } from './markdown'
@@ -217,14 +218,24 @@ async function invokeInTx(
 
 	// Tier math — raise-only overrides; R3 never executes (§13.5).
 	const { requested, effective: computedTier } = toolTierForCall(tool, input, resolved.principal)
+	// Dynamic R2 escalation for chat.post_message when channel has >10 members or any guest (§7.3).
+	let postRiskEscalated = false
+	if (tool.name === 'chat.post_message' && computedTier !== 'R2' && computedTier !== 'R3') {
+		const channelId = (input as { channelId?: string })?.channelId
+		if (channelId) {
+			const risk = await inspectChatPostRisk(tx, args.workspaceId, channelId)
+			if (risk.requiresApproval) postRiskEscalated = true
+		}
+	}
 	// No-elicitation MCP clients can never confirm an R1 write in-band: the
 	// call is treated as R2 (Huriro approval) — silently executing or losing
 	// the confirmation gate were both rejected (§13.5).
 	const effective =
-		args.transport === 'mcp' &&
-		args.mcpElicitation === false &&
-		tool.kind === 'write' &&
-		computedTier === 'R1'
+		postRiskEscalated ||
+		(args.transport === 'mcp' &&
+			args.mcpElicitation === false &&
+			tool.kind === 'write' &&
+			computedTier === 'R1')
 			? ('R2' as const)
 			: computedTier
 	if (!isAgentExecutable(effective)) {

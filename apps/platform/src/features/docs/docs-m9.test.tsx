@@ -562,6 +562,12 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 				fireEvent.keyDown(titleInput, { key: 'Enter' })
 				expect(onUpdateTitle).toHaveBeenCalledWith('Updated Notion Title')
 
+				// Let TipTap's async focus('start') settle before opening the Radix Popover,
+				// otherwise its delayed focus event triggers DismissableLayer and closes the popover.
+				await act(async () => {
+					await new Promise((resolve) => setTimeout(resolve, 20))
+				})
+
 				// Page settings popover typography & layout switches
 				fireEvent.click(screen.getByRole('button', { name: 'Page settings' }))
 				const serifBtn = await screen.findByRole('button', { name: /Serif/i })

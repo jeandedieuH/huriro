@@ -50,6 +50,9 @@ const BillingSettingsPanel = lazy(() =>
 const GovernanceSettingsPanel = lazy(() =>
 	import('./governance-panel').then((m) => ({ default: m.GovernanceSettingsPanel }))
 )
+const SsoScimSettingsPanel = lazy(() =>
+	import('./sso-scim-panel').then((m) => ({ default: m.SsoScimSettingsPanel }))
+)
 
 export interface SettingsWorkspaceProps {
 	readonly billingStatus?: 'success' | 'cancel' | undefined
@@ -138,6 +141,12 @@ export function SettingsWorkspace({ billingStatus, onDismissBillingStatus }: Set
 				return (
 					<Suspense fallback={<SettingsSkeleton rows={3} />}>
 						<GovernanceSettingsPanel />
+					</Suspense>
+				)
+			case 'sso':
+				return (
+					<Suspense fallback={<SettingsSkeleton rows={3} />}>
+						<SsoScimSettingsPanel />
 					</Suspense>
 				)
 		}

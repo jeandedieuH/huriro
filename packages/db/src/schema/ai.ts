@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm'
 import {
 	boolean,
 	customType,
+	foreignKey,
 	index,
 	integer,
 	jsonb,
@@ -122,5 +123,53 @@ export const chunkEmbeddings = pgTable(
 			t.modelId
 		),
 		index('idx_chunk_ws').on(t.workspaceId, t.modelId)
+	]
+)
+
+export const aiAssistantThreads = pgTable(
+	'ai_assistant_threads',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		title: text('title').notNull().default('New conversation'),
+		contextType: text('context_type'),
+		contextId: uuid('context_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_ai_assistant_threads_ws_id').on(t.workspaceId, t.id),
+		index('idx_ai_assistant_threads_user').on(t.workspaceId, t.userId, t.updatedAt)
+	]
+)
+
+export const aiAssistantMessages = pgTable(
+	'ai_assistant_messages',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		threadId: uuid('thread_id').notNull(),
+		role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+		content: text('content').notNull(),
+		citations: jsonb('citations').notNull().default([]),
+		toolCalls: jsonb('tool_calls').notNull().default([]),
+		model: text('model'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_ai_assistant_messages_ws_id').on(t.workspaceId, t.id),
+		index('idx_ai_assistant_messages_thread').on(t.workspaceId, t.threadId, t.createdAt),
+		foreignKey({
+			columns: [t.workspaceId, t.threadId],
+			foreignColumns: [aiAssistantThreads.workspaceId, aiAssistantThreads.id],
+			name: 'fk_ai_assistant_messages_thread'
+		}).onDelete('cascade')
 	]
 )

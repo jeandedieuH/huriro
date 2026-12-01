@@ -72,7 +72,7 @@ describe('tool registry invariants (§13.1a, §13.5)', () => {
 		).toBe(false)
 	})
 
-	test('expected tools are registered (mail.* ships in M5)', () => {
+	test('expected tools are registered (including V2 cross-pillar tools)', () => {
 		const names = [...TOOLS.keys()]
 		for (const expected of [
 			'workspace.describe',
@@ -84,16 +84,36 @@ describe('tool registry invariants (§13.1a, §13.5)', () => {
 			'tasks.comment',
 			'tasks.report_status',
 			'tasks.bulk_update',
+			'tasks.triage',
+			'tasks.list_cycles',
+			'tasks.manage_milestones',
 			'docs.search',
 			'docs.get',
 			'docs.append',
 			'docs.create',
+			'docs.query_database',
+			'docs.create_db_row',
+			'docs.update_db_row',
+			'docs.propose_suggestion',
 			'chat.read_thread',
+			'chat.list_channels',
+			'chat.search',
+			'chat.post_message',
+			'mail.search',
+			'mail.get_thread',
+			'mail.draft_reply',
+			'mail.add_note',
+			'mail.tag',
+			'automations.list',
+			'automations.simulate',
+			'graph.get_links',
 			'search.unified',
 			'approvals.status'
 		]) {
 			expect(names).toContain(expected)
 		}
-		expect(names.some((n) => n.startsWith('mail.'))).toBe(false)
+		expect(getTool('mail.search')?.untrustedFields?.length).toBeGreaterThan(0)
+		expect(getTool('mail.get_thread')?.untrustedFields?.length).toBeGreaterThan(0)
+		expect(names.some((n) => n === 'mail.send')).toBe(false)
 	})
 })

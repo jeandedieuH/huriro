@@ -1,4 +1,11 @@
-import type { WorkspaceExportDto, WorkspaceExportStatus } from '@huriro/contracts'
+import type {
+	RetentionHoldDto,
+	RetentionHoldScopeType,
+	WorkspaceExportDto,
+	WorkspaceExportFormat,
+	WorkspaceExportScopeType,
+	WorkspaceExportStatus
+} from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 
 export interface WorkspaceExportRecord extends WorkspaceExportDto {
@@ -11,6 +18,9 @@ export async function insertWorkspaceExportRow(
 		readonly id: string
 		readonly workspaceId: string
 		readonly requestedBy: string
+		readonly scopeType: WorkspaceExportScopeType
+		readonly scopeId: string | null
+		readonly format: WorkspaceExportFormat
 		readonly status: WorkspaceExportStatus
 		readonly storageKey: string
 		readonly byteSize: number
@@ -20,12 +30,15 @@ export async function insertWorkspaceExportRow(
 ): Promise<WorkspaceExportRecord> {
 	const [row] = await tx<WorkspaceExportRecord[]>`
 		INSERT INTO workspace_exports (
-			id, workspace_id, requested_by, status, storage_key, byte_size, manifest, expires_at
+			id, workspace_id, requested_by, scope_type, scope_id, format, status, storage_key, byte_size, manifest, expires_at
 		)
 		VALUES (
 			${args.id},
 			${args.workspaceId},
 			${args.requestedBy},
+			${args.scopeType},
+			${args.scopeId},
+			${args.format},
 			${args.status},
 			${args.storageKey},
 			${args.byteSize},
@@ -36,6 +49,9 @@ export async function insertWorkspaceExportRow(
 			id,
 			workspace_id AS "workspaceId",
 			requested_by AS "requestedBy",
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			format,
 			status,
 			storage_key AS "storageKey",
 			byte_size::double precision AS "byteSize",
@@ -58,6 +74,9 @@ export async function listWorkspaceExportRows(
 			id,
 			workspace_id AS "workspaceId",
 			requested_by AS "requestedBy",
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			format,
 			status,
 			byte_size::double precision AS "byteSize",
 			manifest,
@@ -82,6 +101,9 @@ export async function getWorkspaceExportRow(
 			id,
 			workspace_id AS "workspaceId",
 			requested_by AS "requestedBy",
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			format,
 			status,
 			storage_key AS "storageKey",
 			byte_size::double precision AS "byteSize",
@@ -246,4 +268,182 @@ export async function emitGovernanceOutbox(
 			${tx.json(args.payload as never)}
 		)
 	`
+}
+
+export interface ExportSnapshot {
+	readonly workspace: Record<string, unknown> | null
+	readonly members: Record<string, unknown>[]
+	readonly projects: Record<string, unknown>[]
+	readonly issues: Record<string, unknown>[]
+	readonly docPages: Record<string, unknown>[]
+	readonly chatChannels: Record<string, unknown>[]
+	readonly chatMessages: Record<string, unknown>[]
+	readonly mailConversations: Record<string, unknown>[]
+	readonly mailMessages: Record<string, unknown>[]
+	readonly auditSummary: Record<string, unknown>[]
+}
+
+export async function collectScopedExportSnapshot(
+	tx: Queryable,
+	workspaceId: string,
+	scopeType: WorkspaceExportScopeType,
+	scopeId: string | null
+): Promise<ExportSnapshot> {
+	if (scopeType === 'teamspace' && scopeId) {
+		const docPages = await tx<Record<string, unknown>[]>`
+			SELECT
+				id, parent_id AS "parentId", teamspace_id AS "teamspaceId", slug, title, visibility,
+				is_template AS "isTemplate", archived_at::text AS "archivedAt",
+				created_at::text AS "createdAt", updated_at::text AS "updatedAt"
+			FROM doc_pages
+			WHERE workspace_id = ${workspaceId} AND teamspace_id = ${scopeId}
+			ORDER BY created_at ASC
+		`
+		return {
+			workspace: null,
+			members: [],
+			projects: [],
+			issues: [],
+			docPages,
+			chatChannels: [],
+			chatMessages: [],
+			mailConversations: [],
+			mailMessages: [],
+			auditSummary: []
+		}
+	}
+	if (scopeType === 'mail_inbox' && scopeId) {
+		const mailConversations = await tx<Record<string, unknown>[]>`
+			SELECT
+				id, inbox_id AS "inboxId", subject, status, customer_email::text AS "customerEmail",
+				last_message_at::text AS "lastMessageAt", created_at::text AS "createdAt"
+			FROM mail_conversations
+			WHERE workspace_id = ${workspaceId} AND inbox_id = ${scopeId}
+			ORDER BY created_at ASC
+		`
+		const mailMessages = await tx<Record<string, unknown>[]>`
+			SELECT
+				m.id, m.conversation_id AS "conversationId", m.direction,
+				m.from_addr AS "fromAddr", m.to_addrs AS "toAddrs", m.subject, m.body_text AS "bodyText",
+				m.sent_at::text AS "sentAt", m.received_at::text AS "receivedAt", m.created_at::text AS "createdAt"
+			FROM mail_messages m
+			JOIN mail_conversations c ON c.workspace_id = m.workspace_id AND c.id = m.conversation_id
+			WHERE m.workspace_id = ${workspaceId} AND c.inbox_id = ${scopeId}
+			ORDER BY m.created_at ASC
+		`
+		return {
+			workspace: null,
+			members: [],
+			projects: [],
+			issues: [],
+			docPages: [],
+			chatChannels: [],
+			chatMessages: [],
+			mailConversations,
+			mailMessages,
+			auditSummary: []
+		}
+	}
+	return collectWorkspaceExportSnapshot(tx, workspaceId)
+}
+
+export async function listRetentionHoldRows(tx: Queryable, workspaceId: string): Promise<RetentionHoldDto[]> {
+	return tx<RetentionHoldDto[]>`
+		SELECT
+			id,
+			workspace_id AS "workspaceId",
+			name,
+			reason,
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			active,
+			created_by AS "createdBy",
+			released_by AS "releasedBy",
+			released_at::text AS "releasedAt",
+			created_at::text AS "createdAt",
+			updated_at::text AS "updatedAt"
+		FROM retention_holds
+		WHERE workspace_id = ${workspaceId}
+		ORDER BY active DESC, created_at DESC
+		LIMIT 100
+	`
+}
+
+export async function insertRetentionHoldRow(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly name: string
+		readonly reason: string
+		readonly scopeType: RetentionHoldScopeType
+		readonly scopeId: string | null
+		readonly createdBy: string
+	}
+): Promise<RetentionHoldDto> {
+	const [row] = await tx<RetentionHoldDto[]>`
+		INSERT INTO retention_holds (workspace_id, name, reason, scope_type, scope_id, active, created_by)
+		VALUES (${args.workspaceId}, ${args.name}, ${args.reason}, ${args.scopeType}, ${args.scopeId}, true, ${args.createdBy})
+		RETURNING
+			id,
+			workspace_id AS "workspaceId",
+			name,
+			reason,
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			active,
+			created_by AS "createdBy",
+			released_by AS "releasedBy",
+			released_at::text AS "releasedAt",
+			created_at::text AS "createdAt",
+			updated_at::text AS "updatedAt"
+	`
+	if (!row) throw new Error('Failed to create retention hold')
+	return row
+}
+
+export async function releaseRetentionHoldRow(
+	tx: Queryable,
+	workspaceId: string,
+	holdId: string,
+	releasedBy: string
+): Promise<RetentionHoldDto | null> {
+	const [row] = await tx<RetentionHoldDto[]>`
+		UPDATE retention_holds
+		SET active = false, released_by = ${releasedBy}, released_at = now()
+		WHERE workspace_id = ${workspaceId} AND id = ${holdId} AND active = true
+		RETURNING
+			id,
+			workspace_id AS "workspaceId",
+			name,
+			reason,
+			scope_type AS "scopeType",
+			scope_id AS "scopeId",
+			active,
+			created_by AS "createdBy",
+			released_by AS "releasedBy",
+			released_at::text AS "releasedAt",
+			created_at::text AS "createdAt",
+			updated_at::text AS "updatedAt"
+	`
+	return row ?? null
+}
+
+export async function queryActiveRetentionHold(
+	tx: Queryable,
+	workspaceId: string,
+	scopeType: RetentionHoldScopeType,
+	scopeId?: string | null
+): Promise<boolean> {
+	const [row] = await tx<{ held: boolean }[]>`
+		SELECT EXISTS (
+			SELECT 1 FROM retention_holds
+			WHERE workspace_id = ${workspaceId}
+				AND active = true
+				AND (
+					scope_type = 'workspace'
+					OR (scope_type = ${scopeType} AND (${scopeId ?? null}::uuid IS NULL OR scope_id = ${scopeId ?? null}::uuid))
+				)
+		) AS held
+	`
+	return Boolean(row?.held)
 }

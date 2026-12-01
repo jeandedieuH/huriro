@@ -2191,3 +2191,122 @@ export async function processMailOutboxEvent(
 	// consume the same event via their own processed_events consumers.
 	return { cursor: null }
 }
+
+/**
+ * Derive an ActorContext for mail.draft-scoped agent tools so inbox/account ACL
+ * and owner role permissions are enforced strictly without requiring mail.send
+ * or mail.assign in the agent's scope ceiling. Never sends outbound email.
+ */
+function withMailDraftReadScope(actor: ActorContext): ActorContext {
+	if (actor.kind !== 'agent' || !actor.agentScopeCeiling) return actor
+	const next = new Set(actor.agentScopeCeiling)
+	next.add('mail.read')
+	return { ...actor, agentScopeCeiling: next }
+}
+
+export async function createAgentDraftReply(
+	tx: Queryable,
+	actor: ActorContext,
+	conversationId: string,
+	input: { readonly bodyText: string; readonly subject?: string | undefined }
+): Promise<MailDraftDto> {
+	if (!actor.permissions.has('mail.send') && actor.roleKey !== 'guest') {
+		throw new HttpError(403, 'insufficient_role', 'Missing permission for mail.send')
+	}
+	const scopedActor = withMailDraftReadScope(actor)
+	const { conversation, account } = await requireConversation(tx, scopedActor, conversationId, 'mail.read')
+	const identities = await repo.listMailIdentities(tx, actor.workspaceId, account.id)
+	const identity = identities.find((i) => i.isDefault) ?? identities[0]
+	if (!identity) {
+		throw new HttpError(422, 'validation_failed', 'No sending identity is configured for this mail account')
+	}
+	const timeline = await repo.listConversationMessages(tx, actor.workspaceId, conversationId)
+	const latestInbound = [...timeline].reverse().find((m) => m.direction === 'inbound')
+	const fallbackRecipient = latestInbound?.fromAddr ?? timeline[0]?.fromAddr
+	if (!fallbackRecipient || !isPlausibleEmail(fallbackRecipient.email)) {
+		throw new HttpError(422, 'validation_failed', 'Could not determine reply recipient for conversation')
+	}
+	const bodyDoc = {
+		type: 'doc',
+		content: [{ type: 'paragraph', content: [{ type: 'text', text: input.bodyText }] }]
+	}
+	const row = await repo.insertMailDraft(tx, {
+		workspaceId: actor.workspaceId,
+		conversationId,
+		identityId: identity.id,
+		createdBy: actor.userId,
+		body: bodyDoc,
+		bodyText: input.bodyText,
+		recipients: {
+			to: [{ email: normalizeEmail(fallbackRecipient.email), name: fallbackRecipient.name ?? null }],
+			cc: [],
+			bcc: []
+		},
+		inReplyToId: latestInbound?.id ?? timeline.at(-1)?.id ?? null,
+		metadata: { generatedBy: 'agent_tool', agentPrincipalId: actor.principalId }
+	})
+	await repo.insertConversationEvent(tx, {
+		workspaceId: actor.workspaceId,
+		conversationId,
+		kind: 'draft_created',
+		actorId: actor.principalId,
+		payload: { draftId: row.id, agentPrincipalId: actor.principalId }
+	})
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
+	})
+	return toDraftDto(row)
+}
+
+export async function createAgentNote(
+	tx: Queryable,
+	actor: ActorContext,
+	conversationId: string,
+	bodyText: string
+): Promise<MailNoteDto> {
+	return createNote(tx, withMailDraftReadScope(actor), conversationId, { bodyText })
+}
+
+export async function setConversationTagsForAgent(
+	tx: Queryable,
+	actor: ActorContext,
+	conversationId: string,
+	tagIds: readonly string[]
+): Promise<{ readonly tagIds: readonly string[] }> {
+	if (!actor.permissions.has('mail.assign') && actor.roleKey !== 'guest') {
+		throw new HttpError(403, 'insufficient_role', 'Missing permission for mail.assign')
+	}
+	const { conversation } = await requireConversation(
+		tx,
+		withMailDraftReadScope(actor),
+		conversationId,
+		'mail.read'
+	)
+	await tx`DELETE FROM mail_conversation_tags WHERE workspace_id = ${actor.workspaceId} AND conversation_id = ${conversationId}`
+	const uniqueIds = [...new Set(tagIds)]
+	for (const tagId of uniqueIds) {
+		const [tag] = await tx<{ id: string; name: string }[]>`
+			SELECT id, name FROM mail_tags WHERE workspace_id = ${actor.workspaceId} AND id = ${tagId}
+		`
+		if (!tag) throw new HttpError(404, 'not_found', 'Mail tag not found')
+		await tx`
+			INSERT INTO mail_conversation_tags (workspace_id, conversation_id, tag_id, created_by)
+			VALUES (${actor.workspaceId}, ${conversationId}, ${tagId}, ${actor.userId})
+		`
+		await repo.insertConversationEvent(tx, {
+			workspaceId: actor.workspaceId,
+			conversationId,
+			kind: 'tag_added',
+			actorId: actor.principalId,
+			payload: { tagId, name: tag.name }
+		})
+	}
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
+	})
+	return { tagIds: uniqueIds }
+}

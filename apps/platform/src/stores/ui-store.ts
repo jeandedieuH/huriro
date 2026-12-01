@@ -23,6 +23,7 @@ export type SettingsSection =
 	| 'availability'
 	| 'billing'
 	| 'governance'
+	| 'sso'
 	| 'imports'
 	| 'webhooks'
 	| 'agents'
@@ -110,6 +111,7 @@ export interface UiState {
 
 	// Modals & overlays
 	commandPaletteOpen: boolean
+	aiAssistantOpen: boolean
 	shortcutsDialogOpen: boolean
 	createIssueOpen: boolean
 	createProjectOpen: boolean
@@ -162,6 +164,7 @@ export interface UiState {
 	setTasksDisplay: (patch: Partial<TasksDisplayOptions>) => void
 	setFilterExpr: (expr: unknown | null) => void
 	setCommandPaletteOpen: (open: boolean) => void
+	setAiAssistantOpen: (open: boolean) => void
 	setShortcutsDialogOpen: (open: boolean) => void
 	setCreateIssueOpen: (open: boolean) => void
 	setCreateProjectOpen: (open: boolean) => void
@@ -221,6 +224,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	filterExpr: null,
 
 	commandPaletteOpen: false,
+	aiAssistantOpen: false,
 	shortcutsDialogOpen: false,
 	createIssueOpen: false,
 	createProjectOpen: false,
@@ -323,6 +327,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setTasksDisplay: (patch) => set((s) => ({ tasksDisplay: { ...s.tasksDisplay, ...patch } })),
 	setFilterExpr: (filterExpr) => set({ filterExpr, filters: { ...get().filters, activeViewId: null } }),
 	setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+	setAiAssistantOpen: (aiAssistantOpen) => set({ aiAssistantOpen }),
 	setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
 	setCreateIssueOpen: (createIssueOpen) => set({ createIssueOpen }),
 	setCreateProjectOpen: (createProjectOpen) => set({ createProjectOpen }),

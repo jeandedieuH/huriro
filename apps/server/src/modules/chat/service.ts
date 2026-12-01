@@ -1348,3 +1348,43 @@ export async function importChatMessage(
 	}
 	return sent.data
 }
+
+/**
+ * Inspect whether posting to a channel by an agent requires R2 human approval
+ * (§7.3: >10 members or includes any guest member).
+ */
+export async function inspectChatPostRisk(
+	tx: Queryable,
+	workspaceId: string,
+	channelId: string
+): Promise<{ readonly requiresApproval: boolean; readonly memberCount: number; readonly hasGuest: boolean }> {
+	const [channel] = await tx<{ kind: string }[]>`
+		SELECT kind FROM chat_channels WHERE workspace_id = ${workspaceId} AND id = ${channelId} AND archived_at IS NULL
+	`
+	if (!channel) return { requiresApproval: false, memberCount: 0, hasGuest: false }
+	if (channel.kind === 'public') {
+		const [stats] = await tx<{ memberCount: number; hasGuest: boolean }[]>`
+			SELECT
+				count(*)::int AS "memberCount",
+				bool_or(r.key = 'guest') AS "hasGuest"
+			FROM memberships m
+			JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+			WHERE m.workspace_id = ${workspaceId} AND m.status = 'active'
+		`
+		const memberCount = Number(stats?.memberCount ?? 0)
+		const hasGuest = Boolean(stats?.hasGuest)
+		return { requiresApproval: memberCount > 10 || hasGuest, memberCount, hasGuest }
+	}
+	const [stats] = await tx<{ memberCount: number; hasGuest: boolean }[]>`
+		SELECT
+			count(*)::int AS "memberCount",
+			COALESCE(bool_or(r.key = 'guest'), false) AS "hasGuest"
+		FROM chat_channel_members cm
+		LEFT JOIN memberships m ON m.workspace_id = cm.workspace_id AND m.user_id = cm.user_id AND m.status = 'active'
+		LEFT JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+		WHERE cm.workspace_id = ${workspaceId} AND cm.channel_id = ${channelId}
+	`
+	const memberCount = Number(stats?.memberCount ?? 0)
+	const hasGuest = Boolean(stats?.hasGuest)
+	return { requiresApproval: memberCount > 10 || hasGuest, memberCount, hasGuest }
+}

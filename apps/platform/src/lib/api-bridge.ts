@@ -10,7 +10,14 @@ import type {
 	AddChannelMemberBody,
 	AddTeamspaceMemberBody,
 	AgentApprovalDto,
+	AgentInspectorResponse,
 	AgentPrincipalDto,
+	AiAssistantChatRequest,
+	AiAssistantChatResponse,
+	AiAssistantThreadDetailResponse,
+	AiAssistantThreadDto,
+	AiContextualActionRequest,
+	AiContextualActionResponse,
 	AiDocBlockAssistRequest,
 	AiDocBlockAssistResponse,
 	AiMailAssistRequest,
@@ -74,6 +81,9 @@ import type {
 	CreateMailNoteBody,
 	CreateOutboundConversationBody,
 	CreatePollBody,
+	CreateRetentionHoldBody,
+	CreateScimTokenBody,
+	CreateScimTokenResponse,
 	CreateSyncedBlockBody,
 	CreateTeamspaceBody,
 	CreateUserGroupBody,
@@ -81,6 +91,7 @@ import type {
 	CreateWebhookResponse,
 	CreateWebPushSubscriptionBody,
 	CreateWorkspaceEmojiBody,
+	CreateWorkspaceExportBody,
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocAppendBody,
@@ -147,6 +158,7 @@ import type {
 	MailTemplateDto,
 	MailTimelineDto,
 	NotificationPreferencesDto,
+	PatchSsoProviderBody,
 	PeekCardDto,
 	ProposeDocSuggestionBody,
 	QueryIssuesBody,
@@ -154,12 +166,15 @@ import type {
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
 	RequestDraftReviewBody,
+	RetentionHoldDto,
+	ScimTokenDto,
 	SearchHitDto,
 	SendMailDraftBody,
 	SendMessageBody,
 	SendTestEmailResponse,
 	SetDocVerificationBody,
 	SplitConversationBody,
+	SsoProviderDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TriageActionBody,
@@ -182,6 +197,7 @@ import type {
 	UpdateWebhookBody,
 	UpsertDocPublicShareBody,
 	UpsertMailDraftBody,
+	UpsertSsoProviderBody,
 	UserAvailabilityDto,
 	UserGroupDto,
 	UserWorkspaceProfileDto,
@@ -536,9 +552,35 @@ export interface TaskApiBridge {
 	createBillingCheckout(body: CreateCheckoutBody): Promise<CheckoutSessionDto>
 	createBillingPortal(body: CreateBillingPortalBody): Promise<BillingPortalDto>
 	listWorkspaceExports(): Promise<WorkspaceExportDto[]>
-	createWorkspaceExport(): Promise<WorkspaceExportDto>
+	createWorkspaceExport(body?: CreateWorkspaceExportBody): Promise<WorkspaceExportDto>
 	getWorkspaceExportDownloadUrl(exportId: string): string
 	eraseMyAccount(body: EraseAccountBody): Promise<EraseAccountResponse>
+	// M12: AI Assistant v2, Live Agent Run Inspector, SSO/SCIM & Retention Holds
+	listAssistantThreads(): Promise<AiAssistantThreadDto[]>
+	getAssistantThread(threadId: string): Promise<AiAssistantThreadDetailResponse>
+	deleteAssistantThread(threadId: string): Promise<void>
+	chatWithAssistant(
+		body: AiAssistantChatRequest,
+		opts?: {
+			readonly onEvent?: (event: string, data: unknown) => void
+			readonly signal?: AbortSignal
+		}
+	): Promise<AiAssistantChatResponse>
+	runContextualAi(body: AiContextualActionRequest): Promise<AiContextualActionResponse>
+	getAgentInspector(agentId?: string): Promise<AgentInspectorResponse>
+	pauseAgent(id: string): Promise<AgentPrincipalDto>
+	resumeAgent(id: string): Promise<AgentPrincipalDto>
+	undoAgentAction(undoId: string): Promise<{ readonly undone: boolean }>
+	listSsoProviders(): Promise<SsoProviderDto[]>
+	upsertSsoProvider(body: UpsertSsoProviderBody): Promise<SsoProviderDto>
+	patchSsoProvider(id: string, body: PatchSsoProviderBody): Promise<SsoProviderDto>
+	deleteSsoProvider(id: string): Promise<void>
+	listScimTokens(): Promise<ScimTokenDto[]>
+	createScimToken(body: CreateScimTokenBody): Promise<CreateScimTokenResponse>
+	revokeScimToken(id: string): Promise<ScimTokenDto>
+	listRetentionHolds(): Promise<RetentionHoldDto[]>
+	createRetentionHold(body: CreateRetentionHoldBody): Promise<RetentionHoldDto>
+	releaseRetentionHold(id: string): Promise<RetentionHoldDto>
 	// M7: triage queue, bulk actions + undo, compound queries, cycles, entity graph
 	listTriageQueue(projectId: string, state?: 'pending' | 'snoozed' | 'resolved'): Promise<IssueDto[]>
 	triageIssue(issueId: string, body: TriageActionBody): Promise<IssueDto>

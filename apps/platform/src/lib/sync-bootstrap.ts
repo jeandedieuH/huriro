@@ -7,7 +7,12 @@
  */
 import type {
 	AgentApprovalDto,
+	AgentInspectorResponse,
 	AgentPrincipalDto,
+	AiAssistantChatResponse,
+	AiAssistantThreadDetailResponse,
+	AiAssistantThreadDto,
+	AiContextualActionResponse,
 	AiDocBlockAssistResponse,
 	AiMailAssistResponse,
 	AiProviderDto,
@@ -39,6 +44,7 @@ import type {
 	ContactDto,
 	ContactOrganizationDto,
 	CreateAvailabilityWindowBody,
+	CreateScimTokenResponse,
 	CreateWebhookResponse,
 	CycleDailySnapshotDto,
 	CycleDto,
@@ -87,8 +93,11 @@ import type {
 	NotificationPreferencesDto,
 	PeekCardDto,
 	RenderedMailTemplateDto,
+	RetentionHoldDto,
+	ScimTokenDto,
 	SearchResponse,
 	SendTestEmailResponse,
+	SsoProviderDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TriageSuggestionsDto,
@@ -1272,10 +1281,11 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			const res = await apiFetch<{ data: WorkspaceExportDto[] }>('/api/v1/governance/exports')
 			return res.data
 		},
-		async createWorkspaceExport() {
+		async createWorkspaceExport(body) {
 			return apiFetch<WorkspaceExportDto>('/api/v1/governance/exports', {
 				method: 'POST',
-				headers: { 'idempotency-key': generateUuidV7() }
+				headers: { 'idempotency-key': generateUuidV7() },
+				body: JSON.stringify(body ?? {})
 			})
 		},
 		getWorkspaceExportDownloadUrl(exportId) {
@@ -1285,6 +1295,168 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			return apiFetch<EraseAccountResponse>('/api/v1/governance/erase-me', {
 				method: 'POST',
 				body: JSON.stringify(body)
+			})
+		},
+		async listAssistantThreads() {
+			const res = await apiFetch<{ data: AiAssistantThreadDto[] }>('/api/v1/ai/assistant/threads')
+			return res.data
+		},
+		async getAssistantThread(threadId) {
+			return apiFetch<AiAssistantThreadDetailResponse>(
+				`/api/v1/ai/assistant/threads/${encodeURIComponent(threadId)}`
+			)
+		},
+		async deleteAssistantThread(threadId) {
+			await apiFetch(`/api/v1/ai/assistant/threads/${encodeURIComponent(threadId)}`, {
+				method: 'DELETE'
+			})
+		},
+		async chatWithAssistant(body, opts) {
+			if (!opts?.onEvent) {
+				return apiFetch<AiAssistantChatResponse>('/api/v1/ai/assistant/chat', {
+					method: 'POST',
+					body: JSON.stringify(body)
+				})
+			}
+			const url = `${API_BASE}/api/v1/ai/assistant/chat`
+			const response = await fetch(url, {
+				method: 'POST',
+				credentials: 'include',
+				...(opts.signal ? { signal: opts.signal } : {}),
+				headers: {
+					'content-type': 'application/json',
+					accept: 'text/event-stream',
+					'x-workspace-id': workspaceId,
+					'x-huriro-client': 'huriro-web'
+				},
+				body: JSON.stringify(body)
+			})
+			if (!response.ok) {
+				const errText = await response.text().catch(() => '')
+				throw new Error(errText || `HTTP ${response.status}`)
+			}
+			const contentType = response.headers.get('content-type') ?? ''
+			if (!contentType.includes('text/event-stream') || !response.body) {
+				const json = (await response.json()) as AiAssistantChatResponse
+				opts.onEvent('done', json)
+				return json
+			}
+			const reader = response.body.getReader()
+			const decoder = new TextDecoder()
+			let buffer = ''
+			let donePayload: AiAssistantChatResponse | null = null
+			while (true) {
+				const { done, value } = await reader.read()
+				if (done) break
+				buffer += decoder.decode(value, { stream: true })
+				let boundary = buffer.indexOf('\n\n')
+				while (boundary >= 0) {
+					const rawEvent = buffer.slice(0, boundary)
+					buffer = buffer.slice(boundary + 2)
+					let eventName = 'message'
+					let dataStr = ''
+					for (const line of rawEvent.split('\n')) {
+						if (line.startsWith('event:')) eventName = line.slice(6).trim()
+						else if (line.startsWith('data:')) dataStr += line.slice(5).trim()
+					}
+					if (dataStr) {
+						try {
+							const parsed = JSON.parse(dataStr) as unknown
+							opts.onEvent(eventName, parsed)
+							if (eventName === 'done') donePayload = parsed as AiAssistantChatResponse
+							if (eventName === 'error') {
+								const msg = (parsed as { message?: string })?.message ?? 'Assistant failed'
+								throw new Error(msg)
+							}
+						} catch (e) {
+							if (e instanceof Error && eventName === 'error') throw e
+						}
+					}
+					boundary = buffer.indexOf('\n\n')
+				}
+			}
+			if (!donePayload) throw new Error('Assistant stream ended without completion payload')
+			return donePayload
+		},
+		async runContextualAi(body) {
+			return apiFetch<AiContextualActionResponse>('/api/v1/ai/contextual', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async getAgentInspector(agentId) {
+			const suffix = agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''
+			return apiFetch<AgentInspectorResponse>(`/api/v1/agents/inspector${suffix}`)
+		},
+		async pauseAgent(id) {
+			const res = await apiFetch<{ data: AgentPrincipalDto }>(
+				`/api/v1/agents/${encodeURIComponent(id)}/pause`,
+				{ method: 'POST' }
+			)
+			return res.data
+		},
+		async resumeAgent(id) {
+			const res = await apiFetch<{ data: AgentPrincipalDto }>(
+				`/api/v1/agents/${encodeURIComponent(id)}/resume`,
+				{ method: 'POST' }
+			)
+			return res.data
+		},
+		async undoAgentAction(undoId) {
+			return apiFetch<{ readonly undone: boolean }>(
+				`/api/v1/agents/activity/${encodeURIComponent(undoId)}/undo`,
+				{ method: 'POST' }
+			)
+		},
+		async listSsoProviders() {
+			const res = await apiFetch<{ data: SsoProviderDto[] }>('/api/v1/identity/sso/providers')
+			return res.data
+		},
+		async upsertSsoProvider(body) {
+			return apiFetch<SsoProviderDto>('/api/v1/identity/sso/providers', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async patchSsoProvider(id, body) {
+			return apiFetch<SsoProviderDto>(`/api/v1/identity/sso/providers/${encodeURIComponent(id)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteSsoProvider(id) {
+			await apiFetch(`/api/v1/identity/sso/providers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+		},
+		async listScimTokens() {
+			const res = await apiFetch<{ data: ScimTokenDto[] }>('/api/v1/identity/scim/tokens')
+			return res.data
+		},
+		async createScimToken(body) {
+			return apiFetch<CreateScimTokenResponse>('/api/v1/identity/scim/tokens', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async revokeScimToken(id) {
+			const res = await apiFetch<{ data: ScimTokenDto }>(
+				`/api/v1/identity/scim/tokens/${encodeURIComponent(id)}`,
+				{ method: 'DELETE' }
+			)
+			return res.data
+		},
+		async listRetentionHolds() {
+			const res = await apiFetch<{ data: RetentionHoldDto[] }>('/api/v1/governance/holds')
+			return res.data
+		},
+		async createRetentionHold(body) {
+			return apiFetch<RetentionHoldDto>('/api/v1/governance/holds', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async releaseRetentionHold(id) {
+			return apiFetch<RetentionHoldDto>(`/api/v1/governance/holds/${encodeURIComponent(id)}/release`, {
+				method: 'POST'
 			})
 		},
 		async listTriageQueue(projectId, state) {

@@ -1,4 +1,6 @@
 import {
+	AiAssistantChatRequest,
+	AiContextualActionRequest,
 	AiDocBlockAssistRequest,
 	AiMailAssistRequest,
 	AiProviderUpsert,
@@ -9,6 +11,8 @@ import {
 import { Type } from 'typebox'
 
 export {
+	AiAssistantChatRequest,
+	AiContextualActionRequest,
 	AiDocBlockAssistRequest,
 	AiMailAssistRequest,
 	AiProviderUpsert,
@@ -18,3 +22,4 @@ export {
 }
 
 export const AiProviderIdParam = Type.Object({ id: Type.String({ format: 'uuid' }) })
+export const AiThreadIdParam = Type.Object({ id: Type.String({ format: 'uuid' }) })

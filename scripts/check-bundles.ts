@@ -29,6 +29,7 @@ interface ChunkMetric {
 	readonly hasKatex: boolean
 	readonly hasMermaidRenderer: boolean
 	readonly hasKnowledgeGraph: boolean
+	readonly hasAiAssistant: boolean
 }
 
 const chunks = new Map<string, ChunkMetric>()
@@ -46,7 +47,11 @@ for (const name of readdirSync(PUBLIC_ASSETS_DIR)) {
 		hasEditorRuntime: /ProseMirror|@tiptap\/|HocuspocusProvider/.test(text),
 		hasKatex: /katex-html|renderLatexToHtml|__katex/i.test(text),
 		hasMermaidRenderer: /renderFlowchartSvg|renderSequenceSvg|renderMermaidSvg/i.test(text),
-		hasKnowledgeGraph: /layoutGraphNodes/.test(text)
+		hasKnowledgeGraph: /layoutGraphNodes/.test(text),
+		// Match symbols/strings inside the drawer module itself so `__root__`'s
+		// lazy `import(...).then(m => ({ default: m.AiAssistantDrawer }))` shim
+		// does not false-positive on the entry chunk.
+		hasAiAssistant: /R2 Approval/.test(text)
 	})
 }
 
@@ -144,6 +149,10 @@ for (const entry of entryFiles) {
 		console.error(`bundle check: entry chunk ${entry} eagerly bundles Knowledge Graph view`)
 		failed = true
 	}
+	if (metric.hasAiAssistant) {
+		console.error(`bundle check: entry chunk ${entry} eagerly bundles AI Assistant drawer`)
+		failed = true
+	}
 }
 
 for (const preload of rootPreloadFiles) {
@@ -162,6 +171,10 @@ for (const preload of rootPreloadFiles) {
 	}
 	if (metric?.hasKnowledgeGraph) {
 		console.error(`bundle check: __root__ preload ${preload} eagerly loads Knowledge Graph view`)
+		failed = true
+	}
+	if (metric?.hasAiAssistant) {
+		console.error(`bundle check: __root__ preload ${preload} eagerly loads AI Assistant drawer`)
 		failed = true
 	}
 }
@@ -342,9 +355,9 @@ function checkDocsBundles(): boolean {
 		console.log(`  ok: docs total CSS = ${cssGzip} B gz <= ${MAX_CSS_GZIP} B limit`)
 	}
 
-	const docsFontHrefs = [...indexHtml.matchAll(/<link[^>]+rel="preload"[^>]+as="font"[^>]+href="([^"]+)"/g)].map(
-		(m) => m[1] ?? ''
-	)
+	const docsFontHrefs = [
+		...indexHtml.matchAll(/<link[^>]+rel="preload"[^>]+as="font"[^>]+href="([^"]+)"/g)
+	].map((m) => m[1] ?? '')
 	const docsFontHrefsAlt = [...indexHtml.matchAll(/<link[^>]+href="([^"]+)"[^>]+as="font"[^>]*>/g)].map(
 		(m) => m[1] ?? ''
 	)

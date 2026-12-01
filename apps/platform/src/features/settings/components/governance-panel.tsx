@@ -1,11 +1,18 @@
-import type { WorkspaceExportDto } from '@huriro/contracts'
+import type {
+	RetentionHoldDto,
+	RetentionHoldScopeType,
+	WorkspaceExportDto,
+	WorkspaceExportFormat,
+	WorkspaceExportScopeType
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { Download, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Download, Lock, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/lib/workspace'
 import {
@@ -30,8 +37,19 @@ export function GovernanceSettingsPanel() {
 	const { api } = useWorkspace()
 
 	const [exportsList, setExportsList] = useState<WorkspaceExportDto[]>([])
+	const [holds, setHolds] = useState<RetentionHoldDto[]>([])
 	const [loading, setLoading] = useState(true)
 	const [exporting, setExporting] = useState(false)
+	const [scopeType, setScopeType] = useState<WorkspaceExportScopeType>('workspace')
+	const [scopeId, setScopeId] = useState('')
+	const [exportFormat, setExportFormat] = useState<WorkspaceExportFormat>('json')
+
+	const [holdName, setHoldName] = useState('')
+	const [holdReason, setHoldReason] = useState('')
+	const [holdScopeType, setHoldScopeType] = useState<RetentionHoldScopeType>('workspace')
+	const [holdScopeId, setHoldScopeId] = useState('')
+	const [savingHold, setSavingHold] = useState(false)
+
 	const [erasing, setErasing] = useState(false)
 	const [confirmEmail, setConfirmEmail] = useState('')
 	const [erasedMessage, setErasedMessage] = useState<string | null>(null)
@@ -39,11 +57,11 @@ export function GovernanceSettingsPanel() {
 
 	useEffect(() => {
 		let cancelled = false
-		void api
-			.listWorkspaceExports()
-			.then((rows) => {
+		void Promise.all([api.listWorkspaceExports(), api.listRetentionHolds()])
+			.then(([rows, holdRows]) => {
 				if (cancelled) return
 				setExportsList(rows)
+				setHolds(holdRows)
 				setLoading(false)
 			})
 			.catch((err) => {
@@ -61,12 +79,49 @@ export function GovernanceSettingsPanel() {
 		setExporting(true)
 		setError(null)
 		try {
-			const created = await api.createWorkspaceExport()
+			const created = await api.createWorkspaceExport({
+				scopeType,
+				...(scopeType !== 'workspace' && scopeId.trim() ? { scopeId: scopeId.trim() } : {}),
+				format: exportFormat
+			})
 			setExportsList((prev) => [created, ...prev])
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Failed to export workspace JSON')
+			setError(err instanceof Error ? err.message : 'Failed to export workspace data')
 		} finally {
 			setExporting(false)
+		}
+	}
+
+	async function handleCreateHold(ev: React.FormEvent) {
+		ev.preventDefault()
+		if (savingHold || !holdName.trim()) return
+		setSavingHold(true)
+		setError(null)
+		try {
+			const created = await api.createRetentionHold({
+				name: holdName.trim(),
+				reason: holdReason.trim(),
+				scopeType: holdScopeType,
+				...(holdScopeType !== 'workspace' && holdScopeId.trim() ? { scopeId: holdScopeId.trim() } : {})
+			})
+			setHolds((prev) => [created, ...prev])
+			setHoldName('')
+			setHoldReason('')
+			setHoldScopeId('')
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Failed to create retention hold')
+		} finally {
+			setSavingHold(false)
+		}
+	}
+
+	async function handleReleaseHold(id: string) {
+		setError(null)
+		try {
+			const released = await api.releaseRetentionHold(id)
+			setHolds((prev) => prev.map((h) => (h.id === id ? released : h)))
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Failed to release retention hold')
 		}
 	}
 
@@ -112,7 +167,53 @@ export function GovernanceSettingsPanel() {
 						</Button>
 					}
 				/>
-				<SettingsCardBody>
+				<SettingsCardBody className="space-y-4">
+					<div className="grid gap-3 sm:grid-cols-3">
+						<div className="space-y-1">
+							<label htmlFor="export-scope" className="text-xs font-medium text-foreground">
+								{t('settings.governance.scope-label')}
+							</label>
+							<Select value={scopeType} onValueChange={(v) => setScopeType(v as WorkspaceExportScopeType)}>
+								<SelectTrigger id="export-scope">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="workspace">Workspace</SelectItem>
+									<SelectItem value="teamspace">Teamspace</SelectItem>
+									<SelectItem value="mail_inbox">Mail Inbox</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1">
+							<label htmlFor="export-format" className="text-xs font-medium text-foreground">
+								{t('settings.governance.format-label')}
+							</label>
+							<Select value={exportFormat} onValueChange={(v) => setExportFormat(v as WorkspaceExportFormat)}>
+								<SelectTrigger id="export-format">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="json">JSON</SelectItem>
+									<SelectItem value="csv">CSV</SelectItem>
+									<SelectItem value="eml">EML</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+						{scopeType !== 'workspace' ? (
+							<div className="space-y-1">
+								<label htmlFor="export-scope-id" className="text-xs font-medium text-foreground">
+									Scope UUID
+								</label>
+								<Input
+									id="export-scope-id"
+									value={scopeId}
+									onChange={(e) => setScopeId(e.target.value)}
+									placeholder="00000000-0000-7000-8000-..."
+								/>
+							</div>
+						) : null}
+					</div>
+
 					{loading ? (
 						<Skeleton className="h-16 w-full" />
 					) : exportsList.length === 0 ? (
@@ -133,6 +234,8 @@ export function GovernanceSettingsPanel() {
 									>
 										<div className="flex flex-wrap items-center gap-2">
 											<Badge tone={item.status === 'completed' ? 'success' : 'outline'}>{item.status}</Badge>
+											<Badge tone="outline">{item.scopeType}</Badge>
+											<Badge tone="secondary">{item.format.toUpperCase()}</Badge>
 											<span className="font-mono text-foreground">{item.id.slice(0, 8)}</span>
 											<span className="text-muted-foreground tnum">{formatBytes(item.byteSize)}</span>
 										</div>
@@ -149,6 +252,95 @@ export function GovernanceSettingsPanel() {
 								))}
 							</ul>
 						</div>
+					)}
+				</SettingsCardBody>
+			</SettingsCard>
+
+			<SettingsCard labelledBy="settings-governance-holds-heading">
+				<SettingsCardHeader
+					headingId="settings-governance-holds-heading"
+					icon={<Lock className="size-4" />}
+					title={t('settings.governance.holds.title')}
+					description={t('settings.governance.holds.desc')}
+					badge={<Badge tone="secondary">{holds.filter((h) => h.active).length}</Badge>}
+				/>
+				<SettingsCardBody className="space-y-4">
+					<form onSubmit={(e) => void handleCreateHold(e)} className="grid gap-3 sm:grid-cols-4">
+						<Input
+							aria-label="Hold name"
+							placeholder="Q4 Legal Hold"
+							value={holdName}
+							onChange={(e) => setHoldName(e.target.value)}
+							required
+						/>
+						<Input
+							aria-label="Hold reason"
+							placeholder="Reason"
+							value={holdReason}
+							onChange={(e) => setHoldReason(e.target.value)}
+						/>
+						<Select
+							value={holdScopeType}
+							onValueChange={(v) => setHoldScopeType(v as RetentionHoldScopeType)}
+						>
+							<SelectTrigger aria-label="Hold scope">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="workspace">Workspace</SelectItem>
+								<SelectItem value="teamspace">Teamspace</SelectItem>
+								<SelectItem value="mail_inbox">Mail Inbox</SelectItem>
+								<SelectItem value="chat_channel">Chat Channel</SelectItem>
+							</SelectContent>
+						</Select>
+						<div className="flex gap-2">
+							{holdScopeType !== 'workspace' ? (
+								<Input
+									aria-label="Hold scope UUID"
+									placeholder="Scope UUID"
+									value={holdScopeId}
+									onChange={(e) => setHoldScopeId(e.target.value)}
+									required
+								/>
+							) : null}
+							<Button type="submit" size="sm" disabled={savingHold} loading={savingHold}>
+								{t('settings.governance.holds.create')}
+							</Button>
+						</div>
+					</form>
+
+					{holds.length === 0 ? (
+						<SettingsEmptyState
+							icon={<Lock className="size-4" />}
+							message={t('settings.governance.holds.empty')}
+						/>
+					) : (
+						<ul className="space-y-2">
+							{holds.map((hold) => (
+								<li
+									key={hold.id}
+									className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2 text-xs"
+								>
+									<div className="flex flex-wrap items-center gap-2">
+										<span className="font-semibold text-foreground">{hold.name}</span>
+										<Badge tone="outline">{hold.scopeType}</Badge>
+										<Badge tone={hold.active ? 'warning' : 'secondary'}>
+											{hold.active ? 'active' : 'released'}
+										</Badge>
+									</div>
+									{hold.active ? (
+										<Button
+											type="button"
+											size="sm"
+											tone="outline"
+											onClick={() => void handleReleaseHold(hold.id)}
+										>
+											{t('settings.governance.holds.release')}
+										</Button>
+									) : null}
+								</li>
+							))}
+						</ul>
 					)}
 				</SettingsCardBody>
 			</SettingsCard>

@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import type { AgentApiKeyDto, TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useWorkspace } from '@/lib/workspace'
+import { AgentRunInspector } from './agent-run-inspector'
 import {
 	CopyableSecretField,
 	SettingsCard,
@@ -145,6 +146,15 @@ export function AgentsSettingsPanel() {
 				</SettingsNotice>
 			) : (
 				<>
+					<AgentRunInspector
+						api={api}
+						onPrincipalStatusChanged={() => {
+							void api
+								.listAgents()
+								.then(setAgents)
+								.catch(() => {})
+						}}
+					/>
 					<AgentManagementSection api={api} agents={agents} setAgents={setAgents} setError={setError} />
 					<ApiKeysSection
 						api={api}

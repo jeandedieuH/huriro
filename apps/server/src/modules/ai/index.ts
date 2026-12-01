@@ -7,16 +7,26 @@ import type { Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
+import {
+	chatWithAssistant,
+	deleteAssistantThread,
+	getAssistantThreadDetail,
+	listAssistantThreads,
+	runContextualAiAction
+} from './assistant'
 import { processEmbeddingOutboxEvent } from './embeddings'
 import type { GatewayDeps } from './gateway'
 import {
+	AiAssistantChatRequest,
+	AiContextualActionRequest,
 	AiDocBlockAssistRequest,
 	AiMailAssistRequest,
 	AiProviderIdParam,
 	AiProviderUpsert,
 	AiSemanticSearchQuery,
 	AiSettingsPatch,
-	AiSummarizeRequest
+	AiSummarizeRequest,
+	AiThreadIdParam
 } from './schema'
 import {
 	assistDocBlock,
@@ -59,6 +69,59 @@ export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps) {
 			)
 			.get('/ai/search', { query: AiSemanticSearchQuery }, ({ inWorkspace, query }) =>
 				inWorkspace((_tx, actor) => semanticSearch(sql, actor, deps, query.q, query.limit ?? 20))
+			)
+			// AI Assistant v2 (§7.3) — threads, streaming chat, contextual actions.
+			.get('/ai/assistant/threads', ({ inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listAssistantThreads(tx, actor) }))
+			)
+			.get('/ai/assistant/threads/:id', { params: AiThreadIdParam }, ({ inWorkspace, params }) =>
+				inWorkspace((tx, actor) => getAssistantThreadDetail(tx, actor, params.id))
+			)
+			.delete('/ai/assistant/threads/:id', { params: AiThreadIdParam }, ({ inWorkspace, params }) =>
+				inWorkspace((tx, actor) => deleteAssistantThread(tx, actor, params.id))
+			)
+			.post(
+				'/ai/assistant/chat',
+				{ body: AiAssistantChatRequest },
+				async ({ inWorkspace, body, request }) => {
+					const baseUrl = deps.baseUrl ?? new URL(request.url).origin
+					const wantsStream = request.headers.get('accept')?.includes('text/event-stream') ?? false
+					if (!wantsStream) {
+						return inWorkspace((_tx, actor) => chatWithAssistant(sql, actor, deps, body, { baseUrl }))
+					}
+					const actorSnapshot = await inWorkspace(async (_tx, actor) => actor)
+					const encoder = new TextEncoder()
+					const stream = new ReadableStream<Uint8Array>({
+						async start(controller) {
+							const emit = (event: string, data: unknown) => {
+								controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+							}
+							try {
+								await chatWithAssistant(sql, actorSnapshot, deps, body, {
+									baseUrl,
+									onEvent: emit
+								})
+							} catch (err) {
+								emit('error', {
+									message: err instanceof Error ? err.message : 'Assistant request failed'
+								})
+							} finally {
+								controller.close()
+							}
+						}
+					})
+					return new Response(stream, {
+						status: 200,
+						headers: {
+							'content-type': 'text/event-stream; charset=utf-8',
+							'cache-control': 'no-cache, no-transform',
+							connection: 'keep-alive'
+						}
+					})
+				}
+			)
+			.post('/ai/contextual', { body: AiContextualActionRequest }, ({ inWorkspace, body }) =>
+				inWorkspace((_tx, actor) => runContextualAiAction(sql, actor, deps, body))
 			)
 	)
 }

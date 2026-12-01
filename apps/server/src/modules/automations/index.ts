@@ -5,6 +5,7 @@ import { HttpError } from '../../api/error'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
+	dryRunAutomationRuleInTx,
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
 	runAutomationCronOnce,
@@ -33,8 +34,15 @@ import {
 	updateAutomationRule
 } from './service'
 
-export { automationRuleToDto, createAutomationRule, importAutomationRuleYaml } from './service'
 export {
+	automationRuleToDto,
+	createAutomationRule,
+	importAutomationRuleYaml,
+	listAutomationRules,
+	requireAutomationPermission
+} from './service'
+export {
+	dryRunAutomationRuleInTx,
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
 	runAutomationCronOnce,

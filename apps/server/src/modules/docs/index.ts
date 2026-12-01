@@ -99,7 +99,8 @@ import {
 	decideAllDocSuggestions,
 	decideDocSuggestion,
 	listDocSuggestions,
-	proposeDocSuggestion
+	proposeDocSuggestion,
+	proposeDocSuggestionInTx
 } from './service-suggestions'
 import {
 	acquireSyncedBlockRoomAndState,
@@ -161,6 +162,8 @@ export {
 	persistCollabDocumentState,
 	persistSyncedBlockCollabState,
 	prepareRestoreDocVersion,
+	proposeDocSuggestion,
+	proposeDocSuggestionInTx,
 	releaseCollabRoomLease,
 	releaseSyncedBlockRoomLease,
 	renewCollabRoomLease,

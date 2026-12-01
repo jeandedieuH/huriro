@@ -6,13 +6,25 @@ import type { RealtimePubSub } from '../../realtime/pubsub'
 import { type BlobStorage, MemoryBlobStorage } from '../files'
 import { type Auth, requireSession } from '../identity'
 import { workspaceDerive } from '../tenancy'
-import { EraseAccountBody, ExportIdParam } from './schema'
 import {
+	CreateRetentionHoldBody,
+	CreateWorkspaceExportBody,
+	EraseAccountBody,
+	ExportIdParam,
+	HoldIdParam
+} from './schema'
+import {
+	createRetentionHold,
 	createWorkspaceExport,
 	downloadWorkspaceExport,
 	eraseMyAccount,
-	listWorkspaceExports
+	hasActiveRetentionHold,
+	listRetentionHolds,
+	listWorkspaceExports,
+	releaseRetentionHold
 } from './service'
+
+export { hasActiveRetentionHold }
 
 export function governanceModule(
 	sql: Sql,
@@ -35,26 +47,47 @@ export function governanceModule(
 			.get('/governance/exports', ({ inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({ data: await listWorkspaceExports(tx, actor) }))
 			)
-			.post('/governance/exports', async ({ inWorkspace, set }) => {
-				const created = await inWorkspace((tx, actor) => createWorkspaceExport(tx, actor, storage))
-				set.status = 201
-				return created
-			})
+			.post(
+				'/governance/exports',
+				{ body: CreateWorkspaceExportBody },
+				async ({ body, inWorkspace, set }) => {
+					const created = await inWorkspace((tx, actor) => createWorkspaceExport(tx, actor, storage, body))
+					set.status = 201
+					return created
+				}
+			)
 			.get('/governance/exports/:id/download', { params: ExportIdParam }, async ({ params, inWorkspace }) => {
 				const { exportRow, bytes } = await inWorkspace((tx, actor) =>
 					downloadWorkspaceExport(tx, actor, params.id, storage)
 				)
+				const contentType =
+					exportRow.format === 'csv'
+						? 'text/csv; charset=utf-8'
+						: exportRow.format === 'eml'
+							? 'message/rfc822'
+							: 'application/json; charset=utf-8'
 				return new Response(bytes as unknown as BodyInit, {
 					status: 200,
 					headers: {
-						'content-type': 'application/json; charset=utf-8',
+						'content-type': contentType,
 						'content-length': String(bytes.byteLength),
-						'content-disposition': `attachment; filename="huriro-export-${exportRow.id}.json"`,
+						'content-disposition': `attachment; filename="huriro-export-${exportRow.id}.${exportRow.format}"`,
 						'content-security-policy': 'sandbox',
 						'x-content-type-options': 'nosniff',
 						'cache-control': 'no-store'
 					}
 				})
 			})
+			.get('/governance/holds', ({ inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listRetentionHolds(tx, actor) }))
+			)
+			.post('/governance/holds', { body: CreateRetentionHoldBody }, async ({ body, inWorkspace, set }) => {
+				const created = await inWorkspace((tx, actor) => createRetentionHold(tx, actor, body))
+				set.status = 201
+				return created
+			})
+			.post('/governance/holds/:id/release', { params: HoldIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => releaseRetentionHold(tx, actor, params.id))
+			)
 	)
 }

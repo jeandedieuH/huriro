@@ -1,0 +1,621 @@
+/**
+ * AI Assistant v2 (§7.3): Workspace Assistant panel threads + SSE streaming,
+ * permission-filtered citations, R1/R2 tool execution via the `agents` dispatcher,
+ * and cross-pillar contextual AI actions.
+ */
+import { TOOLS } from '@huriro/agent-tools'
+import type {
+	AiAssistantChatRequest,
+	AiAssistantChatResponse,
+	AiAssistantCitationDto,
+	AiAssistantMessageDto,
+	AiAssistantThreadDetailResponse,
+	AiAssistantThreadDto,
+	AiAssistantToolTraceDto,
+	AiContextualActionRequest,
+	AiContextualActionResponse
+} from '@huriro/contracts'
+import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
+import { type ActorContext, type FilterExpr, validateFilter } from '@huriro/domain'
+import { HttpError } from '../../api/error'
+import { ensureBuiltinAssistantPrincipal, invokeTool } from '../agents'
+import { dryRunAutomationRuleInTx, listAutomationRules, requireAutomationPermission } from '../automations'
+import { listMessages, listThread } from '../chat'
+import { exportDocPageMarkdown, getDocPageDetail, listDocVersions } from '../docs'
+import { getConversationTimeline } from '../mail'
+import { searchWorkspace } from '../search'
+import { getIssueDetail, getTriageSuggestions } from '../tasks'
+import { chat, chatStream, type GatewayDeps } from './gateway'
+import { requirePerm } from './policy'
+import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
+import { assistMail, requireAiReady } from './service'
+
+const TOOL_CALL_RE = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
+
+export interface ParsedToolCallIntent {
+	readonly tool: string
+	readonly input: Record<string, unknown>
+}
+
+export function parseToolCallIntents(rawText: string): {
+	readonly cleanText: string
+	readonly intents: readonly ParsedToolCallIntent[]
+} {
+	const intents: ParsedToolCallIntent[] = []
+	const cleanText = rawText
+		.replace(TOOL_CALL_RE, (_m, jsonText: string) => {
+			if (intents.length >= 3) return ''
+			try {
+				const parsed = JSON.parse(jsonText) as { tool?: unknown; input?: unknown }
+				if (
+					typeof parsed.tool === 'string' &&
+					TOOLS.has(parsed.tool) &&
+					parsed.input &&
+					typeof parsed.input === 'object' &&
+					!Array.isArray(parsed.input)
+				) {
+					intents.push({
+						tool: parsed.tool,
+						input: parsed.input as Record<string, unknown>
+					})
+				}
+			} catch {
+				// Ignore malformed model tool blocks cleanly.
+			}
+			return ''
+		})
+		.trim()
+	return { cleanText, intents }
+}
+
+function mapThread(r: Record<string, unknown>): AiAssistantThreadDto {
+	return {
+		id: String(r['id']),
+		workspaceId: String(r['workspace_id']),
+		title: String(r['title']),
+		contextType: r['context_type'] ? String(r['context_type']) : null,
+		contextId: r['context_id'] ? String(r['context_id']) : null,
+		createdAt: r['created_at'] instanceof Date ? r['created_at'].toISOString() : String(r['created_at']),
+		updatedAt: r['updated_at'] instanceof Date ? r['updated_at'].toISOString() : String(r['updated_at'])
+	}
+}
+
+function mapMessage(r: Record<string, unknown>): AiAssistantMessageDto {
+	return {
+		id: String(r['id']),
+		threadId: String(r['thread_id']),
+		role: r['role'] === 'user' ? 'user' : 'assistant',
+		content: String(r['content']),
+		citations: Array.isArray(r['citations']) ? (r['citations'] as AiAssistantCitationDto[]) : [],
+		toolCalls: Array.isArray(r['tool_calls']) ? (r['tool_calls'] as AiAssistantToolTraceDto[]) : [],
+		model: r['model'] ? String(r['model']) : null,
+		createdAt: r['created_at'] instanceof Date ? r['created_at'].toISOString() : String(r['created_at'])
+	}
+}
+
+export async function listAssistantThreads(
+	tx: Queryable,
+	actor: ActorContext
+): Promise<AiAssistantThreadDto[]> {
+	requirePerm(actor, 'ai.use')
+	const rows = (await tx`
+		SELECT * FROM ai_assistant_threads
+		WHERE workspace_id = ${actor.workspaceId} AND user_id = ${actor.userId}
+		ORDER BY updated_at DESC
+		LIMIT 50
+	`) as Record<string, unknown>[]
+	return rows.map(mapThread)
+}
+
+export async function getAssistantThreadDetail(
+	tx: Queryable,
+	actor: ActorContext,
+	threadId: string
+): Promise<AiAssistantThreadDetailResponse> {
+	requirePerm(actor, 'ai.use')
+	const [threadRow] = (await tx`
+		SELECT * FROM ai_assistant_threads
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${threadId} AND user_id = ${actor.userId}
+		LIMIT 1
+	`) as Record<string, unknown>[]
+	if (!threadRow) throw new HttpError(404, 'not_found', 'Assistant thread not found')
+	const messageRows = (await tx`
+		SELECT * FROM ai_assistant_messages
+		WHERE workspace_id = ${actor.workspaceId} AND thread_id = ${threadId}
+		ORDER BY created_at ASC
+		LIMIT 200
+	`) as Record<string, unknown>[]
+	return {
+		thread: mapThread(threadRow),
+		messages: messageRows.map(mapMessage)
+	}
+}
+
+export async function deleteAssistantThread(
+	tx: Queryable,
+	actor: ActorContext,
+	threadId: string
+): Promise<{ readonly deleted: boolean }> {
+	requirePerm(actor, 'ai.use')
+	const rows = await tx`
+		DELETE FROM ai_assistant_threads
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${threadId} AND user_id = ${actor.userId}
+		RETURNING id
+	`
+	if (rows.length === 0) throw new HttpError(404, 'not_found', 'Assistant thread not found')
+	return { deleted: true }
+}
+
+/**
+ * Retrieve strictly permission-filtered grounded citations for the active user.
+ * Any entity the caller lacks permission/ACL to read is never returned.
+ */
+export async function buildAssistantContextAndCitations(
+	tx: Queryable,
+	actor: ActorContext,
+	req: Pick<AiAssistantChatRequest, 'message' | 'contextType' | 'contextId'>
+): Promise<AiAssistantCitationDto[]> {
+	const citations: AiAssistantCitationDto[] = []
+	const seen = new Set<string>()
+	const pushCitation = (c: AiAssistantCitationDto) => {
+		const key = `${c.entityType}:${c.entityId}`
+		if (seen.has(key)) return
+		seen.add(key)
+		citations.push(c)
+	}
+
+	if (req.contextType && req.contextId) {
+		try {
+			if (req.contextType === 'issue') {
+				const d = await getIssueDetail(tx, actor, req.contextId)
+				pushCitation({
+					entityType: 'issue',
+					entityId: d.issue.id,
+					label: `${d.issue.identifier} — ${d.issue.title}`,
+					snippet: d.issue.descriptionText ?? d.issue.title,
+					deepLink: `/tasks?issue=${d.issue.identifier}`
+				})
+			} else if (req.contextType === 'doc_page') {
+				const d = await getDocPageDetail(tx, actor, req.contextId)
+				const md = await exportDocPageMarkdown(tx, actor, d.page.id)
+				pushCitation({
+					entityType: 'doc_page',
+					entityId: d.page.id,
+					label: d.page.title,
+					snippet: md.markdown.slice(0, 800),
+					deepLink: `/docs/${d.page.slug}`
+				})
+			} else if (req.contextType === 'mail_conversation') {
+				const t = await getConversationTimeline(tx, actor, req.contextId)
+				pushCitation({
+					entityType: 'mail_conversation',
+					entityId: t.conversation.id,
+					label: t.conversation.subject,
+					snippet: t.messages
+						.slice(-3)
+						.map((m) => m.bodyText ?? m.snippet)
+						.join('\n')
+						.slice(0, 800),
+					deepLink: `/mail?conversation=${t.conversation.id}`
+				})
+			} else if (req.contextType === 'chat_channel') {
+				const m = await listMessages(tx, actor, req.contextId, { limit: 15 })
+				const firstMsg = m.data[0]
+				if (firstMsg) {
+					pushCitation({
+						entityType: 'chat_message',
+						entityId: firstMsg.id,
+						label: 'Recent channel messages',
+						snippet: m.data
+							.map((x) => x.bodyText)
+							.join('\n')
+							.slice(0, 800),
+						deepLink: `/chat?channel=${req.contextId}`
+					})
+				}
+			}
+		} catch {
+			// Permission denial or missing entity on context hint simply omits context.
+		}
+	}
+
+	const searchRes = await searchWorkspace(tx, actor, req.message, 8).catch(() => ({ hits: [] }))
+	for (const hit of searchRes.hits) {
+		if (
+			hit.entityType === 'issue' ||
+			hit.entityType === 'doc_page' ||
+			hit.entityType === 'message' ||
+			hit.entityType === 'mail_message'
+		) {
+			const mappedType =
+				hit.entityType === 'message'
+					? 'chat_message'
+					: hit.entityType === 'mail_message'
+						? 'mail_conversation'
+						: hit.entityType
+			pushCitation({
+				entityType: mappedType,
+				entityId: hit.entityId,
+				label: hit.title,
+				snippet: hit.snippet,
+				deepLink: hit.deepLink
+			})
+		}
+	}
+	return citations
+}
+
+export interface AssistantStreamHooks {
+	readonly baseUrl: string
+	readonly onEvent?: (event: string, data: unknown) => void
+}
+
+export async function chatWithAssistant(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	body: AiAssistantChatRequest,
+	hooks: AssistantStreamHooks
+): Promise<AiAssistantChatResponse> {
+	requirePerm(actor, 'ai.use')
+	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const allowTools = body.allowTools !== false
+
+	const prep = await withWorkspace(
+		sql,
+		{ workspaceId: actor.workspaceId, userId: actor.userId },
+		async (tx) => {
+			let threadRow: Record<string, unknown> | undefined
+			if (body.threadId) {
+				const rows = (await tx`
+					SELECT * FROM ai_assistant_threads
+					WHERE workspace_id = ${actor.workspaceId} AND id = ${body.threadId} AND user_id = ${actor.userId}
+					LIMIT 1
+				`) as Record<string, unknown>[]
+				threadRow = rows[0]
+				if (!threadRow) throw new HttpError(404, 'not_found', 'Assistant thread not found')
+			} else {
+				const title = body.message.trim().slice(0, 80) || 'New conversation'
+				const rows = (await tx`
+					INSERT INTO ai_assistant_threads (workspace_id, user_id, title, context_type, context_id)
+					VALUES (${actor.workspaceId}, ${actor.userId}, ${title}, ${body.contextType ?? null}, ${body.contextId ?? null})
+					RETURNING *
+				`) as Record<string, unknown>[]
+				threadRow = rows[0]
+			}
+			if (!threadRow) throw new Error('failed to resolve assistant thread')
+			const thread = mapThread(threadRow)
+
+			const historyRows = (await tx`
+				SELECT role, content FROM ai_assistant_messages
+				WHERE workspace_id = ${actor.workspaceId} AND thread_id = ${thread.id}
+				ORDER BY created_at DESC LIMIT 6
+			`) as { role: string; content: string }[]
+
+			const [userMsgRow] = (await tx`
+				INSERT INTO ai_assistant_messages (workspace_id, thread_id, role, content)
+				VALUES (${actor.workspaceId}, ${thread.id}, 'user', ${body.message})
+				RETURNING *
+			`) as Record<string, unknown>[]
+			if (!userMsgRow) throw new Error('failed to persist user assistant message')
+
+			const citations = await buildAssistantContextAndCitations(tx, actor, body)
+			const principal = allowTools
+				? await ensureBuiltinAssistantPrincipal(tx, actor.workspaceId, actor.userId)
+				: null
+
+			return {
+				thread,
+				userMessage: mapMessage(userMsgRow),
+				history: [...historyRows].reverse(),
+				citations,
+				principal
+			}
+		}
+	)
+
+	if (hooks.onEvent) {
+		for (const c of prep.citations) hooks.onEvent('citation', c)
+	}
+
+	const prompt = workspaceAssistantPrompt({
+		message: body.message,
+		history: prep.history,
+		citations: prep.citations,
+		allowTools,
+		availableTools: [...TOOLS.keys()]
+	})
+
+	const llmRes = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		hooks.onEvent
+			? chatStream(
+					tx,
+					deps,
+					actor.workspaceId,
+					actor.userId,
+					provider,
+					'chat',
+					{ ...prompt, tracePrompts },
+					(delta) => hooks.onEvent?.('delta', { text: delta })
+				)
+			: chat(tx, deps, actor.workspaceId, actor.userId, provider, 'chat', {
+					...prompt,
+					tracePrompts
+				})
+	)
+
+	const { cleanText, intents } = parseToolCallIntents(llmRes.text)
+	const toolTraces: AiAssistantToolTraceDto[] = []
+
+	if (allowTools && prep.principal && intents.length > 0) {
+		for (const intent of intents) {
+			const spec = TOOLS.get(intent.tool)
+			try {
+				const res = await invokeTool({
+					sql,
+					credential: {
+						userId: actor.userId,
+						clientId: 'builtin:assistant',
+						principalId: prep.principal.id,
+						scopes: prep.principal.scopeCeiling,
+						tokenId: undefined,
+						audience: 'rest'
+					},
+					workspaceId: actor.workspaceId,
+					toolName: intent.tool,
+					rawInput: intent.input,
+					transport: 'rest',
+					deps: {
+						hasCollabBridge: false,
+						automations: {
+							listRules: listAutomationRules,
+							requirePermission: requireAutomationPermission,
+							dryRunRuleInTx: dryRunAutomationRuleInTx
+						}
+					},
+					baseUrl: hooks.baseUrl
+				})
+				const trace: AiAssistantToolTraceDto =
+					res.status === 'ok'
+						? {
+								tool: intent.tool,
+								tier: spec?.tier ?? 'R0',
+								status: 'ok',
+								summary: res.markdown.slice(0, 240),
+								...(res.undoId ? { undoId: res.undoId } : {})
+							}
+						: res.status === 'approval_required'
+							? {
+									tool: intent.tool,
+									tier: 'R2',
+									status: 'approval_required',
+									summary: `Approval required for ${intent.tool}`,
+									approvalId: res.approvalId,
+									approveUrl: res.approveUrl
+								}
+							: {
+									tool: intent.tool,
+									tier: 'R1',
+									status: 'ok',
+									summary: res.previewMd.slice(0, 240)
+								}
+				toolTraces.push(trace)
+				hooks.onEvent?.('tool_call', trace)
+			} catch (err) {
+				const trace: AiAssistantToolTraceDto = {
+					tool: intent.tool,
+					tier: spec?.tier ?? 'R0',
+					status: err instanceof HttpError && err.status < 500 ? 'denied' : 'error',
+					summary: err instanceof Error ? err.message : 'Tool execution failed',
+					errorCode: err instanceof HttpError ? err.code : 'internal'
+				}
+				toolTraces.push(trace)
+				hooks.onEvent?.('tool_call', trace)
+			}
+		}
+	}
+
+	const finalText =
+		cleanText ||
+		(toolTraces.length > 0 ? toolTraces.map((t) => `${t.tool}: ${t.summary}`).join('\n') : llmRes.text)
+
+	const saved = await withWorkspace(
+		sql,
+		{ workspaceId: actor.workspaceId, userId: actor.userId },
+		async (tx) => {
+			const [assistantMsgRow] = (await tx`
+				INSERT INTO ai_assistant_messages (workspace_id, thread_id, role, content, citations, tool_calls, model)
+				VALUES (
+					${actor.workspaceId},
+					${prep.thread.id},
+					'assistant',
+					${finalText},
+					${tx.json(prep.citations as never)},
+					${tx.json(toolTraces as never)},
+					${llmRes.model}
+				)
+				RETURNING *
+			`) as Record<string, unknown>[]
+			const [updatedThreadRow] = (await tx`
+				UPDATE ai_assistant_threads SET updated_at = now()
+				WHERE workspace_id = ${actor.workspaceId} AND id = ${prep.thread.id}
+				RETURNING *
+			`) as Record<string, unknown>[]
+			if (!assistantMsgRow || !updatedThreadRow) {
+				throw new Error('failed to persist assistant response')
+			}
+			return {
+				thread: mapThread(updatedThreadRow),
+				userMessage: prep.userMessage,
+				assistantMessage: mapMessage(assistantMsgRow)
+			}
+		}
+	)
+
+	hooks.onEvent?.('done', saved)
+	return saved
+}
+
+/** Deterministic heuristic compiler for natural-language queries → FilterExpr AST. */
+export function compileNlFilterFallback(query: string): FilterExpr {
+	const q = query.toLowerCase()
+	const children: FilterExpr[] = []
+	if (/\b(urgent|p0)\b/.test(q)) children.push({ kind: 'pred', field: 'priority', op: 'eq', value: 4 })
+	else if (/\b(high|p1)\b/.test(q)) children.push({ kind: 'pred', field: 'priority', op: 'eq', value: 3 })
+	else if (/\b(medium|p2)\b/.test(q)) children.push({ kind: 'pred', field: 'priority', op: 'eq', value: 2 })
+	else if (/\b(low|p3)\b/.test(q)) children.push({ kind: 'pred', field: 'priority', op: 'eq', value: 1 })
+
+	if (/\b(open|active|in progress|started)\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'status_category', op: 'in', value: ['unstarted', 'started'] })
+	} else if (/\b(done|completed|closed)\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'status_category', op: 'eq', value: 'completed' })
+	} else if (/\bbacklog\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'status_category', op: 'eq', value: 'backlog' })
+	}
+
+	if (/\bunassigned\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'assignee_id', op: 'is_null' })
+	}
+	if (/\boverdue\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'due_date', op: 'lt', value: { relative: '+0d' } })
+	} else if (/\bdue\s+(this\s+week|soon)\b/.test(q)) {
+		children.push({ kind: 'pred', field: 'due_date', op: 'lte', value: { relative: '+7d' } })
+	}
+
+	if (children.length === 0) {
+		const cleaned = query.trim().slice(0, 120)
+		if (cleaned) children.push({ kind: 'pred', field: 'title', op: 'contains', value: cleaned })
+	}
+	return children.length === 1 && children[0] ? children[0] : { kind: 'and', args: children }
+}
+
+export async function runContextualAiAction(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	body: AiContextualActionRequest
+): Promise<AiContextualActionResponse> {
+	requirePerm(actor, 'ai.use')
+
+	if (body.action === 'mail.handoff_summary' || body.action === 'mail.grounded_reply') {
+		if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required for mail actions')
+		const res = await assistMail(sql, actor, deps, {
+			conversationId: body.entityId,
+			mode: body.action === 'mail.handoff_summary' ? 'summarize' : 'suggest_reply',
+			instruction: body.instruction
+		})
+		return {
+			action: body.action,
+			text: res.text,
+			model: res.model,
+			cached: res.cached,
+			citations: res.citations.map((c) => ({
+				entityType: c.entityType,
+				entityId: c.entityId,
+				label: c.label,
+				deepLink: c.entityType === 'doc_page' ? `/docs/${c.slug ?? c.entityId}` : `/tasks?issue=${c.entityId}`
+			}))
+		}
+	}
+
+	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const citations: AiAssistantCitationDto[] = []
+	let contextTitle: string = body.action
+	let contextBody = body.query ?? body.instruction ?? ''
+	let structured: Record<string, unknown> | undefined
+
+	await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
+		if (body.action === 'tasks.triage_suggest') {
+			if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required')
+			const detail = await getIssueDetail(tx, actor, body.entityId)
+			const suggestions = await getTriageSuggestions(tx, actor, body.entityId)
+			contextTitle = `${detail.issue.identifier}: ${detail.issue.title}`
+			contextBody = `${detail.issue.descriptionText ?? ''}\n\nCandidate duplicates: ${suggestions.duplicates
+				.map((d) => `${d.identifier} (${d.title})`)
+				.join(', ')}`
+			structured = suggestions as unknown as Record<string, unknown>
+			citations.push({
+				entityType: 'issue',
+				entityId: detail.issue.id,
+				label: `${detail.issue.identifier} — ${detail.issue.title}`,
+				deepLink: `/tasks?issue=${detail.issue.identifier}`
+			})
+		} else if (body.action === 'tasks.nl_filter') {
+			const q = body.query?.trim() || body.instruction?.trim() || ''
+			if (!q) throw new HttpError(422, 'validation_failed', 'query is required for tasks.nl_filter')
+			contextTitle = 'Natural language issue filter'
+			contextBody = q
+		} else if (
+			body.action === 'tasks.spec_to_subissues' ||
+			body.action === 'docs.suggest_edit' ||
+			body.action === 'docs.catch_up'
+		) {
+			if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required')
+			const detail = await getDocPageDetail(tx, actor, body.entityId)
+			const md = await exportDocPageMarkdown(tx, actor, detail.page.id)
+			contextTitle = detail.page.title
+			contextBody = md.markdown.slice(0, 12_000)
+			if (body.action === 'docs.catch_up') {
+				const versions = await listDocVersions(tx, actor, detail.page.id)
+				contextBody += `\n\nRecent versions (${versions.length}): ${versions
+					.slice(0, 5)
+					.map((v) => `${v.createdAt}: ${v.label ?? v.kind}`)
+					.join('; ')}`
+			}
+			citations.push({
+				entityType: 'doc_page',
+				entityId: detail.page.id,
+				label: detail.page.title,
+				deepLink: `/docs/${detail.page.slug}`
+			})
+		} else if (body.action === 'chat.catch_up') {
+			if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required')
+			try {
+				const thread = await listThread(tx, actor, body.entityId)
+				contextTitle = 'Chat thread catch-up'
+				contextBody = [thread.parent, ...thread.replies].map((m) => `${m.authorId}: ${m.bodyText}`).join('\n')
+			} catch {
+				const msgs = await listMessages(tx, actor, body.entityId, { limit: 30 })
+				contextTitle = 'Chat channel catch-up'
+				contextBody = msgs.data.map((m) => `${m.authorId}: ${m.bodyText}`).join('\n')
+			}
+		}
+	})
+
+	const prompt = contextualActionPrompt({
+		action: body.action,
+		contextTitle,
+		contextBody,
+		instruction: body.instruction
+	})
+
+	const llm = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'summary', {
+			...prompt,
+			tracePrompts
+		})
+	)
+
+	if (body.action === 'tasks.nl_filter') {
+		let filterExpr = compileNlFilterFallback(body.query ?? body.instruction ?? '')
+		try {
+			const match = llm.text.match(/\{[\s\S]*\}/)
+			if (match) {
+				const parsed = JSON.parse(match[0]) as FilterExpr
+				if (validateFilter(parsed).ok) filterExpr = parsed
+			}
+		} catch {
+			// Fall back to deterministic AST compiler.
+		}
+		structured = { filterExpr }
+	}
+
+	return {
+		action: body.action,
+		text: llm.text,
+		model: llm.model,
+		cached: llm.cached,
+		citations,
+		...(structured ? { structured } : {})
+	}
+}

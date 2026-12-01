@@ -133,3 +133,119 @@ export const AiSemanticSearchResponse = Type.Object({
 	hits: Type.Array(AiSemanticHitDto)
 })
 export type AiSemanticSearchResponse = Static<typeof AiSemanticSearchResponse>
+
+// ---------- AI Assistant v2 (§7.3) ----------
+
+export const AiAssistantCitationDto = Type.Object({
+	entityType: Type.Union([
+		Type.Literal('issue'),
+		Type.Literal('doc_page'),
+		Type.Literal('chat_message'),
+		Type.Literal('mail_conversation')
+	]),
+	entityId: Type.String({ format: 'uuid' }),
+	label: Type.String(),
+	snippet: Type.Optional(Type.String()),
+	deepLink: Type.String()
+})
+export type AiAssistantCitationDto = Static<typeof AiAssistantCitationDto>
+
+export const AiAssistantToolTraceDto = Type.Object({
+	tool: Type.String(),
+	tier: Type.String(),
+	status: Type.Union([
+		Type.Literal('ok'),
+		Type.Literal('approval_required'),
+		Type.Literal('denied'),
+		Type.Literal('error')
+	]),
+	summary: Type.String(),
+	undoId: Type.Optional(Type.String({ format: 'uuid' })),
+	approvalId: Type.Optional(Type.String({ format: 'uuid' })),
+	approveUrl: Type.Optional(Type.String()),
+	errorCode: Type.Optional(Type.String())
+})
+export type AiAssistantToolTraceDto = Static<typeof AiAssistantToolTraceDto>
+
+export const AiAssistantMessageDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	threadId: Type.String({ format: 'uuid' }),
+	role: Type.Union([Type.Literal('user'), Type.Literal('assistant')]),
+	content: Type.String(),
+	citations: Type.Array(AiAssistantCitationDto),
+	toolCalls: Type.Array(AiAssistantToolTraceDto),
+	model: Type.Union([Type.String(), Type.Null()]),
+	createdAt: Type.String()
+})
+export type AiAssistantMessageDto = Static<typeof AiAssistantMessageDto>
+
+export const AiAssistantThreadDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	title: Type.String(),
+	contextType: Type.Union([Type.String(), Type.Null()]),
+	contextId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String(),
+	updatedAt: Type.String()
+})
+export type AiAssistantThreadDto = Static<typeof AiAssistantThreadDto>
+
+export const AiAssistantThreadDetailResponse = Type.Object({
+	thread: AiAssistantThreadDto,
+	messages: Type.Array(AiAssistantMessageDto)
+})
+export type AiAssistantThreadDetailResponse = Static<typeof AiAssistantThreadDetailResponse>
+
+export const AiAssistantChatRequest = Type.Object({
+	threadId: Type.Optional(Type.String({ format: 'uuid' })),
+	message: Type.String({ minLength: 1, maxLength: 8000 }),
+	contextType: Type.Optional(
+		Type.Union([
+			Type.Literal('issue'),
+			Type.Literal('doc_page'),
+			Type.Literal('chat_channel'),
+			Type.Literal('mail_conversation'),
+			Type.Literal('project')
+		])
+	),
+	contextId: Type.Optional(Type.String({ format: 'uuid' })),
+	allowTools: Type.Optional(Type.Boolean())
+})
+export type AiAssistantChatRequest = Static<typeof AiAssistantChatRequest>
+
+export const AiAssistantChatResponse = Type.Object({
+	thread: AiAssistantThreadDto,
+	userMessage: AiAssistantMessageDto,
+	assistantMessage: AiAssistantMessageDto
+})
+export type AiAssistantChatResponse = Static<typeof AiAssistantChatResponse>
+
+export const AiContextualActionKind = Type.Union([
+	Type.Literal('tasks.triage_suggest'),
+	Type.Literal('tasks.nl_filter'),
+	Type.Literal('tasks.spec_to_subissues'),
+	Type.Literal('docs.suggest_edit'),
+	Type.Literal('docs.catch_up'),
+	Type.Literal('chat.catch_up'),
+	Type.Literal('mail.handoff_summary'),
+	Type.Literal('mail.grounded_reply')
+])
+export type AiContextualActionKind = Static<typeof AiContextualActionKind>
+
+export const AiContextualActionRequest = Type.Object({
+	action: AiContextualActionKind,
+	entityId: Type.Optional(Type.String({ format: 'uuid' })),
+	query: Type.Optional(Type.String({ maxLength: 2000 })),
+	instruction: Type.Optional(Type.String({ maxLength: 2000 }))
+})
+export type AiContextualActionRequest = Static<typeof AiContextualActionRequest>
+
+export const AiContextualActionResponse = Type.Object({
+	action: AiContextualActionKind,
+	text: Type.String(),
+	model: Type.String(),
+	cached: Type.Boolean(),
+	citations: Type.Array(AiAssistantCitationDto),
+	structured: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
+})
+export type AiContextualActionResponse = Static<typeof AiContextualActionResponse>

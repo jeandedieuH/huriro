@@ -6,6 +6,7 @@
 import type {
 	AgentApprovalDto,
 	AgentPrincipalDto,
+	AiAssistantThreadDto,
 	AiMailAssistResponse,
 	AiProviderDto,
 	AvailabilityWindowDto,
@@ -67,8 +68,11 @@ import type {
 	ProjectMilestoneDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
+	RetentionHoldDto,
+	ScimTokenDto,
 	SearchHitDto,
 	SendTestEmailResponse,
+	SsoProviderDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	UpdateAvailabilityWindowBody,
@@ -937,6 +941,10 @@ export function createPreviewApiBridge(
 	// M4 Preview State: members, channels, messages, files, prefs, webhooks & GitHub sync
 	const now = '2026-11-22T12:00:00Z'
 	let previewWorkspaceExports: WorkspaceExportDto[] = []
+	let previewRetentionHolds: RetentionHoldDto[] = []
+	let previewSsoProviders: SsoProviderDto[] = []
+	let previewScimTokens: ScimTokenDto[] = []
+	let previewAssistantThreads: AiAssistantThreadDto[] = []
 	const PREVIEW_USER_ADA_ID = '0190a0b1-0000-7000-8000-000000000003'
 	const PREVIEW_CHAN_GENERAL_ID = '0190a0b1-0000-7000-8000-000000000801'
 	const PREVIEW_CHAN_ENG_ID = '0190a0b1-0000-7000-8000-000000000802'
@@ -5251,14 +5259,21 @@ export function createPreviewApiBridge(
 		async listWorkspaceExports() {
 			return previewWorkspaceExports
 		},
-		async createWorkspaceExport() {
-			const created = {
+		async createWorkspaceExport(body) {
+			const created: WorkspaceExportDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
 				requestedBy: PREVIEW_USER_ID,
+				scopeType: body?.scopeType ?? 'workspace',
+				scopeId: body?.scopeId ?? null,
+				format: body?.format ?? 'json',
 				status: 'completed' as const,
 				byteSize: 2048,
-				manifest: { format: 'huriro-json-v1', counts: { issues: 4, docs: 3 } },
+				manifest: {
+					format: body?.format ?? 'json',
+					scopeType: body?.scopeType ?? 'workspace',
+					counts: { issues: 4, docs: 3 }
+				},
 				expiresAt: null,
 				errorDetail: null,
 				createdAt: new Date().toISOString(),
@@ -5276,6 +5291,218 @@ export function createPreviewApiBridge(
 				userId: PREVIEW_USER_ID,
 				revokedWorkspaceIds: [PREVIEW_WORKSPACE_ID]
 			}
+		},
+		async listAssistantThreads() {
+			return previewAssistantThreads
+		},
+		async getAssistantThread(threadId) {
+			const thread = previewAssistantThreads.find((t) => t.id === threadId) ?? {
+				id: threadId,
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				title: 'Preview assistant',
+				contextType: null,
+				contextId: null,
+				createdAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString()
+			}
+			return { thread, messages: [] }
+		},
+		async deleteAssistantThread(threadId) {
+			previewAssistantThreads = previewAssistantThreads.filter((t) => t.id !== threadId)
+		},
+		async chatWithAssistant(body, opts) {
+			const now = new Date().toISOString()
+			const threadId = body.threadId ?? generateUuidV7()
+			const thread: AiAssistantThreadDto = previewAssistantThreads.find((t) => t.id === threadId) ?? {
+				id: threadId,
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				title: body.message.slice(0, 60),
+				contextType: body.contextType ?? null,
+				contextId: body.contextId ?? null,
+				createdAt: now,
+				updatedAt: now
+			}
+			if (!previewAssistantThreads.some((t) => t.id === threadId)) {
+				previewAssistantThreads = [thread, ...previewAssistantThreads]
+			}
+			const replyText = `Preview assistant grounded response for: "${body.message}"`
+			opts?.onEvent?.('delta', { text: replyText })
+			const res = {
+				thread,
+				userMessage: {
+					id: generateUuidV7(),
+					threadId,
+					role: 'user' as const,
+					content: body.message,
+					citations: [],
+					toolCalls: [],
+					model: null,
+					createdAt: now
+				},
+				assistantMessage: {
+					id: generateUuidV7(),
+					threadId,
+					role: 'assistant' as const,
+					content: replyText,
+					citations: [],
+					toolCalls: [],
+					model: 'preview-local',
+					createdAt: now
+				}
+			}
+			opts?.onEvent?.('done', res)
+			return res
+		},
+		async runContextualAi(body) {
+			return {
+				action: body.action,
+				text: `Preview result for ${body.action}`,
+				model: 'preview-local',
+				cached: false,
+				citations: []
+			}
+		},
+		async getAgentInspector() {
+			return {
+				principals: previewAgents,
+				toolCalls: [],
+				aiRuns: [],
+				pendingApprovals: previewApprovals.filter((a) => a.status === 'pending'),
+				telemetry: {
+					totalCalls24h: 0,
+					deniedCalls24h: 0,
+					totalTokensIn24h: 0,
+					totalTokensOut24h: 0,
+					avgLatencyMs: 0
+				}
+			}
+		},
+		async pauseAgent(id) {
+			const idx = previewAgents.findIndex((a) => a.id === id)
+			if (idx < 0 || !previewAgents[idx]) throw new Error('Agent not found')
+			const updated = { ...previewAgents[idx], status: 'suspended' as const }
+			previewAgents[idx] = updated
+			return updated
+		},
+		async resumeAgent(id) {
+			const idx = previewAgents.findIndex((a) => a.id === id)
+			if (idx < 0 || !previewAgents[idx]) throw new Error('Agent not found')
+			const updated = { ...previewAgents[idx], status: 'active' as const }
+			previewAgents[idx] = updated
+			return updated
+		},
+		async undoAgentAction(_undoId) {
+			return { undone: true }
+		},
+		async listSsoProviders() {
+			return previewSsoProviders
+		},
+		async upsertSsoProvider(body) {
+			const now = new Date().toISOString()
+			const existing = previewSsoProviders.find((p) => p.name === body.name)
+			const next: SsoProviderDto = {
+				id: existing?.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				kind: body.kind,
+				name: body.name,
+				enabled: body.enabled ?? true,
+				enforced: body.enforced ?? false,
+				verifiedDomains: body.verifiedDomains,
+				autoJoinRoleId: body.autoJoinRoleId ?? null,
+				issuerUrl: body.issuerUrl ?? null,
+				clientId: body.clientId ?? null,
+				hasClientSecret: Boolean(body.clientSecret ?? existing?.hasClientSecret),
+				discoveryUrl: body.discoveryUrl ?? null,
+				samlSsoUrl: body.samlSsoUrl ?? null,
+				samlEntityId: body.samlEntityId ?? null,
+				hasSamlCert: Boolean(body.samlCertPem ?? existing?.hasSamlCert),
+				attributeMapping: body.attributeMapping ?? {},
+				createdAt: existing?.createdAt ?? now,
+				updatedAt: now,
+				version: (existing?.version ?? 0) + 1
+			}
+			previewSsoProviders = existing
+				? previewSsoProviders.map((p) => (p.id === existing.id ? next : p))
+				: [...previewSsoProviders, next]
+			return next
+		},
+		async patchSsoProvider(id, body) {
+			const existing = previewSsoProviders.find((p) => p.id === id)
+			if (!existing) throw new Error('SSO provider not found')
+			const next: SsoProviderDto = {
+				...existing,
+				...(body.name !== undefined ? { name: body.name } : {}),
+				...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+				...(body.enforced !== undefined ? { enforced: body.enforced } : {}),
+				...(body.verifiedDomains !== undefined ? { verifiedDomains: body.verifiedDomains } : {}),
+				updatedAt: new Date().toISOString(),
+				version: existing.version + 1
+			}
+			previewSsoProviders = previewSsoProviders.map((p) => (p.id === id ? next : p))
+			return next
+		},
+		async deleteSsoProvider(id) {
+			previewSsoProviders = previewSsoProviders.filter((p) => p.id !== id)
+		},
+		async listScimTokens() {
+			return previewScimTokens
+		},
+		async createScimToken(body) {
+			const prefix = 'prev1234'
+			const token: ScimTokenDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				name: body.name,
+				prefix,
+				createdBy: PREVIEW_USER_ID,
+				lastUsedAt: null,
+				expiresAt: null,
+				revokedAt: null,
+				createdAt: new Date().toISOString()
+			}
+			previewScimTokens = [token, ...previewScimTokens]
+			return { token, secret: `scim_${prefix}_previewtokenpreviewtokenpreviewtoken0000` }
+		},
+		async revokeScimToken(id) {
+			const idx = previewScimTokens.findIndex((t) => t.id === id)
+			if (idx < 0 || !previewScimTokens[idx]) throw new Error('SCIM token not found')
+			const updated: ScimTokenDto = { ...previewScimTokens[idx], revokedAt: new Date().toISOString() }
+			previewScimTokens[idx] = updated
+			return updated
+		},
+		async listRetentionHolds() {
+			return previewRetentionHolds
+		},
+		async createRetentionHold(body) {
+			const hold: RetentionHoldDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				name: body.name,
+				reason: body.reason ?? '',
+				scopeType: body.scopeType,
+				scopeId: body.scopeId ?? null,
+				active: true,
+				createdBy: PREVIEW_USER_ID,
+				releasedBy: null,
+				releasedAt: null,
+				createdAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString()
+			}
+			previewRetentionHolds = [hold, ...previewRetentionHolds]
+			return hold
+		},
+		async releaseRetentionHold(id) {
+			const idx = previewRetentionHolds.findIndex((h) => h.id === id)
+			if (idx < 0 || !previewRetentionHolds[idx]) throw new Error('Hold not found')
+			const updated: RetentionHoldDto = {
+				...previewRetentionHolds[idx],
+				active: false,
+				releasedBy: PREVIEW_USER_ID,
+				releasedAt: new Date().toISOString(),
+				updatedAt: new Date().toISOString()
+			}
+			previewRetentionHolds[idx] = updated
+			return updated
 		},
 		// M7 in the offline preview: read/write triage and cycles directly
 		// against the local replica so full end-to-end flows work offline (§9.5).

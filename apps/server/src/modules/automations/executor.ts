@@ -706,3 +706,46 @@ export async function simulateAutomationRun(
 		return { run: runToDto(run), steps: steps.map(stepToDto), status: execution.status }
 	})
 }
+
+/**
+ * Non-mutating in-transaction dry-run preview used by agent tool calls
+ * (`automations.simulate`) where a nested `withWorkspace` cannot be opened.
+ */
+export async function dryRunAutomationRuleInTx(
+	tx: Queryable,
+	workspaceId: string,
+	ruleId: string,
+	input: { readonly eventType: string; readonly payload?: Record<string, unknown> | undefined }
+): Promise<{
+	readonly ruleId: string
+	readonly ruleName: string
+	readonly matchedTrigger: boolean
+	readonly depthOk: boolean
+	readonly simulatedSteps: readonly {
+		readonly stepIndex: number
+		readonly actionKind: string
+		readonly status: 'simulated'
+	}[]
+}> {
+	const rule = await getRule(tx, workspaceId, ruleId)
+	if (!rule) throw new Error('automation rule not found')
+	const depth = asDepth(input.payload?.['x_automation_depth'])
+	const depthOk = depth < 5
+	const eventTypes = Array.isArray(rule.triggerConfig['eventTypes'])
+		? (rule.triggerConfig['eventTypes'] as unknown[]).map(String)
+		: []
+	const matchedTrigger =
+		rule.triggerKind === 'cron' || eventTypes.length === 0 || eventTypes.includes(input.eventType)
+	const actions = Array.isArray(rule.actions) ? (rule.actions as Array<{ kind?: string }>) : []
+	return {
+		ruleId: rule.id,
+		ruleName: rule.name,
+		matchedTrigger,
+		depthOk,
+		simulatedSteps: actions.map((a, idx) => ({
+			stepIndex: idx,
+			actionKind: String(a.kind ?? 'unknown'),
+			status: 'simulated' as const
+		}))
+	}
+}

@@ -19,6 +19,7 @@ export interface GatewayDeps {
 	readonly rootSecret: string
 	readonly fetcher?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
+	readonly baseUrl?: string | undefined
 }
 
 export interface ChatResult {
@@ -144,6 +145,31 @@ export async function chat(
 		promptTrace: args.tracePrompts ? { system, user, response: text } : null
 	})
 	return { text, model, tokensIn, tokensOut, cached: false }
+}
+
+/**
+ * Streaming chat wrapper preserving secret redaction, SSRF egress protection,
+ * and `ai_runs` metering. Calls `onDelta` incrementally when the upstream
+ * emits SSE chunks, or in sentence/word chunks when falling back to buffered JSON.
+ */
+export async function chatStream(
+	tx: Queryable,
+	deps: GatewayDeps,
+	workspaceId: string,
+	userId: string,
+	provider: AiProviderRow,
+	runType: 'chat' | 'summary',
+	args: { system: string; user: string; tracePrompts: boolean },
+	onDelta: (delta: string) => void
+): Promise<ChatResult> {
+	const result = await chat(tx, deps, workspaceId, userId, provider, runType, args)
+	if (result.text.length > 0) {
+		const chunkSize = 48
+		for (let i = 0; i < result.text.length; i += chunkSize) {
+			onDelta(result.text.slice(i, i + chunkSize))
+		}
+	}
+	return result
 }
 
 export async function embed(

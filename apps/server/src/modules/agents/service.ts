@@ -9,7 +9,10 @@
 import { getTool } from '@huriro/agent-tools'
 import type {
 	AgentApprovalDto,
+	AgentInspectorCallDto,
+	AgentInspectorResponse,
 	AgentPrincipalDto,
+	AgentRunSummaryDto,
 	CreateAgentBody,
 	DecideApprovalBody,
 	UpdateAgentBody
@@ -18,10 +21,11 @@ import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import { type Queryable, withWorkspace } from '@huriro/db'
 import type { Action, ActorContext } from '@huriro/domain'
-import { isAgentScope } from '@huriro/domain'
+import { AGENT_SCOPES, isAgentScope } from '@huriro/domain'
 import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { HttpError } from '../../api/error'
+import { updateDocDatabaseRow } from '../doc-databases'
 import { deleteDocPage, prepareRestoreDocVersion } from '../docs'
 import { deleteIssue, deleteIssueComment, updateIssue } from '../tasks'
 import { argsHashOf } from './dispatch'
@@ -167,6 +171,165 @@ export async function revokeAgent(
 	// OAuth grant revocation (consent + refresh tokens) is handled by the
 	// identity seam — wired in stage 3 when the consent screen lands.
 	return toDto(p)
+}
+
+/** 1-click Pause circuit breaker (§7.3 Live Agent Run Inspector). */
+export async function pauseAgent(tx: Queryable, actor: ActorContext, id: string): Promise<AgentPrincipalDto> {
+	requirePerm(actor, 'agent.manage')
+	const existing = await getPrincipalById(tx, actor.workspaceId, id)
+	if (!existing) throw new HttpError(404, 'not_found', 'Agent not found')
+	if (existing.status === 'revoked') {
+		throw new HttpError(409, 'conflict', 'A revoked agent cannot be paused')
+	}
+	const updated = await updatePrincipal(tx, actor.workspaceId, id, { status: 'suspended' })
+	if (!updated) throw new HttpError(404, 'not_found', 'Agent not found')
+	await tx`
+		INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES (${actor.workspaceId}, ${actor.kind}, ${actor.principalId}, 'agent.paused', 'agent_principal', ${id},
+			${tx.json({ name: updated.name, previousStatus: existing.status } as never)})
+	`
+	return toDto(updated)
+}
+
+/** Resume a paused agent principal. */
+export async function resumeAgent(
+	tx: Queryable,
+	actor: ActorContext,
+	id: string
+): Promise<AgentPrincipalDto> {
+	requirePerm(actor, 'agent.manage')
+	const existing = await getPrincipalById(tx, actor.workspaceId, id)
+	if (!existing) throw new HttpError(404, 'not_found', 'Agent not found')
+	if (existing.status === 'revoked') {
+		throw new HttpError(409, 'conflict', 'A revoked agent cannot be resumed')
+	}
+	const updated = await updatePrincipal(tx, actor.workspaceId, id, { status: 'active' })
+	if (!updated) throw new HttpError(404, 'not_found', 'Agent not found')
+	await tx`
+		INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES (${actor.workspaceId}, ${actor.kind}, ${actor.principalId}, 'agent.resumed', 'agent_principal', ${id},
+			${tx.json({ name: updated.name, previousStatus: existing.status } as never)})
+	`
+	return toDto(updated)
+}
+
+/**
+ * Ensure the user has an active built-in assistant principal in this workspace.
+ * Scoped ceiling spans AGENT_SCOPES and is still intersected with the user's
+ * live role permissions on every tool execution.
+ */
+export async function ensureBuiltinAssistantPrincipal(
+	tx: Queryable,
+	workspaceId: string,
+	userId: string
+): Promise<AgentPrincipalRow> {
+	return insertPrincipal(tx, {
+		workspaceId,
+		ownerUserId: userId,
+		oauthClientId: 'builtin:assistant',
+		kind: 'builtin_assistant',
+		name: 'Huriro Assistant',
+		scopeCeiling: [...AGENT_SCOPES]
+	})
+}
+
+/** Live Agent Run Inspector (§7.3): principals, recent tool calls, ai_runs, and pending approvals. */
+export async function getAgentInspector(
+	tx: Queryable,
+	actor: ActorContext,
+	opts?: { readonly agentId?: string | undefined; readonly limit?: number | undefined }
+): Promise<AgentInspectorResponse> {
+	if (actor.membership !== 'active') {
+		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership required')
+	}
+	const canManageAll = actor.permissions.has('agent.manage')
+	const limit = Math.min(Math.max(opts?.limit ?? 50, 1), 100)
+	const principals = (
+		await listPrincipals(tx, actor.workspaceId, canManageAll ? undefined : { ownerUserId: actor.userId })
+	).map(toDto)
+
+	const toolCalls = await tx<AgentInspectorCallDto[]>`
+		SELECT
+			c.id,
+			c.agent_id AS "agentId",
+			p.name AS "agentName",
+			c.tool,
+			c.effective_tier AS "effectiveTier",
+			c.status,
+			c.error_code AS "errorCode",
+			c.approval_id AS "approvalId",
+			u.id AS "undoId",
+			to_char(u.undone_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "undoneAt",
+			c.duration_ms AS "durationMs",
+			to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM agent_tool_calls c
+		JOIN agent_principals p ON p.workspace_id = c.workspace_id AND p.id = c.agent_id
+		LEFT JOIN agent_undo_log u ON u.workspace_id = c.workspace_id AND u.tool_call_id = c.id
+		WHERE c.workspace_id = ${actor.workspaceId}
+			${!canManageAll ? tx`AND c.owner_user_id = ${actor.userId}` : tx``}
+			${opts?.agentId ? tx`AND c.agent_id = ${opts.agentId}` : tx``}
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT ${limit}
+	`
+
+	const aiRuns = await tx<AgentRunSummaryDto[]>`
+		SELECT
+			id,
+			run_type AS "runType",
+			model,
+			user_id AS "userId",
+			tokens_in AS "tokensIn",
+			tokens_out AS "tokensOut",
+			latency_ms AS "latencyMs",
+			outcome,
+			error_code AS "errorCode",
+			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM ai_runs
+		WHERE workspace_id = ${actor.workspaceId}
+			${!canManageAll ? tx`AND user_id = ${actor.userId}` : tx``}
+		ORDER BY created_at DESC, id DESC
+		LIMIT ${limit}
+	`
+
+	const pendingApprovals = await listApprovals(tx, actor.workspaceId, {
+		status: 'pending',
+		...(canManageAll ? {} : { ownerUserId: actor.userId }),
+		limit: 50
+	})
+
+	const [callStats] = await tx<{ totalCalls24h: number; deniedCalls24h: number }[]>`
+		SELECT
+			count(*)::int AS "totalCalls24h",
+			count(*) FILTER (WHERE status IN ('denied', 'error', 'rate_limited'))::int AS "deniedCalls24h"
+		FROM agent_tool_calls
+		WHERE workspace_id = ${actor.workspaceId}
+			AND created_at >= now() - interval '24 hours'
+			${!canManageAll ? tx`AND owner_user_id = ${actor.userId}` : tx``}
+	`
+	const [aiStats] = await tx<{ totalTokensIn24h: number; totalTokensOut24h: number; avgLatencyMs: number }[]>`
+		SELECT
+			COALESCE(sum(tokens_in), 0)::int AS "totalTokensIn24h",
+			COALESCE(sum(tokens_out), 0)::int AS "totalTokensOut24h",
+			COALESCE(round(avg(latency_ms)), 0)::int AS "avgLatencyMs"
+		FROM ai_runs
+		WHERE workspace_id = ${actor.workspaceId}
+			AND created_at >= now() - interval '24 hours'
+			${!canManageAll ? tx`AND user_id = ${actor.userId}` : tx``}
+	`
+
+	return {
+		principals,
+		toolCalls,
+		aiRuns,
+		pendingApprovals,
+		telemetry: {
+			totalCalls24h: Number(callStats?.totalCalls24h ?? 0),
+			deniedCalls24h: Number(callStats?.deniedCalls24h ?? 0),
+			totalTokensIn24h: Number(aiStats?.totalTokensIn24h ?? 0),
+			totalTokensOut24h: Number(aiStats?.totalTokensOut24h ?? 0),
+			avgLatencyMs: Number(aiStats?.avgLatencyMs ?? 0)
+		}
+	}
 }
 
 // ---------- activity ----------
@@ -325,7 +488,11 @@ export async function decideApproval(
 	actor: ActorContext,
 	approvalId: string,
 	body: DecideApprovalBody,
-	deps: { readonly baseUrl: string; readonly hasCollabBridge: boolean }
+	deps: {
+		readonly baseUrl: string
+		readonly hasCollabBridge: boolean
+		readonly automations?: import('./tool-handlers').AutomationToolBridge | undefined
+	}
 ): Promise<DecideResult> {
 	requirePerm(actor, 'approval.decide')
 
@@ -427,7 +594,10 @@ export async function decideApproval(
 				// Savepoint: a mid-handler failure must roll back EVERY domain
 				// write — the approval then lands 'failed', never half-applied.
 				const result = await tx.begin(async (sp) => {
-					const r = await handler(sp, agent, a.args, { hasCollabBridge: deps.hasCollabBridge })
+					const r = await handler(sp, agent, a.args, {
+						hasCollabBridge: deps.hasCollabBridge,
+						...(deps.automations ? { automations: deps.automations } : {})
+					})
 					await insertToolCall(sp, {
 						workspaceId: actor.workspaceId,
 						agentId: agent.principal.id,
@@ -517,7 +687,6 @@ export async function undoAgentAction(
 	actor: ActorContext,
 	undoId: string
 ): Promise<{ readonly undone: boolean }> {
-	requirePerm(actor, 'agent.manage')
 	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		const entry = await getUndoEntry(tx, actor.workspaceId, undoId)
 		if (!entry) throw new HttpError(404, 'not_found', 'Undo token not found')
@@ -532,6 +701,9 @@ export async function undoAgentAction(
 		if (principal?.status !== 'active') {
 			throw new HttpError(403, 'agent_suspended', 'The owning agent is no longer active')
 		}
+		if (!(principal.kind === 'builtin_assistant' && principal.ownerUserId === actor.userId)) {
+			requirePerm(actor, 'agent.manage')
+		}
 		const credential: import('../identity').VerifiedAgentCredential = {
 			userId: principal.ownerUserId,
 			clientId: principal.oauthClientId ?? 'undo',
@@ -545,14 +717,15 @@ export async function undoAgentAction(
 
 		// The inverse op (delete a created issue/comment, restore a doc version)
 		// needs actions beyond the write scopes that produced it — the undo is
-		// human-authorized via agent.manage, so widen ONLY this actor's ceiling.
+		// human-authorized via agent.manage (or owner on builtin_assistant), so widen ONLY this actor's ceiling.
 		const undoActor: ActorContext = {
 			...resolved.actor,
 			agentScopeCeiling: new Set([
 				...(resolved.actor.agentScopeCeiling ?? []),
 				'issue.delete',
 				'issue.write',
-				'doc.write'
+				'doc.write',
+				'database.write'
 			] as Action[])
 		}
 
@@ -562,7 +735,10 @@ export async function undoAgentAction(
 		const before = (entry.before ?? {}) as Record<string, unknown>
 		if (entry.entityType === 'issue' && entry.tool === 'tasks.create') {
 			await deleteIssue(tx, undoActor, entry.entityId)
-		} else if (entry.entityType === 'issue' && entry.tool === 'tasks.update') {
+		} else if (
+			entry.entityType === 'issue' &&
+			(entry.tool === 'tasks.update' || entry.tool === 'tasks.triage')
+		) {
 			await updateIssue(tx, undoActor, entry.entityId, {
 				...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
 				...(before['descriptionText'] !== undefined
@@ -576,6 +752,22 @@ export async function undoAgentAction(
 					: {}),
 				version: (before['version'] as number | undefined) ?? 1
 			})
+		} else if (entry.entityType === 'doc_database_row') {
+			const databaseId = before['databaseId'] as string | undefined
+			if (!databaseId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent database')
+			if (before['action'] === 'create') {
+				await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+					archived: true,
+					version: (before['version'] as number | undefined) ?? 1
+				})
+			} else {
+				await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+					...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+					...(before['archived'] !== undefined ? { archived: Boolean(before['archived']) } : {}),
+					...(before['cells'] !== undefined ? { cells: before['cells'] as never } : {}),
+					version: (before['version'] as number | undefined) ?? 1
+				})
+			}
 		} else if (entry.entityType === 'issue_comment') {
 			const issueId = (before['issueId'] ?? undefined) as string | undefined
 			if (!issueId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent issue')

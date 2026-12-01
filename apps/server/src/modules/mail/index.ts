@@ -91,6 +91,8 @@ export {
 } from './providers'
 export type { MailConversationEndpoint, MailModuleConfig, MailOutboxEvent, MailWorkerDeps } from './service'
 export {
+	createAgentDraftReply,
+	createAgentNote,
 	createNote,
 	exportConversation,
 	getConversationTimeline,
@@ -102,6 +104,7 @@ export {
 	resolveInboundRoute,
 	runRetentionSweep,
 	sendDueDraft,
+	setConversationTagsForAgent,
 	syncAccount,
 	updateConversation,
 	verifyLiveMailDraftAccess

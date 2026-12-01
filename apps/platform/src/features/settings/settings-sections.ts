@@ -7,6 +7,7 @@ import {
 	CreditCard,
 	Download,
 	GitBranch,
+	KeyRound,
 	type LucideIcon,
 	Mail,
 	Palette,
@@ -82,7 +83,26 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 		labelId: 'settings.sidebar.governance',
 		descriptionId: 'settings.desc.governance',
 		icon: ShieldCheck,
-		keywords: ['privacy', 'governance', 'export', 'gdpr', 'erase', 'delete', 'account', 'json']
+		keywords: [
+			'privacy',
+			'governance',
+			'export',
+			'gdpr',
+			'erase',
+			'delete',
+			'account',
+			'json',
+			'retention',
+			'hold'
+		]
+	},
+	{
+		id: 'sso',
+		group: 'workspace',
+		labelId: 'settings.sidebar.sso',
+		descriptionId: 'settings.desc.sso',
+		icon: KeyRound,
+		keywords: ['sso', 'saml', 'oidc', 'scim', 'okta', 'entra', 'identity', 'provisioning']
 	},
 	{
 		id: 'mail',

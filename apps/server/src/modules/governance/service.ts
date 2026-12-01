@@ -1,4 +1,14 @@
-import type { EraseAccountBody, EraseAccountResponse, WorkspaceExportDto } from '@huriro/contracts'
+import type {
+	CreateRetentionHoldBody,
+	CreateWorkspaceExportBody,
+	EraseAccountBody,
+	EraseAccountResponse,
+	RetentionHoldDto,
+	RetentionHoldScopeType,
+	WorkspaceExportDto,
+	WorkspaceExportFormat,
+	WorkspaceExportScopeType
+} from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7 } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { HttpError } from '../../api/error'
@@ -10,12 +20,16 @@ import type { AuthSession } from '../identity'
 import { GOVERNANCE_EVENTS } from './events'
 import { authorizeWorkspaceExport } from './policy'
 import {
-	collectWorkspaceExportSnapshot,
+	collectScopedExportSnapshot,
 	emitGovernanceOutbox,
 	getWorkspaceExportRow,
 	insertGovernanceAudit,
+	insertRetentionHoldRow,
 	insertWorkspaceExportRow,
+	listRetentionHoldRows,
 	listWorkspaceExportRows,
+	queryActiveRetentionHold,
+	releaseRetentionHoldRow,
 	runEraseUserIdentity
 } from './repo'
 
@@ -26,6 +40,9 @@ function toExportDto(row: WorkspaceExportDto & { storageKey?: string | null }): 
 		id: row.id,
 		workspaceId: row.workspaceId,
 		requestedBy: row.requestedBy,
+		scopeType: row.scopeType ?? 'workspace',
+		scopeId: row.scopeId ?? null,
+		format: row.format ?? 'json',
 		status: row.status,
 		byteSize: row.byteSize,
 		manifest: row.manifest,
@@ -34,6 +51,62 @@ function toExportDto(row: WorkspaceExportDto & { storageKey?: string | null }): 
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt
 	}
+}
+
+export function formatSnapshotAsCsv(
+	snapshot: Awaited<ReturnType<typeof collectScopedExportSnapshot>>
+): string {
+	const escapeCsv = (val: unknown) => {
+		const text = String(val ?? '').replaceAll('"', '""')
+		return `"${text}"`
+	}
+	const lines = ['section,id,title_or_subject,created_at']
+	for (const p of snapshot.docPages) {
+		lines.push(['doc_page', escapeCsv(p['id']), escapeCsv(p['title']), escapeCsv(p['createdAt'])].join(','))
+	}
+	for (const i of snapshot.issues) {
+		lines.push(['issue', escapeCsv(i['id']), escapeCsv(i['title']), escapeCsv(i['createdAt'])].join(','))
+	}
+	for (const c of snapshot.mailConversations) {
+		lines.push(
+			['mail_conversation', escapeCsv(c['id']), escapeCsv(c['subject']), escapeCsv(c['createdAt'])].join(',')
+		)
+	}
+	for (const m of snapshot.chatMessages) {
+		lines.push(
+			['chat_message', escapeCsv(m['id']), escapeCsv(m['bodyText']), escapeCsv(m['createdAt'])].join(',')
+		)
+	}
+	return `${lines.join('\n')}\n`
+}
+
+export function formatSnapshotAsEmlBundle(
+	snapshot: Awaited<ReturnType<typeof collectScopedExportSnapshot>>
+): string {
+	const blocks = snapshot.mailMessages.map((m) => {
+		const fromAddr = (m['fromAddr'] as { email?: string } | null)?.email ?? 'unknown@huriro.local'
+		const toAddrs = Array.isArray(m['toAddrs'])
+			? (m['toAddrs'] as { email?: string }[])
+					.map((a) => a.email ?? '')
+					.filter(Boolean)
+					.join(', ')
+			: ''
+		const date = String(m['sentAt'] ?? m['receivedAt'] ?? m['createdAt'] ?? new Date().toISOString())
+		const subject = String(m['subject'] ?? '(no subject)').replace(/[\r\n]+/g, ' ')
+		const body = String(m['bodyText'] ?? '')
+		return [
+			`From: ${fromAddr}`,
+			`To: ${toAddrs || 'undisclosed-recipients:;'}`,
+			`Date: ${date}`,
+			`Subject: ${subject}`,
+			`Message-ID: <${String(m['id'])}@huriro.local>`,
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset=utf-8',
+			'',
+			body
+		].join('\r\n')
+	})
+	return blocks.join('\r\n\r\n--huriro-eml-boundary--\r\n\r\n') || 'X-Huriro-Empty-Mailbox: true\r\n'
 }
 
 export async function listWorkspaceExports(
@@ -47,26 +120,57 @@ export async function listWorkspaceExports(
 export async function createWorkspaceExport(
 	tx: Queryable,
 	actor: ActorContext,
-	storage: BlobStorage
+	storage: BlobStorage,
+	body?: CreateWorkspaceExportBody
 ): Promise<WorkspaceExportDto> {
 	authorizeWorkspaceExport(actor)
+	const scopeType: WorkspaceExportScopeType = body?.scopeType ?? 'workspace'
+	const scopeId = scopeType === 'workspace' ? null : (body?.scopeId ?? null)
+	if (scopeType !== 'workspace' && !scopeId) {
+		throw new HttpError(422, 'validation_failed', `scopeId is required for ${scopeType} exports`)
+	}
+	const format: WorkspaceExportFormat = body?.format ?? 'json'
+	if (format === 'eml' && scopeType === 'teamspace') {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			'EML format is supported only for mail_inbox or workspace exports'
+		)
+	}
+
 	const exportId = uuid7()
-	const snapshot = await collectWorkspaceExportSnapshot(tx, actor.workspaceId)
+	const snapshot = await collectScopedExportSnapshot(tx, actor.workspaceId, scopeType, scopeId)
 	const exportedAt = new Date().toISOString()
 	const expiresAt = new Date(Date.now() + EXPORT_TTL_MS).toISOString()
-	const bundle = {
-		version: '1.0',
-		exportedAt,
-		workspaceId: actor.workspaceId,
-		requestedBy: actor.userId,
-		...snapshot
-	}
-	const bytes = new TextEncoder().encode(`${JSON.stringify(bundle, null, 2)}\n`)
-	const storageKey = `exports/${actor.workspaceId}/${exportId}.json`
+
+	const payloadText =
+		format === 'csv'
+			? formatSnapshotAsCsv(snapshot)
+			: format === 'eml'
+				? formatSnapshotAsEmlBundle(snapshot)
+				: `${JSON.stringify(
+						{
+							version: '2.0',
+							exportedAt,
+							workspaceId: actor.workspaceId,
+							scopeType,
+							scopeId,
+							requestedBy: actor.userId,
+							...snapshot
+						},
+						null,
+						2
+					)}\n`
+
+	const bytes = new TextEncoder().encode(payloadText)
+	const storageKey = `exports/${actor.workspaceId}/${exportId}.${format}`
 	const tmpKey = `exports/${actor.workspaceId}/.tmp-${exportId}`
 	await storage.promoteToFiles(tmpKey, storageKey, bytes)
 
 	const manifest = {
+		scopeType,
+		scopeId,
+		format,
 		members: snapshot.members.length,
 		projects: snapshot.projects.length,
 		issues: snapshot.issues.length,
@@ -82,6 +186,9 @@ export async function createWorkspaceExport(
 		id: exportId,
 		workspaceId: actor.workspaceId,
 		requestedBy: actor.userId,
+		scopeType,
+		scopeId,
+		format,
 		status: 'completed',
 		storageKey,
 		byteSize: bytes.byteLength,
@@ -185,4 +292,66 @@ export async function eraseMyAccount(
 		userId: session.userId,
 		revokedWorkspaceIds
 	}
+}
+
+export async function listRetentionHolds(tx: Queryable, actor: ActorContext): Promise<RetentionHoldDto[]> {
+	authorizeWorkspaceExport(actor)
+	return listRetentionHoldRows(tx, actor.workspaceId)
+}
+
+export async function createRetentionHold(
+	tx: Queryable,
+	actor: ActorContext,
+	body: CreateRetentionHoldBody
+): Promise<RetentionHoldDto> {
+	authorizeWorkspaceExport(actor)
+	const scopeId = body.scopeType === 'workspace' ? null : (body.scopeId ?? null)
+	if (body.scopeType !== 'workspace' && !scopeId) {
+		throw new HttpError(422, 'validation_failed', `scopeId is required for ${body.scopeType} holds`)
+	}
+	const created = await insertRetentionHoldRow(tx, {
+		workspaceId: actor.workspaceId,
+		name: body.name.trim(),
+		reason: body.reason?.trim() ?? '',
+		scopeType: body.scopeType,
+		scopeId,
+		createdBy: actor.userId
+	})
+	await insertGovernanceAudit(tx, {
+		workspaceId: actor.workspaceId,
+		actorId: actor.userId,
+		action: 'governance.retention_hold.created',
+		targetType: 'retention_hold',
+		targetId: created.id,
+		metadata: { scopeType: created.scopeType, scopeId: created.scopeId, name: created.name }
+	})
+	return created
+}
+
+export async function releaseRetentionHold(
+	tx: Queryable,
+	actor: ActorContext,
+	holdId: string
+): Promise<RetentionHoldDto> {
+	authorizeWorkspaceExport(actor)
+	const released = await releaseRetentionHoldRow(tx, actor.workspaceId, holdId, actor.userId)
+	if (!released) throw new HttpError(404, 'not_found', 'Active retention hold not found')
+	await insertGovernanceAudit(tx, {
+		workspaceId: actor.workspaceId,
+		actorId: actor.userId,
+		action: 'governance.retention_hold.released',
+		targetType: 'retention_hold',
+		targetId: holdId,
+		metadata: { name: released.name }
+	})
+	return released
+}
+
+export async function hasActiveRetentionHold(
+	tx: Queryable,
+	workspaceId: string,
+	scopeType: RetentionHoldScopeType,
+	scopeId?: string | null
+): Promise<boolean> {
+	return queryActiveRetentionHold(tx, workspaceId, scopeType, scopeId)
 }

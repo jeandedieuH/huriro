@@ -24,6 +24,22 @@ export {
 } from './agent-bearer'
 export type { Auth, SocialProviderId } from './auth'
 export { createAuth, getEnabledSocialProviders, SOCIAL_PROVIDER_IDS } from './auth'
+export {
+	generateScimToken,
+	hashScimToken,
+	parseScimBearer,
+	scimAdminModule,
+	scimProvisioningModule,
+	verifyScimTokenHash
+} from './scim'
+export type { ParsedSamlAssertion, SsoModuleOpts, SsoStatePayload, WorkspaceDeriveFn } from './sso'
+export {
+	parseAndVerifySamlResponseXml,
+	signSsoState,
+	ssoAdminModule,
+	ssoPublicModule,
+	verifySsoState
+} from './sso'
 
 const ProvidersResponse = Type.Object({
 	providers: Type.Array(Type.Union([Type.Literal('google'), Type.Literal('github'), Type.Literal('apple')]))
