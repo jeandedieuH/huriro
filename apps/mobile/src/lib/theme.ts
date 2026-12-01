@@ -5,22 +5,33 @@ import { resolveAvailabilityColor } from '../stores/availability-store'
 
 export { resolveAvailabilityColor }
 
+export type ContrastTier = 'standard' | 'high' | 'maximum'
+export type DensityMode = 'comfortable' | 'compact'
+
+/** Tabular numerals enforce zero horizontal jitter for IDs, counts, and timestamps. */
+export const TABULAR_NUMS_STYLE = { fontVariant: ['tabular-nums'] as const }
+
 export interface HuriroMobileColors {
 	readonly background: string
 	readonly foreground: string
 	readonly surface: string
 	readonly surfaceForeground: string
+	readonly surfaceSecondary: string
 	readonly border: string
 	readonly muted: string
+	readonly inkTertiary: string
 	readonly accent: string
 	readonly accentForeground: string
 	readonly accentSoftForeground: string
+	/** Cool cyan (`--chart-2`, hue 200°) reserved strictly for AI and agent moments. */
+	readonly ai: string
 	readonly success: string
 	readonly warning: string
 	readonly warningForeground: string
 	readonly danger: string
 	readonly dangerForeground: string
 	readonly info: string
+	readonly isDark: boolean
 }
 
 function validColor(resolved: unknown, fallbackColor: string): string {
@@ -70,17 +81,23 @@ export function useHuriroColors(): HuriroMobileColors {
 		'danger-foreground'
 	])
 	const info = useCSSVariable('--color-info')
+	const chart2 = useCSSVariable('--color-chart-2')
+	const surfaceSecondary = useCSSVariable('--surface-secondary')
+	const inkTertiary = useCSSVariable('--color-ink-tertiary')
 
 	return {
 		background: validColor(bg, (isDark ? fallback['background'] : fallback['surface-2']) ?? '#ffffff'),
 		foreground: validColor(fg, fallback['foreground'] ?? '#1d1f24'),
 		surface: validColor(surface, fallback['card'] ?? '#ffffff'),
 		surfaceForeground: validColor(surfaceFg, fallback['card-foreground'] ?? '#1d1f24'),
+		surfaceSecondary: validColor(surfaceSecondary, fallback['secondary'] ?? '#f1f2f4'),
 		border: validColor(border, fallback['border'] ?? '#e3e4e8'),
 		muted: validColor(muted, fallback['muted-foreground'] ?? '#52555b'),
+		inkTertiary: validColor(inkTertiary, fallback['ink-tertiary'] ?? '#777a80'),
 		accent: validColor(accent, fallback['primary'] ?? '#d91f56'),
 		accentForeground: validColor(accentFg, fallback['primary-foreground'] ?? '#fcfcfc'),
 		accentSoftForeground: validColor(accentSoftFg, fallback['primary'] ?? '#d91f56'),
+		ai: validColor(chart2, fallback['chart-2'] ?? (isDark ? '#38bdf8' : '#00adba')),
 		success: validColor(success, fallback['success'] ?? '#25984d'),
 		warning: validColor(warning, fallback['warning'] ?? '#dfa11a'),
 		warningForeground: validColor(
@@ -89,6 +106,7 @@ export function useHuriroColors(): HuriroMobileColors {
 		),
 		danger: validColor(danger, fallback['destructive'] ?? '#d73431'),
 		dangerForeground: validColor(dangerFg, fallback['destructive-foreground'] ?? '#fcfcfc'),
-		info: validColor(info, fallback['info'] ?? '#008fd6')
+		info: validColor(info, fallback['info'] ?? '#008fd6'),
+		isDark
 	}
 }

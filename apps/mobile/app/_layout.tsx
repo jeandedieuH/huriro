@@ -58,7 +58,11 @@ function RootNavigator() {
 					headerTitleStyle: { color: colors.foreground },
 					headerShadowVisible: false
 				}}
-			/>
+			>
+				<Stack.Screen name="settings/index" options={{ headerShown: true, title: 'Settings' }} />
+				<Stack.Screen name="settings/availability" options={{ headerShown: true }} />
+				<Stack.Screen name="settings/workspaces" options={{ headerShown: true }} />
+			</Stack>
 		</>
 	)
 }
