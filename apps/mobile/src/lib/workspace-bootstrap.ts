@@ -23,6 +23,17 @@ export const MOBILE_PREVIEW_STATUS_DONE_ID = '0190a0b1-0000-7000-8000-0000000001
 export const MOBILE_PREVIEW_CYCLE_ID = '0190a0b1-0000-7000-8000-000000000150'
 export const MOBILE_PREVIEW_INITIATIVE_ID = '0190a0b1-0000-7000-8000-000000000160'
 export const MOBILE_PREVIEW_TEAMMATE_ID = '0190a0b1-0000-7000-8000-000000000003'
+export const MOBILE_PREVIEW_TEAMSPACE_ID = '0190a0b1-0000-7000-8000-000000000501'
+export const MOBILE_PREVIEW_DOC_ROOT_ID = '0190a0b1-0000-7000-8000-000000000301'
+export const MOBILE_PREVIEW_DOC_CHILD_ID = '0190a0b1-0000-7000-8000-000000000302'
+export const MOBILE_PREVIEW_DB_ID = '0190a0b1-0000-7000-8000-000000000601'
+export const MOBILE_PREVIEW_DB_PROP_TITLE = '0190a0b1-0000-7000-8000-000000000611'
+export const MOBILE_PREVIEW_DB_PROP_STATUS = '0190a0b1-0000-7000-8000-000000000612'
+export const MOBILE_PREVIEW_DB_PROP_PRIORITY = '0190a0b1-0000-7000-8000-000000000613'
+export const MOBILE_PREVIEW_DB_PROP_POINTS = '0190a0b1-0000-7000-8000-000000000614'
+export const MOBILE_PREVIEW_DB_PROP_DUE = '0190a0b1-0000-7000-8000-000000000615'
+export const MOBILE_PREVIEW_DB_PROP_DONE = '0190a0b1-0000-7000-8000-000000000616'
+export const MOBILE_PREVIEW_DB_PROP_FORMULA = '0190a0b1-0000-7000-8000-000000000617'
 
 export interface MobileRuntime {
 	readonly engine: HuriroSyncEngine
@@ -375,16 +386,38 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				updatedAt: now
 			}
 		],
+		teamspaces: [
+			{
+				id: MOBILE_PREVIEW_TEAMSPACE_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				name: 'Engineering',
+				slug: 'engineering',
+				icon: '🛠️',
+				description: 'Core architecture, mobile specs, and runbooks',
+				visibility: 'open',
+				defaultAcl: [],
+				position: 'F',
+				archivedAt: null,
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		],
 		docPages: [
 			{
-				id: '0190a0b1-0000-7000-8000-000000000301',
+				id: MOBILE_PREVIEW_DOC_ROOT_ID,
 				workspaceId: MOBILE_PREVIEW_WS_ID,
 				parentId: null,
+				teamspaceId: MOBILE_PREVIEW_TEAMSPACE_ID,
 				path: '0190a0b1000070008000000000000301',
 				depth: 0,
 				slug: 'engineering-handbook',
 				title: 'Engineering Handbook',
 				icon: '📘',
+				coverGradient: 'ocean',
+				verificationStatus: 'verified',
+				verificationExpiresAt: cycleEnd,
 				visibility: 'workspace',
 				position: 'F',
 				isTemplate: false,
@@ -395,9 +428,173 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				createdAt: now,
 				updatedAt: now,
 				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_DOC_CHILD_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				parentId: MOBILE_PREVIEW_DOC_ROOT_ID,
+				teamspaceId: MOBILE_PREVIEW_TEAMSPACE_ID,
+				path: '0190a0b1000070008000000000000301/0190a0b1000070008000000000000302',
+				depth: 1,
+				slug: 'mobile-offline-architecture',
+				title: 'Mobile Offline Architecture',
+				icon: '📱',
+				verificationStatus: 'stale',
+				verificationExpiresAt: null,
+				visibility: 'workspace',
+				position: 'H',
+				isTemplate: false,
+				isFavorite: false,
+				byteSize: 412,
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				archivedAt: null,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
 			}
 		]
 	}
+}
+
+export function createMobilePreviewDatabaseRows(): readonly unknown[] {
+	const now = '2026-12-01T09:00:00Z'
+	const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
+	const nextWeek = new Date(Date.now() + 5 * 86_400_000).toISOString()
+	const cell = (patch: Partial<Record<'text' | 'number' | 'boolean' | 'dateStart', unknown>>) => ({
+		text: null,
+		number: null,
+		boolean: null,
+		dateStart: null,
+		dateEnd: null,
+		json: null,
+		...patch
+	})
+	const prop = (
+		id: string,
+		name: string,
+		propType: string,
+		position: string,
+		config: Record<string, unknown> = {}
+	) => ({
+		entity: 'doc_database_property',
+		data: {
+			id,
+			workspaceId: MOBILE_PREVIEW_WS_ID,
+			databaseId: MOBILE_PREVIEW_DB_ID,
+			name,
+			propType,
+			config,
+			position,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	})
+	const row = (
+		id: string,
+		title: string,
+		position: string,
+		pageId: string | null,
+		cells: Record<string, unknown>
+	) => ({
+		entity: 'doc_database_row',
+		data: {
+			id,
+			workspaceId: MOBILE_PREVIEW_WS_ID,
+			databaseId: MOBILE_PREVIEW_DB_ID,
+			pageId,
+			title,
+			position,
+			createdBy: MOBILE_PREVIEW_USER_ID,
+			updatedBy: MOBILE_PREVIEW_USER_ID,
+			archivedAt: null,
+			createdAt: now,
+			updatedAt: now,
+			version: 1,
+			cells
+		}
+	})
+
+	return [
+		{
+			entity: 'doc_database',
+			data: {
+				id: MOBILE_PREVIEW_DB_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				teamspaceId: MOBILE_PREVIEW_TEAMSPACE_ID,
+				parentPageId: null,
+				title: 'Mobile Release Tracker',
+				icon: '🚀',
+				isInline: false,
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		},
+		prop(MOBILE_PREVIEW_DB_PROP_TITLE, 'Deliverable', 'title', 'B'),
+		prop(MOBILE_PREVIEW_DB_PROP_STATUS, 'Status', 'status', 'D', {
+			options: [
+				{ id: 'todo', name: 'Todo', color: 'default' },
+				{ id: 'in_progress', name: 'In Progress', color: 'info' },
+				{ id: 'done', name: 'Shipped', color: 'success' }
+			]
+		}),
+		prop(MOBILE_PREVIEW_DB_PROP_PRIORITY, 'Track', 'select', 'F', {
+			options: [
+				{ id: 'mail', name: 'Mail', color: 'accent' },
+				{ id: 'docs', name: 'Docs', color: 'info' },
+				{ id: 'db', name: 'Databases', color: 'success' }
+			]
+		}),
+		prop(MOBILE_PREVIEW_DB_PROP_POINTS, 'Points', 'number', 'H'),
+		prop(MOBILE_PREVIEW_DB_PROP_DUE, 'Target Date', 'date', 'J'),
+		prop(MOBILE_PREVIEW_DB_PROP_DONE, 'QA Signed', 'checkbox', 'L'),
+		prop(MOBILE_PREVIEW_DB_PROP_FORMULA, 'Effort Hours', 'formula', 'N', {
+			expression: 'prop("Points") * 4'
+		}),
+		{
+			entity: 'doc_database_view',
+			data: {
+				id: '0190a0b1-0000-7000-8000-000000000621',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				databaseId: MOBILE_PREVIEW_DB_ID,
+				name: 'All Deliverables',
+				viewType: 'list',
+				config: {},
+				position: 'B',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		},
+		row(
+			'0190a0b1-0000-7000-8000-000000000631',
+			'Mail collaborative drafts & snippets',
+			'B',
+			MOBILE_PREVIEW_DOC_CHILD_ID,
+			{
+				[MOBILE_PREVIEW_DB_PROP_STATUS]: cell({ text: 'In Progress' }),
+				[MOBILE_PREVIEW_DB_PROP_PRIORITY]: cell({ text: 'Mail' }),
+				[MOBILE_PREVIEW_DB_PROP_POINTS]: cell({ number: 5 }),
+				[MOBILE_PREVIEW_DB_PROP_DUE]: cell({ dateStart: tomorrow }),
+				[MOBILE_PREVIEW_DB_PROP_DONE]: cell({ boolean: false })
+			}
+		),
+		row('0190a0b1-0000-7000-8000-000000000632', 'Native 16-type database property sheet', 'D', null, {
+			[MOBILE_PREVIEW_DB_PROP_STATUS]: cell({ text: 'Shipped' }),
+			[MOBILE_PREVIEW_DB_PROP_PRIORITY]: cell({ text: 'Databases' }),
+			[MOBILE_PREVIEW_DB_PROP_POINTS]: cell({ number: 3 }),
+			[MOBILE_PREVIEW_DB_PROP_DUE]: cell({ dateStart: nextWeek }),
+			[MOBILE_PREVIEW_DB_PROP_DONE]: cell({ boolean: true })
+		}),
+		row('0190a0b1-0000-7000-8000-000000000633', 'Reader-first Docs suggestion mode diffs', 'F', null, {
+			[MOBILE_PREVIEW_DB_PROP_STATUS]: cell({ text: 'Todo' }),
+			[MOBILE_PREVIEW_DB_PROP_PRIORITY]: cell({ text: 'Docs' }),
+			[MOBILE_PREVIEW_DB_PROP_POINTS]: cell({ number: 2 }),
+			[MOBILE_PREVIEW_DB_PROP_DONE]: cell({ boolean: false })
+		})
+	]
 }
 
 export async function bootstrapMobileRuntime(args: {
@@ -421,6 +618,7 @@ export async function bootstrapMobileRuntime(args: {
 			onPresence: (users) => useMobileAvailabilityStore.getState().setPresence(users)
 		})
 		await engine.bootstrap({ skipNetwork: true })
+		engine.collections.applyDatabaseScopeRows(createMobilePreviewDatabaseRows())
 		const previewAvailRows = engine.collections.userAvailability.toArray
 		useMobileAvailabilityStore.getState().setWorkspaceAvailability(previewAvailRows)
 		const myPreviewAvail = previewAvailRows.find((r) => r.userId === userId) ?? null

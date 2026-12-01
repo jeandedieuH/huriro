@@ -1,18 +1,25 @@
-import type { AgentApprovalDto, MailConversationDto, NotificationDto } from '@huriro/contracts'
+import type {
+	AgentApprovalDto,
+	MailConversationDto,
+	MailConversationStatus,
+	MailInboxDto,
+	NotificationDto
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { BellOff, Layers, Mail, Sparkles } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { AgentApprovalCard } from '../../src/components/inbox/agent-approval-card'
 import { ForMeRow } from '../../src/components/inbox/for-me-row'
-import { CountBadge, EmptyStateView, FlashList, ModalSheet, Pill, StatusBadge } from '../../src/components/ui'
-import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
+import { MailListView } from '../../src/components/inbox/mail-list-view'
+import { CountBadge, EmptyStateView, FlashList, ModalSheet, Pill } from '../../src/components/ui'
+import { hapticSuccess } from '../../src/lib/haptics'
 import { resolvePushHintTarget } from '../../src/lib/push'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
-import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
+import { useHuriroColors } from '../../src/lib/theme'
 import { MOBILE_PREVIEW_USER_ID, MOBILE_PREVIEW_WS_ID } from '../../src/lib/workspace-bootstrap'
 
 type ForMeFilter = 'all' | 'unread' | 'mentions' | 'assigned' | 'approvals'
@@ -51,6 +58,9 @@ export default function InboxTabScreen() {
 	const [approvals, setApprovals] = useState<AgentApprovalDto[]>([])
 	const [decidingId, setDecidingId] = useState<string | null>(null)
 	const [hasMailInboxes, setHasMailInboxes] = useState(true)
+	const [mailInboxes, setMailInboxes] = useState<MailInboxDto[]>([])
+	const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null)
+	const [mailStatusFilter, setMailStatusFilter] = useState<MailConversationStatus | 'all'>('open')
 	const [conversations, setConversations] = useState<MailConversationDto[]>([])
 	const [archivedIds, setArchivedIds] = useState<Set<string>>(() => new Set())
 	const [snoozedMap, setSnoozedMap] = useState<Record<string, string>>({})
@@ -81,7 +91,32 @@ export default function InboxTabScreen() {
 	useEffect(() => {
 		if (!runtime) return
 		if (runtime.isPreview) {
+			const now = new Date().toISOString()
 			setHasMailInboxes(true)
+			setMailInboxes([
+				{
+					id: '0190a0b1-0000-7000-8000-000000000702',
+					workspaceId: engine.workspaceId,
+					name: 'Support',
+					position: 'B',
+					settings: {},
+					visibility: 'shared',
+					ownerUserId: null,
+					openCount: 1,
+					createdAt: now
+				},
+				{
+					id: '0190a0b1-0000-7000-8000-000000000704',
+					workspaceId: engine.workspaceId,
+					name: 'Personal',
+					position: 'D',
+					settings: {},
+					visibility: 'private',
+					ownerUserId: engine.currentUserId,
+					openCount: 0,
+					createdAt: now
+				}
+			])
 			return
 		}
 		let cancelled = false
@@ -89,6 +124,7 @@ export default function InboxTabScreen() {
 			.listMailInboxes()
 			.then((inboxes) => {
 				if (!cancelled) {
+					setMailInboxes(inboxes)
 					setHasMailInboxes(inboxes.length > 0)
 					if (inboxes.length === 0) setTab('for-me')
 				}
@@ -97,7 +133,7 @@ export default function InboxTabScreen() {
 		return () => {
 			cancelled = true
 		}
-	}, [runtime])
+	}, [runtime, engine.workspaceId, engine.currentUserId])
 
 	useEffect(() => {
 		if (tab !== 'mail' || !runtime) return
@@ -121,12 +157,12 @@ export default function InboxTabScreen() {
 					contactId: null,
 					followUpAt: null,
 					followUpCondition: null,
-					slaNextDueAt: null,
+					slaNextDueAt: new Date(Date.now() + 18 * 60_000).toISOString(),
 					slaBreachedAt: null,
 					priority: 'high',
 					tagIds: [],
 					snippet: 'Can we test SAML metadata upload on staging today?',
-					messageCount: 1,
+					messageCount: 2,
 					createdAt: now,
 					updatedAt: now,
 					version: 1
@@ -136,7 +172,10 @@ export default function InboxTabScreen() {
 		}
 		let cancelled = false
 		void runtime.api
-			.listMailConversations()
+			.listMailConversations({
+				...(selectedInboxId ? { inboxId: selectedInboxId } : {}),
+				...(mailStatusFilter !== 'all' ? { status: mailStatusFilter } : {})
+			})
 			.then((res) => {
 				if (!cancelled) setConversations(res.data)
 			})
@@ -144,7 +183,7 @@ export default function InboxTabScreen() {
 		return () => {
 			cancelled = true
 		}
-	}, [tab, runtime, engine.workspaceId, engine.currentUserId])
+	}, [tab, runtime, engine.workspaceId, engine.currentUserId, selectedInboxId, mailStatusFilter])
 
 	const filteredNotifications = useMemo(() => {
 		if (filter === 'approvals') return []
@@ -297,58 +336,13 @@ export default function InboxTabScreen() {
 					}
 				/>
 			) : (
-				<FlashList
-					data={conversations}
-					keyExtractor={(item) => item.id}
-					contentContainerClassName="p-4 pt-3 pb-24"
-					renderItem={({ item }) => (
-						<Pressable
-							onPress={() => {
-								void hapticSelection()
-								router.push(`/mail/${item.id}` as never)
-							}}
-							accessibilityRole="button"
-							className="mb-3 rounded-2xl p-4 gap-1.5"
-							style={{
-								backgroundColor: colors.surface,
-								borderWidth: StyleSheet.hairlineWidth,
-								borderColor: colors.border
-							}}
-						>
-							<View className="flex-row items-center justify-between gap-2">
-								<Text
-									className="text-sm font-semibold flex-1"
-									style={{ color: colors.foreground }}
-									numberOfLines={1}
-								>
-									{item.subject}
-								</Text>
-								<StatusBadge
-									label={item.status}
-									tone={item.status === 'closed' ? 'default' : 'primary'}
-									icon={<Mail size={10} color={item.status === 'closed' ? colors.muted : colors.accent} />}
-								/>
-							</View>
-							{item.customerEmail ? (
-								<Text className="text-xs" style={{ color: colors.muted }}>
-									{item.customerEmail}
-								</Text>
-							) : null}
-							<Text className="text-xs leading-4" style={{ color: colors.foreground }} numberOfLines={2}>
-								{item.snippet}
-							</Text>
-							<Text className="text-[11px]" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
-								{item.messageCount} {item.messageCount === 1 ? 'message' : 'messages'}
-							</Text>
-						</Pressable>
-					)}
-					ListEmptyComponent={
-						<EmptyStateView
-							icon={<Mail size={22} color={colors.muted} />}
-							title={t('mobile.inbox.tab.mail')}
-							description={t('mobile.mail.no-conversations')}
-						/>
-					}
+				<MailListView
+					inboxes={mailInboxes}
+					conversations={conversations}
+					selectedInboxId={selectedInboxId}
+					onSelectInbox={setSelectedInboxId}
+					statusFilter={mailStatusFilter}
+					onSelectStatus={setMailStatusFilter}
 				/>
 			)}
 

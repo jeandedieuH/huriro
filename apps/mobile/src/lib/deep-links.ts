@@ -1,8 +1,12 @@
 export type MobileDeepLinkTarget =
+	| { readonly kind: 'inbox'; readonly href: '/(tabs)/inbox' }
 	| { readonly kind: 'issue'; readonly id: string; readonly href: `/issue/${string}` }
 	| { readonly kind: 'chat'; readonly channelId: string; readonly href: `/chat/${string}` }
 	| { readonly kind: 'doc'; readonly slug: string; readonly href: `/doc/${string}` }
+	| { readonly kind: 'database'; readonly id: string; readonly href: `/databases/${string}` }
 	| { readonly kind: 'mail'; readonly conversationId: string; readonly href: `/mail/${string}` }
+	| { readonly kind: 'invite'; readonly token: string; readonly href: '/(auth)/sign-in' }
+	| { readonly kind: 'ai'; readonly href: '/(tabs)/inbox' }
 
 function isValidSegment(segment: string): boolean {
 	if (!segment || segment.length > 160) return false
@@ -45,9 +49,15 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): MobileDe
 		.split('/')
 		.map((p) => p.trim())
 		.filter(Boolean)
-	if (parts.length < 2) return null
+	if (parts.length === 0) return null
 
 	const section = parts[0]
+	if (parts.length === 1) {
+		if (section === 'inbox') return { kind: 'inbox', href: '/(tabs)/inbox' }
+		if (section === 'ai') return { kind: 'ai', href: '/(tabs)/inbox' }
+		return null
+	}
+
 	const targetId = parts[1]
 	if (!section || !targetId || !isValidSegment(targetId)) return null
 
@@ -60,8 +70,14 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): MobileDe
 	if (section === 'docs' || section === 'doc') {
 		return { kind: 'doc', slug: targetId, href: `/doc/${targetId}` }
 	}
+	if (section === 'databases' || section === 'database') {
+		return { kind: 'database', id: targetId, href: `/databases/${targetId}` }
+	}
 	if (section === 'mail' || section === 'conversations') {
 		return { kind: 'mail', conversationId: targetId, href: `/mail/${targetId}` }
+	}
+	if (section === 'invite') {
+		return { kind: 'invite', token: targetId, href: '/(auth)/sign-in' }
 	}
 	return null
 }

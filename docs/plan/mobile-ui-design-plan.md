@@ -23,13 +23,13 @@ Core pillars of the redesign:
 
 ### 1.1 Design & Product Goals
 
-| # | Goal | Target / Measurement |
-| :- | :--- | :--- |
-| **G1** | **Instantaneous cache-first boot** | Returning users see cached workspace content in `<= 1 frame` after splash (`<= 400 ms` total cold start to readable UI; zero centered spinner over blank screen). |
-| **G2** | **One-handed thumb velocity** | All primary navigation, quick capture (`+`), triage actions, and bottom-sheet pickers sit within the lower 45% thumb zone on phones. |
-| **G3** | **Full mobile-capable V1 + V2 parity** | Every daily workflow across Inbox/Mail, Tasks, Chat, Docs/Databases, Availability, Search, and AI Approvals works offline-capable on mobile. |
-| **G4** | **Monorepo code-sharing discipline** | Preserve `>= 60%` shared TypeScript client logic in `packages/*` (`check:shared-code`) while keeping the navigation shell, gestures, and native pickers 100% platform-native. |
-| **G5** | **Accessible, localized, calm** | Strict WCAG 2.2 AA (`>= 44x44 pt` touch targets, button alternatives for every swipe/drag), full EN/FR/RW Lingui i18n with RTL-safe logical styles, and three contrast tiers. |
+| #      | Goal                                   | Target / Measurement                                                                                                                                                          |
+| :----- | :------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **G1** | **Instantaneous cache-first boot**     | Returning users see cached workspace content in `<= 1 frame` after splash (`<= 400 ms` total cold start to readable UI; zero centered spinner over blank screen).             |
+| **G2** | **One-handed thumb velocity**          | All primary navigation, quick capture (`+`), triage actions, and bottom-sheet pickers sit within the lower 45% thumb zone on phones.                                          |
+| **G3** | **Full mobile-capable V1 + V2 parity** | Every daily workflow across Inbox/Mail, Tasks, Chat, Docs/Databases, Availability, Search, and AI Approvals works offline-capable on mobile.                                  |
+| **G4** | **Monorepo code-sharing discipline**   | Preserve `>= 60%` shared TypeScript client logic in `packages/*` (`check:shared-code`) while keeping the navigation shell, gestures, and native pickers 100% platform-native. |
+| **G5** | **Accessible, localized, calm**        | Strict WCAG 2.2 AA (`>= 44x44 pt` touch targets, button alternatives for every swipe/drag), full EN/FR/RW Lingui i18n with RTL-safe logical styles, and three contrast tiers. |
 
 ### 1.2 Explicit Non-Goals & Hard Boundaries
 
@@ -62,18 +62,18 @@ Huriro Mobile mirrors the "quiet luxury" identity defined in `marketing-pages-de
 
 All mobile styles consume compiled tokens from `packages/design-tokens/dist/uniwind/theme.css` and `packages/design-tokens/dist/rn/theme.ts` — never raw hex/OKLCH literals in screen components.
 
-| Semantic Role | Token Name | Light Value | Dark Value | Usage |
-| :--- | :--- | :--- | :--- | :--- |
-| **App Canvas** | `--background` | `oklch(0.98 0.002 265)` | `oklch(0.165 0.004 265)` | Screen background |
-| **Elevated Card / Sheet** | `--surface` / `--card` | `oklch(1 0 0)` | `oklch(0.195 0.005 265)` | Cards, rows, bottom sheets |
-| **Grouped Well / Pill** | `--surface-secondary` | `oklch(0.96 0.003 265)` | `oklch(0.235 0.006 265)` | Property pills, segmented well, input wells |
-| **Primary Ink** | `--foreground` | `oklch(0.24 0.01 265)` | `oklch(0.96 0.003 265)` | Headings, primary labels, body text |
-| **Secondary Ink** | `--muted-foreground` | `oklch(0.45 0.01 265)` | `oklch(0.72 0.006 265)` | Subtitles, metadata, timestamps |
-| **Tertiary Ink** | `--ink-tertiary` | `oklch(0.58 0.01 265)` | `oklch(0.65 0.006 265)` | Placeholders, subtle hints |
-| **Primary Brand Accent** | `--primary` | `oklch(0.575 0.215 12.21)` | `oklch(0.6656 / 0.72 12.21)` | Primary buttons, active focus, FAB |
-| **AI / Agent Spark** | `--chart-2` | `oklch(0.65 0.18 200)` | `oklch(0.70 0.16 200)` | AI Assistant, Agent Approval border/badge |
-| **Hairline Border** | `--border` / `--separator` | `oklch(0.92 0.005 265)` | `oklch(0.265 0.006 265)` | 1px / hairline list & card dividers |
-| **Semantic Statuses** | `--success`, `--warning`, `--danger`, `--info` | `150°`, `80°`, `27°`, `240°` | High-legibility dark remap | Always paired with icon + text |
+| Semantic Role             | Token Name                                     | Light Value                  | Dark Value                   | Usage                                       |
+| :------------------------ | :--------------------------------------------- | :--------------------------- | :--------------------------- | :------------------------------------------ |
+| **App Canvas**            | `--background`                                 | `oklch(0.98 0.002 265)`      | `oklch(0.165 0.004 265)`     | Screen background                           |
+| **Elevated Card / Sheet** | `--surface` / `--card`                         | `oklch(1 0 0)`               | `oklch(0.195 0.005 265)`     | Cards, rows, bottom sheets                  |
+| **Grouped Well / Pill**   | `--surface-secondary`                          | `oklch(0.96 0.003 265)`      | `oklch(0.235 0.006 265)`     | Property pills, segmented well, input wells |
+| **Primary Ink**           | `--foreground`                                 | `oklch(0.24 0.01 265)`       | `oklch(0.96 0.003 265)`      | Headings, primary labels, body text         |
+| **Secondary Ink**         | `--muted-foreground`                           | `oklch(0.45 0.01 265)`       | `oklch(0.72 0.006 265)`      | Subtitles, metadata, timestamps             |
+| **Tertiary Ink**          | `--ink-tertiary`                               | `oklch(0.58 0.01 265)`       | `oklch(0.65 0.006 265)`      | Placeholders, subtle hints                  |
+| **Primary Brand Accent**  | `--primary`                                    | `oklch(0.575 0.215 12.21)`   | `oklch(0.6656 / 0.72 12.21)` | Primary buttons, active focus, FAB          |
+| **AI / Agent Spark**      | `--chart-2`                                    | `oklch(0.65 0.18 200)`       | `oklch(0.70 0.16 200)`       | AI Assistant, Agent Approval border/badge   |
+| **Hairline Border**       | `--border` / `--separator`                     | `oklch(0.92 0.005 265)`      | `oklch(0.265 0.006 265)`     | 1px / hairline list & card dividers         |
+| **Semantic Statuses**     | `--success`, `--warning`, `--danger`, `--info` | `150°`, `80°`, `27°`, `240°` | High-legibility dark remap   | Always paired with icon + text              |
 
 **Three Contrast Tiers (`§17.4`):** Settings exposes `Standard` (default), `High`, and `Maximum` contrast token overrides so mobile achieves WCAG 2.2 AAA readability in bright outdoor conditions without sacrificing layout geometry.
 
@@ -98,12 +98,12 @@ All mobile styles consume compiled tokens from `packages/design-tokens/dist/uniw
 
 ### 2.5 OS-Idiomatic Adaptation Matrix
 
-| Surface / Pattern | iOS (iOS 18+ / Liquid Glass Ready) | Android (Material 3 / API 34+) | Tablet / Foldable (`>= 768 pt`) |
-| :--- | :--- | :--- | :--- |
-| **Bottom Tab Bar** | Native translucent capsule/blur bar (`expo-blur`), floating subtle pill highlight, crisp SF-style stroke icons | Edge-to-edge M3 Navigation Bar (`80 dp` incl. gesture inset), active tonal pill indicator | Replaced by a **`72 pt` left Navigation Rail** (`4 tiles + Workspace + Search/AI + Avatar`) |
-| **Headers & Back** | Translucent blur header (`largeTitle` collapse on top-level lists), native swipe-from-left-edge pop | Edge-to-edge flat tinted header with hairline scroll shadow, **Predictive Back gesture** honored | Split-pane header per column; zero full-screen push for list items |
-| **Sheets & Menus** | `@gorhom/bottom-sheet` spring detents + native `UIMenu` long-press context menus with preview | Material rounded bottom sheets (`28 dp` top radius) + native M3 context/popup menus + system share sheet | Anchored Popovers / Side Inspector Sheets (`380 pt` max width) instead of full-width bottom sheets |
-| **Biometrics** | Face ID / Touch ID (`expo-local-authentication`) | BiometricPrompt (Fingerprint / Face Unlock) | OS-native Biometric Prompt |
+| Surface / Pattern  | iOS (iOS 18+ / Liquid Glass Ready)                                                                             | Android (Material 3 / API 34+)                                                                           | Tablet / Foldable (`>= 768 pt`)                                                                    |
+| :----------------- | :------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| **Bottom Tab Bar** | Native translucent capsule/blur bar (`expo-blur`), floating subtle pill highlight, crisp SF-style stroke icons | Edge-to-edge M3 Navigation Bar (`80 dp` incl. gesture inset), active tonal pill indicator                | Replaced by a **`72 pt` left Navigation Rail** (`4 tiles + Workspace + Search/AI + Avatar`)        |
+| **Headers & Back** | Translucent blur header (`largeTitle` collapse on top-level lists), native swipe-from-left-edge pop            | Edge-to-edge flat tinted header with hairline scroll shadow, **Predictive Back gesture** honored         | Split-pane header per column; zero full-screen push for list items                                 |
+| **Sheets & Menus** | `@gorhom/bottom-sheet` spring detents + native `UIMenu` long-press context menus with preview                  | Material rounded bottom sheets (`28 dp` top radius) + native M3 context/popup menus + system share sheet | Anchored Popovers / Side Inspector Sheets (`380 pt` max width) instead of full-width bottom sheets |
+| **Biometrics**     | Face ID / Touch ID (`expo-local-authentication`)                                                               | BiometricPrompt (Fingerprint / Face Unlock)                                                              | OS-native Biometric Prompt                                                                         |
 
 ---
 
@@ -137,7 +137,7 @@ flowchart TD
 
 1. **Splash (`app/index.tsx`):** Displays Huriro's four skewed tiles centered on `--background`. Never holds for network requests; immediately resolves `MobileAuthStore` from `expo-secure-store` and opens either the cache-backed app shell or the Welcome screen.
 2. **Welcome / Auth Screen (`app/(auth)/sign-in.tsx`) — No Carousel:**
-   - **Top:** Huriro 4-tile mark, crisp wordmark, and single-line value proposition (*"Tasks, docs, chat, and mail — local-first."*).
+   - **Top:** Huriro 4-tile mark, crisp wordmark, and single-line value proposition (_"Tasks, docs, chat, and mail — local-first."_).
    - **Primary Stack (Thumb Zone):**
      - `Continue with Apple` (iOS primary, high-contrast button)
      - `Continue with Google`
@@ -225,13 +225,14 @@ flowchart LR
 ```
 
 **Global Chrome Mechanics:**
+
 - **Workspace Switcher Pill (Top-Left):** Shows workspace monogram/avatar + workspace name + chevron. Tapping opens the **Workspace & Server Switcher Sheet** showing all workspaces grouped by server (`Huriro Cloud`, `git.internal.acme`), unread counts per workspace, `Create workspace`, `Join via invite/QR`, and `Add self-hosted server`.
 - **Search (`🔍`) & Cyan AI Spark (`✨`):** Always 1 tap away in the top bar. Search opens the local-first Command & Search Sheet; AI Spark opens the context-aware Workspace Assistant Sheet.
 - **User Avatar + Availability Dot (Top-Right):** Displays live effective availability (`green` active, `amber` away, `crimson moon` DND, `purple plane` OOO). Tapping opens the **Account, Availability & Settings Sheet**.
 - **Contextual `+` FAB:**
-  - *Single tap:* Creates in active pillar (`New Issue` on Tasks, `New Email / Note` on Inbox, `New Message / Channel` on Chat, `New Doc / Database` on Docs).
-  - *Long-press (with `ImpactMedium` haptic):* Opens the **Universal Quick Capture Sheet** with 6 thumb-sized tiles: `Create Issue` · `New Doc` · `Send Message` · `Compose Mail` · `Record Voice Note` · `Ask Huriro AI`.
-  - *Scroll behavior:* Smoothly translates down + fades out on scroll down; snaps back on scroll up or reaching bottom.
+  - _Single tap:_ Creates in active pillar (`New Issue` on Tasks, `New Email / Note` on Inbox, `New Message / Channel` on Chat, `New Doc / Database` on Docs).
+  - _Long-press (with `ImpactMedium` haptic):_ Opens the **Universal Quick Capture Sheet** with 6 thumb-sized tiles: `Create Issue` · `New Doc` · `Send Message` · `Compose Mail` · `Record Voice Note` · `Ask Huriro AI`.
+  - _Scroll behavior:_ Smoothly translates down + fades out on scroll down; snaps back on scroll up or reaching bottom.
 - **Persistent Mini-Bars (Above Tab Bar):**
   - **Audio Huddle Mini-Bar** (only when user joins an optional LiveKit Huddle): shows channel name, pulsing speaker wave, Mute toggle, Leave button, tap to expand Huddle room.
   - **Voice Note Mini-Player** (when listening to an async voice clip while browsing): play/pause, `1x/1.5x/2x` speed, scrub bar, close.
@@ -239,6 +240,7 @@ flowchart LR
 ### 4.3 Adaptive Tablet & Foldable Split-View (`width >= 768 pt`)
 
 On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shell automatically adapts without a separate codebase:
+
 - **Left Navigation Rail (`72 pt`):** Huriro 4-tile mark at top → 4 Pillar icons with badges → Search & AI triggers → Workspace switcher & Avatar at bottom.
 - **Master Column (`320–360 pt`):** Houses the active pillar's list (Inbox feed, Tasks My Work/List, Chat workspace list, or Docs page tree).
 - **Detail / Canvas Column (Flexible `1fr`):** Displays the selected Issue Detail, Mail Thread + inline Contact sidebar, Chat Room + right-side Thread drawer, TipTap Doc Editor, or full **Table View** for Structured Databases.
@@ -268,6 +270,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 **Core Rule (`§17.2`):** Personal triage and customer email are **never mixed into one noisy list**. Top segmented control toggles **`For Me`** and **`Mail`**. If the user has zero mail inbox memberships or personal mail accounts connected, the `Mail` segment is hidden automatically and `Inbox` renders cleanly as `For Me`.
 
 #### A. `For Me` (Personal Triage & Agent Approvals)
+
 - **Filter Chips:** `All` · `Unread` · `Mentions` · `Assigned` · `Approvals` (with cyan counter badge when R2 approvals await).
 - **Rich Feed Rows:** Crisp left-border/icon type indicator (Issue assignment, Doc comment, Chat mention, Mail assignment, or Cyan **Agent R2 Approval Card**).
 - **Inline Agent Approval Cards (Cyan `--chart-2` Border Accent):**
@@ -284,6 +287,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
     - **Accessible Action Bar** anchored below card (`Snooze` · `Skip` · `Open` · `Done`) so drag is never the only path (`WCAG 2.5.7`).
 
 #### B. `Mail` (Front / Missive / Superhuman-Grade Mobile Inbox)
+
 - **Inbox & Split-Inbox Bar:** Horizontal selector for `All Mail` · `Support` · `Sales` · `Personal (Private)` + status filter pills (`Open · Assigned · Snoozed · Done`).
 - **Conversation List Rows:** Sender/subject, snippet preview, SLA countdown pill (tabular `18m` in amber/crimson when nearing breach), assignee avatar (with live availability dot), tag chips, and **Draft Collaboration badge** (`"2 editing draft"`).
 - **Mail Thread Reader (`app/mail/[conversationId].tsx`):**
@@ -297,7 +301,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
     - **Draft Review Banner:** Shows `"Draft pending review by @alex"` with 1-tap `Request Review` / `Approve Draft` / `Send` actions.
   - **Power Reply Toolbar (Above Keyboard):**
     - **`;Snippets`:** Searchable canned template picker with automatic `{{contact.name}}` merge variable preview.
-    - **Macros:** One-tap multi-step macros (e.g., *"Send bug ACK + tag `bug` + assign `@eng-triage` + snooze 2d"*).
+    - **Macros:** One-tap multi-step macros (e.g., _"Send bug ACK + tag `bug` + assign `@eng-triage` + snooze 2d"_).
     - **✨ AI Draft Reply:** Generates a grounded reply citing linked Issues/Docs into the editable draft (never auto-sends).
     - **Long-press `Send`:** Opens **Schedule Send** (`Tomorrow 8am · Custom time`) + **"Remind if no reply in 3 days"** toggle, plus post-send **5s Undo toast**.
   - **Contextual Action Strip (Top of Thread):**
@@ -310,6 +314,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 ### 5.2 Pillar 2 — `Tasks` (Linear-Class Issues, Triage & Planning)
 
 #### A. Landing & Scope Navigation
+
 - Opens directly into **`My Work`** (grouped `In Progress` · `Today` · `Triage` · `Assigned to me`), honoring context restoration on returning visits.
 - **Scope Switcher Pill (`My Work ▾`):** Opens a crisp Scope Drawer/Sheet containing:
   - `My Work` · `Triage Queue` · `All Workspace Issues`
@@ -320,6 +325,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 - **View Switcher Segmented Pill:** **`List`** (default on phones) · **`Board`** · **`Calendar`**, plus **Filter / Sort / Group** icon buttons.
 
 #### B. Touch-Native Views
+
 1. **List View:**
    - Single-column dense rows (`>= 48 pt` height): Priority icon + Tabular ID (`ENG-142`) + Title + Status badge + Sub-issue count (`2/4`) + Assignee avatar.
    - **Swipe Right:** Quick Cycle Status / Complete. **Swipe Left:** Assign / Snooze / Move.
@@ -333,6 +339,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
    - **Tablets:** Full month grid with tap-to-inspect day sheet.
 
 #### C. Issue Detail Screen (`app/task/[id].tsx`)
+
 ```text
 ┌─────────────────────────────────────────┐
 │ ← ENG-142          🔗  ✨Ask AI   •••   │  <- Sticky Header (Share link, AI, Actions)
@@ -356,6 +363,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 │ [ @ Add comment or /attach...   Send ]  │  <- Sticky Keyboard-Safe Composer
 └─────────────────────────────────────────┘
 ```
+
 - **Tapping any Property Pill** opens an instant search-enabled bottom sheet (`StatusPicker`, `PriorityPicker`, `AssigneePicker` with live availability + OOO delegate warning, `LabelPicker`, `CyclePicker`, `MilestonePicker`, `DatePicker`, `EstimatePicker`).
 - **Triage Mode Banner:** When viewing an unaccepted Triage issue, a sticky bottom bar offers **`Accept`** · **`Duplicate`** · **`Snooze`** · **`Decline`**.
 
@@ -364,12 +372,14 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 ### 5.3 Pillar 3 — `Chat` (Slack-Class Messaging, Voice Notes & Optional Huddles)
 
 #### A. Workspace Jump List (`app/(tabs)/chat.tsx`)
+
 1. **Collapsible `Unreads & Mentions` Strip** at top when unread items exist (1-tap jump + `"Mark all read"`).
 2. **Horizontal Shortcut Chips:** `Threads` (unread badge) · `Saved for Later` (reminder count) · `Drafts` (synced across web/desktop/mobile) · `Mentions`.
 3. **Collapsible Custom Sections:** Mirrors the user's web sidebar sections (`Starred` · `Channels` · `Direct Messages` · custom groups), showing `#`/`🔒` channel icons, live **Presence & Availability dots + custom status emoji** on DMs, and tabular unread counts.
 4. **Channel / DM Creation:** `+` opens `New Message / DM` (pick 1–8 people) or `Create Channel` (public/private + description).
 
 #### B. Conversation Room (`app/chat/[channelId].tsx`)
+
 - **Header:** Channel `#name` / DM partner name + live availability status line + quick icons for **Channel Canvas** (📄 opens Yjs channel doc), **Pins & Bookmarks** (📌), and **Audio Huddle** (🎧 shown **only** when server reports `huddlesEnabled`).
 - **Reverse-Virtualized `FlashList`:**
   - Grouped messages by author/timestamp; unread divider line (`"New messages"`).
@@ -385,6 +395,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
   - **Long-Press Send:** Opens **Schedule Send** picker (`Tomorrow 9am · Custom time`).
 
 #### C. Optional LiveKit Audio Huddle
+
 - Strictly conditional on server `HURIRO_HUDDLES_ENABLED=1` capability flag (`advaced-features-plan.md §1.3`).
 - Joining starts an audio-first LiveKit room sheet (speaker rings, Mute, Speaker/Bluetooth route, Screen-share viewer if a desktop teammate shares, Leave).
 - Swiping down minimizes the huddle into a **persistent floating mini-bar** above the 4-tab bar so the user can view Issues, Docs, or Chat while talking.
@@ -394,10 +405,12 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 ### 5.4 Pillar 4 — `Docs` (Reader-First Pages & Native Structured Databases)
 
 #### A. Docs Home & Knowledge Tree (`app/(tabs)/docs.tsx`)
+
 - **Horizontal `Favorites & Recents` Cards:** Quick visual jump cards showing page icon, title, Teamspace label, and verification dot.
 - **Teamspaces & Collapsible Page Tree:** Accordion hierarchy with expand/collapse chevrons, sub-page counts, Database grid icons (distinguishing Databases from Docs), and **Wiki Verification Badges** (`Verified` green shield vs. `Needs review` amber clock).
 
 #### B. Reader-First Doc Page (`app/doc/[slug].tsx`)
+
 - **Reader-First Default:** Opens in distraction-free reading mode (keyboard closed, generous `1.5` line height, `<= 72 ch` measure on tablets) displaying:
   - Optional Cover banner, Page Icon, Breadcrumb trail (`Engineering / Mobile / Architecture`), Wiki Verification pill (tap to verify/view expiry), and **Live Collaborator Avatars** from Hocuspocus/Yjs.
   - **Inline Anchored Comments:** Highlighted passages show compact comment pill badges; tapping opens the **Comment Thread Bottom Sheet** (reply, resolve, `@mention`).
@@ -409,7 +422,9 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 - **Page Overflow Sheet (`•••`):** Table of Contents (`TocRail` jump list), **Backlinks & `entity_links` Graph list**, **Version History** (named checkpoints + diff preview + restore), Page Lock toggle, Duplicate, and **Export Markdown**.
 
 #### C. 100% Native Structured Databases (`app/databases/[id].tsx`)
+
 Rendered natively with `FlashList` + `expo-sqlite` scoped hydration (`ScopedSyncManager`) and `@huriro/domain` formula/filter evaluation — **never inside a WebView**:
+
 - **Phone Views:**
   - **`List` (Default):** Compact rows showing primary title + up to 3 pinned properties (Status, Owner, Date/Formula).
   - **`Board`:** Snap-paging columns grouped by Select / Status / Person property.
@@ -442,6 +457,7 @@ Rendered natively with `FlashList` + `expo-sqlite` scoped hydration (`ScopedSync
 ### 6.3 Shared User Availability, Live Presence & OOO
 
 Directly implements `user-availability-plan.md` on mobile:
+
 - **1-Tap Availability Card (Top of Avatar Sheet):**
   - Quick state pills: `Active` · `Busy` · `DND (30m / 1h / Until tomorrow)`.
   - **Custom Status:** Emoji picker + status text + auto-expiry (`1h`, `4h`, `Today`, `This week`, `Custom`).
@@ -479,18 +495,18 @@ Directly implements `user-availability-plan.md` on mobile:
 
 Accessed from **Avatar Sheet → Settings**, cleanly separated into **Personal** and **Workspace** sections:
 
-| Group | Screen / Sheet | Capabilities |
-| :--- | :--- | :--- |
-| **Personal** | **Profile & Availability** | Avatar, display name, timezone, 1-tap status, DND, working hours, scheduled OOO + delegate. |
-| **Personal** | **Notifications & Quiet Hours** | Per-workspace mute, push categories (mentions, assigned, approvals, mail), quiet hours schedule, active push devices list. |
-| **Personal** | **Appearance & Accessibility** | Theme (`System` / `Light` / `Dark`), Contrast (`Standard` / `High` / `Maximum`), Density (`Comfortable` / `Compact`), Reduce Motion override. |
-| **Personal** | **Language & Region** | `English`, `Français`, `Kinyarwanda` (Lingui catalogs + `Intl` formatting; full RTL logical CSS/Uniwind support ready). |
-| **Personal** | **Security & Biometrics** | Biometric App Lock toggle (`Face ID / Touch ID / BiometricPrompt`, lock timeout `Immediate / 1m / 5m`), Passkeys & active sessions list, sign out. |
-| **Personal** | **Offline Storage & Sync** | Local `expo-sqlite` replica size, media cache size, `Sync now`, `Prune old cache`, `Clear local replica`. |
-| **Workspace** | **Members, Roles & Invites** | Member directory with availability, invite via email/link/QR code, role viewer/editor (for permitted roles). |
-| **Workspace** | **Mailboxes, Tags & Routing** | Read/manage mail tags, snippets, macros, and view connected mailbox health (full OAuth mailbox linking hands off to web if required). |
-| **Workspace** | **Agents & Automations** | View active workspace agents, MCP status, recent agent runs, and **read-only Automation rules summary** (`"Edit visual graph on web"`). |
-| **Workspace** | **Billing & Plan (Read-Only)** | Shows current plan & usage counts only — **never initiates checkout or IAP**, with a `"Manage billing on web"` external link (`apps/mobile/AGENTS.md`). |
+| Group         | Screen / Sheet                  | Capabilities                                                                                                                                            |
+| :------------ | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Personal**  | **Profile & Availability**      | Avatar, display name, timezone, 1-tap status, DND, working hours, scheduled OOO + delegate.                                                             |
+| **Personal**  | **Notifications & Quiet Hours** | Per-workspace mute, push categories (mentions, assigned, approvals, mail), quiet hours schedule, active push devices list.                              |
+| **Personal**  | **Appearance & Accessibility**  | Theme (`System` / `Light` / `Dark`), Contrast (`Standard` / `High` / `Maximum`), Density (`Comfortable` / `Compact`), Reduce Motion override.           |
+| **Personal**  | **Language & Region**           | `English`, `Français`, `Kinyarwanda` (Lingui catalogs + `Intl` formatting; full RTL logical CSS/Uniwind support ready).                                 |
+| **Personal**  | **Security & Biometrics**       | Biometric App Lock toggle (`Face ID / Touch ID / BiometricPrompt`, lock timeout `Immediate / 1m / 5m`), Passkeys & active sessions list, sign out.      |
+| **Personal**  | **Offline Storage & Sync**      | Local `expo-sqlite` replica size, media cache size, `Sync now`, `Prune old cache`, `Clear local replica`.                                               |
+| **Workspace** | **Members, Roles & Invites**    | Member directory with availability, invite via email/link/QR code, role viewer/editor (for permitted roles).                                            |
+| **Workspace** | **Mailboxes, Tags & Routing**   | Read/manage mail tags, snippets, macros, and view connected mailbox health (full OAuth mailbox linking hands off to web if required).                   |
+| **Workspace** | **Agents & Automations**        | View active workspace agents, MCP status, recent agent runs, and **read-only Automation rules summary** (`"Edit visual graph on web"`).                 |
+| **Workspace** | **Billing & Plan (Read-Only)**  | Shows current plan & usage counts only — **never initiates checkout or IAP**, with a `"Manage billing on web"` external link (`apps/mobile/AGENTS.md`). |
 
 ---
 
@@ -498,28 +514,28 @@ Accessed from **Avatar Sheet → Settings**, cleanly separated into **Personal**
 
 ### 7.1 Mobile Feature Matrix (V1 + V2)
 
-| Domain | Full Native Mobile Experience | Clean Read-Only / Web Handoff |
-| :--- | :--- | :--- |
-| **Auth & Tenancy** | Cloud Apple/Google/Passkey/Email + 2FA, Self-Hosted URL + QR scan, Multi-server workspace switcher, 2-step workspace creation, Invite accept | Enterprise SAML/OIDC & SCIM directory provisioning config (web admin) |
-| **Inbox & Approvals** | `For Me` triage feed, Triage Deck swipe + buttons, Agent R2 Approval Cards (diff + approve/reject), Push quick actions | — |
-| **Mail** | Split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts, Draft Review, `;Snippets`, Macros, Contact/Org context, Outbound compose, Schedule/Undo send, Follow-up reminders, Round-Robin route, Convert to Issue | Connecting new IMAP/Gmail/Graph OAuth accounts & inbox routing admin setup (web handoff) |
-| **Tasks** | `My Work`, Triage Queue, Projects, Cycles + burnup sparkline, Initiatives/Milestones, Saved Views, List/Board/Calendar views, Multi-select bulk bar, Issue Detail, Property sheets, Sub-issues, `entity_links`, PR/CI badges, Custom Fields, `@mention` comments | Multi-project interactive Gantt dependency editor & Intake Form visual builder (web) |
-| **Chat** | Unreads strip, Threads/Later/Drafts/Mentions shortcuts, Custom sections, Presence/status dots, Reverse `FlashList`, Rich embeds, Polls, Reactions/Custom emoji, Create Issue from message, Channel Canvas, Pins, Voice Notes + transcription, Scheduled send, Optional Audio Huddle + mini-bar | Custom emoji pack upload & workspace retention policy admin (web) |
-| **Docs & Databases** | Recents/Favs, Teamspaces & Page Tree, Wiki verification, Reader-first TipTap/Yjs editor + native keyboard toolbar, Comments, Suggestion Mode accept/reject, TOC, Backlinks, Version history/restore, Page lock, Markdown export; **100% Native Databases** (List/Board/Gallery + Tablet Table, Filter/Sort, 16-type Property Editor, Formulas/Rollups) | Multi-page Notion/Markdown ZIP bulk importer & Public-to-Web custom domain config (web) |
-| **Cross-Pillar & Settings** | Universal Search (local FTS + server semantic), Contextual Cyan AI Assistant, Availability/OOO/Delegate, Outbox & Conflict Resolver, Biometric Lock, EN/FR/RW + Contrast tiers | Visual Automation Graph Builder, Audit Log export, Billing Checkout (Polar/IremboPay strictly web-only) |
+| Domain                      | Full Native Mobile Experience                                                                                                                                                                                                                                                                                                                          | Clean Read-Only / Web Handoff                                                                           |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ |
+| **Auth & Tenancy**          | Cloud Apple/Google/Passkey/Email + 2FA, Self-Hosted URL + QR scan, Multi-server workspace switcher, 2-step workspace creation, Invite accept                                                                                                                                                                                                           | Enterprise SAML/OIDC & SCIM directory provisioning config (web admin)                                   |
+| **Inbox & Approvals**       | `For Me` triage feed, Triage Deck swipe + buttons, Agent R2 Approval Cards (diff + approve/reject), Push quick actions                                                                                                                                                                                                                                 | —                                                                                                       |
+| **Mail**                    | Split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts, Draft Review, `;Snippets`, Macros, Contact/Org context, Outbound compose, Schedule/Undo send, Follow-up reminders, Round-Robin route, Convert to Issue                                                                                   | Connecting new IMAP/Gmail/Graph OAuth accounts & inbox routing admin setup (web handoff)                |
+| **Tasks**                   | `My Work`, Triage Queue, Projects, Cycles + burnup sparkline, Initiatives/Milestones, Saved Views, List/Board/Calendar views, Multi-select bulk bar, Issue Detail, Property sheets, Sub-issues, `entity_links`, PR/CI badges, Custom Fields, `@mention` comments                                                                                       | Multi-project interactive Gantt dependency editor & Intake Form visual builder (web)                    |
+| **Chat**                    | Unreads strip, Threads/Later/Drafts/Mentions shortcuts, Custom sections, Presence/status dots, Reverse `FlashList`, Rich embeds, Polls, Reactions/Custom emoji, Create Issue from message, Channel Canvas, Pins, Voice Notes + transcription, Scheduled send, Optional Audio Huddle + mini-bar                                                         | Custom emoji pack upload & workspace retention policy admin (web)                                       |
+| **Docs & Databases**        | Recents/Favs, Teamspaces & Page Tree, Wiki verification, Reader-first TipTap/Yjs editor + native keyboard toolbar, Comments, Suggestion Mode accept/reject, TOC, Backlinks, Version history/restore, Page lock, Markdown export; **100% Native Databases** (List/Board/Gallery + Tablet Table, Filter/Sort, 16-type Property Editor, Formulas/Rollups) | Multi-page Notion/Markdown ZIP bulk importer & Public-to-Web custom domain config (web)                 |
+| **Cross-Pillar & Settings** | Universal Search (local FTS + server semantic), Contextual Cyan AI Assistant, Availability/OOO/Delegate, Outbox & Conflict Resolver, Biometric Lock, EN/FR/RW + Contrast tiers                                                                                                                                                                         | Visual Automation Graph Builder, Audit Log export, Billing Checkout (Polar/IremboPay strictly web-only) |
 
 ### 7.2 Mandatory System States Contract (`§17.8` & `§17.15`)
 
-| State | Mobile Behavior |
-| :--- | :--- |
-| **Cached Data Available** | Render immediately from `expo-sqlite` (`<= 1 frame`), refresh silently in background. |
-| **First-Ever Load** | Layout-matched skeleton rows/cards (same row height & structure) + subtle top hairline progress after `> 1 s`. Never a centered spinner over blank screen. |
-| **Empty (No Data)** | Illustration-free, calm copy explaining purpose + 1 primary CTA (`"Create first issue"`). |
-| **Empty (Filtered)** | `"No matches for current filters"` + 1-tap **`Clear filters`** button. |
-| **Recoverable Error** | Inline card with human-readable cause, **`Retry`** button, and subtle `requestId` copy icon for support. |
-| **Mutation Error** | Immediate rollback of optimistic UI, inline indicator + top toast with **`Retry`** (`aria-live` announcement). |
-| **Permission Denied** | Plain explanation (`"Private channel — ask @sam to add you"`) + **`Request access`** action where supported. |
-| **AI Unavailable** | Cyan AI trigger shows calm disabled/unavailable explanation; all other workspace tools stay 100% functional. |
+| State                     | Mobile Behavior                                                                                                                                            |
+| :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Cached Data Available** | Render immediately from `expo-sqlite` (`<= 1 frame`), refresh silently in background.                                                                      |
+| **First-Ever Load**       | Layout-matched skeleton rows/cards (same row height & structure) + subtle top hairline progress after `> 1 s`. Never a centered spinner over blank screen. |
+| **Empty (No Data)**       | Illustration-free, calm copy explaining purpose + 1 primary CTA (`"Create first issue"`).                                                                  |
+| **Empty (Filtered)**      | `"No matches for current filters"` + 1-tap **`Clear filters`** button.                                                                                     |
+| **Recoverable Error**     | Inline card with human-readable cause, **`Retry`** button, and subtle `requestId` copy icon for support.                                                   |
+| **Mutation Error**        | Immediate rollback of optimistic UI, inline indicator + top toast with **`Retry`** (`aria-live` announcement).                                             |
+| **Permission Denied**     | Plain explanation (`"Private channel — ask @sam to add you"`) + **`Request access`** action where supported.                                               |
+| **AI Unavailable**        | Cyan AI trigger shows calm disabled/unavailable explanation; all other workspace tools stay 100% functional.                                               |
 
 ---
 
@@ -606,27 +622,27 @@ apps/mobile/src/
 
 ### 8.3 Shared Monorepo Code Boundaries (`>= 60%` Shared Target)
 
-| Remains Shared in `packages/*` (Never Duplicated in `apps/mobile`) | Mobile-Specific in `apps/mobile` |
-| :--- | :--- |
-| `@huriro/contracts`: All API & sync TypeBox schemas, RFC 9457 `problem+json` types | Native navigation (`expo-router`), Adaptive Tablet Split-Pane shell |
-| `@huriro/domain`: `can()` RBAC policy, `resolveEffectiveAvailability()`, `FilterExpr` AST, Formula evaluator, Search query DSL, SLA calculator | Swipe gestures, Snap-paging Board, Touch pickers, Haptics, Biometrics |
-| `@huriro/sync-client`: `HuriroSyncEngine`, `ScopedSyncManager`, `HuriroMutationOutbox`, `PresenceActivityController`, `WsSignalClient` | `SqliteReplicaStorage` adapter (`expo-sqlite`) & `SecureKvStore` (`expo-secure-store`) |
-| `@huriro/editor`: TipTap v3 extensions, Markdown/Yjs converters, HTML/URL sanitizer | Expo DOM host wrapper + native keyboard-docked toolbar |
-| `@huriro/design-tokens` & `@huriro/i18n`: OKLCH tokens + compiled Uniwind/RN themes + EN/FR/RW Lingui catalogs | OS-native Sheet, Context Menu, Voice Note Recorder, Push & Share Extension bridges |
+| Remains Shared in `packages/*` (Never Duplicated in `apps/mobile`)                                                                             | Mobile-Specific in `apps/mobile`                                                       |
+| :--------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| `@huriro/contracts`: All API & sync TypeBox schemas, RFC 9457 `problem+json` types                                                             | Native navigation (`expo-router`), Adaptive Tablet Split-Pane shell                    |
+| `@huriro/domain`: `can()` RBAC policy, `resolveEffectiveAvailability()`, `FilterExpr` AST, Formula evaluator, Search query DSL, SLA calculator | Swipe gestures, Snap-paging Board, Touch pickers, Haptics, Biometrics                  |
+| `@huriro/sync-client`: `HuriroSyncEngine`, `ScopedSyncManager`, `HuriroMutationOutbox`, `PresenceActivityController`, `WsSignalClient`         | `SqliteReplicaStorage` adapter (`expo-sqlite`) & `SecureKvStore` (`expo-secure-store`) |
+| `@huriro/editor`: TipTap v3 extensions, Markdown/Yjs converters, HTML/URL sanitizer                                                            | Expo DOM host wrapper + native keyboard-docked toolbar                                 |
+| `@huriro/design-tokens` & `@huriro/i18n`: OKLCH tokens + compiled Uniwind/RN themes + EN/FR/RW Lingui catalogs                                 | OS-native Sheet, Context Menu, Voice Note Recorder, Push & Share Extension bridges     |
 
 ### 8.4 Planned Native Capability Additions
 
 All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compatible; zero SSPL/BSL/Commons Clause):
 
-| Package | Purpose | License |
-| :--- | :--- | :--- |
-| `expo-haptics` | Tactile feedback grammar (selections, triage, voice lock, approvals) | MIT |
-| `expo-local-authentication` | Biometric App Lock + biometric gate on push Agent R2 approvals | MIT |
-| `expo-image` | Memory-safe cached avatars, doc covers, and thumbnail downscaling on low-end Android | MIT |
-| `expo-audio` | Voice note recording, playback speed (`1x/1.5x/2x`), and waveform metering | MIT |
-| `expo-camera` | Optional permission-gated QR code scanner for Self-Host server & workspace pairing | MIT |
-| `zeego` (or native menu module) | Native iOS `UIMenu` / Android Material popup menus for message & row long-press actions | MIT |
-| `@livekit/react-native` *(lazy/optional)* | Optional Audio Huddles when server sets `HURIRO_HUDDLES_ENABLED=1` | Apache-2.0 |
+| Package                                   | Purpose                                                                                 | License    |
+| :---------------------------------------- | :-------------------------------------------------------------------------------------- | :--------- |
+| `expo-haptics`                            | Tactile feedback grammar (selections, triage, voice lock, approvals)                    | MIT        |
+| `expo-local-authentication`               | Biometric App Lock + biometric gate on push Agent R2 approvals                          | MIT        |
+| `expo-image`                              | Memory-safe cached avatars, doc covers, and thumbnail downscaling on low-end Android    | MIT        |
+| `expo-audio`                              | Voice note recording, playback speed (`1x/1.5x/2x`), and waveform metering              | MIT        |
+| `expo-camera`                             | Optional permission-gated QR code scanner for Self-Host server & workspace pairing      | MIT        |
+| `zeego` (or native menu module)           | Native iOS `UIMenu` / Android Material popup menus for message & row long-press actions | MIT        |
+| `@livekit/react-native` _(lazy/optional)_ | Optional Audio Huddles when server sets `HURIRO_HUDDLES_ENABLED=1`                      | Apache-2.0 |
 
 ### 8.5 Internationalization (`EN / FR / RW` + RTL) & Accessibility (`WCAG 2.2 AA`)
 
@@ -642,10 +658,12 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 ## 9. Phased Implementation Roadmap & Verification Gates
 
 ### Phase 0 — Design System Façade & Navigation Shell (Foundation)
+
 - **Deliverables:** Build `src/components/ui/*` façade over `heroui-native` + `@huriro/design-tokens` (including 3 contrast tiers and tabular numeral helpers); wire `expo-haptics` and `expo-local-authentication`; replace current 5-tab layout with the **4-Tile Bottom Tab Shell (`Inbox · Tasks · Chat · Docs`)**, translucent Top Chrome, Scroll-Aware Contextual `+` FAB, Universal Quick Capture sheet, and Tablet/Foldable Split-View shell; build zero-carousel Cloud-first Auth + Self-Hosted URL/QR switcher + multi-server Workspace Switcher.
 - **Gate:** Cache-first cold boot renders in `<= 1 frame`; zero hardcoded hex colors; `bun run verify` and Maestro auth + shell smoke tests pass.
 
 ### Phase 1 — Core Daily Loop (`Inbox For Me`, `Tasks`, `Chat`, `Availability`)
+
 - **Deliverables:**
   - `Inbox → For Me` feed, inline cyan **Agent R2 Approval Cards**, and **Triage Deck** swipe + button bar.
   - `Tasks` Scope Switcher (`My Work`, `Triage`, `Projects`, `Cycles` burnup, `Initiatives`), List + Snap-Board + Week Calendar views, Multi-select bulk bar, and pill-driven Issue Detail.
@@ -655,6 +673,7 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 - **Gate:** Full offline create/edit/conflict rehearsal passes in Maestro on iOS Simulator & Android Emulator; `check:shared-code >= 60%` green.
 
 ### Phase 2 — Rich Collaboration (`Mail`, `Docs`, `Native Databases`, `Search`, `AI Assistant`)
+
 - **Deliverables:**
   - `Inbox → Mail` split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts + Draft Approval gate, `;Snippets`, Macros, Contact/Org context sheet, Convert to Issue.
   - Reader-first `Docs` shell + `@huriro/editor` TipTap/Yjs Expo DOM host + native keyboard-docked Formatting & `/` Block Toolbar + Comments + Suggestion Mode accept/reject + Version History.
@@ -664,9 +683,10 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 - **Gate:** Memory profiling on mid-range Android (`<= 250 MB` active RSS on 10k-row scoped database & 5k-message chat); EN/FR/RW Lingui string check & pseudo-RTL visual audit pass.
 
 ### Phase 3 — Native Polish, Voice/Huddles & OS Bridges
+
 - **Deliverables:**
   - Chat Voice Note recorder/player (`expo-audio`) + auto-transcription UI + persistent Audio mini-player.
-  - Channel Canvas integration & conditional LiveKit Audio Huddle + persistent floating Huddle mini-bar.
+  - Channel Canvas integration & conditional Stream Audio Huddle + persistent floating Huddle mini-bar.
   - Interactive Push Notification actions (Quick Reply, Snooze, Biometric-gated R2 Approve).
   - App Icon Quick Actions, OS Share Sheet Extension (web/file/text → Issue/Doc/Chat), and Home Screen Widgets (`My Work Today`, `Inbox & Approvals`).
 - **Gate:** Full Maestro E2E suite (auth, offline triage, mail Yjs draft, board move, doc suggestion, voice note, deep link workspace switch), zero WCAG 2.2 AA audit blockers, signed EAS iOS/Android production builds green, and `bun run verify` passes cleanly.

@@ -31,6 +31,7 @@ export function resolvePushHintTarget(
 		return parseHuriroDeepLink(`/chat/${entityId}`)
 	}
 	if (entityType === 'doc_page') return parseHuriroDeepLink(`/docs/${entityId}`)
+	if (entityType === 'doc_database') return parseHuriroDeepLink(`/databases/${entityId}`)
 	if (entityType === 'mail_conversation') return parseHuriroDeepLink(`/mail/${entityId}`)
 	return null
 }

@@ -66,12 +66,29 @@ function RootNavigator() {
 				<Stack.Screen name="chat/thread/[messageId]" />
 				<Stack.Screen name="chat/later" />
 				<Stack.Screen name="chat/drafts" />
+				<Stack.Screen name="mail/[conversationId]" />
+				<Stack.Screen name="mail/compose" options={{ presentation: 'modal' }} />
+				<Stack.Screen name="doc/[slug]" />
+				<Stack.Screen name="databases/index" />
+				<Stack.Screen name="databases/[id]" />
 				<Stack.Screen name="settings/index" options={{ headerShown: true, title: 'Settings' }} />
 				<Stack.Screen
 					name="settings/availability"
 					options={{ headerShown: true, title: 'Availability & OOO' }}
 				/>
-				<Stack.Screen name="settings/workspaces" options={{ headerShown: true }} />
+				<Stack.Screen name="settings/notifications" options={{ headerShown: true, title: 'Notifications' }} />
+				<Stack.Screen name="settings/appearance" options={{ headerShown: true, title: 'Appearance' }} />
+				<Stack.Screen name="settings/language" options={{ headerShown: true, title: 'Language & Region' }} />
+				<Stack.Screen
+					name="settings/security"
+					options={{ headerShown: true, title: 'Security & Biometrics' }}
+				/>
+				<Stack.Screen name="settings/offline" options={{ headerShown: true, title: 'Offline & Sync' }} />
+				<Stack.Screen name="settings/workspaces" options={{ headerShown: true, title: 'Workspaces' }} />
+				<Stack.Screen
+					name="settings/workspace-admin"
+					options={{ headerShown: true, title: 'Workspace Admin' }}
+				/>
 			</Stack>
 		</>
 	)

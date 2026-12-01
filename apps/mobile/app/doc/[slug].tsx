@@ -1,0 +1,593 @@
+import type { DocCommentDto, DocPageDetailDto, DocSuggestionDto, DocVersionDto } from '@huriro/contracts'
+import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import {
+	ArrowLeft,
+	Edit3,
+	FileText,
+	Lock,
+	MessageSquare,
+	MoreHorizontal,
+	ShieldCheck,
+	Sparkles
+} from 'lucide-react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import DocDomEditor from '../../src/components/docs/doc-dom-editor'
+import { extractMarkdownHeadings, verificationBadgeMeta } from '../../src/components/docs/doc-helpers'
+import {
+	DocCommentsSheet,
+	DocOverflowSheet,
+	DocSuggestionsSheet,
+	NativeEditorToolbar
+} from '../../src/components/docs/doc-sheets'
+import { EmptyStateView, Pill, SkeletonList, StatusBadge } from '../../src/components/ui'
+import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
+import { useMobileRuntime } from '../../src/lib/runtime-context'
+import { useHuriroColors } from '../../src/lib/theme'
+import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
+
+export default function DocReaderEditorScreen() {
+	const { slug } = useLocalSearchParams<{ slug: string }>()
+	const router = useRouter()
+	const insets = useSafeAreaInsets()
+	const colors = useHuriroColors()
+	const engine = useSyncEngine()
+	const { runtime } = useMobileRuntime()
+	const setActiveContextLabel = useMobileUiStore((s) => s.setActiveContextLabel)
+
+	const pages = useCollectionItems(engine.collections.docPages)
+	const replicaPage = useMemo(
+		() => pages.find((p) => p.slug === slug || p.id === slug) ?? null,
+		[pages, slug]
+	)
+
+	const [detail, setDetail] = useState<DocPageDetailDto | null>(null)
+	const [markdown, setMarkdown] = useState('')
+	const [comments, setComments] = useState<DocCommentDto[]>([])
+	const [suggestions, setSuggestions] = useState<DocSuggestionDto[]>([])
+	const [versions, setVersions] = useState<DocVersionDto[]>([])
+	const [loading, setLoading] = useState(true)
+
+	// Reader-first default (§1.3): keyboard closed until user taps Edit or content.
+	const [isEditing, setIsEditing] = useState(false)
+	const [suggestionMode, setSuggestionMode] = useState(false)
+	const [commandSignal, setCommandSignal] = useState<{ seq: number; command: string } | undefined>(undefined)
+	const [busy, setBusy] = useState(false)
+	const [markdownExport, setMarkdownExport] = useState<string | null>(null)
+	const [showComments, setShowComments] = useState(false)
+	const [showSuggestions, setShowSuggestions] = useState(false)
+	const [showOverflow, setShowOverflow] = useState(false)
+
+	const loadDoc = useCallback(async () => {
+		if (!slug || !runtime) return
+		setLoading(true)
+		try {
+			if (runtime.isPreview) {
+				const fallbackMd = [
+					`# ${replicaPage?.title ?? 'Engineering Handbook'}`,
+					'',
+					'Reader-first mobile documentation powered by `@huriro/editor` and local SQLite sync.',
+					'',
+					'## Architecture Pillars',
+					'- Cache-first cold boot (`<= 1 frame`)',
+					'- Suggestion Mode & anchored inline comments',
+					'- Native keyboard-docked formatting toolbar'
+				].join('\n')
+				setMarkdown((prev) => prev || fallbackMd)
+				if (replicaPage) {
+					setDetail({
+						page: replicaPage,
+						stateBase64: '',
+						stateVectorBase64: '',
+						byteSize: replicaPage.byteSize,
+						plainText: fallbackMd,
+						headings: [],
+						comments: [
+							{
+								id: 'preview-comment-1',
+								workspaceId: engine.workspaceId,
+								pageId: replicaPage.id,
+								parentId: null,
+								authorType: 'user',
+								authorId: engine.currentUserId,
+								anchorFrom: null,
+								anchorTo: null,
+								anchorQuote: 'Cache-first cold boot (<= 1 frame)',
+								anchorBlockId: null,
+								anchorOrphaned: false,
+								body: {},
+								bodyText: 'Verified cold start on iOS Simulator and Android emulator.',
+								resolvedAt: null,
+								resolvedBy: null,
+								createdAt: replicaPage.createdAt,
+								updatedAt: replicaPage.updatedAt,
+								deletedAt: null,
+								version: 1
+							}
+						],
+						canWrite: true,
+						canComment: true,
+						canShare: true,
+						canVerify: true,
+						verification: null,
+						publicShare: null,
+						suggestions: [
+							{
+								id: 'preview-sugg-1',
+								workspaceId: engine.workspaceId,
+								pageId: replicaPage.id,
+								groupId: 'grp-1',
+								kind: 'replace',
+								authorType: 'agent',
+								authorId: engine.currentUserId,
+								anchorBlockId: null,
+								beforeText: 'light edits',
+								afterText: 'native keyboard-docked rich editing',
+								status: 'open',
+								resolvedBy: null,
+								resolvedAt: null,
+								createdAt: replicaPage.createdAt,
+								updatedAt: replicaPage.updatedAt,
+								version: 1
+							}
+						]
+					})
+					setComments([
+						{
+							id: 'preview-comment-1',
+							workspaceId: engine.workspaceId,
+							pageId: replicaPage.id,
+							parentId: null,
+							authorType: 'user',
+							authorId: engine.currentUserId,
+							anchorFrom: null,
+							anchorTo: null,
+							anchorQuote: 'Cache-first cold boot (<= 1 frame)',
+							anchorBlockId: null,
+							anchorOrphaned: false,
+							body: {},
+							bodyText: 'Verified cold start on iOS Simulator and Android emulator.',
+							resolvedAt: null,
+							resolvedBy: null,
+							createdAt: replicaPage.createdAt,
+							updatedAt: replicaPage.updatedAt,
+							deletedAt: null,
+							version: 1
+						}
+					])
+					setSuggestions([
+						{
+							id: 'preview-sugg-1',
+							workspaceId: engine.workspaceId,
+							pageId: replicaPage.id,
+							groupId: 'grp-1',
+							kind: 'replace',
+							authorType: 'agent',
+							authorId: engine.currentUserId,
+							anchorBlockId: null,
+							beforeText: 'light edits',
+							afterText: 'native keyboard-docked rich editing',
+							status: 'open',
+							resolvedBy: null,
+							resolvedAt: null,
+							createdAt: replicaPage.createdAt,
+							updatedAt: replicaPage.updatedAt,
+							version: 1
+						}
+					])
+				}
+				return
+			}
+
+			const fetched = /^[0-9a-f-]{36}$/i.test(slug)
+				? await runtime.api.getDocById(slug)
+				: await runtime.api.getDocBySlug(slug)
+			setDetail(fetched)
+			setComments(fetched.comments)
+			setSuggestions(fetched.suggestions ?? [])
+			const exported = await runtime.api.exportDocMarkdown(fetched.page.id).catch(() => null)
+			setMarkdown(exported?.markdown ?? fetched.plainText)
+			const vers = await runtime.api.listDocVersions(fetched.page.id).catch(() => [])
+			setVersions(vers)
+		} catch {
+			if (replicaPage) {
+				setMarkdown((prev) => prev || `# ${replicaPage.title}\n`)
+			}
+		} finally {
+			setLoading(false)
+		}
+	}, [engine.currentUserId, engine.workspaceId, replicaPage, runtime, slug])
+
+	useEffect(() => {
+		void loadDoc()
+	}, [loadDoc])
+
+	const activePage = detail?.page ?? replicaPage
+	useEffect(() => {
+		if (!activePage) return
+		setActiveContextLabel(`Doc: ${activePage.title}`)
+		return () => setActiveContextLabel(null)
+	}, [activePage, setActiveContextLabel])
+
+	const headings = useMemo(() => extractMarkdownHeadings(markdown), [markdown])
+	const verifMeta = verificationBadgeMeta(
+		detail?.verification?.status ?? activePage?.verificationStatus,
+		detail?.verification?.expiresAt ?? activePage?.verificationExpiresAt
+	)
+	const openSuggestionsCount = suggestions.filter((s) => s.status === 'open').length
+	const activeCommentsCount = comments.filter((c) => c.deletedAt === null && c.resolvedAt === null).length
+
+	function sendEditorCommand(command: string) {
+		setCommandSignal((prev) => ({ seq: (prev?.seq ?? 0) + 1, command }))
+	}
+
+	async function handleSaveMarkdown(nextMd: string) {
+		setMarkdown(nextMd)
+		if (!activePage) return
+		await engine.updateDocPage(activePage.id, { title: activePage.title })
+		void hapticSuccess()
+	}
+
+	async function handleAddComment(bodyText: string) {
+		if (!activePage || busy) return
+		setBusy(true)
+		try {
+			if (runtime && !runtime.isPreview) {
+				const created = await runtime.api.createDocComment(activePage.id, { bodyText })
+				setComments((prev) => [created, ...prev])
+			} else {
+				const now = new Date().toISOString()
+				setComments((prev) => [
+					{
+						id: `c-${Date.now()}`,
+						workspaceId: engine.workspaceId,
+						pageId: activePage.id,
+						parentId: null,
+						authorType: 'user',
+						authorId: engine.currentUserId,
+						anchorFrom: null,
+						anchorTo: null,
+						anchorQuote: '',
+						anchorBlockId: null,
+						anchorOrphaned: false,
+						body: {},
+						bodyText,
+						resolvedAt: null,
+						resolvedBy: null,
+						createdAt: now,
+						updatedAt: now,
+						deletedAt: null,
+						version: 1
+					},
+					...prev
+				])
+			}
+			void hapticSuccess()
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	async function handleToggleResolveComment(comment: DocCommentDto) {
+		if (!activePage) return
+		const nextResolved = !comment.resolvedAt
+		setComments((prev) =>
+			prev.map((c) =>
+				c.id === comment.id ? { ...c, resolvedAt: nextResolved ? new Date().toISOString() : null } : c
+			)
+		)
+		if (runtime && !runtime.isPreview) {
+			await runtime.api.resolveDocComment(activePage.id, comment.id, nextResolved).catch(() => {})
+		}
+	}
+
+	async function handleDecideSuggestion(groupId: string, decision: 'accept' | 'reject') {
+		if (!activePage || busy) return
+		setBusy(true)
+		try {
+			setSuggestions((prev) =>
+				prev.map((s) =>
+					s.groupId === groupId ? { ...s, status: decision === 'accept' ? 'accepted' : 'rejected' } : s
+				)
+			)
+			if (runtime && !runtime.isPreview) {
+				await runtime.api.decideDocSuggestion(activePage.id, groupId, decision)
+				void loadDoc()
+			}
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	async function handleDecideAllSuggestions(decision: 'accept' | 'reject') {
+		if (!activePage || busy) return
+		setBusy(true)
+		try {
+			setSuggestions((prev) =>
+				prev.map((s) =>
+					s.status === 'open' ? { ...s, status: decision === 'accept' ? 'accepted' : 'rejected' } : s
+				)
+			)
+			if (runtime && !runtime.isPreview) {
+				await runtime.api.decideAllDocSuggestions(activePage.id, decision)
+				void loadDoc()
+			}
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	async function handleVerifyPage() {
+		if (!activePage) return
+		void hapticSuccess()
+		if (runtime && !runtime.isPreview) {
+			const updated = await runtime.api.setDocVerification(activePage.id, {
+				status: 'verified',
+				ttlDays: 90
+			})
+			setDetail((prev) => (prev ? { ...prev, verification: updated } : prev))
+		} else {
+			setDetail((prev) =>
+				prev
+					? {
+							...prev,
+							page: { ...prev.page, verificationStatus: 'verified' }
+						}
+					: prev
+			)
+		}
+	}
+
+	async function handleToggleLock() {
+		if (!activePage) return
+		const nextLocked = !activePage.isLocked
+		await engine.updateDocPage(activePage.id, { isLocked: nextLocked })
+		setDetail((prev) => (prev ? { ...prev, page: { ...prev.page, isLocked: nextLocked } } : prev))
+		if (nextLocked) setIsEditing(false)
+	}
+
+	async function handleCreateCheckpoint(label: string) {
+		if (!activePage) return
+		if (runtime && !runtime.isPreview) {
+			const v = await runtime.api.createDocVersion(activePage.id, label)
+			setVersions((prev) => [v, ...prev])
+		} else {
+			setVersions((prev) => [
+				{
+					id: `v-${Date.now()}`,
+					workspaceId: engine.workspaceId,
+					pageId: activePage.id,
+					kind: 'named',
+					label,
+					byteSize: markdown.length,
+					plainText: markdown,
+					authors: [engine.currentUserId],
+					createdBy: engine.currentUserId,
+					createdAt: new Date().toISOString()
+				},
+				...prev
+			])
+		}
+		void hapticSuccess()
+	}
+
+	async function handleRestoreVersion(versionId: string) {
+		if (!activePage) return
+		if (runtime && !runtime.isPreview) {
+			const res = await runtime.api.restoreDocVersion(activePage.id, versionId)
+			setDetail(res.detail)
+			const exported = await runtime.api.exportDocMarkdown(activePage.id).catch(() => null)
+			if (exported) setMarkdown(exported.markdown)
+		}
+		setShowOverflow(false)
+		void hapticSuccess()
+	}
+
+	async function handleExportMarkdown() {
+		if (!activePage) return
+		if (runtime && !runtime.isPreview) {
+			const res = await runtime.api.exportDocMarkdown(activePage.id).catch(() => null)
+			setMarkdownExport(res?.markdown ?? markdown)
+		} else {
+			setMarkdownExport(markdown)
+		}
+	}
+
+	return (
+		<View className="flex-1" style={{ backgroundColor: colors.background }}>
+			{/* Header */}
+			<View
+				className="border-b px-3 pb-2.5 gap-2"
+				style={{
+					paddingTop: Math.max(insets.top, 10) + 4,
+					backgroundColor: colors.surface,
+					borderBottomColor: colors.border
+				}}
+			>
+				<View className="flex-row items-center justify-between gap-2">
+					<View className="flex-row items-center gap-2 flex-1">
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Back"
+							hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+							onPress={() => router.back()}
+							className="h-10 w-10 rounded-full items-center justify-center"
+							style={{ backgroundColor: colors.surfaceSecondary }}
+						>
+							<ArrowLeft size={18} color={colors.foreground} />
+						</Pressable>
+						<Text
+							className="text-base font-semibold flex-1"
+							style={{ color: colors.foreground }}
+							numberOfLines={1}
+						>
+							{activePage ? `${activePage.icon ? `${activePage.icon} ` : ''}${activePage.title}` : 'Document'}
+						</Text>
+					</View>
+
+					<View className="flex-row items-center gap-1.5">
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Document tools"
+							hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+							onPress={() => setShowOverflow(true)}
+							className="h-10 w-10 rounded-full items-center justify-center"
+							style={{ backgroundColor: colors.surfaceSecondary }}
+						>
+							<MoreHorizontal size={18} color={colors.foreground} />
+						</Pressable>
+					</View>
+				</View>
+
+				<ScrollView
+					horizontal
+					showsHorizontalScrollIndicator={false}
+					contentContainerClassName="gap-2 items-center"
+				>
+					<StatusBadge
+						label={verifMeta.label}
+						tone={
+							verifMeta.tone === 'success' ? 'success' : verifMeta.tone === 'warning' ? 'warning' : 'default'
+						}
+						icon={
+							<ShieldCheck
+								size={11}
+								color={
+									verifMeta.tone === 'success'
+										? colors.success
+										: verifMeta.tone === 'warning'
+											? colors.warning
+											: colors.muted
+								}
+							/>
+						}
+					/>
+					<Pill
+						label={`Comments (${activeCommentsCount})`}
+						tabularNums
+						icon={<MessageSquare size={12} color={colors.foreground} />}
+						onPress={() => setShowComments(true)}
+					/>
+					<Pill
+						label={`Suggestions (${openSuggestionsCount})`}
+						tabularNums
+						tone={openSuggestionsCount > 0 ? 'ai' : 'default'}
+						icon={<Sparkles size={12} color={openSuggestionsCount > 0 ? colors.ai : colors.muted} />}
+						onPress={() => setShowSuggestions(true)}
+					/>
+					{activePage?.isLocked ? (
+						<StatusBadge label="Locked" icon={<Lock size={11} color={colors.muted} />} />
+					) : null}
+				</ScrollView>
+			</View>
+
+			{/* Body */}
+			{loading ? (
+				<View className="p-4 flex-1">
+					<SkeletonList rows={4} />
+				</View>
+			) : !activePage ? (
+				<EmptyStateView
+					icon={<FileText size={22} color={colors.muted} />}
+					title="Document not found"
+					description="This page may not be synced yet."
+				/>
+			) : (
+				<ScrollView className="flex-1" contentContainerClassName="pb-28">
+					{activePage.coverGradient ? (
+						<View className="h-16 px-4 justify-end pb-2" style={{ backgroundColor: `${colors.accent}1a` }}>
+							<Text className="text-[11px] font-mono uppercase" style={{ color: colors.accent }}>
+								/{activePage.slug}
+							</Text>
+						</View>
+					) : null}
+
+					<View className="px-4 pt-3">
+						<DocDomEditor
+							dom={{ matchContents: true }}
+							docId={activePage.id}
+							initialMarkdown={markdown}
+							readOnly={!isEditing || Boolean(activePage.isLocked)}
+							suggestionMode={suggestionMode}
+							commandSignal={commandSignal}
+							themeColors={{
+								background: colors.background,
+								foreground: colors.foreground,
+								primary: colors.accent,
+								primaryForeground: colors.accentForeground
+							}}
+							onSaveMarkdown={(md) => void handleSaveMarkdown(md)}
+						/>
+					</View>
+				</ScrollView>
+			)}
+
+			{/* Floating Edit Pill in Reader Mode OR Native Keyboard-Docked Editor Toolbar */}
+			{activePage && !activePage.isLocked ? (
+				isEditing ? (
+					<NativeEditorToolbar
+						suggestionMode={suggestionMode}
+						onToggleSuggestionMode={() => setSuggestionMode((v) => !v)}
+						onCommand={sendEditorCommand}
+						onDone={() => setIsEditing(false)}
+					/>
+				) : (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Edit document"
+						onPress={() => {
+							void hapticSelection()
+							setIsEditing(true)
+						}}
+						className="absolute end-5 rounded-full px-4 h-12 flex-row items-center gap-2"
+						style={{
+							bottom: Math.max(insets.bottom, 16) + 8,
+							backgroundColor: colors.accent
+						}}
+					>
+						<Edit3 size={16} color={colors.accentForeground} />
+						<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
+							Edit
+						</Text>
+					</Pressable>
+				)
+			) : null}
+
+			{/* Sheets */}
+			<DocCommentsSheet
+				visible={showComments}
+				comments={comments}
+				busy={busy}
+				onAddComment={(text) => void handleAddComment(text)}
+				onToggleResolve={(comment) => void handleToggleResolveComment(comment)}
+				onClose={() => setShowComments(false)}
+			/>
+
+			<DocSuggestionsSheet
+				visible={showSuggestions}
+				suggestions={suggestions}
+				busy={busy}
+				onDecide={(groupId, decision) => void handleDecideSuggestion(groupId, decision)}
+				onDecideAll={(decision) => void handleDecideAllSuggestions(decision)}
+				onClose={() => setShowSuggestions(false)}
+			/>
+
+			<DocOverflowSheet
+				visible={showOverflow}
+				headings={headings}
+				versions={versions}
+				verificationStatus={detail?.verification?.status ?? activePage?.verificationStatus}
+				isLocked={Boolean(activePage?.isLocked)}
+				markdownPreview={markdownExport}
+				onVerify={() => void handleVerifyPage()}
+				onToggleLock={() => void handleToggleLock()}
+				onCreateCheckpoint={(lbl) => void handleCreateCheckpoint(lbl)}
+				onRestoreVersion={(vid) => void handleRestoreVersion(vid)}
+				onExportMarkdown={() => void handleExportMarkdown()}
+				onClose={() => setShowOverflow(false)}
+			/>
+		</View>
+	)
+}

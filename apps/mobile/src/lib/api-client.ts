@@ -1,6 +1,17 @@
 import type {
 	AgentApprovalDto,
+	AgentPrincipalDto,
+	AiAssistantChatRequest,
+	AiAssistantChatResponse,
+	AiAssistantThreadDto,
+	AiContextualActionRequest,
+	AiContextualActionResponse,
+	AiMailAssistRequest,
+	AiMailAssistResponse,
+	AiSemanticSearchResponse,
+	AiSettingsResponse,
 	ApprovalStatus,
+	AutomationRuleDto,
 	AvailabilityWindowDto,
 	BillingSummaryResponse,
 	ChatCanvasDto,
@@ -17,21 +28,37 @@ import type {
 	ChatSidebarSectionDto,
 	ChatThreadSummaryDto,
 	CompleteDraftReviewBody,
+	ContactDto,
+	ContactOrganizationDto,
+	ConvertToIssueBody,
 	CreateAvailabilityWindowBody,
 	CreateChannelBody,
 	CreateDmBody,
+	CreateDocCommentBody,
 	CreateMailNoteBody,
+	CreateOutboundConversationBody,
 	DecideApprovalBody,
+	DocCommentDto,
+	DocDatabaseDetailDto,
+	DocDatabaseDto,
+	DocDatabaseRowsPageDto,
 	DocExportMarkdownResponse,
 	DocPageDetailDto,
+	DocPageDto,
+	DocSuggestionDto,
+	DocVerificationDto,
+	DocVersionDto,
 	EnsureChannelCanvasBody,
 	IssueDto,
+	LinkConversationBody,
+	MailAccountDto,
 	MailConversationDto,
 	MailDraftDto,
 	MailIdentityDto,
 	MailInboxDto,
 	MailMacroDto,
 	MailNoteDto,
+	MailOutboundResultDto,
 	MailRouteResultDto,
 	MailTagDto,
 	MailTemplateDto,
@@ -39,15 +66,20 @@ import type {
 	MobilePushPlatform,
 	MobilePushTokenDto,
 	NotificationPreferencesDto,
+	QueryDocDatabaseRowsBody,
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
 	RequestDraftReviewBody,
+	SearchResponse,
 	SendMailDraftBody,
 	SendMessageBody,
+	SetDocVerificationBody,
+	TeamspaceDto,
 	ToggleReactionBody,
 	TriageActionBody,
 	UpdateAvailabilityWindowBody,
 	UpdateConversationBody,
+	UpdateDocPageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
 	UpdateUserStatusBody,
@@ -582,14 +614,276 @@ export class HuriroMobileApiClient {
 		)
 	}
 
+	async convertMailToIssue(
+		conversationId: string,
+		body: ConvertToIssueBody
+	): Promise<{ readonly issueId: string; readonly identifier: string }> {
+		return this.request<{ readonly issueId: string; readonly identifier: string }>(
+			`/api/v1/mail/conversations/${encodeURIComponent(conversationId)}/convert-to-issue`,
+			{
+				method: 'POST',
+				body: JSON.stringify(body)
+			}
+		)
+	}
+
+	async createOutboundMail(body: CreateOutboundConversationBody): Promise<MailOutboundResultDto> {
+		return this.request<MailOutboundResultDto>('/api/v1/mail/outbound', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listMailContacts(q?: string): Promise<ContactDto[]> {
+		const qs = q ? `?q=${encodeURIComponent(q)}` : ''
+		return this.request<ContactDto[]>(`/api/v1/mail/contacts${qs}`)
+	}
+
+	async listMailOrganizations(): Promise<ContactOrganizationDto[]> {
+		return this.request<ContactOrganizationDto[]>('/api/v1/mail/contact-organizations')
+	}
+
+	async linkMailEntity(conversationId: string, body: LinkConversationBody): Promise<void> {
+		await this.request(`/api/v1/mail/conversations/${encodeURIComponent(conversationId)}/links`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async aiMailAssist(body: AiMailAssistRequest): Promise<AiMailAssistResponse> {
+		return this.request<AiMailAssistResponse>('/api/v1/ai/mail/assist', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listTeamspaces(): Promise<TeamspaceDto[]> {
+		const res = await this.request<{ data: TeamspaceDto[] }>('/api/v1/teamspaces')
+		return res.data ?? []
+	}
+
 	async getDocBySlug(slug: string): Promise<DocPageDetailDto> {
 		return this.request<DocPageDetailDto>(`/api/v1/docs/by-slug/${encodeURIComponent(slug)}`)
+	}
+
+	async getDocById(pageId: string): Promise<DocPageDetailDto> {
+		return this.request<DocPageDetailDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`)
+	}
+
+	async updateDocPageMeta(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto> {
+		return this.request<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listDocSuggestions(pageId: string): Promise<DocSuggestionDto[]> {
+		const res = await this.request<{ data: DocSuggestionDto[] }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/suggestions`
+		)
+		return res.data ?? []
+	}
+
+	async decideDocSuggestion(
+		pageId: string,
+		groupId: string,
+		decision: 'accept' | 'reject'
+	): Promise<DocSuggestionDto[]> {
+		return this.request<DocSuggestionDto[]>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/suggestions/${encodeURIComponent(groupId)}/decision`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ decision })
+			}
+		)
+	}
+
+	async decideAllDocSuggestions(
+		pageId: string,
+		decision: 'accept' | 'reject'
+	): Promise<{ readonly updatedCount: number }> {
+		return this.request<{ readonly updatedCount: number }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/suggestions/decide-all`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ decision })
+			}
+		)
+	}
+
+	async getDocVerification(pageId: string): Promise<DocVerificationDto | null> {
+		const res = await this.request<{ verification: DocVerificationDto | null }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/verification`
+		)
+		return res.verification ?? null
+	}
+
+	async setDocVerification(pageId: string, body: SetDocVerificationBody): Promise<DocVerificationDto> {
+		return this.request<DocVerificationDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/verification`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listDocVersions(pageId: string): Promise<DocVersionDto[]> {
+		const res = await this.request<{ data: DocVersionDto[] }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/versions`
+		)
+		return res.data ?? []
+	}
+
+	async createDocVersion(pageId: string, label: string): Promise<DocVersionDto> {
+		return this.request<DocVersionDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/versions`, {
+			method: 'POST',
+			body: JSON.stringify({ label })
+		})
+	}
+
+	async restoreDocVersion(
+		pageId: string,
+		versionId: string,
+		label?: string
+	): Promise<{ readonly detail: DocPageDetailDto; readonly checkpointVersion: DocVersionDto }> {
+		return this.request<{ readonly detail: DocPageDetailDto; readonly checkpointVersion: DocVersionDto }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/versions/${encodeURIComponent(versionId)}/restore`,
+			{
+				method: 'POST',
+				body: JSON.stringify(label ? { label } : {})
+			}
+		)
+	}
+
+	async createDocComment(pageId: string, body: CreateDocCommentBody): Promise<DocCommentDto> {
+		return this.request<DocCommentDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/comments`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async resolveDocComment(pageId: string, commentId: string, resolved: boolean): Promise<DocCommentDto> {
+		return this.request<DocCommentDto>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/comments/${encodeURIComponent(commentId)}/resolve`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ resolved })
+			}
+		)
 	}
 
 	async exportDocMarkdown(pageId: string): Promise<DocExportMarkdownResponse> {
 		return this.request<DocExportMarkdownResponse>(
 			`/api/v1/docs/${encodeURIComponent(pageId)}/export?format=markdown`
 		)
+	}
+
+	async listDocDatabases(): Promise<DocDatabaseDto[]> {
+		const res = await this.request<{ data: DocDatabaseDto[] }>('/api/v1/docs/databases')
+		return res.data ?? []
+	}
+
+	async getDocDatabaseDetail(databaseId: string): Promise<DocDatabaseDetailDto> {
+		return this.request<DocDatabaseDetailDto>(`/api/v1/docs/databases/${encodeURIComponent(databaseId)}`)
+	}
+
+	async queryDocDatabaseRows(
+		databaseId: string,
+		body?: QueryDocDatabaseRowsBody
+	): Promise<DocDatabaseRowsPageDto> {
+		return this.request<DocDatabaseRowsPageDto>(
+			`/api/v1/docs/databases/${encodeURIComponent(databaseId)}/rows/query`,
+			{
+				method: 'POST',
+				body: JSON.stringify(body ?? {})
+			}
+		)
+	}
+
+	async ensureDocDatabaseRowPage(
+		databaseId: string,
+		rowId: string
+	): Promise<{ readonly pageId: string; readonly created: boolean }> {
+		return this.request<{ readonly pageId: string; readonly created: boolean }>(
+			`/api/v1/docs/databases/${encodeURIComponent(databaseId)}/rows/${encodeURIComponent(rowId)}/page`,
+			{ method: 'POST' }
+		)
+	}
+
+	async searchWorkspace(q: string, limit = 20): Promise<SearchResponse> {
+		return this.request<SearchResponse>(
+			`/api/v1/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
+		)
+	}
+
+	async semanticSearch(q: string, limit = 15): Promise<AiSemanticSearchResponse> {
+		return this.request<AiSemanticSearchResponse>(
+			`/api/v1/ai/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
+		)
+	}
+
+	async listAiThreads(): Promise<AiAssistantThreadDto[]> {
+		const res = await this.request<{ data: AiAssistantThreadDto[] }>('/api/v1/ai/assistant/threads')
+		return res.data ?? []
+	}
+
+	async chatWithAssistant(body: AiAssistantChatRequest): Promise<AiAssistantChatResponse> {
+		return this.request<AiAssistantChatResponse>('/api/v1/ai/assistant/chat', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async runContextualAiAction(body: AiContextualActionRequest): Promise<AiContextualActionResponse> {
+		return this.request<AiContextualActionResponse>('/api/v1/ai/contextual', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async getAiSettings(): Promise<AiSettingsResponse | null> {
+		try {
+			return await this.request<AiSettingsResponse>('/api/v1/ai/settings')
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 403 || err.status === 404)) {
+				return null
+			}
+			throw err
+		}
+	}
+
+	async listMailAccounts(): Promise<MailAccountDto[]> {
+		try {
+			const res = await this.request<{ data: MailAccountDto[] }>('/api/v1/mail/accounts')
+			return res.data ?? []
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 403 || err.status === 404)) {
+				return []
+			}
+			throw err
+		}
+	}
+
+	async listWorkspaceAgents(): Promise<AgentPrincipalDto[]> {
+		try {
+			const res = await this.request<{ data: AgentPrincipalDto[] }>('/api/v1/agents')
+			return res.data ?? []
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 403 || err.status === 404)) {
+				return []
+			}
+			throw err
+		}
+	}
+
+	async listAutomationRules(): Promise<AutomationRuleDto[]> {
+		try {
+			const res = await this.request<{ data: AutomationRuleDto[] }>('/api/v1/automations/rules')
+			return res.data ?? []
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 403 || err.status === 404)) {
+				return []
+			}
+			throw err
+		}
 	}
 
 	async getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {

@@ -8,7 +8,7 @@ import {
 	sanitizeHtml
 } from '@huriro/editor'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 export interface DocDomEditorThemeColors {
 	readonly background: string
@@ -17,24 +17,33 @@ export interface DocDomEditorThemeColors {
 	readonly primaryForeground: string
 }
 
+export interface DocDomEditorCommandSignal {
+	readonly seq: number
+	readonly command: string
+}
+
 export interface DocDomEditorProps {
 	readonly dom?: { readonly matchContents?: boolean } | undefined
 	readonly initialMarkdown: string
 	readonly docId: string
 	readonly readOnly?: boolean | undefined
+	readonly suggestionMode?: boolean | undefined
+	readonly commandSignal?: DocDomEditorCommandSignal | undefined
 	readonly themeColors?: DocDomEditorThemeColors | undefined
 	readonly onSaveMarkdown?: (markdown: string) => void | Promise<void>
 }
 
 /**
- * Light mobile rich-text editor using Expo DOM component (`'use dom'`) +
- * shared `@huriro/editor` schema & sanitizer (§6.3, §18.2).
+ * Mobile reader-first & rich-text editor using Expo DOM component (`'use dom'`)
+ * + shared `@huriro/editor` schema, sanitizer, and keyboard-toolbar command bridge.
  */
 // 'use dom' modules must have a single default export — Expo DOM components contract
 export default function DocDomEditor({
 	initialMarkdown,
 	docId,
 	readOnly = false,
+	suggestionMode = false,
+	commandSignal,
 	themeColors,
 	onSaveMarkdown
 }: DocDomEditorProps) {
@@ -44,6 +53,8 @@ export default function DocDomEditor({
 		primary: lightTheme.colors['primary'] ?? '#d91f56',
 		primaryForeground: lightTheme.colors['primary-foreground'] ?? '#fcfcfc'
 	}
+	const lastHandledSeq = useRef<number>(0)
+
 	const editor = useEditor({
 		extensions: createHuriroExtensions({
 			collaborative: false
@@ -57,6 +68,58 @@ export default function DocDomEditor({
 		editor.setEditable(!readOnly)
 	}, [editor, readOnly])
 
+	useEffect(() => {
+		if (!editor || !commandSignal || commandSignal.seq === lastHandledSeq.current) return
+		lastHandledSeq.current = commandSignal.seq
+		const chain = editor.chain().focus()
+		switch (commandSignal.command) {
+			case 'h1':
+				chain.toggleHeading({ level: 1 }).run()
+				break
+			case 'h2':
+				chain.toggleHeading({ level: 2 }).run()
+				break
+			case 'h3':
+				chain.toggleHeading({ level: 3 }).run()
+				break
+			case 'bold':
+				chain.toggleBold().run()
+				break
+			case 'italic':
+				chain.toggleItalic().run()
+				break
+			case 'bulletList':
+				chain.toggleBulletList().run()
+				break
+			case 'taskList':
+				chain.toggleTaskList().run()
+				break
+			case 'blockquote':
+				chain.toggleBlockquote().run()
+				break
+			case 'codeBlock':
+				chain.toggleCodeBlock().run()
+				break
+			case 'undo':
+				chain.undo().run()
+				break
+			case 'redo':
+				chain.redo().run()
+				break
+			case 'save': {
+				if (onSaveMarkdown) {
+					const cleanHtml = sanitizeHtml(editor.getHTML())
+					const md = proseMirrorJsonToMarkdown(editor.getJSON() as never)
+					void cleanHtml
+					void onSaveMarkdown(md)
+				}
+				break
+			}
+			default:
+				break
+		}
+	}, [editor, commandSignal, onSaveMarkdown])
+
 	function handleSave() {
 		if (!editor || !onSaveMarkdown) return
 		const cleanHtml = sanitizeHtml(editor.getHTML())
@@ -69,11 +132,27 @@ export default function DocDomEditor({
 		<div
 			style={{
 				fontFamily: 'system-ui, -apple-system, sans-serif',
-				padding: 14,
+				padding: 16,
+				lineHeight: 1.55,
 				backgroundColor: resolved.background,
 				color: resolved.foreground
 			}}
 		>
+			{!readOnly && suggestionMode ? (
+				<div
+					style={{
+						marginBottom: 10,
+						padding: '6px 10px',
+						borderRadius: 8,
+						fontSize: 12,
+						fontWeight: 600,
+						border: `1px solid ${resolved.primary}`,
+						color: resolved.primary
+					}}
+				>
+					Suggestion Mode active — edits proposed for review
+				</div>
+			) : null}
 			{!readOnly && onSaveMarkdown ? (
 				<div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
 					<button
