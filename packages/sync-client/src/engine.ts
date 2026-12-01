@@ -551,6 +551,16 @@ export class HuriroSyncEngine {
 		return this.outbox.getConflicts()
 	}
 
+	getPendingMutations(): readonly QueuedMutation[] {
+		return this.outbox.getPendingMutations()
+	}
+
+	async discardPendingMutation(mutationId: string): Promise<boolean> {
+		const removed = await this.outbox.discardMutation(mutationId)
+		if (removed) this.emit()
+		return removed
+	}
+
 	getPendingMutationIds(): ReadonlySet<string> {
 		return new Set(this.outbox.getPendingMutations().map((m) => m.envelope.entityId))
 	}

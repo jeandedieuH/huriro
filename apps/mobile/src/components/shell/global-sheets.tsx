@@ -1,6 +1,6 @@
 import { resolveEffectiveAvailability } from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncConflicts, useSyncEngine, useSyncStatus } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import {
 	ArrowRight,
@@ -15,7 +15,6 @@ import {
 	Mic,
 	Moon,
 	Plus,
-	RefreshCw,
 	Search,
 	Settings,
 	Sparkles,
@@ -26,30 +25,36 @@ import { Pressable, Text, TextInput, View } from 'react-native'
 import { Uniwind, useUniwind } from 'uniwind'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { useMobileRuntime } from '../../lib/runtime-context'
-import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
+import { useHuriroColors } from '../../lib/theme'
 import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { useMobileUiStore } from '../../stores/mobile-ui-store'
 import { MobileAvailabilityChip } from '../availability/mobile-availability-dot'
+import { QuickAvailabilityCard } from '../availability/quick-availability-card'
+import { TeammatePeekSheet } from '../availability/teammate-peek-sheet'
+import { OutboxInspectorSheet } from '../sync/outbox-inspector-sheet'
 import { ModalSheet, Pill, StatusBadge } from '../ui'
 
 /**
  * Hosts Huriro's global sheets triggered from TopChrome, OfflinePill, and QuickCaptureFab:
- * Quick Capture · Universal Search · Cyan AI Assistant · Account & Availability · Workspace Switcher · Outbox/Conflicts.
+ * Quick Capture · Universal Search · Cyan AI Assistant · Account & Availability · Workspace Switcher · Outbox/Conflicts · Teammate Peek.
  */
 export function GlobalSheets() {
 	const activeSheet = useMobileUiStore((s) => s.activeSheet)
 	const closeSheet = useMobileUiStore((s) => s.closeSheet)
 
-	if (activeSheet === 'none') return null
-
 	return (
 		<>
-			<QuickCaptureSheet visible={activeSheet === 'quick-capture'} onClose={closeSheet} />
-			<UniversalSearchSheet visible={activeSheet === 'search'} onClose={closeSheet} />
-			<AiAssistantSheet visible={activeSheet === 'ai'} onClose={closeSheet} />
-			<AccountHubSheet visible={activeSheet === 'account'} onClose={closeSheet} />
-			<WorkspaceSwitcherSheet visible={activeSheet === 'workspace'} onClose={closeSheet} />
-			<OutboxInspectorSheet visible={activeSheet === 'outbox'} onClose={closeSheet} />
+			{activeSheet !== 'none' ? (
+				<>
+					<QuickCaptureSheet visible={activeSheet === 'quick-capture'} onClose={closeSheet} />
+					<UniversalSearchSheet visible={activeSheet === 'search'} onClose={closeSheet} />
+					<AiAssistantSheet visible={activeSheet === 'ai'} onClose={closeSheet} />
+					<AccountHubSheet visible={activeSheet === 'account'} onClose={closeSheet} />
+					<WorkspaceSwitcherSheet visible={activeSheet === 'workspace'} onClose={closeSheet} />
+					<OutboxInspectorSheet visible={activeSheet === 'outbox'} onClose={closeSheet} />
+				</>
+			) : null}
+			<TeammatePeekSheet />
 		</>
 	)
 }
@@ -529,37 +534,22 @@ function AiAssistantSheet({ visible, onClose }: { readonly visible: boolean; rea
 
 function AccountHubSheet({ visible, onClose }: { readonly visible: boolean; readonly onClose: () => void }) {
 	const router = useRouter()
-	const { runtime, signOut } = useMobileRuntime()
+	const { signOut } = useMobileRuntime()
 	const colors = useHuriroColors()
 	const { theme } = useUniwind()
 	const session = useMobileUiStore((s) => s.session)
 	const myAvailability = useMobileAvailabilityStore((s) => s.myAvailability)
-	const setMyAvailability = useMobileAvailabilityStore((s) => s.setMyAvailability)
 	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
 
 	const displayName = session?.displayName ?? 'Huriro Preview'
 	const effectiveState = myAvailability
 		? resolveEffectiveAvailability({
 				profile: myAvailability,
+				windows: myAvailability.windows,
 				livePresence: livePresence[myAvailability.userId]?.status ?? 'offline',
 				nowUtcIso: new Date().toISOString()
 			}).state
 		: 'available'
-
-	async function handleQuickState(manualState: 'available' | 'busy' | 'dnd') {
-		void hapticSelection()
-		if (runtime && !runtime.isPreview) {
-			try {
-				const updated = await runtime.api.updateMyAvailability({
-					manualState,
-					dndUntil: manualState === 'dnd' ? new Date(Date.now() + 3_600_000).toISOString() : null
-				})
-				setMyAvailability(updated)
-			} catch {
-				// Non-blocking quick preset
-			}
-		}
-	}
 
 	return (
 		<ModalSheet
@@ -570,45 +560,7 @@ function AccountHubSheet({ visible, onClose }: { readonly visible: boolean; read
 			onClose={onClose}
 		>
 			<View className="gap-3">
-				{/* 1-Tap Availability Card */}
-				<View
-					className="rounded-2xl p-3.5 gap-2.5 border"
-					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-				>
-					<View className="flex-row items-center justify-between">
-						<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-							Quick Availability
-						</Text>
-						<Pressable
-							accessibilityRole="button"
-							onPress={() => {
-								onClose()
-								router.push('/settings/availability' as never)
-							}}
-						>
-							<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
-								Schedule / OOO
-							</Text>
-						</Pressable>
-					</View>
-					<View className="flex-row flex-wrap gap-2">
-						<Pill
-							label="Active"
-							active={effectiveState === 'available'}
-							onPress={() => void handleQuickState('available')}
-						/>
-						<Pill
-							label="Busy"
-							active={effectiveState === 'busy'}
-							onPress={() => void handleQuickState('busy')}
-						/>
-						<Pill
-							label="DND 1h"
-							active={effectiveState === 'dnd'}
-							onPress={() => void handleQuickState('dnd')}
-						/>
-					</View>
-				</View>
+				<QuickAvailabilityCard onNavigate={onClose} />
 
 				{/* Quick Navigation Rows */}
 				<Pressable
@@ -725,112 +677,6 @@ function WorkspaceSwitcherSheet({
 						<ArrowRight size={15} color={colors.muted} />
 					</Pressable>
 				) : null}
-			</View>
-		</ModalSheet>
-	)
-}
-
-function OutboxInspectorSheet({
-	visible,
-	onClose
-}: {
-	readonly visible: boolean
-	readonly onClose: () => void
-}) {
-	const engine = useSyncEngine()
-	const status = useSyncStatus()
-	const conflicts = useSyncConflicts()
-	const colors = useHuriroColors()
-
-	return (
-		<ModalSheet
-			visible={visible}
-			title="Sync & Offline Outbox"
-			subtitle={`Storage: ${status.storageMode.toUpperCase()} · Cursor ${status.cursor}`}
-			onClose={onClose}
-		>
-			<View className="gap-3.5">
-				<View className="flex-row flex-wrap gap-2">
-					<Pill label={status.online ? 'Online' : 'Offline'} tone={status.online ? 'success' : 'warning'} />
-					<Pill
-						label={`${status.pendingCount} pending`}
-						tabularNums
-						tone={status.pendingCount > 0 ? 'warning' : 'default'}
-					/>
-					<Pill
-						label={`${conflicts.length} conflicts`}
-						tabularNums
-						tone={conflicts.length > 0 ? 'danger' : 'default'}
-					/>
-				</View>
-
-				<View className="flex-row gap-2">
-					<Pressable
-						accessibilityRole="button"
-						onPress={() => {
-							void hapticSelection()
-							if (!status.online) engine.setOnline(true)
-							void engine.resume({ force: true })
-						}}
-						className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl py-3 min-h-11"
-						style={{ backgroundColor: colors.accent }}
-					>
-						<RefreshCw size={15} color={colors.accentForeground} />
-						<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
-							{status.online ? t('sync.force-resync') : 'Reconnect & Sync'}
-						</Text>
-					</Pressable>
-				</View>
-
-				{conflicts.length > 0 ? (
-					<View className="gap-2.5 pt-1">
-						<Text className="text-xs font-semibold" style={{ color: colors.danger }}>
-							Field Conflicts Requiring Choice
-						</Text>
-						{conflicts.map((conflict) => (
-							<View
-								key={conflict.id}
-								className="rounded-2xl p-3.5 gap-2.5 border"
-								style={{ backgroundColor: colors.surfaceSecondary, borderColor: `${colors.danger}45` }}
-							>
-								<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
-									{conflict.title}
-								</Text>
-								<Text className="text-xs" style={{ color: colors.muted }}>
-									Overlapping fields: {conflict.overlappingFields.join(', ') || conflict.entity}
-								</Text>
-								<View className="flex-row gap-2">
-									<Pressable
-										accessibilityRole="button"
-										onPress={() => void engine.resolveConflict(conflict.id, 'keep_local')}
-										className="flex-1 rounded-xl py-2.5 items-center"
-										style={{ backgroundColor: colors.accent }}
-									>
-										<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
-											Keep Mine
-										</Text>
-									</Pressable>
-									<Pressable
-										accessibilityRole="button"
-										onPress={() => void engine.resolveConflict(conflict.id, 'keep_server')}
-										className="flex-1 rounded-xl py-2.5 items-center border"
-										style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-									>
-										<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-											Keep Server
-										</Text>
-									</Pressable>
-								</View>
-							</View>
-						))}
-					</View>
-				) : (
-					<Text className="text-xs leading-5" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
-						{status.pendingCount === 0
-							? 'All local mutations are synced with your Huriro server.'
-							: `${status.pendingCount} local changes are queued safely in SQLite and will flush automatically when online.`}
-					</Text>
-				)}
 			</View>
 		</ModalSheet>
 	)

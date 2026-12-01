@@ -278,4 +278,39 @@ describe('sync durability regressions', () => {
 			engine.dispose()
 		}
 	})
+
+	test('getPendingMutations and discardPendingMutation manage offline queue cleanly', async () => {
+		const project = makeProject('0190a0b1-9a9a-7000-8000-000000000020', 'MOB', 'Mobile')
+		const server = makeServer([project])
+		const storage = new MemoryReplicaStorage()
+		const engine = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			transport: makeTransport(server),
+			storage
+		})
+
+		try {
+			await engine.bootstrap()
+			engine.setOnline(false)
+			await engine.createIssue({
+				projectId: project.id,
+				title: 'Queued issue to discard'
+			})
+			const pending = engine.getPendingMutations()
+			expect(pending).toHaveLength(1)
+			expect(engine.getPendingMutations()).toBe(pending)
+
+			const mutationId = pending[0]?.envelope.mutationId
+			expect(mutationId).toBeDefined()
+			if (mutationId) {
+				expect(await engine.discardPendingMutation(mutationId)).toBe(true)
+				expect(await engine.discardPendingMutation(mutationId)).toBe(false)
+			}
+			expect(engine.getPendingMutations()).toHaveLength(0)
+			expect(engine.getStatus().pendingCount).toBe(0)
+		} finally {
+			engine.dispose()
+		}
+	})
 })

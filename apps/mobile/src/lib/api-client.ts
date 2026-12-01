@@ -1,19 +1,31 @@
 import type {
+	AgentApprovalDto,
+	ApprovalStatus,
 	AvailabilityWindowDto,
 	BillingSummaryResponse,
 	ChatCanvasDto,
 	ChatChannelCanvasResponse,
 	ChatChannelDto,
+	ChatDraftBody,
+	ChatDraftDto,
 	ChatMessageDto,
 	ChatPinnedMessageDto,
 	ChatSavedItemBody,
 	ChatSavedItemDto,
+	ChatScheduledMessageDto,
+	ChatScheduleMessageBody,
+	ChatSidebarSectionDto,
+	ChatThreadSummaryDto,
 	CompleteDraftReviewBody,
 	CreateAvailabilityWindowBody,
+	CreateChannelBody,
+	CreateDmBody,
 	CreateMailNoteBody,
+	DecideApprovalBody,
 	DocExportMarkdownResponse,
 	DocPageDetailDto,
 	EnsureChannelCanvasBody,
+	IssueDto,
 	MailConversationDto,
 	MailDraftDto,
 	MailIdentityDto,
@@ -32,6 +44,8 @@ import type {
 	RequestDraftReviewBody,
 	SendMailDraftBody,
 	SendMessageBody,
+	ToggleReactionBody,
+	TriageActionBody,
 	UpdateAvailabilityWindowBody,
 	UpdateConversationBody,
 	UpdateMyAvailabilityBody,
@@ -39,7 +53,8 @@ import type {
 	UpdateUserStatusBody,
 	UpsertMailDraftBody,
 	UserAvailabilityDto,
-	UserWorkspaceProfileDto
+	UserWorkspaceProfileDto,
+	WorkspaceEmojiDto
 } from '@huriro/contracts'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
 
@@ -166,6 +181,20 @@ export class HuriroMobileApiClient {
 		return res.data
 	}
 
+	async createChannel(body: CreateChannelBody): Promise<ChatChannelDto> {
+		return this.request<ChatChannelDto>('/api/v1/chat/channels', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async createDm(body: CreateDmBody): Promise<ChatChannelDto> {
+		return this.request<ChatChannelDto>('/api/v1/chat/dms', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
 	async listMessages(channelId: string): Promise<ChatMessageDto[]> {
 		const res = await this.request<{ data: ChatMessageDto[]; nextBeforeSeq?: number | null }>(
 			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/messages?limit=50`
@@ -175,6 +204,124 @@ export class HuriroMobileApiClient {
 
 	async sendMessage(channelId: string, body: SendMessageBody): Promise<ChatMessageDto> {
 		return this.request<ChatMessageDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/messages`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listThread(
+		messageId: string
+	): Promise<{ readonly parent: ChatMessageDto; readonly replies: ChatMessageDto[] }> {
+		return this.request<{ readonly parent: ChatMessageDto; readonly replies: ChatMessageDto[] }>(
+			`/api/v1/chat/messages/${encodeURIComponent(messageId)}/thread`
+		)
+	}
+
+	async listThreads(): Promise<ChatThreadSummaryDto[]> {
+		const res = await this.request<{ data: ChatThreadSummaryDto[] }>('/api/v1/chat/threads')
+		return res.data ?? []
+	}
+
+	async addReaction(messageId: string, body: ToggleReactionBody): Promise<ChatMessageDto> {
+		return this.request<ChatMessageDto>(`/api/v1/chat/messages/${encodeURIComponent(messageId)}/reactions`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async removeReaction(messageId: string, emoji: string): Promise<ChatMessageDto> {
+		return this.request<ChatMessageDto>(
+			`/api/v1/chat/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async listWorkspaceEmojis(): Promise<WorkspaceEmojiDto[]> {
+		const res = await this.request<{ data: WorkspaceEmojiDto[] }>('/api/v1/chat/emojis')
+		return res.data ?? []
+	}
+
+	async listDrafts(): Promise<ChatDraftDto[]> {
+		const res = await this.request<{ data: ChatDraftDto[] }>('/api/v1/chat/drafts')
+		return res.data ?? []
+	}
+
+	async upsertDraft(channelId: string, body: ChatDraftBody): Promise<ChatDraftDto> {
+		return this.request<ChatDraftDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/draft`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async deleteDraft(draftId: string): Promise<void> {
+		await this.request(`/api/v1/chat/drafts/${encodeURIComponent(draftId)}`, { method: 'DELETE' })
+	}
+
+	async listScheduledMessages(): Promise<ChatScheduledMessageDto[]> {
+		const res = await this.request<{ data: ChatScheduledMessageDto[] }>('/api/v1/chat/scheduled')
+		return res.data ?? []
+	}
+
+	async scheduleMessage(channelId: string, body: ChatScheduleMessageBody): Promise<ChatScheduledMessageDto> {
+		return this.request<ChatScheduledMessageDto>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/scheduled`,
+			{
+				method: 'POST',
+				body: JSON.stringify(body)
+			}
+		)
+	}
+
+	async cancelScheduledMessage(id: string, version: number): Promise<void> {
+		await this.request(`/api/v1/chat/scheduled/${encodeURIComponent(id)}/cancel`, {
+			method: 'POST',
+			body: JSON.stringify({ version })
+		})
+	}
+
+	async markChannelRead(channelId: string, seq: number): Promise<void> {
+		await this.request(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/read`, {
+			method: 'POST',
+			body: JSON.stringify({ seq })
+		})
+	}
+
+	async listSidebarSections(): Promise<ChatSidebarSectionDto[]> {
+		const res = await this.request<{ data: ChatSidebarSectionDto[] }>('/api/v1/chat/sidebar/sections')
+		return res.data ?? []
+	}
+
+	async listApprovals(status?: ApprovalStatus): Promise<AgentApprovalDto[]> {
+		const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+		const res = await this.request<{ data: AgentApprovalDto[] }>(`/api/v1/approvals${qs}`)
+		return res.data ?? []
+	}
+
+	async decideApproval(id: string, body: DecideApprovalBody): Promise<AgentApprovalDto> {
+		const res = await this.request<{ data: AgentApprovalDto }>(
+			`/api/v1/approvals/${encodeURIComponent(id)}/decide`,
+			{
+				method: 'POST',
+				body: JSON.stringify(body)
+			}
+		)
+		return res.data
+	}
+
+	async archiveNotification(id: string): Promise<void> {
+		await this.request(`/api/v1/notifications/${encodeURIComponent(id)}/archive`, {
+			method: 'POST'
+		})
+	}
+
+	async markAllNotificationsRead(): Promise<{ readonly updatedCount: number }> {
+		return this.request<{ readonly updatedCount: number }>('/api/v1/notifications/read-all', {
+			method: 'POST'
+		})
+	}
+
+	async triageIssue(issueId: string, body: TriageActionBody): Promise<IssueDto> {
+		return this.request<IssueDto>(`/api/v1/issues/${encodeURIComponent(issueId)}/triage`, {
 			method: 'POST',
 			body: JSON.stringify(body)
 		})

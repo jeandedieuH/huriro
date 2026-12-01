@@ -675,6 +675,14 @@ export class HuriroMutationOutbox {
 		return { conflict, rebased: envelope }
 	}
 
+	async discardMutation(mutationId: string): Promise<boolean> {
+		const next = this.queue.filter((q) => q.envelope.mutationId !== mutationId)
+		if (next.length === this.queue.length) return false
+		this.queue = next
+		await this.persistQueue()
+		return true
+	}
+
 	async clearAll(): Promise<void> {
 		this.queue = []
 		this.conflicts = []

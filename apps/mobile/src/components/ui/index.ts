@@ -1,4 +1,7 @@
+export { UserAvatar } from './avatar'
 export { CountBadge, StatusBadge } from './badge'
+export { FlashList, type FlashListProps } from './flash-list'
+export { ListRow } from './list-row'
 export { ModalSheet } from './modal-sheet'
 export { Pill, type PillTone } from './pill'
 export { EmptyStateView, ErrorStateView, SkeletonList } from './state-views'

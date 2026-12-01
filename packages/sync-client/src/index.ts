@@ -41,6 +41,7 @@ export {
 	useCollectionItems,
 	useLiveQuery,
 	useOptionalSyncEngine,
+	usePendingMutations,
 	useSyncConflicts,
 	useSyncEngine,
 	useSyncInvalidation,

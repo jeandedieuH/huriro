@@ -9,12 +9,12 @@ import { useHuriroColors } from '../../lib/theme'
 interface ModalSheetProps {
 	readonly visible: boolean
 	readonly title: string
-	readonly subtitle?: string | null
-	readonly headerRight?: ReactNode
-	readonly accentBorder?: string
+	readonly subtitle?: string | null | undefined
+	readonly headerRight?: ReactNode | undefined
+	readonly accentBorder?: string | undefined
 	readonly onClose: () => void
 	readonly children: ReactNode
-	readonly scrollable?: boolean
+	readonly scrollable?: boolean | undefined
 }
 
 /**

@@ -5,9 +5,7 @@ import { ChevronRight, FileText, Star } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
-import { EmptyStateCard } from '../../src/components/common/empty-state-card'
-import { FlashList } from '../../src/components/common/flash-list'
-import { SyncStatusBanner } from '../../src/components/common/sync-status-banner'
+import { EmptyStateView, FlashList } from '../../src/components/ui'
 import { useHuriroColors } from '../../src/lib/theme'
 
 export default function DocsTabScreen() {
@@ -28,25 +26,22 @@ export default function DocsTabScreen() {
 			scroll={false}
 			padding="none"
 			header={
-				<>
-					<SyncStatusBanner />
-					<View className="px-4 pt-3">
-						<SearchField value={query} onChange={setQuery}>
-							<SearchField.Group>
-								<SearchField.SearchIcon />
-								<SearchField.Input placeholder="Search workspace docs…" />
-								<SearchField.ClearButton />
-							</SearchField.Group>
-						</SearchField>
-						<Pressable
-							onPress={() => router.push('/databases' as never)}
-							accessibilityRole="button"
-							className="mt-2 self-start rounded-full bg-accent px-3 py-1.5"
-						>
-							<Text className="font-medium text-accent-foreground text-xs">Databases</Text>
-						</Pressable>
-					</View>
-				</>
+				<View className="px-4 pt-3">
+					<SearchField value={query} onChange={setQuery}>
+						<SearchField.Group>
+							<SearchField.SearchIcon />
+							<SearchField.Input placeholder="Search workspace docs…" />
+							<SearchField.ClearButton />
+						</SearchField.Group>
+					</SearchField>
+					<Pressable
+						onPress={() => router.push('/databases' as never)}
+						accessibilityRole="button"
+						className="mt-2 self-start rounded-full bg-accent px-3 py-1.5"
+					>
+						<Text className="font-medium text-accent-foreground text-xs">Databases</Text>
+					</Pressable>
+				</View>
 			}
 		>
 			<FlashList
@@ -79,7 +74,7 @@ export default function DocsTabScreen() {
 					</Pressable>
 				)}
 				ListEmptyComponent={
-					<EmptyStateCard
+					<EmptyStateView
 						icon={<FileText size={22} color={colors.muted} />}
 						title="No documents matched"
 						description="Documents synced into SQLite appear here for offline reading and light edits."

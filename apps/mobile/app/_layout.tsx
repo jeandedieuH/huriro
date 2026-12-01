@@ -59,8 +59,18 @@ function RootNavigator() {
 					headerShadowVisible: false
 				}}
 			>
+				<Stack.Screen name="triage-deck" options={{ presentation: 'modal' }} />
+				<Stack.Screen name="task/[id]" />
+				<Stack.Screen name="issue/[id]" />
+				<Stack.Screen name="chat/[channelId]" />
+				<Stack.Screen name="chat/thread/[messageId]" />
+				<Stack.Screen name="chat/later" />
+				<Stack.Screen name="chat/drafts" />
 				<Stack.Screen name="settings/index" options={{ headerShown: true, title: 'Settings' }} />
-				<Stack.Screen name="settings/availability" options={{ headerShown: true }} />
+				<Stack.Screen
+					name="settings/availability"
+					options={{ headerShown: true, title: 'Availability & OOO' }}
+				/>
 				<Stack.Screen name="settings/workspaces" options={{ headerShown: true }} />
 			</Stack>
 		</>

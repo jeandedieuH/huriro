@@ -10,7 +10,7 @@ import {
 	useSyncExternalStore
 } from 'react'
 import type { HuriroSyncEngine, SyncEngineStatus, SyncEntityChange } from './engine'
-import type { SyncConflict } from './outbox'
+import type { QueuedMutation, SyncConflict } from './outbox'
 import type { ScopeSyncState } from './scoped-sync'
 
 export { eq, useLiveQuery }
@@ -57,6 +57,15 @@ export function useSyncConflicts(): readonly SyncConflict[] {
 		(cb) => engine.subscribe(cb),
 		() => engine.getConflicts(),
 		() => engine.getConflicts()
+	)
+}
+
+export function usePendingMutations(): readonly QueuedMutation[] {
+	const engine = useSyncEngine()
+	return useSyncExternalStore(
+		(cb) => engine.subscribe(cb),
+		() => engine.getPendingMutations(),
+		() => engine.getPendingMutations()
 	)
 }
 

@@ -25,6 +25,7 @@ export interface MobileUiState {
 	readonly isFabVisible: boolean
 	readonly activeSheet: MobileGlobalSheet
 	readonly activeContextLabel: string | null
+	readonly peekUserId: string | null
 	readonly setSession: (session: MobileAuthSession | null, isPreview?: boolean) => void
 	readonly setOnline: (online: boolean) => void
 	readonly setRegisteredPush: (push: MobilePushTokenDto | null) => void
@@ -35,6 +36,8 @@ export interface MobileUiState {
 	readonly openSheet: (sheet: Exclude<MobileGlobalSheet, 'none'>) => void
 	readonly closeSheet: () => void
 	readonly setActiveContextLabel: (label: string | null) => void
+	readonly openTeammatePeek: (userId: string) => void
+	readonly closeTeammatePeek: () => void
 }
 
 export const useMobileUiStore = create<MobileUiState>((set) => ({
@@ -48,6 +51,7 @@ export const useMobileUiStore = create<MobileUiState>((set) => ({
 	isFabVisible: true,
 	activeSheet: 'none',
 	activeContextLabel: null,
+	peekUserId: null,
 	setSession: (session, isPreview = false) => set({ session, isPreview }),
 	setOnline: (isOnline) => set({ isOnline }),
 	setRegisteredPush: (registeredPush) => set({ registeredPush }),
@@ -57,5 +61,7 @@ export const useMobileUiStore = create<MobileUiState>((set) => ({
 	setFabVisible: (isFabVisible) => set({ isFabVisible }),
 	openSheet: (activeSheet) => set({ activeSheet }),
 	closeSheet: () => set({ activeSheet: 'none' }),
-	setActiveContextLabel: (activeContextLabel) => set({ activeContextLabel })
+	setActiveContextLabel: (activeContextLabel) => set({ activeContextLabel }),
+	openTeammatePeek: (peekUserId) => set({ peekUserId }),
+	closeTeammatePeek: () => set({ peekUserId: null })
 }))

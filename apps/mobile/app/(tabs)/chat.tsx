@@ -1,316 +1,478 @@
-import type { ChatChannelDto, ChatMessageDto, ChatSavedItemDto } from '@huriro/contracts'
+import type { ChatChannelDto, ChatThreadSummaryDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { generateUuidV7, useSyncEngine } from '@huriro/sync-client'
+import { generateUuidV7, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
-import { Avatar, Button, Card, Chip } from 'heroui-native'
-import { Bookmark, ExternalLink, Hash, MessageSquare, Trash2 } from 'lucide-react-native'
-import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import {
+	Bookmark,
+	ChevronDown,
+	ChevronRight,
+	FileEdit,
+	Hash,
+	Lock,
+	MessageSquare,
+	Plus
+} from 'lucide-react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
-import { NativeChatComposer } from '../../src/components/chat/native-chat-composer'
-import { EmptyStateCard } from '../../src/components/common/empty-state-card'
-import { FlashList } from '../../src/components/common/flash-list'
-import { SyncStatusBanner } from '../../src/components/common/sync-status-banner'
+import { CountBadge, EmptyStateView, ModalSheet, Pill, UserAvatar } from '../../src/components/ui'
+import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
-import { useHuriroColors } from '../../src/lib/theme'
+import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
+import { ChatRoomView } from '../chat/[channelId]'
+
+function makePreviewChannel(workspaceId: string, userId: string): ChatChannelDto {
+	const now = new Date().toISOString()
+	return {
+		id: '0190a0b1-0000-7000-8000-000000000501',
+		workspaceId,
+		kind: 'public',
+		name: 'general',
+		topic: 'General workspace updates',
+		archivedAt: null,
+		createdBy: userId,
+		lastMsgSeq: 1,
+		lastRev: 1,
+		unreadCount: 0,
+		hasUnread: false,
+		mentionCount: 0,
+		lastReadSeq: 1,
+		isMember: true,
+		memberCount: 2,
+		muted: false,
+		version: 1,
+		createdAt: now,
+		updatedAt: now
+	}
+}
 
 export default function ChatTabScreen() {
 	const router = useRouter()
 	const { runtime } = useMobileRuntime()
 	const engine = useSyncEngine()
 	const colors = useHuriroColors()
-	const [channels, setChannels] = useState<ChatChannelDto[]>([
-		{
-			id: '0190a0b1-0000-7000-8000-000000000501',
-			workspaceId: engine.workspaceId,
-			kind: 'public',
-			name: 'general',
-			topic: 'General workspace updates',
-			archivedAt: null,
-			createdBy: engine.currentUserId,
-			lastMsgSeq: 1,
-			lastRev: 1,
-			unreadCount: 0,
-			hasUnread: false,
-			mentionCount: 0,
-			lastReadSeq: 1,
-			isMember: true,
-			memberCount: 1,
-			muted: false,
-			version: 1,
-			createdAt: new Date().toISOString(),
-			updatedAt: new Date().toISOString()
-		}
-	])
-	const [activeChannelId, setActiveChannelId] = useState('0190a0b1-0000-7000-8000-000000000501')
-	const [messages, setMessages] = useState<ChatMessageDto[]>([])
-	const [showSaved, setShowSaved] = useState(false)
-	const [savedItems, setSavedItems] = useState<ChatSavedItemDto[]>([])
+	const { width } = useWindowDimensions()
+	const isTablet = width >= 768
 
-	useEffect(() => {
+	const [channels, setChannels] = useState<ChatChannelDto[]>(() => [
+		makePreviewChannel(engine.workspaceId, engine.currentUserId)
+	])
+	const [selectedChannelId, setSelectedChannelId] = useState('0190a0b1-0000-7000-8000-000000000501')
+	const [threads, setThreads] = useState<ChatThreadSummaryDto[]>([])
+	const [threadsOpen, setThreadsOpen] = useState(false)
+	const [unreadsCollapsed, setUnreadsCollapsed] = useState(false)
+	const [channelsCollapsed, setChannelsCollapsed] = useState(false)
+	const [dmsCollapsed, setDmsCollapsed] = useState(false)
+	const [createOpen, setCreateOpen] = useState(false)
+	const [newName, setNewName] = useState('')
+	const [newKind, setNewKind] = useState<'public' | 'private'>('public')
+	const [creating, setCreating] = useState(false)
+
+	const loadChannels = useCallback(() => {
 		if (!runtime || runtime.isPreview) return
-		let cancelled = false
 		void runtime.api
 			.listChannels()
 			.then((list) => {
-				if (cancelled || list.length === 0) return
-				setChannels(list)
-				if (list[0]) setActiveChannelId(list[0].id)
+				if (list.length > 0) {
+					setChannels(list)
+					setSelectedChannelId((prev) => (list.some((c) => c.id === prev) ? prev : (list[0]?.id ?? prev)))
+				}
 			})
 			.catch(() => {})
 		void runtime.api
-			.listSavedMessages()
-			.then((items) => {
-				if (!cancelled) setSavedItems(items)
-			})
+			.listThreads()
+			.then(setThreads)
 			.catch(() => {})
-		return () => {
-			cancelled = true
-		}
 	}, [runtime])
 
 	useEffect(() => {
-		if (!runtime || runtime.isPreview || !activeChannelId) return
-		let cancelled = false
-		void runtime.api
-			.listMessages(activeChannelId)
-			.then((list) => {
-				if (!cancelled) setMessages(list)
-			})
-			.catch(() => {})
-		return () => {
-			cancelled = true
-		}
-	}, [runtime, activeChannelId])
+		loadChannels()
+	}, [loadChannels])
 
-	const activeChannel = channels.find((c) => c.id === activeChannelId) ?? channels[0]
+	useSyncInvalidation((change) => change.entity === 'chat_channel', loadChannels)
 
-	async function handleSend(text: string, opts?: { readonly broadcastToChannel?: boolean }) {
-		if (!activeChannel) return
-		if (!runtime || runtime.isPreview) {
-			const now = new Date().toISOString()
-			const localMsg: ChatMessageDto = {
-				id: generateUuidV7(),
-				workspaceId: engine.workspaceId,
-				channelId: activeChannel.id,
-				channelSeq: messages.length + 1,
-				threadSeq: null,
-				rev: messages.length + 1,
-				threadParentId: null,
-				broadcastToChannel: Boolean(opts?.broadcastToChannel),
-				replyToMessageId: null,
-				messageKind: 'text',
-				metadata: null,
-				replyCount: 0,
-				lastReplyAt: null,
-				clientId: null,
-				authorType: 'user',
-				authorId: engine.currentUserId,
-				body: text,
-				bodyText: text,
-				reactions: [],
-				attachments: [],
-				linkPreviews: [],
-				richLinks: [],
-				editedAt: null,
-				deletedAt: null,
-				createdAt: now,
-				updatedAt: now,
-				version: 1
-			}
-			setMessages((prev) => [...prev, localMsg])
-			return
+	const unreadChannels = useMemo(() => channels.filter((c) => c.unreadCount > 0 || c.hasUnread), [channels])
+	const regularChannels = useMemo(
+		() => channels.filter((c) => c.kind !== 'dm' && c.archivedAt === null),
+		[channels]
+	)
+	const dmChannels = useMemo(
+		() => channels.filter((c) => c.kind === 'dm' && c.archivedAt === null),
+		[channels]
+	)
+	const unreadThreadReplies = useMemo(
+		() => threads.reduce((sum, item) => sum + item.unreadReplyCount, 0),
+		[threads]
+	)
+
+	function openChannel(channel: ChatChannelDto) {
+		void hapticSelection()
+		if (isTablet) {
+			setSelectedChannelId(channel.id)
+		} else {
+			router.push(`/chat/${channel.id}?name=${encodeURIComponent(channel.name ?? 'general')}` as never)
 		}
-		const sent = await runtime.api.sendMessage(activeChannel.id, {
-			body: text,
-			bodyText: text,
-			...(opts?.broadcastToChannel !== undefined ? { broadcastToChannel: opts.broadcastToChannel } : {})
-		})
-		setMessages((prev) => [...prev, sent])
 	}
 
-	async function handleSaveMessage(msg: ChatMessageDto) {
-		if (!runtime || runtime.isPreview) {
-			const now = new Date().toISOString()
-			setSavedItems((prev) => [
-				{
+	async function handleCreateChannel() {
+		const slug = newName
+			.trim()
+			.toLowerCase()
+			.replace(/[^a-z0-9-_]+/g, '-')
+			.replace(/^-+|-+$/g, '')
+		if (!slug || creating) return
+		setCreating(true)
+		try {
+			let created: ChatChannelDto
+			if (runtime && !runtime.isPreview) {
+				created = await runtime.api.createChannel({ name: slug, kind: newKind })
+			} else {
+				const now = new Date().toISOString()
+				created = {
+					...makePreviewChannel(engine.workspaceId, engine.currentUserId),
 					id: generateUuidV7(),
-					messageId: msg.id,
-					customText: msg.bodyText,
-					note: null,
-					status: 'saved',
-					remindAt: null,
-					completedAt: null,
-					version: 1,
+					name: slug,
+					kind: newKind,
 					createdAt: now,
 					updatedAt: now
-				},
-				...prev
-			])
-			return
+				}
+			}
+			setChannels((prev) => [...prev, created])
+			setNewName('')
+			setCreateOpen(false)
+			void hapticSuccess()
+			openChannel(created)
+		} finally {
+			setCreating(false)
 		}
-		const saved = await runtime.api.saveMessage({ messageId: msg.id })
-		setSavedItems((prev) => [saved, ...prev])
 	}
 
-	async function handleUnsave(savedId: string) {
-		if (runtime && !runtime.isPreview) {
-			await runtime.api.unsaveMessage(savedId)
-		}
-		setSavedItems((prev) => prev.filter((item) => item.id !== savedId))
-	}
-
-	return (
+	const jumpList = (
 		<Container
-			scroll={false}
+			scroll
+			padding="md"
+			gap={14}
 			header={
-				<>
-					<SyncStatusBanner />
-					{/* Channel picker + Saved view toggle stays a horizontal scroll */}
-					<View className="border-b border-default-soft bg-surface flex-row items-center justify-between pr-3">
+				<View className="px-4 pt-2.5 pb-2 gap-2.5 border-b" style={{ borderBottomColor: colors.border }}>
+					<View className="flex-row items-center justify-between gap-2">
 						<ScrollView
 							horizontal
 							showsHorizontalScrollIndicator={false}
-							contentContainerClassName="px-4 py-2.5 gap-2"
+							contentContainerClassName="gap-2 items-center"
 						>
-							<Chip
-								size="sm"
-								variant={showSaved ? 'primary' : 'soft'}
-								color={showSaved ? 'accent' : 'default'}
-								onPress={() => setShowSaved((prev) => !prev)}
-							>
-								<Bookmark size={12} color={showSaved ? colors.accentForeground : colors.muted} />
-								<Chip.Label>{t('chat.saved.filter')}</Chip.Label>
-							</Chip>
-							{channels.map((ch) => {
-								const active = !showSaved && ch.id === activeChannel?.id
-								return (
-									<Chip
-										key={ch.id}
-										size="sm"
-										variant={active ? 'primary' : 'soft'}
-										color={active ? 'accent' : 'default'}
-										onPress={() => {
-											setShowSaved(false)
-											setActiveChannelId(ch.id)
-										}}
-									>
-										<Hash size={12} color={active ? colors.accentForeground : colors.muted} />
-										<Chip.Label>{ch.name}</Chip.Label>
-									</Chip>
-								)
-							})}
+							<Pill
+								label="Threads"
+								icon={<MessageSquare size={12} color={colors.foreground} />}
+								trailingIcon={
+									unreadThreadReplies > 0 ? <CountBadge count={unreadThreadReplies} /> : undefined
+								}
+								onPress={() => setThreadsOpen(true)}
+							/>
+							<Pill
+								label={t('chat.saved.filter')}
+								icon={<Bookmark size={12} color={colors.foreground} />}
+								onPress={() => router.push('/chat/later' as never)}
+							/>
+							<Pill
+								label="Drafts"
+								icon={<FileEdit size={12} color={colors.foreground} />}
+								onPress={() => router.push('/chat/drafts' as never)}
+							/>
 						</ScrollView>
-						{activeChannel && !showSaved ? (
-							<Button
-								isIconOnly
-								size="sm"
-								variant="secondary"
-								onPress={() => router.push(`/chat/${activeChannel.id}` as never)}
-								accessibilityLabel={`Open #${activeChannel.name}`}
-							>
-								<ExternalLink size={14} color={colors.muted} />
-							</Button>
-						) : null}
+
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="New channel"
+							hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+							onPress={() => {
+								void hapticSelection()
+								setCreateOpen(true)
+							}}
+							className="h-9 w-9 rounded-full items-center justify-center"
+							style={{ backgroundColor: colors.accent }}
+						>
+							<Plus size={16} color={colors.accentForeground} />
+						</Pressable>
 					</View>
-				</>
-			}
-			footer={
-				showSaved ? undefined : (
-					<NativeChatComposer
-						channelName={activeChannel?.name ?? 'general'}
-						onTyping={() => {
-							if (activeChannel) engine.sendTyping(activeChannel.id)
-						}}
-						onSend={handleSend}
-					/>
-				)
+				</View>
 			}
 		>
-			{showSaved ? (
-				<FlashList
-					className="flex-1"
-					data={savedItems}
-					keyExtractor={(item) => item.id}
-					contentContainerClassName="p-4 pb-6"
-					renderItem={({ item }) => (
-						<Card className="mb-2.5 p-3.5 rounded-2xl border border-default-soft-hover">
-							<View className="flex-row items-start justify-between gap-2">
-								<View className="flex-1">
-									<Text className="text-sm text-foreground">
-										{item.customText ?? item.note ?? item.messageId ?? 'Saved item'}
-									</Text>
-									<Text className="text-[11px] text-muted mt-1">{item.createdAt.slice(0, 16)}</Text>
-								</View>
-								<Button
-									isIconOnly
-									size="sm"
-									variant="secondary"
-									onPress={() => void handleUnsave(item.id)}
-									accessibilityLabel="Remove saved item"
+			{/* Collapsible Unreads & Mentions Strip */}
+			{unreadChannels.length > 0 ? (
+				<View className="gap-2">
+					<Pressable
+						accessibilityRole="button"
+						onPress={() => setUnreadsCollapsed((p) => !p)}
+						className="flex-row items-center justify-between px-1 py-1"
+					>
+						<View className="flex-row items-center gap-1.5">
+							{unreadsCollapsed ? (
+								<ChevronRight size={14} color={colors.accent} />
+							) : (
+								<ChevronDown size={14} color={colors.accent} />
+							)}
+							<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.accent }}>
+								Unreads & Mentions ({unreadChannels.length})
+							</Text>
+						</View>
+					</Pressable>
+
+					{!unreadsCollapsed
+						? unreadChannels.map((ch) => (
+								<Pressable
+									key={`unread-${ch.id}`}
+									accessibilityRole="button"
+									onPress={() => openChannel(ch)}
+									className="flex-row items-center justify-between rounded-2xl px-3.5 py-3 min-h-12 border"
+									style={{
+										backgroundColor: `${colors.accent}0e`,
+										borderColor: `${colors.accent}40`
+									}}
 								>
-									<Trash2 size={14} color={colors.muted} />
-								</Button>
-							</View>
-						</Card>
-					)}
-					ListEmptyComponent={
-						<EmptyStateCard
-							icon={<Bookmark size={22} color={colors.muted} />}
-							title={t('chat.saved.filter')}
-							description={t('chat.saved.empty')}
-						/>
-					}
-				/>
-			) : (
-				<FlashList
-					className="flex-1"
-					data={messages}
-					keyExtractor={(item) => item.id}
-					contentContainerClassName="p-4 pb-6"
-					renderItem={({ item }) => (
-						<Pressable
-							onPress={() => {
-								if (activeChannel) router.push(`/chat/${activeChannel.id}` as never)
-							}}
-							accessibilityRole="button"
-						>
-							<Card className="mb-2.5 p-3.5 rounded-2xl border border-default-soft-hover">
-								<View className="flex-row items-start gap-2.5">
-									<Avatar size="sm" variant="soft" color="accent" alt="Member">
-										<Avatar.Fallback>U</Avatar.Fallback>
-									</Avatar>
-									<View className="flex-1">
-										<View className="flex-row items-center justify-between">
-											<Text className="text-xs font-semibold text-foreground">Workspace Member</Text>
-											<Text className="text-[11px] font-mono text-muted">#{item.channelSeq ?? item.rev}</Text>
-										</View>
-										<Text className="text-sm text-foreground mt-1">{item.bodyText}</Text>
-										<View className="flex-row items-center gap-2 mt-2">
-											<Chip
-												size="sm"
-												variant="soft"
-												color="default"
-												onPress={() => void handleSaveMessage(item)}
+									<View className="flex-row items-center gap-2.5 flex-1">
+										<Hash size={15} color={colors.accent} />
+										<Text
+											numberOfLines={1}
+											className="text-sm font-bold flex-1"
+											style={{ color: colors.foreground }}
+										>
+											{ch.name ?? 'direct'}
+										</Text>
+									</View>
+									<CountBadge count={ch.unreadCount || 1} />
+								</Pressable>
+							))
+						: null}
+				</View>
+			) : null}
+
+			{/* Channels Section */}
+			<View className="gap-1.5">
+				<Pressable
+					accessibilityRole="button"
+					onPress={() => setChannelsCollapsed((p) => !p)}
+					className="flex-row items-center justify-between px-1 py-1"
+				>
+					<View className="flex-row items-center gap-1.5">
+						{channelsCollapsed ? (
+							<ChevronRight size={14} color={colors.muted} />
+						) : (
+							<ChevronDown size={14} color={colors.muted} />
+						)}
+						<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
+							Channels ({regularChannels.length})
+						</Text>
+					</View>
+				</Pressable>
+
+				{!channelsCollapsed
+					? regularChannels.map((ch) => {
+							const active = isTablet && ch.id === selectedChannelId
+							return (
+								<Pressable
+									key={ch.id}
+									accessibilityRole="button"
+									accessibilityLabel={ch.name ?? 'channel'}
+									onPress={() => openChannel(ch)}
+									className="flex-row items-center justify-between rounded-2xl px-3.5 py-3 min-h-12"
+									style={{
+										backgroundColor: active ? `${colors.accent}14` : colors.surface,
+										borderWidth: active ? 1.5 : StyleSheet.hairlineWidth,
+										borderColor: active ? colors.accent : colors.border
+									}}
+								>
+									<View className="flex-row items-center gap-2.5 flex-1">
+										{ch.kind === 'private' ? (
+											<Lock size={15} color={active ? colors.accent : colors.muted} />
+										) : (
+											<Hash size={15} color={active ? colors.accent : colors.muted} />
+										)}
+										<View className="flex-1">
+											<Text
+												numberOfLines={1}
+												className={ch.hasUnread ? 'text-sm font-bold' : 'text-sm font-medium'}
+												style={{ color: colors.foreground }}
 											>
-												<Bookmark size={11} color={colors.muted} />
-												<Chip.Label>{t('chat.saved.save')}</Chip.Label>
-											</Chip>
+												{ch.name ?? 'general'}
+											</Text>
+											{ch.topic ? (
+												<Text numberOfLines={1} className="text-[11px]" style={{ color: colors.muted }}>
+													{ch.topic}
+												</Text>
+											) : null}
 										</View>
 									</View>
+									{ch.unreadCount > 0 ? (
+										<CountBadge count={ch.unreadCount} />
+									) : (
+										<Text
+											className="text-[11px] font-mono"
+											style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
+										>
+											{ch.memberCount}
+										</Text>
+									)}
+								</Pressable>
+							)
+						})
+					: null}
+			</View>
+
+			{/* Direct Messages Section */}
+			<View className="gap-1.5 pb-20">
+				<Pressable
+					accessibilityRole="button"
+					onPress={() => setDmsCollapsed((p) => !p)}
+					className="flex-row items-center justify-between px-1 py-1"
+				>
+					<View className="flex-row items-center gap-1.5">
+						{dmsCollapsed ? (
+							<ChevronRight size={14} color={colors.muted} />
+						) : (
+							<ChevronDown size={14} color={colors.muted} />
+						)}
+						<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
+							Direct Messages ({dmChannels.length})
+						</Text>
+					</View>
+				</Pressable>
+
+				{!dmsCollapsed ? (
+					dmChannels.length === 0 ? (
+						<Text className="text-xs px-2 py-2" style={{ color: colors.muted }}>
+							Tap any teammate avatar across Huriro to start a DM.
+						</Text>
+					) : (
+						dmChannels.map((dm) => {
+							const active = isTablet && dm.id === selectedChannelId
+							return (
+								<Pressable
+									key={dm.id}
+									accessibilityRole="button"
+									onPress={() => openChannel(dm)}
+									className="flex-row items-center justify-between rounded-2xl px-3.5 py-3 min-h-12"
+									style={{
+										backgroundColor: active ? `${colors.accent}14` : colors.surface,
+										borderWidth: active ? 1.5 : StyleSheet.hairlineWidth,
+										borderColor: active ? colors.accent : colors.border
+									}}
+								>
+									<View className="flex-row items-center gap-2.5 flex-1">
+										<UserAvatar name={dm.name ?? 'DM'} size={28} availability="available" />
+										<Text
+											numberOfLines={1}
+											className="text-sm font-medium flex-1"
+											style={{ color: colors.foreground }}
+										>
+											{dm.name ?? 'Direct Message'}
+										</Text>
+									</View>
+									{dm.unreadCount > 0 ? <CountBadge count={dm.unreadCount} /> : null}
+								</Pressable>
+							)
+						})
+					)
+				) : null}
+			</View>
+
+			{/* Threads Modal Sheet */}
+			<ModalSheet
+				visible={threadsOpen}
+				title="Subscribed Threads"
+				subtitle="Recent conversations"
+				onClose={() => setThreadsOpen(false)}
+			>
+				{threads.length === 0 ? (
+					<EmptyStateView
+						icon={<MessageSquare size={20} color={colors.muted} />}
+						title="No active threads"
+						description="Reply in a thread on any message to track conversations here."
+					/>
+				) : (
+					<View className="gap-2">
+						{threads.map((item) => (
+							<Pressable
+								key={item.parentMessage.id}
+								accessibilityRole="button"
+								onPress={() => {
+									setThreadsOpen(false)
+									router.push(
+										`/chat/thread/${item.parentMessage.id}?channelId=${item.channelId}&channelName=${encodeURIComponent(item.channelName ?? 'channel')}` as never
+									)
+								}}
+								className="rounded-2xl p-3.5 gap-1 border"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<View className="flex-row items-center justify-between">
+									<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
+										#{item.channelName ?? 'dm'}
+									</Text>
+									{item.unreadReplyCount > 0 ? <CountBadge count={item.unreadReplyCount} /> : null}
 								</View>
-							</Card>
-						</Pressable>
-					)}
-					ListEmptyComponent={
-						<EmptyStateCard
-							icon={<MessageSquare size={22} color={colors.muted} />}
-							title={`#${activeChannel?.name ?? 'general'}`}
-							description="Native channel feed — compose below with instant typing presence."
-						/>
-					}
-				/>
-			)}
+								<Text numberOfLines={2} className="text-sm font-medium" style={{ color: colors.foreground }}>
+									{item.parentMessage.bodyText}
+								</Text>
+							</Pressable>
+						))}
+					</View>
+				)}
+			</ModalSheet>
+
+			{/* New Channel Sheet */}
+			<ModalSheet visible={createOpen} title="Create Channel" onClose={() => setCreateOpen(false)}>
+				<View className="gap-3.5">
+					<View className="flex-row gap-2">
+						<Pill label="Public #" active={newKind === 'public'} onPress={() => setNewKind('public')} />
+						<Pill label="Private 🔒" active={newKind === 'private'} onPress={() => setNewKind('private')} />
+					</View>
+					<TextInput
+						value={newName}
+						onChangeText={setNewName}
+						placeholder="channel-name"
+						placeholderTextColor={colors.inkTertiary}
+						autoCapitalize="none"
+						className="text-sm px-3.5 py-3 rounded-2xl border"
+						style={{
+							color: colors.foreground,
+							backgroundColor: colors.surfaceSecondary,
+							borderColor: colors.border
+						}}
+					/>
+					<Pressable
+						accessibilityRole="button"
+						disabled={!newName.trim() || creating}
+						onPress={() => void handleCreateChannel()}
+						className="rounded-2xl py-3.5 min-h-11 items-center justify-center"
+						style={{ backgroundColor: newName.trim() ? colors.accent : colors.border }}
+					>
+						<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
+							Create Channel
+						</Text>
+					</Pressable>
+				</View>
+			</ModalSheet>
 		</Container>
 	)
+
+	if (isTablet) {
+		const selectedChannel = channels.find((c) => c.id === selectedChannelId) ?? channels[0]
+		return (
+			<View className="flex-1 flex-row" style={{ backgroundColor: colors.background }}>
+				<View className="w-[330px] border-e" style={{ borderEndColor: colors.border }}>
+					{jumpList}
+				</View>
+				<View className="flex-1">
+					{selectedChannel ? (
+						<ChatRoomView
+							channelId={selectedChannel.id}
+							channelName={selectedChannel.name ?? 'general'}
+							embedded
+						/>
+					) : null}
+				</View>
+			</View>
+		)
+	}
+
+	return jumpList
 }
