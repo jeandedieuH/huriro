@@ -29,7 +29,9 @@ export const AGENT_SCOPES = [
 	'members.read',
 	'availability.write',
 	'automations.read',
-	'automations.write'
+	'automations.write',
+	'meetings.read',
+	'meetings.write'
 ] as const
 
 export type AgentScope = (typeof AGENT_SCOPES)[number]
@@ -61,7 +63,9 @@ export const SCOPE_ACTIONS: Record<AgentScope, readonly Action[]> = {
 	// Self-scoped: the handler always targets the agent owner's own profile.
 	'availability.write': [],
 	'automations.read': ['automation.read'],
-	'automations.write': ['automation.read', 'automation.manage']
+	'automations.write': ['automation.read', 'automation.manage'],
+	'meetings.read': [],
+	'meetings.write': ['meetings.create']
 }
 
 /**

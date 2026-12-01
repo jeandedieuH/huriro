@@ -22,6 +22,8 @@ import type {
 	BillingSummaryResponse,
 	BookmarkMetadataDto,
 	BulkIssuesResponse,
+	CalendarConnectionDto,
+	CalendarConnectStartResponseDto,
 	ChannelChangesResponse,
 	ChatCanvasDto,
 	ChatChannelBookmarkDto,
@@ -90,6 +92,12 @@ import type {
 	MailTagDto,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingChatMessageDto,
+	MeetingDto,
+	MeetingGuestRequestDto,
+	MeetingJoinTokenDto,
+	MeetingProviderConfigDto,
+	MeetingQuotaDto,
 	NotificationPreferencesDto,
 	PeekCardDto,
 	RenderedMailTemplateDto,
@@ -728,10 +736,10 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			)
 			return res.huddle
 		},
-		async startChatHuddle(channelId) {
+		async startChatHuddle(channelId, tier) {
 			return apiFetch<ChatHuddleSessionDto>('/api/v1/chat/huddles', {
 				method: 'POST',
-				body: JSON.stringify({ channelId })
+				body: JSON.stringify(tier ? { channelId, tier } : { channelId })
 			})
 		},
 		async joinChatHuddle(huddleId) {
@@ -1714,6 +1722,130 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		async getKnowledgeGraph(teamspaceId) {
 			const qs = teamspaceId ? `?teamspaceId=${encodeURIComponent(teamspaceId)}` : ''
 			return apiFetch<KnowledgeGraphResponse>(`/api/v1/graph/knowledge${qs}`)
+		},
+		async getMeetingsQuota() {
+			return apiFetch<MeetingQuotaDto>('/api/v1/meetings/quota')
+		},
+		async getMeetingProviderConfig() {
+			return apiFetch<MeetingProviderConfigDto>('/api/v1/meetings/provider')
+		},
+		async upsertMeetingProviderConfig(body) {
+			return apiFetch<MeetingProviderConfigDto>('/api/v1/meetings/provider', {
+				method: 'PUT',
+				body: JSON.stringify(body)
+			})
+		},
+		async listMeetings(filters) {
+			const params = new URLSearchParams()
+			if (filters?.status) params.set('status', filters.status)
+			if (filters?.kind) params.set('kind', filters.kind)
+			if (filters?.limit) params.set('limit', String(filters.limit))
+			const qs = params.toString()
+			const res = await apiFetch<{ meetings: MeetingDto[] }>(`/api/v1/meetings${qs ? `?${qs}` : ''}`)
+			return res.meetings
+		},
+		async createMeeting(body) {
+			return apiFetch<MeetingDto>('/api/v1/meetings', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async getMeeting(id) {
+			return apiFetch<MeetingDto>(`/api/v1/meetings/${encodeURIComponent(id)}`)
+		},
+		async updateMeeting(id, body) {
+			return apiFetch<MeetingDto>(`/api/v1/meetings/${encodeURIComponent(id)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async cancelMeeting(id) {
+			return apiFetch<{ readonly id: string; readonly status: string }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async joinMeeting(id) {
+			return apiFetch<MeetingJoinTokenDto>(`/api/v1/meetings/${encodeURIComponent(id)}/join`, {
+				method: 'POST'
+			})
+		},
+		async leaveMeeting(id) {
+			return apiFetch<{ readonly left: boolean; readonly autoEnded: boolean }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/leave`,
+				{ method: 'POST' }
+			)
+		},
+		async endMeeting(id) {
+			return apiFetch<{ readonly id: string; readonly status: string }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/end`,
+				{ method: 'POST' }
+			)
+		},
+		async applyMeetingControl(id, body) {
+			return apiFetch<{ readonly applied: boolean }>(`/api/v1/meetings/${encodeURIComponent(id)}/controls`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async listMeetingWaitingRoom(id) {
+			const res = await apiFetch<{ requests: MeetingGuestRequestDto[] }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/waiting-room`
+			)
+			return res.requests
+		},
+		async admitMeetingGuest(id, requestId) {
+			return apiFetch<MeetingGuestRequestDto>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/waiting-room/${encodeURIComponent(requestId)}/admit`,
+				{ method: 'POST' }
+			)
+		},
+		async denyMeetingGuest(id, requestId) {
+			return apiFetch<MeetingGuestRequestDto>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/waiting-room/${encodeURIComponent(requestId)}/deny`,
+				{ method: 'POST' }
+			)
+		},
+		async listMeetingChat(id) {
+			const res = await apiFetch<{ messages: MeetingChatMessageDto[] }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/chat`
+			)
+			return res.messages
+		},
+		async postMeetingChat(id, bodyText) {
+			return apiFetch<MeetingChatMessageDto>(`/api/v1/meetings/${encodeURIComponent(id)}/chat`, {
+				method: 'POST',
+				body: JSON.stringify({ bodyText })
+			})
+		},
+		async listCalendarConnections() {
+			const res = await apiFetch<{ connections: CalendarConnectionDto[] }>(
+				'/api/v1/meetings/calendar/connections'
+			)
+			return res.connections
+		},
+		async startCalendarConnect(provider, redirectUri) {
+			return apiFetch<CalendarConnectStartResponseDto>(
+				`/api/v1/meetings/calendar/connect/${encodeURIComponent(provider)}`,
+				{ method: 'POST', body: JSON.stringify({ redirectUri }) }
+			)
+		},
+		async completeCalendarConnect(provider, code, state) {
+			const qs = new URLSearchParams({ code, state }).toString()
+			return apiFetch<CalendarConnectionDto>(
+				`/api/v1/meetings/calendar/callback/${encodeURIComponent(provider)}?${qs}`
+			)
+		},
+		async disconnectCalendarConnection(id) {
+			await apiFetch(`/api/v1/meetings/calendar/connections/${encodeURIComponent(id)}`, {
+				method: 'DELETE'
+			})
+		},
+		async syncCalendarConnection(id) {
+			return apiFetch<{ readonly syncedEvents: number }>(
+				`/api/v1/meetings/calendar/connections/${encodeURIComponent(id)}/sync`,
+				{ method: 'POST' }
+			)
 		}
 	}
 }

@@ -1,16 +1,17 @@
 /**
  * Chat v2 (M11, Â§5.1â€“Â§5.7): synced drafts, scheduling, saved reminders,
  * sidebar organization, pins/bookmarks, statuses, user groups, polls,
- * ACL-safe forwarding and optional LiveKit huddles. Channel mutations keep
+ * ACL-safe forwarding and GetStream huddles (delegated to meetings). Channel mutations keep
  * chat's partitioned-sync rule: no workspace change_log rows; outbox + audit
  * are written in the same tenant transaction as the domain mutation.
  */
-import { createHmac, randomUUID } from 'node:crypto'
 import type {
 	ChatBookmarkBody,
 	ChatCanvasDto,
 	ChatChannelCanvasResponse,
 	ChatDraftBody,
+	ChatHuddleJoinDto,
+	ChatHuddleSessionDto,
 	ChatSavedItemBody,
 	ChatScheduleMessageBody,
 	ChatSidebarSectionBody,
@@ -34,6 +35,13 @@ import { canPostToChannel } from '../../api/channel-access'
 import { HttpError } from '../../api/error'
 import { getMyAvailability, updateMyAvailability } from '../availability'
 import { createDocPage, getDocPageDetail } from '../docs'
+import {
+	endOrCancelMeeting,
+	getActiveChannelHuddleInMeetings,
+	joinChannelHuddleInMeetings,
+	type MeetingsModuleConfig,
+	startChannelHuddleInMeetings
+} from '../meetings'
 import { resolveActor, resolveResourceAcl } from '../tenancy'
 import { appendChatChannelHint } from './hints'
 import { authorizeChannel } from './policy'
@@ -47,10 +55,8 @@ import {
 import { sendMessage } from './service'
 
 export interface HuddleConfig {
-	readonly enabled: boolean
-	readonly livekitUrl?: string | undefined
-	readonly apiKey?: string | undefined
-	readonly apiSecret?: string | undefined
+	readonly enabled?: boolean | undefined
+	readonly meetingsConfig?: MeetingsModuleConfig | undefined
 }
 
 type Row = Record<string, unknown>
@@ -1061,33 +1067,12 @@ export async function forwardMessage(
 	return { ...sent.data, forwarded: true }
 }
 
-function base64url(input: Buffer | string): string {
-	return Buffer.from(input).toString('base64url')
-}
-
-function signLivekitToken(args: {
-	readonly apiKey: string
-	readonly apiSecret: string
-	readonly identity: string
-	readonly name: string
-	readonly room: string
-	readonly ttlSeconds?: number
-}): string {
-	const now = Math.floor(Date.now() / 1000)
-	const header = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
-	const payload = base64url(
-		JSON.stringify({
-			exp: now + (args.ttlSeconds ?? 900),
-			nbf: now - 10,
-			iss: args.apiKey,
-			sub: args.identity,
-			name: args.name,
-			video: { roomJoin: true, room: args.room, canPublish: true, canSubscribe: true }
-		})
-	)
-	const unsigned = `${header}.${payload}`
-	const signature = createHmac('sha256', args.apiSecret).update(unsigned).digest('base64url')
-	return `${unsigned}.${signature}`
+function resolveMeetingsCfg(config: HuddleConfig): MeetingsModuleConfig {
+	if (config.meetingsConfig) return config.meetingsConfig
+	return {
+		mode: 'selfhost',
+		rootSecret: 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
+	}
 }
 
 export async function startHuddle(
@@ -1095,62 +1080,29 @@ export async function startHuddle(
 	actor: ActorContext,
 	input: StartHuddleBody,
 	config: HuddleConfig
-): Promise<Row> {
-	if (!config.enabled) throw new HttpError(404, 'not_found', 'Huddles are not enabled on this instance')
+): Promise<ChatHuddleSessionDto> {
+	if (config.enabled === false && !config.meetingsConfig) {
+		throw new HttpError(404, 'not_found', 'Huddles are not enabled on this instance')
+	}
 	await requireChannel(tx, actor, input.channelId, 'channel.post')
-	const existing = await tx<Row[]>`
-		SELECT id, room_name AS "roomName", status, started_at::text AS "startedAt"
-		FROM chat_huddle_sessions
-		WHERE workspace_id = ${actor.workspaceId} AND channel_id = ${input.channelId} AND status = 'active'
-		ORDER BY started_at DESC LIMIT 1
-	`
-	if (existing[0]) return existing[0]
-	const roomName = `huriro_${actor.workspaceId.replaceAll('-', '')}_${randomUUID().replaceAll('-', '')}`
+	const existing = await getActiveChannelHuddleInMeetings(tx, actor, input.channelId)
+	if (existing) return existing
 	const message = await sendMessage(tx, actor, input.channelId, { bodyText: 'Huddle started' })
-	const [row] = await tx<Row[]>`
-		WITH updated_message AS (
-			UPDATE chat_messages SET message_kind = 'huddle_session'
-			WHERE workspace_id = ${actor.workspaceId} AND id = ${message.data.id}
-			RETURNING id
-		)
-		INSERT INTO chat_huddle_sessions (workspace_id, channel_id, message_id, room_name, started_by)
-		SELECT ${actor.workspaceId}, ${input.channelId}, id, ${roomName}, ${actor.userId}
-		FROM updated_message
-		RETURNING id, channel_id AS "channelId", message_id AS "messageId", room_name AS "roomName",
-			status, started_at::text AS "startedAt"
-	`
-	if (!row) throw new Error('huddle insert failed')
-	await tx`
-		UPDATE chat_messages
-		SET metadata = ${tx.json({ huddleId: row['id'], roomName, status: 'active' } as never)}
-		WHERE workspace_id = ${actor.workspaceId} AND id = ${message.data.id}
-	`
-	await auditAndEmit(tx, actor, {
-		aggregate: 'chat_huddle',
-		aggregateId: String(row['id']),
-		eventType: 'chat.huddle.started.v1',
-		action: 'chat.huddle.start',
-		targetType: 'chat_huddle_session',
-		payload: { channelId: input.channelId }
+	return startChannelHuddleInMeetings(tx, actor, {
+		channelId: input.channelId,
+		tier: input.tier,
+		messageId: message.data.id,
+		cfg: resolveMeetingsCfg(config)
 	})
-	return row
 }
 
 export async function getActiveChannelHuddle(
 	tx: Queryable,
 	actor: ActorContext,
 	channelId: string
-): Promise<Row | null> {
+): Promise<ChatHuddleSessionDto | null> {
 	await requireChannel(tx, actor, channelId, 'channel.read')
-	const [row] = await tx<Row[]>`
-		SELECT id, channel_id AS "channelId", message_id AS "messageId", room_name AS "roomName",
-			status, started_at::text AS "startedAt"
-		FROM chat_huddle_sessions
-		WHERE workspace_id = ${actor.workspaceId} AND channel_id = ${channelId} AND status = 'active'
-		ORDER BY started_at DESC
-		LIMIT 1
-	`
-	return row ?? null
+	return getActiveChannelHuddleInMeetings(tx, actor, channelId)
 }
 
 export async function getChannelCanvas(
@@ -1279,52 +1231,26 @@ export async function joinHuddle(
 	actor: ActorContext,
 	huddleId: string,
 	config: HuddleConfig
-): Promise<Row> {
-	if (!config.enabled) throw new HttpError(404, 'not_found', 'Huddles are not enabled on this instance')
-	if (!config.apiKey || !config.apiSecret || !config.livekitUrl) {
-		throw new HttpError(503, 'internal', 'LiveKit huddles are not configured')
+): Promise<ChatHuddleJoinDto> {
+	if (config.enabled === false && !config.meetingsConfig) {
+		throw new HttpError(404, 'not_found', 'Huddles are not enabled on this instance')
 	}
-	const [row] = await tx<Row[]>`
-		SELECT id, channel_id AS "channelId", room_name AS "roomName", status
-		FROM chat_huddle_sessions
-		WHERE workspace_id = ${actor.workspaceId} AND id = ${huddleId}
-	`
-	if (row?.['status'] !== 'active') throw new HttpError(404, 'not_found', 'Active huddle not found')
-	await requireChannel(tx, actor, String(row['channelId']), 'channel.read')
-	const token = signLivekitToken({
-		apiKey: config.apiKey,
-		apiSecret: config.apiSecret,
-		identity: actor.userId,
-		name: actor.userId,
-		room: String(row['roomName'])
-	})
-	return { huddleId, roomName: row['roomName'], livekitUrl: config.livekitUrl, token, expiresIn: 900 }
+	return joinChannelHuddleInMeetings(tx, actor, huddleId, resolveMeetingsCfg(config))
 }
 
-export async function endHuddle(tx: Queryable, actor: ActorContext, huddleId: string): Promise<Row> {
-	const [row] = await tx<Row[]>`
-		UPDATE chat_huddle_sessions
-		SET status = 'ended', ended_by = ${actor.userId}, ended_at = now(), version = version + 1
-		WHERE workspace_id = ${actor.workspaceId} AND id = ${huddleId}
-			AND status = 'active' AND started_by = ${actor.userId}
-		RETURNING id, channel_id AS "channelId", message_id AS "messageId", status, ended_at::text AS "endedAt"
-	`
-	if (!row) throw new HttpError(409, 'conflict', 'Huddle is already ended or not owned by you')
-	const channelId = String(row['channelId'])
-	const { lastRev } = await allocateChannelSeqAndRev(tx, actor.workspaceId, channelId, false)
-	if (row['messageId']) {
-		await tx`
-			UPDATE chat_messages
-			SET metadata = ${tx.json({ huddleId, status: 'ended' } as never)}, rev = ${lastRev}
-			WHERE workspace_id = ${actor.workspaceId} AND id = ${String(row['messageId'])}
-		`
+export async function endHuddle(
+	tx: Queryable,
+	actor: ActorContext,
+	huddleId: string,
+	config: HuddleConfig = { enabled: true }
+): Promise<{
+	readonly id: string
+	readonly status: 'ended' | 'canceled'
+	readonly channelId: string | null
+}> {
+	const ended = await endOrCancelMeeting(tx, actor, huddleId, resolveMeetingsCfg(config), 'end')
+	if (ended.channelId) {
+		await allocateChannelSeqAndRev(tx, actor.workspaceId, ended.channelId, false)
 	}
-	await auditAndEmit(tx, actor, {
-		aggregate: 'chat_huddle',
-		aggregateId: huddleId,
-		eventType: 'chat.huddle.ended.v1',
-		action: 'chat.huddle.end',
-		targetType: 'chat_huddle_session'
-	})
-	return row
+	return ended
 }

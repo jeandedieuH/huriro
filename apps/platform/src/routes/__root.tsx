@@ -49,6 +49,7 @@ import {
 	isAllowedOnboardingPath,
 	isAuthPathname,
 	isPublicDocPathname,
+	isPublicMeetingPathname,
 	registerAppNavigator,
 	registerChatNavigator,
 	registerDocNavigator,
@@ -87,6 +88,11 @@ const ImportDialog = lazy(() =>
 const AiAssistantDrawer = lazy(() =>
 	import('@/features/ai-assistant/components/ai-assistant-drawer').then((m) => ({
 		default: m.AiAssistantDrawer
+	}))
+)
+const ActiveCallDock = lazy(() =>
+	import('@/features/meetings/components/active-call-dock').then((m) => ({
+		default: m.ActiveCallDock
 	}))
 )
 
@@ -155,7 +161,7 @@ function RootComponent() {
 	// OAuth pages carry server-signed query params (consent, device codes) that
 	// must survive the auth-gate bounce to /sign-in and back.
 	const locationSearch = useRouterState({ select: (s) => s.location.searchStr })
-	const isPublicDoc = isPublicDocPathname(pathname)
+	const isPublicDoc = isPublicDocPathname(pathname) || isPublicMeetingPathname(pathname)
 	useEffect(() => {
 		if (isAuthPathname(pathname) || isPublicDoc) return
 		const dest = destinationFromPathname(pathname)
@@ -616,6 +622,8 @@ function WorkspaceFrame() {
 					featureSidebar: <ChatSidebarNav />,
 					featureHeaderAction: <ChatSidebarHeaderAction />
 				}
+			case 'meetings':
+				return {}
 			case 'settings':
 				return {
 					featureTitle: t('nav.settings'),
@@ -688,6 +696,7 @@ function WorkspaceFrame() {
 				{conflictDialogOpen ? <ConflictResolverDialog /> : null}
 				{shortcutsDialogOpen ? <ShortcutsDialog /> : null}
 				{importDialogOpen ? <ImportDialog api={api} /> : null}
+				<ActiveCallDock />
 			</Suspense>
 
 			<ConnectionIndicator />

@@ -57,7 +57,13 @@ export const ACTIONS = [
 	'import.run',
 	// workflow automations (§7.2): inspect rules/runs vs create & manage them
 	'automation.read',
-	'automation.manage'
+	'automation.manage',
+	// meetings, huddles & calendar sync (ADR-0039)
+	'meetings.manage',
+	'meetings.create',
+	'meetings.join',
+	'meetings.host',
+	'meetings.calendar.manage'
 ] as const
 
 export type Action = (typeof ACTIONS)[number]
@@ -123,7 +129,11 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
 			'file.write',
 			'approval.decide',
 			'ai.use',
-			'automation.read'
+			'automation.read',
+			'meetings.create',
+			'meetings.join',
+			'meetings.host',
+			'meetings.calendar.manage'
 		]
 	},
 	{ key: 'guest', name: 'Guest', rank: ROLE_RANKS.guest, permissions: [] }

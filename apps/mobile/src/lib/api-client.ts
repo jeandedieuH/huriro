@@ -19,6 +19,7 @@ import type {
 	ChatChannelDto,
 	ChatDraftBody,
 	ChatDraftDto,
+	ChatHuddleJoinDto,
 	ChatMessageDto,
 	ChatPinnedMessageDto,
 	ChatSavedItemBody,
@@ -36,6 +37,7 @@ import type {
 	CreateDmBody,
 	CreateDocCommentBody,
 	CreateMailNoteBody,
+	CreateMeetingBody,
 	CreateOutboundConversationBody,
 	DecideApprovalBody,
 	DocCommentDto,
@@ -63,6 +65,9 @@ import type {
 	MailTagDto,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingDto,
+	MeetingJoinTokenDto,
+	MeetingQuotaDto,
 	MobilePushPlatform,
 	MobilePushTokenDto,
 	NotificationPreferencesDto,
@@ -88,6 +93,11 @@ import type {
 	UserWorkspaceProfileDto,
 	WorkspaceEmojiDto
 } from '@huriro/contracts'
+import {
+	createSharedMeetingsApi,
+	createSharedNotificationsApi,
+	createSharedWorkspaceExtrasApi
+} from '@huriro/sync-client'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
 
 export interface MobileApiClientOptions {
@@ -808,35 +818,28 @@ export class HuriroMobileApiClient {
 		)
 	}
 
-	async searchWorkspace(q: string, limit = 20): Promise<SearchResponse> {
-		return this.request<SearchResponse>(
-			`/api/v1/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
-		)
+	private extrasApi() {
+		return createSharedWorkspaceExtrasApi((path, init) => this.request(path, init))
 	}
 
-	async semanticSearch(q: string, limit = 15): Promise<AiSemanticSearchResponse> {
-		return this.request<AiSemanticSearchResponse>(
-			`/api/v1/ai/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
-		)
+	searchWorkspace(q: string, limit = 20): Promise<SearchResponse> {
+		return this.extrasApi().searchWorkspace(q, limit)
 	}
 
-	async listAiThreads(): Promise<AiAssistantThreadDto[]> {
-		const res = await this.request<{ data: AiAssistantThreadDto[] }>('/api/v1/ai/assistant/threads')
-		return res.data ?? []
+	semanticSearch(q: string, limit = 15): Promise<AiSemanticSearchResponse> {
+		return this.extrasApi().semanticSearch(q, limit)
 	}
 
-	async chatWithAssistant(body: AiAssistantChatRequest): Promise<AiAssistantChatResponse> {
-		return this.request<AiAssistantChatResponse>('/api/v1/ai/assistant/chat', {
-			method: 'POST',
-			body: JSON.stringify(body)
-		})
+	listAiThreads(): Promise<AiAssistantThreadDto[]> {
+		return this.extrasApi().listAiThreads()
 	}
 
-	async runContextualAiAction(body: AiContextualActionRequest): Promise<AiContextualActionResponse> {
-		return this.request<AiContextualActionResponse>('/api/v1/ai/contextual', {
-			method: 'POST',
-			body: JSON.stringify(body)
-		})
+	chatWithAssistant(body: AiAssistantChatRequest): Promise<AiAssistantChatResponse> {
+		return this.extrasApi().chatWithAssistant(body)
+	}
+
+	runContextualAiAction(body: AiContextualActionRequest): Promise<AiContextualActionResponse> {
+		return this.extrasApi().runContextualAiAction(body)
 	}
 
 	async getAiSettings(): Promise<AiSettingsResponse | null> {
@@ -886,48 +889,39 @@ export class HuriroMobileApiClient {
 		}
 	}
 
-	async getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {
-		return this.request<ChatChannelCanvasResponse>(
-			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`
-		)
+	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {
+		return this.extrasApi().getChannelCanvas(channelId)
 	}
 
-	async ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
-		return this.request<ChatCanvasDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`, {
-			method: 'POST',
-			body: JSON.stringify(body ?? {})
-		})
+	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
+		return this.extrasApi().ensureChannelCanvas(channelId, body)
 	}
 
-	async getNotificationPreferences(): Promise<NotificationPreferencesDto> {
-		return this.request<NotificationPreferencesDto>('/api/v1/notifications/preferences')
+	private notificationsApi() {
+		return createSharedNotificationsApi((path, init) => this.request(path, init))
 	}
 
-	async updateNotificationPreferences(
+	getNotificationPreferences(): Promise<NotificationPreferencesDto> {
+		return this.notificationsApi().getNotificationPreferences()
+	}
+
+	updateNotificationPreferences(
 		body: UpdateNotificationPreferencesBody
 	): Promise<NotificationPreferencesDto> {
-		return this.request<NotificationPreferencesDto>('/api/v1/notifications/preferences', {
-			method: 'PATCH',
-			body: JSON.stringify(body)
-		})
+		return this.notificationsApi().updateNotificationPreferences(body)
 	}
 
-	async registerMobilePushToken(args: {
+	registerMobilePushToken(args: {
 		readonly token: string
 		readonly platform: MobilePushPlatform
 		readonly deviceId: string
 		readonly deviceName?: string
 	}): Promise<MobilePushTokenDto> {
-		return this.request<MobilePushTokenDto>('/api/v1/notifications/push/mobile-tokens', {
-			method: 'POST',
-			body: JSON.stringify(args)
-		})
+		return this.notificationsApi().registerMobilePushToken(args)
 	}
 
-	async revokeMobilePushToken(id: string): Promise<void> {
-		await this.request(`/api/v1/notifications/push/mobile-tokens/${encodeURIComponent(id)}`, {
-			method: 'DELETE'
-		})
+	revokeMobilePushToken(id: string): Promise<void> {
+		return this.notificationsApi().revokeMobilePushToken(id)
 	}
 
 	/** Read-only workspace billing summary — checkout is strictly web-only. */
@@ -938,6 +932,53 @@ export class HuriroMobileApiClient {
 			if (err instanceof MobileApiError && (err.status === 404 || err.status === 403)) {
 				return null
 			}
+			throw err
+		}
+	}
+
+	private meetingsApi() {
+		return createSharedMeetingsApi((path, init) => this.request(path, init))
+	}
+
+	listMeetings(): Promise<MeetingDto[]> {
+		return this.meetingsApi().listMeetings()
+	}
+
+	getMeeting(id: string): Promise<MeetingDto> {
+		return this.meetingsApi().getMeeting(id)
+	}
+
+	createMeeting(body: CreateMeetingBody): Promise<MeetingDto> {
+		return this.meetingsApi().createMeeting(body)
+	}
+
+	joinMeeting(id: string): Promise<MeetingJoinTokenDto> {
+		return this.meetingsApi().joinMeeting(id)
+	}
+
+	async leaveMeeting(id: string): Promise<void> {
+		await this.meetingsApi().leaveMeeting(id)
+	}
+
+	endMeeting(id: string): Promise<{ readonly id: string; readonly status: string }> {
+		return this.meetingsApi().endMeeting(id)
+	}
+
+	joinChannelHuddle(
+		channelId: string,
+		body?: { readonly audioOnly?: boolean | undefined }
+	): Promise<ChatHuddleJoinDto> {
+		return this.meetingsApi().startAndJoinChannelHuddle(channelId, {
+			tier: body?.audioOnly === false ? 'video' : 'voice'
+		})
+	}
+
+	/** Read-only meetings & huddles quota/tier status — web checkout only (ADR-0024). */
+	async getMeetingsQuotaReadOnly(): Promise<MeetingQuotaDto | null> {
+		try {
+			return await this.meetingsApi().getMeetingsQuota()
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 404 || err.status === 403)) return null
 			throw err
 		}
 	}

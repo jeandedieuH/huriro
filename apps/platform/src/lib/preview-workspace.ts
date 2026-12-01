@@ -10,6 +10,7 @@ import type {
 	AiMailAssistResponse,
 	AiProviderDto,
 	AvailabilityWindowDto,
+	CalendarConnectionDto,
 	ChatCanvasDto,
 	ChatChannelBookmarkDto,
 	ChatChannelCanvasResponse,
@@ -62,6 +63,10 @@ import type {
 	MailSlaPolicyDto,
 	MailTagDto,
 	MailTemplateDto,
+	MeetingChatMessageDto,
+	MeetingDto,
+	MeetingGuestRequestDto,
+	MeetingProviderConfigDto,
 	NotificationDto,
 	NotificationPreferencesDto,
 	ProjectDto,
@@ -3905,12 +3910,13 @@ export function createPreviewApiBridge(
 		async getActiveChannelHuddle(channelId) {
 			return previewHuddlesByChannel.get(channelId) ?? null
 		},
-		async startChatHuddle(channelId) {
+		async startChatHuddle(channelId, tier = 'voice') {
 			const ts = new Date().toISOString()
 			const huddle: ChatHuddleSessionDto = {
 				id: generateUuidV7(),
 				channelId,
 				roomName: `huriro_preview_${channelId.slice(0, 8)}`,
+				tier,
 				status: 'active',
 				startedAt: ts
 			}
@@ -3921,8 +3927,24 @@ export function createPreviewApiBridge(
 			return {
 				huddleId,
 				roomName: 'huriro_preview',
-				livekitUrl: 'wss://livekit.preview.local',
+				provider: 'getstream',
+				apiKey: 'preview_stream_key',
+				callType: 'huriro_voice',
+				callId: `ws_preview_${huddleId.slice(0, 8)}`,
+				callCid: `huriro_voice:ws_preview_${huddleId.slice(0, 8)}`,
 				token: 'preview-token',
+				userId: PREVIEW_USER_ID,
+				userName: 'Hagen (Owner)',
+				tier: 'voice',
+				capabilities: {
+					callType: 'huriro_voice',
+					allowAudio: true,
+					allowCamera: false,
+					allowScreenShare: false,
+					allowExternalGuests: false,
+					maxCameraHeight: 0,
+					maxScreenShareHeight: 0
+				},
 				expiresIn: 900
 			}
 		},
@@ -6283,6 +6305,218 @@ export function createPreviewApiBridge(
 				}
 			}
 			return { nodes, edges }
+		},
+		async getMeetingsQuota() {
+			return {
+				mode: 'selfhost',
+				byokConfigured: true,
+				addonTier: 'none',
+				addonStatus: 'inactive',
+				monthlyIncludedMinutes: 0,
+				periodMinutesUsed: 0,
+				topupMinutesBalance: 0,
+				remainingMinutes: 0,
+				warn80Pct: false,
+				capped100Pct: false,
+				canStartVoice: true,
+				canStartVideo: true,
+				reason: 'ok'
+			}
+		},
+		async getMeetingProviderConfig(): Promise<MeetingProviderConfigDto> {
+			return {
+				source: 'workspace',
+				provider: 'getstream',
+				enabled: true,
+				apiKeyPreview: 'prev…key',
+				hasApiSecret: true,
+				hasWebhookSecret: false,
+				byokAllowed: true,
+				updatedAt: new Date().toISOString()
+			}
+		},
+		async upsertMeetingProviderConfig(body): Promise<MeetingProviderConfigDto> {
+			return {
+				source: 'workspace',
+				provider: 'getstream',
+				enabled: body.enabled ?? true,
+				apiKeyPreview: `${body.apiKey.slice(0, 4)}…`,
+				hasApiSecret: true,
+				hasWebhookSecret: Boolean(body.webhookSecret),
+				byokAllowed: true,
+				updatedAt: new Date().toISOString()
+			}
+		},
+		async listMeetings(): Promise<MeetingDto[]> {
+			return []
+		},
+		async createMeeting(body): Promise<MeetingDto> {
+			const id = generateUuidV7()
+			const now = new Date().toISOString()
+			const tier = body.tier ?? 'video'
+			const callType = tier === 'voice' ? 'huriro_voice' : 'huriro_video'
+			return {
+				id,
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				kind: body.kind ?? (body.scheduledStartAt ? 'scheduled' : 'instant'),
+				tier,
+				status: body.scheduledStartAt ? 'scheduled' : 'active',
+				mediaProvider: 'getstream',
+				externalCallType: callType,
+				externalCallCid: `${callType}:ws_preview_${id.slice(0, 8)}`,
+				channelId: body.channelId ?? null,
+				messageId: null,
+				linkedDocId: body.linkedDocId ?? null,
+				linkedIssueId: body.linkedIssueId ?? null,
+				title: body.title,
+				description: body.description ?? '',
+				scheduledStartAt: body.scheduledStartAt ?? null,
+				scheduledEndAt: body.scheduledEndAt ?? null,
+				timezone: body.timezone ?? 'UTC',
+				allowExternalGuests: Boolean(body.allowExternalGuests),
+				waitingRoomEnabled: body.waitingRoomEnabled ?? true,
+				hasPasscode: Boolean(body.passcode),
+				publicCode: body.allowExternalGuests ? id.slice(0, 8) : null,
+				isLocked: false,
+				hostUserId: PREVIEW_USER_ID,
+				startedAt: body.scheduledStartAt ? null : now,
+				endedAt: null,
+				createdAt: now,
+				updatedAt: now,
+				version: 1,
+				participants: []
+			}
+		},
+		async getMeeting(id): Promise<MeetingDto> {
+			const now = new Date().toISOString()
+			return {
+				id,
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				kind: 'instant',
+				tier: 'video',
+				status: 'active',
+				mediaProvider: 'getstream',
+				externalCallType: 'huriro_video',
+				externalCallCid: `huriro_video:ws_preview_${id.slice(0, 8)}`,
+				channelId: null,
+				messageId: null,
+				linkedDocId: null,
+				linkedIssueId: null,
+				title: 'Preview Meeting',
+				description: '',
+				scheduledStartAt: null,
+				scheduledEndAt: null,
+				timezone: 'UTC',
+				allowExternalGuests: false,
+				waitingRoomEnabled: true,
+				hasPasscode: false,
+				publicCode: null,
+				isLocked: false,
+				hostUserId: PREVIEW_USER_ID,
+				startedAt: now,
+				endedAt: null,
+				createdAt: now,
+				updatedAt: now,
+				version: 1,
+				participants: []
+			}
+		},
+		async updateMeeting(id) {
+			return this.getMeeting(id)
+		},
+		async cancelMeeting(id) {
+			return { id, status: 'canceled' }
+		},
+		async joinMeeting(id) {
+			return {
+				meetingId: id,
+				provider: 'getstream',
+				apiKey: 'preview_stream_key',
+				callType: 'huriro_video',
+				callId: `ws_preview_${id.slice(0, 8)}`,
+				callCid: `huriro_video:ws_preview_${id.slice(0, 8)}`,
+				token: 'preview-token',
+				userId: PREVIEW_USER_ID,
+				userName: 'Hagen (Owner)',
+				tier: 'video',
+				capabilities: {
+					callType: 'huriro_video',
+					allowAudio: true,
+					allowCamera: true,
+					allowScreenShare: true,
+					allowExternalGuests: true,
+					maxCameraHeight: 720,
+					maxScreenShareHeight: 1080
+				},
+				expiresAt: new Date(Date.now() + 900_000).toISOString(),
+				expiresIn: 900
+			}
+		},
+		async leaveMeeting() {
+			return { left: true, autoEnded: false }
+		},
+		async endMeeting(id) {
+			return { id, status: 'ended' }
+		},
+		async applyMeetingControl() {
+			return { applied: true }
+		},
+		async listMeetingWaitingRoom(): Promise<MeetingGuestRequestDto[]> {
+			return []
+		},
+		async admitMeetingGuest(id, requestId): Promise<MeetingGuestRequestDto> {
+			return {
+				id: requestId,
+				meetingId: id,
+				displayName: 'Guest',
+				status: 'admitted',
+				createdAt: new Date().toISOString()
+			}
+		},
+		async denyMeetingGuest(id, requestId): Promise<MeetingGuestRequestDto> {
+			return {
+				id: requestId,
+				meetingId: id,
+				displayName: 'Guest',
+				status: 'denied',
+				createdAt: new Date().toISOString()
+			}
+		},
+		async listMeetingChat(): Promise<MeetingChatMessageDto[]> {
+			return []
+		},
+		async postMeetingChat(id, bodyText): Promise<MeetingChatMessageDto> {
+			return {
+				id: generateUuidV7(),
+				meetingId: id,
+				senderName: 'Hagen (Owner)',
+				bodyText,
+				createdAt: new Date().toISOString()
+			}
+		},
+		async listCalendarConnections(): Promise<CalendarConnectionDto[]> {
+			return []
+		},
+		async startCalendarConnect(provider, redirectUri) {
+			return {
+				provider,
+				authorizationUrl: `${redirectUri}?code=preview&state=preview`
+			}
+		},
+		async completeCalendarConnect(provider): Promise<CalendarConnectionDto> {
+			return {
+				id: generateUuidV7(),
+				provider,
+				accountEmail: 'preview@huriro.app',
+				calendarId: 'primary',
+				syncStatus: 'active',
+				lastSyncedAt: new Date().toISOString(),
+				lastError: null
+			}
+		},
+		async disconnectCalendarConnection() {},
+		async syncCalendarConnection() {
+			return { syncedEvents: 0 }
 		}
 	}
 }

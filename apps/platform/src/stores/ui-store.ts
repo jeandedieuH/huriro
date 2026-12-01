@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import type { ToastItem, ToastTone } from '@/components/ui/toast'
 import { navigateToDestination, navigateToSettingsSection } from '@/lib/navigation'
 
-export type AppDestination = 'home' | 'inbox' | 'tasks' | 'docs' | 'chat' | 'settings'
+export type AppDestination = 'home' | 'inbox' | 'tasks' | 'docs' | 'chat' | 'meetings' | 'settings'
 export type SidebarLevel = 'root' | 'feature'
 export type TasksPreset =
 	| 'all'
@@ -31,6 +31,7 @@ export type SettingsSection =
 	| 'ai'
 	| 'integrations'
 	| 'mail'
+	| 'meetings'
 	| 'appearance'
 export type TasksLayout = 'list' | 'board' | 'my-work' | 'timeline' | 'calendar'
 export type DocSidePanel = 'comments' | 'suggestions' | 'versions' | 'toc' | null

@@ -75,8 +75,57 @@ export const BillingUsageDto = Type.Object({
 })
 export type BillingUsageDto = Static<typeof BillingUsageDto>
 
+export const BillingAddonTier = Type.Union([
+	Type.Literal('none'),
+	Type.Literal('voice'),
+	Type.Literal('video')
+])
+export type BillingAddonTier = Static<typeof BillingAddonTier>
+
+export const BillingAddonStatus = Type.Union([
+	Type.Literal('inactive'),
+	Type.Literal('active'),
+	Type.Literal('past_due'),
+	Type.Literal('canceled')
+])
+export type BillingAddonStatus = Static<typeof BillingAddonStatus>
+
+export const BillingCheckoutItem = Type.Union([
+	Type.Literal('pro_plan'),
+	Type.Literal('addon_voice'),
+	Type.Literal('addon_video'),
+	Type.Literal('topup_minutes')
+])
+export type BillingCheckoutItem = Static<typeof BillingCheckoutItem>
+
+export const BillingAddonSummaryDto = Type.Object({
+	addonTier: BillingAddonTier,
+	status: BillingAddonStatus,
+	provider: BillingProviderKind,
+	currency: BillingCurrency,
+	monthlyIncludedMinutes: Type.Integer({ minimum: 0 }),
+	periodMinutesUsed: Type.Integer({ minimum: 0 }),
+	topupMinutesBalance: Type.Integer({ minimum: 0 }),
+	remainingMinutes: Type.Integer({ minimum: 0 }),
+	warn80Pct: Type.Boolean(),
+	capped100Pct: Type.Boolean(),
+	currentPeriodStart: Type.Union([Type.String(), Type.Null()]),
+	currentPeriodEnd: Type.Union([Type.String(), Type.Null()]),
+	cancelAtPeriodEnd: Type.Boolean(),
+	quotes: Type.Object({
+		voiceAddonUsdCents: Type.Integer({ minimum: 0 }),
+		voiceIncludedMinutes: Type.Integer({ minimum: 0 }),
+		videoAddonUsdCents: Type.Integer({ minimum: 0 }),
+		videoIncludedMinutes: Type.Integer({ minimum: 0 }),
+		topupPackUsdCents: Type.Integer({ minimum: 0 }),
+		topupPackMinutes: Type.Integer({ minimum: 0 })
+	})
+})
+export type BillingAddonSummaryDto = Static<typeof BillingAddonSummaryDto>
+
 export const BillingSummaryResponse = Type.Object({
 	subscription: BillingSubscriptionDto,
+	addon: Type.Optional(BillingAddonSummaryDto),
 	usage: BillingUsageDto,
 	quote: BillingPriceQuoteDto,
 	webOnlyCheckout: Type.Literal(true),
@@ -88,7 +137,8 @@ export const BillingSummaryResponse = Type.Object({
 export type BillingSummaryResponse = Static<typeof BillingSummaryResponse>
 
 export const CreateCheckoutBody = Type.Object({
-	plan: Type.Literal('pro'),
+	plan: Type.Optional(Type.Literal('pro')),
+	item: Type.Optional(BillingCheckoutItem),
 	provider: BillingCheckoutProvider,
 	successUrl: Type.String({ minLength: 1, maxLength: 2048 }),
 	cancelUrl: Type.String({ minLength: 1, maxLength: 2048 }),

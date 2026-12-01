@@ -371,7 +371,125 @@ export const serverSchemas = {
 	IREMBOPAY_PRODUCT_CODE: z
 		.string()
 		.optional()
-		.describe('IremboPay product code registered for Huriro Cloud Workspace')
+		.describe('IremboPay product code registered for Huriro Cloud Workspace'),
+	// ---- GetStream Huddles, Video Meetings, Cloud Add-Ons & Calendar Sync (ADR-0039) ----
+	STREAM_API_KEY: z
+		.string()
+		.optional()
+		.describe('GetStream Video API key (Cloud managed app or self-host instance fallback)'),
+	STREAM_API_SECRET: z
+		.string()
+		.optional()
+		.describe('GetStream Video API secret (or use STREAM_API_SECRET_FILE)'),
+	STREAM_API_SECRET_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing STREAM_API_SECRET (Docker secret)'),
+	STREAM_WEBHOOK_SECRET: z
+		.string()
+		.optional()
+		.describe('GetStream webhook HMAC signing secret (mandatory on Cloud, optional on self-host)'),
+	STREAM_WEBHOOK_SECRET_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing STREAM_WEBHOOK_SECRET (Docker secret)'),
+	BILLING_VOICE_ADDON_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(500)
+		.describe('Monthly Cloud Voice Huddles add-on price in USD cents (default 500 = $5/workspace)'),
+	BILLING_VOICE_INCLUDED_MINUTES: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(10_000_000)
+		.default(2500)
+		.describe('Monthly included participant-minutes for the Cloud Voice Huddles add-on'),
+	BILLING_VIDEO_ADDON_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(1500)
+		.describe('Monthly Cloud Meetings & Video add-on price in USD cents (default 1500 = $15/workspace)'),
+	BILLING_VIDEO_INCLUDED_MINUTES: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(10_000_000)
+		.default(3000)
+		.describe('Monthly included participant-minutes for the Cloud Meetings & Video add-on'),
+	BILLING_TOPUP_PACK_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(1000)
+		.describe('One-time prepaid calling minute top-up pack price in USD cents (default 1000 = $10)'),
+	BILLING_TOPUP_PACK_MINUTES: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(10_000_000)
+		.default(2500)
+		.describe('Participant-minutes credited per prepaid top-up pack'),
+	MEETINGS_CLOUD_MAX_PARTICIPANTS: z.coerce
+		.number()
+		.int()
+		.min(2)
+		.max(500)
+		.default(25)
+		.describe('Max concurrent participants per call enforced on Huriro Cloud'),
+	POLAR_VOICE_ADDON_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for the Cloud Voice Huddles add-on'),
+	POLAR_VIDEO_ADDON_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for the Cloud Meetings & Video add-on'),
+	POLAR_TOPUP_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for the prepaid participant-minute top-up pack'),
+	IREMBOPAY_VOICE_ADDON_PRODUCT_CODE: z
+		.string()
+		.optional()
+		.describe('IremboPay product code for the Cloud Voice Huddles add-on'),
+	IREMBOPAY_VIDEO_ADDON_PRODUCT_CODE: z
+		.string()
+		.optional()
+		.describe('IremboPay product code for the Cloud Meetings & Video add-on'),
+	IREMBOPAY_TOPUP_PRODUCT_CODE: z
+		.string()
+		.optional()
+		.describe('IremboPay product code for the prepaid participant-minute top-up pack'),
+	GOOGLE_CALENDAR_CLIENT_ID: z
+		.string()
+		.optional()
+		.describe('Google OAuth client ID for two-way Google Calendar sync'),
+	GOOGLE_CALENDAR_CLIENT_SECRET: z
+		.string()
+		.optional()
+		.describe('Google OAuth client secret for two-way Google Calendar sync (or use _FILE)'),
+	GOOGLE_CALENDAR_CLIENT_SECRET_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing GOOGLE_CALENDAR_CLIENT_SECRET (Docker secret)'),
+	MICROSOFT_CALENDAR_CLIENT_ID: z
+		.string()
+		.optional()
+		.describe('Microsoft Entra OAuth client ID for two-way Outlook Calendar sync'),
+	MICROSOFT_CALENDAR_CLIENT_SECRET: z
+		.string()
+		.optional()
+		.describe('Microsoft Entra OAuth client secret for two-way Outlook Calendar sync (or use _FILE)'),
+	MICROSOFT_CALENDAR_CLIENT_SECRET_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing MICROSOFT_CALENDAR_CLIENT_SECRET (Docker secret)')
 }
 
 /**

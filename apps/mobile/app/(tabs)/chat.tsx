@@ -10,7 +10,8 @@ import {
 	Hash,
 	Lock,
 	MessageSquare,
-	Plus
+	Plus,
+	Video
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
@@ -177,6 +178,11 @@ export default function ChatTabScreen() {
 								label="Drafts"
 								icon={<FileEdit size={12} color={colors.foreground} />}
 								onPress={() => router.push('/chat/drafts' as never)}
+							/>
+							<Pill
+								label="Meetings"
+								icon={<Video size={12} color={colors.accent} />}
+								onPress={() => router.push('/meetings' as never)}
 							/>
 						</ScrollView>
 

@@ -15,6 +15,7 @@ import {
 	SlidersHorizontal,
 	Sparkles,
 	Users,
+	Video,
 	Webhook
 } from 'lucide-react'
 import type { SettingsSection } from '@/stores/ui-store'
@@ -111,6 +112,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 		descriptionId: 'settings.desc.mail',
 		icon: Mail,
 		keywords: ['mail', 'email', 'inbox', 'imap', 'gmail', 'graph', 'dns', 'spf', 'dkim']
+	},
+	{
+		id: 'meetings',
+		group: 'integrations',
+		labelId: 'settings.sidebar.meetings',
+		descriptionId: 'settings.desc.meetings',
+		icon: Video,
+		keywords: ['meetings', 'huddles', 'video', 'voice', 'getstream', 'stream', 'byok', 'calendar']
 	},
 	{
 		id: 'integrations',

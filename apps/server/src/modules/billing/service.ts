@@ -1,4 +1,6 @@
 import type {
+	BillingAddonSummaryDto,
+	BillingCheckoutItem,
 	BillingPaymentMethod,
 	BillingPlan,
 	BillingPortalDto,
@@ -9,7 +11,7 @@ import type {
 	CreateCheckoutBody
 } from '@huriro/contracts'
 import { isUuid, type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
-import type { ActorContext } from '@huriro/domain'
+import { type ActorContext, evaluateMeetingQuota } from '@huriro/domain'
 import { withIdempotency } from '../../api/context'
 import type { DnsResolver } from '../../api/egress'
 import { HttpError } from '../../api/error'
@@ -24,13 +26,18 @@ import {
 } from './provider'
 import {
 	computeWorkspaceBillingUsage,
+	creditBillingTopupMinutes,
 	emitBillingOutbox,
 	ensureBillingSubscriptionRow,
+	getBillingAddonRow,
 	insertBillingAudit,
 	markBillingWebhookProcessed,
 	recordBillingWebhookEvent,
+	recordPendingAddonCheckoutInvoice,
 	recordPendingCheckoutInvoice,
+	resolvePendingInvoiceItem,
 	resolveWorkspaceByProviderIds,
+	upsertBillingAddonFromWebhook,
 	upsertBillingSubscriptionFromWebhook,
 	upsertBillingUsageSnapshotRow
 } from './repo'
@@ -38,6 +45,12 @@ import {
 export interface BillingModuleConfig {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly workspacePriceUsdCents?: number | undefined
+	readonly voiceAddonUsdCents?: number | undefined
+	readonly voiceIncludedMinutes?: number | undefined
+	readonly videoAddonUsdCents?: number | undefined
+	readonly videoIncludedMinutes?: number | undefined
+	readonly topupPackUsdCents?: number | undefined
+	readonly topupPackMinutes?: number | undefined
 	readonly fxApiUrl?: string | undefined
 	readonly usdToRwfFallback?: number | undefined
 	readonly fxConverter?: UsdToRwfConverter | undefined
@@ -46,6 +59,9 @@ export interface BillingModuleConfig {
 	readonly polarAccessToken?: string | undefined
 	readonly polarWebhookSecret?: string | undefined
 	readonly polarProductId?: string | undefined
+	readonly polarVoiceAddonProductId?: string | undefined
+	readonly polarVideoAddonProductId?: string | undefined
+	readonly polarTopupProductId?: string | undefined
 	readonly iremboPayProvider?: IremboPayBillingProvider | undefined
 	readonly iremboPayApiUrl?: string | undefined
 	readonly iremboPaySecretKey?: string | undefined
@@ -53,6 +69,9 @@ export interface BillingModuleConfig {
 	readonly iremboPayWebhookDelimiter?: '#' | '.' | undefined
 	readonly iremboPayPaymentAccountId?: string | undefined
 	readonly iremboPayProductCode?: string | undefined
+	readonly iremboPayVoiceAddonProductCode?: string | undefined
+	readonly iremboPayVideoAddonProductCode?: string | undefined
+	readonly iremboPayTopupProductCode?: string | undefined
 	readonly fetchImpl?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
 }
@@ -64,6 +83,12 @@ const PLAN_LIMITS: Record<BillingPlan, { readonly seatLimit: number; readonly st
 }
 
 const DEFAULT_USD_CENTS = 1000 // $10 USD / workspace / month
+const DEFAULT_VOICE_USD_CENTS = 500
+const DEFAULT_VOICE_MINUTES = 2500
+const DEFAULT_VIDEO_USD_CENTS = 1500
+const DEFAULT_VIDEO_MINUTES = 3000
+const DEFAULT_TOPUP_USD_CENTS = 1000
+const DEFAULT_TOPUP_MINUTES = 2500
 const converterCache = new WeakMap<BillingModuleConfig, UsdToRwfConverter>()
 
 function assertCloudMode(cfg: BillingModuleConfig): void {
@@ -137,6 +162,52 @@ function resolveIremboPayProvider(cfg: BillingModuleConfig): IremboPayBillingPro
 	)
 }
 
+function resolveCheckoutItemSpec(
+	item: BillingCheckoutItem | undefined,
+	cfg: BillingModuleConfig
+): {
+	readonly item: BillingCheckoutItem
+	readonly usdCents: number
+	readonly polarProductId: string
+	readonly iremboProductCode: string
+	readonly label: string
+} {
+	switch (item) {
+		case 'addon_voice':
+			return {
+				item: 'addon_voice',
+				usdCents: cfg.voiceAddonUsdCents ?? DEFAULT_VOICE_USD_CENTS,
+				polarProductId: cfg.polarVoiceAddonProductId ?? 'polar_huriro_voice_addon',
+				iremboProductCode: cfg.iremboPayVoiceAddonProductCode ?? 'HURIRO_VOICE_ADDON',
+				label: 'Huriro Voice Huddles Add-On'
+			}
+		case 'addon_video':
+			return {
+				item: 'addon_video',
+				usdCents: cfg.videoAddonUsdCents ?? DEFAULT_VIDEO_USD_CENTS,
+				polarProductId: cfg.polarVideoAddonProductId ?? 'polar_huriro_video_addon',
+				iremboProductCode: cfg.iremboPayVideoAddonProductCode ?? 'HURIRO_VIDEO_ADDON',
+				label: 'Huriro Meetings & Video Add-On'
+			}
+		case 'topup_minutes':
+			return {
+				item: 'topup_minutes',
+				usdCents: cfg.topupPackUsdCents ?? DEFAULT_TOPUP_USD_CENTS,
+				polarProductId: cfg.polarTopupProductId ?? 'polar_huriro_topup_pack',
+				iremboProductCode: cfg.iremboPayTopupProductCode ?? 'HURIRO_TOPUP_PACK',
+				label: 'Huriro Calling Minutes Top-Up Pack'
+			}
+		default:
+			return {
+				item: 'pro_plan',
+				usdCents: cfg.workspacePriceUsdCents ?? DEFAULT_USD_CENTS,
+				polarProductId: cfg.polarProductId ?? 'polar_huriro_pro',
+				iremboProductCode: cfg.iremboPayProductCode ?? 'HURIRO_CLOUD_PRO',
+				label: 'Huriro Cloud Workspace'
+			}
+	}
+}
+
 export async function getWorkspaceBillingSummary(
 	tx: Queryable,
 	actor: ActorContext,
@@ -145,10 +216,50 @@ export async function getWorkspaceBillingSummary(
 	assertCloudMode(cfg)
 	authorizeBillingManage(actor)
 	const subscription = await ensureBillingSubscriptionRow(tx, actor.workspaceId)
+	const addonRow = await getBillingAddonRow(tx, actor.workspaceId)
 	const usage = await computeWorkspaceBillingUsage(tx, actor.workspaceId)
 	const quote = await getFxConverter(cfg).quoteProPlan(cfg.workspacePriceUsdCents ?? DEFAULT_USD_CENTS)
+
+	const quotaEval = evaluateMeetingQuota({
+		mode: 'cloud',
+		byokConfigured: false,
+		workspacePlan: subscription.plan,
+		workspacePlanStatus: subscription.status,
+		addonTier: addonRow?.addonTier ?? 'none',
+		addonStatus: addonRow?.status ?? 'inactive',
+		monthlyIncludedMinutes: addonRow?.monthlyIncludedMinutes ?? 0,
+		periodMinutesUsed: addonRow?.periodMinutesUsed ?? 0,
+		topupMinutesBalance: addonRow?.topupMinutesBalance ?? 0,
+		requestedTier: addonRow?.addonTier === 'video' ? 'video' : 'voice'
+	})
+
+	const addon: BillingAddonSummaryDto = {
+		addonTier: addonRow?.addonTier ?? 'none',
+		status: addonRow?.status ?? 'inactive',
+		provider: addonRow?.provider ?? 'polar',
+		currency: addonRow?.currency ?? 'USD',
+		monthlyIncludedMinutes: addonRow?.monthlyIncludedMinutes ?? 0,
+		periodMinutesUsed: addonRow?.periodMinutesUsed ?? 0,
+		topupMinutesBalance: addonRow?.topupMinutesBalance ?? 0,
+		remainingMinutes: quotaEval.remainingMinutes,
+		warn80Pct: quotaEval.warn80Pct,
+		capped100Pct: quotaEval.capped100Pct,
+		currentPeriodStart: addonRow?.currentPeriodStart ?? null,
+		currentPeriodEnd: addonRow?.currentPeriodEnd ?? null,
+		cancelAtPeriodEnd: addonRow?.cancelAtPeriodEnd ?? false,
+		quotes: {
+			voiceAddonUsdCents: cfg.voiceAddonUsdCents ?? DEFAULT_VOICE_USD_CENTS,
+			voiceIncludedMinutes: cfg.voiceIncludedMinutes ?? DEFAULT_VOICE_MINUTES,
+			videoAddonUsdCents: cfg.videoAddonUsdCents ?? DEFAULT_VIDEO_USD_CENTS,
+			videoIncludedMinutes: cfg.videoIncludedMinutes ?? DEFAULT_VIDEO_MINUTES,
+			topupPackUsdCents: cfg.topupPackUsdCents ?? DEFAULT_TOPUP_USD_CENTS,
+			topupPackMinutes: cfg.topupPackMinutes ?? DEFAULT_TOPUP_MINUTES
+		}
+	}
+
 	return {
 		subscription,
+		addon,
 		usage,
 		quote,
 		webOnlyCheckout: true,
@@ -174,10 +285,23 @@ export async function createBillingCheckout(
 	assertWebOnlyBillingClient(requestMeta)
 	authorizeBillingManage(actor)
 
-	const usdCents = cfg.workspacePriceUsdCents ?? DEFAULT_USD_CENTS
+	const spec = resolveCheckoutItemSpec(body.item, cfg)
+	const usdCents = spec.usdCents
 	const existing = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
 		ensureBillingSubscriptionRow(tx, actor.workspaceId, body.billingEmail ?? null)
 	)
+	if (spec.item !== 'pro_plan') {
+		const isPaidPlan =
+			(existing.plan === 'pro' || existing.plan === 'enterprise') &&
+			(existing.status === 'active' || existing.status === 'trialing')
+		if (!isPaidPlan) {
+			throw new HttpError(
+				409,
+				'conflict',
+				'Voice/Video calling add-ons and minute top-ups require an active Pro or Enterprise workspace plan first'
+			)
+		}
+	}
 
 	let session: CheckoutSessionDto
 	let normalizedPhone: string | null = null
@@ -191,11 +315,12 @@ export async function createBillingCheckout(
 		const polar = resolvePolarProvider(cfg)
 		session = await polar.createCheckoutSession({
 			workspaceId: actor.workspaceId,
-			productId: cfg.polarProductId ?? 'polar_huriro_pro',
+			productId: spec.polarProductId,
 			successUrl: body.successUrl,
 			customerId: existing.provider === 'polar' ? existing.providerCustomerId : null,
 			billingEmail: body.billingEmail ?? existing.billingEmail,
-			usdCents
+			usdCents,
+			item: spec.item
 		})
 	} else {
 		resolvedMethod = body.paymentMethod && body.paymentMethod !== 'card' ? body.paymentMethod : 'mtn_momo'
@@ -222,7 +347,9 @@ export async function createBillingCheckout(
 			phoneNumber: normalizedPhone,
 			billingEmail: body.billingEmail ?? existing.billingEmail,
 			billingName: body.billingName ?? 'Huriro Workspace',
-			successUrl: body.successUrl
+			successUrl: body.successUrl,
+			productCode: spec.iremboProductCode,
+			description: `${spec.label} ($${(usdCents / 100).toFixed(2)} USD = ${quote.rwfAmount.toLocaleString('en-US')} RWF)`
 		})
 	}
 
@@ -234,23 +361,34 @@ export async function createBillingCheckout(
 			requestBody: body,
 			successStatus: 201,
 			execute: async () => {
-				const recorded = await recordPendingCheckoutInvoice(tx, {
-					workspaceId: actor.workspaceId,
-					provider: body.provider,
-					subscriptionOrInvoiceId: session.invoiceNumber ?? session.sessionId,
-					billingEmail: body.billingEmail ?? existing.billingEmail,
-					billingPhone: normalizedPhone,
-					currency: session.currency,
-					amountCharged: session.currency === 'USD' ? usdCents : session.amount,
-					paymentMethod: resolvedMethod
-				})
+				let targetId = existing.id
+				if (spec.item === 'pro_plan') {
+					const recorded = await recordPendingCheckoutInvoice(tx, {
+						workspaceId: actor.workspaceId,
+						provider: body.provider,
+						subscriptionOrInvoiceId: session.invoiceNumber ?? session.sessionId,
+						billingEmail: body.billingEmail ?? existing.billingEmail,
+						billingPhone: normalizedPhone,
+						currency: session.currency,
+						amountCharged: session.currency === 'USD' ? usdCents : session.amount,
+						paymentMethod: resolvedMethod
+					})
+					targetId = recorded.id
+				} else {
+					await recordPendingAddonCheckoutInvoice(tx, {
+						workspaceId: actor.workspaceId,
+						invoiceOrSessionId: session.invoiceNumber ?? session.sessionId,
+						item: spec.item
+					})
+				}
 				await insertBillingAudit(tx, {
 					workspaceId: actor.workspaceId,
 					actorType: 'user',
 					actorId: actor.userId,
 					action: 'billing.checkout.created',
-					targetId: recorded.id,
+					targetId,
 					metadata: {
+						item: spec.item,
 						provider: body.provider,
 						paymentMethod: resolvedMethod,
 						currency: session.currency,
@@ -260,10 +398,11 @@ export async function createBillingCheckout(
 				})
 				await emitBillingOutbox(tx, {
 					workspaceId: actor.workspaceId,
-					aggregateId: recorded.id,
+					aggregateId: targetId,
 					eventType: BILLING_EVENTS.CheckoutCreated,
 					payload: {
 						workspaceId: actor.workspaceId,
+						item: spec.item,
 						provider: body.provider,
 						currency: session.currency,
 						amount: session.amount,
@@ -412,6 +551,7 @@ export async function ingestPolarWebhook(
 	}
 
 	const isRevoked = eventType === 'subscription.revoked' || eventType === 'subscription.canceled'
+	const itemMeta = typeof obj.metadata?.['item'] === 'string' ? obj.metadata['item'] : 'pro_plan'
 	const plan: BillingPlan = isRevoked ? 'free' : 'pro'
 	const status: BillingStatus = isRevoked
 		? 'canceled'
@@ -427,6 +567,66 @@ export async function ingestPolarWebhook(
 			: (args.cfg.workspacePriceUsdCents ?? DEFAULT_USD_CENTS)
 
 	await withWorkspace(sql, { workspaceId: resolvedWsId }, async (tx) => {
+		if (itemMeta === 'addon_voice' || itemMeta === 'addon_video') {
+			const addonTier = isRevoked ? 'none' : itemMeta === 'addon_video' ? 'video' : 'voice'
+			const included =
+				addonTier === 'video'
+					? (args.cfg.videoIncludedMinutes ?? DEFAULT_VIDEO_MINUTES)
+					: addonTier === 'voice'
+						? (args.cfg.voiceIncludedMinutes ?? DEFAULT_VOICE_MINUTES)
+						: 0
+			const updatedAddon = await upsertBillingAddonFromWebhook(tx, {
+				workspaceId: resolvedWsId,
+				addonTier,
+				status: isRevoked ? 'canceled' : obj.status === 'past_due' ? 'past_due' : 'active',
+				provider: 'polar',
+				providerSubscriptionId: subscriptionId,
+				currency: 'USD',
+				monthlyIncludedMinutes: included,
+				currentPeriodStart: obj.current_period_start ?? null,
+				currentPeriodEnd: obj.current_period_end ?? null,
+				cancelAtPeriodEnd: obj.cancel_at_period_end === true
+			})
+			await insertBillingAudit(tx, {
+				workspaceId: resolvedWsId,
+				actorType: 'system',
+				action: 'billing.addon.webhook_updated',
+				targetId: updatedAddon.id,
+				metadata: { provider: 'polar', eventId, eventType, addonTier }
+			})
+			await emitBillingOutbox(tx, {
+				workspaceId: resolvedWsId,
+				aggregateId: updatedAddon.id,
+				eventType: BILLING_EVENTS.AddonUpdated,
+				payload: { workspaceId: resolvedWsId, provider: 'polar', addonTier, eventId }
+			})
+			return
+		}
+
+		if (itemMeta === 'topup_minutes') {
+			const packMinutes = args.cfg.topupPackMinutes ?? DEFAULT_TOPUP_MINUTES
+			const updatedAddon = await creditBillingTopupMinutes(tx, {
+				workspaceId: resolvedWsId,
+				minutes: packMinutes,
+				provider: 'polar',
+				currency: 'USD'
+			})
+			await insertBillingAudit(tx, {
+				workspaceId: resolvedWsId,
+				actorType: 'system',
+				action: 'billing.topup.credited',
+				targetId: updatedAddon.id,
+				metadata: { provider: 'polar', eventId, minutesCredited: packMinutes }
+			})
+			await emitBillingOutbox(tx, {
+				workspaceId: resolvedWsId,
+				aggregateId: updatedAddon.id,
+				eventType: BILLING_EVENTS.TopupCredited,
+				payload: { workspaceId: resolvedWsId, provider: 'polar', minutesCredited: packMinutes, eventId }
+			})
+			return
+		}
+
 		const updated = await upsertBillingSubscriptionFromWebhook(tx, {
 			workspaceId: resolvedWsId,
 			provider: 'polar',
@@ -552,6 +752,67 @@ export async function ingestIremboPayWebhook(
 		typeof data.amount === 'number' && Number.isFinite(data.amount) ? Math.max(0, Math.round(data.amount)) : 0
 
 	await withWorkspace(sql, { workspaceId: resolvedWsId }, async (tx) => {
+		const itemKind = await resolvePendingInvoiceItem(tx, resolvedWsId, invoiceNumber)
+		if (itemKind === 'addon_voice' || itemKind === 'addon_video') {
+			if (!paid) return
+			const addonTier = itemKind === 'addon_video' ? 'video' : 'voice'
+			const included =
+				addonTier === 'video'
+					? (args.cfg.videoIncludedMinutes ?? DEFAULT_VIDEO_MINUTES)
+					: (args.cfg.voiceIncludedMinutes ?? DEFAULT_VOICE_MINUTES)
+			const updatedAddon = await upsertBillingAddonFromWebhook(tx, {
+				workspaceId: resolvedWsId,
+				addonTier,
+				status: 'active',
+				provider: 'irembopay',
+				providerSubscriptionId: invoiceNumber,
+				currency: 'RWF',
+				monthlyIncludedMinutes: included,
+				currentPeriodStart: periodStartIso,
+				currentPeriodEnd: periodEndIso,
+				cancelAtPeriodEnd: false
+			})
+			await insertBillingAudit(tx, {
+				workspaceId: resolvedWsId,
+				actorType: 'system',
+				action: 'billing.addon.webhook_updated',
+				targetId: updatedAddon.id,
+				metadata: { provider: 'irembopay', eventId, paymentStatus, addonTier }
+			})
+			await emitBillingOutbox(tx, {
+				workspaceId: resolvedWsId,
+				aggregateId: updatedAddon.id,
+				eventType: BILLING_EVENTS.AddonUpdated,
+				payload: { workspaceId: resolvedWsId, provider: 'irembopay', addonTier, eventId }
+			})
+			return
+		}
+
+		if (itemKind === 'topup_minutes') {
+			if (!paid) return
+			const packMinutes = args.cfg.topupPackMinutes ?? DEFAULT_TOPUP_MINUTES
+			const updatedAddon = await creditBillingTopupMinutes(tx, {
+				workspaceId: resolvedWsId,
+				minutes: packMinutes,
+				provider: 'irembopay',
+				currency: 'RWF'
+			})
+			await insertBillingAudit(tx, {
+				workspaceId: resolvedWsId,
+				actorType: 'system',
+				action: 'billing.topup.credited',
+				targetId: updatedAddon.id,
+				metadata: { provider: 'irembopay', eventId, minutesCredited: packMinutes }
+			})
+			await emitBillingOutbox(tx, {
+				workspaceId: resolvedWsId,
+				aggregateId: updatedAddon.id,
+				eventType: BILLING_EVENTS.TopupCredited,
+				payload: { workspaceId: resolvedWsId, provider: 'irembopay', minutesCredited: packMinutes, eventId }
+			})
+			return
+		}
+
 		const updated = await upsertBillingSubscriptionFromWebhook(tx, {
 			workspaceId: resolvedWsId,
 			provider: 'irembopay',

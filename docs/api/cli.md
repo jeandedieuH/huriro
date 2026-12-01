@@ -70,6 +70,12 @@ Exit codes: 0 ok, 2 usage, 3 auth, 4 approval_required, 5 rate-limited, 6 not-fo
 | `automations.list` | R0 | read | Inspect workflow automation rules visible in the workspace. |
 | `automations.simulate` | R0 | read | Run a non-mutating dry-run simulation of an automation rule against an event payload. |
 | `graph.get_links` | R0 | read | Traverse unified entity_links for an entity, filtered strictly by caller visibility. |
+| `meetings.list` | R0 | read | List active, scheduled, ended, or canceled meetings visible in the workspace. |
+| `meetings.get` | R0 | read | Inspect a single meeting, schedule, and participant RSVPs. Never returns WebRTC tokens. |
+| `meetings.schedule` | R1 | write | Schedule a Huriro meeting. Inviting external email recipients escalates confirmation to R2 human approval. |
+| `meetings.update` | R1 | write | Update the title, description, or start/end time of a scheduled meeting. |
+| `meetings.cancel` | R1 | write | Cancel an upcoming scheduled meeting. |
+| `meetings.calendar.status` | R0 | read | List connected Google or Microsoft calendar accounts and sync health. |
 
 ## Getting started (coding agents)
 

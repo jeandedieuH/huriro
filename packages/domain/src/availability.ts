@@ -12,6 +12,7 @@
  *   6. Live presence (only when manual state is `auto`)
  */
 import { isWithinQuietHours } from './chat'
+import { type CalendarBusyBlockLike, findActiveCalendarBusyBlock } from './meetings'
 
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 export type WeekdayKey = (typeof WEEKDAYS)[number]
@@ -384,6 +385,7 @@ function isActiveWindow(window: AvailabilityWindowLike, now: Date): boolean {
 export interface ResolveAvailabilityInput {
 	readonly profile: AvailabilityProfileLike
 	readonly windows?: readonly AvailabilityWindowLike[]
+	readonly calendarBusyBlocks?: readonly CalendarBusyBlockLike[]
 	readonly livePresence?: LivePresenceState
 	readonly nowUtcIso: string
 }
@@ -443,17 +445,19 @@ export function resolveEffectiveAvailability(input: ResolveAvailabilityInput): R
 		}
 	}
 
-	// 3. Busy (focus window or manual busy)
+	// 3. Busy (focus window, manual busy, or active external calendar busy block)
 	const focusWindow = activeWindows.find((window) => window.kind === 'focus') ?? null
-	if (focusWindow || (manualUnexpired && input.profile.manualState === 'busy')) {
+	const activeCalendarBusy = findActiveCalendarBusyBlock(input.calendarBusyBlocks, input.nowUtcIso)
+	if (focusWindow || activeCalendarBusy || (manualUnexpired && input.profile.manualState === 'busy')) {
 		return {
 			...base,
 			state: 'busy',
+			statusText: !customStatusText && activeCalendarBusy ? 'In a meeting' : customStatusText,
 			activeWindow: focusWindow,
 			delegateUserId: null,
-			isRoutable: !focusWindow,
+			isRoutable: !focusWindow && !activeCalendarBusy,
 			isAcceptingNotifications: focusWindow ? !focusWindow.suppressNotifications : true,
-			nextAvailableAt: focusWindow?.endsAt ?? null
+			nextAvailableAt: focusWindow?.endsAt ?? activeCalendarBusy?.endsAt ?? null
 		}
 	}
 

@@ -31,6 +31,12 @@ import {
 	MailGetThreadToolInput,
 	MailSearchToolInput,
 	MailTagToolInput,
+	MeetingsCalendarStatusToolInput,
+	MeetingsCancelToolInput,
+	MeetingsGetToolInput,
+	MeetingsListToolInput,
+	MeetingsScheduleToolInput,
+	MeetingsUpdateToolInput,
 	SearchUnifiedInput,
 	TasksBulkUpdateInput,
 	TasksCommentInput,
@@ -635,6 +641,79 @@ const SPECS: readonly ToolSpec[] = [
 		input: GraphGetLinksToolInput,
 		output: Type.Object({ data: Type.Array(Type.Record(Type.String(), Type.Unknown())) }),
 		scope: 'search.read',
+		tier: 'R0',
+		kind: 'read',
+		idempotent: true
+	},
+	{
+		name: 'meetings.list',
+		title: 'List workspace meetings and huddles',
+		description: 'List active, scheduled, ended, or canceled meetings visible in the workspace.',
+		input: MeetingsListToolInput,
+		output: Type.Object({ data: Type.Array(Type.Record(Type.String(), Type.Unknown())) }),
+		scope: 'meetings.read',
+		tier: 'R0',
+		kind: 'read',
+		untrustedFields: ['data[].title', 'data[].description'],
+		idempotent: true
+	},
+	{
+		name: 'meetings.get',
+		title: 'Get meeting details',
+		description: 'Inspect a single meeting, schedule, and participant RSVPs. Never returns WebRTC tokens.',
+		input: MeetingsGetToolInput,
+		output: Type.Record(Type.String(), Type.Unknown()),
+		scope: 'meetings.read',
+		tier: 'R0',
+		kind: 'read',
+		untrustedFields: ['title', 'description'],
+		idempotent: true
+	},
+	{
+		name: 'meetings.schedule',
+		title: 'Schedule a meeting',
+		description:
+			'Schedule a Huriro meeting. Inviting external email recipients escalates confirmation to R2 human approval.',
+		input: MeetingsScheduleToolInput,
+		output: Type.Record(Type.String(), Type.Unknown()),
+		scope: 'meetings.write',
+		tier: 'R1',
+		tierForInput: (input) => {
+			const ext = (input as { externalInvitees?: unknown[] } | null)?.externalInvitees
+			return Array.isArray(ext) && ext.length > 0 ? 'R2' : 'R1'
+		},
+		kind: 'write',
+		idempotent: true
+	},
+	{
+		name: 'meetings.update',
+		title: 'Update a scheduled meeting',
+		description: 'Update the title, description, or start/end time of a scheduled meeting.',
+		input: MeetingsUpdateToolInput,
+		output: Type.Record(Type.String(), Type.Unknown()),
+		scope: 'meetings.write',
+		tier: 'R1',
+		kind: 'write',
+		idempotent: true
+	},
+	{
+		name: 'meetings.cancel',
+		title: 'Cancel a scheduled meeting',
+		description: 'Cancel an upcoming scheduled meeting.',
+		input: MeetingsCancelToolInput,
+		output: Type.Record(Type.String(), Type.Unknown()),
+		scope: 'meetings.write',
+		tier: 'R1',
+		kind: 'write',
+		idempotent: true
+	},
+	{
+		name: 'meetings.calendar.status',
+		title: 'Check calendar sync status',
+		description: 'List connected Google or Microsoft calendar accounts and sync health.',
+		input: MeetingsCalendarStatusToolInput,
+		output: Type.Object({ data: Type.Array(Type.Record(Type.String(), Type.Unknown())) }),
+		scope: 'meetings.read',
 		tier: 'R0',
 		kind: 'read',
 		idempotent: true

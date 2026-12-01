@@ -33,6 +33,7 @@ import { Value } from 'typebox/value'
 import { HttpError } from '../../api/error'
 import type { Auth } from '../identity'
 import { agentAudienceUris, HURIRO_CLI_CLIENT_ID, type VerifiedAgentCredential } from '../identity'
+import type { MeetingsModuleConfig } from '../meetings'
 import { argsHashOf, type InvokeResult, invokeTool } from './dispatch'
 import { getPrincipalByClient, insertToolCall } from './repo'
 import { type ConfirmationState, mintRequestState, verifyRequestState } from './request-state'
@@ -43,6 +44,7 @@ export interface McpDeps {
 	readonly requestStateSecret: string
 	readonly hasCollabBridge: boolean
 	readonly automations?: AutomationToolBridge | undefined
+	readonly meetings?: MeetingsModuleConfig | undefined
 }
 
 /** TypeBox 1.4 → the SDK's Standard-Schema + JSON-Schema converter shape. */
@@ -348,7 +350,8 @@ async function invoke(
 function toolDepsOf(deps: McpDeps): ToolDeps {
 	return {
 		hasCollabBridge: deps.hasCollabBridge,
-		...(deps.automations ? { automations: deps.automations } : {})
+		...(deps.automations ? { automations: deps.automations } : {}),
+		...(deps.meetings ? { meetings: deps.meetings } : {})
 	}
 }
 

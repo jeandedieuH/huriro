@@ -549,9 +549,9 @@ export function chatModule(
 			{ params: ChatEntityParam },
 			async ({ params, workspaceCtx, inWorkspace }) => {
 				const out = await inWorkspace(async (tx, actor) => {
-					const data = await endHuddle(tx, actor, params.id)
-					const chId = String(data['channelId'])
-					const meta = await getChannelSeqAndRev(tx, actor.workspaceId, chId)
+					const data = await endHuddle(tx, actor, params.id, huddles)
+					const chId = String(data.channelId ?? '')
+					const meta = chId ? await getChannelSeqAndRev(tx, actor.workspaceId, chId) : null
 					return { data, chId, meta }
 				})
 				if (pubsub && out.meta) {

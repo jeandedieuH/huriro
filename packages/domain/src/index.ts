@@ -173,6 +173,24 @@ export {
 	normalizeMailSubject,
 	threadingKeyMatches
 } from './mail'
+export type {
+	AddonStatus,
+	AddonTier,
+	CalendarBusyBlockLike,
+	GuestRequestStatus,
+	MediaTierCapabilities,
+	MeetingKind,
+	MeetingQuotaEvaluation,
+	MeetingQuotaInput,
+	MeetingStatus,
+	MeetingTier
+} from './meetings'
+export {
+	canTransitionGuestRequest,
+	evaluateMeetingQuota,
+	findActiveCalendarBusyBlock,
+	resolveMediaTierEntitlement
+} from './meetings'
 export type { Action, SystemRoleKey } from './permissions'
 export {
 	ACTIONS,

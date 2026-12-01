@@ -1,4 +1,7 @@
 import type {
+	BillingAddonStatus,
+	BillingAddonTier,
+	BillingCheckoutItem,
 	BillingCheckoutProvider,
 	BillingCurrency,
 	BillingPaymentMethod,
@@ -365,6 +368,191 @@ export async function insertBillingAudit(
 			${tx.json((args.metadata ?? {}) as never)}
 		)
 	`
+}
+
+export interface BillingAddonRow {
+	readonly id: string
+	readonly workspaceId: string
+	readonly addonTier: BillingAddonTier
+	readonly status: BillingAddonStatus
+	readonly provider: 'polar' | 'irembopay' | 'manual'
+	readonly providerSubscriptionId: string | null
+	readonly currency: BillingCurrency
+	readonly monthlyIncludedMinutes: number
+	readonly periodMinutesUsed: number
+	readonly topupMinutesBalance: number
+	readonly currentPeriodStart: string | null
+	readonly currentPeriodEnd: string | null
+	readonly cancelAtPeriodEnd: boolean
+}
+
+export async function getBillingAddonRow(
+	tx: Queryable,
+	workspaceId: string
+): Promise<BillingAddonRow | null> {
+	const [row] = await tx<BillingAddonRow[]>`
+		SELECT
+			id,
+			workspace_id AS "workspaceId",
+			addon_tier AS "addonTier",
+			status,
+			provider,
+			provider_subscription_id AS "providerSubscriptionId",
+			currency,
+			monthly_included_minutes AS "monthlyIncludedMinutes",
+			period_minutes_used AS "periodMinutesUsed",
+			topup_minutes_balance AS "topupMinutesBalance",
+			current_period_start::text AS "currentPeriodStart",
+			current_period_end::text AS "currentPeriodEnd",
+			cancel_at_period_end AS "cancelAtPeriodEnd"
+		FROM billing_addon_subscriptions
+		WHERE workspace_id = ${workspaceId}
+	`
+	return row ?? null
+}
+
+export async function recordPendingAddonCheckoutInvoice(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly invoiceOrSessionId: string
+		readonly item: BillingCheckoutItem
+	}
+): Promise<void> {
+	await tx`
+		UPDATE billing_subscriptions
+		SET metadata = jsonb_set(
+			COALESCE(metadata, '{}'::jsonb),
+			'{pending_invoices}',
+			COALESCE(metadata->'pending_invoices', '{}'::jsonb) || ${tx.json({ [args.invoiceOrSessionId]: args.item } as never)}
+		)
+		WHERE workspace_id = ${args.workspaceId}
+	`
+}
+
+export async function resolvePendingInvoiceItem(
+	tx: Queryable,
+	workspaceId: string,
+	invoiceOrSessionId: string
+): Promise<BillingCheckoutItem> {
+	const [row] = await tx<{ item: BillingCheckoutItem | null }[]>`
+		SELECT metadata->'pending_invoices'->>${invoiceOrSessionId} AS item
+		FROM billing_subscriptions
+		WHERE workspace_id = ${workspaceId}
+	`
+	return row?.item ?? 'pro_plan'
+}
+
+export async function upsertBillingAddonFromWebhook(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly addonTier: BillingAddonTier
+		readonly status: BillingAddonStatus
+		readonly provider: BillingCheckoutProvider
+		readonly providerSubscriptionId: string | null
+		readonly currency: BillingCurrency
+		readonly monthlyIncludedMinutes: number
+		readonly currentPeriodStart: string | null
+		readonly currentPeriodEnd: string | null
+		readonly cancelAtPeriodEnd: boolean
+	}
+): Promise<BillingAddonRow> {
+	const [row] = await tx<BillingAddonRow[]>`
+		INSERT INTO billing_addon_subscriptions (
+			workspace_id, addon_tier, status, provider, provider_subscription_id,
+			currency, monthly_included_minutes, current_period_start, current_period_end, cancel_at_period_end
+		)
+		VALUES (
+			${args.workspaceId}, ${args.addonTier}, ${args.status}, ${args.provider},
+			${args.providerSubscriptionId}, ${args.currency}, ${args.monthlyIncludedMinutes},
+			${args.currentPeriodStart}::timestamptz, ${args.currentPeriodEnd}::timestamptz, ${args.cancelAtPeriodEnd}
+		)
+		ON CONFLICT (workspace_id) DO UPDATE
+		SET
+			addon_tier = EXCLUDED.addon_tier,
+			status = EXCLUDED.status,
+			provider = EXCLUDED.provider,
+			provider_subscription_id = COALESCE(EXCLUDED.provider_subscription_id, billing_addon_subscriptions.provider_subscription_id),
+			currency = EXCLUDED.currency,
+			monthly_included_minutes = EXCLUDED.monthly_included_minutes,
+			period_minutes_used = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
+				THEN 0
+				ELSE billing_addon_subscriptions.period_minutes_used
+			END,
+			warned_80_pct_at = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
+				THEN NULL
+				ELSE billing_addon_subscriptions.warned_80_pct_at
+			END,
+			capped_100_pct_at = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
+				THEN NULL
+				ELSE billing_addon_subscriptions.capped_100_pct_at
+			END,
+			current_period_start = COALESCE(EXCLUDED.current_period_start, billing_addon_subscriptions.current_period_start),
+			current_period_end = COALESCE(EXCLUDED.current_period_end, billing_addon_subscriptions.current_period_end),
+			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+			version = billing_addon_subscriptions.version + 1
+		RETURNING
+			id,
+			workspace_id AS "workspaceId",
+			addon_tier AS "addonTier",
+			status,
+			provider,
+			provider_subscription_id AS "providerSubscriptionId",
+			currency,
+			monthly_included_minutes AS "monthlyIncludedMinutes",
+			period_minutes_used AS "periodMinutesUsed",
+			topup_minutes_balance AS "topupMinutesBalance",
+			current_period_start::text AS "currentPeriodStart",
+			current_period_end::text AS "currentPeriodEnd",
+			cancel_at_period_end AS "cancelAtPeriodEnd"
+	`
+	if (!row) throw new Error('Failed to upsert billing addon subscription')
+	return row
+}
+
+export async function creditBillingTopupMinutes(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly minutes: number
+		readonly provider: BillingCheckoutProvider
+		readonly currency: BillingCurrency
+	}
+): Promise<BillingAddonRow> {
+	const [row] = await tx<BillingAddonRow[]>`
+		INSERT INTO billing_addon_subscriptions (
+			workspace_id, addon_tier, status, provider, currency, topup_minutes_balance
+		)
+		VALUES (${args.workspaceId}, 'none', 'inactive', ${args.provider}, ${args.currency}, ${args.minutes})
+		ON CONFLICT (workspace_id) DO UPDATE
+		SET
+			topup_minutes_balance = billing_addon_subscriptions.topup_minutes_balance + EXCLUDED.topup_minutes_balance,
+			capped_100_pct_at = NULL,
+			version = billing_addon_subscriptions.version + 1
+		RETURNING
+			id,
+			workspace_id AS "workspaceId",
+			addon_tier AS "addonTier",
+			status,
+			provider,
+			provider_subscription_id AS "providerSubscriptionId",
+			currency,
+			monthly_included_minutes AS "monthlyIncludedMinutes",
+			period_minutes_used AS "periodMinutesUsed",
+			topup_minutes_balance AS "topupMinutesBalance",
+			current_period_start::text AS "currentPeriodStart",
+			current_period_end::text AS "currentPeriodEnd",
+			cancel_at_period_end AS "cancelAtPeriodEnd"
+	`
+	if (!row) throw new Error('Failed to credit top-up minutes')
+	return row
 }
 
 export async function emitBillingOutbox(

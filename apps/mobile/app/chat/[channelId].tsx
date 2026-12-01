@@ -1,7 +1,16 @@
 import type { ChatMessageDto, ChatPinnedMessageDto, WorkspaceEmojiDto } from '@huriro/contracts'
 import { generateUuidV7, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ArrowLeft, Bookmark, CheckSquare, FileEdit, Hash, MessageSquare, Pin } from 'lucide-react-native'
+import {
+	ArrowLeft,
+	Bookmark,
+	CheckSquare,
+	FileEdit,
+	Hash,
+	Headphones,
+	MessageSquare,
+	Pin
+} from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -12,6 +21,7 @@ import { EmptyStateView, FlashList, ModalSheet } from '../../src/components/ui'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
+import { useMobileMeetingsStore } from '../../src/stores/meetings-store'
 
 interface ChatRoomViewProps {
 	readonly channelId: string
@@ -250,6 +260,30 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 					</View>
 
 					<View className="flex-row items-center gap-1.5">
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Start or join channel huddle"
+							hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+							onPress={() => {
+								if (!runtime) return
+								void hapticSelection()
+								void useMobileMeetingsStore
+									.getState()
+									.startOrJoinChannelHuddle(runtime.api, {
+										channelId,
+										title: `#${channelName} huddle`,
+										audioOnly: true,
+										isPreview: runtime.isPreview
+									})
+									.catch((err) => {
+										showNotice(err instanceof Error ? err.message : 'Unable to start huddle')
+									})
+							}}
+							className="h-10 w-10 rounded-full items-center justify-center"
+							style={{ backgroundColor: colors.surfaceSecondary }}
+						>
+							<Headphones size={16} color={colors.accent} />
+						</Pressable>
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel="Pinned messages"

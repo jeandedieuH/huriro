@@ -1,4 +1,9 @@
-import type { BillingPaymentMethod, BillingSummaryResponse, CheckoutSessionDto } from '@huriro/contracts'
+import type {
+	BillingCheckoutItem,
+	BillingPaymentMethod,
+	BillingSummaryResponse,
+	CheckoutSessionDto
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { CreditCard, ExternalLink, Smartphone } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -59,13 +64,14 @@ export function BillingSettingsPanel() {
 
 	if (mode !== 'cloud') return null
 
-	async function handlePolarCheckout() {
+	async function handlePolarCheckout(item: BillingCheckoutItem = 'pro_plan') {
 		if (busy) return
 		setBusy(true)
 		setError(null)
 		try {
 			const res = await api.createBillingCheckout({
 				plan: 'pro',
+				item,
 				provider: 'polar',
 				paymentMethod: 'card',
 				successUrl: `${window.location.origin}/settings?billing=success`,
@@ -80,7 +86,7 @@ export function BillingSettingsPanel() {
 		}
 	}
 
-	async function handleIremboCheckout(ev: React.FormEvent) {
+	async function handleIremboCheckout(ev: React.FormEvent, item: BillingCheckoutItem = 'pro_plan') {
 		ev.preventDefault()
 		if (busy) return
 		if (momoChannel === 'mtn_momo' || momoChannel === 'airtel_money') {
@@ -95,6 +101,7 @@ export function BillingSettingsPanel() {
 		try {
 			const res = await api.createBillingCheckout({
 				plan: 'pro',
+				item,
 				provider: 'irembopay',
 				paymentMethod: momoChannel,
 				successUrl: `${window.location.origin}/settings?billing=success`,
@@ -334,6 +341,87 @@ export function BillingSettingsPanel() {
 					) : null}
 
 					{error ? <SettingsNotice tone="danger">{error}</SettingsNotice> : null}
+				</SettingsCardBody>
+			</SettingsCard>
+
+			<SettingsCard>
+				<SettingsCardHeader
+					title="Calling Add-Ons & Minute Top-Ups (GetStream)"
+					description="Requires an active Pro or Enterprise plan. Voice Huddles and Video Meetings are billed separately with hard-capped minute pools."
+					badge={
+						<Badge tone={summary?.addon?.status === 'active' ? 'default' : 'secondary'}>
+							{summary?.addon?.addonTier && summary.addon.addonTier !== 'none'
+								? `${summary.addon.addonTier} (${summary.addon.status})`
+								: 'Inactive'}
+						</Badge>
+					}
+				/>
+				<SettingsCardBody className="space-y-4">
+					{summary?.addon ? (
+						<div className="rounded-lg border border-border bg-muted/30 p-3 text-xs">
+							<p className="font-medium text-foreground">
+								Participant-minutes used: {summary.addon.periodMinutesUsed.toLocaleString()} /{' '}
+								{(summary.addon.monthlyIncludedMinutes + summary.addon.topupMinutesBalance).toLocaleString()}
+							</p>
+							<p className="mt-1 text-muted-foreground">
+								Top-up balance: {summary.addon.topupMinutesBalance.toLocaleString()} mins
+								{summary.addon.warn80Pct ? ' · 80%+ usage warning active' : ''}
+								{summary.addon.capped100Pct ? ' · 100% hard cap reached' : ''}
+							</p>
+						</div>
+					) : null}
+
+					<div className="grid gap-3 md:grid-cols-3">
+						{(
+							[
+								{
+									item: 'addon_voice' as const,
+									title: 'Voice Huddles',
+									detail: `$${((summary?.addon?.quotes.voiceAddonUsdCents ?? 500) / 100).toFixed(2)}/mo · ${(summary?.addon?.quotes.voiceIncludedMinutes ?? 2500).toLocaleString()} audio mins`
+								},
+								{
+									item: 'addon_video' as const,
+									title: 'Meetings & Video',
+									detail: `$${((summary?.addon?.quotes.videoAddonUsdCents ?? 1500) / 100).toFixed(2)}/mo · ${(summary?.addon?.quotes.videoIncludedMinutes ?? 3000).toLocaleString()} video mins`
+								},
+								{
+									item: 'topup_minutes' as const,
+									title: 'Minute Top-Up Pack',
+									detail: `$${((summary?.addon?.quotes.topupPackUsdCents ?? 1000) / 100).toFixed(2)} one-time · +${(summary?.addon?.quotes.topupPackMinutes ?? 2500).toLocaleString()} mins`
+								}
+							] as const
+						).map((offer) => (
+							<div
+								key={offer.item}
+								className="flex flex-col justify-between gap-3 rounded-xl border border-border p-3"
+							>
+								<div>
+									<p className="text-xs font-semibold text-foreground">{offer.title}</p>
+									<p className="mt-1 text-[11px] text-muted-foreground">{offer.detail}</p>
+								</div>
+								<div className="flex flex-wrap gap-1.5">
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										disabled={busy || (sub?.plan !== 'pro' && sub?.plan !== 'enterprise')}
+										onClick={() => void handlePolarCheckout(offer.item)}
+									>
+										Card (Polar)
+									</Button>
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										disabled={busy || (sub?.plan !== 'pro' && sub?.plan !== 'enterprise')}
+										onClick={(e) => void handleIremboCheckout(e, offer.item)}
+									>
+										MoMo (RWF)
+									</Button>
+								</div>
+							</div>
+						))}
+					</div>
 				</SettingsCardBody>
 			</SettingsCard>
 		</div>

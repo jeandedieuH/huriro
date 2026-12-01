@@ -2,10 +2,12 @@ import type {
 	AgentPrincipalDto,
 	AutomationRuleDto,
 	BillingSummaryResponse,
-	MailAccountDto
+	MailAccountDto,
+	MeetingQuotaDto
 } from '@huriro/contracts'
+import { formatMeetingQuotaBanner } from '@huriro/sync-client'
 import * as Linking from 'expo-linking'
-import { Bot, CreditCard, ExternalLink, Mail, Users, Workflow } from 'lucide-react-native'
+import { Bot, CreditCard, ExternalLink, Headphones, Mail, Users, Workflow } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
@@ -26,6 +28,7 @@ export default function WorkspaceAdminSettingsScreen() {
 	const [agents, setAgents] = useState<AgentPrincipalDto[]>([])
 	const [rules, setRules] = useState<AutomationRuleDto[]>([])
 	const [billing, setBilling] = useState<BillingSummaryResponse | null>(null)
+	const [meetingsQuota, setMeetingsQuota] = useState<MeetingQuotaDto | null>(null)
 
 	useEffect(() => {
 		if (!runtime || runtime.isPreview) return
@@ -34,13 +37,15 @@ export default function WorkspaceAdminSettingsScreen() {
 			runtime.api.listMailAccounts().catch(() => []),
 			runtime.api.listWorkspaceAgents().catch(() => []),
 			runtime.api.listAutomationRules().catch(() => []),
-			runtime.api.getBillingSummaryReadOnly().catch(() => null)
-		]).then(([accs, ags, rls, bill]) => {
+			runtime.api.getBillingSummaryReadOnly().catch(() => null),
+			runtime.api.getMeetingsQuotaReadOnly().catch(() => null)
+		]).then(([accs, ags, rls, bill, mQuota]) => {
 			if (cancelled) return
 			setAccounts(accs)
 			setAgents(ags)
 			setRules(rls)
 			setBilling(bill)
+			setMeetingsQuota(mQuota)
 		})
 		return () => {
 			cancelled = true
@@ -195,6 +200,53 @@ export default function WorkspaceAdminSettingsScreen() {
 					<ExternalLink size={14} color={colors.accent} />
 					<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
 						Manage billing on web
+					</Text>
+				</Pressable>
+			</View>
+
+			{/* Meetings & Huddles Quota (Read-Only — Add-ons & BYOK configured on web) */}
+			<View
+				className="rounded-2xl p-4 gap-3 border"
+				style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+			>
+				<View className="flex-row items-center justify-between gap-2">
+					<View className="flex-row items-center gap-2">
+						<Headphones size={16} color={colors.accent} />
+						<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+							Meetings & Huddles (Read-Only)
+						</Text>
+					</View>
+					<StatusBadge
+						label={meetingsQuota ? formatMeetingQuotaBanner(meetingsQuota).tierBadge : 'OFF'}
+						tone={meetingsQuota?.canStartVoice || meetingsQuota?.canStartVideo ? 'success' : 'default'}
+						icon={
+							<Headphones
+								size={10}
+								color={
+									meetingsQuota?.canStartVoice || meetingsQuota?.canStartVideo ? colors.success : colors.muted
+								}
+							/>
+						}
+					/>
+				</View>
+				{meetingsQuota ? (
+					<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
+						{formatMeetingQuotaBanner(meetingsQuota).detail}
+					</Text>
+				) : (
+					<Text className="text-xs" style={{ color: colors.muted }}>
+						Configure Stream BYOK (self-hosted) or Meetings add-ons (cloud) on the web.
+					</Text>
+				)}
+				<Pressable
+					accessibilityRole="link"
+					onPress={() => void Linking.openURL(`${webBaseUrl}/settings/meetings`)}
+					className="flex-row items-center justify-center gap-2 rounded-2xl py-3 border min-h-12"
+					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+				>
+					<ExternalLink size={14} color={colors.accent} />
+					<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
+						Manage meetings settings on web
 					</Text>
 				</Pressable>
 			</View>

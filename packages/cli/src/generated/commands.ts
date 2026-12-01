@@ -1441,5 +1441,229 @@ export const GENERATED_TOOLS: readonly GeneratedTool[] = [
 			$id: 'GraphGetLinksToolInput',
 			additionalProperties: false
 		}
+	},
+	{
+		name: 'meetings.list',
+		title: 'List workspace meetings and huddles',
+		description: 'List active, scheduled, ended, or canceled meetings visible in the workspace.',
+		kind: 'read',
+		tier: 'R0',
+		writeScope: false,
+		inputSchema: {
+			type: 'object',
+			properties: {
+				status: {
+					anyOf: [
+						{
+							type: 'string',
+							const: 'scheduled'
+						},
+						{
+							type: 'string',
+							const: 'active'
+						},
+						{
+							type: 'string',
+							const: 'ended'
+						},
+						{
+							type: 'string',
+							const: 'canceled'
+						}
+					]
+				},
+				kind: {
+					anyOf: [
+						{
+							type: 'string',
+							const: 'huddle'
+						},
+						{
+							type: 'string',
+							const: 'instant'
+						},
+						{
+							type: 'string',
+							const: 'scheduled'
+						}
+					]
+				},
+				limit: {
+					type: 'integer',
+					minimum: 1,
+					maximum: 50
+				}
+			},
+			$id: 'MeetingsListToolInput',
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'meetings.get',
+		title: 'Get meeting details',
+		description: 'Inspect a single meeting, schedule, and participant RSVPs. Never returns WebRTC tokens.',
+		kind: 'read',
+		tier: 'R0',
+		writeScope: false,
+		inputSchema: {
+			type: 'object',
+			required: ['meetingId'],
+			properties: {
+				meetingId: {
+					type: 'string',
+					format: 'uuid'
+				}
+			},
+			$id: 'MeetingsGetToolInput',
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'meetings.schedule',
+		title: 'Schedule a meeting',
+		description:
+			'Schedule a Huriro meeting. Inviting external email recipients escalates confirmation to R2 human approval.',
+		kind: 'write',
+		tier: 'R1',
+		writeScope: true,
+		inputSchema: {
+			type: 'object',
+			required: ['title', 'scheduledStartAt'],
+			properties: {
+				title: {
+					type: 'string',
+					minLength: 1,
+					maxLength: 200
+				},
+				tier: {
+					anyOf: [
+						{
+							type: 'string',
+							const: 'voice'
+						},
+						{
+							type: 'string',
+							const: 'video'
+						}
+					]
+				},
+				scheduledStartAt: {
+					type: 'string'
+				},
+				scheduledEndAt: {
+					type: 'string'
+				},
+				timezone: {
+					type: 'string',
+					minLength: 1,
+					maxLength: 80
+				},
+				description: {
+					type: 'string',
+					maxLength: 4000
+				},
+				allowExternalGuests: {
+					type: 'boolean'
+				},
+				participantUserIds: {
+					type: 'array',
+					items: {
+						type: 'string',
+						format: 'uuid'
+					},
+					maxItems: 50
+				},
+				externalInvitees: {
+					type: 'array',
+					items: {
+						type: 'object',
+						required: ['email'],
+						properties: {
+							email: {
+								type: 'string',
+								format: 'email'
+							},
+							name: {
+								type: 'string',
+								minLength: 1,
+								maxLength: 120
+							}
+						}
+					},
+					maxItems: 25
+				}
+			},
+			$id: 'MeetingsScheduleToolInput',
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'meetings.update',
+		title: 'Update a scheduled meeting',
+		description: 'Update the title, description, or start/end time of a scheduled meeting.',
+		kind: 'write',
+		tier: 'R1',
+		writeScope: true,
+		inputSchema: {
+			type: 'object',
+			required: ['meetingId'],
+			properties: {
+				meetingId: {
+					type: 'string',
+					format: 'uuid'
+				},
+				title: {
+					type: 'string',
+					minLength: 1,
+					maxLength: 200
+				},
+				scheduledStartAt: {
+					type: 'string'
+				},
+				scheduledEndAt: {
+					type: 'string'
+				},
+				description: {
+					type: 'string',
+					maxLength: 4000
+				}
+			},
+			$id: 'MeetingsUpdateToolInput',
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'meetings.cancel',
+		title: 'Cancel a scheduled meeting',
+		description: 'Cancel an upcoming scheduled meeting.',
+		kind: 'write',
+		tier: 'R1',
+		writeScope: true,
+		inputSchema: {
+			type: 'object',
+			required: ['meetingId'],
+			properties: {
+				meetingId: {
+					type: 'string',
+					format: 'uuid'
+				}
+			},
+			$id: 'MeetingsCancelToolInput',
+			additionalProperties: false
+		}
+	},
+	{
+		name: 'meetings.calendar.status',
+		title: 'Check calendar sync status',
+		description: 'List connected Google or Microsoft calendar accounts and sync health.',
+		kind: 'read',
+		tier: 'R0',
+		writeScope: false,
+		inputSchema: {
+			type: 'object',
+			properties: {},
+			$id: 'MeetingsCalendarStatusToolInput',
+			additionalProperties: false
+		}
 	}
 ]

@@ -1,5 +1,5 @@
 import { t } from '@huriro/i18n'
-import { FileText, Home, Inbox, ListChecks, MessageSquare, Settings } from 'lucide-react'
+import { FileText, Home, Inbox, ListChecks, MessageSquare, Settings, Video } from 'lucide-react'
 import type { AppDestination } from '@/stores/ui-store'
 import { SidebarNavItem, SidebarSection } from './sidebar-primitives'
 
@@ -65,6 +65,14 @@ export function SidebarRootNav({
 				showChevron={active === 'chat'}
 				collapsed={collapsed}
 				onClick={() => onSelect?.('chat')}
+			/>
+			<SidebarNavItem
+				icon={<Video className="size-4" />}
+				label={t('nav.meetings')}
+				active={active === 'meetings'}
+				isCurrentPage={active === 'meetings'}
+				collapsed={collapsed}
+				onClick={() => onSelect?.('meetings')}
 			/>
 
 			<SidebarSection title={t('shell.section.manage')} collapsed={collapsed}>

@@ -365,7 +365,8 @@ export const CreateWorkspaceEmojiBody = Type.Object({
 export type CreateWorkspaceEmojiBody = Static<typeof CreateWorkspaceEmojiBody>
 
 export const StartHuddleBody = Type.Object({
-	channelId: Type.String({ format: 'uuid' })
+	channelId: Type.String({ format: 'uuid' }),
+	tier: Type.Optional(Type.Union([Type.Literal('voice'), Type.Literal('video')]))
 })
 export type StartHuddleBody = Static<typeof StartHuddleBody>
 
@@ -554,6 +555,7 @@ export const ChatHuddleSessionDto = Type.Object({
 	channelId: Type.Optional(Type.String({ format: 'uuid' })),
 	messageId: Type.Optional(Type.String({ format: 'uuid' })),
 	roomName: Type.String(),
+	tier: Type.Optional(Type.Union([Type.Literal('voice'), Type.Literal('video')])),
 	status: Type.Union([Type.Literal('active'), Type.Literal('ended')]),
 	startedAt: Type.String()
 })
@@ -562,8 +564,24 @@ export type ChatHuddleSessionDto = Static<typeof ChatHuddleSessionDto>
 export const ChatHuddleJoinDto = Type.Object({
 	huddleId: Type.String({ format: 'uuid' }),
 	roomName: Type.String(),
-	livekitUrl: Type.String(),
+	provider: Type.Literal('getstream'),
+	apiKey: Type.String(),
+	callType: Type.Union([Type.Literal('huriro_voice'), Type.Literal('huriro_video')]),
+	callId: Type.String(),
+	callCid: Type.String(),
 	token: Type.String(),
+	userId: Type.String(),
+	userName: Type.String(),
+	tier: Type.Union([Type.Literal('voice'), Type.Literal('video')]),
+	capabilities: Type.Object({
+		callType: Type.Union([Type.Literal('huriro_voice'), Type.Literal('huriro_video')]),
+		allowAudio: Type.Boolean(),
+		allowCamera: Type.Boolean(),
+		allowScreenShare: Type.Boolean(),
+		allowExternalGuests: Type.Boolean(),
+		maxCameraHeight: Type.Integer({ minimum: 0 }),
+		maxScreenShareHeight: Type.Integer({ minimum: 0 })
+	}),
 	expiresIn: Type.Integer({ minimum: 1 })
 })
 export type ChatHuddleJoinDto = Static<typeof ChatHuddleJoinDto>

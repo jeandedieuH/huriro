@@ -37,6 +37,12 @@ import {
 import { importsModule } from '../modules/imports'
 import { type GithubApiClient, githubWebhookPublicModule, integrationsModule } from '../modules/integrations'
 import { type MailModuleConfig, mailModule } from '../modules/mail'
+import {
+	type MeetingsModuleConfig,
+	meetingsModule,
+	meetingsPublicModule,
+	streamWebhookPublicModule
+} from '../modules/meetings'
 import { notificationsModule, type VapidConfig } from '../modules/notifications'
 import { searchModule } from '../modules/search'
 import { syncModule } from '../modules/sync'
@@ -75,6 +81,7 @@ export interface AppDeps {
 	readonly egressResolver?: DnsResolver | undefined
 	readonly mail?: Partial<MailModuleConfig> | undefined
 	readonly billing?: Partial<BillingModuleConfig> | undefined
+	readonly meetings?: Partial<MeetingsModuleConfig> | undefined
 	readonly email?: EmailPipeline | undefined
 	readonly readOnly?: boolean | undefined
 	readonly isReadOnly?: (() => boolean) | undefined
@@ -135,6 +142,24 @@ export function createApp(deps: AppDeps) {
 		...(deps.billing?.workspacePriceUsdCents !== undefined
 			? { workspacePriceUsdCents: deps.billing.workspacePriceUsdCents }
 			: {}),
+		...(deps.billing?.voiceAddonUsdCents !== undefined
+			? { voiceAddonUsdCents: deps.billing.voiceAddonUsdCents }
+			: {}),
+		...(deps.billing?.voiceIncludedMinutes !== undefined
+			? { voiceIncludedMinutes: deps.billing.voiceIncludedMinutes }
+			: {}),
+		...(deps.billing?.videoAddonUsdCents !== undefined
+			? { videoAddonUsdCents: deps.billing.videoAddonUsdCents }
+			: {}),
+		...(deps.billing?.videoIncludedMinutes !== undefined
+			? { videoIncludedMinutes: deps.billing.videoIncludedMinutes }
+			: {}),
+		...(deps.billing?.topupPackUsdCents !== undefined
+			? { topupPackUsdCents: deps.billing.topupPackUsdCents }
+			: {}),
+		...(deps.billing?.topupPackMinutes !== undefined
+			? { topupPackMinutes: deps.billing.topupPackMinutes }
+			: {}),
 		...(deps.billing?.fxApiUrl ? { fxApiUrl: deps.billing.fxApiUrl } : {}),
 		...(deps.billing?.usdToRwfFallback !== undefined
 			? { usdToRwfFallback: deps.billing.usdToRwfFallback }
@@ -145,6 +170,13 @@ export function createApp(deps: AppDeps) {
 		...(deps.billing?.polarAccessToken ? { polarAccessToken: deps.billing.polarAccessToken } : {}),
 		...(deps.billing?.polarWebhookSecret ? { polarWebhookSecret: deps.billing.polarWebhookSecret } : {}),
 		...(deps.billing?.polarProductId ? { polarProductId: deps.billing.polarProductId } : {}),
+		...(deps.billing?.polarVoiceAddonProductId
+			? { polarVoiceAddonProductId: deps.billing.polarVoiceAddonProductId }
+			: {}),
+		...(deps.billing?.polarVideoAddonProductId
+			? { polarVideoAddonProductId: deps.billing.polarVideoAddonProductId }
+			: {}),
+		...(deps.billing?.polarTopupProductId ? { polarTopupProductId: deps.billing.polarTopupProductId } : {}),
 		...(deps.billing?.iremboPayProvider ? { iremboPayProvider: deps.billing.iremboPayProvider } : {}),
 		...(deps.billing?.iremboPayApiUrl ? { iremboPayApiUrl: deps.billing.iremboPayApiUrl } : {}),
 		...(deps.billing?.iremboPaySecretKey ? { iremboPaySecretKey: deps.billing.iremboPaySecretKey } : {}),
@@ -159,6 +191,40 @@ export function createApp(deps: AppDeps) {
 			: {}),
 		...(deps.billing?.iremboPayProductCode
 			? { iremboPayProductCode: deps.billing.iremboPayProductCode }
+			: {}),
+		...(deps.billing?.iremboPayVoiceAddonProductCode
+			? { iremboPayVoiceAddonProductCode: deps.billing.iremboPayVoiceAddonProductCode }
+			: {}),
+		...(deps.billing?.iremboPayVideoAddonProductCode
+			? { iremboPayVideoAddonProductCode: deps.billing.iremboPayVideoAddonProductCode }
+			: {}),
+		...(deps.billing?.iremboPayTopupProductCode
+			? { iremboPayTopupProductCode: deps.billing.iremboPayTopupProductCode }
+			: {}),
+		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
+		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+	}
+	const meetingsCfg: MeetingsModuleConfig = {
+		mode,
+		rootSecret,
+		publicBaseUrl: deps.meetings?.publicBaseUrl ?? deps.allowedOrigins?.[0],
+		...(deps.meetings?.streamApiKey ? { streamApiKey: deps.meetings.streamApiKey } : {}),
+		...(deps.meetings?.streamApiSecret ? { streamApiSecret: deps.meetings.streamApiSecret } : {}),
+		...(deps.meetings?.streamWebhookSecret ? { streamWebhookSecret: deps.meetings.streamWebhookSecret } : {}),
+		...(deps.meetings?.cloudMaxParticipants !== undefined
+			? { cloudMaxParticipants: deps.meetings.cloudMaxParticipants }
+			: {}),
+		...(deps.meetings?.googleCalendarClientId
+			? { googleCalendarClientId: deps.meetings.googleCalendarClientId }
+			: {}),
+		...(deps.meetings?.googleCalendarClientSecret
+			? { googleCalendarClientSecret: deps.meetings.googleCalendarClientSecret }
+			: {}),
+		...(deps.meetings?.microsoftCalendarClientId
+			? { microsoftCalendarClientId: deps.meetings.microsoftCalendarClientId }
+			: {}),
+		...(deps.meetings?.microsoftCalendarClientSecret
+			? { microsoftCalendarClientSecret: deps.meetings.microsoftCalendarClientSecret }
 			: {}),
 		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
 		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
@@ -228,6 +294,10 @@ export function createApp(deps: AppDeps) {
 						{ name: 'notifications', description: 'In-app, email digest, and Web Push notifications' },
 						{ name: 'imports', description: 'Linear, GitHub, Notion, Markdown, Slack, Jira importers' },
 						{ name: 'chat', description: 'Channels, DMs, threads, reactions, and per-channel feeds' },
+						{
+							name: 'meetings',
+							description: 'GetStream voice huddles, video meetings, waiting rooms & calendar sync'
+						},
 						{ name: 'files', description: 'Two-phase malware-quarantined attachment uploads' },
 						{ name: 'webhooks', description: 'Signed outbound webhooks with retry and replay' },
 						{ name: 'integrations', description: 'GitHub App two-way issue synchronization' },
@@ -273,6 +343,8 @@ export function createApp(deps: AppDeps) {
 				// Unauthenticated webhook receivers verify HMAC signatures before CSRF/workspace guards.
 				.use(githubWebhookPublicModule(sql, integrationOpts))
 				.use(billingWebhookPublicModule(sql, billingCfg))
+				.use(streamWebhookPublicModule(sql, meetingsCfg))
+				.use(meetingsPublicModule(sql, meetingsCfg))
 				.use(docsPublicModule(sql))
 				// Global read-only maintenance guard, rate limiting, and CSRF gate (§12.6, §20.3).
 				.onBeforeHandle(({ request, set }) => {
@@ -308,15 +380,17 @@ export function createApp(deps: AppDeps) {
 					if (
 						path === '/api/v1/integrations/github/webhook' ||
 						path === '/api/v1/billing/webhooks/polar' ||
-						path === '/api/v1/billing/webhooks/irembopay'
+						path === '/api/v1/billing/webhooks/irembopay' ||
+						path === '/api/v1/webhooks/stream'
 					) {
 						return
 					}
-					// Mail webhooks, SCIM bearer ingress, SAML ACS form POSTs, and public docs unlock do not rely on cookie CSRF tokens.
+					// Mail webhooks, SCIM bearer ingress, SAML ACS form POSTs, public docs unlock, and public meeting guest waiting rooms do not rely on cookie CSRF tokens.
 					if (
 						path.startsWith('/api/v1/mail/inbound/') ||
 						path.startsWith('/api/v1/mail/webhook/') ||
 						path.startsWith('/api/v1/public/docs/') ||
+						path.startsWith('/api/v1/public/meetings/') ||
 						path.startsWith('/api/v1/scim/v2/') ||
 						(path.startsWith('/api/v1/identity/sso/') && path.endsWith('/acs'))
 					) {
@@ -351,7 +425,8 @@ export function createApp(deps: AppDeps) {
 				.use(syncModule(sql, auth, pubsub))
 				.use(searchModule(sql, auth))
 				.use(filesModule(sql, auth, blobStorage, scanOpts))
-				.use(chatModule(sql, auth, pubsub))
+				.use(chatModule(sql, auth, pubsub, { enabled: true, meetingsConfig: meetingsCfg }))
+				.use(meetingsModule(sql, auth, meetingsCfg, { pubsub, email: deps.email }))
 				.use(
 					notificationsModule(sql, auth, pubsub, {
 						...(deps.vapid ? { vapid: deps.vapid } : {}),
@@ -373,7 +448,8 @@ export function createApp(deps: AppDeps) {
 								listRules: listAutomationRules,
 								requirePermission: requireAutomationPermission,
 								dryRunRuleInTx: dryRunAutomationRuleInTx
-							}
+							},
+							meetings: meetingsCfg
 						},
 						pubsub
 					)
@@ -404,7 +480,8 @@ export function createApp(deps: AppDeps) {
 						listRules: listAutomationRules,
 						requirePermission: requireAutomationPermission,
 						dryRunRuleInTx: dryRunAutomationRuleInTx
-					}
+					},
+					meetings: meetingsCfg
 				})
 			)
 		: base

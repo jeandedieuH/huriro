@@ -43,6 +43,10 @@ export interface Config extends Env {
 	readonly smtpUrl: string | undefined
 	readonly smtpPass: string | undefined
 	readonly emailFrom: string
+	readonly streamApiSecret: string | undefined
+	readonly streamWebhookSecret: string | undefined
+	readonly googleCalendarClientSecret: string | undefined
+	readonly microsoftCalendarClientSecret: string | undefined
 }
 
 let cached: Config | null = null
@@ -89,6 +93,13 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const smtpUrl = env.SMTP_URL ?? (await readSecretFile(env.SMTP_URL_FILE))
 	const smtpPass = env.SMTP_PASS ?? (await readSecretFile(env.SMTP_PASS_FILE))
 	const emailFrom = env.EMAIL_FROM ?? env.SMTP_FROM
+	const streamApiSecret = env.STREAM_API_SECRET ?? (await readSecretFile(env.STREAM_API_SECRET_FILE))
+	const streamWebhookSecret =
+		env.STREAM_WEBHOOK_SECRET ?? (await readSecretFile(env.STREAM_WEBHOOK_SECRET_FILE))
+	const googleCalendarClientSecret =
+		env.GOOGLE_CALENDAR_CLIENT_SECRET ?? (await readSecretFile(env.GOOGLE_CALENDAR_CLIENT_SECRET_FILE))
+	const microsoftCalendarClientSecret =
+		env.MICROSOFT_CALENDAR_CLIENT_SECRET ?? (await readSecretFile(env.MICROSOFT_CALENDAR_CLIENT_SECRET_FILE))
 
 	if (!databaseUrl) problems.push('DATABASE_URL or DATABASE_URL_FILE is required')
 	if (env.HURIRO_ENV === 'production' && !secretKey) {
@@ -162,7 +173,11 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		emailitApiKey,
 		smtpUrl,
 		smtpPass,
-		emailFrom
+		emailFrom,
+		streamApiSecret,
+		streamWebhookSecret,
+		googleCalendarClientSecret,
+		microsoftCalendarClientSecret
 	}
 	return cached
 }

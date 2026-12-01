@@ -38,7 +38,12 @@ export {
 } from './schema/auth'
 export { automationRules, automationRunSteps, automationRuns } from './schema/automations'
 export { userAvailabilityWindows, userWorkspaceProfiles } from './schema/availability'
-export { billingSubscriptions, billingUsageSnapshots, billingWebhookEvents } from './schema/billing'
+export {
+	billingAddonSubscriptions,
+	billingSubscriptions,
+	billingUsageSnapshots,
+	billingWebhookEvents
+} from './schema/billing'
 export {
 	chatChannelBookmarks,
 	chatChannelMembers,
@@ -111,6 +116,19 @@ export {
 	mailTags,
 	mailTemplates
 } from './schema/mail'
+export {
+	calendarBusyBlocks,
+	calendarConnections,
+	calendarEventMappings,
+	meetingChatMessages,
+	meetingGuestRequests,
+	meetingParticipants,
+	meetingProviderConfigs,
+	meetingPublicCodes,
+	meetings,
+	meetingUsageLedger,
+	streamWebhookEvents
+} from './schema/meetings'
 export {
 	mobilePushTokens,
 	notificationDeliveryLog,

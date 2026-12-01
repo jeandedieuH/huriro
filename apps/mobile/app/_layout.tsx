@@ -11,6 +11,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useUniwind } from 'uniwind'
+import { MobileCallSheet } from '../src/components/meetings/mobile-call-sheet'
+import { MobileHuddleMiniBar } from '../src/components/meetings/mobile-huddle-mini-bar'
 import { parseHuriroDeepLink } from '../src/lib/deep-links'
 import { type PushNotificationHintPayload, resolvePushHintTarget } from '../src/lib/push'
 import { MobileRuntimeProvider, useMobileRuntime } from '../src/lib/runtime-context'
@@ -71,6 +73,8 @@ function RootNavigator() {
 				<Stack.Screen name="doc/[slug]" />
 				<Stack.Screen name="databases/index" />
 				<Stack.Screen name="databases/[id]" />
+				<Stack.Screen name="meetings/index" />
+				<Stack.Screen name="meetings/[id]" />
 				<Stack.Screen name="settings/index" options={{ headerShown: true, title: 'Settings' }} />
 				<Stack.Screen
 					name="settings/availability"
@@ -90,6 +94,8 @@ function RootNavigator() {
 					options={{ headerShown: true, title: 'Workspace Admin' }}
 				/>
 			</Stack>
+			<MobileHuddleMiniBar />
+			<MobileCallSheet />
 		</>
 	)
 }

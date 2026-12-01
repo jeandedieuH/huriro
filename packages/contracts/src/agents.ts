@@ -584,6 +584,79 @@ export const GraphGetLinksToolInput = Type.Object(
 )
 export type GraphGetLinksToolInput = Static<typeof GraphGetLinksToolInput>
 
+export const MeetingsListToolInput = Type.Object(
+	{
+		status: Type.Optional(
+			Type.Union([
+				Type.Literal('scheduled'),
+				Type.Literal('active'),
+				Type.Literal('ended'),
+				Type.Literal('canceled')
+			])
+		),
+		kind: Type.Optional(
+			Type.Union([Type.Literal('huddle'), Type.Literal('instant'), Type.Literal('scheduled')])
+		),
+		limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }))
+	},
+	{ $id: 'MeetingsListToolInput', additionalProperties: false }
+)
+export type MeetingsListToolInput = Static<typeof MeetingsListToolInput>
+
+export const MeetingsGetToolInput = Type.Object(
+	{ meetingId: Uuid },
+	{ $id: 'MeetingsGetToolInput', additionalProperties: false }
+)
+export type MeetingsGetToolInput = Static<typeof MeetingsGetToolInput>
+
+export const MeetingsScheduleToolInput = Type.Object(
+	{
+		title: Type.String({ minLength: 1, maxLength: 200 }),
+		tier: Type.Optional(Type.Union([Type.Literal('voice'), Type.Literal('video')])),
+		scheduledStartAt: Type.String(),
+		scheduledEndAt: Type.Optional(Type.String()),
+		timezone: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+		description: Type.Optional(Type.String({ maxLength: 4000 })),
+		allowExternalGuests: Type.Optional(Type.Boolean()),
+		participantUserIds: Type.Optional(Type.Array(Uuid, { maxItems: 50 })),
+		externalInvitees: Type.Optional(
+			Type.Array(
+				Type.Object({
+					email: Type.String({ format: 'email' }),
+					name: Type.Optional(Type.String({ minLength: 1, maxLength: 120 }))
+				}),
+				{ maxItems: 25 }
+			)
+		)
+	},
+	{ $id: 'MeetingsScheduleToolInput', additionalProperties: false }
+)
+export type MeetingsScheduleToolInput = Static<typeof MeetingsScheduleToolInput>
+
+export const MeetingsUpdateToolInput = Type.Object(
+	{
+		meetingId: Uuid,
+		title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+		scheduledStartAt: Type.Optional(Type.String()),
+		scheduledEndAt: Type.Optional(Type.String()),
+		description: Type.Optional(Type.String({ maxLength: 4000 }))
+	},
+	{ $id: 'MeetingsUpdateToolInput', additionalProperties: false }
+)
+export type MeetingsUpdateToolInput = Static<typeof MeetingsUpdateToolInput>
+
+export const MeetingsCancelToolInput = Type.Object(
+	{ meetingId: Uuid },
+	{ $id: 'MeetingsCancelToolInput', additionalProperties: false }
+)
+export type MeetingsCancelToolInput = Static<typeof MeetingsCancelToolInput>
+
+export const MeetingsCalendarStatusToolInput = Type.Object(
+	{},
+	{ $id: 'MeetingsCalendarStatusToolInput', additionalProperties: false }
+)
+export type MeetingsCalendarStatusToolInput = Static<typeof MeetingsCalendarStatusToolInput>
+
 // ---------- Live Agent Run Inspector (§7.3) ----------
 
 export const AgentRunSummaryDto = Type.Object(

@@ -1,0 +1,270 @@
+/**
+ * GetStream Video webhook ingestion & participant-minute metering (ADR-0039).
+ *
+ * - Mandatory on Cloud (verified with STREAM_WEBHOOK_SECRET).
+ * - Optional on Self-Host BYOK (verified against workspace webhook secret if configured).
+ * - Idempotent via `stream_webhook_events` + `meeting_usage_ledger` unique index.
+ */
+import { isUuid, type Sql, withSystem, withWorkspace } from '@huriro/db'
+import { HttpError } from '../../api/error'
+import { type MeetingsModuleConfig, resolveStreamCredentials } from './byok'
+import { MEETINGS_EVENTS } from './events'
+import { emitMeetingAuditAndOutbox } from './repo'
+import { verifyStreamWebhookSignature } from './stream-provider'
+
+interface StreamWebhookPayload {
+	readonly type?: string
+	readonly created_at?: string
+	readonly call_cid?: string
+	readonly session_id?: string
+	readonly participant?: {
+		readonly user?: { readonly id?: string }
+		readonly joined_at?: string
+		readonly left_at?: string
+	}
+	readonly duration_seconds?: number
+	readonly custom?: {
+		readonly workspace_id?: string
+		readonly meeting_id?: string
+	}
+}
+
+export function extractWorkspaceIdFromCallCid(callCid: string | undefined): string | null {
+	if (!callCid) return null
+	const parts = callCid.split(':')
+	const callId = parts[1] ?? parts[0] ?? ''
+	const match = /^ws_([0-9a-f]{32})_([0-9a-f]{32})$/i.exec(callId)
+	if (!match?.[1]) return null
+	const hex = match[1]
+	const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+	return isUuid(uuid) ? uuid : null
+}
+
+export async function ingestStreamWebhook(
+	sql: Sql,
+	args: {
+		readonly rawBody: string
+		readonly signatureHeader: string | null
+		readonly cfg: MeetingsModuleConfig
+	}
+): Promise<{ readonly accepted: boolean; readonly deduplicated: boolean }> {
+	let parsed: StreamWebhookPayload
+	try {
+		parsed = JSON.parse(args.rawBody) as StreamWebhookPayload
+	} catch {
+		throw new HttpError(400, 'validation_failed', 'Malformed GetStream webhook JSON')
+	}
+
+	const eventType = parsed.type?.trim() ?? ''
+	if (!eventType) {
+		throw new HttpError(400, 'validation_failed', 'GetStream webhook missing type')
+	}
+
+	const workspaceId =
+		(parsed.custom?.workspace_id && isUuid(parsed.custom.workspace_id) ? parsed.custom.workspace_id : null) ??
+		extractWorkspaceIdFromCallCid(parsed.call_cid)
+
+	// Resolve signing secret: Cloud global secret or self-host workspace secret.
+	let signingSecret = args.cfg.streamWebhookSecret ?? null
+	if (!signingSecret && args.cfg.mode === 'selfhost' && workspaceId) {
+		signingSecret = await withWorkspace(sql, { workspaceId }, async (tx) => {
+			const creds = await resolveStreamCredentials(tx, workspaceId, args.cfg)
+			return creds?.webhookSecret ?? null
+		})
+	}
+	if (!signingSecret || !verifyStreamWebhookSignature(signingSecret, args.rawBody, args.signatureHeader)) {
+		throw new HttpError(401, 'webhook_signature_invalid', 'Invalid GetStream webhook signature')
+	}
+
+	const participantId = parsed.participant?.user?.id ?? 'session'
+	const eventId = `stream:${eventType}:${parsed.session_id ?? parsed.call_cid ?? 'unknown'}:${participantId}:${parsed.created_at ?? '0'}`
+
+	const inserted = await withSystem(sql, async (tx) => {
+		const rows = await tx<{ providerEventId: string }[]>`
+			INSERT INTO stream_webhook_events (provider_event_id, event_type, workspace_id, payload)
+			VALUES (${eventId}, ${eventType}, ${workspaceId}, ${tx.json(parsed as never)})
+			ON CONFLICT (provider_event_id) DO NOTHING
+			RETURNING provider_event_id AS "providerEventId"
+		`
+		return rows.length > 0
+	})
+	if (!inserted) return { accepted: true, deduplicated: true }
+
+	if (!workspaceId) {
+		await withSystem(
+			sql,
+			(tx) =>
+				tx`
+					UPDATE stream_webhook_events
+					SET processed_at = now(), last_error = 'No workspace_id resolved'
+					WHERE provider_event_id = ${eventId}
+				`
+		)
+		return { accepted: true, deduplicated: false }
+	}
+
+	await withWorkspace(sql, { workspaceId }, async (tx) => {
+		const callCid = parsed.call_cid ?? ''
+		const [meeting] = await tx<
+			{
+				id: string
+				tier: 'voice' | 'video'
+				status: string
+				channelId: string | null
+				messageId: string | null
+			}[]
+		>`
+			SELECT id, tier, status, channel_id AS "channelId", message_id AS "messageId"
+			FROM meetings
+			WHERE workspace_id = ${workspaceId} AND external_call_cid = ${callCid}
+			LIMIT 1
+		`
+		if (!meeting) return
+
+		if (eventType === 'call.session_participant_left' && parsed.session_id) {
+			const joinedMs = parsed.participant?.joined_at ? Date.parse(parsed.participant.joined_at) : Number.NaN
+			const leftMs = parsed.participant?.left_at ? Date.parse(parsed.participant.left_at) : Date.now()
+			const secondsConsumed =
+				typeof parsed.duration_seconds === 'number' && Number.isFinite(parsed.duration_seconds)
+					? Math.max(1, Math.round(parsed.duration_seconds))
+					: Number.isFinite(joinedMs)
+						? Math.max(1, Math.round((leftMs - joinedMs) / 1000))
+						: 60
+			const minutesBilled = Math.max(1, Math.ceil(secondsConsumed / 60))
+
+			const ledgerInserted = await tx<{ id: string }[]>`
+				INSERT INTO meeting_usage_ledger (
+					workspace_id, meeting_id, provider_session_id, participant_key,
+					media_tier, seconds_consumed, minutes_billed, source, billing_period_start
+				)
+				VALUES (
+					${workspaceId}, ${meeting.id}, ${parsed.session_id}, ${participantId},
+					${meeting.tier}, ${secondsConsumed}, ${minutesBilled}, 'webhook', date_trunc('month', now())
+				)
+				ON CONFLICT (workspace_id, provider_session_id, participant_key) DO NOTHING
+				RETURNING id
+			`
+			if (ledgerInserted.length > 0 && args.cfg.mode === 'cloud') {
+				await accrueCloudAddonMinutes(tx, workspaceId, meeting.id, minutesBilled)
+			}
+		}
+
+		if (eventType === 'call.session_ended' && meeting.status === 'active') {
+			await tx`
+				UPDATE meetings
+				SET status = 'ended', ended_at = now(), version = version + 1
+				WHERE workspace_id = ${workspaceId} AND id = ${meeting.id} AND status = 'active'
+			`
+			await tx`
+				UPDATE meeting_public_codes
+				SET status = 'ended'
+				WHERE workspace_id = ${workspaceId} AND meeting_id = ${meeting.id}
+			`
+			if (meeting.messageId) {
+				await tx`
+					UPDATE chat_messages
+					SET metadata = ${tx.json({ huddleId: meeting.id, status: 'ended' } as never)}
+					WHERE workspace_id = ${workspaceId} AND id = ${meeting.messageId}
+				`
+			}
+			await emitMeetingAuditAndOutbox(tx, {
+				workspaceId,
+				actorType: 'system',
+				action: 'meetings.session.ended_by_webhook',
+				targetType: 'meeting',
+				targetId: meeting.id,
+				eventType: MEETINGS_EVENTS.MeetingEnded,
+				payload: { workspaceId, meetingId: meeting.id, channelId: meeting.channelId }
+			})
+		}
+	})
+
+	await withSystem(
+		sql,
+		(tx) =>
+			tx`
+				UPDATE stream_webhook_events
+				SET processed_at = now(), last_error = NULL
+				WHERE provider_event_id = ${eventId}
+			`
+	)
+	return { accepted: true, deduplicated: false }
+}
+
+async function accrueCloudAddonMinutes(
+	tx: Parameters<Parameters<typeof withWorkspace>[2]>[0],
+	workspaceId: string,
+	meetingId: string,
+	minutesBilled: number
+): Promise<void> {
+	const [addon] = await tx<
+		{
+			id: string
+			monthlyIncludedMinutes: number
+			periodMinutesUsed: number
+			topupMinutesBalance: number
+			warned80PctAt: string | null
+			capped100PctAt: string | null
+		}[]
+	>`
+		SELECT
+			id,
+			monthly_included_minutes AS "monthlyIncludedMinutes",
+			period_minutes_used AS "periodMinutesUsed",
+			topup_minutes_balance AS "topupMinutesBalance",
+			warned_80_pct_at::text AS "warned80PctAt",
+			capped_100_pct_at::text AS "capped100PctAt"
+		FROM billing_addon_subscriptions
+		WHERE workspace_id = ${workspaceId}
+		FOR UPDATE
+	`
+	if (!addon) return
+
+	// Consume included monthly minutes first; overflow draws down prepaid top-up balance.
+	const includedRemaining = Math.max(0, addon.monthlyIncludedMinutes - addon.periodMinutesUsed)
+	const topupConsumed = Math.max(0, minutesBilled - includedRemaining)
+	const nextPeriodUsed = addon.periodMinutesUsed + minutesBilled
+	const nextTopup = Math.max(0, addon.topupMinutesBalance - topupConsumed)
+	const totalPool = addon.monthlyIncludedMinutes + addon.topupMinutesBalance
+	const ratio = totalPool > 0 ? nextPeriodUsed / totalPool : 1
+	const crossed80 = !addon.warned80PctAt && ratio >= 0.8
+	const crossed100 = !addon.capped100PctAt && nextPeriodUsed >= addon.monthlyIncludedMinutes + nextTopup
+
+	await tx`
+		UPDATE billing_addon_subscriptions
+		SET
+			period_minutes_used = ${nextPeriodUsed},
+			topup_minutes_balance = ${nextTopup},
+			warned_80_pct_at = COALESCE(warned_80_pct_at, ${crossed80 ? new Date().toISOString() : null}),
+			capped_100_pct_at = CASE
+				WHEN ${crossed100} THEN now()
+				WHEN ${nextPeriodUsed < addon.monthlyIncludedMinutes + nextTopup} THEN NULL
+				ELSE capped_100_pct_at
+			END,
+			version = version + 1
+		WHERE workspace_id = ${workspaceId} AND id = ${addon.id}
+	`
+
+	if (crossed80) {
+		await emitMeetingAuditAndOutbox(tx, {
+			workspaceId,
+			actorType: 'system',
+			action: 'meetings.quota.warned_80',
+			targetType: 'billing_addon_subscription',
+			targetId: addon.id,
+			eventType: MEETINGS_EVENTS.QuotaWarned80,
+			payload: { workspaceId, meetingId, periodMinutesUsed: nextPeriodUsed, totalPool }
+		})
+	}
+	if (crossed100) {
+		await emitMeetingAuditAndOutbox(tx, {
+			workspaceId,
+			actorType: 'system',
+			action: 'meetings.quota.capped_100',
+			targetType: 'billing_addon_subscription',
+			targetId: addon.id,
+			eventType: MEETINGS_EVENTS.QuotaCapped100,
+			payload: { workspaceId, meetingId, periodMinutesUsed: nextPeriodUsed, totalPool }
+		})
+	}
+}

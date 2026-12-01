@@ -34,6 +34,9 @@ import type {
 	BulkIssuesBody,
 	BulkIssuesResponse,
 	BulkRestoreBody,
+	CalendarConnectionDto,
+	CalendarConnectStartResponseDto,
+	CalendarProviderKind,
 	ChannelChangesResponse,
 	ChatBookmarkBody,
 	ChatCanvasDto,
@@ -79,6 +82,7 @@ import type {
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
 	CreateMailNoteBody,
+	CreateMeetingBody,
 	CreateOutboundConversationBody,
 	CreatePollBody,
 	CreateRetentionHoldBody,
@@ -157,6 +161,15 @@ import type {
 	MailTemplateBody,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingChatMessageDto,
+	MeetingControlBody,
+	MeetingDto,
+	MeetingGuestRequestDto,
+	MeetingJoinTokenDto,
+	MeetingKind,
+	MeetingProviderConfigDto,
+	MeetingQuotaDto,
+	MeetingStatus,
 	NotificationPreferencesDto,
 	PatchSsoProviderBody,
 	PeekCardDto,
@@ -188,6 +201,7 @@ import type {
 	UpdateDocPageBody,
 	UpdateGithubInstallationBody,
 	UpdateMailAccountBody,
+	UpdateMeetingBody,
 	UpdateMessageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
@@ -198,6 +212,7 @@ import type {
 	UpsertDocPublicShareBody,
 	UpsertMailDraftBody,
 	UpsertSsoProviderBody,
+	UpsertStreamByokBody,
 	UserAvailabilityDto,
 	UserGroupDto,
 	UserWorkspaceProfileDto,
@@ -419,9 +434,43 @@ export interface TaskApiBridge {
 	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse>
 	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto>
 	getActiveChannelHuddle(channelId: string): Promise<ChatHuddleSessionDto | null>
-	startChatHuddle(channelId: string): Promise<ChatHuddleSessionDto>
+	startChatHuddle(channelId: string, tier?: 'voice' | 'video'): Promise<ChatHuddleSessionDto>
 	joinChatHuddle(huddleId: string): Promise<ChatHuddleJoinDto>
 	endChatHuddle(huddleId: string): Promise<{ readonly id: string; readonly status: string }>
+	// Meetings, BYOK, waiting rooms & two-way calendar sync (ADR-0039)
+	getMeetingsQuota(): Promise<MeetingQuotaDto>
+	getMeetingProviderConfig(): Promise<MeetingProviderConfigDto>
+	upsertMeetingProviderConfig(body: UpsertStreamByokBody): Promise<MeetingProviderConfigDto>
+	listMeetings(filters?: {
+		readonly status?: MeetingStatus | undefined
+		readonly kind?: MeetingKind | undefined
+		readonly limit?: number | undefined
+	}): Promise<MeetingDto[]>
+	createMeeting(body: CreateMeetingBody): Promise<MeetingDto>
+	getMeeting(id: string): Promise<MeetingDto>
+	updateMeeting(id: string, body: UpdateMeetingBody): Promise<MeetingDto>
+	cancelMeeting(id: string): Promise<{ readonly id: string; readonly status: string }>
+	joinMeeting(id: string): Promise<MeetingJoinTokenDto>
+	leaveMeeting(id: string): Promise<{ readonly left: boolean; readonly autoEnded: boolean }>
+	endMeeting(id: string): Promise<{ readonly id: string; readonly status: string }>
+	applyMeetingControl(id: string, body: MeetingControlBody): Promise<{ readonly applied: boolean }>
+	listMeetingWaitingRoom(id: string): Promise<MeetingGuestRequestDto[]>
+	admitMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
+	denyMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
+	listMeetingChat(id: string): Promise<MeetingChatMessageDto[]>
+	postMeetingChat(id: string, bodyText: string): Promise<MeetingChatMessageDto>
+	listCalendarConnections(): Promise<CalendarConnectionDto[]>
+	startCalendarConnect(
+		provider: CalendarProviderKind,
+		redirectUri: string
+	): Promise<CalendarConnectStartResponseDto>
+	completeCalendarConnect(
+		provider: CalendarProviderKind,
+		code: string,
+		state: string
+	): Promise<CalendarConnectionDto>
+	disconnectCalendarConnection(id: string): Promise<void>
+	syncCalendarConnection(id: string): Promise<{ readonly syncedEvents: number }>
 	uploadFile(file: File): Promise<FileDto>
 	getNotificationPreferences(): Promise<NotificationPreferencesDto>
 	updateNotificationPreferences(body: UpdateNotificationPreferencesBody): Promise<NotificationPreferencesDto>

@@ -119,7 +119,17 @@ export const TENANT_TABLES = [
 	'mail_inbox_routing_state',
 	'mobile_push_tokens',
 	'billing_subscriptions',
+	'billing_addon_subscriptions',
 	'billing_usage_snapshots',
+	'meeting_provider_configs',
+	'meetings',
+	'meeting_participants',
+	'meeting_guest_requests',
+	'meeting_chat_messages',
+	'meeting_usage_ledger',
+	'calendar_connections',
+	'calendar_event_mappings',
+	'calendar_busy_blocks',
 	'workspace_exports',
 	'retention_holds',
 	'sso_providers',
@@ -155,7 +165,9 @@ export const SYSTEM_TABLES = [
 	'schema_migrations',
 	'github_webhook_events',
 	'embedding_models',
-	'billing_webhook_events'
+	'billing_webhook_events',
+	'stream_webhook_events',
+	'meeting_public_codes'
 ] as const
 
 export type TableClass = 'tenant' | 'instance_rls' | 'system'

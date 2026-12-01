@@ -262,6 +262,23 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/mail/webhook/{token}`
 - `/api/v1/me/connected-apps`
 - `/api/v1/me/connected-apps/{id}`
+- `/api/v1/meetings`
+- `/api/v1/meetings/calendar/callback/{provider}`
+- `/api/v1/meetings/calendar/connect/{provider}`
+- `/api/v1/meetings/calendar/connections`
+- `/api/v1/meetings/calendar/connections/{id}`
+- `/api/v1/meetings/calendar/connections/{id}/sync`
+- `/api/v1/meetings/provider`
+- `/api/v1/meetings/quota`
+- `/api/v1/meetings/{id}`
+- `/api/v1/meetings/{id}/chat`
+- `/api/v1/meetings/{id}/controls`
+- `/api/v1/meetings/{id}/end`
+- `/api/v1/meetings/{id}/join`
+- `/api/v1/meetings/{id}/leave`
+- `/api/v1/meetings/{id}/waiting-room`
+- `/api/v1/meetings/{id}/waiting-room/{requestId}/admit`
+- `/api/v1/meetings/{id}/waiting-room/{requestId}/deny`
 - `/api/v1/members`
 - `/api/v1/mutations`
 - `/api/v1/notifications`
@@ -286,6 +303,10 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/projects/{projectId}/updates`
 - `/api/v1/public/docs/{workspaceSlug}/{publicSlug}`
 - `/api/v1/public/docs/{workspaceSlug}/{publicSlug}/unlock`
+- `/api/v1/public/meetings/{code}`
+- `/api/v1/public/meetings/{code}/knock`
+- `/api/v1/public/meetings/{code}/knock/{requestId}`
+- `/api/v1/public/meetings/{code}/knock/{requestId}/chat`
 - `/api/v1/realtime/ticket`
 - `/api/v1/scim/v2/{workspaceId}/Groups`
 - `/api/v1/scim/v2/{workspaceId}/Groups/{id}`
@@ -308,6 +329,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/views/{id}`
 - `/api/v1/webhooks`
 - `/api/v1/webhooks/deliveries/{deliveryId}/replay`
+- `/api/v1/webhooks/stream`
 - `/api/v1/webhooks/{id}`
 - `/api/v1/webhooks/{id}/deliveries`
 - `/api/v1/workspaces`
@@ -356,3 +378,9 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 | `automations.list` | automations.read | R0 | read | List automation rules — Inspect workflow automation rules visible in the workspace. |
 | `automations.simulate` | automations.read | R0 | read | Simulate automation rule — Run a non-mutating dry-run simulation of an automation rule against an event payload. |
 | `graph.get_links` | search.read | R0 | read | Get cross-entity links — Traverse unified entity_links for an entity, filtered strictly by caller visibility. |
+| `meetings.list` | meetings.read | R0 | read | List workspace meetings and huddles — List active, scheduled, ended, or canceled meetings visible in the workspace. |
+| `meetings.get` | meetings.read | R0 | read | Get meeting details — Inspect a single meeting, schedule, and participant RSVPs. Never returns WebRTC tokens. |
+| `meetings.schedule` | meetings.write | R1 | write | Schedule a meeting — Schedule a Huriro meeting. Inviting external email recipients escalates confirmation to R2 human approval. |
+| `meetings.update` | meetings.write | R1 | write | Update a scheduled meeting — Update the title, description, or start/end time of a scheduled meeting. |
+| `meetings.cancel` | meetings.write | R1 | write | Cancel a scheduled meeting — Cancel an upcoming scheduled meeting. |
+| `meetings.calendar.status` | meetings.read | R0 | read | Check calendar sync status — List connected Google or Microsoft calendar accounts and sync health. |

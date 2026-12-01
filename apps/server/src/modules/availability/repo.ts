@@ -210,6 +210,33 @@ export async function listWindows(
 	`
 }
 
+export interface CalendarBusyBlockRow {
+	readonly userId: string
+	readonly startsAt: string
+	readonly endsAt: string
+}
+
+export async function listActiveCalendarBusyBlocks(
+	tx: Queryable,
+	workspaceId: string,
+	userIds: readonly string[],
+	atIso: string
+): Promise<CalendarBusyBlockRow[]> {
+	const ids = [...userIds]
+	if (ids.length === 0) return []
+	return tx<CalendarBusyBlockRow[]>`
+		SELECT
+			user_id AS "userId",
+			starts_at::text AS "startsAt",
+			ends_at::text AS "endsAt"
+		FROM calendar_busy_blocks
+		WHERE workspace_id = ${workspaceId}
+			AND user_id = ANY(${ids}::uuid[])
+			AND starts_at <= ${atIso}::timestamptz
+			AND ends_at > ${atIso}::timestamptz
+	`
+}
+
 export async function getWindowRow(
 	tx: Queryable,
 	workspaceId: string,

@@ -16,6 +16,7 @@ import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as MailRouteImport } from './routes/mail'
+import { Route as MeetingsRouteImport } from './routes/meetings'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -26,6 +27,7 @@ import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
+import { Route as MeetCodeRouteImport } from './routes/meet.$code'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as DocsDatabasesIndexRouteImport } from './routes/docs.databases.index'
 import { Route as DocsDatabasesDatabaseIdRouteImport } from './routes/docs.databases.$databaseId'
@@ -64,6 +66,11 @@ const InboxRoute = InboxRouteImport.update({
 const MailRoute = MailRouteImport.update({
   id: '/mail',
   path: '/mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeetingsRoute = MeetingsRouteImport.update({
+  id: '/meetings',
+  path: '/meetings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -116,6 +123,11 @@ const DocsSlugRoute = DocsSlugRouteImport.update({
   path: '/$slug',
   getParentRoute: () => DocsRoute,
 } as any)
+const MeetCodeRoute = MeetCodeRouteImport.update({
+  id: '/meet/$code',
+  path: '/meet/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OauthConsentRoute = OauthConsentRouteImport.update({
   id: '/oauth/consent',
   path: '/oauth/consent',
@@ -146,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/inbox': typeof InboxRoute
   '/mail': typeof MailRoute
+  '/meetings': typeof MeetingsRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
@@ -155,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
   '/docs/$slug': typeof DocsSlugRoute
+  '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/docs/': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -168,6 +182,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/inbox': typeof InboxRoute
   '/mail': typeof MailRoute
+  '/meetings': typeof MeetingsRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
@@ -177,6 +192,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
   '/docs/$slug': typeof DocsSlugRoute
+  '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/docs': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -192,6 +208,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/inbox': typeof InboxRoute
   '/mail': typeof MailRoute
+  '/meetings': typeof MeetingsRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/settings': typeof SettingsRoute
@@ -201,6 +218,7 @@ export interface FileRoutesById {
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
   '/docs/$slug': typeof DocsSlugRoute
+  '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/docs/': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -217,6 +235,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/inbox'
     | '/mail'
+    | '/meetings'
     | '/onboarding'
     | '/reset-password'
     | '/settings'
@@ -226,6 +245,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/verify-email'
     | '/docs/$slug'
+    | '/meet/$code'
     | '/oauth/consent'
     | '/docs/'
     | '/docs/databases/$databaseId'
@@ -239,6 +259,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/inbox'
     | '/mail'
+    | '/meetings'
     | '/onboarding'
     | '/reset-password'
     | '/settings'
@@ -248,6 +269,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/verify-email'
     | '/docs/$slug'
+    | '/meet/$code'
     | '/oauth/consent'
     | '/docs'
     | '/docs/databases/$databaseId'
@@ -262,6 +284,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/inbox'
     | '/mail'
+    | '/meetings'
     | '/onboarding'
     | '/reset-password'
     | '/settings'
@@ -271,6 +294,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/verify-email'
     | '/docs/$slug'
+    | '/meet/$code'
     | '/oauth/consent'
     | '/docs/'
     | '/docs/databases/$databaseId'
@@ -286,6 +310,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InboxRoute: typeof InboxRoute
   MailRoute: typeof MailRoute
+  MeetingsRoute: typeof MeetingsRoute
   OnboardingRoute: typeof OnboardingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SettingsRoute: typeof SettingsRoute
@@ -294,6 +319,7 @@ export interface RootRouteChildren {
   SignUpRoute: typeof SignUpRoute
   TasksRoute: typeof TasksRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  MeetCodeRoute: typeof MeetCodeRoute
   OauthConsentRoute: typeof OauthConsentRoute
   PWorkspaceSlugPublicSlugRoute: typeof PWorkspaceSlugPublicSlugRoute
 }
@@ -347,6 +373,13 @@ declare module '@tanstack/react-router' {
       path: '/mail'
       fullPath: '/mail'
       preLoaderRoute: typeof MailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/meetings': {
+      id: '/meetings'
+      path: '/meetings'
+      fullPath: '/meetings'
+      preLoaderRoute: typeof MeetingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -419,6 +452,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsSlugRouteImport
       parentRoute: typeof DocsRoute
     }
+    '/meet/$code': {
+      id: '/meet/$code'
+      path: '/meet/$code'
+      fullPath: '/meet/$code'
+      preLoaderRoute: typeof MeetCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/oauth/consent': {
       id: '/oauth/consent'
       path: '/oauth/consent'
@@ -474,6 +514,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   InboxRoute: InboxRoute,
   MailRoute: MailRoute,
+  MeetingsRoute: MeetingsRoute,
   OnboardingRoute: OnboardingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SettingsRoute: SettingsRoute,
@@ -482,6 +523,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpRoute: SignUpRoute,
   TasksRoute: TasksRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  MeetCodeRoute: MeetCodeRoute,
   OauthConsentRoute: OauthConsentRoute,
   PWorkspaceSlugPublicSlugRoute: PWorkspaceSlugPublicSlugRoute,
 }

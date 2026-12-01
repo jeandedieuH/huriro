@@ -43,6 +43,12 @@ import {
 	syncAccount
 } from '../modules/mail'
 import {
+	type MeetingsModuleConfig,
+	runCalendarSyncSweepOnce,
+	runIdleMeetingsSweepOnce,
+	runMeetingRemindersOnce
+} from '../modules/meetings'
+import {
 	dispatchInstantNotificationEmails,
 	dispatchMobilePushNotifications,
 	dispatchWebPushNotifications,
@@ -94,6 +100,7 @@ export interface WorkerDeps extends DrainOutboxOptions {
 	readonly emailTransport?: EmailTransport | undefined
 	readonly smtp?: { readonly host?: string; readonly port?: number; readonly from?: string } | undefined
 	readonly mailSyncIntervalSeconds?: number | undefined
+	readonly meetings?: MeetingsModuleConfig | undefined
 }
 
 const OUTBOX_BATCH = 200
@@ -649,6 +656,35 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 			if (count > 0) log.info({ workspaces: count }, 'daily billing usage snapshot captured')
 		})
 	}
+
+	const meetingsCfg: MeetingsModuleConfig = deps.meetings ?? {
+		mode: deps.mode ?? 'selfhost',
+		rootSecret: resolveRootEnvelopeSecret(deps.rootSecret),
+		publicBaseUrl: deps.publicBaseUrl,
+		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
+		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+	}
+
+	await boss.createQueue('meetings-idle-sweep')
+	await boss.schedule('meetings-idle-sweep', '*/5 * * * *', {}, { tz: 'UTC' })
+	await boss.work('meetings-idle-sweep', async () => {
+		const closed = await runIdleMeetingsSweepOnce(deps.app, meetingsCfg)
+		if (closed > 0) log.info({ closed }, 'idle meetings/huddles closed')
+	})
+
+	await boss.createQueue('meetings-reminders')
+	await boss.schedule('meetings-reminders', '* * * * *', {}, { tz: 'UTC' })
+	await boss.work('meetings-reminders', async () => {
+		const reminded = await runMeetingRemindersOnce(deps.app)
+		if (reminded > 0) log.info({ reminded }, 'scheduled meeting reminders queued')
+	})
+
+	await boss.createQueue('meetings-calendar-sync')
+	await boss.schedule('meetings-calendar-sync', '*/5 * * * *', {}, { tz: 'UTC' })
+	await boss.work('meetings-calendar-sync', async () => {
+		const synced = await runCalendarSyncSweepOnce(deps.app, meetingsCfg)
+		if (synced > 0) log.info({ synced }, 'calendar connections delta-synced')
+	})
 
 	const heartbeatMs = 60_000
 	const heartbeat = deps.heartbeatUrl

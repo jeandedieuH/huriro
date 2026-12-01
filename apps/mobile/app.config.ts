@@ -24,10 +24,20 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 		ios: {
 			supportsTablet: true,
 			bundleIdentifier: 'app.huriro.mobile',
-			associatedDomains: [`applinks:${universalHost}`]
+			associatedDomains: [`applinks:${universalHost}`],
+			infoPlist: {
+				NSCameraUsageDescription: 'Huriro uses your camera during video meetings.',
+				NSMicrophoneUsageDescription: 'Huriro uses your microphone during huddles and meetings.'
+			}
 		},
 		android: {
 			package: 'app.huriro.mobile',
+			permissions: [
+				'android.permission.CAMERA',
+				'android.permission.RECORD_AUDIO',
+				'android.permission.MODIFY_AUDIO_SETTINGS',
+				'android.permission.ACCESS_NETWORK_STATE'
+			],
 			intentFilters: [
 				{
 					action: 'VIEW',
@@ -36,7 +46,9 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 						{ scheme: 'https', host: universalHost, pathPrefix: '/issues' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/chat' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/docs' },
-						{ scheme: 'https', host: universalHost, pathPrefix: '/mail' }
+						{ scheme: 'https', host: universalHost, pathPrefix: '/mail' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/meetings' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/meet' }
 					],
 					category: ['BROWSABLE', 'DEFAULT']
 				}
@@ -47,6 +59,13 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 			'expo-sqlite',
 			'expo-secure-store',
 			'expo-notifications',
+			[
+				'@stream-io/video-react-native-sdk',
+				{
+					ringing: false,
+					enableScreenshare: true
+				}
+			],
 			[
 				'expo-splash-screen',
 				{

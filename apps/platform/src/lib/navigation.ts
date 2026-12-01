@@ -15,6 +15,7 @@ export const DESTINATION_PATHS = {
 	tasks: '/tasks',
 	docs: '/docs',
 	chat: '/chat',
+	meetings: '/meetings',
 	settings: '/settings'
 } as const satisfies Record<AppDestination, string>
 
@@ -38,6 +39,11 @@ export function isPublicDocPathname(pathname: string): boolean {
 	return pathname === '/p' || pathname.startsWith('/p/')
 }
 
+/** Public external guest meeting waiting-room routes (`/meet/:code`) render without workspace auth gates. */
+export function isPublicMeetingPathname(pathname: string): boolean {
+	return pathname === '/meet' || pathname.startsWith('/meet/')
+}
+
 /** While signed in without a workspace, `/setup` stays reachable iff instance bootstrap is still pending, and `/verify-email` stays accessible. */
 export function isAllowedOnboardingPath(pathname: string, needsSetup: boolean): boolean {
 	return pathname === '/onboarding' || pathname === '/verify-email' || (needsSetup && pathname === '/setup')
@@ -59,7 +65,8 @@ export function sanitizeRedirectPath(raw: string | undefined): string {
 export function destinationFromPathname(pathname: string): AppDestination {
 	const seg = pathname.split('/')[1]
 	if (seg === 'inbox' || seg === 'mail') return 'inbox'
-	if (seg === 'tasks' || seg === 'docs' || seg === 'chat' || seg === 'settings') return seg
+	if (seg === 'tasks' || seg === 'docs' || seg === 'chat' || seg === 'meetings' || seg === 'settings')
+		return seg
 	return 'home'
 }
 

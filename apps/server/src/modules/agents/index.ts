@@ -22,6 +22,7 @@ import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { revokeAgentGrants } from '../identity'
+import type { MeetingsModuleConfig } from '../meetings'
 import { workspaceDerive } from '../tenancy'
 import { apiKeyRoutes, verifyRestAgentCredential } from './api-keys'
 import { consentRoutes } from './consent'
@@ -110,12 +111,14 @@ export function agentsModule(
 		readonly baseUrl: string
 		readonly collabBridge?: CollabDirectBridge | undefined
 		readonly automations?: AutomationToolBridge | undefined
+		readonly meetings?: MeetingsModuleConfig | undefined
 	},
 	pubsub?: RealtimePubSub
 ) {
 	const toolDeps = {
 		hasCollabBridge: Boolean(opts.collabBridge),
-		...(opts.automations ? { automations: opts.automations } : {})
+		...(opts.automations ? { automations: opts.automations } : {}),
+		...(opts.meetings ? { meetings: opts.meetings } : {})
 	}
 	assertRegistryCoverage()
 

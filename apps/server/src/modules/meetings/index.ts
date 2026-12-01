@@ -1,0 +1,386 @@
+import type { Sql } from '@huriro/db'
+import { withWorkspace } from '@huriro/db'
+import { Elysia } from 'elysia'
+import { HttpError } from '../../api/error'
+import type { EmailPipeline } from '../../email'
+import type { RealtimePubSub } from '../../realtime/pubsub'
+import type { Auth } from '../identity'
+import { workspaceDerive } from '../tenancy'
+import { getStreamProviderConfigStatus, type MeetingsModuleConfig, upsertStreamByokConfig } from './byok'
+import {
+	completeCalendarOAuth,
+	disconnectCalendarConnection,
+	listMyCalendarConnections,
+	pushMeetingToUserCalendars,
+	runCalendarSyncSweepOnce,
+	startCalendarOAuth,
+	syncCalendarConnectionOnce
+} from './calendar-sync'
+import { authorizeMeetingsJoin } from './policy'
+import { getMeetingRow } from './repo'
+import {
+	CalendarCallbackQuery,
+	CalendarConnectBody,
+	CalendarConnectionIdParam,
+	CalendarProviderParam,
+	CreateMeetingBody,
+	GuestKnockBody,
+	GuestRequestParam,
+	ListMeetingsQuery,
+	MeetingControlBody,
+	MeetingIdParam,
+	PostMeetingChatBody,
+	PublicCodeParam,
+	PublicKnockStatusParam,
+	UpdateMeetingBody,
+	UpsertStreamByokBody
+} from './schema'
+import {
+	applyMeetingControl,
+	createMeeting,
+	endOrCancelMeeting,
+	getActiveChannelHuddleInMeetings,
+	getMeetingDetail,
+	getMeetingsQuotaSummary,
+	joinChannelHuddleInMeetings,
+	joinMeeting,
+	leaveMeeting,
+	listMeetings,
+	runIdleMeetingsSweepOnce,
+	runMeetingRemindersOnce,
+	startChannelHuddleInMeetings,
+	updateMeeting
+} from './service'
+import { createGetStreamVideoProvider } from './stream-provider'
+import {
+	decideGuestRequest,
+	getPublicGuestKnockStatus,
+	getPublicMeetingPreview,
+	knockOnPublicMeeting,
+	listIsolatedMeetingChat,
+	listWaitingRoomRequests,
+	postIsolatedMeetingChat,
+	verifyAdmittedGuestAccess
+} from './waiting-room'
+import { ingestStreamWebhook } from './webhooks'
+
+export type { MeetingsModuleConfig } from './byok'
+export {
+	createMeeting,
+	endOrCancelMeeting,
+	getActiveChannelHuddleInMeetings,
+	getMeetingDetail,
+	joinChannelHuddleInMeetings,
+	listMeetings,
+	listMyCalendarConnections,
+	runCalendarSyncSweepOnce,
+	runIdleMeetingsSweepOnce,
+	runMeetingRemindersOnce,
+	startChannelHuddleInMeetings,
+	updateMeeting
+}
+
+export function streamWebhookPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
+	return new Elysia({ name: 'huriro.streamWebhook' }).post(
+		'/webhooks/stream',
+		{ parse: 'text' },
+		async ({ body, request, set }) => {
+			const rawBody = typeof body === 'string' ? body : await request.text()
+			const signatureHeader = request.headers.get('x-signature')
+			const res = await ingestStreamWebhook(sql, { rawBody, signatureHeader, cfg })
+			set.status = 200
+			return res
+		}
+	)
+}
+
+export function meetingsPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
+	const provider = createGetStreamVideoProvider({ fetchImpl: cfg.fetchImpl, resolver: cfg.resolver })
+	return new Elysia({ name: 'huriro.meetingsPublic' })
+		.get('/public/meetings/:code', { params: PublicCodeParam }, ({ params }) =>
+			getPublicMeetingPreview(sql, params.code)
+		)
+		.post(
+			'/public/meetings/:code/knock',
+			{ params: PublicCodeParam, body: GuestKnockBody },
+			async ({ params, body, set }) => {
+				const res = await knockOnPublicMeeting(sql, {
+					code: params.code,
+					body,
+					cfg,
+					provider
+				})
+				set.status = 201
+				return res
+			}
+		)
+		.get(
+			'/public/meetings/:code/knock/:requestId',
+			{ params: PublicKnockStatusParam },
+			({ params, request }) =>
+				getPublicGuestKnockStatus(sql, {
+					code: params.code,
+					requestId: params.requestId,
+					knockToken: request.headers.get('x-huriro-guest-token'),
+					cfg,
+					provider
+				})
+		)
+		.get(
+			'/public/meetings/:code/knock/:requestId/chat',
+			{ params: PublicKnockStatusParam },
+			async ({ params, request }) => {
+				const access = await verifyAdmittedGuestAccess(
+					sql,
+					params.code,
+					params.requestId,
+					request.headers.get('x-huriro-guest-token')
+				)
+				return withWorkspace(sql, { workspaceId: access.workspaceId }, async (tx) => ({
+					messages: await listIsolatedMeetingChat(tx, access.workspaceId, access.meetingId)
+				}))
+			}
+		)
+		.post(
+			'/public/meetings/:code/knock/:requestId/chat',
+			{ params: PublicKnockStatusParam, body: PostMeetingChatBody },
+			async ({ params, body, request, set }) => {
+				const access = await verifyAdmittedGuestAccess(
+					sql,
+					params.code,
+					params.requestId,
+					request.headers.get('x-huriro-guest-token')
+				)
+				const msg = await withWorkspace(sql, { workspaceId: access.workspaceId }, (tx) =>
+					postIsolatedMeetingChat(tx, {
+						workspaceId: access.workspaceId,
+						meetingId: access.meetingId,
+						senderName: access.displayName,
+						bodyText: body.bodyText
+					})
+				)
+				set.status = 201
+				return msg
+			}
+		)
+}
+
+export function meetingsModule(
+	sql: Sql,
+	auth: Auth | null,
+	cfg: MeetingsModuleConfig,
+	deps?: { readonly pubsub?: RealtimePubSub | undefined; readonly email?: EmailPipeline | undefined }
+) {
+	const provider = createGetStreamVideoProvider({ fetchImpl: cfg.fetchImpl, resolver: cfg.resolver })
+
+	return (
+		new Elysia({ name: 'huriro.meetings' })
+			.derive(workspaceDerive(sql, auth))
+			.get('/meetings/quota', ({ inWorkspace }) =>
+				inWorkspace((tx, actor) => getMeetingsQuotaSummary(tx, actor, cfg))
+			)
+			.get('/meetings/provider', ({ inWorkspace }) =>
+				inWorkspace((tx, actor) => getStreamProviderConfigStatus(tx, actor, cfg))
+			)
+			.put('/meetings/provider', { body: UpsertStreamByokBody }, ({ body, inWorkspace }) =>
+				inWorkspace((tx, actor) => upsertStreamByokConfig(tx, actor, body, cfg))
+			)
+			.get('/meetings', { query: ListMeetingsQuery }, ({ query, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({
+					meetings: await listMeetings(tx, actor, query)
+				}))
+			)
+			.post('/meetings', { body: CreateMeetingBody }, async ({ body, inWorkspace, set }) => {
+				const created = await inWorkspace((tx, actor) =>
+					createMeeting(tx, actor, body, cfg, {
+						provider,
+						...(deps?.email ? { email: deps.email } : {})
+					})
+				)
+				if (created.kind === 'scheduled' && created.hostUserId) {
+					void pushMeetingToUserCalendars(sql, {
+						workspaceId: created.workspaceId,
+						meetingId: created.id,
+						userId: created.hostUserId,
+						cfg
+					})
+				}
+				set.status = 201
+				return created
+			})
+			.get('/meetings/:id', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getMeetingDetail(tx, actor, params.id))
+			)
+			.patch(
+				'/meetings/:id',
+				{ params: MeetingIdParam, body: UpdateMeetingBody },
+				async ({ params, body, inWorkspace }) => {
+					const updated = await inWorkspace((tx, actor) => updateMeeting(tx, actor, params.id, body))
+					if (updated.kind === 'scheduled' && updated.hostUserId) {
+						void pushMeetingToUserCalendars(sql, {
+							workspaceId: updated.workspaceId,
+							meetingId: updated.id,
+							userId: updated.hostUserId,
+							cfg
+						})
+					}
+					return updated
+				}
+			)
+			.delete('/meetings/:id', { params: MeetingIdParam }, async ({ params, inWorkspace }) => {
+				const canceled = await inWorkspace((tx, actor) =>
+					endOrCancelMeeting(tx, actor, params.id, cfg, 'cancel', provider)
+				)
+				await inWorkspace(async (tx, actor) => {
+					void pushMeetingToUserCalendars(sql, {
+						workspaceId: actor.workspaceId,
+						meetingId: params.id,
+						userId: actor.userId,
+						canceled: true,
+						cfg
+					})
+					void tx
+				})
+				return canceled
+			})
+			.post('/meetings/:id/join', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => joinMeeting(tx, actor, params.id, cfg, provider))
+			)
+			.post('/meetings/:id/leave', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => leaveMeeting(tx, actor, params.id))
+			)
+			.post('/meetings/:id/end', { params: MeetingIdParam }, async ({ params, inWorkspace }) => {
+				const ended = await inWorkspace((tx, actor) =>
+					endOrCancelMeeting(tx, actor, params.id, cfg, 'end', provider)
+				)
+				return ended
+			})
+			.post(
+				'/meetings/:id/controls',
+				{ params: MeetingIdParam, body: MeetingControlBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => applyMeetingControl(tx, actor, params.id, body, cfg, provider))
+			)
+			.get('/meetings/:id/waiting-room', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({
+					requests: await listWaitingRoomRequests(tx, actor, params.id)
+				}))
+			)
+			.post(
+				'/meetings/:id/waiting-room/:requestId/admit',
+				{ params: GuestRequestParam },
+				({ params, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						decideGuestRequest(tx, actor, {
+							meetingId: params.id,
+							requestId: params.requestId,
+							decision: 'admitted'
+						})
+					)
+			)
+			.post(
+				'/meetings/:id/waiting-room/:requestId/deny',
+				{ params: GuestRequestParam },
+				({ params, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						decideGuestRequest(tx, actor, {
+							meetingId: params.id,
+							requestId: params.requestId,
+							decision: 'denied'
+						})
+					)
+			)
+			.get('/meetings/:id/chat', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => {
+					authorizeMeetingsJoin(actor)
+					const meeting = await getMeetingRow(tx, actor.workspaceId, params.id)
+					if (!meeting) throw new HttpError(404, 'not_found', 'Meeting not found')
+					return { messages: await listIsolatedMeetingChat(tx, actor.workspaceId, params.id) }
+				})
+			)
+			.post(
+				'/meetings/:id/chat',
+				{ params: MeetingIdParam, body: PostMeetingChatBody },
+				async ({ params, body, inWorkspace, set }) => {
+					const msg = await inWorkspace(async (tx, actor) => {
+						authorizeMeetingsJoin(actor)
+						const meeting = await getMeetingRow(tx, actor.workspaceId, params.id)
+						if (!meeting) throw new HttpError(404, 'not_found', 'Meeting not found')
+						const [u] = await tx<{ displayName: string | null }[]>`
+						SELECT display_name AS "displayName" FROM users WHERE id = ${actor.userId}
+					`
+						return postIsolatedMeetingChat(tx, {
+							workspaceId: actor.workspaceId,
+							meetingId: params.id,
+							senderName: u?.displayName ?? 'Workspace Member',
+							bodyText: body.bodyText
+						})
+					})
+					set.status = 201
+					return msg
+				}
+			)
+			// Calendar OAuth & sync routes
+			.get('/meetings/calendar/connections', ({ inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({
+					connections: await listMyCalendarConnections(tx, actor)
+				}))
+			)
+			.post(
+				'/meetings/calendar/connect/:provider',
+				{ params: CalendarProviderParam, body: CalendarConnectBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((_tx, actor) =>
+						Promise.resolve(
+							startCalendarOAuth(actor, {
+								provider: params.provider,
+								redirectUri: body.redirectUri,
+								cfg
+							})
+						)
+					)
+			)
+			.get(
+				'/meetings/calendar/callback/:provider',
+				{ params: CalendarProviderParam, query: CalendarCallbackQuery },
+				async ({ params, query, workspaceCtx, inWorkspace }) => {
+					const actor = await inWorkspace(async (_tx, resolved) => resolved)
+					const conn = await completeCalendarOAuth(sql, actor, {
+						provider: params.provider,
+						code: query.code,
+						state: query.state,
+						cfg
+					})
+					void syncCalendarConnectionOnce(sql, {
+						workspaceId: workspaceCtx.workspaceId,
+						connectionId: conn.id,
+						cfg
+					})
+					return conn
+				}
+			)
+			.delete(
+				'/meetings/calendar/connections/:id',
+				{ params: CalendarConnectionIdParam },
+				({ params, inWorkspace }) =>
+					inWorkspace((tx, actor) => disconnectCalendarConnection(tx, actor, params.id))
+			)
+			.post(
+				'/meetings/calendar/connections/:id/sync',
+				{ params: CalendarConnectionIdParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					await inWorkspace(async (tx, actor) => {
+						const conns = await listMyCalendarConnections(tx, actor)
+						if (!conns.some((c) => c.id === params.id)) {
+							throw new HttpError(404, 'not_found', 'Calendar connection not found')
+						}
+					})
+					return syncCalendarConnectionOnce(sql, {
+						workspaceId: workspaceCtx.workspaceId,
+						connectionId: params.id,
+						cfg
+					})
+				}
+			)
+	)
+}

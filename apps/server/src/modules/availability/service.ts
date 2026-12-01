@@ -31,12 +31,14 @@ import { assertActiveMember } from './policy'
 import {
 	type AvailabilityProfileRow,
 	type AvailabilityWindowRow,
+	type CalendarBusyBlockRow,
 	deleteWindowRow,
 	getMemberRole,
 	getProfileRow,
 	getWindowRow,
 	hasOooOverlap,
 	insertWindowRow,
+	listActiveCalendarBusyBlocks,
 	listMemberProfiles,
 	listWindows,
 	updateWindowRow,
@@ -127,7 +129,8 @@ export function buildUserAvailabilityDto(
 	profile: AvailabilityProfileRow,
 	windows: readonly AvailabilityWindowRow[],
 	livePresence: 'online' | 'away' | 'offline',
-	atIso: string
+	atIso: string,
+	calendarBusyBlocks: readonly CalendarBusyBlockRow[] = []
 ): { readonly dto: UserAvailabilityDto; readonly resolved: ResolvedAvailability } {
 	const schedule = normalizeWorkingHours(profile.workingHours, profile.timezone)
 	const workingHoursDto = {
@@ -146,6 +149,7 @@ export function buildUserAvailabilityDto(
 	const resolved = resolveEffectiveAvailability({
 		profile: toProfileLike(profile),
 		windows: windows.map(toWindowLike),
+		calendarBusyBlocks,
 		livePresence,
 		nowUtcIso: atIso
 	})
@@ -206,6 +210,22 @@ async function windowsForUsers(
 	return byUser
 }
 
+async function busyBlocksForUsers(
+	tx: Queryable,
+	workspaceId: string,
+	userIds: readonly string[],
+	atIso: string
+): Promise<Map<string, CalendarBusyBlockRow[]>> {
+	const rows = await listActiveCalendarBusyBlocks(tx, workspaceId, userIds, atIso)
+	const byUser = new Map<string, CalendarBusyBlockRow[]>()
+	for (const row of rows) {
+		const list = byUser.get(row.userId) ?? []
+		list.push(row)
+		byUser.set(row.userId, list)
+	}
+	return byUser
+}
+
 async function requireMemberProfile(
 	tx: Queryable,
 	actor: ActorContext,
@@ -229,8 +249,15 @@ export async function getMyAvailability(
 	const atIso = nowIso()
 	const windows =
 		(await windowsForUsers(tx, actor.workspaceId, [actor.userId], atIso)).get(actor.userId) ?? []
-	return buildUserAvailabilityDto(row, windows, presenceFor(presence, actor.workspaceId, actor.userId), atIso)
-		.dto
+	const busy =
+		(await busyBlocksForUsers(tx, actor.workspaceId, [actor.userId], atIso)).get(actor.userId) ?? []
+	return buildUserAvailabilityDto(
+		row,
+		windows,
+		presenceFor(presence, actor.workspaceId, actor.userId),
+		atIso,
+		busy
+	).dto
 }
 
 export async function getUserAvailability(
@@ -243,7 +270,9 @@ export async function getUserAvailability(
 	const row = await requireMemberProfile(tx, actor, userId)
 	const atIso = nowIso()
 	const windows = (await windowsForUsers(tx, actor.workspaceId, [userId], atIso)).get(userId) ?? []
-	return buildUserAvailabilityDto(row, windows, presenceFor(presence, actor.workspaceId, userId), atIso).dto
+	const busy = (await busyBlocksForUsers(tx, actor.workspaceId, [userId], atIso)).get(userId) ?? []
+	return buildUserAvailabilityDto(row, windows, presenceFor(presence, actor.workspaceId, userId), atIso, busy)
+		.dto
 }
 
 export async function listWorkspaceAvailability(
@@ -261,19 +290,17 @@ export async function listWorkspaceAvailability(
 		query.userId ? [query.userId] : undefined
 	)
 	const atIso = nowIso()
-	const windows = await windowsForUsers(
-		tx,
-		actor.workspaceId,
-		rows.map((row) => row.userId),
-		atIso
-	)
+	const userIds = rows.map((row) => row.userId)
+	const windows = await windowsForUsers(tx, actor.workspaceId, userIds, atIso)
+	const busyBlocks = await busyBlocksForUsers(tx, actor.workspaceId, userIds, atIso)
 	let data = rows.map(
 		(row) =>
 			buildUserAvailabilityDto(
 				row,
 				windows.get(row.userId) ?? [],
 				presenceFor(presence, actor.workspaceId, row.userId),
-				atIso
+				atIso,
+				busyBlocks.get(row.userId) ?? []
 			).dto
 	)
 	if (query.state) data = data.filter((row) => row.effectiveState === query.state)
@@ -305,18 +332,16 @@ export async function getUsersAvailabilityMap(
 	const map = new Map<string, ResolvedAvailability>()
 	if (userIds.length === 0) return map
 	const rows = await listMemberProfiles(tx, workspaceId, '', false, userIds)
-	const windows = await windowsForUsers(
-		tx,
-		workspaceId,
-		rows.map((row) => row.userId),
-		atIso
-	)
+	const userIdsList = rows.map((row) => row.userId)
+	const windows = await windowsForUsers(tx, workspaceId, userIdsList, atIso)
+	const busyBlocks = await busyBlocksForUsers(tx, workspaceId, userIdsList, atIso)
 	for (const row of rows) {
 		const { resolved } = buildUserAvailabilityDto(
 			row,
 			windows.get(row.userId) ?? [],
 			presenceFor(presence, workspaceId, row.userId),
-			atIso
+			atIso,
+			busyBlocks.get(row.userId) ?? []
 		)
 		map.set(row.userId, resolved)
 	}

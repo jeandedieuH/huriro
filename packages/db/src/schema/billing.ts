@@ -76,6 +76,44 @@ export const billingUsageSnapshots = pgTable(
 	]
 )
 
+export const billingAddonSubscriptions = pgTable(
+	'billing_addon_subscriptions',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		addonTier: text('addon_tier', { enum: ['none', 'voice', 'video'] })
+			.notNull()
+			.default('none'),
+		status: text('status', { enum: ['inactive', 'active', 'past_due', 'canceled'] })
+			.notNull()
+			.default('inactive'),
+		provider: text('provider', { enum: ['polar', 'irembopay', 'manual'] })
+			.notNull()
+			.default('polar'),
+		providerSubscriptionId: text('provider_subscription_id'),
+		currency: text('currency', { enum: ['USD', 'RWF'] })
+			.notNull()
+			.default('USD'),
+		monthlyIncludedMinutes: integer('monthly_included_minutes').notNull().default(0),
+		periodMinutesUsed: integer('period_minutes_used').notNull().default(0),
+		topupMinutesBalance: integer('topup_minutes_balance').notNull().default(0),
+		warned80PctAt: timestamp('warned_80_pct_at', { withTimezone: true }),
+		capped100PctAt: timestamp('capped_100_pct_at', { withTimezone: true }),
+		currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
+		currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
+		cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_billing_addon_subscriptions_ws_id').on(t.workspaceId, t.id),
+		unique('uq_billing_addon_subscriptions_ws').on(t.workspaceId)
+	]
+)
+
 // System table: Polar / IremboPay webhook deliveries arrive pre-tenant before routing.
 export const billingWebhookEvents = pgTable('billing_webhook_events', {
 	providerEventId: text('provider_event_id').primaryKey(),

@@ -30,6 +30,11 @@ import type {
 	MailGetThreadToolInput,
 	MailSearchToolInput,
 	MailTagToolInput,
+	MeetingsCancelToolInput,
+	MeetingsGetToolInput,
+	MeetingsListToolInput,
+	MeetingsScheduleToolInput,
+	MeetingsUpdateToolInput,
 	SearchUnifiedInput,
 	TasksBulkUpdateInput,
 	TasksCommentInput,
@@ -70,6 +75,15 @@ import {
 	listConversations,
 	setConversationTagsForAgent
 } from '../mail'
+import {
+	createMeeting,
+	endOrCancelMeeting,
+	getMeetingDetail,
+	listMeetings,
+	listMyCalendarConnections,
+	type MeetingsModuleConfig,
+	updateMeeting
+} from '../meetings'
 import { searchWorkspace } from '../search'
 import {
 	createIssue,
@@ -148,6 +162,7 @@ export interface AutomationToolBridge {
 export interface ToolDeps {
 	readonly hasCollabBridge: boolean
 	readonly automations?: AutomationToolBridge | undefined
+	readonly meetings?: MeetingsModuleConfig | undefined
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -982,6 +997,83 @@ const HANDLERS: Record<string, ToolHandler> = {
 						(l) => `- \`${l.relationKind}\`: ${l.sourceType}:${l.sourceId} → ${l.targetType}:${l.targetId}`
 					)
 					.join('\n') || '_No links_'
+			}\n`
+		}
+	},
+
+	'meetings.list': async (tx, resolved, raw) => {
+		const input = raw as MeetingsListToolInput
+		const rows = await listMeetings(tx, resolved.actor, omitUndefined(input))
+		return {
+			data: { data: rows },
+			markdown: `# Meetings (${rows.length})\n\n${
+				rows
+					.map(
+						(m) =>
+							`- \`${m.id}\` **${untrustedBlock(m.title)}** (${m.kind}/${m.tier}, ${m.status}${m.scheduledStartAt ? `, starts ${m.scheduledStartAt}` : ''})`
+					)
+					.join('\n') || '_No meetings_'
+			}\n`
+		}
+	},
+
+	'meetings.get': async (tx, resolved, raw) => {
+		const input = raw as MeetingsGetToolInput
+		const meeting = await getMeetingDetail(tx, resolved.actor, input.meetingId)
+		return {
+			data: meeting,
+			markdown: `# ${untrustedBlock(meeting.title)}\n\n- ID: \`${meeting.id}\`\n- Status: ${meeting.status} (${meeting.kind}/${meeting.tier})\n`
+		}
+	},
+
+	'meetings.schedule': async (tx, resolved, raw, deps) => {
+		const input = raw as MeetingsScheduleToolInput
+		const cfg: MeetingsModuleConfig = deps.meetings ?? {
+			mode: 'selfhost',
+			rootSecret: 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
+		}
+		const created = await createMeeting(
+			tx,
+			resolved.actor,
+			{ ...omitUndefined(input), kind: 'scheduled' },
+			cfg
+		)
+		return {
+			data: created,
+			markdown: `Scheduled meeting **${untrustedBlock(created.title)}** (\`${created.id}\`) for ${created.scheduledStartAt ?? 'unscheduled'}.\n`
+		}
+	},
+
+	'meetings.update': async (tx, resolved, raw) => {
+		const input = raw as MeetingsUpdateToolInput
+		const { meetingId, ...patch } = input
+		const updated = await updateMeeting(tx, resolved.actor, meetingId, omitUndefined(patch))
+		return {
+			data: updated,
+			markdown: `Updated meeting **${untrustedBlock(updated.title)}** (\`${updated.id}\`).\n`
+		}
+	},
+
+	'meetings.cancel': async (tx, resolved, raw, deps) => {
+		const input = raw as MeetingsCancelToolInput
+		const cfg: MeetingsModuleConfig = deps.meetings ?? {
+			mode: 'selfhost',
+			rootSecret: 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
+		}
+		const canceled = await endOrCancelMeeting(tx, resolved.actor, input.meetingId, cfg, 'cancel')
+		return {
+			data: canceled,
+			markdown: `Canceled meeting \`${canceled.id}\`.\n`
+		}
+	},
+
+	'meetings.calendar.status': async (tx, resolved) => {
+		const connections = await listMyCalendarConnections(tx, resolved.actor)
+		return {
+			data: { data: connections },
+			markdown: `# Connected Calendars (${connections.length})\n\n${
+				connections.map((c) => `- ${c.provider}: \`${c.accountEmail}\` (${c.syncStatus})`).join('\n') ||
+				'_No connected calendars_'
 			}\n`
 		}
 	}

@@ -10,6 +10,7 @@ export interface PolarCheckoutArgs {
 	readonly customerId?: string | null | undefined
 	readonly billingEmail?: string | null | undefined
 	readonly usdCents: number
+	readonly item?: string | undefined
 }
 
 export interface PolarPortalArgs {
@@ -33,6 +34,8 @@ export interface IremboPayCheckoutArgs {
 	readonly billingEmail?: string | null | undefined
 	readonly billingName?: string | null | undefined
 	readonly successUrl: string
+	readonly productCode?: string | undefined
+	readonly description?: string | undefined
 }
 
 export interface IremboPayBillingProvider {
@@ -159,7 +162,8 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 				success_url: args.successUrl,
 				metadata: {
 					workspace_id: args.workspaceId,
-					plan: 'pro'
+					plan: 'pro',
+					item: args.item ?? 'pro_plan'
 				}
 			}
 			if (args.customerId) {
@@ -260,10 +264,12 @@ export function createIremboPayBillingProvider(opts: IremboPayProviderOptions): 
 					{
 						unitAmount: args.rwfAmount,
 						quantity: 1,
-						code: opts.productCode ?? 'HURIRO_CLOUD_PRO'
+						code: args.productCode ?? opts.productCode ?? 'HURIRO_CLOUD_PRO'
 					}
 				],
-				description: `Huriro Cloud Workspace ($10 USD = ${args.rwfAmount.toLocaleString('en-US')} RWF)`,
+				description:
+					args.description ??
+					`Huriro Cloud Workspace ($10 USD = ${args.rwfAmount.toLocaleString('en-US')} RWF)`,
 				currency: 'RWF',
 				language: 'EN',
 				returnUrl: args.successUrl
