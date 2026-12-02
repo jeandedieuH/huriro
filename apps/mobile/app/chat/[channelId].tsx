@@ -1,11 +1,18 @@
 import type { ChatMessageDto, ChatPinnedMessageDto, WorkspaceEmojiDto } from '@huriro/contracts'
-import { generateUuidV7, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
+import {
+	buildVoiceNoteMessagePayload,
+	generateUuidV7,
+	isHuddleAvailableForChannel,
+	useSyncEngine,
+	useSyncInvalidation
+} from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
 	ArrowLeft,
 	Bookmark,
 	CheckSquare,
 	FileEdit,
+	FileText,
 	Hash,
 	Headphones,
 	MessageSquare,
@@ -15,8 +22,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Container } from '../../src/components/app/container'
+import { ChannelCanvasSheet } from '../../src/components/chat/channel-canvas-sheet'
 import { ChatComposer } from '../../src/components/chat/chat-composer'
 import { MessageBubble, QUICK_REACTIONS } from '../../src/components/chat/message-bubble'
+import type { VoiceNoteSubmission } from '../../src/components/chat/voice-note-recorder'
 import { EmptyStateView, FlashList, ModalSheet } from '../../src/components/ui'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
@@ -27,22 +36,37 @@ interface ChatRoomViewProps {
 	readonly channelId: string
 	readonly channelName: string
 	readonly embedded?: boolean
+	readonly autoStartVoice?: boolean
 }
 
-export function ChatRoomView({ channelId, channelName, embedded = false }: ChatRoomViewProps) {
+export function ChatRoomView({
+	channelId,
+	channelName,
+	embedded = false,
+	autoStartVoice = false
+}: ChatRoomViewProps) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const { runtime } = useMobileRuntime()
 
+	const quota = useMobileMeetingsStore((s) => s.quota)
+	const loadQuota = useMobileMeetingsStore((s) => s.loadQuota)
+
 	const [messages, setMessages] = useState<ChatMessageDto[]>([])
 	const [workspaceEmojis, setWorkspaceEmojis] = useState<WorkspaceEmojiDto[]>([])
 	const [pins, setPins] = useState<ChatPinnedMessageDto[]>([])
 	const [pinsOpen, setPinsOpen] = useState(false)
+	const [canvasOpen, setCanvasOpen] = useState(false)
 	const [initialDraft, setInitialDraft] = useState('')
 	const [actionTarget, setActionTarget] = useState<ChatMessageDto | null>(null)
 	const [statusToast, setStatusToast] = useState<string | null>(null)
+
+	const huddlesAllowed = isHuddleAvailableForChannel({
+		quota,
+		isPreview: runtime?.isPreview ?? true
+	})
 
 	const showNotice = (msg: string) => {
 		setStatusToast(msg)
@@ -74,7 +98,10 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 
 	useEffect(() => {
 		loadRoom()
-	}, [loadRoom])
+		if (runtime && !runtime.isPreview && quota === null) {
+			void loadQuota(runtime.api)
+		}
+	}, [loadQuota, loadRoom, quota, runtime])
 
 	useSyncInvalidation((c) => c.entity === 'chat_channel' && c.id === channelId, loadRoom)
 
@@ -119,6 +146,50 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 		const sent = await runtime.api.sendMessage(channelId, {
 			body: text,
 			bodyText: text
+		})
+		setMessages((prev) => [...prev, sent])
+	}
+
+	async function handleSendVoiceNote(clip: VoiceNoteSubmission) {
+		const payload = buildVoiceNoteMessagePayload(clip)
+		if (!runtime || runtime.isPreview) {
+			const now = new Date().toISOString()
+			const localMsg: ChatMessageDto = {
+				id: generateUuidV7(),
+				workspaceId: engine.workspaceId,
+				channelId,
+				channelSeq: messages.length + 1,
+				threadSeq: null,
+				rev: messages.length + 1,
+				threadParentId: null,
+				broadcastToChannel: false,
+				replyToMessageId: null,
+				messageKind: 'text',
+				metadata: payload.metadata,
+				replyCount: 0,
+				lastReplyAt: null,
+				clientId: null,
+				authorType: 'user',
+				authorId: engine.currentUserId,
+				authorDisplayName: 'Owner',
+				body: payload.body,
+				bodyText: payload.bodyText,
+				reactions: [],
+				attachments: [],
+				linkPreviews: [],
+				richLinks: [],
+				editedAt: null,
+				deletedAt: null,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+			setMessages((prev) => [...prev, localMsg])
+			return
+		}
+		const sent = await runtime.api.sendMessage(channelId, {
+			body: payload.body,
+			bodyText: payload.bodyText
 		})
 		setMessages((prev) => [...prev, sent])
 	}
@@ -262,28 +333,43 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 					<View className="flex-row items-center gap-1.5">
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Start or join channel huddle"
+							accessibilityLabel="Channel canvas"
 							hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
 							onPress={() => {
-								if (!runtime) return
 								void hapticSelection()
-								void useMobileMeetingsStore
-									.getState()
-									.startOrJoinChannelHuddle(runtime.api, {
-										channelId,
-										title: `#${channelName} huddle`,
-										audioOnly: true,
-										isPreview: runtime.isPreview
-									})
-									.catch((err) => {
-										showNotice(err instanceof Error ? err.message : 'Unable to start huddle')
-									})
+								setCanvasOpen(true)
 							}}
 							className="h-10 w-10 rounded-full items-center justify-center"
 							style={{ backgroundColor: colors.surfaceSecondary }}
 						>
-							<Headphones size={16} color={colors.accent} />
+							<FileText size={16} color={colors.foreground} />
 						</Pressable>
+						{huddlesAllowed ? (
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel="Start or join channel huddle"
+								hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+								onPress={() => {
+									if (!runtime) return
+									void hapticSelection()
+									void useMobileMeetingsStore
+										.getState()
+										.startOrJoinChannelHuddle(runtime.api, {
+											channelId,
+											title: `#${channelName} huddle`,
+											audioOnly: true,
+											isPreview: runtime.isPreview
+										})
+										.catch((err) => {
+											showNotice(err instanceof Error ? err.message : 'Unable to start huddle')
+										})
+								}}
+								className="h-10 w-10 rounded-full items-center justify-center"
+								style={{ backgroundColor: colors.surfaceSecondary }}
+							>
+								<Headphones size={16} color={colors.accent} />
+							</Pressable>
+						) : null}
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel="Pinned messages"
@@ -317,9 +403,11 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 				<ChatComposer
 					channelName={channelName}
 					initialDraft={initialDraft}
+					autoStartVoice={autoStartVoice}
 					onTyping={() => engine.sendTyping(channelId)}
 					onSaveDraft={handleSaveDraft}
 					onSend={handleSend}
+					onSendVoiceNote={handleSendVoiceNote}
 					onScheduleSend={handleScheduleSend}
 				/>
 			}
@@ -343,6 +431,7 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 				renderItem={({ item }) => (
 					<MessageBubble
 						message={item}
+						channelName={channelName}
 						workspaceEmojis={workspaceEmojis}
 						onToggleReaction={(m, emoji) => void handleToggleReaction(m, emoji)}
 						onOpenThread={(m) =>
@@ -487,11 +576,28 @@ export function ChatRoomView({ channelId, channelName, embedded = false }: ChatR
 					</View>
 				)}
 			</ModalSheet>
+
+			<ChannelCanvasSheet
+				visible={canvasOpen}
+				channelId={channelId}
+				channelName={channelName}
+				onClose={() => setCanvasOpen(false)}
+			/>
 		</Container>
 	)
 }
 
 export default function ChatChannelScreen() {
-	const { channelId, name } = useLocalSearchParams<{ channelId: string; name?: string }>()
-	return <ChatRoomView channelId={channelId ?? ''} channelName={name ?? 'general'} />
+	const { channelId, name, recordVoice } = useLocalSearchParams<{
+		channelId: string
+		name?: string
+		recordVoice?: string
+	}>()
+	return (
+		<ChatRoomView
+			channelId={channelId ?? ''}
+			channelName={name ?? 'general'}
+			autoStartVoice={recordVoice === '1'}
+		/>
+	)
 }

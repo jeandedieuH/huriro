@@ -1,7 +1,7 @@
 import type { ChatChannelDto, ChatThreadSummaryDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
 	Bookmark,
 	ChevronDown,
@@ -49,6 +49,7 @@ function makePreviewChannel(workspaceId: string, userId: string): ChatChannelDto
 
 export default function ChatTabScreen() {
 	const router = useRouter()
+	const { recordVoice } = useLocalSearchParams<{ recordVoice?: string }>()
 	const { runtime } = useMobileRuntime()
 	const engine = useSyncEngine()
 	const colors = useHuriroColors()
@@ -89,6 +90,14 @@ export default function ChatTabScreen() {
 	useEffect(() => {
 		loadChannels()
 	}, [loadChannels])
+
+	useEffect(() => {
+		if (recordVoice === '1' && !isTablet && channels[0]) {
+			router.push(
+				`/chat/${channels[0].id}?name=${encodeURIComponent(channels[0].name ?? 'general')}&recordVoice=1` as never
+			)
+		}
+	}, [channels, isTablet, recordVoice, router])
 
 	useSyncInvalidation((change) => change.entity === 'chat_channel', loadChannels)
 
@@ -473,6 +482,7 @@ export default function ChatTabScreen() {
 							channelId={selectedChannel.id}
 							channelName={selectedChannel.name ?? 'general'}
 							embedded
+							autoStartVoice={recordVoice === '1'}
 						/>
 					) : null}
 				</View>

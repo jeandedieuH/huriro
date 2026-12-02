@@ -1,22 +1,53 @@
-import { useCollectionItems, usePendingMutations, useSyncConflicts, useSyncEngine } from '@huriro/sync-client'
-import { Database, RefreshCw, Trash2 } from 'lucide-react-native'
-import { useState } from 'react'
+import {
+	buildInboxApprovalsWidgetSnapshot,
+	buildMyWorkWidgetSnapshot,
+	useCollectionItems,
+	usePendingMutations,
+	useSyncConflicts,
+	useSyncEngine
+} from '@huriro/sync-client'
+import { useRouter } from 'expo-router'
+import { Database, LayoutGrid, RefreshCw, Share2, Trash2 } from 'lucide-react-native'
+import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { OutboxInspectorSheet } from '../../src/components/sync/outbox-inspector-sheet'
-import { hapticLight, hapticSuccess } from '../../src/lib/haptics'
+import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
+import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 export default function OfflineSettingsScreen() {
+	const router = useRouter()
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const pending = usePendingMutations()
 	const conflicts = useSyncConflicts()
+	const session = useMobileUiStore((s) => s.session)
 
 	const issues = useCollectionItems(engine.collections.issues)
 	const docs = useCollectionItems(engine.collections.docPages)
 	const databases = useCollectionItems(engine.collections.docDatabases)
 	const notifications = useCollectionItems(engine.collections.notifications)
+
+	const workspaceName = session?.workspaceName ?? 'Huriro Workspace'
+	const myWorkWidget = useMemo(
+		() =>
+			buildMyWorkWidgetSnapshot({
+				issues,
+				currentUserId: engine.currentUserId,
+				workspaceName
+			}),
+		[engine.currentUserId, issues, workspaceName]
+	)
+	const inboxWidget = useMemo(
+		() =>
+			buildInboxApprovalsWidgetSnapshot({
+				notifications,
+				pendingApprovalsCount: 0,
+				workspaceName
+			}),
+		[notifications, workspaceName]
+	)
 
 	const [syncing, setSyncing] = useState(false)
 	const [showOutbox, setShowOutbox] = useState(false)
@@ -123,6 +154,66 @@ export default function OfflineSettingsScreen() {
 					Re-hydrate local replica
 				</Text>
 			</Pressable>
+
+			{/* Home Screen Widgets & OS Bridges Summary (§6.5) */}
+			<View
+				className="rounded-2xl p-4 gap-3 border"
+				style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+			>
+				<View className="flex-row items-center gap-2">
+					<LayoutGrid size={17} color={colors.accent} />
+					<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+						Home Screen Widgets & OS Bridges
+					</Text>
+				</View>
+				<View
+					className="rounded-xl p-3 gap-1 border"
+					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+				>
+					<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+						My Work Today Widget ({myWorkWidget.totalAssignedOpen} open)
+					</Text>
+					{myWorkWidget.items.length === 0 ? (
+						<Text className="text-xs" style={{ color: colors.muted }}>
+							No open assigned issues queued.
+						</Text>
+					) : (
+						myWorkWidget.items.map((item) => (
+							<Text key={item.id} numberOfLines={1} className="text-xs" style={{ color: colors.muted }}>
+								{item.identifier} · {item.title}
+							</Text>
+						))
+					)}
+				</View>
+				<View
+					className="rounded-xl p-3 gap-1 border"
+					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+				>
+					<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+						Inbox & Approvals Widget
+					</Text>
+					<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
+						{inboxWidget.unreadCount} unread · {inboxWidget.pendingApprovalsCount} pending approvals
+					</Text>
+				</View>
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="Preview Share Sheet Intake"
+					onPress={() => {
+						void hapticSelection()
+						router.push(
+							'/share-intake?title=Mobile%20Architecture%20Clip&url=https%3A%2F%2Fhuriro.dev&text=Shared%20from%20OS%20Share%20Sheet' as never
+						)
+					}}
+					className="flex-row items-center justify-center gap-2 rounded-xl py-3 border min-h-11"
+					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+				>
+					<Share2 size={14} color={colors.accent} />
+					<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+						Preview Share Sheet Intake
+					</Text>
+				</Pressable>
+			</View>
 
 			<OutboxInspectorSheet visible={showOutbox} onClose={() => setShowOutbox(false)} />
 		</Container>

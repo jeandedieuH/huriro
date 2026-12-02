@@ -50,8 +50,8 @@ const SURFACES = {
 	},
 	communication: {
 		title: 'Communication',
-		description: 'Chat, shared-inbox mail, and notification operations.',
-		segments: ['chat', 'mail', 'notifications']
+		description: 'Chat, shared-inbox mail, meetings, and notification operations.',
+		segments: ['chat', 'mail', 'meetings', 'notifications']
 	},
 	agents: {
 		title: 'Agents and automation',

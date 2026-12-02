@@ -4,15 +4,18 @@ import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
 import { ModalSheet } from '../ui'
+import { VoiceNoteRecorder, type VoiceNoteSubmission } from './voice-note-recorder'
 
 interface ChatComposerProps {
 	readonly channelName: string
 	readonly initialDraft?: string
 	readonly placeholder?: string
 	readonly showBroadcastToggle?: boolean
+	readonly autoStartVoice?: boolean
 	readonly onTyping?: () => void
 	readonly onSaveDraft?: (text: string) => void
 	readonly onSend: (text: string, opts?: { readonly broadcastToChannel?: boolean }) => Promise<void> | void
+	readonly onSendVoiceNote?: (clip: VoiceNoteSubmission) => Promise<void> | void
 	readonly onScheduleSend?: (text: string, scheduledForIso: string) => Promise<void> | void
 }
 
@@ -45,9 +48,11 @@ export function ChatComposer({
 	initialDraft = '',
 	placeholder,
 	showBroadcastToggle = false,
+	autoStartVoice = false,
 	onTyping,
 	onSaveDraft,
 	onSend,
+	onSendVoiceNote,
 	onScheduleSend
 }: ChatComposerProps) {
 	const colors = useHuriroColors()
@@ -55,6 +60,7 @@ export function ChatComposer({
 	const [broadcast, setBroadcast] = useState(false)
 	const [sending, setSending] = useState(false)
 	const [scheduleOpen, setScheduleOpen] = useState(false)
+	const [recordingVoice, setRecordingVoice] = useState(false)
 	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
 	useEffect(() => {
@@ -132,24 +138,35 @@ export function ChatComposer({
 			) : null}
 
 			<View className="flex-row items-center gap-2">
-				<TextInput
-					value={text}
-					onChangeText={(next) => {
-						setText(next)
-						if (next.trim()) onTyping?.()
-					}}
-					placeholder={placeholder ?? `Message #${channelName}…`}
-					placeholderTextColor={colors.inkTertiary}
-					multiline
-					className="flex-1 text-sm px-3.5 py-2.5 rounded-2xl border max-h-28"
-					style={{
-						color: colors.foreground,
-						backgroundColor: colors.surfaceSecondary,
-						borderColor: colors.border
-					}}
-				/>
+				{!recordingVoice ? (
+					<TextInput
+						value={text}
+						onChangeText={(next) => {
+							setText(next)
+							if (next.trim()) onTyping?.()
+						}}
+						placeholder={placeholder ?? `Message #${channelName}…`}
+						placeholderTextColor={colors.inkTertiary}
+						multiline
+						className="flex-1 text-sm px-3.5 py-2.5 rounded-2xl border max-h-28"
+						style={{
+							color: colors.foreground,
+							backgroundColor: colors.surfaceSecondary,
+							borderColor: colors.border
+						}}
+					/>
+				) : null}
 
-				{onScheduleSend ? (
+				{onSendVoiceNote && !text.trim() ? (
+					<VoiceNoteRecorder
+						disabled={sending}
+						autoStart={autoStartVoice}
+						onRecordingActiveChange={setRecordingVoice}
+						onSendVoiceNote={onSendVoiceNote}
+					/>
+				) : null}
+
+				{onScheduleSend && !recordingVoice ? (
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel="Schedule message"
@@ -170,25 +187,27 @@ export function ChatComposer({
 					</Pressable>
 				) : null}
 
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel="Send"
-					disabled={!text.trim() || sending}
-					onPress={() => void handleSend()}
-					onLongPress={() => {
-						if (onScheduleSend && text.trim()) {
-							void hapticSelection()
-							setScheduleOpen(true)
-						}
-					}}
-					className="h-11 px-4 rounded-2xl flex-row items-center justify-center gap-1.5"
-					style={{ backgroundColor: text.trim() ? colors.accent : colors.border }}
-				>
-					<Send size={15} color={colors.accentForeground} />
-					<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
-						Send
-					</Text>
-				</Pressable>
+				{!recordingVoice ? (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Send"
+						disabled={!text.trim() || sending}
+						onPress={() => void handleSend()}
+						onLongPress={() => {
+							if (onScheduleSend && text.trim()) {
+								void hapticSelection()
+								setScheduleOpen(true)
+							}
+						}}
+						className="h-11 px-4 rounded-2xl flex-row items-center justify-center gap-1.5"
+						style={{ backgroundColor: text.trim() ? colors.accent : colors.border }}
+					>
+						<Send size={15} color={colors.accentForeground} />
+						<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
+							Send
+						</Text>
+					</Pressable>
+				) : null}
 			</View>
 
 			<ModalSheet

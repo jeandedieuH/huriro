@@ -9,9 +9,17 @@ export type HuriroDeepLinkTarget =
 	| { readonly kind: 'meeting'; readonly id: string; readonly href: `/meetings/${string}` }
 	| { readonly kind: 'invite'; readonly token: string; readonly href: '/(auth)/sign-in' }
 	| { readonly kind: 'ai'; readonly href: '/(tabs)/inbox' }
+	| { readonly kind: 'share'; readonly href: '/share-intake' }
+	| { readonly kind: 'approval'; readonly id: string; readonly href: '/(tabs)/inbox' }
+	| {
+			readonly kind: 'quick_action'
+			readonly action: 'new_issue' | 'search' | 'voice_note' | 'toggle_dnd'
+			readonly href: string
+	  }
 
 export interface PushNotificationHintPayload {
 	readonly notificationId?: unknown
+	readonly workspaceId?: unknown
 	readonly entityType?: unknown
 	readonly entityId?: unknown
 	readonly deepLink?: unknown
@@ -65,6 +73,7 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 		if (section === 'inbox') return { kind: 'inbox', href: '/(tabs)/inbox' }
 		if (section === 'ai') return { kind: 'ai', href: '/(tabs)/inbox' }
 		if (section === 'meetings') return { kind: 'meetings', href: '/meetings' }
+		if (section === 'share') return { kind: 'share', href: '/share-intake' }
 		return null
 	}
 
@@ -88,6 +97,24 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	}
 	if (section === 'meetings' || section === 'meeting' || section === 'meet') {
 		return { kind: 'meeting', id: targetId, href: `/meetings/${targetId}` }
+	}
+	if (section === 'approvals' || section === 'approval') {
+		return { kind: 'approval', id: targetId, href: '/(tabs)/inbox' }
+	}
+	if (section === 'quick') {
+		if (targetId === 'new_issue') {
+			return { kind: 'quick_action', action: 'new_issue', href: '/(tabs)/tasks' }
+		}
+		if (targetId === 'search') {
+			return { kind: 'quick_action', action: 'search', href: '/(tabs)/inbox' }
+		}
+		if (targetId === 'voice_note') {
+			return { kind: 'quick_action', action: 'voice_note', href: '/(tabs)/chat?recordVoice=1' }
+		}
+		if (targetId === 'toggle_dnd') {
+			return { kind: 'quick_action', action: 'toggle_dnd', href: '/settings/availability' }
+		}
+		return null
 	}
 	if (section === 'invite') {
 		return { kind: 'invite', token: targetId, href: '/(auth)/sign-in' }
@@ -121,6 +148,9 @@ export function resolvePushHintTarget(
 	if (entityType === 'mail_conversation') return parseHuriroDeepLink(`/mail/${entityId}`)
 	if (entityType === 'meeting' || entityType === 'chat_huddle') {
 		return parseHuriroDeepLink(`/meetings/${entityId}`)
+	}
+	if (entityType === 'agent_approval') {
+		return parseHuriroDeepLink(`/approvals/${entityId}`)
 	}
 	return null
 }

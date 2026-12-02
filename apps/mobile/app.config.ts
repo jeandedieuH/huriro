@@ -43,12 +43,16 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 					action: 'VIEW',
 					autoVerify: true,
 					data: [
+						{ scheme: 'https', host: universalHost, pathPrefix: '/inbox' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/issues' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/chat' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/docs' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/databases' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/mail' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/meetings' },
-						{ scheme: 'https', host: universalHost, pathPrefix: '/meet' }
+						{ scheme: 'https', host: universalHost, pathPrefix: '/meet' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/share' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/invite' }
 					],
 					category: ['BROWSABLE', 'DEFAULT']
 				}

@@ -1,5 +1,6 @@
 import type { ChatMessageDto, WorkspaceEmojiDto } from '@huriro/contracts'
 import { resolveEffectiveAvailability } from '@huriro/domain'
+import { extractVoiceNoteMetadata } from '@huriro/sync-client'
 import { MessageSquare, MoreHorizontal, SmilePlus } from 'lucide-react-native'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { hapticLight, hapticMedium, hapticSelection } from '../../lib/haptics'
@@ -7,11 +8,13 @@ import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { useMobileUiStore } from '../../stores/mobile-ui-store'
 import { UserAvatar } from '../ui'
+import { VoiceNoteBubble } from './voice-note-bubble'
 
 const QUICK_REACTIONS = ['👍', '❤️', '🚀', '👀', '🎉', '✅'] as const
 
 interface MessageBubbleProps {
 	readonly message: ChatMessageDto
+	readonly channelName?: string
 	readonly workspaceEmojis?: readonly WorkspaceEmojiDto[]
 	readonly showThreadLink?: boolean
 	readonly onToggleReaction: (message: ChatMessageDto, emoji: string) => void
@@ -21,10 +24,11 @@ interface MessageBubbleProps {
 
 /**
  * Chat message card featuring UserAvatar with live availability dot, interactive reaction pills,
- * thread reply indicator, and long-press / button menu fallback (§5.3).
+ * voice note playback, thread reply indicator, and long-press / button menu fallback (§5.3).
  */
 export function MessageBubble({
 	message,
+	channelName = 'chat',
 	workspaceEmojis = [],
 	showThreadLink = true,
 	onToggleReaction,
@@ -56,6 +60,7 @@ export function MessageBubble({
 
 	const seqLabel = message.channelSeq ? `#${message.channelSeq}` : `r${message.rev}`
 	const timeLabel = message.createdAt.slice(11, 16)
+	const voiceMeta = extractVoiceNoteMetadata(message)
 
 	return (
 		<Pressable
@@ -105,9 +110,18 @@ export function MessageBubble({
 						</Pressable>
 					</View>
 
-					<Text className="text-sm leading-5" style={{ color: colors.foreground }}>
-						{message.bodyText}
-					</Text>
+					{voiceMeta ? (
+						<VoiceNoteBubble
+							messageId={message.id}
+							channelName={channelName}
+							authorName={authorName}
+							voice={voiceMeta}
+						/>
+					) : (
+						<Text className="text-sm leading-5" style={{ color: colors.foreground }}>
+							{message.bodyText}
+						</Text>
+					)}
 
 					{/* Reactions & Thread Strip */}
 					<View className="flex-row flex-wrap items-center gap-1.5 pt-1">

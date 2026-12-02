@@ -1,52 +1,177 @@
 import '../global.css'
 import '../src/lib/crypto-polyfill'
+import { type MobileQuickActionId, shouldRequireBiometricUnlock } from '@huriro/sync-client'
 import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { HeroUINativeProvider } from 'heroui-native'
-import { useEffect } from 'react'
+import { ShieldCheck } from 'lucide-react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, Pressable, Text, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useUniwind } from 'uniwind'
+import { VoiceNoteMiniPlayer } from '../src/components/chat/voice-note-mini-player'
 import { MobileCallSheet } from '../src/components/meetings/mobile-call-sheet'
 import { MobileHuddleMiniBar } from '../src/components/meetings/mobile-huddle-mini-bar'
+import { authenticateWithBiometrics } from '../src/lib/biometrics'
 import { parseHuriroDeepLink } from '../src/lib/deep-links'
-import { type PushNotificationHintPayload, resolvePushHintTarget } from '../src/lib/push'
+import { publishWidgetSnapshots, registerAppQuickActions } from '../src/lib/os-bridges'
+import {
+	handleInteractivePushResponse,
+	type PushNotificationHintPayload,
+	registerInteractivePushCategories
+} from '../src/lib/push'
 import { MobileRuntimeProvider, useMobileRuntime } from '../src/lib/runtime-context'
 import { useHuriroColors } from '../src/lib/theme'
+import { useMobileAvailabilityStore } from '../src/stores/availability-store'
+import { useMobileUiStore } from '../src/stores/mobile-ui-store'
 
 function RootNavigator() {
 	const router = useRouter()
 	const { runtime } = useMobileRuntime()
 	const { theme } = useUniwind()
 	const colors = useHuriroColors()
+	const openSheet = useMobileUiStore((s) => s.openSheet)
+	const session = useMobileUiStore((s) => s.session)
+	const biometricLockEnabled = useMobileUiStore((s) => s.biometricLockEnabled)
+	const biometricTimeout = useMobileUiStore((s) => s.biometricTimeout)
+
+	const [locked, setLocked] = useState(false)
+	const [unlocking, setUnlocking] = useState(false)
+	const backgroundedAtRef = useRef<number | null>(null)
 
 	useEffect(() => {
 		void SystemUI.setBackgroundColorAsync(colors.background).catch(() => {})
 	}, [colors.background])
 
+	const triggerQuickAction = useCallback(
+		(actionId: MobileQuickActionId) => {
+			if (!runtime) return
+			if (actionId === 'new_issue') {
+				openSheet('quick-capture')
+				return
+			}
+			if (actionId === 'search') {
+				openSheet('search')
+				return
+			}
+			if (actionId === 'voice_note') {
+				router.push('/(tabs)/chat?recordVoice=1' as never)
+				return
+			}
+			if (actionId === 'toggle_dnd') {
+				const cur = useMobileAvailabilityStore.getState().myAvailability
+				const nextState = cur?.manualState === 'dnd' ? 'available' : 'dnd'
+				if (!runtime.isPreview) {
+					void runtime.api
+						.updateMyAvailability({ manualState: nextState })
+						.then((updated) => {
+							useMobileAvailabilityStore.getState().setMyAvailability(updated)
+						})
+						.catch(() => {})
+				}
+				router.push('/settings/availability' as never)
+			}
+		},
+		[openSheet, router, runtime]
+	)
+
+	const unlockWithBiometrics = useCallback(async () => {
+		if (unlocking) return
+		setUnlocking(true)
+		try {
+			const res = await authenticateWithBiometrics({ promptMessage: 'Unlock Huriro' })
+			if (res.ok) setLocked(false)
+		} finally {
+			setUnlocking(false)
+		}
+	}, [unlocking])
+
+	useEffect(() => {
+		void registerInteractivePushCategories()
+		return registerAppQuickActions(triggerQuickAction)
+	}, [triggerQuickAction])
+
+	useEffect(() => {
+		if (!runtime) return
+		const workspaceName = session?.workspaceName ?? 'Huriro Workspace'
+		void publishWidgetSnapshots({
+			engine: runtime.engine,
+			storage: runtime.storage,
+			workspaceName
+		}).catch(() => {})
+	}, [runtime, session?.workspaceName])
+
+	useEffect(() => {
+		const sub = AppState.addEventListener('change', (nextState) => {
+			if (nextState === 'background' || nextState === 'inactive') {
+				if (backgroundedAtRef.current === null) {
+					backgroundedAtRef.current = Date.now()
+				}
+				return
+			}
+			if (nextState === 'active') {
+				const shouldLock = shouldRequireBiometricUnlock({
+					enabled: biometricLockEnabled,
+					timeoutMode: biometricTimeout,
+					backgroundedAtMs: backgroundedAtRef.current
+				})
+				backgroundedAtRef.current = null
+				if (shouldLock && runtime) {
+					setLocked(true)
+					void unlockWithBiometrics()
+				}
+			}
+		})
+		return () => sub.remove()
+	}, [biometricLockEnabled, biometricTimeout, runtime, unlockWithBiometrics])
+
 	useEffect(() => {
 		const urlSub = Linking.addEventListener('url', ({ url }) => {
 			if (!runtime) return
 			const target = parseHuriroDeepLink(url)
-			if (target) router.push(target.href as never)
+			if (!target) return
+			if (target.kind === 'ai') {
+				openSheet('ai')
+				return
+			}
+			if (target.kind === 'quick_action') {
+				triggerQuickAction(target.action)
+				return
+			}
+			router.push(target.href as never)
 		})
 
 		const notifSub = Notifications.addNotificationResponseReceivedListener((response) => {
 			if (!runtime) return
 			const data = response.notification.request.content.data as PushNotificationHintPayload
-			const target = resolvePushHintTarget(data)
-			if (target) router.push(target.href as never)
+			const userText =
+				'userText' in response && typeof response.userText === 'string' ? response.userText : undefined
+			void handleInteractivePushResponse({
+				actionIdentifier: response.actionIdentifier,
+				userText,
+				payload: data,
+				runtime: {
+					isPreview: runtime.isPreview,
+					workspaceId: runtime.engine.workspaceId,
+					api: runtime.api
+				}
+			}).then((outcome) => {
+				if (outcome.navigateHref) {
+					router.push(outcome.navigateHref as never)
+				}
+			})
 		})
 
 		return () => {
 			urlSub.remove()
 			notifSub.remove()
 		}
-	}, [router, runtime])
+	}, [openSheet, router, runtime, triggerQuickAction])
 
 	return (
 		<>
@@ -75,6 +200,7 @@ function RootNavigator() {
 				<Stack.Screen name="databases/[id]" />
 				<Stack.Screen name="meetings/index" />
 				<Stack.Screen name="meetings/[id]" />
+				<Stack.Screen name="share-intake" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="settings/index" options={{ headerShown: true, title: 'Settings' }} />
 				<Stack.Screen
 					name="settings/availability"
@@ -94,8 +220,51 @@ function RootNavigator() {
 					options={{ headerShown: true, title: 'Workspace Admin' }}
 				/>
 			</Stack>
+			<VoiceNoteMiniPlayer />
 			<MobileHuddleMiniBar />
 			<MobileCallSheet />
+			{locked ? (
+				<View
+					style={{
+						position: 'absolute',
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						zIndex: 200,
+						backgroundColor: colors.background,
+						alignItems: 'center',
+						justifyContent: 'center',
+						padding: 24,
+						gap: 16
+					}}
+				>
+					<View
+						className="h-16 w-16 rounded-3xl items-center justify-center"
+						style={{ backgroundColor: `${colors.accent}18` }}
+					>
+						<ShieldCheck size={30} color={colors.accent} />
+					</View>
+					<Text className="text-lg font-bold" style={{ color: colors.foreground }}>
+						Huriro Locked
+					</Text>
+					<Text className="text-xs text-center" style={{ color: colors.muted }}>
+						Authenticate with Face ID / Touch ID / device biometrics to resume your workspace.
+					</Text>
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Unlock Huriro"
+						disabled={unlocking}
+						onPress={() => void unlockWithBiometrics()}
+						className="h-12 px-6 rounded-2xl items-center justify-center"
+						style={{ backgroundColor: colors.accent }}
+					>
+						<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
+							{unlocking ? 'Verifying…' : 'Unlock with Biometrics'}
+						</Text>
+					</Pressable>
+				</View>
+			) : null}
 		</>
 	)
 }

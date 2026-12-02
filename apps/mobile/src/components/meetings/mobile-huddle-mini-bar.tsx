@@ -34,7 +34,7 @@ export function MobileHuddleMiniBar() {
 				borderRadius: 18,
 				paddingHorizontal: 14,
 				paddingVertical: 10,
-				shadowColor: '#000',
+				shadowColor: colors.foreground,
 				shadowOpacity: 0.14,
 				shadowRadius: 10,
 				elevation: 6
@@ -67,6 +67,7 @@ export function MobileHuddleMiniBar() {
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+					hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
 					onPress={() => setMuted(!muted)}
 					className="h-9 w-9 rounded-full items-center justify-center border"
 					style={{
@@ -80,6 +81,7 @@ export function MobileHuddleMiniBar() {
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel="Expand call"
+					hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
 					onPress={() => setMinimized(false)}
 					className="h-9 w-9 rounded-full items-center justify-center border"
 					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
@@ -90,11 +92,12 @@ export function MobileHuddleMiniBar() {
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel="Leave call"
+					hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
 					onPress={() => void leaveActiveCall(runtime.api)}
 					className="h-9 w-9 rounded-full items-center justify-center"
 					style={{ backgroundColor: colors.danger }}
 				>
-					<PhoneOff size={15} color="#ffffff" />
+					<PhoneOff size={15} color={colors.dangerForeground} />
 				</Pressable>
 			</View>
 		</View>

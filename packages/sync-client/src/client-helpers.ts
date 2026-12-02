@@ -1,0 +1,609 @@
+import type {
+	CycleDto,
+	DocDatabasePropertyDto,
+	DocDatabaseRowDto,
+	DocPageDto,
+	DocVerificationStatus,
+	InitiativeDto,
+	IssueDto,
+	MailAuthResultsDto,
+	ProjectDto,
+	ProjectStatusDto,
+	SavedViewDto,
+	UserAvailabilityDto
+} from '@huriro/contracts'
+import {
+	buildAvailabilityWarning,
+	compareDatabaseRows,
+	type DatabaseFilterExpr,
+	type DatabaseSortSpec,
+	databaseCellValue,
+	evaluateDatabaseFilter,
+	evaluateFormula,
+	type FormulaValue,
+	isFormulaDate,
+	type LivePresenceState,
+	type ResolvedAvailability,
+	resolveEffectiveAvailability
+} from '@huriro/domain'
+
+// ---------------------------------------------------------------------------
+// Availability Helpers
+// ---------------------------------------------------------------------------
+
+export interface AssigneeAvailabilityWarning {
+	readonly effective: ResolvedAvailability
+	readonly message: string
+	readonly delegateUserId: string | null
+	readonly delegateLabel: string | null
+}
+
+/**
+ * Evaluates whether assigning work to a teammate warrants a non-blocking
+ * OOO / DND / off-hours banner and suggests their configured OOO delegate.
+ */
+export function resolveAssigneeWarning(
+	profile: UserAvailabilityDto | null | undefined,
+	livePresence: LivePresenceState = 'offline',
+	nowUtcIso: string = new Date().toISOString(),
+	resolveDisplayName?: (userId: string) => string
+): AssigneeAvailabilityWarning | null {
+	if (!profile) return null
+	const effective = resolveEffectiveAvailability({
+		profile,
+		windows: profile.windows,
+		livePresence,
+		nowUtcIso
+	})
+	const displayName = profile.displayName ?? profile.handle ?? 'Teammate'
+	const warning = buildAvailabilityWarning(effective, displayName)
+	if (!warning) return null
+	if (effective.state !== 'ooo' && effective.state !== 'off_hours' && effective.state !== 'dnd') {
+		return null
+	}
+
+	const delegateUserId = warning.delegateUserId ?? profile.delegateUserId ?? null
+	const delegateLabel = delegateUserId
+		? (resolveDisplayName?.(delegateUserId) ?? delegateUserId.slice(0, 8))
+		: null
+
+	let message = `${displayName} is currently ${effective.state.replace('_', ' ')}`
+	if (effective.state === 'ooo') {
+		const until = effective.nextAvailableAt ? ` until ${effective.nextAvailableAt.slice(0, 10)}` : ''
+		message = `${displayName} is OOO${until}`
+	} else if (effective.state === 'dnd') {
+		message = `${displayName} has Do Not Disturb active`
+	} else if (effective.state === 'off_hours') {
+		message = `${displayName} is outside working hours`
+	}
+
+	if (delegateLabel) {
+		message = `${message} · Delegate: ${delegateLabel}`
+	}
+
+	return { effective, message, delegateUserId, delegateLabel }
+}
+
+// ---------------------------------------------------------------------------
+// Database Helpers
+// ---------------------------------------------------------------------------
+
+export interface SelectOption {
+	readonly id: string
+	readonly name: string
+	readonly color?: string | undefined
+}
+
+export function getSelectOptions(prop: DocDatabasePropertyDto): SelectOption[] {
+	const raw = prop.config['options']
+	if (!Array.isArray(raw)) return []
+	return raw
+		.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+		.map((item, idx) => ({
+			id: typeof item['id'] === 'string' ? item['id'] : `opt-${idx}`,
+			name: typeof item['name'] === 'string' ? item['name'] : String(item['id'] ?? idx),
+			color: typeof item['color'] === 'string' ? item['color'] : undefined
+		}))
+}
+
+function toFormulaValue(raw: unknown): FormulaValue {
+	if (raw === null || raw === undefined) return null
+	if (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean') return raw
+	if (Array.isArray(raw)) return raw.map((item) => String(item))
+	return String(raw)
+}
+
+export function formatFormulaOutput(value: FormulaValue): string {
+	if (value === null || value === undefined) return '—'
+	if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+	if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(2)
+	if (typeof value === 'string') return value || '—'
+	if (isFormulaDate(value)) return value.iso.slice(0, 10)
+	if (Array.isArray(value)) return value.map((v) => String(v)).join(', ')
+	return String(value)
+}
+
+/**
+ * Formats any of the 20 structured database property types (including live
+ * `@huriro/domain` formula evaluation).
+ */
+export function formatPropertyValue(
+	row: DocDatabaseRowDto,
+	prop: DocDatabasePropertyDto,
+	allProps: readonly DocDatabasePropertyDto[],
+	now: Date = new Date()
+): string {
+	if (prop.propType === 'formula') {
+		const expr = typeof prop.config['expression'] === 'string' ? prop.config['expression'] : ''
+		if (!expr.trim()) return '—'
+		try {
+			const val = evaluateFormula(expr, {
+				now,
+				prop: (name) => {
+					const target = allProps.find((p) => p.name === name)
+					if (!target) return undefined
+					return toFormulaValue(databaseCellValue(row, target))
+				}
+			})
+			return formatFormulaOutput(val)
+		} catch {
+			return 'Err'
+		}
+	}
+
+	const raw = databaseCellValue(row, prop)
+	if (raw === null || raw === undefined || raw === '') return '—'
+	if (prop.propType === 'checkbox' || typeof raw === 'boolean') return raw ? 'Yes' : 'No'
+	if (prop.propType === 'date') {
+		if (Array.isArray(raw)) return `${String(raw[0]).slice(0, 10)} → ${String(raw[1]).slice(0, 10)}`
+		return String(raw).slice(0, 10)
+	}
+	if (prop.propType === 'created_time' || prop.propType === 'updated_time') {
+		return String(raw).slice(0, 10)
+	}
+	if (Array.isArray(raw)) return raw.map(String).join(', ')
+	return String(raw)
+}
+
+/**
+ * Applies `@huriro/domain` filter AST + sort specifications locally on replica rows.
+ */
+export function filterAndSortDatabaseRows(
+	rows: readonly DocDatabaseRowDto[],
+	props: readonly DocDatabasePropertyDto[],
+	filter: DatabaseFilterExpr | null,
+	sorts: readonly DatabaseSortSpec[]
+): DocDatabaseRowDto[] {
+	const visible = rows.filter((r) => {
+		if (r.archivedAt !== null) return false
+		return filter ? evaluateDatabaseFilter(filter, r, props) : true
+	})
+	if (sorts.length === 0) {
+		return [...visible].sort((a, b) => a.position.localeCompare(b.position))
+	}
+	return [...visible].sort((a, b) => compareDatabaseRows(a, b, sorts, props))
+}
+
+export interface DatabaseBoardColumn {
+	readonly key: string
+	readonly label: string
+	readonly rows: DocDatabaseRowDto[]
+}
+
+export function groupRowsForBoard(
+	rows: readonly DocDatabaseRowDto[],
+	groupProp: DocDatabasePropertyDto | undefined
+): DatabaseBoardColumn[] {
+	if (!groupProp) {
+		return [{ key: '__all', label: 'All Rows', rows: [...rows] }]
+	}
+	const options = getSelectOptions(groupProp)
+	const buckets = new Map<string, DocDatabaseRowDto[]>()
+	for (const opt of options) buckets.set(opt.name, [])
+	const uncategorized: DocDatabaseRowDto[] = []
+
+	for (const row of rows) {
+		const raw = databaseCellValue(row, groupProp)
+		const key = typeof raw === 'string' && raw.trim() ? raw.trim() : null
+		if (key) {
+			const list = buckets.get(key)
+			if (list) list.push(row)
+			else buckets.set(key, [row])
+		} else {
+			uncategorized.push(row)
+		}
+	}
+
+	const cols: DatabaseBoardColumn[] = []
+	for (const [label, colRows] of buckets.entries()) {
+		cols.push({ key: label, label, rows: colRows })
+	}
+	if (uncategorized.length > 0 || cols.length === 0) {
+		cols.push({ key: '__none', label: 'Uncategorized', rows: uncategorized })
+	}
+	return cols
+}
+
+// ---------------------------------------------------------------------------
+// Docs Helpers
+// ---------------------------------------------------------------------------
+
+export interface DocTreeNode {
+	readonly page: DocPageDto
+	readonly depth: number
+	readonly childCount: number
+	readonly hasChildren: boolean
+	readonly isExpanded: boolean
+}
+
+/**
+ * Builds a flattened indented tree of `DocPageDto` items honoring `expandedIds`.
+ */
+export function buildDocTree(pages: readonly DocPageDto[], expandedIds: ReadonlySet<string>): DocTreeNode[] {
+	const childrenByParent = new Map<string | null, DocPageDto[]>()
+	const pageById = new Map<string, DocPageDto>()
+	for (const p of pages) {
+		pageById.set(p.id, p)
+	}
+
+	for (const p of pages) {
+		const parentKey = p.parentId && pageById.has(p.parentId) ? p.parentId : null
+		const list = childrenByParent.get(parentKey)
+		if (list) list.push(p)
+		else childrenByParent.set(parentKey, [p])
+	}
+
+	for (const list of childrenByParent.values()) {
+		list.sort((a, b) => a.position.localeCompare(b.position) || a.title.localeCompare(b.title))
+	}
+
+	const result: DocTreeNode[] = []
+
+	function walk(parentId: string | null, depth: number) {
+		const children = childrenByParent.get(parentId) ?? []
+		for (const page of children) {
+			const nested = childrenByParent.get(page.id) ?? []
+			const hasChildren = nested.length > 0
+			const isExpanded = expandedIds.has(page.id)
+			result.push({
+				page,
+				depth,
+				childCount: nested.length,
+				hasChildren,
+				isExpanded
+			})
+			if (hasChildren && isExpanded) {
+				walk(page.id, depth + 1)
+			}
+		}
+	}
+
+	walk(null, 0)
+	return result
+}
+
+export interface VerificationBadgeMeta {
+	readonly label: string
+	readonly tone: 'success' | 'warning' | 'default'
+}
+
+export function verificationBadgeMeta(
+	status: DocVerificationStatus | null | undefined,
+	expiresAt?: string | null | undefined
+): VerificationBadgeMeta {
+	if (status === 'verified') {
+		return {
+			label: expiresAt ? `Verified · ${expiresAt.slice(0, 10)}` : 'Verified',
+			tone: 'success'
+		}
+	}
+	if (status === 'stale') {
+		return { label: 'Needs review', tone: 'warning' }
+	}
+	return { label: 'Unverified', tone: 'default' }
+}
+
+export interface MarkdownTocHeading {
+	readonly id: string
+	readonly level: number
+	readonly text: string
+}
+
+/**
+ * Extracts Markdown headings (`#` .. `######`) for Table of Contents jump lists.
+ */
+export function extractMarkdownHeadings(markdown: string): MarkdownTocHeading[] {
+	if (!markdown) return []
+	const lines = markdown.split(/\r?\n/)
+	const headings: MarkdownTocHeading[] = []
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]?.trim() ?? ''
+		const match = /^(#{1,6})\s+(.+)$/.exec(line)
+		if (!match) continue
+		const level = match[1]?.length ?? 1
+		const text = (match[2] ?? '').replace(/#+$/, '').trim()
+		if (!text) continue
+		headings.push({
+			id: `h-${i}-${text.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+			level,
+			text
+		})
+	}
+	return headings
+}
+
+// ---------------------------------------------------------------------------
+// Mail Helpers
+// ---------------------------------------------------------------------------
+
+export interface SlaBadgeMeta {
+	readonly label: string
+	readonly tone: 'ok' | 'warning' | 'danger'
+}
+
+export function computeSlaBadge(
+	slaNextDueAt: string | null | undefined,
+	slaBreachedAt: string | null | undefined,
+	nowMs: number = Date.now()
+): SlaBadgeMeta | null {
+	if (slaBreachedAt) {
+		return { label: 'SLA Breached', tone: 'danger' }
+	}
+	if (!slaNextDueAt) return null
+	const dueMs = Date.parse(slaNextDueAt)
+	if (!Number.isFinite(dueMs)) return null
+	const diffMin = Math.round((dueMs - nowMs) / 60_000)
+	if (diffMin <= 0) {
+		return { label: 'SLA Breached', tone: 'danger' }
+	}
+	if (diffMin < 60) {
+		return { label: `${diffMin}m left`, tone: diffMin <= 20 ? 'warning' : 'ok' }
+	}
+	const hours = Math.floor(diffMin / 60)
+	const mins = diffMin % 60
+	if (hours < 24) {
+		return { label: mins > 0 ? `${hours}h ${mins}m` : `${hours}h left`, tone: hours < 2 ? 'warning' : 'ok' }
+	}
+	const days = Math.floor(hours / 24)
+	return { label: `${days}d left`, tone: 'ok' }
+}
+
+export interface MailAuthSummary {
+	readonly label: string
+	readonly tone: 'success' | 'warning' | 'default'
+}
+
+export function summarizeMailAuth(auth: MailAuthResultsDto | null | undefined): MailAuthSummary {
+	if (!auth) return { label: 'Unverified sender', tone: 'default' }
+	const spf = (auth.spf ?? '').toLowerCase()
+	const dkim = (auth.dkim ?? '').toLowerCase()
+	const dmarc = (auth.dmarc ?? '').toLowerCase()
+	const values = [spf, dkim, dmarc].filter(Boolean)
+	if (values.length === 0) return { label: 'Unverified sender', tone: 'default' }
+	if (values.some((v) => v.includes('fail') || v.includes('temperror') || v.includes('permerror'))) {
+		return { label: 'SPF/DKIM Warning', tone: 'warning' }
+	}
+	if (spf.includes('pass') && dkim.includes('pass')) {
+		return { label: dmarc.includes('pass') ? 'SPF · DKIM · DMARC Pass' : 'SPF · DKIM Pass', tone: 'success' }
+	}
+	return { label: 'Partial Auth', tone: 'default' }
+}
+
+export function interpolateSnippetPreview(
+	template: string,
+	variables: Readonly<Record<string, string | null | undefined>>
+): string {
+	return template.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (match, key: string) => {
+		const value = variables[key]
+		return typeof value === 'string' && value.trim().length > 0 ? value.trim() : match
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Sync Conflict Formatting
+// ---------------------------------------------------------------------------
+
+export function formatConflictFieldValue(value: unknown): string {
+	if (value === null || value === undefined) return 'Empty'
+	if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+	if (typeof value === 'string') return value.trim() ? value : 'Empty'
+	if (typeof value === 'number') return String(value)
+	if (Array.isArray(value)) return value.length > 0 ? value.map(String).join(', ') : 'Empty list'
+	try {
+		return JSON.stringify(value)
+	} catch {
+		return String(value)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Task Scope, Priority & Calendar Helpers
+// ---------------------------------------------------------------------------
+
+export type TaskScope =
+	| { readonly kind: 'my-work' }
+	| { readonly kind: 'triage' }
+	| { readonly kind: 'all' }
+	| { readonly kind: 'project'; readonly id: string }
+	| { readonly kind: 'cycle'; readonly id: string }
+	| { readonly kind: 'initiative'; readonly id: string }
+	| { readonly kind: 'view'; readonly id: string }
+
+export interface PriorityMeta {
+	readonly priority: number
+	readonly label: string
+	readonly shortLabel: string
+	readonly tone: 'danger' | 'warning' | 'primary' | 'default'
+}
+
+export const PRIORITY_META: Record<number, PriorityMeta> = {
+	0: { priority: 0, label: 'No priority', shortLabel: 'None', tone: 'default' },
+	1: { priority: 1, label: 'Urgent', shortLabel: 'Urgent', tone: 'danger' },
+	2: { priority: 2, label: 'High', shortLabel: 'High', tone: 'warning' },
+	3: { priority: 3, label: 'Medium', shortLabel: 'Med', tone: 'primary' },
+	4: { priority: 4, label: 'Low', shortLabel: 'Low', tone: 'default' }
+}
+
+export function getPriorityMeta(priority: number): PriorityMeta {
+	return PRIORITY_META[priority] ?? { priority: 0, label: 'No priority', shortLabel: 'None', tone: 'default' }
+}
+
+export function resolveScopeLabel(
+	scope: TaskScope,
+	data: {
+		readonly projects: readonly ProjectDto[]
+		readonly cycles: readonly CycleDto[]
+		readonly initiatives: readonly InitiativeDto[]
+		readonly views: readonly SavedViewDto[]
+	}
+): string {
+	switch (scope.kind) {
+		case 'my-work':
+			return 'My Work'
+		case 'triage':
+			return 'Triage Queue'
+		case 'all':
+			return 'All Issues'
+		case 'project':
+			return data.projects.find((p) => p.id === scope.id)?.name ?? 'Project'
+		case 'cycle':
+			return data.cycles.find((c) => c.id === scope.id)?.name ?? 'Cycle'
+		case 'initiative':
+			return data.initiatives.find((i) => i.id === scope.id)?.name ?? 'Initiative'
+		case 'view':
+			return data.views.find((v) => v.id === scope.id)?.name ?? 'Saved View'
+	}
+}
+
+export function filterIssuesByScope(
+	issues: readonly IssueDto[],
+	_statuses: readonly ProjectStatusDto[],
+	scope: TaskScope,
+	currentUserId: string,
+	initiatives: readonly InitiativeDto[] = []
+): IssueDto[] {
+	switch (scope.kind) {
+		case 'my-work':
+			return issues.filter((i) => i.assigneeId === currentUserId || i.triageStatus === 'pending')
+		case 'triage':
+			return issues.filter((i) => i.triageStatus === 'pending')
+		case 'all':
+			return [...issues]
+		case 'project':
+			return issues.filter((i) => i.projectId === scope.id)
+		case 'cycle':
+			return issues.filter((i) => i.cycleId === scope.id)
+		case 'initiative': {
+			const init = initiatives.find((x) => x.id === scope.id)
+			const projSet = new Set(init?.projectIds ?? [])
+			return issues.filter((i) => projSet.has(i.projectId))
+		}
+		case 'view':
+			return [...issues]
+	}
+}
+
+export interface MyWorkGroup {
+	readonly key: 'in_progress' | 'today' | 'triage' | 'assigned'
+	readonly title: string
+	readonly items: IssueDto[]
+}
+
+export function groupMyWorkIssues(
+	issues: readonly IssueDto[],
+	statuses: readonly ProjectStatusDto[],
+	currentUserId: string,
+	todayIso: string = new Date().toISOString().slice(0, 10)
+): MyWorkGroup[] {
+	const statusById = new Map(statuses.map((s) => [s.id, s]))
+	const inProgress: IssueDto[] = []
+	const today: IssueDto[] = []
+	const triage: IssueDto[] = []
+	const assigned: IssueDto[] = []
+
+	for (const issue of issues) {
+		const cat = statusById.get(issue.statusId)?.category
+		if (issue.triageStatus === 'pending') {
+			triage.push(issue)
+		} else if (cat === 'started') {
+			inProgress.push(issue)
+		} else if (issue.dueDate && issue.dueDate.slice(0, 10) <= todayIso && cat !== 'completed') {
+			today.push(issue)
+		} else if (issue.assigneeId === currentUserId) {
+			assigned.push(issue)
+		}
+	}
+
+	const groups: MyWorkGroup[] = [
+		{ key: 'in_progress', title: 'In Progress', items: inProgress },
+		{ key: 'today', title: 'Due Today & Overdue', items: today },
+		{ key: 'triage', title: 'Triage', items: triage },
+		{ key: 'assigned', title: 'Assigned to me', items: assigned }
+	]
+	return groups.filter((g) => g.items.length > 0)
+}
+
+export interface CycleBurnupStats {
+	readonly total: number
+	readonly completed: number
+	readonly inProgress: number
+	readonly percent: number
+}
+
+export function computeCycleBurnup(
+	cycle: CycleDto,
+	issues: readonly IssueDto[],
+	statuses: readonly ProjectStatusDto[]
+): CycleBurnupStats {
+	const statusById = new Map(statuses.map((s) => [s.id, s]))
+	const cycleIssues = issues.filter((i) => i.cycleId === cycle.id)
+	const total = cycleIssues.length
+	let completed = 0
+	let inProgress = 0
+	for (const issue of cycleIssues) {
+		const cat = statusById.get(issue.statusId)?.category
+		if (cat === 'completed') completed++
+		else if (cat === 'started') inProgress++
+	}
+	const percent = total > 0 ? Math.round((completed / total) * 100) : 0
+	return { total, completed, inProgress, percent }
+}
+
+export interface WeekDayBucket {
+	readonly isoDate: string
+	readonly weekdayLabel: string
+	readonly dayNumber: number
+	readonly dueCount: number
+}
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+export function buildWeekDays(anchorDate: Date, issues: readonly IssueDto[]): WeekDayBucket[] {
+	const start = new Date(
+		Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate())
+	)
+	const dayOfWeek = start.getUTCDay()
+	const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
+	start.setUTCDate(start.getUTCDate() + diffToMonday)
+
+	const countsByDate = new Map<string, number>()
+	for (const issue of issues) {
+		if (!issue.dueDate) continue
+		const key = issue.dueDate.slice(0, 10)
+		countsByDate.set(key, (countsByDate.get(key) ?? 0) + 1)
+	}
+
+	const result: WeekDayBucket[] = []
+	for (let i = 0; i < 7; i++) {
+		const d = new Date(start)
+		d.setUTCDate(start.getUTCDate() + i)
+		const isoDate = d.toISOString().slice(0, 10)
+		result.push({
+			isoDate,
+			weekdayLabel: WEEKDAY_SHORT[d.getUTCDay()] ?? 'Mon',
+			dayNumber: d.getUTCDate(),
+			dueCount: countsByDate.get(isoDate) ?? 0
+		})
+	}
+	return result
+}

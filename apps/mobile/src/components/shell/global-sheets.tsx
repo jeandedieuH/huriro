@@ -152,7 +152,7 @@ function QuickCaptureSheet({
 			icon: <Mic size={18} color={colors.foreground} />,
 			onPress: () => {
 				onClose()
-				router.push('/(tabs)/chat' as never)
+				router.push('/(tabs)/chat?recordVoice=1' as never)
 			}
 		},
 		{
