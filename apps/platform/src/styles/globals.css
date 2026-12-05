@@ -24,9 +24,11 @@
 	}
 }
 
-/* Radix popovers scale from their trigger; motion stays limited to compositor-friendly opacity/transform. */
+/* Radix floating surfaces scale from their trigger; motion stays limited to
+   compositor-friendly opacity/transform. Each primitive exposes its own origin
+   var — the chain resolves select first, then popover, then center. */
 .huriro-popover {
-	transform-origin: var(--radix-popover-content-transform-origin, center);
+	transform-origin: var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin, center));
 }
 
 @keyframes huriro-popover-in {

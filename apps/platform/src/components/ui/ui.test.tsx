@@ -1,5 +1,5 @@
 import { activateI18n } from '@huriro/i18n'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { expectNoViolations } from '@/lib/test-setup'
 import { Badge } from './badge'
@@ -8,6 +8,7 @@ import { EmptyState } from './empty-state'
 import { ErrorState } from './error-state'
 import { Input } from './input'
 import { Kbd } from './kbd'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select'
 
 activateI18n('en')
 
@@ -41,5 +42,32 @@ describe('ui components', () => {
 		)
 		expect(screen.getByRole('alert')).toBeInTheDocument()
 		await expectNoViolations(container)
+	})
+
+	it('select opens an accessible listbox and commits the chosen option', async () => {
+		render(
+			<Select>
+				<SelectTrigger aria-label="Priority">
+					<SelectValue placeholder="Select priority" />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value="high">High</SelectItem>
+					<SelectItem value="low">Low</SelectItem>
+				</SelectContent>
+			</Select>
+		)
+		const trigger = screen.getByRole('combobox', { name: 'Priority' })
+		fireEvent.click(trigger)
+		// The listbox portals to document.body — axe the live overlay surface, not just the trigger.
+		const listbox = await screen.findByRole('listbox')
+		expect(trigger).toHaveAttribute('aria-expanded', 'true')
+		await expectNoViolations(listbox)
+		fireEvent.click(screen.getByRole('option', { name: 'High' }))
+		await waitFor(() => {
+			expect(trigger).toHaveTextContent('High')
+		})
+		await waitFor(() => {
+			expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+		})
 	})
 })
