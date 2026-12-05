@@ -23,7 +23,7 @@ import {
 	Trash2,
 	X
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DatePicker } from '@/components/ui/date-picker'
@@ -35,6 +35,10 @@ import { AvailabilityWarningBanner } from '@/features/availability/components/av
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
 import { EntityLinksSection, EntityPeek } from './entity-links'
+
+const LazyRichTextEditor = lazy(() =>
+	import('./rich-text-editor/rich-text-editor').then((module) => ({ default: module.RichTextEditor }))
+)
 
 const TRIAGE_STATUS_KEYS: Record<IssueDto['triageStatus'], MessageId> = {
 	none: 'tasks.triagestatus.none',
@@ -96,7 +100,6 @@ export function IssueDetailPanel({
 	const selectIssue = useUiStore((s) => s.selectIssue)
 
 	const [titleDraft, setTitleDraft] = useState(issue.title)
-	const [descDraft, setDescDraft] = useState(issue.descriptionText)
 	const [estimateDraft, setEstimateDraft] = useState(
 		issue.estimate !== null && issue.estimate !== undefined ? String(issue.estimate) : ''
 	)
@@ -111,8 +114,7 @@ export function IssueDetailPanel({
 
 	useEffect(() => {
 		setTitleDraft(issue.title)
-		setDescDraft(issue.descriptionText)
-	}, [issue.title, issue.descriptionText])
+	}, [issue.title])
 
 	useEffect(() => {
 		setEstimateDraft(issue.estimate !== null && issue.estimate !== undefined ? String(issue.estimate) : '')
@@ -442,20 +444,27 @@ export function IssueDetailPanel({
 
 				{/* Description */}
 				<div className="space-y-1.5">
-					<label htmlFor="detail-issue-desc" className="text-xs font-medium text-muted-foreground">
+					<span id="detail-issue-desc-label" className="block text-xs font-medium text-muted-foreground">
 						{t('tasks.detail.description')}
-					</label>
-					<Textarea
-						id="detail-issue-desc"
-						value={descDraft}
-						onChange={(ev) => setDescDraft(ev.target.value)}
-						onBlur={() => {
-							if (descDraft !== issue.descriptionText) {
-								void onUpdateIssue(issue.id, { descriptionText: descDraft })
-							}
-						}}
-						rows={4}
-					/>
+					</span>
+					<Suspense
+						fallback={<div className="h-36 rounded-md border border-input bg-muted/20" aria-hidden />}
+					>
+						<LazyRichTextEditor
+							id="detail-issue-desc"
+							value={issue.description}
+							fallbackText={issue.descriptionText}
+							placeholder={t('tasks.richtext.placeholder')}
+							ariaLabelledBy="detail-issue-desc-label"
+							onBlur={(next) => {
+								const documentChanged =
+									JSON.stringify(next.document) !== JSON.stringify(issue.description ?? null)
+								if (next.text !== issue.descriptionText || documentChanged) {
+									void onUpdateIssue(issue.id, { description: next.document, descriptionText: next.text })
+								}
+							}}
+						/>
+					</Suspense>
 				</div>
 
 				<Separator />

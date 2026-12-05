@@ -110,6 +110,7 @@ import {
 	listProjectMilestoneRows,
 	listProjectUpdateRows
 } from './repo-planning'
+import { resolveIssueDescriptionWrite } from './richtext'
 
 const DEFAULT_STATUS_TEMPLATES = [
 	{ name: 'Backlog', category: 'backlog', color: 'neutral', isDefault: false },
@@ -1054,6 +1055,7 @@ export async function createIssue(
 	const triageStatus =
 		project.triageEnabled && (sourceKind !== 'manual' || input.triage === true) ? 'pending' : 'none'
 
+	const descriptionWrite = resolveIssueDescriptionWrite(input)
 	const created = await insertIssueRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
@@ -1064,8 +1066,8 @@ export async function createIssue(
 		cycleId: input.cycleId ?? null,
 		milestoneId: input.milestoneId ?? null,
 		title: input.title.trim(),
-		description: input.description ?? null,
-		descriptionText: input.descriptionText ?? '',
+		description: descriptionWrite.description,
+		descriptionText: descriptionWrite.descriptionText,
 		statusId: status.id,
 		priority: input.priority ?? 0,
 		assigneeType,
@@ -1257,6 +1259,10 @@ export async function updateIssue(
 		await replaceIssueLabelsRows(tx, actor.workspaceId, current.id, input.labelIds)
 	}
 
+	const descriptionWrite = resolveIssueDescriptionWrite(input, {
+		description: current.description,
+		descriptionText: current.descriptionText
+	})
 	const updated = await updateIssueRow(tx, {
 		workspaceId: actor.workspaceId,
 		issueId: current.id,
@@ -1268,8 +1274,8 @@ export async function updateIssue(
 		cycleId: nextCycleId ?? null,
 		milestoneId: nextMilestoneId ?? null,
 		title: input.title !== undefined ? input.title.trim() : current.title,
-		description: input.description === undefined ? current.description : input.description,
-		descriptionText: input.descriptionText ?? current.descriptionText,
+		description: descriptionWrite.description,
+		descriptionText: descriptionWrite.descriptionText,
 		statusId: nextStatusId,
 		priority: input.priority ?? current.priority,
 		assigneeType: nextAssigneeType,

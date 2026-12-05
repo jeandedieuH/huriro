@@ -8,7 +8,7 @@ import type {
 	ProjectStatusDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -23,9 +23,12 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
+
+const LazyRichTextEditor = lazy(() =>
+	import('./rich-text-editor/rich-text-editor').then((module) => ({ default: module.RichTextEditor }))
+)
 
 export interface CreateTaskDialogProps {
 	readonly projects: readonly ProjectDto[]
@@ -58,6 +61,7 @@ export function CreateTaskDialog({
 	const defaultProjectId = activeProjectId ?? projects[0]?.id ?? ''
 	const [projectId, setProjectId] = useState(defaultProjectId)
 	const [title, setTitle] = useState('')
+	const [description, setDescription] = useState<Record<string, unknown> | null>(null)
 	const [descriptionText, setDescriptionText] = useState('')
 	const [priority, setPriority] = useState('2')
 	const [statusId, setStatusId] = useState('')
@@ -105,7 +109,8 @@ export function CreateTaskDialog({
 			await onSubmit({
 				projectId,
 				title: title.trim(),
-				descriptionText: descriptionText.trim(),
+				...(description ? { description } : {}),
+				descriptionText,
 				statusId: statusId || (projectStatuses[0]?.id ?? ''),
 				priority: Number(priority),
 				...(assigneeId !== 'unassigned' ? { assigneeId, assigneeType: 'user' as const } : {}),
@@ -121,6 +126,7 @@ export function CreateTaskDialog({
 				...(selectedProject?.triageEnabled && sendToTriage ? { triage: true } : {})
 			})
 			setTitle('')
+			setDescription(null)
 			setDescriptionText('')
 			setOpen(false)
 		} catch (err) {
@@ -352,15 +358,23 @@ export function CreateTaskDialog({
 					) : null}
 
 					<div className="space-y-1.5">
-						<label htmlFor="create-issue-desc" className="text-xs font-medium">
+						<span id="create-issue-desc-label" className="block text-xs font-medium">
 							{t('tasks.create.description-label')}
-						</label>
-						<Textarea
-							id="create-issue-desc"
-							value={descriptionText}
-							onChange={(ev) => setDescriptionText(ev.target.value)}
-							rows={3}
-						/>
+						</span>
+						<Suspense
+							fallback={<div className="h-32 rounded-md border border-input bg-muted/20" aria-hidden />}
+						>
+							<LazyRichTextEditor
+								id="create-issue-desc"
+								value={description}
+								placeholder={t('tasks.richtext.placeholder')}
+								ariaLabelledBy="create-issue-desc-label"
+								onChange={(next) => {
+									setDescription(next.document)
+									setDescriptionText(next.text)
+								}}
+							/>
+						</Suspense>
 					</div>
 
 					{selectedProject?.triageEnabled ? (

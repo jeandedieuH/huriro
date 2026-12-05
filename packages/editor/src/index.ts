@@ -65,6 +65,12 @@ export {
 	proseMirrorJsonToMarkdown,
 	ydocToMarkdown
 } from './markdown'
+export {
+	type NormalizedProseMirrorDocument,
+	normalizeProseMirrorDocument,
+	plainTextToProseMirrorDocument,
+	proseMirrorJsonToPlainText
+} from './richtext'
 export { isSafeUrl, sanitizeHtml } from './sanitize'
 export {
 	createHeadlessProseMirrorSchema,

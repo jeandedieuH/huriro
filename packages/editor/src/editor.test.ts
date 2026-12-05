@@ -10,7 +10,10 @@ import {
 	isSafeUrl,
 	markdownToProseMirrorJson,
 	markdownToYDocUpdate,
+	normalizeProseMirrorDocument,
+	plainTextToProseMirrorDocument,
 	proseMirrorJsonToMarkdown,
+	proseMirrorJsonToPlainText,
 	prosemirrorJsonToYDoc,
 	replaceYDocContent,
 	resolveTextAnchor,
@@ -169,6 +172,72 @@ describe('@huriro/editor Markdown round-trip & version diff', () => {
 
 	test('extracts @handle mentions cleanly', () => {
 		expect(extractPersonHandleMentions('Hey @alice and @bob.smith!')).toEqual(['alice', 'bob.smith'])
+	})
+})
+
+describe('@huriro/editor rich text document normalization', () => {
+	test('normalizes a valid ProseMirror document and extracts searchable plain text', () => {
+		const input = {
+			type: 'doc',
+			content: [
+				{
+					type: 'heading',
+					attrs: { level: 2 },
+					content: [{ type: 'text', text: 'Release checklist' }]
+				},
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'text', text: 'Ship ' },
+						{ type: 'text', text: 'boldly', marks: [{ type: 'bold' }] },
+						{ type: 'text', text: ' and link the ' },
+						{
+							type: 'text',
+							text: 'runbook',
+							marks: [{ type: 'link', attrs: { href: 'https://huriro.app/runbook' } }]
+						}
+					]
+				},
+				{
+					type: 'bulletList',
+					content: [
+						{
+							type: 'listItem',
+							content: [{ type: 'paragraph', content: [{ type: 'text', text: 'first item' }] }]
+						}
+					]
+				}
+			]
+		}
+
+		const normalized = normalizeProseMirrorDocument(input)
+		expect(normalized).not.toBeNull()
+		expect(normalized?.plainText).toContain('Release checklist')
+		expect(normalized?.plainText).toContain('Ship boldly and link the runbook')
+		expect(normalized?.plainText).toContain('first item')
+		expect(proseMirrorJsonToPlainText(input)).toBe(normalized?.plainText ?? '')
+	})
+
+	test('rejects malformed or schema-incompatible documents', () => {
+		expect(normalizeProseMirrorDocument(null)).toBeNull()
+		expect(normalizeProseMirrorDocument('<p>not json</p>')).toBeNull()
+		expect(
+			normalizeProseMirrorDocument({ type: 'doc', content: [{ type: 'definitely-not-a-node' }] })
+		).toBeNull()
+		expect(
+			normalizeProseMirrorDocument({
+				type: 'doc',
+				content: [{ type: 'paragraph', content: [{ type: 'heading' }] }]
+			})
+		).toBeNull()
+	})
+
+	test('creates a plain-text fallback document with paragraph breaks', () => {
+		const doc = plainTextToProseMirrorDocument('first line\nsecond line\n\nsecond paragraph')
+		expect(doc).not.toBeNull()
+		expect(proseMirrorJsonToPlainText(doc)).toContain('first line')
+		expect(proseMirrorJsonToPlainText(doc)).toContain('second paragraph')
+		expect(plainTextToProseMirrorDocument('   ')).toBeNull()
 	})
 })
 

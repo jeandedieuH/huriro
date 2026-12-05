@@ -95,6 +95,26 @@
 	line-height: 1.65;
 }
 
+/* Compact task-description surface: same schema and typography, denser framing. */
+.huriro-editor--compact .ProseMirror {
+	min-height: 7.5rem;
+	max-height: 22rem;
+	overflow-y: auto;
+	padding: 0.65rem 0.8rem;
+	font-size: 0.875rem;
+	line-height: 1.55;
+}
+
+.huriro-editor--compact .ProseMirror h1,
+.huriro-editor--compact .ProseMirror h2,
+.huriro-editor--compact .ProseMirror h3 {
+	margin-top: 0.85rem;
+}
+
+.huriro-editor--compact .ProseMirror h2 {
+	font-size: 1.1rem;
+}
+
 .huriro-editor .ProseMirror ::selection {
 	background: color-mix(in oklch, var(--primary) 20%, transparent);
 }
