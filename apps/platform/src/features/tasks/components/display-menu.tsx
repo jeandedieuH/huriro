@@ -1,7 +1,10 @@
 import { t } from '@huriro/i18n'
 import { SlidersHorizontal } from 'lucide-react'
+import { useId } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 
 /**
@@ -11,6 +14,7 @@ import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 export function DisplayMenu() {
 	const display = useUiStore((s) => s.tasksDisplay)
 	const setTasksDisplay = useUiStore((s) => s.setTasksDisplay)
+	const subIssuesLabelId = useId()
 
 	return (
 		<Popover>
@@ -62,19 +66,27 @@ export function DisplayMenu() {
 					labels={{ asc: t('tasks.display.asc'), desc: t('tasks.display.desc') }}
 					onChange={(v) => setTasksDisplay({ sortDirection: v as TasksDisplayOptions['sortDirection'] })}
 				/>
-				<label className="flex items-center gap-2 text-sm">
-					<input
-						type="checkbox"
+				<div className="flex items-center gap-2">
+					{/* Label forwarding gives the checkbox a full-row click target; the
+					    trigger keeps its own keyboard/focus behavior as a button. */}
+					<Checkbox
+						id={subIssuesLabelId}
 						checked={display.showSubIssues}
-						onChange={(e) => setTasksDisplay({ showSubIssues: e.target.checked })}
+						onCheckedChange={(next) => setTasksDisplay({ showSubIssues: next === true })}
 					/>
-					{t('tasks.display.show-sub-issues')}
-				</label>
+					<label htmlFor={subIssuesLabelId} className="cursor-pointer text-sm">
+						{t('tasks.display.show-sub-issues')}
+					</label>
+				</div>
 			</PopoverContent>
 		</Popover>
 	)
 }
 
+/**
+ * One compact select row inside the display popover. The visible label doubles
+ * as the trigger's accessible name via aria-labelledby, so the two never drift.
+ */
 function MenuSelect({
 	label,
 	value,
@@ -88,20 +100,24 @@ function MenuSelect({
 	readonly labels?: Record<string, string>
 	readonly onChange: (v: string) => void
 }) {
+	const labelId = useId()
 	return (
-		<label className="flex items-center justify-between gap-2 text-sm">
-			<span className="text-muted-foreground">{label}</span>
-			<select
-				className="rounded border border-border bg-background px-1.5 py-1 text-xs"
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-			>
-				{options.map((o) => (
-					<option key={o} value={o}>
-						{labels?.[o] ?? (o === 'none' ? t('tasks.display.none') : t(`tasks.filtervalue.${o}` as never))}
-					</option>
-				))}
-			</select>
-		</label>
+		<div className="flex items-center justify-between gap-2">
+			<span id={labelId} className="text-sm text-muted-foreground">
+				{label}
+			</span>
+			<Select value={value} onValueChange={onChange}>
+				<SelectTrigger aria-labelledby={labelId} className="h-8 w-32 px-2 text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((o) => (
+						<SelectItem key={o} value={o} className="text-xs">
+							{labels?.[o] ?? (o === 'none' ? t('tasks.display.none') : t(`tasks.filtervalue.${o}` as never))}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
 	)
 }

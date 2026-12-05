@@ -1344,6 +1344,8 @@ export const pseudo = {
 	'tasks.bulk.undo-failed': '⟪Cóóúúld nóót úúndóó théé búúlk ààctííóón⟫ ~~~~~~~~~~~',
 	'tasks.filter.builder': '⟪Fííltéérs⟫ ~~',
 	'tasks.filter.builder.active': '⟪{cóóúúnt} ààctíívéé⟫ ~~~~~',
+	'tasks.filter.field': '⟪Fííééld⟫ ~~',
+	'tasks.filter.operator': '⟪Óópéérààtóór⟫ ~~~',
 	'tasks.filter.match': '⟪Mààtch⟫ ~~',
 	'tasks.filter.match.all': '⟪Ààll⟫ ~',
 	'tasks.filter.match.any': '⟪Àànýý⟫ ~',

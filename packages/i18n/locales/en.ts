@@ -1266,6 +1266,8 @@ export const en = {
 	// tasks v2 — compound filter builder (§3.4)
 	'tasks.filter.builder': 'Filters',
 	'tasks.filter.builder.active': '{count} active',
+	'tasks.filter.field': 'Field',
+	'tasks.filter.operator': 'Operator',
 	'tasks.filter.match': 'Match',
 	'tasks.filter.match.all': 'All',
 	'tasks.filter.match.any': 'Any',

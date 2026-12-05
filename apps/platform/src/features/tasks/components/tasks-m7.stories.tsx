@@ -171,8 +171,9 @@ export const DisplayMenuDefault: Story = {
 		await userEvent.click(canvas.getByRole('button'))
 		const body = within(canvasElement.ownerDocument.body)
 		// Pick "priority" grouping — the store patch must reflect the choice.
-		const groupSelect = await body.findByLabelText(/group/i)
-		await userEvent.selectOptions(groupSelect, 'priority')
+		// The row's visible label is the trigger's accessible name (aria-labelledby).
+		await userEvent.click(await body.findByRole('combobox', { name: /group by/i }))
+		await userEvent.click(await body.findByRole('option', { name: 'Priority' }))
 		await expect(useUiStore.getState().tasksDisplay.groupBy).toBe('priority')
 		useUiStore.getState().setTasksDisplay({ groupBy: 'none' })
 	}

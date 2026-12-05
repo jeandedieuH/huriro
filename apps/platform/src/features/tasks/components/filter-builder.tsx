@@ -13,9 +13,12 @@ import {
 } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { ListFilter, Plus, Trash2 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useUiStore } from '@/stores/ui-store'
 
 /**
@@ -97,15 +100,22 @@ export function FilterBuilderButton() {
 				<div className="flex items-center justify-between">
 					<span className="text-xs font-medium text-muted-foreground">{t('tasks.filter.builder')}</span>
 					{draft ? (
-						<select
-							aria-label={t('tasks.filter.match')}
-							className="rounded border border-border bg-background px-1 py-0.5 text-xs"
+						<Select
 							value={draft.kind === 'or' ? 'or' : 'and'}
-							onChange={(e) => setDraft(setFilterCombinator(draft, e.target.value === 'or' ? 'or' : 'and'))}
+							onValueChange={(v) => setDraft(setFilterCombinator(draft, v === 'or' ? 'or' : 'and'))}
 						>
-							<option value="and">{t('tasks.filter.match.all')}</option>
-							<option value="or">{t('tasks.filter.match.any')}</option>
-						</select>
+							<SelectTrigger aria-label={t('tasks.filter.match')} className="h-8 w-24 px-2 text-xs">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="and" className="text-xs">
+									{t('tasks.filter.match.all')}
+								</SelectItem>
+								<SelectItem value="or" className="text-xs">
+									{t('tasks.filter.match.any')}
+								</SelectItem>
+							</SelectContent>
+						</Select>
 					) : null}
 				</div>
 
@@ -196,30 +206,30 @@ function PredicateRow({
 	const isMulti = op === 'in' || op === 'nin'
 	return (
 		<li className="flex items-center gap-1.5">
-			<select
-				aria-label={t('tasks.filtervalue.title')}
-				className="w-32 rounded border border-border bg-background px-1 py-1 text-xs"
-				value={field}
-				onChange={(e) => onPatch({ field: e.target.value as FilterField })}
-			>
-				{fields.map((f) => (
-					<option key={f} value={f}>
-						{t(`tasks.filtervalue.${f}` as never)}
-					</option>
-				))}
-			</select>
-			<select
-				aria-label="op"
-				className="w-28 rounded border border-border bg-background px-1 py-1 text-xs"
-				value={op}
-				onChange={(e) => onPatch({ op: e.target.value as FilterOp })}
-			>
-				{def.ops.map((o) => (
-					<option key={o} value={o}>
-						{opLabel(o, def.type)}
-					</option>
-				))}
-			</select>
+			<Select value={field} onValueChange={(v) => onPatch({ field: v as FilterField })}>
+				<SelectTrigger aria-label={t('tasks.filter.field')} className="h-8 w-36 px-2 text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{fields.map((f) => (
+						<SelectItem key={f} value={f} className="text-xs">
+							{t(`tasks.filtervalue.${f}` as never)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			<Select value={op} onValueChange={(v) => onPatch({ op: v as FilterOp })}>
+				<SelectTrigger aria-label={t('tasks.filter.operator')} className="h-8 w-32 px-2 text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{def.ops.map((o) => (
+						<SelectItem key={o} value={o} className="text-xs">
+							{opLabel(o, def.type)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 			{VALUELESS.includes(op) ? null : (
 				<FilterValueInput
 					type={def.type}
@@ -243,7 +253,12 @@ function opLabel(op: FilterOp, type: string): string {
 	return t(`tasks.filterop.${op}` as never)
 }
 
-/** Value editor per field type — enum pickers, numbers, dates, relative dates, free text. */
+/**
+ * Value editor per field type — enum pickers, numbers, dates, relative dates,
+ * free text. Single enums use the shared Select; `in`/`nin` multi-enums use an
+ * inline checkbox list because Radix Select is single-value only (and native
+ * `<select multiple>` hides the ctrl+click interaction from most users).
+ */
 function FilterValueInput({
 	type,
 	values,
@@ -257,55 +272,67 @@ function FilterValueInput({
 	readonly value: unknown
 	readonly onChange: (v: unknown) => void
 }) {
+	const groupId = useId()
 	if (values && values.length > 0) {
 		if (multi) {
 			const arr = Array.isArray(value) ? (value as (string | number)[]) : []
 			return (
-				<select
-					multiple
-					aria-label={t('tasks.value-placeholder')}
-					className="h-16 min-w-36 flex-1 rounded border border-border bg-background px-1 py-0.5 text-xs"
-					value={arr.map(String)}
-					onChange={(e) => {
-						const picked = Array.from(e.target.selectedOptions).map((o) => {
-							const raw = values[Number(o.dataset['idx'])]
-							return raw ?? o.value
-						})
-						onChange(picked)
-					}}
-				>
-					{values.map((v, i) => (
-						<option key={String(v)} value={String(v)} data-idx={i}>
-							{enumLabel(type, v)}
-						</option>
-					))}
-				</select>
+				<fieldset className="max-h-32 min-w-36 flex-1 space-y-1 overflow-y-auto rounded-md border border-input px-2 py-1.5">
+					<legend className="sr-only">{t('tasks.value-placeholder')}</legend>
+					{values.map((v, index) => {
+						const key = String(v)
+						const checked = arr.some((entry) => String(entry) === key)
+						const checkboxId = `${groupId}-${index}`
+						return (
+							<div key={key} className="flex items-center gap-2">
+								<Checkbox
+									id={checkboxId}
+									className="size-3.5"
+									checked={checked}
+									aria-label={enumLabel(type, v)}
+									onCheckedChange={(next) => {
+										// Toggle against the typed enum value; comparisons go through
+										// String() because the enum mixes numbers and strings.
+										if (next === true && !checked) onChange([...arr, v])
+										if (next !== true && checked) onChange(arr.filter((entry) => String(entry) !== key))
+									}}
+								/>
+								<label htmlFor={checkboxId} className="cursor-pointer text-xs">
+									{enumLabel(type, v)}
+								</label>
+							</div>
+						)
+					})}
+				</fieldset>
 			)
 		}
 		return (
-			<select
-				aria-label={t('tasks.value-placeholder')}
-				className="min-w-36 flex-1 rounded border border-border bg-background px-1 py-1 text-xs"
+			<Select
 				value={String(value ?? values[0])}
-				onChange={(e) => {
-					const match = values.find((v) => String(v) === e.target.value)
-					onChange(match ?? e.target.value)
+				onValueChange={(picked) => {
+					const match = values.find((v) => String(v) === picked)
+					onChange(match ?? picked)
 				}}
 			>
-				{values.map((v) => (
-					<option key={String(v)} value={String(v)}>
-						{enumLabel(type, v)}
-					</option>
-				))}
-			</select>
+				<SelectTrigger aria-label={t('tasks.value-placeholder')} className="h-8 min-w-36 flex-1 px-2 text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{values.map((v) => (
+						<SelectItem key={String(v)} value={String(v)} className="text-xs">
+							{enumLabel(type, v)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 		)
 	}
 	if (type === 'int' || type === 'number') {
 		return (
-			<input
+			<Input
 				type="number"
 				aria-label={t('tasks.value-placeholder')}
-				className="w-24 rounded border border-border bg-background px-1.5 py-1 text-xs"
+				className="h-8 w-24 px-2 text-xs"
 				value={typeof value === 'number' ? value : 0}
 				onChange={(e) => onChange(Number(e.target.value))}
 			/>
@@ -315,11 +342,11 @@ function FilterValueInput({
 		// ISO date or Linear-style relative shorthand (+7d / -48h) — both validate.
 		const isRel = typeof value === 'object' && value !== null && 'relative' in (value as object)
 		return (
-			<input
+			<Input
 				type="text"
 				aria-label={t('tasks.value-placeholder')}
 				placeholder={isRel ? t('tasks.relative-date-placeholder') : t('tasks.date-placeholder')}
-				className="w-32 rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
+				className="h-8 w-32 px-2 font-mono text-xs"
 				value={
 					isRel ? String((value as { relative: string }).relative) : typeof value === 'string' ? value : ''
 				}
@@ -332,10 +359,10 @@ function FilterValueInput({
 		)
 	}
 	return (
-		<input
+		<Input
 			type="text"
 			aria-label={t('tasks.value-placeholder')}
-			className="min-w-0 flex-1 rounded border border-border bg-background px-1.5 py-1 text-xs"
+			className="h-8 min-w-0 flex-1 px-2 text-xs"
 			value={typeof value === 'string' ? value : ''}
 			onChange={(e) => onChange(e.target.value)}
 		/>
