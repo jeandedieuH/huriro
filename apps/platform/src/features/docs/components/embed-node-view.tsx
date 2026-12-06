@@ -123,7 +123,7 @@ function EmbedNodeView(props: NodeViewProps) {
 	let player: React.ReactNode
 	if (kind === 'video') {
 		player = (
-			<video controls preload="metadata" src={src} className="max-h-[32rem] w-full rounded-lg bg-black">
+			<video controls preload="metadata" src={src} className="max-h-128 w-full rounded-lg bg-black">
 				<track kind="captions" src="data:text/vtt,WEBVTT" label={t('docs.embed.captions')} />
 			</video>
 		)
@@ -140,7 +140,7 @@ function EmbedNodeView(props: NodeViewProps) {
 			<object
 				data={src}
 				type="application/pdf"
-				className="h-[36rem] w-full rounded-lg border border-border/70 bg-muted/30"
+				className="h-144 w-full rounded-lg border border-border/70 bg-muted/30"
 			>
 				<a href={src} target="_blank" rel="noopener noreferrer" className="text-primary underline">
 					{label}
@@ -149,7 +149,7 @@ function EmbedNodeView(props: NodeViewProps) {
 		)
 	} else if (kind === 'image') {
 		player = (
-			<img src={src} alt={label} loading="lazy" className="max-h-[32rem] w-full rounded-lg object-contain" />
+			<img src={src} alt={label} loading="lazy" className="max-h-128 w-full rounded-lg object-contain" />
 		)
 	} else if ((kind === 'figma' || kind === 'loom') && isAllowedIframeUrl(kind, src)) {
 		player = (

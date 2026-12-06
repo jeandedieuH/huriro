@@ -557,7 +557,7 @@ export default function DocReaderEditorScreen() {
 							void hapticSelection()
 							setIsEditing(true)
 						}}
-						className="absolute end-5 rounded-full px-4 h-12 flex-row items-center gap-2"
+						className="absolute inset-e-5 rounded-full px-4 h-12 flex-row items-center gap-2"
 						style={{
 							bottom: Math.max(insets.bottom, 16) + 8,
 							backgroundColor: colors.accent

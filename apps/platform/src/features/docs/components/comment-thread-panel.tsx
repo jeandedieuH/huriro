@@ -86,7 +86,7 @@ export function CommentThreadPanel({
 			{canComment ? (
 				<div className="space-y-2 rounded-md border border-border bg-muted/30 p-2.5">
 					{activeDraftQuote ? (
-						<blockquote className="border-l-2 border-(--warning) pl-2 text-xs italic text-muted-foreground">
+						<blockquote className="border-l-2 border-warning pl-2 text-xs italic text-muted-foreground">
 							“{activeDraftQuote.slice(0, 140)}”
 						</blockquote>
 					) : null}

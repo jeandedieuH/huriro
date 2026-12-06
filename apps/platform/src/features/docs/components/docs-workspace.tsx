@@ -493,7 +493,7 @@ export function DocsWorkspace({
 												<span className="flex items-center gap-1 text-xs font-medium text-foreground">
 													<span className="truncate">{page.title}</span>
 													{page.isFavorite ? (
-														<Star className="size-3 shrink-0 fill-(--warning) text-(--warning)" aria-hidden />
+														<Star className="size-3 shrink-0 fill-warning text-warning" aria-hidden />
 													) : null}
 												</span>
 												<time className="mt-0.5 block text-[11px] text-muted-foreground">

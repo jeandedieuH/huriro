@@ -366,7 +366,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 					) : null}
 
 					{result ? (
-						<div className="rounded-md border border-(--success)/40 bg-(--success)/10 p-3 text-xs text-(--success)">
+						<div className="rounded-md border border-(--success)/40 bg-(--success)/10 p-3 text-xs text-success">
 							<p className="font-medium">
 								{result.source === 'slack'
 									? t('imports.complete-chat', {
