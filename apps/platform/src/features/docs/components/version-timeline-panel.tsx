@@ -144,7 +144,7 @@ export function VersionTimelinePanel({
 											key={`${base}#${count}`}
 											className={cn(
 												'whitespace-pre-wrap rounded px-1.5 py-0.5',
-												hunk.kind === 'add' && 'bg-(--success)/15 text-(--success)',
+												hunk.kind === 'add' && 'bg-(--success)/15 text-success',
 												hunk.kind === 'remove' && 'bg-destructive/15 text-destructive',
 												hunk.kind === 'equal' && 'text-muted-foreground'
 											)}
