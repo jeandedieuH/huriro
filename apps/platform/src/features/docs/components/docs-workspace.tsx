@@ -47,6 +47,7 @@ export interface DocsWorkspaceProps {
 	readonly currentUserId: string
 	readonly isPreview: boolean
 	readonly activeSlug: string | null
+	readonly workspaceSlug?: string | undefined
 	readonly onSelectSlug?: (slug: string) => void
 }
 
@@ -65,6 +66,7 @@ export function DocsWorkspace({
 	currentUserId,
 	isPreview,
 	activeSlug,
+	workspaceSlug,
 	onSelectSlug
 }: DocsWorkspaceProps) {
 	const engine = useSyncEngine()
@@ -210,14 +212,33 @@ export function DocsWorkspace({
 	// Versions refetch only while the versions panel is open (low value churn).
 	useSyncInvalidation(
 		(change) =>
-			(change.entity === 'doc_comment' || change.entity === 'doc_suggestion') &&
 			detail !== null &&
-			change.scope.includes(`doc_page:${detail.page.id}`),
+			(((change.entity === 'doc_comment' || change.entity === 'doc_suggestion') &&
+				change.scope.includes(`doc_page:${detail.page.id}`)) ||
+				(change.entity === 'doc_page' && change.id === detail.page.id)),
 		() => {
 			if (!detail) return
 			void api
 				.getDocBySlug(detail.page.slug)
 				.then((loaded) => {
+					// Refresh metadata/capabilities (lock, verification, share) without
+					// touching stateBase64 — the live collab room owns document content.
+					setDetail((prev) =>
+						prev
+							? {
+									...prev,
+									page: loaded.page,
+									// Capability flags are optional on the wire DTO; only overwrite when present.
+									...(loaded.canWrite === undefined ? {} : { canWrite: loaded.canWrite }),
+									...(loaded.canComment === undefined ? {} : { canComment: loaded.canComment }),
+									...(loaded.canShare === undefined ? {} : { canShare: loaded.canShare }),
+									...(loaded.canVerify === undefined ? {} : { canVerify: loaded.canVerify }),
+									...(loaded.canPublish === undefined ? {} : { canPublish: loaded.canPublish }),
+									verification: loaded.verification ?? null,
+									publicShare: loaded.publicShare ?? null
+								}
+							: prev
+					)
 					setComments(loaded.comments)
 					setSuggestions(loaded.suggestions ?? [])
 				})
@@ -260,21 +281,52 @@ export function DocsWorkspace({
 
 	async function handleExportMarkdown() {
 		if (!detail) return
-		const res = await api.exportDocMarkdown(detail.page.id)
-		triggerBlobDownload(new Blob([res.markdown], { type: 'text/markdown' }), `${res.slug}.md`)
-		pushToast({ tone: 'success', title: `${res.slug}.md` })
+		try {
+			const res = await api.exportDocMarkdown(detail.page.id)
+			triggerBlobDownload(new Blob([res.markdown], { type: 'text/markdown' }), `${res.slug}.md`)
+			pushToast({ tone: 'success', title: `${res.slug}.md` })
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	async function handleExportHtml(print: boolean) {
 		if (!detail) return
+		try {
+			await handleExportHtmlInner(print)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}
+
+	async function handleExportHtmlInner(print: boolean) {
+		if (!detail) return
 		const res = await api.exportDocHtml(detail.page.id, print)
-		if (print && typeof window !== 'undefined' && typeof window.open === 'function') {
-			const win = window.open('', '_blank', 'noopener,noreferrer')
-			if (win) {
-				win.document.write(res.html)
-				win.document.close()
-				return
+		// Popup windows are blocked by default in most browsers; print through a
+		// hidden same-document iframe instead, cleaned up on afterprint.
+		if (print && typeof document !== 'undefined') {
+			const iframe = document.createElement('iframe')
+			iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+			iframe.setAttribute('aria-hidden', 'true')
+			let safetyTimer: ReturnType<typeof setTimeout> | null = null
+			const cleanup = () => {
+				if (safetyTimer !== null) {
+					clearTimeout(safetyTimer)
+					safetyTimer = null
+				}
+				iframe.contentWindow?.removeEventListener('afterprint', cleanup)
+				iframe.remove()
 			}
+			iframe.onload = () => {
+				iframe.contentWindow?.addEventListener('afterprint', cleanup)
+				iframe.contentWindow?.focus()
+				iframe.contentWindow?.print()
+				// Safety net when afterprint never fires (e.g. print cancelled).
+				safetyTimer = setTimeout(cleanup, 60_000)
+			}
+			iframe.srcdoc = res.html
+			document.body.appendChild(iframe)
+			return
 		}
 		triggerBlobDownload(new Blob([res.html], { type: 'text/html' }), `${res.slug}.html`)
 		pushToast({ tone: 'success', title: `${res.slug}.html` })
@@ -282,21 +334,38 @@ export function DocsWorkspace({
 
 	async function handleExportZip() {
 		if (!detail) return
-		const blob = await api.exportDocZip(detail.page.id, true)
-		triggerBlobDownload(blob, `${detail.page.slug}.zip`)
-		pushToast({ tone: 'success', title: `${detail.page.slug}.zip` })
+		try {
+			const blob = await api.exportDocZip(detail.page.id, true)
+			triggerBlobDownload(blob, `${detail.page.slug}.zip`)
+			pushToast({ tone: 'success', title: `${detail.page.slug}.zip` })
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	async function handleUpdatePageMeta(patch: Omit<UpdateDocPageBody, 'version'>) {
 		if (!detail) return
-		await engine.updateDocPage(detail.page.id, patch)
-		const refreshed = engine.collections.docPages.get(detail.page.id)
-		if (refreshed) {
-			setDetail((prev) => (prev ? { ...prev, page: refreshed } : prev))
+		try {
+			await engine.updateDocPage(detail.page.id, patch)
+			const refreshed = engine.collections.docPages.get(detail.page.id)
+			if (refreshed) {
+				setDetail((prev) => (prev ? { ...prev, page: refreshed } : prev))
+			}
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
 		}
 	}
 
 	async function handleVerifyPage(body: SetDocVerificationBody) {
+		if (!detail) return
+		try {
+			await handleVerifyPageInner(body)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}
+
+	async function handleVerifyPageInner(body: SetDocVerificationBody) {
 		if (!detail) return
 		const verification = await api.setDocVerification(detail.page.id, body)
 		setDetail((prev) =>
@@ -316,43 +385,59 @@ export function DocsWorkspace({
 
 	async function handleClearVerification() {
 		if (!detail) return
-		await api.clearDocVerification(detail.page.id)
-		setDetail((prev) =>
-			prev
-				? {
-						...prev,
-						verification: null,
-						page: { ...prev.page, verificationStatus: 'unverified', verificationExpiresAt: null }
-					}
-				: prev
-		)
+		try {
+			await api.clearDocVerification(detail.page.id)
+			setDetail((prev) =>
+				prev
+					? {
+							...prev,
+							verification: null,
+							page: { ...prev.page, verificationStatus: 'unverified', verificationExpiresAt: null }
+						}
+					: prev
+			)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	async function handleProposeSuggestion(body: ProposeDocSuggestionBody) {
 		if (!detail) return
-		const created = await api.proposeDocSuggestion(detail.page.id, body)
-		setSuggestions((prev) => [created, ...prev.filter((s) => s.groupId !== created.groupId)])
-		const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
-		if (refreshed) setDetail(refreshed)
+		try {
+			const created = await api.proposeDocSuggestion(detail.page.id, body)
+			setSuggestions((prev) => [created, ...prev.filter((s) => s.groupId !== created.groupId)])
+			const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
+			if (refreshed) setDetail(refreshed)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	async function handleDecideSuggestion(groupId: string, decision: 'accept' | 'reject') {
 		if (!detail) return
-		const updated = await api.decideDocSuggestion(detail.page.id, groupId, decision)
-		setSuggestions((prev) => prev.map((s) => (s.groupId === groupId ? updated : s)))
-		const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
-		if (refreshed) setDetail(refreshed)
+		try {
+			const updated = await api.decideDocSuggestion(detail.page.id, groupId, decision)
+			setSuggestions((prev) => prev.map((s) => (s.groupId === groupId ? updated : s)))
+			const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
+			if (refreshed) setDetail(refreshed)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	async function handleDecideAllSuggestions(decision: 'accept' | 'reject') {
 		if (!detail) return
-		await api.decideAllDocSuggestions(detail.page.id, decision)
-		const [refreshed, latestSuggestions] = await Promise.all([
-			api.getDocDetail(detail.page.id).catch(() => null),
-			api.listDocSuggestions(detail.page.id).catch(() => suggestions)
-		])
-		if (refreshed) setDetail(refreshed)
-		setSuggestions(latestSuggestions)
+		try {
+			await api.decideAllDocSuggestions(detail.page.id, decision)
+			const [refreshed, latestSuggestions] = await Promise.all([
+				api.getDocDetail(detail.page.id).catch(() => null),
+				api.listDocSuggestions(detail.page.id).catch(() => suggestions)
+			])
+			if (refreshed) setDetail(refreshed)
+			setSuggestions(latestSuggestions)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
 	}
 
 	const openSuggestionCount = useMemo(
@@ -472,12 +557,20 @@ export function DocsWorkspace({
 							openSuggestionCount={openSuggestionCount}
 							onSelectSlug={selectSlug}
 							onUpdateTitle={async (title) => {
-								await engine.updateDocPage(detail.page.id, { title })
+								try {
+									await engine.updateDocPage(detail.page.id, { title })
+								} catch (err) {
+									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+								}
 							}}
 							onToggleFavorite={async (favorite) => {
-								const updated = await api.setDocFavorite(detail.page.id, favorite)
-								engine.collections.docPagesManaged.upsertMany([updated])
-								setDetail((prev) => (prev ? { ...prev, page: updated } : prev))
+								try {
+									const updated = await api.setDocFavorite(detail.page.id, favorite)
+									engine.collections.docPagesManaged.upsertMany([updated])
+									setDetail((prev) => (prev ? { ...prev, page: updated } : prev))
+								} catch (err) {
+									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+								}
 							}}
 							onExportMarkdown={handleExportMarkdown}
 							onExportHtml={handleExportHtml}
@@ -486,9 +579,13 @@ export function DocsWorkspace({
 							onVerifyPage={handleVerifyPage}
 							onClearVerification={handleClearVerification}
 							onSplitPage={async (title) => {
-								const child = await api.splitDocPage(detail.page.id, title)
-								engine.collections.docPagesManaged.upsertMany([child])
-								selectSlug(child.slug)
+								try {
+									const child = await api.splitDocPage(detail.page.id, title)
+									engine.collections.docPagesManaged.upsertMany([child])
+									selectSlug(child.slug)
+								} catch (err) {
+									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+								}
 							}}
 							onStartAnchoredComment={(anchor, selectedText) => {
 								setDraftAnchor(anchor)
@@ -503,7 +600,15 @@ export function DocsWorkspace({
 
 			{detail && activePanel ? (
 				<aside
-					aria-label={t('docs.panel.comments')}
+					aria-label={
+						activePanel === 'suggestions'
+							? t('docs.panel.suggestions')
+							: activePanel === 'versions'
+								? t('docs.panel.versions')
+								: activePanel === 'toc'
+									? t('docs.panel.toc')
+									: t('docs.panel.comments')
+					}
 					className="flex w-84 shrink-0 flex-col border-l border-border/70 bg-card/50 backdrop-blur-sm"
 				>
 					<Tabs
@@ -546,6 +651,8 @@ export function DocsWorkspace({
 						>
 							{activePanel === 'comments' ? (
 								<CommentThreadPanel
+									key={detail.page.id}
+									canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
 									comments={comments}
 									membersById={membersById}
 									currentUserId={currentUserId}
@@ -590,6 +697,7 @@ export function DocsWorkspace({
 						>
 							{activePanel === 'suggestions' ? (
 								<SuggestionReviewPanel
+									key={detail.page.id}
 									suggestions={suggestions}
 									canWrite={detail.canWrite && !detail.page.isLocked}
 									canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
@@ -607,6 +715,7 @@ export function DocsWorkspace({
 						>
 							{activePanel === 'versions' ? (
 								<VersionTimelinePanel
+									key={detail.page.id}
 									versions={versions}
 									canWrite={detail.canWrite && !detail.page.isLocked}
 									onLoadDiff={(verId) => api.getDocVersionDetail(detail.page.id, verId)}
@@ -652,7 +761,11 @@ export function DocsWorkspace({
 					<TeamspaceManagerDialog api={api} members={members} currentUserId={currentUserId} />
 				) : null}
 				{docPublishOpen ? (
-					<DocPublishDialog api={api} page={activePageSummary ?? detail?.page ?? null} />
+					<DocPublishDialog
+						api={api}
+						page={activePageSummary ?? detail?.page ?? null}
+						workspaceSlug={workspaceSlug}
+					/>
 				) : null}
 				{docsGraphOpen ? <KnowledgeGraphView api={api} onSelectSlug={selectSlug} /> : null}
 			</Suspense>

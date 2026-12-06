@@ -185,14 +185,16 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		}
 	}
 
-	async function revokeConnectionsForWorkspace(
+	async function recheckCollabConnections(
 		workspaceId: string,
 		targetUserId: string,
-		reason: string
+		reason: string,
+		pageId?: string
 	): Promise<void> {
 		for (const conn of [...activeConnections.values()]) {
 			if (conn.workspaceId !== workspaceId) continue
 			if (targetUserId !== '*' && conn.userId !== targetUserId) continue
+			if (pageId !== undefined && conn.pageId !== pageId) continue
 			try {
 				const access = await withWorkspace(
 					deps.sql,
@@ -229,7 +231,13 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 	const unsubscribePubSub = deps.pubsub
 		? deps.pubsub.subscribe((ev) => {
 				if (ev.type === 'revoke') {
-					void revokeConnectionsForWorkspace(ev.workspaceId, ev.userId, ev.reason)
+					void recheckCollabConnections(ev.workspaceId, ev.userId, ev.reason)
+				}
+				// Targeted access recheck for doc/teamspace/ACL transitions: unlike
+				// membership revocation this never closes '/ws' sockets (ADR-0037) —
+				// it only re-validates live collab connections in place.
+				if (ev.type === 'collab_reauth') {
+					void recheckCollabConnections(ev.workspaceId, ev.userId ?? '*', ev.reason, ev.pageId)
 				}
 			})
 		: () => {}
@@ -422,14 +430,18 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				}
 				if (room && room.lastByteSize + data.payload.byteLength > DOCUMENT_SIZE_MAX_BYTES) {
 					const testDoc = new Y.Doc()
-					Y.applyUpdate(testDoc, Y.encodeStateAsUpdate(data.document))
 					try {
-						Y.applyUpdate(testDoc, data.payload)
-					} catch {
-						// Ignore malformed payload here; MessageReceiver validates below.
-					}
-					if (Y.encodeStateAsUpdate(testDoc).byteLength > DOCUMENT_SIZE_MAX_BYTES) {
-						throw new Error('doc_too_large')
+						Y.applyUpdate(testDoc, Y.encodeStateAsUpdate(data.document))
+						try {
+							Y.applyUpdate(testDoc, data.payload)
+						} catch {
+							// Ignore malformed payload here; MessageReceiver validates below.
+						}
+						if (Y.encodeStateAsUpdate(testDoc).byteLength > DOCUMENT_SIZE_MAX_BYTES) {
+							throw new Error('doc_too_large')
+						}
+					} finally {
+						testDoc.destroy()
 					}
 				}
 			}
@@ -443,8 +455,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			if (uid && isUuid(uid)) {
 				room.authors.add(uid)
 			}
-			const approx = Y.encodeStateAsUpdate(data.document).byteLength
-			room.lastByteSize = approx
+			// Never fully re-encode the document per keystroke: approximate growth
+			// from the incremental update; exact size is refreshed on load/store.
+			room.lastByteSize += data.update?.byteLength ?? 0
 		},
 
 		async onStoreDocument(data) {
@@ -649,8 +662,13 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 
 		async replaceDocument(workspaceId, pageId, snapshotState, origin, actorId) {
 			const targetDoc = new Y.Doc()
-			Y.applyUpdate(targetDoc, snapshotState)
-			const targetJson = ydocToProseMirrorJson(targetDoc)
+			let targetJson: Record<string, unknown>
+			try {
+				Y.applyUpdate(targetDoc, snapshotState)
+				targetJson = ydocToProseMirrorJson(targetDoc)
+			} finally {
+				targetDoc.destroy()
+			}
 			return runDirectDocumentMutation(
 				`${workspaceId}:${pageId}`,
 				workspaceId,

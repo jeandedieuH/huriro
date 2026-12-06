@@ -576,3 +576,10 @@ export const KnowledgeGraphResponse = Type.Object({
 	edges: Type.Array(KnowledgeGraphEdgeDto)
 })
 export type KnowledgeGraphResponse = Static<typeof KnowledgeGraphResponse>
+
+export const UpdateDocContentBody = Type.Object({
+	markdown: Type.Optional(Type.String()),
+	prosemirrorJson: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+	origin: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+})
+export type UpdateDocContentBody = Static<typeof UpdateDocContentBody>

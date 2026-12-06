@@ -71,7 +71,7 @@ export {
 	plainTextToProseMirrorDocument,
 	proseMirrorJsonToPlainText
 } from './richtext'
-export { isSafeUrl, sanitizeHtml } from './sanitize'
+export { isSafeUrl, sanitizeHtml, sanitizeProseMirrorJson } from './sanitize'
 export {
 	createHeadlessProseMirrorSchema,
 	createHuriroExtensions,

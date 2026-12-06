@@ -14,7 +14,8 @@ import {
 	extractDocumentContent,
 	markdownToProseMirrorJson,
 	prosemirrorJsonToYDoc,
-	replaceYDocContent
+	replaceYDocContent,
+	sanitizeProseMirrorJson
 } from '@huriro/editor'
 import * as Y from 'yjs'
 import { HttpError } from '../../api/error'
@@ -26,15 +27,14 @@ import {
 	TICKET_TTL_MS
 } from './collab-ticket'
 import { DOCS_EVENTS } from './events'
-import { assertWithinMaxDocSize, authorizeWorkspaceDocAction, throwStaleVersion } from './page-access'
-import { authorizeDocPage } from './policy'
 import {
-	auditDocsAction,
-	consumeCollabTicketRow,
-	emitDocsEvent,
-	getDocPageById,
-	insertCollabTicketRow
-} from './repo'
+	assertWithinMaxDocSize,
+	authorizeWorkspaceDocAction,
+	requireDocPageAccess,
+	throwStaleVersion
+} from './page-access'
+import { authorizeDocPage } from './policy'
+import { auditDocsAction, consumeCollabTicketRow, emitDocsEvent, insertCollabTicketRow } from './repo'
 import {
 	acquireOrRenewSyncedBlockLease,
 	expireSyncedBlockLease,
@@ -82,26 +82,40 @@ export async function createSyncedBlock(
 	await authorizeWorkspaceDocAction(tx, actor, 'doc.write')
 
 	if (input.sourcePageId) {
-		const page = await getDocPageById(tx, actor.workspaceId, input.sourcePageId, actor.userId)
-		if (!page || page.archivedAt !== null) {
-			throw new HttpError(404, 'not_found', 'Source document page not found')
+		await requireDocPageAccess(tx, actor, input.sourcePageId, 'doc.read')
+	}
+
+	let stateBytes!: Uint8Array
+	let vectorBytes!: Uint8Array
+	let extracted!: ReturnType<typeof extractDocumentContent>
+	const ydoc = new Y.Doc()
+	try {
+		try {
+			if (input.prosemirrorJson && typeof input.prosemirrorJson === 'object') {
+				const sanitized = sanitizeProseMirrorJson(input.prosemirrorJson as Record<string, unknown>)
+				const rebuilt = prosemirrorJsonToYDoc(sanitized)
+				Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(rebuilt))
+				rebuilt.destroy()
+			} else if (input.markdown && input.markdown.trim().length > 0) {
+				const pmJson = markdownToProseMirrorJson(input.markdown, `synced:${uuid7()}`)
+				const rebuilt = prosemirrorJsonToYDoc(pmJson)
+				Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(rebuilt))
+				rebuilt.destroy()
+			} else {
+				Y.applyUpdate(ydoc, createEmptyYDocState().state)
+			}
+		} catch (err) {
+			if (err instanceof HttpError) throw err
+			throw new HttpError(422, 'validation_failed', 'Invalid document block structure')
 		}
-	}
 
-	let ydoc = new Y.Doc()
-	if (input.prosemirrorJson && typeof input.prosemirrorJson === 'object') {
-		ydoc = prosemirrorJsonToYDoc(input.prosemirrorJson)
-	} else if (input.markdown && input.markdown.trim().length > 0) {
-		const pmJson = markdownToProseMirrorJson(input.markdown, `synced:${uuid7()}`)
-		ydoc = prosemirrorJsonToYDoc(pmJson)
-	} else {
-		Y.applyUpdate(ydoc, createEmptyYDocState().state)
+		stateBytes = Y.encodeStateAsUpdate(ydoc)
+		vectorBytes = Y.encodeStateVector(ydoc)
+		extracted = extractDocumentContent(ydoc)
+	} finally {
+		ydoc.destroy()
 	}
-
-	const stateBytes = Y.encodeStateAsUpdate(ydoc)
-	const vectorBytes = Y.encodeStateVector(ydoc)
 	assertWithinMaxDocSize(stateBytes)
-	const extracted = extractDocumentContent(ydoc)
 
 	const row = await insertSyncedBlockRow(tx, {
 		workspaceId: actor.workspaceId,
@@ -139,7 +153,14 @@ export async function updateSyncedBlock(
 	tx: Queryable,
 	actor: ActorContext,
 	blockId: string,
-	input: UpdateSyncedBlockBody
+	input: UpdateSyncedBlockBody,
+	opts?: {
+		// When the live collab room exists, the route applies the markdown
+		// replacement through the bridge AFTER this transaction commits —
+		// applying it inside would self-deadlock on the doc_synced_blocks row
+		// lock this transaction already holds.
+		readonly deferMarkdownToBridge?: boolean | undefined
+	}
 ): Promise<DocSyncedBlockDto> {
 	await authorizeWorkspaceDocAction(tx, actor, 'doc.write')
 	const existing = await getSyncedBlockRow(tx, actor.workspaceId, blockId)
@@ -175,23 +196,31 @@ export async function updateSyncedBlock(
 		)
 	}
 
-	if (input.markdown !== undefined) {
-		const ydoc = new Y.Doc()
-		Y.applyUpdate(ydoc, new Uint8Array(metaUpdated.state))
-		const pmJson = markdownToProseMirrorJson(input.markdown, `synced:${existing.id}`)
-		replaceYDocContent(ydoc, pmJson, 'huriro:synced_block:update')
-		const nextState = Y.encodeStateAsUpdate(ydoc)
-		const nextVector = Y.encodeStateVector(ydoc)
-		assertWithinMaxDocSize(nextState)
-		const extracted = extractDocumentContent(ydoc)
-		await saveUnfencedSyncedBlockState(tx, {
-			workspaceId: actor.workspaceId,
-			blockId: existing.id,
-			state: nextState,
-			stateVector: nextVector,
-			byteSize: nextState.byteLength,
-			plainText: extracted.plainText
-		})
+	if (input.markdown !== undefined && !opts?.deferMarkdownToBridge) {
+		// Offline blocks write straight to the row; live rooms converge through
+		// the bridge once the caller applies it post-commit.
+		{
+			const ydoc = new Y.Doc()
+			try {
+				Y.applyUpdate(ydoc, new Uint8Array(metaUpdated.state))
+				const pmJson = markdownToProseMirrorJson(input.markdown, `synced:${existing.id}`)
+				replaceYDocContent(ydoc, pmJson, 'huriro:synced_block:update')
+				const nextState = Y.encodeStateAsUpdate(ydoc)
+				const nextVector = Y.encodeStateVector(ydoc)
+				assertWithinMaxDocSize(nextState)
+				const extracted = extractDocumentContent(ydoc)
+				await saveUnfencedSyncedBlockState(tx, {
+					workspaceId: actor.workspaceId,
+					blockId: existing.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText
+				})
+			} finally {
+				ydoc.destroy()
+			}
+		}
 	}
 
 	await emitDocsEvent(tx, {
@@ -265,7 +294,7 @@ export async function issueSyncedBlockCollabTicket(
 		ws: actor.workspaceId,
 		page: block.id,
 		kind: 'synced_block',
-		uid: actor.principalId,
+		uid: actor.userId,
 		perm: permission,
 		exp: expiresAt.getTime()
 	})

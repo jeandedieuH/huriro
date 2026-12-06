@@ -6,6 +6,7 @@ import {
 	applySuggestionDecisionToYDoc,
 	BlockStyleExtension,
 	createHeadlessProseMirrorSchema,
+	encodeTextAnchor,
 	extractDocumentContent,
 	extractSuggestionsFromYDoc,
 	flattenOrphanedSuggestions,
@@ -16,6 +17,7 @@ import {
 	proseMirrorJsonToSafeHtml,
 	prosemirrorJsonToYDoc,
 	renderStandaloneHtmlDocument,
+	resolveTextAnchor,
 	sanitizeHtml,
 	ydocToMarkdown,
 	ydocToProseMirrorJson
@@ -478,5 +480,71 @@ describe('@huriro/editor HTML export & XSS fuzz corpus (Gate G9)', () => {
 		expect(html).toContain('id="block-h1-1"')
 		expect(html).toContain('https://huriro.app')
 		expect(html).not.toContain('javascript:')
+	})
+})
+
+describe('@huriro/editor inline-embed offset accuracy', () => {
+	// Paragraphs mixing entity mentions / inline math with text used to break
+	// every index-based feature because String(xmlText) drops embeds entirely
+	// while Yjs counts each embed as one character.
+
+	function mentionDocJson() {
+		return {
+			type: 'doc',
+			content: [
+				{
+					type: 'paragraph',
+					attrs: { blockId: 'blk-m' },
+					content: [
+						{ type: 'text', text: 'Hello ' },
+						{
+							type: 'entityMention',
+							attrs: { entityType: 'person', entityId: 'u-1', label: 'Ada' }
+						},
+						{ type: 'text', text: ' the quick brown fox' }
+					]
+				}
+			]
+		}
+	}
+
+	test('proposeSuggestionOnYDoc locates target text after an inline embed', () => {
+		const ydoc = prosemirrorJsonToYDoc(mentionDocJson() as never)
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'replace',
+			anchorBlockId: 'blk-m',
+			targetText: 'brown',
+			replacementText: 'red',
+			authorType: 'user',
+			authorId: '0190a0b1-0000-7000-8000-000000000001',
+			groupId: 'grp-m'
+		})
+		expect(result.applied).toBe(true)
+		const summaries = extractSuggestionsFromYDoc(ydoc)
+		expect(summaries).toHaveLength(1)
+		expect(summaries[0]).toMatchObject({ beforeText: 'brown', afterText: 'red' })
+		// Rejecting restores the exact original text — no drift around the embed.
+		expect(applySuggestionDecisionToYDoc(ydoc, 'grp-m', 'reject')).toBe(true)
+		const md = ydocToMarkdown(ydoc)
+		expect(md).toContain('the quick brown fox')
+		expect(md).not.toContain('red')
+	})
+
+	test('encodeTextAnchor + resolveTextAnchor round-trip across inline embeds', () => {
+		const ydoc = prosemirrorJsonToYDoc(mentionDocJson() as never)
+		// Y.XmlText coordinates: 'Hello ' (6) + mention embed (1 char) + ' the ' (5) = 12
+		const start = 12
+		const end = start + 'quick'.length
+		const anchor = encodeTextAnchor(ydoc, start, end)
+		expect(anchor).not.toBeNull()
+		if (!anchor) return
+		expect(anchor.anchorQuote).toBe('quick')
+
+		const resolved = resolveTextAnchor(ydoc, anchor.anchorFrom, anchor.anchorTo)
+		expect(resolved.status).toBe('attached')
+		if (resolved.status === 'attached') {
+			expect(resolved.text).toBe('quick')
+		}
+		ydoc.destroy()
 	})
 })

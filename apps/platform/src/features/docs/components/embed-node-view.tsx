@@ -33,9 +33,36 @@ function kindFromUrl(url: string): EmbedKind {
 	if (/\.(mp3|wav|ogg|m4a|flac)$/.test(clean)) return 'audio'
 	if (/\.pdf$/.test(clean)) return 'pdf'
 	if (/\.(png|jpe?g|gif|webp|avif|svg)$/.test(clean)) return 'image'
-	if (clean.includes('figma.com/')) return 'figma'
-	if (clean.includes('loom.com/')) return 'loom'
+	let hostname = ''
+	try {
+		hostname = new URL(url).hostname.toLowerCase()
+	} catch {
+		return 'link'
+	}
+	if (hostname === 'figma.com' || hostname === 'www.figma.com' || hostname === 'embed.figma.com')
+		return 'figma'
+	if (hostname === 'loom.com' || hostname === 'www.loom.com') return 'loom'
 	return 'link'
+}
+
+const IFRAME_HOSTNAMES: Record<'figma' | 'loom', ReadonlySet<string>> = {
+	figma: new Set(['figma.com', 'www.figma.com', 'embed.figma.com']),
+	loom: new Set(['loom.com', 'www.loom.com'])
+}
+
+/**
+ * iframe embeds are script-bearing surfaces: only exact HTTPS hostnames of the
+ * two supported providers are allowed, everything else degrades to the safe
+ * external-link card (§12.6).
+ */
+export function isAllowedIframeUrl(kind: 'figma' | 'loom', rawUrl: string): boolean {
+	try {
+		const parsed = new URL(rawUrl)
+		if (parsed.protocol !== 'https:') return false
+		return IFRAME_HOSTNAMES[kind].has(parsed.hostname.toLowerCase())
+	} catch {
+		return false
+	}
 }
 
 function embedSource(url: string, fileId: string | null): string {
@@ -106,7 +133,9 @@ function EmbedNodeView(props: NodeViewProps) {
 				<track kind="captions" src="data:text/vtt,WEBVTT" label={t('docs.embed.captions')} />
 			</audio>
 		)
-	} else if (kind === 'pdf') {
+	} else if (kind === 'pdf' && fileId !== null) {
+		// Inline PDF rendering is same-origin only: external URLs fall through
+		// to the link card so arbitrary remote PDFs never load in-place.
 		player = (
 			<object
 				data={src}
@@ -122,7 +151,7 @@ function EmbedNodeView(props: NodeViewProps) {
 		player = (
 			<img src={src} alt={label} loading="lazy" className="max-h-[32rem] w-full rounded-lg object-contain" />
 		)
-	} else if (kind === 'figma' || kind === 'loom') {
+	} else if ((kind === 'figma' || kind === 'loom') && isAllowedIframeUrl(kind, src)) {
 		player = (
 			<iframe
 				src={src}

@@ -144,6 +144,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/docs/{id}/comments`
 - `/api/v1/docs/{id}/comments/{commentId}`
 - `/api/v1/docs/{id}/comments/{commentId}/resolve`
+- `/api/v1/docs/{id}/content`
 - `/api/v1/docs/{id}/export`
 - `/api/v1/docs/{id}/favorite`
 - `/api/v1/docs/{id}/move`

@@ -13,7 +13,8 @@ export const Route = createFileRoute('/docs/$slug')({
 
 function DocsSlugRoute() {
 	const { slug } = Route.useParams()
-	const { api, currentUserId, isPreview } = useWorkspace()
+	const { api, currentUserId, isPreview, workspaceId, workspaces } = useWorkspace()
+	const workspaceSlug = workspaces.find((w) => w.id === workspaceId)?.slug
 	const navigate = useNavigate()
 	return (
 		<Suspense fallback={<Skeleton className="m-6 h-48 w-full" />}>
@@ -21,6 +22,7 @@ function DocsSlugRoute() {
 				api={api}
 				currentUserId={currentUserId}
 				isPreview={isPreview}
+				workspaceSlug={workspaceSlug}
 				activeSlug={slug}
 				onSelectSlug={(nextSlug) => void navigate({ to: '/docs/$slug', params: { slug: nextSlug } })}
 			/>

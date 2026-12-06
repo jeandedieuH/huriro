@@ -29,6 +29,13 @@ export type PubSubEvent =
 			readonly reason: string
 	  }
 	| {
+			readonly type: 'collab_reauth'
+			readonly workspaceId: string
+			readonly pageId?: string | undefined
+			readonly userId?: string | undefined
+			readonly reason: string
+	  }
+	| {
 			readonly type: 'presence'
 			readonly workspaceId: string
 			readonly userId: string
@@ -51,6 +58,10 @@ export interface RealtimePubSub {
 	publishCursor(workspaceId: string, cursor: number): Promise<void>
 	publishChat(workspaceId: string, channelId: string, rev: number, lastMsgSeq: number): Promise<void>
 	publishRevoke(workspaceId: string, userId: string, reason: string): Promise<void>
+	publishCollabReauth?(
+		workspaceId: string,
+		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
+	): Promise<void>
 	publishPresence?(
 		workspaceId: string,
 		userId: string,
@@ -85,6 +96,14 @@ export class InProcessPubSub implements RealtimePubSub {
 
 	async publishRevoke(workspaceId: string, userId: string, reason: string): Promise<void> {
 		const ev: PubSubEvent = { type: 'revoke', workspaceId, userId, reason }
+		for (const h of this.handlers) h(ev)
+	}
+
+	async publishCollabReauth(
+		workspaceId: string,
+		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
+	): Promise<void> {
+		const ev: PubSubEvent = { type: 'collab_reauth', workspaceId, ...opts }
 		for (const h of this.handlers) h(ev)
 	}
 
@@ -145,6 +164,7 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 					| { t: 'c'; w: string; c: number }
 					| { t: 'm'; w: string; ch: string; r: number; s: number }
 					| { t: 'r'; w: string; u: string; r: string }
+					| { t: 'cr'; w: string; p?: string; u?: string; r: string }
 					| { t: 'p'; w: string; u: string; st: 'online' | 'away' | 'offline'; ts: number; o?: string }
 					| { t: 'y'; w: string; ch: string; u: string; un: number; o?: string }
 				if (parsed.t === 'c') {
@@ -164,6 +184,16 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 				} else if (parsed.t === 'r') {
 					for (const h of this.handlers) {
 						h({ type: 'revoke', workspaceId: parsed.w, userId: parsed.u, reason: parsed.r })
+					}
+				} else if (parsed.t === 'cr') {
+					for (const h of this.handlers) {
+						h({
+							type: 'collab_reauth',
+							workspaceId: parsed.w,
+							pageId: parsed.p,
+							userId: parsed.u,
+							reason: parsed.r
+						})
 					}
 				} else if (parsed.t === 'p') {
 					for (const h of this.handlers) {
@@ -206,6 +236,20 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 
 	async publishRevoke(workspaceId: string, userId: string, reason: string): Promise<void> {
 		const payload = JSON.stringify({ t: 'r', w: workspaceId, u: userId, r: reason })
+		await this.sql.notify(NOTIFY_CHANNEL, payload)
+	}
+
+	async publishCollabReauth(
+		workspaceId: string,
+		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
+	): Promise<void> {
+		const payload = JSON.stringify({
+			t: 'cr',
+			w: workspaceId,
+			p: opts.pageId,
+			u: opts.userId,
+			r: opts.reason
+		})
 		await this.sql.notify(NOTIFY_CHANNEL, payload)
 	}
 
@@ -595,6 +639,13 @@ export class ValkeyPubSub implements RealtimePubSub {
 		return this.publishEvent({ type: 'revoke', workspaceId, userId, reason })
 	}
 
+	publishCollabReauth(
+		workspaceId: string,
+		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
+	): Promise<void> {
+		return this.publishEvent({ type: 'collab_reauth', workspaceId, ...opts })
+	}
+
 	publishPresence(
 		workspaceId: string,
 		userId: string,
@@ -693,6 +744,16 @@ export class ResilientPubSub implements RealtimePubSub {
 		return this.publishWithFailover(
 			() => this.primary.publishRevoke(workspaceId, userId, reason),
 			() => this.fallback.publishRevoke(workspaceId, userId, reason)
+		)
+	}
+
+	publishCollabReauth(
+		workspaceId: string,
+		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
+	): Promise<void> {
+		return this.publishWithFailover(
+			() => this.primary.publishCollabReauth?.(workspaceId, opts),
+			() => this.fallback.publishCollabReauth?.(workspaceId, opts)
 		)
 	}
 

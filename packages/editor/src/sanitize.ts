@@ -56,7 +56,8 @@ const ALLOWED_TAGS = new Set([
 	'mark',
 	'span',
 	'div',
-	'img'
+	'img',
+	'nav'
 ])
 
 const VOID_TAGS = new Set(['br', 'hr', 'img'])
@@ -79,6 +80,7 @@ const GLOBAL_ATTRS = new Set([
 	'data-comment-resolved',
 	'data-entity-type',
 	'data-entity-id',
+	'data-entity-mention',
 	'data-suggestion-insert',
 	'data-suggestion-delete',
 	'data-suggestion-id',
@@ -111,11 +113,11 @@ function decodeHtmlEntities(input: string): string {
 	return input
 		.replace(/&#(\d+);?/g, (_, dec) => {
 			const code = Number.parseInt(dec, 10)
-			return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
+			return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
 		})
 		.replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
 			const code = Number.parseInt(hex, 16)
-			return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
+			return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
 		})
 		.replace(/&colon;/gi, ':')
 		.replace(/&newline;/gi, '\n')
@@ -130,6 +132,7 @@ export function isSafeUrl(rawUrl: string): boolean {
 	const stripped = decoded.replace(/[\u0000-\u0020\u007F]+/g, '').trim()
 	if (stripped.length === 0) return false
 	if (stripped.startsWith('#')) return true
+	if (stripped.startsWith('/\\') || stripped.startsWith('\\')) return false
 	if (stripped.startsWith('/') && !stripped.startsWith('//')) return true
 	if (stripped.startsWith('./') || stripped.startsWith('../')) return true
 
@@ -180,11 +183,13 @@ function sanitizeAttributes(tag: string, rawAttrs: string): string {
 		}
 
 		if (attrName === 'href' || attrName === 'src') {
-			if (!isSafeUrl(attrVal)) continue
-			if (attrName === 'href' && /^https?:/i.test(attrVal.trim())) {
+			// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally strip ASCII control bytes
+			const cleanedUrl = attrVal.replace(/[\u0000-\u001F\u007F]+/g, '')
+			if (!isSafeUrl(cleanedUrl)) continue
+			if (attrName === 'href' && /^https?:/i.test(cleanedUrl.trim())) {
 				hasExternalHref = true
 			}
-			out.push(`${attrName}="${escapeAttr(attrVal.trim())}"`)
+			out.push(`${attrName}="${escapeAttr(cleanedUrl.trim())}"`)
 			continue
 		}
 
@@ -230,16 +235,17 @@ export function sanitizeHtml(html: string): string {
 	while (prev !== cleaned) {
 		prev = cleaned
 		for (const tag of DANGEROUS_CONTAINER_TAGS) {
-			const pairRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, 'gi')
+			const quoteAware = '(?:"[^"]*"|\'[^\']*\'|[^>"\'])*'
+			const pairRe = new RegExp(`<${tag}\\b${quoteAware}>[\\s\\S]*?<\\/${tag}\\s*>`, 'gi')
 			cleaned = cleaned.replace(pairRe, '')
-			const openRe = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi')
+			const openRe = new RegExp(`<\\/?${tag}\\b${quoteAware}>`, 'gi')
 			cleaned = cleaned.replace(openRe, '')
 		}
 	}
 
 	// 3. Filter remaining tags against allowlist & attribute allowlist.
 	return cleaned.replace(
-		/<(\/?)([a-zA-Z0-9-]+)([^>]*)>/g,
+		/<(\/?)([a-zA-Z0-9-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g,
 		(_full, slash: string, rawTag: string, rawAttrs: string) => {
 			const tag = rawTag.toLowerCase()
 			if (!ALLOWED_TAGS.has(tag)) return ''
@@ -250,4 +256,42 @@ export function sanitizeHtml(html: string): string {
 			return `<${tag}${attrs}>`
 		}
 	)
+}
+
+/**
+ * Recursively strip unsafe URLs from ProseMirror JSON nodes/marks.
+ * Pure — returns a new tree, never mutates the input.
+ */
+export function sanitizeProseMirrorJson(node: Record<string, unknown>): Record<string, unknown> {
+	const out: Record<string, unknown> = { ...node }
+
+	const nodeType = typeof out['type'] === 'string' ? (out['type'] as string) : ''
+	if (nodeType === 'image' || nodeType === 'embed' || nodeType === 'bookmarkCard') {
+		const attrs = (out['attrs'] ?? {}) as Record<string, unknown>
+		const cleanAttrs: Record<string, unknown> = { ...attrs }
+		for (const key of ['src', 'url', 'faviconUrl', 'imageUrl']) {
+			const val = cleanAttrs[key]
+			if (typeof val === 'string' && val.length > 0 && !isSafeUrl(val)) {
+				cleanAttrs[key] = ''
+			}
+		}
+		out['attrs'] = cleanAttrs
+	}
+
+	if (Array.isArray(out['marks'])) {
+		const cleanMarks = (out['marks'] as Record<string, unknown>[]).filter((mark) => {
+			if (mark?.['type'] !== 'link') return true
+			const href = (mark['attrs'] as Record<string, unknown> | undefined)?.['href']
+			return typeof href === 'string' && isSafeUrl(href)
+		})
+		out['marks'] = cleanMarks
+	}
+
+	if (Array.isArray(out['content'])) {
+		out['content'] = (out['content'] as Record<string, unknown>[]).map((child) =>
+			sanitizeProseMirrorJson(child)
+		)
+	}
+
+	return out
 }

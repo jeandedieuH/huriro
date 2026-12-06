@@ -22,6 +22,7 @@ export {
 	SetDocVerificationBody,
 	SplitDocPageBody,
 	UpdateDocCommentBody,
+	UpdateDocContentBody,
 	UpdateDocPageBody,
 	UpdateSyncedBlockBody,
 	UpdateTeamspaceBody,

@@ -202,7 +202,8 @@ export async function authorizeLoadedDocPage(
 	const canPerform = (
 		capability: 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
 	): boolean => {
-		if (!teamspaceAccess.isTeamspaceScoped) return canActorDocPage(actor, capability, page, acl)
+		if (!canActorDocPage(actor, capability, page, acl)) return false
+		if (!teamspaceAccess.isTeamspaceScoped) return true
 		return (
 			teamspaceAccess.effectiveAcl !== null &&
 			aclSatisfies(teamspaceAccess.effectiveAcl, requiredAclLevel(capability))

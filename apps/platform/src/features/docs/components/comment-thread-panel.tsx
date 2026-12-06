@@ -25,6 +25,7 @@ export interface CommentThreadPanelProps {
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
 	readonly currentUserId: string
 	readonly activeDraftQuote?: string | null
+	readonly canComment?: boolean
 	readonly onCreateComment: (bodyText: string, parentId?: string | null) => Promise<void>
 	readonly onResolveComment: (commentId: string, resolved: boolean) => Promise<void>
 	readonly onDeleteComment: (commentId: string) => Promise<void>
@@ -35,6 +36,7 @@ export function CommentThreadPanel({
 	membersById,
 	currentUserId,
 	activeDraftQuote,
+	canComment = true,
 	onCreateComment,
 	onResolveComment,
 	onDeleteComment
@@ -81,26 +83,28 @@ export function CommentThreadPanel({
 
 	return (
 		<div className="flex h-full flex-col gap-3 p-3">
-			<div className="space-y-2 rounded-md border border-border bg-muted/30 p-2.5">
-				{activeDraftQuote ? (
-					<blockquote className="border-l-2 border-(--warning) pl-2 text-xs italic text-muted-foreground">
-						“{activeDraftQuote.slice(0, 140)}”
-					</blockquote>
-				) : null}
-				<Textarea
-					aria-label={t('docs.comments.placeholder')}
-					value={draft}
-					onChange={(ev) => setDraft(ev.target.value)}
-					placeholder={t('docs.comments.placeholder')}
-					rows={2}
-					className="text-xs"
-				/>
-				<div className="flex justify-end">
-					<Button type="button" size="sm" disabled={!draft.trim() || busy} onClick={() => void submitNew()}>
-						{t('docs.comments.submit')}
-					</Button>
+			{canComment ? (
+				<div className="space-y-2 rounded-md border border-border bg-muted/30 p-2.5">
+					{activeDraftQuote ? (
+						<blockquote className="border-l-2 border-(--warning) pl-2 text-xs italic text-muted-foreground">
+							“{activeDraftQuote.slice(0, 140)}”
+						</blockquote>
+					) : null}
+					<Textarea
+						aria-label={t('docs.comments.placeholder')}
+						value={draft}
+						onChange={(ev) => setDraft(ev.target.value)}
+						placeholder={t('docs.comments.placeholder')}
+						rows={2}
+						className="text-xs"
+					/>
+					<div className="flex justify-end">
+						<Button type="button" size="sm" disabled={!draft.trim() || busy} onClick={() => void submitNew()}>
+							{t('docs.comments.submit')}
+						</Button>
+					</div>
 				</div>
-			</div>
+			) : null}
 
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
 				{roots.length === 0 ? (
@@ -135,39 +139,55 @@ export function CommentThreadPanel({
 
 								<p className="whitespace-pre-wrap text-foreground">{thread.bodyText}</p>
 
-								<div className="flex items-center gap-1">
-									<Button
-										type="button"
-										size="sm"
-										tone="ghost"
-										onClick={() => void onResolveComment(thread.id, !isResolved)}
-										className="h-6 gap-1 px-1.5 text-xs"
-									>
-										{isResolved ? (
-											<>
-												<RotateCcw className="size-3" aria-hidden />
-												<span>{t('docs.comments.reopen')}</span>
-											</>
-										) : (
-											<>
-												<CheckCircle2 className="size-3" aria-hidden />
-												<span>{t('docs.comments.resolve')}</span>
-											</>
-										)}
-									</Button>
-									{thread.authorId === currentUserId ? (
+								{canComment ? (
+									<div className="flex items-center gap-1">
 										<Button
 											type="button"
-											size="icon"
+											size="sm"
 											tone="ghost"
-											aria-label={t('docs.comments.delete')}
-											onClick={() => void onDeleteComment(thread.id)}
-											className="size-6 text-muted-foreground hover:text-destructive"
+											disabled={busy}
+											onClick={() => {
+												if (busy) return
+												setBusy(true)
+												void onResolveComment(thread.id, !isResolved)
+													.catch(() => {})
+													.finally(() => setBusy(false))
+											}}
+											className="h-6 gap-1 px-1.5 text-xs"
 										>
-											<Trash2 className="size-3" aria-hidden />
+											{isResolved ? (
+												<>
+													<RotateCcw className="size-3" aria-hidden />
+													<span>{t('docs.comments.reopen')}</span>
+												</>
+											) : (
+												<>
+													<CheckCircle2 className="size-3" aria-hidden />
+													<span>{t('docs.comments.resolve')}</span>
+												</>
+											)}
 										</Button>
-									) : null}
-								</div>
+										{thread.authorId === currentUserId ? (
+											<Button
+												type="button"
+												size="icon"
+												tone="ghost"
+												disabled={busy}
+												aria-label={t('docs.comments.delete')}
+												onClick={() => {
+													if (busy) return
+													setBusy(true)
+													void onDeleteComment(thread.id)
+														.catch(() => {})
+														.finally(() => setBusy(false))
+												}}
+												className="size-6 text-muted-foreground hover:text-destructive"
+											>
+												<Trash2 className="size-3" aria-hidden />
+											</Button>
+										) : null}
+									</div>
+								) : null}
 
 								{replies.length > 0 ? (
 									<ul className="space-y-1.5 border-t border-border pt-2">
@@ -185,26 +205,28 @@ export function CommentThreadPanel({
 									</ul>
 								) : null}
 
-								<div className="flex items-center gap-1.5 pt-1">
-									<Textarea
-										aria-label={t('docs.comments.reply-placeholder')}
-										rows={1}
-										value={replyDrafts[thread.id] ?? ''}
-										onChange={(ev) => setReplyDrafts((prev) => ({ ...prev, [thread.id]: ev.target.value }))}
-										placeholder={t('docs.comments.reply-placeholder')}
-										className="min-h-7 text-xs"
-									/>
-									<Button
-										type="button"
-										size="sm"
-										tone="outline"
-										disabled={!(replyDrafts[thread.id] ?? '').trim() || busy}
-										onClick={() => void submitReply(thread.id)}
-										className="h-7 px-2 text-xs"
-									>
-										{t('docs.comments.submit')}
-									</Button>
-								</div>
+								{canComment ? (
+									<div className="flex items-center gap-1.5 pt-1">
+										<Textarea
+											aria-label={t('docs.comments.reply-placeholder')}
+											rows={1}
+											value={replyDrafts[thread.id] ?? ''}
+											onChange={(ev) => setReplyDrafts((prev) => ({ ...prev, [thread.id]: ev.target.value }))}
+											placeholder={t('docs.comments.reply-placeholder')}
+											className="min-h-7 text-xs"
+										/>
+										<Button
+											type="button"
+											size="sm"
+											tone="outline"
+											disabled={!(replyDrafts[thread.id] ?? '').trim() || busy}
+											onClick={() => void submitReply(thread.id)}
+											className="h-7 px-2 text-xs"
+										>
+											{t('docs.comments.submit')}
+										</Button>
+									</div>
+								) : null}
 							</article>
 						)
 					})

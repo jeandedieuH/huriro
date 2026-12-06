@@ -5,6 +5,7 @@ import {
 	ySyncPluginKey
 } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
+import { xmlTextPlainWithOffsets } from './suggestions'
 
 export interface EncodedAnchor {
 	readonly anchorFrom: string
@@ -74,12 +75,19 @@ function isRelativePositionDeleted(ydoc: Y.Doc, rel: Y.RelativePosition): boolea
 }
 
 interface TextLeafEntry {
-	readonly xmlText: Y.XmlText
+	// null for inline-atom pseudo leaves (mentions/inline math/hard breaks):
+	// they occupy exactly one position but carry no editable text.
+	readonly xmlText: Y.XmlText | null
 	readonly start: number
 	readonly end: number
 	readonly text: string
 	readonly blockId: string | null
 }
+
+// Inline atoms (mentions, inline math, hard breaks) occupy exactly one
+// character in the Yjs/ProseMirror position model, so anchor offsets must
+// count them even though they carry no text.
+const INLINE_ATOM_NODES = new Set(['entityMention', 'mathInline', 'hardBreak', 'image'])
 
 function collectTextLeaves(
 	node: Y.XmlFragment | Y.XmlElement | Y.XmlText | Y.XmlHook,
@@ -88,11 +96,17 @@ function collectTextLeaves(
 	offsetRef: { value: number }
 ): void {
 	if (node instanceof Y.XmlText) {
-		const str = String(node.toString())
+		const str = xmlTextPlainWithOffsets(node)
 		const start = offsetRef.value
 		const end = start + str.length
 		offsetRef.value = end
 		leaves.push({ xmlText: node, start, end, text: str, blockId: inheritedBlockId })
+		return
+	}
+	if (node instanceof Y.XmlElement && INLINE_ATOM_NODES.has(node.nodeName)) {
+		const start = offsetRef.value
+		offsetRef.value = start + 1
+		leaves.push({ xmlText: null, start, end: start + 1, text: '￼', blockId: inheritedBlockId })
 		return
 	}
 	if (node instanceof Y.XmlFragment || node instanceof Y.XmlElement) {
@@ -121,9 +135,13 @@ export function encodeTextAnchor(
 	const offsetRef = { value: 0 }
 	collectTextLeaves(fragment, null, leaves, offsetRef)
 
-	const startLeaf = leaves.find((l) => startOffset >= l.start && startOffset <= l.end && l.text.length > 0)
-	const endLeaf = leaves.find((l) => endOffset > l.start && endOffset <= l.end && l.text.length > 0)
-	if (!startLeaf || !endLeaf) return null
+	const startLeaf = leaves.find(
+		(l) => l.xmlText !== null && startOffset >= l.start && startOffset <= l.end && l.text.length > 0
+	)
+	const endLeaf = leaves.find(
+		(l) => l.xmlText !== null && endOffset > l.start && endOffset <= l.end && l.text.length > 0
+	)
+	if (!startLeaf || !endLeaf || !startLeaf.xmlText || !endLeaf.xmlText) return null
 
 	const relFrom = Y.createRelativePositionFromTypeIndex(startLeaf.xmlText, startOffset - startLeaf.start, 0)
 	const relTo = Y.createRelativePositionFromTypeIndex(endLeaf.xmlText, endOffset - endLeaf.start, -1)

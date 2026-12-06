@@ -122,80 +122,84 @@ export async function proposeDocSuggestionInTx(
 	const groupId = suppliedGroupId ?? input.groupId ?? uuid7()
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 	const ydoc = new Y.Doc()
-	Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state)
+	try {
+		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state)
 
-	const proposed = proposeSuggestionOnYDoc(
-		ydoc,
-		{
-			kind: input.kind,
-			anchorBlockId: input.anchorBlockId ?? null,
-			targetText: input.targetText,
-			replacementText: input.replacementText,
-			authorType: actor.kind === 'agent' ? 'agent' : 'user',
-			authorId: actor.principalId,
-			groupId
-		},
-		`huriro:suggestion:propose:${actor.principalId}`
-	)
-	if (!proposed.applied) {
-		throw new HttpError(
-			422,
-			'validation_failed',
-			'Target text for suggestion could not be matched in document'
+		const proposed = proposeSuggestionOnYDoc(
+			ydoc,
+			{
+				kind: input.kind,
+				anchorBlockId: input.anchorBlockId ?? null,
+				targetText: input.targetText,
+				replacementText: input.replacementText,
+				authorType: actor.kind === 'agent' ? 'agent' : 'user',
+				authorId: actor.principalId,
+				groupId
+			},
+			`huriro:suggestion:propose:${actor.principalId}`
 		)
+		if (!proposed.applied) {
+			throw new HttpError(
+				422,
+				'validation_failed',
+				'Target text for suggestion could not be matched in document'
+			)
+		}
+
+		const nextState = Y.encodeStateAsUpdate(ydoc)
+		const nextVector = Y.encodeStateVector(ydoc)
+		assertWithinMaxDocSize(nextState)
+		const extractedContent = extractDocumentContent(ydoc)
+		await saveUnfencedDocState(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			state: nextState,
+			stateVector: nextVector,
+			byteSize: nextState.byteLength,
+			plainText: extractedContent.plainText,
+			headings: extractedContent.headings
+		})
+
+		await syncDocSuggestionsFromYDoc(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			pageTitle: page.title,
+			pageCreatedBy: page.createdBy,
+			ydoc,
+			fallbackActorId: actor.userId
+		})
+
+		const rows = await listDocSuggestionRows(tx, actor.workspaceId, page.id)
+		const created = rows.find((r) => r.groupId === groupId)
+		if (!created) {
+			throw new HttpError(500, 'internal', 'Suggested edit was not indexed')
+		}
+
+		await auditDocsAction(tx, {
+			workspaceId: actor.workspaceId,
+			actorType: actor.kind === 'agent' ? 'agent' : 'user',
+			actorId: actor.principalId,
+			action: 'doc.suggestion.created',
+			targetType: 'doc_page',
+			targetId: page.id,
+			metadata: { groupId, kind: input.kind }
+		})
+
+		const cursor = page.canvasChannelId
+			? 0
+			: await appendChange(tx, actor.workspaceId, {
+					entityType: 'doc_page',
+					entityId: page.id,
+					action: 'upsert',
+					scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+					payload: page as unknown as Record<string, unknown>,
+					actorId: actor.principalId
+				})
+
+		return { data: created, cursor }
+	} finally {
+		ydoc.destroy()
 	}
-
-	const nextState = Y.encodeStateAsUpdate(ydoc)
-	const nextVector = Y.encodeStateVector(ydoc)
-	assertWithinMaxDocSize(nextState)
-	const extractedContent = extractDocumentContent(ydoc)
-	await saveUnfencedDocState(tx, {
-		workspaceId: actor.workspaceId,
-		pageId: page.id,
-		state: nextState,
-		stateVector: nextVector,
-		byteSize: nextState.byteLength,
-		plainText: extractedContent.plainText,
-		headings: extractedContent.headings
-	})
-
-	await syncDocSuggestionsFromYDoc(tx, {
-		workspaceId: actor.workspaceId,
-		pageId: page.id,
-		pageTitle: page.title,
-		pageCreatedBy: page.createdBy,
-		ydoc,
-		fallbackActorId: actor.principalId
-	})
-
-	const rows = await listDocSuggestionRows(tx, actor.workspaceId, page.id)
-	const created = rows.find((r) => r.groupId === groupId)
-	if (!created) {
-		throw new HttpError(500, 'internal', 'Suggested edit was not indexed')
-	}
-
-	await auditDocsAction(tx, {
-		workspaceId: actor.workspaceId,
-		actorType: actor.kind === 'agent' ? 'agent' : 'user',
-		actorId: actor.principalId,
-		action: 'doc.suggestion.created',
-		targetType: 'doc_page',
-		targetId: page.id,
-		metadata: { groupId, kind: input.kind }
-	})
-
-	const cursor = page.canvasChannelId
-		? 0
-		: await appendChange(tx, actor.workspaceId, {
-				entityType: 'doc_page',
-				entityId: page.id,
-				action: 'upsert',
-				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-				payload: page as unknown as Record<string, unknown>,
-				actorId: actor.principalId
-			})
-
-	return { data: created, cursor }
 }
 
 export async function proposeDocSuggestion(
@@ -218,6 +222,7 @@ export async function proposeDocSuggestion(
 		return {
 			page,
 			actorId: actor.principalId,
+			userId: actor.userId,
 			actorType: (actor.kind === 'agent' ? 'agent' : 'user') as 'user' | 'agent'
 		}
 	})
@@ -226,7 +231,7 @@ export async function proposeDocSuggestion(
 		workspaceId,
 		pageId,
 		`huriro:suggestion:propose:${pre.actorId}`,
-		pre.actorId,
+		pre.userId,
 		(liveDoc) => {
 			const res = proposeSuggestionOnYDoc(
 				liveDoc,
@@ -328,56 +333,60 @@ export async function decideDocSuggestionInTx(
 
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 	const ydoc = new Y.Doc()
-	if (stateRow) Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
+	try {
+		if (stateRow) Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
 
-	const modified = applySuggestionDecisionToYDoc(ydoc, groupId, decision)
-	if (modified) {
-		const nextState = Y.encodeStateAsUpdate(ydoc)
-		const nextVector = Y.encodeStateVector(ydoc)
-		assertWithinMaxDocSize(nextState)
-		const extracted = extractDocumentContent(ydoc)
-		await saveUnfencedDocState(tx, {
-			workspaceId: actor.workspaceId,
-			pageId: page.id,
-			state: nextState,
-			stateVector: nextVector,
-			byteSize: nextState.byteLength,
-			plainText: extracted.plainText,
-			headings: extracted.headings
-		})
-	}
-
-	const status = decision === 'accept' ? 'accepted' : 'rejected'
-	const updated = await updateDocSuggestionDecisionRow(tx, {
-		workspaceId: actor.workspaceId,
-		pageId: page.id,
-		groupId,
-		status,
-		resolvedBy: actor.userId
-	})
-	if (!updated && !modified) {
-		throw new HttpError(404, 'not_found', 'Suggestion not found on document')
-	}
-
-	const finalRow =
-		updated ??
-		(
-			await upsertDocSuggestionRow(tx, {
+		const modified = applySuggestionDecisionToYDoc(ydoc, groupId, decision)
+		if (modified) {
+			const nextState = Y.encodeStateAsUpdate(ydoc)
+			const nextVector = Y.encodeStateVector(ydoc)
+			assertWithinMaxDocSize(nextState)
+			const extracted = extractDocumentContent(ydoc)
+			await saveUnfencedDocState(tx, {
 				workspaceId: actor.workspaceId,
 				pageId: page.id,
-				groupId,
-				kind: 'insert',
-				authorType: 'user',
-				authorId: actor.userId,
-				anchorBlockId: null,
-				beforeText: '',
-				afterText: '',
-				status
+				state: nextState,
+				stateVector: nextVector,
+				byteSize: nextState.byteLength,
+				plainText: extracted.plainText,
+				headings: extracted.headings
 			})
-		).row
+		}
 
-	const cursor = await emitDecisionSideEffects(tx, actor, page, groupId, decision)
-	return { data: finalRow, cursor }
+		const status = decision === 'accept' ? 'accepted' : 'rejected'
+		const updated = await updateDocSuggestionDecisionRow(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			groupId,
+			status,
+			resolvedBy: actor.userId
+		})
+		if (!updated && !modified) {
+			throw new HttpError(404, 'not_found', 'Suggestion not found on document')
+		}
+
+		const finalRow =
+			updated ??
+			(
+				await upsertDocSuggestionRow(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					groupId,
+					kind: 'insert',
+					authorType: 'user',
+					authorId: actor.userId,
+					anchorBlockId: null,
+					beforeText: '',
+					afterText: '',
+					status
+				})
+			).row
+
+		const cursor = await emitDecisionSideEffects(tx, actor, page, groupId, decision)
+		return { data: finalRow, cursor }
+	} finally {
+		ydoc.destroy()
+	}
 }
 
 export async function decideDocSuggestion(
@@ -399,7 +408,7 @@ export async function decideDocSuggestion(
 		const existing = (await listDocSuggestionRows(tx, actor.workspaceId, page.id)).find(
 			(s) => s.groupId === groupId
 		)
-		return { page, existing, actorId: actor.principalId }
+		return { page, existing, actorId: actor.principalId, userId: actor.userId }
 	})
 
 	let mutated = false
@@ -407,7 +416,7 @@ export async function decideDocSuggestion(
 		workspaceId,
 		pageId,
 		`huriro:suggestion:${decision}:${pre.actorId}`,
-		pre.actorId,
+		pre.userId,
 		(liveDoc) => {
 			mutated = applySuggestionDecisionToYDoc(liveDoc, groupId, decision)
 		}
@@ -445,33 +454,37 @@ export async function decideAllDocSuggestionsInTx(
 
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 	const ydoc = new Y.Doc()
-	if (stateRow) Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
+	try {
+		if (stateRow) Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
 
-	const modified = applyAllSuggestionsDecisionToYDoc(ydoc, decision)
-	if (modified) {
-		const nextState = Y.encodeStateAsUpdate(ydoc)
-		const nextVector = Y.encodeStateVector(ydoc)
-		assertWithinMaxDocSize(nextState)
-		const extracted = extractDocumentContent(ydoc)
-		await saveUnfencedDocState(tx, {
+		const modified = applyAllSuggestionsDecisionToYDoc(ydoc, decision)
+		if (modified) {
+			const nextState = Y.encodeStateAsUpdate(ydoc)
+			const nextVector = Y.encodeStateVector(ydoc)
+			assertWithinMaxDocSize(nextState)
+			const extracted = extractDocumentContent(ydoc)
+			await saveUnfencedDocState(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: page.id,
+				state: nextState,
+				stateVector: nextVector,
+				byteSize: nextState.byteLength,
+				plainText: extracted.plainText,
+				headings: extracted.headings
+			})
+		}
+
+		const rows = await bulkUpdateOpenDocSuggestionsRow(tx, {
 			workspaceId: actor.workspaceId,
 			pageId: page.id,
-			state: nextState,
-			stateVector: nextVector,
-			byteSize: nextState.byteLength,
-			plainText: extracted.plainText,
-			headings: extracted.headings
+			status: decision === 'accept' ? 'accepted' : 'rejected',
+			resolvedBy: actor.userId
 		})
+		const cursor = await emitDecisionSideEffects(tx, actor, page, 'all', decision)
+		return { updatedCount: rows.length, cursor }
+	} finally {
+		ydoc.destroy()
 	}
-
-	const rows = await bulkUpdateOpenDocSuggestionsRow(tx, {
-		workspaceId: actor.workspaceId,
-		pageId: page.id,
-		status: decision === 'accept' ? 'accepted' : 'rejected',
-		resolvedBy: actor.userId
-	})
-	const cursor = await emitDecisionSideEffects(tx, actor, page, 'all', decision)
-	return { updatedCount: rows.length, cursor }
 }
 
 export async function decideAllDocSuggestions(
@@ -492,15 +505,24 @@ export async function decideAllDocSuggestions(
 		const openBefore = (await listDocSuggestionRows(tx, actor.workspaceId, page.id)).filter(
 			(s) => s.status === 'open'
 		)
-		return { page, openGroupIds: openBefore.map((s) => s.groupId), actorId: actor.principalId }
+		return {
+			page,
+			openGroupIds: openBefore.map((s) => s.groupId),
+			actorId: actor.principalId,
+			userId: actor.userId
+		}
 	})
 
+	// Capture the affected group ids inside the transform callback, before the
+	// decision is applied — zero race window against concurrent edits.
+	let affectedGroupIds: string[] = []
 	await collabBridge?.applyYDocTransform?.(
 		workspaceId,
 		pageId,
 		`huriro:suggestion:${decision}-all:${pre.actorId}`,
-		pre.actorId,
+		pre.userId,
 		(liveDoc) => {
+			affectedGroupIds = extractSuggestionsFromYDoc(liveDoc).map((sug) => sug.groupId)
 			applyAllSuggestionsDecisionToYDoc(liveDoc, decision)
 		}
 	)
@@ -508,7 +530,7 @@ export async function decideAllDocSuggestions(
 	return inWorkspace(async (tx, actor) => {
 		const status = decision === 'accept' ? 'accepted' : 'rejected'
 		let count = 0
-		for (const gid of pre.openGroupIds) {
+		for (const gid of [...new Set([...pre.openGroupIds, ...affectedGroupIds])]) {
 			const res = await updateDocSuggestionDecisionRow(tx, {
 				workspaceId: actor.workspaceId,
 				pageId: pre.page.id,

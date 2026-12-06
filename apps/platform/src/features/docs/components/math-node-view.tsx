@@ -79,7 +79,13 @@ function MathInlineNodeView(props: NodeViewProps) {
 			if (cancelled) return
 			const res = mod.renderLatexToHtml(latex, false)
 			if (hostRef.current) {
-				hostRef.current.innerHTML = res.html || latex
+				// Never assign raw latex to innerHTML: render errors fall back to
+				// plain text so malformed input cannot inject markup.
+				if (res.html) {
+					hostRef.current.innerHTML = res.html
+				} else {
+					hostRef.current.textContent = latex
+				}
 			}
 		})
 		return () => {

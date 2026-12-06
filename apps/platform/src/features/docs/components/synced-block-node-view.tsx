@@ -9,7 +9,7 @@ import {
 	useEditor
 } from '@tiptap/react'
 import { RefreshCw, Unlink } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -54,8 +54,23 @@ function SyncedBlockSubEditor({
 	readonly editable: boolean
 	readonly onUnsync: (nodes: Record<string, unknown>[]) => void
 }) {
-	const [seededState, setSeededState] = useState<string | null>(null)
 	const ydoc = useMemo(() => new Y.Doc({ guid: `sb:${syncedBlockId}` }), [syncedBlockId])
+
+	// StrictMode-safe teardown: defer destroy by a tick so the immediate
+	// remount of the same memoized doc cancels it.
+	const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => {
+		if (destroyTimerRef.current !== null) {
+			clearTimeout(destroyTimerRef.current)
+			destroyTimerRef.current = null
+		}
+		return () => {
+			destroyTimerRef.current = setTimeout(() => {
+				destroyTimerRef.current = null
+				ydoc.destroy()
+			}, 0)
+		}
+	}, [ydoc])
 
 	useEffect(() => {
 		let cancelled = false
@@ -66,11 +81,8 @@ function SyncedBlockSubEditor({
 				if (cancelled) return
 				const raw = decodeBase64(block.stateBase64)
 				if (raw.byteLength > 0) Y.applyUpdate(ydoc, raw, 'huriro:synced-seed')
-				setSeededState(block.stateBase64)
 			})
-			.catch(() => {
-				if (!cancelled) setSeededState('')
-			})
+			.catch(() => {})
 		return () => {
 			cancelled = true
 		}
@@ -106,8 +118,15 @@ function SyncedBlockSubEditor({
 			editable,
 			extensions: subExtensions
 		},
-		[subExtensions, editable, seededState]
+		// Keep the editor instance stable across seed/editable flips — recreating
+		// it would drop caret, selection, and any in-flight collab transactions.
+		[subExtensions]
 	)
+
+	useEffect(() => {
+		if (!subEditor || subEditor.isDestroyed) return
+		subEditor.setEditable(editable)
+	}, [subEditor, editable])
 
 	return (
 		<div className="my-3.5 rounded-xl border border-(--info)/45 bg-(--info)/5 p-3.5">

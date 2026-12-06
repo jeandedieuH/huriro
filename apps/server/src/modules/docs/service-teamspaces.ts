@@ -86,7 +86,8 @@ export async function listVisibleTeamspaces(
 		workspaceId: actor.workspaceId,
 		userId: actor.userId,
 		bypassAcl: isAdminTeamspaceBypass(actor),
-		includeArchived
+		includeArchived,
+		isGuest: actor.roleKey === 'guest'
 	})
 }
 
@@ -210,15 +211,8 @@ export async function createTeamspace(
 		metadata: { slug: teamspace.slug, visibility }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'teamspace',
-		entityId: teamspace.id,
-		action: 'upsert',
-		scope: [`teamspace:${teamspace.id}`, `visibility:${visibility === 'private' ? 'private' : 'workspace'}`],
-		payload: teamspace as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
-
+	// Fractional-index rebalancing must complete before cursor allocation so
+	// appendChange stays strictly LAST in the write transaction.
 	if (needsRebalance([position])) {
 		const all = await listVisibleTeamspacesRows(tx, {
 			workspaceId: actor.workspaceId,
@@ -234,8 +228,21 @@ export async function createTeamspace(
 			}
 		}
 	}
+	const finalTeamspace = (await getTeamspaceById(tx, actor.workspaceId, teamspace.id)) ?? teamspace
 
-	return { data: teamspace, cursor }
+	const cursor = await appendChange(tx, actor.workspaceId, {
+		entityType: 'teamspace',
+		entityId: finalTeamspace.id,
+		action: 'upsert',
+		scope: [
+			`teamspace:${finalTeamspace.id}`,
+			`visibility:${visibility === 'private' ? 'private' : 'workspace'}`
+		],
+		payload: finalTeamspace as unknown as Record<string, unknown>,
+		actorId: actor.principalId
+	})
+
+	return { data: finalTeamspace, cursor }
 }
 
 export async function updateTeamspace(
@@ -331,6 +338,10 @@ export async function updateTeamspace(
 	})
 
 	const isNewlyArchived = existing.archivedAt === null && updated.archivedAt !== null
+	const changePayload: Record<string, unknown> = {
+		...(updated as unknown as Record<string, unknown>),
+		...(nextVisibility !== existing.visibility ? { previousVisibility: existing.visibility } : {})
+	}
 	const cursor = await appendChange(tx, actor.workspaceId, {
 		entityType: 'teamspace',
 		entityId: updated.id,
@@ -339,7 +350,7 @@ export async function updateTeamspace(
 			`teamspace:${updated.id}`,
 			`visibility:${updated.visibility === 'private' ? 'private' : 'workspace'}`
 		],
-		payload: isNewlyArchived ? null : (updated as unknown as Record<string, unknown>),
+		payload: isNewlyArchived ? null : changePayload,
 		actorId: actor.principalId
 	})
 
@@ -393,14 +404,27 @@ export async function addTeamspaceMember(
 		getTeamspaceMemberRole(tx, actor.workspaceId, teamspace.id, actor.userId)
 	])
 
+	// The target user must hold an active workspace membership — teamspace
+	// membership can never reach outside the workspace boundary.
+	const [targetMembership] = await tx<{ userId: string }[]>`
+		SELECT user_id AS "userId" FROM memberships
+		WHERE workspace_id = ${actor.workspaceId}
+			AND user_id = ${input.userId}
+			AND status = 'active'
+	`
+	if (!targetMembership) {
+		throw new HttpError(404, 'not_found', 'Workspace member not found')
+	}
+
 	const role: TeamspaceRole = input.role ?? 'member'
 	const isSelfJoinOpen =
 		teamspace.visibility === 'open' &&
+		actor.kind === 'user' &&
 		actor.roleKey !== 'guest' &&
 		actorRole === null &&
 		input.userId === actor.userId &&
 		role === 'member'
-	if (!isSelfJoinOpen && actorRole !== 'owner') {
+	if (!isSelfJoinOpen) {
 		await authorizeTeamspace(tx, actor, 'teamspace.manage', teamspace, acl, actorRole)
 	}
 
@@ -472,7 +496,7 @@ export async function removeTeamspaceMember(
 	])
 
 	const isSelfLeave = targetUserId === actor.userId && teamspace.visibility === 'open'
-	if (!isSelfLeave && actorRole !== 'owner') {
+	if (!isSelfLeave) {
 		await authorizeTeamspace(tx, actor, 'teamspace.manage', teamspace, acl, actorRole)
 	}
 

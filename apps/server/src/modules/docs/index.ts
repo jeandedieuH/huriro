@@ -2,11 +2,13 @@
  * Docs controller & cross-module seam (§5.4, §7.2, §10, M9).
  */
 import type { Queryable, Sql } from '@huriro/db'
+import { markdownToProseMirrorJson, replaceYDocContent } from '@huriro/editor'
 import { Elysia } from 'elysia'
 import { withIdempotency } from '../../api/context'
 import type { SafeEgressOptions } from '../../api/egress'
 import { HttpError } from '../../api/error'
 import { renderDocument, splitMdParam } from '../../api/markdown'
+import { ApiRateLimiter } from '../../api/rate-limit'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
@@ -45,6 +47,7 @@ import {
 	TeamspaceIdParam,
 	TeamspaceMemberParam,
 	UpdateDocCommentBody,
+	UpdateDocContentBody,
 	UpdateDocPageBody,
 	UpdateSyncedBlockBody,
 	UpdateTeamspaceBody,
@@ -77,6 +80,7 @@ import {
 	prepareRestoreDocVersion,
 	releaseCollabRoomLease,
 	renewCollabRoomLease,
+	replaceDocPageContent,
 	requireDocPageAccess,
 	resolveDocComment,
 	runDocMaintenanceOnce,
@@ -168,6 +172,7 @@ export {
 	releaseSyncedBlockRoomLease,
 	renewCollabRoomLease,
 	renewSyncedBlockRoomLease,
+	replaceDocPageContent,
 	requireDocPageAccess,
 	runDocMaintenanceOnce,
 	runDocVerificationExpiryCheckOnce,
@@ -207,6 +212,27 @@ function markdownWithRobotsResponse(markdown: string, allowSearchIndexing: boole
 
 /** Unauthenticated public docs endpoints (§4.5 Publish to Web). */
 export function docsPublicModule(sql: Sql) {
+	// Brute-force protection for password-protected public docs: 10 attempts
+	// per minute per IP+workspace+slug (§12.6).
+	const unlockRateLimiter = new ApiRateLimiter({ limitPerMinute: 10 })
+	const unlockKey = (request: Request, workspaceSlug: string, slug: string) => {
+		const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+		const realIp = request.headers.get('x-real-ip')?.trim()
+		return `${fwd || realIp || 'local'}:${workspaceSlug}:${slug}`
+	}
+	const assertUnlockAllowed = (request: Request, workspaceSlug: string, slug: string) => {
+		const rl = unlockRateLimiter.check(unlockKey(request, workspaceSlug, slug))
+		if (!rl.allowed) {
+			throw new HttpError(
+				429,
+				'rate_limited',
+				'Too many unlock attempts',
+				'Public document unlock rate limit exceeded; retry after the window resets.',
+				undefined,
+				{ 'retry-after': String(rl.resetSeconds) }
+			)
+		}
+	}
 	return new Elysia({ name: 'huriro.docs.public' })
 		.get(
 			'/public/docs/:workspaceSlug/llms.txt',
@@ -229,9 +255,12 @@ export function docsPublicModule(sql: Sql) {
 		.get(
 			'/public/docs/:workspaceSlug/:publicSlug',
 			{ params: PublicDocParam },
-			async ({ params, headers, set }) => {
+			async ({ params, headers, set, request }) => {
 				const { id: cleanSlug, markdown } = splitMdParam(params.publicSlug)
 				const headerPassword = headers['x-public-doc-password']
+				if (headerPassword) {
+					assertUnlockAllowed(request, params.workspaceSlug, cleanSlug)
+				}
 				const doc = await resolvePublicDoc(sql, params.workspaceSlug, cleanSlug, headerPassword)
 
 				const isProtected = doc.passwordRequired || Boolean(headerPassword)
@@ -252,7 +281,8 @@ export function docsPublicModule(sql: Sql) {
 		.post(
 			'/public/docs/:workspaceSlug/:publicSlug/unlock',
 			{ params: PublicDocParam, body: PublicDocUnlockBody },
-			async ({ params, body, set }) => {
+			async ({ params, body, set, request }) => {
+				assertUnlockAllowed(request, params.workspaceSlug, params.publicSlug)
 				const doc = await resolvePublicDoc(sql, params.workspaceSlug, params.publicSlug, body.password)
 				if (!doc.allowSearchIndexing) {
 					set.headers['x-robots-tag'] = 'noindex, nofollow'
@@ -305,6 +335,9 @@ export function docsModule(
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) => updateTeamspace(tx, actor, params.id, body))
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					if (body.visibility !== undefined || body.archived === true) {
+						await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'teamspace_changed' })
+					}
 					return result.data
 				}
 			)
@@ -316,6 +349,7 @@ export function docsModule(
 						archiveTeamspace(tx, actor, params.id, query.version)
 					)
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'teamspace_changed' })
 					return { archived: true, data: result.data }
 				}
 			)
@@ -342,6 +376,10 @@ export function docsModule(
 						removeTeamspaceMember(tx, actor, params.id, params.userId)
 					)
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, {
+						userId: params.userId,
+						reason: 'teamspace_member_removed'
+					})
 					return { removed: result.removed, userId: params.userId }
 				}
 			)
@@ -362,8 +400,28 @@ export function docsModule(
 			.patch(
 				'/docs/synced-blocks/:id',
 				{ params: SyncedBlockIdParam, body: UpdateSyncedBlockBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => updateSyncedBlock(tx, actor, params.id, body))
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const applyTransform = collabBridge?.applySyncedBlockTransform?.bind(collabBridge)
+					const deferToBridge = body.markdown !== undefined && Boolean(applyTransform)
+					// Step 1: metadata + outbox + audit commit inside the workspace tx.
+					await inWorkspace((tx, actor) =>
+						updateSyncedBlock(tx, actor, params.id, body, { deferMarkdownToBridge: deferToBridge })
+					)
+					// Step 2: the live-room content replacement runs only AFTER the tx
+					// commits — inside it would self-deadlock on the row lock.
+					if (deferToBridge && body.markdown !== undefined && applyTransform) {
+						const pmJson = markdownToProseMirrorJson(body.markdown, `synced:${params.id}`)
+						await applyTransform(
+							workspaceCtx.workspaceId,
+							params.id,
+							'huriro:synced_block:update',
+							workspaceCtx.session.userId,
+							(liveDoc) => replaceYDocContent(liveDoc, pmJson, 'huriro:synced_block:update')
+						)
+						return inWorkspace((tx, actor) => getSyncedBlockDetail(tx, actor, params.id))
+					}
+					return inWorkspace((tx, actor) => getSyncedBlockDetail(tx, actor, params.id))
+				}
 			)
 			.delete(
 				'/docs/synced-blocks/:id',
@@ -492,6 +550,18 @@ export function docsModule(
 					if (pubsub && result.cursor > 0) {
 						await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					}
+					if (
+						result.lockedTransition ||
+						body.isLocked !== undefined ||
+						body.visibility !== undefined ||
+						body.teamspaceId !== undefined ||
+						body.archived === true
+					) {
+						await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, {
+							pageId: params.id,
+							reason: 'doc_access_changed'
+						})
+					}
 					return result.data
 				}
 			)
@@ -510,6 +580,12 @@ export function docsModule(
 				// '*' socket revoke matched no socket and never fired.
 				if (pubsub && result.cursor > 0) {
 					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				}
+				for (const archivedId of result.archivedIds.length > 0 ? result.archivedIds : [params.id]) {
+					await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, {
+						pageId: archivedId,
+						reason: 'doc_deleted'
+					})
 				}
 				return { deleted: true, id: result.id, archivedIds: result.archivedIds }
 			})
@@ -545,6 +621,39 @@ export function docsModule(
 							prep.nodes,
 							body.origin ?? 'api:append',
 							workspaceCtx.session.userId
+						)
+						const bounds = await inWorkspace(async (tx) => {
+							const [seq] = await tx<{ lastCursor: string | number }[]>`
+								SELECT last_cursor AS "lastCursor" FROM workspace_seq WHERE workspace_id = ${workspaceCtx.workspaceId}
+							`
+							return seq ? Number(seq.lastCursor) : prep.cursor
+						})
+						finalCursor = bounds
+					}
+					if (pubsub && finalCursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, finalCursor)
+					return inWorkspace((tx, actor) => getDocPageDetail(tx, actor, params.id))
+				}
+			)
+			.put(
+				'/docs/:id/content',
+				{ params: PageIdParam, body: UpdateDocContentBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const origin = body.origin ?? 'api:content'
+					const hasBridge =
+						Boolean(collabBridge?.applyYDocTransform) &&
+						Boolean(collabBridge?.isRoomLoaded?.(workspaceCtx.workspaceId, params.id))
+					const prep = await inWorkspace((tx, actor) =>
+						replaceDocPageContent(tx, actor, params.id, body, { hasCollabBridge: hasBridge })
+					)
+					let finalCursor = prep.cursor
+					if (!prep.appliedInDb && prep.pmJson && collabBridge?.applyYDocTransform) {
+						const pmJson = prep.pmJson
+						await collabBridge.applyYDocTransform(
+							workspaceCtx.workspaceId,
+							params.id,
+							origin,
+							workspaceCtx.session.userId,
+							(liveDoc) => replaceYDocContent(liveDoc, pmJson, origin)
 						)
 						const bounds = await inWorkspace(async (tx) => {
 							const [seq] = await tx<{ lastCursor: string | number }[]>`

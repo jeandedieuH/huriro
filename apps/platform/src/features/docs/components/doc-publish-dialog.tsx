@@ -27,6 +27,8 @@ export function DocPublishDialog({ api, page, workspaceSlug = 'default' }: DocPu
 	const [includeChildren, setIncludeChildren] = useState(false)
 	const [allowSearchIndexing, setAllowSearchIndexing] = useState(false)
 	const [password, setPassword] = useState('')
+	const [removePassword, setRemovePassword] = useState(false)
+	const [passwordError, setPasswordError] = useState<string | null>(null)
 	const [expiresAt, setExpiresAt] = useState('')
 	const [busy, setBusy] = useState(false)
 
@@ -65,6 +67,12 @@ export function DocPublishDialog({ api, page, workspaceSlug = 'default' }: DocPu
 	async function handleSave(ev: FormEvent) {
 		ev.preventDefault()
 		if (busy) return
+		// Never silently drop a too-short password — surface it inline instead.
+		if (!removePassword && password.trim().length > 0 && password.trim().length < 4) {
+			setPasswordError(t('docs.publish.password-too-short'))
+			return
+		}
+		setPasswordError(null)
 		setBusy(true)
 		try {
 			const cleanSlug = publicSlug.trim()
@@ -72,13 +80,18 @@ export function DocPublishDialog({ api, page, workspaceSlug = 'default' }: DocPu
 				...(cleanSlug ? { publicSlug: cleanSlug } : {}),
 				includeChildren,
 				allowSearchIndexing,
-				...(password.trim().length >= 4 ? { password: password.trim() } : {}),
+				...(removePassword
+					? { password: null }
+					: password.trim().length >= 4
+						? { password: password.trim() }
+						: {}),
 				...(expiresAt.trim()
 					? { expiresAt: new Date(`${expiresAt.trim()}T23:59:59Z`).toISOString() }
 					: { expiresAt: null })
 			})
 			setShare(next)
 			setPassword('')
+			setRemovePassword(false)
 			pushToast({ tone: 'success', title: next.publicSlug })
 		} catch (err) {
 			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : 'Publish failed' })
@@ -123,7 +136,7 @@ export function DocPublishDialog({ api, page, workspaceSlug = 'default' }: DocPu
 							<Globe className="size-4" aria-hidden />
 							<span>{t('docs.publish.title')}</span>
 						</DialogTitle>
-						{share ? <Badge tone="success">Live</Badge> : null}
+						{share ? <Badge tone="success">{t('docs.publish.live-badge')}</Badge> : null}
 					</div>
 				</DialogHeader>
 
@@ -183,6 +196,24 @@ export function DocPublishDialog({ api, page, workspaceSlug = 'default' }: DocPu
 							<DatePicker id="publish-expires" value={expiresAt} onChange={setExpiresAt} />
 						</div>
 					</div>
+
+					{share?.hasPassword ? (
+						<div className="flex items-center gap-2">
+							<Checkbox
+								id="publish-remove-password"
+								checked={removePassword}
+								onCheckedChange={(v) => setRemovePassword(Boolean(v))}
+							/>
+							<label htmlFor="publish-remove-password" className="text-xs">
+								{t('docs.publish.remove-password')}
+							</label>
+						</div>
+					) : null}
+					{passwordError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{passwordError}
+						</p>
+					) : null}
 
 					{share ? (
 						<div className="space-y-2 rounded-md border border-border bg-muted/30 p-2.5 text-xs">

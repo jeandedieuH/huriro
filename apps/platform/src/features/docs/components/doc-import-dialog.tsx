@@ -37,8 +37,22 @@ export function DocImportDialog({ api, onImported }: DocImportDialogProps) {
 		for (const file of Array.from(files)) {
 			if (file.name.toLowerCase().endsWith('.zip')) {
 				const buf = new Uint8Array(await file.arrayBuffer())
-				const entries = unzipSync(buf)
-				for (const [entryPath, bytes] of Object.entries(entries)) {
+				let entries: ReturnType<typeof unzipSync>
+				try {
+					entries = unzipSync(buf)
+				} catch {
+					setError(t('docs.import.zip-error'))
+					return
+				}
+				// Decompression bombs are cheap to craft: cap both total bytes and
+				// entry count before reading any content into memory.
+				const entryList = Object.entries(entries)
+				const totalBytes = entryList.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0)
+				if (entryList.length > 500 || totalBytes > 25 * 1024 * 1024) {
+					setError(t('docs.import.zip-too-large'))
+					return
+				}
+				for (const [entryPath, bytes] of entryList) {
 					if (entryPath.toLowerCase().endsWith('.md')) {
 						parsed.push({ path: entryPath, markdown: strFromU8(bytes) })
 					}

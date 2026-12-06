@@ -49,7 +49,9 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 		if (busy) return
 		setBusy(true)
 		try {
-			if (actionKind === 'append_template' && props.editor.isEditable && templateMarkdown.trim()) {
+			const appliedLocally =
+				actionKind === 'append_template' && props.editor.isEditable && templateMarkdown.trim().length > 0
+			if (appliedLocally) {
 				const parsed = markdownToProseMirrorJson(templateMarkdown)
 				const content = parsed.content ?? []
 				if (content.length > 0) {
@@ -63,7 +65,9 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 					label,
 					actionKind,
 					automationRuleId,
-					payload: { templateMarkdown }
+					// appliedLocally tells the server the template already landed in
+					// the live doc, so it must not append a duplicate copy.
+					payload: { markdown: templateMarkdown, templateMarkdown, appliedLocally }
 				})
 			}
 			pushToast({ tone: 'success', title: label })
@@ -87,7 +91,7 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 				type="button"
 				size="sm"
 				tone={mapToneToButtonTone(tone)}
-				disabled={busy}
+				disabled={busy || !props.editor.isEditable}
 				onClick={() => void handleTrigger()}
 			>
 				<Play className="size-3.5" aria-hidden />

@@ -208,6 +208,11 @@ export function useDocsSidebarActions({
 					await engine.updateDocPage(page.id, { teamspaceId: nextTeamspace })
 				} else {
 					await engine.moveDocPage(page.id, { parentId })
+					// Cross-teamspace moves need the container assignment applied on
+					// top of the reparent — move only carries parent/position.
+					if (teamspaceChanged) {
+						await engine.updateDocPage(page.id, { teamspaceId: nextTeamspace })
+					}
 					if (parentId) expandNode(parentId)
 				}
 				pushToast({ tone: 'success', title: t('docs.sidebar.moved-here', { title: page.title }) })

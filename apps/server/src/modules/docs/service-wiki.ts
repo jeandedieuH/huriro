@@ -431,6 +431,36 @@ function extractFaviconHref(html: string): string {
 	return mRev?.[1] ? decodeHtmlEntities(mRev[1]) : ''
 }
 
+/**
+ * SSRF guard for metadata-supplied media URLs: reject loopback, private,
+ * link-local, CGNAT and metadata IPv4/IPv6 literals outright (§12.6/§20).
+ */
+function isPrivateOrReservedIpLiteral(host: string): boolean {
+	const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+	if (ipv4) {
+		const a = Number(ipv4[1])
+		const b = Number(ipv4[2])
+		if (a === 0 || a === 10 || a === 127) return true
+		if (a === 169 && b === 254) return true
+		if (a === 172 && b >= 16 && b <= 31) return true
+		if (a === 192 && b === 168) return true
+		if (a === 100 && b >= 64 && b <= 127) return true
+		if (a >= 224) return true
+		return false
+	}
+	if (host.startsWith('[') && host.endsWith(']')) {
+		const inner = host.slice(1, -1).toLowerCase()
+		if (inner === '::1' || inner === '::') return true
+		if (inner.startsWith('fe80')) return true
+		if (inner.startsWith('fc') || inner.startsWith('fd')) return true
+		if (inner.startsWith('::ffff:')) {
+			const mapped = inner.slice('::ffff:'.length)
+			if (isPrivateOrReservedIpLiteral(mapped)) return true
+		}
+	}
+	return false
+}
+
 function resolveSafePublicMediaUrl(rawHref: string, baseUrl: string): string | null {
 	if (!rawHref) return null
 	try {
@@ -439,6 +469,7 @@ function resolveSafePublicMediaUrl(rawHref: string, baseUrl: string): string | n
 		if (!isSafeUrl(resolved.toString())) return null
 		const host = resolved.hostname.toLowerCase()
 		if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null
+		if (isPrivateOrReservedIpLiteral(host)) return null
 		return resolved.toString()
 	} catch {
 		return null
@@ -503,10 +534,14 @@ export async function triggerDocButton(
 	assertPageUnlocked(page)
 
 	let nodesToAppend: ProseMirrorNodeJson[] | undefined
-	if (input.actionKind === 'append_template') {
+	// Editors apply template insertions locally before triggering; re-appending
+	// server-side would duplicate the content, so only audit + emit the event.
+	const appliedLocally = input.payload?.['appliedLocally'] === true
+	if (input.actionKind === 'append_template' && !appliedLocally) {
+		const payloadMarkdown = input.payload?.['markdown'] ?? input.payload?.['templateMarkdown']
 		const markdown =
-			typeof input.payload?.['markdown'] === 'string' && input.payload['markdown'].trim().length > 0
-				? input.payload['markdown']
+			typeof payloadMarkdown === 'string' && payloadMarkdown.trim().length > 0
+				? payloadMarkdown
 				: `\n- Action executed: **${input.label}**`
 		const pmJson = markdownToProseMirrorJson(markdown, `btn:${input.buttonId}:${Date.now()}`)
 		nodesToAppend = Array.isArray(pmJson['content']) ? (pmJson['content'] as ProseMirrorNodeJson[]) : []
@@ -514,25 +549,29 @@ export async function triggerDocButton(
 		if (!hasCollabBridge && nodesToAppend.length > 0) {
 			const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 			const ydoc = new Y.Doc()
-			Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state)
-			appendProseMirrorNodesToYDoc(
-				ydoc,
-				nodesToAppend as unknown as Record<string, unknown>[],
-				`button:${input.buttonId}`
-			)
-			const nextState = Y.encodeStateAsUpdate(ydoc)
-			const nextVector = Y.encodeStateVector(ydoc)
-			assertWithinMaxDocSize(nextState)
-			const extracted = extractDocumentContent(ydoc)
-			await saveUnfencedDocState(tx, {
-				workspaceId: actor.workspaceId,
-				pageId: page.id,
-				state: nextState,
-				stateVector: nextVector,
-				byteSize: nextState.byteLength,
-				plainText: extracted.plainText,
-				headings: extracted.headings
-			})
+			try {
+				Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state)
+				appendProseMirrorNodesToYDoc(
+					ydoc,
+					nodesToAppend as unknown as Record<string, unknown>[],
+					`button:${input.buttonId}`
+				)
+				const nextState = Y.encodeStateAsUpdate(ydoc)
+				const nextVector = Y.encodeStateVector(ydoc)
+				assertWithinMaxDocSize(nextState)
+				const extracted = extractDocumentContent(ydoc)
+				await saveUnfencedDocState(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+			} finally {
+				ydoc.destroy()
+			}
 		}
 	}
 

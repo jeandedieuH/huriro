@@ -571,6 +571,19 @@ function filterRowForActor(
 				changedAt: row.changedAt
 			}
 		}
+		// Visibility tightened past the reader (open/closed -> private): emit a
+		// delete tombstone so unauthorized clients purge their local replica.
+		if (row.payload?.['previousVisibility'] && row.payload['previousVisibility'] !== 'private') {
+			return {
+				cursor: row.cursor,
+				entity: row.entityType,
+				id: row.entityId,
+				action: 'delete',
+				scope: row.scope,
+				data: null,
+				changedAt: row.changedAt
+			}
+		}
 		return null
 	}
 

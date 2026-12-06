@@ -13691,6 +13691,90 @@
 				"operationId": "postApiV1DocsByIdAppend"
 			}
 		},
+		"/api/v1/docs/{id}/content": {
+			"put": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"markdown": {
+										"type": "string"
+									},
+									"prosemirrorJson": {
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {}
+										}
+									},
+									"origin": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"markdown": {
+										"type": "string"
+									},
+									"prosemirrorJson": {
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {}
+										}
+									},
+									"origin": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"markdown": {
+										"type": "string"
+									},
+									"prosemirrorJson": {
+										"type": "object",
+										"patternProperties": {
+											"^.*$": {}
+										}
+									},
+									"origin": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "putApiV1DocsByIdContent"
+			}
+		},
 		"/api/v1/docs/{id}/export": {
 			"get": {
 				"parameters": [

@@ -49,6 +49,28 @@ export const HuriroCodeBlockExtension = CodeBlockLowlight.configure({
 	lowlight
 })
 
+// Image with src validated through the shared URL sanitizer in both directions (§12.6).
+export const HuriroImageExtension = Image.extend({
+	parseHTML() {
+		return [
+			{
+				tag: 'img[src]',
+				getAttrs: (el) => {
+					const src = typeof el === 'string' ? '' : (el.getAttribute('src') ?? '')
+					return { src: isSafeUrl(src) ? src : '' }
+				}
+			}
+		]
+	},
+	renderHTML(props) {
+		const src = typeof props.node.attrs['src'] === 'string' ? props.node.attrs['src'] : ''
+		if (!isSafeUrl(src)) {
+			props.HTMLAttributes['src'] = ''
+		}
+		return this.parent?.(props) ?? ['img', props.HTMLAttributes]
+	}
+})
+
 export interface HuriroExtensionsOptions {
 	readonly collaborative?: boolean | undefined
 	readonly ydoc?: Y.Doc | undefined
@@ -93,7 +115,7 @@ export function createHuriroExtensions(options: HuriroExtensionsOptions = {}): E
 		TaskItem.configure({
 			nested: true
 		}),
-		Image.configure({
+		HuriroImageExtension.configure({
 			allowBase64: false
 		}),
 		Placeholder.configure({

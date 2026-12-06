@@ -14,10 +14,12 @@ import {
 	plainTextToProseMirrorDocument,
 	proseMirrorJsonToMarkdown,
 	proseMirrorJsonToPlainText,
+	proseMirrorJsonToSafeHtml,
 	prosemirrorJsonToYDoc,
 	replaceYDocContent,
 	resolveTextAnchor,
 	sanitizeHtml,
+	sanitizeProseMirrorJson,
 	ydocToMarkdown,
 	ydocToProseMirrorJson
 } from './index'
@@ -308,5 +310,98 @@ describe('@huriro/editor XSS & URL sanitization fuzz corpus (§12.6)', () => {
 		const out = proseMirrorJsonToMarkdown(json)
 		expect(out).not.toContain('<script')
 		expect(out).not.toContain('javascript:')
+	})
+})
+
+describe('@huriro/editor hardening regressions', () => {
+	test('oversized numeric HTML entities never throw RangeError', () => {
+		expect(() => sanitizeHtml('<a href="&#99999999999;javascript:alert(1)">x</a>')).not.toThrow()
+		const out = sanitizeHtml('<a href="&#99999999999;javascript:alert(1)">x</a>')
+		expect(out).not.toMatch(/javascript:/i)
+	})
+
+	test('backslash protocol-relative bypasses are rejected by isSafeUrl', () => {
+		expect(isSafeUrl('/\\evil.com')).toBe(false)
+		expect(isSafeUrl('\\evil.com')).toBe(false)
+		expect(isSafeUrl('\\evil.com')).toBe(false)
+		// ordinary relative and absolute paths stay fine
+		expect(isSafeUrl('/docs/rfc')).toBe(true)
+	})
+
+	test('quote-aware tag matching strips event handlers hidden after quoted >', () => {
+		const out = sanitizeHtml('<img alt=">" onerror="alert(1)" src="https://huriro.app/a.png">')
+		expect(out).not.toMatch(/onerror/i)
+	})
+
+	test('nav[data-toc] and span[data-entity-mention] survive proseMirrorJsonToSafeHtml', () => {
+		const html = proseMirrorJsonToSafeHtml({
+			type: 'doc',
+			content: [
+				{ type: 'tocBlock', attrs: { blockId: 'blk-toc' } },
+				{
+					type: 'paragraph',
+					attrs: { blockId: 'blk-1' },
+					content: [
+						{ type: 'text', text: 'Ping ' },
+						{
+							type: 'entityMention',
+							attrs: { entityType: 'person', entityId: 'u-1', label: 'Ada' }
+						}
+					]
+				}
+			]
+		})
+		expect(html).toContain('data-toc="true"')
+		expect(html).toContain('<nav')
+		expect(html).toContain('data-entity-mention="true"')
+		expect(html).toContain('data-entity-id="u-1"')
+	})
+
+	test('sanitizeProseMirrorJson strips javascript: URLs from marks and nodes', () => {
+		const dirty = {
+			type: 'doc',
+			content: [
+				{
+					type: 'paragraph',
+					content: [
+						{
+							type: 'text',
+							text: 'click',
+							marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }]
+						},
+						{
+							type: 'text',
+							text: 'ok',
+							marks: [{ type: 'link', attrs: { href: 'https://huriro.app/safe' } }]
+						}
+					]
+				},
+				{ type: 'image', attrs: { src: 'javascript:alert(1)', alt: 'x' } },
+				{ type: 'embed', attrs: { url: 'javascript:alert(1)' } },
+				{
+					type: 'bookmarkCard',
+					attrs: {
+						url: 'javascript:alert(1)',
+						faviconUrl: 'https://huriro.app/f.ico',
+						imageUrl: 'data:text/html,x'
+					}
+				}
+			]
+		}
+		const clean = sanitizeProseMirrorJson(dirty as never) as {
+			content: Array<Record<string, unknown>>
+		}
+		const para = clean.content[0] as { content: Array<{ marks?: Array<{ type: string }> }> }
+		// unsafe link mark dropped, safe link preserved
+		expect(para.content[0]?.marks ?? []).toHaveLength(0)
+		expect(para.content[1]?.marks).toHaveLength(1)
+		const image = clean.content[1] as { attrs: { src: string } }
+		expect(image.attrs.src).toBe('')
+		const embed = clean.content[2] as { attrs: { url: string } }
+		expect(embed.attrs.url).toBe('')
+		const bookmark = clean.content[3] as { attrs: Record<string, string> }
+		expect(bookmark.attrs['url']).toBe('')
+		expect(bookmark.attrs['faviconUrl']).toBe('https://huriro.app/f.ico')
+		expect(bookmark.attrs['imageUrl']).toBe('')
 	})
 })

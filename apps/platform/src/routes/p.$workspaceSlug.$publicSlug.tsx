@@ -1,7 +1,7 @@
 import type { PublicDocResponse } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { createFileRoute } from '@tanstack/react-router'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +53,16 @@ function PublicDocPageRoute() {
 	const [password, setPassword] = useState('')
 	const [unlockError, setUnlockError] = useState(false)
 	const [busy, setBusy] = useState(false)
+	const [wasUnlocked, setWasUnlocked] = useState(false)
+
+	// Reset local state whenever the route loader refetches (param change or
+	// navigation between public docs) so stale unlocked content never leaks.
+	useEffect(() => {
+		setDocData(initialData)
+		setPassword('')
+		setUnlockError(false)
+		setWasUnlocked(false)
+	}, [initialData])
 
 	if (!docData) {
 		return (
@@ -81,6 +91,7 @@ function PublicDocPageRoute() {
 				return
 			}
 			setDocData((await res.json()) as PublicDocResponse)
+			setWasUnlocked(true)
 			setPassword('')
 		} finally {
 			setBusy(false)
@@ -143,12 +154,35 @@ function PublicDocPageRoute() {
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<Badge tone="outline">{docData.workspaceName}</Badge>
 						<div className="flex items-center gap-3 text-xs text-muted-foreground">
-							<a href={mdHref} className="hover:text-foreground hover:underline">
-								{t('docs.export.markdown')}
-							</a>
-							<a href={llmsHref} className="hover:text-foreground hover:underline">
-								{t('docs.publish.llms-txt')}
-							</a>
+							{wasUnlocked ? (
+								// Password-protected docs 403 on the bare .md href (no password
+								// header), so unlocked readers download the already-fetched
+								// markdown client-side instead.
+								<button
+									type="button"
+									className="hover:text-foreground hover:underline"
+									onClick={() => {
+										const blob = new Blob([docData.markdown], { type: 'text/markdown' })
+										const url = URL.createObjectURL(blob)
+										const a = document.createElement('a')
+										a.href = url
+										a.download = `${docData.publicSlug}.md`
+										a.click()
+										URL.revokeObjectURL(url)
+									}}
+								>
+									{t('docs.export.markdown')}
+								</button>
+							) : (
+								<a href={mdHref} className="hover:text-foreground hover:underline">
+									{t('docs.export.markdown')}
+								</a>
+							)}
+							{docData.allowSearchIndexing ? (
+								<a href={llmsHref} className="hover:text-foreground hover:underline">
+									{t('docs.publish.llms-txt')}
+								</a>
+							) : null}
 						</div>
 					</div>
 					<h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
@@ -179,7 +213,12 @@ function PublicDocPageRoute() {
 												key={`${h.blockId}-${h.offset}`}
 												style={{ paddingLeft: `${Math.max(0, h.level - 1) * 10}px` }}
 											>
-												<span className="text-muted-foreground">{h.text}</span>
+												<a
+													href={`#block-${h.blockId}`}
+													className="text-muted-foreground hover:text-foreground hover:underline"
+												>
+													{h.text}
+												</a>
 											</li>
 										))}
 									</ul>

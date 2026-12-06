@@ -151,14 +151,50 @@ export function EditorShell({
 		setLiveHeadings(detail.headings)
 	}, [detail.headings])
 
+	// The Y.Doc is the collab identity of the room: exactly one per page id,
+	// seeded once, then incrementally reseeded by the effect below.
+	const lastSeededStateRef = useRef<string>(detail.stateBase64)
+	// biome-ignore lint/correctness/useExhaustiveDependencies: stateBase64 seeds once per page id, reseeds flow through the effect below
 	const ydoc = useMemo(() => {
 		const doc = new Y.Doc({ guid: detail.page.id })
 		const raw = base64ToUint8Array(detail.stateBase64)
 		if (raw.byteLength > 0) {
 			Y.applyUpdate(doc, raw, 'huriro:seed')
 		}
+		// Re-key the seed tracker whenever the doc identity changes so the
+		// reseed effect below doesn't apply the same snapshot a second time.
+		lastSeededStateRef.current = detail.stateBase64
 		return doc
-	}, [detail.page.id, detail.stateBase64])
+	}, [detail.page.id])
+
+	// StrictMode mounts, cleans up, and re-mounts with the SAME memoized doc:
+	// deferring the destroy by a tick lets the remount cancel it, so the doc
+	// only really dies when the component stays unmounted.
+	const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	useEffect(() => {
+		if (destroyTimerRef.current !== null) {
+			clearTimeout(destroyTimerRef.current)
+			destroyTimerRef.current = null
+		}
+		return () => {
+			destroyTimerRef.current = setTimeout(() => {
+				destroyTimerRef.current = null
+				ydoc.destroy()
+			}, 0)
+		}
+	}, [ydoc])
+
+	// Offline/preview restores refresh stateBase64 after mount: apply the new
+	// snapshot into the existing doc instead of recreating it (which would drop
+	// the live Hocuspocus binding).
+	useEffect(() => {
+		if (detail.stateBase64 === lastSeededStateRef.current) return
+		lastSeededStateRef.current = detail.stateBase64
+		const raw = base64ToUint8Array(detail.stateBase64)
+		if (raw.byteLength > 0) {
+			Y.applyUpdate(ydoc, raw, 'huriro:seed')
+		}
+	}, [detail.stateBase64, ydoc])
 
 	// Bind offline IndexedDB persistence when browser indexedDB is available.
 	useEffect(() => {
@@ -190,17 +226,27 @@ export function EditorShell({
 	}, [onWordCountChange, wordCount])
 
 	useEffect(() => {
-		const handleUpdate = (_update: Uint8Array, origin: unknown) => {
+		// Full-document encode + extraction is expensive: debounce it while
+		// keystrokes stream in, but keep the local-update callback synchronous
+		// so tests/callers observe every transaction.
+		let debounceTimer: ReturnType<typeof setTimeout> | null = null
+		const runHeavySync = () => {
+			debounceTimer = null
 			setByteSize(Y.encodeStateAsUpdate(ydoc).byteLength)
 			const extracted = extractDocumentContent(ydoc)
 			setLiveHeadings(extracted.headings)
 			onHeadingsChange(extracted.headings)
+		}
+		const handleUpdate = (_update: Uint8Array, origin: unknown) => {
 			if (origin !== 'huriro:seed' && origin !== 'huriro:load') {
 				onLocalYDocUpdate?.(ydoc)
 			}
+			if (debounceTimer !== null) clearTimeout(debounceTimer)
+			debounceTimer = setTimeout(runHeavySync, 250)
 		}
 		ydoc.on('update', handleUpdate)
 		return () => {
+			if (debounceTimer !== null) clearTimeout(debounceTimer)
 			ydoc.off('update', handleUpdate)
 		}
 	}, [onHeadingsChange, onLocalYDocUpdate, ydoc])
@@ -256,8 +302,21 @@ export function EditorShell({
 			},
 			extensions
 		},
-		[extensions, effectiveEditable, detail.page.title]
+		// Only re-create the editor when the extension bundle itself changes —
+		// editable state and the accessible label sync through passive effects
+		// so typing never loses cursor/selection on a lock or title change.
+		[extensions]
 	)
+
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) return
+		editor.setEditable(effectiveEditable)
+	}, [editor, effectiveEditable])
+
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) return
+		editor.view.dom.setAttribute('aria-label', detail.page.title || t('docs.sidebar.title'))
+	}, [editor, detail.page.title])
 
 	useEffect(() => {
 		if (!editor || editor.isDestroyed) return

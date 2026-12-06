@@ -26,7 +26,8 @@ import { appendChange } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { DOCS_EVENTS } from './events'
 import { requireDocPageAccess, slugifyDocTitle } from './page-access'
-import { auditDocsAction, emitDocsEvent, getDocPageById, getDocStateRow } from './repo'
+import { isAdminDocBypass } from './policy'
+import { auditDocsAction, emitDocsEvent, getDocPageById, getDocStateRow, listVisibleDocPages } from './repo'
 import {
 	getDocPublicShareByPageId,
 	listDocDescendantsWithState,
@@ -206,12 +207,16 @@ interface PublicShareLookupRow {
 
 function renderYDocToPublicArtifacts(stateBytes: Uint8Array | Buffer | null) {
 	const ydoc = new Y.Doc()
-	Y.applyUpdate(ydoc, stateBytes ? new Uint8Array(stateBytes) : createEmptyYDocState().state)
-	const pmJson = ydocToProseMirrorJson(ydoc)
-	const html = proseMirrorJsonToSafeHtml(pmJson, { includeSuggestions: false })
-	const markdown = ydocToMarkdown(ydoc)
-	const extracted = extractDocumentContent(ydoc)
-	return { html, markdown, headings: extracted.headings }
+	try {
+		Y.applyUpdate(ydoc, stateBytes ? new Uint8Array(stateBytes) : createEmptyYDocState().state)
+		const pmJson = ydocToProseMirrorJson(ydoc)
+		const html = proseMirrorJsonToSafeHtml(pmJson, { includeSuggestions: false })
+		const markdown = ydocToMarkdown(ydoc)
+		const extracted = extractDocumentContent(ydoc)
+		return { html, markdown, headings: extracted.headings }
+	} finally {
+		ydoc.destroy()
+	}
 }
 
 export async function resolvePublicDoc(
@@ -280,7 +285,9 @@ export async function resolvePublicDoc(
 
 		const children: PublicDocChildDto[] = []
 		if (lookup.includeChildren) {
-			const descendants = await listDocDescendantsWithState(tx, lookup.workspaceId, page.path)
+			const descendants = await listDocDescendantsWithState(tx, lookup.workspaceId, page.path, {
+				publicOnly: true
+			})
 			for (const child of descendants) {
 				const childRendered = renderYDocToPublicArtifacts(child.state)
 				children.push({
@@ -411,7 +418,19 @@ export async function exportDocRich(
 	files[`${page.slug}.html`] = strToU8(buildStandaloneHtml(page.title, rendered.html, false))
 
 	if (includeChildren) {
-		const descendants = await listDocDescendantsWithState(tx, actor.workspaceId, page.path)
+		// Never leak pages the actor cannot read into the exported archive (§12.2).
+		const visiblePages = await listVisibleDocPages(tx, {
+			workspaceId: actor.workspaceId,
+			userId: actor.userId,
+			isGuest: actor.roleKey === 'guest',
+			bypassAcl: isAdminDocBypass(actor),
+			includeArchived: false,
+			includeTemplates: true
+		})
+		const accessibleIds = new Set(visiblePages.map((p) => p.id))
+		const descendants = (await listDocDescendantsWithState(tx, actor.workspaceId, page.path)).filter(
+			(child) => accessibleIds.has(child.id)
+		)
 		for (const child of descendants) {
 			const childRendered = renderYDocToPublicArtifacts(child.state)
 			files[`${page.slug}/${child.slug}.md`] = strToU8(childRendered.markdown)

@@ -1534,6 +1534,12 @@ export const pseudo = {
 	'docs.publish.save': '⟪Púúblíísh pààgéé⟫ ~~~~',
 	'docs.publish.update': '⟪Úúpdààtéé púúblííc líínk⟫ ~~~~~~',
 	'docs.publish.revoke': '⟪Úúnpúúblíísh⟫ ~~~',
+	'docs.publish.live-badge': '⟪Líívéé⟫ ~',
+	'docs.publish.remove-password': '⟪Réémóóvéé pààsswóórd próótééctííóón⟫ ~~~~~~~~~',
+	'docs.publish.password-too-short': '⟪Pààsswóórd múúst béé ààt lééààst 4 chààrààctéérs⟫ ~~~~~~~~~~~~~',
+	'docs.import.zip-error': '⟪Fààíílééd tóó rééààd ZÍíP ààrchíívéé⟫ ~~~~~~~~~',
+	'docs.import.zip-too-large':
+		'⟪ZÍíP ààrchíívéé ééxcééééds théé 25 MB / 500 fííléé íímpóórt líímíít⟫ ~~~~~~~~~~~~~~~~~~~',
 	'docs.publish.copy-url': '⟪Cóópýý púúblííc ÚúRL⟫ ~~~~~',
 	'docs.publish.copy-md': '⟪Cóópýý Mààrkdóówn ÚúRL⟫ ~~~~~~',
 	'docs.publish.open': '⟪Óópéén líívéé pààgéé⟫ ~~~~~',

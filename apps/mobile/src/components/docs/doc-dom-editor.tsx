@@ -69,6 +69,22 @@ export default function DocDomEditor({
 	}, [editor, readOnly])
 
 	useEffect(() => {
+		if (!editor) return
+		editor.commands.setSuggestionMode(Boolean(suggestionMode && !readOnly))
+	}, [editor, suggestionMode, readOnly])
+
+	// Reader-mode refreshes (or the first async markdown load) must reach the
+	// editor even though `content` only seeds once at construction time.
+	const lastSyncedMarkdownRef = useRef<string>(initialMarkdown)
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) return
+		if (!readOnly) return
+		if (initialMarkdown === lastSyncedMarkdownRef.current) return
+		lastSyncedMarkdownRef.current = initialMarkdown
+		editor.commands.setContent(markdownToProseMirrorJson(initialMarkdown, docId) as never)
+	}, [editor, initialMarkdown, readOnly, docId])
+
+	useEffect(() => {
 		if (!editor || !commandSignal || commandSignal.seq === lastHandledSeq.current) return
 		lastHandledSeq.current = commandSignal.seq
 		const chain = editor.chain().focus()

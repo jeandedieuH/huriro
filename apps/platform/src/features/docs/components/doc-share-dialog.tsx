@@ -38,13 +38,18 @@ export function DocShareDialog({ api, page, members }: DocShareDialogProps) {
 			.catch(() => {
 				if (!cancelled) setAcls([])
 			})
-		if (!selectedUserId && members[0]?.userId) {
-			setSelectedUserId(members[0].userId)
-		}
 		return () => {
 			cancelled = true
 		}
-	}, [api, members, open, page, selectedUserId])
+	}, [api, open, page])
+
+	// Member-picker default is independent of the ACL fetch above: selecting a
+	// different member must never re-trigger a server round-trip.
+	useEffect(() => {
+		if (!selectedUserId && members[0]?.userId) {
+			setSelectedUserId(members[0].userId)
+		}
+	}, [members, selectedUserId])
 
 	if (!page) return null
 	const activePage = page
@@ -85,6 +90,8 @@ export function DocShareDialog({ api, page, members }: DocShareDialogProps) {
 		try {
 			await api.revokeResourceAcl(aclId)
 			setAcls((prev) => prev.filter((a) => a.id !== aclId))
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : 'Revoke failed' })
 		} finally {
 			setBusy(false)
 		}

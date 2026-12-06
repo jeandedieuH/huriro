@@ -84,6 +84,7 @@ import type {
 	TriageActionBody,
 	UpdateAvailabilityWindowBody,
 	UpdateConversationBody,
+	UpdateDocContentBody,
 	UpdateDocPageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
@@ -683,6 +684,13 @@ export class HuriroMobileApiClient {
 	async updateDocPageMeta(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto> {
 		return this.request<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`, {
 			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async updateDocContent(pageId: string, body: UpdateDocContentBody): Promise<DocPageDetailDto> {
+		return this.request<DocPageDetailDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/content`, {
+			method: 'PUT',
 			body: JSON.stringify(body)
 		})
 	}

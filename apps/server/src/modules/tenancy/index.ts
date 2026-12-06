@@ -407,6 +407,7 @@ export function tenancyModule(
 				return result.entry
 			})
 			.delete('/acl/:id', { params: AclIdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
+				let revokedResourceType: AclResourceType | null = null
 				const result = await inWorkspace(async (tx, actor) => {
 					const [target] = await tx<{ resourceType: AclResourceType; resourceId: string }[]>`
 							SELECT resource_type AS "resourceType", resource_id AS "resourceId"
@@ -414,6 +415,7 @@ export function tenancyModule(
 							WHERE workspace_id = ${workspaceCtx.workspaceId} AND id = ${params.id}
 						`
 					if (!target) throw new HttpError(404, 'not_found', 'ACL entry not found')
+					revokedResourceType = target.resourceType
 
 					await authorizeResourceAclManagement(
 						tx,
@@ -437,6 +439,11 @@ export function tenancyModule(
 				// is reserved for workspace-level membership loss.
 				if (pubsub) {
 					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				}
+				// Doc page / teamspace ACL revocation can strip live collab access
+				// mid-session — recheck those connections in place.
+				if (revokedResourceType === 'doc_page' || revokedResourceType === 'teamspace') {
+					await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'acl_revoked' })
 				}
 				return { revoked: true, id: params.id }
 			})

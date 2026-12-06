@@ -226,8 +226,24 @@ export default function DocReaderEditorScreen() {
 	async function handleSaveMarkdown(nextMd: string) {
 		setMarkdown(nextMd)
 		if (!activePage) return
-		await engine.updateDocPage(activePage.id, { title: activePage.title })
-		void hapticSuccess()
+		try {
+			if (runtime && !runtime.isPreview) {
+				// Persist the edited markdown through the content endpoint — the server
+				// is the authority and returns the fresh detail (version, suggestions).
+				const updated = await runtime.api.updateDocContent(activePage.id, {
+					markdown: nextMd,
+					origin: 'mobile:edit'
+				})
+				setDetail(updated)
+				setSuggestions(updated.suggestions ?? [])
+				setComments(updated.comments)
+			} else {
+				await engine.updateDocPage(activePage.id, { title: activePage.title })
+			}
+			void hapticSuccess()
+		} catch (err) {
+			console.warn('Failed to save document content', err)
+		}
 	}
 
 	async function handleAddComment(bodyText: string) {
@@ -509,7 +525,7 @@ export default function DocReaderEditorScreen() {
 							dom={{ matchContents: true }}
 							docId={activePage.id}
 							initialMarkdown={markdown}
-							readOnly={!isEditing || Boolean(activePage.isLocked)}
+							readOnly={!isEditing || Boolean(activePage.isLocked) || detail?.canWrite === false}
 							suggestionMode={suggestionMode}
 							commandSignal={commandSignal}
 							themeColors={{
@@ -525,7 +541,7 @@ export default function DocReaderEditorScreen() {
 			)}
 
 			{/* Floating Edit Pill in Reader Mode OR Native Keyboard-Docked Editor Toolbar */}
-			{activePage && !activePage.isLocked ? (
+			{activePage && !activePage.isLocked && detail?.canWrite !== false ? (
 				isEditing ? (
 					<NativeEditorToolbar
 						suggestionMode={suggestionMode}

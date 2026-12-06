@@ -630,14 +630,17 @@ export async function updateDocPageParentAndPosition(
 		readonly newPath: string
 		readonly oldDepth: number
 		readonly newDepth: number
+		readonly newTeamspaceId?: string | null | undefined
 	}
 ): Promise<{ readonly updated: DocPageDto | null; readonly movedIds: string[] }> {
+	const teamspaceUpdate = args.newTeamspaceId !== undefined
 	const [root] = await tx<{ id: string }[]>`
 		UPDATE doc_pages
 		SET parent_id = ${args.newParentId},
 			path = ${args.newPath},
 			depth = ${args.newDepth},
 			position = ${args.newPosition},
+			teamspace_id = CASE WHEN ${teamspaceUpdate} THEN ${args.newTeamspaceId ?? null} ELSE teamspace_id END,
 			version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
 			AND id = ${args.pageId}
@@ -664,6 +667,7 @@ export async function updateDocPageParentAndPosition(
 				UPDATE doc_pages
 				SET path = ${updatedPath},
 					depth = ${updatedDepth},
+					teamspace_id = CASE WHEN ${teamspaceUpdate} THEN ${args.newTeamspaceId ?? null} ELSE teamspace_id END,
 					version = version + 1
 				WHERE workspace_id = ${args.workspaceId} AND id = ${desc.id}
 			`

@@ -22,6 +22,7 @@ import type {
 	ResolveDocCommentBody,
 	SplitDocPageBody,
 	UpdateDocCommentBody,
+	UpdateDocContentBody,
 	UpdateDocPageBody
 } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
@@ -39,6 +40,7 @@ import {
 	replaceYDocContent,
 	resolveProseMirrorAnchor,
 	resolveTextAnchor,
+	sanitizeProseMirrorJson,
 	ydocToMarkdown,
 	ydocToProseMirrorJson
 } from '@huriro/editor'
@@ -46,7 +48,7 @@ import * as Y from 'yjs'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { deleteEntityLinksFor } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
-import { grantAcl, resolveResourceAcl } from '../tenancy'
+import { grantAcl } from '../tenancy'
 import {
 	type CollabDirectBridge,
 	type CollabTicketClaims,
@@ -68,7 +70,7 @@ import {
 	slugifyDocTitle,
 	throwStaleVersion
 } from './page-access'
-import { authorizeDocPage, isAdminDocBypass } from './policy'
+import { isAdminDocBypass } from './policy'
 import {
 	acquireOrRenewRoomLease,
 	archiveDocSubtreeRows,
@@ -396,19 +398,17 @@ export async function createDocPage(
 			if (!tplPage || tplPage.archivedAt !== null || !tplPage.isTemplate) {
 				throw new HttpError(404, 'not_found', 'Document template not found')
 			}
-			const tplAcl = await resolveResourceAcl(tx, {
-				workspaceId: actor.workspaceId,
-				resourceType: 'doc_page',
-				resourceId: tplPage.id,
-				userId: actor.userId
-			})
-			await authorizeDocPage(tx, actor, 'doc.read', tplPage, tplAcl)
+			await authorizeLoadedDocPage(tx, actor, tplPage, 'doc.read')
 			const tplState = await getDocStateRow(tx, actor.workspaceId, tplPage.id)
 			if (tplState) {
 				const sourceDoc = new Y.Doc()
-				Y.applyUpdate(sourceDoc, new Uint8Array(tplState.state))
-				const json = ydocToProseMirrorJson(sourceDoc)
-				ydoc = prosemirrorJsonToYDoc(json)
+				try {
+					Y.applyUpdate(sourceDoc, new Uint8Array(tplState.state))
+					const json = ydocToProseMirrorJson(sourceDoc)
+					ydoc = prosemirrorJsonToYDoc(json)
+				} finally {
+					sourceDoc.destroy()
+				}
 			} else {
 				const empty = createEmptyYDocState()
 				Y.applyUpdate(ydoc, empty.state)
@@ -423,6 +423,7 @@ export async function createDocPage(
 	const stateVectorBytes = Y.encodeStateVector(ydoc)
 	assertWithinMaxDocSize(stateBytes)
 	const extracted = extractDocumentContent(ydoc)
+	ydoc.destroy()
 
 	const page = await insertDocPageRow(tx, {
 		id: pageId,
@@ -507,22 +508,25 @@ export async function createDocPage(
 		await applyTeamspaceDefaultAcls(tx, actor.workspaceId, teamspaceId, page.id, actor.userId)
 	}
 
+	// Fractional-index rebalancing must complete before cursor allocation so
+	// appendChange stays strictly LAST in the write transaction.
+	if (needsRebalance([position])) {
+		await rebalanceDocSiblings(tx, actor.workspaceId, page.parentId)
+	}
+	const refreshedPage = (await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)) ?? page
+
 	const cursor = opts?.skipChangeLog
 		? 0
 		: await appendChange(tx, actor.workspaceId, {
 				entityType: 'doc_page',
-				entityId: page.id,
+				entityId: refreshedPage.id,
 				action: 'upsert',
-				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
-				payload: page as unknown as Record<string, unknown>,
+				scope: [`doc_page:${refreshedPage.id}`, `visibility:${refreshedPage.visibility}`],
+				payload: refreshedPage as unknown as Record<string, unknown>,
 				actorId: actor.principalId
 			})
 
-	if (needsRebalance([position])) {
-		await rebalanceDocSiblings(tx, actor.workspaceId, page.parentId)
-	}
-
-	return { data: page, cursor }
+	return { data: refreshedPage, cursor }
 }
 
 export async function updateDocPage(
@@ -598,6 +602,26 @@ export async function updateDocPage(
 		input.isLocked === undefined ? (page.lockedBy ?? null) : nextIsLocked ? actor.userId : null
 	const nextLockedAt =
 		input.isLocked === undefined ? (page.lockedAt ?? null) : nextIsLocked ? new Date().toISOString() : null
+
+	if (
+		input.coverFileId !== undefined &&
+		input.coverFileId !== null &&
+		input.coverFileId !== (page.coverFileId ?? null)
+	) {
+		// `files` has no soft-delete column; the meaningful gate is the
+		// antivirus scan verdict instead.
+		const [coverFile] = await tx<{ id: string; scanStatus: string }[]>`
+			SELECT id, scan_status AS "scanStatus" FROM files
+			WHERE workspace_id = ${actor.workspaceId}
+				AND id = ${input.coverFileId}
+		`
+		if (!coverFile) {
+			throw new HttpError(404, 'not_found', 'Cover file not found')
+		}
+		if (coverFile.scanStatus === 'infected') {
+			throw new HttpError(422, 'validation_failed', 'Infected file cannot be used as cover')
+		}
+	}
 
 	const updated = await updateDocPageRow(tx, {
 		workspaceId: actor.workspaceId,
@@ -710,6 +734,7 @@ export async function moveDocPage(
 	input: MoveDocPageBody
 ): Promise<{ readonly data: DocPageDto; readonly rebalanced: boolean; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	assertPageUnlocked(page)
 	if (page.canvasChannelId) {
 		throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be moved into the docs hierarchy')
 	}
@@ -785,6 +810,18 @@ export async function moveDocPage(
 		}
 	}
 
+	// Moving across the teamspace boundary re-scopes the whole subtree: the
+	// actor needs write access to the destination container.
+	// Reordering among root siblings (parentId null) is not a teamspace move:
+	// only re-containerize when moving under an explicit target parent. Moving
+	// out of a teamspace goes through PATCH with teamspaceId: null instead.
+	const nextTeamspaceId =
+		targetParent !== null ? (targetParent.teamspaceId ?? null) : (page.teamspaceId ?? null)
+	const teamspaceChanged = targetParent !== null && nextTeamspaceId !== (page.teamspaceId ?? null)
+	if (teamspaceChanged && targetParent?.teamspaceId) {
+		await requireTeamspaceWriteAccess(tx, actor, targetParent.teamspaceId)
+	}
+
 	const newPath = targetParent ? `${targetParent.path}/${page.id}` : page.id
 	const { updated, movedIds } = await updateDocPageParentAndPosition(tx, {
 		workspaceId: actor.workspaceId,
@@ -796,7 +833,8 @@ export async function moveDocPage(
 		oldPath: page.path,
 		newPath,
 		oldDepth: page.depth,
-		newDepth
+		newDepth,
+		...(teamspaceChanged ? { newTeamspaceId: nextTeamspaceId } : {})
 	})
 
 	if (!updated) {
@@ -810,14 +848,20 @@ export async function moveDocPage(
 	}
 
 	const didRebalance = needsRebalance([newPosition])
+	let finalUpdated = updated
+	let rebalancedSiblingIds: string[] = []
 	if (didRebalance) {
+		const preRebalanceSiblings = await listSiblingDocPositions(tx, actor.workspaceId, input.parentId)
+		rebalancedSiblingIds = preRebalanceSiblings.map((sib) => sib.id).filter((id) => !movedIds.includes(id))
 		await rebalanceDocSiblings(tx, actor.workspaceId, input.parentId)
+		const refreshed = await getDocPageById(tx, actor.workspaceId, pageId, actor.userId)
+		if (refreshed) finalUpdated = refreshed
 	}
 
 	await emitDocsEvent(tx, {
 		workspaceId: actor.workspaceId,
 		aggregate: 'doc_page',
-		aggregateId: updated.id,
+		aggregateId: finalUpdated.id,
 		eventType: DOCS_EVENTS.PageMoved,
 		payload: {
 			pageId: updated.id,
@@ -838,9 +882,10 @@ export async function moveDocPage(
 	})
 
 	const changes: ChangeLogEntry[] = []
-	for (const id of movedIds) {
+	const changeIds = [...new Set([...movedIds, ...rebalancedSiblingIds])]
+	for (const id of changeIds) {
 		const movedRow =
-			id === updated.id ? updated : await getDocPageById(tx, actor.workspaceId, id, actor.userId)
+			id === finalUpdated.id ? finalUpdated : await getDocPageById(tx, actor.workspaceId, id, actor.userId)
 		if (!movedRow) continue
 		changes.push({
 			entityType: 'doc_page',
@@ -853,7 +898,7 @@ export async function moveDocPage(
 	}
 	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 
-	return { data: updated, rebalanced: didRebalance, cursor }
+	return { data: finalUpdated, rebalanced: didRebalance, cursor }
 }
 
 export async function deleteDocPage(
@@ -863,9 +908,7 @@ export async function deleteDocPage(
 	expectedVersion?: number
 ): Promise<{ readonly id: string; readonly archivedIds: string[]; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
-	if (page.canvasChannelId) {
-		assertPageUnlocked(page)
-	}
+	assertPageUnlocked(page)
 	if (expectedVersion !== undefined && page.version !== expectedVersion) {
 		throwStaleVersion(
 			'Document page',
@@ -873,6 +916,25 @@ export async function deleteDocPage(
 			expectedVersion,
 			page as unknown as Record<string, unknown>
 		)
+	}
+
+	// Deleting a subtree is a write on every descendant: reject when any
+	// descendant is locked or outside the actor's write access.
+	const descendants = await tx<{ id: string; isLocked: boolean }[]>`
+		SELECT id, is_locked AS "isLocked" FROM doc_pages
+		WHERE workspace_id = ${actor.workspaceId}
+			AND archived_at IS NULL
+			AND path LIKE ${`${page.path}/%`}
+	`
+	for (const desc of descendants) {
+		if (desc.isLocked) {
+			throw new HttpError(409, 'doc_locked', 'A locked descendant document cannot be deleted')
+		}
+		const descPage = await getDocPageById(tx, actor.workspaceId, desc.id, actor.userId)
+		if (!descPage) {
+			throw new HttpError(403, 'forbidden', 'Cannot delete a subtree containing inaccessible pages')
+		}
+		await authorizeLoadedDocPage(tx, actor, descPage, 'doc.write')
 	}
 
 	const archived = await archiveDocSubtreeRows(tx, actor.workspaceId, page.path)
@@ -938,7 +1000,7 @@ export async function setDocFavorite(
 	favorite: boolean
 ): Promise<{ readonly data: DocPageDto }> {
 	await requireDocPageAccess(tx, actor, pageId, 'doc.read')
-	await setDocFavoriteRow(tx, actor.workspaceId, actor.principalId, pageId, favorite)
+	await setDocFavoriteRow(tx, actor.workspaceId, actor.userId, pageId, favorite)
 	const refreshed = await getDocPageById(tx, actor.workspaceId, pageId, actor.userId)
 	if (!refreshed) throw new HttpError(404, 'not_found', 'Document page not found')
 	return { data: refreshed }
@@ -1006,7 +1068,11 @@ export async function appendToDocPage(
 	assertPageUnlocked(page)
 	let nodes: ProseMirrorNodeJson[]
 	if (input.nodes && input.nodes.length > 0) {
-		nodes = input.nodes as unknown as ProseMirrorNodeJson[]
+		// Strip unsafe URLs (javascript: links, tracking iframes, ...) before
+		// anything reaches the collaborative document (§12.6).
+		nodes = (input.nodes as unknown as Record<string, unknown>[]).map(
+			(n) => sanitizeProseMirrorJson(n) as unknown as ProseMirrorNodeJson
+		)
 	} else if (input.markdown) {
 		const pmJson = markdownToProseMirrorJson(input.markdown, `append:${pageId}:${Date.now()}`)
 		nodes = Array.isArray(pmJson['content']) ? (pmJson['content'] as ProseMirrorNodeJson[]) : []
@@ -1033,50 +1099,77 @@ export async function appendToDocPage(
 
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 	const ydoc = new Y.Doc()
-	if (stateRow) {
-		Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
-	} else {
-		Y.applyUpdate(ydoc, createEmptyYDocState().state)
-	}
-	appendProseMirrorNodesToYDoc(
-		ydoc,
-		nodes as unknown as Record<string, unknown>[],
-		input.origin ?? 'api:append'
-	)
-
-	const nextState = Y.encodeStateAsUpdate(ydoc)
-	const nextVector = Y.encodeStateVector(ydoc)
-	assertWithinMaxDocSize(nextState)
-	const extracted = extractDocumentContent(ydoc)
-
-	await saveUnfencedDocState(tx, {
-		workspaceId: actor.workspaceId,
-		pageId: page.id,
-		state: nextState,
-		stateVector: nextVector,
-		byteSize: nextState.byteLength,
-		plainText: extracted.plainText,
-		headings: extracted.headings
-	})
-
-	await emitDocsEvent(tx, {
-		workspaceId: actor.workspaceId,
-		aggregate: 'doc_page',
-		aggregateId: page.id,
-		eventType: DOCS_EVENTS.StateSaved,
-		payload: {
-			pageId: page.id,
-			title: page.title,
-			slug: page.slug,
-			visibility: page.visibility,
-			plainText: extracted.plainText,
-			headings: extracted.headings,
-			blocks: extracted.blocks,
-			newMentionUserIds: [],
-			newMentionHandles: [],
-			actorId: actor.principalId
+	let extracted: ReturnType<typeof extractDocumentContent>
+	try {
+		if (stateRow) {
+			Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
+		} else {
+			Y.applyUpdate(ydoc, createEmptyYDocState().state)
 		}
-	})
+		try {
+			appendProseMirrorNodesToYDoc(
+				ydoc,
+				nodes as unknown as Record<string, unknown>[],
+				input.origin ?? 'api:append'
+			)
+		} catch (err) {
+			if (err instanceof HttpError) throw err
+			throw new HttpError(422, 'validation_failed', 'Invalid document block structure')
+		}
+
+		const nextState = Y.encodeStateAsUpdate(ydoc)
+		const nextVector = Y.encodeStateVector(ydoc)
+		assertWithinMaxDocSize(nextState)
+		extracted = extractDocumentContent(ydoc)
+
+		await saveUnfencedDocState(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			state: nextState,
+			stateVector: nextVector,
+			byteSize: nextState.byteLength,
+			plainText: extracted.plainText,
+			headings: extracted.headings
+		})
+
+		await reconcileDocBacklinks(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			referencedLinks: extracted.referencedLinks,
+			mentions: extracted.mentions,
+			actorId: actor.principalId
+		})
+		await syncDocSuggestionsFromYDoc(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			pageTitle: page.title,
+			pageCreatedBy: page.createdBy ?? actor.userId,
+			ydoc,
+			fallbackActorId: actor.userId
+		})
+		await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, ydoc)
+
+		await emitDocsEvent(tx, {
+			workspaceId: actor.workspaceId,
+			aggregate: 'doc_page',
+			aggregateId: page.id,
+			eventType: DOCS_EVENTS.StateSaved,
+			payload: {
+				pageId: page.id,
+				title: page.title,
+				slug: page.slug,
+				visibility: page.visibility,
+				plainText: extracted.plainText,
+				headings: extracted.headings,
+				blocks: extracted.blocks,
+				newMentionUserIds: [],
+				newMentionHandles: [],
+				actorId: actor.principalId
+			}
+		})
+	} finally {
+		ydoc.destroy()
+	}
 
 	await auditDocsAction(tx, {
 		workspaceId: actor.workspaceId,
@@ -1101,6 +1194,146 @@ export async function appendToDocPage(
 			})
 
 	return { nodes, cursor, appliedInDb: true }
+}
+
+/**
+ * Full-document content replacement (PUT /docs/:id/content).
+ * Online rooms apply through the collab bridge so live clients converge; the
+ * offline path writes the unfenced state directly, keeping appendChange LAST.
+ */
+export async function replaceDocPageContent(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	input: UpdateDocContentBody,
+	opts: { readonly hasCollabBridge: boolean }
+): Promise<{
+	readonly pmJson: Record<string, unknown> | null
+	readonly cursor: number
+	readonly appliedInDb: boolean
+}> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	assertPageUnlocked(page)
+
+	if (input.markdown === undefined && input.prosemirrorJson === undefined) {
+		throw new HttpError(422, 'validation_failed', 'Content replacement requires markdown or prosemirrorJson')
+	}
+
+	let pmJson: Record<string, unknown>
+	if (input.prosemirrorJson !== undefined) {
+		pmJson = sanitizeProseMirrorJson(input.prosemirrorJson as Record<string, unknown>)
+	} else {
+		pmJson = markdownToProseMirrorJson(input.markdown ?? '', `content:${pageId}`) as Record<string, unknown>
+	}
+	const origin = input.origin ?? 'api:content'
+
+	if (opts.hasCollabBridge) {
+		await auditDocsAction(tx, {
+			workspaceId: actor.workspaceId,
+			actorType: actor.kind === 'agent' ? 'agent' : 'user',
+			actorId: actor.principalId,
+			action: 'doc.page.content_updated',
+			targetType: 'doc_page',
+			targetId: page.id,
+			metadata: { origin, via: 'collab-bridge' }
+		})
+		const { lastCursor } = await getWorkspaceCursorBoundsFast(tx, actor.workspaceId)
+		return { pmJson, cursor: lastCursor, appliedInDb: false }
+	}
+
+	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const ydoc = new Y.Doc()
+	let extracted: ReturnType<typeof extractDocumentContent>
+	try {
+		if (stateRow) {
+			Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
+		} else {
+			Y.applyUpdate(ydoc, createEmptyYDocState().state)
+		}
+		try {
+			replaceYDocContent(ydoc, pmJson, origin)
+		} catch (err) {
+			if (err instanceof HttpError) throw err
+			throw new HttpError(422, 'validation_failed', 'Invalid document block structure')
+		}
+
+		const nextState = Y.encodeStateAsUpdate(ydoc)
+		const nextVector = Y.encodeStateVector(ydoc)
+		assertWithinMaxDocSize(nextState)
+		extracted = extractDocumentContent(ydoc)
+
+		await saveUnfencedDocState(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			state: nextState,
+			stateVector: nextVector,
+			byteSize: nextState.byteLength,
+			plainText: extracted.plainText,
+			headings: extracted.headings
+		})
+
+		await reconcileDocBacklinks(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			referencedLinks: extracted.referencedLinks,
+			mentions: extracted.mentions,
+			actorId: actor.principalId
+		})
+		await syncDocSuggestionsFromYDoc(tx, {
+			workspaceId: actor.workspaceId,
+			pageId: page.id,
+			pageTitle: page.title,
+			pageCreatedBy: page.createdBy ?? actor.userId,
+			ydoc,
+			fallbackActorId: actor.userId
+		})
+		await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, ydoc)
+	} finally {
+		ydoc.destroy()
+	}
+
+	await emitDocsEvent(tx, {
+		workspaceId: actor.workspaceId,
+		aggregate: 'doc_page',
+		aggregateId: page.id,
+		eventType: DOCS_EVENTS.StateSaved,
+		payload: {
+			pageId: page.id,
+			title: page.title,
+			slug: page.slug,
+			visibility: page.visibility,
+			plainText: extracted.plainText,
+			headings: extracted.headings,
+			blocks: extracted.blocks,
+			newMentionUserIds: [],
+			newMentionHandles: [],
+			actorId: actor.principalId
+		}
+	})
+
+	await auditDocsAction(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: actor.kind === 'agent' ? 'agent' : 'user',
+		actorId: actor.principalId,
+		action: 'doc.page.content_updated',
+		targetType: 'doc_page',
+		targetId: page.id,
+		metadata: { origin }
+	})
+
+	const updatedPage = await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: (updatedPage ?? page) as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
+
+	return { pmJson: null, cursor, appliedInDb: true }
 }
 
 async function getWorkspaceCursorBoundsFast(
@@ -1172,7 +1405,7 @@ export async function issueCollabTicket(
 		ws: actor.workspaceId,
 		page: page.id,
 		kind: 'doc_page',
-		uid: actor.principalId,
+		uid: actor.userId,
 		perm: permission,
 		exp: expiresAt.getTime()
 	})
@@ -1330,12 +1563,25 @@ export async function persistCollabDocumentState(
 	let prevHandles = new Set<string>()
 	if (prevState) {
 		const prevDoc = new Y.Doc()
-		Y.applyUpdate(prevDoc, new Uint8Array(prevState.state))
-		const prevExtracted = extractDocumentContent(prevDoc)
-		prevMentions = new Set(
-			prevExtracted.mentions.filter((m) => m.entityType === 'person').map((m) => m.entityId)
-		)
-		prevHandles = new Set(extractPersonHandleMentions(prevState.plainText))
+		try {
+			Y.applyUpdate(prevDoc, new Uint8Array(prevState.state))
+			const prevExtracted = extractDocumentContent(prevDoc)
+			prevMentions = new Set(
+				prevExtracted.mentions.filter((m) => m.entityType === 'person').map((m) => m.entityId)
+			)
+			prevHandles = new Set(extractPersonHandleMentions(prevState.plainText))
+		} finally {
+			prevDoc.destroy()
+		}
+	}
+
+	// doc_versions.created_by / doc_suggestions fallback FK target users(id):
+	// collab persistence can be triggered by agent principals, which are not
+	// users — fall back to null instead of violating the FK.
+	let safeActorId: string | null = null
+	if (args.actorId) {
+		const [userRow] = await tx<{ id: string }[]>`SELECT id FROM users WHERE id = ${args.actorId}`
+		safeActorId = userRow ? args.actorId : null
 	}
 
 	const extracted = extractDocumentContent(args.ydoc)
@@ -1389,7 +1635,7 @@ export async function persistCollabDocumentState(
 			byteSize: stateBytes.byteLength,
 			plainText: extracted.plainText,
 			authors: args.authorUserIds,
-			createdBy: args.actorId
+			createdBy: safeActorId
 		})
 	}
 
@@ -1400,7 +1646,7 @@ export async function persistCollabDocumentState(
 		pageTitle: page.title,
 		pageCreatedBy: page.createdBy,
 		ydoc: args.ydoc,
-		fallbackActorId: args.actorId
+		fallbackActorId: safeActorId
 	})
 	await reconcileDocBacklinks(tx, {
 		workspaceId: args.workspaceId,
@@ -1583,46 +1829,66 @@ export async function prepareRestoreDocVersion(
 
 	if (!hasLiveRoomBridge) {
 		const liveDoc = new Y.Doc()
-		Y.applyUpdate(liveDoc, currentBytes)
 		const targetDoc = new Y.Doc()
-		Y.applyUpdate(targetDoc, targetStateBytes)
-		const targetJson = ydocToProseMirrorJson(targetDoc)
-		replaceYDocContent(liveDoc, targetJson, 'huriro:restore')
+		try {
+			Y.applyUpdate(liveDoc, currentBytes)
+			Y.applyUpdate(targetDoc, targetStateBytes)
+			const targetJson = ydocToProseMirrorJson(targetDoc)
+			replaceYDocContent(liveDoc, targetJson, 'huriro:restore')
 
-		const nextState = Y.encodeStateAsUpdate(liveDoc)
-		const nextVector = Y.encodeStateVector(liveDoc)
-		const extracted = extractDocumentContent(liveDoc)
+			const nextState = Y.encodeStateAsUpdate(liveDoc)
+			const nextVector = Y.encodeStateVector(liveDoc)
+			const extracted = extractDocumentContent(liveDoc)
 
-		await saveUnfencedDocState(tx, {
-			workspaceId: actor.workspaceId,
-			pageId: page.id,
-			state: nextState,
-			stateVector: nextVector,
-			byteSize: nextState.byteLength,
-			plainText: extracted.plainText,
-			headings: extracted.headings
-		})
-		await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, liveDoc)
-
-		await emitDocsEvent(tx, {
-			workspaceId: actor.workspaceId,
-			aggregate: 'doc_page',
-			aggregateId: page.id,
-			eventType: DOCS_EVENTS.StateSaved,
-			payload: {
+			await saveUnfencedDocState(tx, {
+				workspaceId: actor.workspaceId,
 				pageId: page.id,
-				title: page.title,
-				slug: page.slug,
-				visibility: page.visibility,
+				state: nextState,
+				stateVector: nextVector,
+				byteSize: nextState.byteLength,
 				plainText: extracted.plainText,
-				headings: extracted.headings,
-				blocks: extracted.blocks,
-				newMentionUserIds: [],
-				newMentionHandles: [],
+				headings: extracted.headings
+			})
+			await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, liveDoc)
+			await syncDocSuggestionsFromYDoc(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: page.id,
+				pageTitle: page.title,
+				pageCreatedBy: page.createdBy ?? actor.userId,
+				ydoc: liveDoc,
+				fallbackActorId: actor.userId
+			})
+			await reconcileDocBacklinks(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: page.id,
+				referencedLinks: extracted.referencedLinks,
+				mentions: extracted.mentions,
 				actorId: actor.principalId
-			}
-		})
-		appliedInDb = true
+			})
+
+			await emitDocsEvent(tx, {
+				workspaceId: actor.workspaceId,
+				aggregate: 'doc_page',
+				aggregateId: page.id,
+				eventType: DOCS_EVENTS.StateSaved,
+				payload: {
+					pageId: page.id,
+					title: page.title,
+					slug: page.slug,
+					visibility: page.visibility,
+					plainText: extracted.plainText,
+					headings: extracted.headings,
+					blocks: extracted.blocks,
+					newMentionUserIds: [],
+					newMentionHandles: [],
+					actorId: actor.principalId
+				}
+			})
+			appliedInDb = true
+		} finally {
+			liveDoc.destroy()
+			targetDoc.destroy()
+		}
 	}
 
 	await emitDocsEvent(tx, {
@@ -1832,7 +2098,7 @@ export async function resolveDocComment(
 		pageId: page.id,
 		commentId,
 		resolved: input.resolved,
-		resolvedBy: actor.principalId
+		resolvedBy: actor.userId
 	})
 	if (!updated) throw new HttpError(404, 'not_found', 'Document comment not found')
 

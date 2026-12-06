@@ -116,7 +116,11 @@ export function VersionTimelinePanel({
 								size="sm"
 								tone="outline"
 								disabled={busy}
-								onClick={() => void onRestore(selectedDetail.version.id)}
+								onClick={() => {
+									if (busy) return
+									setBusy(true)
+									void onRestore(selectedDetail.version.id).finally(() => setBusy(false))
+								}}
 								className="h-7 gap-1 px-2 text-xs"
 							>
 								<RotateCcw className="size-3" aria-hidden />

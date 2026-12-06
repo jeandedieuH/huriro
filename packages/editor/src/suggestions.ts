@@ -51,6 +51,24 @@ function walkXmlTexts(
 	}
 }
 
+/**
+ * Plain-text projection of a Y.XmlText where every inline embed contributes
+ * exactly one object-replacement char — so every string index equals the exact
+ * Y.XmlText position index.
+ */
+export function xmlTextPlainWithOffsets(xmlText: Y.XmlText): string {
+	const delta = xmlText.toDelta() as Array<{ insert?: unknown }>
+	let out = ''
+	for (const op of delta) {
+		if (typeof op.insert === 'string') {
+			out += op.insert
+		} else if (op.insert !== undefined) {
+			out += '\uFFFC'
+		}
+	}
+	return out
+}
+
 export function extractSuggestionsFromYDoc(ydoc: Y.Doc, field = 'default'): ExtractedSuggestionSummary[] {
 	const groups = new Map<
 		string,
@@ -284,7 +302,7 @@ export function proposeSuggestionOnYDoc(
 			const needle = input.targetText ?? ''
 			if (!needle) return
 			for (const leaf of candidates) {
-				const full = String(leaf.xmlText.toString())
+				const full = xmlTextPlainWithOffsets(leaf.xmlText)
 				const idx = full.indexOf(needle)
 				if (idx < 0) continue
 				leaf.xmlText.format(idx, needle.length, { suggestionDelete: baseAttrs })
@@ -305,7 +323,7 @@ export function proposeSuggestionOnYDoc(
 		if (!text) return
 		if (input.targetText) {
 			for (const leaf of candidates) {
-				const full = String(leaf.xmlText.toString())
+				const full = xmlTextPlainWithOffsets(leaf.xmlText)
 				const idx = full.indexOf(input.targetText)
 				if (idx < 0) continue
 				leaf.xmlText.insert(idx + input.targetText.length, text, { suggestionInsert: baseAttrs })
@@ -317,8 +335,9 @@ export function proposeSuggestionOnYDoc(
 
 		const targetLeaf = candidates.at(-1)
 		if (targetLeaf) {
-			const len = String(targetLeaf.xmlText.toString()).length
-			const prefix = len > 0 && !String(targetLeaf.xmlText.toString()).endsWith(' ') ? ' ' : ''
+			const plain = xmlTextPlainWithOffsets(targetLeaf.xmlText)
+			const len = targetLeaf.xmlText.length
+			const prefix = len > 0 && !plain.endsWith(' ') ? ' ' : ''
 			targetLeaf.xmlText.insert(len, `${prefix}${text}`, { suggestionInsert: baseAttrs })
 			resolvedBlockId = targetLeaf.blockId
 			applied = true

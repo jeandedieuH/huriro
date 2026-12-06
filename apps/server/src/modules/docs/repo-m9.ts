@@ -63,6 +63,7 @@ export async function listVisibleTeamspacesRows(
 		readonly userId: string
 		readonly bypassAcl: boolean
 		readonly includeArchived?: boolean | undefined
+		readonly isGuest?: boolean | undefined
 	}
 ): Promise<TeamspaceDto[]> {
 	const archiveFilter = args.includeArchived ? tx`` : tx`AND ts.archived_at IS NULL`
@@ -111,8 +112,8 @@ export async function listVisibleTeamspacesRows(
 		WHERE ts.workspace_id = ${args.workspaceId}
 			${archiveFilter}
 			AND (
-				ts.visibility IN ('open', 'closed')
-				OR EXISTS (
+				${args.isGuest ? tx`` : tx`ts.visibility IN ('open', 'closed') OR`}
+				EXISTS (
 					SELECT 1 FROM teamspace_members tm
 					WHERE tm.workspace_id = ts.workspace_id
 						AND tm.teamspace_id = ts.id
@@ -1175,7 +1176,8 @@ export async function revokeDocPublicShareRow(
 export async function listDocDescendantsWithState(
 	tx: Queryable,
 	workspaceId: string,
-	rootPath: string
+	rootPath: string,
+	opts?: { readonly publicOnly?: boolean | undefined }
 ): Promise<
 	Array<{
 		readonly id: string
@@ -1185,6 +1187,19 @@ export async function listDocDescendantsWithState(
 		readonly state: Buffer | null
 	}>
 > {
+	const publicOnlyFilter = opts?.publicOnly
+		? tx`AND dp.visibility = 'workspace'
+			AND (
+				dp.teamspace_id IS NULL
+				OR EXISTS (
+					SELECT 1 FROM teamspaces ts
+					WHERE ts.workspace_id = dp.workspace_id
+						AND ts.id = dp.teamspace_id
+						AND ts.archived_at IS NULL
+						AND ts.visibility = 'open'
+				)
+			)`
+		: tx``
 	return tx`
 		SELECT
 			dp.id,
@@ -1196,7 +1211,10 @@ export async function listDocDescendantsWithState(
 		LEFT JOIN doc_state ds ON ds.workspace_id = dp.workspace_id AND ds.page_id = dp.id
 		WHERE dp.workspace_id = ${workspaceId}
 			AND dp.archived_at IS NULL
+			AND dp.is_database_row = false
+			AND dp.canvas_channel_id IS NULL
 			AND dp.path LIKE ${`${rootPath}/%`}
+			${publicOnlyFilter}
 		ORDER BY dp.depth ASC, dp.position COLLATE "C" ASC, dp.id ASC
 		LIMIT 50
 	`
