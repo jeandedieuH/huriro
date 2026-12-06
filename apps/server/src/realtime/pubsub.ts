@@ -51,6 +51,13 @@ export type PubSubEvent =
 			readonly until: number
 			readonly originId?: string | undefined
 	  }
+	| {
+			readonly type: 'doc_presence'
+			readonly workspaceId: string
+			readonly pageId: string
+			readonly userIds: readonly string[]
+			readonly originId?: string | undefined
+	  }
 
 export type PubSubHandler = (event: PubSubEvent) => void
 
@@ -74,6 +81,12 @@ export interface RealtimePubSub {
 		channelId: string,
 		userId: string,
 		until: number,
+		originId?: string
+	): Promise<void>
+	publishDocPresence?(
+		workspaceId: string,
+		pageId: string,
+		userIds: readonly string[],
 		originId?: string
 	): Promise<void>
 	subscribe(handler: PubSubHandler): () => void
@@ -129,6 +142,16 @@ export class InProcessPubSub implements RealtimePubSub {
 		for (const h of this.handlers) h(ev)
 	}
 
+	async publishDocPresence(
+		workspaceId: string,
+		pageId: string,
+		userIds: readonly string[],
+		originId?: string
+	): Promise<void> {
+		const ev: PubSubEvent = { type: 'doc_presence', workspaceId, pageId, userIds, originId }
+		for (const h of this.handlers) h(ev)
+	}
+
 	subscribe(handler: PubSubHandler): () => void {
 		this.handlers.add(handler)
 		return () => {
@@ -167,6 +190,7 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 					| { t: 'cr'; w: string; p?: string; u?: string; r: string }
 					| { t: 'p'; w: string; u: string; st: 'online' | 'away' | 'offline'; ts: number; o?: string }
 					| { t: 'y'; w: string; ch: string; u: string; un: number; o?: string }
+					| { t: 'dp'; w: string; p: string; u: readonly string[]; o?: string }
 				if (parsed.t === 'c') {
 					for (const h of this.handlers) {
 						h({ type: 'cursor', workspaceId: parsed.w, cursor: parsed.c })
@@ -214,6 +238,16 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 							channelId: parsed.ch,
 							userId: parsed.u,
 							until: parsed.un,
+							originId: parsed.o
+						})
+					}
+				} else if (parsed.t === 'dp') {
+					for (const h of this.handlers) {
+						h({
+							type: 'doc_presence',
+							workspaceId: parsed.w,
+							pageId: parsed.p,
+							userIds: parsed.u,
 							originId: parsed.o
 						})
 					}
@@ -284,6 +318,22 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 			ch: channelId,
 			u: userId,
 			un: until,
+			o: originId
+		})
+		await this.sql.notify(NOTIFY_CHANNEL, payload)
+	}
+
+	async publishDocPresence(
+		workspaceId: string,
+		pageId: string,
+		userIds: readonly string[],
+		originId?: string
+	): Promise<void> {
+		const payload = JSON.stringify({
+			t: 'dp',
+			w: workspaceId,
+			p: pageId,
+			u: userIds,
 			o: originId
 		})
 		await this.sql.notify(NOTIFY_CHANNEL, payload)
@@ -666,6 +716,15 @@ export class ValkeyPubSub implements RealtimePubSub {
 		return this.publishEvent({ type: 'typing', workspaceId, channelId, userId, until, originId })
 	}
 
+	publishDocPresence(
+		workspaceId: string,
+		pageId: string,
+		userIds: readonly string[],
+		originId?: string
+	): Promise<void> {
+		return this.publishEvent({ type: 'doc_presence', workspaceId, pageId, userIds, originId })
+	}
+
 	subscribe(handler: PubSubHandler): () => void {
 		this.handlers.add(handler)
 		return () => {
@@ -780,6 +839,18 @@ export class ResilientPubSub implements RealtimePubSub {
 		return this.publishWithFailover(
 			() => this.primary.publishTyping?.(workspaceId, channelId, userId, until, originId),
 			() => this.fallback.publishTyping?.(workspaceId, channelId, userId, until, originId)
+		)
+	}
+
+	publishDocPresence(
+		workspaceId: string,
+		pageId: string,
+		userIds: readonly string[],
+		originId?: string
+	): Promise<void> {
+		return this.publishWithFailover(
+			() => this.primary.publishDocPresence?.(workspaceId, pageId, userIds, originId),
+			() => this.fallback.publishDocPresence?.(workspaceId, pageId, userIds, originId)
 		)
 	}
 

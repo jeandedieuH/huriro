@@ -47,7 +47,8 @@ import type {
 	UpdateProjectMilestoneBody,
 	UserAvailabilityDto,
 	WorkingHoursSchedule,
-	WorkingHoursScheduleInput
+	WorkingHoursScheduleInput,
+	WsDocPresencePage
 } from '@huriro/contracts'
 import { generateKeyBetween } from '@huriro/domain'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
@@ -313,6 +314,7 @@ export interface HuriroSyncEngineOptions {
 		| ((users: readonly { userId: string; status: 'online' | 'away'; lastSeenAt: number }[]) => void)
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
+	readonly onDocPresence?: ((pages: readonly WsDocPresencePage[]) => void) | undefined
 	/** Tier-2 scope byte budget (ADR-0031): 50 MB web default, 30 MB on mobile. */
 	readonly scopeQuotaBytes?: number | undefined
 	/** Notified when the LRU evicts a scope — the UI can resubscribe or go stale. */
@@ -366,6 +368,7 @@ export class HuriroSyncEngine {
 		| ((users: readonly { userId: string; status: 'online' | 'away'; lastSeenAt: number }[]) => void)
 		| undefined
 	private readonly onTyping: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
+	private readonly onDocPresence: ((pages: readonly WsDocPresencePage[]) => void) | undefined
 	private readonly onScopeEvicted: ((scope: string) => void) | undefined
 	private readonly scopedSync: ScopedSyncManager
 
@@ -420,6 +423,7 @@ export class HuriroSyncEngine {
 		this.onChatSignal = opts.onChatSignal
 		this.onPresence = opts.onPresence
 		this.onTyping = opts.onTyping
+		this.onDocPresence = opts.onDocPresence
 		this.onScopeEvicted = opts.onScopeEvicted
 
 		// Tier-2 lazy scope hydration (§8.1, ADR-0031). Rows land in the SAME
@@ -696,6 +700,9 @@ export class HuriroSyncEngine {
 			},
 			onTyping: (ev) => {
 				this.onTyping?.(ev)
+			},
+			onDocPresence: (pages) => {
+				this.onDocPresence?.(pages)
 			},
 			onRevokeSignal: (reason) => {
 				void this.handleRevocation(reason)

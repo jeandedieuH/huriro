@@ -246,6 +246,11 @@ export type WsPresenceUser = {
 	readonly lastSeenAt: number
 }
 
+export type WsDocPresencePage = {
+	readonly pageId: string
+	readonly userIds: readonly string[]
+}
+
 export type WsServerMessage =
 	| { readonly t: 'ready'; readonly serverCursor: number; readonly heartbeatMs: number }
 	| { readonly t: 'cursor'; readonly cursor: number }
@@ -256,6 +261,7 @@ export type WsServerMessage =
 			readonly lastMsgSeq: number
 	  }
 	| { readonly t: 'presence'; readonly users: readonly WsPresenceUser[] }
+	| { readonly t: 'doc_presence'; readonly pages: readonly WsDocPresencePage[] }
 	| {
 			readonly t: 'typing'
 			readonly channelId: string

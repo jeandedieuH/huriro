@@ -176,7 +176,25 @@ export function createHuriroExtensions(options: HuriroExtensionsOptions = {}): E
 		extensions.push(
 			CollaborationCaret.configure({
 				provider: options.provider,
-				user: options.user
+				user: options.user,
+				render: (user: Record<string, unknown>) => {
+					const rawColor = typeof user['color'] === 'string' ? user['color'] : ''
+					const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : 'transparent'
+					const name = typeof user['name'] === 'string' ? user['name'] : ''
+					const userId = typeof user['userId'] === 'string' && user['userId'] ? user['userId'] : name
+
+					const cursor = document.createElement('span')
+					cursor.classList.add('collaboration-carets__caret')
+					cursor.style.borderColor = color
+					cursor.dataset['collabUser'] = userId
+
+					const label = document.createElement('div')
+					label.classList.add('collaboration-carets__label')
+					label.style.backgroundColor = color
+					label.insertBefore(document.createTextNode(name), null)
+					cursor.insertBefore(label, null)
+					return cursor
+				}
 			})
 		)
 	}

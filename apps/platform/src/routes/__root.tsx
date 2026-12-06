@@ -26,6 +26,7 @@ import {
 	DocsSidebarHeaderAction,
 	DocsSidebarNav
 } from '@/features/docs/components/docs-sidebar-nav'
+import { useDocPresenceStore } from '@/features/docs/stores/doc-presence-store'
 import { useKeyboardShortcuts } from '@/features/keyboard/use-keyboard-shortcuts'
 import {
 	InboxSidebarFooterUtility,
@@ -250,6 +251,7 @@ function RootComponent() {
 				useAvailabilityStore.getState().setPresence(users)
 			},
 			onTyping: (ev) => useChatStore.getState().applyTyping(ev),
+			onDocPresence: (pages) => useDocPresenceStore.getState().applyDocPresence(pages),
 			// ADR-0037: while the socket is down the 10 s poll only catches up the
 			// workspace change feed — the open channel's own seq feed must poll too.
 			onDegradedPoll: () => {
@@ -297,6 +299,7 @@ function RootComponent() {
 		return () => {
 			cancelled = true
 			setChatReadBroadcaster(null)
+			useDocPresenceStore.getState().reset()
 			activeBoot?.engine.dispose()
 		}
 	}, [bootAttempt, isPublicDoc])

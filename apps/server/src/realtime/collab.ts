@@ -168,6 +168,27 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		collabConnectionsGauge.set(activeConnections.size)
 	}
 
+	function publishDocPagePresence(workspaceId: string, pageId: string) {
+		if (!deps.pubsub?.publishDocPresence) return
+		const userIds = new Set<string>()
+		for (const conn of activeConnections.values()) {
+			if (conn.kind === 'doc_page' && conn.workspaceId === workspaceId && conn.pageId === pageId) {
+				userIds.add(conn.userId)
+			}
+		}
+		void deps.pubsub.publishDocPresence(workspaceId, pageId, [...userIds], nodeId).catch(() => {})
+	}
+
+	function removeActiveConnection(socketId: string) {
+		const removed = activeConnections.get(socketId)
+		if (!removed) return
+		activeConnections.delete(socketId)
+		updateRoomMetrics()
+		if (removed.kind === 'doc_page') {
+			publishDocPagePresence(removed.workspaceId, removed.pageId)
+		}
+	}
+
 	async function verifyLiveAccessForConnection(
 		tx: Parameters<Parameters<typeof withWorkspace>[2]>[0],
 		actor: Awaited<ReturnType<typeof resolveActor>>,
@@ -206,7 +227,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				)
 				if (!access.allowed) {
 					conn.ws.close(4003, reason)
-					activeConnections.delete(conn.socketId)
+					removeActiveConnection(conn.socketId)
 					continue
 				}
 				if (!access.canWrite && !conn.readOnly) {
@@ -222,7 +243,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				}
 			} catch {
 				conn.ws.close(4003, reason)
-				activeConnections.delete(conn.socketId)
+				removeActiveConnection(conn.socketId)
 			}
 		}
 		updateRoomMetrics()
@@ -250,8 +271,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				const access = await verifyLiveAccessForConnection(tx, actor, conn)
 				if (!access.allowed) {
 					conn.ws.close(4003, 'access_revoked')
-					activeConnections.delete(conn.socketId)
-					updateRoomMetrics()
+					removeActiveConnection(conn.socketId)
 					return
 				}
 				if (!access.canWrite && !conn.readOnly) {
@@ -327,6 +347,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 					readOnly: authRes.readOnly
 				})
 				updateRoomMetrics()
+				if (kind === 'doc_page') {
+					publishDocPagePresence(workspaceId, pageId)
+				}
 			}
 
 			return {
@@ -571,9 +594,8 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		},
 
 		async onDisconnect(data) {
-			activeConnections.delete(data.socketId)
 			pendingSockets.delete(data.socketId)
-			updateRoomMetrics()
+			removeActiveConnection(data.socketId)
 		},
 
 		async afterUnloadDocument(data) {
@@ -582,6 +604,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			stopRenewTimer(room)
 			rooms.delete(data.documentName)
 			updateRoomMetrics()
+			if (room.kind === 'doc_page') {
+				publishDocPagePresence(room.workspaceId, room.pageId)
+			}
 
 			if (!stopped && !room.leaseLost) {
 				await withWorkspace(deps.sql, { workspaceId: room.workspaceId }, (tx) =>
@@ -733,8 +758,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				const origHandleClose = conn.handleClose.bind(conn)
 				conn.handleClose = (event) => {
 					pendingSockets.delete(socketId)
-					activeConnections.delete(socketId)
-					updateRoomMetrics()
+					removeActiveConnection(socketId)
 					return origHandleClose(event)
 				}
 			}

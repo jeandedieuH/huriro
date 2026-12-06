@@ -2,7 +2,7 @@
  * Signal-plane WebSocket client (§9.4, §9.5) with 10 s degraded HTTP poll
  * fallback and BroadcastChannel cross-tab cursor notification.
  */
-import type { WsClientMessage, WsServerMessage } from '@huriro/contracts'
+import type { WsClientMessage, WsDocPresencePage, WsServerMessage } from '@huriro/contracts'
 
 const DEFAULT_HEARTBEAT_MS = 20_000
 
@@ -17,6 +17,7 @@ export interface WsSignalClientOptions {
 		| ((users: readonly { userId: string; status: 'online' | 'away'; lastSeenAt: number }[]) => void)
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
+	readonly onDocPresence?: ((pages: readonly WsDocPresencePage[]) => void) | undefined
 	readonly onRevokeSignal: (reason: string) => void
 	/** ADR-0037: app-level cross-tab messages posted via broadcastLocal. */
 	readonly onLocalMessage?: ((message: Record<string, unknown>) => void) | undefined
@@ -317,6 +318,8 @@ export class WsSignalClient {
 						userId: msg.userId,
 						until: msg.until
 					})
+				} else if (msg.t === 'doc_presence') {
+					this.opts.onDocPresence?.(msg.pages)
 				} else if (msg.t === 'ping') {
 					ws.send(JSON.stringify({ t: 'pong' } satisfies WsClientMessage))
 				} else if (msg.t === 'revoke') {

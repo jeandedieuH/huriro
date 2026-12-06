@@ -8,7 +8,9 @@ import { SidebarNavItem, useSidebarCollapsed } from '@/components/app-shell/side
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { navigateToDoc } from '@/lib/navigation'
+import { useOptionalWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
+import { useDocPresenceStore } from '../stores/doc-presence-store'
 import { DocsMovePageDialog } from './sidebar/docs-move-page-dialog'
 import { DocsPageIconDialog } from './sidebar/docs-page-icon-dialog'
 import { DocsSidebarFilter } from './sidebar/docs-sidebar-filter'
@@ -54,6 +56,8 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	const setTeamspaceManagerOpen = useUiStore((s) => s.setTeamspaceManagerOpen)
 	const setDocsGraphOpen = useUiStore((s) => s.setDocsGraphOpen)
 	const setCreateDocOpen = useUiStore((s) => s.setCreateDocOpen)
+	const activeUsersByPage = useDocPresenceStore((s) => s.activeUsersByPage)
+	const currentUserId = useOptionalWorkspace()?.currentUserId ?? engine.currentUserId
 
 	// Collapsed set (not expanded set) so every branch is open by default and new pages appear unfolded.
 	const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
@@ -240,6 +244,10 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		} = {}
 	) {
 		const surface = options.surface ?? 'tree'
+		const activeUserIds = activeUsersByPage[page.id]
+		const activeCollaboratorCount = activeUserIds
+			? activeUserIds.filter((uid) => uid !== currentUserId).length
+			: 0
 		return (
 			<DocsSidebarRow
 				page={page}
@@ -248,6 +256,7 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 				hasChildren={options.hasChildren ?? false}
 				isExpanded={options.isExpanded ?? false}
 				childCount={options.childCount}
+				activeCollaboratorCount={activeCollaboratorCount}
 				reserveGutter={options.reserveGutter ?? false}
 				breadcrumb={options.breadcrumb}
 				isRenaming={renaming?.id === page.id && renaming.surface === surface}

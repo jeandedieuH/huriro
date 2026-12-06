@@ -11,11 +11,12 @@
  *   - 20 s heartbeat ping/pong + 5 min periodic re-authorization check
  */
 import { randomUUID } from 'node:crypto'
-import type { WsClientMessage, WsPresenceUser, WsServerMessage } from '@huriro/contracts'
+import type { WsClientMessage, WsDocPresencePage, WsPresenceUser, WsServerMessage } from '@huriro/contracts'
 import { isUuid, type Sql, withWorkspace } from '@huriro/db'
 import type { ServerWebSocket } from 'bun'
 import { log, wsConnectionsGauge } from '../api/observability'
 import { canUserAccessChannel } from '../modules/chat'
+import { verifyLiveCollabSessionAccess } from '../modules/docs'
 import { type Auth, requireSession } from '../modules/identity'
 import { verifyAndConsumeRealtimeTicket } from '../modules/sync'
 import { resolveActor } from '../modules/tenancy'
@@ -95,6 +96,7 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 	const pendingCursors = new Map<string, CoalesceEntry>()
 	// Ephemeral presence & typing state (never written to Postgres per §15.1).
 	const workspacePresence = new Map<string, Map<string, { status: 'online' | 'away'; lastSeenAt: number }>>()
+	const workspaceDocPresence = new Map<string, Map<string, readonly string[]>>()
 	const presenceRegistry = deps.presence ?? new InMemoryPresenceRegistry()
 	const lastPresencePublish = new Map<string, number>()
 	const typingThrottle = new Map<string, number>()
@@ -337,6 +339,82 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 		return allowed
 	}
 
+	async function filterAuthorizedDocSockets(
+		workspaceId: string,
+		pageId: string,
+		sockets: ServerWebSocket<SocketData>[]
+	): Promise<ServerWebSocket<SocketData>[]> {
+		if (!deps.sql || !isUuid(pageId)) return []
+		const db = deps.sql
+		const byUser = new Map<string, ServerWebSocket<SocketData>[]>()
+		for (const ws of sockets) {
+			if (ws.data.kind !== 'signal' || !ws.data.authenticated || !ws.data.userId) continue
+			const list = byUser.get(ws.data.userId) ?? []
+			list.push(ws)
+			byUser.set(ws.data.userId, list)
+		}
+		const allowed: ServerWebSocket<SocketData>[] = []
+		await Promise.all(
+			[...byUser.entries()].map(async ([userId, userSockets]) => {
+				try {
+					const access = await withWorkspace(db, { workspaceId, userId }, async (tx) => {
+						const actor = await resolveActor(tx, { workspaceId, userId })
+						return verifyLiveCollabSessionAccess(tx, actor, pageId)
+					})
+					if (access.allowed) allowed.push(...userSockets)
+				} catch {
+					// Fail closed: skip sockets that fail authorization
+				}
+			})
+		)
+		return allowed
+	}
+
+	async function broadcastDocPresence(workspaceId: string, pageId: string, userIds: readonly string[]) {
+		let pageMap = workspaceDocPresence.get(workspaceId)
+		if (userIds.length === 0) {
+			if (pageMap?.delete(pageId) && pageMap.size === 0) {
+				workspaceDocPresence.delete(workspaceId)
+			}
+		} else {
+			if (!pageMap) {
+				pageMap = new Map()
+				workspaceDocPresence.set(workspaceId, pageMap)
+			}
+			pageMap.set(pageId, userIds)
+		}
+
+		const set = workspaceSockets.get(workspaceId)
+		if (!set || set.size === 0) return
+
+		const payload = JSON.stringify({
+			t: 'doc_presence',
+			pages: [{ pageId, userIds }]
+		} satisfies WsServerMessage)
+
+		if (userIds.length === 0) {
+			for (const ws of set) {
+				if (ws.data.kind === 'signal' && ws.data.authenticated) {
+					try {
+						ws.send(payload)
+					} catch {
+						// Ignore closed socket
+					}
+				}
+			}
+			return
+		}
+
+		const authorized = await filterAuthorizedDocSockets(workspaceId, pageId, [...set])
+		for (const ws of authorized) {
+			try {
+				ws.send(payload)
+			} catch {
+				// Ignore closed socket
+			}
+		}
+	}
+
 	async function fanOutChatSignal(ev: {
 		readonly workspaceId: string
 		readonly channelId: string
@@ -373,6 +451,8 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			applyPresenceState(ev.workspaceId, ev.userId, ev.status, ev.lastSeenAt, false)
 		} else if (ev.type === 'typing' && ev.originId !== nodeId) {
 			void broadcastTypingSignal(ev.workspaceId, ev.channelId, ev.userId, ev.until)
+		} else if (ev.type === 'doc_presence') {
+			void broadcastDocPresence(ev.workspaceId, ev.pageId, ev.userIds)
 		}
 	})
 
@@ -453,6 +533,33 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			serverCursor,
 			heartbeatMs: HEARTBEAT_MS
 		})
+
+		const docPages = workspaceDocPresence.get(msg.workspaceId)
+		if (docPages && docPages.size > 0 && deps.sql) {
+			const db = deps.sql
+			const authorizedPages: WsDocPresencePage[] = []
+			await Promise.all(
+				[...docPages.entries()].map(async ([pageId, userIds]) => {
+					if (!isUuid(pageId) || userIds.length === 0) return
+					try {
+						const access = await withWorkspace(
+							db,
+							{ workspaceId: msg.workspaceId, userId: userIdForQuery },
+							async (tx) => {
+								const actor = await resolveActor(tx, { workspaceId: msg.workspaceId, userId: userIdForQuery })
+								return verifyLiveCollabSessionAccess(tx, actor, pageId)
+							}
+						)
+						if (access.allowed) authorizedPages.push({ pageId, userIds })
+					} catch {
+						// Fail closed
+					}
+				})
+			)
+			if (authorizedPages.length > 0 && ws.readyState === 1) {
+				sendMsg(ws, { t: 'doc_presence', pages: authorizedPages })
+			}
+		}
 	}
 
 	const heartbeatInterval = setInterval(() => {
@@ -710,6 +817,7 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			clearInterval(ephemeraSweepInterval)
 			for (const entry of pendingCursors.values()) clearTimeout(entry.timer)
 			pendingCursors.clear()
+			workspaceDocPresence.clear()
 			unsubscribe()
 			if (deps.collab) {
 				await deps.collab.stop()

@@ -1,6 +1,6 @@
 import { activateI18n, t } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
@@ -17,6 +17,7 @@ import {
 	flattenTreeForSelect,
 	resolveDropZone
 } from './components/sidebar/docs-sidebar-tree'
+import { useDocPresenceStore } from './stores/doc-presence-store'
 
 activateI18n('en')
 
@@ -51,6 +52,7 @@ function openActionsMenu(title: string) {
 
 describe('DocsSidebarNav redesign', () => {
 	beforeEach(() => {
+		useDocPresenceStore.getState().reset()
 		useUiStore.setState({
 			createDocOpen: false,
 			docShareOpen: false,
@@ -328,6 +330,37 @@ describe('DocsSidebarNav redesign', () => {
 			openSpy.mockRestore()
 			if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard)
 			else Reflect.deleteProperty(navigator, 'clipboard')
+			boot.engine.dispose()
+		}
+	})
+
+	it('renders live presence indicator dots for other active collaborators and hides self-only presence', async () => {
+		const { boot, handbook } = await renderSidebar()
+		try {
+			// Self-only presence should not show a live editing indicator.
+			act(() => {
+				useDocPresenceStore
+					.getState()
+					.applyDocPresence([{ pageId: handbook.id, userIds: [boot.currentUserId] }])
+			})
+			expect(screen.queryByRole('img', { name: /editing now/i })).not.toBeInTheDocument()
+
+			// Remote collaborators show the live presence indicator.
+			act(() => {
+				useDocPresenceStore
+					.getState()
+					.applyDocPresence([{ pageId: handbook.id, userIds: [boot.currentUserId, 'peer-1', 'peer-2'] }])
+			})
+			expect(await screen.findAllByRole('img', { name: '2 editing now' })).not.toHaveLength(0)
+
+			// Empty userIds clears the indicator.
+			act(() => {
+				useDocPresenceStore.getState().applyDocPresence([{ pageId: handbook.id, userIds: [] }])
+			})
+			await waitFor(() => {
+				expect(screen.queryByRole('img', { name: /editing now/i })).not.toBeInTheDocument()
+			})
+		} finally {
 			boot.engine.dispose()
 		}
 	})

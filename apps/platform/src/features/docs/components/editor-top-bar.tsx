@@ -23,6 +23,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import type { DocSidePanel } from '@/stores/ui-store'
+import { PresenceStack } from './presence/presence-stack'
+import type { DocPeer } from './presence/use-doc-presence'
 
 export interface EditorTopBarProps {
 	readonly page: DocPageDto
@@ -34,6 +36,10 @@ export interface EditorTopBarProps {
 	readonly canPublish: boolean
 	readonly isPreview: boolean
 	readonly connStatus: string
+	readonly peers?: readonly DocPeer[] | undefined
+	readonly followingPeerKey?: string | null | undefined
+	readonly onToggleFollow?: ((peerKey: string) => void) | undefined
+	readonly onStopFollowing?: (() => void) | undefined
 	readonly suggestingMode: boolean
 	readonly activePanel: DocSidePanel
 	readonly openCommentCount?: number | undefined
@@ -89,6 +95,10 @@ export function EditorTopBar({
 	canPublish,
 	isPreview,
 	connStatus,
+	peers = [],
+	followingPeerKey,
+	onToggleFollow,
+	onStopFollowing,
 	suggestingMode,
 	activePanel,
 	openCommentCount = 0,
@@ -176,6 +186,13 @@ export function EditorTopBar({
 			</div>
 
 			<div className="flex shrink-0 items-center gap-1">
+				<PresenceStack
+					peers={peers}
+					followingPeerKey={followingPeerKey}
+					onToggleFollow={onToggleFollow}
+					onStopFollowing={onStopFollowing}
+				/>
+
 				{effectiveEditable ? (
 					<Button
 						type="button"

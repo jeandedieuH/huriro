@@ -27,6 +27,7 @@ export interface DocsSidebarRowProps {
 	readonly hasChildren: boolean
 	readonly isExpanded: boolean
 	readonly childCount?: number | undefined
+	readonly activeCollaboratorCount?: number | undefined
 	/** Reserve the chevron gutter so leaf siblings align with expandable ones. */
 	readonly reserveGutter: boolean
 	/** Parent trail, shown under the title in filter results. */
@@ -52,6 +53,7 @@ export function DocsSidebarRow({
 	hasChildren,
 	isExpanded,
 	childCount,
+	activeCollaboratorCount = 0,
 	reserveGutter,
 	breadcrumb,
 	isRenaming,
@@ -180,6 +182,21 @@ export function DocsSidebarRow({
 							</span>
 						) : null}
 					</span>
+					{activeCollaboratorCount > 0 ? (
+						<span
+							role="img"
+							title={t('docs.presence.sidebar-active', { count: activeCollaboratorCount })}
+							aria-label={t('docs.presence.sidebar-active', { count: activeCollaboratorCount })}
+							className="inline-flex shrink-0 items-center gap-1"
+						>
+							<span className="size-1.5 rounded-full bg-(--info) animate-pulse motion-reduce:animate-none" />
+							{activeCollaboratorCount > 1 ? (
+								<span className="font-mono text-[10px] leading-none text-(--info) tnum">
+									{activeCollaboratorCount}
+								</span>
+							) : null}
+						</span>
+					) : null}
 					{page.verificationStatus === 'verified' ? (
 						<span
 							role="img"

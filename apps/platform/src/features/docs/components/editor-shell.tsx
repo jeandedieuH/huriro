@@ -15,7 +15,7 @@ import {
 import { t } from '@huriro/i18n'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { AlertTriangle } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
@@ -37,6 +37,8 @@ import { MathBlockNodeViewExtension, MathInlineNodeViewExtension } from './math-
 import { MermaidBlockNodeViewExtension } from './mermaid-node-view'
 import { OutlineFloatingRail } from './outline-floating-rail'
 import { PageHeaderControls } from './page-header-controls'
+import { colorForUser } from './presence/presence-color'
+import { useDocPresence } from './presence/use-doc-presence'
 import { createSlashCommandExtension } from './slash-command-menu'
 import { createSyncedBlockNodeViewExtension } from './synced-block-node-view'
 import { TableToolbar } from './table-toolbar'
@@ -140,6 +142,8 @@ export function EditorShell({
 		const trimmed = detail.plainText.trim()
 		return trimmed ? trimmed.split(/\s+/).length : 0
 	})
+	const [followingPeerKey, setFollowingPeerKey] = useState<string | null>(null)
+	const scrollContainerRef = useRef<HTMLDivElement>(null)
 	const canvasRef = useRef<HTMLDivElement>(null)
 	const bottomSpacerRef = useRef<HTMLDivElement>(null)
 
@@ -217,6 +221,11 @@ export function EditorShell({
 		onStatus: setConnStatus
 	})
 
+	// Other people currently in this document (from Yjs awareness).
+	const peers = useDocPresence(provider)
+	const peersRef = useRef(peers)
+	peersRef.current = peers
+
 	useEffect(() => {
 		onConnStatusChange?.(connStatus)
 	}, [connStatus, onConnStatusChange])
@@ -254,6 +263,104 @@ export function EditorShell({
 	const effectiveEditable = detail.canWrite && !detail.page.isLocked
 	const authorId = currentUserId ?? detail.page.createdBy
 
+	// Publish ephemeral typing timestamps into Yjs awareness on local edits.
+	useEffect(() => {
+		const awareness = provider?.awareness
+		if (!awareness || !effectiveEditable) return
+
+		let lastSentAt = 0
+		let clearTimer: ReturnType<typeof setTimeout> | null = null
+
+		const handleLocalEdit = (_update: Uint8Array, origin: unknown) => {
+			if (origin === 'huriro:seed' || origin === 'huriro:load' || origin === provider) return
+			const now = Date.now()
+			if (now - lastSentAt >= 1000) {
+				lastSentAt = now
+				awareness.setLocalStateField('typing', { at: now })
+			}
+			if (clearTimer !== null) clearTimeout(clearTimer)
+			clearTimer = setTimeout(() => {
+				clearTimer = null
+				awareness.setLocalStateField('typing', null)
+			}, 2500)
+		}
+
+		ydoc.on('update', handleLocalEdit)
+		return () => {
+			if (clearTimer !== null) clearTimeout(clearTimer)
+			ydoc.off('update', handleLocalEdit)
+			awareness.setLocalStateField('typing', null)
+		}
+	}, [effectiveEditable, provider, ydoc])
+
+	// Follow-a-collaborator: keep viewport centered on the followed peer's caret
+	// until the page changes, they leave, or the user manually scrolls/edits.
+	const followedPeer = useMemo(
+		() => (followingPeerKey ? peers.find((p) => p.key === followingPeerKey) : undefined),
+		[followingPeerKey, peers]
+	)
+	const followedCursorSignature = followedPeer?.cursorSignature ?? null
+
+	useEffect(() => {
+		if (!detail.page.id) return
+		setFollowingPeerKey(null)
+	}, [detail.page.id])
+
+	useEffect(() => {
+		if (followingPeerKey && !followedPeer) {
+			setFollowingPeerKey(null)
+		}
+	}, [followedPeer, followingPeerKey])
+
+	const scrollToPeerCaret = useCallback((peerKey: string) => {
+		const container = canvasRef.current
+		if (!container) return
+		const peer = peersRef.current.find((p) => p.key === peerKey)
+		const escapeAttr = (value: string) =>
+			typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+				? CSS.escape(value)
+				: value.replace(/["\\]/g, '\\$&')
+
+		let target = container.querySelector<HTMLElement>(`[data-collab-user="${escapeAttr(peerKey)}"]`)
+		if (!target && peer && peerKey.startsWith('client:')) {
+			target = container.querySelector<HTMLElement>(`[data-collab-user="${escapeAttr(peer.name)}"]`)
+		}
+		if (target && typeof target.scrollIntoView === 'function') {
+			target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+		}
+	}, [])
+
+	function handleToggleFollow(peerKey: string) {
+		if (followingPeerKey === peerKey) {
+			setFollowingPeerKey(null)
+			return
+		}
+		setFollowingPeerKey(peerKey)
+		scrollToPeerCaret(peerKey)
+	}
+
+	useEffect(() => {
+		if (!followingPeerKey || !followedCursorSignature) return
+		scrollToPeerCaret(followingPeerKey)
+	}, [followedCursorSignature, followingPeerKey, scrollToPeerCaret])
+
+	useEffect(() => {
+		if (!followingPeerKey) return
+		const stopFollow = () => setFollowingPeerKey(null)
+		const scroller = scrollContainerRef.current
+		const canvas = canvasRef.current
+		scroller?.addEventListener('wheel', stopFollow, { passive: true })
+		scroller?.addEventListener('touchmove', stopFollow, { passive: true })
+		canvas?.addEventListener('pointerdown', stopFollow, { passive: true })
+		canvas?.addEventListener('keydown', stopFollow)
+		return () => {
+			scroller?.removeEventListener('wheel', stopFollow)
+			scroller?.removeEventListener('touchmove', stopFollow)
+			canvas?.removeEventListener('pointerdown', stopFollow)
+			canvas?.removeEventListener('keydown', stopFollow)
+		}
+	}, [followingPeerKey])
+
 	const extensions = useMemo(
 		() => [
 			...createHuriroExtensions({
@@ -261,7 +368,9 @@ export function EditorShell({
 				ydoc,
 				field: 'default',
 				provider: provider ?? undefined,
-				user: provider ? { name: userDisplayName, color: 'var(--primary)', userId: authorId } : undefined,
+				user: provider
+					? { name: userDisplayName, color: colorForUser(authorId), userId: authorId }
+					: undefined,
 				suggestionAuthor: { authorType: 'user', authorId },
 				placeholder: t('docs.editor.placeholder'),
 				toggleLabels: { arrow: t('docs.editor.toggle-arrow'), summary: t('docs.editor.toggle-summary') },
@@ -412,6 +521,10 @@ export function EditorShell({
 					canPublish={detail.canPublish ?? detail.canShare}
 					isPreview={isPreview}
 					connStatus={connStatus}
+					peers={peers}
+					followingPeerKey={followingPeerKey}
+					onToggleFollow={handleToggleFollow}
+					onStopFollowing={() => setFollowingPeerKey(null)}
 					suggestingMode={suggestingMode}
 					activePanel={activePanel}
 					openCommentCount={openCommentCount}
@@ -441,7 +554,7 @@ export function EditorShell({
 				</div>
 			) : null}
 
-			<div className="relative min-h-0 flex-1 overflow-y-auto">
+			<div ref={scrollContainerRef} className="relative min-h-0 flex-1 overflow-y-auto">
 				{!hideTopBar ? (
 					<PageHeaderControls
 						page={detail.page}

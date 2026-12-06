@@ -118,7 +118,8 @@ import type {
 	WebhookEndpointDto,
 	WebPushSubscriptionDto,
 	WorkspaceEmojiDto,
-	WorkspaceExportDto
+	WorkspaceExportDto,
+	WsDocPresencePage
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, HttpSyncTransport, HuriroSyncEngine, type ReplicaStorage } from '@huriro/sync-client'
@@ -1912,6 +1913,7 @@ export async function bootstrapWorkspace(opts?: {
 		| ((users: readonly { userId: string; status: 'online' | 'away'; lastSeenAt: number }[]) => void)
 		| undefined
 	readonly onTyping?: ((ev: { channelId: string; userId: string; until: number }) => void) | undefined
+	readonly onDocPresence?: ((pages: readonly WsDocPresencePage[]) => void) | undefined
 	readonly onDegradedPoll?: (() => void) | undefined
 	readonly onLocalMessage?: ((message: Record<string, unknown>) => void) | undefined
 }): Promise<BootResult> {
@@ -1987,6 +1989,7 @@ export async function bootstrapWorkspace(opts?: {
 				onChatSignal: opts?.onChatSignal,
 				onPresence: opts?.onPresence,
 				onTyping: opts?.onTyping,
+				onDocPresence: opts?.onDocPresence,
 				onDegradedPoll: opts?.onDegradedPoll,
 				onLocalMessage: opts?.onLocalMessage
 			})
