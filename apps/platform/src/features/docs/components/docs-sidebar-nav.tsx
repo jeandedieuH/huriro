@@ -2,7 +2,16 @@ import type { DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useNavigate } from '@tanstack/react-router'
-import { Database as DatabaseIcon, FileText, Network, Plus, Settings2, Star, Upload } from 'lucide-react'
+import {
+	Database as DatabaseIcon,
+	FileText,
+	Network,
+	PenTool,
+	Plus,
+	Settings2,
+	Star,
+	Upload
+} from 'lucide-react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { SidebarNavItem, useSidebarCollapsed } from '@/components/app-shell/sidebar/sidebar-primitives'
 import { Button } from '@/components/ui/button'
@@ -62,6 +71,28 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	// Collapsed set (not expanded set) so every branch is open by default and new pages appear unfolded.
 	const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set())
 	const [filter, setFilter] = useState('')
+	const [boardsOnly, setBoardsOnly] = useState(false)
+	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(false)
+	const workspace = useOptionalWorkspace()
+	const pushToast = useUiStore((s) => s.pushToast)
+
+	useEffect(() => {
+		let cancelled = false
+		if (!workspace) return
+		if (workspace.isPreview) {
+			setWhiteboardsEnabled(true)
+			return
+		}
+		void workspace.api
+			.listFeatureFlags?.()
+			.then((flags) => {
+				if (!cancelled) setWhiteboardsEnabled(Boolean(flags['whiteboards']))
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [workspace])
 	const [renaming, setRenaming] = useState<{ readonly id: string; readonly surface: RowSurface } | null>(null)
 	const [moveTargetPage, setMoveTargetPage] = useState<DocPageDto | null>(null)
 	const [iconTargetPage, setIconTargetPage] = useState<DocPageDto | null>(null)
@@ -74,15 +105,20 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		() => pages.filter((p) => p.archivedAt === null && !p.isTemplate && !p.canvasChannelId),
 		[pages]
 	)
+	const visiblePages = useMemo(
+		() => (boardsOnly ? activePages.filter((p) => p.pageKind === 'whiteboard') : activePages),
+		[activePages, boardsOnly]
+	)
+	const hasAnyBoards = useMemo(() => activePages.some((p) => p.pageKind === 'whiteboard'), [activePages])
 	const pagesById = useMemo(() => new Map(activePages.map((p) => [p.id, p])), [activePages])
 	const activeTeamspaces = useMemo(
 		() => sortTeamspaces(teamspaces.filter((ts) => ts.archivedAt === null)),
 		[teamspaces]
 	)
-	const childrenByParent = useMemo(() => buildChildrenIndex(activePages), [activePages])
+	const childrenByParent = useMemo(() => buildChildrenIndex(visiblePages), [visiblePages])
 	const favorites = useMemo(
-		() => activePages.filter((p) => p.isFavorite).sort(compareByPosition),
-		[activePages]
+		() => visiblePages.filter((p) => p.isFavorite).sort(compareByPosition),
+		[visiblePages]
 	)
 	const rootPages = useMemo(() => childrenByParent.get(null) ?? [], [childrenByParent])
 	const unassignedRootPages = useMemo(() => {
@@ -95,8 +131,8 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 
 	const trimmedFilter = filter.trim()
 	const filterResults = useMemo(
-		() => (trimmedFilter ? filterPagesByQuery(activePages, trimmedFilter) : []),
-		[activePages, trimmedFilter]
+		() => (trimmedFilter ? filterPagesByQuery(visiblePages, trimmedFilter) : []),
+		[visiblePages, trimmedFilter]
 	)
 
 	// Reveal the active page: re-open its collapsed ancestors only when the active page itself changes,
@@ -315,13 +351,43 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		<TooltipProvider delayDuration={300}>
 			<div data-docs-sidebar className="space-y-1">
 				{activePages.length > 0 ? (
-					<DocsSidebarFilter
-						value={filter}
-						onChange={setFilter}
-						canToggleAll={expandableIds.length > 0}
-						allCollapsed={allCollapsed}
-						onToggleAll={handleToggleAll}
-					/>
+					<>
+						<DocsSidebarFilter
+							value={filter}
+							onChange={setFilter}
+							canToggleAll={expandableIds.length > 0}
+							allCollapsed={allCollapsed}
+							onToggleAll={handleToggleAll}
+						/>
+						{hasAnyBoards ? (
+							<div className="flex items-center gap-1 px-0.5 pb-1">
+								<button
+									type="button"
+									aria-pressed={!boardsOnly}
+									onClick={() => setBoardsOnly(false)}
+									className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+										!boardsOnly
+											? 'bg-sidebar-accent text-sidebar-accent-foreground'
+											: 'text-sidebar-muted-foreground hover:text-sidebar-foreground'
+									}`}
+								>
+									{t('docs.filter.all-pages')}
+								</button>
+								<button
+									type="button"
+									aria-pressed={boardsOnly}
+									onClick={() => setBoardsOnly(true)}
+									className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+										boardsOnly
+											? 'bg-sidebar-accent text-sidebar-accent-foreground'
+											: 'text-sidebar-muted-foreground hover:text-sidebar-foreground'
+									}`}
+								>
+									{t('docs.filter.all-boards')}
+								</button>
+							</div>
+						) : null}
+					</>
 				) : null}
 
 				{trimmedFilter ? (
@@ -435,6 +501,26 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 				)}
 
 				<DocsSidebarSection title={t('docs.sidebar.explore')}>
+					{whiteboardsEnabled && workspace ? (
+						<SidebarNavItem
+							icon={<PenTool className="size-4" />}
+							label={t('docs.new-whiteboard')}
+							onClick={() => {
+								void workspace.api
+									.createWhiteboard({ title: t('whiteboard.untitled') })
+									.then((created) => {
+										engine.collections.docPagesManaged.upsertMany([created])
+										selectSlug(created.slug)
+									})
+									.catch((err) => {
+										pushToast({
+											tone: 'danger',
+											title: err instanceof Error ? err.message : t('error.title')
+										})
+									})
+							}}
+						/>
+					) : null}
 					<SidebarNavItem
 						icon={<DatabaseIcon className="size-4" />}
 						label={t('databases.home.title')}

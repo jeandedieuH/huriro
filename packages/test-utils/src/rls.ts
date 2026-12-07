@@ -48,9 +48,9 @@ export const TENANT_TABLES = [
 	'notifications',
 	'import_jobs',
 	'import_mappings',
-	'doc_pages',
+	'doc_pages', // includes W1 page_kind column (inherits existing doc_pages RLS)
 	'doc_state',
-	'doc_versions',
+	'doc_versions', // includes W1 preview_svg column (inherits existing doc_versions RLS)
 	'doc_room_leases',
 	'collab_tickets',
 	'doc_comments',

@@ -33,4 +33,8 @@ v1.1 is a full architecture-and-plan revision of the original v1.0 master plan, 
 - UX contract fixed at five primary destinations with `Mod+K`/`Mod+J`, DTCG tokens → web + native, WCAG 2.2 AA, pseudo-locale CI, and onboarding/importers planned (§17–18).
 - License allowlist gate added to CI now that distribution is confirmed open source (§21.2, §22).
 
+**Extensions (v1.2+)**
+
+- **2026-12-07 — Whiteboards (`28-whiteboards.md`, `ADR-0040`):** Added collaborative whiteboards as `doc_pages.page_kind = 'whiteboard'` powered by a pure-TS `@huriro/whiteboard` core, lazy PixiJS v8 WebGL2 renderer (with read-only SVG fallback), `doc_page` Hocuspocus room reuse (40 MB / 50k element limits), and staged delivery W1–W5 behind `whiteboards*` feature flags.
+
 _End of plan. This document is the single source of truth for v1 scope, architecture, and delivery. Changes require a PR with an ADR reference; version pins and the risk register are re-validated at the start of every phase._

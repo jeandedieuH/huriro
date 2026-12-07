@@ -2535,5 +2535,31 @@ export const pseudo = {
 	'meetings.calendar.disconnect': '⟪Dííscóónnééct⟫ ~~~~',
 	'settings.sidebar.meetings': '⟪Víídééóó & Húúddléés⟫ ~~~~~',
 	'settings.desc.meetings':
-		'⟪Cóónfíígúúréé GéétStrééààm Víídééóó BÝýÓóK (séélf-hóóstééd) óór màànààgéé Clóóúúd cààllííng qúúóótààs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~'
+		'⟪Cóónfíígúúréé GéétStrééààm Víídééóó BÝýÓóK (séélf-hóóstééd) óór màànààgéé Clóóúúd cààllííng qúúóótààs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'docs.new-whiteboard': '⟪Nééw whíítéébóóààrd⟫ ~~~~~',
+	'docs.filter.all-boards': '⟪Ààll bóóààrds⟫ ~~~~',
+	'docs.filter.all-pages': '⟪Ààll pààgéés⟫ ~~~',
+	'whiteboard.untitled': '⟪Úúntíítlééd bóóààrd⟫ ~~~~~',
+	'whiteboard.tool.select': '⟪Séélééct (V)⟫ ~~~~',
+	'whiteboard.tool.hand': '⟪Hàànd / Pààn (H)⟫ ~~~~~',
+	'whiteboard.tool.shape': '⟪Rééctààngléé (R)⟫ ~~~~~',
+	'whiteboard.tool.sticky': '⟪Stííckýý nóótéé (S)⟫ ~~~~~',
+	'whiteboard.tool.text': '⟪Tééxt (T)⟫ ~~~',
+	'whiteboard.tool.pen': '⟪Péén (P)⟫ ~~',
+	'whiteboard.tool.eraser': '⟪Éérààséér (Éé)⟫ ~~~~',
+	'whiteboard.undo': '⟪Úúndóó⟫ ~',
+	'whiteboard.redo': '⟪Réédóó⟫ ~',
+	'whiteboard.zoom.in': '⟪Zóóóóm íín⟫ ~~',
+	'whiteboard.zoom.out': '⟪Zóóóóm óóúút⟫ ~~~',
+	'whiteboard.zoom.reset': '⟪Rééséét zóóóóm (100%)⟫ ~~~~~~',
+	'whiteboard.readonly-banner':
+		'⟪Vííééw óónlýý — ýýóóúú dóó nóót hààvéé éédíít ààccééss tóó thíís whíítéébóóààrd.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+	'whiteboard.webgl-fallback-banner':
+		'⟪WéébGL2 íís úúnààvààíílààbléé íín thíís bróówséér. Shóówííng rééààd-óónlýý SVG fààllbààck.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'whiteboard.empty-hint':
+		'⟪Pííck àà tóóóól béélóów óór clííck àànýýwhééréé tóó stààrt skéétchííng íídééààs.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+	'whiteboard.status.connected': '⟪Líívéé⟫ ~',
+	'whiteboard.status.connecting': '⟪Cóónnééctííng…⟫ ~~~~',
+	'whiteboard.status.offline': '⟪Óófflíínéé⟫ ~~',
+	'whiteboard.text-placeholder': '⟪Týýpéé hééréé…⟫ ~~~~'
 } as const

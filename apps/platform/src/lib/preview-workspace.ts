@@ -121,6 +121,7 @@ import {
 	MemoryReplicaStorage,
 	type ReplicaStorage
 } from '@huriro/sync-client'
+import { createEmptyBoardState, extractBoardText, replaceBoardContent } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import {
 	type AgentApiKeyDto,
@@ -1929,12 +1930,22 @@ export function createPreviewApiBridge(
 	function ensurePreviewDocState(page: DocPageDto) {
 		let entry = docStatesByPage.get(page.id)
 		if (!entry) {
-			const built = buildPreviewYDocState(`# ${page.title}\n\n`, page.id)
-			entry = {
-				state: built.state,
-				stateVector: built.stateVector,
-				plainText: built.extracted.plainText,
-				headings: built.extracted.headings
+			if (page.pageKind === 'whiteboard') {
+				const empty = createEmptyBoardState()
+				entry = {
+					state: empty.state,
+					stateVector: empty.stateVector,
+					plainText: '',
+					headings: []
+				}
+			} else {
+				const built = buildPreviewYDocState(`# ${page.title}\n\n`, page.id)
+				entry = {
+					state: built.state,
+					stateVector: built.stateVector,
+					plainText: built.extracted.plainText,
+					headings: built.extracted.headings
+				}
 			}
 			docStatesByPage.set(page.id, entry)
 		}
@@ -2399,6 +2410,35 @@ export function createPreviewApiBridge(
 			const st = ensurePreviewDocState(page)
 			return buildPreviewDocDetail(page, st)
 		},
+		async createWhiteboard(body) {
+			const created = await engine.createDocPage({
+				...(body.id !== undefined ? { id: body.id } : {}),
+				...(body.parentId !== undefined ? { parentId: body.parentId } : {}),
+				...(body.teamspaceId !== undefined ? { teamspaceId: body.teamspaceId } : {}),
+				title: body.title,
+				...(body.slug !== undefined ? { slug: body.slug } : {}),
+				...(body.icon !== undefined ? { icon: body.icon } : {}),
+				...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
+				...(body.position !== undefined ? { position: body.position } : {}),
+				pageKind: 'whiteboard'
+			})
+			const empty = createEmptyBoardState(body.background ? { background: body.background } : undefined)
+			docStatesByPage.set(created.id, {
+				state: empty.state,
+				stateVector: empty.stateVector,
+				plainText: '',
+				headings: []
+			})
+			return created
+		},
+		async listFeatureFlags() {
+			return {
+				whiteboards: true,
+				whiteboards_meetings: false,
+				whiteboards_ai: false,
+				whiteboards_import: false
+			}
+		},
 		async updateDocPage(pageId, body) {
 			const page = findPreviewPage(pageId)
 			if (!page || page.archivedAt !== null) {
@@ -2647,6 +2687,23 @@ export function createPreviewApiBridge(
 				state: current.state
 			}
 			const restoredDoc = new Y.Doc()
+			if (page.pageKind === 'whiteboard') {
+				replaceBoardContent(restoredDoc, target.state, 'huriro:restore')
+				const boardExtracted = extractBoardText(restoredDoc)
+				const nextState = {
+					state: target.state,
+					stateVector: Y.encodeStateVector(restoredDoc),
+					plainText: boardExtracted.plainText,
+					headings: boardExtracted.headings
+				}
+				docStatesByPage.set(pageId, nextState)
+				docVersionsByPage.set(pageId, [checkpoint, ...list])
+				const { state: _s, ...checkpointDto } = checkpoint
+				return {
+					checkpointVersion: checkpointDto,
+					detail: buildPreviewDocDetail(page, nextState)
+				}
+			}
 			Y.applyUpdate(restoredDoc, target.state)
 			const extracted = extractDocumentContent(restoredDoc)
 			const nextState = {

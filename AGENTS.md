@@ -36,6 +36,7 @@ A secure, self-hostable, modular workspace platform. Monorepo: Bun workspaces
 - `packages/env` — env validation (zod + t3-env), one module per app; `genenv` emits `.env.example`.
 - `packages/domain` — PURE core: permission catalog, roles, `can()` policy.
 - `packages/editor` — shared TipTap v3 + Yjs schema, Markdown/Y.Doc converters, relative anchors, HTML/URL sanitizer.
+- `packages/whiteboard` — pure-TS headless whiteboard core (Yjs schema, ops, geometry, rbush spatial index, strokes, SVG export).
 - `packages/db` — Drizzle schema + raw SQL migrations + `withWorkspace` + runner.
 - `packages/sync-client` — shared optimistic offline-first sync engine, IndexedDB & SQLite replica storage.
 - `packages/test-utils` — factories, DB harness, the RLS coverage test.

@@ -1,0 +1,472 @@
+import type {
+	BoardConnectorEnd,
+	BoardElementStyle,
+	BoardElementType,
+	BoardMetaDto,
+	BoardOp
+} from '@huriro/contracts'
+import { comparePositions, generateKeyBetween, isValidPositionKey, rebalanceKeys } from '@huriro/domain'
+import * as Y from 'yjs'
+import { isBoundConnectorEnd, resolveConnectorEndPoint } from '../geometry/bounds'
+import {
+	BOARD_TEXT_FIELD,
+	getBoardElementsMap,
+	getBoardMetaMap,
+	listBoardElements,
+	readBoardElement,
+	TEXT_BEARING_TYPES
+} from '../schema/board-doc'
+import { encodeStrokePoints, type StrokePoint } from '../strokes/codec'
+import { setXmlFragmentPlainText } from '../text/extract'
+
+export interface CreateBoardElementInput {
+	readonly id?: string | undefined
+	readonly type: BoardElementType
+	readonly x?: number | undefined
+	readonly y?: number | undefined
+	readonly w?: number | undefined
+	readonly h?: number | undefined
+	readonly rotation?: number | undefined
+	readonly z?: string | undefined
+	readonly parentId?: string | null | undefined
+	readonly groupIds?: readonly string[] | undefined
+	readonly locked?: boolean | undefined
+	readonly style?: BoardElementStyle | undefined
+	readonly createdBy?: string | undefined
+	readonly createdAt?: number | undefined
+	readonly text?: string | undefined
+	// Type-specific fields
+	readonly shape?: string | undefined
+	readonly colorToken?: string | undefined
+	readonly sizePreset?: 's' | 'm' | 'l' | undefined
+	readonly author?: string | undefined
+	readonly autoWidth?: boolean | undefined
+	readonly title?: string | undefined
+	readonly clipChildren?: boolean | undefined
+	readonly start?: BoardConnectorEnd | undefined
+	readonly end?: BoardConnectorEnd | undefined
+	readonly route?: 'straight' | 'elbow' | 'curve' | undefined
+	readonly startArrow?: string | undefined
+	readonly endArrow?: string | undefined
+	readonly tool?: 'pen' | 'highlighter' | undefined
+	readonly color?: string | undefined
+	readonly width?: number | undefined
+	readonly points?: Uint8Array | readonly StrokePoint[] | undefined
+	readonly fileId?: string | undefined
+	readonly naturalWidth?: number | undefined
+	readonly naturalHeight?: number | undefined
+	readonly crop?:
+		| { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+		| undefined
+	readonly entityType?: string | undefined
+	readonly entityId?: string | undefined
+	readonly url?: string | undefined
+	readonly pageId?: string | undefined
+}
+
+function generateId(): string {
+	return crypto.randomUUID()
+}
+
+function lastZKey(doc: Y.Doc): string | null {
+	const els = listBoardElements(doc)
+	const last = els.at(-1)
+	return last ? last.z : null
+}
+
+function wouldCreateParentCycle(doc: Y.Doc, id: string, nextParentId: string | null): boolean {
+	if (!nextParentId) return false
+	if (nextParentId === id) return true
+	const yMap = getBoardElementsMap(doc)
+	const visited = new Set<string>([id])
+	let cursor: string | null = nextParentId
+	while (cursor) {
+		if (visited.has(cursor)) return true
+		visited.add(cursor)
+		const yParent = yMap.get(cursor)
+		if (!(yParent instanceof Y.Map)) break
+		const p = yParent.get('parentId')
+		cursor = typeof p === 'string' ? p : null
+	}
+	return false
+}
+
+function writeElementFields(
+	doc: Y.Doc,
+	yEl: Y.Map<unknown>,
+	input: CreateBoardElementInput,
+	resolvedId: string,
+	zKey: string
+): void {
+	yEl.set('id', resolvedId)
+	yEl.set('type', input.type)
+	yEl.set('x', input.x ?? 0)
+	yEl.set('y', input.y ?? 0)
+	yEl.set('w', Math.max(0, input.w ?? 160))
+	yEl.set('h', Math.max(0, input.h ?? 100))
+	yEl.set('rotation', input.rotation ?? 0)
+	yEl.set('z', zKey)
+	const parentId = input.parentId ?? null
+	yEl.set('parentId', wouldCreateParentCycle(doc, resolvedId, parentId) ? null : parentId)
+	yEl.set('groupIds', [...(input.groupIds ?? [])])
+	yEl.set('locked', input.locked ?? false)
+	yEl.set('style', input.style ?? {})
+	yEl.set('createdBy', input.createdBy ?? '')
+	yEl.set('createdAt', input.createdAt ?? Date.now())
+
+	switch (input.type) {
+		case 'shape':
+			yEl.set('shape', input.shape ?? 'rectangle')
+			break
+		case 'sticky':
+			yEl.set('colorToken', input.colorToken ?? 'sticky-yellow')
+			yEl.set('sizePreset', input.sizePreset ?? 'm')
+			if (input.author !== undefined) yEl.set('author', input.author)
+			break
+		case 'text':
+			yEl.set('autoWidth', input.autoWidth ?? true)
+			break
+		case 'frame':
+			yEl.set('title', input.title ?? 'Frame')
+			yEl.set('clipChildren', input.clipChildren ?? true)
+			break
+		case 'connector':
+			yEl.set('start', input.start ?? { x: input.x ?? 0, y: input.y ?? 0 })
+			yEl.set('end', input.end ?? { x: (input.x ?? 0) + 120, y: input.y ?? 0 })
+			yEl.set('route', input.route ?? 'elbow')
+			yEl.set('startArrow', input.startArrow ?? 'none')
+			yEl.set('endArrow', input.endArrow ?? 'arrow')
+			break
+		case 'stroke': {
+			const pts = input.points
+			const bytes =
+				pts instanceof Uint8Array ? pts : Array.isArray(pts) ? encodeStrokePoints(pts) : new Uint8Array()
+			yEl.set('tool', input.tool ?? 'pen')
+			yEl.set('color', input.color ?? '#111827')
+			yEl.set('width', input.width ?? 3)
+			yEl.set('points', bytes)
+			break
+		}
+		case 'image':
+			yEl.set('fileId', input.fileId ?? '')
+			yEl.set('naturalWidth', input.naturalWidth ?? 100)
+			yEl.set('naturalHeight', input.naturalHeight ?? 100)
+			if (input.crop !== undefined) yEl.set('crop', input.crop)
+			break
+		case 'entity_card':
+			yEl.set('entityType', input.entityType ?? 'issue')
+			yEl.set('entityId', input.entityId ?? '')
+			break
+		case 'bookmark':
+			yEl.set('url', input.url ?? '')
+			break
+		case 'embed':
+			yEl.set('pageId', input.pageId ?? '')
+			break
+	}
+
+	if (TEXT_BEARING_TYPES.has(input.type)) {
+		const frag = new Y.XmlFragment()
+		yEl.set(BOARD_TEXT_FIELD, frag)
+		if (input.text && input.text.length > 0) {
+			setXmlFragmentPlainText(frag, input.text)
+		}
+	}
+}
+
+export function createElement(doc: Y.Doc, input: CreateBoardElementInput, origin = 'huriro:local'): string {
+	const id = input.id ?? generateId()
+	doc.transact(() => {
+		const map = getBoardElementsMap(doc)
+		const zKey = input.z && isValidPositionKey(input.z) ? input.z : generateKeyBetween(lastZKey(doc), null)
+		const yEl = new Y.Map<unknown>()
+		map.set(id, yEl)
+		writeElementFields(doc, yEl, input, id, zKey)
+	}, origin)
+	return id
+}
+
+export function updateElement(
+	doc: Y.Doc,
+	id: string,
+	patch: Record<string, unknown>,
+	origin = 'huriro:local',
+	text?: string
+): boolean {
+	const map = getBoardElementsMap(doc)
+	const yEl = map.get(id)
+	if (!(yEl instanceof Y.Map)) return false
+	doc.transact(() => {
+		for (const [key, value] of Object.entries(patch)) {
+			if (key === 'id' || key === 'type' || key === BOARD_TEXT_FIELD) continue
+			if (key === 'parentId') {
+				const nextParent = typeof value === 'string' ? value : null
+				if (wouldCreateParentCycle(doc, id, nextParent)) continue
+				yEl.set('parentId', nextParent)
+				continue
+			}
+			if (key === 'z') {
+				if (typeof value === 'string' && isValidPositionKey(value)) {
+					yEl.set('z', value)
+				}
+				continue
+			}
+			if (value !== undefined) {
+				yEl.set(key, value)
+			}
+		}
+		if (text !== undefined) {
+			let frag = yEl.get(BOARD_TEXT_FIELD)
+			if (!(frag instanceof Y.XmlFragment)) {
+				frag = new Y.XmlFragment()
+				yEl.set(BOARD_TEXT_FIELD, frag)
+			}
+			setXmlFragmentPlainText(frag as Y.XmlFragment, text)
+		}
+	}, origin)
+	return true
+}
+
+export function moveElements(
+	doc: Y.Doc,
+	moves: readonly {
+		readonly id: string
+		readonly x: number
+		readonly y: number
+		readonly parentId?: string | null | undefined
+	}[],
+	origin = 'huriro:local'
+): void {
+	const map = getBoardElementsMap(doc)
+	doc.transact(() => {
+		for (const m of moves) {
+			const yEl = map.get(m.id)
+			if (!(yEl instanceof Y.Map)) continue
+			yEl.set('x', m.x)
+			yEl.set('y', m.y)
+			if (m.parentId !== undefined && !wouldCreateParentCycle(doc, m.id, m.parentId)) {
+				yEl.set('parentId', m.parentId)
+			}
+		}
+	}, origin)
+}
+
+export function deleteElements(doc: Y.Doc, ids: readonly string[], origin = 'huriro:local'): void {
+	if (ids.length === 0) return
+	const idSet = new Set(ids)
+	const snapshot = new Map(listBoardElements(doc).map((el) => [el.id, el]))
+	const map = getBoardElementsMap(doc)
+
+	doc.transact(() => {
+		// Detach any remaining connectors bound to a deleted element so no dangling bindings exist.
+		for (const [elId, yEl] of map.entries()) {
+			if (idSet.has(elId) || !(yEl instanceof Y.Map)) continue
+			if (yEl.get('type') !== 'connector') continue
+			const parsed = readBoardElement(elId, yEl)
+			if (!parsed || parsed.type !== 'connector') continue
+			if (isBoundConnectorEnd(parsed.start) && idSet.has(parsed.start.elementId)) {
+				yEl.set('start', resolveConnectorEndPoint(parsed.start, snapshot))
+			}
+			if (isBoundConnectorEnd(parsed.end) && idSet.has(parsed.end.elementId)) {
+				yEl.set('end', resolveConnectorEndPoint(parsed.end, snapshot))
+			}
+		}
+
+		for (const id of idSet) {
+			map.delete(id)
+		}
+	}, origin)
+}
+
+export function reorderElement(
+	doc: Y.Doc,
+	id: string,
+	beforeId: string | null | undefined,
+	afterId: string | null | undefined,
+	origin = 'huriro:local'
+): void {
+	const map = getBoardElementsMap(doc)
+	const yEl = map.get(id)
+	if (!(yEl instanceof Y.Map)) return
+	const ordered = listBoardElements(doc).filter((el) => el.id !== id)
+	const afterEl = afterId ? (ordered.find((el) => el.id === afterId) ?? null) : null
+	const beforeEl = beforeId ? (ordered.find((el) => el.id === beforeId) ?? null) : null
+
+	const lower = afterEl?.z ?? null
+	let upper = beforeEl?.z ?? null
+	if (lower !== null && upper !== null && comparePositions(lower, upper) >= 0) {
+		upper = null
+	}
+	const nextZ = generateKeyBetween(lower, upper)
+	doc.transact(() => {
+		yEl.set('z', nextZ)
+	}, origin)
+}
+
+export function setBoardMeta(doc: Y.Doc, patch: Partial<BoardMetaDto>, origin = 'huriro:local'): void {
+	const meta = getBoardMetaMap(doc)
+	doc.transact(() => {
+		for (const [key, value] of Object.entries(patch)) {
+			if (key === 'schemaVersion') continue
+			if (value !== undefined) meta.set(key, value)
+		}
+	}, origin)
+}
+
+/** Apply a sequence of typed `BoardOp`s inside a single Yjs transaction. */
+export function applyBoardOps(doc: Y.Doc, ops: readonly BoardOp[], origin = 'huriro:local'): void {
+	if (ops.length === 0) return
+	doc.transact(() => {
+		for (const op of ops) {
+			switch (op.op) {
+				case 'create': {
+					const raw = op.element as unknown as CreateBoardElementInput
+					createElement(doc, { ...raw, ...(op.text !== undefined ? { text: op.text } : {}) }, origin)
+					break
+				}
+				case 'update':
+					updateElement(doc, op.id, op.patch, origin, op.text)
+					break
+				case 'delete':
+					deleteElements(doc, op.ids, origin)
+					break
+				case 'move':
+					moveElements(doc, op.moves, origin)
+					break
+				case 'reorder':
+					reorderElement(doc, op.id, op.beforeId, op.afterId, origin)
+					break
+				case 'set_meta':
+					setBoardMeta(doc, op.patch, origin)
+					break
+			}
+		}
+	}, origin)
+}
+
+/**
+ * Repair post-merge CRDT invariants deterministically so all replicas converge:
+ * 1. Detach connector bindings whose target element no longer exists.
+ * 2. Break any `parentId` cycles or dangling `parentId` references.
+ * 3. Ensure every element has a valid, unique fractional `z` index.
+ */
+export function repairBoardInvariants(doc: Y.Doc, origin = 'huriro:repair'): void {
+	const map = getBoardElementsMap(doc)
+	const elements = listBoardElements(doc)
+	const byId = new Map(elements.map((el) => [el.id, el]))
+
+	doc.transact(() => {
+		// 1. Connector bindings & parentId integrity
+		for (const el of elements) {
+			const yEl = map.get(el.id)
+			if (!(yEl instanceof Y.Map)) continue
+
+			if (el.type === 'connector') {
+				if (isBoundConnectorEnd(el.start) && !byId.has(el.start.elementId)) {
+					yEl.set('start', { x: el.x, y: el.y })
+				}
+				if (isBoundConnectorEnd(el.end) && !byId.has(el.end.elementId)) {
+					yEl.set('end', { x: el.x + el.w, y: el.y + el.h })
+				}
+			}
+
+			if (el.parentId !== null) {
+				if (!byId.has(el.parentId) || wouldCreateParentCycle(doc, el.id, el.parentId)) {
+					yEl.set('parentId', null)
+				}
+			}
+		}
+
+		// 2. Deterministic z-index uniqueness if concurrent creates collided on the same key
+		const seenZ = new Set<string>()
+		let hasCollisionOrInvalid = false
+		for (const el of elements) {
+			if (!isValidPositionKey(el.z) || seenZ.has(el.z)) {
+				hasCollisionOrInvalid = true
+				break
+			}
+			seenZ.add(el.z)
+		}
+		if (hasCollisionOrInvalid && elements.length > 0) {
+			const freshKeys = rebalanceKeys(elements.length)
+			for (let i = 0; i < elements.length; i++) {
+				const el = elements[i]!
+				const yEl = map.get(el.id)
+				if (yEl instanceof Y.Map && freshKeys[i]) {
+					yEl.set('z', freshKeys[i])
+				}
+			}
+		}
+	}, origin)
+}
+
+/**
+ * Non-destructively replace the live board's `meta` and `elements` with a snapshot's
+ * state inside a forward Yjs transaction (used for version restore).
+ */
+export function replaceBoardContent(
+	liveDoc: Y.Doc,
+	snapshotState: Uint8Array,
+	origin = 'huriro:restore'
+): void {
+	const snapDoc = new Y.Doc()
+	try {
+		Y.applyUpdate(snapDoc, snapshotState)
+		const snapMeta = getBoardMetaMap(snapDoc)
+		const snapElements = listBoardElements(snapDoc)
+		const snapElementMaps = getBoardElementsMap(snapDoc)
+
+		liveDoc.transact(() => {
+			const liveMeta = getBoardMetaMap(liveDoc)
+			for (const key of [...liveMeta.keys()]) {
+				if (!snapMeta.has(key)) liveMeta.delete(key)
+			}
+			for (const [key, value] of snapMeta.entries()) {
+				liveMeta.set(key, value)
+			}
+
+			const liveElements = getBoardElementsMap(liveDoc)
+			for (const existingId of [...liveElements.keys()]) {
+				liveElements.delete(existingId)
+			}
+
+			for (const el of snapElements) {
+				const srcMap = snapElementMaps.get(el.id)
+				const dstMap = new Y.Map<unknown>()
+				liveElements.set(el.id, dstMap)
+				if (srcMap instanceof Y.Map) {
+					for (const [k, v] of srcMap.entries()) {
+						if (k === BOARD_TEXT_FIELD && v instanceof Y.XmlFragment) {
+							const clonedFrag = new Y.XmlFragment()
+							dstMap.set(BOARD_TEXT_FIELD, clonedFrag)
+							const plain = extractXmlFragmentTextFallback(v)
+							if (plain.length > 0) setXmlFragmentPlainText(clonedFrag, plain)
+						} else {
+							dstMap.set(k, v)
+						}
+					}
+				}
+			}
+		}, origin)
+	} finally {
+		snapDoc.destroy()
+	}
+}
+
+function extractXmlFragmentTextFallback(frag: Y.XmlFragment): string {
+	const lines: string[] = []
+	for (let i = 0; i < frag.length; i++) {
+		const node = frag.get(i)
+		if (node instanceof Y.XmlElement) {
+			let line = ''
+			for (let j = 0; j < node.length; j++) {
+				const child = node.get(j)
+				if (child instanceof Y.XmlText) line += String(child.toString())
+			}
+			lines.push(line)
+		} else if (node instanceof Y.XmlText) {
+			lines.push(String(node.toString()))
+		}
+	}
+	return lines.join('\n')
+}

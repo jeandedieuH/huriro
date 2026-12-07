@@ -109,6 +109,9 @@ export const docPages = pgTable(
 		visibility: text('visibility', { enum: ['workspace', 'private'] })
 			.notNull()
 			.default('workspace'),
+		pageKind: text('page_kind', { enum: ['doc', 'whiteboard'] })
+			.notNull()
+			.default('doc'),
 		isTemplate: boolean('is_template').notNull().default(false),
 		position: text('position').notNull(),
 		createdBy: uuid('created_by')
@@ -176,6 +179,7 @@ export const docVersions = pgTable(
 		state: bytea('state').notNull(),
 		byteSize: integer('byte_size').notNull(),
 		plainText: text('plain_text').notNull().default(''),
+		previewSvg: text('preview_svg'),
 		authors: uuid('authors').array().notNull().default([]),
 		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()

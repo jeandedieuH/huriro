@@ -1,0 +1,327 @@
+import { type Static, Type } from 'typebox'
+
+export const DocPageKind = Type.Union([Type.Literal('doc'), Type.Literal('whiteboard')])
+export type DocPageKind = Static<typeof DocPageKind>
+
+export const WHITEBOARD_FLAG_KEYS = [
+	'whiteboards',
+	'whiteboards_meetings',
+	'whiteboards_ai',
+	'whiteboards_import'
+] as const
+
+export const WhiteboardFlagKey = Type.Union([
+	Type.Literal('whiteboards'),
+	Type.Literal('whiteboards_meetings'),
+	Type.Literal('whiteboards_ai'),
+	Type.Literal('whiteboards_import')
+])
+export type WhiteboardFlagKey = Static<typeof WhiteboardFlagKey>
+
+export const BoardBackgroundKind = Type.Union([
+	Type.Literal('dots'),
+	Type.Literal('grid'),
+	Type.Literal('none')
+])
+export type BoardBackgroundKind = Static<typeof BoardBackgroundKind>
+
+export const BoardElementType = Type.Union([
+	Type.Literal('shape'),
+	Type.Literal('sticky'),
+	Type.Literal('text'),
+	Type.Literal('frame'),
+	Type.Literal('connector'),
+	Type.Literal('stroke'),
+	Type.Literal('image'),
+	Type.Literal('entity_card'),
+	Type.Literal('bookmark'),
+	Type.Literal('embed')
+])
+export type BoardElementType = Static<typeof BoardElementType>
+
+export const BoardShapeKind = Type.Union([
+	Type.Literal('rectangle'),
+	Type.Literal('rounded'),
+	Type.Literal('ellipse'),
+	Type.Literal('diamond'),
+	Type.Literal('triangle'),
+	Type.Literal('hexagon'),
+	Type.Literal('parallelogram'),
+	Type.Literal('cylinder'),
+	Type.Literal('star'),
+	Type.Literal('cloud'),
+	Type.Literal('arrow-left'),
+	Type.Literal('arrow-right'),
+	Type.Literal('speech')
+])
+export type BoardShapeKind = Static<typeof BoardShapeKind>
+
+export const BoardStickySize = Type.Union([Type.Literal('s'), Type.Literal('m'), Type.Literal('l')])
+export type BoardStickySize = Static<typeof BoardStickySize>
+
+export const BoardConnectorRoute = Type.Union([
+	Type.Literal('straight'),
+	Type.Literal('elbow'),
+	Type.Literal('curve')
+])
+export type BoardConnectorRoute = Static<typeof BoardConnectorRoute>
+
+export const BoardArrowhead = Type.Union([
+	Type.Literal('none'),
+	Type.Literal('arrow'),
+	Type.Literal('triangle'),
+	Type.Literal('dot'),
+	Type.Literal('diamond')
+])
+export type BoardArrowhead = Static<typeof BoardArrowhead>
+
+export const BoardStrokeTool = Type.Union([Type.Literal('pen'), Type.Literal('highlighter')])
+export type BoardStrokeTool = Static<typeof BoardStrokeTool>
+
+export const BoardElementStyle = Type.Object({
+	fill: Type.Optional(Type.String({ maxLength: 64 })),
+	stroke: Type.Optional(Type.String({ maxLength: 64 })),
+	strokeWidth: Type.Optional(Type.Number({ minimum: 0, maximum: 64 })),
+	opacity: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+	fontSize: Type.Optional(Type.Number({ minimum: 8, maximum: 200 })),
+	textColor: Type.Optional(Type.String({ maxLength: 64 })),
+	textAlign: Type.Optional(Type.Union([Type.Literal('left'), Type.Literal('center'), Type.Literal('right')]))
+})
+export type BoardElementStyle = Static<typeof BoardElementStyle>
+
+export const BoardConnectorPointEnd = Type.Object({
+	x: Type.Number(),
+	y: Type.Number()
+})
+export type BoardConnectorPointEnd = Static<typeof BoardConnectorPointEnd>
+
+export const BoardConnectorBoundEnd = Type.Object({
+	elementId: Type.String({ minLength: 1, maxLength: 128 }),
+	anchor: Type.Object({
+		x: Type.Number({ minimum: 0, maximum: 1 }),
+		y: Type.Number({ minimum: 0, maximum: 1 })
+	}),
+	gap: Type.Optional(Type.Number({ minimum: 0, maximum: 64 }))
+})
+export type BoardConnectorBoundEnd = Static<typeof BoardConnectorBoundEnd>
+
+export const BoardConnectorEnd = Type.Union([BoardConnectorBoundEnd, BoardConnectorPointEnd])
+export type BoardConnectorEnd = Static<typeof BoardConnectorEnd>
+
+export const BoardMetaDto = Type.Object({
+	schemaVersion: Type.Integer({ minimum: 1 }),
+	background: BoardBackgroundKind,
+	gridSize: Type.Number({ minimum: 4, maximum: 256 }),
+	defaultStyle: Type.Optional(BoardElementStyle),
+	createdFromTemplate: Type.Optional(Type.String({ maxLength: 128 }))
+})
+export type BoardMetaDto = Static<typeof BoardMetaDto>
+
+const BoardElementCommonProps = {
+	id: Type.String({ minLength: 1, maxLength: 128 }),
+	x: Type.Number(),
+	y: Type.Number(),
+	w: Type.Number({ minimum: 0 }),
+	h: Type.Number({ minimum: 0 }),
+	rotation: Type.Number(),
+	z: Type.String({ minLength: 1, maxLength: 128 }),
+	parentId: Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]),
+	groupIds: Type.Array(Type.String({ minLength: 1, maxLength: 128 })),
+	locked: Type.Boolean(),
+	style: BoardElementStyle,
+	createdBy: Type.String({ maxLength: 128 }),
+	createdAt: Type.Number()
+}
+
+export const BoardShapeElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('shape'),
+	shape: BoardShapeKind
+})
+export type BoardShapeElementDto = Static<typeof BoardShapeElementDto>
+
+export const BoardStickyElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('sticky'),
+	colorToken: Type.String({ minLength: 1, maxLength: 64 }),
+	sizePreset: BoardStickySize,
+	author: Type.Optional(Type.String({ maxLength: 128 }))
+})
+export type BoardStickyElementDto = Static<typeof BoardStickyElementDto>
+
+export const BoardTextElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('text'),
+	autoWidth: Type.Boolean()
+})
+export type BoardTextElementDto = Static<typeof BoardTextElementDto>
+
+export const BoardFrameElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('frame'),
+	title: Type.String({ maxLength: 200 }),
+	clipChildren: Type.Boolean()
+})
+export type BoardFrameElementDto = Static<typeof BoardFrameElementDto>
+
+export const BoardConnectorElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('connector'),
+	start: BoardConnectorEnd,
+	end: BoardConnectorEnd,
+	route: BoardConnectorRoute,
+	startArrow: BoardArrowhead,
+	endArrow: BoardArrowhead
+})
+export type BoardConnectorElementDto = Static<typeof BoardConnectorElementDto>
+
+export const BoardStrokeElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('stroke'),
+	tool: BoardStrokeTool,
+	color: Type.String({ minLength: 1, maxLength: 64 }),
+	width: Type.Number({ minimum: 1, maximum: 64 }),
+	/** Base64-encoded delta-quantized stroke points for wire/JSON transport (stored as Uint8Array in Y.Doc). */
+	pointsBase64: Type.String()
+})
+export type BoardStrokeElementDto = Static<typeof BoardStrokeElementDto>
+
+export const BoardImageElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('image'),
+	fileId: Type.String({ format: 'uuid' }),
+	naturalWidth: Type.Number({ minimum: 1 }),
+	naturalHeight: Type.Number({ minimum: 1 }),
+	crop: Type.Optional(
+		Type.Object({
+			x: Type.Number(),
+			y: Type.Number(),
+			w: Type.Number({ minimum: 0 }),
+			h: Type.Number({ minimum: 0 })
+		})
+	)
+})
+export type BoardImageElementDto = Static<typeof BoardImageElementDto>
+
+export const BoardEntityCardElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('entity_card'),
+	entityType: Type.String({ minLength: 1, maxLength: 64 }),
+	entityId: Type.String({ format: 'uuid' })
+})
+export type BoardEntityCardElementDto = Static<typeof BoardEntityCardElementDto>
+
+export const BoardBookmarkElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('bookmark'),
+	url: Type.String({ minLength: 1, maxLength: 2048 })
+})
+export type BoardBookmarkElementDto = Static<typeof BoardBookmarkElementDto>
+
+export const BoardEmbedElementDto = Type.Object({
+	...BoardElementCommonProps,
+	type: Type.Literal('embed'),
+	pageId: Type.String({ format: 'uuid' })
+})
+export type BoardEmbedElementDto = Static<typeof BoardEmbedElementDto>
+
+export const BoardElementDto = Type.Union([
+	BoardShapeElementDto,
+	BoardStickyElementDto,
+	BoardTextElementDto,
+	BoardFrameElementDto,
+	BoardConnectorElementDto,
+	BoardStrokeElementDto,
+	BoardImageElementDto,
+	BoardEntityCardElementDto,
+	BoardBookmarkElementDto,
+	BoardEmbedElementDto
+])
+export type BoardElementDto = Static<typeof BoardElementDto>
+
+export const BoardOp = Type.Union([
+	Type.Object({
+		op: Type.Literal('create'),
+		element: Type.Record(Type.String(), Type.Unknown()),
+		text: Type.Optional(Type.String({ maxLength: 20_000 }))
+	}),
+	Type.Object({
+		op: Type.Literal('update'),
+		id: Type.String({ minLength: 1, maxLength: 128 }),
+		patch: Type.Record(Type.String(), Type.Unknown()),
+		text: Type.Optional(Type.String({ maxLength: 20_000 }))
+	}),
+	Type.Object({
+		op: Type.Literal('delete'),
+		ids: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 1, maxItems: 1000 })
+	}),
+	Type.Object({
+		op: Type.Literal('move'),
+		moves: Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1, maxLength: 128 }),
+				x: Type.Number(),
+				y: Type.Number(),
+				parentId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]))
+			}),
+			{ minItems: 1, maxItems: 1000 }
+		)
+	}),
+	Type.Object({
+		op: Type.Literal('reorder'),
+		id: Type.String({ minLength: 1, maxLength: 128 }),
+		beforeId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()])),
+		afterId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]))
+	}),
+	Type.Object({
+		op: Type.Literal('set_meta'),
+		patch: Type.Partial(BoardMetaDto)
+	})
+])
+export type BoardOp = Static<typeof BoardOp>
+
+export const CreateWhiteboardBody = Type.Object({
+	id: Type.Optional(Type.String({ format: 'uuid' })),
+	parentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	teamspaceId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	title: Type.String({ minLength: 1, maxLength: 200 }),
+	slug: Type.Optional(Type.String({ pattern: '^[a-z0-9][a-z0-9-]{0,118}[a-z0-9]$|^[a-z0-9]$' })),
+	icon: Type.Optional(Type.Union([Type.String({ maxLength: 32 }), Type.Null()])),
+	visibility: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('private')])),
+	background: Type.Optional(BoardBackgroundKind),
+	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+	position: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+})
+export type CreateWhiteboardBody = Static<typeof CreateWhiteboardBody>
+
+export const BoardAwarenessState = Type.Object({
+	user: Type.Object({
+		id: Type.String(),
+		name: Type.String(),
+		color: Type.String()
+	}),
+	cursor: Type.Union([
+		Type.Object({
+			x: Type.Number(),
+			y: Type.Number()
+		}),
+		Type.Null()
+	]),
+	selection: Type.Array(Type.String()),
+	viewport: Type.Object({
+		x: Type.Number(),
+		y: Type.Number(),
+		zoom: Type.Number()
+	}),
+	tool: Type.String(),
+	liveStroke: Type.Optional(
+		Type.Object({
+			tool: BoardStrokeTool,
+			color: Type.String(),
+			width: Type.Number(),
+			points: Type.Array(Type.Tuple([Type.Number(), Type.Number(), Type.Number()]))
+		})
+	),
+	editingElementId: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+})
+export type BoardAwarenessState = Static<typeof BoardAwarenessState>

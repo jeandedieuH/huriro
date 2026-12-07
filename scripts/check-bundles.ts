@@ -31,6 +31,7 @@ interface ChunkMetric {
 	readonly hasKnowledgeGraph: boolean
 	readonly hasAiAssistant: boolean
 	readonly hasStreamVideo: boolean
+	readonly hasPixi: boolean
 }
 
 const chunks = new Map<string, ChunkMetric>()
@@ -53,7 +54,8 @@ for (const name of readdirSync(PUBLIC_ASSETS_DIR)) {
 		// lazy `import(...).then(m => ({ default: m.AiAssistantDrawer }))` shim
 		// does not false-positive on the entry chunk.
 		hasAiAssistant: /R2 Approval/.test(text),
-		hasStreamVideo: /StreamVideoClient|@stream-io\/video-react-sdk/.test(text)
+		hasStreamVideo: /StreamVideoClient|@stream-io\/video-react-sdk/.test(text),
+		hasPixi: /PixiBoardRenderer|pixi\.js|WebGLRenderer/.test(text)
 	})
 }
 
@@ -159,6 +161,10 @@ for (const entry of entryFiles) {
 		console.error(`bundle check: entry chunk ${entry} eagerly bundles Stream Video SDK`)
 		failed = true
 	}
+	if (metric.hasPixi) {
+		console.error(`bundle check: entry chunk ${entry} eagerly bundles PixiJS whiteboard renderer`)
+		failed = true
+	}
 }
 
 for (const preload of rootPreloadFiles) {
@@ -187,6 +193,10 @@ for (const preload of rootPreloadFiles) {
 		console.error(`bundle check: __root__ preload ${preload} eagerly loads Stream Video SDK`)
 		failed = true
 	}
+	if (metric?.hasPixi) {
+		console.error(`bundle check: __root__ preload ${preload} eagerly loads PixiJS whiteboard renderer`)
+		failed = true
+	}
 }
 
 const lazyEditorChunks = sorted.filter(
@@ -210,8 +220,11 @@ const lazyMermaidChunks = sorted.filter(
 const lazyGraphChunks = sorted.filter(
 	(c) => c.hasKnowledgeGraph && !entryFiles.has(c.file) && !rootPreloadFiles.has(c.file)
 )
+const lazyWhiteboardChunks = sorted.filter(
+	(c) => c.hasPixi && !entryFiles.has(c.file) && !rootPreloadFiles.has(c.file)
+)
 console.log(
-	`  ok: lazy feature chunks katex=${lazyKatexChunks.length}, mermaid=${lazyMermaidChunks.length}, graph=${lazyGraphChunks.length}`
+	`  ok: lazy feature chunks katex=${lazyKatexChunks.length}, mermaid=${lazyMermaidChunks.length}, graph=${lazyGraphChunks.length}, whiteboard=${lazyWhiteboardChunks.length}`
 )
 
 if (failed) process.exit(1)

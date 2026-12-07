@@ -47,12 +47,16 @@ export const ERROR_CODES = [
 	'agent_revoked',
 	'agents_disabled',
 	'token_audience_mismatch',
-	// collaborative docs
+	// collaborative docs & whiteboards
 	'doc_too_large',
 	'doc_locked',
 	'invalid_public_doc_password',
 	'collab_lease_conflict',
 	'collab_ticket_invalid',
+	'board_too_large',
+	'board_element_limit',
+	'board_frame_locked',
+	'vote_session_closed',
 	// M4 files, chat, SSRF, webhooks
 	'file_infected',
 	'file_pending_scan',

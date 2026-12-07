@@ -25,6 +25,7 @@
 		"@huriro/domain": "workspace:*",
 		"@huriro/editor": "workspace:*",
 		"@huriro/env": "workspace:*",
+		"@huriro/whiteboard": "workspace:*",
 		"@modelcontextprotocol/server": "2.4.0",
 		"axios": "^1.21.1",
 		"better-auth": "1.7.27",

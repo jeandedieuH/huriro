@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { DocPageKind } from './whiteboard'
 
 export const DocVisibility = Type.Union([Type.Literal('workspace'), Type.Literal('private')])
 export type DocVisibility = Static<typeof DocVisibility>
@@ -204,6 +205,7 @@ export const DocPageDto = Type.Object({
 	verificationStatus: Type.Optional(Type.Union([DocVerificationStatus, Type.Null()])),
 	verificationExpiresAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	visibility: DocVisibility,
+	pageKind: Type.Optional(DocPageKind),
 	isTemplate: Type.Boolean(),
 	isFavorite: Type.Boolean(),
 	position: Type.String(),
@@ -247,6 +249,7 @@ export const DocVersionDto = Type.Object({
 	label: Type.Union([Type.String(), Type.Null()]),
 	byteSize: Type.Integer({ minimum: 0 }),
 	plainText: Type.String(),
+	previewSvg: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	authors: Type.Array(Type.String({ format: 'uuid' })),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String()
@@ -296,6 +299,7 @@ export const CreateDocPageBody = Type.Object({
 	fullWidth: Type.Optional(Type.Boolean()),
 	smallText: Type.Optional(Type.Boolean()),
 	visibility: Type.Optional(DocVisibility),
+	pageKind: Type.Optional(DocPageKind),
 	isTemplate: Type.Optional(Type.Boolean()),
 	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
 	markdown: Type.Optional(Type.String()),
@@ -316,6 +320,7 @@ export const UpdateDocPageBody = Type.Object({
 	smallText: Type.Optional(Type.Boolean()),
 	isLocked: Type.Optional(Type.Boolean()),
 	visibility: Type.Optional(DocVisibility),
+	pageKind: Type.Optional(DocPageKind),
 	isTemplate: Type.Optional(Type.Boolean()),
 	archived: Type.Optional(Type.Boolean()),
 	version: Type.Integer({ minimum: 1 })

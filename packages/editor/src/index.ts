@@ -73,6 +73,8 @@ export {
 } from './richtext'
 export { isSafeUrl, sanitizeHtml, sanitizeProseMirrorJson } from './sanitize'
 export {
+	type BoardMiniExtensionsOptions,
+	createBoardMiniExtensions,
 	createHeadlessProseMirrorSchema,
 	createHuriroExtensions,
 	DOCUMENT_SIZE_MAX_BYTES,

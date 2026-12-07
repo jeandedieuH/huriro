@@ -16,6 +16,7 @@ const SHARED_DIRS = [
 	'packages/contracts/src',
 	'packages/domain/src',
 	'packages/editor/src',
+	'packages/whiteboard/src',
 	'packages/i18n/src',
 	'packages/i18n/locales',
 	'packages/design-tokens/src',

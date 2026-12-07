@@ -13,6 +13,7 @@ import type {
 	DocImportMarkdownBody,
 	DocPageDetailDto,
 	DocPageDto,
+	DocPageKind,
 	DocPublicShareDto,
 	DocSuggestionDto,
 	DocVerificationDto,
@@ -44,6 +45,16 @@ import {
 	ydocToMarkdown,
 	ydocToProseMirrorJson
 } from '@huriro/editor'
+import {
+	BOARD_MAX_ELEMENTS,
+	BOARD_SIZE_MAX_BYTES,
+	countBoardElements,
+	createEmptyBoardState,
+	createEmptyBoardYDoc,
+	extractBoardText,
+	renderBoardThumbnailSvg,
+	replaceBoardContent
+} from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { deleteEntityLinksFor } from '../../api/entity-links'
@@ -384,8 +395,28 @@ export async function createDocPage(
 	const lastPos = await getLastSiblingDocPosition(tx, actor.workspaceId, input.parentId ?? null)
 	const position = input.position ?? generateKeyBetween(lastPos, null)
 
+	const pageKind: DocPageKind = input.pageKind === 'whiteboard' ? 'whiteboard' : 'doc'
 	let ydoc = new Y.Doc()
-	if (input.markdown && input.markdown.trim().length > 0) {
+	if (pageKind === 'whiteboard') {
+		ydoc = createEmptyBoardYDoc()
+		if (input.templateId) {
+			const tplPage = await getDocPageById(tx, actor.workspaceId, input.templateId, actor.userId)
+			if (
+				!tplPage ||
+				tplPage.archivedAt !== null ||
+				!tplPage.isTemplate ||
+				tplPage.pageKind !== 'whiteboard'
+			) {
+				ydoc.destroy()
+				throw new HttpError(404, 'not_found', 'Whiteboard template not found')
+			}
+			await authorizeLoadedDocPage(tx, actor, tplPage, 'doc.read')
+			const tplState = await getDocStateRow(tx, actor.workspaceId, tplPage.id)
+			if (tplState) {
+				replaceBoardContent(ydoc, new Uint8Array(tplState.state), `tpl:${tplPage.id}`)
+			}
+		}
+	} else if (input.markdown && input.markdown.trim().length > 0) {
 		const pmJson = markdownToProseMirrorJson(input.markdown, `create:${pageId}`)
 		ydoc = prosemirrorJsonToYDoc(pmJson)
 	} else if (input.templateId) {
@@ -421,8 +452,25 @@ export async function createDocPage(
 
 	const stateBytes = Y.encodeStateAsUpdate(ydoc)
 	const stateVectorBytes = Y.encodeStateVector(ydoc)
-	assertWithinMaxDocSize(stateBytes)
-	const extracted = extractDocumentContent(ydoc)
+	let extracted: ReturnType<typeof extractDocumentContent>
+	if (pageKind === 'whiteboard') {
+		if (stateBytes.byteLength > BOARD_SIZE_MAX_BYTES) {
+			ydoc.destroy()
+			throw new HttpError(413, 'board_too_large', 'Whiteboard exceeds maximum size')
+		}
+		const boardExtracted = extractBoardText(ydoc)
+		extracted = {
+			plainText: boardExtracted.plainText,
+			headings: boardExtracted.headings,
+			blocks: [],
+			mentions: [],
+			referencedLinks: [],
+			syncedBlockIds: []
+		}
+	} else {
+		assertWithinMaxDocSize(stateBytes)
+		extracted = extractDocumentContent(ydoc)
+	}
 	ydoc.destroy()
 
 	const page = await insertDocPageRow(tx, {
@@ -440,6 +488,7 @@ export async function createDocPage(
 		fullWidth: input.fullWidth ?? false,
 		smallText: input.smallText ?? false,
 		visibility,
+		pageKind,
 		isTemplate: input.isTemplate ?? false,
 		position,
 		createdBy: actor.userId,
@@ -1483,6 +1532,7 @@ export async function acquireCollabRoomAndState(
 	| {
 			readonly acquired: true
 			readonly epoch: number
+			readonly pageKind: DocPageKind
 			readonly state: Uint8Array
 	  }
 	| {
@@ -1491,11 +1541,11 @@ export async function acquireCollabRoomAndState(
 			readonly epoch: number
 	  }
 > {
-	const page = await tx<{ id: string }[]>`
-		SELECT id FROM doc_pages
+	const [page] = await tx<{ id: string; pageKind: DocPageKind }[]>`
+		SELECT id, page_kind AS "pageKind" FROM doc_pages
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.pageId} AND archived_at IS NULL
 	`
-	if (page.length === 0) {
+	if (!page) {
 		throw new HttpError(404, 'not_found', 'Document page not found')
 	}
 
@@ -1510,10 +1560,13 @@ export async function acquireCollabRoomAndState(
 	}
 
 	const stateRow = await getDocStateRow(tx, args.workspaceId, args.pageId)
+	const emptyState =
+		page.pageKind === 'whiteboard' ? createEmptyBoardState().state : createEmptyYDocState().state
 	return {
 		acquired: true,
 		epoch: lease.epoch,
-		state: stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state
+		pageKind: page.pageKind,
+		state: stateRow ? new Uint8Array(stateRow.state) : emptyState
 	}
 }
 
@@ -1554,14 +1607,55 @@ export async function persistCollabDocumentState(
 		readonly actorId: string | null
 	}
 ): Promise<{ readonly fenced: boolean; readonly currentEpoch: number; readonly cursor: number | null }> {
+	const [page] = await tx<
+		{
+			id: string
+			title: string
+			slug: string
+			visibility: 'workspace' | 'private'
+			pageKind: DocPageKind
+			createdBy: string
+			canvasChannelId: string | null
+		}[]
+	>`
+		SELECT
+			id,
+			title,
+			slug,
+			visibility,
+			page_kind AS "pageKind",
+			created_by AS "createdBy",
+			canvas_channel_id AS "canvasChannelId"
+		FROM doc_pages
+		WHERE workspace_id = ${args.workspaceId} AND id = ${args.pageId} AND archived_at IS NULL
+	`
+
+	const isWhiteboard = page?.pageKind === 'whiteboard'
 	const stateBytes = Y.encodeStateAsUpdate(args.ydoc)
 	const stateVectorBytes = Y.encodeStateVector(args.ydoc)
-	assertWithinMaxDocSize(stateBytes)
+	if (isWhiteboard) {
+		if (stateBytes.byteLength > BOARD_SIZE_MAX_BYTES) {
+			throw new HttpError(
+				413,
+				'board_too_large',
+				`Whiteboard exceeds maximum Yjs state size of ${BOARD_SIZE_MAX_BYTES} bytes`
+			)
+		}
+		if (countBoardElements(args.ydoc) > BOARD_MAX_ELEMENTS) {
+			throw new HttpError(
+				422,
+				'board_element_limit',
+				`Whiteboard exceeds maximum element limit of ${BOARD_MAX_ELEMENTS}`
+			)
+		}
+	} else {
+		assertWithinMaxDocSize(stateBytes)
+	}
 
 	const prevState = await getDocStateRow(tx, args.workspaceId, args.pageId)
 	let prevMentions = new Set<string>()
 	let prevHandles = new Set<string>()
-	if (prevState) {
+	if (!isWhiteboard && prevState) {
 		const prevDoc = new Y.Doc()
 		try {
 			Y.applyUpdate(prevDoc, new Uint8Array(prevState.state))
@@ -1584,7 +1678,21 @@ export async function persistCollabDocumentState(
 		safeActorId = userRow ? args.actorId : null
 	}
 
-	const extracted = extractDocumentContent(args.ydoc)
+	let extracted: ReturnType<typeof extractDocumentContent>
+	if (isWhiteboard) {
+		const boardExtracted = extractBoardText(args.ydoc)
+		extracted = {
+			plainText: boardExtracted.plainText,
+			headings: boardExtracted.headings,
+			blocks: [],
+			mentions: [],
+			referencedLinks: [],
+			syncedBlockIds: []
+		}
+	} else {
+		extracted = extractDocumentContent(args.ydoc)
+	}
+
 	const saved = await saveFencedDocState(tx, {
 		workspaceId: args.workspaceId,
 		pageId: args.pageId,
@@ -1601,31 +1709,19 @@ export async function persistCollabDocumentState(
 		return { fenced: true, currentEpoch: saved.currentEpoch, cursor: null }
 	}
 
-	const [page] = await tx<
-		{
-			id: string
-			title: string
-			slug: string
-			visibility: 'workspace' | 'private'
-			createdBy: string
-			canvasChannelId: string | null
-		}[]
-	>`
-		SELECT id, title, slug, visibility, created_by AS "createdBy", canvas_channel_id AS "canvasChannelId"
-		FROM doc_pages
-		WHERE workspace_id = ${args.workspaceId} AND id = ${args.pageId} AND archived_at IS NULL
-	`
 	if (!page) {
 		return { fenced: false, currentEpoch: args.leaseEpoch, cursor: null }
 	}
 
 	const latestAuto = await getLatestAutoDocVersion(tx, args.workspaceId, args.pageId)
+	const hasBoardContent = isWhiteboard && countBoardElements(args.ydoc) > 0
 	const shouldAutoCheckpoint =
-		extracted.plainText.trim().length > 0 &&
+		(extracted.plainText.trim().length > 0 || hasBoardContent) &&
 		(!latestAuto ||
 			(Date.now() - latestAuto.createdAtMs >= AUTO_VERSION_INTERVAL_MS &&
-				latestAuto.plainText !== extracted.plainText))
+				(latestAuto.plainText !== extracted.plainText || hasBoardContent)))
 	if (shouldAutoCheckpoint) {
+		const previewSvg = isWhiteboard ? renderBoardThumbnailSvg(args.ydoc) : null
 		await insertDocVersionRow(tx, {
 			workspaceId: args.workspaceId,
 			pageId: args.pageId,
@@ -1634,27 +1730,30 @@ export async function persistCollabDocumentState(
 			state: stateBytes,
 			byteSize: stateBytes.byteLength,
 			plainText: extracted.plainText,
+			previewSvg,
 			authors: args.authorUserIds,
 			createdBy: safeActorId
 		})
 	}
 
-	await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
-	await syncDocSuggestionsFromYDoc(tx, {
-		workspaceId: args.workspaceId,
-		pageId: args.pageId,
-		pageTitle: page.title,
-		pageCreatedBy: page.createdBy,
-		ydoc: args.ydoc,
-		fallbackActorId: safeActorId
-	})
-	await reconcileDocBacklinks(tx, {
-		workspaceId: args.workspaceId,
-		pageId: args.pageId,
-		referencedLinks: extracted.referencedLinks,
-		mentions: extracted.mentions,
-		actorId: args.actorId
-	})
+	if (!isWhiteboard) {
+		await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
+		await syncDocSuggestionsFromYDoc(tx, {
+			workspaceId: args.workspaceId,
+			pageId: args.pageId,
+			pageTitle: page.title,
+			pageCreatedBy: page.createdBy,
+			ydoc: args.ydoc,
+			fallbackActorId: safeActorId
+		})
+		await reconcileDocBacklinks(tx, {
+			workspaceId: args.workspaceId,
+			pageId: args.pageId,
+			referencedLinks: extracted.referencedLinks,
+			mentions: extracted.mentions,
+			actorId: args.actorId
+		})
+	}
 
 	const nextMentionUserIds = extracted.mentions
 		.filter((m) => m.entityType === 'person' && !prevMentions.has(m.entityId))
@@ -1735,8 +1834,22 @@ export async function createNamedDocVersion(
 ): Promise<{ readonly data: DocVersionDto }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
-	const stateBytes = stateRow ? new Uint8Array(stateRow.state) : createEmptyYDocState().state
+	const stateBytes = stateRow
+		? new Uint8Array(stateRow.state)
+		: page.pageKind === 'whiteboard'
+			? createEmptyBoardState().state
+			: createEmptyYDocState().state
 	const plainText = stateRow?.plainText ?? ''
+	let previewSvg: string | null = null
+	if (page.pageKind === 'whiteboard') {
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, stateBytes)
+			previewSvg = renderBoardThumbnailSvg(ydoc)
+		} finally {
+			ydoc.destroy()
+		}
+	}
 
 	const version = await insertDocVersionRow(tx, {
 		workspaceId: actor.workspaceId,
@@ -1746,6 +1859,7 @@ export async function createNamedDocVersion(
 		state: stateBytes,
 		byteSize: stateBytes.byteLength,
 		plainText,
+		previewSvg,
 		authors: [actor.principalId],
 		createdBy: actor.userId
 	})
@@ -1807,7 +1921,12 @@ export async function prepareRestoreDocVersion(
 	if (!targetVer) throw new HttpError(404, 'not_found', 'Document version not found')
 
 	const currentStateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
-	const currentBytes = currentStateRow ? new Uint8Array(currentStateRow.state) : createEmptyYDocState().state
+	const isWhiteboard = page.pageKind === 'whiteboard'
+	const currentBytes = currentStateRow
+		? new Uint8Array(currentStateRow.state)
+		: isWhiteboard
+			? createEmptyBoardState().state
+			: createEmptyYDocState().state
 	const currentPlainText = currentStateRow?.plainText ?? ''
 
 	const checkpointLabel =
@@ -1832,13 +1951,27 @@ export async function prepareRestoreDocVersion(
 		const targetDoc = new Y.Doc()
 		try {
 			Y.applyUpdate(liveDoc, currentBytes)
-			Y.applyUpdate(targetDoc, targetStateBytes)
-			const targetJson = ydocToProseMirrorJson(targetDoc)
-			replaceYDocContent(liveDoc, targetJson, 'huriro:restore')
+			let extracted: ReturnType<typeof extractDocumentContent>
+			if (isWhiteboard) {
+				replaceBoardContent(liveDoc, targetStateBytes, 'huriro:restore')
+				const boardExtracted = extractBoardText(liveDoc)
+				extracted = {
+					plainText: boardExtracted.plainText,
+					headings: boardExtracted.headings,
+					blocks: [],
+					mentions: [],
+					referencedLinks: [],
+					syncedBlockIds: []
+				}
+			} else {
+				Y.applyUpdate(targetDoc, targetStateBytes)
+				const targetJson = ydocToProseMirrorJson(targetDoc)
+				replaceYDocContent(liveDoc, targetJson, 'huriro:restore')
+				extracted = extractDocumentContent(liveDoc)
+			}
 
 			const nextState = Y.encodeStateAsUpdate(liveDoc)
 			const nextVector = Y.encodeStateVector(liveDoc)
-			const extracted = extractDocumentContent(liveDoc)
 
 			await saveUnfencedDocState(tx, {
 				workspaceId: actor.workspaceId,
@@ -1849,22 +1982,24 @@ export async function prepareRestoreDocVersion(
 				plainText: extracted.plainText,
 				headings: extracted.headings
 			})
-			await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, liveDoc)
-			await syncDocSuggestionsFromYDoc(tx, {
-				workspaceId: actor.workspaceId,
-				pageId: page.id,
-				pageTitle: page.title,
-				pageCreatedBy: page.createdBy ?? actor.userId,
-				ydoc: liveDoc,
-				fallbackActorId: actor.userId
-			})
-			await reconcileDocBacklinks(tx, {
-				workspaceId: actor.workspaceId,
-				pageId: page.id,
-				referencedLinks: extracted.referencedLinks,
-				mentions: extracted.mentions,
-				actorId: actor.principalId
-			})
+			if (!isWhiteboard) {
+				await syncCommentAnchorOrphanStates(tx, actor.workspaceId, page.id, liveDoc)
+				await syncDocSuggestionsFromYDoc(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					pageTitle: page.title,
+					pageCreatedBy: page.createdBy ?? actor.userId,
+					ydoc: liveDoc,
+					fallbackActorId: actor.userId
+				})
+				await reconcileDocBacklinks(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					referencedLinks: extracted.referencedLinks,
+					mentions: extracted.mentions,
+					actorId: actor.principalId
+				})
+			}
 
 			await emitDocsEvent(tx, {
 				workspaceId: actor.workspaceId,

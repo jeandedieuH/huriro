@@ -137,6 +137,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/docs/synced-blocks`
 - `/api/v1/docs/synced-blocks/{id}`
 - `/api/v1/docs/synced-blocks/{id}/collab-ticket`
+- `/api/v1/docs/whiteboards`
 - `/api/v1/docs/{id}`
 - `/api/v1/docs/{id}/append`
 - `/api/v1/docs/{id}/button-trigger`

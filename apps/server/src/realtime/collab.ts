@@ -18,6 +18,14 @@ import {
 	replaceYDocContent,
 	ydocToProseMirrorJson
 } from '@huriro/editor'
+import {
+	BOARD_MAX_ELEMENTS,
+	BOARD_SIZE_MAX_BYTES,
+	countBoardElements,
+	isBoardYDoc,
+	replaceBoardContent,
+	upgradeBoard
+} from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import {
 	collabConnectionsGauge,
@@ -75,6 +83,7 @@ export interface CollabContext {
 
 interface RoomLeaseState {
 	readonly kind: CollabRoomKind
+	readonly pageKind: 'doc' | 'whiteboard'
 	readonly workspaceId: string
 	readonly pageId: string
 	epoch: number
@@ -403,8 +412,13 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				stopRenewTimer(existingRoom)
 			}
 
+			const pageKind: 'doc' | 'whiteboard' =
+				kind === 'doc_page' && 'pageKind' in acquired && acquired.pageKind === 'whiteboard'
+					? 'whiteboard'
+					: 'doc'
 			const roomState: RoomLeaseState = {
 				kind,
+				pageKind,
 				workspaceId,
 				pageId,
 				epoch: acquired.epoch,
@@ -441,6 +455,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 
 			// Load initial DB Yjs snapshot without marking the room dirty.
 			Y.applyUpdate(data.document, acquired.state, 'huriro:load')
+			if (pageKind === 'whiteboard') {
+				upgradeBoard(data.document, 'huriro:load')
+			}
 			collabStateBytesHistogram.observe(acquired.state.byteLength)
 		},
 
@@ -448,10 +465,12 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			// Block oversized sync/update payloads before merging into room memory.
 			if ((data.type === 1 || data.type === 2) && !data.connection.readOnly) {
 				const room = rooms.get(data.documentName)
-				if (data.payload.byteLength > DOCUMENT_SIZE_MAX_BYTES) {
-					throw new Error('doc_too_large')
+				const maxBytes = room?.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
+				const errCode = room?.pageKind === 'whiteboard' ? 'board_too_large' : 'doc_too_large'
+				if (data.payload.byteLength > maxBytes) {
+					throw new Error(errCode)
 				}
-				if (room && room.lastByteSize + data.payload.byteLength > DOCUMENT_SIZE_MAX_BYTES) {
+				if (room && room.lastByteSize + data.payload.byteLength > maxBytes) {
 					const testDoc = new Y.Doc()
 					try {
 						Y.applyUpdate(testDoc, Y.encodeStateAsUpdate(data.document))
@@ -460,8 +479,8 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 						} catch {
 							// Ignore malformed payload here; MessageReceiver validates below.
 						}
-						if (Y.encodeStateAsUpdate(testDoc).byteLength > DOCUMENT_SIZE_MAX_BYTES) {
-							throw new Error('doc_too_large')
+						if (Y.encodeStateAsUpdate(testDoc).byteLength > maxBytes) {
+							throw new Error(errCode)
 						}
 					} finally {
 						testDoc.destroy()
@@ -481,6 +500,12 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			// Never fully re-encode the document per keystroke: approximate growth
 			// from the incremental update; exact size is refreshed on load/store.
 			room.lastByteSize += data.update?.byteLength ?? 0
+			if (room.pageKind === 'whiteboard' && countBoardElements(data.document) > BOARD_MAX_ELEMENTS) {
+				log.warn(
+					{ workspaceId: room.workspaceId, pageId: room.pageId, maxElements: BOARD_MAX_ELEMENTS },
+					'whiteboard element limit exceeded'
+				)
+			}
 		},
 
 		async onStoreDocument(data) {
@@ -494,11 +519,19 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 					? data.lastContext.userId
 					: (authors[0] ?? null)
 
+			const maxBytes = room.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
 			const stateSize = Y.encodeStateAsUpdate(data.document).byteLength
-			if (stateSize > DOCUMENT_SIZE_MAX_BYTES) {
+			if (stateSize > maxBytes) {
 				log.warn(
-					{ workspaceId: room.workspaceId, pageId: room.pageId, stateSize },
-					'skipping persistence: document exceeds 10 MB limit'
+					{ workspaceId: room.workspaceId, pageId: room.pageId, stateSize, maxBytes },
+					'skipping persistence: document exceeds size limit'
+				)
+				return
+			}
+			if (room.pageKind === 'whiteboard' && countBoardElements(data.document) > BOARD_MAX_ELEMENTS) {
+				log.warn(
+					{ workspaceId: room.workspaceId, pageId: room.pageId, maxElements: BOARD_MAX_ELEMENTS },
+					'skipping persistence: whiteboard exceeds element limit'
 				)
 				return
 			}
@@ -687,10 +720,14 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 
 		async replaceDocument(workspaceId, pageId, snapshotState, origin, actorId) {
 			const targetDoc = new Y.Doc()
-			let targetJson: Record<string, unknown>
+			let isBoard = false
+			let targetJson: Record<string, unknown> = {}
 			try {
 				Y.applyUpdate(targetDoc, snapshotState)
-				targetJson = ydocToProseMirrorJson(targetDoc)
+				isBoard = isBoardYDoc(targetDoc)
+				if (!isBoard) {
+					targetJson = ydocToProseMirrorJson(targetDoc)
+				}
 			} finally {
 				targetDoc.destroy()
 			}
@@ -702,7 +739,11 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				origin,
 				actorId,
 				(liveDoc) => {
-					replaceYDocContent(liveDoc, targetJson, origin)
+					if (isBoard) {
+						replaceBoardContent(liveDoc, snapshotState, origin)
+					} else {
+						replaceYDocContent(liveDoc, targetJson, origin)
+					}
 				}
 			)
 		},

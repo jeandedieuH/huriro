@@ -1,0 +1,78 @@
+export {
+	BOARD_MAX_ELEMENTS,
+	BOARD_SCHEMA_VERSION,
+	BOARD_SIZE_MAX_BYTES,
+	BOARD_SIZE_WARN_BYTES,
+	BOARD_THUMBNAIL_MAX_BYTES,
+	DEFAULT_GRID_SIZE,
+	getStickyPaletteEntry,
+	STICKY_PALETTE_TOKENS,
+	STICKY_SIZE_PRESETS,
+	type StickyPaletteEntry
+} from './constants'
+export { type BoardToSvgOptions, boardToSvg, renderBoardThumbnailSvg } from './convert/svg'
+export {
+	type Aabb,
+	getElementBounds,
+	isBoundConnectorEnd,
+	isPointInElement,
+	type Point,
+	type Rect,
+	rectsIntersect,
+	rectToAabb,
+	resolveConnectorEndPoint
+} from './geometry/bounds'
+export { hitTestMarquee, hitTestPoint } from './geometry/hit-test'
+export { BoardSpatialIndex } from './geometry/spatial-index'
+export {
+	applyBoardOps,
+	type CreateBoardElementInput,
+	createElement,
+	deleteElements,
+	moveElements,
+	reorderElement,
+	repairBoardInvariants,
+	replaceBoardContent,
+	setBoardMeta,
+	updateElement
+} from './ops/mutations'
+export {
+	BOARD_ELEMENTS_KEY,
+	BOARD_GHOST_KEY,
+	BOARD_META_KEY,
+	BOARD_SESSION_KEY,
+	BOARD_TEXT_FIELD,
+	type BoardElement,
+	type BoardInitOptions,
+	countBoardElements,
+	createEmptyBoardState,
+	createEmptyBoardYDoc,
+	getBoardElementsMap,
+	getBoardGhostMap,
+	getBoardMetaMap,
+	getBoardSessionMap,
+	getElementTextFragment,
+	getStrokeElementPoints,
+	isBoardYDoc,
+	listBoardElements,
+	readBoardElement,
+	readBoardMeta,
+	TEXT_BEARING_TYPES,
+	upgradeBoard
+} from './schema/board-doc'
+export {
+	computeStrokeBounds,
+	computeStrokeOutline,
+	decodeStrokePoints,
+	encodeStrokePoints,
+	type StrokeOutlineOptions,
+	type StrokePoint
+} from './strokes/codec'
+export {
+	createBoardMiniExtensions,
+	type ExtractedBoardText,
+	extractBoardText,
+	getElementPlainText,
+	setXmlFragmentPlainText,
+	xmlFragmentToPlainText
+} from './text/extract'

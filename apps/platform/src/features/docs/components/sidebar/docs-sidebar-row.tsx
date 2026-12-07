@@ -1,6 +1,6 @@
 import type { DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { ChevronRight, FilePlus2, FileText, Lock } from 'lucide-react'
+import { ChevronRight, FilePlus2, FileText, Lock, PenTool } from 'lucide-react'
 import { type KeyboardEvent, useState } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
@@ -172,7 +172,13 @@ export function DocsSidebarRow({
 						aria-hidden
 						className="flex size-5 shrink-0 items-center justify-center text-[15px] leading-none"
 					>
-						{page.icon ? page.icon : <FileText className={cn('size-4', !isSelected && 'opacity-70')} />}
+						{page.icon ? (
+							page.icon
+						) : page.pageKind === 'whiteboard' ? (
+							<PenTool className={cn('size-4', !isSelected && 'opacity-70')} />
+						) : (
+							<FileText className={cn('size-4', !isSelected && 'opacity-70')} />
+						)}
 					</span>
 					<span className="flex min-w-0 flex-1 flex-col">
 						<span className="truncate">{page.title}</span>

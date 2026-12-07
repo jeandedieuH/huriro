@@ -210,3 +210,50 @@ export function createHeadlessProseMirrorSchema(): Schema {
 	}
 	return cachedSchema
 }
+
+export interface BoardMiniExtensionsOptions {
+	readonly fragment?: Y.XmlFragment | null | undefined
+	readonly placeholder?: string | undefined
+}
+
+/**
+ * Minimal TipTap extension set for whiteboard text elements (`shape`, `sticky`,
+ * `text`, `connector`), bound directly to an element's `Y.XmlFragment`.
+ */
+export function createBoardMiniExtensions(options: BoardMiniExtensionsOptions = {}): Extensions {
+	const extensions: Extensions = [
+		StarterKit.configure({
+			undoRedo: false,
+			heading: false,
+			blockquote: false,
+			bulletList: false,
+			orderedList: false,
+			listItem: false,
+			codeBlock: false,
+			horizontalRule: false,
+			link: {
+				openOnClick: false,
+				autolink: true,
+				isAllowedUri: (url) => isSafeUrl(url)
+			}
+		})
+	]
+
+	if (options.placeholder) {
+		extensions.push(
+			Placeholder.configure({
+				placeholder: options.placeholder
+			})
+		)
+	}
+
+	if (options.fragment) {
+		extensions.push(
+			Collaboration.configure({
+				fragment: options.fragment
+			})
+		)
+	}
+
+	return extensions
+}

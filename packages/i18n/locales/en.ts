@@ -2431,7 +2431,32 @@ export const en = {
 	'meetings.calendar.sync-now': 'Sync now',
 	'meetings.calendar.disconnect': 'Disconnect',
 	'settings.sidebar.meetings': 'Video & Huddles',
-	'settings.desc.meetings': 'Configure GetStream Video BYOK (self-hosted) or manage Cloud calling quotas.'
+	'settings.desc.meetings': 'Configure GetStream Video BYOK (self-hosted) or manage Cloud calling quotas.',
+	// Whiteboards W1 Core
+	'docs.new-whiteboard': 'New whiteboard',
+	'docs.filter.all-boards': 'All boards',
+	'docs.filter.all-pages': 'All pages',
+	'whiteboard.untitled': 'Untitled board',
+	'whiteboard.tool.select': 'Select (V)',
+	'whiteboard.tool.hand': 'Hand / Pan (H)',
+	'whiteboard.tool.shape': 'Rectangle (R)',
+	'whiteboard.tool.sticky': 'Sticky note (S)',
+	'whiteboard.tool.text': 'Text (T)',
+	'whiteboard.tool.pen': 'Pen (P)',
+	'whiteboard.tool.eraser': 'Eraser (E)',
+	'whiteboard.undo': 'Undo',
+	'whiteboard.redo': 'Redo',
+	'whiteboard.zoom.in': 'Zoom in',
+	'whiteboard.zoom.out': 'Zoom out',
+	'whiteboard.zoom.reset': 'Reset zoom (100%)',
+	'whiteboard.readonly-banner': 'View only — you do not have edit access to this whiteboard.',
+	'whiteboard.webgl-fallback-banner':
+		'WebGL2 is unavailable in this browser. Showing read-only SVG fallback.',
+	'whiteboard.empty-hint': 'Pick a tool below or click anywhere to start sketching ideas.',
+	'whiteboard.status.connected': 'Live',
+	'whiteboard.status.connecting': 'Connecting…',
+	'whiteboard.status.offline': 'Offline',
+	'whiteboard.text-placeholder': 'Type here…'
 } as const
 
 export type MessageId = keyof typeof en

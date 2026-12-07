@@ -115,8 +115,32 @@ module.exports = {
 			name: 'no-server-only-in-clients',
 			severity: 'error',
 			comment: 'Server-only code must never reach a client bundle (Â§7.4)',
-			from: { path: '(apps/(platform|mobile|marketing|docs)|packages/(sync-client|editor))/' },
+			from: { path: '(apps/(platform|mobile|marketing|docs)|packages/(sync-client|editor|whiteboard))/' },
 			to: { path: '(packages/(db|test-utils)|apps/server)/' }
+		},
+		{
+			name: 'whiteboard-core-is-pure',
+			severity: 'error',
+			comment:
+				'packages/whiteboard is pure TS: no React, PixiJS, DOM/browser UI, db, or apps/* (whiteboard-plan §3)',
+			from: {
+				path: 'packages/whiteboard/src/',
+				pathNot: '\\.test\\.ts$'
+			},
+			to: {
+				path: '(^node_modules/(react|react-dom|pixi\\.js)/|packages/(db|test-utils)/|apps/)'
+			}
+		},
+		{
+			name: 'pixi-only-in-whiteboard-renderer',
+			severity: 'error',
+			comment:
+				'PixiJS may only be imported under apps/platform/src/features/whiteboard/renderer/ (whiteboard-plan §3)',
+			from: {
+				path: '^(apps|packages)/',
+				pathNot: '^apps/platform/src/features/whiteboard/renderer/'
+			},
+			to: { path: 'node_modules/pixi\\.js/' }
 		},
 		{
 			name: 'docs-allowed-deps',
@@ -124,7 +148,7 @@ module.exports = {
 			comment:
 				'apps/docs is the static public documentation tier: design-tokens/env/ui/contracts/agent-tools generation inputs only — never server internals or product runtime code (ADR-0038)',
 			from: { path: 'apps/docs/' },
-			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|cli)|apps/server)/' }
+			to: { path: '(packages/(db|sync-client|editor|whiteboard|test-utils|domain|cli)|apps/server)/' }
 		},
 		{
 			name: 'marketing-allowed-deps',
@@ -132,7 +156,7 @@ module.exports = {
 			comment:
 				'apps/marketing is the static public tier (Â§22): only design-tokens/env/i18n/ui â€” never server-side or product-runtime code (ADR-0036)',
 			from: { path: 'apps/marketing/' },
-			to: { path: '(packages/(db|sync-client|editor|test-utils|domain|contracts|agent-tools|cli)|apps/server)/' }
+			to: { path: '(packages/(db|sync-client|editor|whiteboard|test-utils|domain|contracts|agent-tools|cli)|apps/server)/' }
 		},
 		{
 			name: 'cli-is-client-only',

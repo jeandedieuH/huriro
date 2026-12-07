@@ -94,6 +94,7 @@ import type {
 	CreateWebhookBody,
 	CreateWebhookResponse,
 	CreateWebPushSubscriptionBody,
+	CreateWhiteboardBody,
 	CreateWorkspaceEmojiBody,
 	CreateWorkspaceExportBody,
 	CycleDailySnapshotDto,
@@ -297,6 +298,8 @@ export interface TaskApiBridge {
 	// Docs & ACLs
 	getDocBySlug(slug: string): Promise<DocPageDetailDto>
 	getDocDetail(pageId: string): Promise<DocPageDetailDto>
+	createWhiteboard(body: CreateWhiteboardBody): Promise<DocPageDto>
+	listFeatureFlags?(): Promise<Record<string, boolean>>
 	updateDocPage(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto>
 	savePreviewDocState?(
 		pageId: string,

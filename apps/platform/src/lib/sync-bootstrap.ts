@@ -280,6 +280,23 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		async getDocDetail(pageId) {
 			return apiFetch<DocPageDetailDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`)
 		},
+		async createWhiteboard(body) {
+			return apiFetch<DocPageDto>('/api/v1/docs/whiteboards', {
+				method: 'POST',
+				headers: { 'idempotency-key': generateUuidV7() },
+				body: JSON.stringify(body)
+			})
+		},
+		async listFeatureFlags() {
+			const res = await apiFetch<{
+				flags: Array<{ readonly key: string; readonly enabled: boolean }>
+			}>('/api/v1/flags')
+			const map: Record<string, boolean> = {}
+			for (const f of res.flags ?? []) {
+				map[f.key] = Boolean(f.enabled)
+			}
+			return map
+		},
 		async updateDocPage(pageId, body) {
 			return apiFetch<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`, {
 				method: 'PATCH',

@@ -1,6 +1,7 @@
 /**
  * Docs controller & cross-module seam (§5.4, §7.2, §10, M9).
  */
+import { CreateWhiteboardBody } from '@huriro/contracts'
 import type { Queryable, Sql } from '@huriro/db'
 import { markdownToProseMirrorJson, replaceYDocContent } from '@huriro/editor'
 import { Elysia } from 'elysia'
@@ -129,6 +130,7 @@ import {
 	removeTeamspaceMember,
 	updateTeamspace
 } from './service-teamspaces'
+import { assertWithinBoardLimits, createWhiteboardPage, writeBoardOps } from './service-whiteboards'
 import {
 	clearDocVerification,
 	getDocVerification,
@@ -146,11 +148,13 @@ export {
 	acquireCollabRoomAndState,
 	acquireSyncedBlockRoomAndState,
 	appendToDocPage,
+	assertWithinBoardLimits,
 	consumeAndAuthorizeCollabTicket,
 	consumeAndAuthorizeSyncedBlockTicket,
 	createDocComment,
 	createDocPage,
 	createNamedDocVersion,
+	createWhiteboardPage,
 	deleteDocPage,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
@@ -179,7 +183,8 @@ export {
 	updateDocPage,
 	verifyCollabTicketSignature,
 	verifyLiveCollabSessionAccess,
-	verifyLiveSyncedBlockAccess
+	verifyLiveSyncedBlockAccess,
+	writeBoardOps
 }
 
 async function resolveDocRedirectMapping(
@@ -461,6 +466,25 @@ export function docsModule(
 							requestBody: body,
 							successStatus: 201,
 							execute: () => createDocPage(tx, actor, body)
+						})
+					)
+					set.status = res.status
+					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					return res.body.data
+				}
+			)
+			.post(
+				'/docs/whiteboards',
+				{ body: CreateWhiteboardBody },
+				async ({ body, headers, workspaceCtx, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: 'POST /api/v1/docs/whiteboards',
+							requestBody: body,
+							successStatus: 201,
+							execute: () => createWhiteboardPage(tx, actor, body)
 						})
 					)
 					set.status = res.status

@@ -8,6 +8,7 @@ import type {
 	DocFontStyle,
 	DocHeadingDto,
 	DocPageDto,
+	DocPageKind,
 	DocVersionDto,
 	DocVersionKind,
 	DocVisibility
@@ -69,6 +70,7 @@ export async function listVisibleDocPages(
 				dv.status AS "verificationStatus",
 				dv.expires_at::text AS "verificationExpiresAt",
 				dp.visibility,
+				dp.page_kind AS "pageKind",
 				dp.is_template AS "isTemplate",
 				dp.canvas_channel_id AS "canvasChannelId",
 				EXISTS(
@@ -123,6 +125,7 @@ export async function listVisibleDocPages(
 			dv.status AS "verificationStatus",
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
+			dp.page_kind AS "pageKind",
 			dp.is_template AS "isTemplate",
 			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
@@ -196,6 +199,7 @@ export async function getDocPageById(
 			dv.status AS "verificationStatus",
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
+			dp.page_kind AS "pageKind",
 			dp.is_template AS "isTemplate",
 			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
@@ -246,6 +250,7 @@ export async function getDocPageBySlug(
 			dv.status AS "verificationStatus",
 			dv.expires_at::text AS "verificationExpiresAt",
 			dp.visibility,
+			dp.page_kind AS "pageKind",
 			dp.is_template AS "isTemplate",
 			dp.canvas_channel_id AS "canvasChannelId",
 			EXISTS(
@@ -354,6 +359,7 @@ export async function insertDocPageRow(
 		readonly fullWidth?: boolean | undefined
 		readonly smallText?: boolean | undefined
 		readonly visibility: DocVisibility
+		readonly pageKind?: DocPageKind | undefined
 		readonly isTemplate: boolean
 		readonly position: string
 		readonly createdBy: string
@@ -366,7 +372,7 @@ export async function insertDocPageRow(
 			${args.id ? tx`id, ` : tx``}
 			workspace_id, parent_id, teamspace_id, canvas_channel_id, path, depth, slug, title, icon,
 			cover_file_id, cover_gradient, cover_position_y, font_style, full_width, small_text,
-			visibility, is_template, position, created_by
+			visibility, page_kind, is_template, position, created_by
 		)
 		VALUES (
 			${args.id ? tx`${args.id}, ` : tx``}
@@ -386,6 +392,7 @@ export async function insertDocPageRow(
 			${args.fullWidth ?? false},
 			${args.smallText ?? false},
 			${args.visibility},
+			${args.pageKind ?? 'doc'},
 			${args.isTemplate},
 			${args.position},
 			${args.createdBy}
@@ -411,6 +418,7 @@ export async function insertDocPageRow(
 			locked_by AS "lockedBy",
 			locked_at::text AS "lockedAt",
 			visibility,
+			page_kind AS "pageKind",
 			is_template AS "isTemplate",
 			position,
 			created_by AS "createdBy",
@@ -585,6 +593,7 @@ export async function updateDocPageRow(
 		readonly lockedBy: string | null
 		readonly lockedAt: string | null
 		readonly visibility: DocVisibility
+		readonly pageKind?: DocPageKind | undefined
 		readonly isTemplate: boolean
 		readonly archivedAt: string | null
 	}
@@ -904,13 +913,14 @@ export async function insertDocVersionRow(
 		readonly state: Uint8Array
 		readonly byteSize: number
 		readonly plainText: string
+		readonly previewSvg?: string | null | undefined
 		readonly authors: readonly string[]
 		readonly createdBy: string | null
 	}
 ): Promise<DocVersionDto> {
 	const [row] = await tx<DocVersionDto[]>`
 		INSERT INTO doc_versions (
-			workspace_id, page_id, kind, label, state, byte_size, plain_text, authors, created_by
+			workspace_id, page_id, kind, label, state, byte_size, plain_text, preview_svg, authors, created_by
 		)
 		VALUES (
 			${args.workspaceId},
@@ -920,6 +930,7 @@ export async function insertDocVersionRow(
 			${Buffer.from(args.state)},
 			${args.byteSize},
 			${args.plainText},
+			${args.previewSvg ?? null},
 			${[...args.authors]}::uuid[],
 			${args.createdBy}
 		)
@@ -931,6 +942,7 @@ export async function insertDocVersionRow(
 			label,
 			byte_size AS "byteSize",
 			plain_text AS "plainText",
+			preview_svg AS "previewSvg",
 			authors,
 			created_by AS "createdBy",
 			created_at::text AS "createdAt"
@@ -969,6 +981,7 @@ export async function listDocVersionRows(
 			label,
 			byte_size AS "byteSize",
 			plain_text AS "plainText",
+			preview_svg AS "previewSvg",
 			authors,
 			created_by AS "createdBy",
 			created_at::text AS "createdAt"
@@ -995,6 +1008,7 @@ export async function getDocVersionWithState(
 			state,
 			byte_size AS "byteSize",
 			plain_text AS "plainText",
+			preview_svg AS "previewSvg",
 			authors,
 			created_by AS "createdBy",
 			created_at::text AS "createdAt"

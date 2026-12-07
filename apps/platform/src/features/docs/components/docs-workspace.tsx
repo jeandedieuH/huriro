@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { WhiteboardScreen } from '@/features/whiteboard'
 import { navigateToDestination, navigateToDoc } from '@/lib/navigation'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { type DocSidePanel, useUiStore } from '@/stores/ui-store'
@@ -90,6 +91,23 @@ export function DocsWorkspace({
 	const [loadError, setLoadError] = useState<string | null>(null)
 	const [draftAnchor, setDraftAnchor] = useState<EncodedAnchor | null>(null)
 	const [draftQuote, setDraftQuote] = useState<string | null>(null)
+	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(isPreview)
+
+	useEffect(() => {
+		let cancelled = false
+		if (!api.listFeatureFlags) return
+		void api
+			.listFeatureFlags()
+			.then((flags) => {
+				if (!cancelled && typeof flags['whiteboards'] === 'boolean') {
+					setWhiteboardsEnabled(flags['whiteboards'])
+				}
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [api])
 
 	useEffect(() => {
 		let cancelled = false
@@ -542,58 +560,82 @@ export function DocsWorkspace({
 					/>
 				) : detail ? (
 					<Suspense fallback={<Skeleton className="m-8 h-64 w-full" />}>
-						<EditorShell
-							key={detail.page.id}
-							detail={{
-								...detail,
-								page: activePageSummary ?? detail.page
-							}}
-							api={api}
-							isPreview={isPreview}
-							userDisplayName={currentMemberName}
-							currentUserId={currentUserId}
-							pages={docPages}
-							openCommentCount={openCommentCount}
-							openSuggestionCount={openSuggestionCount}
-							onSelectSlug={selectSlug}
-							onUpdateTitle={async (title) => {
-								try {
-									await engine.updateDocPage(detail.page.id, { title })
-								} catch (err) {
-									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
-								}
-							}}
-							onToggleFavorite={async (favorite) => {
-								try {
-									const updated = await api.setDocFavorite(detail.page.id, favorite)
-									engine.collections.docPagesManaged.upsertMany([updated])
-									setDetail((prev) => (prev ? { ...prev, page: updated } : prev))
-								} catch (err) {
-									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
-								}
-							}}
-							onExportMarkdown={handleExportMarkdown}
-							onExportHtml={handleExportHtml}
-							onExportZip={handleExportZip}
-							onUpdatePageMeta={handleUpdatePageMeta}
-							onVerifyPage={handleVerifyPage}
-							onClearVerification={handleClearVerification}
-							onSplitPage={async (title) => {
-								try {
-									const child = await api.splitDocPage(detail.page.id, title)
-									engine.collections.docPagesManaged.upsertMany([child])
-									selectSlug(child.slug)
-								} catch (err) {
-									pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
-								}
-							}}
-							onStartAnchoredComment={(anchor, selectedText) => {
-								setDraftAnchor(anchor)
-								setDraftQuote(selectedText || null)
-								setActivePanel('comments')
-							}}
-							onHeadingsChange={setHeadings}
-						/>
+						{(activePageSummary ?? detail.page).pageKind === 'whiteboard' ? (
+							<WhiteboardScreen
+								key={detail.page.id}
+								detail={{
+									...detail,
+									page: activePageSummary ?? detail.page
+								}}
+								api={api}
+								isPreview={isPreview}
+								forceReadOnly={!whiteboardsEnabled}
+								userDisplayName={currentMemberName}
+								currentUserId={currentUserId}
+							/>
+						) : (
+							<EditorShell
+								key={detail.page.id}
+								detail={{
+									...detail,
+									page: activePageSummary ?? detail.page
+								}}
+								api={api}
+								isPreview={isPreview}
+								userDisplayName={currentMemberName}
+								currentUserId={currentUserId}
+								pages={docPages}
+								openCommentCount={openCommentCount}
+								openSuggestionCount={openSuggestionCount}
+								onSelectSlug={selectSlug}
+								onUpdateTitle={async (title) => {
+									try {
+										await engine.updateDocPage(detail.page.id, { title })
+									} catch (err) {
+										pushToast({
+											tone: 'danger',
+											title: err instanceof Error ? err.message : t('error.title')
+										})
+									}
+								}}
+								onToggleFavorite={async (favorite) => {
+									try {
+										const updated = await api.setDocFavorite(detail.page.id, favorite)
+										engine.collections.docPagesManaged.upsertMany([updated])
+										setDetail((prev) => (prev ? { ...prev, page: updated } : prev))
+									} catch (err) {
+										pushToast({
+											tone: 'danger',
+											title: err instanceof Error ? err.message : t('error.title')
+										})
+									}
+								}}
+								onExportMarkdown={handleExportMarkdown}
+								onExportHtml={handleExportHtml}
+								onExportZip={handleExportZip}
+								onUpdatePageMeta={handleUpdatePageMeta}
+								onVerifyPage={handleVerifyPage}
+								onClearVerification={handleClearVerification}
+								onSplitPage={async (title) => {
+									try {
+										const child = await api.splitDocPage(detail.page.id, title)
+										engine.collections.docPagesManaged.upsertMany([child])
+										selectSlug(child.slug)
+									} catch (err) {
+										pushToast({
+											tone: 'danger',
+											title: err instanceof Error ? err.message : t('error.title')
+										})
+									}
+								}}
+								onStartAnchoredComment={(anchor, selectedText) => {
+									setDraftAnchor(anchor)
+									setDraftQuote(selectedText || null)
+									setActivePanel('comments')
+								}}
+								onHeadingsChange={setHeadings}
+							/>
+						)}
 					</Suspense>
 				) : null}
 			</div>
