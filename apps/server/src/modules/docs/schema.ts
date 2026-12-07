@@ -98,3 +98,9 @@ export const PublicDocUnlockBody = Type.Object({
 export const OptionalVersionQuery = Type.Object({
 	version: Type.Optional(Type.Integer({ minimum: 1 }))
 })
+
+export const BoardSvgExportQuery = Type.Object({
+	dark: Type.Optional(Type.String()),
+	frameId: Type.Optional(Type.String()),
+	transparent: Type.Optional(Type.String())
+})

@@ -1,5 +1,5 @@
 import { type Static, Type } from 'typebox'
-import { DocPageKind } from './whiteboard'
+import { BoardCommentAnchorKind, DocPageKind } from './whiteboard'
 
 export const DocVisibility = Type.Union([Type.Literal('workspace'), Type.Literal('private')])
 export type DocVisibility = Static<typeof DocVisibility>
@@ -230,6 +230,10 @@ export const DocCommentDto = Type.Object({
 	anchorQuote: Type.String(),
 	anchorBlockId: Type.Union([Type.String(), Type.Null()]),
 	anchorOrphaned: Type.Boolean(),
+	anchorKind: Type.Optional(BoardCommentAnchorKind),
+	boardElementId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	boardX: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+	boardY: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
 	body: Type.Unknown(),
 	bodyText: Type.String(),
 	resolvedAt: Type.Union([Type.String(), Type.Null()]),
@@ -377,6 +381,10 @@ export const CreateDocCommentBody = Type.Object({
 	anchorTo: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	anchorQuote: Type.Optional(Type.String({ maxLength: 500 })),
 	anchorBlockId: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+	anchorKind: Type.Optional(BoardCommentAnchorKind),
+	boardElementId: Type.Optional(Type.Union([Type.String({ maxLength: 128 }), Type.Null()])),
+	boardX: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+	boardY: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
 	body: Type.Optional(Type.Unknown()),
 	bodyText: Type.String({ minLength: 1, maxLength: 10000 })
 })

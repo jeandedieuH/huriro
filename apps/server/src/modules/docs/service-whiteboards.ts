@@ -12,9 +12,11 @@ import {
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
 	BOARD_SIZE_WARN_BYTES,
+	boardToSvg,
 	countBoardElements,
 	createEmptyBoardState,
-	extractBoardText
+	extractBoardText,
+	getBoardElementsMap
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { appendChange } from '../../api/changelog'
@@ -175,6 +177,41 @@ export async function writeBoardOps(
 				})
 
 		return { page: updatedPage, cursor, appliedInDb: true }
+	} finally {
+		ydoc.destroy()
+	}
+}
+
+/** Pure check used by orphan sync and tests: true when a board element-bound comment's target was deleted. */
+export function isBoardCommentOrphaned(ydoc: Y.Doc, boardElementId: string | null | undefined): boolean {
+	if (!boardElementId) return false
+	return !getBoardElementsMap(ydoc).has(boardElementId)
+}
+
+/** Export a whiteboard page to deterministic SVG with caller-scoped card visibility. */
+export async function exportWhiteboardSvg(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	opts?: {
+		readonly dark?: boolean | undefined
+		readonly frameId?: string | undefined
+		readonly transparent?: boolean | undefined
+	}
+): Promise<string> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const ydoc = new Y.Doc()
+	try {
+		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		return boardToSvg(ydoc, {
+			dark: opts?.dark,
+			transparent: opts?.transparent,
+			...(opts?.frameId ? { scope: 'frame' as const, frameId: opts.frameId } : {})
+		})
 	} finally {
 		ydoc.destroy()
 	}

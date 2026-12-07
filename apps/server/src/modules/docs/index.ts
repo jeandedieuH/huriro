@@ -16,6 +16,7 @@ import { workspaceDerive } from '../tenancy'
 import { authorizeWorkspaceDocAction } from './page-access'
 import {
 	AddTeamspaceMemberBody,
+	BoardSvgExportQuery,
 	BookmarkUnfurlBody,
 	CommentParam,
 	CreateDocCommentBody,
@@ -130,7 +131,12 @@ import {
 	removeTeamspaceMember,
 	updateTeamspace
 } from './service-teamspaces'
-import { assertWithinBoardLimits, createWhiteboardPage, writeBoardOps } from './service-whiteboards'
+import {
+	assertWithinBoardLimits,
+	createWhiteboardPage,
+	exportWhiteboardSvg,
+	writeBoardOps
+} from './service-whiteboards'
 import {
 	clearDocVerification,
 	getDocVerification,
@@ -490,6 +496,29 @@ export function docsModule(
 					set.status = res.status
 					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
 					return res.body.data
+				}
+			)
+			.get(
+				'/docs/pages/:id/board.svg',
+				{
+					params: PageIdParam,
+					query: BoardSvgExportQuery
+				},
+				async ({ params, query, inWorkspace }) => {
+					const svg = await inWorkspace((tx, actor) =>
+						exportWhiteboardSvg(tx, actor, params.id, {
+							dark: query.dark === '1' || query.dark === 'true',
+							transparent: query.transparent === '1' || query.transparent === 'true',
+							frameId: query.frameId
+						})
+					)
+					return new Response(svg, {
+						status: 200,
+						headers: {
+							'content-type': 'image/svg+xml; charset=utf-8',
+							'cache-control': 'private, no-store'
+						}
+					})
 				}
 			)
 			.post(

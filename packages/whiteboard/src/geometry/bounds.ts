@@ -1,4 +1,5 @@
 import type { BoardConnectorEnd } from '@huriro/contracts'
+import { computeConnectorPath } from '../connectors/routing'
 import type { BoardElement } from '../schema/board-doc'
 import { decodeStrokePoints } from '../strokes/codec'
 
@@ -48,17 +49,25 @@ export function resolveConnectorEndPoint(
 /** Compute the axis-aligned bounding box of any board element in world coordinates. */
 export function getElementBounds(el: BoardElement, byId?: ReadonlyMap<string, BoardElement>): Aabb {
 	if (el.type === 'connector') {
-		const start = byId
-			? resolveConnectorEndPoint(el.start, byId)
-			: isBoundConnectorEnd(el.start)
-				? { x: el.x, y: el.y }
-				: el.start
-		const end = byId
-			? resolveConnectorEndPoint(el.end, byId)
-			: isBoundConnectorEnd(el.end)
-				? { x: el.x + el.w, y: el.y + el.h }
-				: el.end
-		const pad = Math.max(8, (el.style.strokeWidth ?? 2) * 2)
+		const pad = Math.max(12, (el.style.strokeWidth ?? 2) * 2 + 6)
+		if (byId) {
+			const routed = computeConnectorPath(el, byId)
+			let minX = Number.POSITIVE_INFINITY
+			let minY = Number.POSITIVE_INFINITY
+			let maxX = Number.NEGATIVE_INFINITY
+			let maxY = Number.NEGATIVE_INFINITY
+			for (const pt of routed.points) {
+				if (pt.x < minX) minX = pt.x
+				if (pt.y < minY) minY = pt.y
+				if (pt.x > maxX) maxX = pt.x
+				if (pt.y > maxY) maxY = pt.y
+			}
+			if (Number.isFinite(minX)) {
+				return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }
+			}
+		}
+		const start = isBoundConnectorEnd(el.start) ? { x: el.x, y: el.y } : el.start
+		const end = isBoundConnectorEnd(el.end) ? { x: el.x + el.w, y: el.y + el.h } : el.end
 		return {
 			minX: Math.min(start.x, end.x) - pad,
 			minY: Math.min(start.y, end.y) - pad,
@@ -133,17 +142,19 @@ export function isPointInElement(
 	byId?: ReadonlyMap<string, BoardElement>
 ): boolean {
 	if (el.type === 'connector') {
-		const start = byId
-			? resolveConnectorEndPoint(el.start, byId)
-			: isBoundConnectorEnd(el.start)
-				? { x: el.x, y: el.y }
-				: el.start
-		const end = byId
-			? resolveConnectorEndPoint(el.end, byId)
-			: isBoundConnectorEnd(el.end)
-				? { x: el.x + el.w, y: el.y + el.h }
-				: el.end
-		return distanceToSegment(px, py, start.x, start.y, end.x, end.y) <= Math.max(6, tolerance)
+		const threshold = Math.max(6, tolerance)
+		if (byId) {
+			const routed = computeConnectorPath(el, byId)
+			for (let i = 0; i < routed.points.length - 1; i++) {
+				const a = routed.points[i]!
+				const b = routed.points[i + 1]!
+				if (distanceToSegment(px, py, a.x, a.y, b.x, b.y) <= threshold) return true
+			}
+			return false
+		}
+		const start = isBoundConnectorEnd(el.start) ? { x: el.x, y: el.y } : el.start
+		const end = isBoundConnectorEnd(el.end) ? { x: el.x + el.w, y: el.y + el.h } : el.end
+		return distanceToSegment(px, py, start.x, start.y, end.x, end.y) <= threshold
 	}
 
 	const cx = el.x + el.w / 2

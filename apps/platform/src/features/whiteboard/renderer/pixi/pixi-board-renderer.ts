@@ -1,15 +1,20 @@
 import {
 	type BoardElement,
 	BoardSpatialIndex,
+	computeArrowheadPolygon,
+	computeConnectorPath,
 	computeStrokeOutline,
 	decodeStrokePoints,
+	getElementAnchors,
+	getElementBounds,
 	getElementPlainText,
+	getShapeGeometry,
 	getStickyPaletteEntry,
 	listBoardElements,
 	type Rect,
 	resolveConnectorEndPoint
 } from '@huriro/whiteboard'
-import { Application, Container, Graphics, Text } from 'pixi.js'
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js'
 import type * as Y from 'yjs'
 import type { BoardPeer } from '../../collab/use-board-provider'
 import type { BoardCamera } from '../../stores/use-board-store'
@@ -17,6 +22,7 @@ import {
 	type BoardRenderer,
 	type BoardThemeColors,
 	type InteractionOverlayState,
+	type PngExportOptions,
 	resolveBoardThemeColors
 } from '../renderer'
 
@@ -56,6 +62,16 @@ function zoomResolutionBucket(zoom: number): number {
 	return 0.5
 }
 
+function prefersReducedMotion(): boolean {
+	if (typeof window === 'undefined' || !window.matchMedia) return false
+	return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+interface CachedElementView {
+	readonly container: Container
+	readonly versionKey: string
+}
+
 export interface PixiBoardRendererOptions {
 	readonly onContextLostFatal?: (() => void) | undefined
 }
@@ -67,6 +83,9 @@ export class PixiBoardRenderer implements BoardRenderer {
 	private readonly spatial = new BoardSpatialIndex()
 	private elements: BoardElement[] = []
 	private elementsById = new Map<string, BoardElement>()
+	private readonly viewCache = new Map<string, CachedElementView>()
+	private readonly imageTextureCache = new Map<string, Texture>()
+	private readonly pendingImageLoads = new Set<string>()
 
 	private readonly worldRoot = new Container()
 	private readonly staticLayer = new Container()
@@ -80,10 +99,17 @@ export class PixiBoardRenderer implements BoardRenderer {
 		selectedIds: [],
 		marquee: null,
 		liveStroke: null,
-		editingElementId: null
+		editingElementId: null,
+		snapGuides: [],
+		hoveredAnchor: null,
+		draftConnector: null,
+		localLaser: null,
+		localReactions: []
 	}
 	private peers: readonly BoardPeer[] = []
 	private lastBucket = 1
+	private lastLodLow = false
+	private themeRevision = 0
 	private contextLossTimestamps: number[] = []
 	private resizeObserver: ResizeObserver | null = null
 	private readonly onContextLostFatal?: (() => void) | undefined
@@ -127,7 +153,7 @@ export class PixiBoardRenderer implements BoardRenderer {
 		if (typeof ResizeObserver !== 'undefined') {
 			this.resizeObserver = new ResizeObserver(() => {
 				app.resize()
-				this.renderStatic()
+				this.syncVisibleStaticLayer()
 			})
 			this.resizeObserver.observe(container)
 		}
@@ -135,14 +161,14 @@ export class PixiBoardRenderer implements BoardRenderer {
 		ydoc.on('update', this.handleYDocUpdate)
 		this.rebuildSpatialIndex()
 		this.applyCameraTransform()
-		this.renderStatic()
+		this.syncStaticViews(false)
 		this.renderInteraction()
 		this.renderPresence()
 	}
 
 	private readonly handleYDocUpdate = () => {
 		this.rebuildSpatialIndex()
-		this.renderStatic()
+		this.syncStaticViews(false)
 		this.renderInteraction()
 	}
 
@@ -163,18 +189,23 @@ export class PixiBoardRenderer implements BoardRenderer {
 		this.camera = camera
 		this.applyCameraTransform()
 		const nextBucket = zoomResolutionBucket(camera.zoom)
-		if (nextBucket !== this.lastBucket) {
+		const nextLodLow = camera.zoom < 0.25
+		if (nextBucket !== this.lastBucket || nextLodLow !== this.lastLodLow) {
 			this.lastBucket = nextBucket
+			this.lastLodLow = nextLodLow
+			this.syncStaticViews(false)
+		} else {
+			this.syncVisibleStaticLayer()
 		}
-		this.renderStatic()
 		this.renderInteraction()
 		this.renderPresence()
 	}
 
 	setTheme(theme: BoardThemeColors): void {
 		this.theme = theme
+		this.themeRevision += 1
 		colorHexCache.clear()
-		this.renderStatic()
+		this.syncStaticViews(true)
 		this.renderInteraction()
 	}
 
@@ -182,7 +213,7 @@ export class PixiBoardRenderer implements BoardRenderer {
 		const editingChanged = state.editingElementId !== this.interaction.editingElementId
 		this.interaction = state
 		if (editingChanged) {
-			this.renderStatic()
+			this.syncStaticViews(false)
 		}
 		this.renderInteraction()
 	}
@@ -194,9 +225,75 @@ export class PixiBoardRenderer implements BoardRenderer {
 
 	invalidateAll(): void {
 		this.rebuildSpatialIndex()
-		this.renderStatic()
+		this.syncStaticViews(true)
 		this.renderInteraction()
 		this.renderPresence()
+	}
+
+	async exportPng(opts: PngExportOptions): Promise<Blob | null> {
+		if (!this.app || !this.ydoc) return null
+
+		let targets = this.elements
+		if (opts.scope === 'selection' && opts.selectedIds && opts.selectedIds.length > 0) {
+			const sel = new Set(opts.selectedIds)
+			targets = this.elements.filter((el) => sel.has(el.id))
+		} else if (opts.scope === 'frame' && opts.frameId) {
+			const fid = opts.frameId
+			targets = this.elements.filter((el) => el.id === fid || el.parentId === fid)
+		}
+		if (targets.length === 0) return null
+
+		let minX = Number.POSITIVE_INFINITY
+		let minY = Number.POSITIVE_INFINITY
+		let maxX = Number.NEGATIVE_INFINITY
+		let maxY = Number.NEGATIVE_INFINITY
+		for (const el of targets) {
+			const b = getElementBounds(el, this.elementsById)
+			if (b.minX < minX) minX = b.minX
+			if (b.minY < minY) minY = b.minY
+			if (b.maxX > maxX) maxX = b.maxX
+			if (b.maxY > maxY) maxY = b.maxY
+		}
+		const pad = 24
+		const frame = new Rectangle(
+			minX - pad,
+			minY - pad,
+			Math.max(64, maxX - minX + pad * 2),
+			Math.max(64, maxY - minY + pad * 2)
+		)
+
+		// Temporarily stage all target elements in staticLayer at full visibility for clean extraction.
+		const targetSet = new Set(targets.map((el) => el.id))
+		this.staticLayer.removeChildren()
+		for (const el of this.elements) {
+			if (!targetSet.has(el.id)) continue
+			let cached = this.viewCache.get(el.id)
+			if (!cached) {
+				const node = this.buildElementNode(el, 2, false)
+				if (node) {
+					cached = { container: node, versionKey: this.computeVersionKey(el, 2, false) }
+					this.viewCache.set(el.id, cached)
+				}
+			}
+			if (cached) {
+				cached.container.visible = true
+				this.staticLayer.addChild(cached.container)
+			}
+		}
+
+		try {
+			const canvas = this.app.renderer.extract.canvas({
+				target: this.staticLayer,
+				frame,
+				resolution: opts.scale,
+				...(opts.transparent ? {} : { clearColor: this.theme.canvasBg })
+			}) as unknown as HTMLCanvasElement
+			return await new Promise<Blob | null>((resolve) => {
+				canvas.toBlob((blob) => resolve(blob), 'image/png')
+			})
+		} finally {
+			this.syncVisibleStaticLayer()
+		}
 	}
 
 	destroy(): void {
@@ -204,6 +301,14 @@ export class PixiBoardRenderer implements BoardRenderer {
 		this.ydoc?.off('update', this.handleYDocUpdate)
 		this.resizeObserver?.disconnect()
 		this.resizeObserver = null
+		for (const entry of this.viewCache.values()) {
+			entry.container.destroy({ children: true })
+		}
+		this.viewCache.clear()
+		for (const tex of this.imageTextureCache.values()) {
+			tex.destroy(true)
+		}
+		this.imageTextureCache.clear()
 		if (this.app) {
 			this.app.canvas.removeEventListener('webglcontextlost', this.handleContextLost)
 			this.app.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored)
@@ -238,51 +343,129 @@ export class PixiBoardRenderer implements BoardRenderer {
 		}
 	}
 
-	private renderStatic(): void {
+	private computeVersionKey(el: BoardElement, bucket: number, lodLow: boolean): string {
+		const text = this.ydoc ? getElementPlainText(this.ydoc, el.id) : ''
+		const isEditing = el.id === this.interaction.editingElementId ? '1' : '0'
+		const base = `${this.themeRevision}|${bucket}|${lodLow ? 1 : 0}|${isEditing}|${el.z}|${el.x.toFixed(1)},${el.y.toFixed(1)},${el.w.toFixed(1)},${el.h.toFixed(1)},${el.rotation.toFixed(1)}|${el.locked ? 1 : 0}|${JSON.stringify(el.style)}|${text}`
+		if (el.type === 'shape') return `${base}|${el.shape}`
+		if (el.type === 'sticky') return `${base}|${el.colorToken}|${el.sizePreset}`
+		if (el.type === 'frame') return `${base}|${el.title}|${el.clipChildren ? 1 : 0}`
+		if (el.type === 'connector') {
+			const s = resolveConnectorEndPoint(el.start, this.elementsById)
+			const e = resolveConnectorEndPoint(el.end, this.elementsById)
+			return `${base}|${el.route}|${el.startArrow}|${el.endArrow}|${s.x.toFixed(1)},${s.y.toFixed(1)}->${e.x.toFixed(1)},${e.y.toFixed(1)}`
+		}
+		if (el.type === 'image') {
+			const loaded = this.imageTextureCache.has(el.fileId) ? '1' : '0'
+			return `${base}|${el.fileId}|${loaded}`
+		}
+		return base
+	}
+
+	private syncStaticViews(forceRebuild: boolean): void {
 		if (!this.ydoc || !this.app) return
-		for (const child of this.staticLayer.removeChildren()) {
-			child.destroy({ children: true })
+		const bucket = zoomResolutionBucket(this.camera.zoom)
+		const lodLow = this.camera.zoom < 0.25
+
+		// Prune deleted elements from viewCache
+		for (const [id, entry] of this.viewCache.entries()) {
+			if (forceRebuild || !this.elementsById.has(id)) {
+				entry.container.destroy({ children: true })
+				this.viewCache.delete(id)
+			}
 		}
 
+		// Rebuild only dirty/visible or newly created elements
 		const visibleIds = new Set(this.spatial.queryViewport(this.getVisibleViewportRect()))
-		const surfaceHex = cssColorToNumber(this.theme.surfaceFill, 0xffffff)
-		const borderHex = cssColorToNumber(this.theme.borderStroke, 0x334155)
-		const textHex = cssColorToNumber(this.theme.textPrimary, 0x0f172a)
-		const bucket = zoomResolutionBucket(this.camera.zoom)
-		const hideText = this.camera.zoom < 0.3
-
 		for (const el of this.elements) {
 			if (!visibleIds.has(el.id)) continue
-			const node = this.drawElement(el, surfaceHex, borderHex, textHex, bucket, hideText)
-			if (node) this.staticLayer.addChild(node)
+			const key = this.computeVersionKey(el, bucket, lodLow)
+			const existing = this.viewCache.get(el.id)
+			if (existing && existing.versionKey === key) continue
+			if (existing) existing.container.destroy({ children: true })
+			const node = this.buildElementNode(el, bucket, lodLow)
+			if (node) {
+				this.viewCache.set(el.id, { container: node, versionKey: key })
+			} else {
+				this.viewCache.delete(el.id)
+			}
+		}
+
+		this.syncVisibleStaticLayer()
+	}
+
+	private syncVisibleStaticLayer(): void {
+		if (!this.ydoc || !this.app) return
+		const bucket = zoomResolutionBucket(this.camera.zoom)
+		const lodLow = this.camera.zoom < 0.25
+		const visibleIds = new Set(this.spatial.queryViewport(this.getVisibleViewportRect()))
+
+		this.staticLayer.removeChildren()
+		for (const el of this.elements) {
+			if (!visibleIds.has(el.id)) continue
+			const key = this.computeVersionKey(el, bucket, lodLow)
+			let cached = this.viewCache.get(el.id)
+			if (!cached || cached.versionKey !== key) {
+				if (cached) cached.container.destroy({ children: true })
+				const node = this.buildElementNode(el, bucket, lodLow)
+				if (!node) continue
+				cached = { container: node, versionKey: key }
+				this.viewCache.set(el.id, cached)
+			}
+			cached.container.visible = true
+			this.staticLayer.addChild(cached.container)
 		}
 	}
 
-	private drawElement(
-		el: BoardElement,
-		surfaceHex: number,
-		borderHex: number,
-		textHex: number,
-		bucket: number,
-		hideText: boolean
-	): Container | null {
+	private requestImageTexture(fileId: string): void {
+		if (!fileId || this.imageTextureCache.has(fileId) || this.pendingImageLoads.has(fileId)) return
+		if (typeof Image === 'undefined') return
+		this.pendingImageLoads.add(fileId)
+		const img = new Image()
+		img.crossOrigin = 'anonymous'
+		img.onload = () => {
+			this.pendingImageLoads.delete(fileId)
+			if (this.destroyed) return
+			try {
+				const tex = Texture.from(img)
+				this.imageTextureCache.set(fileId, tex)
+				this.syncStaticViews(false)
+			} catch {
+				// Ignore decode failure
+			}
+		}
+		img.onerror = () => {
+			this.pendingImageLoads.delete(fileId)
+		}
+		img.src = `/api/v1/files/${encodeURIComponent(fileId)}/content`
+	}
+
+	private buildElementNode(el: BoardElement, bucket: number, lodLow: boolean): Container | null {
+		const surfaceHex = cssColorToNumber(this.theme.surfaceFill, 0xffffff)
+		const borderHex = cssColorToNumber(this.theme.borderStroke, 0x334155)
+		const textHex = cssColorToNumber(this.theme.textPrimary, 0x0f172a)
+		const hideText = lodLow || this.camera.zoom < 0.3
+		const isEditingThis = el.id === this.interaction.editingElementId
+
 		const container = new Container()
 		if (el.rotation !== 0) {
 			container.pivot.set(el.x + el.w / 2, el.y + el.h / 2)
 			container.position.set(el.x + el.w / 2, el.y + el.h / 2)
 			container.angle = el.rotation
 		}
+		if (el.style.opacity !== undefined) {
+			container.alpha = el.style.opacity
+		}
 
 		const g = new Graphics()
-		const isEditingThis = el.id === this.interaction.editingElementId
 
 		if (el.type === 'frame') {
 			g.roundRect(el.x, el.y, el.w, el.h, 8)
-			g.stroke({ width: 1.5, color: borderHex, alpha: 0.5 })
+			g.stroke({ width: 1.5, color: borderHex, alpha: el.locked ? 0.75 : 0.45 })
 			container.addChild(g)
 			if (!hideText) {
 				const label = new Text({
-					text: el.title,
+					text: el.locked ? `${el.title} (Locked)` : el.title,
 					resolution: bucket,
 					style: { fontSize: 13, fontWeight: '600', fill: textHex }
 				})
@@ -297,6 +480,12 @@ export class PixiBoardRenderer implements BoardRenderer {
 			const bgHex = cssColorToNumber(this.theme.dark ? palette.darkBg : palette.lightBg, 0xfef08a)
 			const strokeHex = cssColorToNumber(palette.border, 0xeab308)
 			const txtHex = cssColorToNumber(this.theme.dark ? palette.darkText : palette.lightText, 0x1f2937)
+			if (lodLow) {
+				g.rect(el.x, el.y, el.w, el.h)
+				g.fill({ color: bgHex })
+				container.addChild(g)
+				return container
+			}
 			g.roundRect(el.x, el.y, el.w, el.h, 8)
 			g.fill({ color: bgHex })
 			g.stroke({ width: 1.5, color: strokeHex })
@@ -327,18 +516,39 @@ export class PixiBoardRenderer implements BoardRenderer {
 			const strokeHex = cssColorToNumber(el.style.stroke ?? this.theme.borderStroke, borderHex)
 			const sw = el.style.strokeWidth ?? 2
 
+			if (lodLow) {
+				g.rect(el.x, el.y, el.w, el.h)
+				g.fill({ color: fillHex })
+				container.addChild(g)
+				return container
+			}
+
 			if (el.shape === 'ellipse') {
 				g.ellipse(el.x + el.w / 2, el.y + el.h / 2, el.w / 2, el.h / 2)
-			} else if (el.shape === 'diamond') {
-				const cx = el.x + el.w / 2
-				const cy = el.y + el.h / 2
-				g.poly([cx, el.y, el.x + el.w, cy, cx, el.y + el.h, el.x, cy], true)
-			} else {
-				const radius = el.shape === 'rounded' ? 12 : 4
+			} else if (el.shape === 'rectangle' || el.shape === 'rounded') {
+				const radius = el.shape === 'rounded' ? Math.min(16, el.w / 4, el.h / 4) : 4
 				g.roundRect(el.x, el.y, el.w, el.h, radius)
+			} else {
+				const geom = getShapeGeometry(el.shape, el.x, el.y, el.w, el.h)
+				if (geom.polygon && geom.polygon.length > 2) {
+					g.poly(
+						geom.polygon.flatMap((p) => [p.x, p.y]),
+						true
+					)
+				} else {
+					g.roundRect(el.x, el.y, el.w, el.h, 4)
+				}
 			}
 			g.fill({ color: fillHex })
 			if (sw > 0) g.stroke({ width: sw, color: strokeHex })
+
+			if (el.shape === 'cylinder' && sw > 0) {
+				const ry = Math.min(el.h * 0.16, 20)
+				g.ellipse(el.x + el.w / 2, el.y + ry, el.w / 2, ry)
+				g.fill({ color: fillHex })
+				g.stroke({ width: sw, color: strokeHex })
+			}
+
 			container.addChild(g)
 
 			if (!hideText && !isEditingThis && this.ydoc) {
@@ -395,7 +605,7 @@ export class PixiBoardRenderer implements BoardRenderer {
 				g.poly(flat, true)
 				g.fill({
 					color: cssColorToNumber(el.color, textHex),
-					alpha: el.tool === 'highlighter' ? 0.38 : (el.style.opacity ?? 1)
+					alpha: el.tool === 'highlighter' ? 0.36 : (el.style.opacity ?? 1)
 				})
 			}
 			container.addChild(g)
@@ -403,24 +613,127 @@ export class PixiBoardRenderer implements BoardRenderer {
 		}
 
 		if (el.type === 'connector') {
-			const s = resolveConnectorEndPoint(el.start, this.elementsById)
-			const e = resolveConnectorEndPoint(el.end, this.elementsById)
-			g.moveTo(s.x, s.y)
-			g.lineTo(e.x, e.y)
-			g.stroke({
-				width: el.style.strokeWidth ?? 2,
-				color: cssColorToNumber(el.style.stroke ?? this.theme.borderStroke, borderHex)
-			})
+			const nearby = this.elements.length <= 500 ? this.elements : undefined
+			const routed = computeConnectorPath(el, this.elementsById, nearby)
+			const strokeColor = cssColorToNumber(el.style.stroke ?? this.theme.borderStroke, borderHex)
+			const sw = el.style.strokeWidth ?? 2
+
+			if (routed.points.length >= 2) {
+				if (el.route === 'curve' && routed.curveControls) {
+					const p0 = routed.points[0]!
+					const p1 = routed.points.at(-1)!
+					g.moveTo(p0.x, p0.y)
+					g.bezierCurveTo(
+						routed.curveControls.c1.x,
+						routed.curveControls.c1.y,
+						routed.curveControls.c2.x,
+						routed.curveControls.c2.y,
+						p1.x,
+						p1.y
+					)
+				} else {
+					const p0 = routed.points[0]!
+					g.moveTo(p0.x, p0.y)
+					for (let i = 1; i < routed.points.length; i++) {
+						g.lineTo(routed.points[i]!.x, routed.points[i]!.y)
+					}
+				}
+				g.stroke({ width: sw, color: strokeColor })
+
+				const firstPt = routed.points[0]!
+				const lastPt = routed.points.at(-1)!
+				if (el.startArrow !== 'none') {
+					const head = computeArrowheadPolygon(firstPt, routed.startAngle, el.startArrow, 10 + sw)
+					this.drawArrowhead(g, head.points, head.closed, strokeColor, sw)
+				}
+				if (el.endArrow !== 'none') {
+					const head = computeArrowheadPolygon(lastPt, routed.endAngle, el.endArrow, 10 + sw)
+					this.drawArrowhead(g, head.points, head.closed, strokeColor, sw)
+				}
+			}
 			container.addChild(g)
+
+			if (!hideText && !isEditingThis && this.ydoc) {
+				const content = getElementPlainText(this.ydoc, el.id)
+				if (content) {
+					const label = new Text({
+						text: content,
+						resolution: bucket,
+						style: {
+							fontSize: 12,
+							fill: cssColorToNumber(el.style.textColor ?? this.theme.textPrimary, textHex)
+						}
+					})
+					label.anchor.set(0.5)
+					label.position.set(routed.labelPoint.x, routed.labelPoint.y)
+					const pill = new Graphics()
+					const pw = Math.max(36, label.width + 14)
+					pill.roundRect(routed.labelPoint.x - pw / 2, routed.labelPoint.y - 11, pw, 22, 6)
+					pill.fill({ color: surfaceHex })
+					pill.stroke({ width: 1, color: strokeColor })
+					container.addChild(pill, label)
+				}
+			}
 			return container
 		}
 
-		// Placeholder box for W2/W3 element types (image/entity_card/bookmark/embed)
+		if (el.type === 'image') {
+			const tex = this.imageTextureCache.get(el.fileId)
+			if (tex) {
+				const sprite = new Sprite(tex)
+				sprite.position.set(el.x, el.y)
+				sprite.width = el.w
+				sprite.height = el.h
+				container.addChild(sprite)
+				return container
+			}
+			this.requestImageTexture(el.fileId)
+			g.roundRect(el.x, el.y, el.w, el.h, 8)
+			g.fill({ color: surfaceHex })
+			g.stroke({ width: 1, color: borderHex })
+			container.addChild(g)
+			if (!hideText) {
+				const ph = new Text({
+					text: 'Image…',
+					resolution: bucket,
+					style: { fontSize: 12, fill: textHex }
+				})
+				ph.anchor.set(0.5)
+				ph.position.set(el.x + el.w / 2, el.y + el.h / 2)
+				container.addChild(ph)
+			}
+			return container
+		}
+
+		// Placeholder box for W3 element types (entity_card / bookmark / embed)
 		g.roundRect(el.x, el.y, el.w, el.h, 8)
 		g.fill({ color: surfaceHex })
 		g.stroke({ width: 1, color: borderHex })
 		container.addChild(g)
 		return container
+	}
+
+	private drawArrowhead(
+		g: Graphics,
+		points: readonly { readonly x: number; readonly y: number }[],
+		closed: boolean,
+		color: number,
+		strokeWidth: number
+	): void {
+		if (points.length < 2) return
+		if (closed) {
+			g.poly(
+				points.flatMap((p) => [p.x, p.y]),
+				true
+			)
+			g.fill({ color })
+		} else {
+			g.moveTo(points[0]!.x, points[0]!.y)
+			for (let i = 1; i < points.length; i++) {
+				g.lineTo(points[i]!.x, points[i]!.y)
+			}
+			g.stroke({ width: strokeWidth, color })
+		}
 	}
 
 	private renderInteraction(): void {
@@ -438,7 +751,12 @@ export class PixiBoardRenderer implements BoardRenderer {
 			g.rect(el.x, el.y, el.w, el.h)
 			g.stroke({ width: 1.5 * invZoom, color: accentHex })
 
-			if (this.interaction.selectedIds.length === 1 && el.type !== 'stroke' && el.type !== 'connector') {
+			if (
+				this.interaction.selectedIds.length === 1 &&
+				el.type !== 'stroke' &&
+				el.type !== 'connector' &&
+				!el.locked
+			) {
 				const hs = 8 * invZoom
 				const handles: [number, number][] = [
 					[el.x, el.y],
@@ -456,6 +774,41 @@ export class PixiBoardRenderer implements BoardRenderer {
 					g.stroke({ width: 1.5 * invZoom, color: accentHex })
 				}
 			}
+		}
+
+		// Alignment & spacing snap guides
+		for (const guide of this.interaction.snapGuides) {
+			const guideColor = guide.kind === 'spacing' ? 0xf59e0b : 0xec4899
+			if (guide.axis === 'x') {
+				g.moveTo(guide.value, guide.start)
+				g.lineTo(guide.value, guide.end)
+			} else {
+				g.moveTo(guide.start, guide.value)
+				g.lineTo(guide.end, guide.value)
+			}
+			g.stroke({ width: 1.25 * invZoom, color: guideColor, alpha: 0.9 })
+		}
+
+		// Hovered connector anchor ports
+		if (this.interaction.hoveredAnchor) {
+			const target = this.elementsById.get(this.interaction.hoveredAnchor.elementId)
+			if (target) {
+				for (const port of getElementAnchors(target)) {
+					g.circle(port.point.x, port.point.y, 4.5 * invZoom)
+					g.fill({ color: 0xffffff })
+					g.stroke({ width: 1.5 * invZoom, color: accentHex })
+				}
+			}
+			g.circle(this.interaction.hoveredAnchor.point.x, this.interaction.hoveredAnchor.point.y, 6 * invZoom)
+			g.fill({ color: accentHex, alpha: 0.35 })
+		}
+
+		// Draft connector line
+		if (this.interaction.draftConnector) {
+			const dc = this.interaction.draftConnector
+			g.moveTo(dc.start.x, dc.start.y)
+			g.lineTo(dc.end.x, dc.end.y)
+			g.stroke({ width: 2 * invZoom, color: accentHex })
 		}
 
 		// Marquee selection rect
@@ -481,12 +834,54 @@ export class PixiBoardRenderer implements BoardRenderer {
 				g.poly(outline.flat(), true)
 				g.fill({
 					color: cssColorToNumber(ls.color, 0x111827),
-					alpha: ls.tool === 'highlighter' ? 0.38 : 1
+					alpha: ls.tool === 'highlighter' ? 0.36 : 1
 				})
 			}
 		}
 
+		// Local laser trail
+		if (this.interaction.localLaser && this.interaction.localLaser.length > 0) {
+			this.drawLaserTrail(g, this.interaction.localLaser, invZoom)
+		}
+
 		this.interactionLayer.addChild(g)
+
+		// Local ephemeral reaction bursts
+		for (const r of this.interaction.localReactions) {
+			const txt = new Text({
+				text: r.emoji,
+				resolution: 2,
+				style: { fontSize: 28 }
+			})
+			txt.anchor.set(0.5)
+			txt.scale.set(invZoom)
+			txt.position.set(r.x, r.y)
+			this.interactionLayer.addChild(txt)
+		}
+	}
+
+	private drawLaserTrail(g: Graphics, pts: readonly (readonly [number, number])[], invZoom: number): void {
+		if (pts.length === 1) {
+			const [px, py] = pts[0]!
+			g.circle(px, py, 5 * invZoom)
+			g.fill({ color: 0xef4444, alpha: 0.9 })
+			return
+		}
+		const reduced = prefersReducedMotion()
+		if (reduced) {
+			const last = pts.at(-1)!
+			g.circle(last[0], last[1], 6 * invZoom)
+			g.fill({ color: 0xef4444, alpha: 0.9 })
+			return
+		}
+		for (let i = 0; i < pts.length - 1; i++) {
+			const a = pts[i]!
+			const b = pts[i + 1]!
+			const alpha = Math.max(0.15, (i + 1) / pts.length)
+			g.moveTo(a[0], a[1])
+			g.lineTo(b[0], b[1])
+			g.stroke({ width: 4 * invZoom, color: 0xef4444, alpha })
+		}
 	}
 
 	private renderPresence(): void {
@@ -515,8 +910,30 @@ export class PixiBoardRenderer implements BoardRenderer {
 				})
 				if (outline.length > 2) {
 					g.poly(outline.flat(), true)
-					g.fill({ color: cssColorToNumber(peer.state.liveStroke.color, peerHex), alpha: 0.85 })
+					g.fill({
+						color: cssColorToNumber(peer.state.liveStroke.color, peerHex),
+						alpha: peer.state.liveStroke.tool === 'highlighter' ? 0.36 : 0.85
+					})
 				}
+			}
+
+			// Remote laser trail
+			if (peer.state.laser && peer.state.laser.length > 0) {
+				this.drawLaserTrail(g, peer.state.laser, invZoom)
+			}
+
+			// Remote ephemeral reaction
+			if (peer.state.reaction && Date.now() - peer.state.reaction.at < 3000) {
+				const r = peer.state.reaction
+				const txt = new Text({
+					text: r.emoji,
+					resolution: 2,
+					style: { fontSize: 28 }
+				})
+				txt.anchor.set(0.5)
+				txt.scale.set(invZoom)
+				txt.position.set(r.x, r.y)
+				this.presenceLayer.addChild(txt)
 			}
 
 			// Remote cursor

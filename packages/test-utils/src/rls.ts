@@ -53,7 +53,7 @@ export const TENANT_TABLES = [
 	'doc_versions', // includes W1 preview_svg column (inherits existing doc_versions RLS)
 	'doc_room_leases',
 	'collab_tickets',
-	'doc_comments',
+	'doc_comments', // includes W2 board comment anchor columns (inherits existing doc_comments RLS)
 	'doc_favorites',
 	'teamspaces',
 	'teamspace_members',

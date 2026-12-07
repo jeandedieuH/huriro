@@ -2456,7 +2456,95 @@ export const en = {
 	'whiteboard.status.connected': 'Live',
 	'whiteboard.status.connecting': 'Connecting…',
 	'whiteboard.status.offline': 'Offline',
-	'whiteboard.text-placeholder': 'Type here…'
+	'whiteboard.text-placeholder': 'Type here…',
+	// Whiteboards W2 Pro tooling
+	/* Tool label: connector line between elements (shortcut C) */
+	'whiteboard.tool.connector': 'Connector (C)',
+	/* Tool label: frame container (shortcut F) */
+	'whiteboard.tool.frame': 'Frame (F)',
+	/* Tool label: highlighter marker */
+	'whiteboard.tool.highlighter': 'Highlighter',
+	/* Tool label: temporary laser pointer (shortcut L) */
+	'whiteboard.tool.laser': 'Laser (L)',
+	/* Tool label: insert image file */
+	'whiteboard.tool.image': 'Image',
+	/* Tool label: pin a board comment (shortcut M) */
+	'whiteboard.tool.comment': 'Comment (M)',
+	/* Tool label: quick emoji reaction burst */
+	'whiteboard.tool.react': 'React',
+	/* Panel toggle: layers & reading-order outline */
+	'whiteboard.panel.outline': 'Outline',
+	/* Panel toggle: board minimap */
+	'whiteboard.panel.minimap': 'Minimap',
+	/* Panel toggle: board comments */
+	'whiteboard.panel.comments': 'Comments',
+	/* Panel toggle: style inspector */
+	'whiteboard.panel.inspector': 'Inspector',
+	/* Dialog button: templates gallery */
+	'whiteboard.panel.templates': 'Templates',
+	/* Dialog button: export PNG/SVG */
+	'whiteboard.panel.export': 'Export',
+	'whiteboard.action.group': 'Group (⌘G)',
+	'whiteboard.action.ungroup': 'Ungroup (⌘⇧G)',
+	'whiteboard.action.bring-front': 'Bring to front',
+	'whiteboard.action.bring-forward': 'Bring forward',
+	'whiteboard.action.send-backward': 'Send backward',
+	'whiteboard.action.send-back': 'Send to back',
+	'whiteboard.action.lock-frame': 'Lock frame',
+	'whiteboard.action.unlock-frame': 'Unlock frame',
+	'whiteboard.action.zoom-fit': 'Zoom to fit (⇧1)',
+	'whiteboard.action.zoom-selection': 'Zoom to selection (⇧2)',
+	'whiteboard.action.snap-toggle': 'Toggle snapping',
+	'whiteboard.follow.banner': 'Following {name}',
+	'whiteboard.follow.stop': 'Stop',
+	'whiteboard.follow.tooltip': 'Click to follow {name}',
+	'whiteboard.inspector.title': 'Style',
+	'whiteboard.inspector.shape': 'Shape',
+	'whiteboard.inspector.sticky-color': 'Sticky color',
+	'whiteboard.inspector.sticky-size': 'Sticky size',
+	'whiteboard.inspector.fill': 'Fill',
+	'whiteboard.inspector.stroke': 'Stroke',
+	'whiteboard.inspector.stroke-width': 'Stroke width',
+	'whiteboard.inspector.opacity': 'Opacity',
+	'whiteboard.inspector.font-size': 'Font size',
+	'whiteboard.inspector.route': 'Route',
+	'whiteboard.inspector.start-arrow': 'Start arrow',
+	'whiteboard.inspector.end-arrow': 'End arrow',
+	'whiteboard.inspector.frame-title': 'Frame title',
+	'whiteboard.inspector.clip-children': 'Clip children',
+	'whiteboard.outline.title': 'Board outline',
+	'whiteboard.outline.empty': 'No elements on this board yet.',
+	'whiteboard.templates.title': 'Board templates',
+	'whiteboard.templates.builtin': 'Built-in',
+	'whiteboard.templates.workspace': 'Workspace',
+	'whiteboard.templates.insert': 'Insert on board',
+	'whiteboard.templates.save-current': 'Save board as template',
+	'whiteboard.templates.saved': 'Saved as workspace template',
+	'whiteboard.templates.none-workspace': 'No workspace board templates yet.',
+	'whiteboard.comments.title': 'Comments',
+	'whiteboard.comments.empty': 'Click anywhere with the Comment tool (M) to pin feedback.',
+	'whiteboard.comments.placeholder': 'Add a comment…',
+	'whiteboard.comments.post': 'Post',
+	'whiteboard.comments.reply': 'Reply',
+	'whiteboard.comments.resolve': 'Resolve',
+	'whiteboard.comments.reopen': 'Reopen',
+	'whiteboard.comments.delete': 'Delete',
+	'whiteboard.comments.orphaned': 'Target element deleted',
+	'whiteboard.export.title': 'Export whiteboard',
+	'whiteboard.export.format': 'Format',
+	'whiteboard.export.scope': 'Scope',
+	'whiteboard.export.scope-all': 'Whole board',
+	'whiteboard.export.scope-selection': 'Selection',
+	'whiteboard.export.scope-frame': 'Frame',
+	'whiteboard.export.scale': 'Scale',
+	'whiteboard.export.background': 'Background',
+	'whiteboard.export.bg-themed': 'Themed',
+	'whiteboard.export.bg-transparent': 'Transparent',
+	'whiteboard.export.download': 'Download',
+	'whiteboard.a11y.selected-count': '{count} elements selected',
+	'whiteboard.a11y.tool-changed': 'Selected tool: {tool}',
+	'whiteboard.a11y.following': 'Following {name}',
+	'whiteboard.a11y.stopped-following': 'Stopped following'
 } as const
 
 export type MessageId = keyof typeof en

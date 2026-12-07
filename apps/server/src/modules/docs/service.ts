@@ -46,12 +46,15 @@ import {
 	ydocToProseMirrorJson
 } from '@huriro/editor'
 import {
+	applyBoardTemplate,
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
 	countBoardElements,
 	createEmptyBoardState,
 	createEmptyBoardYDoc,
 	extractBoardText,
+	getBoardElementsMap,
+	getBuiltinBoardTemplate,
 	renderBoardThumbnailSvg,
 	replaceBoardContent
 } from '@huriro/whiteboard'
@@ -400,20 +403,25 @@ export async function createDocPage(
 	if (pageKind === 'whiteboard') {
 		ydoc = createEmptyBoardYDoc()
 		if (input.templateId) {
-			const tplPage = await getDocPageById(tx, actor.workspaceId, input.templateId, actor.userId)
-			if (
-				!tplPage ||
-				tplPage.archivedAt !== null ||
-				!tplPage.isTemplate ||
-				tplPage.pageKind !== 'whiteboard'
-			) {
-				ydoc.destroy()
-				throw new HttpError(404, 'not_found', 'Whiteboard template not found')
-			}
-			await authorizeLoadedDocPage(tx, actor, tplPage, 'doc.read')
-			const tplState = await getDocStateRow(tx, actor.workspaceId, tplPage.id)
-			if (tplState) {
-				replaceBoardContent(ydoc, new Uint8Array(tplState.state), `tpl:${tplPage.id}`)
+			const builtinBoardTpl = getBuiltinBoardTemplate(input.templateId)
+			if (builtinBoardTpl) {
+				applyBoardTemplate(ydoc, builtinBoardTpl.id, `tpl:${builtinBoardTpl.id}`)
+			} else {
+				const tplPage = await getDocPageById(tx, actor.workspaceId, input.templateId, actor.userId)
+				if (
+					!tplPage ||
+					tplPage.archivedAt !== null ||
+					!tplPage.isTemplate ||
+					tplPage.pageKind !== 'whiteboard'
+				) {
+					ydoc.destroy()
+					throw new HttpError(404, 'not_found', 'Whiteboard template not found')
+				}
+				await authorizeLoadedDocPage(tx, actor, tplPage, 'doc.read')
+				const tplState = await getDocStateRow(tx, actor.workspaceId, tplPage.id)
+				if (tplState) {
+					replaceBoardContent(ydoc, new Uint8Array(tplState.state), `tpl:${tplPage.id}`)
+				}
 			}
 		}
 	} else if (input.markdown && input.markdown.trim().length > 0) {
@@ -1805,7 +1813,16 @@ async function syncCommentAnchorOrphanStates(
 	ydoc: Y.Doc
 ): Promise<void> {
 	const comments = await listDocCommentsForPage(tx, workspaceId, pageId)
+	const boardElements = getBoardElementsMap(ydoc)
 	for (const c of comments) {
+		if (c.anchorKind === 'board') {
+			if (!c.boardElementId) continue
+			const orphaned = !boardElements.has(c.boardElementId)
+			if (orphaned !== c.anchorOrphaned) {
+				await setDocCommentAnchorOrphaned(tx, workspaceId, c.id, orphaned)
+			}
+			continue
+		}
 		if (!c.anchorFrom || !c.anchorTo) continue
 		const resolved = resolveTextAnchor(ydoc, c.anchorFrom, c.anchorTo)
 		const orphaned = resolved.status === 'orphaned'
@@ -2087,6 +2104,22 @@ export async function createDocComment(
 		}
 	}
 
+	const anchorKind = input.anchorKind === 'board' ? 'board' : 'text'
+	if (anchorKind === 'board') {
+		if (
+			typeof input.boardX !== 'number' ||
+			!Number.isFinite(input.boardX) ||
+			typeof input.boardY !== 'number' ||
+			!Number.isFinite(input.boardY)
+		) {
+			throw new HttpError(
+				422,
+				'validation_failed',
+				'Board comments require finite boardX and boardY coordinates'
+			)
+		}
+	}
+
 	const comment = await insertDocCommentRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
@@ -2094,10 +2127,14 @@ export async function createDocComment(
 		parentId: input.parentId ?? null,
 		authorType: actor.kind === 'agent' ? 'agent' : 'user',
 		authorId: actor.principalId,
-		anchorFrom: input.anchorFrom ?? null,
-		anchorTo: input.anchorTo ?? null,
+		anchorFrom: anchorKind === 'board' ? null : (input.anchorFrom ?? null),
+		anchorTo: anchorKind === 'board' ? null : (input.anchorTo ?? null),
 		anchorQuote: input.anchorQuote ?? '',
-		anchorBlockId: input.anchorBlockId ?? null,
+		anchorBlockId: anchorKind === 'board' ? null : (input.anchorBlockId ?? null),
+		anchorKind,
+		boardElementId: anchorKind === 'board' ? (input.boardElementId ?? null) : null,
+		boardX: anchorKind === 'board' ? (input.boardX ?? 0) : null,
+		boardY: anchorKind === 'board' ? (input.boardY ?? 0) : null,
 		body: input.body ?? { type: 'text', text: input.bodyText },
 		bodyText: input.bodyText
 	})

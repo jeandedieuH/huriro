@@ -7,9 +7,10 @@ import type {
 } from '@huriro/contracts'
 import { comparePositions, generateKeyBetween, isValidPositionKey, rebalanceKeys } from '@huriro/domain'
 import * as Y from 'yjs'
-import { isBoundConnectorEnd, resolveConnectorEndPoint } from '../geometry/bounds'
+import { isBoundConnectorEnd, type Rect, resolveConnectorEndPoint } from '../geometry/bounds'
 import {
 	BOARD_TEXT_FIELD,
+	type BoardElement,
 	getBoardElementsMap,
 	getBoardMetaMap,
 	listBoardElements,
@@ -69,9 +70,17 @@ function generateId(): string {
 }
 
 function lastZKey(doc: Y.Doc): string | null {
-	const els = listBoardElements(doc)
-	const last = els.at(-1)
-	return last ? last.z : null
+	const map = getBoardElementsMap(doc)
+	let best: string | null = null
+	for (const yEl of map.values()) {
+		if (!(yEl instanceof Y.Map)) continue
+		const z = yEl.get('z')
+		if (typeof z !== 'string' || !z) continue
+		if (best === null || comparePositions(z, best) > 0) {
+			best = z
+		}
+	}
+	return best
 }
 
 function wouldCreateParentCycle(doc: Y.Doc, id: string, nextParentId: string | null): boolean {
@@ -275,6 +284,15 @@ export function deleteElements(doc: Y.Doc, ids: readonly string[], origin = 'hur
 		for (const id of idSet) {
 			map.delete(id)
 		}
+
+		// Clear parentId for any surviving elements whose parent frame was deleted.
+		for (const [elId, yEl] of map.entries()) {
+			if (idSet.has(elId) || !(yEl instanceof Y.Map)) continue
+			const p = yEl.get('parentId')
+			if (typeof p === 'string' && idSet.has(p)) {
+				yEl.set('parentId', null)
+			}
+		}
 	}, origin)
 }
 
@@ -313,6 +331,156 @@ export function setBoardMeta(doc: Y.Doc, patch: Partial<BoardMetaDto>, origin = 
 	}, origin)
 }
 
+/** Group ≥ 2 unlocked elements under a new (or supplied) groupId, supporting nested groups. */
+export function groupElements(
+	doc: Y.Doc,
+	ids: readonly string[],
+	origin = 'huriro:local',
+	groupId = generateId()
+): string | null {
+	const uniqueIds = [...new Set(ids)]
+	if (uniqueIds.length < 2) return null
+	const map = getBoardElementsMap(doc)
+	const elementsById = new Map(listBoardElements(doc).map((el) => [el.id, el]))
+	const targets: Y.Map<unknown>[] = []
+	for (const id of uniqueIds) {
+		const yEl = map.get(id)
+		const parsed = elementsById.get(id)
+		if (!(yEl instanceof Y.Map) || !parsed) continue
+		if (isElementEffectivelyLocked(parsed, elementsById)) continue
+		targets.push(yEl)
+	}
+	if (targets.length < 2) return null
+	doc.transact(() => {
+		for (const yEl of targets) {
+			const existing = Array.isArray(yEl.get('groupIds')) ? (yEl.get('groupIds') as string[]) : []
+			if (!existing.includes(groupId)) {
+				yEl.set('groupIds', [...existing, groupId])
+			}
+		}
+	}, origin)
+	return groupId
+}
+
+/** Remove the outermost shared groupId from the given elements. */
+export function ungroupElements(doc: Y.Doc, ids: readonly string[], origin = 'huriro:local'): boolean {
+	if (ids.length === 0) return false
+	const map = getBoardElementsMap(doc)
+	const elementsById = new Map(listBoardElements(doc).map((el) => [el.id, el]))
+	const outermostIds = new Set<string>()
+	for (const id of ids) {
+		const parsed = elementsById.get(id)
+		if (!parsed || isElementEffectivelyLocked(parsed, elementsById)) continue
+		const lastGroup = parsed.groupIds.at(-1)
+		if (lastGroup) outermostIds.add(lastGroup)
+	}
+	if (outermostIds.size === 0) return false
+	doc.transact(() => {
+		for (const [, yEl] of map.entries()) {
+			if (!(yEl instanceof Y.Map)) continue
+			const existing = yEl.get('groupIds')
+			if (!Array.isArray(existing) || existing.length === 0) continue
+			const last = existing.at(-1)
+			if (typeof last === 'string' && outermostIds.has(last)) {
+				yEl.set('groupIds', existing.slice(0, -1))
+			}
+		}
+	}, origin)
+	return true
+}
+
+/** Return all element IDs sharing the outermost `groupId` with `elementId`. */
+export function getGroupMemberIds(elements: readonly BoardElement[], elementId: string): string[] {
+	const target = elements.find((el) => el.id === elementId)
+	if (!target) return []
+	const outer = target.groupIds.at(-1)
+	if (!outer) return [elementId]
+	return elements.filter((el) => el.groupIds.at(-1) === outer).map((el) => el.id)
+}
+
+export function bringForward(doc: Y.Doc, id: string, origin = 'huriro:local'): void {
+	const ordered = listBoardElements(doc)
+	const idx = ordered.findIndex((el) => el.id === id)
+	if (idx < 0 || idx >= ordered.length - 1) return
+	const afterEl = ordered[idx + 1]!
+	const beforeEl = ordered[idx + 2] ?? null
+	reorderElement(doc, id, beforeEl?.id ?? null, afterEl.id, origin)
+}
+
+export function sendBackward(doc: Y.Doc, id: string, origin = 'huriro:local'): void {
+	const ordered = listBoardElements(doc)
+	const idx = ordered.findIndex((el) => el.id === id)
+	if (idx <= 0) return
+	const beforeEl = ordered[idx - 1]!
+	const afterEl = ordered[idx - 2] ?? null
+	reorderElement(doc, id, beforeEl.id, afterEl?.id ?? null, origin)
+}
+
+export function bringToFront(doc: Y.Doc, id: string, origin = 'huriro:local'): void {
+	const ordered = listBoardElements(doc)
+	const last = ordered.at(-1)
+	if (!last || last.id === id) return
+	reorderElement(doc, id, null, last.id, origin)
+}
+
+export function sendToBack(doc: Y.Doc, id: string, origin = 'huriro:local'): void {
+	const ordered = listBoardElements(doc)
+	const first = ordered[0]
+	if (!first || first.id === id) return
+	reorderElement(doc, id, first.id, null, origin)
+}
+
+export function toggleFrameLock(
+	doc: Y.Doc,
+	frameId: string,
+	locked: boolean,
+	origin = 'huriro:local'
+): boolean {
+	const yEl = getBoardElementsMap(doc).get(frameId)
+	if (!(yEl instanceof Y.Map) || yEl.get('type') !== 'frame') return false
+	doc.transact(() => {
+		yEl.set('locked', locked)
+	}, origin)
+	return true
+}
+
+/** True when `el` is locked directly OR any ancestor frame in its `parentId` chain is locked. */
+export function isElementEffectivelyLocked(
+	el: BoardElement,
+	byId: ReadonlyMap<string, BoardElement>
+): boolean {
+	if (el.locked) return true
+	const visited = new Set<string>([el.id])
+	let cursor = el.parentId
+	while (cursor) {
+		if (visited.has(cursor)) break
+		visited.add(cursor)
+		const parent = byId.get(cursor)
+		if (!parent) break
+		if (parent.locked) return true
+		cursor = parent.parentId
+	}
+	return false
+}
+
+/** Find the topmost frame whose bounding box encloses the center of `rect`. */
+export function findEnclosingFrame(
+	elements: readonly BoardElement[],
+	rect: Rect,
+	excludeId?: string
+): BoardElement | null {
+	const cx = rect.x + rect.w / 2
+	const cy = rect.y + rect.h / 2
+	for (let i = elements.length - 1; i >= 0; i--) {
+		const el = elements[i]!
+		if (el.type !== 'frame' || el.id === excludeId) continue
+		if (cx >= el.x && cx <= el.x + el.w && cy >= el.y && cy <= el.y + el.h) {
+			return el
+		}
+	}
+	return null
+}
+
 /** Apply a sequence of typed `BoardOp`s inside a single Yjs transaction. */
 export function applyBoardOps(doc: Y.Doc, ops: readonly BoardOp[], origin = 'huriro:local'): void {
 	if (ops.length === 0) return
@@ -335,6 +503,12 @@ export function applyBoardOps(doc: Y.Doc, ops: readonly BoardOp[], origin = 'hur
 					break
 				case 'reorder':
 					reorderElement(doc, op.id, op.beforeId, op.afterId, origin)
+					break
+				case 'group':
+					groupElements(doc, op.ids, origin, op.groupId)
+					break
+				case 'ungroup':
+					ungroupElements(doc, op.ids, origin)
 					break
 				case 'set_meta':
 					setBoardMeta(doc, op.patch, origin)

@@ -5,6 +5,7 @@ import {
 	boolean,
 	check,
 	customType,
+	doublePrecision,
 	foreignKey,
 	integer,
 	jsonb,
@@ -408,6 +409,12 @@ export const docComments = pgTable(
 		anchorQuote: text('anchor_quote').notNull().default(''),
 		anchorBlockId: text('anchor_block_id'),
 		anchorOrphaned: boolean('anchor_orphaned').notNull().default(false),
+		anchorKind: text('anchor_kind', { enum: ['text', 'board'] })
+			.notNull()
+			.default('text'),
+		boardElementId: text('board_element_id'),
+		boardX: doublePrecision('board_x'),
+		boardY: doublePrecision('board_y'),
 		body: jsonb('body'),
 		bodyText: text('body_text').notNull(),
 		resolvedAt: timestamp('resolved_at', { withTimezone: true }),

@@ -15056,6 +15056,32 @@
 										],
 										"maxLength": 120
 									},
+									"anchorKind": {
+										"type": "string",
+										"enum": [
+											"text",
+											"board"
+										]
+									},
+									"boardElementId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 128
+									},
+									"boardX": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
+									"boardY": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
 									"body": {},
 									"bodyText": {
 										"type": "string",
@@ -15106,6 +15132,32 @@
 										],
 										"maxLength": 120
 									},
+									"anchorKind": {
+										"type": "string",
+										"enum": [
+											"text",
+											"board"
+										]
+									},
+									"boardElementId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 128
+									},
+									"boardX": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
+									"boardY": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
 									"body": {},
 									"bodyText": {
 										"type": "string",
@@ -15155,6 +15207,32 @@
 											"null"
 										],
 										"maxLength": 120
+									},
+									"anchorKind": {
+										"type": "string",
+										"enum": [
+											"text",
+											"board"
+										]
+									},
+									"boardElementId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 128
+									},
+									"boardX": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
+									"boardY": {
+										"type": [
+											"number",
+											"null"
+										]
 									},
 									"body": {},
 									"bodyText": {

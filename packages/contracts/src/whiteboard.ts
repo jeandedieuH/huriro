@@ -239,6 +239,9 @@ export const BoardElementDto = Type.Union([
 ])
 export type BoardElementDto = Static<typeof BoardElementDto>
 
+export const BoardCommentAnchorKind = Type.Union([Type.Literal('text'), Type.Literal('board')])
+export type BoardCommentAnchorKind = Static<typeof BoardCommentAnchorKind>
+
 export const BoardOp = Type.Union([
 	Type.Object({
 		op: Type.Literal('create'),
@@ -272,6 +275,15 @@ export const BoardOp = Type.Union([
 		id: Type.String({ minLength: 1, maxLength: 128 }),
 		beforeId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()])),
 		afterId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]))
+	}),
+	Type.Object({
+		op: Type.Literal('group'),
+		ids: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 2, maxItems: 1000 }),
+		groupId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
+	}),
+	Type.Object({
+		op: Type.Literal('ungroup'),
+		ids: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 1, maxItems: 1000 })
 	}),
 	Type.Object({
 		op: Type.Literal('set_meta'),
@@ -320,6 +332,15 @@ export const BoardAwarenessState = Type.Object({
 			color: Type.String(),
 			width: Type.Number(),
 			points: Type.Array(Type.Tuple([Type.Number(), Type.Number(), Type.Number()]))
+		})
+	),
+	laser: Type.Optional(Type.Array(Type.Tuple([Type.Number(), Type.Number()]))),
+	reaction: Type.Optional(
+		Type.Object({
+			emoji: Type.String({ minLength: 1, maxLength: 16 }),
+			x: Type.Number(),
+			y: Type.Number(),
+			at: Type.Number()
 		})
 	),
 	editingElementId: Type.Optional(Type.Union([Type.String(), Type.Null()]))

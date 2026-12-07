@@ -669,6 +669,39 @@ const CASES: Case[] = [
 		action: 'doc.verify',
 		resource: publicDoc,
 		expect: { effect: 'deny', reason: 'agent_scope' }
+	},
+	// --- whiteboard W2 policy rules (frame lock & board comments) ------------
+	{
+		name: 'guest with read ACL cannot lock or unlock a whiteboard frame (requires doc.write)',
+		actor: actor({ roleKey: 'guest', roleRank: ROLE_RANKS.guest, permissions: new Set(['doc.read']) }),
+		action: 'doc.write',
+		resource: privateDoc('read'),
+		expect: { effect: 'deny', reason: 'no_acl' }
+	},
+	{
+		name: 'commenter with comment ACL cannot lock or unlock a whiteboard frame',
+		actor: actor(),
+		action: 'doc.write',
+		resource: privateDoc('comment'),
+		expect: { effect: 'deny', reason: 'no_acl' }
+	},
+	{
+		name: 'editor with write ACL can lock or unlock a whiteboard frame',
+		actor: actor(),
+		action: 'doc.write',
+		resource: privateDoc('write'),
+		expect: { effect: 'allow', via: 'acl' }
+	},
+	{
+		name: 'commenter can post board comments (requires doc.comment)',
+		actor: actor({
+			roleKey: 'member',
+			roleRank: ROLE_RANKS.member,
+			permissions: new Set(['doc.read', 'doc.comment'])
+		}),
+		action: 'doc.comment',
+		resource: publicDoc,
+		expect: { effect: 'allow', via: 'role' }
 	}
 ]
 

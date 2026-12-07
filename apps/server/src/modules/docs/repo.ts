@@ -1101,6 +1101,10 @@ export async function listDocCommentsForPage(
 			anchor_quote AS "anchorQuote",
 			anchor_block_id AS "anchorBlockId",
 			anchor_orphaned AS "anchorOrphaned",
+			anchor_kind AS "anchorKind",
+			board_element_id AS "boardElementId",
+			board_x AS "boardX",
+			board_y AS "boardY",
 			body,
 			body_text AS "bodyText",
 			resolved_at::text AS "resolvedAt",
@@ -1134,6 +1138,10 @@ export async function getDocCommentById(
 			anchor_quote AS "anchorQuote",
 			anchor_block_id AS "anchorBlockId",
 			anchor_orphaned AS "anchorOrphaned",
+			anchor_kind AS "anchorKind",
+			board_element_id AS "boardElementId",
+			board_x AS "boardX",
+			board_y AS "boardY",
 			body,
 			body_text AS "bodyText",
 			resolved_at::text AS "resolvedAt",
@@ -1161,15 +1169,22 @@ export async function insertDocCommentRow(
 		readonly anchorTo: string | null
 		readonly anchorQuote: string
 		readonly anchorBlockId: string | null
+		readonly anchorKind?: 'text' | 'board' | undefined
+		readonly boardElementId?: string | null | undefined
+		readonly boardX?: number | null | undefined
+		readonly boardY?: number | null | undefined
 		readonly body: unknown
 		readonly bodyText: string
 	}
 ): Promise<DocCommentDto> {
+	const anchorKind = args.anchorKind ?? 'text'
 	const [row] = await tx<DocCommentDto[]>`
 		INSERT INTO doc_comments (
 			${args.id ? tx`id, ` : tx``}
 			workspace_id, page_id, parent_id, author_type, author_id,
-			anchor_from, anchor_to, anchor_quote, anchor_block_id, body, body_text
+			anchor_from, anchor_to, anchor_quote, anchor_block_id,
+			anchor_kind, board_element_id, board_x, board_y,
+			body, body_text
 		)
 		VALUES (
 			${args.id ? tx`${args.id}, ` : tx``}
@@ -1182,6 +1197,10 @@ export async function insertDocCommentRow(
 			${args.anchorTo},
 			${args.anchorQuote},
 			${args.anchorBlockId},
+			${anchorKind},
+			${anchorKind === 'board' ? (args.boardElementId ?? null) : null},
+			${anchorKind === 'board' ? (args.boardX ?? 0) : null},
+			${anchorKind === 'board' ? (args.boardY ?? 0) : null},
 			${args.body === undefined || args.body === null ? null : tx.json(args.body as never)},
 			${args.bodyText}
 		)
@@ -1197,6 +1216,10 @@ export async function insertDocCommentRow(
 			anchor_quote AS "anchorQuote",
 			anchor_block_id AS "anchorBlockId",
 			anchor_orphaned AS "anchorOrphaned",
+			anchor_kind AS "anchorKind",
+			board_element_id AS "boardElementId",
+			board_x AS "boardX",
+			board_y AS "boardY",
 			body,
 			body_text AS "bodyText",
 			resolved_at::text AS "resolvedAt",
@@ -1243,6 +1266,10 @@ export async function updateDocCommentRow(
 			anchor_quote AS "anchorQuote",
 			anchor_block_id AS "anchorBlockId",
 			anchor_orphaned AS "anchorOrphaned",
+			anchor_kind AS "anchorKind",
+			board_element_id AS "boardElementId",
+			board_x AS "boardX",
+			board_y AS "boardY",
 			body,
 			body_text AS "bodyText",
 			resolved_at::text AS "resolvedAt",
@@ -1286,6 +1313,10 @@ export async function resolveDocCommentRow(
 			anchor_quote AS "anchorQuote",
 			anchor_block_id AS "anchorBlockId",
 			anchor_orphaned AS "anchorOrphaned",
+			anchor_kind AS "anchorKind",
+			board_element_id AS "boardElementId",
+			board_x AS "boardX",
+			board_y AS "boardY",
 			body,
 			body_text AS "bodyText",
 			resolved_at::text AS "resolvedAt",

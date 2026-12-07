@@ -1,4 +1,13 @@
 export {
+	type AnchorMatch,
+	type ConnectorPathResult,
+	computeArrowheadPolygon,
+	computeConnectorPath,
+	type ElementAnchor,
+	findNearestAnchor,
+	getElementAnchors
+} from './connectors/routing'
+export {
 	BOARD_MAX_ELEMENTS,
 	BOARD_SCHEMA_VERSION,
 	BOARD_SIZE_MAX_BYTES,
@@ -23,17 +32,35 @@ export {
 	resolveConnectorEndPoint
 } from './geometry/bounds'
 export { hitTestMarquee, hitTestPoint } from './geometry/hit-test'
+export { sortElementsInReadingOrder } from './geometry/order'
+export { getShapeGeometry, type ShapeGeometry } from './geometry/shapes'
+export {
+	computeSnappedPosition,
+	type SnapGuide,
+	type SnapOptions,
+	type SnapResult
+} from './geometry/snapping'
 export { BoardSpatialIndex } from './geometry/spatial-index'
 export {
 	applyBoardOps,
+	bringForward,
+	bringToFront,
 	type CreateBoardElementInput,
 	createElement,
 	deleteElements,
+	findEnclosingFrame,
+	getGroupMemberIds,
+	groupElements,
+	isElementEffectivelyLocked,
 	moveElements,
 	reorderElement,
 	repairBoardInvariants,
 	replaceBoardContent,
+	sendBackward,
+	sendToBack,
 	setBoardMeta,
+	toggleFrameLock,
+	ungroupElements,
 	updateElement
 } from './ops/mutations'
 export {
@@ -68,6 +95,13 @@ export {
 	type StrokeOutlineOptions,
 	type StrokePoint
 } from './strokes/codec'
+export {
+	applyBoardTemplate,
+	type BoardTemplateDef,
+	type BoardTemplateElementSpec,
+	BUILTIN_BOARD_TEMPLATES,
+	getBuiltinBoardTemplate
+} from './templates/index'
 export {
 	createBoardMiniExtensions,
 	type ExtractedBoardText,

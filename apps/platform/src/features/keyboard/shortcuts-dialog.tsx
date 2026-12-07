@@ -21,7 +21,13 @@ const SHORTCUT_ROWS: readonly { readonly keys: readonly string[]; readonly label
 	{ keys: ['Space'], label: 'Toggle selection' },
 	{ keys: ['H / L'], label: 'Move issue left / right column' },
 	{ keys: ['⌘', '↑ / ↓'], label: 'Reorder within column' },
-	{ keys: ['Esc'], label: 'Close modal or clear selection' }
+	{ keys: ['Esc'], label: 'Close modal or clear selection' },
+	{ keys: ['V / H / R / O'], label: 'Board: Select / Hand / Rect / Ellipse' },
+	{ keys: ['S / T / C / F'], label: 'Board: Sticky / Text / Connector / Frame' },
+	{ keys: ['P / L / E / M'], label: 'Board: Pen / Laser / Eraser / Comment' },
+	{ keys: ['⌘', 'G / ⇧G'], label: 'Board: Group / Ungroup' },
+	{ keys: ['⌘', '[ / ]'], label: 'Board: Send backward / Bring forward' },
+	{ keys: ['⇧', '1 / 2'], label: 'Board: Zoom to fit / selection' }
 ]
 
 export function ShortcutsDialog() {

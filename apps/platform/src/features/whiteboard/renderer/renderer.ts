@@ -1,4 +1,5 @@
-import type { Rect, StrokePoint } from '@huriro/whiteboard'
+import type { BoardConnectorRoute } from '@huriro/contracts'
+import type { Point, Rect, SnapGuide, StrokePoint } from '@huriro/whiteboard'
 import type * as Y from 'yjs'
 import type { BoardPeer } from '../collab/use-board-provider'
 import type { BoardCamera } from '../stores/use-board-store'
@@ -13,6 +14,14 @@ export interface BoardThemeColors {
 	readonly accent: string
 }
 
+export interface LocalBoardReaction {
+	readonly id: string
+	readonly emoji: string
+	readonly x: number
+	readonly y: number
+	readonly at: number
+}
+
 export interface InteractionOverlayState {
 	readonly selectedIds: readonly string[]
 	readonly marquee: Rect | null
@@ -23,6 +32,23 @@ export interface InteractionOverlayState {
 		readonly points: readonly StrokePoint[]
 	} | null
 	readonly editingElementId: string | null
+	readonly snapGuides: readonly SnapGuide[]
+	readonly hoveredAnchor: { readonly elementId: string; readonly point: Point } | null
+	readonly draftConnector: {
+		readonly start: Point
+		readonly end: Point
+		readonly route: BoardConnectorRoute
+	} | null
+	readonly localLaser: readonly (readonly [number, number])[] | null
+	readonly localReactions: readonly LocalBoardReaction[]
+}
+
+export interface PngExportOptions {
+	readonly scope: 'all' | 'selection' | 'frame'
+	readonly selectedIds?: readonly string[] | undefined
+	readonly frameId?: string | undefined
+	readonly scale: 1 | 2 | 4
+	readonly transparent: boolean
 }
 
 export interface BoardRenderer {
@@ -31,6 +57,7 @@ export interface BoardRenderer {
 	setTheme(theme: BoardThemeColors): void
 	setInteraction(state: InteractionOverlayState): void
 	setPeers(peers: readonly BoardPeer[]): void
+	exportPng(opts: PngExportOptions): Promise<Blob | null>
 	invalidateAll(): void
 	destroy(): void
 }

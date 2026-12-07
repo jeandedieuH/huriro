@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useWorkspaceAvailability } from '@/features/availability/hooks/use-availability'
+import { useBoardStore } from '@/features/whiteboard/stores/use-board-store'
 import { navigateToChat, navigateToDoc, navigateToMail } from '@/lib/navigation'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { type AppDestination, useUiStore } from '@/stores/ui-store'
@@ -54,6 +55,13 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 	const selectIssue = useUiStore((s) => s.selectIssue)
 	const pushToast = useUiStore((s) => s.pushToast)
 	const { myAvailability, updateMyAvailability } = useWorkspaceAvailability()
+	const isBoardActive = useBoardStore((s) => s.isBoardActive)
+	const boardCallbacks = useBoardStore((s) => s.paletteCallbacks)
+	const setBoardTool = useBoardStore((s) => s.setTool)
+	const setBoardShowOutline = useBoardStore((s) => s.setShowOutline)
+	const boardShowOutline = useBoardStore((s) => s.showOutline)
+	const setBoardShowMinimap = useBoardStore((s) => s.setShowMinimap)
+	const boardShowMinimap = useBoardStore((s) => s.showMinimap)
 
 	const [query, setQuery] = useState('')
 	const [activeIndex, setActiveIndex] = useState(0)
@@ -139,6 +147,76 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 					toggleTheme()
 				}
 			},
+			...(isBoardActive
+				? ([
+						{
+							id: 'wb-zoom-fit',
+							section: 'actions',
+							label: t('whiteboard.action.zoom-fit'),
+							hint: '⇧1',
+							onRun: () => {
+								setOpen(false)
+								boardCallbacks.zoomToFit?.()
+							}
+						},
+						{
+							id: 'wb-zoom-sel',
+							section: 'actions',
+							label: t('whiteboard.action.zoom-selection'),
+							hint: '⇧2',
+							onRun: () => {
+								setOpen(false)
+								boardCallbacks.zoomToSelection?.()
+							}
+						},
+						{
+							id: 'wb-outline',
+							section: 'actions',
+							label: t('whiteboard.panel.outline'),
+							onRun: () => {
+								setOpen(false)
+								setBoardShowOutline(!boardShowOutline)
+							}
+						},
+						{
+							id: 'wb-minimap',
+							section: 'actions',
+							label: t('whiteboard.panel.minimap'),
+							onRun: () => {
+								setOpen(false)
+								setBoardShowMinimap(!boardShowMinimap)
+							}
+						},
+						{
+							id: 'wb-templates',
+							section: 'actions',
+							label: t('whiteboard.panel.templates'),
+							onRun: () => {
+								setOpen(false)
+								boardCallbacks.openTemplates?.()
+							}
+						},
+						{
+							id: 'wb-export',
+							section: 'actions',
+							label: t('whiteboard.panel.export'),
+							onRun: () => {
+								setOpen(false)
+								boardCallbacks.openExport?.()
+							}
+						},
+						{
+							id: 'wb-tool-connector',
+							section: 'actions',
+							label: t('whiteboard.tool.connector'),
+							hint: 'C',
+							onRun: () => {
+								setOpen(false)
+								setBoardTool('connector')
+							}
+						}
+					] satisfies PaletteItem[])
+				: []),
 			{
 				id: 'act-availability-settings',
 				section: 'actions',
@@ -311,7 +389,11 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 
 		return [...actions.filter(filterFn), ...navigation.filter(filterFn), ...content]
 	}, [
+		boardCallbacks,
+		boardShowMinimap,
+		boardShowOutline,
 		engine,
+		isBoardActive,
 		localDocs,
 		localIssues,
 		myAvailability,
@@ -319,6 +401,9 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 		query,
 		selectIssue,
 		serverHits,
+		setBoardShowMinimap,
+		setBoardShowOutline,
+		setBoardTool,
 		setCreateDocOpen,
 		setCreateIssueOpen,
 		setCreateProjectOpen,

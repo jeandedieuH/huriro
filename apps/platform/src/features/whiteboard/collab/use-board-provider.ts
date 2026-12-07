@@ -191,6 +191,8 @@ export function useBoardProvider({
 						viewport: st.viewport ?? { x: 0, y: 0, zoom: 1 },
 						tool: typeof st.tool === 'string' ? st.tool : 'select',
 						...(st.liveStroke ? { liveStroke: st.liveStroke } : {}),
+						...(Array.isArray(st.laser) ? { laser: st.laser } : {}),
+						...(st.reaction ? { reaction: st.reaction } : {}),
 						...(st.editingElementId !== undefined ? { editingElementId: st.editingElementId } : {})
 					}
 				})
@@ -206,6 +208,14 @@ export function useBoardProvider({
 
 	const lastCursorSentRef = useRef(0)
 	const lastViewportSentRef = useRef(0)
+	const lastLaserSentRef = useRef(0)
+	const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (reactionTimerRef.current !== null) clearTimeout(reactionTimerRef.current)
+		}
+	}, [])
 
 	const publishCursor = useCallback(
 		(cursor: { readonly x: number; readonly y: number } | null) => {
@@ -260,6 +270,32 @@ export function useBoardProvider({
 		[provider]
 	)
 
+	const publishLaser = useCallback(
+		(points: readonly (readonly [number, number])[] | null) => {
+			const awareness = provider?.awareness
+			if (!awareness) return
+			const now = performance.now()
+			if (points !== null && now - lastLaserSentRef.current < 33) return
+			lastLaserSentRef.current = now
+			awareness.setLocalStateField('laser', points ?? undefined)
+		},
+		[provider]
+	)
+
+	const publishReaction = useCallback(
+		(emoji: string, x: number, y: number) => {
+			const awareness = provider?.awareness
+			if (!awareness) return
+			awareness.setLocalStateField('reaction', { emoji, x, y, at: Date.now() })
+			if (reactionTimerRef.current !== null) clearTimeout(reactionTimerRef.current)
+			reactionTimerRef.current = setTimeout(() => {
+				reactionTimerRef.current = null
+				provider?.awareness?.setLocalStateField('reaction', undefined)
+			}, 2500)
+		},
+		[provider]
+	)
+
 	const undo = useCallback(() => {
 		if (undoManager.canUndo()) undoManager.undo()
 	}, [undoManager])
@@ -284,6 +320,8 @@ export function useBoardProvider({
 		publishCursor,
 		publishViewport,
 		publishSelectionAndTool,
-		publishLiveStroke
+		publishLiveStroke,
+		publishLaser,
+		publishReaction
 	}
 }

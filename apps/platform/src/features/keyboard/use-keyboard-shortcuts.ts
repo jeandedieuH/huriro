@@ -3,6 +3,7 @@
  * and strict editable-target guarding so shortcuts never fire inside inputs.
  */
 import { useEffect, useRef } from 'react'
+import { useBoardStore } from '@/features/whiteboard/stores/use-board-store'
 import { type AppDestination, useUiStore } from '@/stores/ui-store'
 
 export interface KeyboardShortcutHandlers {
@@ -135,6 +136,7 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 
 			// Single-key shortcuts below must never hijack typing or trigger when disabled (WCAG 2.1.4).
 			if (!state.shortcutsEnabled) return
+			if (useBoardStore.getState().isBoardActive) return
 			if (ev.altKey || mod || isEditableElement(ev.target)) return
 			if (
 				state.commandPaletteOpen ||

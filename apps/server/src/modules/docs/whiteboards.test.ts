@@ -1,17 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	applyBoardOps,
+	applyBoardTemplate,
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
+	boardToSvg,
 	createEmptyBoardYDoc,
 	extractBoardText,
 	isBoardYDoc,
+	isElementEffectivelyLocked,
+	listBoardElements,
 	renderBoardThumbnailSvg,
-	replaceBoardContent
+	replaceBoardContent,
+	toggleFrameLock
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { HttpError } from '../../api/error'
-import { assertWithinBoardLimits } from './service-whiteboards'
+import { assertWithinBoardLimits, isBoardCommentOrphaned } from './service-whiteboards'
 
 describe('docs whiteboards W1 server guards & persistence helpers', () => {
 	test('assertWithinBoardLimits enforces 40 MB max byte size and 50k element limit', () => {
@@ -70,6 +75,31 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 
 		replaceBoardContent(doc, snapshot, 'huriro:restore')
 		expect(extractBoardText(doc).plainText).toContain('Launch W1 Core')
+		doc.destroy()
+	})
+
+	test('W2 built-in templates, board comment orphan sync, frame lock, and SVG export', () => {
+		const doc = createEmptyBoardYDoc()
+		const created = applyBoardTemplate(doc, 'flowchart')
+		expect(created.length).toBeGreaterThan(5)
+		expect(extractBoardText(doc).plainText).toContain('Validate Input')
+
+		const elements = listBoardElements(doc)
+		const frame = elements.find((el) => el.type === 'frame')!
+		const child = elements.find((el) => el.parentId === frame.id)!
+		expect(isBoardCommentOrphaned(doc, child.id)).toBe(false)
+		expect(isBoardCommentOrphaned(doc, null)).toBe(false)
+
+		toggleFrameLock(doc, frame.id, true)
+		const byId = new Map(listBoardElements(doc).map((el) => [el.id, el]))
+		expect(isElementEffectivelyLocked(byId.get(child.id)!, byId)).toBe(true)
+
+		applyBoardOps(doc, [{ op: 'delete', ids: [child.id] }])
+		expect(isBoardCommentOrphaned(doc, child.id)).toBe(true)
+
+		const svg = boardToSvg(doc, { dark: false })
+		expect(svg).toContain('<svg')
+		expect(svg).toContain('[Locked]')
 		doc.destroy()
 	})
 })
