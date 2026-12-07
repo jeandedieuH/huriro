@@ -179,6 +179,22 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		setCollapsedNodes(allCollapsed ? new Set() : new Set(expandableIds))
 	}
 
+	function handleCreateWhiteboard() {
+		if (!workspace) return
+		void workspace.api
+			.createWhiteboard({ title: t('whiteboard.untitled') })
+			.then((created) => {
+				engine.collections.docPagesManaged.upsertMany([created])
+				selectSlug(created.slug)
+			})
+			.catch((err) => {
+				pushToast({
+					tone: 'danger',
+					title: err instanceof Error ? err.message : t('error.title')
+				})
+			})
+	}
+
 	const actions = useDocsSidebarActions({ activePages, childrenByParent, activeSlug, selectSlug, expandNode })
 
 	const dnd: DocsSidebarRowDnd = {
@@ -240,6 +256,14 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 						/>
 					))}
 					<div className="mx-auto my-2 h-px w-6 bg-sidebar-border" aria-hidden />
+					{whiteboardsEnabled && workspace ? (
+						<SidebarNavItem
+							icon={<PenTool className="size-4" />}
+							label={t('docs.new-whiteboard')}
+							collapsed
+							onClick={handleCreateWhiteboard}
+						/>
+					) : null}
 					<SidebarNavItem
 						icon={<DatabaseIcon className="size-4" />}
 						label={t('databases.home.title')}
@@ -505,20 +529,7 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 						<SidebarNavItem
 							icon={<PenTool className="size-4" />}
 							label={t('docs.new-whiteboard')}
-							onClick={() => {
-								void workspace.api
-									.createWhiteboard({ title: t('whiteboard.untitled') })
-									.then((created) => {
-										engine.collections.docPagesManaged.upsertMany([created])
-										selectSlug(created.slug)
-									})
-									.catch((err) => {
-										pushToast({
-											tone: 'danger',
-											title: err instanceof Error ? err.message : t('error.title')
-										})
-									})
-							}}
+							onClick={handleCreateWhiteboard}
 						/>
 					) : null}
 					<SidebarNavItem

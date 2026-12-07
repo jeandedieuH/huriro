@@ -168,6 +168,33 @@ export {
 	PREVIEW_WORKSPACE_ID
 } from './api-bridge'
 
+/**
+ * Normalizes `GET /api/v1/flags` payloads into a flat `flagKey -> boolean` map.
+ * Supports the server's keyed `{ [key]: { enabled, rollout } }` object as well as
+ * flat boolean maps or legacy `{ flags: [{ key, enabled }] }` arrays.
+ */
+export function parseFeatureFlagsResponse(res: unknown): Record<string, boolean> {
+	if (!res || typeof res !== 'object') return {}
+	const map: Record<string, boolean> = {}
+	const maybeLegacy = (res as { readonly flags?: unknown }).flags
+	if (Array.isArray(maybeLegacy)) {
+		for (const item of maybeLegacy) {
+			if (item && typeof item === 'object' && typeof (item as { key?: unknown }).key === 'string') {
+				map[(item as { key: string }).key] = Boolean((item as { enabled?: unknown }).enabled)
+			}
+		}
+		return map
+	}
+	for (const [key, value] of Object.entries(res)) {
+		if (typeof value === 'boolean') {
+			map[key] = value
+		} else if (value && typeof value === 'object' && 'enabled' in value) {
+			map[key] = Boolean((value as { readonly enabled?: unknown }).enabled)
+		}
+	}
+	return map
+}
+
 function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 	// `init` keeps a fetch-shaped surface (method/headers/body-string) so bridge
 	// call sites stay unchanged; transport is the shared axios client.
@@ -288,14 +315,8 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			})
 		},
 		async listFeatureFlags() {
-			const res = await apiFetch<{
-				flags: Array<{ readonly key: string; readonly enabled: boolean }>
-			}>('/api/v1/flags')
-			const map: Record<string, boolean> = {}
-			for (const f of res.flags ?? []) {
-				map[f.key] = Boolean(f.enabled)
-			}
-			return map
+			const res = await apiFetch<unknown>('/api/v1/flags')
+			return parseFeatureFlagsResponse(res)
 		},
 		async updateDocPage(pageId, body) {
 			return apiFetch<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`, {

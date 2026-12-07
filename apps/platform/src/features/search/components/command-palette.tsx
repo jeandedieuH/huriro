@@ -11,6 +11,7 @@ import {
 	LayoutList,
 	Mail,
 	Moon,
+	PenTool,
 	Plus,
 	RefreshCw,
 	Search,
@@ -66,6 +67,21 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 	const [query, setQuery] = useState('')
 	const [activeIndex, setActiveIndex] = useState(0)
 	const [serverHits, setServerHits] = useState<SearchHitDto[]>([])
+	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(false)
+
+	useEffect(() => {
+		let cancelled = false
+		if (!api.listFeatureFlags) return
+		void api
+			.listFeatureFlags()
+			.then((flags) => {
+				if (!cancelled) setWhiteboardsEnabled(Boolean(flags['whiteboards']))
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [api])
 
 	useEffect(() => {
 		if (!open) {
@@ -119,6 +135,30 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 					setCreateDocOpen(true)
 				}
 			},
+			...(whiteboardsEnabled
+				? ([
+						{
+							id: 'act-create-whiteboard',
+							section: 'actions',
+							label: t('docs.new-whiteboard'),
+							onRun: () => {
+								setOpen(false)
+								void api
+									.createWhiteboard({ title: t('whiteboard.untitled') })
+									.then((created) => {
+										engine.collections.docPagesManaged.upsertMany([created])
+										navigateToDoc(created.slug)
+									})
+									.catch((err) => {
+										pushToast({
+											tone: 'danger',
+											title: err instanceof Error ? err.message : t('error.title')
+										})
+									})
+							}
+						}
+					] satisfies PaletteItem[])
+				: []),
 			{
 				id: 'act-create-project',
 				section: 'actions',
@@ -389,6 +429,7 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 
 		return [...actions.filter(filterFn), ...navigation.filter(filterFn), ...content]
 	}, [
+		api,
 		boardCallbacks,
 		boardShowMinimap,
 		boardShowOutline,
@@ -413,7 +454,8 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 		setShortcutsDialogOpen,
 		setTasksLayout,
 		toggleTheme,
-		updateMyAvailability
+		updateMyAvailability,
+		whiteboardsEnabled
 	])
 
 	function handleKeyDown(ev: React.KeyboardEvent) {
@@ -497,6 +539,8 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 												<span className="flex min-w-0 items-center gap-2">
 													{item.id === 'act-create-issue' ? (
 														<Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+													) : item.id === 'act-create-whiteboard' ? (
+														<PenTool className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 													) : item.id === 'act-create-project' ? (
 														<FolderPlus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 													) : item.id === 'act-import' ? (

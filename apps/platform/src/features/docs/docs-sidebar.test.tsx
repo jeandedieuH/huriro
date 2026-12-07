@@ -101,11 +101,48 @@ describe('DocsSidebarNav redesign', () => {
 				'aria-current',
 				'page'
 			)
+			expect(screen.getByRole('button', { name: t('docs.new-whiteboard') })).toBeInTheDocument()
 			expect(screen.getByRole('button', { name: 'Knowledge Graph' })).toBeInTheDocument()
 			expect(screen.getByRole('button', { name: 'Manage teamspaces' })).toBeInTheDocument()
 			await expectNoViolations(container)
 		} finally {
 			boot.engine.dispose()
+		}
+	})
+
+	it('shows New whiteboard in the expanded sidebar when enabled and hides it when disabled', async () => {
+		const { boot, unmount } = await renderSidebar()
+		try {
+			expect(await screen.findByRole('button', { name: t('docs.new-whiteboard') })).toBeInTheDocument()
+		} finally {
+			unmount()
+			boot.engine.dispose()
+		}
+
+		const liveBoot = await createPreviewWorkspace()
+		const disabledBoot = {
+			...liveBoot,
+			isPreview: false,
+			api: {
+				...liveBoot.api,
+				listFeatureFlags: async () => ({ whiteboards: false })
+			}
+		}
+		render(
+			<TooltipProvider>
+				<WorkspaceProvider boot={disabledBoot}>
+					<SyncProvider engine={disabledBoot.engine}>
+						<DocsSidebarNav activeSlug={null} />
+					</SyncProvider>
+				</WorkspaceProvider>
+			</TooltipProvider>
+		)
+		try {
+			await waitFor(() => {
+				expect(screen.queryByRole('button', { name: t('docs.new-whiteboard') })).not.toBeInTheDocument()
+			})
+		} finally {
+			disabledBoot.engine.dispose()
 		}
 	})
 

@@ -11,7 +11,7 @@ import type {
 import type { EncodedAnchor } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
-import { FilePlus2, FileText, Star, X } from 'lucide-react'
+import { FilePlus2, FileText, PenTool, Star, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -485,10 +485,36 @@ export function DocsWorkspace({
 							title={t('docs.empty.title')}
 							hint={t('docs.empty.hint')}
 							action={
-								<Button type="button" size="sm" onClick={() => setCreateDocOpen(true)}>
-									<FilePlus2 className="size-4" aria-hidden />
-									<span>{t('docs.sidebar.new-page')}</span>
-								</Button>
+								<div className="flex flex-wrap items-center justify-center gap-2">
+									<Button type="button" size="sm" onClick={() => setCreateDocOpen(true)}>
+										<FilePlus2 className="size-4" aria-hidden />
+										<span>{t('docs.sidebar.new-page')}</span>
+									</Button>
+									{whiteboardsEnabled ? (
+										<Button
+											type="button"
+											size="sm"
+											tone="outline"
+											onClick={() => {
+												void api
+													.createWhiteboard({ title: t('whiteboard.untitled') })
+													.then((created) => {
+														engine.collections.docPagesManaged.upsertMany([created])
+														selectSlug(created.slug)
+													})
+													.catch((err) => {
+														pushToast({
+															tone: 'danger',
+															title: err instanceof Error ? err.message : t('error.title')
+														})
+													})
+											}}
+										>
+											<PenTool className="size-4" aria-hidden />
+											<span>{t('docs.new-whiteboard')}</span>
+										</Button>
+									) : null}
+								</div>
 							}
 						/>
 						{recentPages.length > 0 ? (
