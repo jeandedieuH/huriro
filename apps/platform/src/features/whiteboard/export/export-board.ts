@@ -1,4 +1,9 @@
-import { type BoardToSvgOptions, boardToSvg } from '@huriro/whiteboard'
+import {
+	type BoardToPdfHtmlOptions,
+	type BoardToSvgOptions,
+	boardToPdfHtml,
+	boardToSvg
+} from '@huriro/whiteboard'
 import type * as Y from 'yjs'
 import type { BoardRenderer, PngExportOptions } from '../renderer/renderer'
 
@@ -40,4 +45,23 @@ export async function exportBoardPngDownload(
 	if (!blob) return false
 	triggerBlobDownload(blob, `${sanitizeFilename(title)}.png`)
 	return true
+}
+
+export function exportBoardPdfHtmlPrint(
+	ydoc: Y.Doc,
+	opts: BoardToPdfHtmlOptions,
+	serverHtml?: string
+): string {
+	const html = serverHtml ?? boardToPdfHtml(ydoc, { ...opts, autoPrint: true })
+	if (typeof window !== 'undefined') {
+		const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+		const url = URL.createObjectURL(blob)
+		const win = window.open(url, '_blank', 'noopener,noreferrer')
+		if (!win) {
+			triggerBlobDownload(blob, `${sanitizeFilename(opts.title)}.html`)
+		} else {
+			setTimeout(() => URL.revokeObjectURL(url), 10_000)
+		}
+	}
+	return html
 }

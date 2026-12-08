@@ -49,6 +49,7 @@ import {
 	applyBoardTemplate,
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
+	boardToMarkdownOutline,
 	countBoardElements,
 	createEmptyBoardState,
 	createEmptyBoardYDoc,
@@ -1413,16 +1414,26 @@ export async function exportDocPageMarkdown(
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 	const ydoc = new Y.Doc()
-	if (stateRow) {
-		Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
-	} else {
-		Y.applyUpdate(ydoc, createEmptyYDocState().state)
-	}
-	return {
-		pageId: page.id,
-		slug: page.slug,
-		title: page.title,
-		markdown: ydocToMarkdown(ydoc)
+	try {
+		if (stateRow) {
+			Y.applyUpdate(ydoc, new Uint8Array(stateRow.state))
+		} else {
+			Y.applyUpdate(
+				ydoc,
+				page.pageKind === 'whiteboard' ? createEmptyBoardState().state : createEmptyYDocState().state
+			)
+		}
+		return {
+			pageId: page.id,
+			slug: page.slug,
+			title: page.title,
+			markdown:
+				page.pageKind === 'whiteboard'
+					? boardToMarkdownOutline(ydoc, { title: page.title })
+					: ydocToMarkdown(ydoc)
+		}
+	} finally {
+		ydoc.destroy()
 	}
 }
 

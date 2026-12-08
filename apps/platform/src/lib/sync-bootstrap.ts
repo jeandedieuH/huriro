@@ -20,6 +20,11 @@ import type {
 	AvailabilityWindowDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
+	BoardAiClusterBody,
+	BoardAiGenerateBody,
+	BoardAiProposalResponse,
+	BoardAiSummarizeBody,
+	BoardAiSummarizeResponse,
 	BoardCardDto,
 	BoardVoteSessionDto,
 	BookmarkMetadataDto,
@@ -381,6 +386,53 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		async listFeatureFlags() {
 			const res = await apiFetch<unknown>('/api/v1/flags')
 			return parseFeatureFlagsResponse(res)
+		},
+		async aiGenerateBoardDiagram(body: BoardAiGenerateBody) {
+			return apiFetch<BoardAiProposalResponse>('/api/v1/ai/whiteboard/generate-diagram', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async aiClusterBoardStickies(body: BoardAiClusterBody) {
+			return apiFetch<BoardAiProposalResponse>('/api/v1/ai/whiteboard/cluster-stickies', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async aiSummarizeBoard(body: BoardAiSummarizeBody) {
+			return apiFetch<BoardAiSummarizeResponse>('/api/v1/ai/whiteboard/summarize', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async acceptBoardGhostProposal(pageId, proposalId) {
+			return apiFetch<{ accepted: boolean; opsCount: number }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/ghost/${encodeURIComponent(proposalId)}/accept`,
+				{ method: 'POST' }
+			)
+		},
+		async discardBoardGhostProposal(pageId, proposalId) {
+			return apiFetch<{ discarded: boolean }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/ghost/${encodeURIComponent(proposalId)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async exportBoardPdfHtml(pageId, opts) {
+			const params = new URLSearchParams()
+			if (opts?.dark) params.set('dark', '1')
+			if (opts?.autoPrint) params.set('autoPrint', '1')
+			const qs = params.toString()
+			const url = `/api/v1/docs/pages/${encodeURIComponent(pageId)}/board.pdf-html${qs ? `?${qs}` : ''}`
+			const res = await fetch(url, {
+				method: 'GET',
+				credentials: 'include',
+				headers: {
+					'x-huriro-client': 'huriro-web',
+					'x-workspace-id': workspaceId
+				}
+			})
+			if (!res.ok) throw new Error(`PDF HTML export failed (${res.status})`)
+			return res.text()
 		},
 		async updateDocPage(pageId, body) {
 			return apiFetch<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}`, {

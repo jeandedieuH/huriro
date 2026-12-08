@@ -1,4 +1,4 @@
-import type { BoardConnectorRoute } from '@huriro/contracts'
+import type { BoardConnectorRoute, BoardElementStyle, BoardShapeKind } from '@huriro/contracts'
 import type { Point, Rect, SnapGuide, StrokePoint } from '@huriro/whiteboard'
 import type * as Y from 'yjs'
 import type { BoardPeer } from '../collab/use-board-provider'
@@ -22,6 +22,14 @@ export interface LocalBoardReaction {
 	readonly at: number
 }
 
+export interface TransientTransform {
+	readonly x: number
+	readonly y: number
+	readonly w?: number | undefined
+	readonly h?: number | undefined
+	readonly rotation?: number | undefined
+}
+
 export interface InteractionOverlayState {
 	readonly selectedIds: readonly string[]
 	readonly marquee: Rect | null
@@ -38,9 +46,31 @@ export interface InteractionOverlayState {
 		readonly start: Point
 		readonly end: Point
 		readonly route: BoardConnectorRoute
+		readonly startEnd?:
+			| { readonly elementId?: string | undefined; readonly anchor?: Point | undefined }
+			| undefined
+		readonly endEnd?:
+			| { readonly elementId?: string | undefined; readonly anchor?: Point | undefined }
+			| undefined
 	} | null
 	readonly localLaser: readonly (readonly [number, number])[] | null
 	readonly localReactions: readonly LocalBoardReaction[]
+	readonly hoveredElementId?: string | null | undefined
+	readonly dropTargetFrameId?: string | null | undefined
+	readonly erasingIds?: readonly string[] | undefined
+	readonly eraserTrail?: readonly (readonly [number, number])[] | null | undefined
+	readonly draftShape?: {
+		readonly kind: 'shape' | 'frame'
+		readonly shape?: BoardShapeKind | undefined
+		readonly rect: Rect
+		readonly style?: BoardElementStyle | undefined
+	} | null
+	readonly activeRotation?: {
+		readonly elementId: string
+		readonly angle: number
+		readonly center: Point
+	} | null
+	readonly quickConnectElementId?: string | null | undefined
 }
 
 export interface PngExportOptions {
@@ -56,6 +86,7 @@ export interface BoardRenderer {
 	setCamera(camera: BoardCamera): void
 	setTheme(theme: BoardThemeColors): void
 	setInteraction(state: InteractionOverlayState): void
+	setTransientTransforms(transforms: ReadonlyMap<string, TransientTransform> | null): void
 	setPeers(peers: readonly BoardPeer[]): void
 	exportPng(opts: PngExportOptions): Promise<Blob | null>
 	invalidateAll(): void

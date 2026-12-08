@@ -5,6 +5,7 @@
 import { readdir } from 'node:fs/promises'
 import net from 'node:net'
 import { migrationsDir, pendingMigrations, type Sql } from '@huriro/db'
+import { BOARD_MAX_ELEMENTS, BOARD_SIZE_MAX_BYTES, BOARD_SIZE_WARN_BYTES } from '@huriro/whiteboard'
 import postgres from 'postgres'
 import { createEmailPipelineFromConfig, parseSmtpConfig } from '../email'
 import { loadEnv } from '../env'
@@ -178,6 +179,20 @@ export async function doctor(args: string[]): Promise<void> {
 						: 'set RESEND_API_KEY_FILE (recommended) or SMTP_URL_FILE / SMTP_HOST'
 			})
 		}
+
+		const disabledFlags = (process.env['HURIRO_DISABLE_FLAGS'] ?? '')
+			.split(',')
+			.map((s) => s.trim())
+			.filter(Boolean)
+		const limitsOk =
+			BOARD_SIZE_WARN_BYTES === 10 * 1024 * 1024 &&
+			BOARD_SIZE_MAX_BYTES === 40 * 1024 * 1024 &&
+			BOARD_MAX_ELEMENTS === 50_000
+		checks.push({
+			name: 'whiteboards',
+			ok: limitsOk,
+			detail: `warn=${Math.round(BOARD_SIZE_WARN_BYTES / (1024 * 1024))}MB max=${Math.round(BOARD_SIZE_MAX_BYTES / (1024 * 1024))}MB elements=${BOARD_MAX_ELEMENTS}${disabledFlags.length > 0 ? ` disabled=[${disabledFlags.join(',')}]` : ''}`
+		})
 
 		const backupsDir = flag(args, '--backups-dir')
 		if (backupsDir) {

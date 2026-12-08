@@ -185,46 +185,56 @@ export function boardToSvg(doc: Y.Doc, opts: BoardToSvgOptions = {}): string {
 			const fill = dark ? palette.darkBg : palette.lightBg
 			const textCol = dark ? palette.darkText : palette.lightText
 			parts.push(
-				`<g${rotateAttr}${opacityAttr}><rect x="${el.x.toFixed(1)}" y="${el.y.toFixed(1)}" width="${el.w.toFixed(1)}" height="${el.h.toFixed(1)}" rx="8" fill="${escapeXml(fill)}" stroke="${escapeXml(palette.border)}" stroke-width="1.5"/>`
+				`<g${rotateAttr}${opacityAttr}><rect x="${el.x.toFixed(1)}" y="${el.y.toFixed(1)}" width="${el.w.toFixed(1)}" height="${el.h.toFixed(1)}" rx="10" fill="${escapeXml(fill)}" stroke="${escapeXml(palette.border)}" stroke-width="1.5"/>`
 			)
 			if (textContent) {
+				const align = el.style.textAlign ?? 'left'
+				const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start'
+				const tx = align === 'center' ? el.x + el.w / 2 : align === 'right' ? el.x + el.w - 14 : el.x + 14
 				parts.push(
-					renderMultilineSvgText(textContent, el.x + 14, el.y + 28, el.style.fontSize ?? 15, textCol)
+					renderMultilineSvgText(textContent, tx, el.y + 28, el.style.fontSize ?? 15, textCol, anchor)
 				)
 			}
 			parts.push('</g>')
 		} else if (el.type === 'shape') {
-			const fill = el.style.fill ?? defaultFill
+			const rawFill = el.style.fill ?? defaultFill
+			const fillAttr = rawFill === 'transparent' ? 'none' : escapeXml(rawFill)
 			const stroke = el.style.stroke ?? defaultStroke
 			const sw = el.style.strokeWidth ?? 2
 			const geom = getShapeGeometry(el.shape, el.x, el.y, el.w, el.h)
 			parts.push(`<g${rotateAttr}${opacityAttr}>`)
 			parts.push(
-				`<path d="${geom.svgPath}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${sw}"/>`
+				`<path d="${geom.svgPath}" fill="${fillAttr}" stroke="${escapeXml(stroke)}" stroke-width="${sw}"/>`
 			)
 			if (el.shape === 'cylinder') {
 				const ry = Math.min(el.h * 0.16, 20)
 				parts.push(
-					`<ellipse cx="${(el.x + el.w / 2).toFixed(1)}" cy="${(el.y + ry).toFixed(1)}" rx="${(el.w / 2).toFixed(1)}" ry="${ry.toFixed(1)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${sw}"/>`
+					`<ellipse cx="${(el.x + el.w / 2).toFixed(1)}" cy="${(el.y + ry).toFixed(1)}" rx="${(el.w / 2).toFixed(1)}" ry="${ry.toFixed(1)}" fill="${fillAttr}" stroke="${escapeXml(stroke)}" stroke-width="${sw}"/>`
 				)
 			}
 			if (textContent) {
+				const align = el.style.textAlign ?? 'center'
+				const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle'
+				const tx = align === 'left' ? el.x + 12 : align === 'right' ? el.x + el.w - 12 : el.x + el.w / 2
 				parts.push(
 					renderMultilineSvgText(
 						textContent,
-						el.x + el.w / 2,
+						tx,
 						el.y + el.h / 2 + 5,
 						el.style.fontSize ?? 14,
 						el.style.textColor ?? defaultStroke,
-						'middle'
+						anchor
 					)
 				)
 			}
 			parts.push('</g>')
 		} else if (el.type === 'text') {
 			if (textContent) {
+				const align = el.style.textAlign ?? 'left'
+				const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start'
+				const tx = align === 'center' ? el.x + el.w / 2 : align === 'right' ? el.x + el.w - 4 : el.x + 4
 				parts.push(
-					`<g${rotateAttr}${opacityAttr}>${renderMultilineSvgText(textContent, el.x + 4, el.y + 20, el.style.fontSize ?? 16, el.style.textColor ?? defaultStroke)}</g>`
+					`<g${rotateAttr}${opacityAttr}>${renderMultilineSvgText(textContent, tx, el.y + 20, el.style.fontSize ?? 16, el.style.textColor ?? defaultStroke, anchor)}</g>`
 				)
 			}
 		} else if (el.type === 'stroke') {
@@ -248,6 +258,8 @@ export function boardToSvg(doc: Y.Doc, opts: BoardToSvgOptions = {}): string {
 				const p1 = routed.points.at(-1)!
 				const { c1, c2 } = routed.curveControls
 				pathD = `M${p0.x.toFixed(1)},${p0.y.toFixed(1)} C${c1.x.toFixed(1)},${c1.y.toFixed(1)} ${c2.x.toFixed(1)},${c2.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`
+			} else if (el.route === 'elbow' && routed.points.length >= 3) {
+				pathD = roundedPolylineSvgPath(routed.points, 8)
 			} else {
 				pathD = routed.points
 					.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
@@ -325,13 +337,45 @@ function renderSvgArrowhead(
 	return `<path d="${d}" fill="none" stroke="${escapeXml(color)}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`
 }
 
+function roundedPolylineSvgPath(
+	points: readonly { readonly x: number; readonly y: number }[],
+	radius: number
+): string {
+	if (points.length === 0) return ''
+	if (points.length <= 2) {
+		return points.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('')
+	}
+	const cmds: string[] = [`M${points[0]!.x.toFixed(1)},${points[0]!.y.toFixed(1)}`]
+	for (let i = 1; i < points.length - 1; i++) {
+		const prev = points[i - 1]!
+		const cur = points[i]!
+		const next = points[i + 1]!
+		const d1 = Math.hypot(cur.x - prev.x, cur.y - prev.y)
+		const d2 = Math.hypot(next.x - cur.x, next.y - cur.y)
+		const r = Math.min(radius, d1 / 2, d2 / 2)
+		if (r <= 0.5) {
+			cmds.push(`L${cur.x.toFixed(1)},${cur.y.toFixed(1)}`)
+			continue
+		}
+		const ax = cur.x - ((cur.x - prev.x) / d1) * r
+		const ay = cur.y - ((cur.y - prev.y) / d1) * r
+		const bx = cur.x + ((next.x - cur.x) / d2) * r
+		const by = cur.y + ((next.y - cur.y) / d2) * r
+		cmds.push(`L${ax.toFixed(1)},${ay.toFixed(1)}`)
+		cmds.push(`Q${cur.x.toFixed(1)},${cur.y.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)}`)
+	}
+	const last = points.at(-1)!
+	cmds.push(`L${last.x.toFixed(1)},${last.y.toFixed(1)}`)
+	return cmds.join('')
+}
+
 function renderMultilineSvgText(
 	text: string,
 	x: number,
 	y: number,
 	fontSize: number,
 	color: string,
-	anchor: 'start' | 'middle' = 'start'
+	anchor: 'start' | 'middle' | 'end' = 'start'
 ): string {
 	const lines = text.split('\n').slice(0, 12)
 	const lineHeight = fontSize * 1.35

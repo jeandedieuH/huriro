@@ -445,7 +445,15 @@ export function createApp(deps: AppDeps) {
 						...(deps.email ? { email: deps.email } : {})
 					})
 				)
-				.use(importsModule(sql, auth, pubsub))
+				.use(
+					importsModule(sql, auth, pubsub, {
+						rootSecret,
+						blobStorage,
+						...(deps.egressFetch ? { egressFetch: deps.egressFetch } : {}),
+						...(deps.egressResolver ? { egressResolver: deps.egressResolver } : {}),
+						...(collabBridge ? { collabBridge } : {})
+					})
+				)
 				.use(webhooksModule(sql, auth, webhookOpts))
 				.use(integrationsModule(sql, auth, integrationOpts))
 				.use(
@@ -466,13 +474,18 @@ export function createApp(deps: AppDeps) {
 					)
 				)
 				.use(
-					aiModule(sql, auth, {
+					aiModule(
 						sql,
-						rootSecret,
-						baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
-						...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
-						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
-					})
+						auth,
+						{
+							sql,
+							rootSecret,
+							baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
+							...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
+							...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+						},
+						collabBridge
+					)
 				)
 				.use(mailModule(sql, auth, blobStorage, mailCfg, pubsub, deps.presence))
 				.use(governanceModule(sql, auth, blobStorage, pubsub, { email: deps.email }))

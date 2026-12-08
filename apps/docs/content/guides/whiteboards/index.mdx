@@ -1,0 +1,21 @@
+---
+title: Whiteboards
+description: Infinite visual canvases integrated across Docs, Channels, Meetings, Tasks, and Agents.
+---
+
+Huriro whiteboards are infinite visual canvases backed by CRDT (`Y.Doc`) storage inside your workspace document tree. Because every board is stored alongside your pages, permissions, comments, version history, public links, and audit trails work identically across rich-text docs and whiteboards.
+
+## Where whiteboards live
+
+- **Docs sidebar & teamspaces**: Create a standalone whiteboard page inside any private or shared teamspace, or insert one as a sub-page.
+- **Chat channels**: Open or create a dedicated channel whiteboard directly from a channel header so team discussions have a shared spatial canvas.
+- **Meetings & huddles**: Attach a meeting whiteboard from any meeting room to sketch, capture stickies, run voting sessions, and convert notes into tracked issues.
+
+## Limits & storage guardrails
+
+To keep realtime sync and snapshot rendering responsive across web and mobile clients:
+
+- **Maximum elements per board**: `50,000` elements.
+- **Document warning threshold**: `10 MB` (`BOARD_SIZE_WARN_BYTES`).
+- **Hard room size cap**: `40 MB` (`BOARD_SIZE_MAX_BYTES`).
+- **AI ghost layer cap**: At most `500` elements per AI or agent proposal.

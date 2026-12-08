@@ -23,6 +23,7 @@ import {
 	NativeEditorToolbar
 } from '../../src/components/docs/doc-sheets'
 import { EmptyStateView, Pill, SkeletonList, StatusBadge } from '../../src/components/ui'
+import { MobileBoardScreen } from '../../src/components/whiteboard/mobile-board-screen'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
@@ -246,12 +247,25 @@ export default function DocReaderEditorScreen() {
 		}
 	}
 
-	async function handleAddComment(bodyText: string) {
+	async function handleAddComment(
+		bodyText: string,
+		pin?: { readonly x: number; readonly y: number; readonly elementId?: string }
+	) {
 		if (!activePage || busy) return
 		setBusy(true)
 		try {
 			if (runtime && !runtime.isPreview) {
-				const created = await runtime.api.createDocComment(activePage.id, { bodyText })
+				const created = await runtime.api.createDocComment(activePage.id, {
+					bodyText,
+					...(pin
+						? {
+								anchorKind: 'board' as const,
+								boardX: pin.x,
+								boardY: pin.y,
+								...(pin.elementId ? { boardElementId: pin.elementId } : {})
+							}
+						: {})
+				})
 				setComments((prev) => [created, ...prev])
 			} else {
 				const now = new Date().toISOString()
@@ -268,6 +282,14 @@ export default function DocReaderEditorScreen() {
 						anchorQuote: '',
 						anchorBlockId: null,
 						anchorOrphaned: false,
+						...(pin
+							? {
+									anchorKind: 'board' as const,
+									boardX: pin.x,
+									boardY: pin.y,
+									boardElementId: pin.elementId ?? null
+								}
+							: {}),
 						body: {},
 						bodyText,
 						resolvedAt: null,
@@ -409,6 +431,19 @@ export default function DocReaderEditorScreen() {
 		} else {
 			setMarkdownExport(markdown)
 		}
+	}
+
+	if (!loading && activePage?.pageKind === 'whiteboard') {
+		return (
+			<MobileBoardScreen
+				page={activePage}
+				detail={detail}
+				comments={comments}
+				onAddComment={handleAddComment}
+				onToggleResolveComment={handleToggleResolveComment}
+				onBack={() => router.back()}
+			/>
+		)
 	}
 
 	return (

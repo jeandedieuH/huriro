@@ -5,6 +5,7 @@
  */
 import type { Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
+import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
@@ -26,7 +27,10 @@ import {
 	AiSemanticSearchQuery,
 	AiSettingsPatch,
 	AiSummarizeRequest,
-	AiThreadIdParam
+	AiThreadIdParam,
+	BoardAiClusterBody,
+	BoardAiGenerateBody,
+	BoardAiSummarizeBody
 } from './schema'
 import {
 	assistDocBlock,
@@ -38,11 +42,12 @@ import {
 	summarize,
 	upsertAiProvider
 } from './service'
+import { clusterBoardStickies, generateBoardDiagram, summarizeBoard } from './whiteboard'
 
 export type { GatewayDeps }
 export { processEmbeddingOutboxEvent }
 
-export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps) {
+export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabBridge?: CollabDirectBridge) {
 	return (
 		new Elysia({ name: 'huriro.ai' })
 			.derive(workspaceDerive(sql, auth))
@@ -122,6 +127,15 @@ export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps) {
 			)
 			.post('/ai/contextual', { body: AiContextualActionRequest }, ({ inWorkspace, body }) =>
 				inWorkspace((_tx, actor) => runContextualAiAction(sql, actor, deps, body))
+			)
+			.post('/ai/whiteboard/generate-diagram', { body: BoardAiGenerateBody }, ({ inWorkspace, body }) =>
+				inWorkspace((_tx, actor) => generateBoardDiagram(sql, actor, deps, body, collabBridge))
+			)
+			.post('/ai/whiteboard/cluster-stickies', { body: BoardAiClusterBody }, ({ inWorkspace, body }) =>
+				inWorkspace((_tx, actor) => clusterBoardStickies(sql, actor, deps, body, collabBridge))
+			)
+			.post('/ai/whiteboard/summarize', { body: BoardAiSummarizeBody }, ({ inWorkspace, body }) =>
+				inWorkspace((_tx, actor) => summarizeBoard(sql, actor, deps, body, collabBridge))
 			)
 	)
 }

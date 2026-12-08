@@ -474,3 +474,85 @@ export const BoardVoteSessionActionBody = Type.Object({
 	action: Type.Union([Type.Literal('reveal'), Type.Literal('close')])
 })
 export type BoardVoteSessionActionBody = Static<typeof BoardVoteSessionActionBody>
+
+// ---- W5 AI, ghost proposals, PDF export & importers (whiteboard-plan sec. 10, 11, 18) ----
+
+export const BoardGhostProposalKind = Type.Union([
+	Type.Literal('generate_diagram'),
+	Type.Literal('cluster_stickies'),
+	Type.Literal('propose')
+])
+export type BoardGhostProposalKind = Static<typeof BoardGhostProposalKind>
+
+export const BoardGhostProposalDto = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 128 }),
+	kind: BoardGhostProposalKind,
+	summary: Type.String({ minLength: 1, maxLength: 500 }),
+	ops: Type.Array(BoardOp, { maxItems: 1000 }),
+	createdBy: Type.String({ maxLength: 128 }),
+	createdAt: Type.Number(),
+	prompt: Type.Optional(Type.String({ maxLength: 2000 }))
+})
+export type BoardGhostProposalDto = Static<typeof BoardGhostProposalDto>
+
+export const BoardAiGenerateBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	prompt: Type.String({ minLength: 1, maxLength: 2000 }),
+	offsetX: Type.Optional(Type.Number()),
+	offsetY: Type.Optional(Type.Number())
+})
+export type BoardAiGenerateBody = Static<typeof BoardAiGenerateBody>
+
+export const BoardAiClusterBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	elementIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 200 }))
+})
+export type BoardAiClusterBody = Static<typeof BoardAiClusterBody>
+
+export const BoardAiSummarizeBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	elementIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 })),
+	frameId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
+})
+export type BoardAiSummarizeBody = Static<typeof BoardAiSummarizeBody>
+
+export const BoardAiProposalResponse = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	proposal: BoardGhostProposalDto,
+	model: Type.String(),
+	cached: Type.Boolean()
+})
+export type BoardAiProposalResponse = Static<typeof BoardAiProposalResponse>
+
+export const BoardAiSummarizeResponse = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	summary: Type.String(),
+	model: Type.String(),
+	cached: Type.Boolean(),
+	elementCount: Type.Integer({ minimum: 0 })
+})
+export type BoardAiSummarizeResponse = Static<typeof BoardAiSummarizeResponse>
+
+export const BoardPdfHtmlExportQuery = Type.Object({
+	dark: Type.Optional(Type.String()),
+	autoPrint: Type.Optional(Type.String())
+})
+export type BoardPdfHtmlExportQuery = Static<typeof BoardPdfHtmlExportQuery>
+
+export const ExcalidrawImportPayload = Type.Object({
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	type: Type.Optional(Type.Union([Type.Literal('excalidraw'), Type.Literal('excalidrawlib')])),
+	elements: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+	libraryItems: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+	files: Type.Optional(Type.Record(Type.String(), Type.Record(Type.String(), Type.Unknown()))),
+	appState: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
+})
+export type ExcalidrawImportPayload = Static<typeof ExcalidrawImportPayload>
+
+export const MiroImportPayload = Type.Object({
+	boardId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	items: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+	connectors: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown())))
+})
+export type MiroImportPayload = Static<typeof MiroImportPayload>

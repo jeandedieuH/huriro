@@ -14,6 +14,7 @@ import type {
 	AutomationRuleDto,
 	AvailabilityWindowDto,
 	BillingSummaryResponse,
+	BoardOp,
 	ChatCanvasDto,
 	ChatChannelCanvasResponse,
 	ChatChannelDto,
@@ -903,6 +904,27 @@ export class HuriroMobileApiClient {
 
 	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
 		return this.extrasApi().ensureChannelCanvas(channelId, body)
+	}
+
+	async applyBoardOps(
+		pageId: string,
+		ops: readonly BoardOp[]
+	): Promise<{ readonly appliedInDb: boolean; readonly cursor: number }> {
+		const res = await this.request<{ data: { readonly appliedInDb: boolean; readonly cursor: number } }>(
+			`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/ops`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ ops })
+			}
+		)
+		return res.data
+	}
+
+	ensureChannelWhiteboard(channelId: string, title?: string): Promise<ChatCanvasDto> {
+		return this.extrasApi().ensureChannelCanvas(channelId, {
+			kind: 'whiteboard',
+			...(title ? { title } : {})
+		})
 	}
 
 	private notificationsApi() {

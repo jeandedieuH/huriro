@@ -1,6 +1,6 @@
 import { t } from '@huriro/i18n'
-import { boardToSvg } from '@huriro/whiteboard'
-import { AlertTriangle } from 'lucide-react'
+import { boardToSvg, listGhostProposals } from '@huriro/whiteboard'
+import { AlertTriangle, Sparkles } from 'lucide-react'
 import { useMemo } from 'react'
 import type * as Y from 'yjs'
 
@@ -18,14 +18,27 @@ export function SvgFallback({ ydoc, revision, dark, bannerText }: SvgFallbackPro
 		return boardToSvg(ydoc, { dark })
 	}, [dark, revision, ydoc])
 
+	const ghostCount = useMemo(() => {
+		void revision
+		return listGhostProposals(ydoc).length
+	}, [revision, ydoc])
+
 	return (
 		<div className="relative flex h-full w-full flex-col overflow-hidden bg-background">
 			<div
 				role="status"
-				className="flex items-center gap-2 border-b border-border bg-muted/80 px-4 py-2 text-xs text-foreground"
+				className="flex items-center justify-between gap-2 border-b border-border bg-muted/80 px-4 py-2 text-xs text-foreground"
 			>
-				<AlertTriangle className="size-4 shrink-0 text-(--warning)" aria-hidden />
-				<span>{bannerText ?? t('whiteboard.webgl-fallback-banner')}</span>
+				<div className="flex items-center gap-2">
+					<AlertTriangle className="size-4 shrink-0 text-(--warning)" aria-hidden />
+					<span>{bannerText ?? t('whiteboard.webgl-fallback-banner')}</span>
+				</div>
+				{ghostCount > 0 ? (
+					<span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+						<Sparkles className="size-3" aria-hidden />
+						<span>{t('whiteboard.ghost.pending-count', { count: ghostCount })}</span>
+					</span>
+				) : null}
 			</div>
 			<div
 				className="min-h-0 flex-1 overflow-auto p-4"

@@ -13,7 +13,7 @@ export const importJobs = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		source: text('source', {
-			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira']
+			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira', 'excalidraw', 'miro']
 		}).notNull(),
 		status: text('status', {
 			enum: ['dry_run', 'pending', 'running', 'completed', 'failed', 'cancelled']
@@ -50,10 +50,22 @@ export const importMappings = pgTable(
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		importJobId: uuid('import_job_id').notNull(),
 		source: text('source', {
-			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira']
+			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira', 'excalidraw', 'miro']
 		}).notNull(),
 		remoteType: text('remote_type', {
-			enum: ['project', 'issue', 'comment', 'label', 'cycle', 'status', 'doc_page', 'channel', 'message']
+			enum: [
+				'project',
+				'issue',
+				'comment',
+				'label',
+				'cycle',
+				'status',
+				'doc_page',
+				'channel',
+				'message',
+				'board',
+				'item'
+			]
 		}).notNull(),
 		remoteId: text('remote_id').notNull(),
 		remoteIdentifier: text('remote_identifier'),

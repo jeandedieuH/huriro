@@ -6,13 +6,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
+import { BoardAiPanel } from './ai/board-ai-panel'
+import { BoardGhostBar } from './ai/board-ghost-bar'
 import { BoardCommentsPanel } from './panels/board-comments-panel'
+import { BoardContextMenu } from './panels/board-context-menu'
 import { BoardExportDialog } from './panels/board-export-dialog'
+import { BoardImportDialog } from './panels/board-import-dialog'
 import { BoardInspector } from './panels/board-inspector'
 import { BoardMinimap } from './panels/board-minimap'
 import { BoardOutlinePanel } from './panels/board-outline-panel'
+import { BoardSelectionBar } from './panels/board-selection-bar'
 import { BoardTemplatesDialog } from './panels/board-templates-dialog'
 import { BoardToolbar } from './panels/board-toolbar'
+import { WhiteboardPublicViewer } from './public-viewer'
 import { useBoardStore } from './stores/use-board-store'
 
 activateI18n('en')
@@ -93,6 +99,90 @@ describe('Whiteboard W2 interactive panels & a11y', () => {
 		ydoc.destroy()
 	})
 
+	it('renders selection bar, context menu, shape picker, and inspector controls with zero axe violations', async () => {
+		const ydoc = createEmptyBoardYDoc()
+		applyBoardTemplate(ydoc, 'flowchart')
+		const elements = listBoardElements(ydoc)
+		const byId = new Map(elements.map((e) => [e.id, e]))
+		const selected = elements.filter((e) => e.type === 'shape').slice(0, 2)
+		const onSelectIds = vi.fn()
+		const onDeleteSelected = vi.fn()
+
+		const { container } = render(
+			<TooltipProvider>
+				<div className="relative h-96 w-full">
+					<BoardToolbar
+						title="Design Board"
+						connStatus="connected"
+						isReadOnly={false}
+						canComment={true}
+						canUndo={true}
+						canRedo={true}
+						commentCount={0}
+						peers={[]}
+						background="dots"
+						onBackgroundChange={vi.fn()}
+						onZoomToFit={vi.fn()}
+						onZoomToSelection={vi.fn()}
+						hasSelection={true}
+						showVotingButton={true}
+						votingStatus="open"
+						onUndo={vi.fn()}
+						onRedo={vi.fn()}
+						onUploadImage={vi.fn()}
+						onTriggerReaction={vi.fn()}
+					/>
+					<BoardSelectionBar
+						ydoc={ydoc}
+						selectedElements={selected}
+						elementsById={byId}
+						isReadOnly={false}
+						currentUserId="u1"
+						onSelectIds={onSelectIds}
+						onDeleteSelected={onDeleteSelected}
+						onStopUndoCapture={vi.fn()}
+					/>
+					<BoardInspector ydoc={ydoc} selectedElements={selected} isReadOnly={false} />
+					<BoardContextMenu
+						state={{ x: 40, y: 40, worldX: 40, worldY: 40 }}
+						ydoc={ydoc}
+						elements={elements}
+						elementsById={byId}
+						selectedElements={selected}
+						isReadOnly={false}
+						currentUserId="u1"
+						snapEnabled={true}
+						background="dots"
+						onClose={vi.fn()}
+						onSelectIds={onSelectIds}
+						onEditElement={vi.fn()}
+						onCopy={vi.fn()}
+						onCut={vi.fn()}
+						onZoomToFit={vi.fn()}
+						onResetZoom={vi.fn()}
+						onToggleSnap={vi.fn()}
+						onStopUndoCapture={vi.fn()}
+					/>
+				</div>
+			</TooltipProvider>
+		)
+
+		await expectNoViolations(container)
+
+		const shapePickerBtn = screen.getByRole('button', { name: 'Choose shape' })
+		fireEvent.click(shapePickerBtn)
+		const diamondOpt = screen.getByRole('button', { name: 'Diamond' })
+		fireEvent.click(diamondOpt)
+		expect(useBoardStore.getState().shapeKind).toBe('diamond')
+		expect(useBoardStore.getState().tool).toBe('shape')
+
+		const dupBtn = screen.getByRole('button', { name: 'Duplicate (⌘D)' })
+		fireEvent.click(dupBtn)
+		expect(onSelectIds).toHaveBeenCalledTimes(1)
+		expect(listBoardElements(ydoc).length).toBeGreaterThan(elements.length)
+		ydoc.destroy()
+	})
+
 	it('renders comments panel, templates dialog, and export dialog with zero axe violations', async () => {
 		const boot = await createPreviewWorkspace()
 		const ydoc = createEmptyBoardYDoc()
@@ -168,6 +258,76 @@ describe('Whiteboard W2 interactive panels & a11y', () => {
 			expect(insertButtons.length).toBe(10)
 			fireEvent.click(insertButtons[0]!)
 			expect(onInsertBuiltin).toHaveBeenCalledWith('flowchart')
+		} finally {
+			ydoc.destroy()
+			boot.engine.dispose()
+		}
+	})
+
+	it('renders W5 AI panel, ghost proposal bar, import dialog, and public viewer with zero axe violations', async () => {
+		const boot = await createPreviewWorkspace()
+		const ydoc = createEmptyBoardYDoc()
+		applyBoardTemplate(ydoc, 'flowchart')
+		const onAccept = vi.fn()
+		const onDiscard = vi.fn()
+
+		try {
+			const { container } = render(
+				<SyncProvider engine={boot.engine}>
+					<div className="relative h-96 w-full">
+						<BoardAiPanel
+							open={true}
+							onClose={vi.fn()}
+							ydoc={ydoc}
+							pageId="018f7c9e-0000-7000-8000-000000000020"
+							pageTitle="Architecture"
+							api={boot.api}
+							aiEnabled={true}
+							selectedIds={[]}
+							currentUserId={boot.currentUserId}
+							viewportCenter={{ x: 200, y: 200 }}
+							onStopUndoCapture={vi.fn()}
+						/>
+						<BoardGhostBar
+							proposals={[
+								{
+									id: 'ghost-1',
+									kind: 'generate_diagram',
+									summary: 'Auth login sequence',
+									createdBy: boot.currentUserId,
+									createdAt: Date.now(),
+									ops: []
+								}
+							]}
+							isReadOnly={false}
+							onAccept={onAccept}
+							onDiscard={onDiscard}
+						/>
+						<BoardImportDialog
+							open={false}
+							onOpenChange={vi.fn()}
+							ydoc={ydoc}
+							api={boot.api}
+							importEnabled={true}
+							currentUserId={boot.currentUserId}
+							viewportCenter={{ x: 200, y: 200 }}
+							onStopUndoCapture={vi.fn()}
+						/>
+						<WhiteboardPublicViewer
+							title="Public Architecture Snapshot"
+							boardSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><rect width="100" height="60" x="10" y="10" /></svg>'
+						/>
+					</div>
+				</SyncProvider>
+			)
+
+			await expectNoViolations(container)
+			expect(screen.getByText('Auth login sequence')).toBeInTheDocument()
+			fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+			expect(onAccept).toHaveBeenCalledWith('ghost-1')
+			fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+			expect(onDiscard).toHaveBeenCalledWith('ghost-1')
+			expect(screen.getByRole('region', { name: 'Public Architecture Snapshot' })).toBeInTheDocument()
 		} finally {
 			ydoc.destroy()
 			boot.engine.dispose()

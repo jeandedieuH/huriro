@@ -1,0 +1,24 @@
+---
+title: Importing diagrams and boards
+description: Paste Mermaid diagrams directly or import Excalidraw files and Miro boards into Huriro.
+---
+
+Bring existing diagrams and workshop boards into Huriro without redrawing them by hand. Use **Import** from the whiteboard toolbar or paste directly onto the canvas.
+
+## Mermaid diagrams (`flowchart`, `sequenceDiagram`, `mindmap`)
+
+- **Paste anywhere**: Copy Mermaid syntax onto your clipboard and paste (`⌘V` / `Ctrl+V`) onto the canvas, or use the **Mermaid** tab in **Import**.
+- Supported diagram types (`flowchart` / `graph`, `sequenceDiagram`, and `mindmap`) convert deterministically into native editable Huriro shapes, stickies, and bound connectors centered in your viewport.
+
+## Excalidraw (`.excalidraw` / `.excalidrawlib`)
+
+- Open **Import → Excalidraw** and select any `.excalidraw` JSON or `.excalidrawlib` library file.
+- Run a dry-run preview first to inspect element, frame, image, and unsupported counts before executing.
+- Embedded image data URLs are scanned and ingested through Huriro's quarantined file storage; bound labels inside containers are attached as crisp element text.
+
+## Miro boards
+
+- Open **Import → Miro**, paste a Miro board ID or URL (`miro.com/app/board/...`) and a Miro personal access token with `boards:read` scope.
+- Controlled by the `whiteboards_import` feature flag.
+- **Token security**: Your Miro access token is encrypted at rest only while the background import job executes and is immediately scrubbed upon completion—never logged, indexed, or stored long-term.
+- Images fetched from Miro pass through Huriro's SSRF-protected egress filter before ingestion.

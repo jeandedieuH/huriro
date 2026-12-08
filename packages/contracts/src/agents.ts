@@ -7,6 +7,7 @@
 import { type Static, Type } from 'typebox'
 import { PaginationQuery } from './pagination'
 import { unionOf } from './union'
+import { BoardBackgroundKind, BoardOp } from './whiteboard'
 
 // ---------- agent principals ----------
 
@@ -712,3 +713,64 @@ export const AgentInspectorResponse = Type.Object(
 	{ $id: 'AgentInspectorResponse', additionalProperties: false }
 )
 export type AgentInspectorResponse = Static<typeof AgentInspectorResponse>
+
+// ---------- Whiteboards MCP tools (whiteboard-plan §10) ----------
+
+export const WhiteboardGetToolInput = Type.Object(
+	{
+		page: Type.String({
+			minLength: 1,
+			maxLength: 200,
+			description: 'Whiteboard page UUID or slug'
+		})
+	},
+	{ $id: 'WhiteboardGetToolInput', additionalProperties: false }
+)
+export type WhiteboardGetToolInput = Static<typeof WhiteboardGetToolInput>
+
+export const WhiteboardCreateToolInput = Type.Object(
+	{
+		title: Type.String({ minLength: 1, maxLength: 200 }),
+		parentId: Type.Optional(Type.Union([Uuid, Type.Null()])),
+		teamspaceId: Type.Optional(Type.Union([Uuid, Type.Null()])),
+		templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+		background: Type.Optional(BoardBackgroundKind),
+		visibility: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('private')]))
+	},
+	{ $id: 'WhiteboardCreateToolInput', additionalProperties: false }
+)
+export type WhiteboardCreateToolInput = Static<typeof WhiteboardCreateToolInput>
+
+export const WhiteboardAddElementsToolInput = Type.Object(
+	{
+		page: Type.String({
+			minLength: 1,
+			maxLength: 200,
+			description: 'Whiteboard page UUID or slug'
+		}),
+		ops: Type.Array(BoardOp, { minItems: 1, maxItems: 500 }),
+		clientOpId: Type.Optional(
+			Type.String({
+				minLength: 1,
+				maxLength: 128,
+				description: 'Optional idempotency identifier used to derive deterministic element IDs'
+			})
+		)
+	},
+	{ $id: 'WhiteboardAddElementsToolInput', additionalProperties: false }
+)
+export type WhiteboardAddElementsToolInput = Static<typeof WhiteboardAddElementsToolInput>
+
+export const WhiteboardProposeToolInput = Type.Object(
+	{
+		page: Type.String({
+			minLength: 1,
+			maxLength: 200,
+			description: 'Whiteboard page UUID or slug'
+		}),
+		summary: Type.String({ minLength: 1, maxLength: 300 }),
+		ops: Type.Array(BoardOp, { minItems: 1, maxItems: 500 })
+	},
+	{ $id: 'WhiteboardProposeToolInput', additionalProperties: false }
+)
+export type WhiteboardProposeToolInput = Static<typeof WhiteboardProposeToolInput>

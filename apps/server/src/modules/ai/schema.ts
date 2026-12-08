@@ -6,7 +6,10 @@ import {
 	AiProviderUpsert,
 	AiSemanticSearchQuery,
 	AiSettingsPatch,
-	AiSummarizeRequest
+	AiSummarizeRequest,
+	BoardAiClusterBody,
+	BoardAiGenerateBody,
+	BoardAiSummarizeBody
 } from '@huriro/contracts'
 import { Type } from 'typebox'
 
@@ -18,7 +21,10 @@ export {
 	AiProviderUpsert,
 	AiSemanticSearchQuery,
 	AiSettingsPatch,
-	AiSummarizeRequest
+	AiSummarizeRequest,
+	BoardAiClusterBody,
+	BoardAiGenerateBody,
+	BoardAiSummarizeBody
 }
 
 export const AiProviderIdParam = Type.Object({ id: Type.String({ format: 'uuid' }) })

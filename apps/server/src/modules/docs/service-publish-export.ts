@@ -20,6 +20,20 @@ import {
 	ydocToMarkdown,
 	ydocToProseMirrorJson
 } from '@huriro/editor'
+import {
+	BOARD_TEXT_FIELD,
+	boardToMarkdownOutline,
+	boardToSvg,
+	createEmptyBoardState,
+	createEmptyBoardYDoc,
+	extractBoardText,
+	getBoardElementsMap,
+	getBoardMetaMap,
+	listBoardElements,
+	readBoardMeta,
+	setXmlFragmentPlainText,
+	xmlFragmentToPlainText
+} from '@huriro/whiteboard'
 import { strToU8, zipSync } from 'fflate'
 import * as Y from 'yjs'
 import { appendChange } from '../../api/changelog'
@@ -205,6 +219,103 @@ interface PublicShareLookupRow {
 	readonly expiresAt: string | null
 }
 
+async function renderWhiteboardToPublicArtifacts(
+	tx: Queryable,
+	workspaceId: string,
+	title: string,
+	stateBytes: Uint8Array | Buffer | null
+): Promise<{
+	readonly html: string
+	readonly markdown: string
+	readonly headings: PublicDocResponse['headings']
+	readonly boardSvg: string
+	readonly boardStateBase64: string
+	readonly boardPublicCardLabels: Record<string, string>
+}> {
+	const ydoc = new Y.Doc()
+	const sanitized = createEmptyBoardYDoc()
+	try {
+		Y.applyUpdate(ydoc, stateBytes ? new Uint8Array(stateBytes) : createEmptyBoardState().state)
+		const elements = listBoardElements(ydoc)
+
+		// Only entity cards pointing to doc_pages with an active, non-password-protected,
+		// non-expired public share in this workspace resolve publicly; everything else stays
+		// "Private item" (whiteboard-plan §2 Q13).
+		const docPageIds = [
+			...new Set(
+				elements
+					.filter((el): el is Extract<typeof el, { type: 'entity_card' }> => el.type === 'entity_card')
+					.filter((el) => el.entityType === 'doc_page')
+					.map((el) => el.entityId)
+			)
+		]
+		const publicCardLabels: Record<string, string> = {}
+		if (docPageIds.length > 0) {
+			const rows = await tx<{ id: string; title: string }[]>`
+				SELECT dp.id, dp.title
+				FROM doc_pages dp
+				JOIN doc_public_shares s
+					ON s.workspace_id = dp.workspace_id
+					AND s.page_id = dp.id
+				WHERE dp.workspace_id = ${workspaceId}
+					AND dp.id = ANY(${docPageIds}::uuid[])
+					AND dp.archived_at IS NULL
+					AND s.revoked_at IS NULL
+					AND s.password_hash IS NULL
+					AND (s.expires_at IS NULL OR s.expires_at > now())
+			`
+			for (const r of rows) {
+				publicCardLabels[`doc_page:${r.id}`] = r.title
+			}
+		}
+
+		// Copy ONLY meta + elements into sanitized snapshot (strip ghost & session roots).
+		const srcMeta = readBoardMeta(ydoc)
+		const srcElementsMap = getBoardElementsMap(ydoc)
+		sanitized.transact(() => {
+			const dstMeta = getBoardMetaMap(sanitized)
+			dstMeta.set('schemaVersion', srcMeta.schemaVersion)
+			dstMeta.set('background', srcMeta.background)
+			dstMeta.set('gridSize', srcMeta.gridSize)
+			const dstEls = getBoardElementsMap(sanitized)
+			for (const el of elements) {
+				const srcEl = srcElementsMap.get(el.id)
+				if (!(srcEl instanceof Y.Map)) continue
+				const copy = new Y.Map<unknown>()
+				for (const [k, v] of srcEl.entries()) {
+					if (k === BOARD_TEXT_FIELD && v instanceof Y.XmlFragment) {
+						const frag = new Y.XmlFragment()
+						const plain = xmlFragmentToPlainText(v)
+						if (plain) setXmlFragmentPlainText(frag, plain)
+						copy.set(BOARD_TEXT_FIELD, frag)
+					} else {
+						copy.set(k, v)
+					}
+				}
+				dstEls.set(el.id, copy)
+			}
+		}, 'huriro:public-sanitize')
+
+		const cardLabelResolver = (entityType: string, entityId: string) =>
+			publicCardLabels[`${entityType}:${entityId}`] ?? null
+		const boardSvg = boardToSvg(sanitized, { cardLabelResolver })
+		const markdown = boardToMarkdownOutline(sanitized, { title })
+		const extracted = extractBoardText(sanitized)
+		const boardStateBase64 = Buffer.from(Y.encodeStateAsUpdate(sanitized)).toString('base64')
+		return {
+			html: '',
+			markdown,
+			headings: extracted.headings,
+			boardSvg,
+			boardStateBase64,
+			boardPublicCardLabels: publicCardLabels
+		}
+	} finally {
+		ydoc.destroy()
+		sanitized.destroy()
+	}
+}
+
 function renderYDocToPublicArtifacts(stateBytes: Uint8Array | Buffer | null) {
 	const ydoc = new Y.Doc()
 	try {
@@ -275,13 +386,17 @@ export async function resolvePublicDoc(
 		}
 	}
 
-	return withWorkspace(sql, { workspaceId: lookup.workspaceId }, async (tx) => {
+	return withWorkspace<PublicDocResponse>(sql, { workspaceId: lookup.workspaceId }, async (tx) => {
 		const page = await getDocPageById(tx, lookup.workspaceId, lookup.pageId, lookup.workspaceId)
 		if (!page || page.archivedAt !== null) {
 			throw new HttpError(404, 'not_found', 'Public document not found')
 		}
 		const stateRow = await getDocStateRow(tx, lookup.workspaceId, page.id)
-		const rendered = renderYDocToPublicArtifacts(stateRow?.state ?? null)
+		const boardRendered =
+			page.pageKind === 'whiteboard'
+				? await renderWhiteboardToPublicArtifacts(tx, lookup.workspaceId, page.title, stateRow?.state ?? null)
+				: null
+		const rendered = boardRendered ?? renderYDocToPublicArtifacts(stateRow?.state ?? null)
 
 		const children: PublicDocChildDto[] = []
 		if (lookup.includeChildren) {
@@ -319,7 +434,15 @@ export async function resolvePublicDoc(
 			markdown: rendered.markdown,
 			headings: rendered.headings,
 			children,
-			updatedAt: page.updatedAt
+			updatedAt: page.updatedAt,
+			pageKind: page.pageKind ?? 'doc',
+			...(boardRendered
+				? {
+						boardSvg: boardRendered.boardSvg,
+						boardStateBase64: boardRendered.boardStateBase64,
+						boardPublicCardLabels: boardRendered.boardPublicCardLabels
+					}
+				: {})
 		}
 	})
 }

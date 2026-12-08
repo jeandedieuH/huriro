@@ -3,6 +3,8 @@
  * Bound by tool name at boot; every call runs with the agent's ActorContext
  * inside a tenant tx (§13.1a: handlers call services, never repos).
  */
+
+import { createHash } from 'node:crypto'
 import type { ToolSpec } from '@huriro/agent-tools'
 import { TOOLS } from '@huriro/agent-tools'
 import type {
@@ -12,6 +14,7 @@ import type {
 	AvailabilityGetToolInput,
 	AvailabilityListToolInput,
 	AvailabilitySetMyStatusToolInput,
+	BoardOp,
 	ChatListChannelsToolInput,
 	ChatPostMessageToolInput,
 	ChatReadThreadInput,
@@ -46,10 +49,15 @@ import type {
 	TasksReportStatusInput,
 	TasksSearchInput,
 	TasksTriageToolInput,
-	TasksUpdateInput
+	TasksUpdateInput,
+	WhiteboardAddElementsToolInput,
+	WhiteboardCreateToolInput,
+	WhiteboardGetToolInput,
+	WhiteboardProposeToolInput
 } from '@huriro/contracts'
 import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
+import { validateAndClampProposalOps } from '@huriro/whiteboard'
 import { HttpError } from '../../api/error'
 import {
 	getMyAvailability,
@@ -61,11 +69,16 @@ import { listChannels, listThread, sendMessage } from '../chat'
 import { createDocDatabaseRow, queryDocDatabaseRows, updateDocDatabaseRow } from '../doc-databases'
 import {
 	appendToDocPage,
+	type CollabDirectBridge,
 	createDocPage,
+	createWhiteboardPage,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
 	getDocPageDetail,
-	proposeDocSuggestionInTx
+	proposeDocSuggestionInTx,
+	readWhiteboardForAi,
+	writeBoardGhostProposal,
+	writeBoardOps
 } from '../docs'
 import { listEntityLinksFor } from '../graph'
 import {
@@ -161,6 +174,7 @@ export interface AutomationToolBridge {
 
 export interface ToolDeps {
 	readonly hasCollabBridge: boolean
+	readonly collabBridge?: CollabDirectBridge | undefined
 	readonly automations?: AutomationToolBridge | undefined
 	readonly meetings?: MeetingsModuleConfig | undefined
 }
@@ -1075,6 +1089,134 @@ const HANDLERS: Record<string, ToolHandler> = {
 				connections.map((c) => `- ${c.provider}: \`${c.accountEmail}\` (${c.syncStatus})`).join('\n') ||
 				'_No connected calendars_'
 			}\n`
+		}
+	},
+
+	'whiteboard.get': async (tx, resolved, raw, deps) => {
+		const input = raw as WhiteboardGetToolInput
+		const board = await readWhiteboardForAi(tx, resolved.actor, input.page, {
+			collabBridge: deps.collabBridge
+		})
+		return {
+			data: {
+				pageId: board.page.id,
+				title: board.page.title,
+				slug: board.page.slug,
+				outline: board.outline,
+				elements: board.elements
+			},
+			markdown: renderDocument({
+				id: board.page.id,
+				title: board.page.title,
+				slug: board.page.slug,
+				markdown: board.outline
+			})
+		}
+	},
+
+	'whiteboard.create': async (tx, resolved, raw) => {
+		const input = raw as WhiteboardCreateToolInput
+		const created = await createWhiteboardPage(tx, resolved.actor, omitUndefined(input))
+		return {
+			data: {
+				pageId: created.data.id,
+				title: created.data.title,
+				slug: created.data.slug
+			},
+			markdown: `Created whiteboard **${untrustedBlock(created.data.title)}** (\`${created.data.id}\`, slug \`${created.data.slug}\`).\n`,
+			undo: { entityType: 'doc_page', entityId: created.data.id }
+		}
+	},
+
+	'whiteboard.add_elements': async (tx, resolved, raw, deps) => {
+		const input = raw as WhiteboardAddElementsToolInput
+		const board = await readWhiteboardForAi(tx, resolved.actor, input.page, {
+			collabBridge: deps.collabBridge
+		})
+		const validated = validateAndClampProposalOps(input.ops)
+		if (validated.ops.length === 0) {
+			throw new HttpError(422, 'validation_failed', 'No valid whiteboard operations supplied')
+		}
+
+		const existingIds = new Set(board.elements.map((e) => e.id))
+		const addedElementIds: string[] = []
+		const opsToApply: BoardOp[] = validated.ops.flatMap<BoardOp>((op, idx) => {
+			if (op.op !== 'create') return [op]
+			const el = { ...op.element }
+			let id = typeof el['id'] === 'string' && el['id'].trim() ? el['id'].trim() : ''
+			if (!id) {
+				id = input.clientOpId
+					? createHash('sha256')
+							.update(`${board.page.id}:${input.clientOpId}:${idx}`)
+							.digest('hex')
+							.slice(0, 32)
+					: crypto.randomUUID()
+			}
+			// Idempotent retry by clientOpId: skip already-existing element IDs
+			if (input.clientOpId && existingIds.has(id)) {
+				return []
+			}
+			el['id'] = id
+			el['createdBy'] = resolved.actor.principalId
+			el['createdAt'] = Date.now()
+			addedElementIds.push(id)
+			return [{ ...op, element: el }]
+		})
+
+		if (opsToApply.length > 0) {
+			await writeBoardOps(tx, resolved.actor, board.page.id, opsToApply, {
+				origin: `agent:${resolved.principal.name}`,
+				collabBridge: deps.collabBridge
+			})
+		}
+
+		return {
+			data: {
+				pageId: board.page.id,
+				addedElementIds,
+				opCount: opsToApply.length
+			},
+			markdown: `Applied ${opsToApply.length} whiteboard operation(s) to **${untrustedBlock(board.page.title)}** (\`${board.page.id}\`).\n`,
+			...(addedElementIds.length > 0
+				? {
+						undo: {
+							entityType: 'doc_page',
+							entityId: board.page.id,
+							before: { boardAddedElementIds: addedElementIds }
+						}
+					}
+				: {})
+		}
+	},
+
+	'whiteboard.propose': async (tx, resolved, raw, deps) => {
+		const input = raw as WhiteboardProposeToolInput
+		const validated = validateAndClampProposalOps(input.ops)
+		if (validated.ops.length === 0) {
+			throw new HttpError(422, 'validation_failed', 'Proposal contains no valid board operations')
+		}
+		const proposalId = crypto.randomUUID()
+		const res = await writeBoardGhostProposal(
+			tx,
+			resolved.actor,
+			input.page,
+			{
+				id: proposalId,
+				kind: 'propose',
+				summary: input.summary,
+				ops: validated.ops,
+				createdBy: resolved.actor.principalId,
+				createdAt: Date.now()
+			},
+			{ collabBridge: deps.collabBridge }
+		)
+		return {
+			data: {
+				pageId: res.page.id,
+				proposalId: res.proposal.id,
+				opCount: res.proposal.ops.length
+			},
+			markdown: `Proposed ${res.proposal.ops.length} whiteboard change(s) to ghost layer of **${untrustedBlock(res.page.title)}** (\`${res.proposal.id}\`): ${untrustedBlock(res.proposal.summary)}.\n`
 		}
 	}
 }

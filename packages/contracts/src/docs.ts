@@ -529,7 +529,11 @@ export const PublicDocResponse = Type.Object({
 	markdown: Type.String(),
 	headings: Type.Array(DocHeadingDto),
 	children: Type.Array(PublicDocChildDto),
-	updatedAt: Type.String()
+	updatedAt: Type.String(),
+	pageKind: Type.Optional(DocPageKind),
+	boardSvg: Type.Optional(Type.String()),
+	boardStateBase64: Type.Optional(Type.String()),
+	boardPublicCardLabels: Type.Optional(Type.Record(Type.String(), Type.String()))
 })
 export type PublicDocResponse = Static<typeof PublicDocResponse>
 

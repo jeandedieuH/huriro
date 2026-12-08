@@ -1,18 +1,24 @@
 import { describe, expect, test } from 'bun:test'
 import {
+	acceptGhostProposal,
 	applyBoardOps,
 	applyBoardTemplate,
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
+	boardToMarkdownOutline,
+	boardToPdfHtml,
 	boardToSvg,
 	createEmptyBoardYDoc,
+	discardGhostProposal,
 	extractBoardText,
 	isBoardYDoc,
 	isElementEffectivelyLocked,
 	listBoardElements,
+	listGhostProposals,
 	renderBoardThumbnailSvg,
 	replaceBoardContent,
-	toggleFrameLock
+	toggleFrameLock,
+	writeGhostProposal
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { HttpError } from '../../api/error'
@@ -133,6 +139,62 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 		})
 		expect(visible).toContain('Visible issue title')
 		expect(visible).not.toContain(secretIssueId)
+		doc.destroy()
+	})
+
+	test('W5 PDF-HTML, ghost accept/discard, and Markdown outline preserve visibility rules', () => {
+		const doc = createEmptyBoardYDoc()
+		const secretId = '018f7c9e-0000-7000-8000-000000000123'
+		applyBoardOps(doc, [
+			{ op: 'create', element: { id: 'f1', type: 'frame', x: 0, y: 0, w: 400, h: 300, title: 'Sprint 1' } },
+			{
+				op: 'create',
+				element: {
+					id: 'c1',
+					type: 'entity_card',
+					parentId: 'f1',
+					entityType: 'issue',
+					entityId: secretId,
+					x: 20,
+					y: 40,
+					w: 200,
+					h: 100
+				}
+			}
+		])
+		const pdfHtml = boardToPdfHtml(doc, {
+			title: 'Board PDF',
+			cardLabelResolver: () => null
+		})
+		expect(pdfHtml).toContain('Sprint 1 (1/1)')
+		expect(pdfHtml).toContain('Private item')
+		expect(pdfHtml).not.toContain(secretId)
+
+		const outline = boardToMarkdownOutline(doc, { title: 'Board PDF' })
+		expect(outline).toContain('## Frame: Sprint 1')
+		expect(outline).toContain('[Entity card (issue)]')
+
+		writeGhostProposal(doc, {
+			id: 'p1',
+			kind: 'propose',
+			summary: 'Add note',
+			ops: [{ op: 'create', element: { id: 's1', type: 'sticky', x: 10, y: 10 }, text: 'Follow-up' }],
+			createdBy: 'agent',
+			createdAt: 1
+		})
+		expect(listGhostProposals(doc).length).toBe(1)
+		expect(acceptGhostProposal(doc, 'p1').accepted).toBe(true)
+		expect(listBoardElements(doc).some((e) => e.id === 's1')).toBe(true)
+		writeGhostProposal(doc, {
+			id: 'p2',
+			kind: 'propose',
+			summary: 'Discard note',
+			ops: [{ op: 'create', element: { id: 's2', type: 'sticky', x: 20, y: 20 }, text: 'Nope' }],
+			createdBy: 'agent',
+			createdAt: 2
+		})
+		expect(discardGhostProposal(doc, 'p2')).toBe(true)
+		expect(listBoardElements(doc).some((e) => e.id === 's2')).toBe(false)
 		doc.destroy()
 	})
 })

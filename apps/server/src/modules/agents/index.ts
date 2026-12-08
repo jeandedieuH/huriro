@@ -117,6 +117,7 @@ export function agentsModule(
 ) {
 	const toolDeps = {
 		hasCollabBridge: Boolean(opts.collabBridge),
+		...(opts.collabBridge ? { collabBridge: opts.collabBridge } : {}),
 		...(opts.automations ? { automations: opts.automations } : {}),
 		...(opts.meetings ? { meetings: opts.meetings } : {})
 	}

@@ -1,16 +1,27 @@
 import type {
+	BoardOp,
+	ExcalidrawImportPayload,
 	ImportDryRunBody,
 	ImportDryRunPreviewDto,
 	ImportExecuteBody,
 	ImportJobDto,
-	ImportRedirectResponse
+	ImportRedirectResponse,
+	MiroImportPayload
 } from '@huriro/contracts'
-import type { Queryable } from '@huriro/db'
+import { type Queryable, uuid7 } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { appendChange, appendChanges } from '../../api/changelog'
+import type { DnsResolver } from '../../api/egress'
 import { HttpError } from '../../api/error'
 import { ensureChannelForImport, importChatMessage } from '../chat'
-import { createDocPage, getDocPageForRedirect } from '../docs'
+import {
+	type CollabDirectBridge,
+	createDocPage,
+	createWhiteboardPage,
+	getDocPageForRedirect,
+	writeBoardOps
+} from '../docs'
+import { type BlobStorage, ingestInboundAttachmentFile, MemoryBlobStorage } from '../files'
 import {
 	createIssue,
 	createIssueComment,
@@ -20,10 +31,18 @@ import {
 } from '../tasks'
 import { listWorkspaceMembers } from '../tenancy'
 import { IMPORTS_EVENTS } from './events'
+import { normalizeExcalidrawImport } from './excalidraw'
 import { fetchGithubRepoPayload, normalizeGithubPayload } from './github'
 import { fetchJiraProjectPayload, normalizeJiraPayload } from './jira'
 import { fetchLinearTeamPayload, type NormalizedImportDataset, normalizeLinearPayload } from './linear'
 import { normalizeMarkdownPayload } from './markdown'
+import {
+	decryptMiroToken,
+	encryptMiroToken,
+	fetchMiroBoardPayload,
+	fetchMiroImageBytes,
+	normalizeMiroImport
+} from './miro'
 import { type NormalizedDocImportPage, normalizeNotionPayload } from './notion'
 import { authorizeImportRun } from './policy'
 import {
@@ -33,9 +52,57 @@ import {
 	insertImportJobRow,
 	insertImportMapping,
 	listImportJobsForWorkspace,
-	markImportJobCompleted
+	markImportJobCompleted,
+	scrubImportJobConfigSecrets
 } from './repo'
 import { normalizeSlackPayload } from './slack'
+
+export interface ImportServiceDeps {
+	readonly rootSecret?: string | undefined
+	readonly blobStorage?: BlobStorage | undefined
+	readonly egressFetch?: typeof fetch | undefined
+	readonly egressResolver?: DnsResolver | undefined
+	readonly collabBridge?: CollabDirectBridge | undefined
+}
+
+async function assertWhiteboardImportFlagEnabled(tx: Queryable): Promise<void> {
+	const disabledEnv = (process.env['HURIRO_DISABLE_FLAGS'] ?? '')
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean)
+	if (disabledEnv.includes('whiteboards') || disabledEnv.includes('whiteboards_import')) {
+		throw new HttpError(403, 'forbidden', 'Feature "whiteboards_import" is disabled')
+	}
+	const rows = await tx<{ key: string; enabled: boolean }[]>`
+		SELECT key, enabled
+		FROM feature_flags
+		WHERE key IN ('whiteboards', 'whiteboards_import')
+	`
+	const byKey = new Map(rows.map((r) => [r.key, r.enabled]))
+	if (byKey.get('whiteboards') === false || byKey.get('whiteboards_import') === false) {
+		throw new HttpError(403, 'forbidden', 'Feature "whiteboards_import" is disabled')
+	}
+}
+
+function replaceImageElementFileIds(
+	ops: readonly BoardOp[],
+	elementFileMap: ReadonlyMap<string, string>
+): BoardOp[] {
+	if (elementFileMap.size === 0) return [...ops]
+	return ops.map((op) => {
+		if (op.op !== 'create') return op
+		const elId = typeof op.element['id'] === 'string' ? op.element['id'] : ''
+		const nextFileId = elementFileMap.get(elId)
+		if (!nextFileId) return op
+		return {
+			...op,
+			element: {
+				...op.element,
+				fileId: nextFileId
+			}
+		}
+	})
+}
 
 interface NormalizedDocImportDataset {
 	readonly source: 'notion' | 'markdown'
@@ -112,9 +179,130 @@ async function resolveNormalizedDataset(input: {
 export async function dryRunImport(
 	tx: Queryable,
 	actor: ActorContext,
-	body: ImportDryRunBody
+	body: ImportDryRunBody,
+	deps: ImportServiceDeps = {}
 ): Promise<ImportDryRunPreviewDto> {
 	authorizeImportRun(actor)
+
+	if (body.source === 'excalidraw' || body.source === 'miro') {
+		await assertWhiteboardImportFlagEnabled(tx)
+		const jobId = uuid7()
+		const existingBoards = await findMappedRemoteIds(tx, actor.workspaceId, body.source, 'board')
+		const existingItems = await findMappedRemoteIds(tx, actor.workspaceId, body.source, 'item')
+
+		if (body.source === 'excalidraw') {
+			if (!body.excalidraw) {
+				throw new HttpError(422, 'validation_failed', 'Provide excalidraw payload')
+			}
+			const normalized = normalizeExcalidrawImport(body.excalidraw, { createdBy: actor.principalId })
+			const boardRemoteId = `excalidraw:${normalized.title}`
+			let skippedExisting = existingBoards.has(boardRemoteId) ? 1 : 0
+			for (const item of normalized.remoteItems) {
+				if (existingItems.has(item.remoteId)) skippedExisting++
+			}
+			const previewPayload = {
+				source: 'excalidraw' as const,
+				projectKey: 'BOARD',
+				projectName: normalized.title,
+				counts: {
+					issues: 0,
+					comments: 0,
+					labels: 0,
+					skippedExisting,
+					boards: 1,
+					elements: normalized.ops.length,
+					images: normalized.decodedImages.length,
+					unsupported: normalized.unsupported.length
+				},
+				userMappings: [] as { remoteIdentifier: string; matchedUserId: string | null }[],
+				unmappedFields: normalized.unsupported
+			}
+			const job = await insertImportJobRow(tx, {
+				id: jobId,
+				workspaceId: actor.workspaceId,
+				source: 'excalidraw',
+				status: 'dry_run',
+				targetProjectId: null,
+				createdBy: actor.userId,
+				config: { source: 'excalidraw', excalidraw: body.excalidraw },
+				preview: previewPayload
+			})
+			await tx`
+				INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+				VALUES (
+					${actor.workspaceId},
+					'import_job',
+					${job.id},
+					${IMPORTS_EVENTS.DryRunCreated},
+					${tx.json({ jobId: job.id, source: 'excalidraw', counts: previewPayload.counts } as never)}
+				)
+			`
+			return { jobId: job.id, ...previewPayload }
+		}
+
+		// source === 'miro'
+		let miroPayload: MiroImportPayload | undefined = body.miro
+		if (!miroPayload) {
+			if (!body.miroBoardId || !body.miroToken) {
+				throw new HttpError(422, 'validation_failed', 'Provide miro payload or miroBoardId + miroToken')
+			}
+			miroPayload = await fetchMiroBoardPayload(body.miroBoardId, body.miroToken, {
+				fetcher: deps.egressFetch,
+				resolver: deps.egressResolver
+			})
+		}
+		const normalized = normalizeMiroImport(miroPayload, { createdBy: actor.principalId })
+		const boardRemoteId = miroPayload.boardId ?? body.miroBoardId ?? `miro:${normalized.title}`
+		let skippedExisting = existingBoards.has(boardRemoteId) ? 1 : 0
+		for (const item of normalized.remoteItems) {
+			if (existingItems.has(item.remoteId)) skippedExisting++
+		}
+		const previewPayload = {
+			source: 'miro' as const,
+			projectKey: 'BOARD',
+			projectName: normalized.title,
+			counts: {
+				issues: 0,
+				comments: 0,
+				labels: 0,
+				skippedExisting,
+				boards: 1,
+				elements: normalized.ops.length,
+				images: normalized.remoteImages.length,
+				unsupported: normalized.unsupported.length
+			},
+			userMappings: [] as { remoteIdentifier: string; matchedUserId: string | null }[],
+			unmappedFields: normalized.unsupported
+		}
+		const rootSecret = deps.rootSecret ?? 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
+		const safeConfig: Record<string, unknown> = {
+			source: 'miro',
+			miroBoardId: boardRemoteId,
+			miro: miroPayload,
+			...(body.miroToken ? { miroTokenEnc: encryptMiroToken(rootSecret, jobId, body.miroToken) } : {})
+		}
+		const job = await insertImportJobRow(tx, {
+			id: jobId,
+			workspaceId: actor.workspaceId,
+			source: 'miro',
+			status: 'dry_run',
+			targetProjectId: null,
+			createdBy: actor.userId,
+			config: safeConfig,
+			preview: previewPayload
+		})
+		await tx`
+			INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+			VALUES (
+				${actor.workspaceId},
+				'import_job',
+				${job.id},
+				${IMPORTS_EVENTS.DryRunCreated},
+				${tx.json({ jobId: job.id, source: 'miro', counts: previewPayload.counts } as never)}
+			)
+		`
+		return { jobId: job.id, ...previewPayload }
+	}
 
 	if (body.source === 'notion' || body.source === 'markdown') {
 		const docDataset = resolveDocDataset({
@@ -340,7 +528,8 @@ export async function dryRunImport(
 export async function executeImport(
 	tx: Queryable,
 	actor: ActorContext,
-	body: ImportExecuteBody
+	body: ImportExecuteBody,
+	deps: ImportServiceDeps = {}
 ): Promise<{ readonly job: ImportJobDto; readonly cursor: number }> {
 	authorizeImportRun(actor)
 
@@ -352,6 +541,315 @@ export async function executeImport(
 
 	const source = body.source ?? existingJob?.source
 	if (!source) throw new HttpError(422, 'validation_failed', 'Import source is required')
+
+	if (source === 'excalidraw' || source === 'miro') {
+		await assertWhiteboardImportFlagEnabled(tx)
+		const storage = deps.blobStorage ?? new MemoryBlobStorage()
+		const rootSecret = deps.rootSecret ?? 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
+		const existingBoards = await findMappedRemoteIds(tx, actor.workspaceId, source, 'board')
+		const existingItems = await findMappedRemoteIds(tx, actor.workspaceId, source, 'item')
+
+		if (source === 'excalidraw') {
+			const excalidrawInput =
+				body.excalidraw ?? (existingJob?.config['excalidraw'] as ExcalidrawImportPayload | undefined)
+			if (!excalidrawInput) {
+				throw new HttpError(422, 'validation_failed', 'Provide excalidraw payload')
+			}
+			const normalized = normalizeExcalidrawImport(excalidrawInput, { createdBy: actor.principalId })
+			const boardRemoteId = `excalidraw:${normalized.title}`
+			const job =
+				existingJob ??
+				(await insertImportJobRow(tx, {
+					workspaceId: actor.workspaceId,
+					source: 'excalidraw',
+					status: 'running',
+					targetProjectId: null,
+					createdBy: actor.userId,
+					config: { source: 'excalidraw', title: normalized.title },
+					preview: { elements: normalized.ops.length }
+				}))
+
+			let boardPageId = existingBoards.get(boardRemoteId)
+			let createdBoard = false
+			let latestCursor = 0
+			if (!boardPageId) {
+				const created = await createWhiteboardPage(tx, actor, {
+					parentId: body.targetParentPageId ?? null,
+					title: normalized.title
+				})
+				boardPageId = created.data.id
+				latestCursor = Math.max(latestCursor, created.cursor)
+				createdBoard = true
+				await insertImportMapping(tx, {
+					workspaceId: actor.workspaceId,
+					importJobId: job.id,
+					source: 'excalidraw',
+					remoteType: 'board',
+					remoteId: boardRemoteId,
+					remoteIdentifier: normalized.title,
+					remoteUrl: null,
+					localType: 'doc_page',
+					localId: boardPageId
+				})
+			}
+
+			const elementFileMap = new Map<string, string>()
+			let uploadedImages = 0
+			for (const img of normalized.decodedImages) {
+				const file = await ingestInboundAttachmentFile(
+					tx,
+					{
+						workspaceId: actor.workspaceId,
+						uploadedBy: actor.userId,
+						filename: img.filename,
+						declaredContentType: img.contentType,
+						bytes: img.bytes
+					},
+					storage
+				)
+				elementFileMap.set(img.localElementId, file.id)
+				uploadedImages++
+			}
+
+			const mappedItemSet = new Set(existingItems.keys())
+			const idByEl = new Set(
+				normalized.remoteItems
+					.filter((item) => !mappedItemSet.has(item.remoteId))
+					.map((item) => item.localElementId)
+			)
+			const opsWithFiles = replaceImageElementFileIds(normalized.ops, elementFileMap).filter((op) => {
+				if (op.op !== 'create') return true
+				const id = typeof op.element['id'] === 'string' ? op.element['id'] : ''
+				return idByEl.has(id)
+			})
+			let importedElements = 0
+			const skippedElements = normalized.remoteItems.length - idByEl.size
+			if (opsWithFiles.length > 0) {
+				const applied = await writeBoardOps(tx, actor, boardPageId, opsWithFiles, {
+					origin: 'huriro:import:excalidraw',
+					collabBridge: deps.collabBridge
+				})
+				latestCursor = Math.max(latestCursor, applied.cursor)
+				importedElements = opsWithFiles.length
+				for (const item of normalized.remoteItems) {
+					if (!idByEl.has(item.localElementId)) continue
+					await insertImportMapping(tx, {
+						workspaceId: actor.workspaceId,
+						importJobId: job.id,
+						source: 'excalidraw',
+						remoteType: 'item',
+						remoteId: item.remoteId,
+						remoteIdentifier: null,
+						remoteUrl: null,
+						localType: 'whiteboard_element',
+						localId: boardPageId
+					})
+				}
+			}
+
+			const report = {
+				boardPageId,
+				createdBoard,
+				importedElements,
+				skippedElements,
+				uploadedImages,
+				unsupported: normalized.unsupported
+			}
+			const completed = await markImportJobCompleted(tx, {
+				workspaceId: actor.workspaceId,
+				jobId: job.id,
+				targetProjectId: null,
+				report
+			})
+			await tx`
+				INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+				VALUES (
+					${actor.workspaceId},
+					'import_job',
+					${completed.id},
+					${IMPORTS_EVENTS.Completed},
+					${tx.json(report as never)}
+				)
+			`
+			await tx`
+				INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+				VALUES (
+					${actor.workspaceId},
+					${actor.kind === 'agent' ? 'agent' : 'user'},
+					${actor.principalId},
+					'import.execute',
+					'import_job',
+					${completed.id},
+					${tx.json({ source: 'excalidraw', boardPageId, importedElements, skippedElements } as never)}
+				)
+			`
+			const cursor = latestCursor > 0 ? latestCursor : await appendChanges(tx, actor.workspaceId, [])
+			return { job: completed, cursor }
+		}
+
+		// source === 'miro'
+		const jobId = existingJob?.id ?? uuid7()
+		const encToken =
+			typeof existingJob?.config['miroTokenEnc'] === 'string' ? existingJob.config['miroTokenEnc'] : undefined
+		const miroToken = body.miroToken ?? (encToken ? decryptMiroToken(rootSecret, jobId, encToken) : undefined)
+		const miroBoardId =
+			body.miroBoardId ??
+			(typeof existingJob?.config['miroBoardId'] === 'string' ? existingJob.config['miroBoardId'] : undefined)
+
+		let miroInput = body.miro ?? (existingJob?.config['miro'] as MiroImportPayload | undefined)
+		if (!miroInput) {
+			if (!miroBoardId || !miroToken) {
+				throw new HttpError(422, 'validation_failed', 'Provide miro payload or miroBoardId + miroToken')
+			}
+			miroInput = await fetchMiroBoardPayload(miroBoardId, miroToken, {
+				fetcher: deps.egressFetch,
+				resolver: deps.egressResolver
+			})
+		}
+
+		const normalized = normalizeMiroImport(miroInput, { createdBy: actor.principalId })
+		const boardRemoteId = miroInput.boardId ?? miroBoardId ?? `miro:${normalized.title}`
+		const job =
+			existingJob ??
+			(await insertImportJobRow(tx, {
+				id: jobId,
+				workspaceId: actor.workspaceId,
+				source: 'miro',
+				status: 'running',
+				targetProjectId: null,
+				createdBy: actor.userId,
+				config: { source: 'miro', miroBoardId: boardRemoteId },
+				preview: { elements: normalized.ops.length }
+			}))
+
+		try {
+			let boardPageId = existingBoards.get(boardRemoteId)
+			let createdBoard = false
+			let latestCursor = 0
+			if (!boardPageId) {
+				const created = await createWhiteboardPage(tx, actor, {
+					parentId: body.targetParentPageId ?? null,
+					title: normalized.title
+				})
+				boardPageId = created.data.id
+				latestCursor = Math.max(latestCursor, created.cursor)
+				createdBoard = true
+				await insertImportMapping(tx, {
+					workspaceId: actor.workspaceId,
+					importJobId: job.id,
+					source: 'miro',
+					remoteType: 'board',
+					remoteId: boardRemoteId,
+					remoteIdentifier: boardRemoteId,
+					remoteUrl: null,
+					localType: 'doc_page',
+					localId: boardPageId
+				})
+			}
+
+			const elementFileMap = new Map<string, string>()
+			let uploadedImages = 0
+			for (const img of normalized.remoteImages) {
+				const fetched = await fetchMiroImageBytes(img.url, miroToken, {
+					fetcher: deps.egressFetch,
+					resolver: deps.egressResolver
+				})
+				if (!fetched) continue
+				const ext = fetched.contentType.split('/')[1] ?? 'png'
+				const file = await ingestInboundAttachmentFile(
+					tx,
+					{
+						workspaceId: actor.workspaceId,
+						uploadedBy: actor.userId,
+						filename: `miro-${img.remoteItemId.slice(0, 12)}.${ext}`,
+						declaredContentType: fetched.contentType,
+						bytes: fetched.bytes
+					},
+					storage
+				)
+				elementFileMap.set(img.localElementId, file.id)
+				uploadedImages++
+			}
+
+			const mappedItemSet = new Set(existingItems.keys())
+			const idByEl = new Set(
+				normalized.remoteItems
+					.filter((item) => !mappedItemSet.has(item.remoteId))
+					.map((item) => item.localElementId)
+			)
+			const opsWithFiles = replaceImageElementFileIds(normalized.ops, elementFileMap).filter((op) => {
+				if (op.op !== 'create') return true
+				const id = typeof op.element['id'] === 'string' ? op.element['id'] : ''
+				return idByEl.has(id)
+			})
+			let importedElements = 0
+			const skippedElements = normalized.remoteItems.length - idByEl.size
+			if (opsWithFiles.length > 0) {
+				const applied = await writeBoardOps(tx, actor, boardPageId, opsWithFiles, {
+					origin: 'huriro:import:miro',
+					collabBridge: deps.collabBridge
+				})
+				latestCursor = Math.max(latestCursor, applied.cursor)
+				importedElements = opsWithFiles.length
+				for (const item of normalized.remoteItems) {
+					if (!idByEl.has(item.localElementId)) continue
+					await insertImportMapping(tx, {
+						workspaceId: actor.workspaceId,
+						importJobId: job.id,
+						source: 'miro',
+						remoteType: 'item',
+						remoteId: item.remoteId,
+						remoteIdentifier: null,
+						remoteUrl: null,
+						localType: 'whiteboard_element',
+						localId: boardPageId
+					})
+				}
+			}
+
+			const report = {
+				boardPageId,
+				createdBoard,
+				importedElements,
+				skippedElements,
+				uploadedImages,
+				unsupported: normalized.unsupported
+			}
+			const completed = await markImportJobCompleted(tx, {
+				workspaceId: actor.workspaceId,
+				jobId: job.id,
+				targetProjectId: null,
+				report
+			})
+			await tx`
+				INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+				VALUES (
+					${actor.workspaceId},
+					'import_job',
+					${completed.id},
+					${IMPORTS_EVENTS.Completed},
+					${tx.json(report as never)}
+				)
+			`
+			await tx`
+				INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+				VALUES (
+					${actor.workspaceId},
+					${actor.kind === 'agent' ? 'agent' : 'user'},
+					${actor.principalId},
+					'import.execute',
+					'import_job',
+					${completed.id},
+					${tx.json({ source: 'miro', boardPageId, importedElements, skippedElements } as never)}
+				)
+			`
+			const cursor = latestCursor > 0 ? latestCursor : await appendChanges(tx, actor.workspaceId, [])
+			return { job: completed, cursor }
+		} finally {
+			// Delete encrypted Miro token as soon as the job finishes (§11, §14).
+			await scrubImportJobConfigSecrets(tx, actor.workspaceId, job.id)
+		}
+	}
 
 	if (source === 'notion' || source === 'markdown') {
 		const notionInput =

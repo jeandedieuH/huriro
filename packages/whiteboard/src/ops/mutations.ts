@@ -7,7 +7,7 @@ import type {
 } from '@huriro/contracts'
 import { comparePositions, generateKeyBetween, isValidPositionKey, rebalanceKeys } from '@huriro/domain'
 import * as Y from 'yjs'
-import { isBoundConnectorEnd, type Rect, resolveConnectorEndPoint } from '../geometry/bounds'
+import { isBoundConnectorEnd, type Point, type Rect, resolveConnectorEndPoint } from '../geometry/bounds'
 import {
 	BOARD_TEXT_FIELD,
 	type BoardElement,
@@ -17,8 +17,8 @@ import {
 	readBoardElement,
 	TEXT_BEARING_TYPES
 } from '../schema/board-doc'
-import { encodeStrokePoints, type StrokePoint } from '../strokes/codec'
-import { setXmlFragmentPlainText } from '../text/extract'
+import { decodeStrokePoints, encodeStrokePoints, type StrokePoint } from '../strokes/codec'
+import { getElementPlainText, setXmlFragmentPlainText } from '../text/extract'
 
 export interface CreateBoardElementInput {
 	readonly id?: string | undefined
@@ -53,6 +53,7 @@ export interface CreateBoardElementInput {
 	readonly color?: string | undefined
 	readonly width?: number | undefined
 	readonly points?: Uint8Array | readonly StrokePoint[] | undefined
+	readonly pointsBase64?: string | undefined
 	readonly fileId?: string | undefined
 	readonly naturalWidth?: number | undefined
 	readonly naturalHeight?: number | undefined
@@ -148,8 +149,19 @@ function writeElementFields(
 			break
 		case 'stroke': {
 			const pts = input.points
-			const bytes =
-				pts instanceof Uint8Array ? pts : Array.isArray(pts) ? encodeStrokePoints(pts) : new Uint8Array()
+			let bytes: Uint8Array
+			if (pts instanceof Uint8Array) {
+				bytes = pts
+			} else if (Array.isArray(pts)) {
+				bytes = encodeStrokePoints(pts)
+			} else if (typeof input.pointsBase64 === 'string' && input.pointsBase64.length > 0) {
+				const bin = atob(input.pointsBase64)
+				const arr = new Uint8Array(bin.length)
+				for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+				bytes = arr
+			} else {
+				bytes = new Uint8Array()
+			}
 			yEl.set('tool', input.tool ?? 'pen')
 			yEl.set('color', input.color ?? '#111827')
 			yEl.set('width', input.width ?? 3)
@@ -298,8 +310,21 @@ export function moveElements(
 		for (const m of moves) {
 			const yEl = map.get(m.id)
 			if (!(yEl instanceof Y.Map)) continue
+			const prevX = Number(yEl.get('x') ?? 0)
+			const prevY = Number(yEl.get('y') ?? 0)
+			const dx = m.x - prevX
+			const dy = m.y - prevY
 			yEl.set('x', m.x)
 			yEl.set('y', m.y)
+			if ((dx !== 0 || dy !== 0) && yEl.get('type') === 'stroke') {
+				const rawPts = yEl.get('points')
+				if (rawPts instanceof Uint8Array && rawPts.byteLength > 0) {
+					const translated = decodeStrokePoints(rawPts).map(
+						([px, py, p]): StrokePoint => [px + dx, py + dy, p]
+					)
+					yEl.set('points', encodeStrokePoints(translated))
+				}
+			}
 			if (m.parentId !== undefined && !wouldCreateParentCycle(doc, m.id, m.parentId)) {
 				yEl.set('parentId', m.parentId)
 			}
@@ -690,4 +715,330 @@ function extractXmlFragmentTextFallback(frag: Y.XmlFragment): string {
 		}
 	}
 	return lines.join('\n')
+}
+
+/**
+ * Collect all unlocked element IDs that should move together during a drag,
+ * recursively expanding any selected frames to include their unlocked descendants.
+ */
+export function collectDragTargetIds(
+	elements: readonly BoardElement[],
+	selectedIds: readonly string[],
+	byId?: ReadonlyMap<string, BoardElement>
+): string[] {
+	const lookup = byId ?? new Map(elements.map((el) => [el.id, el]))
+	const childrenByParent = new Map<string, BoardElement[]>()
+	for (const el of elements) {
+		if (!el.parentId) continue
+		const bucket = childrenByParent.get(el.parentId)
+		if (bucket) bucket.push(el)
+		else childrenByParent.set(el.parentId, [el])
+	}
+
+	const result = new Set<string>()
+	const queue = [...selectedIds]
+	while (queue.length > 0) {
+		const id = queue.shift()!
+		if (result.has(id)) continue
+		const el = lookup.get(id)
+		if (!el || isElementEffectivelyLocked(el, lookup)) continue
+		result.add(id)
+		if (el.type === 'frame') {
+			const children = childrenByParent.get(el.id)
+			if (children) {
+				for (const child of children) {
+					if (!result.has(child.id)) queue.push(child.id)
+				}
+			}
+		}
+	}
+	return [...result]
+}
+
+/**
+ * Duplicate `ids` in a single atomic transaction, preserving text, strokes,
+ * remapped group IDs, nested frame `parentId`s, and internal connector bindings.
+ */
+export function duplicateElements(
+	doc: Y.Doc,
+	ids: readonly string[],
+	offset: Point = { x: 28, y: 28 },
+	origin = 'huriro:local',
+	createdBy?: string
+): string[] {
+	if (ids.length === 0) return []
+	const elements = listBoardElements(doc)
+	const byId = new Map(elements.map((el) => [el.id, el]))
+	const selectedSet = new Set(ids)
+	// Include descendants of selected frames so duplicating a frame duplicates its contents cleanly
+	const expandedIds = new Set<string>(selectedSet)
+	let added = true
+	while (added) {
+		added = false
+		for (const el of elements) {
+			if (!expandedIds.has(el.id) && el.parentId && expandedIds.has(el.parentId)) {
+				expandedIds.add(el.id)
+				added = true
+			}
+		}
+	}
+
+	const targets = elements.filter((el) => expandedIds.has(el.id))
+	if (targets.length === 0) return []
+
+	const idMap = new Map<string, string>()
+	const groupMap = new Map<string, string>()
+	for (const el of targets) {
+		idMap.set(el.id, generateId())
+		for (const gid of el.groupIds) {
+			if (!groupMap.has(gid)) groupMap.set(gid, generateId())
+		}
+	}
+
+	const newIds: string[] = []
+	doc.transact(() => {
+		for (const el of targets) {
+			const nextId = idMap.get(el.id)!
+			const text = TEXT_BEARING_TYPES.has(el.type) ? getElementPlainText(doc, el.id) : undefined
+			const remappedParent = el.parentId ? (idMap.get(el.parentId) ?? null) : null
+			const remappedGroups = el.groupIds.map((gid) => groupMap.get(gid) ?? gid)
+
+			const baseInput: CreateBoardElementInput = {
+				id: nextId,
+				type: el.type,
+				x: el.x + offset.x,
+				y: el.y + offset.y,
+				w: el.w,
+				h: el.h,
+				rotation: el.rotation,
+				parentId: remappedParent,
+				groupIds: remappedGroups,
+				locked: false,
+				style: { ...el.style },
+				createdBy: createdBy ?? el.createdBy,
+				...(text ? { text } : {})
+			}
+
+			let input: CreateBoardElementInput = baseInput
+			if (el.type === 'shape') {
+				input = { ...baseInput, shape: el.shape }
+			} else if (el.type === 'sticky') {
+				input = {
+					...baseInput,
+					colorToken: el.colorToken,
+					sizePreset: el.sizePreset,
+					...(el.author ? { author: el.author } : {})
+				}
+			} else if (el.type === 'text') {
+				input = { ...baseInput, autoWidth: el.autoWidth }
+			} else if (el.type === 'frame') {
+				input = { ...baseInput, title: el.title, clipChildren: el.clipChildren }
+			} else if (el.type === 'connector') {
+				const remapEnd = (end: BoardConnectorEnd): BoardConnectorEnd => {
+					if (isBoundConnectorEnd(end)) {
+						const mappedTarget = idMap.get(end.elementId)
+						if (mappedTarget) return { ...end, elementId: mappedTarget }
+						const origTarget = byId.get(end.elementId)
+						const resolved = origTarget
+							? {
+									x: origTarget.x + origTarget.w * end.anchor.x + offset.x,
+									y: origTarget.y + origTarget.h * end.anchor.y + offset.y
+								}
+							: { x: el.x + offset.x, y: el.y + offset.y }
+						return resolved
+					}
+					return { x: end.x + offset.x, y: end.y + offset.y }
+				}
+				input = {
+					...baseInput,
+					start: remapEnd(el.start),
+					end: remapEnd(el.end),
+					route: el.route,
+					startArrow: el.startArrow,
+					endArrow: el.endArrow
+				}
+			} else if (el.type === 'stroke') {
+				const shifted = decodeStrokePoints(el.points).map(
+					([px, py, p]): StrokePoint => [px + offset.x, py + offset.y, p]
+				)
+				input = {
+					...baseInput,
+					tool: el.tool,
+					color: el.color,
+					width: el.width,
+					points: encodeStrokePoints(shifted)
+				}
+			} else if (el.type === 'image') {
+				input = {
+					...baseInput,
+					fileId: el.fileId,
+					naturalWidth: el.naturalWidth,
+					naturalHeight: el.naturalHeight,
+					...(el.crop ? { crop: el.crop } : {})
+				}
+			} else if (el.type === 'entity_card') {
+				input = { ...baseInput, entityType: el.entityType, entityId: el.entityId }
+			} else if (el.type === 'bookmark') {
+				input = { ...baseInput, url: el.url }
+			} else if (el.type === 'embed') {
+				input = { ...baseInput, pageId: el.pageId }
+			}
+
+			createElement(doc, input, origin)
+			if (selectedSet.has(el.id)) {
+				newIds.push(nextId)
+			}
+		}
+	}, origin)
+
+	return newIds
+}
+
+/** Lock or unlock one or more elements in a single transaction. */
+export function toggleElementsLock(
+	doc: Y.Doc,
+	ids: readonly string[],
+	locked: boolean,
+	origin = 'huriro:local'
+): void {
+	if (ids.length === 0) return
+	const map = getBoardElementsMap(doc)
+	doc.transact(() => {
+		for (const id of ids) {
+			const yEl = map.get(id)
+			if (yEl instanceof Y.Map) {
+				yEl.set('locked', locked)
+			}
+		}
+	}, origin)
+}
+
+export type BoardAlignment = 'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom'
+
+/** Align 2+ unlocked non-connector elements in a single transaction. */
+export function alignElements(
+	doc: Y.Doc,
+	ids: readonly string[],
+	alignment: BoardAlignment,
+	origin = 'huriro:local'
+): void {
+	if (ids.length < 2) return
+	const elements = listBoardElements(doc)
+	const byId = new Map(elements.map((el) => [el.id, el]))
+	const targets = ids
+		.map((id) => byId.get(id))
+		.filter((el): el is BoardElement => Boolean(el))
+		.filter((el) => el.type !== 'connector' && !isElementEffectivelyLocked(el, byId))
+	if (targets.length < 2) return
+
+	const minX = Math.min(...targets.map((e) => e.x))
+	const maxX = Math.max(...targets.map((e) => e.x + e.w))
+	const midX = (minX + maxX) / 2
+	const minY = Math.min(...targets.map((e) => e.y))
+	const maxY = Math.max(...targets.map((e) => e.y + e.h))
+	const midY = (minY + maxY) / 2
+
+	const moves: Array<{ id: string; x: number; y: number }> = []
+	for (const el of targets) {
+		let nx = el.x
+		let ny = el.y
+		switch (alignment) {
+			case 'left':
+				nx = minX
+				break
+			case 'center-h':
+				nx = midX - el.w / 2
+				break
+			case 'right':
+				nx = maxX - el.w
+				break
+			case 'top':
+				ny = minY
+				break
+			case 'center-v':
+				ny = midY - el.h / 2
+				break
+			case 'bottom':
+				ny = maxY - el.h
+				break
+		}
+		if (nx !== el.x || ny !== el.y) {
+			moves.push({ id: el.id, x: nx, y: ny })
+		}
+	}
+	if (moves.length > 0) {
+		moveElements(doc, moves, origin)
+	}
+}
+
+/** Evenly distribute 3+ unlocked non-connector elements along `axis`. */
+export function distributeElements(
+	doc: Y.Doc,
+	ids: readonly string[],
+	axis: 'horizontal' | 'vertical',
+	origin = 'huriro:local'
+): void {
+	if (ids.length < 3) return
+	const elements = listBoardElements(doc)
+	const byId = new Map(elements.map((el) => [el.id, el]))
+	const targets = ids
+		.map((id) => byId.get(id))
+		.filter((el): el is BoardElement => Boolean(el))
+		.filter((el) => el.type !== 'connector' && !isElementEffectivelyLocked(el, byId))
+	if (targets.length < 3) return
+
+	const sorted = [...targets].sort((a, b) => (axis === 'horizontal' ? a.x - b.x : a.y - b.y))
+	const first = sorted[0]!
+	const last = sorted.at(-1)!
+
+	const totalSpan = axis === 'horizontal' ? last.x + last.w - first.x : last.y + last.h - first.y
+	const totalSize = sorted.reduce((acc, el) => acc + (axis === 'horizontal' ? el.w : el.h), 0)
+	const gap = (totalSpan - totalSize) / (sorted.length - 1)
+
+	let cursor = axis === 'horizontal' ? first.x + first.w + gap : first.y + first.h + gap
+	const moves: Array<{ id: string; x: number; y: number }> = []
+	for (let i = 1; i < sorted.length - 1; i++) {
+		const el = sorted[i]!
+		if (axis === 'horizontal') {
+			moves.push({ id: el.id, x: cursor, y: el.y })
+			cursor += el.w + gap
+		} else {
+			moves.push({ id: el.id, x: el.x, y: cursor })
+			cursor += el.h + gap
+		}
+	}
+	if (moves.length > 0) {
+		moveElements(doc, moves, origin)
+	}
+}
+
+/** Proportionally scale a group of elements from `origGroupRect` to `nextGroupRect`. */
+export function resizeElementsGroup(
+	doc: Y.Doc,
+	items: ReadonlyArray<{ readonly id: string; readonly orig: Rect }>,
+	origGroupRect: Rect,
+	nextGroupRect: Rect,
+	origin = 'huriro:local'
+): void {
+	if (items.length === 0 || origGroupRect.w <= 0 || origGroupRect.h <= 0) return
+	const scaleX = nextGroupRect.w / origGroupRect.w
+	const scaleY = nextGroupRect.h / origGroupRect.h
+	const map = getBoardElementsMap(doc)
+
+	doc.transact(() => {
+		for (const item of items) {
+			const yEl = map.get(item.id)
+			if (!(yEl instanceof Y.Map)) continue
+			const type = yEl.get('type')
+			if (type === 'connector' || type === 'stroke') continue
+			const nx = nextGroupRect.x + (item.orig.x - origGroupRect.x) * scaleX
+			const ny = nextGroupRect.y + (item.orig.y - origGroupRect.y) * scaleY
+			const nw = Math.max(16, item.orig.w * scaleX)
+			const nh = Math.max(16, item.orig.h * scaleY)
+			yEl.set('x', nx)
+			yEl.set('y', ny)
+			yEl.set('w', nw)
+			yEl.set('h', nh)
+		}
+	}, origin)
 }

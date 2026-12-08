@@ -30,6 +30,11 @@ import type {
 	AvailabilityWindowDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
+	BoardAiClusterBody,
+	BoardAiGenerateBody,
+	BoardAiProposalResponse,
+	BoardAiSummarizeBody,
+	BoardAiSummarizeResponse,
 	BoardCardDto,
 	BoardVoteSessionDto,
 	BookmarkMetadataDto,
@@ -325,6 +330,18 @@ export interface TaskApiBridge {
 		action: 'reveal' | 'close'
 	): Promise<BoardVoteSessionDto>
 	listFeatureFlags?(): Promise<Record<string, boolean>>
+	aiGenerateBoardDiagram?(body: BoardAiGenerateBody): Promise<BoardAiProposalResponse>
+	aiClusterBoardStickies?(body: BoardAiClusterBody): Promise<BoardAiProposalResponse>
+	aiSummarizeBoard?(body: BoardAiSummarizeBody): Promise<BoardAiSummarizeResponse>
+	acceptBoardGhostProposal?(
+		pageId: string,
+		proposalId: string
+	): Promise<{ readonly accepted: boolean; readonly opsCount: number }>
+	discardBoardGhostProposal?(pageId: string, proposalId: string): Promise<{ readonly discarded: boolean }>
+	exportBoardPdfHtml?(
+		pageId: string,
+		opts?: { readonly dark?: boolean | undefined; readonly autoPrint?: boolean | undefined }
+	): Promise<string>
 	updateDocPage(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto>
 	savePreviewDocState?(
 		pageId: string,

@@ -17,7 +17,9 @@ import { authorizeWorkspaceDocAction } from './page-access'
 import {
 	AddTeamspaceMemberBody,
 	BoardCardsQuery,
+	BoardGhostProposalParam,
 	BoardOpsBody,
+	BoardPdfHtmlExportQuery,
 	BoardSvgExportQuery,
 	BoardVoteElementParam,
 	BoardVoteSessionActionBody,
@@ -150,13 +152,18 @@ import {
 	updateTeamspace
 } from './service-teamspaces'
 import {
+	acceptBoardGhostProposal,
 	assertWithinBoardLimits,
 	type BoardCardBatchResolver,
 	convertStickiesToIssues,
 	createWhiteboardPage,
+	discardBoardGhostProposal,
+	exportWhiteboardPdfHtml,
 	exportWhiteboardSvg,
 	getWhiteboardPeekMetadata,
+	readWhiteboardForAi,
 	undoConvertStickiesToIssues,
+	writeBoardGhostProposal,
 	writeBoardOps
 } from './service-whiteboards'
 import {
@@ -173,6 +180,7 @@ export { deriveCollabTicketKey, hashCollabTicket, signCollabTicket, TICKET_TTL_M
 export { DOCS_EVENTS } from './events'
 export type { CollabDirectBridge, CollabTicketClaims } from './service'
 export {
+	acceptBoardGhostProposal,
 	acquireCollabRoomAndState,
 	acquireSyncedBlockRoomAndState,
 	appendToDocPage,
@@ -187,6 +195,7 @@ export {
 	createNamedDocVersion,
 	createWhiteboardPage,
 	deleteDocPage,
+	discardBoardGhostProposal,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
 	getDocPageDetail,
@@ -205,6 +214,7 @@ export {
 	prepareRestoreDocVersion,
 	proposeDocSuggestion,
 	proposeDocSuggestionInTx,
+	readWhiteboardForAi,
 	releaseCollabRoomLease,
 	releaseSyncedBlockRoomLease,
 	removeBoardVote,
@@ -220,6 +230,7 @@ export {
 	verifyLiveCollabSessionAccess,
 	verifyLiveGuestCollabAccess,
 	verifyLiveSyncedBlockAccess,
+	writeBoardGhostProposal,
 	writeBoardOps
 }
 
@@ -650,6 +661,48 @@ export function docsModule(
 						}
 					})
 				}
+			)
+			.get(
+				'/docs/pages/:id/board.pdf-html',
+				{
+					params: PageIdParam,
+					query: BoardPdfHtmlExportQuery
+				},
+				async ({ params, query, inWorkspace }) => {
+					const html = await inWorkspace((tx, actor) =>
+						exportWhiteboardPdfHtml(tx, actor, params.id, {
+							...(integrations?.resolveBoardCards ? { resolveCards: integrations.resolveBoardCards } : {}),
+							dark: query.dark === '1' || query.dark === 'true',
+							autoPrint: query.autoPrint === '1' || query.autoPrint === 'true'
+						})
+					)
+					return new Response(html, {
+						status: 200,
+						headers: {
+							'content-type': 'text/html; charset=utf-8',
+							'cache-control': 'private, no-store'
+						}
+					})
+				}
+			)
+			.post(
+				'/docs/pages/:id/board/ghost/:proposalId/accept',
+				{ params: BoardGhostProposalParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const res = await inWorkspace((tx, actor) =>
+						acceptBoardGhostProposal(tx, actor, params.id, params.proposalId, { collabBridge })
+					)
+					if (pubsub && res.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
+					return { accepted: res.accepted, opsCount: res.opsCount }
+				}
+			)
+			.delete(
+				'/docs/pages/:id/board/ghost/:proposalId',
+				{ params: BoardGhostProposalParam },
+				async ({ params, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						discardBoardGhostProposal(tx, actor, params.id, params.proposalId, { collabBridge })
+					)
 			)
 			.post(
 				'/docs/import/markdown',

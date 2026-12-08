@@ -19,19 +19,36 @@ export {
 	STICKY_SIZE_PRESETS,
 	type StickyPaletteEntry
 } from './constants'
+export {
+	type ExcalidrawConvertResult,
+	excalidrawToBoard,
+	type ImportedEmbeddedImage,
+	type ImportedRemoteItemRef
+} from './convert/excalidraw'
+export { type BoardMarkdownOutlineOptions, boardToMarkdownOutline } from './convert/markdown'
+export {
+	isMermaidText,
+	type MermaidToBoardOptions,
+	type MermaidToBoardResult,
+	mermaidToBoardOps
+} from './convert/mermaid'
+export { type ImportedRemoteImageUrl, type MiroConvertResult, miroToBoard } from './convert/miro'
+export { type BoardToPdfHtmlOptions, boardToPdfHtml } from './convert/pdf-html'
 export { type BoardToSvgOptions, boardToSvg, renderBoardThumbnailSvg } from './convert/svg'
 export {
 	type Aabb,
 	getElementBounds,
+	getSelectionBounds,
 	isBoundConnectorEnd,
 	isPointInElement,
 	type Point,
 	type Rect,
 	rectsIntersect,
 	rectToAabb,
-	resolveConnectorEndPoint
+	resolveConnectorEndPoint,
+	segmentIntersectsElement
 } from './geometry/bounds'
-export { hitTestMarquee, hitTestPoint } from './geometry/hit-test'
+export { hitTestMarquee, hitTestPoint, hitTestSegment } from './geometry/hit-test'
 export { sortElementsInReadingOrder } from './geometry/order'
 export { getShapeGeometry, type ShapeGeometry } from './geometry/shapes'
 export {
@@ -42,13 +59,30 @@ export {
 } from './geometry/snapping'
 export { BoardSpatialIndex } from './geometry/spatial-index'
 export {
+	type ComputeResizedBoxOptions,
+	computeResizedBox,
+	computeRotationAngle,
+	getTransformHandlePositions,
+	hitTestTransformHandle,
+	type ResizeCorner,
+	simplifyStrokePoints,
+	type TransformHandle,
+	toLocalPoint,
+	toWorldPoint
+} from './geometry/transform'
+export {
+	alignElements,
 	applyBoardOps,
+	type BoardAlignment,
 	bringForward,
 	bringToFront,
 	type CreateBoardElementInput,
+	collectDragTargetIds,
 	convertStickyToEntityCard,
 	createElement,
 	deleteElements,
+	distributeElements,
+	duplicateElements,
 	findEnclosingFrame,
 	getGroupMemberIds,
 	groupElements,
@@ -57,10 +91,12 @@ export {
 	reorderElement,
 	repairBoardInvariants,
 	replaceBoardContent,
+	resizeElementsGroup,
 	restoreEntityCardToSticky,
 	sendBackward,
 	sendToBack,
 	setBoardMeta,
+	toggleElementsLock,
 	toggleFrameLock,
 	ungroupElements,
 	updateElement
@@ -89,6 +125,18 @@ export {
 	TEXT_BEARING_TYPES,
 	upgradeBoard
 } from './schema/board-doc'
+export {
+	acceptGhostProposal,
+	BOARD_GHOST_MAX_ELEMENTS,
+	type BoardGhostProposal,
+	discardGhostProposal,
+	type GhostPreviewState,
+	listGhostProposals,
+	previewGhostProposalElements,
+	type ValidatedProposalResult,
+	validateAndClampProposalOps,
+	writeGhostProposal
+} from './schema/ghost'
 export {
 	type BoardSummonState,
 	type BoardTimerState,

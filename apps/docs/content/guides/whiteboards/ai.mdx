@@ -1,0 +1,26 @@
+---
+title: AI and agent tools
+description: Generate diagrams, cluster sticky notes, summarize boards to docs, review ghost proposals, and drive boards via MCP.
+---
+
+AI and workspace agents can assist with structuring, generating, and summarizing whiteboards while keeping human collaborators firmly in control.
+
+## Ghost layer review (`Accept` / `Discard`)
+
+Neither workspace AI actions nor MCP agents mutate existing board elements uninvited:
+
+- **Generate diagram**: Describe a workflow or architecture in the **AI** drawer (`whiteboards_ai` flag required). The generated shapes and connectors land on the translucent **ghost layer** (`ghost`) capped at `500` elements.
+- **Cluster stickies**: Group selected or board-wide sticky notes into labeled topic frames on the ghost layer without touching originals until accepted.
+- **Accept or Discard**: Preview the semi-transparent halo on canvas, then click **Accept** to commit atomically to the main undoable board or **Discard** to clear the proposal.
+- **Summarize to doc**: Turn the entire board (reading frames, stickies, shapes, connectors, and entity cards) into a structured Markdown summary page or appendable outline.
+
+## MCP tools for workspace agents
+
+Authorized workspace agents expose four typed MCP tools in the Huriro tool registry:
+
+- `whiteboard.get` — Inspect board metadata, elements, frames, text, and connectors (`read` scope).
+- `whiteboard.create` — Create a new whiteboard page with optional initial elements and frames.
+- `whiteboard.add_elements` — Append elements idempotently using deterministic `clientOpId` keys, supporting clean agent-action undo.
+- `whiteboard.propose` — Write a non-destructive ghost proposal (`ghost` layer, up to `500` elements) for human review.
+
+External content read from boards into agent context is wrapped in untrusted-content delimiters so prompt-injection attempts inside sticky notes cannot execute agent actions.

@@ -1,10 +1,11 @@
 import type { PublicDocResponse } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { createFileRoute } from '@tanstack/react-router'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, Suspense, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { WhiteboardPublicViewer } from '@/features/whiteboard'
 
 function resolveApiOrigin(): string {
 	if (typeof window !== 'undefined') return ''
@@ -192,13 +193,32 @@ function PublicDocPageRoute() {
 				</header>
 
 				<div className="grid gap-8 lg:grid-cols-4">
-					<article
-						data-font-style={docData.fontStyle}
-						data-small-text={docData.smallText ? 'true' : undefined}
-						className="huriro-editor lg:col-span-3 space-y-4 text-sm leading-relaxed"
-						// biome-ignore lint/security/noDangerouslySetInnerHtml: server-sanitized by @huriro/editor sanitizeHtml()
-						dangerouslySetInnerHTML={{ __html: docData.html }}
-					/>
+					{docData.pageKind === 'whiteboard' ? (
+						<div className="lg:col-span-3">
+							<Suspense
+								fallback={
+									<div className="flex h-96 items-center justify-center rounded-xl border border-border bg-muted/20 text-sm text-muted-foreground">
+										Loading whiteboard…
+									</div>
+								}
+							>
+								<WhiteboardPublicViewer
+									title={docData.title}
+									boardSvg={docData.boardSvg}
+									boardStateBase64={docData.boardStateBase64}
+									boardPublicCardLabels={docData.boardPublicCardLabels}
+								/>
+							</Suspense>
+						</div>
+					) : (
+						<article
+							data-font-style={docData.fontStyle}
+							data-small-text={docData.smallText ? 'true' : undefined}
+							className="huriro-editor lg:col-span-3 space-y-4 text-sm leading-relaxed"
+							// biome-ignore lint/security/noDangerouslySetInnerHtml: server-sanitized by @huriro/editor sanitizeHtml()
+							dangerouslySetInnerHTML={{ __html: docData.html }}
+						/>
+					)}
 
 					{docData.headings.length > 0 || docData.children.length > 0 ? (
 						<aside className="space-y-6 text-xs">

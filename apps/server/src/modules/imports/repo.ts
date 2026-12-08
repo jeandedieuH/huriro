@@ -4,6 +4,7 @@ import type { Queryable } from '@huriro/db'
 export async function insertImportJobRow(
 	tx: Queryable,
 	args: {
+		readonly id?: string | undefined
 		readonly workspaceId: string
 		readonly source: ImportSource
 		readonly status: ImportJobDto['status']
@@ -13,32 +14,60 @@ export async function insertImportJobRow(
 		readonly preview: Record<string, unknown>
 	}
 ): Promise<ImportJobDto> {
-	const [row] = await tx<ImportJobDto[]>`
-		INSERT INTO import_jobs (
-			workspace_id, source, status, target_project_id, created_by, config, preview
-		)
-		VALUES (
-			${args.workspaceId},
-			${args.source},
-			${args.status},
-			${args.targetProjectId},
-			${args.createdBy},
-			${tx.json(args.config as never)},
-			${tx.json(args.preview as never)}
-		)
-		RETURNING
-			id,
-			workspace_id AS "workspaceId",
-			source,
-			status,
-			target_project_id AS "targetProjectId",
-			preview,
-			report,
-			created_at::text AS "createdAt",
-			updated_at::text AS "updatedAt",
-			completed_at::text AS "completedAt",
-			version
-	`
+	const [row] = args.id
+		? await tx<ImportJobDto[]>`
+			INSERT INTO import_jobs (
+				id, workspace_id, source, status, target_project_id, created_by, config, preview
+			)
+			VALUES (
+				${args.id},
+				${args.workspaceId},
+				${args.source},
+				${args.status},
+				${args.targetProjectId},
+				${args.createdBy},
+				${tx.json(args.config as never)},
+				${tx.json(args.preview as never)}
+			)
+			RETURNING
+				id,
+				workspace_id AS "workspaceId",
+				source,
+				status,
+				target_project_id AS "targetProjectId",
+				preview,
+				report,
+				created_at::text AS "createdAt",
+				updated_at::text AS "updatedAt",
+				completed_at::text AS "completedAt",
+				version
+		`
+		: await tx<ImportJobDto[]>`
+			INSERT INTO import_jobs (
+				workspace_id, source, status, target_project_id, created_by, config, preview
+			)
+			VALUES (
+				${args.workspaceId},
+				${args.source},
+				${args.status},
+				${args.targetProjectId},
+				${args.createdBy},
+				${tx.json(args.config as never)},
+				${tx.json(args.preview as never)}
+			)
+			RETURNING
+				id,
+				workspace_id AS "workspaceId",
+				source,
+				status,
+				target_project_id AS "targetProjectId",
+				preview,
+				report,
+				created_at::text AS "createdAt",
+				updated_at::text AS "updatedAt",
+				completed_at::text AS "completedAt",
+				version
+		`
 	if (!row) throw new Error('Failed to insert import_job')
 	return row
 }
@@ -126,11 +155,23 @@ export async function markImportJobCompleted(
 	return row
 }
 
+export async function scrubImportJobConfigSecrets(
+	tx: Queryable,
+	workspaceId: string,
+	jobId: string
+): Promise<void> {
+	await tx`
+		UPDATE import_jobs
+		SET config = config - 'miroTokenEnc' - 'miroToken'
+		WHERE workspace_id = ${workspaceId} AND id = ${jobId}
+	`
+}
+
 export async function findMappedRemoteIds(
 	tx: Queryable,
 	workspaceId: string,
 	source: ImportSource,
-	remoteType: 'issue' | 'comment' | 'doc_page' | 'channel' | 'message'
+	remoteType: 'issue' | 'comment' | 'doc_page' | 'channel' | 'message' | 'board' | 'item'
 ): Promise<Map<string, string>> {
 	const rows = await tx<{ remoteId: string; localId: string }[]>`
 		SELECT remote_id AS "remoteId", local_id AS "localId"
@@ -158,6 +199,8 @@ export async function insertImportMapping(
 			| 'doc_page'
 			| 'channel'
 			| 'message'
+			| 'board'
+			| 'item'
 		readonly remoteId: string
 		readonly remoteIdentifier: string | null
 		readonly remoteUrl: string | null

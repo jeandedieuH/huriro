@@ -13,7 +13,7 @@ export interface BoardExportDialogProps {
 	readonly selectedIds: readonly string[]
 	readonly dark: boolean
 	readonly onExport: (opts: {
-		readonly format: 'png' | 'svg'
+		readonly format: 'png' | 'svg' | 'pdf'
 		readonly scope: 'all' | 'selection' | 'frame'
 		readonly frameId?: string | undefined
 		readonly scale: 1 | 2 | 4
@@ -29,7 +29,7 @@ export function BoardExportDialog({
 	onExport
 }: BoardExportDialogProps) {
 	const frames = useMemo(() => elements.filter((el) => el.type === 'frame'), [elements])
-	const [format, setFormat] = useState<'png' | 'svg'>('png')
+	const [format, setFormat] = useState<'png' | 'svg' | 'pdf'>('png')
 	const [scope, setScope] = useState<'all' | 'selection' | 'frame'>('all')
 	const [frameId, setFrameId] = useState<string>(() => frames[0]?.id ?? '')
 	const [scale, setScale] = useState<'1' | '2' | '4'>('2')
@@ -67,13 +67,14 @@ export function BoardExportDialog({
 						<label htmlFor="export-format" className="text-xs font-medium text-muted-foreground">
 							{t('whiteboard.export.format')}
 						</label>
-						<Select value={format} onValueChange={(v) => setFormat(v as 'png' | 'svg')}>
+						<Select value={format} onValueChange={(v) => setFormat(v as 'png' | 'svg' | 'pdf')}>
 							<SelectTrigger id="export-format">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value="png">PNG</SelectItem>
 								<SelectItem value="svg">SVG</SelectItem>
+								<SelectItem value="pdf">{t('whiteboard.export.format-pdf')}</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>

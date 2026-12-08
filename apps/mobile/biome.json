@@ -57,7 +57,7 @@
 			}
 		},
 		{
-			"includes": ["src/components/docs/**"],
+			"includes": ["src/components/docs/**", "src/components/whiteboard/board-dom-view.tsx"],
 			"linter": {
 				"rules": {
 					"correctness": {

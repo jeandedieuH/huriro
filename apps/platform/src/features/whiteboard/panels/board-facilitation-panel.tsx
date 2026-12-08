@@ -142,12 +142,12 @@ export function BoardFacilitationPanel({
 			) : null}
 
 			{!isReadOnly ? (
-				<div className="flex items-center gap-1 rounded-full border border-border bg-card/95 px-1.5 py-1 shadow-lg backdrop-blur-md">
+				<div className="flex items-center gap-0.5 rounded-full border border-border/80 bg-card/90 px-1.5 py-0.5 shadow-sm backdrop-blur-md">
 					<Button
 						type="button"
 						size="sm"
-						tone="ghost"
-						className="h-7 px-2"
+						tone={expanded ? 'secondary' : 'ghost'}
+						className="h-7 gap-1 px-2 text-xs"
 						onClick={() => setExpanded((value) => !value)}
 					>
 						<Timer className="size-3.5" aria-hidden />
@@ -157,7 +157,7 @@ export function BoardFacilitationPanel({
 						type="button"
 						size="sm"
 						tone="ghost"
-						className="h-7 px-2"
+						className="h-7 gap-1 px-2 text-xs"
 						onClick={() =>
 							writeBoardSummon(ydoc, {
 								userId: currentUserId,

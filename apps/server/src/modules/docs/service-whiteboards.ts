@@ -6,6 +6,8 @@
  */
 import type {
 	BoardCardDto,
+	BoardElementDto,
+	BoardGhostProposalDto,
 	BoardOp,
 	ConvertBoardStickiesBody,
 	ConvertBoardStickiesResponse,
@@ -16,20 +18,26 @@ import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { extractPersonHandleMentions } from '@huriro/editor'
 import {
+	acceptGhostProposal,
 	applyBoardOps,
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
 	BOARD_SIZE_WARN_BYTES,
+	boardToMarkdownOutline,
+	boardToPdfHtml,
 	boardToSvg,
 	convertStickyToEntityCard,
 	countBoardElements,
 	createEmptyBoardState,
+	discardGhostProposal,
 	extractBoardText,
 	getBoardElementsMap,
 	getElementPlainText,
 	listBoardElements,
 	renderBoardThumbnailSvg,
-	restoreEntityCardToSticky
+	restoreEntityCardToSticky,
+	validateAndClampProposalOps,
+	writeGhostProposal
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { appendChange } from '../../api/changelog'
@@ -40,7 +48,14 @@ import { createIssue, deleteIssue } from '../tasks'
 import type { CollabDirectBridge } from './collab-ticket'
 import { DOCS_EVENTS } from './events'
 import { assertPageUnlocked, requireDocPageAccess } from './page-access'
-import { auditDocsAction, emitDocsEvent, getDocPageById, getDocStateRow, saveUnfencedDocState } from './repo'
+import {
+	auditDocsAction,
+	emitDocsEvent,
+	getDocPageById,
+	getDocPageBySlug,
+	getDocStateRow,
+	saveUnfencedDocState
+} from './repo'
 import { createDocPage } from './service'
 import { reconcileBoardEntityLinks } from './service-board-links'
 
@@ -654,4 +669,364 @@ export async function exportWhiteboardSvg(
 	} finally {
 		ydoc.destroy()
 	}
+}
+
+/** Export a whiteboard page to print-ready PDF-HTML (one frame per page, whiteboard-plan §11). */
+export async function exportWhiteboardPdfHtml(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	opts?: {
+		readonly dark?: boolean | undefined
+		readonly autoPrint?: boolean | undefined
+		readonly resolveCards?: BoardCardBatchResolver | undefined
+	}
+): Promise<string> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const ydoc = new Y.Doc()
+	try {
+		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		const labels = new Map<string, string>()
+		if (opts?.resolveCards) {
+			const cards = await opts.resolveCards(tx, actor, collectEntityCardRefs(ydoc))
+			for (const card of cards) {
+				if (card.visible && card.title) labels.set(`${card.entityType}:${card.entityId}`, card.title)
+			}
+		}
+		return boardToPdfHtml(ydoc, {
+			title: page.title,
+			dark: opts?.dark,
+			autoPrint: opts?.autoPrint,
+			cardLabelResolver: (entityType, entityId) => labels.get(`${entityType}:${entityId}`) ?? null
+		})
+	} finally {
+		ydoc.destroy()
+	}
+}
+
+async function loadBoardYDocState(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	collabBridge?: CollabDirectBridge
+): Promise<Uint8Array> {
+	if (collabBridge?.isRoomLoaded?.(actor.workspaceId, pageId) && collabBridge.applyYDocTransform) {
+		let captured: Uint8Array | null = null
+		await collabBridge.applyYDocTransform(
+			actor.workspaceId,
+			pageId,
+			`server:board-read:${actor.principalId}`,
+			actor.userId,
+			(liveDoc) => {
+				captured = Y.encodeStateAsUpdate(liveDoc)
+			}
+		)
+		if (captured) return captured
+	}
+	const stateRow = await getDocStateRow(tx, actor.workspaceId, pageId)
+	return stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state
+}
+
+/** Read a whiteboard's outline, elements, and plain text for AI/MCP consumers. */
+export async function readWhiteboardForAi(
+	tx: Queryable,
+	actor: ActorContext,
+	pageRef: string,
+	opts?: {
+		readonly elementIds?: readonly string[] | undefined
+		readonly frameId?: string | undefined
+		readonly collabBridge?: CollabDirectBridge | undefined
+	}
+): Promise<{
+	readonly page: DocPageDto
+	readonly outline: string
+	readonly elements: readonly (Record<string, unknown> & { readonly id: string; readonly type: string })[]
+	readonly textById: Record<string, string>
+}> {
+	const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pageRef)
+	const pageId = isUuid ? pageRef : (await getDocPageBySlug(tx, actor.workspaceId, pageRef, actor.userId))?.id
+	if (!pageId) {
+		throw new HttpError(404, 'not_found', 'Whiteboard not found')
+	}
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+
+	const bytes = await loadBoardYDocState(tx, actor, page.id, opts?.collabBridge)
+	const ydoc = new Y.Doc()
+	try {
+		Y.applyUpdate(ydoc, bytes)
+		const allElements = listBoardElements(ydoc)
+		let scoped = allElements
+		if (opts?.elementIds && opts.elementIds.length > 0) {
+			const idSet = new Set(opts.elementIds)
+			scoped = allElements.filter((el) => idSet.has(el.id))
+		} else if (opts?.frameId) {
+			scoped = allElements.filter((el) => el.id === opts.frameId || el.parentId === opts.frameId)
+		}
+
+		const textById: Record<string, string> = {}
+		const serialized = scoped.map((el) => {
+			const text = getElementPlainText(ydoc, el.id)
+			if (text) textById[el.id] = text
+			if (el.type === 'stroke') {
+				const { points, ...rest } = el
+				return {
+					...rest,
+					pointsBase64: Buffer.from(points).toString('base64'),
+					text
+				}
+			}
+			return { ...(el as unknown as BoardElementDto), text }
+		})
+
+		const outline = boardToMarkdownOutline(ydoc, {
+			title: page.title,
+			elementIds: opts?.elementIds,
+			frameId: opts?.frameId
+		})
+
+		return { page, outline, elements: serialized, textById }
+	} finally {
+		ydoc.destroy()
+	}
+}
+
+/** Write a validated AI/MCP proposal to the Y.Doc `ghost` layer (never mutating `elements`). */
+export async function writeBoardGhostProposal(
+	tx: Queryable,
+	actor: ActorContext,
+	pageRef: string,
+	proposal: Omit<BoardGhostProposalDto, 'ops'> & { readonly ops: readonly BoardOp[] },
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+): Promise<{ readonly page: DocPageDto; readonly proposal: BoardGhostProposalDto }> {
+	const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pageRef)
+	const pageId = isUuid ? pageRef : (await getDocPageBySlug(tx, actor.workspaceId, pageRef, actor.userId))?.id
+	if (!pageId) {
+		throw new HttpError(404, 'not_found', 'Whiteboard not found')
+	}
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+	assertPageUnlocked(page)
+
+	const validated = validateAndClampProposalOps(proposal.ops)
+	if (validated.ops.length === 0) {
+		throw new HttpError(422, 'validation_failed', 'Proposal contains no valid board operations')
+	}
+	const normalized: BoardGhostProposalDto = {
+		...proposal,
+		ops: validated.ops
+	}
+	const origin = `server:ghost:${actor.principalId}`
+
+	const roomLoaded = opts?.collabBridge?.isRoomLoaded?.(actor.workspaceId, page.id) ?? false
+	if (roomLoaded && opts?.collabBridge?.applyYDocTransform) {
+		await opts.collabBridge.applyYDocTransform(
+			actor.workspaceId,
+			page.id,
+			origin,
+			actor.userId,
+			(liveDoc) => {
+				writeGhostProposal(liveDoc, normalized, origin)
+			}
+		)
+	} else {
+		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+			writeGhostProposal(ydoc, normalized, origin)
+			const nextState = Y.encodeStateAsUpdate(ydoc)
+			const nextVector = Y.encodeStateVector(ydoc)
+			assertWithinBoardLimits(nextState, countBoardElements(ydoc), {
+				workspaceId: actor.workspaceId,
+				pageId: page.id
+			})
+			const extracted = extractBoardText(ydoc)
+			await saveUnfencedDocState(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: page.id,
+				state: nextState,
+				stateVector: nextVector,
+				byteSize: nextState.byteLength,
+				plainText: extracted.plainText,
+				headings: extracted.headings
+			})
+		} finally {
+			ydoc.destroy()
+		}
+	}
+
+	await auditDocsAction(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: actor.kind === 'agent' ? 'agent' : 'user',
+		actorId: actor.principalId,
+		action: 'doc.whiteboard.ai_proposed',
+		targetType: 'doc_page',
+		targetId: page.id,
+		metadata: { proposalId: normalized.id, kind: normalized.kind, opCount: normalized.ops.length }
+	})
+
+	return { page, proposal: normalized }
+}
+
+/** Accept a ghost proposal on the server, applying ops into `elements` and auditing. */
+export async function acceptBoardGhostProposal(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	proposalId: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+): Promise<{ readonly accepted: boolean; readonly opsCount: number; readonly cursor: number }> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+	assertPageUnlocked(page)
+
+	const origin = `server:ghost-accept:${actor.principalId}`
+	const roomLoaded = opts?.collabBridge?.isRoomLoaded?.(actor.workspaceId, page.id) ?? false
+	let outcome = { accepted: false, opsCount: 0 }
+
+	if (roomLoaded && opts?.collabBridge?.applyYDocTransform) {
+		await opts.collabBridge.applyYDocTransform(
+			actor.workspaceId,
+			page.id,
+			origin,
+			actor.userId,
+			(liveDoc) => {
+				outcome = acceptGhostProposal(liveDoc, proposalId, origin)
+			}
+		)
+	} else {
+		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+			outcome = acceptGhostProposal(ydoc, proposalId, origin)
+			if (outcome.accepted) {
+				const nextState = Y.encodeStateAsUpdate(ydoc)
+				const nextVector = Y.encodeStateVector(ydoc)
+				assertWithinBoardLimits(nextState, countBoardElements(ydoc), {
+					workspaceId: actor.workspaceId,
+					pageId: page.id
+				})
+				const extracted = extractBoardText(ydoc)
+				await saveUnfencedDocState(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+				await reconcileBoardEntityLinks(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					ydoc,
+					actorId: actor.principalId
+				})
+			}
+		} finally {
+			ydoc.destroy()
+		}
+	}
+
+	await auditDocsAction(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: actor.kind === 'agent' ? 'agent' : 'user',
+		actorId: actor.principalId,
+		action: 'doc.whiteboard.ai_accepted',
+		targetType: 'doc_page',
+		targetId: page.id,
+		metadata: { proposalId, accepted: outcome.accepted, opsCount: outcome.opsCount }
+	})
+
+	const updatedPage = (await getDocPageById(tx, actor.workspaceId, page.id, actor.userId)) ?? page
+	const cursor = page.canvasChannelId
+		? 0
+		: await appendChange(tx, actor.workspaceId, {
+				entityType: 'doc_page',
+				entityId: page.id,
+				action: 'upsert',
+				scope: [`doc_page:${page.id}`, `visibility:${page.visibility}`],
+				payload: updatedPage as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
+
+	return { ...outcome, cursor }
+}
+
+/** Discard a ghost proposal on the server without modifying board elements. */
+export async function discardBoardGhostProposal(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	proposalId: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+): Promise<{ readonly discarded: boolean }> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
+	if (page.pageKind !== 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
+	}
+	assertPageUnlocked(page)
+
+	const origin = `server:ghost-discard:${actor.principalId}`
+	const roomLoaded = opts?.collabBridge?.isRoomLoaded?.(actor.workspaceId, page.id) ?? false
+	let discarded = false
+
+	if (roomLoaded && opts?.collabBridge?.applyYDocTransform) {
+		await opts.collabBridge.applyYDocTransform(
+			actor.workspaceId,
+			page.id,
+			origin,
+			actor.userId,
+			(liveDoc) => {
+				discarded = discardGhostProposal(liveDoc, proposalId, origin)
+			}
+		)
+	} else {
+		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+			discarded = discardGhostProposal(ydoc, proposalId, origin)
+			if (discarded) {
+				const nextState = Y.encodeStateAsUpdate(ydoc)
+				const nextVector = Y.encodeStateVector(ydoc)
+				const extracted = extractBoardText(ydoc)
+				await saveUnfencedDocState(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: page.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+			}
+		} finally {
+			ydoc.destroy()
+		}
+	}
+
+	await auditDocsAction(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: actor.kind === 'agent' ? 'agent' : 'user',
+		actorId: actor.principalId,
+		action: 'doc.whiteboard.ai_discarded',
+		targetType: 'doc_page',
+		targetId: page.id,
+		metadata: { proposalId, discarded }
+	})
+
+	return { discarded }
 }

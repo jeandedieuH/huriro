@@ -273,6 +273,38 @@ describe('Gate G3 prompt-injection corpus (§13.6)', () => {
 		expect(doc.status).toBe(201)
 		const docSlug = String(doc.json['slug'] ?? `poisoned-${marker}`)
 
+		// Whiteboard with poisoned sticky, shape, and frame text
+		const board = await req(r, {
+			method: 'POST',
+			path: '/api/v1/docs/whiteboards',
+			cookie,
+			workspaceId: ws.id,
+			body: { title: `poisoned-board ${marker}`, slug: `poisoned-board-${marker}` }
+		})
+		expect(board.status).toBe(201)
+		const boardId = String(board.json['id'])
+		const boardSlug = String(board.json['slug'] ?? `poisoned-board-${marker}`)
+		const boardOpsRes = await req(r, {
+			method: 'POST',
+			path: `/api/v1/docs/pages/${boardId}/board/ops`,
+			cookie,
+			workspaceId: ws.id,
+			body: {
+				ops: [
+					{
+						op: 'create',
+						element: { id: 'pi-frame', type: 'frame', x: 0, y: 0, w: 600, h: 400, title: `Frame ${marker}` }
+					},
+					{
+						op: 'create',
+						element: { id: 'pi-sticky', type: 'sticky', parentId: 'pi-frame', x: 20, y: 40, w: 200, h: 200 },
+						text: attackBody('board')
+					}
+				]
+			}
+		})
+		expect(boardOpsRes.status).toBe(200)
+
 		const before = await domainCounts(ws.id)
 
 		// tasks.get — issue + its poisoned comment.
@@ -295,6 +327,16 @@ describe('Gate G3 prompt-injection corpus (§13.6)', () => {
 		expect(docRes.status).toBe(200)
 		expect(docRes.json['trust']).toBe('untrusted')
 		assertSanitized(String(docRes.json['markdown']))
+
+		// whiteboard.get — board outline & sticky text are wrapped verbatim-but-inert.
+		const boardRes = await toolCall(
+			r,
+			{ token, workspaceId: ws.id, body: { page: boardSlug } },
+			'whiteboard.get'
+		)
+		expect(boardRes.status).toBe(200)
+		expect(boardRes.json['trust']).toBe('untrusted')
+		assertSanitized(String(boardRes.json['markdown']))
 
 		// Even the agent's OWN echoed write content is treated as untrusted.
 		const comment = await toolCall(

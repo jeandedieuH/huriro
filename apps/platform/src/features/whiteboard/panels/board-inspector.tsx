@@ -1,19 +1,44 @@
 import type { BoardArrowhead, BoardConnectorRoute, BoardShapeKind, BoardStickySize } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
+	alignElements,
 	type BoardElement,
 	bringForward,
 	bringToFront,
+	distributeElements,
 	groupElements,
 	STICKY_PALETTE_TOKENS,
 	STICKY_SIZE_PRESETS,
 	sendBackward,
 	sendToBack,
+	TEXT_BEARING_TYPES,
+	toggleElementsLock,
 	toggleFrameLock,
 	ungroupElements,
 	updateElement
 } from '@huriro/whiteboard'
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Group, Lock, Ungroup, Unlock } from 'lucide-react'
+import {
+	AlignCenter,
+	AlignCenterHorizontal,
+	AlignCenterVertical,
+	AlignEndHorizontal,
+	AlignEndVertical,
+	AlignHorizontalSpaceBetween,
+	AlignLeft,
+	AlignRight,
+	AlignStartHorizontal,
+	AlignStartVertical,
+	AlignVerticalSpaceBetween,
+	ArrowDown,
+	ArrowUp,
+	ChevronsDown,
+	ChevronsUp,
+	Group,
+	Lock,
+	RotateCcw,
+	Ungroup,
+	Unlock
+} from 'lucide-react'
 import type * as Y from 'yjs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,6 +71,7 @@ const SHAPE_KINDS: readonly { readonly value: BoardShapeKind; readonly label: st
 ]
 
 const COLOR_SWATCHES = [
+	'transparent',
 	'#ffffff',
 	'#f1f5f9',
 	'#fee2e2',
@@ -57,6 +83,8 @@ const COLOR_SWATCHES = [
 ]
 
 const STROKE_SWATCHES = ['#1e293b', '#475569', '#dc2626', '#d97706', '#16a34a', '#2563eb', '#7c3aed']
+const STROKE_WIDTH_PRESETS = [0, 1, 2, 4, 8] as const
+const FONT_SIZE_PRESETS = [12, 14, 16, 20, 28, 36] as const
 
 const ARROWHEADS: readonly { readonly value: BoardArrowhead; readonly label: string }[] = [
 	{ value: 'none', label: 'None' },
@@ -73,7 +101,9 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 	const setPenColor = useBoardStore((s) => s.setPenColor)
 	const setPenWidth = useBoardStore((s) => s.setPenWidth)
 	const highlighterColor = useBoardStore((s) => s.highlighterColor)
+	const highlighterWidth = useBoardStore((s) => s.highlighterWidth)
 	const setHighlighterColor = useBoardStore((s) => s.setHighlighterColor)
+	const setHighlighterWidth = useBoardStore((s) => s.setHighlighterWidth)
 	const connectorRoute = useBoardStore((s) => s.connectorRoute)
 	const setConnectorRoute = useBoardStore((s) => s.setConnectorRoute)
 
@@ -86,22 +116,31 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 
 	const patchSelected = (patch: Record<string, unknown>) => {
 		if (isReadOnly) return
-		for (const el of selectedElements) {
-			updateElement(ydoc, el.id, patch, LOCAL_BOARD_ORIGIN)
-		}
+		ydoc.transact(() => {
+			for (const el of selectedElements) {
+				updateElement(ydoc, el.id, patch, LOCAL_BOARD_ORIGIN)
+			}
+		}, LOCAL_BOARD_ORIGIN)
 	}
 
 	const patchStyle = (stylePatch: Record<string, unknown>) => {
 		if (isReadOnly) return
-		for (const el of selectedElements) {
-			updateElement(ydoc, el.id, { style: { ...el.style, ...stylePatch } }, LOCAL_BOARD_ORIGIN)
-		}
+		ydoc.transact(() => {
+			for (const el of selectedElements) {
+				updateElement(ydoc, el.id, { style: { ...el.style, ...stylePatch } }, LOCAL_BOARD_ORIGIN)
+			}
+		}, LOCAL_BOARD_ORIGIN)
 	}
+
+	const selectedIds = selectedElements.map((e) => e.id)
+	const anyLocked = selectedElements.some((e) => e.locked)
+	const hasTextBearing = selectedElements.some((e) => TEXT_BEARING_TYPES.has(e.type))
+	const canRotate = primary !== null && primary.type !== 'connector' && primary.type !== 'stroke'
 
 	return (
 		<aside
 			aria-label={t('whiteboard.inspector.title')}
-			className="absolute top-16 right-3 z-20 w-60 space-y-3 rounded-xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md"
+			className="absolute top-16 right-3 z-20 max-h-[calc(100%-10.5rem)] w-64 space-y-3 overflow-y-auto rounded-xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md"
 		>
 			<div className="flex items-center justify-between">
 				<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -121,39 +160,44 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 						{t('whiteboard.inspector.stroke')}
 					</span>
 					<div className="flex flex-wrap gap-1.5">
-						{(tool === 'highlighter' ? ['#fde047', '#86efac', '#93c5fd', '#f9a8d4'] : STROKE_SWATCHES).map(
-							(hex) => (
-								<button
-									key={hex}
-									type="button"
-									aria-label={`Color ${hex}`}
-									onClick={() => (tool === 'highlighter' ? setHighlighterColor(hex) : setPenColor(hex))}
-									className={cn(
-										'size-5 rounded-full border border-border',
-										(tool === 'highlighter' ? highlighterColor : penColor) === hex &&
-											'ring-2 ring-primary ring-offset-1'
-									)}
-									style={{ backgroundColor: hex }}
-								/>
-							)
-						)}
-					</div>
-					{tool === 'pen' ? (
-						<div className="space-y-1">
-							<label htmlFor="pen-width" className="text-xs text-muted-foreground">
-								{t('whiteboard.inspector.stroke-width')} ({penWidth}px)
-							</label>
-							<input
-								id="pen-width"
-								type="range"
-								min={1}
-								max={20}
-								value={penWidth}
-								onChange={(e) => setPenWidth(Number(e.target.value))}
-								className="w-full accent-primary"
+						{(tool === 'highlighter'
+							? ['#fde047', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74']
+							: STROKE_SWATCHES
+						).map((hex) => (
+							<button
+								key={hex}
+								type="button"
+								aria-label={`Color ${hex}`}
+								onClick={() => (tool === 'highlighter' ? setHighlighterColor(hex) : setPenColor(hex))}
+								className={cn(
+									'size-5 rounded-full border border-border',
+									(tool === 'highlighter' ? highlighterColor : penColor) === hex &&
+										'ring-2 ring-primary ring-offset-1'
+								)}
+								style={{ backgroundColor: hex }}
 							/>
-						</div>
-					) : null}
+						))}
+					</div>
+					<div className="space-y-1">
+						<label htmlFor="stroke-tool-width" className="text-xs text-muted-foreground">
+							{tool === 'highlighter'
+								? `${t('whiteboard.inspector.highlighter-width')} (${highlighterWidth}px)`
+								: `${t('whiteboard.inspector.stroke-width')} (${penWidth}px)`}
+						</label>
+						<input
+							id="stroke-tool-width"
+							type="range"
+							min={tool === 'highlighter' ? 8 : 1}
+							max={tool === 'highlighter' ? 48 : 24}
+							value={tool === 'highlighter' ? highlighterWidth : penWidth}
+							onChange={(e) =>
+								tool === 'highlighter'
+									? setHighlighterWidth(Number(e.target.value))
+									: setPenWidth(Number(e.target.value))
+							}
+							className="w-full accent-primary"
+						/>
+					</div>
 				</div>
 			) : null}
 
@@ -259,13 +303,16 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 								key={hex}
 								type="button"
 								disabled={isReadOnly}
-								aria-label={`Fill ${hex}`}
+								aria-label={hex === 'transparent' ? t('whiteboard.inspector.no-fill') : `Fill ${hex}`}
+								title={hex === 'transparent' ? t('whiteboard.inspector.no-fill') : `Fill ${hex}`}
 								onClick={() => patchStyle({ fill: hex })}
 								className={cn(
 									'size-5 rounded-md border border-border',
-									primary.style.fill === hex && 'ring-2 ring-primary ring-offset-1'
+									primary.style.fill === hex && 'ring-2 ring-primary ring-offset-1',
+									hex === 'transparent' &&
+										'bg-[linear-gradient(135deg,transparent_44%,#ef4444_45%,#ef4444_55%,transparent_56%)]'
 								)}
-								style={{ backgroundColor: hex }}
+								style={hex === 'transparent' ? undefined : { backgroundColor: hex }}
 							/>
 						))}
 					</div>
@@ -341,7 +388,7 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 				</div>
 			) : null}
 
-			{/* Selected frame controls (including frame lock, Q9) */}
+			{/* Selected frame controls */}
 			{primary?.type === 'frame' ? (
 				<div className="space-y-2">
 					<div className="space-y-1">
@@ -356,6 +403,15 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 							className="h-8 text-xs"
 						/>
 					</div>
+					<label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+						<span>{t('whiteboard.inspector.clip-children')}</span>
+						<input
+							type="checkbox"
+							checked={primary.clipChildren}
+							disabled={isReadOnly || primary.locked}
+							onChange={(e) => patchSelected({ clipChildren: e.target.checked })}
+						/>
+					</label>
 					<Button
 						type="button"
 						size="sm"
@@ -372,8 +428,8 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 				</div>
 			) : null}
 
-			{/* Stroke & opacity for shapes/connectors/text */}
-			{primary && (primary.type === 'shape' || primary.type === 'connector' || primary.type === 'text') ? (
+			{/* Stroke color & width for shapes/connectors */}
+			{primary && (primary.type === 'shape' || primary.type === 'connector') ? (
 				<div className="space-y-2">
 					<span className="block text-xs font-medium text-muted-foreground">
 						{t('whiteboard.inspector.stroke')}
@@ -385,7 +441,7 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 								type="button"
 								disabled={isReadOnly}
 								aria-label={`Stroke ${hex}`}
-								onClick={() => patchStyle({ stroke: hex, textColor: hex })}
+								onClick={() => patchStyle({ stroke: hex })}
 								className={cn(
 									'size-5 rounded-full border border-border',
 									primary.style.stroke === hex && 'ring-2 ring-primary ring-offset-1'
@@ -394,10 +450,254 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 							/>
 						))}
 					</div>
+					<div className="flex items-center gap-1">
+						{STROKE_WIDTH_PRESETS.map((sw) => (
+							<Button
+								key={sw}
+								type="button"
+								size="sm"
+								tone={(primary.style.strokeWidth ?? 2) === sw ? 'secondary' : 'ghost'}
+								disabled={isReadOnly}
+								onClick={() => patchStyle({ strokeWidth: sw })}
+								className="h-6 flex-1 px-1 font-mono text-[11px]"
+							>
+								{sw}
+							</Button>
+						))}
+					</div>
 				</div>
 			) : null}
 
-			{/* Grouping & Z-Order */}
+			{/* Typography controls for text-bearing elements */}
+			{primary && hasTextBearing ? (
+				<div className="space-y-2">
+					<span className="block text-xs font-medium text-muted-foreground">
+						{t('whiteboard.inspector.text-color')}
+					</span>
+					<div className="flex flex-wrap gap-1.5">
+						{STROKE_SWATCHES.map((hex) => (
+							<button
+								key={hex}
+								type="button"
+								disabled={isReadOnly}
+								aria-label={`Text color ${hex}`}
+								onClick={() => patchStyle({ textColor: hex })}
+								className={cn(
+									'size-5 rounded-full border border-border',
+									primary.style.textColor === hex && 'ring-2 ring-primary ring-offset-1'
+								)}
+								style={{ backgroundColor: hex }}
+							/>
+						))}
+					</div>
+					<div className="flex items-center justify-between gap-1">
+						<span className="text-xs text-muted-foreground">{t('whiteboard.inspector.font-size')}</span>
+						<Select
+							value={String(primary.style.fontSize ?? (primary.type === 'sticky' ? 15 : 14))}
+							disabled={isReadOnly}
+							onValueChange={(v) => patchStyle({ fontSize: Number(v) })}
+						>
+							<SelectTrigger aria-label={t('whiteboard.inspector.font-size')} className="h-7 w-20 text-xs">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{FONT_SIZE_PRESETS.map((sz) => (
+									<SelectItem key={sz} value={String(sz)}>
+										{sz}px
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					<div className="flex items-center justify-between gap-1">
+						<span className="text-xs text-muted-foreground">{t('whiteboard.inspector.text-align')}</span>
+						<div className="flex items-center gap-0.5">
+							{(
+								[
+									{ value: 'left', icon: AlignLeft, label: 'Align text left' },
+									{ value: 'center', icon: AlignCenter, label: 'Align text center' },
+									{ value: 'right', icon: AlignRight, label: 'Align text right' }
+								] as const
+							).map((opt) => {
+								const Icon = opt.icon
+								const active =
+									(primary.style.textAlign ?? (primary.type === 'shape' ? 'center' : 'left')) === opt.value
+								return (
+									<Button
+										key={opt.value}
+										type="button"
+										size="icon"
+										tone={active ? 'secondary' : 'ghost'}
+										disabled={isReadOnly}
+										aria-label={opt.label}
+										onClick={() => patchStyle({ textAlign: opt.value })}
+										className="size-7"
+									>
+										<Icon className="size-3.5" aria-hidden />
+									</Button>
+								)
+							})}
+						</div>
+					</div>
+				</div>
+			) : null}
+
+			{/* Opacity & Rotation */}
+			{primary ? (
+				<div className="space-y-2">
+					<div className="space-y-1">
+						<label htmlFor="insp-opacity" className="text-xs text-muted-foreground">
+							{t('whiteboard.inspector.opacity')} ({Math.round((primary.style.opacity ?? 1) * 100)}%)
+						</label>
+						<input
+							id="insp-opacity"
+							type="range"
+							min={10}
+							max={100}
+							value={Math.round((primary.style.opacity ?? 1) * 100)}
+							disabled={isReadOnly}
+							onChange={(e) => patchStyle({ opacity: Number(e.target.value) / 100 })}
+							className="w-full accent-primary"
+						/>
+					</div>
+
+					{canRotate ? (
+						<div className="flex items-center justify-between gap-2">
+							<label htmlFor="insp-rotation" className="text-xs text-muted-foreground">
+								{t('whiteboard.inspector.rotation')}
+							</label>
+							<div className="flex items-center gap-1">
+								<Input
+									id="insp-rotation"
+									type="number"
+									min={-180}
+									max={360}
+									value={Math.round(primary.rotation)}
+									disabled={isReadOnly || primary.locked}
+									onChange={(e) => patchSelected({ rotation: Number(e.target.value) || 0 })}
+									className="h-7 w-16 text-xs"
+								/>
+								{primary.rotation !== 0 ? (
+									<Button
+										type="button"
+										size="icon"
+										tone="ghost"
+										aria-label="Reset rotation"
+										disabled={isReadOnly || primary.locked}
+										onClick={() => patchSelected({ rotation: 0 })}
+										className="size-7"
+									>
+										<RotateCcw className="size-3" aria-hidden />
+									</Button>
+								) : null}
+							</div>
+						</div>
+					) : null}
+				</div>
+			) : null}
+
+			{/* Multi-select alignment & distribution */}
+			{selectedElements.length >= 2 && !isReadOnly ? (
+				<>
+					<Separator />
+					<div className="grid grid-cols-4 gap-1">
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-left')}
+							aria-label={t('whiteboard.action.align-left')}
+							onClick={() => alignElements(ydoc, selectedIds, 'left', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignStartVertical className="size-3.5" aria-hidden />
+						</Button>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-center-h')}
+							aria-label={t('whiteboard.action.align-center-h')}
+							onClick={() => alignElements(ydoc, selectedIds, 'center-h', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignCenterVertical className="size-3.5" aria-hidden />
+						</Button>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-right')}
+							aria-label={t('whiteboard.action.align-right')}
+							onClick={() => alignElements(ydoc, selectedIds, 'right', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignEndVertical className="size-3.5" aria-hidden />
+						</Button>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-top')}
+							aria-label={t('whiteboard.action.align-top')}
+							onClick={() => alignElements(ydoc, selectedIds, 'top', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignStartHorizontal className="size-3.5" aria-hidden />
+						</Button>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-center-v')}
+							aria-label={t('whiteboard.action.align-center-v')}
+							onClick={() => alignElements(ydoc, selectedIds, 'center-v', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignCenterHorizontal className="size-3.5" aria-hidden />
+						</Button>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							title={t('whiteboard.action.align-bottom')}
+							aria-label={t('whiteboard.action.align-bottom')}
+							onClick={() => alignElements(ydoc, selectedIds, 'bottom', LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							<AlignEndHorizontal className="size-3.5" aria-hidden />
+						</Button>
+						{selectedElements.length >= 3 ? (
+							<>
+								<Button
+									type="button"
+									size="icon"
+									tone="ghost"
+									title={t('whiteboard.action.distribute-h')}
+									aria-label={t('whiteboard.action.distribute-h')}
+									onClick={() => distributeElements(ydoc, selectedIds, 'horizontal', LOCAL_BOARD_ORIGIN)}
+									className="size-7"
+								>
+									<AlignHorizontalSpaceBetween className="size-3.5" aria-hidden />
+								</Button>
+								<Button
+									type="button"
+									size="icon"
+									tone="ghost"
+									title={t('whiteboard.action.distribute-v')}
+									aria-label={t('whiteboard.action.distribute-v')}
+									onClick={() => distributeElements(ydoc, selectedIds, 'vertical', LOCAL_BOARD_ORIGIN)}
+									className="size-7"
+								>
+									<AlignVerticalSpaceBetween className="size-3.5" aria-hidden />
+								</Button>
+							</>
+						) : null}
+					</div>
+				</>
+			) : null}
+
+			{/* Grouping, Lock & Z-Order */}
 			{primary && !isReadOnly ? (
 				<>
 					<Separator />
@@ -409,13 +709,7 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 								tone="ghost"
 								title={t('whiteboard.action.group')}
 								aria-label={t('whiteboard.action.group')}
-								onClick={() =>
-									groupElements(
-										ydoc,
-										selectedElements.map((e) => e.id),
-										LOCAL_BOARD_ORIGIN
-									)
-								}
+								onClick={() => groupElements(ydoc, selectedIds, LOCAL_BOARD_ORIGIN)}
 								className="size-7"
 							>
 								<Group className="size-3.5" />
@@ -428,18 +722,23 @@ export function BoardInspector({ ydoc, selectedElements, isReadOnly }: BoardInsp
 								tone="ghost"
 								title={t('whiteboard.action.ungroup')}
 								aria-label={t('whiteboard.action.ungroup')}
-								onClick={() =>
-									ungroupElements(
-										ydoc,
-										selectedElements.map((e) => e.id),
-										LOCAL_BOARD_ORIGIN
-									)
-								}
+								onClick={() => ungroupElements(ydoc, selectedIds, LOCAL_BOARD_ORIGIN)}
 								className="size-7"
 							>
 								<Ungroup className="size-3.5" />
 							</Button>
 						) : null}
+						<Button
+							type="button"
+							size="icon"
+							tone={anyLocked ? 'secondary' : 'ghost'}
+							title={anyLocked ? t('whiteboard.action.unlock') : t('whiteboard.action.lock')}
+							aria-label={anyLocked ? t('whiteboard.action.unlock') : t('whiteboard.action.lock')}
+							onClick={() => toggleElementsLock(ydoc, selectedIds, !anyLocked, LOCAL_BOARD_ORIGIN)}
+							className="size-7"
+						>
+							{anyLocked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
+						</Button>
 						<Button
 							type="button"
 							size="icon"

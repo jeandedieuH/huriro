@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { ExcalidrawImportPayload, MiroImportPayload } from './whiteboard'
 
 export const ImportSource = Type.Union([
 	Type.Literal('linear'),
@@ -6,7 +7,9 @@ export const ImportSource = Type.Union([
 	Type.Literal('notion'),
 	Type.Literal('markdown'),
 	Type.Literal('slack'),
-	Type.Literal('jira')
+	Type.Literal('jira'),
+	Type.Literal('excalidraw'),
+	Type.Literal('miro')
 ])
 export type ImportSource = Static<typeof ImportSource>
 
@@ -179,13 +182,17 @@ export const ImportDryRunBody = Type.Object({
 	markdown: Type.Optional(MarkdownImportPayload),
 	slack: Type.Optional(SlackImportPayload),
 	jira: Type.Optional(JiraImportPayload),
+	excalidraw: Type.Optional(ExcalidrawImportPayload),
+	miro: Type.Optional(MiroImportPayload),
 	/** Optional live API parameters — tokens are used transiently and never persisted (§4.2). */
 	apiToken: Type.Optional(Type.String()),
 	teamKey: Type.Optional(Type.String()),
 	repo: Type.Optional(Type.String()),
 	jiraBaseUrl: Type.Optional(Type.String()),
 	jiraProjectKey: Type.Optional(Type.String()),
-	jiraEmail: Type.Optional(Type.String())
+	jiraEmail: Type.Optional(Type.String()),
+	miroBoardId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	miroToken: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 }))
 })
 export type ImportDryRunBody = Static<typeof ImportDryRunBody>
 
@@ -202,7 +209,11 @@ export const ImportDryRunPreviewDto = Type.Object({
 		pages: Type.Optional(Type.Integer()),
 		channels: Type.Optional(Type.Integer()),
 		messages: Type.Optional(Type.Integer()),
-		threads: Type.Optional(Type.Integer())
+		threads: Type.Optional(Type.Integer()),
+		boards: Type.Optional(Type.Integer()),
+		elements: Type.Optional(Type.Integer()),
+		images: Type.Optional(Type.Integer()),
+		unsupported: Type.Optional(Type.Integer())
 	}),
 	userMappings: Type.Array(
 		Type.Object({
@@ -225,12 +236,16 @@ export const ImportExecuteBody = Type.Object({
 	markdown: Type.Optional(MarkdownImportPayload),
 	slack: Type.Optional(SlackImportPayload),
 	jira: Type.Optional(JiraImportPayload),
+	excalidraw: Type.Optional(ExcalidrawImportPayload),
+	miro: Type.Optional(MiroImportPayload),
 	apiToken: Type.Optional(Type.String()),
 	teamKey: Type.Optional(Type.String()),
 	repo: Type.Optional(Type.String()),
 	jiraBaseUrl: Type.Optional(Type.String()),
 	jiraProjectKey: Type.Optional(Type.String()),
-	jiraEmail: Type.Optional(Type.String())
+	jiraEmail: Type.Optional(Type.String()),
+	miroBoardId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	miroToken: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 }))
 })
 export type ImportExecuteBody = Static<typeof ImportExecuteBody>
 

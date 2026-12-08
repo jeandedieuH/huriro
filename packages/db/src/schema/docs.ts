@@ -226,11 +226,12 @@ export const collabTickets = pgTable(
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		roomKind: text('room_kind', { enum: ['doc_page', 'synced_block'] })
+		roomKind: text('room_kind', { enum: ['doc_page', 'synced_block', 'mail_draft'] })
 			.notNull()
 			.default('doc_page'),
 		pageId: uuid('page_id'),
 		syncedBlockId: uuid('synced_block_id'),
+		mailDraftId: uuid('mail_draft_id'),
 		userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
 		meetingGuestRequestId: uuid('meeting_guest_request_id'),
 		permission: text('permission', { enum: ['read', 'write'] }).notNull(),
@@ -253,7 +254,7 @@ export const collabTickets = pgTable(
 		}).onDelete('cascade'),
 		check(
 			'ck_collab_tickets_room_target',
-			sql`(room_kind = 'doc_page' AND page_id IS NOT NULL AND synced_block_id IS NULL) OR (room_kind = 'synced_block' AND synced_block_id IS NOT NULL AND page_id IS NULL)`
+			sql`(room_kind = 'doc_page' AND page_id IS NOT NULL AND synced_block_id IS NULL AND mail_draft_id IS NULL) OR (room_kind = 'synced_block' AND synced_block_id IS NOT NULL AND page_id IS NULL AND mail_draft_id IS NULL) OR (room_kind = 'mail_draft' AND mail_draft_id IS NOT NULL AND page_id IS NULL AND synced_block_id IS NULL)`
 		),
 		check(
 			'ck_collab_tickets_actor',

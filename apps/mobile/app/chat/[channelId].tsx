@@ -16,6 +16,7 @@ import {
 	Hash,
 	Headphones,
 	MessageSquare,
+	PenTool,
 	Pin
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -343,6 +344,40 @@ export function ChatRoomView({
 							style={{ backgroundColor: colors.surfaceSecondary }}
 						>
 							<FileText size={16} color={colors.foreground} />
+						</Pressable>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Channel whiteboard"
+							hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+							onPress={() => {
+								if (!runtime) return
+								void hapticSelection()
+								if (runtime.isPreview) {
+									const existing = engine.collections.docPages.toArray.find(
+										(p) => p.pageKind === 'whiteboard'
+									)
+									if (existing) {
+										router.push(`/doc/${existing.slug}` as never)
+										return
+									}
+									void engine
+										.createDocPage({
+											title: `#${channelName} Board`,
+											pageKind: 'whiteboard'
+										})
+										.then((created) => router.push(`/doc/${created.slug}` as never))
+										.catch((err) => showNotice(err instanceof Error ? err.message : 'Unable to open board'))
+									return
+								}
+								void runtime.api
+									.ensureChannelWhiteboard(channelId, `#${channelName} Board`)
+									.then((board) => router.push(`/doc/${board.slug}` as never))
+									.catch((err) => showNotice(err instanceof Error ? err.message : 'Unable to open board'))
+							}}
+							className="h-10 w-10 rounded-full items-center justify-center"
+							style={{ backgroundColor: colors.surfaceSecondary }}
+						>
+							<PenTool size={16} color={colors.foreground} />
 						</Pressable>
 						{huddlesAllowed ? (
 							<Pressable

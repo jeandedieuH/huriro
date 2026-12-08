@@ -128,3 +128,13 @@ export const BoardCardsQuery = Type.Object({
 export const UndoStickyConversionBody = Type.Object({
 	undoToken: Type.String({ minLength: 20, maxLength: 200_000 })
 })
+
+export const BoardPdfHtmlExportQuery = Type.Object({
+	dark: Type.Optional(Type.String()),
+	autoPrint: Type.Optional(Type.String())
+})
+
+export const BoardGhostProposalParam = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	proposalId: Type.String({ minLength: 1, maxLength: 128 })
+})

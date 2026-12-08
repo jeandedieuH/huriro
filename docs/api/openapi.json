@@ -14637,6 +14637,90 @@
 				"operationId": "postApiV1DocsPagesByIdBoardUndo-sticky-conversion"
 			}
 		},
+		"/api/v1/docs/pages/{id}/board.pdf-html": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "dark",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "autoPrint",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"operationId": "getApiV1DocsPagesByIdBoard.pdf-html"
+			}
+		},
+		"/api/v1/docs/pages/{id}/board/ghost/{proposalId}/accept": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "proposalId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128
+						}
+					}
+				],
+				"operationId": "postApiV1DocsPagesByIdBoardGhostByProposalIdAccept"
+			}
+		},
+		"/api/v1/docs/pages/{id}/board/ghost/{proposalId}": {
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "proposalId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128
+						}
+					}
+				],
+				"operationId": "deleteApiV1DocsPagesByIdBoardGhostByProposalId"
+			}
+		},
 		"/api/v1/docs/import/markdown": {
 			"post": {
 				"requestBody": {
@@ -24701,7 +24785,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -25200,6 +25286,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -25217,6 +25388,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -25236,7 +25417,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -25735,6 +25918,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -25752,6 +26020,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -25771,7 +26049,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -26270,6 +26550,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -26287,6 +26652,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -26317,7 +26692,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -26816,6 +27193,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -26833,6 +27295,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -26853,7 +27325,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -27352,6 +27826,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -27369,6 +27928,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -27389,7 +27958,9 @@
 											"notion",
 											"markdown",
 											"slack",
-											"jira"
+											"jira",
+											"excalidraw",
+											"miro"
 										]
 									},
 									"targetProjectId": {
@@ -27888,6 +28459,91 @@
 											}
 										}
 									},
+									"excalidraw": {
+										"type": "object",
+										"properties": {
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"type": {
+												"type": "string",
+												"enum": [
+													"excalidraw",
+													"excalidrawlib"
+												]
+											},
+											"elements": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"libraryItems": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"files": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {
+														"type": "object",
+														"patternProperties": {
+															"^.*$": {}
+														}
+													}
+												}
+											},
+											"appState": {
+												"type": "object",
+												"patternProperties": {
+													"^.*$": {}
+												}
+											}
+										}
+									},
+									"miro": {
+										"type": "object",
+										"properties": {
+											"boardId": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128
+											},
+											"title": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											},
+											"connectors": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"patternProperties": {
+														"^.*$": {}
+													}
+												}
+											}
+										}
+									},
 									"apiToken": {
 										"type": "string"
 									},
@@ -27905,6 +28561,16 @@
 									},
 									"jiraEmail": {
 										"type": "string"
+									},
+									"miroBoardId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									},
+									"miroToken": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 1000
 									}
 								}
 							}
@@ -33066,6 +33732,1093 @@
 				}
 			}
 		},
+		"/api/v1/agent/tools/whiteboard.add_elements": {
+			"post": {
+				"tags": [
+					"agent"
+				],
+				"operationId": "whiteboard_add_elements",
+				"summary": "Add or update whiteboard elements",
+				"description": "Apply validated board operations (create, update, move, group, connect) directly to a whiteboard. Idempotent via clientOpId and undoable for 7 days.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
+				"parameters": [
+					{
+						"name": "x-workspace-id",
+						"in": "header",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "idempotency-key",
+						"in": "header",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"maxLength": 128
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"page",
+									"ops"
+								],
+								"properties": {
+									"page": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "Whiteboard page UUID or slug"
+									},
+									"ops": {
+										"type": "array",
+										"items": {
+											"anyOf": [
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"element"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "create"
+														},
+														"element": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "update"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"patch": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "delete"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"moves"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "move"
+														},
+														"moves": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"required": [
+																	"id",
+																	"x",
+																	"y"
+																],
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128
+																	},
+																	"x": {
+																		"type": "number"
+																	},
+																	"y": {
+																		"type": "number"
+																	},
+																	"parentId": {
+																		"type": [
+																			"string",
+																			"null"
+																		],
+																		"minLength": 1,
+																		"maxLength": 128
+																	}
+																}
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "reorder"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"beforeId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"afterId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "group"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 2,
+															"maxItems": 1000
+														},
+														"groupId": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "ungroup"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "set_meta"
+														},
+														"patch": {
+															"type": "object",
+															"properties": {
+																"schemaVersion": {
+																	"type": "integer",
+																	"minimum": 1
+																},
+																"background": {
+																	"type": "string",
+																	"enum": [
+																		"dots",
+																		"grid",
+																		"none"
+																	]
+																},
+																"gridSize": {
+																	"type": "number",
+																	"minimum": 4,
+																	"maximum": 256
+																},
+																"defaultStyle": {
+																	"type": "object",
+																	"properties": {
+																		"fill": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"stroke": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"strokeWidth": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 64
+																		},
+																		"opacity": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 1
+																		},
+																		"fontSize": {
+																			"type": "number",
+																			"minimum": 8,
+																			"maximum": 200
+																		},
+																		"textColor": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"textAlign": {
+																			"type": "string",
+																			"enum": [
+																				"left",
+																				"center",
+																				"right"
+																			]
+																		}
+																	}
+																},
+																"createdFromTemplate": {
+																	"type": "string",
+																	"maxLength": 128
+																}
+															}
+														}
+													}
+												}
+											]
+										},
+										"minItems": 1,
+										"maxItems": 500
+									},
+									"clientOpId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "Optional idempotency identifier used to derive deterministic element IDs"
+									}
+								},
+								"$id": "WhiteboardAddElementsToolInput",
+								"additionalProperties": false
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"page",
+									"ops"
+								],
+								"properties": {
+									"page": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "Whiteboard page UUID or slug"
+									},
+									"ops": {
+										"type": "array",
+										"items": {
+											"anyOf": [
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"element"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "create"
+														},
+														"element": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "update"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"patch": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "delete"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"moves"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "move"
+														},
+														"moves": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"required": [
+																	"id",
+																	"x",
+																	"y"
+																],
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128
+																	},
+																	"x": {
+																		"type": "number"
+																	},
+																	"y": {
+																		"type": "number"
+																	},
+																	"parentId": {
+																		"type": [
+																			"string",
+																			"null"
+																		],
+																		"minLength": 1,
+																		"maxLength": 128
+																	}
+																}
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "reorder"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"beforeId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"afterId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "group"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 2,
+															"maxItems": 1000
+														},
+														"groupId": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "ungroup"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "set_meta"
+														},
+														"patch": {
+															"type": "object",
+															"properties": {
+																"schemaVersion": {
+																	"type": "integer",
+																	"minimum": 1
+																},
+																"background": {
+																	"type": "string",
+																	"enum": [
+																		"dots",
+																		"grid",
+																		"none"
+																	]
+																},
+																"gridSize": {
+																	"type": "number",
+																	"minimum": 4,
+																	"maximum": 256
+																},
+																"defaultStyle": {
+																	"type": "object",
+																	"properties": {
+																		"fill": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"stroke": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"strokeWidth": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 64
+																		},
+																		"opacity": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 1
+																		},
+																		"fontSize": {
+																			"type": "number",
+																			"minimum": 8,
+																			"maximum": 200
+																		},
+																		"textColor": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"textAlign": {
+																			"type": "string",
+																			"enum": [
+																				"left",
+																				"center",
+																				"right"
+																			]
+																		}
+																	}
+																},
+																"createdFromTemplate": {
+																	"type": "string",
+																	"maxLength": 128
+																}
+															}
+														}
+													}
+												}
+											]
+										},
+										"minItems": 1,
+										"maxItems": 500
+									},
+									"clientOpId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "Optional idempotency identifier used to derive deterministic element IDs"
+									}
+								},
+								"$id": "WhiteboardAddElementsToolInput",
+								"additionalProperties": false
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"page",
+									"ops"
+								],
+								"properties": {
+									"page": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200,
+										"description": "Whiteboard page UUID or slug"
+									},
+									"ops": {
+										"type": "array",
+										"items": {
+											"anyOf": [
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"element"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "create"
+														},
+														"element": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "update"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"patch": {
+															"type": "object",
+															"patternProperties": {
+																"^.*$": {}
+															}
+														},
+														"text": {
+															"type": "string",
+															"maxLength": 20000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "delete"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"moves"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "move"
+														},
+														"moves": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"required": [
+																	"id",
+																	"x",
+																	"y"
+																],
+																"properties": {
+																	"id": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128
+																	},
+																	"x": {
+																		"type": "number"
+																	},
+																	"y": {
+																		"type": "number"
+																	},
+																	"parentId": {
+																		"type": [
+																			"string",
+																			"null"
+																		],
+																		"minLength": 1,
+																		"maxLength": 128
+																	}
+																}
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"id"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "reorder"
+														},
+														"id": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"beforeId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"afterId": {
+															"type": [
+																"string",
+																"null"
+															],
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "group"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 2,
+															"maxItems": 1000
+														},
+														"groupId": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"ids"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "ungroup"
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 128
+															},
+															"minItems": 1,
+															"maxItems": 1000
+														}
+													}
+												},
+												{
+													"type": "object",
+													"required": [
+														"op",
+														"patch"
+													],
+													"properties": {
+														"op": {
+															"type": "string",
+															"const": "set_meta"
+														},
+														"patch": {
+															"type": "object",
+															"properties": {
+																"schemaVersion": {
+																	"type": "integer",
+																	"minimum": 1
+																},
+																"background": {
+																	"type": "string",
+																	"enum": [
+																		"dots",
+																		"grid",
+																		"none"
+																	]
+																},
+																"gridSize": {
+																	"type": "number",
+																	"minimum": 4,
+																	"maximum": 256
+																},
+																"defaultStyle": {
+																	"type": "object",
+																	"properties": {
+																		"fill": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"stroke": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"strokeWidth": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 64
+																		},
+																		"opacity": {
+																			"type": "number",
+																			"minimum": 0,
+																			"maximum": 1
+																		},
+																		"fontSize": {
+																			"type": "number",
+																			"minimum": 8,
+																			"maximum": 200
+																		},
+																		"textColor": {
+																			"type": "string",
+																			"maxLength": 64
+																		},
+																		"textAlign": {
+																			"type": "string",
+																			"enum": [
+																				"left",
+																				"center",
+																				"right"
+																			]
+																		}
+																	}
+																},
+																"createdFromTemplate": {
+																	"type": "string",
+																	"maxLength": 128
+																}
+															}
+														}
+													}
+												}
+											]
+										},
+										"minItems": 1,
+										"maxItems": 500
+									},
+									"clientOpId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128,
+										"description": "Optional idempotency identifier used to derive deterministic element IDs"
+									}
+								},
+								"$id": "WhiteboardAddElementsToolInput",
+								"additionalProperties": false
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"anyOf": [
+										{
+											"type": "object",
+											"required": [
+												"data",
+												"markdown",
+												"trust",
+												"nextCursor"
+											],
+											"properties": {
+												"data": {},
+												"markdown": {
+													"type": "string"
+												},
+												"trust": {
+													"type": "string",
+													"enum": [
+														"trusted",
+														"untrusted"
+													]
+												},
+												"nextCursor": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"undoId": {
+													"type": "string",
+													"format": "uuid"
+												}
+											},
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"required": [
+												"status",
+												"approvalId",
+												"approveUrl",
+												"expiresAt"
+											],
+											"properties": {
+												"status": {
+													"type": "string",
+													"const": "approval_required"
+												},
+												"approvalId": {
+													"type": "string",
+													"format": "uuid"
+												},
+												"approveUrl": {
+													"type": "string"
+												},
+												"expiresAt": {
+													"type": "string",
+													"format": "date-time"
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": [
+												"status",
+												"previewMd",
+												"requestState"
+											],
+											"properties": {
+												"status": {
+													"type": "string",
+													"const": "needs_confirmation"
+												},
+												"previewMd": {
+													"type": "string"
+												},
+												"requestState": {
+													"type": "string"
+												}
+											}
+										}
+									]
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/agent/workspaces": {
 			"get": {
 				"operationId": "getApiV1AgentWorkspaces"
@@ -34150,6 +35903,267 @@
 					}
 				},
 				"operationId": "postApiV1AiContextual"
+			}
+		},
+		"/api/v1/ai/whiteboard/generate-diagram": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId",
+									"prompt"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"prompt": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"offsetX": {
+										"type": "number"
+									},
+									"offsetY": {
+										"type": "number"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId",
+									"prompt"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"prompt": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"offsetX": {
+										"type": "number"
+									},
+									"offsetY": {
+										"type": "number"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId",
+									"prompt"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"prompt": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2000
+									},
+									"offsetX": {
+										"type": "number"
+									},
+									"offsetY": {
+										"type": "number"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AiWhiteboardGenerate-diagram"
+			}
+		},
+		"/api/v1/ai/whiteboard/cluster-stickies": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 200
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 200
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 200
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AiWhiteboardCluster-stickies"
+			}
+		},
+		"/api/v1/ai/whiteboard/summarize": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 500
+									},
+									"frameId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 500
+									},
+									"frameId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"elementIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"maxItems": 500
+									},
+									"frameId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AiWhiteboardSummarize"
 			}
 		},
 		"/api/v1/mail/inbound/{token}": {

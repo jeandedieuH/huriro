@@ -1,0 +1,27 @@
+---
+title: Collaboration and mobile
+description: Realtime cursors, Follow Me, Summon, reactions, public read-only snapshots, and mobile touch support.
+---
+
+Every open whiteboard syncs continuously over WebSockets (`Hocuspocus`) with offline-first local caching.
+
+## Presence, Follow Me, and Summon
+
+- **Live cursors & awareness**: See peer cursors, active selections, and live strokes as collaborators draw.
+- **Follow Me**: Click any collaborator avatar in the board header to lock your viewport to their pan and zoom until you pan away or click **Stop following**.
+- **Summon**: Facilitators can summon connected participants to their current viewport coordinates during reviews and workshops.
+- **Reactions & comments**: Trigger floating emoji bursts (`👍`, `🎉`, `❤️`, `🔥`, `👀`) or anchor threaded comments to coordinates and elements.
+
+## Public snapshot sharing
+
+Published whiteboards resolve from the latest persisted snapshot in read-only mode—with no WebSocket session, no live cursors, and no pending AI ghost layer.
+
+- Linked Huriro entity cards are filtered strictly against workspace/public permissions: private items never appear on public boards and render as a safe **Private item** placeholder instead.
+
+## Mobile touch & Apple Pencil
+
+The Huriro iOS and Android apps render a touch-first light editor for whiteboards:
+
+- One-finger pan or two-finger pinch zoom (`0.2x` to `4x`).
+- Move elements, place sticky notes with inline text entry, pin comments, and send quick reactions.
+- Freehand pen and highlighter strokes record Apple Pencil stylus pressure when available and cache updates locally while offline.

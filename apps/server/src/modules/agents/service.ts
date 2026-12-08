@@ -26,7 +26,7 @@ import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { updateDocDatabaseRow } from '../doc-databases'
-import { deleteDocPage, prepareRestoreDocVersion } from '../docs'
+import { deleteDocPage, prepareRestoreDocVersion, writeBoardOps } from '../docs'
 import { deleteIssue, deleteIssueComment, updateIssue } from '../tasks'
 import { argsHashOf } from './dispatch'
 import { MAX_RESULT_BYTES, truncateBytes } from './markdown'
@@ -772,6 +772,13 @@ export async function undoAgentAction(
 			const issueId = (before['issueId'] ?? undefined) as string | undefined
 			if (!issueId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent issue')
 			await deleteIssueComment(tx, undoActor, issueId, entry.entityId)
+		} else if (entry.entityType === 'doc_page' && Array.isArray(before['boardAddedElementIds'])) {
+			const ids = before['boardAddedElementIds'].filter((id): id is string => typeof id === 'string')
+			if (ids.length > 0) {
+				await writeBoardOps(tx, undoActor, entry.entityId, [{ op: 'delete', ids }], {
+					origin: `agent undo ${undoId}`
+				})
+			}
 		} else if (entry.entityType === 'doc_page' && before['versionId']) {
 			// append → restore pre-write version checkpoint (only if no later edits)
 			await prepareRestoreDocVersion(

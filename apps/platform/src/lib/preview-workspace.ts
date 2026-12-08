@@ -10,6 +10,8 @@ import type {
 	AiMailAssistResponse,
 	AiProviderDto,
 	AvailabilityWindowDto,
+	BoardAiProposalResponse,
+	BoardAiSummarizeResponse,
 	CalendarConnectionDto,
 	ChatCanvasDto,
 	ChatChannelBookmarkDto,
@@ -2435,9 +2437,87 @@ export function createPreviewApiBridge(
 			return {
 				whiteboards: true,
 				whiteboards_meetings: false,
-				whiteboards_ai: false,
-				whiteboards_import: false
+				whiteboards_ai: true,
+				whiteboards_import: true
 			}
+		},
+		async aiGenerateBoardDiagram(body): Promise<BoardAiProposalResponse> {
+			const id = generateUuidV7()
+			return {
+				pageId: body.pageId,
+				model: 'preview-local',
+				cached: false,
+				proposal: {
+					id,
+					kind: 'generate_diagram',
+					summary: `Diagram: ${body.prompt.slice(0, 60)}`,
+					createdBy: engine.currentUserId,
+					createdAt: Date.now(),
+					prompt: body.prompt,
+					ops: [
+						{
+							op: 'create',
+							element: {
+								id: generateUuidV7(),
+								type: 'shape',
+								shape: 'rounded',
+								x: body.offsetX ?? 120,
+								y: body.offsetY ?? 120,
+								w: 200,
+								h: 80
+							},
+							text: body.prompt.slice(0, 80)
+						}
+					]
+				}
+			}
+		},
+		async aiClusterBoardStickies(body): Promise<BoardAiProposalResponse> {
+			return {
+				pageId: body.pageId,
+				model: 'preview-local',
+				cached: false,
+				proposal: {
+					id: generateUuidV7(),
+					kind: 'cluster_stickies',
+					summary: 'Group sticky notes into frame',
+					createdBy: engine.currentUserId,
+					createdAt: Date.now(),
+					ops: [
+						{
+							op: 'create',
+							element: {
+								id: generateUuidV7(),
+								type: 'frame',
+								x: 80,
+								y: 80,
+								w: 440,
+								h: 300,
+								title: 'Key Themes'
+							}
+						}
+					]
+				}
+			}
+		},
+		async aiSummarizeBoard(body): Promise<BoardAiSummarizeResponse> {
+			return {
+				pageId: body.pageId,
+				summary:
+					'## Board Summary\n\n- Key ideas captured on the whiteboard.\n- Next steps ready to convert into docs or issues.',
+				model: 'preview-local',
+				cached: false,
+				elementCount: body.elementIds?.length ?? 0
+			}
+		},
+		async acceptBoardGhostProposal() {
+			return { accepted: true, opsCount: 1 }
+		},
+		async discardBoardGhostProposal() {
+			return { discarded: true }
+		},
+		async exportBoardPdfHtml(_pageId, opts) {
+			return `<!doctype html><html><body><h1>Whiteboard PDF (${opts?.dark ? 'Dark' : 'Light'})</h1></body></html>`
 		},
 		async updateDocPage(pageId, body) {
 			const page = findPreviewPage(pageId)

@@ -6,20 +6,31 @@ import { useEffect, useState } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { type BootstrappedWorkspace, createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { WorkspaceProvider } from '@/lib/workspace'
+import { BoardAiPanel } from './ai/board-ai-panel'
+import { BoardGhostBar } from './ai/board-ghost-bar'
 import { BoardCommentsPanel } from './panels/board-comments-panel'
 import { BoardExportDialog } from './panels/board-export-dialog'
+import { BoardImportDialog } from './panels/board-import-dialog'
 import { BoardInspector } from './panels/board-inspector'
 import { BoardMinimap } from './panels/board-minimap'
 import { BoardOutlinePanel } from './panels/board-outline-panel'
 import { BoardTemplatesDialog } from './panels/board-templates-dialog'
 import { BoardToolbar } from './panels/board-toolbar'
+import { WhiteboardPublicViewer } from './public-viewer'
 
 activateI18n('en')
 
 function WhiteboardPanelsShowcase({
 	panel
 }: {
-	readonly panel: 'toolbar-inspector-outline' | 'comments' | 'templates' | 'export'
+	readonly panel:
+		| 'toolbar-inspector-outline'
+		| 'comments'
+		| 'templates'
+		| 'export'
+		| 'ai-and-ghost'
+		| 'import'
+		| 'public-viewer'
 }) {
 	const [boot, setBoot] = useState<BootstrappedWorkspace | null>(null)
 	const [ydoc] = useState(() => {
@@ -164,6 +175,59 @@ function WhiteboardPanelsShowcase({
 								onExport={() => {}}
 							/>
 						) : null}
+
+						{panel === 'ai-and-ghost' ? (
+							<>
+								<BoardAiPanel
+									open={true}
+									onClose={() => {}}
+									ydoc={ydoc}
+									pageId="018f7c9e-0000-7000-8000-000000000002"
+									pageTitle="Q1 Architecture"
+									api={boot.api}
+									aiEnabled={true}
+									selectedIds={selected.map((e) => e.id)}
+									currentUserId={boot.currentUserId}
+									viewportCenter={{ x: 400, y: 300 }}
+									onStopUndoCapture={() => {}}
+								/>
+								<BoardGhostBar
+									proposals={[
+										{
+											id: 'ghost-1',
+											kind: 'generate_diagram',
+											summary: 'Auth login flow diagram',
+											createdBy: boot.currentUserId,
+											createdAt: Date.now(),
+											ops: []
+										}
+									]}
+									isReadOnly={false}
+									onAccept={() => {}}
+									onDiscard={() => {}}
+								/>
+							</>
+						) : null}
+
+						{panel === 'import' ? (
+							<BoardImportDialog
+								open={true}
+								onOpenChange={() => {}}
+								ydoc={ydoc}
+								api={boot.api}
+								importEnabled={true}
+								currentUserId={boot.currentUserId}
+								viewportCenter={{ x: 400, y: 300 }}
+								onStopUndoCapture={() => {}}
+							/>
+						) : null}
+
+						{panel === 'public-viewer' ? (
+							<WhiteboardPublicViewer
+								title="Published System Architecture"
+								boardSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 180"><rect x="20" y="20" width="140" height="70" rx="12" fill="#dbeafe" stroke="#2563eb"/><text x="90" y="60" text-anchor="middle" font-size="14" fill="#1e293b">API Gateway</text></svg>'
+							/>
+						) : null}
 					</div>
 				</SyncProvider>
 			</WorkspaceProvider>
@@ -193,4 +257,16 @@ export const TemplatesModal: Story = {
 
 export const ExportModal: Story = {
 	args: { panel: 'export' }
+}
+
+export const AiPanelAndGhostBar: Story = {
+	args: { panel: 'ai-and-ghost' }
+}
+
+export const ImportModal: Story = {
+	args: { panel: 'import' }
+}
+
+export const PublicSnapshotViewer: Story = {
+	args: { panel: 'public-viewer' }
 }

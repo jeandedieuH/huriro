@@ -152,12 +152,25 @@ export function useBoardProvider({
 	}, [undoManager])
 
 	useEffect(() => {
+		let rafId: number | null = null
 		const onUpdate = () => {
-			setRevision((r) => r + 1)
-			onElementsRevision?.()
+			if (typeof requestAnimationFrame !== 'function') {
+				setRevision((r) => r + 1)
+				onElementsRevision?.()
+				return
+			}
+			if (rafId !== null) return
+			rafId = requestAnimationFrame(() => {
+				rafId = null
+				setRevision((r) => r + 1)
+				onElementsRevision?.()
+			})
 		}
 		ydoc.on('update', onUpdate)
 		return () => {
+			if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+				cancelAnimationFrame(rafId)
+			}
 			ydoc.off('update', onUpdate)
 		}
 	}, [onElementsRevision, ydoc])
@@ -208,6 +221,7 @@ export function useBoardProvider({
 
 	const lastCursorSentRef = useRef(0)
 	const lastViewportSentRef = useRef(0)
+	const lastLiveStrokeSentRef = useRef(0)
 	const lastLaserSentRef = useRef(0)
 	const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -265,6 +279,11 @@ export function useBoardProvider({
 		) => {
 			const awareness = provider?.awareness
 			if (!awareness) return
+			if (liveStroke !== null) {
+				const now = performance.now()
+				if (now - lastLiveStrokeSentRef.current < 33) return
+				lastLiveStrokeSentRef.current = now
+			}
 			awareness.setLocalStateField('liveStroke', liveStroke ?? undefined)
 		},
 		[provider]
@@ -304,6 +323,10 @@ export function useBoardProvider({
 		if (undoManager.canRedo()) undoManager.redo()
 	}, [undoManager])
 
+	const stopUndoCapture = useCallback(() => {
+		undoManager.stopCapturing()
+	}, [undoManager])
+
 	const isReadOnly = forceReadOnly || !detail.canWrite || Boolean(detail.page.isLocked) || liveReadOnly
 
 	return {
@@ -315,6 +338,7 @@ export function useBoardProvider({
 		canRedo,
 		undo,
 		redo,
+		stopUndoCapture,
 		peers,
 		revision,
 		publishCursor,

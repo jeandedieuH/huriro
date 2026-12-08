@@ -17,6 +17,9 @@ export interface BoardVotingPanelProps {
 	readonly canWrite: boolean
 	readonly canComment: boolean
 	readonly origin: string
+	readonly open?: boolean | undefined
+	readonly onOpenChange?: ((open: boolean) => void) | undefined
+	readonly onStatusChange?: ((status: string | undefined) => void) | undefined
 }
 
 function elementLabel(ydoc: Y.Doc, el: BoardElement): string {
@@ -47,9 +50,19 @@ export function BoardVotingPanel({
 	elements,
 	canWrite,
 	canComment,
-	origin
+	origin,
+	open: openProp,
+	onOpenChange,
+	onStatusChange
 }: BoardVotingPanelProps) {
-	const [open, setOpen] = useState(false)
+	const [internalOpen, setInternalOpen] = useState(false)
+	const isControlled = openProp !== undefined
+	const open = isControlled ? openProp : internalOpen
+	const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+		const resolved = typeof next === 'function' ? next(open) : next
+		if (isControlled) onOpenChange?.(resolved)
+		else setInternalOpen(resolved)
+	}
 	const [sessions, setSessions] = useState<readonly BoardVoteSessionDto[]>([])
 	const [creating, setCreating] = useState(false)
 	const [title, setTitle] = useState('')
@@ -84,6 +97,9 @@ export function BoardVotingPanel({
 			null,
 		[sessions]
 	)
+	useEffect(() => {
+		onStatusChange?.(session?.status)
+	}, [onStatusChange, session?.status])
 	const elementsById = useMemo(() => new Map(elements.map((el) => [el.id, el])), [elements])
 	const candidates = useMemo(
 		() =>
@@ -139,31 +155,41 @@ export function BoardVotingPanel({
 	}
 
 	if (!api.listBoardVoteSessions) return null
+	if (isControlled && !open) return null
 
 	return (
 		<div className="absolute top-16 right-3 z-20 flex flex-col items-end gap-2">
-			<Button
-				type="button"
-				size="sm"
-				tone={open ? 'secondary' : 'outline'}
-				onClick={() => setOpen((value) => !value)}
-			>
-				<Vote className="size-3.5" aria-hidden />
-				<span>{t('whiteboard.voting.title')}</span>
-				{session ? <Badge tone="secondary">{session.status}</Badge> : null}
-			</Button>
+			{!isControlled ? (
+				<Button
+					type="button"
+					size="sm"
+					tone={open ? 'secondary' : 'outline'}
+					onClick={() => setOpen((value) => !value)}
+				>
+					<Vote className="size-3.5" aria-hidden />
+					<span>{t('whiteboard.voting.title')}</span>
+					{session ? <Badge tone="secondary">{session.status}</Badge> : null}
+				</Button>
+			) : null}
 
 			{open ? (
 				<aside
 					aria-label={t('whiteboard.voting.title')}
-					className="flex max-h-[calc(100vh-8rem)] w-80 flex-col rounded-xl border border-border bg-card/95 shadow-lg backdrop-blur-md"
+					className="flex max-h-[calc(100vh-10rem)] w-80 flex-col rounded-xl border border-border bg-card/95 shadow-lg backdrop-blur-md"
 				>
 					<div className="flex items-center justify-between border-b border-border px-3 py-2">
 						<div className="flex items-center gap-2">
 							<BarChart3 className="size-4 text-primary" aria-hidden />
 							<h2 className="text-sm font-semibold text-foreground">{t('whiteboard.voting.title')}</h2>
 						</div>
-						<Button type="button" size="icon" tone="ghost" className="size-6" onClick={() => setOpen(false)}>
+						<Button
+							type="button"
+							size="icon"
+							tone="ghost"
+							aria-label="Close voting"
+							className="size-6"
+							onClick={() => setOpen(false)}
+						>
 							<X className="size-3.5" aria-hidden />
 						</Button>
 					</div>

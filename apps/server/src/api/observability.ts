@@ -45,6 +45,8 @@ export const log = pino({
 			'*.signingSecret',
 			'*.privateKey',
 			'*.apiToken',
+			'*.miroToken',
+			'*.miroTokenEnc',
 			'*.authSecret',
 			'*.apiKey',
 			'*.resendApiKey',
