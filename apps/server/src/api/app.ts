@@ -25,7 +25,7 @@ import { docDatabasesModule } from '../modules/doc-databases'
 import { type CollabDirectBridge, docsModule, docsPublicModule } from '../modules/docs'
 import { type BlobStorage, filesModule, MemoryBlobStorage } from '../modules/files'
 import { governanceModule } from '../modules/governance'
-import { graphModule } from '../modules/graph'
+import { graphModule, resolveEntityCards } from '../modules/graph'
 import {
 	type Auth,
 	identityModule,
@@ -207,6 +207,7 @@ export function createApp(deps: AppDeps) {
 	const meetingsCfg: MeetingsModuleConfig = {
 		mode,
 		rootSecret,
+		...(collabTicketSecret ? { collabTicketSecret } : {}),
 		publicBaseUrl: deps.meetings?.publicBaseUrl ?? deps.allowedOrigins?.[0],
 		...(deps.meetings?.streamApiKey ? { streamApiKey: deps.meetings.streamApiKey } : {}),
 		...(deps.meetings?.streamApiSecret ? { streamApiSecret: deps.meetings.streamApiSecret } : {}),
@@ -415,10 +416,20 @@ export function createApp(deps: AppDeps) {
 				.use(automationsModule(sql, auth))
 				.use(availabilityModule(sql, auth, pubsub, { presence: deps.presence }))
 				.use(
-					docsModule(sql, auth, pubsub, collabBridge, collabTicketSecret, {
-						...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
-						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
-					})
+					docsModule(
+						sql,
+						auth,
+						pubsub,
+						collabBridge,
+						collabTicketSecret,
+						{
+							...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
+							...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+						},
+						{
+							resolveBoardCards: resolveEntityCards
+						}
+					)
 				)
 				.use(docDatabasesModule(sql, auth, pubsub))
 				.use(graphModule(sql, auth, pubsub))

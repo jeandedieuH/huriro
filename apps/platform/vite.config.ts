@@ -33,7 +33,10 @@ export default defineConfig({
 		environment: 'jsdom',
 		globals: true,
 		setupFiles: './src/lib/test-setup.ts',
-		testTimeout: 15_000,
+		// Bound jsdom + axe-core/TipTap worker concurrency so parallel `bun run verify`
+		// runs do not hit CPU-contention timeouts on heavy accessibility suites.
+		maxWorkers: 4,
+		testTimeout: 30_000,
 		// visual/** is Playwright, not vitest — runs via `bun run test:visual`
 		exclude: ['visual/**', 'node_modules/**']
 	}

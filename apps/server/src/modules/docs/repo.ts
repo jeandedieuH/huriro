@@ -766,10 +766,10 @@ export async function acquireOrRenewRoomLease(
 	readonly epoch: number
 	readonly expiresAt: string
 }> {
-	const expiresAt = new Date(Date.now() + args.ttlMs).toISOString()
+	const ttlMs = Math.max(1, Math.floor(args.ttlMs))
 	const [row] = await tx<{ nodeId: string; epoch: string | number; expiresAt: string }[]>`
 		INSERT INTO doc_room_leases (workspace_id, page_id, node_id, epoch, expires_at)
-		VALUES (${args.workspaceId}, ${args.pageId}, ${args.nodeId}, 1, ${expiresAt}::timestamptz)
+		VALUES (${args.workspaceId}, ${args.pageId}, ${args.nodeId}, 1, now() + (${ttlMs}::int * interval '1 millisecond'))
 		ON CONFLICT (page_id) DO UPDATE SET
 			node_id = CASE
 				WHEN doc_room_leases.expires_at < now() OR doc_room_leases.node_id = EXCLUDED.node_id

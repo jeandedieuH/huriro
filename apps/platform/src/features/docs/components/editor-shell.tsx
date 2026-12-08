@@ -43,6 +43,7 @@ import { createSlashCommandExtension } from './slash-command-menu'
 import { createSyncedBlockNodeViewExtension } from './synced-block-node-view'
 import { TableToolbar } from './table-toolbar'
 import { TocBlockNodeViewExtension } from './toc-node-view'
+import { createWhiteboardEmbedNodeViewExtension } from './whiteboard-embed-node-view'
 
 export interface EditorShellProps {
 	readonly detail: DocPageDetailDto
@@ -383,6 +384,7 @@ export function EditorShell({
 					TocBlockNodeViewExtension,
 					createBookmarkNodeViewExtension(api),
 					createEmbedNodeViewExtension(api),
+					createWhiteboardEmbedNodeViewExtension(api),
 					createButtonNodeViewExtension({ api, pageId: detail.page.id }),
 					createLinkedViewNodeViewExtension({ pageId: detail.page.id }),
 					createSyncedBlockNodeViewExtension({

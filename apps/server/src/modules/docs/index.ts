@@ -16,9 +16,17 @@ import { workspaceDerive } from '../tenancy'
 import { authorizeWorkspaceDocAction } from './page-access'
 import {
 	AddTeamspaceMemberBody,
+	BoardCardsQuery,
+	BoardOpsBody,
 	BoardSvgExportQuery,
+	BoardVoteElementParam,
+	BoardVoteSessionActionBody,
+	BoardVoteSessionParam,
 	BookmarkUnfurlBody,
+	CastBoardVoteBody,
 	CommentParam,
+	ConvertBoardStickiesBody,
+	CreateBoardVoteSessionBody,
 	CreateDocCommentBody,
 	CreateDocPageBody,
 	CreateDocVersionBody,
@@ -48,6 +56,7 @@ import {
 	SyncedBlockIdParam,
 	TeamspaceIdParam,
 	TeamspaceMemberParam,
+	UndoStickyConversionBody,
 	UpdateDocCommentBody,
 	UpdateDocContentBody,
 	UpdateDocPageBody,
@@ -61,6 +70,7 @@ import {
 	appendToDocPage,
 	type CollabDirectBridge,
 	consumeAndAuthorizeCollabTicket,
+	consumeAndAuthorizeGuestCollabTicket,
 	createDocComment,
 	createDocPage,
 	createNamedDocVersion,
@@ -91,8 +101,16 @@ import {
 	updateDocComment,
 	updateDocPage,
 	verifyCollabTicketSignature,
-	verifyLiveCollabSessionAccess
+	verifyLiveCollabSessionAccess,
+	verifyLiveGuestCollabAccess
 } from './service'
+import {
+	castBoardVote,
+	createBoardVoteSession,
+	listBoardVoteSessions,
+	removeBoardVote,
+	updateBoardVoteSessionStatus
+} from './service-board-votes'
 import {
 	exportDocRich,
 	getDocPublicShare,
@@ -133,8 +151,12 @@ import {
 } from './service-teamspaces'
 import {
 	assertWithinBoardLimits,
+	type BoardCardBatchResolver,
+	convertStickiesToIssues,
 	createWhiteboardPage,
 	exportWhiteboardSvg,
+	getWhiteboardPeekMetadata,
+	undoConvertStickiesToIssues,
 	writeBoardOps
 } from './service-whiteboards'
 import {
@@ -155,8 +177,11 @@ export {
 	acquireSyncedBlockRoomAndState,
 	appendToDocPage,
 	assertWithinBoardLimits,
+	castBoardVote,
 	consumeAndAuthorizeCollabTicket,
+	consumeAndAuthorizeGuestCollabTicket,
 	consumeAndAuthorizeSyncedBlockTicket,
+	createBoardVoteSession,
 	createDocComment,
 	createDocPage,
 	createNamedDocVersion,
@@ -167,8 +192,10 @@ export {
 	getDocPageDetail,
 	getDocPageForRedirect,
 	getDocsSnapshotData,
+	getWhiteboardPeekMetadata,
 	listAccessibleDocPageIds,
 	listAccessibleDocPages,
+	listBoardVoteSessions,
 	listDocVerificationsMap,
 	listDocVersions,
 	listVisibleTeamspaces,
@@ -180,15 +207,18 @@ export {
 	proposeDocSuggestionInTx,
 	releaseCollabRoomLease,
 	releaseSyncedBlockRoomLease,
+	removeBoardVote,
 	renewCollabRoomLease,
 	renewSyncedBlockRoomLease,
 	replaceDocPageContent,
 	requireDocPageAccess,
 	runDocMaintenanceOnce,
 	runDocVerificationExpiryCheckOnce,
+	updateBoardVoteSessionStatus,
 	updateDocPage,
 	verifyCollabTicketSignature,
 	verifyLiveCollabSessionAccess,
+	verifyLiveGuestCollabAccess,
 	verifyLiveSyncedBlockAccess,
 	writeBoardOps
 }
@@ -310,7 +340,8 @@ export function docsModule(
 	pubsub?: RealtimePubSub,
 	collabBridge?: CollabDirectBridge,
 	ticketSecret = 'huriro-dev-collab',
-	egressOpts?: SafeEgressOptions
+	egressOpts?: SafeEgressOptions,
+	integrations?: { readonly resolveBoardCards?: BoardCardBatchResolver | undefined }
 ) {
 	return (
 		new Elysia({ name: 'huriro.docs' })
@@ -498,6 +529,104 @@ export function docsModule(
 					return res.body.data
 				}
 			)
+			.post(
+				'/docs/pages/:id/board/ops',
+				{ params: PageIdParam, body: BoardOpsBody },
+				async ({ params, body, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						writeBoardOps(tx, actor, params.id, body.ops, { collabBridge })
+					)
+					if (result.cursor > 0 && pubsub) await pubsub.publishCursor(result.page.workspaceId, result.cursor)
+					return { data: { appliedInDb: result.appliedInDb, cursor: result.cursor } }
+				}
+			)
+			.get('/docs/pages/:id/board/vote-sessions', { params: PageIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => listBoardVoteSessions(tx, actor, params.id))
+			)
+			.post(
+				'/docs/pages/:id/board/vote-sessions',
+				{ params: PageIdParam, body: CreateBoardVoteSessionBody },
+				({ params, body, inWorkspace, set }) =>
+					inWorkspace(async (tx, actor) => {
+						const result = await createBoardVoteSession(tx, actor, params.id, body)
+						set.status = 201
+						return result
+					})
+			)
+			.post(
+				'/docs/pages/:id/board/vote-sessions/:sessionId/votes',
+				{ params: BoardVoteSessionParam, body: CastBoardVoteBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => castBoardVote(tx, actor, params.id, params.sessionId, body.elementId))
+			)
+			.delete(
+				'/docs/pages/:id/board/vote-sessions/:sessionId/votes/:elementId',
+				{ params: BoardVoteElementParam },
+				({ params, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						removeBoardVote(tx, actor, params.id, params.sessionId, params.elementId)
+					)
+			)
+			.post(
+				'/docs/pages/:id/board/vote-sessions/:sessionId/actions',
+				{ params: BoardVoteSessionParam, body: BoardVoteSessionActionBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						updateBoardVoteSessionStatus(tx, actor, params.id, params.sessionId, body.action)
+					)
+			)
+			.get(
+				'/docs/pages/:id/board/cards',
+				{ params: PageIdParam, query: BoardCardsQuery },
+				async ({ params, query, inWorkspace }) => {
+					const refs = query.ids
+						.split(',')
+						.map((part) => part.trim())
+						.filter(Boolean)
+						.slice(0, 100)
+						.map((part) => {
+							const sep = part.indexOf(':')
+							return sep > 0 ? { entityType: part.slice(0, sep), entityId: part.slice(sep + 1) } : null
+						})
+						.filter((ref): ref is { entityType: string; entityId: string } => ref !== null)
+					if (!integrations?.resolveBoardCards) {
+						throw new HttpError(501, 'not_implemented', 'Board card metadata resolution is not configured')
+					}
+					return inWorkspace(async (tx, actor) => {
+						await getDocPageDetail(tx, actor, params.id)
+						return { data: await integrations.resolveBoardCards?.(tx, actor, refs) }
+					})
+				}
+			)
+			.post(
+				'/docs/pages/:id/board/convert-stickies',
+				{ params: PageIdParam, body: ConvertBoardStickiesBody },
+				async ({ params, body, headers, workspaceCtx, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: 'POST /api/v1/docs/pages/:id/board/convert-stickies',
+							requestBody: { pageId: params.id, ...body },
+							successStatus: 200,
+							execute: async () => ({
+								data: await convertStickiesToIssues(tx, actor, params.id, body, { collabBridge })
+							})
+						})
+					)
+					set.status = res.status
+					return res.body['data']
+				}
+			)
+			.post(
+				'/docs/pages/:id/board/undo-sticky-conversion',
+				{ params: PageIdParam, body: UndoStickyConversionBody },
+				async ({ params, body, inWorkspace }) => ({
+					data: await inWorkspace((tx, actor) =>
+						undoConvertStickiesToIssues(tx, actor, params.id, body.undoToken, { collabBridge })
+					)
+				})
+			)
 			.get(
 				'/docs/pages/:id/board.svg',
 				{
@@ -507,6 +636,7 @@ export function docsModule(
 				async ({ params, query, inWorkspace }) => {
 					const svg = await inWorkspace((tx, actor) =>
 						exportWhiteboardSvg(tx, actor, params.id, {
+							...(integrations?.resolveBoardCards ? { resolveCards: integrations.resolveBoardCards } : {}),
 							dark: query.dark === '1' || query.dark === 'true',
 							transparent: query.transparent === '1' || query.transparent === 'true',
 							frameId: query.frameId

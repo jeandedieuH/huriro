@@ -79,6 +79,37 @@ function asActorType(raw: unknown): 'user' | 'agent' | 'system' {
 	return raw === 'agent' ? 'agent' : raw === 'user' ? 'user' : 'system'
 }
 
+function docNotificationDeepLink(p: Record<string, unknown>): string | null {
+	const slug =
+		typeof p['pageSlug'] === 'string' ? p['pageSlug'] : typeof p['slug'] === 'string' ? p['slug'] : null
+	if (!slug) return null
+	const boardElementId = typeof p['boardElementId'] === 'string' ? p['boardElementId'] : null
+	const commentId = typeof p['commentId'] === 'string' ? p['commentId'] : null
+	if (boardElementId) return `/docs/${slug}#el-${boardElementId}`
+	if (commentId) return `/docs/${slug}#comment-${commentId}`
+	return `/docs/${slug}`
+}
+
+function boardMentionDeepLink(
+	slug: string | null,
+	targets: readonly { handle?: unknown; elementId?: unknown }[],
+	handles: readonly string[]
+): string | null {
+	if (!slug) return null
+	for (const handle of handles) {
+		const target = targets.find(
+			(t) => typeof t.handle === 'string' && t.handle.toLowerCase() === handle.toLowerCase()
+		)
+		if (target && typeof target.elementId === 'string' && target.elementId) {
+			return `/docs/${slug}#el-${target.elementId}`
+		}
+	}
+	const first = targets.find((t) => typeof t.elementId === 'string' && t.elementId)
+	return first && typeof first.elementId === 'string'
+		? `/docs/${slug}#el-${first.elementId}`
+		: `/docs/${slug}`
+}
+
 export async function processNotificationOutboxEvent(
 	tx: Queryable,
 	event: OutboxNotificationEvent,
@@ -280,7 +311,12 @@ export async function processNotificationOutboxEvent(
 						entityId: pageId,
 						title: `Mentioned in comment on ${pageTitle}`,
 						body: String(p['bodyText'] ?? '').slice(0, 240),
-						metadata: { slug: pageSlug, commentId: p['commentId'] ?? null }
+						metadata: {
+							slug: pageSlug,
+							commentId: p['commentId'] ?? null,
+							boardElementId: p['boardElementId'] ?? null,
+							deepLink: docNotificationDeepLink(p)
+						}
 					})
 				)
 			}
@@ -298,7 +334,12 @@ export async function processNotificationOutboxEvent(
 						entityId: pageId,
 						title: `New comment on ${pageTitle}`,
 						body: String(p['bodyText'] ?? '').slice(0, 240),
-						metadata: { slug: pageSlug, commentId: p['commentId'] ?? null }
+						metadata: {
+							slug: pageSlug,
+							commentId: p['commentId'] ?? null,
+							boardElementId: p['boardElementId'] ?? null,
+							deepLink: docNotificationDeepLink(p)
+						}
 					})
 				)
 			}
@@ -348,7 +389,14 @@ export async function processNotificationOutboxEvent(
 						entityId: pageId,
 						title: `Mentioned in ${String(p['title'] ?? 'Document')}`,
 						body: String(p['plainText'] ?? '').slice(0, 240),
-						metadata: { slug: typeof p['slug'] === 'string' ? p['slug'] : null }
+						metadata: {
+							slug: typeof p['slug'] === 'string' ? p['slug'] : null,
+							deepLink: boardMentionDeepLink(
+								typeof p['slug'] === 'string' ? p['slug'] : null,
+								Array.isArray(p['boardMentionTargets']) ? p['boardMentionTargets'] : [],
+								handles
+							)
+						}
 					})
 				)
 			}

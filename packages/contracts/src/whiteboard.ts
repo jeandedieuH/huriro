@@ -346,3 +346,131 @@ export const BoardAwarenessState = Type.Object({
 	editingElementId: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 })
 export type BoardAwarenessState = Static<typeof BoardAwarenessState>
+
+// ---- W3 integration contracts (whiteboard-plan sec. 5.2, sec. 8) ----
+
+export const BoardEntityRef = Type.Object({
+	entityType: Type.String({ minLength: 1, maxLength: 64 }),
+	entityId: Type.String({ format: 'uuid' })
+})
+export type BoardEntityRef = Static<typeof BoardEntityRef>
+
+export const BoardCardDto = Type.Object({
+	entityType: Type.String({ minLength: 1, maxLength: 64 }),
+	entityId: Type.String({ format: 'uuid' }),
+	visible: Type.Boolean(),
+	title: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	subtitle: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	status: Type.Optional(
+		Type.Object({
+			kind: Type.String(),
+			label: Type.String()
+		})
+	),
+	deepLink: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	updatedAt: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+})
+export type BoardCardDto = Static<typeof BoardCardDto>
+
+export const BoardCardsResponse = Type.Object({
+	data: Type.Array(BoardCardDto)
+})
+export type BoardCardsResponse = Static<typeof BoardCardsResponse>
+
+export const BoardOpsBody = Type.Object({
+	ops: Type.Array(BoardOp, { minItems: 1, maxItems: 1000 }),
+	clientOpId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
+})
+export type BoardOpsBody = Static<typeof BoardOpsBody>
+
+export const ConvertBoardStickiesBody = Type.Object({
+	elementIds: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { minItems: 1, maxItems: 200 }),
+	projectId: Type.String({ format: 'uuid' }),
+	statusId: Type.Optional(Type.String({ format: 'uuid' })),
+	priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
+	assigneeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	undoable: Type.Optional(Type.Boolean())
+})
+export type ConvertBoardStickiesBody = Static<typeof ConvertBoardStickiesBody>
+
+export const ConvertedBoardStickyDto = Type.Object({
+	elementId: Type.String(),
+	issueId: Type.String({ format: 'uuid' }),
+	identifier: Type.String(),
+	title: Type.String()
+})
+export type ConvertedBoardStickyDto = Static<typeof ConvertedBoardStickyDto>
+
+export const ConvertBoardStickiesResponse = Type.Object({
+	converted: Type.Array(ConvertedBoardStickyDto),
+	issueIds: Type.Array(Type.String({ format: 'uuid' })),
+	undoToken: Type.String(),
+	undoWindowMs: Type.Integer({ minimum: 0 })
+})
+export type ConvertBoardStickiesResponse = Static<typeof ConvertBoardStickiesResponse>
+
+// ---- W4 facilitation contracts (whiteboard-plan sec. 18) ----
+
+export const BoardVoteSessionStatus = Type.Union([
+	Type.Literal('open'),
+	Type.Literal('revealed'),
+	Type.Literal('closed')
+])
+export type BoardVoteSessionStatus = Static<typeof BoardVoteSessionStatus>
+
+export const BoardVoteDto = Type.Object({
+	elementId: Type.String({ minLength: 1, maxLength: 128 }),
+	voterId: Type.String({ format: 'uuid' }),
+	createdAt: Type.String()
+})
+export type BoardVoteDto = Static<typeof BoardVoteDto>
+
+export const BoardVoteResultDto = Type.Object({
+	elementId: Type.String({ minLength: 1, maxLength: 128 }),
+	voteCount: Type.Integer({ minimum: 0 }),
+	/** Null when the session is anonymous; otherwise voter ids are revealed only after reveal. */
+	voterIds: Type.Union([Type.Array(Type.String({ format: 'uuid' })), Type.Null()])
+})
+export type BoardVoteResultDto = Static<typeof BoardVoteResultDto>
+
+export const BoardVoteSessionDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	pageId: Type.String({ format: 'uuid' }),
+	title: Type.String(),
+	votesPerUser: Type.Integer({ minimum: 1, maximum: 100 }),
+	anonymous: Type.Boolean(),
+	status: BoardVoteSessionStatus,
+	frameElementId: Type.Union([Type.String(), Type.Null()]),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String(),
+	revealedAt: Type.Union([Type.String(), Type.Null()]),
+	closedAt: Type.Union([Type.String(), Type.Null()]),
+	myVotes: Type.Array(BoardVoteDto),
+	results: Type.Array(BoardVoteResultDto),
+	totalVotes: Type.Integer({ minimum: 0 }),
+	voterCount: Type.Integer({ minimum: 0 })
+})
+export type BoardVoteSessionDto = Static<typeof BoardVoteSessionDto>
+
+export const BoardVoteSessionsResponse = Type.Object({
+	data: Type.Array(BoardVoteSessionDto)
+})
+export type BoardVoteSessionsResponse = Static<typeof BoardVoteSessionsResponse>
+
+export const CreateBoardVoteSessionBody = Type.Object({
+	title: Type.String({ minLength: 1, maxLength: 200 }),
+	votesPerUser: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+	anonymous: Type.Optional(Type.Boolean()),
+	frameElementId: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]))
+})
+export type CreateBoardVoteSessionBody = Static<typeof CreateBoardVoteSessionBody>
+
+export const CastBoardVoteBody = Type.Object({
+	elementId: Type.String({ minLength: 1, maxLength: 128 })
+})
+export type CastBoardVoteBody = Static<typeof CastBoardVoteBody>
+
+export const BoardVoteSessionActionBody = Type.Object({
+	action: Type.Union([Type.Literal('reveal'), Type.Literal('close')])
+})
+export type BoardVoteSessionActionBody = Static<typeof BoardVoteSessionActionBody>

@@ -22,6 +22,7 @@ import {
 	PhoneOff,
 	Send,
 	Sparkles,
+	StickyNote,
 	Unlock,
 	Users,
 	Video,
@@ -51,6 +52,7 @@ export interface StreamCallRuntimeProps {
 	readonly onAdmitGuest?: ((requestId: string) => Promise<void> | void) | undefined
 	readonly onDenyGuest?: ((requestId: string) => Promise<void> | void) | undefined
 	readonly onSendChat?: ((bodyText: string) => Promise<void> | void) | undefined
+	readonly boardPanel?: React.ReactNode | undefined
 }
 
 export function StreamCallRuntime(props: StreamCallRuntimeProps) {
@@ -295,6 +297,7 @@ function FullStageShell(
 	}
 ) {
 	const [chatOpen, setChatOpen] = useState(false)
+	const [boardOpen, setBoardOpen] = useState(false)
 	const [draft, setDraft] = useState('')
 	const [lastReaction, setLastReaction] = useState<string | null>(null)
 	const caps = props.join.capabilities
@@ -348,8 +351,16 @@ function FullStageShell(
 				<div className="min-w-0 flex-1">{props.stageContent}</div>
 
 				{(props.isHost && props.waitingRoomRequests && props.onAdmitGuest && props.onDenyGuest) ||
-				chatOpen ? (
-					<aside className="flex w-full shrink-0 flex-col gap-3 lg:w-80">
+				chatOpen ||
+				(boardOpen && props.boardPanel) ? (
+					<aside
+						className={
+							boardOpen && props.boardPanel
+								? 'flex h-full min-h-0 w-full shrink-0 flex-col gap-3 lg:w-[42rem]'
+								: 'flex w-full shrink-0 flex-col gap-3 lg:w-80'
+						}
+					>
+						{boardOpen && props.boardPanel ? props.boardPanel : null}
 						{props.isHost && props.waitingRoomRequests && props.onAdmitGuest && props.onDenyGuest ? (
 							<WaitingRoomDrawer
 								requests={props.waitingRoomRequests}
@@ -443,6 +454,18 @@ function FullStageShell(
 					<Sparkles className="size-4" />
 					<span>React</span>
 				</Button>
+
+				{props.boardPanel ? (
+					<Button
+						type="button"
+						size="sm"
+						tone={boardOpen ? 'secondary' : 'outline'}
+						onClick={() => setBoardOpen((open) => !open)}
+					>
+						<StickyNote className="size-4" />
+						<span>{t('meetings.board.open')}</span>
+					</Button>
+				) : null}
 
 				{props.onSendChat ? (
 					<Button

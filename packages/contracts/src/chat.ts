@@ -42,6 +42,7 @@ export const ChatChannelDto = Type.Object({
 	),
 	mutedUntil: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	canvasPageId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	whiteboardPageId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	lastReadSeq: Type.Integer({ minimum: 0 }),
 	isMember: Type.Boolean(),
 	memberCount: Type.Integer({ minimum: 0 }),
@@ -586,8 +587,12 @@ export const ChatHuddleJoinDto = Type.Object({
 })
 export type ChatHuddleJoinDto = Static<typeof ChatHuddleJoinDto>
 
+export const ChatCanvasKind = Type.Union([Type.Literal('doc'), Type.Literal('whiteboard')])
+export type ChatCanvasKind = Static<typeof ChatCanvasKind>
+
 export const ChatCanvasDto = Type.Object({
 	pageId: Type.String({ format: 'uuid' }),
+	pageKind: Type.Optional(ChatCanvasKind),
 	slug: Type.String(),
 	title: Type.String(),
 	created: Type.Optional(Type.Boolean()),
@@ -596,6 +601,7 @@ export const ChatCanvasDto = Type.Object({
 export type ChatCanvasDto = Static<typeof ChatCanvasDto>
 
 export const EnsureChannelCanvasBody = Type.Object({
+	kind: Type.Optional(ChatCanvasKind),
 	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
 	markdown: Type.Optional(Type.String({ maxLength: 200_000 })),

@@ -31,6 +31,7 @@ export const chatChannels = pgTable(
 		topic: text('topic').notNull().default(''),
 		dmKey: text('dm_key'),
 		canvasPageId: uuid('canvas_page_id'),
+		whiteboardPageId: uuid('whiteboard_page_id'),
 		lastMsgSeq: bigint('last_msg_seq', { mode: 'number' }).notNull().default(0),
 		lastRev: bigint('last_rev', { mode: 'number' }).notNull().default(0),
 		createdBy: uuid('created_by')

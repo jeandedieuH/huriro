@@ -2755,7 +2755,11 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			if (!s1) throw new Error('expected reconnected socket')
 			s1.simulateOpen()
 			s1.simulateMessage({ t: 'ready', serverCursor: 4, heartbeatMs: 30 })
-			await new Promise((r) => setTimeout(r, 20))
+			// Reconnect handling is asynchronous; poll briefly instead of relying on
+			// a fixed 20 ms timer, which is flaky while the full monorepo test fan-out runs.
+			for (let attempt = 0; attempt < 50 && resumeCallbacks < 3; attempt++) {
+				await new Promise((r) => setTimeout(r, 10))
+			}
 			expect(resumeCallbacks).toBe(3)
 		} finally {
 			engine.dispose()

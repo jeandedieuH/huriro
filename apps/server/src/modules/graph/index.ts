@@ -25,7 +25,7 @@ import {
 	peekEntity
 } from './service'
 
-export { listEntityLinksFor } from './service'
+export { listEntityLinksFor, resolveEntityCards } from './service'
 
 export function graphModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub) {
 	return new Elysia({ name: 'huriro.graph' })

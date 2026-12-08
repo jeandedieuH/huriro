@@ -54,6 +54,7 @@ import { getChannelSeqAndRev } from './repo'
 import {
 	AddChannelMemberBody,
 	CancelScheduledMessageBody,
+	ChannelCanvasQuery,
 	ChannelChangesQuery,
 	ChannelIdParam,
 	ChannelMemberParam,
@@ -508,8 +509,11 @@ export function chatModule(
 				return out.data
 			}
 		)
-		.get('/chat/channels/:id/canvas', { params: ChannelIdParam }, ({ params, inWorkspace }) =>
-			inWorkspace((tx, actor) => getChannelCanvas(tx, actor, params.id))
+		.get(
+			'/chat/channels/:id/canvas',
+			{ params: ChannelIdParam, query: ChannelCanvasQuery },
+			({ params, query, inWorkspace }) =>
+				inWorkspace((tx, actor) => getChannelCanvas(tx, actor, params.id, query.kind ?? 'doc'))
 		)
 		.post(
 			'/chat/channels/:id/canvas',

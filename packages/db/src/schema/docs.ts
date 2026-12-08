@@ -62,9 +62,8 @@ export const teamspaceMembers = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		teamspaceId: uuid('teamspace_id').notNull(),
-		userId: uuid('user_id')
-			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+		userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+		meetingGuestRequestId: uuid('meeting_guest_request_id'),
 		role: text('role', { enum: ['owner', 'member', 'viewer'] })
 			.notNull()
 			.default('member'),
@@ -232,9 +231,8 @@ export const collabTickets = pgTable(
 			.default('doc_page'),
 		pageId: uuid('page_id'),
 		syncedBlockId: uuid('synced_block_id'),
-		userId: uuid('user_id')
-			.notNull()
-			.references(() => users.id, { onDelete: 'cascade' }),
+		userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+		meetingGuestRequestId: uuid('meeting_guest_request_id'),
 		permission: text('permission', { enum: ['read', 'write'] }).notNull(),
 		tokenHash: text('token_hash').notNull().unique(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -256,7 +254,12 @@ export const collabTickets = pgTable(
 		check(
 			'ck_collab_tickets_room_target',
 			sql`(room_kind = 'doc_page' AND page_id IS NOT NULL AND synced_block_id IS NULL) OR (room_kind = 'synced_block' AND synced_block_id IS NOT NULL AND page_id IS NULL)`
-		)
+		),
+		check(
+			'ck_collab_tickets_actor',
+			sql`(user_id IS NOT NULL AND meeting_guest_request_id IS NULL) OR (user_id IS NULL AND meeting_guest_request_id IS NOT NULL)`
+		),
+		check('ck_collab_tickets_guest_read_only', sql`meeting_guest_request_id IS NULL OR permission = 'read'`)
 	]
 )
 
@@ -637,6 +640,71 @@ export const docDatabaseViews = pgTable(
 			columns: [t.workspaceId, t.databaseId],
 			foreignColumns: [docDatabases.workspaceId, docDatabases.id],
 			name: 'fk_doc_database_views_database'
+		}).onDelete('cascade')
+	]
+)
+
+// W4 whiteboard vote sessions - individual votes are voter-only under RLS; aggregates use SQL helper.
+export const whiteboardVoteSessions = pgTable(
+	'whiteboard_vote_sessions',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		pageId: uuid('page_id').notNull(),
+		title: text('title').notNull(),
+		votesPerUser: integer('votes_per_user').notNull().default(3),
+		anonymous: boolean('anonymous').notNull().default(true),
+		status: text('status', { enum: ['open', 'revealed', 'closed'] })
+			.notNull()
+			.default('open'),
+		frameElementId: text('frame_element_id'),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		revealedAt: timestamp('revealed_at', { withTimezone: true }),
+		closedAt: timestamp('closed_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_whiteboard_vote_sessions_ws_id').on(t.workspaceId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.pageId],
+			foreignColumns: [docPages.workspaceId, docPages.id],
+			name: 'fk_whiteboard_vote_sessions_page'
+		}).onDelete('cascade')
+	]
+)
+
+export const whiteboardVotes = pgTable(
+	'whiteboard_votes',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		sessionId: uuid('session_id').notNull(),
+		elementId: text('element_id').notNull(),
+		voterId: uuid('voter_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		ordinal: integer('ordinal').notNull().default(1),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_whiteboard_votes_ws_id').on(t.workspaceId, t.id),
+		unique('uq_whiteboard_votes_vote_ordinal').on(
+			t.workspaceId,
+			t.sessionId,
+			t.voterId,
+			t.elementId,
+			t.ordinal
+		),
+		foreignKey({
+			columns: [t.workspaceId, t.sessionId],
+			foreignColumns: [whiteboardVoteSessions.workspaceId, whiteboardVoteSessions.id],
+			name: 'fk_whiteboard_votes_session'
 		}).onDelete('cascade')
 	]
 )

@@ -30,6 +30,8 @@ import type {
 	AvailabilityWindowDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
+	BoardCardDto,
+	BoardVoteSessionDto,
 	BookmarkMetadataDto,
 	BulkIssuesBody,
 	BulkIssuesResponse,
@@ -67,9 +69,12 @@ import type {
 	ContactOrganizationBody,
 	ContactOrganizationDto,
 	ConversationTagsBody,
+	ConvertBoardStickiesBody,
+	ConvertBoardStickiesResponse,
 	ConvertToIssueBody,
 	CreateAvailabilityWindowBody,
 	CreateBillingPortalBody,
+	CreateBoardVoteSessionBody,
 	CreateChannelBody,
 	CreateCheckoutBody,
 	CreateCycleBody,
@@ -82,6 +87,7 @@ import type {
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
 	CreateMailNoteBody,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
 	CreateOutboundConversationBody,
 	CreatePollBody,
@@ -162,6 +168,7 @@ import type {
 	MailTemplateBody,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingBoardDto,
 	MeetingChatMessageDto,
 	MeetingControlBody,
 	MeetingDto,
@@ -299,6 +306,24 @@ export interface TaskApiBridge {
 	getDocBySlug(slug: string): Promise<DocPageDetailDto>
 	getDocDetail(pageId: string): Promise<DocPageDetailDto>
 	createWhiteboard(body: CreateWhiteboardBody): Promise<DocPageDto>
+	getBoardCards?(
+		pageId: string,
+		refs: readonly { readonly entityType: string; readonly entityId: string }[]
+	): Promise<readonly BoardCardDto[]>
+	convertBoardStickies?(pageId: string, body: ConvertBoardStickiesBody): Promise<ConvertBoardStickiesResponse>
+	undoBoardStickyConversion?(
+		pageId: string,
+		undoToken: string
+	): Promise<{ readonly restored: number; readonly archivedIssueIds: readonly string[] }>
+	listBoardVoteSessions?(pageId: string): Promise<readonly BoardVoteSessionDto[]>
+	createBoardVoteSession?(pageId: string, body: CreateBoardVoteSessionBody): Promise<BoardVoteSessionDto>
+	castBoardVote?(pageId: string, sessionId: string, elementId: string): Promise<BoardVoteSessionDto>
+	removeBoardVote?(pageId: string, sessionId: string, elementId: string): Promise<BoardVoteSessionDto>
+	updateBoardVoteSession?(
+		pageId: string,
+		sessionId: string,
+		action: 'reveal' | 'close'
+	): Promise<BoardVoteSessionDto>
 	listFeatureFlags?(): Promise<Record<string, boolean>>
 	updateDocPage(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto>
 	savePreviewDocState?(
@@ -434,7 +459,7 @@ export interface TaskApiBridge {
 		pollId: string
 	): Promise<{ readonly id: string; readonly status: string; readonly version: number }>
 	forwardChatMessage(messageId: string, body: ForwardMessageBody): Promise<ChatMessageDto>
-	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse>
+	getChannelCanvas(channelId: string, kind?: 'doc' | 'whiteboard'): Promise<ChatChannelCanvasResponse>
 	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto>
 	getActiveChannelHuddle(channelId: string): Promise<ChatHuddleSessionDto | null>
 	startChatHuddle(channelId: string, tier?: 'voice' | 'video'): Promise<ChatHuddleSessionDto>
@@ -450,6 +475,10 @@ export interface TaskApiBridge {
 		readonly limit?: number | undefined
 	}): Promise<MeetingDto[]>
 	createMeeting(body: CreateMeetingBody): Promise<MeetingDto>
+	listMeetingBoards?(id: string): Promise<readonly MeetingBoardDto[]>
+	createMeetingBoard?(id: string, body: CreateMeetingBoardBody): Promise<MeetingBoardDto>
+	attachMeetingBoard?(id: string, pageId: string): Promise<MeetingBoardDto>
+	detachMeetingBoard?(id: string, pageId: string): Promise<void>
 	getMeeting(id: string): Promise<MeetingDto>
 	updateMeeting(id: string, body: UpdateMeetingBody): Promise<MeetingDto>
 	cancelMeeting(id: string): Promise<{ readonly id: string; readonly status: string }>

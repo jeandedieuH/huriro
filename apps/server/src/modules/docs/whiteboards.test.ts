@@ -102,4 +102,37 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 		expect(svg).toContain('[Locked]')
 		doc.destroy()
 	})
+
+	test('W3 SVG card visibility resolver never renders private entity metadata or ids', () => {
+		const doc = createEmptyBoardYDoc()
+		const secretIssueId = '018f7c9e-0000-7000-8000-000000000099'
+		applyBoardOps(doc, [
+			{
+				op: 'create',
+				element: {
+					id: 'card1',
+					type: 'entity_card',
+					entityType: 'issue',
+					entityId: secretIssueId,
+					x: 0,
+					y: 0,
+					w: 240,
+					h: 120
+				}
+			}
+		])
+
+		const denied = boardToSvg(doc, { cardLabelResolver: () => null })
+		expect(denied).toContain('Private item')
+		expect(denied).not.toContain(secretIssueId)
+		expect(denied).not.toContain('Secret private issue title')
+
+		const visible = boardToSvg(doc, {
+			cardLabelResolver: (entityType, entityId) =>
+				entityType === 'issue' && entityId === secretIssueId ? 'Visible issue title' : null
+		})
+		expect(visible).toContain('Visible issue title')
+		expect(visible).not.toContain(secretIssueId)
+		doc.destroy()
+	})
 })

@@ -335,7 +335,13 @@ export async function executeSearchQuery(
 				)
 				${p.projectKey ? tx`AND upper(proj.key) = upper(${p.projectKey})` : tx``}
 				${p.channelName ? tx`AND sd.entity_type = 'message' AND lower(cc.name) = lower(${p.channelName})` : tx``}
-				${p.entityType ? tx`AND sd.entity_type = ${p.entityType}` : tx``}
+				${
+					p.entityType
+						? p.entityType === 'board'
+							? tx`AND sd.entity_type = 'doc_page' AND dp.page_kind = 'whiteboard'`
+							: tx`AND sd.entity_type = ${p.entityType}`
+						: tx``
+				}
 				${
 					p.state === 'open'
 						? tx`AND sd.entity_type = 'issue' AND ps.category NOT IN ('completed', 'cancelled')`
@@ -409,7 +415,8 @@ export async function executeSearchQuery(
 			const slug =
 				typeof r.metadata?.['slug'] === 'string' ? r.metadata['slug'] : (r.identifier ?? r.entityId)
 			const blockId = findMatchedBlockId(r.metadata, textQuery)
-			deepLink = `/docs/${slug}${blockId ? `#block-${blockId}` : ''}`
+			const isBoard = r.metadata?.['pageKind'] === 'whiteboard'
+			deepLink = `/docs/${slug}${blockId ? (isBoard ? `#el-${blockId}` : `#block-${blockId}`) : ''}`
 		} else if (r.entityType === 'message') {
 			const channelId =
 				typeof r.metadata?.['channelId'] === 'string' ? r.metadata['channelId'] : r.containerId

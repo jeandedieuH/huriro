@@ -20,6 +20,8 @@ import type {
 	AvailabilityWindowDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
+	BoardCardDto,
+	BoardVoteSessionDto,
 	BookmarkMetadataDto,
 	BulkIssuesResponse,
 	CalendarConnectionDto,
@@ -45,7 +47,10 @@ import type {
 	CollabTicketResponse,
 	ContactDto,
 	ContactOrganizationDto,
+	ConvertBoardStickiesResponse,
 	CreateAvailabilityWindowBody,
+	CreateBoardVoteSessionBody,
+	CreateMeetingBoardBody,
 	CreateScimTokenResponse,
 	CreateWebhookResponse,
 	CycleDailySnapshotDto,
@@ -92,6 +97,7 @@ import type {
 	MailTagDto,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingBoardDto,
 	MeetingChatMessageDto,
 	MeetingDto,
 	MeetingGuestRequestDto,
@@ -313,6 +319,64 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				headers: { 'idempotency-key': generateUuidV7() },
 				body: JSON.stringify(body)
 			})
+		},
+		async getBoardCards(pageId, refs) {
+			const ids = refs.map((ref) => `${ref.entityType}:${ref.entityId}`).join(',')
+			const res = await apiFetch<{ data: BoardCardDto[] }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/cards?ids=${encodeURIComponent(ids)}`
+			)
+			return res.data
+		},
+		async convertBoardStickies(pageId, body) {
+			return apiFetch<ConvertBoardStickiesResponse>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/convert-stickies`,
+				{
+					method: 'POST',
+					headers: { 'idempotency-key': generateUuidV7() },
+					body: JSON.stringify(body)
+				}
+			)
+		},
+		async undoBoardStickyConversion(pageId, undoToken) {
+			const res = await apiFetch<{ data: { restored: number; archivedIssueIds: string[] } }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/undo-sticky-conversion`,
+				{ method: 'POST', body: JSON.stringify({ undoToken }) }
+			)
+			return res.data
+		},
+		async listBoardVoteSessions(pageId) {
+			const res = await apiFetch<{ data: BoardVoteSessionDto[] }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/vote-sessions`
+			)
+			return res.data
+		},
+		async createBoardVoteSession(pageId, body: CreateBoardVoteSessionBody) {
+			const res = await apiFetch<{ data: BoardVoteSessionDto }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/vote-sessions`,
+				{ method: 'POST', body: JSON.stringify(body) }
+			)
+			return res.data
+		},
+		async castBoardVote(pageId, sessionId, elementId) {
+			const res = await apiFetch<{ data: BoardVoteSessionDto }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/vote-sessions/${encodeURIComponent(sessionId)}/votes`,
+				{ method: 'POST', body: JSON.stringify({ elementId }) }
+			)
+			return res.data
+		},
+		async removeBoardVote(pageId, sessionId, elementId) {
+			const res = await apiFetch<{ data: BoardVoteSessionDto }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/vote-sessions/${encodeURIComponent(sessionId)}/votes/${encodeURIComponent(elementId)}`,
+				{ method: 'DELETE' }
+			)
+			return res.data
+		},
+		async updateBoardVoteSession(pageId, sessionId, action) {
+			const res = await apiFetch<{ data: BoardVoteSessionDto }>(
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/vote-sessions/${encodeURIComponent(sessionId)}/actions`,
+				{ method: 'POST', body: JSON.stringify({ action }) }
+			)
+			return res.data
 		},
 		async listFeatureFlags() {
 			const res = await apiFetch<unknown>('/api/v1/flags')
@@ -758,9 +822,10 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				body: JSON.stringify(body)
 			})
 		},
-		async getChannelCanvas(channelId) {
+		async getChannelCanvas(channelId, kind) {
+			const suffix = kind ? `?kind=${kind}` : ''
 			return apiFetch<ChatChannelCanvasResponse>(
-				`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`
+				`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas${suffix}`
 			)
 		},
 		async ensureChannelCanvas(channelId, body) {
@@ -1788,6 +1853,32 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				method: 'POST',
 				body: JSON.stringify(body)
 			})
+		},
+		async listMeetingBoards(id) {
+			const res = await apiFetch<{ data: MeetingBoardDto[] }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards`
+			)
+			return res.data
+		},
+		async createMeetingBoard(id, body: CreateMeetingBoardBody) {
+			const res = await apiFetch<{ data: MeetingBoardDto }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards`,
+				{ method: 'POST', body: JSON.stringify(body) }
+			)
+			return res.data
+		},
+		async attachMeetingBoard(id, pageId) {
+			const res = await apiFetch<{ data: MeetingBoardDto }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards/attach`,
+				{ method: 'POST', body: JSON.stringify({ pageId }) }
+			)
+			return res.data
+		},
+		async detachMeetingBoard(id, pageId) {
+			await apiFetch<{ detached: boolean }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards/${encodeURIComponent(pageId)}`,
+				{ method: 'DELETE' }
+			)
 		},
 		async getMeeting(id) {
 			return apiFetch<MeetingDto>(`/api/v1/meetings/${encodeURIComponent(id)}`)

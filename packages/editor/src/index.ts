@@ -52,7 +52,8 @@ export {
 	TableUpgradesExtension,
 	TocBlockExtension,
 	ToggleExtension,
-	ToggleHeadingExtension
+	ToggleHeadingExtension,
+	WhiteboardEmbedExtension
 } from './extensions'
 export { type HtmlDocFontStyle, proseMirrorJsonToSafeHtml, renderStandaloneHtmlDocument } from './html'
 export {

@@ -37,7 +37,7 @@ import { create } from 'zustand'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 
 export type ChatNavView = 'channel' | 'threads' | 'unreads' | 'later' | 'drafts' | 'groups'
-export type ChatCanvasViewMode = 'messages' | 'split' | 'canvas'
+export type ChatCanvasViewMode = 'messages' | 'split' | 'canvas' | 'board'
 
 export type ChannelCanvasEntry =
 	| {
@@ -335,7 +335,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	},
 
 	selectChannel: async (api, channelId) => {
-		const shouldLoadCanvas = get().canvasMode !== 'messages'
+		const shouldLoadCanvas = get().canvasMode === 'split' || get().canvasMode === 'canvas'
 		void get().loadPins(api, channelId)
 		void get().loadBookmarks(api, channelId)
 		void get().loadPolls(api, channelId)
@@ -960,11 +960,17 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			canvasMode: mode,
 			canvasError: null,
 			...(mode === 'split' || mode === 'canvas' ? { pinsPanelOpen: false, activeThreadParentId: null } : {}),
-			...(mode !== 'messages' && activeChannelId && !state.canvasByChannel[activeChannelId]
+			...((mode === 'split' || mode === 'canvas') &&
+			activeChannelId &&
+			!state.canvasByChannel[activeChannelId]
 				? { loadingCanvas: true }
 				: {})
 		}))
-		if (mode !== 'messages' && activeChannelId && !get().canvasByChannel[activeChannelId]) {
+		if (
+			(mode === 'split' || mode === 'canvas') &&
+			activeChannelId &&
+			!get().canvasByChannel[activeChannelId]
+		) {
 			void get().loadChannelCanvas(api, activeChannelId)
 		}
 	},

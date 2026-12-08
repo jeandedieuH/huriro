@@ -8,7 +8,8 @@ export const EntityTypeSchema = Type.Union([
 	Type.Literal('chat_message'),
 	Type.Literal('mail_conversation'),
 	Type.Literal('contact_org'),
-	Type.Literal('vcs_pr')
+	Type.Literal('vcs_pr'),
+	Type.Literal('meeting')
 ])
 export type EntityType = Static<typeof EntityTypeSchema>
 

@@ -1,4 +1,5 @@
 import type {
+	BoardCardDto,
 	CreateEntityLinkBody,
 	EntityLinkDto,
 	EntityType,
@@ -16,7 +17,12 @@ import {
 } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { getChatMessageEndpoint } from '../chat'
-import { listAccessibleDocPages, listVisibleTeamspaces, requireDocPageAccess } from '../docs'
+import {
+	getWhiteboardPeekMetadata,
+	listAccessibleDocPages,
+	listVisibleTeamspaces,
+	requireDocPageAccess
+} from '../docs'
 import { requireMailConversationAccess } from '../mail'
 import { listProjectStatuses, requireIssueAccess } from '../tasks'
 import { getEntityLinkRow, listEntityLinksForDocSources, listEntityLinksTouching } from './repo'
@@ -201,6 +207,7 @@ export async function peekEntity(
 
 		if (type === 'doc_page') {
 			const { page } = await requireDocPageAccess(tx, actor, id, 'doc.read')
+			const boardMeta = page.pageKind === 'whiteboard' ? await getWhiteboardPeekMetadata(tx, actor, id) : null
 			return {
 				type,
 				id,
@@ -210,7 +217,16 @@ export async function peekEntity(
 					slug: page.slug,
 					path: page.path,
 					visibility: page.visibility,
-					parentId: page.parentId
+					parentId: page.parentId,
+					pageKind: page.pageKind,
+					...(boardMeta
+						? {
+								boardElementCount: boardMeta.elementCount,
+								boardPreviewSvg: boardMeta.previewSvg,
+								boardLastEditorId: boardMeta.lastEditorId,
+								boardLastEditedAt: boardMeta.lastEditedAt
+							}
+						: {})
 				},
 				updatedAt: page.updatedAt
 			}
@@ -250,6 +266,68 @@ export async function peekEntity(
 	} catch (err) {
 		hidden(err)
 	}
+}
+
+function entityDeepLink(type: EntityType, id: string, peek: PeekCardDto): string | null {
+	if (type === 'issue') {
+		const identifier = typeof peek.meta['identifier'] === 'string' ? peek.meta['identifier'] : id
+		return `/tasks/issues/${identifier}`
+	}
+	if (type === 'doc_page') {
+		const slug = typeof peek.meta['slug'] === 'string' ? peek.meta['slug'] : id
+		return `/docs/${slug}`
+	}
+	if (type === 'mail_conversation') return `/mail?conversation=${id}`
+	if (type === 'chat_message') {
+		const channelId = typeof peek.meta['channelId'] === 'string' ? peek.meta['channelId'] : null
+		return channelId ? `/chat?channel=${channelId}&message=${id}` : `/chat?message=${id}`
+	}
+	return null
+}
+
+/**
+ * Batch card projection used by whiteboard live cards and SVG export (W3 sec. 8).
+ * Invisible targets deliberately collapse to `{visible:false}` with no type-specific
+ * metadata beyond the client-supplied type/id pair the board already stores.
+ */
+export async function resolveEntityCards(
+	tx: Queryable,
+	actor: ActorContext,
+	refs: readonly { readonly entityType: string; readonly entityId: string }[]
+): Promise<BoardCardDto[]> {
+	const seen = new Set<string>()
+	const out: BoardCardDto[] = []
+	for (const ref of refs.slice(0, 100)) {
+		const key = `${ref.entityType}:${ref.entityId}`
+		if (seen.has(key)) continue
+		seen.add(key)
+		const type = ref.entityType as EntityType
+		const invisible: BoardCardDto = {
+			entityType: ref.entityType,
+			entityId: ref.entityId,
+			visible: false
+		}
+		try {
+			const peek = await peekEntity(tx, actor, type, ref.entityId)
+			out.push({
+				entityType: ref.entityType,
+				entityId: ref.entityId,
+				visible: true,
+				title: peek.title,
+				subtitle: peek.subtitle ?? null,
+				...(peek.status ? { status: peek.status } : {}),
+				deepLink: entityDeepLink(type, ref.entityId, peek),
+				updatedAt: peek.updatedAt
+			})
+		} catch (err) {
+			if (err instanceof HttpError && (err.status === 403 || err.status === 404 || err.status === 422)) {
+				out.push(invisible)
+				continue
+			}
+			throw err
+		}
+	}
+	return out
 }
 
 /** Visibility-filtered workspace Knowledge Graph across teamspaces, docs, and backlinks. */

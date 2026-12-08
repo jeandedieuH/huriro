@@ -100,6 +100,17 @@ export function InboxView({ api }: InboxViewProps) {
 										setDestination('tasks')
 										selectIssue(n.entityId, true)
 									} else if (n.entityType === 'doc_page') {
+										// Board/comment notifications carry a server-computed deep
+										// link (`/docs/:slug#el-...`); honor it before falling back
+										// to the replicated page row.
+										const deepLink =
+											typeof n.metadata['deepLink'] === 'string' ? n.metadata['deepLink'] : null
+										if (deepLink?.startsWith('/docs/')) {
+											const [slug, hash] = deepLink.slice('/docs/'.length).split('#', 2)
+											if (slug) navigateToDoc(slug, hash)
+											else setDestination('docs')
+											return
+										}
 										const slug =
 											typeof n.metadata['slug'] === 'string'
 												? n.metadata['slug']

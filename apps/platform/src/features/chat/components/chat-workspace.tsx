@@ -12,6 +12,7 @@ import {
 	Lock,
 	MessageSquare,
 	Pin,
+	Presentation,
 	Users
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -47,6 +48,9 @@ import { UserGroupsView } from './user-groups-view'
 // Lazy-load ChannelCanvasPanel so TipTap/Yjs/Hocuspocus remain outside the initial entry bundle (§21.4).
 const ChannelCanvasPanel = lazy(() =>
 	import('./canvas/channel-canvas-panel').then((m) => ({ default: m.ChannelCanvasPanel }))
+)
+const ChannelBoardPanel = lazy(() =>
+	import('./canvas/channel-board-panel').then((m) => ({ default: m.ChannelBoardPanel }))
 )
 
 function formatChannelLabel(channel: ChatChannelDto, currentUserId: string): string {
@@ -684,7 +688,8 @@ export function ChatWorkspace({
 							[
 								{ mode: 'messages', label: t('chat.canvas.view-messages'), Icon: MessageSquare },
 								{ mode: 'split', label: t('chat.canvas.view-split'), Icon: Columns2 },
-								{ mode: 'canvas', label: t('chat.canvas.view-canvas'), Icon: FileText }
+								{ mode: 'canvas', label: t('chat.canvas.view-canvas'), Icon: FileText },
+								{ mode: 'board', label: t('chat.canvas.view-board'), Icon: Presentation }
 							] as const
 						).map(({ mode, label: modeLabel, Icon }) => {
 							const active = canvasMode === mode
@@ -889,7 +894,7 @@ export function ChatWorkspace({
 				<div
 					className={cn(
 						'flex min-h-0 min-w-0 flex-col',
-						canvasMode === 'canvas'
+						canvasMode === 'canvas' || canvasMode === 'board'
 							? 'hidden'
 							: canvasMode === 'split'
 								? 'flex-1 border-e border-border'
@@ -1019,13 +1024,17 @@ export function ChatWorkspace({
 						)}
 					>
 						<Suspense fallback={<Skeleton className="m-6 h-48 w-full" />}>
-							<ChannelCanvasPanel
-								channel={activeChannel}
-								channelLabel={label}
-								layout={canvasMode === 'canvas' ? 'full' : 'split'}
-								membersById={membersById}
-								onSetLayout={(mode) => setCanvasMode(api, mode)}
-							/>
+							{canvasMode === 'board' ? (
+								<ChannelBoardPanel channel={activeChannel} />
+							) : (
+								<ChannelCanvasPanel
+									channel={activeChannel}
+									channelLabel={label}
+									layout={canvasMode === 'canvas' ? 'full' : 'split'}
+									membersById={membersById}
+									onSetLayout={(mode) => setCanvasMode(api, mode)}
+								/>
+							)}
 						</Suspense>
 					</div>
 				) : null}

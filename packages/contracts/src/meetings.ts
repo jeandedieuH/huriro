@@ -296,3 +296,39 @@ export const CalendarConnectStartResponseDto = Type.Object({
 	authorizationUrl: Type.String()
 })
 export type CalendarConnectStartResponseDto = Static<typeof CalendarConnectStartResponseDto>
+
+// ---- W4 meeting board contracts ----
+
+export const MeetingBoardDto = Type.Object({
+	meetingId: Type.String({ format: 'uuid' }),
+	pageId: Type.String({ format: 'uuid' }),
+	title: Type.String(),
+	slug: Type.String(),
+	attachedBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String(),
+	canWrite: Type.Boolean()
+})
+export type MeetingBoardDto = Static<typeof MeetingBoardDto>
+
+export const MeetingBoardsResponse = Type.Object({
+	data: Type.Array(MeetingBoardDto)
+})
+export type MeetingBoardsResponse = Static<typeof MeetingBoardsResponse>
+
+export const AttachMeetingBoardBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' })
+})
+export type AttachMeetingBoardBody = Static<typeof AttachMeetingBoardBody>
+
+export const CreateMeetingBoardBody = Type.Object({
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 }))
+})
+export type CreateMeetingBoardBody = Static<typeof CreateMeetingBoardBody>
+
+export const MeetingBoardGuestTicketDto = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	token: Type.String(),
+	permission: Type.Literal('read'),
+	expiresAt: Type.String()
+})
+export type MeetingBoardGuestTicketDto = Static<typeof MeetingBoardGuestTicketDto>

@@ -406,7 +406,7 @@ describe('M11 chat Slack parity (PostgreSQL 18)', () => {
 		expect(bookmarks.status).toBe(200)
 	})
 
-	test('6. forwarding uses snapshots and huddles are inert when disabled', async () => {
+	test('6. forwarding uses snapshots and unconfigured huddles fail closed', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
@@ -425,7 +425,7 @@ describe('M11 chat Slack parity (PostgreSQL 18)', () => {
 		})
 		expect([200, 201]).toContain(fwd.status)
 
-		// Huddles: disabled by default config → 404, non-invasive.
+		// Huddles are enabled by the app shell, but the test instance has no Stream credentials.
 		const huddle = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/chat/huddles',
@@ -433,7 +433,7 @@ describe('M11 chat Slack parity (PostgreSQL 18)', () => {
 			userId: a,
 			body: { channelId: ch }
 		})
-		expect(huddle.status).toBe(404)
+		expect(huddle.status).toBe(503)
 	})
 
 	test('6b. keyword alerts notify matching channel members, not the author', async () => {

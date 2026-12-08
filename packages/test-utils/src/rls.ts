@@ -137,6 +137,8 @@ export const TENANT_TABLES = [
 	'ai_assistant_threads',
 	'ai_assistant_messages',
 	'entity_links',
+	'whiteboard_vote_sessions',
+	'whiteboard_votes',
 	'automation_rules',
 	'automation_runs',
 	'automation_run_steps'

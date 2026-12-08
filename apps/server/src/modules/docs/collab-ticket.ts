@@ -50,6 +50,7 @@ export interface CollabTicketClaims {
 	readonly uid: string
 	readonly perm: 'read' | 'write'
 	readonly exp: number
+	readonly guest?: boolean | undefined
 }
 
 export function deriveCollabTicketKey(rawSecret: string): Buffer {

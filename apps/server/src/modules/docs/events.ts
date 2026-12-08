@@ -24,5 +24,9 @@ export const DOCS_EVENTS = {
 	VerificationExpiring: 'docs.verification.expiring.v1',
 	PublicShareUpdated: 'docs.public_share.updated.v1',
 	PublicShareRevoked: 'docs.public_share.revoked.v1',
-	ButtonTriggered: 'docs.button.triggered.v1'
+	ButtonTriggered: 'docs.button.triggered.v1',
+	BoardVoteSessionOpened: 'docs.board_vote_session.opened.v1',
+	BoardVoteCast: 'docs.board_vote.cast.v1',
+	BoardVoteSessionRevealed: 'docs.board_vote_session.revealed.v1',
+	BoardVoteSessionClosed: 'docs.board_vote_session.closed.v1'
 } as const

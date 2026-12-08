@@ -82,6 +82,13 @@ export function EntityPeek({
 					<p className="text-sm text-muted-foreground">{t('peek.no-access')}</p>
 				) : (
 					<div className="space-y-1">
+						{typeof card.meta['boardPreviewSvg'] === 'string' && card.meta['boardPreviewSvg'] ? (
+							<img
+								src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(card.meta['boardPreviewSvg']))}`}
+								alt=""
+								className="mb-2 h-24 w-full rounded-md border border-border/70 object-cover"
+							/>
+						) : null}
 						<div className="flex items-center gap-2">
 							<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-muted-foreground">
 								{t(`peek.type.${card.type}` as never)}

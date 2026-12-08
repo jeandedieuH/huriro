@@ -5,6 +5,7 @@ import {
 	type BoardElement,
 	bringForward,
 	bringToFront,
+	clearBoardSummon,
 	computeSnappedPosition,
 	computeStrokeBounds,
 	createElement,
@@ -24,6 +25,7 @@ import {
 	moveElements,
 	type Point,
 	type Rect,
+	readBoardSummon,
 	replaceBoardContent,
 	type SnapGuide,
 	STICKY_SIZE_PRESETS,
@@ -55,14 +57,18 @@ import {
 	type PendingBoardComment,
 	resolveCommentWorldPos
 } from './overlay/board-comment-pins'
+import { BoardEntityCardsOverlay } from './overlay/board-entity-cards'
 import { BoardTextOverlay } from './overlay/board-text-overlay'
 import { BoardCommentsPanel } from './panels/board-comments-panel'
 import { BoardExportDialog } from './panels/board-export-dialog'
+import { BoardFacilitationPanel } from './panels/board-facilitation-panel'
 import { BoardInspector } from './panels/board-inspector'
 import { BoardMinimap } from './panels/board-minimap'
 import { BoardOutlinePanel } from './panels/board-outline-panel'
 import { BoardTemplatesDialog } from './panels/board-templates-dialog'
 import { BoardToolbar } from './panels/board-toolbar'
+import { BoardVotingPanel } from './panels/board-voting-panel'
+import { ConvertStickiesDialog } from './panels/convert-stickies-dialog'
 import { PixiBoardRenderer } from './renderer/pixi/pixi-board-renderer'
 import {
 	type BoardRenderer,
@@ -215,6 +221,8 @@ export function BoardScreen({
 	const [pendingPin, setPendingPin] = useState<PendingBoardComment | null>(null)
 	const [localReactions, setLocalReactions] = useState<readonly LocalBoardReaction[]>([])
 	const [localLaser, setLocalLaser] = useState<readonly (readonly [number, number])[] | null>(null)
+	const [convertStickiesOpen, setConvertStickiesOpen] = useState(false)
+	const appliedElementDeepLinkRef = useRef<string | null>(null)
 
 	const tool = useBoardStore((s) => s.tool)
 	const shapeKind = useBoardStore((s) => s.shapeKind)
@@ -346,6 +354,11 @@ export function BoardScreen({
 		[elementsById, selectedIds]
 	)
 
+	const selectedStickies = useMemo(
+		() => selectedElements.filter((el) => el.type === 'sticky'),
+		[selectedElements]
+	)
+
 	const editingElement = useMemo(
 		() => (editingElementId ? (elementsById.get(editingElementId) ?? null) : null),
 		[editingElementId, elementsById]
@@ -465,6 +478,49 @@ export function BoardScreen({
 		},
 		[setCamera, stopFollowingOnManualNav, viewportSize.height, viewportSize.width]
 	)
+
+	// A summon is a one-shot shared session payload: receivers converge on the
+	// facilitator viewport, while the writer clears it after everyone had time to sync.
+	const lastSummonAtRef = useRef(0)
+	useEffect(() => {
+		void revision
+		const summon = readBoardSummon(ydoc)
+		if (!summon || summon.at <= lastSummonAtRef.current) return
+		if (Date.now() - summon.at > 10_000) return
+		lastSummonAtRef.current = summon.at
+		if (summon.userId !== currentUserId) {
+			setFollowingClientId(null)
+			setCamera({
+				x: summon.viewport.x,
+				y: summon.viewport.y,
+				zoom: clampZoom(summon.viewport.zoom)
+			})
+			const peerName = peers.find((peer) => peer.state.user.id === summon.userId)?.state.user.name
+			announce(t('whiteboard.summon.announcement', { name: peerName ?? userDisplayName }))
+			return
+		}
+		const timeout = window.setTimeout(() => clearBoardSummon(ydoc), 4500)
+		return () => window.clearTimeout(timeout)
+	}, [announce, currentUserId, peers, revision, setCamera, setFollowingClientId, userDisplayName, ydoc])
+
+	// `#el-<elementId>` deep links (search results, notifications, comment links)
+	// select and center their target once the collaborative board snapshot is loaded.
+	useEffect(() => {
+		if (typeof window === 'undefined') return
+		const applyDeepLink = () => {
+			if (appliedElementDeepLinkRef.current === window.location.hash) return
+			const match = /^#el-(.+)$/.exec(window.location.hash)
+			if (!match) return
+			const target = elementsById.get(match[1] ?? '')
+			if (!target) return
+			appliedElementDeepLinkRef.current = window.location.hash
+			setSelectedIds([target.id])
+			panToWorldPoint(target.x + target.w / 2, target.y + target.h / 2)
+		}
+		applyDeepLink()
+		window.addEventListener('hashchange', applyDeepLink)
+		return () => window.removeEventListener('hashchange', applyDeepLink)
+	}, [elementsById, panToWorldPoint, setSelectedIds])
 
 	// Expose imperative actions for Command Palette without leaking whiteboard runtime into shell
 	useEffect(() => {
@@ -1506,6 +1562,20 @@ export function BoardScreen({
 					onCancelPending={() => setPendingPin(null)}
 				/>
 
+				<BoardEntityCardsOverlay elements={elements} camera={camera} api={api} pageId={detail.page.id} />
+
+				{selectedStickies.length > 0 && !isReadOnly ? (
+					<div className="absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-full border border-border bg-popover px-2 py-1 shadow-(--shadow-2)">
+						<button
+							type="button"
+							className="rounded-full px-2 py-1 text-xs font-medium hover:bg-accent"
+							onClick={() => setConvertStickiesOpen(true)}
+						>
+							{t('whiteboard.selection.convert-to-issues')}
+						</button>
+					</div>
+				) : null}
+
 				{editingElement ? (
 					<BoardTextOverlay
 						ydoc={ydoc}
@@ -1528,6 +1598,24 @@ export function BoardScreen({
 					onRedo={redo}
 					onUploadImage={(file) => void uploadAndInsertImage(file)}
 					onTriggerReaction={handleTriggerReaction}
+				/>
+
+				<BoardFacilitationPanel
+					ydoc={ydoc}
+					revision={revision}
+					camera={camera}
+					currentUserId={currentUserId}
+					isReadOnly={isReadOnly}
+				/>
+
+				<BoardVotingPanel
+					ydoc={ydoc}
+					pageId={detail.page.id}
+					api={api}
+					elements={elements}
+					canWrite={detail.canWrite && !isReadOnly}
+					canComment={detail.canComment !== false}
+					origin={LOCAL_BOARD_ORIGIN}
 				/>
 
 				{showOutline ? (
@@ -1622,6 +1710,15 @@ export function BoardScreen({
 							version: detail.page.version
 						})
 					}}
+				/>
+
+				<ConvertStickiesDialog
+					open={convertStickiesOpen}
+					onOpenChange={setConvertStickiesOpen}
+					stickies={selectedStickies}
+					api={api}
+					pageId={detail.page.id}
+					onConverted={() => setSelectedIds([])}
 				/>
 
 				<BoardExportDialog

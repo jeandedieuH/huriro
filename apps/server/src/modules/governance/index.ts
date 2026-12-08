@@ -8,10 +8,10 @@ import { type Auth, requireSession } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
 	CreateRetentionHoldBody,
-	CreateWorkspaceExportBody,
 	EraseAccountBody,
 	ExportIdParam,
-	HoldIdParam
+	HoldIdParam,
+	OptionalCreateWorkspaceExportBody
 } from './schema'
 import {
 	createRetentionHold,
@@ -49,9 +49,11 @@ export function governanceModule(
 			)
 			.post(
 				'/governance/exports',
-				{ body: CreateWorkspaceExportBody },
+				{ body: OptionalCreateWorkspaceExportBody },
 				async ({ body, inWorkspace, set }) => {
-					const created = await inWorkspace((tx, actor) => createWorkspaceExport(tx, actor, storage, body))
+					const created = await inWorkspace((tx, actor) =>
+						createWorkspaceExport(tx, actor, storage, body ?? undefined)
+					)
 					set.status = 201
 					return created
 				}

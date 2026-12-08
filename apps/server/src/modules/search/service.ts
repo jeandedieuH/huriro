@@ -98,6 +98,7 @@ export async function processSearchOutboxEvent(tx: Queryable, event: OutboxEvent
 				body: String(p['plainText'] ?? ''),
 				metadata: {
 					slug,
+					pageKind: typeof p['pageKind'] === 'string' ? p['pageKind'] : null,
 					headings: Array.isArray(p['headings']) ? p['headings'] : [],
 					blocks: Array.isArray(p['blocks']) ? p['blocks'] : []
 				}

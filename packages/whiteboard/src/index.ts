@@ -46,6 +46,7 @@ export {
 	bringForward,
 	bringToFront,
 	type CreateBoardElementInput,
+	convertStickyToEntityCard,
 	createElement,
 	deleteElements,
 	findEnclosingFrame,
@@ -56,6 +57,7 @@ export {
 	reorderElement,
 	repairBoardInvariants,
 	replaceBoardContent,
+	restoreEntityCardToSticky,
 	sendBackward,
 	sendToBack,
 	setBoardMeta,
@@ -87,6 +89,19 @@ export {
 	TEXT_BEARING_TYPES,
 	upgradeBoard
 } from './schema/board-doc'
+export {
+	type BoardSummonState,
+	type BoardTimerState,
+	boardTimerRemainingMs,
+	clearBoardSummon,
+	clearBoardTimer,
+	pauseBoardTimer,
+	readBoardSummon,
+	readBoardTimer,
+	resumeBoardTimer,
+	startBoardTimer,
+	writeBoardSummon
+} from './schema/session'
 export {
 	computeStrokeBounds,
 	computeStrokeOutline,

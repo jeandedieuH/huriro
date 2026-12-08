@@ -35,6 +35,10 @@ export const ChannelIdParam = Type.Object({
 	id: Type.String({ format: 'uuid' })
 })
 
+export const ChannelCanvasQuery = Type.Object({
+	kind: Type.Optional(Type.Union([Type.Literal('doc'), Type.Literal('whiteboard')]))
+})
+
 export const ChannelMemberParam = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	principalId: Type.String({ format: 'uuid' })

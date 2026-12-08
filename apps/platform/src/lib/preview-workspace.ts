@@ -3837,15 +3837,19 @@ export function createPreviewApiBridge(
 			)
 			return created
 		},
-		async getChannelCanvas(channelId): Promise<ChatChannelCanvasResponse> {
+		async getChannelCanvas(
+			channelId,
+			kind: 'doc' | 'whiteboard' = 'doc'
+		): Promise<ChatChannelCanvasResponse> {
 			const c = previewChannels.find((item) => item.id === channelId)
 			if (!c) {
 				const err = new Error('Channel not found') as Error & { status?: number }
 				err.status = 404
 				throw err
 			}
-			if (c.canvasPageId) {
-				const existing = findPreviewPage(c.canvasPageId)
+			const linkedPageId = kind === 'whiteboard' ? c.whiteboardPageId : c.canvasPageId
+			if (linkedPageId) {
+				const existing = findPreviewPage(linkedPageId)
 				if (existing && existing.archivedAt === null) {
 					const st = ensurePreviewDocState(existing)
 					const detail = buildPreviewDocDetail(existing, st)
@@ -3854,6 +3858,7 @@ export function createPreviewApiBridge(
 						canCreate: false,
 						canvas: {
 							pageId: existing.id,
+							pageKind: kind,
 							slug: existing.slug,
 							title: existing.title,
 							created: false,
@@ -3877,13 +3882,16 @@ export function createPreviewApiBridge(
 				err.status = 404
 				throw err
 			}
-			if (c.canvasPageId) {
-				const existing = findPreviewPage(c.canvasPageId)
+			const requestedKind = body?.kind ?? 'doc'
+			const linkedPageId = requestedKind === 'whiteboard' ? c.whiteboardPageId : c.canvasPageId
+			if (linkedPageId) {
+				const existing = findPreviewPage(linkedPageId)
 				if (existing && existing.archivedAt === null) {
 					const st = ensurePreviewDocState(existing)
 					const detail = buildPreviewDocDetail(existing, st)
 					return {
 						pageId: existing.id,
+						pageKind: requestedKind,
 						slug: existing.slug,
 						title: existing.title,
 						created: false,
@@ -3911,12 +3919,20 @@ export function createPreviewApiBridge(
 			const id = generateUuidV7()
 			const nowTs = new Date().toISOString()
 			const built = buildPreviewYDocState(markdown, id)
-			const st = {
-				state: built.state,
-				stateVector: built.stateVector,
-				plainText: built.extracted.plainText,
-				headings: built.extracted.headings
-			}
+			const emptyBoard = requestedKind === 'whiteboard' ? createEmptyBoardState() : null
+			const st = emptyBoard
+				? {
+						state: emptyBoard.state,
+						stateVector: emptyBoard.stateVector,
+						plainText: '',
+						headings: []
+					}
+				: {
+						state: built.state,
+						stateVector: built.stateVector,
+						plainText: built.extracted.plainText,
+						headings: built.extracted.headings
+					}
 			const canvasPage: DocPageDto = {
 				id,
 				workspaceId: PREVIEW_WORKSPACE_ID,
@@ -3924,7 +3940,7 @@ export function createPreviewApiBridge(
 				teamspaceId: null,
 				path: id,
 				depth: 0,
-				slug: `canvas-${channelId}`,
+				slug: requestedKind === 'whiteboard' ? `board-${channelId}` : `canvas-${channelId}`,
 				title,
 				icon,
 				coverFileId: null,
@@ -3942,6 +3958,7 @@ export function createPreviewApiBridge(
 				isTemplate: false,
 				isFavorite: false,
 				canvasChannelId: channelId,
+				pageKind: requestedKind,
 				position: 'a0',
 				createdBy: PREVIEW_USER_ID,
 				archivedAt: null,
@@ -3953,11 +3970,14 @@ export function createPreviewApiBridge(
 			previewCanvasPages.set(id, canvasPage)
 			docStatesByPage.set(id, st)
 			previewChannels = previewChannels.map((item) =>
-				item.id === channelId ? { ...item, canvasPageId: id } : item
+				item.id === channelId
+					? { ...item, ...(requestedKind === 'whiteboard' ? { whiteboardPageId: id } : { canvasPageId: id }) }
+					: item
 			)
 			const detail = buildPreviewDocDetail(canvasPage, st)
 			return {
 				pageId: canvasPage.id,
+				pageKind: requestedKind,
 				slug: canvasPage.slug,
 				title: canvasPage.title,
 				created: true,

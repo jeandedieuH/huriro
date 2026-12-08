@@ -38,6 +38,7 @@ import {
 	listMeetingsRows,
 	mapMeetingRow
 } from './repo'
+import { grantMeetingCreatedBoardAccess } from './service-boards'
 import { createGetStreamVideoProvider } from './stream-provider'
 import { hashPasscode } from './waiting-room'
 
@@ -489,6 +490,8 @@ export async function joinMeeting(
 		DO UPDATE SET joined_at = now(), left_at = NULL
 	`
 
+	await grantMeetingCreatedBoardAccess(tx, actor, meeting.id)
+
 	const [userRow] = await tx<{ displayName: string | null }[]>`
 		SELECT display_name AS "displayName" FROM users WHERE id = ${actor.userId}
 	`
@@ -570,6 +573,16 @@ async function finalizeMeetingEnd(
 		UPDATE meeting_participants
 		SET left_at = COALESCE(left_at, now())
 		WHERE workspace_id = ${workspaceId} AND meeting_id = ${meetingId} AND joined_at IS NOT NULL AND left_at IS NULL
+	`
+	await tx`
+		UPDATE collab_tickets ct
+		SET expires_at = now()
+		FROM meeting_guest_requests gr
+		WHERE ct.workspace_id = ${workspaceId}
+			AND ct.meeting_guest_request_id = gr.id
+			AND gr.workspace_id = ${workspaceId}
+			AND gr.meeting_id = ${meetingId}
+			AND ct.expires_at > now()
 	`
 	if (messageId) {
 		await tx`

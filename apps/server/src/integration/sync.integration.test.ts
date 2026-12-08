@@ -2,7 +2,7 @@
  * Real PostgreSQL 18 integration tests for M1 Sync & Realtime Signal Plane:
  * - 20 concurrent writes -> contiguous gap-free change_log cursors
  * - Two-client WS cursor signal -> HTTP delta pull < 1,000 ms
- * - Private project ACL grant (scoped snapshot), revoke (4003 close + revoke entry), & scope move
+ * - Private project ACL grant (scoped snapshot), revoke (change-feed row, no socket close), & scope move
  * - 410 Gone cursor expiry -> full snapshot resync
  * - Mixed batch POST /api/v1/mutations with per-mutation savepoints
  */
@@ -75,7 +75,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 		}
 	})
 
-	test('two-client WS signal -> HTTP delta pull < 1,000 ms, grant/revoke 4003, and scope move', async () => {
+	test('two-client WS signal -> HTTP delta pull < 1,000 ms, grant/revoke feed rows, and scope move', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, auth, pubsub } = createIntegrationServer(db)
@@ -103,7 +103,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			const messages: { t: string; cursor?: number; reason?: string }[] = []
 			let resolveCursorSignal: ((cursor: number) => void) | null = null
-			let resolveCloseEvent: ((code: number) => void) | null = null
+			let closeCode: number | null = null
 
 			const clientSocket = new WebSocket(`ws://127.0.0.1:${rt.port}/ws`)
 			ws = clientSocket
@@ -126,7 +126,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 					}
 				}
 				clientSocket.onclose = (ev) => {
-					resolveCloseEvent?.(ev.code)
+					closeCode = ev.code
 				}
 				clientSocket.onerror = () => {
 					clearTimeout(timer)
@@ -239,15 +239,14 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(scopedSnap.status).toBe(200)
 			expect((scopedSnap.json['projects'] as { id: string }[]).some((p) => p.id === privProjId)).toBe(true)
 
-			// Revoke Member B ACL -> emits revoke change AND forces WS close 4003
-			const closePromise = new Promise<number>((resolve, reject) => {
-				const timer = setTimeout(() => reject(new Error('Expected 4003 revoke close')), 3000)
-				resolveCloseEvent = (code) => {
-					clearTimeout(timer)
-					resolve(code)
-				}
+			// ADR-0037: resource-level revocation stays on the change feed; it must not close the socket.
+			const beforeRevokeRes = await apiRequest(app, {
+				path: '/api/v1/sync/changes?since=0&limit=500',
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
 			})
-
+			expect(beforeRevokeRes.status).toBe(200)
+			const beforeRevokeCursor = Number(beforeRevokeRes.json['nextCursor'])
 			const revokeRes = await apiRequest(app, {
 				method: 'DELETE',
 				path: `/api/v1/acl/${aclId}`,
@@ -255,8 +254,19 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 				userId: fixture.memberAId
 			})
 			expect(revokeRes.status).toBe(200)
-			const closeCode = await closePromise
-			expect(closeCode).toBe(4003)
+
+			await new Promise((resolve) => setTimeout(resolve, 100))
+			expect(closeCode).toBeNull()
+			expect(clientSocket.readyState).toBe(WebSocket.OPEN)
+
+			const revokeChangesRes = await apiRequest(app, {
+				path: `/api/v1/sync/changes?since=${beforeRevokeCursor}&limit=100`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberBId
+			})
+			expect(revokeChangesRes.status).toBe(200)
+			const revokeChanges = revokeChangesRes.json['changes'] as { id: string; action: string }[]
+			expect(revokeChanges.some((c) => c.action === 'revoke' && c.id === privProjId)).toBe(true)
 		} finally {
 			ws?.close()
 			await rt.stop()

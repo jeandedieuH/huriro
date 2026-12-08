@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { Sql } from '@huriro/db'
+import type { Queryable, Sql } from '@huriro/db'
 import { SYSTEM_ROLES } from '@huriro/domain'
 
 let counter = 0
@@ -17,6 +17,10 @@ const seq = () => ++counter
 // Globally-unique columns (users.email, workspaces.slug) collide when several
 // test processes share one DATABASE_URL — tag them with a per-process suffix.
 const procTag = randomUUID().slice(0, 6)
+
+function isRootSql(sql: Queryable): sql is Sql {
+	return 'begin' in sql && typeof sql.begin === 'function'
+}
 
 export interface SeedUser {
 	readonly id: string
@@ -30,7 +34,7 @@ export interface SeedWorkspace {
 }
 
 export async function aUser(
-	sql: Sql,
+	sql: Queryable,
 	over: { email?: string; displayName?: string } = {}
 ): Promise<SeedUser> {
 	const n = seq()
@@ -39,41 +43,70 @@ export async function aUser(
 		VALUES (${over.email ?? `user-${procTag}-${n}@test.huriro.dev`}, ${over.displayName ?? `Test User ${n}`})
 		RETURNING id, email
 	`
-	return row!
+	if (!row) throw new Error('failed to insert test user')
+	return row
 }
 
-export async function aWorkspace(
-	sql: Sql,
+async function createWorkspaceInTx(
+	tx: Queryable,
 	over: { slug?: string; name?: string } = {}
 ): Promise<SeedWorkspace> {
+	// Batch workspace, roles, permissions, and seq inside one transaction so
+	// fixture seeding pays 1 WAL fsync instead of ~120 autocommitted round-trips.
 	const n = seq()
-	const [ws] = await sql<{ id: string; slug: string }[]>`
+	const [ws] = await tx<{ id: string; slug: string }[]>`
 		INSERT INTO workspaces (slug, name)
 		VALUES (${over.slug ?? `ws-${procTag}-${n}`}, ${over.name ?? `Workspace ${n}`})
 		RETURNING id, slug
 	`
+	if (!ws) throw new Error('failed to insert test workspace')
+
+	const roleKeys = SYSTEM_ROLES.map((r) => r.key)
+	const roleNames = SYSTEM_ROLES.map((r) => r.name)
+	const roleRanks = SYSTEM_ROLES.map((r) => r.rank)
+	const insertedRoles = await tx<{ id: string; key: string }[]>`
+		INSERT INTO roles (workspace_id, key, name, is_system, rank)
+		SELECT ${ws.id}, r.key, r.name, true, r.rank
+		FROM unnest(${roleKeys}::text[], ${roleNames}::text[], ${roleRanks}::int[]) AS r(key, name, rank)
+		RETURNING id, key
+	`
 	const roleIds: Record<string, string> = {}
+	for (const r of insertedRoles) roleIds[r.key] = r.id
+
+	const permRoleIds: string[] = []
+	const permKeys: string[] = []
 	for (const role of SYSTEM_ROLES) {
-		const [r] = await sql<{ id: string }[]>`
-			INSERT INTO roles (workspace_id, key, name, is_system, rank)
-			VALUES (${ws!.id}, ${role.key}, ${role.name}, true, ${role.rank})
-			RETURNING id
-		`
-		roleIds[role.key] = r!.id
+		const roleId = roleIds[role.key]
+		if (!roleId) continue
 		for (const perm of role.permissions) {
-			await sql`
-				INSERT INTO role_permissions (workspace_id, role_id, permission)
-				VALUES (${ws!.id}, ${r!.id}, ${perm})
-			`
+			permRoleIds.push(roleId)
+			permKeys.push(perm)
 		}
 	}
+	if (permRoleIds.length > 0) {
+		await tx`
+			INSERT INTO role_permissions (workspace_id, role_id, permission)
+			SELECT ${ws.id}, p.role_id, p.permission
+			FROM unnest(${permRoleIds}::uuid[], ${permKeys}::text[]) AS p(role_id, permission)
+		`
+	}
 	// Every workspace owns a cursor row for sync (§8.5).
-	await sql`INSERT INTO workspace_seq (workspace_id) VALUES (${ws!.id})`
-	return { id: ws!.id, slug: ws!.slug, roleIds }
+	await tx`INSERT INTO workspace_seq (workspace_id) VALUES (${ws.id})`
+	return { id: ws.id, slug: ws.slug, roleIds }
+}
+
+export async function aWorkspace(
+	sql: Queryable,
+	over: { slug?: string; name?: string } = {}
+): Promise<SeedWorkspace> {
+	if (isRootSql(sql)) {
+		return sql.begin((tx) => createWorkspaceInTx(tx, over))
+	}
+	return createWorkspaceInTx(sql, over)
 }
 
 export async function aMembership(
-	sql: Sql,
+	sql: Queryable,
 	args: { workspaceId: string; userId: string; roleId: string; status?: 'active' | 'suspended' }
 ): Promise<void> {
 	await sql`
@@ -83,7 +116,7 @@ export async function aMembership(
 }
 
 export async function anAclEntry(
-	sql: Sql,
+	sql: Queryable,
 	args: {
 		workspaceId: string
 		resourceType: 'project' | 'doc_page' | 'teamspace' | 'channel' | 'mail_account'
@@ -103,20 +136,32 @@ export async function anAclEntry(
 		)
 		RETURNING id
 	`
-	return row!.id
+	if (!row) throw new Error('failed to insert test acl entry')
+	return row.id
+}
+
+async function seedTwoTenantsInTx(tx: Queryable) {
+	const userA = await aUser(tx)
+	const wsA = await aWorkspace(tx)
+	const ownerRoleA = wsA.roleIds['owner']
+	if (!ownerRoleA) throw new Error('missing owner role on seeded workspace A')
+	await aMembership(tx, { workspaceId: wsA.id, userId: userA.id, roleId: ownerRoleA })
+
+	const userB = await aUser(tx)
+	const wsB = await aWorkspace(tx)
+	const ownerRoleB = wsB.roleIds['owner']
+	if (!ownerRoleB) throw new Error('missing owner role on seeded workspace B')
+	await aMembership(tx, { workspaceId: wsB.id, userId: userB.id, roleId: ownerRoleB })
+
+	return { userA, wsA, userB, wsB }
 }
 
 /** The canonical two-tenant fixture: user+workspace per tenant, member in both optionally. */
-export async function seedTwoTenants(sql: Sql) {
-	const userA = await aUser(sql)
-	const wsA = await aWorkspace(sql)
-	await aMembership(sql, { workspaceId: wsA.id, userId: userA.id, roleId: wsA.roleIds['owner']! })
-
-	const userB = await aUser(sql)
-	const wsB = await aWorkspace(sql)
-	await aMembership(sql, { workspaceId: wsB.id, userId: userB.id, roleId: wsB.roleIds['owner']! })
-
-	return { userA, wsA, userB, wsB }
+export function seedTwoTenants(sql: Queryable) {
+	if (isRootSql(sql)) {
+		return sql.begin((tx) => seedTwoTenantsInTx(tx))
+	}
+	return seedTwoTenantsInTx(sql)
 }
 
 export interface SeedProject {

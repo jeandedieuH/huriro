@@ -359,10 +359,18 @@ async function serve(args: string[]) {
 	// Graceful shutdown: stop accepting work, drain pools (§19.1).
 	const shutdown = async (signal: string) => {
 		log.info({ signal }, 'shutting down')
-		for (const stop of stoppers) await stop()
+		let failed = false
+		for (const stop of stoppers) {
+			try {
+				await stop()
+			} catch (err) {
+				failed = true
+				log.error({ err }, 'shutdown stopper failed')
+			}
+		}
 		await app.end()
 		await admin.end()
-		process.exit(0)
+		process.exit(failed ? 1 : 0)
 	}
 	process.on('SIGINT', () => void shutdown('SIGINT'))
 	process.on('SIGTERM', () => void shutdown('SIGTERM'))

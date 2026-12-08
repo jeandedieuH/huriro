@@ -36,7 +36,8 @@ import {
 	TableUpgradesExtension,
 	TocBlockExtension,
 	ToggleExtension,
-	ToggleHeadingExtension
+	ToggleHeadingExtension,
+	WhiteboardEmbedExtension
 } from './extensions'
 import { isSafeUrl } from './sanitize'
 
@@ -146,6 +147,7 @@ export function createHuriroExtensions(options: HuriroExtensionsOptions = {}): E
 		pick(EmbedExtension),
 		ReferenceBlockExtension,
 		pick(LinkedViewBlockExtension),
+		pick(WhiteboardEmbedExtension),
 		pick(SyncedBlockExtension),
 		pick(MermaidBlockExtension),
 		pick(MathInlineExtension),

@@ -21,7 +21,7 @@ export interface ParsedSearchQuery {
 	readonly assigneeHandle: string | null
 	readonly labels: readonly string[]
 	readonly priority: number | null
-	readonly entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | null
+	readonly entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null
 }
 
 const PRIORITY_MAP: Record<string, number> = {
@@ -71,7 +71,7 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 	let assigneeHandle: string | null = null
 	const labels: string[] = []
 	let priority: number | null = null
-	let entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | null = null
+	let entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null = null
 
 	for (const token of tokens) {
 		const lower = token.toLowerCase()
@@ -115,6 +115,10 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 			}
 			if (t === 'doc' || t === 'doc_page') {
 				entityType = 'doc_page'
+				continue
+			}
+			if (t === 'board' || t === 'whiteboard') {
+				entityType = 'board'
 				continue
 			}
 		}

@@ -134,6 +134,14 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/docs/databases/{databaseId}/views`
 - `/api/v1/docs/databases/{databaseId}/views/{viewId}`
 - `/api/v1/docs/import/markdown`
+- `/api/v1/docs/pages/{id}/board/cards`
+- `/api/v1/docs/pages/{id}/board/convert-stickies`
+- `/api/v1/docs/pages/{id}/board/ops`
+- `/api/v1/docs/pages/{id}/board/undo-sticky-conversion`
+- `/api/v1/docs/pages/{id}/board/vote-sessions`
+- `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/actions`
+- `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/votes`
+- `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/votes/{elementId}`
 - `/api/v1/docs/synced-blocks`
 - `/api/v1/docs/synced-blocks/{id}`
 - `/api/v1/docs/synced-blocks/{id}/collab-ticket`
@@ -273,6 +281,9 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/meetings/provider`
 - `/api/v1/meetings/quota`
 - `/api/v1/meetings/{id}`
+- `/api/v1/meetings/{id}/boards`
+- `/api/v1/meetings/{id}/boards/attach`
+- `/api/v1/meetings/{id}/boards/{pageId}`
 - `/api/v1/meetings/{id}/chat`
 - `/api/v1/meetings/{id}/controls`
 - `/api/v1/meetings/{id}/end`
@@ -308,6 +319,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/public/meetings/{code}`
 - `/api/v1/public/meetings/{code}/knock`
 - `/api/v1/public/meetings/{code}/knock/{requestId}`
+- `/api/v1/public/meetings/{code}/knock/{requestId}/board-ticket`
 - `/api/v1/public/meetings/{code}/knock/{requestId}/chat`
 - `/api/v1/realtime/ticket`
 - `/api/v1/scim/v2/{workspaceId}/Groups`

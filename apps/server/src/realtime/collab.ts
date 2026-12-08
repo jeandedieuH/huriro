@@ -40,6 +40,7 @@ import {
 	acquireSyncedBlockRoomAndState,
 	type CollabDirectBridge,
 	consumeAndAuthorizeCollabTicket,
+	consumeAndAuthorizeGuestCollabTicket,
 	consumeAndAuthorizeSyncedBlockTicket,
 	persistCollabDocumentState,
 	persistSyncedBlockCollabState,
@@ -49,6 +50,7 @@ import {
 	renewSyncedBlockRoomLease,
 	verifyCollabTicketSignature,
 	verifyLiveCollabSessionAccess,
+	verifyLiveGuestCollabAccess,
 	verifyLiveSyncedBlockAccess
 } from '../modules/docs'
 import {
@@ -77,6 +79,7 @@ export interface CollabContext {
 	readonly kind?: CollabRoomKind | undefined
 	readonly permission: 'read' | 'write'
 	readonly readOnly: boolean
+	readonly guest?: boolean | undefined
 	readonly socketId: string
 	readonly internalDirect?: boolean | undefined
 }
@@ -89,7 +92,9 @@ interface RoomLeaseState {
 	epoch: number
 	readonly authors: Set<string>
 	renewTimer: ReturnType<typeof setInterval> | null
+	renewInFlight: Promise<void> | null
 	leaseLost: boolean
+	flushedOnShutdown: boolean
 	lastByteSize: number
 }
 
@@ -102,6 +107,7 @@ interface ActiveCollabConnection {
 	readonly userId: string
 	readonly ws: CollabWebSocketLike
 	readOnly: boolean
+	readonly guest?: boolean | undefined
 }
 
 export interface CollabRuntimeDeps {
@@ -170,6 +176,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 	const pendingSockets = new Map<string, CollabWebSocketLike>()
 	const activeConnections = new Map<string, ActiveCollabConnection>()
 	let stopped = false
+	let flushingOnShutdown = false
 	let stopPromise: Promise<void> | null = null
 
 	function updateRoomMetrics() {
@@ -228,8 +235,15 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			try {
 				const access = await withWorkspace(
 					deps.sql,
-					{ workspaceId: conn.workspaceId, userId: conn.userId },
+					conn.guest
+						? { workspaceId: conn.workspaceId }
+						: { workspaceId: conn.workspaceId, userId: conn.userId },
 					async (tx) => {
+						// Guest principals are meeting-request ids rather than workspace users;
+						// resolveActor would fail closed for every ACL/teamspace recheck.
+						if (conn.guest) {
+							return verifyLiveGuestCollabAccess(tx, conn.workspaceId, conn.userId, conn.pageId)
+						}
 						const actor = await resolveActor(tx, { workspaceId: conn.workspaceId, userId: conn.userId })
 						return verifyLiveAccessForConnection(tx, actor, conn)
 					}
@@ -272,28 +286,64 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			})
 		: () => {}
 
+	let reauthInFlight = false
 	const reauthTimer = setInterval(() => {
-		if (stopped) return
-		for (const conn of [...activeConnections.values()]) {
-			void withWorkspace(deps.sql, { workspaceId: conn.workspaceId, userId: conn.userId }, async (tx) => {
-				const actor = await resolveActor(tx, { workspaceId: conn.workspaceId, userId: conn.userId })
-				const access = await verifyLiveAccessForConnection(tx, actor, conn)
-				if (!access.allowed) {
-					conn.ws.close(4003, 'access_revoked')
-					removeActiveConnection(conn.socketId)
-					return
-				}
-				if (!access.canWrite && !conn.readOnly) {
-					conn.readOnly = true
-					const doc = hocuspocus.documents.get(conn.documentName)
-					if (doc) {
-						for (const c of doc.getConnections()) {
-							if (c.socketId === conn.socketId) c.readOnly = true
+		if (stopped || reauthInFlight) return
+		const snapshot = [...activeConnections.values()]
+		if (snapshot.length === 0) return
+		reauthInFlight = true
+		// Bound concurrent DB re-auth queries so large rooms (e.g. 250 connections)
+		// cannot saturate the app connection pool on a single timer tick.
+		void (async () => {
+			try {
+				let cursor = 0
+				const workerCount = Math.min(8, snapshot.length)
+				await Promise.all(
+					Array.from({ length: workerCount }, async () => {
+						while (!stopped) {
+							const idx = cursor
+							cursor += 1
+							const conn = snapshot[idx]
+							if (!conn) return
+							const reverify = async (tx: Parameters<Parameters<typeof withWorkspace>[2]>[0]) => {
+								// Meeting guests are not workspace members, so their access is validated
+								// against the admitted knock + live meeting + board link instead of ACLs.
+								if (conn.guest) {
+									return verifyLiveGuestCollabAccess(tx, conn.workspaceId, conn.userId, conn.pageId)
+								}
+								const actor = await resolveActor(tx, { workspaceId: conn.workspaceId, userId: conn.userId })
+								return verifyLiveAccessForConnection(tx, actor, conn)
+							}
+							await withWorkspace(
+								deps.sql,
+								conn.guest
+									? { workspaceId: conn.workspaceId }
+									: { workspaceId: conn.workspaceId, userId: conn.userId },
+								async (tx) => {
+									const access = await reverify(tx)
+									if (!access.allowed) {
+										conn.ws.close(4003, 'access_revoked')
+										removeActiveConnection(conn.socketId)
+										return
+									}
+									if (!access.canWrite && !conn.readOnly) {
+										conn.readOnly = true
+										const doc = hocuspocus.documents.get(conn.documentName)
+										if (doc) {
+											for (const c of doc.getConnections()) {
+												if (c.socketId === conn.socketId) c.readOnly = true
+											}
+										}
+									}
+								}
+							).catch(() => {})
 						}
-					}
-				}
-			}).catch(() => {})
-		}
+					})
+				)
+			} finally {
+				reauthInFlight = false
+			}
+		})()
 	}, reauthIntervalMs)
 
 	const hocuspocus = new Hocuspocus<CollabContext>({
@@ -306,6 +356,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 
 		async onAuthenticate(data) {
 			if (stopped) throw new Error('server_shutting_down')
+			if (rooms.get(data.documentName)?.leaseLost) {
+				throw new Error('collab_lease_lost')
+			}
 			const { kind, workspaceId, pageId } = parseDocumentName(data.documentName)
 			const reqUrl = new URL(data.request.url, 'http://localhost')
 			if (reqUrl.searchParams.has('ticket') || reqUrl.searchParams.has('token')) {
@@ -327,8 +380,12 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 
 			const authRes = await withWorkspace(
 				deps.sql,
-				{ workspaceId: claims.ws, userId: claims.uid },
+				claims.guest ? { workspaceId: claims.ws } : { workspaceId: claims.ws, userId: claims.uid },
 				async (tx) => {
+					if (claims.guest) {
+						if (kind !== 'doc_page') throw new Error('collab_ticket_invalid')
+						return consumeAndAuthorizeGuestCollabTicket(tx, claims, token)
+					}
 					const actor = await resolveActor(tx, { workspaceId: claims.ws, userId: claims.uid })
 					if (kind === 'synced_block') return consumeAndAuthorizeSyncedBlockTicket(tx, actor, claims, token)
 					if (kind === 'mail_draft') {
@@ -341,6 +398,11 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				}
 			)
 
+			if (stopped) throw new Error('server_shutting_down')
+			if (rooms.get(data.documentName)?.leaseLost) {
+				throw new Error('collab_lease_lost')
+			}
+
 			data.connectionConfig.readOnly = authRes.readOnly
 			const socketLike = pendingSockets.get(data.socketId)
 			if (socketLike) {
@@ -352,6 +414,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 					workspaceId,
 					pageId,
 					userId: claims.uid,
+					guest: claims.guest === true,
 					ws: socketLike,
 					readOnly: authRes.readOnly
 				})
@@ -368,6 +431,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				kind,
 				permission: authRes.permission,
 				readOnly: authRes.readOnly,
+				guest: claims.guest === true,
 				socketId: data.socketId
 			}
 		},
@@ -424,13 +488,15 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				epoch: acquired.epoch,
 				authors: new Set(actorUserId ? [actorUserId] : []),
 				renewTimer: null,
+				renewInFlight: null,
 				leaseLost: false,
+				flushedOnShutdown: false,
 				lastByteSize: acquired.state.byteLength
 			}
 
 			roomState.renewTimer = setInterval(() => {
-				if (stopped || roomState.leaseLost) return
-				void withWorkspace(deps.sql, { workspaceId }, (tx) => {
+				if (stopped || roomState.leaseLost || roomState.renewInFlight) return
+				const renewPromise = withWorkspace(deps.sql, { workspaceId }, (tx) => {
 					if (kind === 'synced_block') {
 						return renewSyncedBlockRoomLease(tx, { workspaceId, blockId: pageId, nodeId, ttlMs: leaseTtlMs })
 					}
@@ -440,14 +506,18 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 					return renewCollabRoomLease(tx, { workspaceId, pageId, nodeId, ttlMs: leaseTtlMs })
 				})
 					.then((res) => {
+						if (stopped || roomState.leaseLost) return
 						if (!res.acquired || res.epoch !== roomState.epoch) {
-							roomState.leaseLost = true
-							stopRenewTimer(roomState)
-							collabLeaseConflictsTotal.inc()
-							hocuspocus.closeConnections(data.documentName)
+							evictFencedRoom(data.documentName, roomState)
 						}
 					})
 					.catch(() => {})
+					.finally(() => {
+						if (roomState.renewInFlight === renewPromise) {
+							roomState.renewInFlight = null
+						}
+					})
+				roomState.renewInFlight = renewPromise
 			}, leaseRenewMs)
 
 			rooms.set(data.documentName, roomState)
@@ -509,126 +579,19 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		},
 
 		async onStoreDocument(data) {
-			const room = rooms.get(data.documentName)
-			if (!room || room.leaseLost) return
-
-			const startedAt = performance.now()
-			const authors = [...room.authors].filter((id) => isUuid(id))
-			const primaryActorId =
-				data.lastContext?.userId && isUuid(data.lastContext.userId)
-					? data.lastContext.userId
-					: (authors[0] ?? null)
-
-			const maxBytes = room.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
-			const stateSize = Y.encodeStateAsUpdate(data.document).byteLength
-			if (stateSize > maxBytes) {
-				log.warn(
-					{ workspaceId: room.workspaceId, pageId: room.pageId, stateSize, maxBytes },
-					'skipping persistence: document exceeds size limit'
-				)
-				return
-			}
-			if (room.pageKind === 'whiteboard' && countBoardElements(data.document) > BOARD_MAX_ELEMENTS) {
-				log.warn(
-					{ workspaceId: room.workspaceId, pageId: room.pageId, maxElements: BOARD_MAX_ELEMENTS },
-					'skipping persistence: whiteboard exceeds element limit'
-				)
-				return
-			}
-
-			if (room.kind === 'mail_draft') {
-				const res = await withWorkspace(
-					deps.sql,
-					primaryActorId
-						? { workspaceId: room.workspaceId, userId: primaryActorId }
-						: { workspaceId: room.workspaceId },
-					(tx) =>
-						persistMailDraftCollabState(tx, {
-							workspaceId: room.workspaceId,
-							draftId: room.pageId,
-							nodeId,
-							leaseEpoch: room.epoch,
-							ydoc: data.document
-						})
-				)
-				collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
-				collabStateBytesHistogram.observe(stateSize)
-				if (res.fenced) {
-					room.leaseLost = true
-					stopRenewTimer(room)
-					collabLeaseConflictsTotal.inc()
-					hocuspocus.closeConnections(data.documentName)
-					return
-				}
-				room.lastByteSize = stateSize
-				return
-			}
-
-			if (room.kind === 'synced_block') {
-				const res = await withWorkspace(
-					deps.sql,
-					primaryActorId
-						? { workspaceId: room.workspaceId, userId: primaryActorId }
-						: { workspaceId: room.workspaceId },
-					(tx) =>
-						persistSyncedBlockCollabState(tx, {
-							workspaceId: room.workspaceId,
-							blockId: room.pageId,
-							nodeId,
-							leaseEpoch: room.epoch,
-							ydoc: data.document
-						})
-				)
-				collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
-				collabStateBytesHistogram.observe(stateSize)
-				if (res.fenced) {
-					room.leaseLost = true
-					stopRenewTimer(room)
-					collabLeaseConflictsTotal.inc()
-					hocuspocus.closeConnections(data.documentName)
-					return
-				}
-				room.lastByteSize = stateSize
-				return
-			}
-
-			const res = await withWorkspace(
-				deps.sql,
-				primaryActorId
-					? { workspaceId: room.workspaceId, userId: primaryActorId }
-					: { workspaceId: room.workspaceId },
-				(tx) =>
-					persistCollabDocumentState(tx, {
-						workspaceId: room.workspaceId,
-						pageId: room.pageId,
-						nodeId,
-						leaseEpoch: room.epoch,
-						ydoc: data.document,
-						authorUserIds: authors,
-						actorId: primaryActorId
-					})
-			)
-
-			collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
-			collabStateBytesHistogram.observe(stateSize)
-
-			if (res.fenced) {
-				room.leaseLost = true
-				stopRenewTimer(room)
-				collabLeaseConflictsTotal.inc()
-				hocuspocus.closeConnections(data.documentName)
-				return
-			}
-
-			room.lastByteSize = stateSize
-			if (deps.pubsub && res.cursor !== null) {
-				await deps.pubsub.publishCursor(room.workspaceId, res.cursor)
-			}
+			await persistRoomDocument(data.documentName, data.document, data.lastContext)
 		},
 
 		async onDisconnect(data) {
 			pendingSockets.delete(data.socketId)
 			removeActiveConnection(data.socketId)
+		},
+
+		async beforeUnloadDocument() {
+			// Keep documents in memory while stop() drains connections and flushes state.
+			if (flushingOnShutdown) {
+				throw new Error('collab_flushing_on_shutdown')
+			}
 		},
 
 		async afterUnloadDocument(data) {
@@ -667,6 +630,133 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			}
 		}
 	})
+
+	function evictFencedRoom(documentName: string, room: RoomLeaseState): void {
+		room.leaseLost = true
+		stopRenewTimer(room)
+		collabLeaseConflictsTotal.inc()
+		hocuspocus.closeConnections(documentName)
+		for (const conn of [...activeConnections.values()]) {
+			if (conn.documentName !== documentName) continue
+			conn.ws.close(4009, 'collab_lease_lost')
+			removeActiveConnection(conn.socketId)
+		}
+		const doc = hocuspocus.documents.get(documentName)
+		if (doc) {
+			void hocuspocus.unloadDocument(doc).catch(() => {})
+		}
+	}
+
+	async function persistRoomDocument(
+		documentName: string,
+		document: Y.Doc,
+		lastContext: CollabContext | undefined
+	): Promise<void> {
+		const room = rooms.get(documentName)
+		if (!room || room.leaseLost || room.flushedOnShutdown) return
+
+		const startedAt = performance.now()
+		const authors = [...room.authors].filter((id) => isUuid(id))
+		const primaryActorId =
+			lastContext?.userId && isUuid(lastContext.userId) ? lastContext.userId : (authors[0] ?? null)
+
+		const maxBytes = room.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
+		const stateSize = Y.encodeStateAsUpdate(document).byteLength
+		if (stateSize > maxBytes) {
+			log.warn(
+				{ workspaceId: room.workspaceId, pageId: room.pageId, stateSize, maxBytes },
+				'skipping persistence: document exceeds size limit'
+			)
+			return
+		}
+		if (room.pageKind === 'whiteboard' && countBoardElements(document) > BOARD_MAX_ELEMENTS) {
+			log.warn(
+				{ workspaceId: room.workspaceId, pageId: room.pageId, maxElements: BOARD_MAX_ELEMENTS },
+				'skipping persistence: whiteboard exceeds element limit'
+			)
+			return
+		}
+
+		if (room.kind === 'mail_draft') {
+			const res = await withWorkspace(
+				deps.sql,
+				primaryActorId
+					? { workspaceId: room.workspaceId, userId: primaryActorId }
+					: { workspaceId: room.workspaceId },
+				(tx) =>
+					persistMailDraftCollabState(tx, {
+						workspaceId: room.workspaceId,
+						draftId: room.pageId,
+						nodeId,
+						leaseEpoch: room.epoch,
+						ydoc: document
+					})
+			)
+			collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
+			collabStateBytesHistogram.observe(stateSize)
+			if (res.fenced) {
+				evictFencedRoom(documentName, room)
+				return
+			}
+			room.lastByteSize = stateSize
+			return
+		}
+
+		if (room.kind === 'synced_block') {
+			const res = await withWorkspace(
+				deps.sql,
+				primaryActorId
+					? { workspaceId: room.workspaceId, userId: primaryActorId }
+					: { workspaceId: room.workspaceId },
+				(tx) =>
+					persistSyncedBlockCollabState(tx, {
+						workspaceId: room.workspaceId,
+						blockId: room.pageId,
+						nodeId,
+						leaseEpoch: room.epoch,
+						ydoc: document
+					})
+			)
+			collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
+			collabStateBytesHistogram.observe(stateSize)
+			if (res.fenced) {
+				evictFencedRoom(documentName, room)
+				return
+			}
+			room.lastByteSize = stateSize
+			return
+		}
+
+		const res = await withWorkspace(
+			deps.sql,
+			primaryActorId
+				? { workspaceId: room.workspaceId, userId: primaryActorId }
+				: { workspaceId: room.workspaceId },
+			(tx) =>
+				persistCollabDocumentState(tx, {
+					workspaceId: room.workspaceId,
+					pageId: room.pageId,
+					nodeId,
+					leaseEpoch: room.epoch,
+					ydoc: document,
+					authorUserIds: authors,
+					actorId: primaryActorId
+				})
+		)
+
+		collabStoreDurationSeconds.observe((performance.now() - startedAt) / 1000)
+		collabStateBytesHistogram.observe(stateSize)
+
+		if (res.fenced) {
+			evictFencedRoom(documentName, room)
+			return
+		}
+
+		room.lastByteSize = stateSize
+		if (deps.pubsub && res.cursor !== null) {
+			await deps.pubsub.publishCursor(room.workspaceId, res.cursor)
+		}
+	}
 
 	async function runDirectDocumentMutation(
 		documentName: string,
@@ -832,48 +922,82 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			if (stopPromise) return stopPromise
 			stopPromise = (async () => {
 				stopped = true
+				flushingOnShutdown = true
 				clearInterval(reauthTimer)
 				unsubscribePubSub()
 
+				const flushErrors: unknown[] = []
 				const leaseReleases: Array<{
 					readonly kind: CollabRoomKind
 					readonly workspaceId: string
 					readonly pageId: string
 					readonly epoch: number
 				}> = []
-				for (const [docName, doc] of hocuspocus.documents.entries()) {
-					const room = rooms.get(docName)
-					try {
-						await hocuspocus.storeDocumentHooks(
-							doc,
-							{
-								clientsCount: doc.getConnectionsCount(),
-								document: doc,
-								documentName: docName,
-								lastContext: undefined,
-								lastTransactionOrigin: 'huriro:shutdown',
-								instance: hocuspocus
-							},
-							true
-						)
-					} catch (err) {
-						log.warn({ err, docName }, 'failed to flush document on collab shutdown')
-					}
-					if (room) {
-						stopRenewTimer(room)
-						if (!room.leaseLost) {
-							leaseReleases.push({
-								kind: room.kind,
-								workspaceId: room.workspaceId,
-								pageId: room.pageId,
-								epoch: room.epoch
-							})
+
+				try {
+					await Promise.allSettled([...hocuspocus.loadingDocuments.values()])
+
+					// Drain all queued incoming messages AFTER closing connections so no
+					// late frames sneak in between the final persistence write and teardown.
+					const pendingMessages: Promise<void>[] = []
+					for (const doc of hocuspocus.documents.values()) {
+						for (const conn of doc.getConnections()) {
+							pendingMessages.push(conn.waitForPendingMessages())
 						}
-						rooms.delete(docName)
 					}
+					hocuspocus.closeConnections()
+					await Promise.allSettled(pendingMessages)
+
+					for (const [docName, doc] of [...hocuspocus.documents.entries()]) {
+						const room = rooms.get(docName)
+						if (room) {
+							stopRenewTimer(room)
+							if (room.renewInFlight) {
+								await room.renewInFlight.catch(() => {})
+							}
+						}
+						if (room && !room.leaseLost) {
+							let flushErr: unknown = null
+							await doc.saveMutex.runExclusive(async () => {
+								if (room.leaseLost || room.flushedOnShutdown) return
+								for (let attempt = 0; attempt < 2; attempt++) {
+									try {
+										await persistRoomDocument(docName, doc, undefined)
+										room.flushedOnShutdown = true
+										flushErr = null
+										return
+									} catch (err) {
+										flushErr = err
+										if (attempt === 0) {
+											await new Promise((resolve) => setTimeout(resolve, 100))
+										}
+									}
+								}
+							})
+							if (flushErr) {
+								log.error({ err: flushErr, docName }, 'failed to flush document on collab shutdown')
+								flushErrors.push(flushErr)
+							}
+							if (!room.leaseLost) {
+								leaseReleases.push({
+									kind: room.kind,
+									workspaceId: room.workspaceId,
+									pageId: room.pageId,
+									epoch: room.epoch
+								})
+							}
+						}
+						if (room) {
+							rooms.delete(docName)
+						}
+					}
+				} finally {
+					flushingOnShutdown = false
 				}
-				hocuspocus.closeConnections()
+
+				const loadedDocs = [...hocuspocus.documents.values()]
 				hocuspocus.flushPendingStores()
+				await Promise.allSettled(loadedDocs.map((doc) => doc.saveMutex.runExclusive(() => {})))
 				await Promise.allSettled([...hocuspocus.unloadingDocuments.values()])
 				for (const doc of [...hocuspocus.documents.values()]) {
 					await hocuspocus.unloadDocument(doc).catch(() => {})
@@ -906,6 +1030,11 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				activeConnections.clear()
 				pendingSockets.clear()
 				updateRoomMetrics()
+				if (flushErrors.length > 0) {
+					throw new Error(`Failed to flush ${flushErrors.length} collab document(s) on shutdown`, {
+						cause: flushErrors[0]
+					})
+				}
 			})()
 			return stopPromise
 		}

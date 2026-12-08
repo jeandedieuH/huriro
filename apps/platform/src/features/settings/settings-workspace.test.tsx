@@ -170,9 +170,14 @@ describe('Settings Workspace redesign', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
 			expect(dismissed).toBe(true)
 
-			await waitFor(() => {
-				expect(screen.getByRole('heading', { level: 2, name: 'Billing & subscription' })).toBeInTheDocument()
-			})
+			await waitFor(
+				() => {
+					expect(
+						screen.getByRole('heading', { level: 2, name: 'Billing & subscription' })
+					).toBeInTheDocument()
+				},
+				{ timeout: 5000 }
+			)
 			await expectNoViolations(container)
 
 			const generalRender = render(

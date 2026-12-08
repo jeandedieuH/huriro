@@ -1,5 +1,7 @@
 import {
+	AttachMeetingBoardBody,
 	CalendarProviderKind,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
 	GuestKnockBody,
 	MeetingControlBody,
@@ -10,7 +12,9 @@ import {
 import { Type } from 'typebox'
 
 export {
+	AttachMeetingBoardBody,
 	CalendarProviderKind,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
 	GuestKnockBody,
 	MeetingControlBody,
@@ -21,6 +25,11 @@ export {
 
 export const MeetingIdParam = Type.Object({
 	id: Type.String({ format: 'uuid' })
+})
+
+export const MeetingBoardParam = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	pageId: Type.String({ format: 'uuid' })
 })
 
 export const GuestRequestParam = Type.Object({

@@ -19,14 +19,17 @@ import {
 import { authorizeMeetingsJoin } from './policy'
 import { getMeetingRow } from './repo'
 import {
+	AttachMeetingBoardBody,
 	CalendarCallbackQuery,
 	CalendarConnectBody,
 	CalendarConnectionIdParam,
 	CalendarProviderParam,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
 	GuestKnockBody,
 	GuestRequestParam,
 	ListMeetingsQuery,
+	MeetingBoardParam,
 	MeetingControlBody,
 	MeetingIdParam,
 	PostMeetingChatBody,
@@ -51,6 +54,13 @@ import {
 	startChannelHuddleInMeetings,
 	updateMeeting
 } from './service'
+import {
+	attachMeetingBoard,
+	createMeetingBoard,
+	detachMeetingBoard,
+	issueMeetingBoardGuestTicket,
+	listMeetingBoards
+} from './service-boards'
 import { createGetStreamVideoProvider } from './stream-provider'
 import {
 	decideGuestRequest,
@@ -66,11 +76,16 @@ import { ingestStreamWebhook } from './webhooks'
 
 export type { MeetingsModuleConfig } from './byok'
 export {
+	attachMeetingBoard,
 	createMeeting,
+	createMeetingBoard,
+	detachMeetingBoard,
 	endOrCancelMeeting,
 	getActiveChannelHuddleInMeetings,
 	getMeetingDetail,
+	issueMeetingBoardGuestTicket,
 	joinChannelHuddleInMeetings,
+	listMeetingBoards,
 	listMeetings,
 	listMyCalendarConnections,
 	runCalendarSyncSweepOnce,
@@ -142,6 +157,26 @@ export function meetingsPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
 			}
 		)
 		.post(
+			'/public/meetings/:code/knock/:requestId/board-ticket',
+			{ params: PublicKnockStatusParam },
+			async ({ params, request }) => {
+				const access = await verifyAdmittedGuestAccess(
+					sql,
+					params.code,
+					params.requestId,
+					request.headers.get('x-huriro-guest-token')
+				)
+				return withWorkspace(sql, { workspaceId: access.workspaceId }, (tx) =>
+					issueMeetingBoardGuestTicket(tx, {
+						workspaceId: access.workspaceId,
+						meetingId: access.meetingId,
+						guestRequestId: params.requestId,
+						ticketSecret: cfg.collabTicketSecret ?? 'huriro-dev-collab'
+					})
+				)
+			}
+		)
+		.post(
 			'/public/meetings/:code/knock/:requestId/chat',
 			{ params: PublicKnockStatusParam, body: PostMeetingChatBody },
 			async ({ params, body, request, set }) => {
@@ -208,6 +243,27 @@ export function meetingsModule(
 				set.status = 201
 				return created
 			})
+			.get('/meetings/:id/boards', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => listMeetingBoards(tx, actor, params.id))
+			)
+			.post(
+				'/meetings/:id/boards',
+				{ params: MeetingIdParam, body: CreateMeetingBoardBody },
+				async ({ params, body, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) => createMeetingBoard(tx, actor, params.id, body))
+					set.status = 201
+					return result
+				}
+			)
+			.post(
+				'/meetings/:id/boards/attach',
+				{ params: MeetingIdParam, body: AttachMeetingBoardBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => attachMeetingBoard(tx, actor, params.id, body.pageId))
+			)
+			.delete('/meetings/:id/boards/:pageId', { params: MeetingBoardParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => detachMeetingBoard(tx, actor, params.id, params.pageId))
+			)
 			.get('/meetings/:id', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => getMeetingDetail(tx, actor, params.id))
 			)
@@ -227,7 +283,7 @@ export function meetingsModule(
 					return updated
 				}
 			)
-			.delete('/meetings/:id', { params: MeetingIdParam }, async ({ params, inWorkspace }) => {
+			.delete('/meetings/:id', { params: MeetingIdParam }, async ({ params, inWorkspace, workspaceCtx }) => {
 				const canceled = await inWorkspace((tx, actor) =>
 					endOrCancelMeeting(tx, actor, params.id, cfg, 'cancel', provider)
 				)
@@ -241,20 +297,36 @@ export function meetingsModule(
 					})
 					void tx
 				})
+				// Guest board tickets are expired in the meeting transaction; this
+				// signal makes already-open collab sockets revalidate immediately.
+				await deps?.pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'meeting_canceled' })
 				return canceled
 			})
 			.post('/meetings/:id/join', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => joinMeeting(tx, actor, params.id, cfg, provider))
 			)
-			.post('/meetings/:id/leave', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
-				inWorkspace((tx, actor) => leaveMeeting(tx, actor, params.id))
+			.post(
+				'/meetings/:id/leave',
+				{ params: MeetingIdParam },
+				async ({ params, inWorkspace, workspaceCtx }) => {
+					const left = await inWorkspace((tx, actor) => leaveMeeting(tx, actor, params.id))
+					if (left.autoEnded) {
+						await deps?.pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'meeting_ended' })
+					}
+					return left
+				}
 			)
-			.post('/meetings/:id/end', { params: MeetingIdParam }, async ({ params, inWorkspace }) => {
-				const ended = await inWorkspace((tx, actor) =>
-					endOrCancelMeeting(tx, actor, params.id, cfg, 'end', provider)
-				)
-				return ended
-			})
+			.post(
+				'/meetings/:id/end',
+				{ params: MeetingIdParam },
+				async ({ params, inWorkspace, workspaceCtx }) => {
+					const ended = await inWorkspace((tx, actor) =>
+						endOrCancelMeeting(tx, actor, params.id, cfg, 'end', provider)
+					)
+					await deps?.pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'meeting_ended' })
+					return ended
+				}
+			)
 			.post(
 				'/meetings/:id/controls',
 				{ params: MeetingIdParam, body: MeetingControlBody },

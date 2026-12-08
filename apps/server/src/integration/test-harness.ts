@@ -157,80 +157,84 @@ export async function apiRequest(
 	return { status: res.status, json: parsed, res }
 }
 
-export async function seedM1Fixture(ownerSql: Sql): Promise<M1SeededFixture> {
-	const tag = randomUUID().slice(0, 8)
-	const wsA = await aWorkspace(ownerSql, { slug: `ws-${tag}-a`, name: `Workspace A ${tag}` })
-	const wsB = await aWorkspace(ownerSql, { slug: `ws-${tag}-b`, name: `Workspace B ${tag}` })
+export function seedM1Fixture(ownerSql: Sql): Promise<M1SeededFixture> {
+	// Wrap the entire two-tenant fixture in a single transaction so each test
+	// performs 1 commit fsync instead of ~255 autocommitted round-trips.
+	return ownerSql.begin(async (tx) => {
+		const tag = randomUUID().slice(0, 8)
+		const wsA = await aWorkspace(tx, { slug: `ws-${tag}-a`, name: `Workspace A ${tag}` })
+		const wsB = await aWorkspace(tx, { slug: `ws-${tag}-b`, name: `Workspace B ${tag}` })
 
-	const owner = await aUser(ownerSql, { email: `owner-${tag}@test.huriro.dev`, displayName: `Owner ${tag}` })
-	const admin = await aUser(ownerSql, { email: `admin-${tag}@test.huriro.dev`, displayName: `Admin ${tag}` })
-	const memberA = await aUser(ownerSql, {
-		email: `membera-${tag}@test.huriro.dev`,
-		displayName: `Member A ${tag}`
-	})
-	const memberB = await aUser(ownerSql, {
-		email: `memberb-${tag}@test.huriro.dev`,
-		displayName: `Member B ${tag}`
-	})
-	const guest = await aUser(ownerSql, { email: `guest-${tag}@test.huriro.dev`, displayName: `Guest ${tag}` })
-	const suspended = await aUser(ownerSql, {
-		email: `suspended-${tag}@test.huriro.dev`,
-		displayName: `Suspended ${tag}`
-	})
-	const outsider = await aUser(ownerSql, {
-		email: `outsider-${tag}@test.huriro.dev`,
-		displayName: `Outsider ${tag}`
-	})
-	const otherTenantUser = await aUser(ownerSql, {
-		email: `othertenant-${tag}@test.huriro.dev`,
-		displayName: `Other Tenant ${tag}`
-	})
+		const owner = await aUser(tx, { email: `owner-${tag}@test.huriro.dev`, displayName: `Owner ${tag}` })
+		const admin = await aUser(tx, { email: `admin-${tag}@test.huriro.dev`, displayName: `Admin ${tag}` })
+		const memberA = await aUser(tx, {
+			email: `membera-${tag}@test.huriro.dev`,
+			displayName: `Member A ${tag}`
+		})
+		const memberB = await aUser(tx, {
+			email: `memberb-${tag}@test.huriro.dev`,
+			displayName: `Member B ${tag}`
+		})
+		const guest = await aUser(tx, { email: `guest-${tag}@test.huriro.dev`, displayName: `Guest ${tag}` })
+		const suspended = await aUser(tx, {
+			email: `suspended-${tag}@test.huriro.dev`,
+			displayName: `Suspended ${tag}`
+		})
+		const outsider = await aUser(tx, {
+			email: `outsider-${tag}@test.huriro.dev`,
+			displayName: `Outsider ${tag}`
+		})
+		const otherTenantUser = await aUser(tx, {
+			email: `othertenant-${tag}@test.huriro.dev`,
+			displayName: `Other Tenant ${tag}`
+		})
 
-	await aMembership(ownerSql, { workspaceId: wsA.id, userId: owner.id, roleId: wsA.roleIds['owner'] ?? '' })
-	await aMembership(ownerSql, { workspaceId: wsA.id, userId: admin.id, roleId: wsA.roleIds['admin'] ?? '' })
-	await aMembership(ownerSql, {
-		workspaceId: wsA.id,
-		userId: memberA.id,
-		roleId: wsA.roleIds['member'] ?? ''
-	})
-	await aMembership(ownerSql, {
-		workspaceId: wsA.id,
-		userId: memberB.id,
-		roleId: wsA.roleIds['member'] ?? ''
-	})
-	await aMembership(ownerSql, { workspaceId: wsA.id, userId: guest.id, roleId: wsA.roleIds['guest'] ?? '' })
-	await aMembership(ownerSql, {
-		workspaceId: wsA.id,
-		userId: suspended.id,
-		roleId: wsA.roleIds['member'] ?? '',
-		status: 'suspended'
-	})
-	await aMembership(ownerSql, {
-		workspaceId: wsB.id,
-		userId: otherTenantUser.id,
-		roleId: wsB.roleIds['owner'] ?? ''
-	})
+		await aMembership(tx, { workspaceId: wsA.id, userId: owner.id, roleId: wsA.roleIds['owner'] ?? '' })
+		await aMembership(tx, { workspaceId: wsA.id, userId: admin.id, roleId: wsA.roleIds['admin'] ?? '' })
+		await aMembership(tx, {
+			workspaceId: wsA.id,
+			userId: memberA.id,
+			roleId: wsA.roleIds['member'] ?? ''
+		})
+		await aMembership(tx, {
+			workspaceId: wsA.id,
+			userId: memberB.id,
+			roleId: wsA.roleIds['member'] ?? ''
+		})
+		await aMembership(tx, { workspaceId: wsA.id, userId: guest.id, roleId: wsA.roleIds['guest'] ?? '' })
+		await aMembership(tx, {
+			workspaceId: wsA.id,
+			userId: suspended.id,
+			roleId: wsA.roleIds['member'] ?? '',
+			status: 'suspended'
+		})
+		await aMembership(tx, {
+			workspaceId: wsB.id,
+			userId: otherTenantUser.id,
+			roleId: wsB.roleIds['owner'] ?? ''
+		})
 
-	return {
-		workspaceId: wsA.id,
-		otherWorkspaceId: wsB.id,
-		ownerId: owner.id,
-		ownerEmail: owner.email,
-		adminId: admin.id,
-		adminEmail: admin.email,
-		memberAId: memberA.id,
-		memberAEmail: memberA.email,
-		memberBId: memberB.id,
-		memberBEmail: memberB.email,
-		guestId: guest.id,
-		guestEmail: guest.email,
-		suspendedId: suspended.id,
-		suspendedEmail: suspended.email,
-		outsiderId: outsider.id,
-		outsiderEmail: outsider.email,
-		otherTenantUserId: otherTenantUser.id,
-		otherTenantEmail: otherTenantUser.email
-	}
+		return {
+			workspaceId: wsA.id,
+			otherWorkspaceId: wsB.id,
+			ownerId: owner.id,
+			ownerEmail: owner.email,
+			adminId: admin.id,
+			adminEmail: admin.email,
+			memberAId: memberA.id,
+			memberAEmail: memberA.email,
+			memberBId: memberB.id,
+			memberBEmail: memberB.email,
+			guestId: guest.id,
+			guestEmail: guest.email,
+			suspendedId: suspended.id,
+			suspendedEmail: suspended.email,
+			outsiderId: outsider.id,
+			outsiderEmail: outsider.email,
+			otherTenantUserId: otherTenantUser.id,
+			otherTenantEmail: otherTenantUser.email
+		}
+	})
 }
 
 export { getTestDb }

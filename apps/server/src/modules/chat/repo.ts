@@ -31,6 +31,7 @@ export interface ChannelRecord {
 	readonly notifyLevel?: 'default' | 'all' | 'mentions' | 'none'
 	readonly mutedUntil?: string | null
 	readonly canvasPageId?: string | null
+	readonly whiteboardPageId?: string | null
 	readonly unreadCount: number
 	readonly memberCount: number
 }
@@ -85,6 +86,7 @@ export function toChannelDto(row: ChannelRecord, members?: readonly ChatChannelM
 		...(row.notifyLevel !== undefined ? { notifyLevel: row.notifyLevel } : {}),
 		...(row.mutedUntil !== undefined ? { mutedUntil: row.mutedUntil } : {}),
 		...(row.canvasPageId !== undefined ? { canvasPageId: row.canvasPageId } : {}),
+		...(row.whiteboardPageId !== undefined ? { whiteboardPageId: row.whiteboardPageId } : {}),
 		lastReadSeq,
 		isMember: row.isMember,
 		memberCount: Number(row.memberCount),
@@ -110,6 +112,7 @@ export async function listVisibleChannelsForUser(
 			c.topic,
 			c.dm_key AS "dmKey",
 			c.canvas_page_id AS "canvasPageId",
+			c.whiteboard_page_id AS "whiteboardPageId",
 			c.last_msg_seq::int AS "lastMsgSeq",
 			c.last_rev::int AS "lastRev",
 			c.created_by AS "createdBy",
@@ -197,6 +200,7 @@ export async function getChannelByIdForUser(
 			c.topic,
 			c.dm_key AS "dmKey",
 			c.canvas_page_id AS "canvasPageId",
+			c.whiteboard_page_id AS "whiteboardPageId",
 			c.last_msg_seq::int AS "lastMsgSeq",
 			c.last_rev::int AS "lastRev",
 			c.created_by AS "createdBy",

@@ -34,6 +34,12 @@ function deepLinkFor(n: NotificationDto, docSlug: string | undefined): (() => vo
 		}
 	}
 	if (n.entityType === 'doc_page') {
+		const deepLink = typeof n.metadata['deepLink'] === 'string' ? (n.metadata['deepLink'] as string) : null
+		if (deepLink?.startsWith('/docs/')) {
+			const rest = deepLink.slice('/docs/'.length)
+			const [slug, hash] = rest.split('#', 2)
+			return () => navigateToDoc(slug ?? '', hash)
+		}
 		const slug = typeof n.metadata['slug'] === 'string' ? (n.metadata['slug'] as string) : docSlug
 		return slug ? () => navigateToDoc(slug) : () => navigateToDestination('docs')
 	}

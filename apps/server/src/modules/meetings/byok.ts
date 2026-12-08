@@ -13,6 +13,7 @@ import type { MediaProviderCredentials } from './provider'
 export interface MeetingsModuleConfig {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly rootSecret: string
+	readonly collabTicketSecret?: string | undefined
 	readonly publicBaseUrl?: string | undefined
 	readonly streamApiKey?: string | undefined
 	readonly streamApiSecret?: string | undefined

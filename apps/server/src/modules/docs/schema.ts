@@ -3,7 +3,12 @@ import { Type } from 'typebox'
 
 export {
 	AddTeamspaceMemberBody,
+	BoardOpsBody,
+	BoardVoteSessionActionBody,
 	BookmarkUnfurlBody,
+	CastBoardVoteBody,
+	ConvertBoardStickiesBody,
+	CreateBoardVoteSessionBody,
 	CreateDocCommentBody,
 	CreateDocPageBody,
 	CreateDocVersionBody,
@@ -59,6 +64,17 @@ export const CommentParam = Type.Object({
 	commentId: Type.String({ format: 'uuid' })
 })
 
+export const BoardVoteSessionParam = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	sessionId: Type.String({ format: 'uuid' })
+})
+
+export const BoardVoteElementParam = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	sessionId: Type.String({ format: 'uuid' }),
+	elementId: Type.String({ minLength: 1, maxLength: 128 })
+})
+
 export const ExportDocQuery = Type.Object({
 	format: Type.Optional(DocExportFormat),
 	includeChildren: Type.Optional(Type.Boolean())
@@ -103,4 +119,12 @@ export const BoardSvgExportQuery = Type.Object({
 	dark: Type.Optional(Type.String()),
 	frameId: Type.Optional(Type.String()),
 	transparent: Type.Optional(Type.String())
+})
+
+export const BoardCardsQuery = Type.Object({
+	ids: Type.String({ minLength: 1, maxLength: 12000 })
+})
+
+export const UndoStickyConversionBody = Type.Object({
+	undoToken: Type.String({ minLength: 20, maxLength: 200_000 })
 })

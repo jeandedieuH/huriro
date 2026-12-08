@@ -19,6 +19,7 @@ import {
 	Minus,
 	Paperclip,
 	Play,
+	Presentation,
 	Quote,
 	RefreshCw,
 	Sigma,
@@ -272,6 +273,18 @@ export function getSlashItems(): SlashItem[] {
 						type: 'embed',
 						attrs: { url: '', kind: 'file', title: '', fileId: null }
 					})
+				)
+		},
+		{
+			id: 'whiteboard',
+			label: t('docs.slash.whiteboard'),
+			description: t('docs.slash.desc.whiteboard'),
+			category: 'layout',
+			keywords: ['whiteboard', 'board', 'canvas', 'drawing'],
+			icon: Presentation,
+			apply: (editor, range) =>
+				applyBlock(editor, range, (chain) =>
+					chain.insertContent({ type: 'whiteboardEmbed', attrs: { pageId: '', frameId: '' } })
 				)
 		},
 		{

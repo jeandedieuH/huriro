@@ -553,7 +553,7 @@ export async function acquireOrRenewSyncedBlockLease(
 	readonly epoch: number
 	readonly expiresAt: string
 }> {
-	const expiresAt = new Date(Date.now() + args.ttlMs).toISOString()
+	const ttlMs = Math.max(1, Math.floor(args.ttlMs))
 	const [row] = await tx<{ nodeId: string; epoch: string | number; expiresAt: string }[]>`
 		UPDATE doc_synced_blocks
 		SET lease_node_id = CASE
@@ -567,7 +567,7 @@ export async function acquireOrRenewSyncedBlockLease(
 			END,
 			lease_expires_at = CASE
 				WHEN lease_expires_at IS NULL OR lease_expires_at < now() OR lease_node_id = ${args.nodeId}
-				THEN ${expiresAt}::timestamptz
+				THEN now() + (${ttlMs}::int * interval '1 millisecond')
 				ELSE lease_expires_at
 			END
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.blockId}

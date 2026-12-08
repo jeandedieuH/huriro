@@ -144,6 +144,12 @@ function collectElementTextAndMentions(
 		return idf ? `${idf}: ${title}` : title
 	}
 
+	if (name === 'whiteboardEmbed') {
+		const pageId = String(node.getAttribute('pageId') ?? '')
+		if (pageId) links.set(`doc:id:${pageId}`, { targetType: 'doc', targetRef: pageId, by: 'id' })
+		return ''
+	}
+
 	if (name === 'syncedBlock') {
 		const syncedId = String(node.getAttribute('syncedBlockId') ?? '')
 		if (syncedId) syncedBlockIds.add(syncedId)

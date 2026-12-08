@@ -124,6 +124,7 @@ import {
 	updateDocPositionOnly
 } from './repo'
 import { getDocPublicShareByPageId, getDocVerificationRow, listDocSuggestionRows } from './repo-m9'
+import { reconcileBoardEntityLinks } from './service-board-links'
 import { syncDocSuggestionsFromYDoc } from './service-suggestions'
 import { applyTeamspaceDefaultAcls, requireTeamspaceWriteAccess } from './service-teamspaces'
 import { reconcileDocBacklinks } from './service-wiki'
@@ -470,7 +471,7 @@ export async function createDocPage(
 		extracted = {
 			plainText: boardExtracted.plainText,
 			headings: boardExtracted.headings,
-			blocks: [],
+			blocks: boardExtracted.blocks,
 			mentions: [],
 			referencedLinks: [],
 			syncedBlockIds: []
@@ -1216,6 +1217,7 @@ export async function appendToDocPage(
 				title: page.title,
 				slug: page.slug,
 				visibility: page.visibility,
+				pageKind: page.pageKind,
 				plainText: extracted.plainText,
 				headings: extracted.headings,
 				blocks: extracted.blocks,
@@ -1515,6 +1517,72 @@ export async function consumeAndAuthorizeCollabTicket(
 	}
 }
 
+export async function consumeAndAuthorizeGuestCollabTicket(
+	tx: Queryable,
+	claims: CollabTicketClaims,
+	rawToken: string
+): Promise<{ readonly permission: 'read'; readonly readOnly: true }> {
+	if (!claims.guest || claims.perm !== 'read') {
+		throw new HttpError(401, 'collab_ticket_invalid', 'Guest collaboration ticket is invalid')
+	}
+	const [consumed] = await tx<{ permission: 'read' | 'write' }[]>`
+		UPDATE collab_tickets
+		SET consumed_at = now()
+		WHERE workspace_id = ${claims.ws}
+			AND id = ${claims.jti}
+			AND room_kind = 'doc_page'
+			AND page_id = ${claims.page}
+			AND user_id IS NULL
+			AND meeting_guest_request_id = ${claims.uid}
+			AND permission = 'read'
+			AND token_hash = ${hashCollabTicket(rawToken)}
+			AND consumed_at IS NULL
+			AND expires_at > now()
+		RETURNING permission
+	`
+	if (!consumed) {
+		throw new HttpError(
+			401,
+			'collab_ticket_invalid',
+			'Guest collaboration ticket is invalid, expired, or reused'
+		)
+	}
+	const access = await verifyLiveGuestCollabAccess(tx, claims.ws, claims.uid, claims.page)
+	if (!access.allowed) {
+		throw new HttpError(403, 'forbidden', 'Guest board access is no longer active')
+	}
+	return { permission: 'read', readOnly: true }
+}
+
+/** Meeting-guest board access is re-checked on every live collaboration reauth tick. */
+export async function verifyLiveGuestCollabAccess(
+	tx: Queryable,
+	workspaceId: string,
+	guestRequestId: string,
+	pageId: string
+): Promise<{ readonly allowed: boolean; readonly canWrite: false }> {
+	const [row] = await tx<{ ok: boolean }[]>`
+		SELECT true AS ok
+		FROM meeting_guest_requests gr
+		JOIN meetings m
+			ON m.workspace_id = gr.workspace_id
+			AND m.id = gr.meeting_id
+		JOIN entity_links l
+			ON l.workspace_id = gr.workspace_id
+			AND l.source_type = 'meeting'
+			AND l.source_id = gr.meeting_id
+			AND l.target_type = 'doc_page'
+			AND l.target_id = ${pageId}
+			AND l.relation_kind IN ('originated_from', 'references')
+		WHERE gr.workspace_id = ${workspaceId}
+			AND gr.id = ${guestRequestId}
+			AND gr.status = 'admitted'
+			AND m.status IN ('active', 'scheduled')
+		LIMIT 1
+	`
+	return { allowed: row?.ok === true, canWrite: false }
+}
+
 export async function verifyLiveCollabSessionAccess(
 	tx: Queryable,
 	actor: ActorContext,
@@ -1663,18 +1731,20 @@ export async function persistCollabDocumentState(
 	const prevState = await getDocStateRow(tx, args.workspaceId, args.pageId)
 	let prevMentions = new Set<string>()
 	let prevHandles = new Set<string>()
-	if (!isWhiteboard && prevState) {
-		const prevDoc = new Y.Doc()
-		try {
-			Y.applyUpdate(prevDoc, new Uint8Array(prevState.state))
-			const prevExtracted = extractDocumentContent(prevDoc)
-			prevMentions = new Set(
-				prevExtracted.mentions.filter((m) => m.entityType === 'person').map((m) => m.entityId)
-			)
-			prevHandles = new Set(extractPersonHandleMentions(prevState.plainText))
-		} finally {
-			prevDoc.destroy()
+	if (prevState) {
+		if (!isWhiteboard) {
+			const prevDoc = new Y.Doc()
+			try {
+				Y.applyUpdate(prevDoc, new Uint8Array(prevState.state))
+				const prevExtracted = extractDocumentContent(prevDoc)
+				prevMentions = new Set(
+					prevExtracted.mentions.filter((m) => m.entityType === 'person').map((m) => m.entityId)
+				)
+			} finally {
+				prevDoc.destroy()
+			}
 		}
+		prevHandles = new Set(extractPersonHandleMentions(prevState.plainText))
 	}
 
 	// doc_versions.created_by / doc_suggestions fallback FK target users(id):
@@ -1692,7 +1762,7 @@ export async function persistCollabDocumentState(
 		extracted = {
 			plainText: boardExtracted.plainText,
 			headings: boardExtracted.headings,
-			blocks: [],
+			blocks: boardExtracted.blocks,
 			mentions: [],
 			referencedLinks: [],
 			syncedBlockIds: []
@@ -1744,7 +1814,15 @@ export async function persistCollabDocumentState(
 		})
 	}
 
-	if (!isWhiteboard) {
+	if (isWhiteboard) {
+		await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
+		await reconcileBoardEntityLinks(tx, {
+			workspaceId: args.workspaceId,
+			pageId: args.pageId,
+			ydoc: args.ydoc,
+			actorId: args.actorId
+		})
+	} else {
 		await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
 		await syncDocSuggestionsFromYDoc(tx, {
 			workspaceId: args.workspaceId,
@@ -1769,6 +1847,13 @@ export async function persistCollabDocumentState(
 	const nextMentionHandles = extractPersonHandleMentions(extracted.plainText).filter(
 		(h) => !prevHandles.has(h)
 	)
+	const boardMentionTargets = isWhiteboard
+		? nextMentionHandles.flatMap((handle) => {
+				const needle = `@${handle}`.toLowerCase()
+				const block = extracted.blocks.find((b) => b.text.toLowerCase().includes(needle))
+				return block ? [{ handle, elementId: block.blockId }] : []
+			})
+		: []
 
 	await emitDocsEvent(tx, {
 		workspaceId: args.workspaceId,
@@ -1780,11 +1865,13 @@ export async function persistCollabDocumentState(
 			title: page.title,
 			slug: page.slug,
 			visibility: page.visibility,
+			pageKind: page.pageKind,
 			plainText: extracted.plainText,
 			headings: extracted.headings,
 			blocks: extracted.blocks,
 			newMentionUserIds: nextMentionUserIds,
 			newMentionHandles: nextMentionHandles,
+			boardMentionTargets,
 			actorId: args.actorId
 		}
 	})
@@ -1975,7 +2062,7 @@ export async function prepareRestoreDocVersion(
 				extracted = {
 					plainText: boardExtracted.plainText,
 					headings: boardExtracted.headings,
-					blocks: [],
+					blocks: boardExtracted.blocks,
 					mentions: [],
 					referencedLinks: [],
 					syncedBlockIds: []
@@ -2154,6 +2241,11 @@ export async function createDocComment(
 			parentId: comment.parentId,
 			bodyText: comment.bodyText,
 			mentions,
+			anchorKind: comment.anchorKind,
+			boardElementId: comment.boardElementId,
+			boardX: comment.boardX,
+			boardY: comment.boardY,
+			pageKind: page.pageKind,
 			actorType: comment.authorType,
 			actorId: actor.principalId
 		}

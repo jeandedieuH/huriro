@@ -819,10 +819,13 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			pendingCursors.clear()
 			workspaceDocPresence.clear()
 			unsubscribe()
-			if (deps.collab) {
-				await deps.collab.stop()
+			try {
+				if (deps.collab) {
+					await deps.collab.stop()
+				}
+			} finally {
+				server.stop(true)
 			}
-			server.stop(true)
 		}
 	}
 }

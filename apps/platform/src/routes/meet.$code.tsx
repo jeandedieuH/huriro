@@ -4,6 +4,7 @@ import type {
 	MeetingChatMessageDto,
 	PublicMeetingPreviewDto
 } from '@huriro/contracts'
+import { t } from '@huriro/i18n'
 import { createFileRoute } from '@tanstack/react-router'
 import { Clock, Lock, ShieldCheck, Video } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -15,6 +16,11 @@ import { Input } from '@/components/ui/input'
 const StreamCallRuntime = lazy(() =>
 	import('@/features/meetings/components/stream-call-runtime').then((m) => ({
 		default: m.StreamCallRuntime
+	}))
+)
+const GuestMeetingBoardPanel = lazy(() =>
+	import('@/features/meetings/components/guest-meeting-board-panel').then((m) => ({
+		default: m.GuestMeetingBoardPanel
 	}))
 )
 
@@ -66,7 +72,7 @@ function PublicGuestMeetingRoute() {
 
 	// Poll waiting-room status while waiting (no Stream token minted until host admits).
 	useEffect(() => {
-		if (!knockSession || knockSession.status !== 'waiting') return
+		if (knockSession?.status !== 'waiting') return
 		const session = knockSession
 		let cancelled = false
 		const timer = setInterval(() => {
@@ -93,7 +99,7 @@ function PublicGuestMeetingRoute() {
 
 	// Poll isolated in-meeting chat once admitted.
 	useEffect(() => {
-		if (!knockSession || knockSession.status !== 'admitted' || !admittedJoin) return
+		if (knockSession?.status !== 'admitted' || !admittedJoin) return
 		const session = knockSession
 		let cancelled = false
 		async function loadChat() {
@@ -204,6 +210,14 @@ function PublicGuestMeetingRoute() {
 							setChatMessages((prev) => [...prev, msg])
 						}
 					}}
+					boardPanel={
+						<GuestMeetingBoardPanel
+							code={code}
+							requestId={knockSession.requestId}
+							knockToken={knockSession.knockToken}
+							displayName={displayName.trim() || t('meetings.public.guest')}
+						/>
+					}
 				/>
 			</Suspense>
 		)

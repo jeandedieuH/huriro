@@ -80,9 +80,18 @@ function compareReadingOrder(a: BoardElement, b: BoardElement): number {
 	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 }
 
+export interface ExtractedBoardTextBlock {
+	readonly blockId: string
+	readonly type: string
+	readonly text: string
+	readonly startOffset: number
+	readonly endOffset: number
+}
+
 export interface ExtractedBoardText {
 	readonly plainText: string
 	readonly headings: DocHeadingDto[]
+	readonly blocks: ExtractedBoardTextBlock[]
 }
 
 /**
@@ -110,14 +119,19 @@ export function extractBoardText(doc: Y.Doc): ExtractedBoardText {
 
 	const chunks: string[] = []
 	const headings: DocHeadingDto[] = []
+	const blocks: ExtractedBoardTextBlock[] = []
 	let offset = 0
 
-	const pushChunk = (chunk: string) => {
+	const pushChunk = (chunk: string, blockId?: string, type?: string) => {
 		const trimmed = chunk.trim()
 		if (!trimmed) return
 		if (chunks.length > 0) offset += 1
+		const startOffset = offset
 		chunks.push(trimmed)
 		offset += trimmed.length
+		if (blockId && type) {
+			blocks.push({ blockId, type, text: trimmed, startOffset, endOffset: offset })
+		}
 	}
 
 	for (const frame of frames) {
@@ -129,12 +143,12 @@ export function extractBoardText(doc: Y.Doc): ExtractedBoardText {
 				text: title,
 				offset: chunks.length > 0 ? offset + 1 : offset
 			})
-			pushChunk(title)
+			pushChunk(title, frame.id, 'frame')
 		}
 		for (const child of byParent.get(frame.id) ?? []) {
 			const yEl = yMap.get(child.id)
 			if (yEl instanceof Y.Map) {
-				pushChunk(xmlFragmentToPlainText(yEl.get('text') as Y.XmlFragment | undefined))
+				pushChunk(xmlFragmentToPlainText(yEl.get('text') as Y.XmlFragment | undefined), child.id, child.type)
 			}
 		}
 	}
@@ -142,12 +156,13 @@ export function extractBoardText(doc: Y.Doc): ExtractedBoardText {
 	for (const rootEl of byParent.get(null) ?? []) {
 		const yEl = yMap.get(rootEl.id)
 		if (yEl instanceof Y.Map) {
-			pushChunk(xmlFragmentToPlainText(yEl.get('text') as Y.XmlFragment | undefined))
+			pushChunk(xmlFragmentToPlainText(yEl.get('text') as Y.XmlFragment | undefined), rootEl.id, rootEl.type)
 		}
 	}
 
 	return {
 		plainText: chunks.join('\n'),
-		headings
+		headings,
+		blocks
 	}
 }

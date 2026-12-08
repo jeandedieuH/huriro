@@ -87,7 +87,9 @@ export {
 	docVerifications,
 	docVersions,
 	teamspaceMembers,
-	teamspaces
+	teamspaces,
+	whiteboardVoteSessions,
+	whiteboardVotes
 } from './schema/docs'
 export { files } from './schema/files'
 export { retentionHolds, workspaceExports } from './schema/governance'

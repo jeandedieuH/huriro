@@ -17,7 +17,10 @@ export const Route = createFileRoute('/chat')({
 	validateSearch: (search: Record<string, unknown>): ChatSearchParams => ({
 		...(typeof search['channel'] === 'string' ? { channel: search['channel'] } : {}),
 		...(typeof search['message'] === 'string' ? { message: search['message'] } : {}),
-		...(search['view'] === 'messages' || search['view'] === 'split' || search['view'] === 'canvas'
+		...(search['view'] === 'messages' ||
+		search['view'] === 'split' ||
+		search['view'] === 'canvas' ||
+		search['view'] === 'board'
 			? { view: search['view'] }
 			: {})
 	}),

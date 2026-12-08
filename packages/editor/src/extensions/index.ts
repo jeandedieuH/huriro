@@ -38,3 +38,4 @@ export {
 export { TocBlockExtension } from './toc-block'
 export { ToggleExtension } from './toggle'
 export { ToggleHeadingExtension } from './toggle-heading'
+export { WhiteboardEmbedExtension } from './whiteboard-embed'

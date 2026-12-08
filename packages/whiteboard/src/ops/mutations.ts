@@ -236,6 +236,53 @@ export function updateElement(
 	return true
 }
 
+/** Restore an entity card converted from a sticky back to its sticky representation. */
+export function restoreEntityCardToSticky(
+	doc: Y.Doc,
+	id: string,
+	sticky: {
+		readonly colorToken?: string | undefined
+		readonly sizePreset?: string | undefined
+		readonly author?: string | undefined
+	},
+	origin = 'huriro:sticky-restore'
+): boolean {
+	const map = getBoardElementsMap(doc)
+	const yEl = map.get(id)
+	if (!(yEl instanceof Y.Map) || yEl.get('type') !== 'entity_card') return false
+	doc.transact(() => {
+		yEl.set('type', 'sticky')
+		yEl.set('colorToken', sticky.colorToken ?? 'sticky-yellow')
+		yEl.set('sizePreset', sticky.sizePreset === 's' || sticky.sizePreset === 'l' ? sticky.sizePreset : 'm')
+		if (sticky.author) yEl.set('author', sticky.author)
+		yEl.delete('entityType')
+		yEl.delete('entityId')
+	}, origin)
+	return true
+}
+
+/** Convert a sticky element in-place into a live entity card, preserving position,
+ * z-order, frame parenting, groups, lock state and its text fragment (undo/history). */
+export function convertStickyToEntityCard(
+	doc: Y.Doc,
+	id: string,
+	entity: { readonly entityType: string; readonly entityId: string },
+	origin = 'huriro:sticky-convert'
+): boolean {
+	const map = getBoardElementsMap(doc)
+	const yEl = map.get(id)
+	if (!(yEl instanceof Y.Map) || yEl.get('type') !== 'sticky') return false
+	doc.transact(() => {
+		yEl.set('type', 'entity_card')
+		yEl.set('entityType', entity.entityType)
+		yEl.set('entityId', entity.entityId)
+		yEl.delete('colorToken')
+		yEl.delete('sizePreset')
+		yEl.delete('author')
+	}, origin)
+	return true
+}
+
 export function moveElements(
 	doc: Y.Doc,
 	moves: readonly {

@@ -34,7 +34,7 @@ import { getChannelCanvasTemplate } from '@huriro/editor'
 import { canPostToChannel } from '../../api/channel-access'
 import { HttpError } from '../../api/error'
 import { getMyAvailability, updateMyAvailability } from '../availability'
-import { createDocPage, getDocPageDetail } from '../docs'
+import { createDocPage, createWhiteboardPage, getDocPageDetail } from '../docs'
 import {
 	endOrCancelMeeting,
 	getActiveChannelHuddleInMeetings,
@@ -1108,13 +1108,14 @@ export async function getActiveChannelHuddle(
 export async function getChannelCanvas(
 	tx: Queryable,
 	actor: ActorContext,
-	channelId: string
+	channelId: string,
+	kind: 'doc' | 'whiteboard' = 'doc'
 ): Promise<ChatChannelCanvasResponse> {
 	await requireChannel(tx, actor, channelId, 'channel.read')
 	const existing = await tx<{ pageId: string; slug: string; title: string }[]>`
 		SELECT d.id AS "pageId", d.slug, d.title
 		FROM chat_channels c
-		JOIN doc_pages d ON d.workspace_id = c.workspace_id AND d.id = c.canvas_page_id
+		JOIN doc_pages d ON d.workspace_id = c.workspace_id AND d.id = ${kind === 'whiteboard' ? tx`c.whiteboard_page_id` : tx`c.canvas_page_id`}
 		WHERE c.workspace_id = ${actor.workspaceId} AND c.id = ${channelId} AND d.archived_at IS NULL
 		LIMIT 1
 	`
@@ -1123,7 +1124,7 @@ export async function getChannelCanvas(
 		return {
 			exists: true,
 			canCreate: false,
-			canvas: { ...existing[0], created: false, detail },
+			canvas: { ...existing[0], pageKind: kind, created: false, detail },
 			detail
 		}
 	}
@@ -1152,6 +1153,7 @@ export async function ensureChannelCanvas(
 		FOR UPDATE
 	`
 
+	const requestedKind = input?.kind ?? 'doc'
 	const existing = await tx<{ pageId: string; slug: string; title: string }[]>`
 		SELECT d.id AS "pageId", d.slug, d.title
 		FROM chat_channels c
@@ -1159,10 +1161,18 @@ export async function ensureChannelCanvas(
 		WHERE c.workspace_id = ${actor.workspaceId} AND c.id = ${channelId} AND d.archived_at IS NULL
 		LIMIT 1
 	`
-	if (existing[0]) {
-		const detail = await getDocPageDetail(tx, actor, existing[0].pageId)
+	const existingBoard = await tx<{ pageId: string; slug: string; title: string }[]>`
+		SELECT d.id AS "pageId", d.slug, d.title
+		FROM chat_channels c
+		JOIN doc_pages d ON d.workspace_id = c.workspace_id AND d.id = c.whiteboard_page_id
+		WHERE c.workspace_id = ${actor.workspaceId} AND c.id = ${channelId} AND d.archived_at IS NULL
+		LIMIT 1
+	`
+	const selectedExisting = requestedKind === 'whiteboard' ? existingBoard[0] : existing[0]
+	if (selectedExisting) {
+		const detail = await getDocPageDetail(tx, actor, selectedExisting.pageId)
 		return {
-			canvas: { ...existing[0], created: false, detail }
+			canvas: { ...selectedExisting, created: false, detail }
 		}
 	}
 
@@ -1183,26 +1193,40 @@ export async function ensureChannelCanvas(
 	const icon = input?.icon !== undefined ? input.icon : (template?.icon ?? '📋')
 	const markdown = input?.markdown !== undefined ? input.markdown : (template?.markdown ?? '')
 
-	const created = await createDocPage(
-		tx,
-		actor,
-		{
-			title,
-			slug: `canvas-${channelId}`,
-			icon,
-			visibility: channel.kind === 'public' ? 'workspace' : 'private',
-			markdown
-		},
-		{
-			skipChangeLog: true,
-			canvasChannelId: channelId,
-			bypassWorkspaceDocWriteAuth: true
-		}
-	)
+	const createOpts = {
+		skipChangeLog: true,
+		canvasChannelId: channelId,
+		bypassWorkspaceDocWriteAuth: true
+	}
+	const created =
+		requestedKind === 'whiteboard'
+			? await createWhiteboardPage(
+					tx,
+					actor,
+					{
+						title,
+						slug: `board-${channelId}`,
+						icon,
+						visibility: channel.kind === 'public' ? 'workspace' : 'private'
+					},
+					createOpts
+				)
+			: await createDocPage(
+					tx,
+					actor,
+					{
+						title,
+						slug: `canvas-${channelId}`,
+						icon,
+						visibility: channel.kind === 'public' ? 'workspace' : 'private',
+						markdown
+					},
+					createOpts
+				)
 
 	await tx`
 		UPDATE chat_channels
-		SET canvas_page_id = ${created.data.id}
+		SET ${requestedKind === 'whiteboard' ? tx`whiteboard_page_id` : tx`canvas_page_id`} = ${created.data.id}
 		WHERE workspace_id = ${actor.workspaceId} AND id = ${channelId}
 	`
 	await auditAndEmit(tx, actor, {
@@ -1218,6 +1242,7 @@ export async function ensureChannelCanvas(
 	return {
 		canvas: {
 			pageId: created.data.id,
+			pageKind: requestedKind,
 			slug: created.data.slug,
 			title: created.data.title,
 			created: true,

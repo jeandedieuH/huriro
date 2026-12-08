@@ -6,13 +6,16 @@ import { useMeetingsStore } from '../store/meetings-store'
 const StreamCallRuntime = lazy(() =>
 	import('./stream-call-runtime').then((m) => ({ default: m.StreamCallRuntime }))
 )
+const MeetingBoardPanel = lazy(() =>
+	import('./meeting-board-panel').then((m) => ({ default: m.MeetingBoardPanel }))
+)
 
 /**
  * Workspace-wide floating dock for active huddles & meetings.
  * `@stream-io/video-react-sdk` is loaded strictly on demand once a call begins.
  */
 export function ActiveCallDock() {
-	const { api } = useWorkspace()
+	const { api, currentUserId, userDisplayName, isPreview } = useWorkspace()
 	const activeCall = useMeetingsStore((s) => s.activeCall)
 	const setMinimized = useMeetingsStore((s) => s.setMinimized)
 	const leaveActiveCall = useMeetingsStore((s) => s.leaveActiveCall)
@@ -90,6 +93,15 @@ export function ActiveCallDock() {
 					const sent = await api.postMeetingChat(meetingId, bodyText)
 					setChatMessages((prev) => [...prev, sent])
 				}}
+				boardPanel={
+					<MeetingBoardPanel
+						meetingId={meetingId}
+						api={api}
+						isPreview={isPreview}
+						currentUserId={currentUserId}
+						userDisplayName={userDisplayName}
+					/>
+				}
 			/>
 		</Suspense>
 	)
