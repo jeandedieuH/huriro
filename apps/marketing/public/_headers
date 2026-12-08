@@ -1,4 +1,4 @@
-# Cloudflare Pages headers for huriro.app (§9.4).
+# Cloudflare Pages headers for huriro.xyz (§9.4).
 # CSP notes:
 #  - script-src 'self' + sha256 hashes of every executable inline script,
 #    filled in at build time by scripts/postbuild-static.ts (the placeholder

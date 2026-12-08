@@ -22,7 +22,7 @@
 
 ```json
 {
-	"type": "https://docs.huriro.app/errors/stale-version",
+	"type": "https://docs.huriro.xyz/errors/stale-version",
 	"title": "The resource changed since you loaded it",
 	"status": 409,
 	"code": "stale_version",

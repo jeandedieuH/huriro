@@ -60,9 +60,9 @@ ChangeEmailConfirmationEmail.PreviewProps = {
 	recipientName: 'Ada Lovelace',
 	currentEmail: 'ada@example.org',
 	newEmail: 'ada.lovelace@example.com',
-	confirmUrl: 'https://app.huriro.dev/api/auth/verify-email?token=sample_change_token',
+	confirmUrl: 'https://app.huriro.xyz/api/auth/verify-email?token=sample_change_token',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies ChangeEmailConfirmationProps
 
 export default ChangeEmailConfirmationEmail

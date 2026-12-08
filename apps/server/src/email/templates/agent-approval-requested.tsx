@@ -69,10 +69,10 @@ AgentApprovalRequestedEmail.PreviewProps = {
 	toolName: 'mail.send_reply',
 	tier: 'R2',
 	approvalId: '0190a0b1-0000-7000-8000-000000000901',
-	reviewUrl: 'https://app.huriro.dev/settings?section=approvals',
-	preferencesUrl: 'https://app.huriro.dev/settings?section=notifications',
+	reviewUrl: 'https://app.huriro.xyz/settings?section=approvals',
+	preferencesUrl: 'https://app.huriro.xyz/settings?section=notifications',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies AgentApprovalRequestedEmailProps
 
 export default AgentApprovalRequestedEmail

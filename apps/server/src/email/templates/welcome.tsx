@@ -105,9 +105,9 @@ WelcomeEmail.PreviewProps = {
 	recipientName: 'Grace Hopper',
 	workspaceName: 'Acme Engineering',
 	workspaceSlug: 'acme-eng',
-	workspaceUrl: 'https://app.huriro.dev/',
+	workspaceUrl: 'https://app.huriro.xyz/',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies WelcomeEmailProps
 
 export default WelcomeEmail

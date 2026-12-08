@@ -24,7 +24,7 @@ const mailCfg: MailModuleConfig = {
 
 const CUSTOMER_MIME = [
 	'From: Customer Jane <jane@customer.example>',
-	'To: Support <support@test.huriro.dev>',
+	'To: Support <support@test.huriro.xyz>',
 	'Subject: Billing question',
 	'Message-Id: <ext-001@customer.example>',
 	'MIME-Version: 1.0',
@@ -35,7 +35,7 @@ const CUSTOMER_MIME = [
 
 const CUSTOMER_REPLY_MIME = [
 	'From: Customer Jane <jane@customer.example>',
-	'To: Support <support@test.huriro.dev>',
+	'To: Support <support@test.huriro.xyz>',
 	'Subject: Re: Billing question',
 	'Message-Id: <ext-002@customer.example>',
 	'In-Reply-To: <ext-001@customer.example>',
@@ -106,14 +106,14 @@ async function setupMail(testDb: TestDb): Promise<MailFixture> {
 
 	const acct = await asA('/api/v1/mail/accounts', {
 		method: 'POST',
-		body: { provider: 'inbound_parse', address: 'support@test.huriro.dev', displayName: 'Support' }
+		body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
 	})
 	expect(acct.status).toBe(201)
 	const accountId = String(acct.json['id'])
 	const inboundToken = /\/inbound\/(.+)$/.exec(String(acct.json['inboundUrl']))?.[1] ?? ''
 	const identity = await asA('/api/v1/mail/identities', {
 		method: 'POST',
-		body: { accountId, address: 'support@test.huriro.dev', displayName: 'Support', isDefault: true }
+		body: { accountId, address: 'support@test.huriro.xyz', displayName: 'Support', isDefault: true }
 	})
 	expect(identity.status).toBe(201)
 	const inbox = await asA('/api/v1/mail/inboxes', { method: 'POST', body: { name: 'Support' } })
@@ -172,7 +172,7 @@ async function injectUniqueConversation(fx: MailFixture, suffix: string): Promis
 	const subject = `Billing question ${suffix}`
 	const raw = [
 		'From: Customer Jane <jane@customer.example>',
-		'To: Support <support@test.huriro.dev>',
+		'To: Support <support@test.huriro.xyz>',
 		`Subject: ${subject}`,
 		`Message-Id: <ext-${suffix}@customer.example>`,
 		'MIME-Version: 1.0',

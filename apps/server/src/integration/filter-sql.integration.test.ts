@@ -58,7 +58,7 @@ interface SeedRefs {
 async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 	const tag = `fs${Math.floor(rng() * 1e8)}-${randomUUID().slice(0, 8)}`
 	const ws = await aWorkspace(sql.owner, { slug: tag, name: tag })
-	const user = await aUser(sql.owner, { email: `${tag}@test.huriro.dev`, displayName: tag })
+	const user = await aUser(sql.owner, { email: `${tag}@test.huriro.xyz`, displayName: tag })
 	await aMembership(sql.owner, {
 		workspaceId: ws.id,
 		userId: user.id,

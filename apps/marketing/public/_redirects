@@ -1,7 +1,7 @@
-# Convenience redirects on huriro.app (§2) — 301s, CDN-level.
+# Convenience redirects on huriro.xyz (§2) — 301s, CDN-level.
 # www → apex is a Cloudflare Redirect Rule (dashboard), not this file.
-/login     https://platform.huriro.app/sign-in   301
-/signin    https://platform.huriro.app/sign-in   301
-/signup    https://platform.huriro.app/sign-up   301
-/docs      https://docs.huriro.app               301
+/login     https://app.huriro.xyz/sign-in   301
+/signin    https://app.huriro.xyz/sign-in   301
+/signup    https://app.huriro.xyz/sign-up   301
+/docs      https://docs.huriro.xyz               301
 /github    https://github.com/jeandedieuH/huriro 301

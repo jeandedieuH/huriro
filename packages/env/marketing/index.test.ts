@@ -4,12 +4,12 @@ import { createMarketingEnv, marketingSchemas } from './index'
 describe('createMarketingEnv', () => {
 	test('applies production defaults when nothing is set', () => {
 		const env = createMarketingEnv({})
-		expect(env.VITE_SITE_URL).toBe('https://huriro.app')
-		expect(env.VITE_PLATFORM_URL).toBe('https://platform.huriro.app')
-		expect(env.VITE_DOCS_URL).toBe('https://docs.huriro.app')
-		expect(env.VITE_GET_URL).toBe('https://get.huriro.app')
+		expect(env.VITE_SITE_URL).toBe('https://huriro.xyz')
+		expect(env.VITE_PLATFORM_URL).toBe('https://app.huriro.xyz')
+		expect(env.VITE_DOCS_URL).toBe('https://docs.huriro.xyz')
+		expect(env.VITE_GET_URL).toBe('https://get.huriro.xyz')
 		expect(env.VITE_REPO_URL).toBe('https://github.com/jeandedieuH/huriro')
-		expect(env.VITE_CONTACT_EMAIL).toBe('support@huriro.app')
+		expect(env.VITE_CONTACT_EMAIL).toBe('support@huriro.xyz')
 	})
 
 	test('OpenPanel vars are optional and empty strings collapse to undefined', () => {

@@ -153,12 +153,12 @@ describe('Notion selection bubble toolbar', () => {
 			expect(toolbar.contains(input)).toBe(false)
 
 			await act(async () => {
-				fireEvent.change(input, { target: { value: 'https://huriro.app' } })
+				fireEvent.change(input, { target: { value: 'https://huriro.xyz' } })
 				fireEvent.keyDown(input, { key: 'Enter' })
 			})
 
 			const text = editor.getJSON().content?.[0]?.content?.[0]
-			expect(text?.marks?.[0]).toMatchObject({ type: 'link', attrs: { href: 'https://huriro.app' } })
+			expect(text?.marks?.[0]).toMatchObject({ type: 'link', attrs: { href: 'https://huriro.xyz' } })
 			expect(screen.queryByRole('textbox', { name: 'Link URL' })).not.toBeInTheDocument()
 		} finally {
 			unmount()

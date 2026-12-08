@@ -170,8 +170,8 @@ describe('M6 mobile, billing & governance contracts', () => {
 			Value.Check(CreateCheckoutBody, {
 				plan: 'pro',
 				provider: 'polar',
-				successUrl: 'https://app.huriro.dev/settings?billing=ok',
-				cancelUrl: 'https://app.huriro.dev/settings?billing=cancel'
+				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
+				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
 			})
 		).toBe(true)
 		expect(
@@ -181,16 +181,16 @@ describe('M6 mobile, billing & governance contracts', () => {
 				paymentMethod: 'mtn_momo',
 				phoneNumber: '0788123456',
 				billingEmail: 'founder@huriro.rw',
-				successUrl: 'https://app.huriro.dev/settings?billing=ok',
-				cancelUrl: 'https://app.huriro.dev/settings?billing=cancel'
+				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
+				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
 			})
 		).toBe(true)
 		expect(
 			Value.Check(CreateCheckoutBody, {
 				plan: 'enterprise',
 				provider: 'polar',
-				successUrl: 'https://app.huriro.dev/settings',
-				cancelUrl: 'https://app.huriro.dev/settings'
+				successUrl: 'https://app.huriro.xyz/settings',
+				cancelUrl: 'https://app.huriro.xyz/settings'
 			})
 		).toBe(false)
 	})

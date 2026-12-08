@@ -7,6 +7,6 @@
 // The real self-host install path (docs/plan/19-infrastructure-delivery.md):
 // fetch the compose file, run the one-time init wizard, start the stack.
 export const INSTALL_COMMAND =
-	'curl -fsSL https://get.huriro.app/compose.yml -o compose.yml && docker compose run --rm huriro init && docker compose up -d'
+	'curl -fsSL https://get.huriro.xyz/compose.yml -o compose.yml && docker compose run --rm huriro init && docker compose up -d'
 
 export const PRODUCT_NAME = 'Huriro'

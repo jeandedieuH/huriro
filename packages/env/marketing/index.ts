@@ -9,16 +9,16 @@ import { z } from 'zod'
 export const marketingSchemas = {
 	VITE_SITE_URL: z
 		.url()
-		.default('https://huriro.app')
+		.default('https://huriro.xyz')
 		.describe('Canonical marketing origin — used for canonical URLs, OG tags, and the sitemap'),
 	VITE_PLATFORM_URL: z
 		.url()
-		.default('https://platform.huriro.app')
+		.default('https://app.huriro.xyz')
 		.describe('Huriro Cloud web app origin — all sign-up/sign-in CTAs point here'),
-	VITE_DOCS_URL: z.url().default('https://docs.huriro.app').describe('Docs site origin'),
+	VITE_DOCS_URL: z.url().default('https://docs.huriro.xyz').describe('Docs site origin'),
 	VITE_GET_URL: z
 		.url()
-		.default('https://get.huriro.app')
+		.default('https://get.huriro.xyz')
 		.describe('Self-host install origin serving compose.yml'),
 	VITE_REPO_URL: z
 		.url()
@@ -26,7 +26,7 @@ export const marketingSchemas = {
 		.describe('Public source repository'),
 	VITE_CONTACT_EMAIL: z
 		.email()
-		.default('support@huriro.app')
+		.default('support@huriro.xyz')
 		.describe('Cloud support contact address (email + phone support channel)'),
 	VITE_OPENPANEL_SCRIPT_URL: z
 		.url()

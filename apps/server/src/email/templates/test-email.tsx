@@ -71,9 +71,9 @@ TestEmail.PreviewProps = {
 	fromAddress: 'Huriro <noreply@acme.dev>',
 	recipientEmail: 'admin@acme.dev',
 	sentAtIso: '2026-11-24T15:00:00.000Z',
-	settingsUrl: 'https://app.huriro.dev/settings?section=notifications',
+	settingsUrl: 'https://app.huriro.xyz/settings?section=notifications',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies TestEmailProps
 
 export default TestEmail

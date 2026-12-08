@@ -26,7 +26,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
-		const email = `invitee-${randomUUID().slice(0, 8)}@test.huriro.dev`
+		const email = `invitee-${randomUUID().slice(0, 8)}@test.huriro.xyz`
 
 		const first = await apiRequest(app, {
 			method: 'POST',
@@ -100,7 +100,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
-		const email = `expired-${randomUUID().slice(0, 8)}@test.huriro.dev`
+		const email = `expired-${randomUUID().slice(0, 8)}@test.huriro.xyz`
 
 		const first = await apiRequest(app, {
 			method: 'POST',
@@ -160,7 +160,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 		})
 		expect(res.status).toBe(409)
 		expect(res.json['code']).toBe('conflict')
-		expect(res.json['type']).toBe('https://docs.huriro.app/errors/conflict')
+		expect(res.json['type']).toBe('https://docs.huriro.xyz/errors/conflict')
 		expect(typeof res.json['requestId']).toBe('string')
 
 		// No invitation row may leak in for the seated member.
@@ -250,7 +250,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 			email: fixture.outsiderEmail,
 			body: {
 				workspaceId: fixture.workspaceId,
-				email: `x-${randomUUID().slice(0, 8)}@test.huriro.dev`,
+				email: `x-${randomUUID().slice(0, 8)}@test.huriro.xyz`,
 				role: 'member'
 			}
 		})
@@ -265,7 +265,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 			email: fixture.memberAEmail,
 			body: {
 				workspaceId: fixture.workspaceId,
-				email: `y-${randomUUID().slice(0, 8)}@test.huriro.dev`,
+				email: `y-${randomUUID().slice(0, 8)}@test.huriro.xyz`,
 				role: 'member'
 			}
 		})
@@ -279,7 +279,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 			{
 				mode: 'selfhost',
 				provider: 'auto',
-				from: 'Huriro <noreply@test.huriro.dev>',
+				from: 'Huriro <noreply@test.huriro.xyz>',
 				baseUrl: 'http://localhost:3000'
 			},
 			{ transport }
@@ -290,7 +290,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
-		const email = `nocfg-${randomUUID().slice(0, 8)}@test.huriro.dev`
+		const email = `nocfg-${randomUUID().slice(0, 8)}@test.huriro.xyz`
 
 		const res = await apiRequest(app, {
 			method: 'POST',
@@ -318,7 +318,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 			}
 		}
 		const { app } = createIntegrationServer(db, { email: pipelineWithTransport(recorder) })
-		const email = `sent-${randomUUID().slice(0, 8)}@test.huriro.dev`
+		const email = `sent-${randomUUID().slice(0, 8)}@test.huriro.xyz`
 
 		const res = await apiRequest(app, {
 			method: 'POST',
@@ -343,7 +343,7 @@ describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
 			}
 		}
 		const { app } = createIntegrationServer(db, { email: pipelineWithTransport(failing) })
-		const email = `failed-${randomUUID().slice(0, 8)}@test.huriro.dev`
+		const email = `failed-${randomUUID().slice(0, 8)}@test.huriro.xyz`
 
 		const res = await apiRequest(app, {
 			method: 'POST',

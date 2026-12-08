@@ -40,7 +40,7 @@ export default function MeetingsIndexScreen() {
 		void loadQuota(runtime.api)
 	}, [loadMeetings, loadQuota, runtime])
 
-	const webBaseUrl = (session?.serverUrl ?? 'https://platform.huriro.app').replace(/\/$/, '')
+	const webBaseUrl = (session?.serverUrl ?? 'https://app.huriro.xyz').replace(/\/$/, '')
 
 	async function handleStartInstant(tier: 'voice' | 'video') {
 		if (!runtime || creating) return

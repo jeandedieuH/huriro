@@ -102,7 +102,7 @@ export const FirstRunSetupSignedIn: Story = {
 		<AuthLayout title={t('auth.setup.title')} subtitle={t('auth.setup.subtitle')} wide>
 			<SetupForm
 				needsSetup
-				signedInUser={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.dev', name: 'Ada' }}
+				signedInUser={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.xyz', name: 'Ada' }}
 				hideSwitchPrompt
 				onComplete={fn()}
 				onSignOut={async () => {}}
@@ -123,7 +123,7 @@ export const WorkspaceOnboarding: Story = {
 	render: () => (
 		<AuthLayout title={t('auth.onboarding.title')} subtitle={t('auth.onboarding.subtitle')}>
 			<OnboardingForm
-				user={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.dev', name: 'Ada' }}
+				user={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.xyz', name: 'Ada' }}
 				onComplete={fn()}
 				onSignOut={async () => {}}
 			/>
@@ -135,7 +135,7 @@ export const OnboardingNeedsSetup: Story = {
 	render: () => (
 		<AuthLayout title={t('auth.onboarding.title')} subtitle={t('auth.onboarding.subtitle')}>
 			<OnboardingForm
-				user={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.dev', name: 'Ada' }}
+				user={{ id: '0190a0b1-0000-7000-8000-000000000001', email: 'ada@huriro.xyz', name: 'Ada' }}
 				needsSetup
 				onComplete={fn()}
 				onSignOut={async () => {}}

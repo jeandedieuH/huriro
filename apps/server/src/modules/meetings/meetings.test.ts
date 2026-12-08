@@ -67,8 +67,8 @@ describe('Waiting room passcodes, tokens & .ics', () => {
 			description: 'Review deliverables',
 			startsAtIso: '2026-12-02T14:00:00.000Z',
 			endsAtIso: '2026-12-02T14:45:00.000Z',
-			joinUrl: 'https://huriro.app/meet/abc123',
-			organizerEmail: 'ops@huriro.app',
+			joinUrl: 'https://huriro.xyz/meet/abc123',
+			organizerEmail: 'ops@huriro.xyz',
 			attendeeEmails: ['guest@example.com']
 		})
 		expect(ics).toContain('BEGIN:VCALENDAR')

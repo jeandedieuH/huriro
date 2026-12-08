@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-`docs.huriro.app` is public documentation for users, operators, and developers. It must deploy to Cloudflare Pages without a server runtime while still providing navigation, browser search, generated error/CLI reference material, and interactive OpenAPI browsing.
+`docs.huriro.xyz` is public documentation for users, operators, and developers. It must deploy to Cloudflare Pages without a server runtime while still providing navigation, browser search, generated error/CLI reference material, and interactive OpenAPI browsing.
 
 ## Decision
 

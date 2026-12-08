@@ -8,10 +8,10 @@ describe('buildHead', () => {
 			description: 'Start here',
 			path: '/quickstart'
 		})
-		expect(head.links).toContainEqual({ rel: 'canonical', href: 'https://docs.huriro.app/quickstart' })
+		expect(head.links).toContainEqual({ rel: 'canonical', href: 'https://docs.huriro.xyz/quickstart' })
 		const meta = head.meta as Array<Record<string, string>>
 		expect(meta.find((m) => m['property'] === 'og:url')?.['content']).toBe(
-			'https://docs.huriro.app/quickstart'
+			'https://docs.huriro.xyz/quickstart'
 		)
 		expect(meta.find((m) => m['name'] === 'description')?.['content']).toBe('Start here')
 		expect(meta.find((m) => m['title'])).toBeTruthy()

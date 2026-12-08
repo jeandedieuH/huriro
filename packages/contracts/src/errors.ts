@@ -89,7 +89,7 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
 /** Public base URL for error documentation (see docs/api). */
-export const ERROR_DOC_BASE = 'https://docs.huriro.app/errors/'
+export const ERROR_DOC_BASE = 'https://docs.huriro.xyz/errors/'
 
 export const ProblemDetails = Type.Object(
 	{

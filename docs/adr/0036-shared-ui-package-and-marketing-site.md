@@ -6,7 +6,7 @@
 
 ## Context
 
-The marketing site (`huriro.app`) needs the same shadcn-contract primitives as
+The marketing site (`huriro.xyz`) needs the same shadcn-contract primitives as
 the product (button, dialog, tabs, command palette…). Apps may not import other
 apps, so `apps/marketing` could not reuse `apps/platform/src/components/ui`, and
 the docs site will need them next. Copying the primitives per app would fork the

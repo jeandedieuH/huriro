@@ -346,7 +346,7 @@ export const marketingEn = {
 	'pricing.faq.a5':
 		'Choose Rwandan francs at checkout and approve the MTN MoMo or Airtel Money push prompt; you’re invoiced in RWF at the day’s rate.',
 	'pricing.faq.q6': 'Can I pay in the mobile app?',
-	'pricing.faq.a6': 'No. Billing is web-only; upgrade at platform.huriro.app.',
+	'pricing.faq.a6': 'No. Billing is web-only; upgrade at app.huriro.xyz.',
 	'pricing.faq.q7': 'Do AI features cost extra?',
 	'pricing.faq.a7':
 		'No. Bring your own API key (OpenAI, Anthropic) or run a local model with Ollama; we don’t resell tokens.',

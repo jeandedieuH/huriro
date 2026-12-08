@@ -69,11 +69,11 @@ WorkspaceInvitationEmail.PreviewProps = {
 	workspaceName: 'Acme Engineering',
 	inviterName: 'Grace Hopper',
 	role: 'member',
-	acceptUrl: 'https://app.huriro.dev/onboarding?invite=sample_invite_token_abc123',
+	acceptUrl: 'https://app.huriro.xyz/onboarding?invite=sample_invite_token_abc123',
 	inviteToken: 'sample_invite_token_abc123',
 	expiresAtLabel: '7 days',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies WorkspaceInvitationEmailProps
 
 export default WorkspaceInvitationEmail

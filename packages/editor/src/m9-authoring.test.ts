@@ -473,12 +473,12 @@ describe('@huriro/editor HTML export & XSS fuzz corpus (Gate G9)', () => {
 				},
 				{
 					type: 'bookmarkCard',
-					attrs: { url: 'https://huriro.app', title: 'Huriro' }
+					attrs: { url: 'https://huriro.xyz', title: 'Huriro' }
 				}
 			]
 		})
 		expect(html).toContain('id="block-h1-1"')
-		expect(html).toContain('https://huriro.app')
+		expect(html).toContain('https://huriro.xyz')
 		expect(html).not.toContain('javascript:')
 	})
 })

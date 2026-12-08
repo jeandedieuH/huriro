@@ -4,9 +4,9 @@ import { docs, getCompose, repo, signIn, signUp } from './site-urls'
 describe('site-urls (§10: the only place CTA urls are built)', () => {
 	it('sign-up points at the platform with utm attribution', () => {
 		const url = new URL(signUp({ medium: 'hero' }))
-		expect(url.origin).toBe('https://platform.huriro.app')
+		expect(url.origin).toBe('https://app.huriro.xyz')
 		expect(url.pathname).toBe('/sign-up')
-		expect(url.searchParams.get('utm_source')).toBe('huriro.app')
+		expect(url.searchParams.get('utm_source')).toBe('huriro.xyz')
 		expect(url.searchParams.get('utm_medium')).toBe('hero')
 	})
 
@@ -22,8 +22,8 @@ describe('site-urls (§10: the only place CTA urls are built)', () => {
 	})
 
 	it('docs/repo/get urls come from the env module', () => {
-		expect(docs('/self-host')).toBe('https://docs.huriro.app/self-host')
+		expect(docs('/self-host')).toBe('https://docs.huriro.xyz/self-host')
 		expect(repo()).toContain('github.com')
-		expect(getCompose()).toBe('https://get.huriro.app')
+		expect(getCompose()).toBe('https://get.huriro.xyz')
 	})
 })

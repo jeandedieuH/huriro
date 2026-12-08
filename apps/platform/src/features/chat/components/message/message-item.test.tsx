@@ -281,8 +281,8 @@ describe('MessageItem', () => {
 			linkPreviews: [
 				{
 					id: '0190a0b1-0000-7000-8000-000000000801',
-					url: 'https://huriro.dev/docs/ui',
-					canonicalUrl: 'https://huriro.dev/docs/ui',
+					url: 'https://huriro.xyz/docs/ui',
+					canonicalUrl: 'https://huriro.xyz/docs/ui',
 					title: 'Huriro UI System',
 					description: 'Design tokens and accessible workspace patterns.',
 					siteName: 'Huriro Docs',

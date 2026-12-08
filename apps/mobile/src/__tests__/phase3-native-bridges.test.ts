@@ -206,21 +206,21 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		expect(unsafe.suggestedTarget).toBe('task')
 
 		const safe = normalizeSharedPayload({
-			url: 'https://huriro.dev/docs/offline',
+			url: 'https://huriro.xyz/docs/offline',
 			text: 'Offline sync spec notes'
 		})
-		expect(safe.url).toBe('https://huriro.dev/docs/offline')
+		expect(safe.url).toBe('https://huriro.xyz/docs/offline')
 		expect(safe.suggestedTarget).toBe('doc')
 
 		expect(buildShareDestinationDraft(safe, 'task')).toEqual({
 			kind: 'task',
-			title: 'huriro.dev',
-			descriptionText: 'Offline sync spec notes\n\nSource: https://huriro.dev/docs/offline'
+			title: 'huriro.xyz',
+			descriptionText: 'Offline sync spec notes\n\nSource: https://huriro.xyz/docs/offline'
 		})
 		const docDraft = buildShareDestinationDraft(safe, 'doc')
 		expect(docDraft.kind).toBe('doc')
 		if (docDraft.kind === 'doc') {
-			expect(docDraft.markdown).toContain('# huriro.dev')
+			expect(docDraft.markdown).toContain('# huriro.xyz')
 		}
 		const chatDraft = buildShareDestinationDraft(safe, 'chat')
 		expect(chatDraft.kind).toBe('chat')

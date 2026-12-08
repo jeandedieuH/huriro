@@ -10,8 +10,8 @@ import {
 
 describe('domain chat helpers', () => {
 	test('extractChatMentions captures handles and @channel/@here', () => {
-		const res = extractChatMentions('Hey @alice and @bob@huriro.dev, check @channel and @here!')
-		expect(res.handles).toEqual(['alice', 'bob@huriro.dev'])
+		const res = extractChatMentions('Hey @alice and @bob@huriro.xyz, check @channel and @here!')
+		expect(res.handles).toEqual(['alice', 'bob@huriro.xyz'])
 		expect(res.mentionChannel).toBe(true)
 		expect(res.mentionHere).toBe(true)
 	})
@@ -31,7 +31,7 @@ describe('domain chat helpers', () => {
 
 	test('extractRichLinks parses task, doc, and conversation tokens', () => {
 		const links = extractRichLinks(
-			'Linked task:ENG-42 and https://app.huriro.dev/docs/rfc-sync plus conversation:conv_99'
+			'Linked task:ENG-42 and https://app.huriro.xyz/docs/rfc-sync plus conversation:conv_99'
 		)
 		expect(links).toEqual([
 			{ kind: 'task', ref: 'ENG-42', raw: 'task:ENG-42' },

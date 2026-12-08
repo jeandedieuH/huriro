@@ -36,7 +36,7 @@ for (const required of [
 if (existsSync(`${OUTPUT}/quickstart/index.html`)) {
 	const quickstart = file('quickstart/index.html')
 	check(
-		quickstart.includes('rel="canonical" href="https://docs.huriro.app/quickstart"'),
+		quickstart.includes('rel="canonical" href="https://docs.huriro.xyz/quickstart"'),
 		'quickstart has a production canonical URL'
 	)
 	check(!quickstart.includes('https://fonts.googleapis.com'), 'no third-party font runtime request')
@@ -51,7 +51,7 @@ if (existsSync(`${OUTPUT}/_headers`)) {
 }
 if (existsSync(`${OUTPUT}/sitemap.xml`)) {
 	const sitemap = file('sitemap.xml')
-	check(sitemap.includes('https://docs.huriro.app/quickstart'), 'sitemap contains quickstart')
+	check(sitemap.includes('https://docs.huriro.xyz/quickstart'), 'sitemap contains quickstart')
 	check(!sitemap.includes('/search-index'), 'search index is excluded from sitemap')
 }
 

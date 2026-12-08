@@ -117,14 +117,14 @@ describe('auth forms', () => {
 		expect(passwordInput.type).toBe('text')
 
 		// Valid credentials submit cleanly
-		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: '  ada@huriro.dev  ' } })
+		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: '  ada@huriro.xyz  ' } })
 		fireEvent.click(screen.getByRole('button', { name: t('auth.sign-in.submit') }))
 
 		await waitFor(() => expect(onComplete).toHaveBeenCalledWith('/docs/rfc'))
 		const signInCall = calls.find((c) => c.url === '/api/auth/sign-in/email')
 		expect(signInCall?.method).toBe('post')
 		expect(JSON.parse(String(signInCall?.data))).toEqual({
-			email: 'ada@huriro.dev',
+			email: 'ada@huriro.xyz',
 			password: 'secret1234',
 			rememberMe: true
 		})
@@ -162,7 +162,7 @@ describe('auth forms', () => {
 		expect(signInLink).toHaveAttribute('href', '/sign-in?redirect=%2Finbox')
 
 		fireEvent.input(screen.getByLabelText(t('auth.display-name')), { target: { value: 'Ada Lovelace' } })
-		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: 'ada@huriro.dev' } })
+		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: 'ada@huriro.xyz' } })
 		fireEvent.input(screen.getByLabelText(t('auth.password')), { target: { value: 'CorrectHorse99!' } })
 		expect(screen.getByText(t('auth.password.strength.strong'))).toBeInTheDocument()
 
@@ -180,7 +180,7 @@ describe('auth forms', () => {
 		expect(signUpCall?.method).toBe('post')
 		expect(JSON.parse(String(signUpCall?.data))).toEqual({
 			name: 'Ada Lovelace',
-			email: 'ada@huriro.dev',
+			email: 'ada@huriro.xyz',
 			password: 'CorrectHorse99!'
 		})
 
@@ -225,7 +225,7 @@ describe('auth forms', () => {
 		const onComplete = vi.fn()
 		const { container } = render(
 			<OnboardingForm
-				user={{ id: 'u-1', email: 'ada@huriro.dev', name: 'Ada' }}
+				user={{ id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada' }}
 				onComplete={onComplete}
 				onSignOut={async () => {}}
 			/>
@@ -259,7 +259,7 @@ describe('auth forms', () => {
 				value={{
 					needsSetup: true,
 					socialProviders: [],
-					onboardingUser: { id: 'u-1', email: 'ada@huriro.dev', name: 'Ada' },
+					onboardingUser: { id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada' },
 					onAuthenticated: vi.fn(),
 					onUsePreview: vi.fn(),
 					onSignOut: async () => {},
@@ -267,7 +267,7 @@ describe('auth forms', () => {
 				}}
 			>
 				<OnboardingForm
-					user={{ id: 'u-1', email: 'ada@huriro.dev', name: 'Ada' }}
+					user={{ id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada' }}
 					needsSetup
 					redirectTo="/tasks"
 					onComplete={vi.fn()}
@@ -290,7 +290,7 @@ describe('auth forms', () => {
 		const { container } = render(
 			<SetupForm
 				needsSetup
-				signedInUser={{ id: 'u-1', email: 'ada@huriro.dev', name: 'Ada Lovelace' }}
+				signedInUser={{ id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada Lovelace' }}
 				hideSwitchPrompt
 				onComplete={vi.fn()}
 				onSignOut={onSignOut}
@@ -298,10 +298,10 @@ describe('auth forms', () => {
 		)
 
 		expect(
-			screen.getByText(t('auth.onboarding.signed-in-as', { email: 'ada@huriro.dev' }))
+			screen.getByText(t('auth.onboarding.signed-in-as', { email: 'ada@huriro.xyz' }))
 		).toBeInTheDocument()
 		expect((screen.getByLabelText(t('auth.display-name')) as HTMLInputElement).value).toBe('Ada Lovelace')
-		expect((screen.getByLabelText(t('auth.email')) as HTMLInputElement).value).toBe('ada@huriro.dev')
+		expect((screen.getByLabelText(t('auth.email')) as HTMLInputElement).value).toBe('ada@huriro.xyz')
 
 		fireEvent.click(screen.getByRole('button', { name: t('auth.sign-out') }))
 		await waitFor(() => expect(onSignOut).toHaveBeenCalled())

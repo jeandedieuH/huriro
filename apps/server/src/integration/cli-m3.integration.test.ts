@@ -151,7 +151,7 @@ async function seed(r: Rig, tag: string) {
 	const sql = db?.owner
 	if (!sql) throw new Error('no test db')
 	const ws = await aWorkspace(sql, { slug: `cli-${tag}` })
-	const userId = await signup(r, `cli-${tag}@test.huriro.dev`)
+	const userId = await signup(r, `cli-${tag}@test.huriro.xyz`)
 	const roleId = ws.roleIds['owner']
 	if (!roleId) throw new Error('owner role missing')
 	await aMembership(sql, { workspaceId: ws.id, userId, roleId })
@@ -166,7 +166,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws, userId, project } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 			const wsB = await aWorkspace(db.owner, { slug: `cli-${tag}-b` })
 
 			// Create via session route — raw key returned once.
@@ -255,7 +255,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 
 			// Drive `huriro login`: capture device_code from the request, approve it
 			// server-side with the signed-in session cookie.
@@ -328,7 +328,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 
 			// Read-only key: write tool → exit 3.
 			const ro = await rest(r, {
@@ -371,7 +371,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws, userId, project } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 
 			const created = await rest(r, {
 				method: 'POST',
@@ -433,7 +433,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws, project } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 			const rw = await rest(r, {
 				method: 'POST',
 				path: '/api/v1/agents/api-keys',
@@ -491,7 +491,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 		try {
 			const tag = randomUUID().slice(0, 6)
 			const { ws } = await seed(r, tag)
-			const cookie = await signIn(r, `cli-${tag}@test.huriro.dev`)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
 
 			// Device login with the human approving the user_code (same flow as
 			// the refresh-rotation test, condensed).

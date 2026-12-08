@@ -25,13 +25,13 @@ describe('M11 mail parity (PostgreSQL 18)', () => {
 
 		const acct = await asA('/api/v1/mail/accounts', {
 			method: 'POST',
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.dev', displayName: 'Support' }
+			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
 		})
 		expect(acct.status).toBe(201)
 		const accountId = String(acct.json['id'])
 		const identity = await asA('/api/v1/mail/identities', {
 			method: 'POST',
-			body: { accountId, address: 'support@test.huriro.dev', displayName: 'Support', isDefault: true }
+			body: { accountId, address: 'support@test.huriro.xyz', displayName: 'Support', isDefault: true }
 		})
 		expect(identity.status).toBe(201)
 		const inbox = await asA('/api/v1/mail/inboxes', { method: 'POST', body: { name: 'Support' } })

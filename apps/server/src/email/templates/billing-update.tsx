@@ -133,9 +133,9 @@ BillingUpdateEmail.PreviewProps = {
 	currency: 'USD',
 	amountCharged: 1000,
 	periodEndIso: '2026-12-24T00:00:00Z',
-	billingUrl: 'https://app.huriro.dev/settings?section=billing',
+	billingUrl: 'https://app.huriro.xyz/settings?section=billing',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies BillingUpdateEmailProps
 
 export default BillingUpdateEmail

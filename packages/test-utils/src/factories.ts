@@ -40,7 +40,7 @@ export async function aUser(
 	const n = seq()
 	const [row] = await sql<{ id: string; email: string }[]>`
 		INSERT INTO users (email, display_name)
-		VALUES (${over.email ?? `user-${procTag}-${n}@test.huriro.dev`}, ${over.displayName ?? `Test User ${n}`})
+		VALUES (${over.email ?? `user-${procTag}-${n}@test.huriro.xyz`}, ${over.displayName ?? `Test User ${n}`})
 		RETURNING id, email
 	`
 	if (!row) throw new Error('failed to insert test user')

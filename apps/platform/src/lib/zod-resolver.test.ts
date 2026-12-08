@@ -23,7 +23,7 @@ describe('zodResolver', () => {
 	it('returns parsed and transformed values when valid', async () => {
 		const result = await resolver(
 			{
-				email: '  ada@huriro.dev  ',
+				email: '  ada@huriro.xyz  ',
 				password: 'secret-password',
 				confirmPassword: 'secret-password',
 				profile: { name: '  Ada  ' }
@@ -33,7 +33,7 @@ describe('zodResolver', () => {
 		)
 		expect(result.errors).toEqual({})
 		expect(result.values).toEqual({
-			email: 'ada@huriro.dev',
+			email: 'ada@huriro.xyz',
 			password: 'secret-password',
 			confirmPassword: 'secret-password',
 			profile: { name: 'Ada' }

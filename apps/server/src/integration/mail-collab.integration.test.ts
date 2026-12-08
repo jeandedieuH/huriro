@@ -144,14 +144,14 @@ describe('M11 collaborative mail drafts (PostgreSQL 18 + Hocuspocus)', () => {
 			// Setup: account + identity + inbox + proactive outbound with collabEnabled draft.
 			const acct = await asA('/api/v1/mail/accounts', {
 				method: 'POST',
-				body: { provider: 'inbound_parse', address: 'support@test.huriro.dev', displayName: 'Support' }
+				body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
 			})
 			expect(acct.status).toBe(201)
 			const identity = await asA('/api/v1/mail/identities', {
 				method: 'POST',
 				body: {
 					accountId: acct.json['id'],
-					address: 'support@test.huriro.dev',
+					address: 'support@test.huriro.xyz',
 					displayName: 'Support',
 					isDefault: true
 				}

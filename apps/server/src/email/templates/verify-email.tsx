@@ -52,10 +52,10 @@ export function VerifyEmail({
 
 VerifyEmail.PreviewProps = {
 	recipientName: 'Ada Lovelace',
-	verificationUrl: 'https://app.huriro.dev/api/auth/verify-email?token=sample_verification_token',
+	verificationUrl: 'https://app.huriro.xyz/api/auth/verify-email?token=sample_verification_token',
 	expiresInLabel: '24 hours',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies VerifyEmailProps
 
 export default VerifyEmail

@@ -196,7 +196,7 @@ async function seed(r: Rig, tag: string) {
 	const sql = db?.owner
 	if (!sql) throw new Error('no test db')
 	const ws = await aWorkspace(sql, { slug: `mcp-${tag}` })
-	const userId = await signup(r, `mcp-${tag}@test.huriro.dev`)
+	const userId = await signup(r, `mcp-${tag}@test.huriro.xyz`)
 	const roleId = ws.roleIds['owner']
 	if (!roleId) throw new Error('owner role missing')
 	await aMembership(sql, { workspaceId: ws.id, userId, roleId })
@@ -529,7 +529,7 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		if (!r || !db) return
 		const tag = `res${randomUUID().slice(0, 6)}`
 		const { ws, userId, project } = await seed(r, tag)
-		const cookie = await signIn(r, `mcp-${tag}@test.huriro.dev`)
+		const cookie = await signIn(r, `mcp-${tag}@test.huriro.xyz`)
 		const aud = agentAudienceUris(BASE)
 		await linkMcp(r)
 		const token = await mintToken(r, {
@@ -615,7 +615,7 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		if (!r || !db) return
 		const tag = `multi${randomUUID().slice(0, 6)}`
 		const { ws, userId, project } = await seed(r, tag)
-		const session = await signIn(r, `mcp-${tag}@test.huriro.dev`)
+		const session = await signIn(r, `mcp-${tag}@test.huriro.xyz`)
 		const aud = agentAudienceUris(BASE)
 		await linkMcp(r)
 		const token = await mintToken(r, {

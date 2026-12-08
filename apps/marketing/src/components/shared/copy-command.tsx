@@ -43,7 +43,7 @@ export function CopyCommand({ className }: CopyCommandProps) {
 				<Terminal className="size-3.5 shrink-0" aria-hidden />
 				{/* Teaser only — the real command lands on the clipboard. In narrow
 				    containers (mega menu column) it truncates instead of wrapping. */}
-				<span className="hidden min-w-0 truncate sm:inline">$ curl -fsSL get.huriro.app …</span>
+				<span className="hidden min-w-0 truncate sm:inline">$ curl -fsSL get.huriro.xyz …</span>
 				<span className="sm:hidden">{mt('cta.copy-install')}</span>
 				<span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
 					<Copy

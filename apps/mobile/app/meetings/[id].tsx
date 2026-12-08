@@ -56,7 +56,7 @@ export default function MeetingDetailScreen() {
 		}
 	}, [id, runtime])
 
-	const webBaseUrl = (session?.serverUrl ?? 'https://platform.huriro.app').replace(/\/$/, '')
+	const webBaseUrl = (session?.serverUrl ?? 'https://app.huriro.xyz').replace(/\/$/, '')
 
 	async function handleJoin() {
 		if (!runtime || !id || joining) return

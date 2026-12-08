@@ -59,9 +59,9 @@ InvitationAcceptedEmail.PreviewProps = {
 	memberEmail: 'ada@example.org',
 	workspaceName: 'Acme Engineering',
 	role: 'member',
-	membersUrl: 'https://app.huriro.dev/settings?section=members',
+	membersUrl: 'https://app.huriro.xyz/settings?section=members',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies InvitationAcceptedEmailProps
 
 export default InvitationAcceptedEmail

@@ -78,7 +78,7 @@ WorkspaceExportReadyEmail.PreviewProps = {
 	exportId: '0190a0b1-0000-7000-8000-000000000950',
 	byteSize: 284_910,
 	expiresAtIso: '2026-11-25T15:00:00.000Z',
-	downloadUrl: 'https://app.huriro.dev/settings?section=governance',
+	downloadUrl: 'https://app.huriro.xyz/settings?section=governance',
 	manifestSummary: {
 		tasks: 148,
 		docPages: 34,
@@ -86,7 +86,7 @@ WorkspaceExportReadyEmail.PreviewProps = {
 		mailConversations: 19
 	},
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies WorkspaceExportReadyEmailProps
 
 export default WorkspaceExportReadyEmail

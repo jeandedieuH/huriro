@@ -53,7 +53,7 @@ export default function WorkspaceAdminSettingsScreen() {
 	}, [runtime])
 
 	const members = Object.values(byUser)
-	const webBaseUrl = (session?.serverUrl ?? 'https://platform.huriro.app').replace(/\/$/, '')
+	const webBaseUrl = (session?.serverUrl ?? 'https://app.huriro.xyz').replace(/\/$/, '')
 
 	return (
 		<Container padding="md" gap={16}>

@@ -38,7 +38,7 @@ describe('Huriro mobile core (§18)', () => {
 			id: 'ENG-42',
 			href: '/task/ENG-42'
 		})
-		expect(parseHuriroDeepLink('https://app.huriro.dev/chat/ch_01abc')).toEqual({
+		expect(parseHuriroDeepLink('https://app.huriro.xyz/chat/ch_01abc')).toEqual({
 			kind: 'chat',
 			channelId: 'ch_01abc',
 			href: '/chat/ch_01abc'

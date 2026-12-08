@@ -1,7 +1,7 @@
 # Marketing Pages — Design & Implementation Plan
 
-> **Scope:** `apps/marketing` → **huriro.app** (landing, features, pricing).
-> `apps/platform` → **platform.huriro.app** (Huriro Cloud).
+> **Scope:** `apps/marketing` → **huriro.xyz** (landing, features, pricing).
+> `apps/platform` → **app.huriro.xyz** (Huriro Cloud).
 > **Status:** Draft v0.1 · 29 Nov 2026 · Owner: founder-engineer
 > **Plan refs:** §1 (positioning), §2 (personas, scope, editions), §6.3 (TanStack Start: SSR/prerender for marketing), §17 (UI/UX system), §22 (public tier, no tenant linkage), ADR-0015 (license), ADR-0016 (Lingui), ADR-0024 (cloud billing: flat $10 / workspace / month, Polar + IremboPay).
 
@@ -14,14 +14,14 @@
 | # | Goal | How we'll measure it |
 | :- | :--- | :--- |
 | G1 | **Explain Huriro in 5 seconds**: one workspace for tasks, docs, chat, and a shared inbox, with agents built in. Open source, self-host or cloud. | 5-second test with 5+ people per milestone (§17.14 research cadence) |
-| G2 | **Turn visitors into Cloud sign-ups** (`platform.huriro.app/sign-up`) **and self-host installs** (`get.huriro.app`). | CTA click-through, sign-up conversion (cookieless analytics) |
+| G2 | **Turn visitors into Cloud sign-ups** (`app.huriro.xyz/sign-up`) **and self-host installs** (`get.huriro.xyz`). | CTA click-through, sign-up conversion (cookieless analytics) |
 | G3 | **Feel premium, modern, and sleek.** The site should show the same craft as the product. | Design review checklist (§9), visual regression approved |
 | G4 | **Be as fast as the product says it is.** A slow marketing site for an app that sells "instant" would undercut the message. | LCP ≤ 1.8 s, CLS ≤ 0.05, INP ≤ 200 ms, Lighthouse ≥ 95 in all four categories |
 | G5 | **Respect visitors the same way the product does**: no trackers, no cookie banner, accessible, localized. | No third-party requests, zero axe violations, en/fr/rw catalogs |
 
 ### 1.2 Non-goals for this plan
 
-- The docs site (`docs.huriro.app`, `apps/docs`). This site links to it.
+- The docs site (`docs.huriro.xyz`, `apps/docs`). This site links to it.
 - Blog, changelog, customer stories, comparison pages (`/vs/linear`), careers. Listed in §13 as later work; the information architecture leaves room for them.
 - Legal pages (privacy, terms, trademark policy). They **block launch** but are written separately; the footer reserves their slots.
 - Any authenticated feature. The marketing site never reads session cookies and never calls tenant APIs (§22: *Public* tier, no tenant linkage).
@@ -34,12 +34,12 @@
 flowchart LR
   visitor(("Visitor"))
   subgraph public["Public, static, CDN"]
-    mkt["huriro.app<br/>apps/marketing"]
-    docs["docs.huriro.app<br/>apps/docs"]
-    get["get.huriro.app<br/>compose.yml + install"]
+    mkt["huriro.xyz<br/>apps/marketing"]
+    docs["docs.huriro.xyz<br/>apps/docs"]
+    get["get.huriro.xyz<br/>compose.yml + install"]
   end
   subgraph cloud["Huriro Cloud (HURIRO_MODE=cloud)"]
-    plat["platform.huriro.app<br/>apps/platform"]
+    plat["app.huriro.xyz<br/>apps/platform"]
     api["API / worker / realtime<br/>apps/server"]
   end
   visitor --> mkt
@@ -52,12 +52,12 @@ flowchart LR
 
 | Host | Serves | Notes |
 | :--- | :--- | :--- |
-| `huriro.app` | Marketing (this plan) | Canonical host. `www.huriro.app` → 301 to apex. |
-| `platform.huriro.app` | Huriro Cloud web app | All sign-up, sign-in, and billing CTAs point here. Billing stays web-only (ADR-0024). |
-| `docs.huriro.app` | Docs | Already used in problem+json `type` URLs (§16). |
-| `get.huriro.app` | Self-host compose file | Already used by the install command (§19). |
+| `huriro.xyz` | Marketing (this plan) | Canonical host. `www.huriro.xyz` → 301 to apex. |
+| `app.huriro.xyz` | Huriro Cloud web app | All sign-up, sign-in, and billing CTAs point here. Billing stays web-only (ADR-0024). |
+| `docs.huriro.xyz` | Docs | Already used in problem+json `type` URLs (§16). |
+| `get.huriro.xyz` | Self-host compose file | Already used by the install command (§19). |
 
-**Convenience redirects on huriro.app** (CDN rules, not app code): `/login` and `/signin` → `platform.huriro.app/sign-in`; `/signup` → `platform.huriro.app/sign-up`; `/docs` → `docs.huriro.app`; `/github` → the repository.
+**Convenience redirects on huriro.xyz** (CDN rules, not app code): `/login` and `/signin` → `app.huriro.xyz/sign-in`; `/signup` → `app.huriro.xyz/sign-up`; `/docs` → `docs.huriro.xyz`; `/github` → the repository.
 
 ---
 
@@ -193,7 +193,7 @@ This follows §17.9 (transform and opacity only, interruptible, `prefers-reduced
 
 - **Product ▾** is a mega menu (shadcn `NavigationMenu`) with four pillar tiles plus Agents, each linking to an anchor on `/features`. The right-hand column shows "Self-host in 10 minutes" with the copy command.
 - **GitHub star count** is fetched at build time and baked in. There's no runtime request; it updates on each deploy.
-- **CTAs:** "Sign in" (ghost) goes to `platform.huriro.app/sign-in`. "Start free" or "Get started" (primary, crimson) goes to `platform.huriro.app/sign-up`. The label depends on Q2 (trial).
+- **CTAs:** "Sign in" (ghost) goes to `app.huriro.xyz/sign-in`. "Start free" or "Get started" (primary, crimson) goes to `app.huriro.xyz/sign-up`. The label depends on Q2 (trial).
 - **Mobile:** logo, ⌘K icon, hamburger. The hamburger opens a full-height `Sheet` with large tap targets (≥ 44 px) and both CTAs pinned to the bottom.
 
 ### 5.2 Site command palette (signature interaction)
@@ -240,7 +240,7 @@ flowchart TD
   Tasks, docs, chat, and a shared inbox in one local-first
   workspace, with AI agents that follow your team's rules.  ← lede, muted, max 56ch
 
-     [ Start on Huriro Cloud → ]   [ $ curl -fsSL get.huriro.app … ⧉ ]
+     [ Start on Huriro Cloud → ]   [ $ curl -fsSL get.huriro.xyz … ⧉ ]
             No credit card · $10/workspace/month · Free to self-host   ← micro-trust row
 
    ┌──────────────────────── perspective-tilted app frame ─────────────────────┐
@@ -374,7 +374,7 @@ The page ends with a pricing teaser and the final CTA (shared components).
 │ ✓ AGPL-3.0, full source              │ ║ ✓ Managed updates and backups  ║ │ ✓ Assisted migration        │
 │ ✓ Community support                  │ ║ ✓ Email support                ║ │ ✓ Onboarding sessions       │
 │ [ Read self-host guide ]             │ ║ [ Start on Huriro Cloud → ]    ║ │ [ Contact us ]              │
-│ $ curl … get.huriro.app ⧉            │ ║ Card · MTN MoMo · Airtel Money ║ │                             │
+│ $ curl … get.huriro.xyz ⧉            │ ║ Card · MTN MoMo · Airtel Money ║ │                             │
 └──────────────────────────────────────┘ └════════════════════════════════┘ └─────────────────────────────┘
                               (Cloud card: border beam + aurora glow, "Recommended" badge)
 ```
@@ -389,7 +389,7 @@ The page ends with a pricing teaser and the final CTA (shared components).
 | Updates and backups | `docker compose pull`; you configure backups (S3 and pgBackRest supported) | Managed, automated | Assisted |
 | Support | Community (GitHub Discussions) | Email *(response target: Q4)* | Priority + SLA |
 | Payment | n/a | Card or wallet via **Polar** (USD); **MTN MoMo / Airtel Money** via **IremboPay** (RWF) | Invoice |
-| CTA | Read the self-host guide → `docs.huriro.app/self-host` | Start on Huriro Cloud → `platform.huriro.app/sign-up` | Contact us → `mailto:` or form (Q3) |
+| CTA | Read the self-host guide → `docs.huriro.xyz/self-host` | Start on Huriro Cloud → `app.huriro.xyz/sign-up` | Contact us → `mailto:` or form (Q3) |
 
 **Components and sections:**
 
@@ -407,7 +407,7 @@ The page ends with a pricing teaser and the final CTA (shared components).
    - What's the difference between self-hosted and Cloud?
    - Is there a free trial? *(Q2)*
    - How do I pay from Rwanda? (MoMo or Airtel push prompt, invoiced in RWF)
-   - Can I pay in the mobile app? *(No. Billing is web-only, per ADR-0024. Upgrade at platform.huriro.app.)*
+   - Can I pay in the mobile app? *(No. Billing is web-only, per ADR-0024. Upgrade at app.huriro.xyz.)*
    - Do AI features cost extra? (Bring your own key or a local model; we don't resell tokens. Confirm.)
    - Do you train models on my data? (No.)
    - What does AGPL-3.0 mean for my company?
@@ -581,13 +581,13 @@ Each section component is a **named-export function component** with a props `in
 
 ---
 
-## 10. Integration with Huriro Cloud (`platform.huriro.app`)
+## 10. Integration with Huriro Cloud (`app.huriro.xyz`)
 
 | Concern | Decision |
 | :--- | :--- |
 | CTA targets | `${PLATFORM_URL}/sign-up` and `/sign-in`, built only through `lib/site-urls.ts`. Pricing CTAs append `?plan=cloud` so onboarding can show the billing step (needs a small platform change: read the param and skip nothing else). |
-| Attribution | Append `utm_source=huriro.app&utm_medium=<section>` to CTAs for funnel analysis. No visitor IDs. |
-| Signed-in awareness | **None in v1.** The session cookie is scoped to `platform.huriro.app`, and the marketing site stays cookie-free. The header always says "Sign in", and the platform redirects signed-in users straight to their workspace. |
+| Attribution | Append `utm_source=huriro.xyz&utm_medium=<section>` to CTAs for funnel analysis. No visitor IDs. |
+| Signed-in awareness | **None in v1.** The session cookie is scoped to `app.huriro.xyz`, and the marketing site stays cookie-free. The header always says "Sign in", and the platform redirects signed-in users straight to their workspace. |
 | Mobile app links | App Store and Play Store badges (when published) on `/features#mobile` and in the footer. No billing links in the apps (ADR-0024). |
 | Shared visual identity | The same token package and logo assets. The platform's auth pages (`sign-in`, `sign-up`) should adopt the marketing aurora and tile lattice for continuity. This is a follow-up task in `apps/platform`. |
 
@@ -604,10 +604,10 @@ Each phase ends with something shippable to a preview URL, and `bun run verify` 
 | **P2: Landing** (≈ 7–9 days) | S1–S11, product-mock library, hero demo timeline, site command palette, copy-command, claims register | All sections responsive from 320 px to 1920 px; reduced-motion path verified; LCP ≤ 1.8 s; initial JS ≤ 90 KB |
 | **P3: Pricing** (≈ 3–4 days) | Plan cards, currency toggle, comparison table and accordion, FAQ with JSON-LD, calculator (if Q5 = yes) | CTAs resolve to the correct platform URLs (e2e); table passes the screen-reader check; content invariants pass |
 | **P4: Features** (≈ 5–6 days) | Sticky sub-nav with scroll-spy, feature sections, hotspot screenshots, persona switcher, integrations grid; Playwright screenshot-capture script against a seeded demo workspace | Every capability has a `status`; screenshots regenerate with one command; deep links (`/features#inbox`) land correctly below the sticky header (2.4.11) |
-| **P5: Polish & launch** (≈ 3–4 days) | OG image generation, motion polish, visual regression baselines (both themes and the pseudo-locale), CDN headers and redirects, analytics, legal pages linked, DNS cutover for `huriro.app` | Launch checklist (below) fully ticked |
+| **P5: Polish & launch** (≈ 3–4 days) | OG image generation, motion polish, visual regression baselines (both themes and the pseudo-locale), CDN headers and redirects, analytics, legal pages linked, DNS cutover for `huriro.xyz` | Launch checklist (below) fully ticked |
 | **P6: Localize** (after launch) | French and Kinyarwanda catalogs, `hreflang`, locale switcher enabled | Pseudo-locale and real locales pass visual regression |
 
-**Launch checklist:** legal pages live · every claim verified · competitor pricing reviewed (if shown) · CSP and HSTS headers verified · `www` → apex redirect · convenience redirects · 404 page (with the tile mark and palette hint) · favicon and manifest · OG cards checked in Slack, X, and LinkedIn previews · sign-up funnel tested end-to-end against production `platform.huriro.app`.
+**Launch checklist:** legal pages live · every claim verified · competitor pricing reviewed (if shown) · CSP and HSTS headers verified · `www` → apex redirect · convenience redirects · 404 page (with the tile mark and palette hint) · favicon and manifest · OG cards checked in Slack, X, and LinkedIn previews · sign-up funnel tested end-to-end against production `app.huriro.xyz`.
 
 ---
 

@@ -176,7 +176,7 @@ async function seedOwner(r: Rig, tag: string) {
 	const sql = db?.owner
 	if (!sql) throw new Error('no test db')
 	const ws = await aWorkspace(sql, { slug: `m3-${tag}-${RUN}` })
-	const u = await signup(r, `m3-${tag}-${RUN}@test.huriro.dev`)
+	const u = await signup(r, `m3-${tag}-${RUN}@test.huriro.xyz`)
 	const roleId = ws.roleIds['owner']
 	if (!roleId) throw new Error('owner role missing')
 	await aMembership(sql, { workspaceId: ws.id, userId: u.userId, roleId })
@@ -422,7 +422,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		const r = await rig()
 		if (!r || !db) return
 		const { ws, userId, cookie, project } = await seedOwner(r, randomUUID().slice(0, 6))
-		const guest = await signup(r, `g-${randomUUID().slice(0, 6)}@test.huriro.dev`)
+		const guest = await signup(r, `g-${randomUUID().slice(0, 6)}@test.huriro.xyz`)
 		const guestRole = ws.roleIds['guest']
 		if (!guestRole) throw new Error('guest role missing')
 		await aMembership(db.owner, { workspaceId: ws.id, userId: guest.userId, roleId: guestRole })

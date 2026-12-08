@@ -4,7 +4,7 @@ export interface ExpoConfigContext {
 
 export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 	const rawApiUrl = process.env['EXPO_PUBLIC_API_URL'] ?? 'http://localhost:3001'
-	let universalHost = 'app.huriro.dev'
+	let universalHost = 'app.huriro.xyz'
 	try {
 		universalHost = new URL(rawApiUrl).hostname || universalHost
 	} catch {

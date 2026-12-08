@@ -85,8 +85,8 @@ describe('parseSmtpConfig & sanitization', () => {
 		expect(sanitizeHeaderValue('Hello\r\nBcc: evil@attacker.tld')).toBe('Hello Bcc: evil@attacker.tld')
 		expect(toSafeEmailHref('javascript:alert(1)')).toBe('#')
 		expect(toSafeEmailHref('data:text/html,<script>alert(1)</script>')).toBe('#')
-		expect(toSafeEmailHref('https://app.huriro.dev/reset?token=abc')).toBe(
-			'https://app.huriro.dev/reset?token=abc'
+		expect(toSafeEmailHref('https://app.huriro.xyz/reset?token=abc')).toBe(
+			'https://app.huriro.xyz/reset?token=abc'
 		)
 	})
 })
@@ -94,7 +94,7 @@ describe('parseSmtpConfig & sanitization', () => {
 describe('resolveEmailTransport', () => {
 	const baseCfg = {
 		from: 'Huriro <noreply@huriro.local>',
-		baseUrl: 'https://app.huriro.dev'
+		baseUrl: 'https://app.huriro.xyz'
 	} as const
 
 	test('cloud mode auto selects Emailit when key present and noop when absent', () => {
@@ -190,8 +190,8 @@ describe('provider adapters', () => {
 		const captured: unknown[] = []
 		const okTransport = createEmailitTransport({
 			apiKey: 'em_test',
-			defaultFrom: 'Huriro <noreply@huriro.dev>',
-			defaultReplyTo: 'support@huriro.dev',
+			defaultFrom: 'Huriro <noreply@huriro.xyz>',
+			defaultReplyTo: 'support@huriro.xyz',
 			clientOverride: {
 				emails: {
 					send: async (params) => {
@@ -211,16 +211,16 @@ describe('provider adapters', () => {
 		})
 		expect(res).toEqual({ provider: 'emailit', messageId: 'emailit_msg_1' })
 		expect(captured[0]).toMatchObject({
-			from: 'Huriro <noreply@huriro.dev>',
+			from: 'Huriro <noreply@huriro.xyz>',
 			to: ['ada@example.com Cc: evil@example.com'],
 			subject: 'Hello World',
-			reply_to: 'support@huriro.dev',
+			reply_to: 'support@huriro.xyz',
 			headers: { 'X-Custom': 'val X-Injected: bad' }
 		})
 
 		const rateLimited = createEmailitTransport({
 			apiKey: 'em_test',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			clientOverride: {
 				emails: {
 					send: async () => {
@@ -235,7 +235,7 @@ describe('provider adapters', () => {
 
 		const validationErr = createEmailitTransport({
 			apiKey: 'em_test',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			clientOverride: {
 				emails: {
 					send: async () => {
@@ -250,7 +250,7 @@ describe('provider adapters', () => {
 
 		const connErr = createEmailitTransport({
 			apiKey: 'em_test',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			clientOverride: {
 				emails: {
 					send: async () => {
@@ -268,7 +268,7 @@ describe('provider adapters', () => {
 		const calls: { payload: unknown; options: unknown }[] = []
 		const transport = createResendTransport({
 			apiKey: 're_test',
-			defaultFrom: 'Huriro <noreply@huriro.dev>',
+			defaultFrom: 'Huriro <noreply@huriro.xyz>',
 			clientOverride: {
 				emails: {
 					send: async (payload, options) => {
@@ -295,7 +295,7 @@ describe('provider adapters', () => {
 
 		const failing = createResendTransport({
 			apiKey: 're_test',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			clientOverride: {
 				emails: {
 					send: async () => ({
@@ -318,10 +318,10 @@ describe('provider adapters', () => {
 			secure: false,
 			user: 'smtp-user',
 			pass: 'smtp-pass',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			nodemailerOverride: {
 				createTransport: () => ({
-					sendMail: async () => ({ messageId: '<smtp-1@huriro.dev>' }),
+					sendMail: async () => ({ messageId: '<smtp-1@huriro.xyz>' }),
 					close: () => {
 						closedCount += 1
 					}
@@ -329,14 +329,14 @@ describe('provider adapters', () => {
 			}
 		})
 		const ok = await smtpOk.send({ to: 'a@b.com', subject: 'Hello', html: '<p>Hi</p>', text: 'Hi' })
-		expect(ok).toEqual({ provider: 'smtp', messageId: '<smtp-1@huriro.dev>' })
+		expect(ok).toEqual({ provider: 'smtp', messageId: '<smtp-1@huriro.xyz>' })
 		expect(closedCount).toBe(1)
 
 		const smtpFail = createSmtpTransport({
 			host: 'smtp.example.com',
 			port: 587,
 			secure: false,
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			nodemailerOverride: {
 				createTransport: () => ({
 					sendMail: async () => {
@@ -386,13 +386,13 @@ describe('provider adapters', () => {
 			secure: false,
 			user: 'emailit',
 			pass: 'secret',
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			dnsLookup: async () => [{ address: '96.9.126.2', family: 4 }],
 			nodemailerOverride: {
 				createTransport: (options) => {
 					capturedOptions.push(options)
 					return {
-						sendMail: async () => ({ messageId: '<smtp-dns-1@huriro.dev>' }),
+						sendMail: async () => ({ messageId: '<smtp-dns-1@huriro.xyz>' }),
 						close: () => {
 							closeCalls += 1
 						}
@@ -402,7 +402,7 @@ describe('provider adapters', () => {
 		})
 
 		const res = await smtpWithDns.send({ to: 'a@b.com', subject: 'Hello', html: '<p>Hi</p>', text: 'Hi' })
-		expect(res).toEqual({ provider: 'smtp', messageId: '<smtp-dns-1@huriro.dev>' })
+		expect(res).toEqual({ provider: 'smtp', messageId: '<smtp-dns-1@huriro.xyz>' })
 		expect(capturedOptions[0]).toMatchObject({
 			host: '96.9.126.2',
 			port: 587,
@@ -417,7 +417,7 @@ describe('provider adapters', () => {
 			host: 'smtp.emailit.com',
 			port: 587,
 			secure: false,
-			defaultFrom: 'noreply@huriro.dev',
+			defaultFrom: 'noreply@huriro.xyz',
 			dnsLookup: async () => {
 				throw dnsCause
 			},
@@ -457,7 +457,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 				recipientName: '<script>alert("xss")</script>',
 				verificationUrl: 'javascript:alert(1)',
 				appName: 'Huriro',
-				baseUrl: 'https://app.huriro.dev'
+				baseUrl: 'https://app.huriro.xyz'
 			}),
 			'verify_email'
 		)
@@ -513,9 +513,9 @@ describe('React Email composition & EmailPipeline templates', () => {
 			{
 				mode: 'cloud',
 				provider: 'auto',
-				from: 'Huriro <noreply@huriro.dev>',
-				replyTo: 'support@huriro.dev',
-				baseUrl: 'https://app.huriro.dev',
+				from: 'Huriro <noreply@huriro.xyz>',
+				replyTo: 'support@huriro.xyz',
+				baseUrl: 'https://app.huriro.xyz',
 				requireVerification: true
 			},
 			{ transport }
@@ -525,19 +525,19 @@ describe('React Email composition & EmailPipeline templates', () => {
 			configured: true,
 			mode: 'cloud',
 			provider: 'custom',
-			from: 'Huriro <noreply@huriro.dev>',
+			from: 'Huriro <noreply@huriro.xyz>',
 			emailVerificationRequired: true
 		})
 
 		await pipeline.sendVerifyEmail({
 			to: 'u@example.com',
 			recipientName: 'Ada',
-			verificationUrl: 'https://app.huriro.dev/verify-email?token=v1'
+			verificationUrl: 'https://app.huriro.xyz/verify-email?token=v1'
 		})
 		await pipeline.sendPasswordReset({
 			to: 'u@example.com',
 			recipientName: 'Ada',
-			resetUrl: 'https://app.huriro.dev/reset-password?token=r1'
+			resetUrl: 'https://app.huriro.xyz/reset-password?token=r1'
 		})
 		await pipeline.sendPasswordChanged({
 			to: 'u@example.com',
@@ -549,7 +549,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			recipientName: 'Ada',
 			currentEmail: 'old@example.com',
 			newEmail: 'new@example.com',
-			confirmUrl: 'https://app.huriro.dev/api/auth/change-email?token=c1'
+			confirmUrl: 'https://app.huriro.xyz/api/auth/change-email?token=c1'
 		})
 		await pipeline.sendWorkspaceInvitation({
 			to: 'invitee@example.com',
@@ -644,8 +644,8 @@ describe('React Email composition & EmailPipeline templates', () => {
 
 		expect(messages).toHaveLength(14)
 		for (const msg of messages) {
-			expect(msg.from).toBe('Huriro <noreply@huriro.dev>')
-			expect(msg.replyTo).toBe('support@huriro.dev')
+			expect(msg.from).toBe('Huriro <noreply@huriro.xyz>')
+			expect(msg.replyTo).toBe('support@huriro.xyz')
 			expect(msg.html).toContain('<!DOCTYPE html')
 			expect(msg.html).toContain(HURIRO_BRAND_ICON_URL)
 			expect(msg.text.trim().length).toBeGreaterThan(20)
@@ -656,7 +656,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 
 	test('createEmailPipelineFromConfig degrades gracefully on minimal config', () => {
 		const pipeline = createEmailPipelineFromConfig({
-			HURIRO_URL: 'https://app.test.huriro.dev',
+			HURIRO_URL: 'https://app.test.huriro.xyz',
 			HURIRO_ENV: 'test',
 			HURIRO_MODE: 'selfhost',
 			PASSKEY_RP_NAME: 'Huriro'

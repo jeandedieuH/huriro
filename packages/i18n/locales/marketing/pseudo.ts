@@ -352,7 +352,7 @@ export const marketingPseudo = {
 		'⟪Chóóóóséé Rwààndààn frààncs ààt chééckóóúút àànd ààppróóvéé théé MTN MóóMóó óór Ààíírtéél Móónééýý púúsh próómpt; ýýóóúú’réé íínvóóíícééd íín RWF ààt théé dààýý’s rààtéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.faq.q6': '⟪Cààn Íí pààýý íín théé móóbííléé ààpp?⟫ ~~~~~~~~~~',
 	'pricing.faq.a6':
-		'⟪Nóó. Bííllííng íís wééb-óónlýý; úúpgrààdéé ààt plààtfóórm.húúrííróó.ààpp.⟫ ~~~~~~~~~~~~~~~~~~~~',
+		'⟪Nóó. Bííllííng íís wééb-óónlýý; úúpgrààdéé ààt ààpp.húúrííróó.xýýz.⟫ ~~~~~~~~~~~~~~~~~~',
 	'pricing.faq.q7': '⟪Dóó ÀàÍí fééààtúúréés cóóst ééxtràà?⟫ ~~~~~~~~~',
 	'pricing.faq.a7':
 		'⟪Nóó. Brííng ýýóóúúr óówn ÀàPÍí kééýý (ÓópéénÀàÍí, Àànthróópííc) óór rúún àà lóócààl móódéél wííth Óóllààmàà; wéé dóón’t réésééll tóókééns.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',

@@ -25,7 +25,7 @@ function req(app: App, fixture: Fixture, opts: Parameters<typeof apiRequest>[1])
 async function seedConversation(database: TestDb, fixture: Fixture, subject: string): Promise<string> {
 	const [account] = await database.owner<{ id: string }[]>`
 		INSERT INTO mail_accounts (workspace_id, provider, address, display_name, created_by)
-		VALUES (${fixture.workspaceId}, 'inbound_parse', ${`support-${randomUUID()}@test.huriro.dev`}, 'Support', ${fixture.ownerId})
+		VALUES (${fixture.workspaceId}, 'inbound_parse', ${`support-${randomUUID()}@test.huriro.xyz`}, 'Support', ${fixture.ownerId})
 		RETURNING id
 	`
 	const [inbox] = await database.owner<{ id: string }[]>`

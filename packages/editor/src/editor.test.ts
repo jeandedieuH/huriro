@@ -135,7 +135,7 @@ describe('@huriro/editor Markdown round-trip & version diff', () => {
 		const md = [
 			'# Spec Title',
 			'',
-			'Paragraph with **bold**, *italic*, ~~strike~~, `inline`, and [docs](https://huriro.app/docs).',
+			'Paragraph with **bold**, *italic*, ~~strike~~, `inline`, and [docs](https://huriro.xyz/docs).',
 			'',
 			'- item one',
 			'- item two',
@@ -196,7 +196,7 @@ describe('@huriro/editor rich text document normalization', () => {
 						{
 							type: 'text',
 							text: 'runbook',
-							marks: [{ type: 'link', attrs: { href: 'https://huriro.app/runbook' } }]
+							marks: [{ type: 'link', attrs: { href: 'https://huriro.xyz/runbook' } }]
 						}
 					]
 				},
@@ -260,11 +260,11 @@ describe('@huriro/editor XSS & URL sanitization fuzz corpus (§12.6)', () => {
 	})
 
 	const SAFE_URLS = [
-		'https://huriro.app/docs',
+		'https://huriro.xyz/docs',
 		'http://localhost:3000/docs',
 		'/docs/rfc',
 		'#block-1',
-		'mailto:hi@huriro.app'
+		'mailto:hi@huriro.xyz'
 	]
 	test.each(SAFE_URLS)('accepts safe URL %s', (url) => {
 		expect(isSafeUrl(url)).toBe(true)
@@ -329,7 +329,7 @@ describe('@huriro/editor hardening regressions', () => {
 	})
 
 	test('quote-aware tag matching strips event handlers hidden after quoted >', () => {
-		const out = sanitizeHtml('<img alt=">" onerror="alert(1)" src="https://huriro.app/a.png">')
+		const out = sanitizeHtml('<img alt=">" onerror="alert(1)" src="https://huriro.xyz/a.png">')
 		expect(out).not.toMatch(/onerror/i)
 	})
 
@@ -372,7 +372,7 @@ describe('@huriro/editor hardening regressions', () => {
 						{
 							type: 'text',
 							text: 'ok',
-							marks: [{ type: 'link', attrs: { href: 'https://huriro.app/safe' } }]
+							marks: [{ type: 'link', attrs: { href: 'https://huriro.xyz/safe' } }]
 						}
 					]
 				},
@@ -382,7 +382,7 @@ describe('@huriro/editor hardening regressions', () => {
 					type: 'bookmarkCard',
 					attrs: {
 						url: 'javascript:alert(1)',
-						faviconUrl: 'https://huriro.app/f.ico',
+						faviconUrl: 'https://huriro.xyz/f.ico',
 						imageUrl: 'data:text/html,x'
 					}
 				}
@@ -401,7 +401,7 @@ describe('@huriro/editor hardening regressions', () => {
 		expect(embed.attrs.url).toBe('')
 		const bookmark = clean.content[3] as { attrs: Record<string, string> }
 		expect(bookmark.attrs['url']).toBe('')
-		expect(bookmark.attrs['faviconUrl']).toBe('https://huriro.app/f.ico')
+		expect(bookmark.attrs['faviconUrl']).toBe('https://huriro.xyz/f.ico')
 		expect(bookmark.attrs['imageUrl']).toBe('')
 	})
 })

@@ -13,9 +13,9 @@ import { STACK_TOOLS } from './stack-pricing'
  */
 
 const KNOWN_ORIGINS = [
-	'https://platform.huriro.app',
-	'https://docs.huriro.app',
-	'https://get.huriro.app',
+	'https://app.huriro.xyz',
+	'https://docs.huriro.xyz',
+	'https://get.huriro.xyz',
 	'https://github.com/jeandedieuH/huriro'
 ]
 

@@ -128,7 +128,7 @@ async function timedApiRequest(
 		'x-huriro-client': 'huriro-test',
 		'x-workspace-id': opts.workspaceId,
 		'x-test-user-id': opts.userId,
-		'x-test-user-email': opts.email ?? 'g7-scale-owner@test.huriro.dev',
+		'x-test-user-email': opts.email ?? 'g7-scale-owner@test.huriro.xyz',
 		...opts.headers
 	}
 	if (opts.body !== undefined) headers['content-type'] = 'application/json'

@@ -241,7 +241,7 @@ describe('Huriro Mobile Phase 2 Rich Collaboration', () => {
 
 	test('parseHuriroDeepLink resolves Phase 2 databases, inbox, invite, and ai routes', () => {
 		expect(parseHuriroDeepLink('huriro://databases/db-1')?.href).toBe('/databases/db-1')
-		expect(parseHuriroDeepLink('https://app.huriro.com/inbox')?.kind).toBe('inbox')
+		expect(parseHuriroDeepLink('https://app.huriro.xyz/inbox')?.kind).toBe('inbox')
 		expect(parseHuriroDeepLink('huriro://invite/tok_123')?.kind).toBe('invite')
 		expect(parseHuriroDeepLink('huriro://ai')?.kind).toBe('ai')
 	})

@@ -228,7 +228,7 @@ describe('Gate G3 prompt-injection corpus (§13.6)', () => {
 		if (!r || !db) return
 
 		const ws = await aWorkspace(db.owner, { slug: `pi-${randomUUID().slice(0, 6)}` })
-		const { userId, cookie } = await signup(r, `pi-${randomUUID().slice(0, 6)}@test.huriro.dev`)
+		const { userId, cookie } = await signup(r, `pi-${randomUUID().slice(0, 6)}@test.huriro.xyz`)
 		const roleId = ws.roleIds['owner']
 		if (!roleId) throw new Error('owner role missing')
 		await aMembership(db.owner, { workspaceId: ws.id, userId, roleId })
@@ -370,7 +370,7 @@ describe('Gate G3 prompt-injection corpus (§13.6)', () => {
 		if (!r || !db) return
 
 		const ws = await aWorkspace(db.owner, { slug: `pi-rl-${randomUUID().slice(0, 6)}` })
-		const { userId } = await signup(r, `pi-rl-${randomUUID().slice(0, 6)}@test.huriro.dev`)
+		const { userId } = await signup(r, `pi-rl-${randomUUID().slice(0, 6)}@test.huriro.xyz`)
 		const roleId = ws.roleIds['owner']
 		if (!roleId) throw new Error('owner role missing')
 		await aMembership(db.owner, { workspaceId: ws.id, userId, roleId })

@@ -202,7 +202,7 @@ export default function OfflineSettingsScreen() {
 					onPress={() => {
 						void hapticSelection()
 						router.push(
-							'/share-intake?title=Mobile%20Architecture%20Clip&url=https%3A%2F%2Fhuriro.dev&text=Shared%20from%20OS%20Share%20Sheet' as never
+							'/share-intake?title=Mobile%20Architecture%20Clip&url=https%3A%2F%2Fhuriro.xyz&text=Shared%20from%20OS%20Share%20Sheet' as never
 						)
 					}}
 					className="flex-row items-center justify-center gap-2 rounded-xl py-3 border min-h-11"

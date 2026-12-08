@@ -143,7 +143,7 @@ describe('tenancy setup & bootstrap tokens', () => {
 		const { sql, state } = createMockSql({
 			setupCompleted: false,
 			bootstrapTokenHash: hashSetupToken(rawToken),
-			existingUsers: { 'ada@huriro.dev': 'db-user-unverified' }
+			existingUsers: { 'ada@huriro.xyz': 'db-user-unverified' }
 		})
 
 		let signInCalls = 0
@@ -163,7 +163,7 @@ describe('tenancy setup & bootstrap tokens', () => {
 			token: rawToken,
 			workspaceName: 'Acme',
 			slug: 'acme',
-			email: 'Ada@huriro.dev',
+			email: 'Ada@huriro.xyz',
 			displayName: 'Ada Lovelace',
 			password: 'CorrectPassword99!'
 		})
@@ -180,7 +180,7 @@ describe('tenancy setup & bootstrap tokens', () => {
 		const { sql, state } = createMockSql({
 			setupCompleted: false,
 			bootstrapTokenHash: expectedHash,
-			existingUsers: { 'ada@huriro.dev': 'db-user-unverified' }
+			existingUsers: { 'ada@huriro.xyz': 'db-user-unverified' }
 		})
 
 		const auth = {
@@ -200,7 +200,7 @@ describe('tenancy setup & bootstrap tokens', () => {
 				token: rawToken,
 				workspaceName: 'Acme',
 				slug: 'acme',
-				email: 'ada@huriro.dev',
+				email: 'ada@huriro.xyz',
 				displayName: 'Ada Lovelace',
 				password: 'WrongPassword99!'
 			})

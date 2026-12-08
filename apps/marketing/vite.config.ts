@@ -29,7 +29,7 @@ export default defineConfig({
 					!['/about', '/contact', '/brand', '/changelog', '/roadmap'].includes(path)
 			},
 			pages: [{ path: '/404', sitemap: { exclude: true } }],
-			sitemap: { enabled: true, host: 'https://huriro.app' }
+			sitemap: { enabled: true, host: 'https://huriro.xyz' }
 		}),
 		viteReact(),
 		nitro()

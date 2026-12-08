@@ -1,6 +1,6 @@
 # @huriro/docs
 
-docs.huriro.app — public user/operator/developer documentation. Fumadocs on TanStack Start, fully prerendered static output in `.output/public` for Cloudflare Pages.
+docs.huriro.xyz — public user/operator/developer documentation. Fumadocs on TanStack Start, fully prerendered static output in `.output/public` for Cloudflare Pages.
 
 ## Commands
 

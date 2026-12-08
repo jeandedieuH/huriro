@@ -52,9 +52,9 @@ export function PasswordChangedEmail({
 PasswordChangedEmail.PreviewProps = {
 	recipientName: 'Ada Lovelace',
 	changedAtIso: '2026-11-24T15:00:00.000Z',
-	signInUrl: 'https://app.huriro.dev/sign-in',
+	signInUrl: 'https://app.huriro.xyz/sign-in',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies PasswordChangedEmailProps
 
 export default PasswordChangedEmail

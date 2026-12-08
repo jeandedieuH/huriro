@@ -9,7 +9,7 @@ import type { Config } from '../../env'
 import { createAuth, getEnabledSocialProviders } from './auth'
 
 const fakeConfig = {
-	HURIRO_URL: 'https://app.test.huriro.dev',
+	HURIRO_URL: 'https://app.test.huriro.xyz',
 	HURIRO_ENV: 'test',
 	HURIRO_MODE: 'selfhost',
 	databaseUrl: 'postgres://u:p@localhost:1/huriro',
@@ -50,7 +50,7 @@ describe('createAuth', () => {
 			googleClientSecret: 'google-client-secret'
 		})
 		expect(getEnabledSocialProviders(googleOnly)).toEqual(['google'])
-		expect(googleOnly.options.trustedOrigins).toEqual(['https://app.test.huriro.dev'])
+		expect(googleOnly.options.trustedOrigins).toEqual(['https://app.test.huriro.xyz'])
 
 		const allSocial = createAuth({
 			...fakeConfig,
@@ -60,11 +60,11 @@ describe('createAuth', () => {
 			githubClientSecret: 'github-client-secret',
 			APPLE_CLIENT_ID: 'apple-client-id',
 			appleClientSecret: 'apple-client-secret',
-			APPLE_APP_BUNDLE_IDENTIFIER: 'dev.huriro.app'
+			APPLE_APP_BUNDLE_IDENTIFIER: 'dev.huriro.xyz'
 		})
 		expect(getEnabledSocialProviders(allSocial)).toEqual(['google', 'github', 'apple'])
 		expect(allSocial.options.trustedOrigins).toEqual([
-			'https://app.test.huriro.dev',
+			'https://app.test.huriro.xyz',
 			'https://appleid.apple.com'
 		])
 	})
@@ -74,7 +74,7 @@ describe('createAuth', () => {
 			mode: 'selfhost',
 			provider: 'noop',
 			from: 'noreply@huriro.local',
-			baseUrl: 'https://app.test.huriro.dev',
+			baseUrl: 'https://app.test.huriro.xyz',
 			requireVerification: true
 		})
 		const unconfiguredAuth = createAuth(
@@ -97,7 +97,7 @@ describe('createAuth', () => {
 				mode: 'selfhost',
 				provider: 'auto',
 				from: 'Huriro <noreply@huriro.test>',
-				baseUrl: 'https://app.test.huriro.dev',
+				baseUrl: 'https://app.test.huriro.xyz',
 				requireVerification: true
 			},
 			{ transport: recorder }
@@ -118,19 +118,19 @@ describe('createAuth', () => {
 
 		await auth.options.emailAndPassword.sendResetPassword?.({
 			user: sampleUser,
-			url: 'https://app.test.huriro.dev/reset-password?token=tok_reset',
+			url: 'https://app.test.huriro.xyz/reset-password?token=tok_reset',
 			token: 'tok_reset'
 		})
 		await auth.options.emailAndPassword.onPasswordReset?.({ user: sampleUser })
 		await auth.options.emailVerification?.sendVerificationEmail?.({
 			user: sampleUser,
-			url: 'https://app.test.huriro.dev/verify-email?token=tok_verify',
+			url: 'https://app.test.huriro.xyz/verify-email?token=tok_verify',
 			token: 'tok_verify'
 		})
 		await auth.options.user?.changeEmail?.sendChangeEmailConfirmation?.({
 			user: sampleUser,
 			newEmail: 'ada.new@example.com',
-			url: 'https://app.test.huriro.dev/api/auth/change-email?token=tok_change',
+			url: 'https://app.test.huriro.xyz/api/auth/change-email?token=tok_change',
 			token: 'tok_change'
 		})
 

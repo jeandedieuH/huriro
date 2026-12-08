@@ -56,10 +56,10 @@ export function PasswordResetEmail({
 
 PasswordResetEmail.PreviewProps = {
 	recipientName: 'Ada Lovelace',
-	resetUrl: 'https://app.huriro.dev/reset-password?token=sample_reset_token',
+	resetUrl: 'https://app.huriro.xyz/reset-password?token=sample_reset_token',
 	expiresInLabel: '1 hour',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies PasswordResetEmailProps
 
 export default PasswordResetEmail

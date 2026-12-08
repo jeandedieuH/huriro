@@ -17,7 +17,7 @@ import type { Sql } from '@huriro/db'
 import { SYSTEM_ROLES } from '@huriro/domain'
 
 const SCALE_WORKSPACE_SLUG = 'g7-scale'
-const SCALE_OWNER_EMAIL = 'g7-scale-owner@test.huriro.dev'
+const SCALE_OWNER_EMAIL = 'g7-scale-owner@test.huriro.xyz'
 const ISSUE_CHUNK_SIZE = 1000
 const TOTAL_ISSUES = 50_000
 const ENTITY_LINKS_PER_PROJECT = 100

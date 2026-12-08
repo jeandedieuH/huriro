@@ -130,10 +130,10 @@ NotificationDigestEmail.PreviewProps = {
 			createdAt: '2026-11-24T14:40:00Z'
 		}
 	],
-	inboxUrl: 'https://app.huriro.dev/inbox',
-	preferencesUrl: 'https://app.huriro.dev/settings?section=notifications',
+	inboxUrl: 'https://app.huriro.xyz/inbox',
+	preferencesUrl: 'https://app.huriro.xyz/settings?section=notifications',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies NotificationDigestEmailProps
 
 export default NotificationDigestEmail

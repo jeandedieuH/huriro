@@ -171,7 +171,7 @@ async function req(
 async function seed(r: Rig, tag: string) {
 	const sql = db?.owner as Sql
 	const ws = await aWorkspace(sql, { slug: `ai-${tag}` })
-	const { userId, cookie } = await signup(r, `ai-${tag}@test.huriro.dev`)
+	const { userId, cookie } = await signup(r, `ai-${tag}@test.huriro.xyz`)
 	const roleId = ws.roleIds['owner']
 	if (!roleId) throw new Error('owner role missing')
 	await aMembership(sql, { workspaceId: ws.id, userId, roleId })
@@ -310,7 +310,7 @@ describe('AI gateway (M3 §11)', () => {
 		// A second workspace with AI off sees only ai_disabled — flag isolation
 		// is also tenant isolation for the AI surface.
 		const other = await aWorkspace(db.owner, { slug: `ai-${tag}-b` })
-		const { userId: userB, cookie: cookieB } = await signup(r, `ai-${tag}-b@test.huriro.dev`)
+		const { userId: userB, cookie: cookieB } = await signup(r, `ai-${tag}-b@test.huriro.xyz`)
 		const roleB = other.roleIds['owner']
 		if (!roleB) throw new Error('role missing')
 		await aMembership(db.owner, { workspaceId: other.id, userId: userB, roleId: roleB })
@@ -404,7 +404,7 @@ describe('AI gateway (M3 §11)', () => {
 		const { ws } = await seed(r, tag)
 
 		// Member (not admin) — ai.use yes, ai.manage no.
-		const { userId: memberId, cookie: memberCookie } = await signup(r, `ai-m-${tag}@test.huriro.dev`)
+		const { userId: memberId, cookie: memberCookie } = await signup(r, `ai-m-${tag}@test.huriro.xyz`)
 		const memberRole = ws.roleIds['member']
 		if (!memberRole) throw new Error('member role missing')
 		await aMembership(db.owner, { workspaceId: ws.id, userId: memberId, roleId: memberRole })
@@ -426,7 +426,7 @@ describe('AI gateway (M3 §11)', () => {
 		expect(settingsRead.status).toBe(403)
 
 		// Guest — no ai.use at all (including mail AI endpoints).
-		const { userId: guestId, cookie: guestCookie } = await signup(r, `ai-g-${tag}@test.huriro.dev`)
+		const { userId: guestId, cookie: guestCookie } = await signup(r, `ai-g-${tag}@test.huriro.xyz`)
 		const guestRole = ws.roleIds['guest']
 		if (!guestRole) throw new Error('guest role missing')
 		await aMembership(db.owner, { workspaceId: ws.id, userId: guestId, roleId: guestRole })
@@ -478,7 +478,7 @@ describe('AI gateway (M3 §11)', () => {
 			path: '/api/v1/mail/accounts',
 			cookie,
 			workspaceId: ws.id,
-			body: { provider: 'inbound_parse', address: `support-${tag}@test.huriro.dev`, displayName: 'Support' }
+			body: { provider: 'inbound_parse', address: `support-${tag}@test.huriro.xyz`, displayName: 'Support' }
 		})
 		expect(acct.status).toBe(201)
 		const accountId = String(acct.json['id'])
@@ -490,7 +490,7 @@ describe('AI gateway (M3 §11)', () => {
 			workspaceId: ws.id,
 			body: {
 				accountId,
-				address: `support-${tag}@test.huriro.dev`,
+				address: `support-${tag}@test.huriro.xyz`,
 				displayName: 'Support',
 				isDefault: true
 			}

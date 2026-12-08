@@ -2,7 +2,7 @@ import { env } from '@/lib/env'
 
 /**
  * The ONLY place outbound CTA URLs are built (§10). Every CTA carries
- * utm_source=huriro.app + a per-section utm_medium for funnel analysis —
+ * utm_source=huriro.xyz + a per-section utm_medium for funnel analysis —
  * never visitor IDs. Links inside the site itself use the router, not this.
  */
 
@@ -20,7 +20,7 @@ type UtmMedium =
 
 function withUtm(base: string, medium: UtmMedium, extra?: Record<string, string>): string {
 	const url = new URL(base)
-	url.searchParams.set('utm_source', 'huriro.app')
+	url.searchParams.set('utm_source', 'huriro.xyz')
 	url.searchParams.set('utm_medium', medium)
 	for (const [k, v] of Object.entries(extra ?? {})) url.searchParams.set(k, v)
 	return url.toString()

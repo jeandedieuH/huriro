@@ -1,6 +1,6 @@
 # @huriro/marketing
 
-huriro.app — the public marketing site. TanStack Start 1.x FULLY PRERENDERED
+huriro.xyz — the public marketing site. TanStack Start 1.x FULLY PRERENDERED
 to static HTML (Vite+ toolchain, same as apps/platform), Tailwind v4,
 `@huriro/ui` primitives, `@huriro/i18n` marketing catalog. Deployed to
 Cloudflare Pages; `www` → apex redirect is a Cloudflare Redirect Rule in the
@@ -16,7 +16,7 @@ dashboard, not in this repo.
 ## Rules
 
 - **CTA URLs only via `src/lib/site-urls.ts`** — never hand-write platform/docs
-  links; every CTA carries `utm_source=huriro.app&utm_medium=<section>`.
+  links; every CTA carries `utm_source=huriro.xyz&utm_medium=<section>`.
 - **Strings only via `mt()`** from `@huriro/i18n/marketing` — add ids to
   `packages/i18n/locales/marketing/en.ts` and run `bun run gen` there.
   Exceptions: product/brand proper nouns and literal shell commands
@@ -56,7 +56,7 @@ dashboard, not in this repo.
   realistic 220 KB gz regression budget in `scripts/check-bundles.ts`. A future
   islands/no-hydration rewrite should lower that budget rather than treating it
   as a target.
-- **`VITE_CONTACT_EMAIL`**: defaults to `support@huriro.app` — the mailbox
+- **`VITE_CONTACT_EMAIL`**: defaults to `support@huriro.xyz` — the mailbox
   must exist (or the default change) before launch; pricing FAQ and support
   rows mailto it.
 - **Billing backend must exist before launch**: the annual $100/workspace
@@ -64,6 +64,6 @@ dashboard, not in this repo.
   Polar (USD) and IremboPay (RWF) products + trial logic must be live, and
   MTN MoMo / Airtel Money checkout must actually work.
 - **Platform sign-up attribution**: marketing CTAs link to
-  `https://platform.huriro.app/sign-up?plan=cloud&utm_source=huriro.app&utm_medium=…`
+  `https://app.huriro.xyz/sign-up?plan=cloud&utm_source=huriro.xyz&utm_medium=…`
   — the platform must read `?plan=cloud` on /sign-up (and ideally keep the
   utm attribution) or the CTAs lose meaning.

@@ -93,10 +93,10 @@ InstantNotificationEmail.PreviewProps = {
 	title: 'Mentioned on ENG-42: Ship email notification pipeline',
 	body: '@ada Can you double-check the Resend and Emailit retry behavior?',
 	contextLabel: 'ENG-42',
-	actionUrl: 'https://app.huriro.dev/tasks',
-	preferencesUrl: 'https://app.huriro.dev/settings?section=notifications',
+	actionUrl: 'https://app.huriro.xyz/tasks',
+	preferencesUrl: 'https://app.huriro.xyz/settings?section=notifications',
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies InstantNotificationEmailProps
 
 export default InstantNotificationEmail

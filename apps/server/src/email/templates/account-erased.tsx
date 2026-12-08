@@ -49,7 +49,7 @@ AccountErasedEmail.PreviewProps = {
 	erasedAtIso: '2026-11-24T15:00:00.000Z',
 	revokedWorkspaceCount: 2,
 	appName: 'Huriro',
-	baseUrl: 'https://app.huriro.dev'
+	baseUrl: 'https://app.huriro.xyz'
 } satisfies AccountErasedEmailProps
 
 export default AccountErasedEmail

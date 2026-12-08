@@ -165,27 +165,27 @@ export function seedM1Fixture(ownerSql: Sql): Promise<M1SeededFixture> {
 		const wsA = await aWorkspace(tx, { slug: `ws-${tag}-a`, name: `Workspace A ${tag}` })
 		const wsB = await aWorkspace(tx, { slug: `ws-${tag}-b`, name: `Workspace B ${tag}` })
 
-		const owner = await aUser(tx, { email: `owner-${tag}@test.huriro.dev`, displayName: `Owner ${tag}` })
-		const admin = await aUser(tx, { email: `admin-${tag}@test.huriro.dev`, displayName: `Admin ${tag}` })
+		const owner = await aUser(tx, { email: `owner-${tag}@test.huriro.xyz`, displayName: `Owner ${tag}` })
+		const admin = await aUser(tx, { email: `admin-${tag}@test.huriro.xyz`, displayName: `Admin ${tag}` })
 		const memberA = await aUser(tx, {
-			email: `membera-${tag}@test.huriro.dev`,
+			email: `membera-${tag}@test.huriro.xyz`,
 			displayName: `Member A ${tag}`
 		})
 		const memberB = await aUser(tx, {
-			email: `memberb-${tag}@test.huriro.dev`,
+			email: `memberb-${tag}@test.huriro.xyz`,
 			displayName: `Member B ${tag}`
 		})
-		const guest = await aUser(tx, { email: `guest-${tag}@test.huriro.dev`, displayName: `Guest ${tag}` })
+		const guest = await aUser(tx, { email: `guest-${tag}@test.huriro.xyz`, displayName: `Guest ${tag}` })
 		const suspended = await aUser(tx, {
-			email: `suspended-${tag}@test.huriro.dev`,
+			email: `suspended-${tag}@test.huriro.xyz`,
 			displayName: `Suspended ${tag}`
 		})
 		const outsider = await aUser(tx, {
-			email: `outsider-${tag}@test.huriro.dev`,
+			email: `outsider-${tag}@test.huriro.xyz`,
 			displayName: `Outsider ${tag}`
 		})
 		const otherTenantUser = await aUser(tx, {
-			email: `othertenant-${tag}@test.huriro.dev`,
+			email: `othertenant-${tag}@test.huriro.xyz`,
 			displayName: `Other Tenant ${tag}`
 		})
 

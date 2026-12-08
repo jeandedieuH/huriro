@@ -7,7 +7,7 @@ import { expect, type Page, test } from '@playwright/test'
  *    applies the generated _headers
  *  - zero axe violations (wcag2a/2aa/22aa)
  *  - hydration works: Ctrl+K opens the command palette
- *  - CTA hrefs point at https://platform.huriro.app
+ *  - CTA hrefs point at https://app.huriro.xyz
  *  - no horizontal overflow at 320/390 on any page
  * Plus pricing/features specifics and full-page screenshots.
  */
@@ -88,9 +88,9 @@ test.describe('pricing specifics', () => {
 		await page.goto('/pricing', { waitUntil: 'networkidle' })
 		const cta = page.locator('main').getByRole('link', { name: 'Start free trial' }).first()
 		const href = await cta.getAttribute('href')
-		expect(href).toContain('https://platform.huriro.app/sign-up')
+		expect(href).toContain('https://app.huriro.xyz/sign-up')
 		expect(href).toContain('plan=cloud')
-		expect(href).toContain('utm_source=huriro.app')
+		expect(href).toContain('utm_source=huriro.xyz')
 		expect(href).toContain('utm_medium=pricing')
 	})
 

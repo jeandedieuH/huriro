@@ -36,7 +36,7 @@ export function buildMeetingIcsInvite(args: {
 		'CALSCALE:GREGORIAN',
 		`METHOD:${method}`,
 		'BEGIN:VEVENT',
-		`UID:huriro-meeting-${args.meetingId}@huriro.app`,
+		`UID:huriro-meeting-${args.meetingId}@huriro.xyz`,
 		`DTSTAMP:${formatIcsUtc(new Date().toISOString())}`,
 		`DTSTART:${formatIcsUtc(args.startsAtIso)}`,
 		`DTEND:${formatIcsUtc(args.endsAtIso)}`,

@@ -33,7 +33,7 @@ beforeAll(async () => {
 
 const CUSTOMER_MIME = [
 	'From: Customer Jane <jane@customer.example>',
-	'To: Support <support@test.huriro.dev>',
+	'To: Support <support@test.huriro.xyz>',
 	'Subject: Login broken on mobile',
 	'Message-Id: <cust-001@customer.example>',
 	'Date: Tue, 01 Apr 2025 10:00:00 +0000',
@@ -45,7 +45,7 @@ const CUSTOMER_MIME = [
 
 const CUSTOMER_REPLY_MIME = [
 	'From: Customer Jane <jane@customer.example>',
-	'To: Support <support@test.huriro.dev>',
+	'To: Support <support@test.huriro.xyz>',
 	'Subject: Re: Login broken on mobile',
 	'Message-Id: <cust-002@customer.example>',
 	'In-Reply-To: <cust-001@customer.example>',
@@ -104,7 +104,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/accounts',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.dev', displayName: 'Support' }
+			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
 		})
 		expect(acctRes.status).toBe(201)
 		const accountId = String(acctRes.json['id'])
@@ -117,7 +117,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/identities',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { accountId, address: 'support@test.huriro.dev', displayName: 'Support', isDefault: true }
+			body: { accountId, address: 'support@test.huriro.xyz', displayName: 'Support', isDefault: true }
 		})
 		expect(idRes.status).toBe(201)
 		const identityId = String(idRes.json['id'])
@@ -216,7 +216,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 		)
 		expect(sentOk).toBe(true)
 		expect(sent.length).toBe(1)
-		expect(sent[0]!.from.email).toBe('support@test.huriro.dev')
+		expect(sent[0]!.from.email).toBe('support@test.huriro.xyz')
 		expect(sent[0]!.to[0]!.email).toBe('jane@customer.example')
 		expect(sent[0]!.inReplyTo).toBe('<cust-001@customer.example>')
 
@@ -280,7 +280,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/accounts',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.dev' }
+			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz' }
 		})
 		const accountId = String(acctRes.json['id'])
 		const token = extractInboundToken(acctRes.json['inboundUrl'])
@@ -290,7 +290,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/identities',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { accountId, address: 'support@test.huriro.dev' }
+			body: { accountId, address: 'support@test.huriro.xyz' }
 		})
 		const identityId = String(idRes.json['id'])
 
@@ -373,7 +373,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/accounts',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.dev' }
+			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz' }
 		})
 		const token = extractInboundToken(acctRes.json['inboundUrl'])
 
@@ -421,7 +421,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 			path: '/api/v1/mail/accounts',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.dev' }
+			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz' }
 		})
 		const token = extractInboundToken(acctRes.json['inboundUrl'])
 		await postRawMime(app, `/api/v1/mail/inbound/${token}`, CUSTOMER_MIME)

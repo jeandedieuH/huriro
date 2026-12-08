@@ -147,7 +147,7 @@ ${info.retry}
 
 \`\`\`json
 {
-  "type": "https://docs.huriro.app/errors/${code}",
+  "type": "https://docs.huriro.xyz/errors/${code}",
   "title": "Human-readable summary",
   "status": 4xx,
   "code": "${code}",
