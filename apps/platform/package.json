@@ -31,7 +31,7 @@
 		"@tiptap/pm": "3.35.0",
 		"@tiptap/react": "3.35.0",
 		"@tiptap/suggestion": "3.35.0",
-		"axios": "^1.21.1",
+		"axios": "^1.22.0",
 		"class-variance-authority": "0.7.1",
 		"cn": "^0.5.2",
 		"fflate": "0.8.3",
