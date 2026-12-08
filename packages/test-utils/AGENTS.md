@@ -6,7 +6,10 @@ test (§21.3, §4.2).
 ## Owns
 
 - `db.ts` — `getTestDb()`: owner pool (fixture setup, bypasses RLS) + app pool
-  (`huriro_app`, the role under test). `DATABASE_URL` wins; else Testcontainers
+  (the owner connection started with `role=huriro_app`, the FORCE-RLS role
+  under test). Never reset the real `huriro_app` password in tests: Postgres
+  roles are cluster-global and doing so breaks dev databases sharing the
+  cluster. `DATABASE_URL` wins; else Testcontainers
   when `HURIRO_TESTCONTAINERS=1`; else null → callers `skip()`. Env URLs must
   point at a database named `*_test` — anything else is refused (Bun auto-loads
   `apps/server/.env`, so tests would otherwise fill the DEV database with

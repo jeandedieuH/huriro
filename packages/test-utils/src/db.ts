@@ -8,9 +8,10 @@
  *
  * The harness migrates the DB once per process and hands out two pools:
  *   - owner pool (superuser → bypasses RLS): fixture setup only
- *   - app pool (`huriro_app` → FORCE-RLS subject): everything under test.
- *     The app-role password is set at provision time (`ALTER ROLE`), never in
- *     the migration — secrets don't live in migration files.
+ *   - app pool (owner connection started with `role=huriro_app` → FORCE-RLS
+ *     subject): everything under test. PostgreSQL roles are cluster-global, so
+ *     the harness never mutates the real `huriro_app` password; doing so breaks
+ *     a dev server sharing the same Postgres cluster.
  */
 
 import {
@@ -26,7 +27,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 export interface TestDb {
 	/** Superuser pool — fixture writes bypass RLS; never use in assertions paths. */
 	readonly owner: Sql
-	/** `huriro_app` pool — the role under test. */
+	/** Pool running as `huriro_app` via startup role — the FORCE-RLS role under test. */
 	readonly app: Sql
 	readonly url: string
 	readonly appUrl: string
@@ -84,29 +85,19 @@ export async function getTestDb(): Promise<TestDb | null> {
 				.withUsername('postgres')
 				.withPassword('postgres')
 				.start()
-			const db = await prepare(container.getConnectionUri(), container, null)
+			const db = await prepare(container.getConnectionUri(), container)
 			return db
 		}
 		const adminUrl = process.env['DATABASE_ADMIN_URL']
 		const envUrl = process.env['DATABASE_URL']
 		if (adminUrl) {
 			assertDisposableTestDatabase(adminUrl)
-			let explicitAppUrl: string | null = null
-			if (envUrl) {
-				try {
-					if (new URL(envUrl).username === 'huriro_app') {
-						explicitAppUrl = envUrl
-					}
-				} catch {
-					explicitAppUrl = null
-				}
-			}
-			const db = await prepare(adminUrl, null, explicitAppUrl)
+			const db = await prepare(adminUrl, null)
 			return db
 		}
 		if (envUrl) {
 			assertDisposableTestDatabase(envUrl)
-			const db = await prepare(envUrl, null, null)
+			const db = await prepare(envUrl, null)
 			return db
 		}
 		return null
@@ -114,11 +105,7 @@ export async function getTestDb(): Promise<TestDb | null> {
 	return cached
 }
 
-async function prepare(
-	ownerUrl: string,
-	container: StartedPostgreSqlContainer | null,
-	explicitAppUrl: string | null
-): Promise<TestDb> {
+async function prepare(ownerUrl: string, container: StartedPostgreSqlContainer | null): Promise<TestDb> {
 	const owner = createOwnerPool(ownerUrl, { max: 4 })
 
 	// 0009 scopes users_visibility policy to (`huriro`, `huriro_app`); Testcontainers/CI
@@ -133,17 +120,15 @@ async function prepare(
 		$$;
 	`)
 
-	// Migrate first (0001 creates huriro_app), then provision the role's password —
-	// secrets live in provision-time env, never in migration files (§12.7).
+	// Migrate first (0001 creates huriro_app), then connect with `role` as a
+	// startup parameter. postgres.js forwards unknown URL query parameters into
+	// the startup packet, so every pooled connection begins already scoped to
+	// huriro_app. This exercises the same permissions and FORCE-RLS policies
+	// without resetting that role's cluster-global password.
 	const migrated = await migrate(owner, dbMigrationsDir)
-	let appUrl: string
-	if (explicitAppUrl !== null) {
-		appUrl = explicitAppUrl
-	} else {
-		await owner`ALTER ROLE huriro_app LOGIN PASSWORD 'huriro-test'`
-		const u = new URL(ownerUrl)
-		appUrl = `${u.protocol}//huriro_app:huriro-test@${u.host}${u.pathname}`
-	}
+	const u = new URL(ownerUrl)
+	u.searchParams.set('role', 'huriro_app')
+	const appUrl = u.toString()
 	const app = createAppPool(appUrl, { max: 4 })
 
 	return {
