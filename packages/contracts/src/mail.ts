@@ -340,11 +340,11 @@ export const LinkConversationBody = Type.Object({
 })
 export type LinkConversationBody = Static<typeof LinkConversationBody>
 
-export const ConvertToIssueBody = Type.Object({
+export const ConvertToTaskBody = Type.Object({
 	projectId: Type.String({ format: 'uuid' }),
 	title: Type.Optional(Type.String({ maxLength: 300 }))
 })
-export type ConvertToIssueBody = Static<typeof ConvertToIssueBody>
+export type ConvertToTaskBody = Static<typeof ConvertToTaskBody>
 
 export const MergeConversationsBody = Type.Object({
 	sourceConversationId: Type.String({ format: 'uuid' })

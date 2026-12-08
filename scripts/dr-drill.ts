@@ -94,7 +94,7 @@ try {
 			FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = 'public'
-			  AND c.relname IN ('workspaces', 'issues', 'billing_subscriptions', 'workspace_exports')
+			  AND c.relname IN ('workspaces', 'tasks', 'billing_subscriptions', 'workspace_exports')
 		`
 		if (rlsRows.length < 4 || rlsRows.some((r) => !r.relrowsecurity || !r.relforcerowsecurity)) {
 			throw new Error(`DR drill RLS verification failed: ${JSON.stringify(rlsRows)}`)

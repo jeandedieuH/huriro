@@ -72,7 +72,7 @@ function makeTransport(server: FakeServer): SyncTransport {
 				projectStatuses: [],
 				labels: [],
 				cycles: [],
-				issues: [],
+				tasks: [],
 				savedViews: [],
 				notifications: [],
 				docPages: []
@@ -190,7 +190,7 @@ describe('sync durability regressions', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -253,7 +253,7 @@ describe('sync durability regressions', () => {
 				projectStatuses: [],
 				labels: [],
 				cycles: [],
-				issues: [],
+				tasks: [],
 				savedViews: [],
 				notifications: [],
 				docPages: []
@@ -293,9 +293,9 @@ describe('sync durability regressions', () => {
 		try {
 			await engine.bootstrap()
 			engine.setOnline(false)
-			await engine.createIssue({
+			await engine.createTask({
 				projectId: project.id,
-				title: 'Queued issue to discard'
+				title: 'Queued task to discard'
 			})
 			const pending = engine.getPendingMutations()
 			expect(pending).toHaveLength(1)

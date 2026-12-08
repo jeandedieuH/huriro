@@ -3,7 +3,7 @@ import { evaluateFilter, type FilterExpr, generateNKeysBetween } from '@huriro/d
 import { t } from '@huriro/i18n'
 import {
 	generateUuidV7,
-	isTier2Issue,
+	isTier2Task,
 	useCollectionItems,
 	useSyncEngine,
 	useSyncStatus
@@ -23,9 +23,9 @@ import { CreateTaskDialog } from './create-task-dialog'
 import { CycleStrip } from './cycle-strip'
 import { FilterBar } from './filter-bar'
 import { ProjectSettingsDialog } from './project-settings-dialog'
-import { IssueBoardView } from './task-board-view'
-import { IssueDetailPanel } from './task-detail-panel'
-import { IssueListView } from './task-list-view'
+import { TaskBoardView } from './task-board-view'
+import { TaskDetailPanel } from './task-detail-panel'
+import { TaskListView } from './task-list-view'
 import { TriageInbox } from './triage-inbox'
 
 // M8 planning canvases are deliberately lazy: the interactive shell and list/board
@@ -62,7 +62,7 @@ const DEFAULT_PREVIEW_STATUS_TEMPLATES = [
 
 const PRESET_LABELS: Record<
 	TasksPreset,
-	| 'tasks.all-issues'
+	| 'tasks.all-tasks'
 	| 'tasks.sidebar.my-tasks'
 	| 'tasks.sidebar.this-week'
 	| 'tasks.sidebar.my-week'
@@ -71,7 +71,7 @@ const PRESET_LABELS: Record<
 	| 'tasks.sidebar.trash'
 	| 'tasks.triage.title'
 > = {
-	all: 'tasks.all-issues',
+	all: 'tasks.all-tasks',
 	'my-tasks': 'tasks.sidebar.my-tasks',
 	'this-week': 'tasks.sidebar.this-week',
 	'my-week': 'tasks.sidebar.my-week',
@@ -89,12 +89,12 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const projects = useCollectionItems(engine.collections.projects)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const labels = useCollectionItems(engine.collections.labels)
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const cycles = useCollectionItems(engine.collections.cycles)
 	const initiatives = useCollectionItems(engine.collections.initiatives)
 	const milestones = useCollectionItems(engine.collections.projectMilestones)
-	const relations = useCollectionItems(engine.collections.issueRelations)
+	const relations = useCollectionItems(engine.collections.taskRelations)
 
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const tasksPreset = useUiStore((s) => s.tasksPreset)
@@ -103,9 +103,9 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const filterExpr = useUiStore((s) => s.filterExpr)
 	const tasksDisplay = useUiStore((s) => s.tasksDisplay)
 	const setActiveProjectId = useUiStore((s) => s.setActiveProjectId)
-	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
+	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
 	const detailPanelOpen = useUiStore((s) => s.detailPanelOpen)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 	const pushToast = useUiStore((s) => s.pushToast)
 
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
@@ -147,7 +147,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			: statuses
 	}, [activeProjectId, projects, statuses])
 
-	const filteredIssues = useMemo(() => {
+	const filteredTasks = useMemo(() => {
 		const q = filters.query.trim().toLowerCase()
 		const nowMs = Date.now()
 		const todayStart = new Date(nowMs)
@@ -161,20 +161,20 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		const includesTriageFilter =
 			filterExpr !== null && filterExprReferencesField(filterExpr as FilterExpr, 'triage_status')
 
-		return issues
-			.filter((issue) => {
+		return tasks
+			.filter((task) => {
 				if (filterExpr) {
 					// M7 compound filter — the AST is the wire format AND the local
 					// query language; labelIds come from the replica row shape.
 					try {
-						if (!evaluateFilter(filterExpr as FilterExpr, issue as never, exprCtx)) return false
+						if (!evaluateFilter(filterExpr as FilterExpr, task as never, exprCtx)) return false
 					} catch {
 						// A malformed expr must never blank the list — fail open.
 					}
 				}
 				if (tasksPreset === 'trash') {
-					if (issue.deletedAt === null) return false
-				} else if (issue.deletedAt !== null) {
+					if (task.deletedAt === null) return false
+				} else if (task.deletedAt !== null) {
 					return false
 				}
 
@@ -183,60 +183,60 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 				if (
 					tasksPreset !== 'trash' &&
 					!includesTriageFilter &&
-					(issue.triageStatus === 'pending' || issue.triageStatus === 'snoozed')
+					(task.triageStatus === 'pending' || task.triageStatus === 'snoozed')
 				) {
 					return false
 				}
 
 				// Tier-2 history rows (closed/deleted > 30d, §8.1) never belong in the
 				// working list: they only reach the replica through the lazy
-				// `issue_hist` scope and render in the closed-history section instead.
+				// `task_hist` scope and render in the closed-history section instead.
 				// Trash keeps them — age does not undelete a row.
-				if (tasksPreset !== 'trash' && isTier2Issue(issue, nowMs)) return false
+				if (tasksPreset !== 'trash' && isTier2Task(task, nowMs)) return false
 
-				if (tasksPreset === 'my-tasks' && issue.assigneeId !== currentUserId) return false
+				if (tasksPreset === 'my-tasks' && task.assigneeId !== currentUserId) return false
 				if (tasksPreset === 'this-week' || tasksPreset === 'my-week') {
-					if (issue.closedAt !== null || !issue.dueDate) return false
-					const dueMs = Date.parse(issue.dueDate)
+					if (task.closedAt !== null || !task.dueDate) return false
+					const dueMs = Date.parse(task.dueDate)
 					if (Number.isNaN(dueMs) || dueMs > weekEndMs) return false
-					if (tasksPreset === 'my-week' && issue.assigneeId !== currentUserId) return false
+					if (tasksPreset === 'my-week' && task.assigneeId !== currentUserId) return false
 				}
 				if (tasksPreset === 'overdue') {
-					if (issue.closedAt !== null || !issue.dueDate) return false
-					const dueMs = Date.parse(issue.dueDate)
+					if (task.closedAt !== null || !task.dueDate) return false
+					const dueMs = Date.parse(task.dueDate)
 					if (Number.isNaN(dueMs) || dueMs >= startOfTodayMs) return false
 				}
 				if (tasksPreset === 'due-soon') {
-					if (issue.closedAt !== null || !issue.dueDate) return false
-					const dueMs = Date.parse(issue.dueDate)
+					if (task.closedAt !== null || !task.dueDate) return false
+					const dueMs = Date.parse(task.dueDate)
 					if (Number.isNaN(dueMs) || dueMs < startOfTodayMs || dueMs > soonEndMs) return false
 				}
 
-				if (activeProjectId && issue.projectId !== activeProjectId) return false
+				if (activeProjectId && task.projectId !== activeProjectId) return false
 				if (filterExpr) return true
-				if (filters.statusId !== 'all' && issue.statusId !== filters.statusId) return false
-				if (filters.priority !== 'all' && issue.priority !== filters.priority) return false
-				if (filters.assigneeId === 'me' && issue.assigneeId !== currentUserId) return false
-				if (filters.assigneeId === 'unassigned' && issue.assigneeId !== null) return false
+				if (filters.statusId !== 'all' && task.statusId !== filters.statusId) return false
+				if (filters.priority !== 'all' && task.priority !== filters.priority) return false
+				if (filters.assigneeId === 'me' && task.assigneeId !== currentUserId) return false
+				if (filters.assigneeId === 'unassigned' && task.assigneeId !== null) return false
 				if (
 					filters.assigneeId !== 'all' &&
 					filters.assigneeId !== 'me' &&
 					filters.assigneeId !== 'unassigned' &&
-					issue.assigneeId !== filters.assigneeId
+					task.assigneeId !== filters.assigneeId
 				) {
 					return false
 				}
 				if (q.length > 0) {
 					const matches =
-						issue.title.toLowerCase().includes(q) ||
-						issue.identifier.toLowerCase().includes(q) ||
-						issue.descriptionText.toLowerCase().includes(q)
+						task.title.toLowerCase().includes(q) ||
+						task.identifier.toLowerCase().includes(q) ||
+						task.descriptionText.toLowerCase().includes(q)
 					if (!matches) return false
 				}
 				return true
 			})
 			.sort((a, b) => comparePos(a.position, b.position))
-	}, [activeProjectId, currentUserId, filterExpr, filters, issues, statusesById, tasksPreset])
+	}, [activeProjectId, currentUserId, filterExpr, filters, tasks, statusesById, tasksPreset])
 
 	const pendingEntityIds = engine.getPendingMutationIds()
 	const hasActiveFilters =
@@ -246,76 +246,76 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		filters.priority !== 'all' ||
 		filters.assigneeId !== 'all'
 
-	const handleMoveIssue = useCallback(
-		async (issueId: string, target: { statusId: string; afterIssueId?: string; beforeIssueId?: string }) => {
-			const issue = engine.collections.issues.get(issueId)
+	const handleMoveTask = useCallback(
+		async (taskId: string, target: { statusId: string; afterTaskId?: string; beforeTaskId?: string }) => {
+			const task = engine.collections.tasks.get(taskId)
 			const targetStatus = statusesById.get(target.statusId)
-			await engine.moveIssue(issueId, target)
-			if (issue && targetStatus) {
-				setBoardAnnouncement(`${issue.identifier} moved to ${targetStatus.name}`)
+			await engine.moveTask(taskId, target)
+			if (task && targetStatus) {
+				setBoardAnnouncement(`${task.identifier} moved to ${targetStatus.name}`)
 			}
 		},
 		[engine, statusesById]
 	)
 
 	const handleMoveColumn = useCallback(
-		(issueId: string, direction: -1 | 1) => {
-			const issue = engine.collections.issues.get(issueId)
-			if (!issue) return
+		(taskId: string, direction: -1 | 1) => {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) return
 			const projStatuses = statuses
-				.filter((s) => s.projectId === issue.projectId)
+				.filter((s) => s.projectId === task.projectId)
 				.sort((a, b) => comparePos(a.position, b.position))
-			const idx = projStatuses.findIndex((s) => s.id === issue.statusId)
+			const idx = projStatuses.findIndex((s) => s.id === task.statusId)
 			const nextStatus = projStatuses[idx + direction]
 			if (!nextStatus) return
-			const tail = issues
-				.filter((i) => i.statusId === nextStatus.id && i.id !== issueId)
+			const tail = tasks
+				.filter((i) => i.statusId === nextStatus.id && i.id !== taskId)
 				.sort((a, b) => comparePos(a.position, b.position))
 				.at(-1)
-			void handleMoveIssue(issueId, {
+			void handleMoveTask(taskId, {
 				statusId: nextStatus.id,
-				...(tail ? { afterIssueId: tail.id } : {})
+				...(tail ? { afterTaskId: tail.id } : {})
 			})
 		},
-		[engine, handleMoveIssue, issues, statuses]
+		[engine, handleMoveTask, tasks, statuses]
 	)
 
 	const handleReorderWithinColumn = useCallback(
-		(issueId: string, direction: -1 | 1) => {
-			const issue = engine.collections.issues.get(issueId)
-			if (!issue) return
-			const col = issues
-				.filter((i) => i.projectId === issue.projectId && i.statusId === issue.statusId)
+		(taskId: string, direction: -1 | 1) => {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) return
+			const col = tasks
+				.filter((i) => i.projectId === task.projectId && i.statusId === task.statusId)
 				.sort((a, b) => comparePos(a.position, b.position))
-			const idx = col.findIndex((i) => i.id === issueId)
+			const idx = col.findIndex((i) => i.id === taskId)
 			const swapIdx = idx + direction
 			const neighbor = col[swapIdx]
 			if (idx < 0 || !neighbor) return
 			const moveArg =
 				direction < 0
-					? { statusId: issue.statusId, beforeIssueId: neighbor.id }
-					: { statusId: issue.statusId, afterIssueId: neighbor.id }
-			void engine.moveIssue(issueId, moveArg).then(() => {
-				setBoardAnnouncement(`${issue.identifier} reordered in column`)
+					? { statusId: task.statusId, beforeTaskId: neighbor.id }
+					: { statusId: task.statusId, afterTaskId: neighbor.id }
+			void engine.moveTask(taskId, moveArg).then(() => {
+				setBoardAnnouncement(`${task.identifier} reordered in column`)
 			})
 		},
-		[engine, issues]
+		[engine, tasks]
 	)
 
-	const orderedIssueIds = useMemo(() => filteredIssues.map((i) => i.id), [filteredIssues])
+	const orderedTaskIds = useMemo(() => filteredTasks.map((i) => i.id), [filteredTasks])
 
 	useKeyboardShortcuts(
 		useMemo(
 			() => ({
-				orderedIssueIds,
+				orderedTaskIds,
 				onMoveColumn: handleMoveColumn,
 				onReorderWithinColumn: handleReorderWithinColumn
 			}),
-			[handleMoveColumn, handleReorderWithinColumn, orderedIssueIds]
+			[handleMoveColumn, handleReorderWithinColumn, orderedTaskIds]
 		)
 	)
 
-	const selectedIssue = selectedIssueId ? engine.collections.issues.get(selectedIssueId) : undefined
+	const selectedTask = selectedTaskId ? engine.collections.tasks.get(selectedTaskId) : undefined
 
 	const activeProject = useMemo(
 		() => (activeProjectId ? (projects.find((p) => p.id === activeProjectId) ?? null) : null),
@@ -345,9 +345,9 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		return cycles.find((c) => c.projectId === activeProjectId && c.status === 'active') ?? null
 	}, [activeProjectId, cycles, projects, tasksPreset])
 
-	const cycleIssues = useMemo(
-		() => (activeCycle ? issues.filter((i) => i.cycleId === activeCycle.id && i.deletedAt === null) : []),
-		[activeCycle, issues]
+	const cycleTasks = useMemo(
+		() => (activeCycle ? tasks.filter((i) => i.cycleId === activeCycle.id && i.deletedAt === null) : []),
+		[activeCycle, tasks]
 	)
 
 	const viewLabel = useMemo(() => {
@@ -359,12 +359,12 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	}, [filters.activeViewId, savedViews, tasksPreset])
 
 	const myAssigned = useMemo(
-		() => filteredIssues.filter((i) => i.assigneeId === currentUserId),
-		[currentUserId, filteredIssues]
+		() => filteredTasks.filter((i) => i.assigneeId === currentUserId),
+		[currentUserId, filteredTasks]
 	)
 	const myCreated = useMemo(
-		() => filteredIssues.filter((i) => i.creatorId === currentUserId),
-		[currentUserId, filteredIssues]
+		() => filteredTasks.filter((i) => i.creatorId === currentUserId),
+		[currentUserId, filteredTasks]
 	)
 
 	return (
@@ -401,14 +401,14 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								subGroupBy: tasksDisplay.subGroupBy === 'none' ? null : tasksDisplay.subGroupBy,
 								sortBy: tasksDisplay.sortBy,
 								sortDirection: tasksDisplay.sortDirection,
-								showSubIssues: tasksDisplay.showSubIssues
+								showSubTasks: tasksDisplay.showSubTasks
 							},
 							isShared: false
 						})
 					}}
 				/>
 
-				{activeCycle ? <CycleStrip cycle={activeCycle} cycleIssues={cycleIssues} /> : null}
+				{activeCycle ? <CycleStrip cycle={activeCycle} cycleTasks={cycleTasks} /> : null}
 
 				{activeProject?.cycleEnabled && !activeCycle && tasksPreset !== 'triage' ? (
 					<div className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-2 text-xs">
@@ -449,8 +449,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 
 					{tasksPreset !== 'triage' && tasksLayout === 'list' ? (
 						<>
-							<IssueListView
-								issues={filteredIssues}
+							<TaskListView
+								tasks={filteredTasks}
 								statusesById={statusesById}
 								membersById={membersById}
 								pendingEntityIds={pendingEntityIds}
@@ -459,7 +459,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							{activeProjectId && tasksPreset !== 'trash' ? (
 								<ClosedHistorySection
 									projectId={activeProjectId}
-									issues={issues}
+									tasks={tasks}
 									statusesById={statusesById}
 									membersById={membersById}
 									pendingEntityIds={pendingEntityIds}
@@ -469,14 +469,14 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					) : null}
 
 					{tasksPreset !== 'triage' && tasksLayout === 'board' ? (
-						<IssueBoardView
+						<TaskBoardView
 							statuses={visibleStatuses}
-							issues={filteredIssues}
+							tasks={filteredTasks}
 							members={members}
 							pendingEntityIds={pendingEntityIds}
 							announcement={boardAnnouncement}
-							onMoveIssue={handleMoveIssue}
-							onPatchIssue={async (id, patch) => engine.updateIssue(id, patch)}
+							onMoveTask={handleMoveTask}
+							onPatchTask={async (id, patch) => engine.updateTask(id, patch)}
 						/>
 					) : null}
 
@@ -485,7 +485,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							fallback={<div className="p-6 text-sm text-muted-foreground">{t('tasks.timeline.title')}…</div>}
 						>
 							<TaskTimelineView
-								issues={filteredIssues}
+								tasks={filteredTasks}
 								projects={projects}
 								initiatives={initiatives}
 								milestones={milestones}
@@ -493,7 +493,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								statusesById={statusesById}
 								canManageInitiatives={canManageInitiatives}
 								canWriteProjects={canWriteProjects}
-								onPatchIssue={(id, patch) => engine.updateIssue(id, patch)}
+								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>
 					) : null}
@@ -503,9 +503,9 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							fallback={<div className="p-6 text-sm text-muted-foreground">{t('tasks.calendar.title')}…</div>}
 						>
 							<TaskCalendarView
-								issues={filteredIssues}
+								tasks={filteredTasks}
 								milestones={milestones}
-								onPatchIssue={(id, patch) => engine.updateIssue(id, patch)}
+								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>
 					) : null}
@@ -517,8 +517,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 									{t('tasks.my-work.assigned')} ({myAssigned.length})
 								</h2>
 								<div className="rounded-lg border border-border">
-									<IssueListView
-										issues={myAssigned}
+									<TaskListView
+										tasks={myAssigned}
 										statusesById={statusesById}
 										membersById={membersById}
 										pendingEntityIds={pendingEntityIds}
@@ -531,8 +531,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 									{t('tasks.my-work.created')} ({myCreated.length})
 								</h2>
 								<div className="rounded-lg border border-border">
-									<IssueListView
-										issues={myCreated}
+									<TaskListView
+										tasks={myCreated}
 										statusesById={statusesById}
 										membersById={membersById}
 										pendingEntityIds={pendingEntityIds}
@@ -545,31 +545,31 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 				</div>
 			</div>
 
-			{detailPanelOpen && selectedIssue ? (
-				<IssueDetailPanel
-					key={selectedIssue.id}
-					issue={selectedIssue}
-					allIssues={issues}
+			{detailPanelOpen && selectedTask ? (
+				<TaskDetailPanel
+					key={selectedTask.id}
+					task={selectedTask}
+					allTasks={tasks}
 					statuses={statuses}
 					labels={labels}
 					cycles={cycles}
 					milestones={milestones}
 					members={members}
 					api={api}
-					onUpdateIssue={(id, patch) => engine.updateIssue(id, patch)}
-					onCreateSubIssue={async (parentId, title) => {
-						const parent = engine.collections.issues.get(parentId)
+					onUpdateTask={(id, patch) => engine.updateTask(id, patch)}
+					onCreateSubTask={async (parentId, title) => {
+						const parent = engine.collections.tasks.get(parentId)
 						if (!parent) return
-						await engine.createIssue({
+						await engine.createTask({
 							projectId: parent.projectId,
 							parentId,
 							title
 						})
 					}}
-					onDeleteIssue={async (id) => {
-						const target = engine.collections.issues.get(id)
-						await engine.deleteIssue(id)
-						selectIssue(null, false)
+					onDeleteTask={async (id) => {
+						const target = engine.collections.tasks.get(id)
+						await engine.deleteTask(id)
+						selectTask(null, false)
 						if (target) {
 							pushToast({
 								title: `Deleted ${target.identifier}`,
@@ -589,10 +589,10 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 				labels={labels}
 				cycles={cycles}
 				milestones={milestones}
-				issues={issues}
+				tasks={tasks}
 				defaultTriage={tasksPreset === 'triage'}
 				onSubmit={async (input) => {
-					const created = await engine.createIssue(input)
+					const created = await engine.createTask(input)
 					if (created.triageStatus === 'pending') {
 						pushToast({
 							title: t('tasks.create.sent-to-triage', { identifier: created.identifier }),
@@ -600,7 +600,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 						})
 						return
 					}
-					selectIssue(created.id, false)
+					selectTask(created.id, false)
 				}}
 			/>
 

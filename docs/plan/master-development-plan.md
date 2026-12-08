@@ -52,7 +52,7 @@
 
 ### 1.1 What we are building
 
-**Huriro** is a self-hostable, cloud-ready workspace that consolidates the four tools most teams pay for separately — **issues/projects**, **documents/wiki**, **chat**, and a **shared team inbox** — plus a **first-class AI/MCP surface** so agents can operate inside the same workspace with the same permissions as people.
+**Huriro** is a self-hostable, cloud-ready workspace that consolidates the four tools most teams pay for separately — **tasks/projects**, **documents/wiki**, **chat**, and a **shared team inbox** — plus a **first-class AI/MCP surface** so agents can operate inside the same workspace with the same permissions as people.
 
 The market gap is not "another Notion clone". It is the combination of:
 
@@ -91,7 +91,7 @@ The market gap is not "another Notion clone". It is the combination of:
 - A single VPS deployment survives a restore drill from S3 backups with a documented RTO.
 - Every write path is idempotent, auditable, and permission-checked at the data layer, not just the controller.
 - A self-hoster goes from a fresh 2 vCPU / 4 GB VPS to a working workspace in **≤ 10 minutes** with `curl` of one compose file + `docker compose up`, a first-run setup wizard, and no manual migration step; upgrading is `docker compose pull && docker compose up -d`.
-- An agent can be **assigned an issue**, work on it through MCP or the CLI, and every action it takes is attributed to it in the activity timeline.
+- An agent can be **assigned a task**, work on it through MCP or the CLI, and every action it takes is attributed to it in the activity timeline.
 
 ### 1.4 Timeline at a glance
 
@@ -106,7 +106,7 @@ The build is sequenced for **one engineer working with AI coding agents**: six m
 | Persona                  | Primary job                            | What must feel great                                                    |
 | :----------------------- | :------------------------------------- | :---------------------------------------------------------------------- |
 | **Engineer** (core ICP)  | Track work, read specs, discuss, ship  | Keyboard velocity, fast board/list, deep links from Git, instant search |
-| **Product manager**      | Plan, write specs, triage              | Docs editor, timeline/roadmap, inbox→issue conversion                   |
+| **Product manager**      | Plan, write specs, triage              | Docs editor, timeline/roadmap, inbox→task conversion                   |
 | **Designer**             | Review, comment, attach artifacts      | Rich comments/annotations, image/video previews, notification control   |
 | **Support/success**      | Answer customers, file bugs            | Shared inbox, assignment, collision detection, one-click → task         |
 | **Ops/admin**            | Control access, audit, comply          | Role management, audit log, SCIM, data export/deletion                  |
@@ -115,7 +115,7 @@ The build is sequenced for **one engineer working with AI coding agents**: six m
 ### 2.2 In scope for v1
 
 - Workspaces, members, roles, invitations, API keys, sessions, SSO-ready identity model.
-- Projects, issues (sub-issues, relations, labels, cycles/milestones), custom statuses, Board (fractional index), List, Timeline.
+- Projects, tasks (sub-tasks, relations, labels, cycles/milestones), custom statuses, Board (fractional index), List, Timeline.
 - Docs: hierarchical pages, collaborative editing, comments, mentions, versions, permissions.
 - Chat: channels (public/private), DMs, threads, attachments, link previews, reactions, unread state.
 - Inbox: connected mailboxes (IMAP/Graph/Gmail), conversation threading, assignment, internal notes, task/doc linking, drafts.
@@ -142,7 +142,7 @@ The build is sequenced for **one engineer working with AI coding agents**: six m
 ### 2.4 Product principles (behavioral contracts)
 
 1. **Never make the user wait on the network for their own action.** Writes apply locally in ≤ 1 frame and reconcile.
-2. **Every object is addressable.** Issue `ENG-142`, doc slug, message permalink, mail conversation ID all have stable URLs and deep links.
+2. **Every object is addressable.** Task `ENG-142`, doc slug, message permalink, mail conversation ID all have stable URLs and deep links.
 3. **One search box.** One shortcut (`Mod+K`) finds tasks, docs, people, channels, and emails.
 4. **Nothing happens invisibly.** Every write is attributable, auditable, and reversible where feasible.
 5. **Agents are teammates with badges.** Same permissions model, visible attribution, human approval for external side effects.
@@ -213,7 +213,7 @@ The original document (`unified_workspace_platform_development_plan.md`) was a g
 - ❌ No raw SQL string interpolation; parameterized queries or the ORM only.
 - ❌ No `SELECT *` on tenant tables in request paths.
 - ❌ No secret in a client bundle, log line, or error message (including LLM prompts).
-- ❌ No new tenant-scoped table without `workspace_id`, a composite `(workspace_id, id)` key for FK targets, `created_at`, an RLS policy, and an entry in the RLS coverage test. `updated_at` + `version` are required on mutable aggregate roots; pure join/append-only tables (e.g. `issue_labels`, `audit_log`) are exempt and say so in a schema comment. Instance-level tables (auth, `embedding_models`, `processed_events`) live outside the tenant schema.
+- ❌ No new tenant-scoped table without `workspace_id`, a composite `(workspace_id, id)` key for FK targets, `created_at`, an RLS policy, and an entry in the RLS coverage test. `updated_at` + `version` are required on mutable aggregate roots; pure join/append-only tables (e.g. `task_labels`, `audit_log`) are exempt and say so in a schema comment. Instance-level tables (auth, `embedding_models`, `processed_events`) live outside the tenant schema.
 - ❌ No endpoint without an explicit authorization check _and_ a test for the deny path.
 - ❌ No UI state change without a visible, accessible busy/error/empty state design.
 - ❌ No feature merged without: type check, lint, unit test for the new logic, and an a11y check on new interactive UI.
@@ -326,7 +326,7 @@ Huriro splits traffic into a **control plane** (stateless, HTTP) and a **signal 
 | `identity`      | users, sessions, oauth_accounts, api_keys                     | `user.created`, `session.revoked`      | —                                     |
 | `tenancy`       | workspaces, memberships, invitations, roles                   | `member.joined`, `member.role_changed` | identity                              |
 | `projects`      | projects, statuses, labels, cycles, milestones                | `project.*`                            | tenancy                               |
-| `tasks`         | issues, relations, comments, attachments                      | `issue.*`                              | projects, tenancy                     |
+| `tasks`         | tasks, relations, comments, attachments                      | `task.*`                              | projects, tenancy                     |
 | `docs`          | pages, doc_state, doc_versions, doc_comments                  | `doc.*`                                | tenancy                               |
 | `chat`          | channels, messages, reactions, read_state                     | `message.*`                            | tenancy                               |
 | `notifications` | notifications, delivery_log, preferences                      | `notification.*`                       | all                                   |
@@ -580,9 +580,9 @@ workspaces ─┬─ memberships ── roles (workspace-defined, versioned)
             ├─ invitations
             ├─ projects ─┬─ project_statuses (ordered)
             │            ├─ cycles / milestones
-            │            └─ issues ─┬─ issue_relations (blocks/relates/duplicates)
-            │                       ├─ issue_comments ── comment_reactions
-            │                       └─ issue_attachments ──▶ files
+            │            └─ tasks ─┬─ task_relations (blocks/relates/duplicates)
+            │                       ├─ task_comments ── comment_reactions
+            │                       └─ task_attachments ──▶ files
             ├─ doc_pages (self-referencing tree) ─┬─ doc_state (live yjs state, 1 row) 
             │                                     ├─ doc_versions (named/historic)
             │                                     └─ doc_comments
@@ -592,7 +592,7 @@ workspaces ─┬─ memberships ── roles (workspace-defined, versioned)
             │                 └─ mail_conversations ─┬─ mail_messages (threaded)
             │                                        ├─ mail_conversation_events (assign · status · merge)
             │                                        └─ mail_conversation_comments (internal notes)
-            ├─ entity_links (conversation ↔ issue/doc, issue ↔ doc, message ↔ issue …)
+            ├─ entity_links (conversation ↔ task/doc, task ↔ doc, message ↔ task …)
             ├─ roles ── role_permissions
             └─ change_log / outbox / audit_log / jobs / search_documents
 ```
@@ -647,7 +647,7 @@ CREATE TABLE roles (
 
 CREATE TABLE role_permissions (
     role_id     uuid NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-    permission  text NOT NULL,              -- 'issue.write', 'doc.share', 'mail.assign', 'member.invite'
+    permission  text NOT NULL,              -- 'task.write', 'doc.share', 'mail.assign', 'member.invite'
     PRIMARY KEY (role_id, permission)
 );
 
@@ -709,12 +709,12 @@ CREATE TABLE labels (
     UNIQUE (workspace_id, name)
 );
 
-CREATE TABLE issues (
+CREATE TABLE tasks (
     id            uuid PRIMARY KEY DEFAULT uuidv7(),
     workspace_id  uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     project_id    uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     number        int NOT NULL,                         -- per-project; identifier = key || '-' || number
-    parent_id     uuid REFERENCES issues(id) ON DELETE SET NULL,
+    parent_id     uuid REFERENCES tasks(id) ON DELETE SET NULL,
     title         text NOT NULL,
     description   jsonb,                                -- rich text doc (ProseMirror JSON)
     status_id     uuid NOT NULL REFERENCES project_statuses(id),
@@ -735,21 +735,21 @@ CREATE TABLE issues (
     version       int NOT NULL DEFAULT 1,
     UNIQUE (project_id, number)
 );
-CREATE INDEX idx_issues_board   ON issues (workspace_id, project_id, status_id, position)
+CREATE INDEX idx_tasks_board   ON tasks (workspace_id, project_id, status_id, position)
     WHERE deleted_at IS NULL;
-CREATE INDEX idx_issues_search  ON issues USING gin (search_tsv);
-CREATE INDEX idx_issues_title_trgm ON issues USING gin (title gin_trgm_ops);
+CREATE INDEX idx_tasks_search  ON tasks USING gin (search_tsv);
+CREATE INDEX idx_tasks_title_trgm ON tasks USING gin (title gin_trgm_ops);
 
-CREATE TABLE issue_labels (
+CREATE TABLE task_labels (
     workspace_id uuid NOT NULL,
-    issue_id     uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    task_id     uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     label_id     uuid NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
-    PRIMARY KEY (issue_id, label_id)
+    PRIMARY KEY (task_id, label_id)
 );
-CREATE INDEX idx_issue_labels_label ON issue_labels (label_id);
+CREATE INDEX idx_task_labels_label ON task_labels (label_id);
 
 -- Per-project counter, incremented inside the same txn as the insert (tenant-scoped + RLS like every table)
-CREATE TABLE issue_counters (
+CREATE TABLE task_counters (
     workspace_id uuid NOT NULL,
     project_id   uuid PRIMARY KEY,
     next_number  int NOT NULL DEFAULT 1,
@@ -770,7 +770,7 @@ CREATE TABLE agent_principals (
     created_at    timestamptz NOT NULL DEFAULT now(),
     UNIQUE (workspace_id, id)
 );
--- issues.assignee may reference a user OR an agent principal: modeled as
+-- tasks.assignee may reference a user OR an agent principal: modeled as
 -- assignee_type text CHECK (assignee_type IN ('user','agent')) + assignee_id uuid, validated by trigger.
 ```
 
@@ -841,7 +841,7 @@ CREATE INDEX idx_doc_versions_page ON doc_versions (workspace_id, page_id, creat
 CREATE TABLE change_log (
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     cursor       bigint NOT NULL,          -- from workspace_seq (UPDATE … RETURNING), allocated last in the txn
-    entity_type  text NOT NULL,            -- 'issue' | 'doc_page' | 'message' | 'permission' | ...
+    entity_type  text NOT NULL,            -- 'task' | 'doc_page' | 'message' | 'permission' | ...
     entity_id    uuid NOT NULL,
     action       text NOT NULL,            -- 'upsert' | 'delete' | 'reorder' | 'revoke'
     scope        text[] NOT NULL DEFAULT '{}',  -- e.g. {project:<id>} or {channel:<id>} for read filtering
@@ -1016,7 +1016,7 @@ GET /api/v1/sync/changes?since=1842&limit=500
 	"changes": [
 		{
 			"cursor": 1843,
-			"entity": "issue",
+			"entity": "task",
 			"id": "019a…",
 			"action": "upsert",
 			"scope": ["project:019b…"],
@@ -1039,7 +1039,7 @@ Rules:
 - **Tombstones are mandatory.** Deletes appear as `action: "delete"` rows so clients remove local copies; never rely on absence.
 - **Revocation is an event.** When a member loses workspace access, is removed from a private channel, or an ACL is revoked, the server writes `action: "revoke"` entries **and** closes that user's sockets. Clients then purge the affected scope. Without this, a delta-based client can keep showing content it can no longer read.
 - **Grants are events too (added in v1.1).** The change log only contains _changes_, so a user who is newly added to a private project or channel would never receive the entities that already existed there. A grant writes `action: "grant"` with the scope; on receiving it the client fetches `GET /api/v1/sync/snapshot?scope=project:<id>` for that scope, then continues from its cursor. The same applies when a user's role is raised.
-- **Scope moves are a revoke + grant.** When an entity changes scope (an issue moves from a public project to a private one, a doc page is made private), the server writes a `delete` for audiences that lost access and an `upsert` for those who gained it. The filter evaluates the **current** permission of the requester against the entity's **current** scope, never the scope stored at write time.
+- **Scope moves are a revoke + grant.** When an entity changes scope (a task moves from a public project to a private one, a doc page is made private), the server writes a `delete` for audiences that lost access and an `upsert` for those who gained it. The filter evaluates the **current** permission of the requester against the entity's **current** scope, never the scope stored at write time.
 - **Collapse per entity.** A page of changes returns only the latest row per `(entity, id)` within the page, so a field edited 200 times syncs once. `payload` stores the minimal synced representation (no rich-text bodies, no comments — those hydrate lazily, §9.5).
 
 ### 9.4 Signal plane (WebSocket)
@@ -1072,7 +1072,7 @@ The socket stays unauthenticated-and-idle until the handshake validates. On logo
 ```text
 ┌──────────────────────────── Client ─────────────────────────────┐
 │  UI (React) ──useLiveQuery──▶ TanStack DB collections            │
-│      │                         (issues, projects, statuses, …)   │
+│      │                         (tasks, projects, statuses, …)   │
 │      │                              ▲            │               │
 │      └─ optimistic transaction ─────┘            │ persisted to  │
 │               │                                  ▼               │
@@ -1092,8 +1092,8 @@ The socket stays unauthenticated-and-idle until the handshake validates. On logo
 | Data                                                                                | Replicated locally                                                               | Otherwise                                   |
 | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- | :------------------------------------------ |
 | Workspace skeleton: members, roles, projects, statuses, labels, channels, page tree | Always                                                                           | —                                           |
-| Issues                                                                              | Open issues in projects the user belongs to + anything touched/viewed in 30 days | Fetched on demand, cached with LRU eviction |
-| Issue descriptions, comments, history                                               | On first open, then kept fresh                                                   | Lazy                                        |
+| Tasks                                                                              | Open tasks in projects the user belongs to + anything touched/viewed in 30 days | Fetched on demand, cached with LRU eviction |
+| Task descriptions, comments, history                                               | On first open, then kept fresh                                                   | Lazy                                        |
 | Doc content (Yjs state)                                                             | Pinned/recent pages (web) · pinned pages (mobile)                                | Opened online                               |
 | Chat messages                                                                       | Last 200 per recently viewed channel                                             | Paginated backwards on scroll               |
 | Mail bodies and attachments                                                         | Only previously opened conversations                                             | Lazy, never prefetched in bulk              |
@@ -1113,7 +1113,7 @@ The scope set is part of the cursor state: changing it (joining a project) trigg
 {
 	"mutationId": "019a…-uuidv7",
 	"workspaceId": "…",
-	"entity": "issue",
+	"entity": "task",
 	"entityId": "019a…",
 	"op": "update",
 	"patch": { "statusId": "…", "position": "a0V" },
@@ -1171,7 +1171,7 @@ The contract (`since` / `cursor` / `version`) deliberately mirrors the market-st
 
 - **TipTap v3** (ProseMirror) as the editing surface, with a schema we own in `packages/editor`.
 - **Yjs** for CRDT state, `y-prosemirror` binding for conflict-free merging, awareness protocol for cursors/presence.
-- Extensions we build in-house: task/issue mention (atomic node with entity id), person mention, code block with syntect-class highlighting, callout, toggle, table, embed (file, image, video, Figma/Loom unfurl), inline comment anchor, and **reference blocks** that render live entity state.
+- Extensions we build in-house: task/task mention (atomic node with entity id), person mention, code block with syntect-class highlighting, callout, toggle, table, embed (file, image, video, Figma/Loom unfurl), inline comment anchor, and **reference blocks** that render live entity state.
 - Markdown import/export with round-trip tests (paste, GitHub README import, export for portability).
 - Slash menu (`/`), drag handle, floating toolbar, and a full keyboard map (see §17.6).
 
@@ -1219,7 +1219,7 @@ The ticket encodes `sub` (user or agent principal), `ws`, `doc`, `perm` (`read` 
 ### 10.4 Comments, mentions, and history
 
 - **Anchored comments** use relative positions (Yjs `RelativePosition`) so they survive concurrent edits; orphaned anchors are surfaced, not silently dropped.
-- **Mentions** are first-class entities (`person:<uuid>`, `issue:<uuid>`, `doc:<uuid>`) that render live and generate notifications through the outbox.
+- **Mentions** are first-class entities (`person:<uuid>`, `task:<uuid>`, `doc:<uuid>`) that render live and generate notifications through the outbox.
 - **History** is a list of compacted snapshots with author attribution, diff preview, and restore-as-new-version (never destructive).
 - **Offline doc editing**: web and mobile support it via the same local Yjs doc persisted in the local store; merges on reconnect are automatic.
 
@@ -1249,7 +1249,7 @@ One unified index table, populated by outbox consumers, queried by one endpoint.
 ```sql
 CREATE TABLE search_documents (
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    entity_type  text NOT NULL,          -- issue | doc_page | message | mail_message | comment
+    entity_type  text NOT NULL,          -- task | doc_page | message | mail_message | comment
     entity_id    uuid NOT NULL,
     project_id   uuid,
     container_id uuid,                   -- channel / page / conversation, for scoping
@@ -1313,9 +1313,9 @@ CREATE INDEX idx_chunk_ws ON chunk_embeddings (workspace_id, model_id);
 | Capability                                        | Where it appears                  | Guardrails                                            |
 | :------------------------------------------------ | :-------------------------------- | :---------------------------------------------------- |
 | **Semantic search / ask**                         | Command palette, doc sidebar      | Read-only, workspace-scoped, cites sources with links |
-| **Summarize thread/conversation**                 | Issue, channel, mail conversation | Read-only; shows "summarized from N messages"         |
+| **Summarize thread/conversation**                 | Task, channel, mail conversation | Read-only; shows "summarized from N messages"         |
 | **Draft reply** (chat, mail, comment)             | Compose boxes                     | Suggestion only; never auto-sends                     |
-| **Triage suggestion** (labels, project, assignee) | Inbox/issue creation              | Suggestion chips, human applies                       |
+| **Triage suggestion** (labels, project, assignee) | Inbox/task creation              | Suggestion chips, human applies                       |
 | **Agent tools (MCP)**                             | External agents                   | Scoped tokens, explicit confirmation for writes       |
 | **Doc Q&A**                                       | Doc page "Ask" panel              | Answers only from documents the _viewer_ can read     |
 
@@ -1397,9 +1397,9 @@ Three layers that must agree, in this order:
 
 ```ts
 type Action =
-	| 'issue.read'
-	| 'issue.write'
-	| 'issue.delete'
+	| 'task.read'
+	| 'task.write'
+	| 'task.delete'
 	| 'doc.read'
 	| 'doc.write'
 	| 'doc.share'
@@ -1438,10 +1438,10 @@ declare function can(actor: ActorContext, action: Action, resource: ResourceRef)
 CREATE ROLE huriro_app NOINHERIT NOBYPASSRLS LOGIN;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO huriro_app;
 
-ALTER TABLE issues ENABLE ROW LEVEL SECURITY;
-ALTER TABLE issues FORCE ROW LEVEL SECURITY;   -- without FORCE, the owner bypasses RLS silently
+ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tasks FORCE ROW LEVEL SECURITY;   -- without FORCE, the owner bypasses RLS silently
 
-CREATE POLICY issues_tenant_isolation ON issues
+CREATE POLICY tasks_tenant_isolation ON tasks
   USING (workspace_id = current_setting('app.workspace_id', true)::uuid)
   WITH CHECK (workspace_id = current_setting('app.workspace_id', true)::uuid);
 ```
@@ -1465,7 +1465,7 @@ Rules and gotchas:
 - **Composite foreign keys** `(workspace_id, id)` across related tables make cross-tenant references impossible at the database level, not just unlikely:
 
   ```sql
-  ALTER TABLE issues ADD CONSTRAINT fk_issues_project
+  ALTER TABLE tasks ADD CONSTRAINT fk_tasks_project
     FOREIGN KEY (workspace_id, project_id) REFERENCES projects (workspace_id, id);
   ```
 - **Auth tables live in their own schema** with a narrow role: the auth library must query memberships _before_ a tenant context exists. Keep that surface small and separate from domain tables.
@@ -1571,10 +1571,10 @@ MCP is one _transport_ for agents, not the whole story. Five properties make Hur
 | Property                  | Design                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **One tool registry**     | Each capability is defined once in `packages/agent-tools`: name, description written for models, TypeBox input/output schema, required scope, risk tier (§13.5), and a handler that calls a module _service_ with an `ActorContext`. The registry generates the MCP tool list, the CLI subcommands, the OpenAPI operations for "agent" endpoints, and the in-app assistant's tools. No tool can bypass the policy layer because tools never touch repos. |
-| **Agents are principals** | `agent_principals` (§8.3) — named, badged, owned by an accountable human, with a scope ceiling. An agent can be **assigned an issue**, @mentioned in a comment or thread, and subscribed to a project; it shows up in activity feeds as itself ("Claude · on behalf of Ana"), never impersonating a person.                                                                                                                                              |
-| **Work hand-off**         | Assigning an issue to an agent creates an `agent.task.assigned` event. Agents pick work up by polling `tasks.my_queue`, by MCP `subscriptions/listen` (resource change notifications), or by a signed webhook. Progress is posted as structured activity (`agent.status`: working / needs input / done / failed) with links to PRs or docs, so humans see agent work in the same timeline as human work.                                                 |
-| **Model-legible content** | Every entity has a canonical **Markdown representation** (`GET /api/v1/issues/ENG-142.md`, `…/docs/<slug>.md`) with front-matter for metadata, exposed as MCP resources under `huriro://` URIs. Stable short identifiers (`ENG-142`) are accepted everywhere a UUID is. Public docs ship `llms.txt`. Errors are RFC 9457 with machine-readable `code`s and a hint on how to recover.                                                                     |
-| **CLI for coding agents** | `huriro` (MIT, generated from OpenAPI): `huriro issue view ENG-142 --md`, `huriro issue comment`, `huriro doc get`, `--json` on every command, device-flow login, non-interactive mode for CI. Coding agents in a terminal are more reliable with a CLI than with a remote MCP server, so we support both.                                                                                                                                               |
+| **Agents are principals** | `agent_principals` (§8.3) — named, badged, owned by an accountable human, with a scope ceiling. An agent can be **assigned a task**, @mentioned in a comment or thread, and subscribed to a project; it shows up in activity feeds as itself ("Claude · on behalf of Ana"), never impersonating a person.                                                                                                                                              |
+| **Work hand-off**         | Assigning a task to an agent creates an `agent.task.assigned` event. Agents pick work up by polling `tasks.my_queue`, by MCP `subscriptions/listen` (resource change notifications), or by a signed webhook. Progress is posted as structured activity (`agent.status`: working / needs input / done / failed) with links to PRs or docs, so humans see agent work in the same timeline as human work.                                                 |
+| **Model-legible content** | Every entity has a canonical **Markdown representation** (`GET /api/v1/tasks/ENG-142.md`, `…/docs/<slug>.md`) with front-matter for metadata, exposed as MCP resources under `huriro://` URIs. Stable short identifiers (`ENG-142`) are accepted everywhere a UUID is. Public docs ship `llms.txt`. Errors are RFC 9457 with machine-readable `code`s and a hint on how to recover.                                                                     |
+| **CLI for coding agents** | `huriro` (MIT, generated from OpenAPI): `huriro task view ENG-142 --md`, `huriro task comment`, `huriro doc get`, `--json` on every command, device-flow login, non-interactive mode for CI. Coding agents in a terminal are more reliable with a CLI than with a remote MCP server, so we support both.                                                                                                                                               |
 
 ### 13.2 Protocol baseline
 
@@ -1603,7 +1603,7 @@ MCP is one _transport_ for agents, not the whole story. Five properties make Hur
 | :-------------------------------------- | :------------ | :------------------------------------- | :---------------------------------------------------- |
 | `workspace.describe`                    | any           | none                                   | R0                                                    |
 | `tasks.search` / `tasks.get`            | `tasks.read`  | none                                   | R0                                                    |
-| `tasks.my_queue`                        | `tasks.read`  | none — issues assigned to _this agent_ | R0                                                    |
+| `tasks.my_queue`                        | `tasks.read`  | none — tasks assigned to _this agent_ | R0                                                    |
 | `tasks.create` / `tasks.update`         | `tasks.write` | creates / modifies                     | R1 (elicitation)                                      |
 | `tasks.comment` / `tasks.report_status` | `tasks.write` | creates activity                       | R1                                                    |
 | `tasks.bulk_update`                     | `tasks.write` | modifies > 20                          | R2 (Huriro approval)                                  |
@@ -1640,7 +1640,7 @@ Preview rendering happens **server-side** so the human sees what the server will
 | Risk tier                                 | Examples                                                                                         | Approval                                                                                                                                                                                                                                                                  |
 | :---------------------------------------- | :----------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **R0 read**                               | search, get, list                                                                                | None (scope check only)                                                                                                                                                                                                                                                   |
-| **R1 reversible, internal**               | create/update issue, comment, append to doc, draft a reply                                       | In-client elicitation is sufficient; every write is undoable from the activity feed for 7 days and attributed to the agent                                                                                                                                                |
+| **R1 reversible, internal**               | create/update task, comment, append to doc, draft a reply                                       | In-client elicitation is sufficient; every write is undoable from the activity feed for 7 days and attributed to the agent                                                                                                                                                |
 | **R2 externally visible or hard to undo** | send email, post in a channel with guests, bulk edits (> 20 entities), close/merge conversations | **Out-of-band approval in Huriro** — the tool returns `approval_required` with a handle and a deep link (and uses URL-mode elicitation where the client supports it); a human approves in the Huriro _Approvals_ view (web or push on mobile); the agent polls the handle |
 | **R3 privileged**                         | delete, permissions/ACL changes, member management, API key or webhook creation                  | **Not exposed to agents in v1**                                                                                                                                                                                                                                           |
 
@@ -1822,7 +1822,7 @@ CREATE TABLE mail_drafts (
 CREATE TABLE mail_conversation_tasks (
     workspace_id    uuid NOT NULL,
     conversation_id uuid NOT NULL REFERENCES mail_conversations(id) ON DELETE CASCADE,
-    task_id         uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    task_id         uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     created_by      uuid REFERENCES users(id),
     created_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (conversation_id, task_id)
@@ -1886,7 +1886,7 @@ Mail is the highest-risk data class in the product. Requirements: configurable r
 | Channel feed  | `GET /api/v1/chat/channels/:id/changes?since=<rev>` returns rows with `rev > since` (index on `(channel_id, rev)`), tombstones included. The socket signal is `{ t: "chat", channelId, rev }`, sent only to members' sockets. Clients keep one `rev` cursor per _open or recently viewed_ channel and a cheap per-channel `last_msg_seq` summary for the sidebar.                                                              |
 | Attachments   | `files` rows linked via `message_attachments`, uploaded through the quarantine flow                                                                                                                                                                                                                                                                                                                                            |
 | Link previews | Async unfurl via the SSRF-safe egress proxy; cached with TTL; never blocks send                                                                                                                                                                                                                                                                                                                                                |
-| Rich links    | Typed inline nodes for `issue:`, `doc:`, `conversation:` mentions rendered live (title/status/assignee) so pasted links stay useful                                                                                                                                                                                                                                                                                            |
+| Rich links    | Typed inline nodes for `task:`, `doc:`, `conversation:` mentions rendered live (title/status/assignee) so pasted links stay useful                                                                                                                                                                                                                                                                                            |
 | Reactions     | Separate small table, aggregate counts materialized per message                                                                                                                                                                                                                                                                                                                                                                |
 
 ```sql
@@ -2015,8 +2015,8 @@ CREATE TABLE chat_read_state (
 	"title": "The resource changed since you loaded it",
 	"status": 409,
 	"code": "stale_version",
-	"detail": "Issue ENG-142 was updated by another user.",
-	"instance": "/api/v1/issues/019a…",
+	"detail": "Task ENG-142 was updated by another user.",
+	"instance": "/api/v1/tasks/019a…",
 	"requestId": "req_01J…",
 	"currentVersion": 8,
 	"yourVersion": 7
@@ -2051,8 +2051,8 @@ CREATE TABLE chat_read_state (
 
 - GitHub App (not OAuth app) with least-privilege permissions: `issues:write`, `pull_requests:read`, `contents:read` (for link previews only).
 - Webhook receiver verifies `X-Hub-Signature-256`, stores raw payload, enqueues, returns `202` immediately.
-- Two-way sync uses a **link table** (`issue_github_links`) with remote ids and a `last_synced_at`/`source_of_truth` field to prevent echo loops.
-- Outbound updates to GitHub are queued and rate-limit aware; a failed push surfaces as an inline warning on the issue, never silently dropped.
+- Two-way sync uses a **link table** (`task_github_links`) with remote ids and a `last_synced_at`/`source_of_truth` field to prevent echo loops.
+- Outbound updates to GitHub are queued and rate-limit aware; a failed push surfaces as an inline warning on the task, never silently dropped.
 
 ### 16.7 Versioning and deprecation
 
@@ -2071,7 +2071,7 @@ CREATE TABLE chat_read_state (
 1. **Latency is a design material.** Local writes render in ≤ 1 frame; nothing waits on the network that the user already knows the answer to. (NN/g's 0.1 s "instantaneous", 1 s "flow", 10 s "attention" limits are the budget, see Appendix B.)
 2. **Density with air.** Show more per screen, but with a strict rhythm: one dominant column, one subordinate panel, generous line height in prose, tight rows in tables.
 3. **Keyboard is the primary input; pointer is the discovery mechanism.** Every action reachable by keyboard, every shortcut discoverable in the UI (not buried in docs).
-4. **One canonical place per concept.** Inbox is _your_ triage, Issues is issues, Docs is docs, Chat is chat. Cross-linking is a feature; duplication of surfaces is not.
+4. **One canonical place per concept.** Inbox is _your_ triage, Tasks is tasks, Docs is docs, Chat is chat. Cross-linking is a feature; duplication of surfaces is not.
 5. **Optimistic, reversible, explained.** Every mutation is instant, undoable where feasible (`Mod+Z` toast with 5 s window), and failures are specific.
 6. **No dead ends.** Every empty state teaches; every error offers a next step; every permission denial explains who can grant it.
 7. **Respect the user's context.** Restore scroll, filters, and open panels on back navigation; never reset the nav stack.
@@ -2084,7 +2084,7 @@ Workspace
 ├── Inbox        (two sidebar groups:
 │                  For me  — notifications · mentions · assigned to me · agent approvals
 │                  Shared  — one entry per shared mail inbox (Support, Sales…), only for its members)
-├── Issues       (projects → views: Board · List · Timeline · Backlog · My work)
+├── Tasks       (projects → views: Board · List · Timeline · Backlog · My work)
 ├── Docs         (page tree; pinned/favorites; templates)
 ├── Chat         (channels; DMs; threads)
 └── Settings     (workspace: members/roles, integrations, mail accounts,
@@ -2094,13 +2094,13 @@ Workspace
 
 Navigation laws:
 
-- **Five primary destinations**, no more: Inbox · Issues · Docs · Chat · Settings. "My work" is a **default saved view** inside Issues (also one palette action away), not a sixth destination.
+- **Five primary destinations**, no more: Inbox · Tasks · Docs · Chat · Settings. "My work" is a **default saved view** inside Tasks (also one palette action away), not a sixth destination.
 - **Personal triage and customer mail are separate groups inside Inbox** (changed in v1.1). v1.0 merged them into one list, which would bury an engineer's mentions under support traffic and show mail UI to people with no mail access. A conversation _assigned to you_ appears in both places; everything else stays in its shared inbox.
 - **Agents are visible, not hidden.** Agent activity uses the same timeline components as people, with an agent badge and "on behalf of" attribution; _Inbox → For me → Approvals_ holds R2 requests (§13.5).
-- **Contextual sidebar** per destination (projects list under Issues; page tree under Docs; channels under Chat) — consistent position across destinations.
-- **Right panel** is reserved for _detail of the selected thing_ (issue properties, doc comments, mail metadata) and is toggleable with `Mod+J`, remembered per destination.
+- **Contextual sidebar** per destination (projects list under Tasks; page tree under Docs; channels under Chat) — consistent position across destinations.
+- **Right panel** is reserved for _detail of the selected thing_ (task properties, doc comments, mail metadata) and is toggleable with `Mod+J`, remembered per destination.
 - **Breadcrumbs** appear once nesting exceeds two levels (Docs, settings pages).
-- **Deep links everywhere:** every issue, doc, message, and conversation has a stable URL that restores the exact view.
+- **Deep links everywhere:** every task, doc, message, and conversation has a stable URL that restores the exact view.
 
 ### 17.3 App shell and layout
 
@@ -2118,7 +2118,7 @@ Navigation laws:
 - **Grid:** 4 px base unit; spacing scale 4/8/12/16/24/32/48/64. Sidebar 220–280 px (resizable, persisted), detail panel 320–420 px, content max-width 72 ch for prose, full-bleed for boards.
 - **Row heights (density setting):** comfortable 36 px, compact 32 px, dense 28 px. Default compact for power users, comfortable for new users.
 - **Fixed chrome, scrolling content:** sidebar and headers stay; only the content column scrolls. The tab bar is sticky and shows unsaved/pending indicators.
-- **Split view:** issues can open beside the list (peek panel) on ≥ 1280 px; full-page on smaller screens. Never a modal for primary navigation.
+- **Split view:** tasks can open beside the list (peek panel) on ≥ 1280 px; full-page on smaller screens. Never a modal for primary navigation.
 - **Multi-tab (desktop/PWA):** tabs are a first-class concept (`Mod+T`), restoring with history and scroll position.
 
 ### 17.4 Design tokens
@@ -2188,7 +2188,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | :---------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Primitives  | Button, IconButton, Input, Textarea, Select, Combobox, Checkbox, Radio, Switch, Slider, Tooltip, Popover, Dialog, Drawer/Sheet, Menu, ContextMenu, Tabs, Toast, Badge, Avatar, Separator, Progress, Skeleton |
 | Data        | DataTable (sortable, virtualized, column resize/reorder, `aria-sort`), VirtualList, EmptyState, ErrorState, Pagination (cursor), FilterBar, FacetedFilter, Kbd                                               |
-| Work        | IssueRow, IssueCard (board), Board (drag + keyboard move), Timeline (zoomable lanes), StatusPicker, AssigneePicker, LabelPicker, PriorityIcon, MentionPicker, ReactionBar                                    |
+| Work        | TaskRow, TaskCard (board), Board (drag + keyboard move), Timeline (zoomable lanes), StatusPicker, AssigneePicker, LabelPicker, PriorityIcon, MentionPicker, ReactionBar                                    |
 | Docs        | EditorShell, SlashMenu, FloatingToolbar, CommentThread, PresenceCursors, VersionTimeline, TocRail                                                                                                            |
 | Chat        | ChannelList, MessageList (virtualized, grouped by author/time), Composer (with mentions, attachments, drafts), ThreadPanel, TypingIndicator                                                                  |
 | Mail        | ConversationList, ConversationTimeline, MessageCard (sandboxed body), ReplyComposer, AssigneeControl, SnoozeMenu, CollisionAvatars                                                                           |
@@ -2211,8 +2211,8 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | Global | `Mod+K`                                   | Command palette (search + actions)                      |
 | Global | `?`                                       | Shortcut reference sheet (contextual)                   |
 | Global | `Mod+J`                                   | Toggle detail panel                                     |
-| Global | `C`                                       | Create in current context (issue/doc/message)           |
-| Global | `G` then `I/T/D/C/S`                      | Go to Inbox / Issues / Docs / Chat / Settings           |
+| Global | `C`                                       | Create in current context (task/doc/message)           |
+| Global | `G` then `I/T/D/C/S`                      | Go to Inbox / Tasks / Docs / Chat / Settings           |
 | Global | `Mod+Enter`                               | Submit the active form/composer                         |
 | Global | `Esc`                                     | Dismiss popover/dialog/panel (in that order)            |
 | Lists  | `J` / `K`                                 | Move selection down/up                                  |
@@ -2229,7 +2229,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 ### 17.7 Command palette (the spine of the product)
 
 - Opens in < 100 ms from a warm cache, first keystroke never dropped.
-- Three sections in fixed order: **Actions** (create issue, assign to me, change status…), **Navigation** (jump to project/channel/page), **Content** (issues, docs, messages, people, emails).
+- Three sections in fixed order: **Actions** (create task, assign to me, change status…), **Navigation** (jump to project/channel/page), **Content** (tasks, docs, messages, people, emails).
 - Typed operators: `> ` actions only, `#` channels, `@` people, `in:` project, `is:` state, `from:` sender.
 - Recent items first on empty query; each row shows type icon, title, and a contextual secondary line (project key, channel, sender, timestamp).
 - Fully keyboard-driven with the ARIA combobox/listbox pattern; screen-reader announcement of result count; `Esc` returns focus to the previously focused element.
@@ -2260,7 +2260,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 - **Easings:** enter `cubic-bezier(0.16, 1, 0.3, 1)` (fast out), exit `cubic-bezier(0.4, 0, 1, 1)`, move `cubic-bezier(0.2, 0, 0, 1)`. Springs for drag/sheet gestures.
 - **Animate only `transform` and `opacity`.** Never width/height/top/left. Layout changes use FLIP when cross-fading between list and board layouts.
 - **Interruptible:** a second input cancels the running animation immediately; never block input during animation.
-- **Shared elements:** opening an issue from a board morphs the card into the peek panel (spatial continuity), rather than sliding a generic panel.
+- **Shared elements:** opening a task from a board morphs the card into the peek panel (spatial continuity), rather than sliding a generic panel.
 - **Respect `prefers-reduced-motion`:** replace movement with 100 ms opacity fades; disable morphs and parallax entirely.
 - **Optimistic feedback beats animation:** the best "animation" is a state that was already correct.
 
@@ -2295,7 +2295,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | Render from cache before auth completes                                                    | App boot                     |
 | Route-level code splitting + prefetch on hover/focus/`requestIdleCallback`                 | All navigation               |
 | Prefetch the likely next entity (board → top card, list → selected row)                    | Lists and boards             |
-| Virtualized lists with overscan; windowed boards                                           | Chat, inbox, issue lists     |
+| Virtualized lists with overscan; windowed boards                                           | Chat, inbox, task lists     |
 | Optimistic mutations with pending badges                                                   | Everywhere                   |
 | Skeleton → content cross-fade at 120 ms (no flash)                                         | First load only              |
 | Images/video poster placeholders with reserved aspect ratio                                | Attachments, previews        |
@@ -2305,29 +2305,29 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 
 ### 17.12 Mobile UX (platform-native, not a shrunk web app)
 
-- **Navigation:** bottom tab bar with ≤ 5 destinations (Inbox, Issues, Docs, Chat, More), native stack pushes, system back/gesture honored, deep links + universal links for every entity.
+- **Navigation:** bottom tab bar with ≤ 5 destinations (Inbox, Tasks, Docs, Chat, More), native stack pushes, system back/gesture honored, deep links + universal links for every entity.
 - **Density:** single-column, 44 pt minimum touch targets, sheets instead of modals, pull-to-refresh, infinite scroll with a loading row (not a spinner overlay).
 - **Composition:** message/reply composer is a bottom sheet that survives the keyboard; draft autosave every 2 s locally; mentions via a native-styled picker.
 - **Offline is a first-class state:** a persistent "offline" pill, pending badges on queued items, and a manual "Sync now" affordance.
 - **Adaptive:** tablet/iPad split view with the same sidebar+content model as desktop where space allows.
 - **Haptics:** light impact on send/reaction, notification-style success on submit; never on scroll.
 - **Dynamic Type:** all text scales; layouts reflow instead of truncating; no fixed-height text containers.
-- **Push:** deep-links into the exact thread/issue; per-workspace mute; quiet hours respected.
+- **Push:** deep-links into the exact thread/task; per-workspace mute; quiet hours respected.
 
 ### 17.13 Microcopy rules
 
 - **Sentence case everywhere.** No Title Case Buttons.
-- **Verbs that describe the outcome**: "Create issue", "Send reply", "Assign to me" — not "Submit", "OK", "Confirm".
+- **Verbs that describe the outcome**: "Create task", "Send reply", "Assign to me" — not "Submit", "OK", "Confirm".
 - **Errors state cause + fix**, and never blame the user: "This link expired. Request a new one?" not "Invalid token."
 - **Destructive confirmations name the object**: "Delete _ENG-142: Rate limit retries_?" with the count when bulk.
-- **Empty states are invitations**: "No issues yet — create the first one, or press ⌘K to search."
+- **Empty states are invitations**: "No tasks yet — create the first one, or press ⌘K to search."
 - **Time:** relative for recent ("2 m ago"), absolute on hover/expand, localized; always show timezone for scheduled sends.
 - **Numbers:** locale-formatted, tabular figures, units in labels not values ("3 days", not "3d").
 
 ### 17.13a Internationalization and localization (added in v1.1)
 
 - **Every user-facing string goes through Lingui** (`t`/`<Trans>`), extracted to ICU catalogs in `packages/i18n`; a CI check fails on new hardcoded strings in `apps/*`. Server-generated text (emails, notifications, errors) uses the same catalogs, keyed by the recipient's locale.
-- **ICU plurals and gender**, never string concatenation ("1 issue" / "3 issues" / languages with more plural forms).
+- **ICU plurals and gender**, never string concatenation ("1 task" / "3 tasks" / languages with more plural forms).
 - **Locale-aware formatting** via `Intl` (dates, relative time, numbers, lists); user timezone from the profile, never the server's.
 - **RTL-safe by construction:** Tailwind logical utilities only (`ms-*`, `me-*`, `ps-*`, `start-*`), `dir` set from the locale, directional icons mirrored. A pseudo-locale (accented + 30% longer + RTL) runs in visual regression to catch truncation and mirroring bugs before real translations exist.
 - **Content is not UI:** documents, messages, and mail are stored as written; search uses per-document language detection (§11.1).
@@ -2340,7 +2340,7 @@ The first ten minutes decide adoption, for operators and for teams.
 - **Operator:** the setup wizard (§12.2) checks DNS/TLS, mail sending, storage, and backup configuration, shows a green/red health list (`huriro doctor` in the UI), and creates the first workspace.
 - **Workspace:** a three-step wizard (name → invite → choose a starter: _engineering team_, _product team_, _support team_) seeds statuses, labels, a sample project, a doc template set, and `#general`. Sample data is clearly marked and removable in one click.
 - **Import before invite:** importers (Linear, GitHub Issues, Jira CSV/API, Notion/Markdown zip, Slack export) run as resumable jobs with a **dry-run preview** (counts, user mapping, unmapped fields) and an import report; imported entities keep a link to their source and redirects from old identifiers (`LIN-123 → ENG-123`).
-- **Activation checklist:** create an issue with the keyboard, open the palette, write a doc, connect an agent (MCP or CLI), invite a teammate — each item deep-links to the action and disappears when done.
+- **Activation checklist:** create a task with the keyboard, open the palette, write a doc, connect an agent (MCP or CLI), invite a teammate — each item deep-links to the action and disappears when done.
 
 ### 17.14 Design operations
 
@@ -2367,9 +2367,9 @@ The first ten minutes decide adoption, for operators and for teams.
 | Surface                        | v1                                                                                  | Later                                                 | Rationale                                                                         |
 | :----------------------------- | :---------------------------------------------------------------------------------- | :---------------------------------------------------- | :-------------------------------------------------------------------------------- |
 | **Web** (desktop browsers)     | Full product                                                                        | —                                                     | Primary surface; also the PWA (installable, offline shell)                        |
-| **Mobile** (iOS/Android, Expo) | Inbox, Issues, Chat, Docs reader + light editing                                    | Full doc editing, offline mail compose                | Where triage and quick replies happen                                             |
+| **Mobile** (iOS/Android, Expo) | Inbox, Tasks, Chat, Docs reader + light editing                                    | Full doc editing, offline mail compose                | Where triage and quick replies happen                                             |
 | **Desktop**                    | **PWA install**                                                                     | Thin native shell (Tauri-class) reusing the web build | Chromium-class rendering with native affordances, without maintaining a second UI |
-| **CLI** (`huriro`, MIT)        | Issues, docs, comments, search, agent queue; device-flow login; `--json` everywhere | Admin and import commands                             | Coding agents and power users live in terminals (§13.1a)                          |
+| **CLI** (`huriro`, MIT)        | Tasks, docs, comments, search, agent queue; device-flow login; `--json` everywhere | Admin and import commands                             | Coding agents and power users live in terminals (§13.1a)                          |
 | **Browser extension**          | —                                                                                   | Deferred                                              | Link capture could be a later win                                                 |
 
 **Rejected for v1: a bespoke GPU-rendered Rust UI.** Verified findings: the framework in the original sketch (`anomalyco/rune`) is real but **three weeks old at the time of writing**, pre-release ("pin a rev of `dev`"), not accepting pull requests, bus factor ~1, ships **no rich-text editor**, and its own plan names IME and accessibility as top risks; accesskit support is desktop-only and behind a feature flag. Separately, `rune-rs` is an embedded **scripting language**, not a GUI toolkit — the original plan conflated the two. No Rust-native GUI framework (GPUI, Slint, egui, Iced, Dioxus, Makepad) ships a ProseMirror/Yjs-class editor, which for a docs product is a multi-year build. See Appendix A.9.
@@ -2382,7 +2382,7 @@ If and when we ship a native shell, it must provide:
 
 - **Shared web bundle** (no forked UI), loaded in the system webview (WebView2 / WKWebView / WebKitGTK).
 - **Native integration:** global quick-capture (`Cmd/Ctrl+Shift+Space`), menu bar / tray, notifications, protocol handler (`huriro://`), auto-launch, offline cache reuse.
-- **Deep links:** `huriro://issue/ENG-142`, `huriro://doc/…`.
+- **Deep links:** `huriro://task/ENG-142`, `huriro://doc/…`.
 - **Hardening:** context isolation, no `nodeIntegration`, strict CSP, allowlisted IPC surface, signed auto-updates with rollback.
 - **Acceptance:** cold start to interactive ≤ 1.5 s on a 3-year-old laptop; idle RAM within 1.4× the browser tab; identical feature parity verified by the same E2E suite.
 
@@ -2576,7 +2576,7 @@ Merge to main
 Production deploy (rolling)
  ├─ migrations job (expand phase) with lock_timeout + retries
  ├─ rolling restart, health-gated (readiness = DB + migrations applied + cache reachable)
- ├─ smoke tests (login, delta pull, create issue, socket connect)
+ ├─ smoke tests (login, delta pull, create task, socket connect)
  └─ auto-rollback if smoke fails or error rate spikes in the first 10 minutes
 ```
 
@@ -2661,7 +2661,7 @@ Severity ladder: SEV1 = data loss/security or full outage; SEV2 = major feature 
 | **Unit (fast, many)**       | `bun test` / Vitest                | Pure domain logic: policy decisions, fractional indexing, threading, cursor math, sanitizers, token parsing |
 | **Integration (real deps)** | Testcontainers Postgres            | Every repository query, every RLS policy, every migration, transaction boundaries, outbox emission          |
 | **Contract**                | Generated OpenAPI snapshot         | Request/response shapes, error codes, MCP tool schemas                                                      |
-| **E2E (few, critical)**     | Playwright (web), Maestro (mobile) | Auth, create/edit issue, board drag via keyboard, doc co-editing, chat send, inbox reply, palette search    |
+| **E2E (few, critical)**     | Playwright (web), Maestro (mobile) | Auth, create/edit task, board drag via keyboard, doc co-editing, chat send, inbox reply, palette search    |
 | **Non-functional**          | k6, axe, Playwright screenshots    | Load, a11y, visual regression                                                                               |
 
 ### 21.2 The tests that must exist before a feature ships
@@ -2679,7 +2679,7 @@ Severity ladder: SEV1 = data loss/security or full outage; SEV2 = major feature 
 
 ### 21.3 Test data and environments
 
-- **Factories** in `packages/test-utils` (typed builders: `aWorkspace()`, `anIssue()`, `aMailConversation()`), seeded with deterministic randomness (seed in output on failure).
+- **Factories** in `packages/test-utils` (typed builders: `aWorkspace()`, `aTask()`, `aMailConversation()`), seeded with deterministic randomness (seed in output on failure).
 - Each integration test runs in a transaction that is rolled back, or against a **per-worker schema** — never shared global state.
 - E2E runs against a disposable stack with a seeded demo workspace and a fixed clock where time matters.
 - **Flake policy:** a test that fails intermittently is quarantined within 24 h, fixed or deleted within a week; no "retry until green" in CI.
@@ -2717,7 +2717,7 @@ typecheck · lint · unit · integration · contract · migration-lint
 | Class            | Examples                                                      | Handling                                                                                                                 |
 | :--------------- | :------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
 | **Restricted**   | Mail bodies/attachments, OAuth tokens, API keys, auth secrets | Encrypted at rest (tokens via envelope encryption), never logged, never sent to AI without policy consent, access-logged |
-| **Confidential** | Docs, issues, chat, file contents                             | Tenant-isolated (RLS), encrypted at rest, egress-controlled                                                              |
+| **Confidential** | Docs, tasks, chat, file contents                             | Tenant-isolated (RLS), encrypted at rest, egress-controlled                                                              |
 | **Internal**     | Workspace metadata, usage metrics                             | Aggregated/anonymized where possible                                                                                     |
 | **Public**       | Marketing site, docs site                                     | No tenant linkage                                                                                                        |
 
@@ -2774,7 +2774,7 @@ E2EE is incompatible with server-side full-text search, collaborative editing (s
 
 - **Team:** one full-time founder-engineer working with AI coding agents. Contracted help is budgeted at three points only: a design review at G0 and G4, and an external security review at G3 and before GA. If a second engineer joins, M4 (Chat) and M5 (Inbox) run in parallel and mobile starts at M4; the calendar compresses by ~30%. **Never compress the gates.**
 - **What agents change, and what they don't:** agents multiply throughput on well-specified, test-covered work (CRUD modules, UI from the component inventory, importers, tests, docs) — plan ~1.5–2× there. They do not speed up novel design (sync protocol, authorization, collab failover, the agent-safety model) — plan 1× and write a design note first (§23.5). The founder reviews every diff; security- and data-path changes get a second, slower review pass the next day.
-- **Cadence:** 2-week cycles; trunk-based; continuous deploy to the founder's own instance. **Huriro is built in Huriro from M1** (issues, then docs, then agents working on assigned issues), which is the cheapest QA a solo project can get.
+- **Cadence:** 2-week cycles; trunk-based; continuous deploy to the founder's own instance. **Huriro is built in Huriro from M1** (tasks, then docs, then agents working on assigned tasks), which is the cheapest QA a solo project can get.
 - **Release model:** every milestone ends in a tagged, self-hostable release with upgrade-path tests from the previous one. Public alpha after M3, beta after M4, GA after M6.
 - **Definition of Done (every item):** code + tests (authz + RLS where applicable) + observability (logs/metrics) + a11y check + i18n strings + docs update + feature flag for risky surfaces.
 
@@ -2810,7 +2810,7 @@ Lead-time items that start early, whatever milestone is active: **Gmail restrict
 
 | Deliverable                                                                                                                     | Notes                                                                                                                                                                                             |
 | :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Projects, statuses, labels, cycles, issues, sub-issues, relations, comments                                                     |                                                                                                                                                                                                   |
+| Projects, statuses, labels, cycles, tasks, sub-tasks, relations, comments                                                     |                                                                                                                                                                                                   |
 | List, Board (fractional index), filters, saved views, "My work"                                                                 | Keyboard equivalents for every drag                                                                                                                                                               |
 | **Sync server**: `change_log`, per-workspace cursor, delta + snapshot endpoints, grant/revoke/scope-move handling, signal plane | Gap-free and grant/revoke regression tests in CI                                                                                                                                                  |
 | **Sync client**: TanStack DB adapter, OPFS persistence, offline-transactions outbox, conflict resolver UI                       |                                                                                                                                                                                                   |
@@ -2841,7 +2841,7 @@ Lead-time items that start early, whatever milestone is active: **Gmail restrict
 | `huriro` CLI with device-flow login; API keys                                                           | MIT                                                                                                                                                                                                                                                                                                                                         |
 | Markdown representations, `huriro://` resources, `llms.txt`, generated API reference                    |                                                                                                                                                                                                                                                                                                                                             |
 | AI gateway (BYO key or Ollama), semantic search v1, thread/doc summaries                                | Off by default per workspace                                                                                                                                                                                                                                                                                                                |
-| **Gate G3 — Agent safety + ALPHA**                                                                      | Claude/Cursor complete OAuth and a read task; a coding agent picks up an assigned issue via the CLI, comments, and reports status; an R2 action cannot complete without approval in Huriro; prompt-injection corpus cannot cause an outbound action; token audience rejection verified; external review of auth + MCP. **Tag `v0.1` alpha** |
+| **Gate G3 — Agent safety + ALPHA**                                                                      | Claude/Cursor complete OAuth and a read task; a coding agent picks up an assigned task via the CLI, comments, and reports status; an R2 action cannot complete without approval in Huriro; prompt-injection corpus cannot cause an outbound action; token audience rejection verified; external review of auth + MCP. **Tag `v0.1` alpha** |
 
 ### M4 — Chat, integrations, importers (Weeks 25–30) → beta
 
@@ -2860,14 +2860,14 @@ Lead-time items that start early, whatever milestone is active: **Gmail restrict
 | Mail phase 1: inbound-parse addresses + outbound relay with DKIM domain verification |                                                                                                                                                                                              |
 | Mail phase 2: Gmail API, Microsoft Graph, generic IMAP                               | Verification submitted in M3                                                                                                                                                                 |
 | Conversation timeline, assignment, internal notes, drafts with lock, undo-send       |                                                                                                                                                                                              |
-| Mail ↔ issue/doc linking, convert to issue, sandboxed rendering, retention + export  |                                                                                                                                                                                              |
-| **Gate G5 — Inbox**                                                                  | A real customer email arrives, is assigned, answered from a teammate identity, and converted to an issue end to end; sanitizer fuzz corpus passes; a 10k-message mailbox syncs within 30 min |
+| Mail ↔ task/doc linking, convert to task, sandboxed rendering, retention + export  |                                                                                                                                                                                              |
+| **Gate G5 — Inbox**                                                                  | A real customer email arrives, is assigned, answered from a teammate identity, and converted to a task end to end; sanitizer fuzz corpus passes; a 10k-message mailbox syncs within 30 min |
 
 ### M6 — Mobile, hardening, GA (Weeks 39–48)
 
 | Deliverable                                                                            | Notes                                                                                                                                                                                                                                                                       |
 | :------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Expo app: auth, Inbox, Issues, Chat, Docs reader + light editing (DOM component), push | Offline replica + outbox                                                                                                                                                                                                                                                    |
+| Expo app: auth, Inbox, Tasks, Chat, Docs reader + light editing (DOM component), push | Offline replica + outbox                                                                                                                                                                                                                                                    |
 | EAS build/submit pipeline, TestFlight + Play internal track                            |                                                                                                                                                                                                                                                                             |
 | Performance pass against budgets; bundle budgets enforced                              |                                                                                                                                                                                                                                                                             |
 | **External penetration test** + fixes                                                  | Blocking for GA                                                                                                                                                                                                                                                             |
@@ -2897,15 +2897,15 @@ Restating §2.3 because scope creep is the single largest schedule risk — and 
 | Practice                       | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Branching**                  | Trunk-based. Short-lived branches (< 2 days), squash merges, no long-running release branches. Ship behind flags.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| **Commits**                    | Conventional Commits (`feat(issues): …`) so changelogs and release notes are generated, not remembered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Commits**                    | Conventional Commits (`feat(tasks): …`) so changelogs and release notes are generated, not remembered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Spec before code**           | Any change touching auth, authorization, sync, migrations, or money gets a 1-page design note (or ADR) **before** implementation. Everything else gets a PR description with a screenshot/GIF.                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **PR reviews**                 | Solo: every agent-authored PR is reviewed by the founder against the PR checklist (authz path, failure modes, a11y, i18n); security/data-path PRs also get an independent AI review pass and a next-day re-read before merge. When the team grows: 1 human reviewer for UI/copy, 2 for security/data paths. CI gates are the reviewer that never gets tired.                                                                                                                                                                                                                                                        |
 | **Definition of Done**         | §23.1 — code + tests + observability + a11y check + docs + flag. "Works on my machine" is not a state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **Flags & rollout**            | New surfaces ship dark → internal → 5% → 25% → 100%, with a kill switch and a documented rollback.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **Releases**                   | Semver. Pre-GA: a release per milestone plus patch releases; post-GA: a minor release every ~4 weeks, security patches any time, and an LTS-style promise that the last two minors get security fixes. Release notes generated from commits + curated, with an explicit "operator actions" section (usually empty).                                                                                                                                                                                                                                                                                                 |
-| **Incidents**                  | §20.4. Blameless postmortem within 5 days, actions tracked as issues with owners.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Incidents**                  | §20.4. Blameless postmortem within 5 days, actions tracked as tasks with owners.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Docs as code**               | ADRs, runbooks, and the API reference live in the repo, reviewed like code, with link checks in CI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **Agent-assisted development** | The repo ships a root `AGENTS.md` (build/test commands, architecture map, module boundaries, forbidden patterns, "read this before touching X") plus a short `AGENTS.md` per package (§7.2) and reusable task skills (e.g. "add a module", "add a tool", "add a migration") that encode the house patterns. Work is handed to agents as **issues in Huriro** with acceptance criteria and the exact verification command. Agents are treated like new contributors: same gates, same review, no direct pushes to `main`, no access to production secrets. Generated code is reviewed by a human who can explain it. |
+| **Agent-assisted development** | The repo ships a root `AGENTS.md` (build/test commands, architecture map, module boundaries, forbidden patterns, "read this before touching X") plus a short `AGENTS.md` per package (§7.2) and reusable task skills (e.g. "add a module", "add a tool", "add a migration") that encode the house patterns. Work is handed to agents as **tasks in Huriro** with acceptance criteria and the exact verification command. Agents are treated like new contributors: same gates, same review, no direct pushes to `main`, no access to production secrets. Generated code is reviewed by a human who can explain it. |
 | **Plan hygiene**               | This document is split into `docs/plan/<section>.md` at the start of M0 (one file per section, an index, and stable anchors) so humans and agents load only the part they need; ADRs reference sections by file.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Knowledge durability**       | Every recurring question becomes a doc, a lint rule, or a test — in that order of preference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **Capacity math**              | Plan ~70% of sprints for planned work and 30% for bugs, incidents, reviews, and unplanned security work. A plan that assumes 100% utilization is a plan that slips.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -2927,7 +2927,7 @@ Restating §2.3 because scope creep is the single largest schedule risk — and 
 | R7  | Scope creep — v1 tries to ship five products                                                                      |  H  |  H  | Gates, explicit non-goals, phase exit criteria, "not in v1" list reviewed at every planning                                                                                                                                                                                                                   | Any phase slip > 1 week                                                  |
 | R8  | Solo throughput lower than planned                                                                                |  H  |  H  | Ship tiers (alpha/beta/GA) so slippage moves features to v1.x instead of delaying everything. **Cut order:** mobile doc editing → Jira/Slack importers → GitHub two-way sync → outbound webhooks → Graph/IMAP (keep Gmail + inbound) → Timeline view. Never cut tests, RLS, backups, or the agent-safety gate | A milestone slips > 2 weeks                                              |
 | R19 | Bus factor of one (illness, burnout, context loss)                                                                |  H  |  H  | Everything written down (ADRs, runbooks, `AGENTS.md`); reproducible environments; sustainable pace (the 20% continuous budget is not optional); credentials in a shared vault with a recovery contact; releases signed by a key with an escrowed backup                                                       | Two consecutive cycles over plan, or any week without a working `verify` |
-| R20 | Agent-generated code erodes quality or security                                                                   |  M  |  H  | Agents work only through issues with acceptance criteria; same CI gates; founder review of every diff; second pass on security/data paths; lint rules for recurring mistakes; no agent access to production or secrets                                                                                        | A security finding traced to unreviewed generated code                   |
+| R20 | Agent-generated code erodes quality or security                                                                   |  M  |  H  | Agents work only through tasks with acceptance criteria; same CI gates; founder review of every diff; second pass on security/data paths; lint rules for recurring mistakes; no agent access to production or secrets                                                                                        | A security finding traced to unreviewed generated code                   |
 | R21 | Self-host support load swamps a solo maintainer                                                                   |  M  |  M  | `huriro doctor`, opinionated single supported topology, community forum, issue templates that require `doctor` output, docs-first answers; paid support only via the cloud offering                                                                                                                           | Support time > 20% of a cycle                                            |
 | R9  | Supply-chain compromise (npm, CI actions, images)                                                                 |  M  |  H  | Lockfile, 7-day release cooldown, full-SHA workflow pins, digests, SBOM, signing, no install scripts                                                                                                                                                                                                          | Any advisory in a direct dependency                                      |
 | R10 | Control-panel / host compromise (root-equivalent)                                                                 |  M  |  H  | Panel not publicly exposed, patched, 2FA, isolated networks, no Docker socket in app containers, host firewall                                                                                                                                                                                                | New critical advisory                                                    |

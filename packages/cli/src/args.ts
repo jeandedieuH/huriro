@@ -30,7 +30,7 @@ const VALUE_FLAGS = new Set([
 	'cursor',
 	'id',
 	'doc',
-	'issue',
+	'task',
 	'content',
 	'format',
 	'identifier',

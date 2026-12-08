@@ -465,7 +465,7 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 		})
 	})
 
-	// Snoozed triage issues past triage_snoozed_until flip back to pending (§3.1).
+	// Snoozed triage tasks past triage_snoozed_until flip back to pending (§3.1).
 	await boss.createQueue('tasks-triage-wake')
 	await boss.schedule('tasks-triage-wake', '* * * * *', {}, { tz: 'UTC' })
 	await boss.work('tasks-triage-wake', async () => {

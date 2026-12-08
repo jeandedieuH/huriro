@@ -460,7 +460,7 @@ export const chatChannelBookmarks = pgTable(
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		channelId: uuid('channel_id').notNull(),
 		targetType: text('target_type', {
-			enum: ['issue', 'saved_view', 'doc_page', 'mail_inbox', 'external_url']
+			enum: ['task', 'saved_view', 'doc_page', 'mail_inbox', 'external_url']
 		}).notNull(),
 		targetId: uuid('target_id'),
 		title: text('title').notNull(),

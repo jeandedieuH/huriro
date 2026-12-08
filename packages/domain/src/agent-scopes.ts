@@ -48,8 +48,8 @@ export function isAgentScope(value: string): value is AgentScope {
  * tool registry, not the permission layer).
  */
 export const SCOPE_ACTIONS: Record<AgentScope, readonly Action[]> = {
-	'tasks.read': ['project.read', 'issue.read'],
-	'tasks.write': ['issue.read', 'issue.write', 'project.read'],
+	'tasks.read': ['project.read', 'task.read'],
+	'tasks.write': ['task.read', 'task.write', 'project.read'],
 	'docs.read': ['doc.read'],
 	'docs.comment': ['doc.read', 'doc.comment'],
 	'docs.write': ['doc.read', 'doc.comment', 'doc.write'],

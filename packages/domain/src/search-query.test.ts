@@ -3,21 +3,21 @@ import { parseSearchQuery } from './search-query'
 
 describe('parseSearchQuery', () => {
 	test('detects leading > actions mode', () => {
-		const q = parseSearchQuery('  > create issue  ')
+		const q = parseSearchQuery('  > create task  ')
 		expect(q.mode).toBe('actions')
-		expect(q.freeText).toBe('create issue')
+		expect(q.freeText).toBe('create task')
 	})
 
-	test('extracts exact issue key and typed operators', () => {
-		const q = parseSearchQuery('in:eng is:open @alice label:"bug fix" priority:high type:issue ENG-142 retry')
+	test('extracts exact task key and typed operators', () => {
+		const q = parseSearchQuery('in:eng is:open @alice label:"bug fix" priority:high type:task ENG-142 retry')
 		expect(q.mode).toBe('all')
 		expect(q.projectKey).toBe('ENG')
 		expect(q.state).toBe('open')
 		expect(q.assigneeHandle).toBe('alice')
 		expect(q.labels).toEqual(['bug fix'])
 		expect(q.priority).toBe(3)
-		expect(q.entityType).toBe('issue')
-		expect(q.issueIdentifier).toEqual({ projectKey: 'ENG', number: 142 })
+		expect(q.entityType).toBe('task')
+		expect(q.taskIdentifier).toEqual({ projectKey: 'ENG', number: 142 })
 		expect(q.freeText).toBe('ENG-142 retry')
 	})
 
@@ -25,7 +25,7 @@ describe('parseSearchQuery', () => {
 		const q = parseSearchQuery('   ')
 		expect(q.mode).toBe('all')
 		expect(q.freeText).toBe('')
-		expect(q.issueIdentifier).toBeNull()
+		expect(q.taskIdentifier).toBeNull()
 	})
 
 	test('normalizes type:doc and type:doc_page to doc_page', () => {

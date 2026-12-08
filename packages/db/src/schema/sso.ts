@@ -30,7 +30,7 @@ export const ssoProviders = pgTable(
 		enforced: boolean('enforced').notNull().default(false),
 		verifiedDomains: text('verified_domains').array().notNull().default([]),
 		autoJoinRoleId: uuid('auto_join_role_id'),
-		issuerUrl: text('issuer_url'),
+		taskrUrl: text('issuer_url'),
 		clientId: text('client_id'),
 		clientSecretEnc: text('client_secret_enc'),
 		discoveryUrl: text('discovery_url'),

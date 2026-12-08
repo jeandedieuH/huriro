@@ -5,24 +5,24 @@ import { workspaceDerive } from '../tenancy'
 import { type GithubApiClient, GithubSyncError } from './github-client'
 import {
 	CreateGithubInstallationBody,
-	CreateIssueGithubLinkBody,
+	CreateTaskGithubLinkBody,
 	InstallationIdParam,
-	IssueIdParam,
 	LinkIdParam,
+	TaskIdParam,
 	UpdateGithubInstallationBody
 } from './schema'
 import {
 	createGithubInstallation,
-	createIssueGithubLink,
+	createTaskGithubLink,
 	deleteGithubInstallation,
-	deleteIssueGithubLink,
+	deleteTaskGithubLink,
 	type IntegrationsOptions,
 	ingestGithubWebhook,
 	listGithubInstallations,
-	listLinksForIssue,
+	listLinksForTask,
 	processGithubOutboundOutboxEvent,
 	processPendingGithubWebhooksOnce,
-	retryIssueGithubPush,
+	retryTaskGithubPush,
 	updateGithubInstallation
 } from './service'
 
@@ -90,20 +90,20 @@ export function integrationsModule(sql: Sql, auth: Auth | null, opts: Integratio
 				return { deleted: true, id: params.id }
 			}
 		)
-		.get('/issues/:issueId/github-links', { params: IssueIdParam }, ({ params, inWorkspace }) =>
-			inWorkspace(async (tx, actor) => ({ data: await listLinksForIssue(tx, actor, params.issueId) }))
+		.get('/tasks/:taskId/github-links', { params: TaskIdParam }, ({ params, inWorkspace }) =>
+			inWorkspace(async (tx, actor) => ({ data: await listLinksForTask(tx, actor, params.taskId) }))
 		)
 		.post(
 			'/integrations/github/links',
-			{ body: CreateIssueGithubLinkBody },
+			{ body: CreateTaskGithubLinkBody },
 			async ({ body, inWorkspace, set }) => {
-				const created = await inWorkspace((tx, actor) => createIssueGithubLink(tx, actor, body))
+				const created = await inWorkspace((tx, actor) => createTaskGithubLink(tx, actor, body))
 				set.status = 201
 				return created
 			}
 		)
 		.delete('/integrations/github/links/:id', { params: LinkIdParam }, async ({ params, inWorkspace }) => {
-			await inWorkspace((tx, actor) => deleteIssueGithubLink(tx, actor, params.id))
+			await inWorkspace((tx, actor) => deleteTaskGithubLink(tx, actor, params.id))
 			return { deleted: true, id: params.id }
 		})
 		.post(
@@ -111,7 +111,7 @@ export function integrationsModule(sql: Sql, auth: Auth | null, opts: Integratio
 			{ params: LinkIdParam },
 			async ({ params, inWorkspace }) => {
 				const actor = await inWorkspace(async (_tx, resolved) => resolved)
-				return retryIssueGithubPush(sql, actor, params.id, opts)
+				return retryTaskGithubPush(sql, actor, params.id, opts)
 			}
 		)
 }

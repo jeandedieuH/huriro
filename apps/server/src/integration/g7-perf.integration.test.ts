@@ -32,17 +32,17 @@ describe('Gate G7 performance evidence (HURIRO_PERF=1 only)', () => {
 			console.log(
 				`G7 boot: p50=${result.duration.p50Ms.toFixed(1)}ms p95=${result.duration.p95Ms.toFixed(1)}ms ` +
 					`mean=${result.duration.meanMs.toFixed(1)}ms bytes=${result.response.bytes} ` +
-					`coreIssues=${result.response.issueCount} untieredActive=${result.tierCounts.activeIssuesWithoutTiering} ` +
-					`untieredBytes=${result.untieredSize.serializedBytes} tier2=${result.tierCounts.tier2HistoryIssues}`
+					`coreTasks=${result.response.taskCount} untieredActive=${result.tierCounts.activeTasksWithoutTiering} ` +
+					`untieredBytes=${result.untieredSize.serializedBytes} tier2=${result.tierCounts.tier2HistoryTasks}`
 			)
 
-			expect(result.tierCounts.totalIssues).toBe(50_000)
-			expect(result.tierCounts.activeIssuesWithoutTiering).toBe(50_000)
-			expect(result.tierCounts.tier1CoreIssues).toBe(4_500)
-			expect(result.tierCounts.tier2HistoryIssues).toBe(45_500)
-			expect(result.response.issueCount).toBe(result.tierCounts.tier1CoreIssues)
-			expect(result.untieredSize.activeIssueCount).toBe(50_000)
-			expect(result.untieredSize.additionalIssueCount).toBe(45_500)
+			expect(result.tierCounts.totalTasks).toBe(50_000)
+			expect(result.tierCounts.activeTasksWithoutTiering).toBe(50_000)
+			expect(result.tierCounts.tier1CoreTasks).toBe(4_500)
+			expect(result.tierCounts.tier2HistoryTasks).toBe(45_500)
+			expect(result.response.taskCount).toBe(result.tierCounts.tier1CoreTasks)
+			expect(result.untieredSize.activeTaskCount).toBe(50_000)
+			expect(result.untieredSize.additionalTaskCount).toBe(45_500)
 			expect(result.untieredSize.serializedBytes).toBeGreaterThan(result.response.bytes)
 			expect(result.response.projectCount).toBe(10)
 			expect(result.response.labelCount).toBe(20)
@@ -55,7 +55,7 @@ describe('Gate G7 performance evidence (HURIRO_PERF=1 only)', () => {
 		}
 	}, 360_000)
 
-	test('bulk 200 issues: alternating status/priority writes p95 regression gate + outbox shape', async () => {
+	test('bulk 200 tasks: alternating status/priority writes p95 regression gate + outbox shape', async () => {
 		if (!PERF_ENABLED || !db) return
 		const fixture = await ensureG7ScaleFixture(db.owner)
 		const { app, pubsub } = createIntegrationServer(db)
@@ -65,28 +65,28 @@ describe('Gate G7 performance evidence (HURIRO_PERF=1 only)', () => {
 			console.log(
 				`G7 bulk: p50=${result.duration.p50Ms.toFixed(1)}ms p95=${result.duration.p95Ms.toFixed(1)}ms ` +
 					`mean=${result.duration.meanMs.toFixed(1)}ms rows/call=${result.averageOutboxRowsPerCall.toFixed(0)} ` +
-					`outboxRows/issue=${result.observedOutboxRowsPerIssue.toFixed(1)} ` +
+					`outboxRows/task=${result.observedOutboxRowsPerTask.toFixed(1)} ` +
 					`firstDelta=${firstDeltas?.outboxDelta ?? 0}`
 			)
 
-			expect(result.issuesPerCall).toBe(200)
+			expect(result.tasksPerCall).toBe(200)
 			expect(result.iterations).toHaveLength(30)
-			// S3a's implementation emits per-issue domain events in ONE multi-row
+			// S3a's implementation emits per-task domain events in ONE multi-row
 			// outbox INSERT. Because this benchmark crosses a status boundary for all
-			// 200 issues on every alternating call, the row-level amplification is:
-			//   200 tasks.issue.updated.v1 + 200 tasks.issue.status_changed.v1 = 400 rows.
+			// 200 tasks on every alternating call, the row-level amplification is:
+			//   200 tasks.task.updated.v1 + 200 tasks.task.status_changed.v1 = 400 rows.
 			// The insert-statement batching itself is statically enforced by the single
 			// emitTasksEvents() call in service-bulk.ts; these assertions catch drift in
 			// the observable row amplification.
 			for (const iteration of result.iterations) {
 				expect(iteration.status).toBe(200)
-				expect(iteration.issueUpdatedOutboxDelta).toBe(200)
+				expect(iteration.taskUpdatedOutboxDelta).toBe(200)
 				expect(iteration.statusChangedOutboxDelta).toBe(200)
 				expect(iteration.outboxDelta).toBe(400)
 				expect(iteration.changeLogDelta).toBe(200)
 			}
-			expect(result.observedOutboxRowsPerIssue).toBe(2)
-			expect(result.observedChangeLogRowsPerIssue).toBe(1)
+			expect(result.observedOutboxRowsPerTask).toBe(2)
+			expect(result.observedChangeLogRowsPerTask).toBe(1)
 			// Regression gate is deliberately 2× the <300ms product gate; exact
 			// measurements are printed above and emitted as JSON by scripts/g7-bench.ts.
 			expect(result.duration.p95Ms).toBeLessThan(600)

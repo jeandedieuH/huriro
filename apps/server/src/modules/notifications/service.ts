@@ -62,8 +62,8 @@ export interface PendingWebPushDispatch {
 }
 
 const INSTANT_EMAIL_KINDS = new Set<NotificationKind>([
-	'issue.assigned',
-	'issue.mentioned',
+	'task.assigned',
+	'task.mentioned',
 	'doc.mentioned',
 	'chat.mentioned',
 	'chat.dm',
@@ -136,28 +136,28 @@ export async function processNotificationOutboxEvent(
 	const pendingEmail: PendingWebPushDispatch[] = []
 	const chatMobileHandled = new Set<string>()
 
-	if (event.eventType === 'tasks.issue.assigned.v1') {
+	if (event.eventType === 'tasks.task.assigned.v1') {
 		const recipient = typeof p['assigneeUserId'] === 'string' ? p['assigneeUserId'] : null
-		const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
-		if (recipient && issueId && recipient !== actorId) {
+		const taskId = typeof p['taskId'] === 'string' ? p['taskId'] : null
+		if (recipient && taskId && recipient !== actorId) {
 			createdNotifications.push(
 				await insertNotificationRow(tx, {
 					workspaceId: event.workspaceId,
 					recipientUserId: recipient,
 					actorType,
 					actorId,
-					kind: 'issue.assigned',
-					entityType: 'issue',
-					entityId: issueId,
-					title: `Assigned to ${String(p['identifier'] ?? 'issue')}: ${String(p['title'] ?? '')}`,
+					kind: 'task.assigned',
+					entityType: 'task',
+					entityId: taskId,
+					title: `Assigned to ${String(p['identifier'] ?? 'task')}: ${String(p['title'] ?? '')}`,
 					body: '',
 					metadata: { identifier: p['identifier'] ?? null, projectId: p['projectId'] ?? null }
 				})
 			)
 		}
-	} else if (event.eventType === 'tasks.issue_comment.created.v1') {
-		const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
-		if (issueId) {
+	} else if (event.eventType === 'tasks.task_comment.created.v1') {
+		const taskId = typeof p['taskId'] === 'string' ? p['taskId'] : null
+		if (taskId) {
 			const handles = Array.isArray(p['mentionedHandles'])
 				? p['mentionedHandles'].filter((h): h is string => typeof h === 'string')
 				: []
@@ -171,10 +171,10 @@ export async function processNotificationOutboxEvent(
 						recipientUserId: uid,
 						actorType,
 						actorId,
-						kind: 'issue.mentioned',
-						entityType: 'issue',
-						entityId: issueId,
-						title: `Mentioned on ${String(p['identifier'] ?? 'issue')}: ${String(p['issueTitle'] ?? '')}`,
+						kind: 'task.mentioned',
+						entityType: 'task',
+						entityId: taskId,
+						title: `Mentioned on ${String(p['identifier'] ?? 'task')}: ${String(p['taskTitle'] ?? '')}`,
 						body: String(p['bodyText'] ?? '').slice(0, 240),
 						metadata: { identifier: p['identifier'] ?? null, commentId: p['commentId'] ?? null }
 					})
@@ -192,19 +192,19 @@ export async function processNotificationOutboxEvent(
 						recipientUserId: uid,
 						actorType,
 						actorId,
-						kind: 'issue.commented',
-						entityType: 'issue',
-						entityId: issueId,
-						title: `New comment on ${String(p['identifier'] ?? 'issue')}`,
+						kind: 'task.commented',
+						entityType: 'task',
+						entityId: taskId,
+						title: `New comment on ${String(p['identifier'] ?? 'task')}`,
 						body: String(p['bodyText'] ?? '').slice(0, 240),
 						metadata: { identifier: p['identifier'] ?? null, commentId: p['commentId'] ?? null }
 					})
 				)
 			}
 		}
-	} else if (event.eventType === 'tasks.issue.status_changed.v1') {
-		const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
-		if (issueId) {
+	} else if (event.eventType === 'tasks.task.status_changed.v1') {
+		const taskId = typeof p['taskId'] === 'string' ? p['taskId'] : null
+		if (taskId) {
 			const recipients = new Set<string>()
 			if (typeof p['assigneeUserId'] === 'string') recipients.add(p['assigneeUserId'])
 			if (typeof p['creatorId'] === 'string') recipients.add(p['creatorId'])
@@ -216,10 +216,10 @@ export async function processNotificationOutboxEvent(
 						recipientUserId: uid,
 						actorType,
 						actorId,
-						kind: 'issue.status_changed',
-						entityType: 'issue',
-						entityId: issueId,
-						title: `Status updated on ${String(p['identifier'] ?? 'issue')}: ${String(p['title'] ?? '')}`,
+						kind: 'task.status_changed',
+						entityType: 'task',
+						entityId: taskId,
+						title: `Status updated on ${String(p['identifier'] ?? 'task')}: ${String(p['title'] ?? '')}`,
 						body: '',
 						metadata: { identifier: p['identifier'] ?? null, statusId: p['statusId'] ?? null }
 					})
@@ -821,7 +821,7 @@ export async function processNotificationOutboxEvent(
 
 const URGENT_NOTIFICATION_KINDS = new Set<NotificationKind>([
 	'approval.requested',
-	'issue.mentioned',
+	'task.mentioned',
 	'doc.mentioned',
 	'chat.mentioned',
 	'mail.mentioned'

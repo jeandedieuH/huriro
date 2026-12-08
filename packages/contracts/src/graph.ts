@@ -2,7 +2,7 @@ import { type Static, Type } from 'typebox'
 
 /** Entity types admitted to the unified cross-entity graph (§7.1, ADR-0033). */
 export const EntityTypeSchema = Type.Union([
-	Type.Literal('issue'),
+	Type.Literal('task'),
 	Type.Literal('doc_page'),
 	Type.Literal('doc_database_row'),
 	Type.Literal('chat_message'),
@@ -21,7 +21,7 @@ export const RelationKindSchema = Type.Union([
 	Type.Literal('tracked_by'),
 	Type.Literal('requested_by')
 ])
-// `RelationKind` is already the issue-relation wire type in tasks.ts; the
+// `RelationKind` is already the task-relation wire type in tasks.ts; the
 // graph keeps the required schema name and a non-colliding TypeScript alias.
 export type EntityLinkRelationKind = Static<typeof RelationKindSchema>
 

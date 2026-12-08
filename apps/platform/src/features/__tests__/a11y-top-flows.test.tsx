@@ -112,7 +112,7 @@ describe('Top 20 GA flows accessibility audit (vitest-axe)', () => {
 		const boot = await createPreviewWorkspace()
 		try {
 			// 6. TasksWorkspace (list)
-			useUiStore.setState({ tasksLayout: 'list', selectedIssueId: null })
+			useUiStore.setState({ tasksLayout: 'list', selectedTaskId: null })
 			const r6 = render(
 				<TooltipProvider>
 					<WorkspaceProvider boot={boot}>
@@ -126,7 +126,7 @@ describe('Top 20 GA flows accessibility audit (vitest-axe)', () => {
 			r6.unmount()
 
 			// 7. TasksWorkspace (board)
-			useUiStore.setState({ tasksLayout: 'board', selectedIssueId: null })
+			useUiStore.setState({ tasksLayout: 'board', selectedTaskId: null })
 			const r7 = render(
 				<TooltipProvider>
 					<WorkspaceProvider boot={boot}>

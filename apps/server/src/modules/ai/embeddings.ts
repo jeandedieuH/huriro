@@ -46,13 +46,13 @@ interface EmbeddingEvent {
 
 const DELETED_RE = /\.deleted\.v1$/
 const UPSERTED_RE = /\.(created|updated)\.v1$/
-const EMBEDDED_TYPES = new Set(['issue', 'doc_page'])
+const EMBEDDED_TYPES = new Set(['task', 'doc_page'])
 
 function entityFrom(event: EmbeddingEvent): { entityType: string; entityId: string } | null {
 	const p = event.payload
-	if (event.eventType.startsWith('tasks.issue.')) {
-		const id = typeof p['issueId'] === 'string' ? p['issueId'] : null
-		return id ? { entityType: 'issue', entityId: id } : null
+	if (event.eventType.startsWith('tasks.task.')) {
+		const id = typeof p['taskId'] === 'string' ? p['taskId'] : null
+		return id ? { entityType: 'task', entityId: id } : null
 	}
 	if (event.eventType.startsWith('docs.page.')) {
 		const id = typeof p['pageId'] === 'string' ? p['pageId'] : null

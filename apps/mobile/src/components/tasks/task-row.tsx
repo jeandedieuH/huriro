@@ -1,4 +1,4 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { resolveEffectiveAvailability } from '@huriro/domain'
 import { AlertCircle, CheckCircle2, Circle, Clock, GitBranch } from 'lucide-react-native'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
@@ -9,45 +9,43 @@ import { useMobileUiStore } from '../../stores/mobile-ui-store'
 import { StatusBadge, UserAvatar } from '../ui'
 import { getPriorityMeta } from './task-helpers'
 
-interface IssueRowProps {
-	readonly issue: IssueDto
+interface TaskRowProps {
+	readonly task: TaskDto
 	readonly status?: ProjectStatusDto | undefined
-	readonly subIssueSummary?: { readonly done: number; readonly total: number } | undefined
+	readonly subTaskSummary?: { readonly done: number; readonly total: number } | undefined
 	readonly pendingSync?: boolean | undefined
 	readonly selected?: boolean | undefined
 	readonly selectionMode?: boolean | undefined
-	readonly onPress: (issue: IssueDto) => void
-	readonly onLongPress?: ((issue: IssueDto) => void) | undefined
-	readonly onQuickCycleStatus?: ((issue: IssueDto) => void) | undefined
+	readonly onPress: (task: TaskDto) => void
+	readonly onLongPress?: ((task: TaskDto) => void) | undefined
+	readonly onQuickCycleStatus?: ((task: TaskDto) => void) | undefined
 }
 
 /**
- * Dense, density-aware Issue row (>= 44pt height) with tabular identifier, status badge,
- * pending-outbox badge, sub-issue progress, and tappable assignee avatar (§5.2).
+ * Dense, density-aware Task row (>= 44pt height) with tabular identifier, status badge,
+ * pending-outbox badge, sub-task progress, and tappable assignee avatar (§5.2).
  */
-export function IssueRow({
-	issue,
+export function TaskRow({
+	task,
 	status,
-	subIssueSummary,
+	subTaskSummary,
 	pendingSync = false,
 	selected = false,
 	selectionMode = false,
 	onPress,
 	onLongPress,
 	onQuickCycleStatus
-}: IssueRowProps) {
+}: TaskRowProps) {
 	const colors = useHuriroColors()
 	const density = useMobileUiStore((s) => s.density)
 	const openTeammatePeek = useMobileUiStore((s) => s.openTeammatePeek)
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
 	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
 
-	const priority = getPriorityMeta(issue.priority)
-	const assigneeProfile = issue.assigneeId ? byUser[issue.assigneeId] : undefined
+	const priority = getPriorityMeta(task.priority)
+	const assigneeProfile = task.assigneeId ? byUser[task.assigneeId] : undefined
 	const assigneeName = assigneeProfile?.displayName ?? assigneeProfile?.handle ?? 'Assignee'
-	const assigneePresence = issue.assigneeId
-		? (livePresence[issue.assigneeId]?.status ?? 'offline')
-		: 'offline'
+	const assigneePresence = task.assigneeId ? (livePresence[task.assigneeId]?.status ?? 'offline') : 'offline'
 	const assigneeState = assigneeProfile
 		? resolveEffectiveAvailability({
 				profile: assigneeProfile,
@@ -60,7 +58,7 @@ export function IssueRow({
 	const statusIcon =
 		status?.category === 'completed' ? (
 			<CheckCircle2 size={11} color={colors.success} />
-		) : issue.triageStatus === 'pending' ? (
+		) : task.triageStatus === 'pending' ? (
 			<AlertCircle size={11} color={colors.warning} />
 		) : (
 			<Circle size={11} color={status?.category === 'started' ? colors.accent : colors.muted} />
@@ -69,7 +67,7 @@ export function IssueRow({
 	const statusTone =
 		status?.category === 'completed'
 			? 'success'
-			: issue.triageStatus === 'pending'
+			: task.triageStatus === 'pending'
 				? 'warning'
 				: status?.category === 'started'
 					? 'primary'
@@ -78,17 +76,17 @@ export function IssueRow({
 	return (
 		<Pressable
 			accessibilityRole="button"
-			accessibilityLabel={`${issue.identifier} ${issue.title}`}
+			accessibilityLabel={`${task.identifier} ${task.title}`}
 			accessibilityState={{ selected }}
 			onPress={() => {
 				void hapticSelection()
-				onPress(issue)
+				onPress(task)
 			}}
 			onLongPress={
 				onLongPress
 					? () => {
 							void hapticMedium()
-							onLongPress(issue)
+							onLongPress(task)
 						}
 					: undefined
 			}
@@ -108,7 +106,7 @@ export function IssueRow({
 						className="text-xs font-mono font-semibold"
 						style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
 					>
-						{issue.identifier}
+						{task.identifier}
 					</Text>
 					{status ? (
 						<Pressable
@@ -119,7 +117,7 @@ export function IssueRow({
 								if (onQuickCycleStatus && !selectionMode) {
 									e.stopPropagation()
 									void hapticSelection()
-									onQuickCycleStatus(issue)
+									onQuickCycleStatus(task)
 								}
 							}}
 						>
@@ -132,7 +130,7 @@ export function IssueRow({
 				</View>
 
 				<View className="flex-row items-center gap-2">
-					{issue.priority > 0 ? (
+					{task.priority > 0 ? (
 						<Text
 							className="text-[11px] font-semibold"
 							style={{
@@ -147,13 +145,13 @@ export function IssueRow({
 							{priority.shortLabel}
 						</Text>
 					) : null}
-					{issue.assigneeId ? (
+					{task.assigneeId ? (
 						<UserAvatar
 							name={assigneeName}
 							size={24}
 							availability={assigneeState}
 							onPress={() => {
-								if (issue.assigneeId) openTeammatePeek(issue.assigneeId)
+								if (task.assigneeId) openTeammatePeek(task.assigneeId)
 							}}
 						/>
 					) : null}
@@ -165,14 +163,14 @@ export function IssueRow({
 				className="text-sm font-semibold leading-5"
 				style={{ color: colors.foreground }}
 			>
-				{issue.title}
+				{task.title}
 			</Text>
 
-			{subIssueSummary && subIssueSummary.total > 0 ? (
+			{subTaskSummary && subTaskSummary.total > 0 ? (
 				<View className="flex-row items-center gap-1.5">
 					<GitBranch size={11} color={colors.muted} />
 					<Text className="text-[11px]" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
-						{subIssueSummary.done}/{subIssueSummary.total} sub-issues
+						{subTaskSummary.done}/{subTaskSummary.total} sub-tasks
 					</Text>
 				</View>
 			) : null}

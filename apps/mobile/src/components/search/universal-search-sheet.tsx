@@ -26,7 +26,7 @@ import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { useMobileUiStore } from '../../stores/mobile-ui-store'
 import { ModalSheet, Pill } from '../ui'
 
-type SearchScope = 'all' | 'issues' | 'docs' | 'chat' | 'mail' | 'people'
+type SearchScope = 'all' | 'tasks' | 'docs' | 'chat' | 'mail' | 'people'
 
 export function UniversalSearchSheet({
 	visible,
@@ -43,7 +43,7 @@ export function UniversalSearchSheet({
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
 	const setMyAvailability = useMobileAvailabilityStore((s) => s.setMyAvailability)
 
-	const issues = useCollectionItems(engine.collections.issues).filter((i) => i.deletedAt === null)
+	const tasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const docs = useCollectionItems(engine.collections.docPages).filter((d) => d.archivedAt === null)
 	const databases = useCollectionItems(engine.collections.docDatabases)
 	const notifications = useCollectionItems(engine.collections.notifications).filter(
@@ -124,35 +124,35 @@ export function UniversalSearchSheet({
 		const free = parsed.freeText.toLowerCase()
 		const items: Array<{
 			readonly id: string
-			readonly kind: 'issue' | 'doc' | 'db' | 'inbox' | 'person' | 'chat' | 'mail'
+			readonly kind: 'task' | 'doc' | 'db' | 'inbox' | 'person' | 'chat' | 'mail'
 			readonly title: string
 			readonly subtitle: string
 			readonly href: string
 			readonly userId?: string
 		}> = []
 
-		if (scope === 'all' || scope === 'issues') {
-			for (const issue of issues) {
-				if (parsed.projectKey && issue.projectKey !== parsed.projectKey) continue
-				if (parsed.priority !== null && issue.priority !== parsed.priority) continue
+		if (scope === 'all' || scope === 'tasks') {
+			for (const task of tasks) {
+				if (parsed.projectKey && task.projectKey !== parsed.projectKey) continue
+				if (parsed.priority !== null && task.priority !== parsed.priority) continue
 				if (
-					parsed.issueIdentifier &&
-					(issue.projectKey !== parsed.issueIdentifier.projectKey ||
-						issue.number !== parsed.issueIdentifier.number)
+					parsed.taskIdentifier &&
+					(task.projectKey !== parsed.taskIdentifier.projectKey ||
+						task.number !== parsed.taskIdentifier.number)
 				) {
 					continue
 				}
 				if (
 					!free ||
-					issue.title.toLowerCase().includes(free) ||
-					issue.identifier.toLowerCase().includes(free)
+					task.title.toLowerCase().includes(free) ||
+					task.identifier.toLowerCase().includes(free)
 				) {
 					items.push({
-						id: `issue-${issue.id}`,
-						kind: 'issue',
-						title: issue.title,
-						subtitle: `${issue.identifier} · Issue`,
-						href: `/task/${issue.id}`
+						id: `task-${task.id}`,
+						kind: 'task',
+						title: task.title,
+						subtitle: `${task.identifier} · Task`,
+						href: `/task/${task.id}`
 					})
 				}
 			}
@@ -218,7 +218,7 @@ export function UniversalSearchSheet({
 		}
 
 		for (const hit of remoteHits) {
-			if (scope === 'issues' && hit.entityType !== 'issue') continue
+			if (scope === 'tasks' && hit.entityType !== 'task') continue
 			if (scope === 'docs' && hit.entityType !== 'doc_page') continue
 			if (scope === 'chat' && hit.entityType !== 'message') continue
 			if (scope === 'mail' && hit.entityType !== 'mail_message') continue
@@ -233,7 +233,7 @@ export function UniversalSearchSheet({
 							? 'mail'
 							: hit.entityType === 'doc_page'
 								? 'doc'
-								: 'issue',
+								: 'task',
 				title: hit.title,
 				subtitle: hit.snippet || hit.entityType,
 				href: target.href
@@ -241,7 +241,7 @@ export function UniversalSearchSheet({
 		}
 
 		return items.slice(0, 18)
-	}, [byUser, databases, docs, issues, notifications, parsed, remoteHits, scope])
+	}, [byUser, databases, docs, tasks, notifications, parsed, remoteHits, scope])
 
 	return (
 		<ModalSheet
@@ -268,7 +268,7 @@ export function UniversalSearchSheet({
 				</View>
 
 				<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
-					{(['all', 'issues', 'docs', 'chat', 'mail', 'people'] as const).map((item) => (
+					{(['all', 'tasks', 'docs', 'chat', 'mail', 'people'] as const).map((item) => (
 						<Pill
 							key={item}
 							label={item.charAt(0).toUpperCase() + item.slice(1)}
@@ -342,7 +342,7 @@ export function UniversalSearchSheet({
 									className="flex-row items-center gap-3 rounded-2xl px-3.5 py-3 border min-h-12"
 									style={{ backgroundColor: colors.surface, borderColor: colors.border }}
 								>
-									{item.kind === 'issue' ? (
+									{item.kind === 'task' ? (
 										<CheckSquare size={16} color={colors.accent} />
 									) : item.kind === 'doc' ? (
 										<FileText size={16} color={colors.foreground} />

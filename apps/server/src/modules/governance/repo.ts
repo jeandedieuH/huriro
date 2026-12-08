@@ -144,12 +144,12 @@ export async function collectWorkspaceExportSnapshot(tx: Queryable, workspaceId:
 		WHERE workspace_id = ${workspaceId}
 		ORDER BY created_at ASC
 	`
-	const issues = await tx<Record<string, unknown>[]>`
+	const tasks = await tx<Record<string, unknown>[]>`
 		SELECT
 			id, project_id AS "projectId", number, title, description_text AS "descriptionText",
 			status_id AS "statusId", priority, assignee_type AS "assigneeType", assignee_id AS "assigneeId",
 			created_at::text AS "createdAt", updated_at::text AS "updatedAt"
-		FROM issues
+		FROM tasks
 		WHERE workspace_id = ${workspaceId} AND deleted_at IS NULL
 		ORDER BY created_at ASC
 	`
@@ -207,7 +207,7 @@ export async function collectWorkspaceExportSnapshot(tx: Queryable, workspaceId:
 		workspace: workspace ?? null,
 		members,
 		projects,
-		issues,
+		tasks,
 		docPages,
 		chatChannels,
 		chatMessages,
@@ -274,7 +274,7 @@ export interface ExportSnapshot {
 	readonly workspace: Record<string, unknown> | null
 	readonly members: Record<string, unknown>[]
 	readonly projects: Record<string, unknown>[]
-	readonly issues: Record<string, unknown>[]
+	readonly tasks: Record<string, unknown>[]
 	readonly docPages: Record<string, unknown>[]
 	readonly chatChannels: Record<string, unknown>[]
 	readonly chatMessages: Record<string, unknown>[]
@@ -303,7 +303,7 @@ export async function collectScopedExportSnapshot(
 			workspace: null,
 			members: [],
 			projects: [],
-			issues: [],
+			tasks: [],
 			docPages,
 			chatChannels: [],
 			chatMessages: [],
@@ -335,7 +335,7 @@ export async function collectScopedExportSnapshot(
 			workspace: null,
 			members: [],
 			projects: [],
-			issues: [],
+			tasks: [],
 			docPages: [],
 			chatChannels: [],
 			chatMessages: [],

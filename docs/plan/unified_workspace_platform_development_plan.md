@@ -6,7 +6,7 @@ This document outlines the complete architecture, database schema, inter-process
 
 The platform consolidates five core modules into a single high-performance system:
 
-1. **Tasks:** Projects with custom workflows, Kanban boards (fractional indexing), list/timeline views, sub-issues, and two-way GitHub synchronization.
+1. **Tasks:** Projects with custom workflows, Kanban boards (fractional indexing), list/timeline views, sub-tasks, and two-way GitHub synchronization.
 2. **Docs:** Hierarchical page trees (`ltree`), real-time multi-cursor collaborative editing (`yrs` / Yjs CRDTs), version history, and full-text + semantic search.
 3. **Chat:** Real-time channels, direct messages, threads, file attachments, and interactive inline previews for linked tasks and documents.
 4. **Shared Team Inbox (Mail):** Native email client powered by **Stalwart Mail Server** over **JMAP**, linking customer email threads directly to internal tasks and specs.
@@ -131,7 +131,7 @@ CREATE TABLE workspace_events (
 );
 CREATE INDEX idx_workspace_events_ws_seq ON workspace_events (workspace_id, seq);
 
--- 3. Tasks (Supports sub-issues, custom workflows, and fractional Kanban ordering)
+-- 3. Tasks (Supports sub-tasks, custom workflows, and fractional Kanban ordering)
 CREATE TABLE tasks (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -436,7 +436,7 @@ networks:
   - Implement `tasks`, `workflow_statuses`, `task_relations`, and `workspace_events` tables.
   - Build the 1-second coalesced sequence broadcaster in `crates/sync-engine` and `/api/v1/sync/changes` delta endpoint in ElysiaJS.
   - Build List, Kanban Board (with fractional indexing), and Timeline views in TanStack Start.
-  - Add two-way GitHub App webhook integration linking issues and pull requests to workspace tasks.
+  - Add two-way GitHub App webhook integration linking tasks and pull requests to workspace tasks.
 - **Acceptance Criteria:** Moving a task card on the Kanban board updates a second browser profile within 1 second without sending raw task payloads over the WebSocket.
 
 ### Phase 3: Collaborative Docs (`ltree` + `yrs` CRDT) & Hybrid Search (Weeks 7–9)

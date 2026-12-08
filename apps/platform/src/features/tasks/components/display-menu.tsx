@@ -8,13 +8,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 
 /**
- * Display menu (§3.4): grouping, swimlanes, sort direction and sub-issue
+ * Display menu (§3.4): grouping, swimlanes, sort direction and sub-task
  * nesting. Ephemeral in the ui-store; saved into views as `displayOptions`.
  */
 export function DisplayMenu() {
 	const display = useUiStore((s) => s.tasksDisplay)
 	const setTasksDisplay = useUiStore((s) => s.setTasksDisplay)
-	const subIssuesLabelId = useId()
+	const subTasksLabelId = useId()
 
 	return (
 		<Popover>
@@ -70,12 +70,12 @@ export function DisplayMenu() {
 					{/* Label forwarding gives the checkbox a full-row click target; the
 					    trigger keeps its own keyboard/focus behavior as a button. */}
 					<Checkbox
-						id={subIssuesLabelId}
-						checked={display.showSubIssues}
-						onCheckedChange={(next) => setTasksDisplay({ showSubIssues: next === true })}
+						id={subTasksLabelId}
+						checked={display.showSubTasks}
+						onCheckedChange={(next) => setTasksDisplay({ showSubTasks: next === true })}
 					/>
-					<label htmlFor={subIssuesLabelId} className="cursor-pointer text-sm">
-						{t('tasks.display.show-sub-issues')}
+					<label htmlFor={subTasksLabelId} className="cursor-pointer text-sm">
+						{t('tasks.display.show-sub-tasks')}
 					</label>
 				</div>
 			</PopoverContent>

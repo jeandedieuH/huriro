@@ -131,7 +131,7 @@ export function KnowledgeGraphView({ api, onSelectSlug }: KnowledgeGraphViewProp
 									const stroke =
 										node.kind === 'teamspace'
 											? 'var(--primary)'
-											: node.kind === 'issue'
+											: node.kind === 'task'
 												? 'var(--info)'
 												: 'var(--success)'
 									return (

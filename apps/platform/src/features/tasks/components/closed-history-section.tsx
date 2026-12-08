@@ -1,32 +1,32 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { isTier2Issue, useSyncScope } from '@huriro/sync-client'
+import { isTier2Task, useSyncScope } from '@huriro/sync-client'
 import { ChevronDown, ChevronRight, History } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
-import { IssueRow } from './task-list-view'
+import { TaskRow } from './task-list-view'
 
 export interface ClosedHistorySectionProps {
 	readonly projectId: string
-	/** All replica issues — the tier-2 filter runs inside so hydration updates re-render reactively. */
-	readonly issues: readonly IssueDto[]
+	/** All replica tasks — the tier-2 filter runs inside so hydration updates re-render reactively. */
+	readonly tasks: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
 	readonly pendingEntityIds: ReadonlySet<string>
 }
 
 /**
- * "Closed issues" history group (§8.1, ADR-0031): collapsed by default so the
- * tier-2 scope costs nothing; expanding it subscribes `issue_hist:<projectId>`
+ * "Closed tasks" history group (§8.1, ADR-0031): collapsed by default so the
+ * tier-2 scope costs nothing; expanding it subscribes `task_hist:<projectId>`
  * for the lifetime of the expansion (collapsing releases the ref and lets the
  * LRU reclaim the rows). Rows render in the exact list-row style of the main
  * list — history is a flat, append-only archive, so no grouping/sort menus.
  */
 export function ClosedHistorySection({
 	projectId,
-	issues,
+	tasks,
 	statusesById,
 	membersById,
 	pendingEntityIds
@@ -38,10 +38,10 @@ export function ClosedHistorySection({
 
 	const rows = useMemo(() => {
 		const nowMs = Date.now()
-		return issues
-			.filter((i) => i.projectId === projectId && isTier2Issue(i, nowMs))
+		return tasks
+			.filter((i) => i.projectId === projectId && isTier2Task(i, nowMs))
 			.sort((a, b) => Date.parse(b.closedAt ?? '') - Date.parse(a.closedAt ?? ''))
-	}, [issues, projectId])
+	}, [tasks, projectId])
 
 	return (
 		<section aria-label={t('tasks.history.show-closed')} className="border-t border-border">
@@ -85,7 +85,7 @@ function ExpandedHistory({
 	onRetry
 }: {
 	readonly projectId: string
-	readonly rows: readonly IssueDto[]
+	readonly rows: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
 	readonly pendingEntityIds: ReadonlySet<string>
@@ -93,7 +93,7 @@ function ExpandedHistory({
 }) {
 	const density = useUiStore((s) => s.density)
 	// Mounting subscribes, unmounting releases — the hook owns the ref pairing.
-	const { state } = useSyncScope(`issue_hist:${projectId}`)
+	const { state } = useSyncScope(`task_hist:${projectId}`)
 
 	const hydrating = state === 'hydrating' || state === 'stale'
 	const errored = state === 'error'
@@ -135,14 +135,14 @@ function ExpandedHistory({
 
 	return (
 		<ul className="divide-y divide-border opacity-80">
-			{rows.map((issue) => (
-				<IssueRow
-					key={issue.id}
-					issue={issue}
+			{rows.map((task) => (
+				<TaskRow
+					key={task.id}
+					task={task}
 					depth={0}
 					statusesById={statusesById}
 					membersById={membersById}
-					isPending={pendingEntityIds.has(issue.id)}
+					isPending={pendingEntityIds.has(task.id)}
 				/>
 			))}
 		</ul>

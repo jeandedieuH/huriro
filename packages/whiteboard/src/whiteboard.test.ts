@@ -153,7 +153,7 @@ describe('@huriro/whiteboard core', () => {
 					y: 40,
 					w: 220,
 					h: 120,
-					entityType: 'issue',
+					entityType: 'task',
 					entityId: '00000000-0000-7000-8000-000000000001'
 				}
 			}

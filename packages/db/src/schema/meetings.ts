@@ -14,7 +14,7 @@ import {
 import { chatChannels, chatMessages } from './chat'
 import { docPages } from './docs'
 import { users } from './identity'
-import { issues } from './tasks'
+import { tasks } from './tasks'
 import { workspaces } from './tenancy'
 
 export const meetingProviderConfigs = pgTable(
@@ -66,7 +66,7 @@ export const meetings = pgTable(
 		channelId: uuid('channel_id'),
 		messageId: uuid('message_id'),
 		linkedDocId: uuid('linked_doc_id'),
-		linkedIssueId: uuid('linked_issue_id'),
+		linkedTaskId: uuid('linked_task_id'),
 		title: text('title').notNull().default(''),
 		description: text('description').notNull().default(''),
 		scheduledStartAt: timestamp('scheduled_start_at', { withTimezone: true }),
@@ -105,9 +105,9 @@ export const meetings = pgTable(
 			name: 'fk_meetings_doc'
 		}).onDelete('set null'),
 		foreignKey({
-			columns: [t.workspaceId, t.linkedIssueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_meetings_issue'
+			columns: [t.workspaceId, t.linkedTaskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_meetings_task'
 		}).onDelete('set null')
 	]
 )

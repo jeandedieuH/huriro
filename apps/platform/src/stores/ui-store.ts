@@ -38,7 +38,7 @@ export type DocSidePanel = 'comments' | 'suggestions' | 'versions' | 'toc' | nul
 export type DisplayDensity = 'compact' | 'comfortable'
 export type ThemeMode = 'light' | 'dark'
 
-export interface IssueFilters {
+export interface TaskFilters {
 	readonly query: string
 	readonly statusId: string | 'all'
 	readonly priority: number | 'all'
@@ -63,7 +63,7 @@ export interface TasksDisplayOptions {
 	readonly subGroupBy: 'none' | 'priority' | 'assignee_id'
 	readonly sortBy: 'manual' | 'priority' | 'due_date' | 'updated_at' | 'created_at' | 'estimate'
 	readonly sortDirection: 'asc' | 'desc'
-	readonly showSubIssues: boolean
+	readonly showSubTasks: boolean
 }
 
 export const DEFAULT_DISPLAY_OPTIONS: TasksDisplayOptions = {
@@ -71,10 +71,10 @@ export const DEFAULT_DISPLAY_OPTIONS: TasksDisplayOptions = {
 	subGroupBy: 'none',
 	sortBy: 'manual',
 	sortDirection: 'asc',
-	showSubIssues: true
+	showSubTasks: true
 }
 
-const DEFAULT_FILTERS: IssueFilters = {
+const DEFAULT_FILTERS: TaskFilters = {
 	query: '',
 	statusId: 'all',
 	priority: 'all',
@@ -99,13 +99,13 @@ export interface UiState {
 	shortcutsEnabled: boolean
 
 	// Selection & detail drawer
-	selectedIssueId: string | null
-	focusedIssueId: string | null
-	selectedIssueIds: readonly string[]
+	selectedTaskId: string | null
+	focusedTaskId: string | null
+	selectedTaskIds: readonly string[]
 	detailPanelOpen: boolean
 
 	// Filters & saved views
-	filters: IssueFilters
+	filters: TaskFilters
 	tasksDisplay: TasksDisplayOptions
 	/** Compound filter expr currently applied in the workspace — null = legacy flat filters. */
 	filterExpr: unknown | null
@@ -114,7 +114,7 @@ export interface UiState {
 	commandPaletteOpen: boolean
 	aiAssistantOpen: boolean
 	shortcutsDialogOpen: boolean
-	createIssueOpen: boolean
+	createTaskOpen: boolean
 	createProjectOpen: boolean
 	projectSettingsOpen: boolean
 	conflictDialogOpen: boolean
@@ -152,22 +152,22 @@ export interface UiState {
 	toggleTheme: () => void
 	setTheme: (theme: ThemeMode) => void
 	setShortcutsEnabled: (enabled: boolean) => void
-	selectIssue: (issueId: string | null, openDetail?: boolean) => void
-	setFocusedIssueId: (issueId: string | null) => void
-	toggleMultiSelectIssue: (issueId: string) => void
+	selectTask: (taskId: string | null, openDetail?: boolean) => void
+	setFocusedTaskId: (taskId: string | null) => void
+	toggleMultiSelectTask: (taskId: string) => void
 	/** Shift-click range selection across the visible order (§3.4). */
-	rangeSelectIssue: (issueId: string, orderedIds: readonly string[]) => void
-	selectAllIssues: (ids: readonly string[]) => void
+	rangeSelectTask: (taskId: string, orderedIds: readonly string[]) => void
+	selectAllTasks: (ids: readonly string[]) => void
 	clearMultiSelect: () => void
 	setDetailPanelOpen: (open: boolean) => void
-	setFilterPatch: (patch: Partial<IssueFilters>) => void
+	setFilterPatch: (patch: Partial<TaskFilters>) => void
 	resetFilters: () => void
 	setTasksDisplay: (patch: Partial<TasksDisplayOptions>) => void
 	setFilterExpr: (expr: unknown | null) => void
 	setCommandPaletteOpen: (open: boolean) => void
 	setAiAssistantOpen: (open: boolean) => void
 	setShortcutsDialogOpen: (open: boolean) => void
-	setCreateIssueOpen: (open: boolean) => void
+	setCreateTaskOpen: (open: boolean) => void
 	setCreateProjectOpen: (open: boolean) => void
 	setProjectSettingsOpen: (open: boolean) => void
 	setConflictDialogOpen: (conflictDialogOpen: boolean) => void
@@ -215,9 +215,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 	theme: 'light',
 	shortcutsEnabled: true,
 
-	selectedIssueId: null,
-	focusedIssueId: null,
-	selectedIssueIds: [],
+	selectedTaskId: null,
+	focusedTaskId: null,
+	selectedTaskIds: [],
 	detailPanelOpen: false,
 
 	filters: DEFAULT_FILTERS,
@@ -227,7 +227,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	commandPaletteOpen: false,
 	aiAssistantOpen: false,
 	shortcutsDialogOpen: false,
-	createIssueOpen: false,
+	createTaskOpen: false,
 	createProjectOpen: false,
 	projectSettingsOpen: false,
 	conflictDialogOpen: false,
@@ -260,14 +260,14 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
 	toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 	setActiveProjectId: (activeProjectId) =>
-		set({ activeProjectId, selectedIssueId: null, focusedIssueId: null, selectedIssueIds: [] }),
+		set({ activeProjectId, selectedTaskId: null, focusedTaskId: null, selectedTaskIds: [] }),
 	setTasksPreset: (tasksPreset) =>
 		set((s) => ({
 			tasksPreset,
 			filters: { ...s.filters, activeViewId: null },
-			selectedIssueId: null,
-			focusedIssueId: null,
-			selectedIssueIds: []
+			selectedTaskId: null,
+			focusedTaskId: null,
+			selectedTaskIds: []
 		})),
 	setInboxFilter: (inboxFilter) => set({ inboxFilter, inboxPane: 'notifications' }),
 	setInboxPane: (inboxPane) => set({ inboxPane }),
@@ -294,34 +294,34 @@ export const useUiStore = create<UiState>((set, get) => ({
 		set({ theme })
 	},
 	setShortcutsEnabled: (shortcutsEnabled) => set({ shortcutsEnabled }),
-	selectIssue: (issueId, openDetail = true) =>
+	selectTask: (taskId, openDetail = true) =>
 		set({
-			selectedIssueId: issueId,
-			focusedIssueId: issueId,
-			detailPanelOpen: issueId !== null ? openDetail : false
+			selectedTaskId: taskId,
+			focusedTaskId: taskId,
+			detailPanelOpen: taskId !== null ? openDetail : false
 		}),
-	setFocusedIssueId: (focusedIssueId) => set({ focusedIssueId }),
-	toggleMultiSelectIssue: (issueId) =>
+	setFocusedTaskId: (focusedTaskId) => set({ focusedTaskId }),
+	toggleMultiSelectTask: (taskId) =>
 		set((s) => ({
-			selectedIssueIds: s.selectedIssueIds.includes(issueId)
-				? s.selectedIssueIds.filter((id) => id !== issueId)
-				: [...s.selectedIssueIds, issueId]
+			selectedTaskIds: s.selectedTaskIds.includes(taskId)
+				? s.selectedTaskIds.filter((id) => id !== taskId)
+				: [...s.selectedTaskIds, taskId]
 		})),
-	rangeSelectIssue: (issueId, orderedIds) =>
+	rangeSelectTask: (taskId, orderedIds) =>
 		set((s) => {
-			const anchor = s.focusedIssueId ?? s.selectedIssueIds[s.selectedIssueIds.length - 1]
-			const end = orderedIds.indexOf(issueId)
+			const anchor = s.focusedTaskId ?? s.selectedTaskIds[s.selectedTaskIds.length - 1]
+			const end = orderedIds.indexOf(taskId)
 			const start = anchor ? orderedIds.indexOf(anchor) : -1
 			if (end < 0) return {}
 			if (start < 0) {
-				return { selectedIssueIds: [...new Set([...s.selectedIssueIds, issueId])], focusedIssueId: issueId }
+				return { selectedTaskIds: [...new Set([...s.selectedTaskIds, taskId])], focusedTaskId: taskId }
 			}
 			const [lo, hi] = start < end ? [start, end] : [end, start]
 			const range = orderedIds.slice(lo, hi + 1)
-			return { selectedIssueIds: [...new Set([...s.selectedIssueIds, ...range])], focusedIssueId: issueId }
+			return { selectedTaskIds: [...new Set([...s.selectedTaskIds, ...range])], focusedTaskId: taskId }
 		}),
-	selectAllIssues: (ids) => set({ selectedIssueIds: [...ids] }),
-	clearMultiSelect: () => set({ selectedIssueIds: [] }),
+	selectAllTasks: (ids) => set({ selectedTaskIds: [...ids] }),
+	clearMultiSelect: () => set({ selectedTaskIds: [] }),
 	setDetailPanelOpen: (detailPanelOpen) => set({ detailPanelOpen }),
 	setFilterPatch: (patch) => set((s) => ({ filters: { ...s.filters, ...patch } })),
 	resetFilters: () => set({ filters: DEFAULT_FILTERS, filterExpr: null }),
@@ -330,7 +330,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 	setAiAssistantOpen: (aiAssistantOpen) => set({ aiAssistantOpen }),
 	setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
-	setCreateIssueOpen: (createIssueOpen) => set({ createIssueOpen }),
+	setCreateTaskOpen: (createTaskOpen) => set({ createTaskOpen }),
 	setCreateProjectOpen: (createProjectOpen) => set({ createProjectOpen }),
 	setProjectSettingsOpen: (projectSettingsOpen) => set({ projectSettingsOpen }),
 	setConflictDialogOpen: (conflictDialogOpen) => set({ conflictDialogOpen }),

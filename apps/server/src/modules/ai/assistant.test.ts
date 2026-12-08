@@ -15,7 +15,7 @@ describe('AI Assistant v2 (§7.3)', () => {
 			'<tool_call>{"tool":"tasks.search","input":{"query":"auth"}}</tool_call>',
 			'<tool_call>{"tool":"mail.send","input":{"to":"evil@example.com"}}</tool_call>',
 			'<tool_call>{"tool":"docs.get","input":{"page":"roadmap"}}</tool_call>',
-			'<tool_call>{"tool":"graph.get_links","input":{"entityType":"issue","entityId":"00000000-0000-7000-8000-000000000001"}}</tool_call>',
+			'<tool_call>{"tool":"graph.get_links","input":{"entityType":"task","entityId":"00000000-0000-7000-8000-000000000001"}}</tool_call>',
 			'<tool_call>{"tool":"chat.list_channels","input":{}}</tool_call>',
 			'Done.'
 		].join('\n')
@@ -59,7 +59,7 @@ describe('AI Assistant v2 (§7.3)', () => {
 
 	test('compileNlFilterFallback produces valid FilterExpr ASTs', () => {
 		for (const q of [
-			'urgent open unassigned issues',
+			'urgent open unassigned tasks',
 			'high priority bugs due this week',
 			'overdue backlog tasks',
 			'sso scim'

@@ -5,9 +5,9 @@
 | Surface                        | v1                                                                                  | Later                                                 | Rationale                                                                         |
 | :----------------------------- | :---------------------------------------------------------------------------------- | :---------------------------------------------------- | :-------------------------------------------------------------------------------- |
 | **Web** (desktop browsers)     | Full product                                                                        | —                                                     | Primary surface; also the PWA (installable, offline shell)                        |
-| **Mobile** (iOS/Android, Expo) | Inbox, Issues, Chat, Docs reader + light editing                                    | Full doc editing, offline mail compose                | Where triage and quick replies happen                                             |
+| **Mobile** (iOS/Android, Expo) | Inbox, Tasks, Chat, Docs reader + light editing                                    | Full doc editing, offline mail compose                | Where triage and quick replies happen                                             |
 | **Desktop**                    | **PWA install**                                                                     | Thin native shell (Tauri-class) reusing the web build | Chromium-class rendering with native affordances, without maintaining a second UI |
-| **CLI** (`huriro`, MIT)        | Issues, docs, comments, search, agent queue; device-flow login; `--json` everywhere | Admin and import commands                             | Coding agents and power users live in terminals (§13.1a)                          |
+| **CLI** (`huriro`, MIT)        | Tasks, docs, comments, search, agent queue; device-flow login; `--json` everywhere | Admin and import commands                             | Coding agents and power users live in terminals (§13.1a)                          |
 | **Browser extension**          | —                                                                                   | Deferred                                              | Link capture could be a later win                                                 |
 
 **Rejected for v1: a bespoke GPU-rendered Rust UI.** Verified findings: the framework in the original sketch (`anomalyco/rune`) is real but **three weeks old at the time of writing**, pre-release ("pin a rev of `dev`"), not accepting pull requests, bus factor ~1, ships **no rich-text editor**, and its own plan names IME and accessibility as top risks; accesskit support is desktop-only and behind a feature flag. Separately, `rune-rs` is an embedded **scripting language**, not a GUI toolkit — the original plan conflated the two. No Rust-native GUI framework (GPUI, Slint, egui, Iced, Dioxus, Makepad) ships a ProseMirror/Yjs-class editor, which for a docs product is a multi-year build. See Appendix A.9.
@@ -20,7 +20,7 @@ If and when we ship a native shell, it must provide:
 
 - **Shared web bundle** (no forked UI), loaded in the system webview (WebView2 / WKWebView / WebKitGTK).
 - **Native integration:** global quick-capture (`Cmd/Ctrl+Shift+Space`), menu bar / tray, notifications, protocol handler (`huriro://`), auto-launch, offline cache reuse.
-- **Deep links:** `huriro://issue/ENG-142`, `huriro://doc/…`.
+- **Deep links:** `huriro://task/ENG-142`, `huriro://doc/…`.
 - **Hardening:** context isolation, no `nodeIntegration`, strict CSP, allowlisted IPC surface, signed auto-updates with rollback.
 - **Acceptance:** cold start to interactive ≤ 1.5 s on a 3-year-old laptop; idle RAM within 1.4× the browser tab; identical feature parity verified by the same E2E suite.
 

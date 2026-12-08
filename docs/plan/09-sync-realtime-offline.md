@@ -73,7 +73,7 @@ GET /api/v1/sync/changes?since=1842&limit=500
 	"changes": [
 		{
 			"cursor": 1843,
-			"entity": "issue",
+			"entity": "task",
 			"id": "019a…",
 			"action": "upsert",
 			"scope": ["project:019b…"],
@@ -96,7 +96,7 @@ Rules:
 - **Tombstones are mandatory.** Deletes appear as `action: "delete"` rows so clients remove local copies; never rely on absence.
 - **Revocation is an event.** When a member loses workspace access, is removed from a private channel, or an ACL is revoked, the server writes `action: "revoke"` entries. Clients then purge the affected scope. Without this, a delta-based client can keep showing content it can no longer read. **ADR-0037 narrowing:** only loss of *workspace* membership closes sockets now — single-item access loss propagates exclusively through the scoped change feed, so losing one channel no longer wipes the whole local replica.
 - **Grants are events too (added in v1.1).** The change log only contains _changes_, so a user who is newly added to a private project or channel would never receive the entities that already existed there. A grant writes `action: "grant"` with the scope; on receiving it the client fetches `GET /api/v1/sync/snapshot?scope=project:<id>` for that scope, then continues from its cursor. The same applies when a user's role is raised.
-- **Scope moves are a revoke + grant.** When an entity changes scope (an issue moves from a public project to a private one, a doc page is made private), the server writes a `delete` for audiences that lost access and an `upsert` for those who gained it. The filter evaluates the **current** permission of the requester against the entity's **current** scope, never the scope stored at write time.
+- **Scope moves are a revoke + grant.** When an entity changes scope (a task moves from a public project to a private one, a doc page is made private), the server writes a `delete` for audiences that lost access and an `upsert` for those who gained it. The filter evaluates the **current** permission of the requester against the entity's **current** scope, never the scope stored at write time.
 - **Collapse per entity.** A page of changes returns only the latest row per `(entity, id)` within the page, so a field edited 200 times syncs once. `payload` stores the minimal synced representation (no rich-text bodies, no comments — those hydrate lazily, §9.5).
 
 ## 9.4 Signal plane (WebSocket)
@@ -136,7 +136,7 @@ The socket stays unauthenticated-and-idle until the handshake validates. On logo
 ```text
 ┌──────────────────────────── Client ─────────────────────────────┐
 │  UI (React) ──useLiveQuery──▶ TanStack DB collections            │
-│      │                         (issues, projects, statuses, …)   │
+│      │                         (tasks, projects, statuses, …)   │
 │      │                              ▲            │               │
 │      └─ optimistic transaction ─────┘            │ persisted to  │
 │               │                                  ▼               │
@@ -156,8 +156,8 @@ The socket stays unauthenticated-and-idle until the handshake validates. On logo
 | Data                                                                                | Replicated locally                                                               | Otherwise                                   |
 | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- | :------------------------------------------ |
 | Workspace skeleton: members, roles, projects, statuses, labels, channels, page tree | Always                                                                           | —                                           |
-| Issues                                                                              | Open issues in projects the user belongs to + anything touched/viewed in 30 days | Fetched on demand, cached with LRU eviction |
-| Issue descriptions, comments, history                                               | On first open, then kept fresh                                                   | Lazy                                        |
+| Tasks                                                                              | Open tasks in projects the user belongs to + anything touched/viewed in 30 days | Fetched on demand, cached with LRU eviction |
+| Task descriptions, comments, history                                               | On first open, then kept fresh                                                   | Lazy                                        |
 | Doc content (Yjs state)                                                             | Pinned/recent pages (web) · pinned pages (mobile)                                | Opened online                               |
 | Chat messages                                                                       | Last 200 per recently viewed channel                                             | Paginated backwards on scroll               |
 | Mail bodies and attachments                                                         | Only previously opened conversations                                             | Lazy, never prefetched in bulk              |
@@ -177,7 +177,7 @@ The scope set is part of the cursor state: changing it (joining a project) trigg
 {
 	"mutationId": "019a…-uuidv7",
 	"workspaceId": "…",
-	"entity": "issue",
+	"entity": "task",
 	"entityId": "019a…",
 	"op": "update",
 	"patch": { "statusId": "…", "position": "a0V" },

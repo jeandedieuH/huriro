@@ -1,7 +1,7 @@
 /**
  * Differential test: the filter-sql interpreter MUST return the same id set as
  * the domain evaluator (compileFilter/evaluateFilter) for ~300 seeded PRNG
- * expressions against ~300 seeded issues. This is the correctness guarantee
+ * expressions against ~300 seeded tasks. This is the correctness guarantee
  * for the whole compound-filter feature (§3.4).
  *
  * Print the seed + failing expression on mismatch so a failure is replayable.
@@ -11,13 +11,13 @@ import { randomUUID } from 'node:crypto'
 import {
 	compileFilter,
 	FILTER_FIELDS,
-	type FilterableIssue,
+	type FilterableTask,
 	type FilterExpr,
 	type FilterField,
 	validateFilter
 } from '@huriro/domain'
 import { aMembership, aUser, aWorkspace, getTestDb, type TestDb } from '@huriro/test-utils'
-import { buildIssueFilterSql } from '../modules/tasks/filter-sql'
+import { buildTaskFilterSql } from '../modules/tasks/filter-sql'
 
 let db: TestDb | null = null
 
@@ -51,11 +51,11 @@ interface SeedRefs {
 	projectIds: string[]
 	statusIds: string[]
 	labelIds: string[]
-	issues: FilterableIssue[]
+	tasks: FilterableTask[]
 	statusCategoryOf: Map<string, string>
 }
 
-async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
+async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 	const tag = `fs${Math.floor(rng() * 1e8)}-${randomUUID().slice(0, 8)}`
 	const ws = await aWorkspace(sql.owner, { slug: tag, name: tag })
 	const user = await aUser(sql.owner, { email: `${tag}@test.huriro.dev`, displayName: tag })
@@ -136,7 +136,7 @@ async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 	]
 	const descs = ['', 'alpha beta', 'gamma delta', 'urgent fix', 'see ticket 42']
 
-	const issues: FilterableIssue[] = []
+	const tasks: FilterableTask[] = []
 	const baseMs = Date.parse('2026-05-01T00:00:00.000Z')
 	for (let i = 0; i < 300; i++) {
 		const projectId = pick(rng, projectIds)
@@ -144,7 +144,7 @@ async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 		const priority = Math.floor(rng() * 5)
 		const hasAssignee = rng() < 0.5
 		const assigneeType = hasAssignee ? (rng() < 0.8 ? 'user' : 'agent') : null
-		// validate_issue_assignee requires a live principal for agent assignees.
+		// validate_task_assignee requires a live principal for agent assignees.
 		const assigneeId = hasAssignee ? (assigneeType === 'user' ? user.id : agent.id) : null
 		const triage = pick(rng, triageStatuses)
 		const source = pick(rng, sourceKinds)
@@ -160,7 +160,7 @@ async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 		for (let k = 0; k < nLabels; k++) labels.push(pick(rng, labelIds))
 
 		const [row] = await sql.owner<{ id: string }[]>`
-			INSERT INTO issues (
+			INSERT INTO tasks (
 				workspace_id, project_id, number, title, description_text,
 				status_id, priority,
 				assignee_type, assignee_id, creator_id, position,
@@ -181,15 +181,15 @@ async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 			)
 			RETURNING id
 		`
-		if (!row) throw new Error('issue seed failed')
+		if (!row) throw new Error('task seed failed')
 		for (const lid of new Set(labels)) {
 			await sql.owner`
-				INSERT INTO issue_labels (workspace_id, issue_id, label_id)
+				INSERT INTO task_labels (workspace_id, task_id, label_id)
 				VALUES (${ws.id}, ${row.id}, ${lid})
 				ON CONFLICT DO NOTHING
 			`
 		}
-		issues.push({
+		tasks.push({
 			id: row.id,
 			projectId,
 			statusId,
@@ -210,7 +210,7 @@ async function seedIssues(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 			sourceKind: source
 		})
 	}
-	return { workspaceId: ws.id, userId: user.id, projectIds, statusIds, labelIds, issues, statusCategoryOf }
+	return { workspaceId: ws.id, userId: user.id, projectIds, statusIds, labelIds, tasks, statusCategoryOf }
 }
 
 // ---------- Expression generator ----------
@@ -303,7 +303,7 @@ describe('filter-sql differential vs domain evaluator', () => {
 	test('~300 generated expressions produce identical id sets', async () => {
 		if (!db) return
 		const rng = mulberry32(SEED)
-		const refs = await seedIssues(db, rng)
+		const refs = await seedTasks(db, rng)
 		const ctx = {
 			now: NOW,
 			statusCategoryOf: (id: string) => refs.statusCategoryOf.get(id)
@@ -318,12 +318,12 @@ describe('filter-sql differential vs domain evaluator', () => {
 			checked++
 
 			const domain = new Set(
-				refs.issues.filter((issue) => compileFilter(valid.expr, ctx)(issue)).map((issue) => issue.id)
+				refs.tasks.filter((task) => compileFilter(valid.expr, ctx)(task)).map((task) => task.id)
 			)
 
-			const frag = buildIssueFilterSql(db.owner, valid.expr, { now: NOW })
+			const frag = buildTaskFilterSql(db.owner, valid.expr, { now: NOW })
 			const rows = await db.owner<{ id: string }[]>`
-				SELECT i.id FROM issues i
+				SELECT i.id FROM tasks i
 				${
 					frag.needsStatusJoin
 						? db.owner`LEFT JOIN project_statuses s ON s.workspace_id = i.workspace_id AND s.id = i.status_id`
@@ -341,7 +341,7 @@ describe('filter-sql differential vs domain evaluator', () => {
 				sql: [...domain].sort()
 			})
 		}
-		console.log(`filter-sql differential: seed=${SEED} issues=${refs.issues.length} exprs=${checked}`)
+		console.log(`filter-sql differential: seed=${SEED} tasks=${refs.tasks.length} exprs=${checked}`)
 		expect(checked).toBeGreaterThan(250)
 	}, 120_000)
 })

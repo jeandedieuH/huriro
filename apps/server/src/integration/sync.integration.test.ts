@@ -42,15 +42,15 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 			})
 			const startCursor = Number(beforePull.json['nextCursor'])
 
-			// Fire 20 parallel issue writes concurrently against PG18
+			// Fire 20 parallel task writes concurrently against PG18
 			const writes = await Promise.all(
 				Array.from({ length: 20 }, (_, i) =>
 					apiRequest(app, {
 						method: 'POST',
-						path: '/api/v1/issues',
+						path: '/api/v1/tasks',
 						workspaceId: fixture.workspaceId,
 						userId: i % 2 === 0 ? fixture.memberAId : fixture.memberBId,
-						body: { projectId, title: `Concurrent issue ${i}` }
+						body: { projectId, title: `Concurrent task ${i}` }
 					})
 				)
 			)
@@ -166,7 +166,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(deltaRes.status).toBe(200)
 			expect(Date.now() - startedAt).toBeLessThan(1000)
 
-			// Private project -> move issue from workspace PUB to private LOCK BEFORE granting ACL so member B gets a delete tombstone without destination UUID
+			// Private project -> move task from workspace PUB to private LOCK BEFORE granting ACL so member B gets a delete tombstone without destination UUID
 			const privProj = await apiRequest(app, {
 				method: 'POST',
 				path: '/api/v1/projects',
@@ -176,14 +176,14 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 			})
 			const privProjId = String(privProj.json['id'])
 
-			const issueInWs = await apiRequest(app, {
+			const taskInWs = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
-				body: { projectId: wsProjId, title: 'Moving issue' }
+				body: { projectId: wsProjId, title: 'Moving task' }
 			})
-			const movingIssueId = String(issueInWs.json['id'])
+			const movingTaskId = String(taskInWs.json['id'])
 			const beforeMoveCursor = Number(
 				(
 					await apiRequest(app, {
@@ -196,7 +196,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			const moveScope = await apiRequest(app, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${movingIssueId}`,
+				path: `/api/v1/tasks/${movingTaskId}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { projectId: privProjId, version: 1 }
@@ -290,17 +290,17 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			const createRes = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.ownerId,
 				body: { projectId, title: 'Existing v1' }
 			})
-			const existingIssueId = String(createRes.json['id'])
+			const existingTaskId = String(createRes.json['id'])
 
 			// Advance version to 2
 			await apiRequest(app, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${existingIssueId}`,
+				path: `/api/v1/tasks/${existingTaskId}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.ownerId,
 				body: { title: 'Updated v2', version: 1 }
@@ -318,16 +318,16 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 						{
 							mutationId: randomUUID(),
 							workspaceId: fixture.workspaceId,
-							entity: 'issue',
+							entity: 'task',
 							entityId: validNewId,
 							op: 'create',
-							patch: { projectId, title: 'Batch valid issue' }
+							patch: { projectId, title: 'Batch valid task' }
 						},
 						{
 							mutationId: randomUUID(),
 							workspaceId: fixture.workspaceId,
-							entity: 'issue',
-							entityId: existingIssueId,
+							entity: 'task',
+							entityId: existingTaskId,
 							op: 'update',
 							baseVersion: 1,
 							patch: { title: 'Stale conflict update' }
@@ -364,9 +364,9 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 				userId: fixture.ownerId
 			})
 			expect(snapRes.status).toBe(200)
-			const issues = snapRes.json['issues'] as { id: string }[]
-			expect(issues.some((i) => i.id === validNewId)).toBe(true)
-			expect(issues.some((i) => i.id === existingIssueId)).toBe(true)
+			const tasks = snapRes.json['tasks'] as { id: string }[]
+			expect(tasks.some((i) => i.id === validNewId)).toBe(true)
+			expect(tasks.some((i) => i.id === existingTaskId)).toBe(true)
 		} finally {
 			await pubsub.close()
 		}

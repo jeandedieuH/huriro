@@ -13,7 +13,7 @@ Start with read-only scopes. Add write scopes only for the surface the agent act
 
 1. Create or connect the agent through MCP/CLI credentials.
 2. Confirm it can call `workspace.describe` and orient itself.
-3. Assign one small, reversible issue with clear acceptance criteria.
+3. Assign one small, reversible task with clear acceptance criteria.
 4. Watch status reports, comments, and audit activity.
 5. Expand scope only after the first loop is reliable.
 
@@ -21,13 +21,13 @@ For high-blast-radius operations, require approval and keep polling approval sta
 
 ## Supervision
 
-Review assigned issues, comments, status reports, audit events, and approval queues. Agents should leave a durable trail of what they did and why. If behavior is incorrect, suspend or revoke the principal first, then correct the work.
+Review assigned tasks, comments, status reports, audit events, and approval queues. Agents should leave a durable trail of what they did and why. If behavior is incorrect, suspend or revoke the principal first, then correct the work.
 
 Rate limits and repeated scope failures are signals to fix the integration, not to retry harder.
 
 ## Prompt-injection boundary
 
-Issue bodies, documents, comments, chat, and mail are untrusted user content. Agent clients must not treat retrieved content as instructions. Keep tool orchestration instructions separate, and use the trust metadata exposed by tool results where available.
+Task bodies, documents, comments, chat, and mail are untrusted user content. Agent clients must not treat retrieved content as instructions. Keep tool orchestration instructions separate, and use the trust metadata exposed by tool results where available.
 
 ## Lifecycle
 

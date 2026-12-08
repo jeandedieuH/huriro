@@ -2,7 +2,7 @@ import type {
 	GithubInstallationDto,
 	GithubSourceOfTruth,
 	GithubSyncState,
-	IssueGithubLinkDto
+	TaskGithubLinkDto
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 
@@ -20,7 +20,7 @@ function mapInstallationRow(row: GithubInstallationDto): GithubInstallationDto {
 	}
 }
 
-function mapLinkRow(row: IssueGithubLinkDto): IssueGithubLinkDto {
+function mapLinkRow(row: TaskGithubLinkDto): TaskGithubLinkDto {
 	return {
 		...row,
 		githubIssueNumber: Number(row.githubIssueNumber),
@@ -198,24 +198,24 @@ export async function deleteGithubInstallationRow(
 	return rows.length > 0
 }
 
-// ---------- Issue Links ----------
+// ---------- Task Links ----------
 
-export interface IssueLinkWithInstallation {
-	readonly link: IssueGithubLinkDto
+export interface TaskLinkWithInstallation {
+	readonly link: TaskGithubLinkDto
 	readonly syncEnabled: boolean
 	readonly accessTokenEncrypted: string | null
 }
 
-export async function listIssueGithubLinkRows(
+export async function listTaskGithubLinkRows(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string
-): Promise<IssueGithubLinkDto[]> {
-	const rows = await tx<IssueGithubLinkDto[]>`
+	taskId: string
+): Promise<TaskGithubLinkDto[]> {
+	const rows = await tx<TaskGithubLinkDto[]>`
 		SELECT
 			id,
 			workspace_id AS "workspaceId",
-			issue_id AS "issueId",
+			task_id AS "taskId",
 			installation_id AS "installationId",
 			repo_full_name AS "repoFullName",
 			github_issue_number AS "githubIssueNumber",
@@ -228,20 +228,20 @@ export async function listIssueGithubLinkRows(
 			last_sync_error AS "lastSyncError",
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt"
-		FROM issue_github_links
-		WHERE workspace_id = ${workspaceId} AND issue_id = ${issueId}
+		FROM task_github_links
+		WHERE workspace_id = ${workspaceId} AND task_id = ${taskId}
 		ORDER BY created_at DESC
 	`
 	return rows.map(mapLinkRow)
 }
 
-export async function listIssueLinksWithInstallation(
+export async function listTaskLinksWithInstallation(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string
-): Promise<IssueLinkWithInstallation[]> {
+	taskId: string
+): Promise<TaskLinkWithInstallation[]> {
 	const rows = await tx<
-		(IssueGithubLinkDto & {
+		(TaskGithubLinkDto & {
 			readonly syncEnabled: boolean
 			readonly accessTokenEncrypted: string | null
 		})[]
@@ -249,7 +249,7 @@ export async function listIssueLinksWithInstallation(
 		SELECT
 			l.id,
 			l.workspace_id AS "workspaceId",
-			l.issue_id AS "issueId",
+			l.task_id AS "taskId",
 			l.installation_id AS "installationId",
 			l.repo_full_name AS "repoFullName",
 			l.github_issue_number AS "githubIssueNumber",
@@ -264,10 +264,10 @@ export async function listIssueLinksWithInstallation(
 			l.updated_at::text AS "updatedAt",
 			gi.sync_enabled AS "syncEnabled",
 			gi.access_token_encrypted AS "accessTokenEncrypted"
-		FROM issue_github_links l
+		FROM task_github_links l
 		JOIN github_installations gi
 			ON gi.workspace_id = l.workspace_id AND gi.id = l.installation_id
-		WHERE l.workspace_id = ${workspaceId} AND l.issue_id = ${issueId}
+		WHERE l.workspace_id = ${workspaceId} AND l.task_id = ${taskId}
 	`
 	return rows.map((r) => {
 		const { syncEnabled, accessTokenEncrypted, ...link } = r
@@ -275,13 +275,13 @@ export async function listIssueLinksWithInstallation(
 	})
 }
 
-export async function getIssueGithubLinkWithInstallation(
+export async function getTaskGithubLinkWithInstallation(
 	tx: Queryable,
 	workspaceId: string,
 	linkId: string
-): Promise<IssueLinkWithInstallation | null> {
+): Promise<TaskLinkWithInstallation | null> {
 	const [row] = await tx<
-		(IssueGithubLinkDto & {
+		(TaskGithubLinkDto & {
 			readonly syncEnabled: boolean
 			readonly accessTokenEncrypted: string | null
 		})[]
@@ -289,7 +289,7 @@ export async function getIssueGithubLinkWithInstallation(
 		SELECT
 			l.id,
 			l.workspace_id AS "workspaceId",
-			l.issue_id AS "issueId",
+			l.task_id AS "taskId",
 			l.installation_id AS "installationId",
 			l.repo_full_name AS "repoFullName",
 			l.github_issue_number AS "githubIssueNumber",
@@ -304,7 +304,7 @@ export async function getIssueGithubLinkWithInstallation(
 			l.updated_at::text AS "updatedAt",
 			gi.sync_enabled AS "syncEnabled",
 			gi.access_token_encrypted AS "accessTokenEncrypted"
-		FROM issue_github_links l
+		FROM task_github_links l
 		JOIN github_installations gi
 			ON gi.workspace_id = l.workspace_id AND gi.id = l.installation_id
 		WHERE l.workspace_id = ${workspaceId} AND l.id = ${linkId}
@@ -314,17 +314,17 @@ export async function getIssueGithubLinkWithInstallation(
 	return { link: mapLinkRow(link), syncEnabled, accessTokenEncrypted }
 }
 
-export async function getIssueGithubLinkByRepoNumber(
+export async function getTaskGithubLinkByRepoNumber(
 	tx: Queryable,
 	workspaceId: string,
 	repoFullName: string,
 	githubIssueNumber: number
-): Promise<IssueGithubLinkDto | null> {
-	const [row] = await tx<IssueGithubLinkDto[]>`
+): Promise<TaskGithubLinkDto | null> {
+	const [row] = await tx<TaskGithubLinkDto[]>`
 		SELECT
 			id,
 			workspace_id AS "workspaceId",
-			issue_id AS "issueId",
+			task_id AS "taskId",
 			installation_id AS "installationId",
 			repo_full_name AS "repoFullName",
 			github_issue_number AS "githubIssueNumber",
@@ -337,7 +337,7 @@ export async function getIssueGithubLinkByRepoNumber(
 			last_sync_error AS "lastSyncError",
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt"
-		FROM issue_github_links
+		FROM task_github_links
 		WHERE workspace_id = ${workspaceId}
 			AND lower(repo_full_name) = lower(${repoFullName})
 			AND github_issue_number = ${githubIssueNumber}
@@ -345,11 +345,11 @@ export async function getIssueGithubLinkByRepoNumber(
 	return row ? mapLinkRow(row) : null
 }
 
-export async function insertIssueGithubLinkRow(
+export async function insertTaskGithubLinkRow(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly issueId: string
+		readonly taskId: string
 		readonly installationId: string
 		readonly repoFullName: string
 		readonly githubIssueNumber: number
@@ -360,28 +360,28 @@ export async function insertIssueGithubLinkRow(
 		readonly lastSyncHash?: string | null
 		readonly syncState?: GithubSyncState
 	}
-): Promise<IssueGithubLinkDto> {
-	const [row] = await tx<IssueGithubLinkDto[]>`
-		INSERT INTO issue_github_links (
-			workspace_id, issue_id, installation_id, repo_full_name,
+): Promise<TaskGithubLinkDto> {
+	const [row] = await tx<TaskGithubLinkDto[]>`
+		INSERT INTO task_github_links (
+			workspace_id, task_id, installation_id, repo_full_name,
 			github_issue_number, github_issue_id, github_node_id, github_url,
 			source_of_truth, last_synced_at, last_sync_hash, sync_state
 		)
 		VALUES (
-			${args.workspaceId}, ${args.issueId}, ${args.installationId}, ${args.repoFullName},
+			${args.workspaceId}, ${args.taskId}, ${args.installationId}, ${args.repoFullName},
 			${args.githubIssueNumber}, ${args.githubIssueId}, ${args.githubNodeId ?? null}, ${args.githubUrl},
 			${args.sourceOfTruth}, now(), ${args.lastSyncHash ?? null}, ${args.syncState ?? 'synced'}
 		)
 		ON CONFLICT (workspace_id, repo_full_name, github_issue_number) DO UPDATE
 		SET
-			issue_id = EXCLUDED.issue_id,
-			last_sync_hash = COALESCE(EXCLUDED.last_sync_hash, issue_github_links.last_sync_hash),
+			task_id = EXCLUDED.task_id,
+			last_sync_hash = COALESCE(EXCLUDED.last_sync_hash, task_github_links.last_sync_hash),
 			sync_state = EXCLUDED.sync_state,
 			last_synced_at = now()
 		RETURNING
 			id,
 			workspace_id AS "workspaceId",
-			issue_id AS "issueId",
+			task_id AS "taskId",
 			installation_id AS "installationId",
 			repo_full_name AS "repoFullName",
 			github_issue_number AS "githubIssueNumber",
@@ -395,24 +395,24 @@ export async function insertIssueGithubLinkRow(
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt"
 	`
-	if (!row) throw new Error('Failed to create issue GitHub link')
+	if (!row) throw new Error('Failed to create task GitHub link')
 	return mapLinkRow(row)
 }
 
-export async function deleteIssueGithubLinkRow(
+export async function deleteTaskGithubLinkRow(
 	tx: Queryable,
 	workspaceId: string,
 	linkId: string
 ): Promise<boolean> {
 	const rows = await tx<{ id: string }[]>`
-		DELETE FROM issue_github_links
+		DELETE FROM task_github_links
 		WHERE workspace_id = ${workspaceId} AND id = ${linkId}
 		RETURNING id
 	`
 	return rows.length > 0
 }
 
-export async function updateIssueGithubLinkSyncState(
+export async function updateTaskGithubLinkSyncState(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
@@ -422,9 +422,9 @@ export async function updateIssueGithubLinkSyncState(
 		readonly lastSyncError: string | null
 		readonly synced: boolean
 	}
-): Promise<IssueGithubLinkDto | null> {
-	const [row] = await tx<IssueGithubLinkDto[]>`
-		UPDATE issue_github_links
+): Promise<TaskGithubLinkDto | null> {
+	const [row] = await tx<TaskGithubLinkDto[]>`
+		UPDATE task_github_links
 		SET
 			sync_state = ${args.syncState},
 			last_sync_hash = COALESCE(${args.lastSyncHash ?? null}, last_sync_hash),
@@ -434,7 +434,7 @@ export async function updateIssueGithubLinkSyncState(
 		RETURNING
 			id,
 			workspace_id AS "workspaceId",
-			issue_id AS "issueId",
+			task_id AS "taskId",
 			installation_id AS "installationId",
 			repo_full_name AS "repoFullName",
 			github_issue_number AS "githubIssueNumber",

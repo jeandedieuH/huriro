@@ -24,7 +24,7 @@ export function ForMeRow({ notification, snoozedLabel, onOpen, onDone, onSnooze 
 
 	const renderKindIcon = () => {
 		if (notification.kind.includes('mention')) return <AtSign size={15} color={colors.accent} />
-		if (notification.entityType === 'issue') return <CheckSquare size={15} color={colors.foreground} />
+		if (notification.entityType === 'task') return <CheckSquare size={15} color={colors.foreground} />
 		if (notification.entityType === 'doc_page') return <FileText size={15} color={colors.foreground} />
 		if (notification.entityType.startsWith('mail')) return <Mail size={15} color={colors.foreground} />
 		if (notification.entityType.startsWith('chat'))

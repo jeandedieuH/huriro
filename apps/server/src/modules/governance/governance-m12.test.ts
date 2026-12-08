@@ -7,7 +7,7 @@ describe('Governance M12 compliance exports (§8.5)', () => {
 			workspace: null,
 			members: [],
 			projects: [],
-			issues: [{ id: 'i1', title: 'Fix "SSO" bug', createdAt: '2026-12-01T00:00:00Z' }],
+			tasks: [{ id: 'i1', title: 'Fix "SSO" bug', createdAt: '2026-12-01T00:00:00Z' }],
 			docPages: [{ id: 'd1', title: 'Security Policy', createdAt: '2026-12-01T00:00:00Z' }],
 			chatChannels: [],
 			chatMessages: [],
@@ -17,7 +17,7 @@ describe('Governance M12 compliance exports (§8.5)', () => {
 		})
 		expect(csv).toContain('section,id,title_or_subject,created_at')
 		expect(csv).toContain('doc_page,"d1","Security Policy"')
-		expect(csv).toContain('issue,"i1","Fix ""SSO"" bug"')
+		expect(csv).toContain('task,"i1","Fix ""SSO"" bug"')
 		expect(csv).toContain('mail_conversation,"m1","Audit request"')
 	})
 
@@ -26,7 +26,7 @@ describe('Governance M12 compliance exports (§8.5)', () => {
 			workspace: null,
 			members: [],
 			projects: [],
-			issues: [],
+			tasks: [],
 			docPages: [],
 			chatChannels: [],
 			chatMessages: [],

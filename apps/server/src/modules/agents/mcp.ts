@@ -57,7 +57,7 @@ function std(t: TSchema): StandardSchemaWithJSON {
 				Value.Check(t, v)
 					? { value: Value.Decode(t, Value.Clone(v)) }
 					: {
-							issues: [...Value.Errors(t, v)]
+							tasks: [...Value.Errors(t, v)]
 								.slice(0, 8)
 								.map((e) => ({ message: `${e.instancePath || '/'}: ${e.message}` }))
 						},
@@ -232,7 +232,7 @@ const CONFIRM_SCHEMA: StandardSchemaWithJSON = {
 		validate: (v: unknown) =>
 			typeof v === 'object' && v !== null && typeof (v as { confirm?: unknown }).confirm === 'boolean'
 				? { value: v }
-				: { issues: [{ message: 'confirm must be a boolean' }] },
+				: { tasks: [{ message: 'confirm must be a boolean' }] },
 		jsonSchema: {
 			input: () => ({
 				type: 'object',
@@ -447,11 +447,11 @@ function registerResources(server: McpServer, sql: Sql, bound: BoundAgent): void
 		}
 	)
 	server.registerResource(
-		'issue',
-		new ResourceTemplate('huriro://issues/{identifier}', { list: undefined }),
-		{ description: 'An issue by identifier (ENG-142) or id' },
+		'task',
+		new ResourceTemplate('huriro://tasks/{identifier}', { list: undefined }),
+		{ description: 'A task by identifier (ENG-142) or id' },
 		async (uri, vars) => {
-			const r = await read('tasks.get', { issue: String(vars['identifier']) })
+			const r = await read('tasks.get', { task: String(vars['identifier']) })
 			r.contents[0]!.uri = uri.href
 			return r
 		}

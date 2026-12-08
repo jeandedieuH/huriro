@@ -175,7 +175,7 @@ function writeElementFields(
 			if (input.crop !== undefined) yEl.set('crop', input.crop)
 			break
 		case 'entity_card':
-			yEl.set('entityType', input.entityType ?? 'issue')
+			yEl.set('entityType', input.entityType ?? 'task')
 			yEl.set('entityId', input.entityId ?? '')
 			break
 		case 'bookmark':

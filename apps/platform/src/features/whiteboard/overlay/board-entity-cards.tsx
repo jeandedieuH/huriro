@@ -24,9 +24,9 @@ function openCardLink(card: BoardCardDto): void {
 		navigateToDoc(slug || card.entityId)
 		return
 	}
-	if (card.entityType === 'issue') {
+	if (card.entityType === 'task') {
 		navigateToDestination('tasks')
-		useUiStore.getState().selectIssue(card.entityId, true)
+		useUiStore.getState().selectTask(card.entityId, true)
 		return
 	}
 	if (card.entityType === 'chat_message' && card.deepLink) {
@@ -53,12 +53,16 @@ export interface BoardEntityCardsOverlayProps {
  */
 export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: BoardEntityCardsOverlayProps) {
 	const engine = useSyncEngine()
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const docs = useCollectionItems(engine.collections.docPages)
 	const [serverCards, setServerCards] = useState<ReadonlyMap<string, BoardCardDto>>(new Map())
 
 	const cards = useMemo(
-		() => elements.filter((el): el is EntityCardElement => el.type === 'entity_card'),
+		() =>
+			elements
+				.filter((el): el is EntityCardElement => el.type === 'entity_card')
+				// `issue` is the pre-0041 persisted spelling; read it as `task`.
+				.map((el) => (el.entityType === 'issue' ? { ...el, entityType: 'task' } : el)),
 		[elements]
 	)
 	const refs = useMemo(() => {
@@ -110,16 +114,16 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 		for (const ref of refs) {
 			const key = refKey(ref.entityType, ref.entityId)
 			let local: BoardCardDto | null = null
-			if (ref.entityType === 'issue') {
-				const issue = issues.find((i) => i.id === ref.entityId)
-				if (issue) {
+			if (ref.entityType === 'task') {
+				const task = tasks.find((i) => i.id === ref.entityId)
+				if (task) {
 					local = {
 						...ref,
 						visible: true,
-						title: issue.title,
-						subtitle: issue.identifier,
-						deepLink: `/tasks/issues/${issue.identifier}`,
-						updatedAt: issue.updatedAt
+						title: task.title,
+						subtitle: task.identifier,
+						deepLink: `/tasks/tasks/${task.identifier}`,
+						updatedAt: task.updatedAt
 					}
 				}
 			} else if (ref.entityType === 'doc_page') {
@@ -151,7 +155,7 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			}
 		}
 		return map
-	}, [docs, issues, refs, serverCards])
+	}, [docs, tasks, refs, serverCards])
 
 	if (cards.length === 0) return null
 

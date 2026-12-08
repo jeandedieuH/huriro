@@ -40,7 +40,7 @@ async function getQuickActionsModule(): Promise<ExpoQuickActionsModule | null> {
 }
 
 /**
- * Registers App Icon Quick Actions (`New Issue`, `Search`, `Record Voice Note`, `Toggle DND`)
+ * Registers App Icon Quick Actions (`New Task`, `Search`, `Record Voice Note`, `Toggle DND`)
  * and routes taps through `resolveQuickAction` (§6.5).
  */
 export function registerAppQuickActions(onAction: (actionId: MobileQuickActionId) => void): () => void {
@@ -93,12 +93,12 @@ export async function publishWidgetSnapshots(args: {
 	readonly workspaceName: string
 	readonly pendingApprovalsCount?: number
 }): Promise<PublishedWidgetSnapshots> {
-	const issues = args.engine.collections.issues.toArray
+	const tasks = args.engine.collections.tasks.toArray
 	const notifications = args.engine.collections.notifications.toArray
 	const nowIso = new Date().toISOString()
 
 	const myWork = buildMyWorkWidgetSnapshot({
-		issues,
+		tasks,
 		currentUserId: args.engine.currentUserId,
 		workspaceName: args.workspaceName,
 		nowIso

@@ -9,91 +9,91 @@ import type { Queryable, Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
-import { markdownResponse, renderIssue, splitMdParam } from '../../api/markdown'
+import { markdownResponse, renderTask, splitMdParam } from '../../api/markdown'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
-	BulkIssuesBody,
 	BulkRestoreBody,
+	BulkTasksBody,
 	CommentPatchParam,
 	CreateCycleBody,
 	CreateInitiativeBody,
-	CreateIssueBody,
-	CreateIssueCommentBody,
-	CreateIssueRelationBody,
 	CreateLabelBody,
 	CreateProjectBody,
 	CreateProjectMilestoneBody,
 	CreateProjectUpdateBody,
 	CreateSavedViewBody,
 	CreateStatusBody,
+	CreateTaskBody,
+	CreateTaskCommentBody,
+	CreateTaskRelationBody,
 	CycleIdParam,
 	IdParam,
 	InitiativeIdParam,
-	IssueGetParam,
-	IssueIdParam,
-	IssueKeyParam,
 	ListCyclesQuery,
-	ListIssuesQuery,
+	ListTasksQuery,
 	MilestoneParam,
-	MoveIssueBody,
+	MoveTaskBody,
 	ProjectIdParam,
-	QueryIssuesBody,
+	QueryTasksBody,
 	RelationDeleteParam,
-	SetIssueLabelsBody,
+	SetTaskLabelsBody,
+	TaskGetParam,
+	TaskIdParam,
+	TaskKeyParam,
 	TriageActionBody,
 	TriageQueueQuery,
 	UpdateCycleBody,
 	UpdateInitiativeBody,
-	UpdateIssueBody,
-	UpdateIssueCommentBody,
 	UpdateLabelBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
 	UpdateSavedViewBody,
-	UpdateStatusBody
+	UpdateStatusBody,
+	UpdateTaskBody,
+	UpdateTaskCommentBody
 } from './schema'
 import {
 	createCycle,
-	createIssue,
-	createIssueComment,
-	createIssueRelation,
 	createLabel,
 	createProject,
 	createProjectStatus,
 	createSavedView,
-	deleteIssue,
-	deleteIssueComment,
-	deleteIssueRelation,
+	createTask,
+	createTaskComment,
+	createTaskRelation,
 	deleteSavedView,
+	deleteTask,
+	deleteTaskComment,
+	deleteTaskRelation,
 	ensureLabelForImport,
 	ensureProjectForImport,
-	getIssueByIdentifier,
-	getIssueByIdForRedirect,
-	getIssueDetail,
-	getIssueHistoryPage,
+	getTaskByIdentifier,
+	getTaskByIdForRedirect,
+	getTaskDetail,
+	getTaskHistoryPage,
 	getTasksSnapshotData,
 	listAccessibleProjectIds,
 	listAccessibleProjects,
 	listCycleSnapshots,
 	listCycles,
-	listIssues,
 	listProjectStatuses,
 	listSavedViews,
+	listTasks,
 	listWorkspaceLabels,
-	moveIssue,
-	requireIssueAccess,
-	setIssueLabels,
+	moveTask,
+	requireTaskAccess,
+	setTaskLabels,
 	updateCycle,
-	updateIssue,
-	updateIssueComment,
 	updateLabel,
 	updateProject,
 	updateProjectStatus,
-	updateSavedView
+	updateSavedView,
+	updateTask,
+	updateTaskComment
 } from './service'
-import { bulkRestoreIssues, bulkUpdateIssues } from './service-bulk'
+import { bulkRestoreTasks, bulkUpdateTasks } from './service-bulk'
 import { createInitiative, deleteInitiative, listInitiatives, updateInitiative } from './service-initiatives'
 import {
 	createProjectMilestone,
@@ -102,52 +102,52 @@ import {
 	updateProjectMilestone
 } from './service-milestones'
 import { createProjectUpdate, listProjectUpdates } from './service-project-updates'
-import { queryIssues } from './service-query'
-import { getTriageSuggestions, listTriageQueue, runTriageWakeOnce, triageIssue } from './service-triage'
+import { queryTasks } from './service-query'
+import { getTriageSuggestions, listTriageQueue, runTriageWakeOnce, triageTask } from './service-triage'
 
 export { runCycleMaintenanceOnce } from './cycle-maintenance'
 export { TASKS_EVENTS } from './events'
 export {
-	bulkRestoreIssues,
-	bulkUpdateIssues,
+	bulkRestoreTasks,
+	bulkUpdateTasks,
 	createInitiative,
-	createIssue,
-	createIssueComment,
 	createProject,
 	createProjectMilestone,
 	createProjectUpdate,
 	createSavedView,
+	createTask,
+	createTaskComment,
 	deleteInitiative,
-	deleteIssue,
-	deleteIssueComment,
 	deleteProjectMilestone,
+	deleteTask,
+	deleteTaskComment,
 	ensureLabelForImport,
 	ensureProjectForImport,
-	getIssueByIdentifier,
-	getIssueByIdForRedirect,
-	getIssueDetail,
-	getIssueHistoryPage,
+	getTaskByIdentifier,
+	getTaskByIdForRedirect,
+	getTaskDetail,
+	getTaskHistoryPage,
 	getTasksSnapshotData,
 	getTriageSuggestions,
 	listAccessibleProjectIds,
 	listAccessibleProjects,
 	listCycleSnapshots,
 	listCycles,
-	listIssues,
 	listProjectMilestones,
 	listProjectStatuses,
+	listTasks,
 	listTriageQueue,
-	moveIssue,
-	queryIssues,
-	requireIssueAccess,
+	moveTask,
+	queryTasks,
+	requireTaskAccess,
 	runTriageWakeOnce,
-	triageIssue,
+	triageTask,
 	updateInitiative,
-	updateIssue,
-	updateIssueComment,
 	updateProject,
 	updateProjectMilestone,
-	updateSavedView
+	updateSavedView,
+	updateTask,
+	updateTaskComment
 }
 
 async function resolveRedirectFromImportMapping(
@@ -369,24 +369,24 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 					data: await listCycleSnapshots(tx, actor, params.cycleId)
 				}))
 			)
-			// ---- Issues ----
-			.get('/issues', { query: ListIssuesQuery }, ({ query, inWorkspace }) =>
-				inWorkspace((tx, actor) => listIssues(tx, actor, query))
+			// ---- Tasks ----
+			.get('/tasks', { query: ListTasksQuery }, ({ query, inWorkspace }) =>
+				inWorkspace((tx, actor) => listTasks(tx, actor, query))
 			)
-			.get('/issues/by-key/:identifier', { params: IssueKeyParam }, ({ params, workspaceCtx, inWorkspace }) =>
+			.get('/tasks/by-key/:identifier', { params: TaskKeyParam }, ({ params, workspaceCtx, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => {
 					try {
 						// `.md` representation (§13.1b): Elysia has no param
 						// suffixes, so `ENG-1.md` arrives inside the identifier.
 						const { id: ref, markdown } = splitMdParam(params.identifier)
 						if (markdown) {
-							const issue = /^[0-9a-f-]{36}$/i.test(ref)
-								? (await getIssueDetail(tx, actor, ref)).issue
-								: await getIssueByIdentifier(tx, actor, ref)
-							return markdownResponse(renderIssue(issue))
+							const task = /^[0-9a-f-]{36}$/i.test(ref)
+								? (await getTaskDetail(tx, actor, ref)).task
+								: await getTaskByIdentifier(tx, actor, ref)
+							return markdownResponse(renderTask(task))
 						}
-						const issue = await getIssueByIdentifier(tx, actor, params.identifier)
-						return { issue, redirectedFrom: null }
+						const task = await getTaskByIdentifier(tx, actor, params.identifier)
+						return { task, redirectedFrom: null }
 					} catch (err) {
 						if (err instanceof HttpError && err.status === 404) {
 							const mapping = await resolveRedirectFromImportMapping(
@@ -394,118 +394,110 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 								workspaceCtx.workspaceId,
 								params.identifier
 							)
-							if (mapping?.localType === 'issue') {
-								const detail = await getIssueDetail(tx, actor, mapping.localId)
-								return { issue: detail.issue, redirectedFrom: params.identifier }
+							if (mapping?.localType === 'task') {
+								const detail = await getTaskDetail(tx, actor, mapping.localId)
+								return { task: detail.task, redirectedFrom: params.identifier }
 							}
 						}
 						throw err
 					}
 				})
 			)
-			// GET /issues/:id accepts `<uuid>.md` too (§13.1b) — the looser param
+			// GET /tasks/:id accepts `<uuid>.md` too (§13.1b) — the looser param
 			// schema lets the suffix through and the handler re-tightens to uuid.
-			.get('/issues/:id', { params: IssueGetParam }, ({ params, inWorkspace }) =>
+			.get('/tasks/:id', { params: TaskGetParam }, ({ params, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => {
 					const { id: ref, markdown } = splitMdParam(params.id)
 					if (!/^[0-9a-f-]{36}$/i.test(ref)) {
 						throw new HttpError(422, 'validation_failed', 'id must be a uuid (optionally suffixed .md)')
 					}
-					const detail = await getIssueDetail(tx, actor, ref)
-					if (markdown) return markdownResponse(renderIssue(detail.issue))
+					const detail = await getTaskDetail(tx, actor, ref)
+					if (markdown) return markdownResponse(renderTask(detail.task))
 					return detail
 				})
 			)
-			.post(
-				'/issues',
-				{ body: CreateIssueBody },
-				async ({ body, headers, workspaceCtx, inWorkspace, set }) => {
-					const res = await inWorkspace((tx, actor) =>
-						withIdempotency(tx, {
-							workspaceId: workspaceCtx.workspaceId,
-							key: headers['idempotency-key'],
-							endpoint: 'POST /api/v1/issues',
-							requestBody: body,
-							successStatus: 201,
-							execute: () => createIssue(tx, actor, body)
-						})
-					)
-					set.status = res.status
-					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
-					return res.body.data
-				}
-			)
+			.post('/tasks', { body: CreateTaskBody }, async ({ body, headers, workspaceCtx, inWorkspace, set }) => {
+				const res = await inWorkspace((tx, actor) =>
+					withIdempotency(tx, {
+						workspaceId: workspaceCtx.workspaceId,
+						key: headers['idempotency-key'],
+						endpoint: 'POST /api/v1/tasks',
+						requestBody: body,
+						successStatus: 201,
+						execute: () => createTask(tx, actor, body)
+					})
+				)
+				set.status = res.status
+				if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+				return res.body.data
+			})
 			.patch(
-				'/issues/:id',
-				{ params: IdParam, body: UpdateIssueBody },
+				'/tasks/:id',
+				{ params: IdParam, body: UpdateTaskBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
-					const result = await inWorkspace((tx, actor) => updateIssue(tx, actor, params.id, body))
+					const result = await inWorkspace((tx, actor) => updateTask(tx, actor, params.id, body))
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
 			.post(
-				'/issues/:id/move',
-				{ params: IdParam, body: MoveIssueBody },
+				'/tasks/:id/move',
+				{ params: IdParam, body: MoveTaskBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
-					const result = await inWorkspace((tx, actor) => moveIssue(tx, actor, params.id, body))
+					const result = await inWorkspace((tx, actor) => moveTask(tx, actor, params.id, body))
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
-					return { issue: result.data, rebalanced: result.rebalanced }
+					return { task: result.data, rebalanced: result.rebalanced }
 				}
 			)
 			.put(
-				'/issues/:id/labels',
-				{ params: IdParam, body: SetIssueLabelsBody },
+				'/tasks/:id/labels',
+				{ params: IdParam, body: SetTaskLabelsBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) =>
-						setIssueLabels(tx, actor, params.id, body.labelIds, body.version)
+						setTaskLabels(tx, actor, params.id, body.labelIds, body.version)
 					)
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
-			.delete('/issues/:id', { params: IdParam }, async ({ params, headers, workspaceCtx, inWorkspace }) => {
+			.delete('/tasks/:id', { params: IdParam }, async ({ params, headers, workspaceCtx, inWorkspace }) => {
 				const versionHeader = headers['if-match']
 				const expectedVersion = versionHeader
 					? Number.parseInt(versionHeader.replace(/\D/g, ''), 10)
 					: undefined
 				const result = await inWorkspace((tx, actor) =>
-					deleteIssue(tx, actor, params.id, Number.isFinite(expectedVersion) ? expectedVersion : undefined)
+					deleteTask(tx, actor, params.id, Number.isFinite(expectedVersion) ? expectedVersion : undefined)
 				)
 				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				return { deleted: true, id: result.id }
 			})
-			.post('/issues/query', { body: QueryIssuesBody }, ({ body, inWorkspace }) =>
-				inWorkspace((tx, actor) => queryIssues(tx, actor, body))
+			.post('/tasks/query', { body: QueryTasksBody }, ({ body, inWorkspace }) =>
+				inWorkspace((tx, actor) => queryTasks(tx, actor, body))
 			)
+			.post('/tasks/bulk', { body: BulkTasksBody }, async ({ body, headers, workspaceCtx, inWorkspace }) => {
+				const res = await inWorkspace((tx, actor) =>
+					withIdempotency(tx, {
+						workspaceId: workspaceCtx.workspaceId,
+						key: headers['idempotency-key'],
+						endpoint: 'POST /api/v1/tasks/bulk',
+						requestBody: body,
+						execute: () => bulkUpdateTasks(tx, actor, body)
+					})
+				)
+				if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+				return res.body
+			})
 			.post(
-				'/issues/bulk',
-				{ body: BulkIssuesBody },
-				async ({ body, headers, workspaceCtx, inWorkspace }) => {
-					const res = await inWorkspace((tx, actor) =>
-						withIdempotency(tx, {
-							workspaceId: workspaceCtx.workspaceId,
-							key: headers['idempotency-key'],
-							endpoint: 'POST /api/v1/issues/bulk',
-							requestBody: body,
-							execute: () => bulkUpdateIssues(tx, actor, body)
-						})
-					)
-					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
-					return res.body
-				}
-			)
-			.post(
-				'/issues/bulk/restore',
+				'/tasks/bulk/restore',
 				{ body: BulkRestoreBody },
 				async ({ body, headers, workspaceCtx, inWorkspace }) => {
 					const res = await inWorkspace((tx, actor) =>
 						withIdempotency(tx, {
 							workspaceId: workspaceCtx.workspaceId,
 							key: headers['idempotency-key'],
-							endpoint: 'POST /api/v1/issues/bulk/restore',
+							endpoint: 'POST /api/v1/tasks/bulk/restore',
 							requestBody: body,
-							execute: () => bulkRestoreIssues(tx, actor, body)
+							execute: () => bulkRestoreTasks(tx, actor, body)
 						})
 					)
 					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
@@ -513,53 +505,51 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 				}
 			)
 			.post(
-				'/issues/:id/triage',
+				'/tasks/:id/triage',
 				{ params: IdParam, body: TriageActionBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
-					const result = await inWorkspace((tx, actor) => triageIssue(tx, actor, params.id, body))
+					const result = await inWorkspace((tx, actor) => triageTask(tx, actor, params.id, body))
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
-			.get('/issues/:id/triage-suggestions', { params: IdParam }, ({ params, inWorkspace }) =>
+			.get('/tasks/:id/triage-suggestions', { params: IdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => getTriageSuggestions(tx, actor, params.id))
 			)
 			// ---- Relations & Comments ----
 			.post(
-				'/issues/:issueId/relations',
-				{ params: IssueIdParam, body: CreateIssueRelationBody },
+				'/tasks/:taskId/relations',
+				{ params: TaskIdParam, body: CreateTaskRelationBody },
 				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
-					const result = await inWorkspace((tx, actor) =>
-						createIssueRelation(tx, actor, params.issueId, body)
-					)
+					const result = await inWorkspace((tx, actor) => createTaskRelation(tx, actor, params.taskId, body))
 					set.status = 201
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
 			)
 			.delete(
-				'/issues/:issueId/relations/:relationId',
+				'/tasks/:taskId/relations/:relationId',
 				{ params: RelationDeleteParam },
 				async ({ params, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) =>
-						deleteIssueRelation(tx, actor, params.issueId, params.relationId)
+						deleteTaskRelation(tx, actor, params.taskId, params.relationId)
 					)
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { deleted: true, id: params.relationId }
 				}
 			)
 			.post(
-				'/issues/:issueId/comments',
-				{ params: IssueIdParam, body: CreateIssueCommentBody },
+				'/tasks/:taskId/comments',
+				{ params: TaskIdParam, body: CreateTaskCommentBody },
 				async ({ params, body, headers, workspaceCtx, inWorkspace, set }) => {
 					const res = await inWorkspace((tx, actor) =>
 						withIdempotency(tx, {
 							workspaceId: workspaceCtx.workspaceId,
 							key: headers['idempotency-key'],
-							endpoint: `POST /api/v1/issues/${params.issueId}/comments`,
+							endpoint: `POST /api/v1/tasks/${params.taskId}/comments`,
 							requestBody: body,
 							successStatus: 201,
-							execute: () => createIssueComment(tx, actor, params.issueId, body)
+							execute: () => createTaskComment(tx, actor, params.taskId, body)
 						})
 					)
 					set.status = res.status
@@ -568,11 +558,11 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 				}
 			)
 			.patch(
-				'/issues/:issueId/comments/:commentId',
-				{ params: CommentPatchParam, body: UpdateIssueCommentBody },
+				'/tasks/:taskId/comments/:commentId',
+				{ params: CommentPatchParam, body: UpdateTaskCommentBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) =>
-						updateIssueComment(tx, actor, params.issueId, params.commentId, body)
+						updateTaskComment(tx, actor, params.taskId, params.commentId, body)
 					)
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data

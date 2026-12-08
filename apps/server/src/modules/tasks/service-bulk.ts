@@ -1,5 +1,5 @@
 /**
- * Bulk issue service (§3.4): set-based single-tx bulk update and undo
+ * Bulk task service (§3.4): set-based single-tx bulk update and undo
  * restore. Same discipline as service.ts: authorize → validate/version →
  * domain rows + outbox events + batched change_log — all inside the
  * caller's `withWorkspace` tx.
@@ -7,10 +7,10 @@
 import {
 	BULK_UNDO_WINDOW_MS,
 	type BulkBeforeDto,
-	type BulkIssuesBody,
-	type BulkIssuesResponse,
 	type BulkRestoreBody,
-	type IssueDto
+	type BulkTasksBody,
+	type BulkTasksResponse,
+	type TaskDto
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
@@ -20,19 +20,19 @@ import { resolveResourceAcl } from '../tenancy'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject } from './policy'
 import {
-	addIssueLabelsToMany,
+	addTaskLabelsToMany,
 	emitTasksEvents,
 	getLabelById,
-	getLabelMapForIssues,
+	getLabelMapForTasks,
 	getProjectById,
 	getStatusById,
-	lockIssuesByIds,
-	removeIssueLabelsFromMany,
-	replaceIssueLabelsForMany,
-	restoreIssueRows,
-	updateIssuesSetColumns
+	lockTasksByIds,
+	removeTaskLabelsFromMany,
+	replaceTaskLabelsForMany,
+	restoreTaskRows,
+	updateTasksSetColumns
 } from './repo'
-import { isClosedCategory as closedCat, deleteIssue, updateIssue } from './service'
+import { isClosedCategory as closedCat, deleteTask, updateTask } from './service'
 
 // ---------- Bulk (§3.4) ----------
 
@@ -66,32 +66,32 @@ function beforeFields(row: {
 	}
 }
 
-export async function bulkUpdateIssues(
+export async function bulkUpdateTasks(
 	tx: Queryable,
 	actor: ActorContext,
-	body: BulkIssuesBody
-): Promise<BulkIssuesResponse> {
+	body: BulkTasksBody
+): Promise<BulkTasksResponse> {
 	if (actor.membership !== 'active') {
 		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership required')
 	}
-	const { issueIds, patch } = body
+	const { taskIds, patch } = body
 
 	// Must precede the first ANY-array statement in this tx — see pinCustomPlans.
 	await pinCustomPlans(tx)
 
 	// One lock pass, id-ordered to avoid deadlocks.
-	const locked = await lockIssuesByIds(tx, { workspaceId: actor.workspaceId, issueIds })
+	const locked = await lockTasksByIds(tx, { workspaceId: actor.workspaceId, taskIds })
 	const found = new Set(locked.map((r) => r.id))
-	const missing = issueIds.filter((id) => !found.has(id))
+	const missing = taskIds.filter((id) => !found.has(id))
 	if (missing.length > 0) {
-		throw new HttpError(404, 'not_found', 'Some issues were not found', undefined, {
-			missingIssueIds: missing
+		throw new HttpError(404, 'not_found', 'Some tasks were not found', undefined, {
+			missingTaskIds: missing
 		})
 	}
 
-	// Authorize issue.write per DISTINCT project; delete needs issue.delete.
+	// Authorize task.write per DISTINCT project; delete needs task.delete.
 	const projectIds = [...new Set(locked.map((r) => r.projectId))]
-	const writeAction = patch.delete === true ? 'issue.delete' : 'issue.write'
+	const writeAction = patch.delete === true ? 'task.delete' : 'task.write'
 	for (const pid of projectIds) {
 		const project = await getProjectById(tx, actor.workspaceId, pid)
 		if (!project) throw new HttpError(404, 'not_found', 'Project not found')
@@ -103,7 +103,7 @@ export async function bulkUpdateIssues(
 		})
 		await authorizeProject(tx, actor, writeAction, project, acl)
 		if (patch.delete !== true) {
-			await authorizeProject(tx, actor, 'issue.write', project, acl)
+			await authorizeProject(tx, actor, 'task.write', project, acl)
 		}
 	}
 
@@ -120,12 +120,12 @@ export async function bulkUpdateIssues(
 			throw new HttpError(
 				422,
 				'validation_failed',
-				'A bulk status change requires all issues to share one project'
+				'A bulk status change requires all tasks to share one project'
 			)
 		}
 		const st = await getStatusById(tx, actor.workspaceId, patch.statusId)
 		if (!st || st.projectId !== projectIds[0]) {
-			throw new HttpError(422, 'validation_failed', "Status does not belong to the issues' project")
+			throw new HttpError(422, 'validation_failed', "Status does not belong to the tasks' project")
 		}
 	}
 	if (patch.cycleId !== undefined && patch.cycleId !== null) {
@@ -133,7 +133,7 @@ export async function bulkUpdateIssues(
 			throw new HttpError(
 				422,
 				'validation_failed',
-				'A bulk cycle change requires all issues to share one project'
+				'A bulk cycle change requires all tasks to share one project'
 			)
 		}
 	}
@@ -147,7 +147,7 @@ export async function bulkUpdateIssues(
 		if (!label) throw new HttpError(422, 'validation_failed', `Unknown label ${lid}`)
 	}
 
-	const preLabels = await getLabelMapForIssues(tx, actor.workspaceId, issueIds)
+	const preLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)
 	const beforeById = new Map(
 		locked.map((r) => [
 			r.id,
@@ -156,7 +156,7 @@ export async function bulkUpdateIssues(
 	)
 
 	// Slow path (documented — no perf guarantee): projectId move goes through
-	// the per-issue updateIssue service inside the same tx.
+	// the per-task updateTask service inside the same tx.
 	if (patch.projectId !== undefined) {
 		const dest = await getProjectById(tx, actor.workspaceId, patch.projectId)
 		if (!dest) throw new HttpError(404, 'not_found', 'Target project not found')
@@ -166,9 +166,9 @@ export async function bulkUpdateIssues(
 			resourceId: dest.id,
 			userId: actor.userId
 		})
-		await authorizeProject(tx, actor, 'issue.write', dest, destAcl)
+		await authorizeProject(tx, actor, 'task.write', dest, destAcl)
 		for (const r of locked) {
-			await updateIssue(tx, actor, r.id, { projectId: dest.id, version: r.version })
+			await updateTask(tx, actor, r.id, { projectId: dest.id, version: r.version })
 		}
 	}
 
@@ -185,9 +185,9 @@ export async function bulkUpdateIssues(
 			const st = await getStatusById(tx, actor.workspaceId, patch.statusId)
 			closedAt = st && closedCat(st.category) ? new Date().toISOString() : null
 		}
-		await updateIssuesSetColumns(tx, {
+		await updateTasksSetColumns(tx, {
 			workspaceId: actor.workspaceId,
-			issueIds,
+			taskIds,
 			statusId: patch.statusId,
 			closedAt,
 			priority: patch.priority,
@@ -198,23 +198,23 @@ export async function bulkUpdateIssues(
 			cycleId: patch.cycleId
 		})
 	}
-	await addIssueLabelsToMany(tx, actor.workspaceId, issueIds, patch.addLabelIds ?? [])
-	await removeIssueLabelsFromMany(tx, actor.workspaceId, issueIds, patch.removeLabelIds ?? [])
+	await addTaskLabelsToMany(tx, actor.workspaceId, taskIds, patch.addLabelIds ?? [])
+	await removeTaskLabelsFromMany(tx, actor.workspaceId, taskIds, patch.removeLabelIds ?? [])
 
-	// Slow path: delete goes through the per-issue service (events + change_log).
+	// Slow path: delete goes through the per-task service (events + change_log).
 	if (patch.delete === true) {
 		for (const r of locked) {
-			await deleteIssue(tx, actor, r.id)
+			await deleteTask(tx, actor, r.id)
 		}
 	}
 
 	// Re-read final state (rows already locked) for DTOs + new versions.
-	const finalRows = await lockIssuesByIds(tx, {
+	const finalRows = await lockTasksByIds(tx, {
 		workspaceId: actor.workspaceId,
-		issueIds,
+		taskIds,
 		includeDeleted: true
 	})
-	const finalLabels = await getLabelMapForIssues(tx, actor.workspaceId, issueIds)
+	const finalLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)
 	const data = finalRows.map((r) => ({
 		id: r.id,
 		workspaceId: r.workspaceId,
@@ -246,16 +246,16 @@ export async function bulkUpdateIssues(
 		deletedAt: r.deletedAt,
 		version: r.version,
 		labelIds: finalLabels.get(r.id) ?? []
-	})) as IssueDto[]
+	})) as TaskDto[]
 
 	const before: BulkBeforeDto[] = finalRows.map((r) => ({
-		issueId: r.id,
+		taskId: r.id,
 		version: r.version,
 		fields: beforeById.get(r.id)!.fields
 	}))
 
-	// Per-issue events in ONE multi-row outbox insert (non-deleted only —
-	// deleteIssue already emitted its own events).
+	// Per-task events in ONE multi-row outbox insert (non-deleted only —
+	// deleteTask already emitted its own events).
 	const nonDeleted = finalRows.filter((r) => r.deletedAt === null)
 	const beforeMap = new Map(locked.map((r) => [r.id, r]))
 	const events: {
@@ -267,11 +267,11 @@ export async function bulkUpdateIssues(
 	for (const r of nonDeleted) {
 		const prev = beforeMap.get(r.id)!
 		events.push({
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: r.id,
-			eventType: TASKS_EVENTS.IssueUpdated,
+			eventType: TASKS_EVENTS.TaskUpdated,
 			payload: {
-				issueId: r.id,
+				taskId: r.id,
 				projectId: r.projectId,
 				identifier: `${r.projectKey}-${r.number}`,
 				title: r.title,
@@ -281,11 +281,11 @@ export async function bulkUpdateIssues(
 		})
 		if (r.statusId !== prev.statusId) {
 			events.push({
-				aggregate: 'issue',
+				aggregate: 'task',
 				aggregateId: r.id,
-				eventType: TASKS_EVENTS.IssueStatusChanged,
+				eventType: TASKS_EVENTS.TaskStatusChanged,
 				payload: {
-					issueId: r.id,
+					taskId: r.id,
 					projectId: r.projectId,
 					identifier: `${r.projectKey}-${r.number}`,
 					title: r.title,
@@ -299,11 +299,11 @@ export async function bulkUpdateIssues(
 		}
 		if (r.assigneeType === 'user' && r.assigneeId && r.assigneeId !== prev.assigneeId) {
 			events.push({
-				aggregate: 'issue',
+				aggregate: 'task',
 				aggregateId: r.id,
-				eventType: TASKS_EVENTS.IssueAssigned,
+				eventType: TASKS_EVENTS.TaskAssigned,
 				payload: {
-					issueId: r.id,
+					taskId: r.id,
 					projectId: r.projectId,
 					identifier: `${r.projectKey}-${r.number}`,
 					title: r.title,
@@ -322,7 +322,7 @@ export async function bulkUpdateIssues(
 		data
 			.filter((i) => i.deletedAt === null)
 			.map((i) => ({
-				entityType: 'issue' as const,
+				entityType: 'task' as const,
 				entityId: i.id,
 				action: 'upsert' as const,
 				scope: [`project:${i.projectId}`],
@@ -334,45 +334,39 @@ export async function bulkUpdateIssues(
 	return { data, before, cursor, undoWindowMs: BULK_UNDO_WINDOW_MS }
 }
 
-export async function bulkRestoreIssues(
+export async function bulkRestoreTasks(
 	tx: Queryable,
 	actor: ActorContext,
 	body: BulkRestoreBody
-): Promise<{ readonly data: IssueDto[]; readonly cursor: number }> {
+): Promise<{ readonly data: TaskDto[]; readonly cursor: number }> {
 	if (actor.membership !== 'active') {
 		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership required')
 	}
-	const ids = body.items.map((it) => it.issueId)
+	const ids = body.items.map((it) => it.taskId)
 
 	// Same ANY-array shapes as the bulk update path — see pinCustomPlans.
 	await pinCustomPlans(tx)
 
 	// Include deleted rows — restores un-delete.
-	const locked = await lockIssuesByIds(tx, {
+	const locked = await lockTasksByIds(tx, {
 		workspaceId: actor.workspaceId,
-		issueIds: ids,
+		taskIds: ids,
 		includeDeleted: true
 	})
 	const byId = new Map(locked.map((r) => [r.id, r]))
 	const missing = ids.filter((id) => !byId.has(id))
 	if (missing.length > 0) {
-		throw new HttpError(404, 'not_found', 'Some issues were not found', undefined, {
-			missingIssueIds: missing
+		throw new HttpError(404, 'not_found', 'Some tasks were not found', undefined, {
+			missingTaskIds: missing
 		})
 	}
 
 	// All-or-nothing optimistic check: anything stale rejects the whole restore.
-	const stale = body.items.filter((it) => byId.get(it.issueId)!.version !== it.expectedVersion)
+	const stale = body.items.filter((it) => byId.get(it.taskId)!.version !== it.expectedVersion)
 	if (stale.length > 0) {
-		throw new HttpError(
-			409,
-			'bulk_restore_conflict',
-			'Some issues changed since the bulk action',
-			undefined,
-			{
-				staleIssueIds: stale.map((s) => s.issueId)
-			}
-		)
+		throw new HttpError(409, 'bulk_restore_conflict', 'Some tasks changed since the bulk action', undefined, {
+			staleTaskIds: stale.map((s) => s.taskId)
+		})
 	}
 
 	const projectIds = [...new Set(locked.map((r) => r.projectId))]
@@ -385,37 +379,37 @@ export async function bulkRestoreIssues(
 			resourceId: pid,
 			userId: actor.userId
 		})
-		await authorizeProject(tx, actor, 'issue.write', project, acl)
+		await authorizeProject(tx, actor, 'task.write', project, acl)
 	}
 
-	const rows = await restoreIssueRows(tx, {
+	const rows = await restoreTaskRows(tx, {
 		workspaceId: actor.workspaceId,
 		items: body.items.map((it) => ({
-			id: it.issueId,
+			id: it.taskId,
 			statusId: it.fields.statusId,
 			priority: it.fields.priority,
 			assigneeType: it.fields.assigneeType,
 			assigneeId: it.fields.assigneeId,
 			cycleId: it.fields.cycleId,
-			projectKey: byId.get(it.issueId)!.projectKey
+			projectKey: byId.get(it.taskId)!.projectKey
 		}))
 	})
 	if (rows.length !== body.items.length) {
 		throw new HttpError(422, 'validation_failed', 'A restore status no longer exists in the target project')
 	}
 
-	await replaceIssueLabelsForMany(
+	await replaceTaskLabelsForMany(
 		tx,
 		actor.workspaceId,
-		body.items.flatMap((it) => it.fields.labelIds.map((lid) => ({ issueId: it.issueId, labelId: lid })))
+		body.items.flatMap((it) => it.fields.labelIds.map((lid) => ({ taskId: it.taskId, labelId: lid })))
 	)
 
-	const labelMap = await getLabelMapForIssues(tx, actor.workspaceId, ids)
+	const labelMap = await getLabelMapForTasks(tx, actor.workspaceId, ids)
 	const data = rows.map((r) => ({
 		...r,
 		identifier: `${r.projectKey}-${r.number}`,
 		labelIds: labelMap.get(r.id) ?? []
-	})) as unknown as IssueDto[]
+	})) as unknown as TaskDto[]
 
 	const beforeMap = new Map(locked.map((r) => [r.id, r]))
 	const events: {
@@ -427,11 +421,11 @@ export async function bulkRestoreIssues(
 	for (const r of rows) {
 		const prev = beforeMap.get(r.id)!
 		events.push({
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: r.id,
-			eventType: TASKS_EVENTS.IssueUpdated,
+			eventType: TASKS_EVENTS.TaskUpdated,
 			payload: {
-				issueId: r.id,
+				taskId: r.id,
 				projectId: r.projectId,
 				identifier: `${r.projectKey}-${r.number}`,
 				title: r.title,
@@ -441,11 +435,11 @@ export async function bulkRestoreIssues(
 		})
 		if (r.statusId !== prev.statusId) {
 			events.push({
-				aggregate: 'issue',
+				aggregate: 'task',
 				aggregateId: r.id,
-				eventType: TASKS_EVENTS.IssueStatusChanged,
+				eventType: TASKS_EVENTS.TaskStatusChanged,
 				payload: {
-					issueId: r.id,
+					taskId: r.id,
 					projectId: r.projectId,
 					identifier: `${r.projectKey}-${r.number}`,
 					title: r.title,
@@ -464,7 +458,7 @@ export async function bulkRestoreIssues(
 		tx,
 		actor.workspaceId,
 		data.map((i) => ({
-			entityType: 'issue' as const,
+			entityType: 'task' as const,
 			entityId: i.id,
 			action: 'upsert' as const,
 			scope: [`project:${i.projectId}`],

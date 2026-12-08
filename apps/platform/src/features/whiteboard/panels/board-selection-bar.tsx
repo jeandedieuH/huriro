@@ -367,7 +367,7 @@ export function BoardSelectionBar({
 						className="h-7 gap-1 px-2 text-xs"
 					>
 						<Sparkles className="size-3.5 text-primary" aria-hidden />
-						<span>{t('whiteboard.selection.convert-to-issues')}</span>
+						<span>{t('whiteboard.selection.convert-to-tasks')}</span>
 					</Button>
 				</>
 			) : null}

@@ -571,7 +571,7 @@ export type DocExportHtmlResponse = Static<typeof DocExportHtmlResponse>
 
 export const KnowledgeGraphNodeDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
-	kind: Type.Union([Type.Literal('teamspace'), Type.Literal('doc_page'), Type.Literal('issue')]),
+	kind: Type.Union([Type.Literal('teamspace'), Type.Literal('doc_page'), Type.Literal('task')]),
 	label: Type.String(),
 	subtitle: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	slug: Type.Optional(Type.Union([Type.String(), Type.Null()])),

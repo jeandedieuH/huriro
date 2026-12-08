@@ -47,7 +47,7 @@ export function FilterBar({
 	const setTasksLayout = useUiStore((s) => s.setTasksLayout)
 	const density = useUiStore((s) => s.density)
 	const setDensity = useUiStore((s) => s.setDensity)
-	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 
 	const [savePopoverOpen, setSavePopoverOpen] = useState(false)
 	const [viewName, setViewName] = useState('')
@@ -58,7 +58,7 @@ export function FilterBar({
 		filters.priority !== 'all' ||
 		filters.assigneeId !== 'all'
 
-	// Deduplicate statuses by name when viewing All Issues across projects
+	// Deduplicate statuses by name when viewing All Tasks across projects
 	const statusOptions = statuses.reduce<ProjectStatusDto[]>((acc, s) => {
 		if (!acc.some((item) => item.id === s.id)) acc.push(s)
 		return acc
@@ -306,9 +306,9 @@ export function FilterBar({
 				{density === 'compact' ? t('tasks.density.compact') : t('tasks.density.comfortable')}
 			</Button>
 
-			<Button size="sm" className="ml-auto" onClick={() => setCreateIssueOpen(true)}>
+			<Button size="sm" className="ml-auto" onClick={() => setCreateTaskOpen(true)}>
 				<Plus className="size-3.5" aria-hidden />
-				<span>{t('tasks.new-issue')}</span>
+				<span>{t('tasks.new-task')}</span>
 			</Button>
 		</div>
 	)

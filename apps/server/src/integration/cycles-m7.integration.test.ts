@@ -84,7 +84,7 @@ async function createCycleRow(
 	return String(res.json['id'])
 }
 
-async function createIssueRow(
+async function createTaskRow(
 	app: ReturnType<typeof createIntegrationServer>['app'],
 	fixture: Awaited<ReturnType<typeof seedM1Fixture>>,
 	input: {
@@ -97,7 +97,7 @@ async function createIssueRow(
 ): Promise<string> {
 	const res = await req(app, fixture, {
 		method: 'POST',
-		path: '/api/v1/issues',
+		path: '/api/v1/tasks',
 		headers: { 'idempotency-key': randomUUID() },
 		body: {
 			projectId: input.projectId,
@@ -150,30 +150,30 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				endsAt: '2026-03-08'
 			})
 
-			// Issues across every category, wired into the cycle.
-			await createIssueRow(app, fixture, { projectId, cycleId: c1, title: 'unstarted one', estimate: 2 })
-			await createIssueRow(app, fixture, {
+			// Tasks across every category, wired into the cycle.
+			await createTaskRow(app, fixture, { projectId, cycleId: c1, title: 'unstarted one', estimate: 2 })
+			await createTaskRow(app, fixture, {
 				projectId,
 				cycleId: c1,
 				statusId: byCat('started').id,
 				title: 'started one',
 				estimate: 3
 			})
-			await createIssueRow(app, fixture, {
+			await createTaskRow(app, fixture, {
 				projectId,
 				cycleId: c1,
 				statusId: byCat('completed').id,
 				title: 'done one',
 				estimate: 5
 			})
-			await createIssueRow(app, fixture, {
+			await createTaskRow(app, fixture, {
 				projectId,
 				cycleId: c1,
 				statusId: byCat('cancelled').id,
 				title: 'cancelled one',
 				estimate: 7
 			})
-			await createIssueRow(app, fixture, {
+			await createTaskRow(app, fixture, {
 				projectId,
 				cycleId: c1,
 				statusId: byCat('backlog').id,
@@ -214,18 +214,18 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 
 			// Snapshot for the active cycle with correct grouped counts.
 			const [snap] = await db.owner<Record<string, number | string>[]>`
-				SELECT total_issues AS "totalIssues", completed_issues AS "completedIssues",
-					started_issues AS "startedIssues", cancelled_issues AS "cancelledIssues",
+				SELECT total_tasks AS "totalTasks", completed_tasks AS "completedTasks",
+					started_tasks AS "startedTasks", cancelled_tasks AS "cancelledTasks",
 					total_estimate::float8 AS "totalEstimate", completed_estimate::float8 AS "completedEstimate",
 					scope_added_count AS "scopeAddedCount", scope_removed_count AS "scopeRemovedCount"
 				FROM cycle_daily_snapshots
 				WHERE workspace_id = ${fixture.workspaceId} AND cycle_id = ${c1} AND snapshot_date = '2026-02-24'::date
 			`
 			expect(snap).toBeTruthy()
-			expect(Number(snap!['totalIssues'])).toBe(5)
-			expect(Number(snap!['completedIssues'])).toBe(1)
-			expect(Number(snap!['startedIssues'])).toBe(1)
-			expect(Number(snap!['cancelledIssues'])).toBe(1)
+			expect(Number(snap!['totalTasks'])).toBe(5)
+			expect(Number(snap!['completedTasks'])).toBe(1)
+			expect(Number(snap!['startedTasks'])).toBe(1)
+			expect(Number(snap!['cancelledTasks'])).toBe(1)
 			expect(snap!['totalEstimate']).toBe(17)
 			expect(snap!['completedEstimate']).toBe(5)
 			// First snapshot has no baseline → no scope delta.
@@ -288,30 +288,30 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			})
 			const byCat1 = (c: string) => p1.statuses.find((s) => s.category === c)!
 			const unstarted = byCat1('unstarted').id
-			const keep1 = await createIssueRow(app, fixture, {
+			const keep1 = await createTaskRow(app, fixture, {
 				projectId: p1.projectId,
 				cycleId: c1,
 				title: 'roll me 1'
 			})
-			const keep2 = await createIssueRow(app, fixture, {
+			const keep2 = await createTaskRow(app, fixture, {
 				projectId: p1.projectId,
 				cycleId: c1,
 				statusId: byCat1('started').id,
 				title: 'roll me 2'
 			})
-			const stayDone = await createIssueRow(app, fixture, {
+			const stayDone = await createTaskRow(app, fixture, {
 				projectId: p1.projectId,
 				cycleId: c1,
 				statusId: byCat1('completed').id,
 				title: 'stay done'
 			})
-			const stayCancelled = await createIssueRow(app, fixture, {
+			const stayCancelled = await createTaskRow(app, fixture, {
 				projectId: p1.projectId,
 				cycleId: c1,
 				statusId: byCat1('cancelled').id,
 				title: 'stay cancelled'
 			})
-			const keep3 = await createIssueRow(app, fixture, {
+			const keep3 = await createTaskRow(app, fixture, {
 				projectId: p1.projectId,
 				cycleId: c1,
 				statusId: unstarted,
@@ -327,12 +327,12 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				startsAt: '2026-02-09',
 				endsAt: '2026-02-22'
 			})
-			const solo1 = await createIssueRow(app, fixture, {
+			const solo1 = await createTaskRow(app, fixture, {
 				projectId: p2.projectId,
 				cycleId: cSolo,
 				title: 'solo roll 1'
 			})
-			const solo2 = await createIssueRow(app, fixture, {
+			const solo2 = await createTaskRow(app, fixture, {
 				projectId: p2.projectId,
 				cycleId: cSolo,
 				title: 'solo roll 2'
@@ -347,13 +347,13 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				startsAt: '2026-02-09',
 				endsAt: '2026-02-22'
 			})
-			const bl1 = await createIssueRow(app, fixture, {
+			const bl1 = await createTaskRow(app, fixture, {
 				projectId: p3.projectId,
 				cycleId: cBacklog,
 				title: 'backlog me'
 			})
 			const byCat3 = (c: string) => p3.statuses.find((s) => s.category === c)!
-			const blDone = await createIssueRow(app, fixture, {
+			const blDone = await createTaskRow(app, fixture, {
 				projectId: p3.projectId,
 				cycleId: cBacklog,
 				statusId: byCat3('completed').id,
@@ -369,7 +369,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				startsAt: '2026-02-09',
 				endsAt: '2026-02-22'
 			})
-			const none1 = await createIssueRow(app, fixture, {
+			const none1 = await createTaskRow(app, fixture, {
 				projectId: p4.projectId,
 				cycleId: cNone,
 				title: 'untouched'
@@ -381,7 +381,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 
 			// next_cycle with successor: unfinished moved to c2, closed stayed.
 			const moved = await db.owner<{ id: string; cycleId: string | null }[]>`
-				SELECT id, cycle_id AS "cycleId" FROM issues
+				SELECT id, cycle_id AS "cycleId" FROM tasks
 				WHERE id = ANY(${[keep1, keep2, keep3, stayDone, stayCancelled]}::uuid[])
 			`
 			const byId = new Map(moved.map((r) => [r.id, r.cycleId]))
@@ -394,7 +394,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			const [c1row] = await db.owner<{ status: string }[]>`SELECT status FROM cycles WHERE id = ${c1}`
 			expect(c1row!.status).toBe('completed')
 
-			// rolled_over event for c1: 3 issues, existing successor as target.
+			// rolled_over event for c1: 3 tasks, existing successor as target.
 			const rollEvents = await db.owner<{ payload: Record<string, unknown> }[]>`
 				SELECT payload FROM outbox
 				WHERE workspace_id = ${fixture.workspaceId}
@@ -402,13 +402,13 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 					AND aggregate_id = ${c1}
 			`
 			expect(rollEvents.length).toBe(1)
-			expect(rollEvents[0]!.payload['issueCount']).toBe(3)
+			expect(rollEvents[0]!.payload['taskCount']).toBe(3)
 			expect(rollEvents[0]!.payload['mode']).toBe('next_cycle')
 			expect(rollEvents[0]!.payload['targetCycleId']).toBe(c2)
 
-			// next_cycle without successor: a cycle was created and received the issues.
+			// next_cycle without successor: a cycle was created and received the tasks.
 			const soloMoved = await db.owner<{ id: string; cycleId: string | null }[]>`
-				SELECT id, cycle_id AS "cycleId" FROM issues WHERE id = ANY(${[solo1, solo2]}::uuid[])
+				SELECT id, cycle_id AS "cycleId" FROM tasks WHERE id = ANY(${[solo1, solo2]}::uuid[])
 			`
 			expect(soloMoved.length).toBe(2)
 			const targetId = soloMoved[0]!.cycleId
@@ -429,15 +429,15 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			`
 			expect(soloRollEvents.length).toBe(1)
 			expect(soloRollEvents[0]!.payload['targetCycleId']).toBe(targetId)
-			expect(soloRollEvents[0]!.payload['issueCount']).toBe(2)
+			expect(soloRollEvents[0]!.payload['taskCount']).toBe(2)
 
 			// backlog: cycle_id NULL, no target in the event payload.
 			const [blRow] = await db.owner<{ cycleId: string | null }[]>`
-				SELECT cycle_id AS "cycleId" FROM issues WHERE id = ${bl1}
+				SELECT cycle_id AS "cycleId" FROM tasks WHERE id = ${bl1}
 			`
 			expect(blRow!.cycleId).toBeNull()
 			const [blDoneRow] = await db.owner<{ cycleId: string | null }[]>`
-				SELECT cycle_id AS "cycleId" FROM issues WHERE id = ${blDone}
+				SELECT cycle_id AS "cycleId" FROM tasks WHERE id = ${blDone}
 			`
 			expect(blDoneRow!.cycleId).toBe(cBacklog)
 			const blEvents = await db.owner<{ payload: Record<string, unknown> }[]>`
@@ -449,11 +449,11 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			expect(blEvents.length).toBe(1)
 			expect(blEvents[0]!.payload['mode']).toBe('backlog')
 			expect(blEvents[0]!.payload['targetCycleId']).toBeUndefined()
-			expect(blEvents[0]!.payload['issueCount']).toBe(1)
+			expect(blEvents[0]!.payload['taskCount']).toBe(1)
 
 			// none: completed but untouched, and NO rolled_over event at all.
 			const [noneRow] = await db.owner<{ cycleId: string | null }[]>`
-				SELECT cycle_id AS "cycleId" FROM issues WHERE id = ${none1}
+				SELECT cycle_id AS "cycleId" FROM tasks WHERE id = ${none1}
 			`
 			expect(noneRow!.cycleId).toBe(cNone)
 			const [cNoneRow] = await db.owner<{ status: string }[]>`SELECT status FROM cycles WHERE id = ${cNone}`
@@ -466,14 +466,14 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			`
 			expect(noneEvents.length).toBe(0)
 
-			// Per-issue change_log upserts for the rolled issues.
-			const issueChanges = await db.owner<{ entityId: string }[]>`
+			// Per-task change_log upserts for the rolled tasks.
+			const taskChanges = await db.owner<{ entityId: string }[]>`
 				SELECT entity_id AS "entityId" FROM change_log
 				WHERE workspace_id = ${fixture.workspaceId}
-					AND entity_type = 'issue'
+					AND entity_type = 'task'
 					AND entity_id = ANY(${[keep1, keep2, keep3, solo1, solo2, bl1]}::uuid[])
 			`
-			const changedIds = new Set(issueChanges.map((r) => r.entityId))
+			const changedIds = new Set(taskChanges.map((r) => r.entityId))
 			for (const id of [keep1, keep2, keep3, solo1, solo2, bl1]) {
 				expect(changedIds.has(id)).toBe(true)
 			}
@@ -503,8 +503,8 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				startsAt: '2026-02-23',
 				endsAt: '2026-03-01'
 			})
-			const r1 = await createIssueRow(app, fixture, { projectId, cycleId: c1, title: 'carry 1' })
-			const r2 = await createIssueRow(app, fixture, { projectId, cycleId: c1, title: 'carry 2' })
+			const r1 = await createTaskRow(app, fixture, { projectId, cycleId: c1, title: 'carry 1' })
+			const r2 = await createTaskRow(app, fixture, { projectId, cycleId: c1, title: 'carry 2' })
 
 			// Day 1 (Tue 02-24): c1 completes + rolls into c2, and c2 activates in
 			// the SAME pass — completion runs before activation precisely so a due
@@ -513,58 +513,58 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			const [c2afterD1] = await db.owner<{ status: string }[]>`SELECT status FROM cycles WHERE id = ${c2}`
 			expect(c2afterD1!.status).toBe('active')
 			const [snapD1] = await db.owner<Record<string, number | string>[]>`
-			SELECT total_issues AS "totalIssues" FROM cycle_daily_snapshots
+			SELECT total_tasks AS "totalTasks" FROM cycle_daily_snapshots
 			WHERE workspace_id = ${fixture.workspaceId} AND cycle_id = ${c2} AND snapshot_date = '2026-02-24'::date
 			`
 			expect(snapD1).toBeTruthy()
-			expect(Number(snapD1!['totalIssues'])).toBe(2)
+			expect(Number(snapD1!['totalTasks'])).toBe(2)
 
 			// Day 2 (Wed 02-25): steady state — second snapshot, no scope delta.
 			const T2 = new Date('2026-02-25T02:00:00Z')
 			await runCycleMaintenanceOnce(db.app, T2)
 			const [snapD2] = await db.owner<Record<string, number | string>[]>`
-			SELECT total_issues AS "totalIssues", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
+			SELECT total_tasks AS "totalTasks", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
 			FROM cycle_daily_snapshots
 			WHERE workspace_id = ${fixture.workspaceId} AND cycle_id = ${c2} AND snapshot_date = '2026-02-25'::date
 			`
 			expect(snapD2).toBeTruthy()
-			expect(Number(snapD2!['totalIssues'])).toBe(2)
+			expect(Number(snapD2!['totalTasks'])).toBe(2)
 			expect(Number(snapD2!['scopeAdded'])).toBe(0)
 			expect(Number(snapD2!['scopeRemoved'])).toBe(0)
 
-			// Day 3 (Thu 02-26): one more issue enters the cycle mid-flight → scope +1.
-			await createIssueRow(app, fixture, { projectId, cycleId: c2, title: 'scope creep' })
+			// Day 3 (Thu 02-26): one more task enters the cycle mid-flight → scope +1.
+			await createTaskRow(app, fixture, { projectId, cycleId: c2, title: 'scope creep' })
 			const T3 = new Date('2026-02-26T02:00:00Z')
 			await runCycleMaintenanceOnce(db.app, T3)
 			const [snapD3] = await db.owner<Record<string, number | string>[]>`
-				SELECT total_issues AS "totalIssues", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
+				SELECT total_tasks AS "totalTasks", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
 				FROM cycle_daily_snapshots
 				WHERE workspace_id = ${fixture.workspaceId} AND cycle_id = ${c2} AND snapshot_date = '2026-02-26'::date
 			`
-			expect(Number(snapD3!['totalIssues'])).toBe(3)
+			expect(Number(snapD3!['totalTasks'])).toBe(3)
 			expect(Number(snapD3!['scopeAdded'])).toBe(1)
 			expect(Number(snapD3!['scopeRemoved'])).toBe(0)
 
-			// Day 4 (Fri 02-27): the scope-creep issue is soft-deleted → scope -1.
+			// Day 4 (Fri 02-27): the scope-creep task is soft-deleted → scope -1.
 			const creep = await db.owner<{ id: string }[]>`
-				SELECT id FROM issues WHERE workspace_id = ${fixture.workspaceId} AND title = 'scope creep'
+				SELECT id FROM tasks WHERE workspace_id = ${fixture.workspaceId} AND title = 'scope creep'
 			`
-			await db.owner`UPDATE issues SET deleted_at = now() WHERE id = ${creep[0]!.id}`
+			await db.owner`UPDATE tasks SET deleted_at = now() WHERE id = ${creep[0]!.id}`
 			const T4 = new Date('2026-02-27T02:00:00Z')
 			await runCycleMaintenanceOnce(db.app, T4)
 			const [snapD4] = await db.owner<Record<string, number | string>[]>`
-				SELECT total_issues AS "totalIssues", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
+				SELECT total_tasks AS "totalTasks", scope_added_count AS "scopeAdded", scope_removed_count AS "scopeRemoved"
 				FROM cycle_daily_snapshots
 				WHERE workspace_id = ${fixture.workspaceId} AND cycle_id = ${c2} AND snapshot_date = '2026-02-27'::date
 			`
-			expect(Number(snapD4!['totalIssues'])).toBe(2)
+			expect(Number(snapD4!['totalTasks'])).toBe(2)
 			expect(Number(snapD4!['scopeAdded'])).toBe(0)
 			expect(Number(snapD4!['scopeRemoved'])).toBe(1)
 
 			// Snapshot series is ascending per the endpoint contract; the two carried
-			// issues still reference c2.
+			// tasks still reference c2.
 			const carried = await db.owner<{ cycleId: string | null }[]>`
-				SELECT cycle_id AS "cycleId" FROM issues WHERE id = ANY(${[r1, r2]}::uuid[])
+				SELECT cycle_id AS "cycleId" FROM tasks WHERE id = ANY(${[r1, r2]}::uuid[])
 			`
 			for (const r of carried) expect(r.cycleId).toBe(c2)
 		} finally {
@@ -585,7 +585,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 				startsAt: '2026-02-23',
 				endsAt: '2026-03-08'
 			})
-			await createIssueRow(app, fixture, { projectId, cycleId: c1, title: 'scoped' })
+			await createTaskRow(app, fixture, { projectId, cycleId: c1, title: 'scoped' })
 			await runCycleMaintenanceOnce(db.app, T1)
 
 			// Member reads the series ascending.
@@ -597,7 +597,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			expect(memberRes.status).toBe(200)
 			const series = memberRes.json['data'] as {
 				snapshotDate: string
-				totalIssues: number
+				totalTasks: number
 				cycleId: string
 				workspaceId: string
 				totalEstimate: number
@@ -605,7 +605,7 @@ describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
 			expect(series.length).toBe(1)
 			expect(series[0]!.cycleId).toBe(c1)
 			expect(series[0]!.snapshotDate).toBe('2026-02-24')
-			expect(series[0]!.totalIssues).toBe(1)
+			expect(series[0]!.totalTasks).toBe(1)
 			for (let i = 1; i < series.length; i++) {
 				expect(series[i]!.snapshotDate > series[i - 1]!.snapshotDate).toBe(true)
 			}

@@ -9,8 +9,6 @@ import type {
 	DocDatabaseViewDto,
 	DocPageDto,
 	InitiativeDto,
-	IssueDto,
-	IssueRelationDto,
 	LabelDto,
 	NotificationDto,
 	ProjectDto,
@@ -20,6 +18,8 @@ import type {
 	SavedViewDto,
 	SyncChangeDto,
 	SyncSnapshotResponse,
+	TaskDto,
+	TaskRelationDto,
 	TeamspaceDto,
 	UserAvailabilityDto
 } from '@huriro/contracts'
@@ -47,7 +47,7 @@ interface ManagedCollection<T extends { readonly id: string }> {
 interface ManagedCollectionOptions<T> {
 	/**
 	 * Write guard consulted before overwriting an EXISTING row. Return false to
-	 * skip the write — used by the issues collection for version-guarded upserts
+	 * skip the write — used by the tasks collection for version-guarded upserts
 	 * so stale tier-2 hydration pages can never clobber newer rows that arrived
 	 * through the change feed (§8.1, ADR-0031).
 	 */
@@ -167,15 +167,15 @@ export const REPLICA_SCHEMA_VERSION = 5
 export const TIER2_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 /**
- * True when an issue belongs to the lazy tier-2 history tier: closed over 30
+ * True when a task belongs to the lazy tier-2 history tier: closed over 30
  * days ago or deleted over 30 days ago. Reopened/undone rows (closedAt/deletedAt
  * cleared, or recent) are tier-1 shaped and survive scope purges — this check is
- * the exact mirror of the server's `listCoreSnapshotIssues` exclusion filter.
+ * the exact mirror of the server's `listCoreSnapshotTasks` exclusion filter.
  */
-export function isTier2Issue(issue: Pick<IssueDto, 'closedAt' | 'deletedAt'>, nowMs: number): boolean {
+export function isTier2Task(task: Pick<TaskDto, 'closedAt' | 'deletedAt'>, nowMs: number): boolean {
 	const cutoff = nowMs - TIER2_RETENTION_MS
-	if (issue.closedAt !== null && Date.parse(issue.closedAt) < cutoff) return true
-	if (issue.deletedAt !== null && Date.parse(issue.deletedAt) < cutoff) return true
+	if (task.closedAt !== null && Date.parse(task.closedAt) < cutoff) return true
+	if (task.deletedAt !== null && Date.parse(task.deletedAt) < cutoff) return true
 	return false
 }
 
@@ -187,8 +187,8 @@ export interface PersistedReplicaState {
 	readonly projectStatuses: ProjectStatusDto[]
 	readonly labels: LabelDto[]
 	readonly cycles: CycleDto[]
-	readonly issues: IssueDto[]
-	readonly issueRelations?: IssueRelationDto[] | undefined
+	readonly tasks: TaskDto[]
+	readonly taskRelations?: TaskRelationDto[] | undefined
 	readonly initiatives?: InitiativeDto[] | undefined
 	readonly projectMilestones?: ProjectMilestoneDto[] | undefined
 	readonly projectUpdates?: ProjectUpdateDto[] | undefined
@@ -209,14 +209,14 @@ export class HuriroSyncCollections {
 	readonly labelsManaged = makeManagedCollection<LabelDto>('labels')
 	readonly cyclesManaged = makeManagedCollection<CycleDto>('cycles')
 	// Version-guarded upserts (§8.1): `version` is server-authoritative and
-	// monotonic per issue, so a write carrying a strictly older version is always
+	// monotonic per task, so a write carrying a strictly older version is always
 	// stale — critically, tier-2 history hydration pages must never clobber newer
 	// rows that arrived through the change feed mid-pagination. Equal versions
 	// pass so idempotent rewrites and same-version optimistic writes still apply.
-	readonly issuesManaged = makeManagedCollection<IssueDto>('issues', {
+	readonly tasksManaged = makeManagedCollection<TaskDto>('tasks', {
 		guardWrite: (incoming, existing) => incoming.version >= existing.version
 	})
-	readonly issueRelationsManaged = makeManagedCollection<IssueRelationDto>('issue_relations')
+	readonly taskRelationsManaged = makeManagedCollection<TaskRelationDto>('task_relations')
 	readonly initiativesManaged = makeManagedCollection<InitiativeDto>('initiatives')
 	readonly milestonesManaged = makeManagedCollection<ProjectMilestoneDto>('project_milestones')
 	readonly projectUpdatesManaged = makeManagedCollection<ProjectUpdateDto>('project_updates')
@@ -241,8 +241,8 @@ export class HuriroSyncCollections {
 			this.statusesManaged,
 			this.labelsManaged,
 			this.cyclesManaged,
-			this.issuesManaged,
-			this.issueRelationsManaged,
+			this.tasksManaged,
+			this.taskRelationsManaged,
 			this.initiativesManaged,
 			this.milestonesManaged,
 			this.projectUpdatesManaged,
@@ -280,11 +280,11 @@ export class HuriroSyncCollections {
 	get cycles(): Collection<CycleDto, string> {
 		return this.cyclesManaged.collection
 	}
-	get issues(): Collection<IssueDto, string> {
-		return this.issuesManaged.collection
+	get tasks(): Collection<TaskDto, string> {
+		return this.tasksManaged.collection
 	}
-	get issueRelations(): Collection<IssueRelationDto, string> {
-		return this.issueRelationsManaged.collection
+	get taskRelations(): Collection<TaskRelationDto, string> {
+		return this.taskRelationsManaged.collection
 	}
 	get initiatives(): Collection<InitiativeDto, string> {
 		return this.initiativesManaged.collection
@@ -328,8 +328,8 @@ export class HuriroSyncCollections {
 		this.statusesManaged.markReady()
 		this.labelsManaged.markReady()
 		this.cyclesManaged.markReady()
-		this.issuesManaged.markReady()
-		this.issueRelationsManaged.markReady()
+		this.tasksManaged.markReady()
+		this.taskRelationsManaged.markReady()
 		this.initiativesManaged.markReady()
 		this.milestonesManaged.markReady()
 		this.projectUpdatesManaged.markReady()
@@ -349,21 +349,21 @@ export class HuriroSyncCollections {
 		this.statusesManaged.replaceAll(snap.projectStatuses as unknown as ProjectStatusDto[])
 		this.labelsManaged.replaceAll(snap.labels as unknown as LabelDto[])
 		this.cyclesManaged.replaceAll(snap.cycles as unknown as CycleDto[])
-		// Tier-aware issues handling (§8.1, ADR-0031): the server's tier-1 core
-		// snapshot legitimately OMITS closed/deleted-over-30d issues, so a plain
+		// Tier-aware tasks handling (§8.1, ADR-0031): the server's tier-1 core
+		// snapshot legitimately OMITS closed/deleted-over-30d tasks, so a plain
 		// replace would silently wipe every hydrated tier-2 history row. Preserve
 		// local rows that are still tier-2 shaped and absent from the snapshot;
 		// rows present in the snapshot (e.g. reopened since hydration) take the
 		// authoritative server copy. Tier-1 rows missing from the snapshot are
 		// dropped as before — they were deleted or revoked.
-		const snapIssues = snap.issues as unknown as IssueDto[]
-		const snapIssueIds = new Set(snapIssues.map((i) => i.id))
+		const snapTasks = snap.tasks as unknown as TaskDto[]
+		const snapTaskIds = new Set(snapTasks.map((i) => i.id))
 		const nowMs = Date.now()
-		const preservedTier2 = this.issuesManaged
+		const preservedTier2 = this.tasksManaged
 			.values()
-			.filter((i) => !snapIssueIds.has(i.id) && isTier2Issue(i, nowMs))
-		this.issuesManaged.replaceAll([...snapIssues, ...preservedTier2])
-		this.issueRelationsManaged.replaceAll((snap.issueRelations ?? []) as unknown as IssueRelationDto[])
+			.filter((i) => !snapTaskIds.has(i.id) && isTier2Task(i, nowMs))
+		this.tasksManaged.replaceAll([...snapTasks, ...preservedTier2])
+		this.taskRelationsManaged.replaceAll((snap.taskRelations ?? []) as unknown as TaskRelationDto[])
 		this.initiativesManaged.replaceAll((snap.initiatives ?? []) as unknown as InitiativeDto[])
 		this.milestonesManaged.replaceAll((snap.projectMilestones ?? []) as unknown as ProjectMilestoneDto[])
 		this.projectUpdatesManaged.replaceAll((snap.projectUpdates ?? []) as unknown as ProjectUpdateDto[])
@@ -379,8 +379,8 @@ export class HuriroSyncCollections {
 		this.statusesManaged.upsertMany(snap.projectStatuses as unknown as ProjectStatusDto[])
 		this.labelsManaged.upsertMany(snap.labels as unknown as LabelDto[])
 		this.cyclesManaged.upsertMany(snap.cycles as unknown as CycleDto[])
-		this.issuesManaged.upsertMany(snap.issues as unknown as IssueDto[])
-		this.issueRelationsManaged.upsertMany((snap.issueRelations ?? []) as unknown as IssueRelationDto[])
+		this.tasksManaged.upsertMany(snap.tasks as unknown as TaskDto[])
+		this.taskRelationsManaged.upsertMany((snap.taskRelations ?? []) as unknown as TaskRelationDto[])
 		this.initiativesManaged.upsertMany((snap.initiatives ?? []) as unknown as InitiativeDto[])
 		this.milestonesManaged.upsertMany((snap.projectMilestones ?? []) as unknown as ProjectMilestoneDto[])
 		this.projectUpdatesManaged.upsertMany((snap.projectUpdates ?? []) as unknown as ProjectUpdateDto[])
@@ -457,17 +457,17 @@ export class HuriroSyncCollections {
 			.map((c) => c.id)
 		this.cyclesManaged.deleteMany(cycleKeys)
 
-		const issueKeys = this.issuesManaged
+		const taskKeys = this.tasksManaged
 			.values()
 			.filter((i) => i.projectId === projectId)
 			.map((i) => i.id)
-		this.issuesManaged.deleteMany(issueKeys)
+		this.tasksManaged.deleteMany(taskKeys)
 
-		const relationKeys = this.issueRelationsManaged
+		const relationKeys = this.taskRelationsManaged
 			.values()
-			.filter((r) => issueKeys.includes(r.sourceIssueId) || issueKeys.includes(r.targetIssueId))
+			.filter((r) => taskKeys.includes(r.sourceTaskId) || taskKeys.includes(r.targetTaskId))
 			.map((r) => r.id)
-		this.issueRelationsManaged.deleteMany(relationKeys)
+		this.taskRelationsManaged.deleteMany(relationKeys)
 
 		this.milestonesManaged.deleteMany(
 			this.milestonesManaged
@@ -520,9 +520,9 @@ export class HuriroSyncCollections {
 		const labelDeletes: string[] = []
 		const cycleUpserts: CycleDto[] = []
 		const cycleDeletes: string[] = []
-		const issueUpserts: IssueDto[] = []
-		const issueDeletes: string[] = []
-		const relationUpserts: IssueRelationDto[] = []
+		const taskUpserts: TaskDto[] = []
+		const taskDeletes: string[] = []
+		const relationUpserts: TaskRelationDto[] = []
 		const relationDeletes: string[] = []
 		const initiativeUpserts: InitiativeDto[] = []
 		const initiativeDeletes: string[] = []
@@ -584,13 +584,13 @@ export class HuriroSyncCollections {
 					if (isDel) cycleDeletes.push(c.id)
 					else cycleUpserts.push(c.data as unknown as CycleDto)
 					break
-				case 'issue':
-					if (isDel) issueDeletes.push(c.id)
-					else issueUpserts.push(c.data as unknown as IssueDto)
+				case 'task':
+					if (isDel) taskDeletes.push(c.id)
+					else taskUpserts.push(c.data as unknown as TaskDto)
 					break
-				case 'issue_relation':
+				case 'task_relation':
 					if (isDel) relationDeletes.push(c.id)
-					else relationUpserts.push(c.data as unknown as IssueRelationDto)
+					else relationUpserts.push(c.data as unknown as TaskRelationDto)
 					break
 				case 'initiative':
 					if (isDel) initiativeDeletes.push(c.id)
@@ -653,10 +653,10 @@ export class HuriroSyncCollections {
 		this.labelsManaged.deleteMany(labelDeletes)
 		this.cyclesManaged.upsertMany(cycleUpserts)
 		this.cyclesManaged.deleteMany(cycleDeletes)
-		this.issuesManaged.upsertMany(issueUpserts)
-		this.issuesManaged.deleteMany(issueDeletes)
-		this.issueRelationsManaged.upsertMany(relationUpserts)
-		this.issueRelationsManaged.deleteMany(relationDeletes)
+		this.tasksManaged.upsertMany(taskUpserts)
+		this.tasksManaged.deleteMany(taskDeletes)
+		this.taskRelationsManaged.upsertMany(relationUpserts)
+		this.taskRelationsManaged.deleteMany(relationDeletes)
 		this.initiativesManaged.upsertMany(initiativeUpserts)
 		this.initiativesManaged.deleteMany(initiativeDeletes)
 		this.milestonesManaged.upsertMany(milestoneUpserts)
@@ -704,8 +704,8 @@ export class HuriroSyncCollections {
 			projectStatuses: this.statusesManaged.values(),
 			labels: this.labelsManaged.values(),
 			cycles: this.cyclesManaged.values(),
-			issues: this.issuesManaged.values(),
-			issueRelations: this.issueRelationsManaged.values(),
+			tasks: this.tasksManaged.values(),
+			taskRelations: this.taskRelationsManaged.values(),
 			initiatives: this.initiativesManaged.values(),
 			projectMilestones: this.milestonesManaged.values(),
 			projectUpdates: this.projectUpdatesManaged.values(),
@@ -731,8 +731,8 @@ export class HuriroSyncCollections {
 		this.statusesManaged.replaceAll([])
 		this.labelsManaged.replaceAll([])
 		this.cyclesManaged.replaceAll([])
-		this.issuesManaged.replaceAll([])
-		this.issueRelationsManaged.replaceAll([])
+		this.tasksManaged.replaceAll([])
+		this.taskRelationsManaged.replaceAll([])
 		this.initiativesManaged.replaceAll([])
 		this.milestonesManaged.replaceAll([])
 		this.projectUpdatesManaged.replaceAll([])

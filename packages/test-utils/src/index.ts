@@ -6,7 +6,7 @@ export type { SeedUser, SeedWorkspace } from './factories'
 export {
 	aMembership,
 	anAclEntry,
-	anIssue,
+	anTask,
 	aProject,
 	aUser,
 	aWorkspace,

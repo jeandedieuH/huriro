@@ -61,7 +61,7 @@ export function createDefaultEmailTransport(smtp?: SmtpConfig): EmailTransport {
 
 function buildActionPath(notification: NotificationDto): string {
 	const meta = notification.metadata ?? {}
-	if (notification.entityType === 'issue') return '/tasks'
+	if (notification.entityType === 'task') return '/tasks'
 	if (notification.entityType === 'doc_page') {
 		const slug = typeof meta['slug'] === 'string' && meta['slug'] ? meta['slug'] : null
 		return slug ? `/docs/${encodeURIComponent(slug)}` : '/docs'

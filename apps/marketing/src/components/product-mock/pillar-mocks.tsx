@@ -1,8 +1,8 @@
-import { Avatar, IssueCard, LabelChip, PEOPLE } from './mock-primitives'
+import { Avatar, LabelChip, PEOPLE, TaskCard } from './mock-primitives'
 
 /**
  * Static stylized mocks for the pillars showcase (§6.1 S4) — code-rendered,
- * theme-aware, realistic content at rest: named people, real-looking issue
+ * theme-aware, realistic content at rest: named people, real-looking task
  * titles, timestamps, hierarchy. Not pixel copies of the app (§4.8 #1).
  * All decorative: wrapped in aria-hidden by the showcase.
  */
@@ -13,27 +13,27 @@ export function BoardMock() {
 			<div className="rounded-lg bg-muted/50 p-2">
 				<ColumnHead title="Todo" count={3} />
 				<div className="space-y-1.5">
-					<IssueCard
+					<TaskCard
 						id="ENG-152"
 						title="Rate-limit public API"
 						assignee={PEOPLE.jean}
 						priority="high"
 						labels={['api']}
 					/>
-					<IssueCard id="ENG-157" title="Import mapping for Jira epics" priority="medium" />
+					<TaskCard id="ENG-157" title="Import mapping for Jira epics" priority="medium" />
 				</div>
 			</div>
 			<div className="rounded-lg bg-muted/50 p-2">
 				<ColumnHead title="In progress" count={2} />
 				<div className="space-y-1.5">
-					<IssueCard
+					<TaskCard
 						id="ENG-139"
 						title="Offline queue retries"
 						assignee={PEOPLE.kalisa}
 						priority="urgent"
 						labels={['sync']}
 					/>
-					<IssueCard
+					<TaskCard
 						id="ENG-144"
 						title="Thread read states"
 						assignee={PEOPLE.amara}
@@ -45,14 +45,14 @@ export function BoardMock() {
 			<div className="rounded-lg bg-muted/50 p-2">
 				<ColumnHead title="Done" count={4} />
 				<div className="space-y-1.5">
-					<IssueCard
+					<TaskCard
 						id="ENG-131"
 						title="Passkey enrollment flow"
 						assignee={PEOPLE.uwase}
 						done
 						labels={['auth']}
 					/>
-					<IssueCard id="ENG-128" title="S3 backup schedule" done priority="low" />
+					<TaskCard id="ENG-128" title="S3 backup schedule" done priority="low" />
 				</div>
 			</div>
 		</div>

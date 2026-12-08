@@ -14,7 +14,7 @@ beforeAll(async () => {
 })
 
 describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
-	test('project CRUD, atomic issue numbering, sub-issues, relations, comments, views, and rebalance >64 chars', async () => {
+	test('project CRUD, atomic task numbering, sub-tasks, relations, comments, views, and rebalance >64 chars', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, pubsub } = createIntegrationServer(db)
@@ -48,36 +48,36 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(todoStatus).toBeDefined()
 			expect(doneStatus).toBeDefined()
 
-			// Sequential atomic issue numbering + idempotency replay
+			// Sequential atomic task numbering + idempotency replay
 			const idemKey = randomUUID()
 			const create1 = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': idemKey },
-				body: { projectId, title: 'First issue', priority: 3 }
+				body: { projectId, title: 'First task', priority: 3 }
 			})
 			expect(create1.status).toBe(201)
 			expect(create1.json['identifier']).toBe('ENG-1')
-			const issue1Id = String(create1.json['id'])
+			const task1Id = String(create1.json['id'])
 
 			// Same idempotency key + same body -> replayed 201 same id
 			const replay1 = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': idemKey },
-				body: { projectId, title: 'First issue', priority: 3 }
+				body: { projectId, title: 'First task', priority: 3 }
 			})
 			expect(replay1.status).toBe(201)
-			expect(replay1.json['id']).toBe(issue1Id)
+			expect(replay1.json['id']).toBe(task1Id)
 
 			// Same idempotency key + different body -> 422 idempotency_conflict
 			const mismatch1 = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': idemKey },
@@ -85,26 +85,26 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			})
 			expect(mismatch1.status).toBe(422)
 
-			// Second issue -> ENG-2 + sub-issue ENG-3
+			// Second task -> ENG-2 + sub-task ENG-3
 			const create2 = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': randomUUID() },
-				body: { projectId, title: 'Second issue', statusId: todoStatus?.id }
+				body: { projectId, title: 'Second task', statusId: todoStatus?.id }
 			})
 			expect(create2.status).toBe(201)
 			expect(create2.json['identifier']).toBe('ENG-2')
-			const issue2Id = String(create2.json['id'])
+			const task2Id = String(create2.json['id'])
 
 			const createSub = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': randomUUID() },
-				body: { projectId, parentId: issue1Id, title: 'Child task' }
+				body: { projectId, parentId: task1Id, title: 'Child task' }
 			})
 			expect(createSub.status).toBe(201)
 			expect(createSub.json['identifier']).toBe('ENG-3')
@@ -112,16 +112,16 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			// Relations + comments + saved view
 			const relRes = await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${issue1Id}/relations`,
+				path: `/api/v1/tasks/${task1Id}/relations`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
-				body: { targetIssueId: issue2Id, kind: 'blocks' }
+				body: { targetTaskId: task2Id, kind: 'blocks' }
 			})
 			expect(relRes.status).toBe(201)
 
 			const commentRes = await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${issue1Id}/comments`,
+				path: `/api/v1/tasks/${task1Id}/comments`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { bodyText: 'Looks good @memberB' }
@@ -129,21 +129,21 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(commentRes.status).toBe(201)
 
 			const detailRes = await apiRequest(app, {
-				path: `/api/v1/issues/${issue1Id}`,
+				path: `/api/v1/tasks/${task1Id}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId
 			})
 			expect(detailRes.status).toBe(200)
 			expect((detailRes.json['comments'] as unknown[]).length).toBe(1)
 			expect((detailRes.json['relations'] as unknown[]).length).toBe(1)
-			expect((detailRes.json['subIssues'] as unknown[]).length).toBe(1)
+			expect((detailRes.json['subTasks'] as unknown[]).length).toBe(1)
 
 			// Board move past >64 chars forces rebalance and shortens keys while keeping order
 			const longLeft = `0${'0'.repeat(65)}1`
 			const longRight = `0${'0'.repeat(65)}2`
 			const p1 = await apiRequest(app, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${issue1Id}`,
+				path: `/api/v1/tasks/${task1Id}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { position: longLeft, version: 1 }
@@ -151,30 +151,30 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(p1.status).toBe(200)
 			const p2 = await apiRequest(app, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${issue2Id}`,
+				path: `/api/v1/tasks/${task2Id}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { position: longRight, version: 1 }
 			})
 			expect(p2.status).toBe(200)
 
-			// Move sub-issue between longLeft & longRight -> triggers auto-rebalance
+			// Move sub-task between longLeft & longRight -> triggers auto-rebalance
 			const moveRes = await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${String(createSub.json['id'])}/move`,
+				path: `/api/v1/tasks/${String(createSub.json['id'])}/move`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
-				body: { afterIssueId: issue1Id, beforeIssueId: issue2Id, version: 1 }
+				body: { afterTaskId: task1Id, beforeTaskId: task2Id, version: 1 }
 			})
 			expect(moveRes.status).toBe(200)
 			expect(moveRes.json['rebalanced']).toBe(true)
-			const movedIssue = moveRes.json['issue'] as { position: string; identifier: string }
-			expect(movedIssue.position.length).toBeLessThanOrEqual(8)
+			const movedTask = moveRes.json['task'] as { position: string; identifier: string }
+			expect(movedTask.position.length).toBeLessThanOrEqual(8)
 
 			// Optimistic concurrency 409 on stale version
 			const staleRes = await apiRequest(app, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${issue1Id}`,
+				path: `/api/v1/tasks/${task1Id}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { title: 'Stale write', version: 1 }
@@ -201,19 +201,19 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(privRes.status).toBe(201)
 			const privProjectId = String(privRes.json['id'])
 
-			const privIssueRes = await apiRequest(app, {
+			const privTaskRes = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { projectId: privProjectId, title: 'Private bug' }
 			})
-			expect(privIssueRes.status).toBe(201)
-			const privIssueId = String(privIssueRes.json['id'])
+			expect(privTaskRes.status).toBe(201)
+			const privTaskId = String(privTaskRes.json['id'])
 
 			// Outsider (non-member) -> 403
 			const outsiderGet = await apiRequest(app, {
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.outsiderId
 			})
@@ -221,13 +221,13 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			// Suspended member -> 403
 			const suspendedGet = await apiRequest(app, {
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.suspendedId
 			})
 			expect(suspendedGet.status).toBe(403)
 
-			// Guest cannot create workspace projects or issues -> 403
+			// Guest cannot create workspace projects or tasks -> 403
 			const guestCreate = await apiRequest(app, {
 				method: 'POST',
 				path: '/api/v1/projects',
@@ -239,19 +239,19 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			// Member B (no ACL on SEC) -> cannot read SEC-1 (403) and listing excludes SEC
 			const memberBRead = await apiRequest(app, {
-				path: `/api/v1/issues/${privIssueId}`,
+				path: `/api/v1/tasks/${privTaskId}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberBId
 			})
 			expect(memberBRead.status).toBe(403)
 
 			const memberBList = await apiRequest(app, {
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberBId
 			})
 			expect(memberBList.status).toBe(200)
-			expect((memberBList.json['data'] as { id: string }[]).some((i) => i.id === privIssueId)).toBe(false)
+			expect((memberBList.json['data'] as { id: string }[]).some((i) => i.id === privTaskId)).toBe(false)
 
 			// Cross-tenant isolation: Workspace B owner hitting Workspace B never sees SEC
 			const crossList = await apiRequest(app, {
@@ -264,7 +264,7 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			// Cross-tenant BOLA with wrong X-Workspace-Id header -> 403
 			const crossHeader = await apiRequest(app, {
-				path: `/api/v1/issues/${privIssueId}`,
+				path: `/api/v1/tasks/${privTaskId}`,
 				workspaceId: fixture.otherWorkspaceId,
 				userId: fixture.otherTenantUserId
 			})
@@ -272,7 +272,7 @@ describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
 
 			// Workspace Admin bypasses private ACL and writes audited bypass entry (§12.3)
 			const adminRead = await apiRequest(app, {
-				path: `/api/v1/issues/${privIssueId}`,
+				path: `/api/v1/tasks/${privTaskId}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.adminId
 			})

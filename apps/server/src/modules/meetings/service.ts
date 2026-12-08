@@ -225,7 +225,7 @@ export async function createMeeting(
 	const [inserted] = await tx<{ id: string }[]>`
 		INSERT INTO meetings (
 			id, workspace_id, kind, tier, status, media_provider,
-			external_call_type, external_call_cid, channel_id, linked_doc_id, linked_issue_id,
+			external_call_type, external_call_cid, channel_id, linked_doc_id, linked_task_id,
 			title, description, scheduled_start_at, scheduled_end_at, timezone,
 			allow_external_guests, waiting_room_enabled, passcode_hash, public_code,
 			host_user_id, started_at, created_by
@@ -233,7 +233,7 @@ export async function createMeeting(
 		VALUES (
 			${meetingId}, ${actor.workspaceId}, ${kind}, ${tier}, ${status}, 'getstream',
 			${callIds.callType}, ${callIds.callCid}, ${body.channelId ?? null},
-			${body.linkedDocId ?? null}, ${body.linkedIssueId ?? null},
+			${body.linkedDocId ?? null}, ${body.linkedTaskId ?? null},
 			${body.title.trim()}, ${body.description?.trim() ?? ''},
 			${body.scheduledStartAt ?? null}, ${body.scheduledEndAt ?? null},
 			${body.timezone?.trim() || 'UTC'}, ${allowExternalGuests},

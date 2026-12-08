@@ -16,7 +16,7 @@ describe('HomeView', () => {
 			destination: 'home',
 			sidebarLevel: 'root',
 			tasksPreset: 'all',
-			selectedIssueId: null,
+			selectedTaskId: null,
 			detailPanelOpen: false
 		})
 	})

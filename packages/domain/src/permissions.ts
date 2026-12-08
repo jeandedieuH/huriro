@@ -13,13 +13,13 @@ export const ACTIONS = [
 	'member.invite',
 	'member.manage',
 	'role.manage',
-	// projects & issues
+	// projects & tasks
 	'project.read',
 	'project.write',
 	'project.manage',
-	'issue.read',
-	'issue.write',
-	'issue.delete',
+	'task.read',
+	'task.write',
+	'task.delete',
 	// M8 planning: cross-project initiative administration (§3.2, §8.2)
 	'initiative.manage',
 	// docs
@@ -112,8 +112,8 @@ export const SYSTEM_ROLES: readonly SystemRole[] = [
 			'member.read',
 			'project.read',
 			'project.write',
-			'issue.read',
-			'issue.write',
+			'task.read',
+			'task.write',
 			'doc.read',
 			'doc.comment',
 			'doc.write',

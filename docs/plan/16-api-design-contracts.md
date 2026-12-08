@@ -26,8 +26,8 @@
 	"title": "The resource changed since you loaded it",
 	"status": 409,
 	"code": "stale_version",
-	"detail": "Issue ENG-142 was updated by another user.",
-	"instance": "/api/v1/issues/019a…",
+	"detail": "Task ENG-142 was updated by another user.",
+	"instance": "/api/v1/tasks/019a…",
 	"requestId": "req_01J…",
 	"currentVersion": 8,
 	"yourVersion": 7
@@ -62,8 +62,8 @@
 
 - GitHub App (not OAuth app) with least-privilege permissions: `issues:write`, `pull_requests:read`, `contents:read` (for link previews only).
 - Webhook receiver verifies `X-Hub-Signature-256`, stores raw payload, enqueues, returns `202` immediately.
-- Two-way sync uses a **link table** (`issue_github_links`) with remote ids and a `last_synced_at`/`source_of_truth` field to prevent echo loops.
-- Outbound updates to GitHub are queued and rate-limit aware; a failed push surfaces as an inline warning on the issue, never silently dropped.
+- Two-way sync uses a **link table** (`task_github_links`) with remote ids and a `last_synced_at`/`source_of_truth` field to prevent echo loops.
+- Outbound updates to GitHub are queued and rate-limit aware; a failed push surfaces as an inline warning on the task, never silently dropped.
 
 ## 16.7 Versioning and deprecation
 

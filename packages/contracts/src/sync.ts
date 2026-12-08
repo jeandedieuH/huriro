@@ -5,9 +5,9 @@ export const SyncEntityType = Type.Union([
 	Type.Literal('project_status'),
 	Type.Literal('label'),
 	Type.Literal('cycle'),
-	Type.Literal('issue'),
-	Type.Literal('issue_comment'),
-	Type.Literal('issue_relation'),
+	Type.Literal('task'),
+	Type.Literal('task_comment'),
+	Type.Literal('task_relation'),
 	Type.Literal('initiative'),
 	Type.Literal('project_milestone'),
 	Type.Literal('project_update'),
@@ -85,8 +85,8 @@ export const SyncChangesQuery = Type.Object({
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500, default: 200 })),
 	clientId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
 	// Comma-separated tier-2 scope subscriptions (§8.1, ADR-0031), each of the
-	// form `<kind>:<id>` with kind in links|issue_hist|db|channel (e.g.
-	// `links:issue:<uuid>`). Change-log rows whose scope array intersects this
+	// form `<kind>:<id>` with kind in links|task_hist|db|channel (e.g.
+	// `links:task:<uuid>`). Change-log rows whose scope array intersects this
 	// list are delivered in addition to the core feed — this is the ONLY way
 	// `entity_link` rows are ever delivered. Shape/content validated server-side
 	// (max 50 entries, 422 on malformed input).
@@ -115,8 +115,8 @@ export const SyncSnapshotResponse = Type.Object({
 	projectStatuses: Type.Array(Type.Record(Type.String(), Type.Unknown())),
 	labels: Type.Array(Type.Record(Type.String(), Type.Unknown())),
 	cycles: Type.Array(Type.Record(Type.String(), Type.Unknown())),
-	issues: Type.Array(Type.Record(Type.String(), Type.Unknown())),
-	issueRelations: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+	tasks: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+	taskRelations: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	initiatives: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	projectMilestones: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	projectUpdates: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
@@ -129,9 +129,9 @@ export const SyncSnapshotResponse = Type.Object({
 export type SyncSnapshotResponse = Static<typeof SyncSnapshotResponse>
 
 /**
- * Tier-2 lazy scope hydration (§8.1, ADR-0031). Only `issue_hist:<projectId>`
+ * Tier-2 lazy scope hydration (§8.1, ADR-0031). Only `task_hist:<projectId>`
  * is implemented in M7 — it pages the project's closed-over-30d / deleted-over-30d
- * issues, keyset-paginated by (closedAt DESC, id) through the opaque `after`
+ * tasks, keyset-paginated by (closedAt DESC, id) through the opaque `after`
  * cursor. `db:` / `links:` / `channel:` scopes are valid shapes but return empty
  * rows until their milestone lands (forward-compatible no-op).
  */
@@ -152,8 +152,8 @@ export type SyncScopeSnapshotResponse = Static<typeof SyncScopeSnapshotResponse>
 
 export const MutationEntity = Type.Union([
 	Type.Literal('project'),
-	Type.Literal('issue'),
-	Type.Literal('issue_comment'),
+	Type.Literal('task'),
+	Type.Literal('task_comment'),
 	Type.Literal('saved_view'),
 	Type.Literal('notification'),
 	Type.Literal('doc_page'),

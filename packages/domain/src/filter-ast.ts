@@ -1,6 +1,6 @@
 /**
  * Compound filter AST for saved views, automation conditions, and server-side
- * issue queries (§3.4, ADR-0028). Pure: the clock and the status→category
+ * task queries (§3.4, ADR-0028). Pure: the clock and the status→category
  * lookup are injected via `FilterContext`.
  *
  * `FILTER_FIELDS` is the single registry of filterable fields — the server SQL
@@ -20,7 +20,7 @@
  *     datetime fields compare instants. `{relative:'+7d'}` resolves against
  *     `ctx.now` at compile time (UTC calendar date for `date` fields).
  *   - `title` ops are case-insensitive.
- *   - An issue whose `statusId` has no category via `ctx.statusCategoryOf`
+ *   - A task whose `statusId` has no category via `ctx.statusCategoryOf`
  *     fails every `status_category` predicate.
  *   - Empty `and` = true, empty `or` = false.
  */
@@ -70,71 +70,71 @@ export const FILTER_FIELDS = {
 		values: ['backlog', 'unstarted', 'started', 'completed', 'cancelled'],
 		source: 'status.category'
 	},
-	status_id: { type: 'uuid', ops: ['eq', 'neq', 'in', 'nin'], source: 'issues.status_id' },
+	status_id: { type: 'uuid', ops: ['eq', 'neq', 'in', 'nin'], source: 'tasks.status_id' },
 	priority: {
 		type: 'int',
 		ops: ['eq', 'neq', 'in', 'nin', 'lt', 'lte', 'gt', 'gte'],
 		min: 0,
 		max: 4,
-		source: 'issues.priority'
+		source: 'tasks.priority'
 	},
 	assignee_id: {
 		type: 'uuid',
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
-		source: 'issues.assignee_id'
+		source: 'tasks.assignee_id'
 	},
 	assignee_type: {
 		type: 'enum',
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
 		values: ['user', 'agent'],
-		source: 'issues.assignee_type'
+		source: 'tasks.assignee_type'
 	},
-	label_id: { type: 'uuid', multi: true, ops: ['eq', 'neq', 'in', 'nin'], source: 'issue_labels.label_id' },
+	label_id: { type: 'uuid', multi: true, ops: ['eq', 'neq', 'in', 'nin'], source: 'task_labels.label_id' },
 	cycle_id: {
 		type: 'uuid',
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
-		source: 'issues.cycle_id'
+		source: 'tasks.cycle_id'
 	},
-	project_id: { type: 'uuid', ops: ['eq', 'neq', 'in', 'nin'], source: 'issues.project_id' },
+	project_id: { type: 'uuid', ops: ['eq', 'neq', 'in', 'nin'], source: 'tasks.project_id' },
 	parent_id: {
 		type: 'uuid',
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
-		source: 'issues.parent_id'
+		source: 'tasks.parent_id'
 	},
-	title: { type: 'text', ops: ['contains', 'eq', 'neq'], source: 'issues.title' },
+	title: { type: 'text', ops: ['contains', 'eq', 'neq'], source: 'tasks.title' },
 	estimate: {
 		type: 'number',
 		ops: ['eq', 'neq', 'in', 'nin', 'lt', 'lte', 'gt', 'gte', 'is_null', 'is_not_null'],
-		source: 'issues.estimate'
+		source: 'tasks.estimate'
 	},
 	due_date: {
 		type: 'date',
 		ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'is_null', 'is_not_null'],
-		source: 'issues.due_date'
+		source: 'tasks.due_date'
 	},
 	start_date: {
 		type: 'date',
 		ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'is_null', 'is_not_null'],
-		source: 'issues.start_date'
+		source: 'tasks.start_date'
 	},
-	created_at: { type: 'datetime', ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'], source: 'issues.created_at' },
-	updated_at: { type: 'datetime', ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'], source: 'issues.updated_at' },
+	created_at: { type: 'datetime', ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'], source: 'tasks.created_at' },
+	updated_at: { type: 'datetime', ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte'], source: 'tasks.updated_at' },
 	closed_at: {
 		type: 'datetime',
 		ops: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'is_null', 'is_not_null'],
-		source: 'issues.closed_at'
+		source: 'tasks.closed_at'
 	},
 	triage_status: {
 		type: 'enum',
 		ops: ['eq', 'neq', 'in', 'nin'],
 		values: ['none', 'pending', 'accepted', 'snoozed', 'declined', 'merged'],
-		source: 'issues.triage_status'
+		source: 'tasks.triage_status'
 	},
 	source_kind: {
 		type: 'enum',
 		ops: ['eq', 'neq', 'in', 'nin'],
 		values: ['manual', 'mail', 'chat', 'form', 'github', 'gitlab', 'api', 'agent'],
-		source: 'issues.source_kind'
+		source: 'tasks.source_kind'
 	}
 } as const satisfies Record<string, FilterFieldDef>
 
@@ -158,8 +158,8 @@ export type FilterExpr =
 /** Matches everything — `and` with no args. */
 export const FILTER_TRUE: FilterExpr = { kind: 'and', args: [] }
 
-/** Structural shape the evaluator reads — satisfied by issue DTOs/replica rows. */
-export interface FilterableIssue {
+/** Structural shape the evaluator reads — satisfied by task DTOs/replica rows. */
+export interface FilterableTask {
 	readonly id: string
 	readonly projectId: string
 	readonly statusId: string
@@ -412,44 +412,44 @@ function toFiniteNumber(v: number | string | null): number | null {
 	return n !== null && Number.isFinite(n) ? n : null
 }
 
-function fieldValue(issue: FilterableIssue, field: FilterField, ctx: FilterContext): unknown {
+function fieldValue(task: FilterableTask, field: FilterField, ctx: FilterContext): unknown {
 	switch (field) {
 		case 'status_category':
-			return ctx.statusCategoryOf(issue.statusId)
+			return ctx.statusCategoryOf(task.statusId)
 		case 'status_id':
-			return issue.statusId
+			return task.statusId
 		case 'priority':
-			return issue.priority
+			return task.priority
 		case 'assignee_id':
-			return issue.assigneeId
+			return task.assigneeId
 		case 'assignee_type':
-			return issue.assigneeType
+			return task.assigneeType
 		case 'label_id':
-			return issue.labelIds
+			return task.labelIds
 		case 'cycle_id':
-			return issue.cycleId
+			return task.cycleId
 		case 'project_id':
-			return issue.projectId
+			return task.projectId
 		case 'parent_id':
-			return issue.parentId
+			return task.parentId
 		case 'title':
-			return issue.title
+			return task.title
 		case 'estimate':
-			return toFiniteNumber(issue.estimate)
+			return toFiniteNumber(task.estimate)
 		case 'due_date':
-			return issue.dueDate
+			return task.dueDate
 		case 'start_date':
-			return issue.startDate
+			return task.startDate
 		case 'created_at':
-			return issue.createdAt
+			return task.createdAt
 		case 'updated_at':
-			return issue.updatedAt
+			return task.updatedAt
 		case 'closed_at':
-			return issue.closedAt
+			return task.closedAt
 		case 'triage_status':
-			return issue.triageStatus
+			return task.triageStatus
 		case 'source_kind':
-			return issue.sourceKind
+			return task.sourceKind
 	}
 }
 
@@ -488,8 +488,8 @@ function normScalar(v: unknown, type: FilterFieldType): Comparable | null {
 	}
 }
 
-/** Normalizes an issue's stored value; null = absent/unparseable (fails comparisons). */
-function normIssueValue(v: unknown, type: FilterFieldType): Comparable | null {
+/** Normalizes a task's stored value; null = absent/unparseable (fails comparisons). */
+function normTaskValue(v: unknown, type: FilterFieldType): Comparable | null {
 	if (v === null || v === undefined) return null
 	switch (type) {
 		case 'enum':
@@ -542,7 +542,7 @@ function buildMultiTest(
 	ctx: FilterContext
 ): ValueTest | null {
 	const has = (v: unknown, wanted: Comparable): boolean =>
-		Array.isArray(v) && v.some((item) => normIssueValue(item, def.type) === wanted)
+		Array.isArray(v) && v.some((item) => normTaskValue(item, def.type) === wanted)
 	if (op === 'in' || op === 'nin') {
 		const list = normOperandList(raw, def, ctx)
 		if (list === null) return null
@@ -550,7 +550,7 @@ function buildMultiTest(
 		const hasAny = (v: unknown): boolean =>
 			Array.isArray(v) &&
 			v.some((item) => {
-				const n = normIssueValue(item, def.type)
+				const n = normTaskValue(item, def.type)
 				return n !== null && wanted.has(n)
 			})
 		return op === 'in' ? hasAny : (v) => !hasAny(v)
@@ -588,12 +588,12 @@ function buildCompare(pred: FilterPredicate, def: FilterFieldDef, ctx: FilterCon
 		const wanted = new Set(list)
 		if (op === 'in') {
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && wanted.has(n)
 			}
 		}
 		return (v) => {
-			const n = normIssueValue(v, def.type)
+			const n = normTaskValue(v, def.type)
 			return n === null || !wanted.has(n)
 		}
 	}
@@ -603,32 +603,32 @@ function buildCompare(pred: FilterPredicate, def: FilterFieldDef, ctx: FilterCon
 	switch (op) {
 		case 'eq':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && n === w
 			}
 		case 'neq':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n === null || n !== w
 			}
 		case 'lt':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && compareOrdered(n, w) < 0
 			}
 		case 'lte':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && compareOrdered(n, w) <= 0
 			}
 		case 'gt':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && compareOrdered(n, w) > 0
 			}
 		case 'gte':
 			return (v) => {
-				const n = normIssueValue(v, def.type)
+				const n = normTaskValue(v, def.type)
 				return n !== null && compareOrdered(n, w) >= 0
 			}
 		default:
@@ -636,44 +636,44 @@ function buildCompare(pred: FilterPredicate, def: FilterFieldDef, ctx: FilterCon
 	}
 }
 
-type IssueTest = (issue: FilterableIssue) => boolean
+type TaskTest = (task: FilterableTask) => boolean
 
-const FALSE_TEST: IssueTest = () => false
+const FALSE_TEST: TaskTest = () => false
 
-function compilePredicate(pred: FilterPredicate, ctx: FilterContext): IssueTest {
+function compilePredicate(pred: FilterPredicate, ctx: FilterContext): TaskTest {
 	const def = FIELD_DEFS[pred.field]
 	// Defensive default: compile assumes validated input but never throws
 	if (!def?.ops.includes(pred.op)) return FALSE_TEST
 	const cmp = buildCompare(pred, def, ctx)
 	if (!cmp) return FALSE_TEST
 	if (pred.field === 'status_category') {
-		return (issue) => {
-			const v = ctx.statusCategoryOf(issue.statusId)
+		return (task) => {
+			const v = ctx.statusCategoryOf(task.statusId)
 			return v !== null && v !== undefined && cmp(v)
 		}
 	}
-	return (issue) => cmp(fieldValue(issue, pred.field, ctx))
+	return (task) => cmp(fieldValue(task, pred.field, ctx))
 }
 
-function compileNode(expr: FilterExpr, ctx: FilterContext): IssueTest {
+function compileNode(expr: FilterExpr, ctx: FilterContext): TaskTest {
 	switch (expr.kind) {
 		case 'and': {
 			const fns = expr.args.map((a) => compileNode(a, ctx))
-			return (issue) => {
-				for (const fn of fns) if (!fn(issue)) return false
+			return (task) => {
+				for (const fn of fns) if (!fn(task)) return false
 				return true
 			}
 		}
 		case 'or': {
 			const fns = expr.args.map((a) => compileNode(a, ctx))
-			return (issue) => {
-				for (const fn of fns) if (fn(issue)) return true
+			return (task) => {
+				for (const fn of fns) if (fn(task)) return true
 				return false
 			}
 		}
 		case 'not': {
 			const fn = compileNode(expr.arg, ctx)
-			return (issue) => !fn(issue)
+			return (task) => !fn(task)
 		}
 		case 'pred':
 			return compilePredicate(expr, ctx)
@@ -682,12 +682,12 @@ function compileNode(expr: FilterExpr, ctx: FilterContext): IssueTest {
 	}
 }
 
-export function compileFilter(expr: FilterExpr, ctx: FilterContext): (issue: FilterableIssue) => boolean {
+export function compileFilter(expr: FilterExpr, ctx: FilterContext): (task: FilterableTask) => boolean {
 	return compileNode(expr, ctx)
 }
 
-export function evaluateFilter(expr: FilterExpr, issue: FilterableIssue, ctx: FilterContext): boolean {
-	return compileFilter(expr, ctx)(issue)
+export function evaluateFilter(expr: FilterExpr, task: FilterableTask, ctx: FilterContext): boolean {
+	return compileFilter(expr, ctx)(task)
 }
 
 /** Flattens nested same-kind and/or and collapses double `not`. Idempotent — used for stable hashing/diffing. */

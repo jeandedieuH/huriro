@@ -5,7 +5,7 @@
  *   - null vs eq/in/lt/lte/gt/gte/contains → false → every leaf is wrapped in
  *     COALESCE(<pred>, false) so NOT/NEQ stay two-valued.
  *   - neq/nin on null → TRUE → `IS DISTINCT FROM` / `NOT COALESCE(col = ANY(), false)`.
- *   - `status_category` fails even neq/nin when the issue's status row is
+ *   - `status_category` fails even neq/nin when the task's status row is
  *     missing (LEFT JOIN → s.category NULL) → COALESCE around DISTINCT FROM too.
  *   - label_id (multi): eq = EXISTS, neq = NOT EXISTS, in = EXISTS ANY,
  *     nin = NOT EXISTS ANY; is_null = has no labels.
@@ -34,7 +34,7 @@ import { HttpError } from '../../api/error'
 type Fragment = ReturnType<Queryable>
 
 export interface FilterSqlResult {
-	/** Boolean fragment, safe to AND into a WHERE on `issues i` (+ LEFT JOIN project_statuses s). */
+	/** Boolean fragment, safe to AND into a WHERE on `tasks i` (+ LEFT JOIN project_statuses s). */
 	readonly where: Fragment
 	/** True when the expression references `status_category` — the s JOIN is required. */
 	readonly needsStatusJoin: boolean
@@ -108,41 +108,41 @@ function arrayParam(tx: Queryable, arr: readonly (string | number)[], type: Filt
 	}
 }
 
-function issueCol(tx: Queryable, source: string): Fragment {
+function taskCol(tx: Queryable, source: string): Fragment {
 	switch (source) {
 		case 'status.category':
 			return tx`s.category`
-		case 'issues.status_id':
+		case 'tasks.status_id':
 			return tx`i.status_id`
-		case 'issues.priority':
+		case 'tasks.priority':
 			return tx`i.priority`
-		case 'issues.assignee_id':
+		case 'tasks.assignee_id':
 			return tx`i.assignee_id`
-		case 'issues.assignee_type':
+		case 'tasks.assignee_type':
 			return tx`i.assignee_type`
-		case 'issues.cycle_id':
+		case 'tasks.cycle_id':
 			return tx`i.cycle_id`
-		case 'issues.project_id':
+		case 'tasks.project_id':
 			return tx`i.project_id`
-		case 'issues.parent_id':
+		case 'tasks.parent_id':
 			return tx`i.parent_id`
-		case 'issues.title':
+		case 'tasks.title':
 			return tx`i.title`
-		case 'issues.estimate':
+		case 'tasks.estimate':
 			return tx`i.estimate`
-		case 'issues.due_date':
+		case 'tasks.due_date':
 			return tx`i.due_date`
-		case 'issues.start_date':
+		case 'tasks.start_date':
 			return tx`i.start_date`
-		case 'issues.created_at':
+		case 'tasks.created_at':
 			return tx`i.created_at`
-		case 'issues.updated_at':
+		case 'tasks.updated_at':
 			return tx`i.updated_at`
-		case 'issues.closed_at':
+		case 'tasks.closed_at':
 			return tx`i.closed_at`
-		case 'issues.triage_status':
+		case 'tasks.triage_status':
 			return tx`i.triage_status`
-		case 'issues.source_kind':
+		case 'tasks.source_kind':
 			return tx`i.source_kind`
 		default:
 			return tx`FALSE`
@@ -152,15 +152,15 @@ function issueCol(tx: Queryable, source: string): Fragment {
 const FALSE_FRAG = (tx: Queryable): Fragment => tx`FALSE`
 
 const anyLabel = (tx: Queryable): Fragment => tx`EXISTS (
-	SELECT 1 FROM issue_labels il
-	WHERE il.workspace_id = i.workspace_id AND il.issue_id = i.id
+	SELECT 1 FROM task_labels il
+	WHERE il.workspace_id = i.workspace_id AND il.task_id = i.id
 )`
 
 function labelExists(tx: Queryable, ids: readonly string[]): Fragment {
 	return tx`EXISTS (
-		SELECT 1 FROM issue_labels il
+		SELECT 1 FROM task_labels il
 		WHERE il.workspace_id = i.workspace_id
-			AND il.issue_id = i.id
+			AND il.task_id = i.id
 			AND il.label_id = ANY(${[...ids]}::uuid[])
 	)`
 }
@@ -172,7 +172,7 @@ function predSql(tx: Queryable, pred: FilterPredicate, now: Date): { where: Frag
 	const { op, value: raw } = pred
 
 	if (def.multi) {
-		// label_id — set-membership semantics on issue_labels.
+		// label_id — set-membership semantics on task_labels.
 		if (op === 'is_null') return { where: tx`NOT ${anyLabel(tx)}`, statusJoin }
 		if (op === 'is_not_null') return { where: anyLabel(tx), statusJoin }
 		if (raw === null) {
@@ -194,7 +194,7 @@ function predSql(tx: Queryable, pred: FilterPredicate, now: Date): { where: Frag
 		return { where: FALSE_FRAG(tx), statusJoin }
 	}
 
-	const col = issueCol(tx, def.source)
+	const col = taskCol(tx, def.source)
 
 	if (op === 'is_null') return { where: tx`${col} IS NULL`, statusJoin }
 	if (op === 'is_not_null') return { where: tx`${col} IS NOT NULL`, statusJoin }
@@ -297,10 +297,10 @@ function compile(tx: Queryable, expr: FilterExpr, now: Date): { where: Fragment;
 
 /**
  * Validates `expr` with the domain authority (422 on failure) and compiles it
- * to a boolean WHERE fragment over `issues i`. `project_statuses s` must be
+ * to a boolean WHERE fragment over `tasks i`. `project_statuses s` must be
  * LEFT-JOINed when `.needsStatusJoin` is true.
  */
-export function buildIssueFilterSql(tx: Queryable, expr: FilterExpr, ctx: { now: Date }): FilterSqlResult {
+export function buildTaskFilterSql(tx: Queryable, expr: FilterExpr, ctx: { now: Date }): FilterSqlResult {
 	const v = validateFilter(expr)
 	if (!v.ok) {
 		throw new HttpError(422, 'validation_failed', 'Invalid filter expression', undefined, {

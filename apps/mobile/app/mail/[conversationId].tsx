@@ -44,7 +44,7 @@ import {
 } from '../../src/components/inbox/mail-helpers'
 import {
 	ContactContextSheet,
-	ConvertToIssueSheet,
+	ConvertToTaskSheet,
 	MacroPickerSheet,
 	SnippetPickerSheet
 } from '../../src/components/inbox/mail-pickers'
@@ -290,7 +290,7 @@ export default function MailThreadScreen() {
 	const [showSnippets, setShowSnippets] = useState(false)
 	const [showMacros, setShowMacros] = useState(false)
 	const [showContact, setShowContact] = useState(false)
-	const [showConvertIssue, setShowConvertIssue] = useState(false)
+	const [showConvertTask, setShowConvertTask] = useState(false)
 	const [showAssigneeSheet, setShowAssigneeSheet] = useState(false)
 	const [showScheduleSheet, setShowScheduleSheet] = useState(false)
 
@@ -608,23 +608,23 @@ export default function MailThreadScreen() {
 		}
 	}
 
-	async function handleConvertToIssue(projectId: string, title: string) {
+	async function handleConvertToTask(projectId: string, title: string) {
 		if (!timeline || busy) return
 		setBusy(true)
 		try {
 			if (runtime && !runtime.isPreview) {
-				const res = await runtime.api.convertMailToIssue(timeline.conversation.id, { projectId, title })
-				setShowConvertIssue(false)
+				const res = await runtime.api.convertMailToTask(timeline.conversation.id, { projectId, title })
+				setShowConvertTask(false)
 				setFeedbackBanner(`Converted to ${res.identifier}`)
 				await loadThread()
 			} else {
-				const created = await engine.createIssue({
+				const created = await engine.createTask({
 					projectId,
 					title,
 					descriptionText: `Converted from mail: ${timeline.conversation.subject}`,
 					priority: 2
 				})
-				setShowConvertIssue(false)
+				setShowConvertTask(false)
 				setFeedbackBanner(`Created ${created.identifier}`)
 				router.push(`/task/${created.id}` as never)
 			}
@@ -715,9 +715,9 @@ export default function MailThreadScreen() {
 							onPress={() => setShowContact(true)}
 						/>
 						<Pill
-							label="Convert to Issue"
+							label="Convert to Task"
 							icon={<CheckSquare size={12} color={colors.accent} />}
-							onPress={() => setShowConvertIssue(true)}
+							onPress={() => setShowConvertTask(true)}
 						/>
 					</ScrollView>
 				) : null}
@@ -803,7 +803,7 @@ export default function MailThreadScreen() {
 								{timeline.linkedTasks.map((tItem) => (
 									<Pill
 										key={tItem.taskId}
-										label={tItem.identifier ?? tItem.title ?? 'Issue'}
+										label={tItem.identifier ?? tItem.title ?? 'Task'}
 										icon={<CheckSquare size={12} color={colors.accent} />}
 										onPress={() => router.push(`/task/${tItem.taskId}` as never)}
 									/>
@@ -975,20 +975,20 @@ export default function MailThreadScreen() {
 					organization={organization}
 					linkedTasks={timeline.linkedTasks}
 					linkedDocs={timeline.linkedDocs}
-					onOpenIssue={(id) => router.push(`/task/${id}` as never)}
+					onOpenTask={(id) => router.push(`/task/${id}` as never)}
 					onOpenDoc={(slug) => router.push(`/doc/${slug}` as never)}
 					onClose={() => setShowContact(false)}
 				/>
 			) : null}
 
 			{timeline ? (
-				<ConvertToIssueSheet
-					visible={showConvertIssue}
+				<ConvertToTaskSheet
+					visible={showConvertTask}
 					defaultTitle={timeline.conversation.subject}
 					projects={projects}
 					busy={busy}
-					onSubmit={(projectId, title) => void handleConvertToIssue(projectId, title)}
-					onClose={() => setShowConvertIssue(false)}
+					onSubmit={(projectId, title) => void handleConvertToTask(projectId, title)}
+					onClose={() => setShowConvertTask(false)}
 				/>
 			) : null}
 

@@ -15,7 +15,7 @@
 		},
 		{
 			"name": "tasks",
-			"description": "Projects, statuses, labels, cycles, issues, views"
+			"description": "Projects, statuses, labels, cycles, tasks, views"
 		},
 		{
 			"name": "automations",
@@ -59,7 +59,7 @@
 		},
 		{
 			"name": "integrations",
-			"description": "GitHub App two-way issue synchronization"
+			"description": "GitHub App two-way task synchronization"
 		},
 		{
 			"name": "agents",
@@ -756,7 +756,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -860,7 +860,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -964,7 +964,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -1084,7 +1084,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -1183,7 +1183,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -1282,7 +1282,7 @@
 										],
 										"format": "uuid"
 									},
-									"issuerUrl": {
+									"taskrUrl": {
 										"type": [
 											"string",
 											"null"
@@ -3799,11 +3799,11 @@
 										"type": "string",
 										"maxLength": 20000
 									},
-									"completedIssues": {
+									"completedTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
-									"totalIssues": {
+									"totalTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
@@ -3845,11 +3845,11 @@
 										"type": "string",
 										"maxLength": 20000
 									},
-									"completedIssues": {
+									"completedTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
-									"totalIssues": {
+									"totalTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
@@ -3891,11 +3891,11 @@
 										"type": "string",
 										"maxLength": 20000
 									},
-									"completedIssues": {
+									"completedTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
-									"totalIssues": {
+									"totalTasks": {
 										"type": "integer",
 										"minimum": 0
 									},
@@ -4679,7 +4679,7 @@
 				"operationId": "getApiV1CyclesByCycleIdSnapshots"
 			}
 		},
-		"/api/v1/issues": {
+		"/api/v1/tasks": {
 			"get": {
 				"parameters": [
 					{
@@ -4789,7 +4789,7 @@
 						}
 					}
 				],
-				"operationId": "getApiV1Issues"
+				"operationId": "getApiV1Tasks"
 			},
 			"post": {
 				"requestBody": {
@@ -5196,10 +5196,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1Issues"
+				"operationId": "postApiV1Tasks"
 			}
 		},
-		"/api/v1/issues/by-key/{identifier}": {
+		"/api/v1/tasks/by-key/{identifier}": {
 			"get": {
 				"parameters": [
 					{
@@ -5213,10 +5213,10 @@
 						}
 					}
 				],
-				"operationId": "getApiV1IssuesBy-keyByIdentifier"
+				"operationId": "getApiV1TasksBy-keyByIdentifier"
 			}
 		},
-		"/api/v1/issues/{id}": {
+		"/api/v1/tasks/{id}": {
 			"get": {
 				"parameters": [
 					{
@@ -5230,7 +5230,7 @@
 						}
 					}
 				],
-				"operationId": "getApiV1IssuesById"
+				"operationId": "getApiV1TasksById"
 			},
 			"patch": {
 				"parameters": [
@@ -5597,7 +5597,7 @@
 						}
 					}
 				},
-				"operationId": "patchApiV1IssuesById"
+				"operationId": "patchApiV1TasksById"
 			},
 			"delete": {
 				"parameters": [
@@ -5611,10 +5611,10 @@
 						}
 					}
 				],
-				"operationId": "deleteApiV1IssuesById"
+				"operationId": "deleteApiV1TasksById"
 			}
 		},
-		"/api/v1/issues/{id}/move": {
+		"/api/v1/tasks/{id}/move": {
 			"post": {
 				"parameters": [
 					{
@@ -5641,14 +5641,14 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"afterIssueId": {
+									"afterTaskId": {
 										"type": [
 											"string",
 											"null"
 										],
 										"format": "uuid"
 									},
-									"beforeIssueId": {
+									"beforeTaskId": {
 										"type": [
 											"string",
 											"null"
@@ -5678,14 +5678,14 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"afterIssueId": {
+									"afterTaskId": {
 										"type": [
 											"string",
 											"null"
 										],
 										"format": "uuid"
 									},
-									"beforeIssueId": {
+									"beforeTaskId": {
 										"type": [
 											"string",
 											"null"
@@ -5715,14 +5715,14 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"afterIssueId": {
+									"afterTaskId": {
 										"type": [
 											"string",
 											"null"
 										],
 										"format": "uuid"
 									},
-									"beforeIssueId": {
+									"beforeTaskId": {
 										"type": [
 											"string",
 											"null"
@@ -5743,10 +5743,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesByIdMove"
+				"operationId": "postApiV1TasksByIdMove"
 			}
 		},
-		"/api/v1/issues/{id}/labels": {
+		"/api/v1/tasks/{id}/labels": {
 			"put": {
 				"parameters": [
 					{
@@ -5830,10 +5830,10 @@
 						}
 					}
 				},
-				"operationId": "putApiV1IssuesByIdLabels"
+				"operationId": "putApiV1TasksByIdLabels"
 			}
 		},
-		"/api/v1/issues/query": {
+		"/api/v1/tasks/query": {
 			"post": {
 				"requestBody": {
 					"required": true,
@@ -5951,10 +5951,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesQuery"
+				"operationId": "postApiV1TasksQuery"
 			}
 		},
-		"/api/v1/issues/bulk": {
+		"/api/v1/tasks/bulk": {
 			"post": {
 				"requestBody": {
 					"required": true,
@@ -5963,11 +5963,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueIds",
+									"taskIds",
 									"patch"
 								],
 								"properties": {
-									"issueIds": {
+									"taskIds": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -6044,11 +6044,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueIds",
+									"taskIds",
 									"patch"
 								],
 								"properties": {
-									"issueIds": {
+									"taskIds": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -6125,11 +6125,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueIds",
+									"taskIds",
 									"patch"
 								],
 								"properties": {
-									"issueIds": {
+									"taskIds": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -6204,10 +6204,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesBulk"
+				"operationId": "postApiV1TasksBulk"
 			}
 		},
-		"/api/v1/issues/bulk/restore": {
+		"/api/v1/tasks/bulk/restore": {
 			"post": {
 				"requestBody": {
 					"required": true,
@@ -6224,12 +6224,12 @@
 										"items": {
 											"type": "object",
 											"required": [
-												"issueId",
+												"taskId",
 												"expectedVersion",
 												"fields"
 											],
 											"properties": {
-												"issueId": {
+												"taskId": {
 													"type": "string",
 													"format": "uuid"
 												},
@@ -6312,12 +6312,12 @@
 										"items": {
 											"type": "object",
 											"required": [
-												"issueId",
+												"taskId",
 												"expectedVersion",
 												"fields"
 											],
 											"properties": {
-												"issueId": {
+												"taskId": {
 													"type": "string",
 													"format": "uuid"
 												},
@@ -6400,12 +6400,12 @@
 										"items": {
 											"type": "object",
 											"required": [
-												"issueId",
+												"taskId",
 												"expectedVersion",
 												"fields"
 											],
 											"properties": {
-												"issueId": {
+												"taskId": {
 													"type": "string",
 													"format": "uuid"
 												},
@@ -6478,10 +6478,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesBulkRestore"
+				"operationId": "postApiV1TasksBulkRestore"
 			}
 		},
-		"/api/v1/issues/{id}/triage": {
+		"/api/v1/tasks/{id}/triage": {
 			"post": {
 				"parameters": [
 					{
@@ -6590,7 +6590,7 @@
 										"type": "object",
 										"required": [
 											"action",
-											"duplicateOfIssueId",
+											"duplicateOfTaskId",
 											"version"
 										],
 										"properties": {
@@ -6598,7 +6598,7 @@
 												"type": "string",
 												"const": "merge"
 											},
-											"duplicateOfIssueId": {
+											"duplicateOfTaskId": {
 												"type": "string",
 												"format": "uuid"
 											},
@@ -6704,7 +6704,7 @@
 										"type": "object",
 										"required": [
 											"action",
-											"duplicateOfIssueId",
+											"duplicateOfTaskId",
 											"version"
 										],
 										"properties": {
@@ -6712,7 +6712,7 @@
 												"type": "string",
 												"const": "merge"
 											},
-											"duplicateOfIssueId": {
+											"duplicateOfTaskId": {
 												"type": "string",
 												"format": "uuid"
 											},
@@ -6818,7 +6818,7 @@
 										"type": "object",
 										"required": [
 											"action",
-											"duplicateOfIssueId",
+											"duplicateOfTaskId",
 											"version"
 										],
 										"properties": {
@@ -6826,7 +6826,7 @@
 												"type": "string",
 												"const": "merge"
 											},
-											"duplicateOfIssueId": {
+											"duplicateOfTaskId": {
 												"type": "string",
 												"format": "uuid"
 											},
@@ -6841,10 +6841,10 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesByIdTriage"
+				"operationId": "postApiV1TasksByIdTriage"
 			}
 		},
-		"/api/v1/issues/{id}/triage-suggestions": {
+		"/api/v1/tasks/{id}/triage-suggestions": {
 			"get": {
 				"parameters": [
 					{
@@ -6857,14 +6857,14 @@
 						}
 					}
 				],
-				"operationId": "getApiV1IssuesByIdTriage-suggestions"
+				"operationId": "getApiV1TasksByIdTriage-suggestions"
 			}
 		},
-		"/api/v1/issues/{issueId}/relations": {
+		"/api/v1/tasks/{taskId}/relations": {
 			"post": {
 				"parameters": [
 					{
-						"name": "issueId",
+						"name": "taskId",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -6880,11 +6880,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"targetIssueId",
+									"targetTaskId",
 									"kind"
 								],
 								"properties": {
-									"targetIssueId": {
+									"targetTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -6903,11 +6903,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"targetIssueId",
+									"targetTaskId",
 									"kind"
 								],
 								"properties": {
-									"targetIssueId": {
+									"targetTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -6926,11 +6926,11 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"targetIssueId",
+									"targetTaskId",
 									"kind"
 								],
 								"properties": {
-									"targetIssueId": {
+									"targetTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -6947,14 +6947,14 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesByIssueIdRelations"
+				"operationId": "postApiV1TasksByTaskIdRelations"
 			}
 		},
-		"/api/v1/issues/{issueId}/relations/{relationId}": {
+		"/api/v1/tasks/{taskId}/relations/{relationId}": {
 			"delete": {
 				"parameters": [
 					{
-						"name": "issueId",
+						"name": "taskId",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -6972,14 +6972,14 @@
 						}
 					}
 				],
-				"operationId": "deleteApiV1IssuesByIssueIdRelationsByRelationId"
+				"operationId": "deleteApiV1TasksByTaskIdRelationsByRelationId"
 			}
 		},
-		"/api/v1/issues/{issueId}/comments": {
+		"/api/v1/tasks/{taskId}/comments": {
 			"post": {
 				"parameters": [
 					{
-						"name": "issueId",
+						"name": "taskId",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -7074,14 +7074,14 @@
 						}
 					}
 				},
-				"operationId": "postApiV1IssuesByIssueIdComments"
+				"operationId": "postApiV1TasksByTaskIdComments"
 			}
 		},
-		"/api/v1/issues/{issueId}/comments/{commentId}": {
+		"/api/v1/tasks/{taskId}/comments/{commentId}": {
 			"patch": {
 				"parameters": [
 					{
-						"name": "issueId",
+						"name": "taskId",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -7188,7 +7188,7 @@
 						}
 					}
 				},
-				"operationId": "patchApiV1IssuesByIssueIdCommentsByCommentId"
+				"operationId": "patchApiV1TasksByTaskIdCommentsByCommentId"
 			}
 		},
 		"/api/v1/views": {
@@ -7322,7 +7322,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -7467,7 +7467,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -7612,7 +7612,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -7767,7 +7767,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -7900,7 +7900,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -8033,7 +8033,7 @@
 												},
 												"maxItems": 64
 											},
-											"showSubIssues": {
+											"showSubTasks": {
 												"type": "boolean"
 											}
 										}
@@ -8187,7 +8187,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -8234,14 +8234,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8282,15 +8282,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8312,15 +8312,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8539,7 +8539,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -8586,14 +8586,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8634,15 +8634,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8664,15 +8664,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8891,7 +8891,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -8938,14 +8938,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -8986,15 +8986,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9016,15 +9016,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9340,7 +9340,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -9387,14 +9387,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9435,15 +9435,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9465,15 +9465,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9700,7 +9700,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -9747,14 +9747,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9795,15 +9795,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -9825,15 +9825,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -10060,7 +10060,7 @@
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.create"
+															"const": "task.create"
 														},
 														"projectId": {
 															"type": "string",
@@ -10107,14 +10107,14 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId"
+														"taskId"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.update"
+															"const": "task.update"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -10155,15 +10155,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.add_labels"
+															"const": "task.add_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -10185,15 +10185,15 @@
 													"type": "object",
 													"required": [
 														"kind",
-														"issueId",
+														"taskId",
 														"labelIds"
 													],
 													"properties": {
 														"kind": {
 															"type": "string",
-															"const": "issue.remove_labels"
+															"const": "task.remove_labels"
 														},
-														"issueId": {
+														"taskId": {
 															"type": "string",
 															"minLength": 1,
 															"maxLength": 256
@@ -18777,7 +18777,7 @@
 									"sourceType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18794,7 +18794,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18835,7 +18835,7 @@
 									"sourceType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18852,7 +18852,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18893,7 +18893,7 @@
 									"sourceType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18910,7 +18910,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -18951,7 +18951,7 @@
 						"schema": {
 							"type": "string",
 							"enum": [
-								"issue",
+								"task",
 								"doc_page",
 								"doc_database_row",
 								"chat_message",
@@ -19001,7 +19001,7 @@
 						"schema": {
 							"type": "string",
 							"enum": [
-								"issue",
+								"task",
 								"doc_page",
 								"doc_database_row",
 								"chat_message",
@@ -19169,8 +19169,8 @@
 													"type": "string",
 													"enum": [
 														"project",
-														"issue",
-														"issue_comment",
+														"task",
+														"task_comment",
 														"saved_view",
 														"notification",
 														"doc_page",
@@ -19251,8 +19251,8 @@
 													"type": "string",
 													"enum": [
 														"project",
-														"issue",
-														"issue_comment",
+														"task",
+														"task_comment",
 														"saved_view",
 														"notification",
 														"doc_page",
@@ -19333,8 +19333,8 @@
 													"type": "string",
 													"enum": [
 														"project",
-														"issue",
-														"issue_comment",
+														"task",
+														"task_comment",
 														"saved_view",
 														"notification",
 														"doc_page",
@@ -21549,7 +21549,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"saved_view",
 											"doc_page",
 											"mail_inbox",
@@ -21596,7 +21596,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"saved_view",
 											"doc_page",
 											"mail_inbox",
@@ -21643,7 +21643,7 @@
 									"targetType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"saved_view",
 											"doc_page",
 											"mail_inbox",
@@ -23015,7 +23015,7 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"linkedIssueId": {
+									"linkedTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -23111,7 +23111,7 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"linkedIssueId": {
+									"linkedTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -23207,7 +23207,7 @@
 										"type": "string",
 										"format": "uuid"
 									},
-									"linkedIssueId": {
+									"linkedTaskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -24803,7 +24803,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -24815,7 +24815,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -24896,7 +24896,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -24912,7 +24912,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -25219,7 +25219,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -25435,7 +25435,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -25447,7 +25447,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -25528,7 +25528,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -25544,7 +25544,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -25851,7 +25851,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -26067,7 +26067,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -26079,7 +26079,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -26160,7 +26160,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -26176,7 +26176,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -26483,7 +26483,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -26710,7 +26710,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -26722,7 +26722,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -26803,7 +26803,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -26819,7 +26819,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -27126,7 +27126,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -27343,7 +27343,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -27355,7 +27355,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -27436,7 +27436,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -27452,7 +27452,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -27759,7 +27759,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -27976,7 +27976,7 @@
 										"required": [
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"projectKey": {
@@ -27988,7 +27988,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -28069,7 +28069,7 @@
 											"repo",
 											"projectKey",
 											"projectName",
-											"issues"
+											"tasks"
 										],
 										"properties": {
 											"repo": {
@@ -28085,7 +28085,7 @@
 												"minLength": 1,
 												"maxLength": 120
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -28392,7 +28392,7 @@
 											"csv": {
 												"type": "string"
 											},
-											"issues": {
+											"tasks": {
 												"type": "array",
 												"items": {
 													"type": "object",
@@ -29213,11 +29213,11 @@
 				"operationId": "deleteApiV1IntegrationsGithubInstallationsById"
 			}
 		},
-		"/api/v1/issues/{issueId}/github-links": {
+		"/api/v1/tasks/{taskId}/github-links": {
 			"get": {
 				"parameters": [
 					{
-						"name": "issueId",
+						"name": "taskId",
 						"in": "path",
 						"required": true,
 						"schema": {
@@ -29226,7 +29226,7 @@
 						}
 					}
 				],
-				"operationId": "getApiV1IssuesByIssueIdGithub-links"
+				"operationId": "getApiV1TasksByTaskIdGithub-links"
 			}
 		},
 		"/api/v1/integrations/github/links": {
@@ -29238,12 +29238,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueId",
+									"taskId",
 									"installationId",
 									"githubIssueNumber"
 								],
 								"properties": {
-									"issueId": {
+									"taskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -29277,12 +29277,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueId",
+									"taskId",
 									"installationId",
 									"githubIssueNumber"
 								],
 								"properties": {
-									"issueId": {
+									"taskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -29316,12 +29316,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issueId",
+									"taskId",
 									"installationId",
 									"githubIssueNumber"
 								],
 								"properties": {
-									"issueId": {
+									"taskId": {
 										"type": "string",
 										"format": "uuid"
 									},
@@ -29972,7 +29972,7 @@
 				],
 				"operationId": "tasks_my_queue",
 				"summary": "My queue",
-				"description": "List issues assigned to this agent principal (not the owner user), excluding done. This is the agent's work queue.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
+				"description": "List tasks assigned to this agent principal (not the owner user), excluding done. This is the agent's work queue.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
 				"parameters": [
 					{
 						"name": "x-workspace-id",
@@ -30171,7 +30171,7 @@
 				],
 				"operationId": "tasks_report_status",
 				"summary": "Report status",
-				"description": "Report progress on an issue (working | needs_input | done | failed) with a message and optional links. Shows in the issue timeline.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
+				"description": "Report progress on a task (working | needs_input | done | failed) with a message and optional links. Shows in the task timeline.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
 				"parameters": [
 					{
 						"name": "x-workspace-id",
@@ -30199,12 +30199,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issue",
+									"task",
 									"state",
 									"message"
 								],
 								"properties": {
-									"issue": {
+									"task": {
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 64
@@ -30240,12 +30240,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issue",
+									"task",
 									"state",
 									"message"
 								],
 								"properties": {
-									"issue": {
+									"task": {
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 64
@@ -30281,12 +30281,12 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issue",
+									"task",
 									"state",
 									"message"
 								],
 								"properties": {
-									"issue": {
+									"task": {
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 64
@@ -30420,8 +30420,8 @@
 					"agent"
 				],
 				"operationId": "tasks_bulk_update",
-				"summary": "Bulk update issues",
-				"description": "Apply the same patch to many issues (UUIDs or identifiers). 1–20 issues is R1; 21–200 requires out-of-band human approval (R2); more than 200 is rejected. Idempotent.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
+				"summary": "Bulk update tasks",
+				"description": "Apply the same patch to many tasks (UUIDs or identifiers). 1–20 tasks is R1; 21–200 requires out-of-band human approval (R2); more than 200 is rejected. Idempotent.\n\nAuth: OAuth bearer (audience /api/v1/agent). Headers: X-Workspace-Id (required), Idempotency-Key (optional for writes).",
 				"parameters": [
 					{
 						"name": "x-workspace-id",
@@ -30449,10 +30449,10 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issues"
+									"tasks"
 								],
 								"properties": {
-									"issues": {
+									"tasks": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -30503,10 +30503,10 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issues"
+									"tasks"
 								],
 								"properties": {
-									"issues": {
+									"tasks": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -30557,10 +30557,10 @@
 							"schema": {
 								"type": "object",
 								"required": [
-									"issues"
+									"tasks"
 								],
 								"properties": {
-									"issues": {
+									"tasks": {
 										"type": "array",
 										"items": {
 											"type": "string",
@@ -33560,7 +33560,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -33589,7 +33589,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -33618,7 +33618,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"doc_database_row",
 											"chat_message",
@@ -34824,7 +34824,7 @@
 				"operationId": "getApiV1AgentWorkspaces"
 			}
 		},
-		"/api/v1/agent/issues/{identifier}": {
+		"/api/v1/agent/tasks/{identifier}": {
 			"get": {
 				"tags": [
 					"agent"
@@ -34859,7 +34859,7 @@
 						}
 					}
 				],
-				"operationId": "getApiV1AgentIssuesByIdentifier"
+				"operationId": "getApiV1AgentTasksByIdentifier"
 			}
 		},
 		"/api/v1/agent/docs/{idOrSlug}": {
@@ -35367,7 +35367,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"mail_conversation"
 										]
@@ -35390,7 +35390,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"mail_conversation"
 										]
@@ -35413,7 +35413,7 @@
 									"entityType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"mail_conversation"
 										]
@@ -35696,7 +35696,7 @@
 									"contextType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"chat_channel",
 											"mail_conversation",
@@ -35732,7 +35732,7 @@
 									"contextType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"chat_channel",
 											"mail_conversation",
@@ -35768,7 +35768,7 @@
 									"contextType": {
 										"type": "string",
 										"enum": [
-											"issue",
+											"task",
 											"doc_page",
 											"chat_channel",
 											"mail_conversation",
@@ -35807,7 +35807,7 @@
 										"enum": [
 											"tasks.triage_suggest",
 											"tasks.nl_filter",
-											"tasks.spec_to_subissues",
+											"tasks.spec_to_subtasks",
 											"docs.suggest_edit",
 											"docs.catch_up",
 											"chat.catch_up",
@@ -35842,7 +35842,7 @@
 										"enum": [
 											"tasks.triage_suggest",
 											"tasks.nl_filter",
-											"tasks.spec_to_subissues",
+											"tasks.spec_to_subtasks",
 											"docs.suggest_edit",
 											"docs.catch_up",
 											"chat.catch_up",
@@ -35877,7 +35877,7 @@
 										"enum": [
 											"tasks.triage_suggest",
 											"tasks.nl_filter",
-											"tasks.spec_to_subissues",
+											"tasks.spec_to_subtasks",
 											"docs.suggest_edit",
 											"docs.catch_up",
 											"chat.catch_up",
@@ -37480,7 +37480,7 @@
 				"operationId": "deleteApiV1MailConversationsByIdLinksDocsByPageId"
 			}
 		},
-		"/api/v1/mail/conversations/{id}/convert-to-issue": {
+		"/api/v1/mail/conversations/{id}/convert-to-task": {
 			"post": {
 				"parameters": [
 					{
@@ -37552,7 +37552,7 @@
 						}
 					}
 				},
-				"operationId": "postApiV1MailConversationsByIdConvert-to-issue"
+				"operationId": "postApiV1MailConversationsByIdConvert-to-task"
 			}
 		},
 		"/api/v1/mail/conversations/{id}/export": {

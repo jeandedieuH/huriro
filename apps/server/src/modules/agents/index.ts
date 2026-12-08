@@ -60,7 +60,7 @@ import { assertRegistryCoverage } from './tool-handlers'
 
 export { invokeTool } from './dispatch'
 export { AGENTS_EVENTS } from './events'
-export { markdownResponse, renderDocument, renderIssue, splitMdParam } from './markdown'
+export { markdownResponse, renderDocument, renderTask, splitMdParam } from './markdown'
 export { type ResolvedAgent, resolveAgentActor, resolveAutomationActor } from './principal'
 export { findActiveAutomationPrincipalByName, getPrincipalById, insertPrincipal } from './repo'
 export { ensureBuiltinAssistantPrincipal, sweepExpiredApprovals } from './service'
@@ -332,7 +332,7 @@ export function agentsModule(
 	// The suffix rides inside the param (Elysia has no param-suffix segments);
 	// a non-`.md` hit gets 404 rather than a parallel JSON API.
 	for (const [path, toolName, inputKey] of [
-		['/agent/issues/:identifier', 'tasks.get', 'issue'],
+		['/agent/tasks/:identifier', 'tasks.get', 'task'],
 		['/agent/docs/:idOrSlug', 'docs.get', 'page']
 	] as const) {
 		agent.get(

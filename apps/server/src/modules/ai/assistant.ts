@@ -24,7 +24,7 @@ import { listMessages, listThread } from '../chat'
 import { exportDocPageMarkdown, getDocPageDetail, listDocVersions } from '../docs'
 import { getConversationTimeline } from '../mail'
 import { searchWorkspace } from '../search'
-import { getIssueDetail, getTriageSuggestions } from '../tasks'
+import { getTaskDetail, getTriageSuggestions } from '../tasks'
 import { chat, chatStream, type GatewayDeps } from './gateway'
 import { requirePerm } from './policy'
 import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
@@ -166,14 +166,14 @@ export async function buildAssistantContextAndCitations(
 
 	if (req.contextType && req.contextId) {
 		try {
-			if (req.contextType === 'issue') {
-				const d = await getIssueDetail(tx, actor, req.contextId)
+			if (req.contextType === 'task') {
+				const d = await getTaskDetail(tx, actor, req.contextId)
 				pushCitation({
-					entityType: 'issue',
-					entityId: d.issue.id,
-					label: `${d.issue.identifier} — ${d.issue.title}`,
-					snippet: d.issue.descriptionText ?? d.issue.title,
-					deepLink: `/tasks?issue=${d.issue.identifier}`
+					entityType: 'task',
+					entityId: d.task.id,
+					label: `${d.task.identifier} — ${d.task.title}`,
+					snippet: d.task.descriptionText ?? d.task.title,
+					deepLink: `/tasks?task=${d.task.identifier}`
 				})
 			} else if (req.contextType === 'doc_page') {
 				const d = await getDocPageDetail(tx, actor, req.contextId)
@@ -222,7 +222,7 @@ export async function buildAssistantContextAndCitations(
 	const searchRes = await searchWorkspace(tx, actor, req.message, 8).catch(() => ({ hits: [] }))
 	for (const hit of searchRes.hits) {
 		if (
-			hit.entityType === 'issue' ||
+			hit.entityType === 'task' ||
 			hit.entityType === 'doc_page' ||
 			hit.entityType === 'message' ||
 			hit.entityType === 'mail_message'
@@ -513,7 +513,7 @@ export async function runContextualAiAction(
 				entityType: c.entityType,
 				entityId: c.entityId,
 				label: c.label,
-				deepLink: c.entityType === 'doc_page' ? `/docs/${c.slug ?? c.entityId}` : `/tasks?issue=${c.entityId}`
+				deepLink: c.entityType === 'doc_page' ? `/docs/${c.slug ?? c.entityId}` : `/tasks?task=${c.entityId}`
 			}))
 		}
 	}
@@ -527,26 +527,26 @@ export async function runContextualAiAction(
 	await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		if (body.action === 'tasks.triage_suggest') {
 			if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required')
-			const detail = await getIssueDetail(tx, actor, body.entityId)
+			const detail = await getTaskDetail(tx, actor, body.entityId)
 			const suggestions = await getTriageSuggestions(tx, actor, body.entityId)
-			contextTitle = `${detail.issue.identifier}: ${detail.issue.title}`
-			contextBody = `${detail.issue.descriptionText ?? ''}\n\nCandidate duplicates: ${suggestions.duplicates
+			contextTitle = `${detail.task.identifier}: ${detail.task.title}`
+			contextBody = `${detail.task.descriptionText ?? ''}\n\nCandidate duplicates: ${suggestions.duplicates
 				.map((d) => `${d.identifier} (${d.title})`)
 				.join(', ')}`
 			structured = suggestions as unknown as Record<string, unknown>
 			citations.push({
-				entityType: 'issue',
-				entityId: detail.issue.id,
-				label: `${detail.issue.identifier} — ${detail.issue.title}`,
-				deepLink: `/tasks?issue=${detail.issue.identifier}`
+				entityType: 'task',
+				entityId: detail.task.id,
+				label: `${detail.task.identifier} — ${detail.task.title}`,
+				deepLink: `/tasks?task=${detail.task.identifier}`
 			})
 		} else if (body.action === 'tasks.nl_filter') {
 			const q = body.query?.trim() || body.instruction?.trim() || ''
 			if (!q) throw new HttpError(422, 'validation_failed', 'query is required for tasks.nl_filter')
-			contextTitle = 'Natural language issue filter'
+			contextTitle = 'Natural language task filter'
 			contextBody = q
 		} else if (
-			body.action === 'tasks.spec_to_subissues' ||
+			body.action === 'tasks.spec_to_subtasks' ||
 			body.action === 'docs.suggest_edit' ||
 			body.action === 'docs.catch_up'
 		) {

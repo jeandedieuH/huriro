@@ -252,12 +252,12 @@ export function ChatRoomView({
 		)
 	}
 
-	async function handleCreateIssueFromMessage(message: ChatMessageDto) {
+	async function handleCreateTaskFromMessage(message: ChatMessageDto) {
 		const projects = engine.collections.projects.toArray
 		const project = projects[0]
 		if (!project) return
 		const title = message.bodyText.slice(0, 120)
-		const created = await engine.createIssue({
+		const created = await engine.createTask({
 			projectId: project.id,
 			title,
 			descriptionText: `Created from #${channelName}:\n\n${message.bodyText}`,
@@ -551,13 +551,13 @@ export function ChatRoomView({
 
 						<Pressable
 							accessibilityRole="button"
-							onPress={() => void handleCreateIssueFromMessage(actionTarget)}
+							onPress={() => void handleCreateTaskFromMessage(actionTarget)}
 							className="flex-row items-center gap-3 rounded-2xl px-4 py-3.5 min-h-12 border"
 							style={{ backgroundColor: colors.surface, borderColor: colors.border }}
 						>
 							<CheckSquare size={17} color={colors.accent} />
 							<Text className="text-sm font-medium" style={{ color: colors.foreground }}>
-								Create Issue from Message
+								Create Task from Message
 							</Text>
 						</Pressable>
 

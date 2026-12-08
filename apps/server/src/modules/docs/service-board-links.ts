@@ -13,7 +13,7 @@ import { listBoardElements } from '@huriro/whiteboard'
 import type * as Y from 'yjs'
 import { deleteEntityLink, insertEntityLink, listEntityLinksBySource } from '../../api/entity-links'
 
-const LINKABLE_CARD_TYPES = new Set<EntityType>(['issue', 'doc_page', 'mail_conversation', 'chat_message'])
+const LINKABLE_CARD_TYPES = new Set<EntityType>(['task', 'doc_page', 'mail_conversation', 'chat_message'])
 
 function keyOf(entityType: string, entityId: string): string {
 	return `${entityType}:${entityId}`
@@ -29,9 +29,9 @@ async function listExistingTargetIds(
 	ids: readonly string[]
 ): Promise<readonly string[]> {
 	if (ids.length === 0) return []
-	if (entityType === 'issue') {
+	if (entityType === 'task') {
 		const rows = await tx<{ id: string }[]>`
-			SELECT id FROM issues
+			SELECT id FROM tasks
 			WHERE workspace_id = ${workspaceId} AND id = ANY(${[...ids]}::uuid[]) AND deleted_at IS NULL
 		`
 		return rows.map((r) => r.id)

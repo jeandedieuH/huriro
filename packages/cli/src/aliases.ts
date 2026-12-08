@@ -9,7 +9,7 @@ export interface Alias {
 }
 
 const id = (pos: string[], flags: Record<string, string | boolean>) =>
-	String(flags['id'] ?? flags['issue'] ?? pos[0] ?? '')
+	String(flags['id'] ?? flags['task'] ?? pos[0] ?? '')
 
 export const ALIASES: Record<string, Alias> = {
 	queue: {
@@ -17,14 +17,14 @@ export const ALIASES: Record<string, Alias> = {
 		tool: 'tasks.my_queue',
 		build: () => ({})
 	},
-	'issue view': {
-		usage: 'huriro issue view <identifier|id> [--md|--json]',
+	'task view': {
+		usage: 'huriro task view <identifier|id> [--md|--json]',
 		tool: 'tasks.get',
-		build: (pos, f) => ({ issue: id(pos, f) }),
+		build: (pos, f) => ({ task: id(pos, f) }),
 		mdSupported: true
 	},
-	'issue list': {
-		usage: 'huriro issue list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n]',
+	'task list': {
+		usage: 'huriro task list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n]',
 		tool: 'tasks.search',
 		build: (_p, f) =>
 			stripUndef({
@@ -35,13 +35,13 @@ export const ALIASES: Record<string, Alias> = {
 				limit: num(f['limit'])
 			})
 	},
-	'issue search': {
-		usage: 'huriro issue search <query>',
+	'task search': {
+		usage: 'huriro task search <query>',
 		tool: 'tasks.search',
 		build: (pos, f) => ({ query: String(f['query'] ?? pos[0] ?? ''), limit: num(f['limit']) })
 	},
-	'issue create': {
-		usage: 'huriro issue create --title T [--body B] [--project p] [--priority n]',
+	'task create': {
+		usage: 'huriro task create --title T [--body B] [--project p] [--priority n]',
 		tool: 'tasks.create',
 		build: (_p, f) =>
 			stripUndef({
@@ -51,29 +51,29 @@ export const ALIASES: Record<string, Alias> = {
 				priority: num(f['priority'])
 			})
 	},
-	'issue update': {
-		usage: 'huriro issue update <id> [--status-id s] [--title t] [--body b] [--priority n]',
+	'task update': {
+		usage: 'huriro task update <id> [--status-id s] [--title t] [--body b] [--priority n]',
 		tool: 'tasks.update',
 		build: (pos, f) =>
 			stripUndef({
-				issue: id(pos, f),
+				task: id(pos, f),
 				statusId: f['status-id'] ?? f['status'],
 				title: f['title'],
 				description: f['body'],
 				priority: num(f['priority'])
 			})
 	},
-	'issue comment': {
-		usage: 'huriro issue comment <id> -m "text"',
+	'task comment': {
+		usage: 'huriro task comment <id> -m "text"',
 		tool: 'tasks.comment',
-		build: (pos, f) => ({ issue: id(pos, f), body: f['m'] ?? f['message'] ?? '' })
+		build: (pos, f) => ({ task: id(pos, f), body: f['m'] ?? f['message'] ?? '' })
 	},
-	'issue status': {
-		usage: 'huriro issue status <id> --state working|needs_input|done|failed -m "..." [--link URL]',
+	'task status': {
+		usage: 'huriro task status <id> --state working|needs_input|done|failed -m "..." [--link URL]',
 		tool: 'tasks.report_status',
 		build: (pos, f) =>
 			stripUndef({
-				issue: id(pos, f),
+				task: id(pos, f),
 				state: f['state'],
 				message: f['m'] ?? f['message'],
 				links: f['link'] ? [String(f['link'])] : undefined

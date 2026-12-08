@@ -105,7 +105,7 @@ export function DatabaseWorkspace({
 	const allProperties = useCollectionItems(engine.collections.docDatabaseProperties)
 	const allViews = useCollectionItems(engine.collections.docDatabaseViews)
 	const allRows = useCollectionItems(engine.collections.docDatabaseRows)
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
 	const [mailConversations, setMailConversations] = useState<MailConversationDto[]>([])
 	useEffect(() => {
@@ -129,12 +129,12 @@ export function DatabaseWorkspace({
 	const databaseContext = useMemo(
 		() => ({
 			allRows,
-			issues,
+			tasks,
 			mailConversations,
 			members,
 			uploadFile: api.uploadFile ? api.uploadFile.bind(api) : null
 		}),
-		[allRows, api, issues, mailConversations, members]
+		[allRows, api, tasks, mailConversations, members]
 	)
 	const database = databases.find((item) => item.id === databaseId)
 	const properties = useMemo(

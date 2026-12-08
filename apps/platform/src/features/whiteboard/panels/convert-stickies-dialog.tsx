@@ -17,7 +17,7 @@ import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 
-const LAST_PROJECT_KEY = 'huriro.whiteboard.lastIssueProject'
+const LAST_PROJECT_KEY = 'huriro.whiteboard.lastTaskProject'
 
 export interface ConvertStickiesDialogProps {
 	readonly open: boolean
@@ -28,7 +28,7 @@ export interface ConvertStickiesDialogProps {
 	readonly onConverted?: ((result: ConvertBoardStickiesResponse) => void) | undefined
 }
 
-/** Project/status picker for single or bulk sticky → issue conversion (W3 §5.3). */
+/** Project/status picker for single or bulk sticky → task conversion (W3 §5.3). */
 export function ConvertStickiesDialog({
 	open,
 	onOpenChange,

@@ -55,37 +55,37 @@ async function main() {
 				response: boot.response,
 				tierCounts: boot.tierCounts,
 				untieredSize: boot.untieredSize,
-				tierReductionPercent: boot.tierCounts.activeIssuesWithoutTiering
-					? (1 - boot.tierCounts.tier1CoreIssues / boot.tierCounts.activeIssuesWithoutTiering) * 100
+				tierReductionPercent: boot.tierCounts.activeTasksWithoutTiering
+					? (1 - boot.tierCounts.tier1CoreTasks / boot.tierCounts.activeTasksWithoutTiering) * 100
 					: 0
 			},
 			bulk: {
 				gateMs: 300,
 				pass: bulk.duration.p95Ms < 300,
 				measuredRuns: bulk.measuredRuns,
-				issuesPerCall: bulk.issuesPerCall,
+				tasksPerCall: bulk.tasksPerCall,
 				duration: bulk.duration,
 				samplesMs: bulk.samplesMs,
 				totalOutboxRows: bulk.totalOutboxRows,
 				averageOutboxRowsPerCall: bulk.averageOutboxRowsPerCall,
-				observedOutboxRowsPerIssue: bulk.observedOutboxRowsPerIssue,
+				observedOutboxRowsPerTask: bulk.observedOutboxRowsPerTask,
 				totalChangeLogRows: bulk.totalChangeLogRows,
-				observedChangeLogRowsPerIssue: bulk.observedChangeLogRowsPerIssue,
+				observedChangeLogRowsPerTask: bulk.observedChangeLogRowsPerTask,
 				iterations: bulk.iterations,
 				outboxBatchEvidence:
-					'bulkUpdateIssues calls emitTasksEvents once per request; emitTasksEvents executes one multi-row INSERT. Alternating status writes observed 400 rows/call = 2 rows/issue (issue.updated + issue.status_changed).'
+					'bulkUpdateTasks calls emitTasksEvents once per request; emitTasksEvents executes one multi-row INSERT. Alternating status writes observed 400 rows/call = 2 rows/task (task.updated + task.status_changed).'
 			},
 			pass
 		}
 
 		console.log(
 			`G7 boot p50=${boot.duration.p50Ms.toFixed(1)}ms p95=${boot.duration.p95Ms.toFixed(1)}ms ` +
-				`core=${boot.response.issueCount}/${boot.tierCounts.activeIssuesWithoutTiering} issues bytes=${boot.response.bytes} ` +
+				`core=${boot.response.taskCount}/${boot.tierCounts.activeTasksWithoutTiering} tasks bytes=${boot.response.bytes} ` +
 				`untieredBytes=${boot.untieredSize.serializedBytes}`
 		)
 		console.log(
 			`G7 bulk p50=${bulk.duration.p50Ms.toFixed(1)}ms p95=${bulk.duration.p95Ms.toFixed(1)}ms ` +
-				`outboxRows/call=${bulk.averageOutboxRowsPerCall.toFixed(0)} rows/issue=${bulk.observedOutboxRowsPerIssue.toFixed(1)}`
+				`outboxRows/call=${bulk.averageOutboxRowsPerCall.toFixed(0)} rows/task=${bulk.observedOutboxRowsPerTask.toFixed(1)}`
 		)
 		console.log(JSON.stringify(report, null, 2))
 		if (!pass) process.exitCode = 1

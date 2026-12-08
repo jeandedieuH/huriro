@@ -174,7 +174,7 @@ describe('M11 collaborative mail drafts (PostgreSQL 18 + Hocuspocus)', () => {
 			const draft = outbound.json['draft'] as Record<string, unknown>
 			const draftId = String(draft['id'])
 
-			// Both members issue single-use tickets for the same room.
+			// Both members task single-use tickets for the same room.
 			const ticketA = await asA(`/api/v1/mail/drafts/${draftId}/collab-ticket`, { method: 'POST' })
 			expect(ticketA.status).toBe(200)
 			const ticketB = await asB(`/api/v1/mail/drafts/${draftId}/collab-ticket`, { method: 'POST' })

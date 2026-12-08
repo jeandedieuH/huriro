@@ -45,7 +45,7 @@ export interface MessageActionBarProps {
 	readonly onUnpin?: ((messageId: string) => Promise<void>) | undefined
 	readonly onStartEdit: () => void
 	readonly onDelete: (messageId: string) => Promise<void>
-	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onCreateTask?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onMarkUnreadFromHere?: ((channelSeq: number) => void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
@@ -70,7 +70,7 @@ export function MessageActionBar({
 	onUnpin,
 	onStartEdit,
 	onDelete,
-	onCreateIssue,
+	onCreateTask,
 	onAddToCanvas,
 	onMarkUnreadFromHere,
 	onCopyLink
@@ -80,7 +80,7 @@ export function MessageActionBar({
 
 	const hasMoreActions = Boolean(
 		isMine ||
-			onCreateIssue ||
+			onCreateTask ||
 			onAddToCanvas ||
 			(onMarkUnreadFromHere && message.channelSeq !== null) ||
 			onCopyLink
@@ -298,10 +298,10 @@ export function MessageActionBar({
 								<span>{t('chat.message.edit')}</span>
 							</DropdownMenuItem>
 						) : null}
-						{onCreateIssue ? (
-							<DropdownMenuItem onSelect={() => void onCreateIssue(message)}>
+						{onCreateTask ? (
+							<DropdownMenuItem onSelect={() => void onCreateTask(message)}>
 								<CheckSquare className="size-3.5" aria-hidden />
-								<span>{t('chat.message.create-issue')}</span>
+								<span>{t('chat.message.create-task')}</span>
 							</DropdownMenuItem>
 						) : null}
 						{onAddToCanvas ? (

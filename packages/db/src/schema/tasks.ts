@@ -143,14 +143,14 @@ export const cycleDailySnapshots = pgTable(
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		cycleId: uuid('cycle_id').notNull(),
 		snapshotDate: date('snapshot_date').notNull(),
-		totalIssues: integer('total_issues').notNull(),
-		completedIssues: integer('completed_issues').notNull(),
-		startedIssues: integer('started_issues').notNull(),
+		totalTasks: integer('total_tasks').notNull(),
+		completedTasks: integer('completed_tasks').notNull(),
+		startedTasks: integer('started_tasks').notNull(),
 		totalEstimate: numeric('total_estimate', { precision: 10, scale: 2 }).notNull().default('0'),
 		completedEstimate: numeric('completed_estimate', { precision: 10, scale: 2 }).notNull().default('0'),
 		scopeAddedCount: integer('scope_added_count').notNull().default(0),
 		scopeRemovedCount: integer('scope_removed_count').notNull().default(0),
-		cancelledIssues: integer('cancelled_issues').notNull().default(0),
+		cancelledTasks: integer('cancelled_tasks').notNull().default(0),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
@@ -215,7 +215,7 @@ export const initiativeProjects = pgTable(
 )
 
 // M8: ordered project checkpoints. The extra (workspace, project, id) unique
-// target lets issues enforce same-project milestone links at the database layer.
+// target lets tasks enforce same-project milestone links at the database layer.
 export const projectMilestones = pgTable(
 	'project_milestones',
 	{
@@ -259,8 +259,8 @@ export const projectUpdates = pgTable(
 		health: text('health', { enum: ['on_track', 'at_risk', 'off_track', 'completed'] }).notNull(),
 		body: jsonb('body'),
 		bodyText: text('body_text').notNull().default(''),
-		completedIssues: integer('completed_issues').notNull().default(0),
-		totalIssues: integer('total_issues').notNull().default(0),
+		completedTasks: integer('completed_tasks').notNull().default(0),
+		totalTasks: integer('total_tasks').notNull().default(0),
 		scopeChange: integer('scope_change').notNull().default(0),
 		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -277,8 +277,8 @@ export const projectUpdates = pgTable(
 	]
 )
 
-export const issueCounters = pgTable(
-	'issue_counters',
+export const taskCounters = pgTable(
+	'task_counters',
 	{
 		workspaceId: uuid('workspace_id')
 			.notNull()
@@ -291,13 +291,13 @@ export const issueCounters = pgTable(
 		foreignKey({
 			columns: [t.workspaceId, t.projectId],
 			foreignColumns: [projects.workspaceId, projects.id],
-			name: 'fk_issue_counters_project'
+			name: 'fk_task_counters_project'
 		}).onDelete('cascade')
 	]
 )
 
-export const issues = pgTable(
-	'issues',
+export const tasks = pgTable(
+	'tasks',
 	{
 		id: uuid('id').primaryKey().default(sql`uuidv7()`),
 		workspaceId: uuid('workspace_id')
@@ -344,94 +344,94 @@ export const issues = pgTable(
 		version: integer('version').notNull().default(1)
 	},
 	(t) => [
-		unique('uq_issues_ws_id').on(t.workspaceId, t.id),
-		unique('uq_issues_ws_proj_num').on(t.workspaceId, t.projectId, t.number),
-		check('ck_issues_assignee_pair', sql`(assignee_type IS NULL) = (assignee_id IS NULL)`),
+		unique('uq_tasks_ws_id').on(t.workspaceId, t.id),
+		unique('uq_tasks_ws_proj_num').on(t.workspaceId, t.projectId, t.number),
+		check('ck_tasks_assignee_pair', sql`(assignee_type IS NULL) = (assignee_id IS NULL)`),
 		foreignKey({
 			columns: [t.workspaceId, t.projectId],
 			foreignColumns: [projects.workspaceId, projects.id],
-			name: 'fk_issues_project'
+			name: 'fk_tasks_project'
 		}).onDelete('cascade'),
 		foreignKey({
 			columns: [t.workspaceId, t.statusId],
 			foreignColumns: [projectStatuses.workspaceId, projectStatuses.id],
-			name: 'fk_issues_status'
+			name: 'fk_tasks_status'
 		}),
 		foreignKey({
 			columns: [t.workspaceId, t.cycleId],
 			foreignColumns: [cycles.workspaceId, cycles.id],
-			name: 'fk_issues_cycle'
+			name: 'fk_tasks_cycle'
 		}).onDelete('set null'),
 		foreignKey({
 			columns: [t.workspaceId, t.projectId, t.milestoneId],
 			foreignColumns: [projectMilestones.workspaceId, projectMilestones.projectId, projectMilestones.id],
-			name: 'fk_issues_milestone'
+			name: 'fk_tasks_milestone'
 		}).onDelete('set null')
 	]
 )
 
-export const issueLabels = pgTable(
-	'issue_labels',
+export const taskLabels = pgTable(
+	'task_labels',
 	{
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		issueId: uuid('issue_id').notNull(),
+		taskId: uuid('task_id').notNull(),
 		labelId: uuid('label_id').notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
-		primaryKey({ columns: [t.workspaceId, t.issueId, t.labelId] }),
+		primaryKey({ columns: [t.workspaceId, t.taskId, t.labelId] }),
 		foreignKey({
-			columns: [t.workspaceId, t.issueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_issue_labels_issue'
+			columns: [t.workspaceId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_labels_task'
 		}).onDelete('cascade'),
 		foreignKey({
 			columns: [t.workspaceId, t.labelId],
 			foreignColumns: [labels.workspaceId, labels.id],
-			name: 'fk_issue_labels_label'
+			name: 'fk_task_labels_label'
 		}).onDelete('cascade')
 	]
 )
 
-export const issueRelations = pgTable(
-	'issue_relations',
+export const taskRelations = pgTable(
+	'task_relations',
 	{
 		id: uuid('id').primaryKey().default(sql`uuidv7()`),
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		sourceIssueId: uuid('source_issue_id').notNull(),
-		targetIssueId: uuid('target_issue_id').notNull(),
+		sourceTaskId: uuid('source_task_id').notNull(),
+		targetTaskId: uuid('target_task_id').notNull(),
 		kind: text('kind', { enum: ['blocks', 'relates_to', 'duplicates'] }).notNull(),
 		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
-		unique('uq_issue_relations_ws_id').on(t.workspaceId, t.id),
-		unique('uq_issue_relations_edge').on(t.workspaceId, t.sourceIssueId, t.targetIssueId, t.kind),
+		unique('uq_task_relations_ws_id').on(t.workspaceId, t.id),
+		unique('uq_task_relations_edge').on(t.workspaceId, t.sourceTaskId, t.targetTaskId, t.kind),
 		foreignKey({
-			columns: [t.workspaceId, t.sourceIssueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_issue_relations_source'
+			columns: [t.workspaceId, t.sourceTaskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_relations_source'
 		}).onDelete('cascade'),
 		foreignKey({
-			columns: [t.workspaceId, t.targetIssueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_issue_relations_target'
+			columns: [t.workspaceId, t.targetTaskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_relations_target'
 		}).onDelete('cascade')
 	]
 )
 
-export const issueComments = pgTable(
-	'issue_comments',
+export const taskComments = pgTable(
+	'task_comments',
 	{
 		id: uuid('id').primaryKey().default(sql`uuidv7()`),
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		issueId: uuid('issue_id').notNull(),
+		taskId: uuid('task_id').notNull(),
 		authorType: text('author_type', { enum: ['user', 'agent'] })
 			.notNull()
 			.default('user'),
@@ -444,11 +444,11 @@ export const issueComments = pgTable(
 		version: integer('version').notNull().default(1)
 	},
 	(t) => [
-		unique('uq_issue_comments_ws_id').on(t.workspaceId, t.id),
+		unique('uq_task_comments_ws_id').on(t.workspaceId, t.id),
 		foreignKey({
-			columns: [t.workspaceId, t.issueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_issue_comments_issue'
+			columns: [t.workspaceId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_comments_task'
 		}).onDelete('cascade')
 	]
 )

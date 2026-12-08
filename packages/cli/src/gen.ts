@@ -71,7 +71,7 @@ ${toolRows}
 
 1. \`huriro login --url <server> [--write]\` — device flow, prints a verify URL + user code.
 2. \`huriro workspace use <id|slug>\` (auto when exactly one membership).
-3. \`huriro queue\` — pick up assigned work; \`huriro issue status <id> --state done -m "…"\`.
+3. \`huriro queue\` — pick up assigned work; \`huriro task status <id> --state done -m "…"\`.
 4. CI: set HURIRO_API_KEY (created via \`POST /api/v1/agents/api-keys\`, session + agent.manage; REST-audience only — never works on /mcp).
 `
 

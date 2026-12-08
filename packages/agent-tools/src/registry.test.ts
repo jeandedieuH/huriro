@@ -56,18 +56,18 @@ describe('tool registry invariants (§13.1a, §13.5)', () => {
 		}
 	})
 
-	test('bulk_update escalates above 20 issues', () => {
+	test('bulk_update escalates above 20 tasks', () => {
 		const tool = getTool('tasks.bulk_update')
-		expect(tool?.tierForInput?.({ issues: Array.from({ length: 20 }, () => 'x') })).toBe('R1')
-		expect(tool?.tierForInput?.({ issues: Array.from({ length: 21 }, () => 'x') })).toBe('R2')
-		expect(tool?.tierForInput?.({ issues: Array.from({ length: 200 }, () => 'x') })).toBe('R2')
+		expect(tool?.tierForInput?.({ tasks: Array.from({ length: 20 }, () => 'x') })).toBe('R1')
+		expect(tool?.tierForInput?.({ tasks: Array.from({ length: 21 }, () => 'x') })).toBe('R2')
+		expect(tool?.tierForInput?.({ tasks: Array.from({ length: 200 }, () => 'x') })).toBe('R2')
 	})
 
 	test('bulk_update input caps at 200', () => {
 		const tool = getTool('tasks.bulk_update')
 		expect(
 			Value.Check(tool!.input, {
-				issues: Array.from({ length: 201 }, (_, i) => `ISSUE-${i}`)
+				tasks: Array.from({ length: 201 }, (_, i) => `TASK-${i}`)
 			})
 		).toBe(false)
 	})

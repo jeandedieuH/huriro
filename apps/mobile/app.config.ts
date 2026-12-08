@@ -44,7 +44,7 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 					autoVerify: true,
 					data: [
 						{ scheme: 'https', host: universalHost, pathPrefix: '/inbox' },
-						{ scheme: 'https', host: universalHost, pathPrefix: '/issues' },
+						{ scheme: 'https', host: universalHost, pathPrefix: '/tasks' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/chat' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/docs' },
 						{ scheme: 'https', host: universalHost, pathPrefix: '/databases' },

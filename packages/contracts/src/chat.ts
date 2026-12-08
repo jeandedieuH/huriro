@@ -86,7 +86,7 @@ export const ChatLinkPreviewDto = Type.Object({
 export type ChatLinkPreviewDto = Static<typeof ChatLinkPreviewDto>
 
 export const ChatRichLinkDto = Type.Object({
-	kind: Type.Union([Type.Literal('issue'), Type.Literal('doc_page'), Type.Literal('conversation')]),
+	kind: Type.Union([Type.Literal('task'), Type.Literal('doc_page'), Type.Literal('conversation')]),
 	ref: Type.String(),
 	entityId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	title: Type.String(),
@@ -304,7 +304,7 @@ export type ChatSidebarSectionItemBody = Static<typeof ChatSidebarSectionItemBod
 
 export const ChatBookmarkBody = Type.Object({
 	targetType: Type.Union([
-		Type.Literal('issue'),
+		Type.Literal('task'),
 		Type.Literal('saved_view'),
 		Type.Literal('doc_page'),
 		Type.Literal('mail_inbox'),
@@ -488,7 +488,7 @@ export type ChatSidebarSectionDto = Static<typeof ChatSidebarSectionDto>
 export const ChatChannelBookmarkDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	targetType: Type.Union([
-		Type.Literal('issue'),
+		Type.Literal('task'),
 		Type.Literal('saved_view'),
 		Type.Literal('doc_page'),
 		Type.Literal('mail_inbox'),

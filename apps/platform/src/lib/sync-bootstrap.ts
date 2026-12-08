@@ -28,7 +28,7 @@ import type {
 	BoardCardDto,
 	BoardVoteSessionDto,
 	BookmarkMetadataDto,
-	BulkIssuesResponse,
+	BulkTasksResponse,
 	CalendarConnectionDto,
 	CalendarConnectStartResponseDto,
 	ChannelChangesResponse,
@@ -79,10 +79,6 @@ import type {
 	ImportDocDatabaseRowsResultDto,
 	ImportDryRunPreviewDto,
 	ImportJobDto,
-	IssueCommentDto,
-	IssueDto,
-	IssueGithubLinkDto,
-	IssueRelationDto,
 	KnowledgeGraphResponse,
 	ListMessagesResponse,
 	MailAccountDto,
@@ -117,6 +113,10 @@ import type {
 	SearchResponse,
 	SendTestEmailResponse,
 	SsoProviderDto,
+	TaskCommentDto,
+	TaskDto,
+	TaskGithubLinkDto,
+	TaskRelationDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TriageSuggestionsDto,
@@ -257,33 +257,33 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				role: m.roleKey
 			}))
 		},
-		async listComments(issueId) {
-			const data = await apiFetch<{ comments: IssueCommentDto[] }>(
-				`/api/v1/issues/${encodeURIComponent(issueId)}`
+		async listComments(taskId) {
+			const data = await apiFetch<{ comments: TaskCommentDto[] }>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}`
 			)
 			return data.comments
 		},
-		async createComment(issueId, bodyText) {
-			return apiFetch<IssueCommentDto>(`/api/v1/issues/${encodeURIComponent(issueId)}/comments`, {
+		async createComment(taskId, bodyText) {
+			return apiFetch<TaskCommentDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/comments`, {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
 				body: JSON.stringify({ body: bodyText, bodyText })
 			})
 		},
-		async listRelations(issueId) {
-			const data = await apiFetch<{ relations: IssueRelationDto[] }>(
-				`/api/v1/issues/${encodeURIComponent(issueId)}`
+		async listRelations(taskId) {
+			const data = await apiFetch<{ relations: TaskRelationDto[] }>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}`
 			)
 			return data.relations
 		},
-		async createRelation(issueId, targetIssueId, kind) {
-			return apiFetch<IssueRelationDto>(`/api/v1/issues/${encodeURIComponent(issueId)}/relations`, {
+		async createRelation(taskId, targetTaskId, kind) {
+			return apiFetch<TaskRelationDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/relations`, {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
-				body: JSON.stringify({ targetIssueId, kind })
+				body: JSON.stringify({ targetTaskId, kind })
 			})
 		},
-		async searchIssues(query) {
+		async searchTasks(query) {
 			const data = await apiFetch<SearchResponse>(`/api/v1/search?q=${encodeURIComponent(query)}`)
 			return data.hits
 		},
@@ -343,7 +343,7 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			)
 		},
 		async undoBoardStickyConversion(pageId, undoToken) {
-			const res = await apiFetch<{ data: { restored: number; archivedIssueIds: string[] } }>(
+			const res = await apiFetch<{ data: { restored: number; archivedTaskIds: string[] } }>(
 				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/undo-sticky-conversion`,
 				{ method: 'POST', body: JSON.stringify({ undoToken }) }
 			)
@@ -1028,23 +1028,23 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				method: 'DELETE'
 			})
 		},
-		async listIssueGithubLinks(issueId) {
-			const res = await apiFetch<{ data: IssueGithubLinkDto[] }>(
-				`/api/v1/issues/${encodeURIComponent(issueId)}/github-links`
+		async listTaskGithubLinks(taskId) {
+			const res = await apiFetch<{ data: TaskGithubLinkDto[] }>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/github-links`
 			)
 			return res.data
 		},
-		async createIssueGithubLink(body) {
-			return apiFetch<IssueGithubLinkDto>('/api/v1/integrations/github/links', {
+		async createTaskGithubLink(body) {
+			return apiFetch<TaskGithubLinkDto>('/api/v1/integrations/github/links', {
 				method: 'POST',
 				body: JSON.stringify(body)
 			})
 		},
-		async deleteIssueGithubLink(id) {
+		async deleteTaskGithubLink(id) {
 			await apiFetch(`/api/v1/integrations/github/links/${encodeURIComponent(id)}`, { method: 'DELETE' })
 		},
-		async retryIssueGithubPush(linkId) {
-			return apiFetch<IssueGithubLinkDto>(
+		async retryTaskGithubPush(linkId) {
+			return apiFetch<TaskGithubLinkDto>(
 				`/api/v1/integrations/github/links/${encodeURIComponent(linkId)}/retry`,
 				{ method: 'POST' }
 			)
@@ -1208,9 +1208,9 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				{ method: 'DELETE' }
 			)
 		},
-		async convertMailToIssue(id, body) {
-			return apiFetch<{ issueId: string; identifier: string }>(
-				`/api/v1/mail/conversations/${encodeURIComponent(id)}/convert-to-issue`,
+		async convertMailToTask(id, body) {
+			return apiFetch<{ taskId: string; identifier: string }>(
+				`/api/v1/mail/conversations/${encodeURIComponent(id)}/convert-to-task`,
 				{ method: 'POST', body: JSON.stringify(body) }
 			)
 		},
@@ -1625,39 +1625,37 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		},
 		async listTriageQueue(projectId, state) {
 			const suffix = state ? `?state=${encodeURIComponent(state)}` : ''
-			const res = await apiFetch<{ data: IssueDto[] }>(
+			const res = await apiFetch<{ data: TaskDto[] }>(
 				`/api/v1/projects/${encodeURIComponent(projectId)}/triage${suffix}`
 			)
 			return res.data
 		},
-		async triageIssue(issueId, body) {
-			return apiFetch<IssueDto>(`/api/v1/issues/${encodeURIComponent(issueId)}/triage`, {
+		async triageTask(taskId, body) {
+			return apiFetch<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/triage`, {
 				method: 'POST',
 				body: JSON.stringify(body)
 			})
 		},
-		async getTriageSuggestions(issueId) {
-			return apiFetch<TriageSuggestionsDto>(
-				`/api/v1/issues/${encodeURIComponent(issueId)}/triage-suggestions`
-			)
+		async getTriageSuggestions(taskId) {
+			return apiFetch<TriageSuggestionsDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/triage-suggestions`)
 		},
-		async bulkUpdateIssues(body) {
-			return apiFetch<BulkIssuesResponse>('/api/v1/issues/bulk', {
+		async bulkUpdateTasks(body) {
+			return apiFetch<BulkTasksResponse>('/api/v1/tasks/bulk', {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
 				body: JSON.stringify(body)
 			})
 		},
-		async bulkRestoreIssues(body) {
-			return apiFetch<{ restored: number }>('/api/v1/issues/bulk/restore', {
+		async bulkRestoreTasks(body) {
+			return apiFetch<{ restored: number }>('/api/v1/tasks/bulk/restore', {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
 				body: JSON.stringify(body)
 			})
 		},
-		async queryIssues(body) {
-			return apiFetch<{ data: IssueDto[]; nextCursor: string | null; hasMore: boolean }>(
-				'/api/v1/issues/query',
+		async queryTasks(body) {
+			return apiFetch<{ data: TaskDto[]; nextCursor: string | null; hasMore: boolean }>(
+				'/api/v1/tasks/query',
 				{ method: 'POST', body: JSON.stringify(body) }
 			)
 		},

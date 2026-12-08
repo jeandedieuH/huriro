@@ -33,7 +33,7 @@ export function TasksProjectRow({
 	const engine = useSyncEngine()
 	const setActiveProjectId = useUiStore((s) => s.setActiveProjectId)
 	const setTasksPreset = useUiStore((s) => s.setTasksPreset)
-	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const setProjectSettingsOpen = useUiStore((s) => s.setProjectSettingsOpen)
 	const pushToast = useUiStore((s) => s.pushToast)
 
@@ -55,7 +55,7 @@ export function TasksProjectRow({
 	function handleNewTask() {
 		setTasksPreset('all')
 		setActiveProjectId(project.id)
-		setCreateIssueOpen(true)
+		setCreateTaskOpen(true)
 	}
 
 	function handleOpenSettings() {
@@ -152,14 +152,14 @@ export function TasksProjectRow({
 							<Plus className="size-3.5" aria-hidden />
 						</button>
 					</TooltipTrigger>
-					<TooltipContent side="top">{t('tasks.new-issue')}</TooltipContent>
+					<TooltipContent side="top">{t('tasks.new-task')}</TooltipContent>
 				</Tooltip>
 			}
 			menuContent={
 				<>
 					<SidebarMenuAction
 						icon={<Plus className={MENU_ICON_CLASS} aria-hidden />}
-						label={t('tasks.new-issue')}
+						label={t('tasks.new-task')}
 						onSelect={handleNewTask}
 					/>
 					<SidebarMenuAction

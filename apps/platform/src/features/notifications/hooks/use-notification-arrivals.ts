@@ -16,8 +16,8 @@ import { useUiStore } from '@/stores/ui-store'
 
 /** Kinds worth an immediate toast — everything else stays silent in the inbox. */
 const TOASTED_KINDS = new Set([
-	'issue.assigned',
-	'issue.mentioned',
+	'task.assigned',
+	'task.mentioned',
 	'doc.mentioned',
 	'chat.mentioned',
 	'chat.dm',
@@ -26,11 +26,11 @@ const TOASTED_KINDS = new Set([
 ])
 
 function deepLinkFor(n: NotificationDto, docSlug: string | undefined): (() => void) | undefined {
-	const selectIssue = useUiStore.getState().selectIssue
-	if (n.entityType === 'issue') {
+	const selectTask = useUiStore.getState().selectTask
+	if (n.entityType === 'task') {
 		return () => {
 			navigateToDestination('tasks')
-			selectIssue(n.entityId, true)
+			selectTask(n.entityId, true)
 		}
 	}
 	if (n.entityType === 'doc_page') {

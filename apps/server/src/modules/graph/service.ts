@@ -24,7 +24,7 @@ import {
 	requireDocPageAccess
 } from '../docs'
 import { requireMailConversationAccess } from '../mail'
-import { listProjectStatuses, requireIssueAccess } from '../tasks'
+import { listProjectStatuses, requireTaskAccess } from '../tasks'
 import { getEntityLinkRow, listEntityLinksForDocSources, listEntityLinksTouching } from './repo'
 
 const UNSUPPORTED_IN_M7 = new Set<EntityType>(['doc_database_row', 'contact_org', 'vcs_pr'])
@@ -46,7 +46,7 @@ async function readEndpoint(
 	id: string
 ): Promise<unknown> {
 	if (UNSUPPORTED_IN_M7.has(type)) notFound()
-	if (type === 'issue') return requireIssueAccess(tx, actor, id, 'issue.read')
+	if (type === 'task') return requireTaskAccess(tx, actor, id, 'task.read')
 	if (type === 'doc_page') return (await requireDocPageAccess(tx, actor, id, 'doc.read')).page
 	if (type === 'mail_conversation') return requireMailConversationAccess(tx, actor, id, 'mail.read')
 	if (type === 'chat_message') return getChatMessageEndpoint(tx, actor, id)
@@ -88,8 +88,8 @@ async function requireSourceWriteAccess(
 	type: EntityType,
 	id: string
 ): Promise<void> {
-	if (type === 'issue') {
-		await requireIssueAccess(tx, actor, id, 'issue.write')
+	if (type === 'task') {
+		await requireTaskAccess(tx, actor, id, 'task.write')
 		return
 	}
 	if (type === 'doc_page') {
@@ -181,27 +181,27 @@ export async function peekEntity(
 	}
 
 	try {
-		if (type === 'issue') {
-			const issue = await requireIssueAccess(tx, actor, id, 'issue.read')
-			const statuses = await listProjectStatuses(tx, actor, issue.projectId)
-			const status = statuses.find((s) => s.id === issue.statusId)
+		if (type === 'task') {
+			const task = await requireTaskAccess(tx, actor, id, 'task.read')
+			const statuses = await listProjectStatuses(tx, actor, task.projectId)
+			const status = statuses.find((s) => s.id === task.statusId)
 			return {
 				type,
 				id,
-				title: issue.title,
-				subtitle: issue.identifier,
+				title: task.title,
+				subtitle: task.identifier,
 				...(status ? { status: { kind: status.category, label: status.name } } : {}),
 				meta: {
-					identifier: issue.identifier,
-					projectId: issue.projectId,
-					statusId: issue.statusId,
-					priority: issue.priority,
-					assigneeType: issue.assigneeType,
-					assigneeId: issue.assigneeId,
-					dueDate: issue.dueDate,
-					triageStatus: issue.triageStatus
+					identifier: task.identifier,
+					projectId: task.projectId,
+					statusId: task.statusId,
+					priority: task.priority,
+					assigneeType: task.assigneeType,
+					assigneeId: task.assigneeId,
+					dueDate: task.dueDate,
+					triageStatus: task.triageStatus
 				},
-				updatedAt: issue.updatedAt
+				updatedAt: task.updatedAt
 			}
 		}
 
@@ -269,9 +269,9 @@ export async function peekEntity(
 }
 
 function entityDeepLink(type: EntityType, id: string, peek: PeekCardDto): string | null {
-	if (type === 'issue') {
+	if (type === 'task') {
 		const identifier = typeof peek.meta['identifier'] === 'string' ? peek.meta['identifier'] : id
-		return `/tasks/issues/${identifier}`
+		return `/tasks/tasks/${identifier}`
 	}
 	if (type === 'doc_page') {
 		const slug = typeof peek.meta['slug'] === 'string' ? peek.meta['slug'] : id
@@ -398,7 +398,7 @@ export async function getKnowledgeGraph(
 		actor.workspaceId,
 		docs.map((d) => d.id)
 	)
-	const addedIssueNodes = new Set<string>()
+	const addedTaskNodes = new Set<string>()
 
 	for (const link of docLinks) {
 		if (link.targetType === 'doc_page') {
@@ -413,16 +413,16 @@ export async function getKnowledgeGraph(
 					relationKind: link.relationKind
 				})
 			}
-		} else if (link.targetType === 'issue') {
-			if (!(await isEndpointVisible(tx, actor, 'issue', link.targetId))) continue
-			if (!addedIssueNodes.has(link.targetId)) {
-				const issue = await requireIssueAccess(tx, actor, link.targetId, 'issue.read')
-				addedIssueNodes.add(link.targetId)
+		} else if (link.targetType === 'task') {
+			if (!(await isEndpointVisible(tx, actor, 'task', link.targetId))) continue
+			if (!addedTaskNodes.has(link.targetId)) {
+				const task = await requireTaskAccess(tx, actor, link.targetId, 'task.read')
+				addedTaskNodes.add(link.targetId)
 				nodes.push({
-					id: issue.id,
-					kind: 'issue',
-					label: issue.title,
-					subtitle: issue.identifier,
+					id: task.id,
+					kind: 'task',
+					label: task.title,
+					subtitle: task.identifier,
 					slug: null
 				})
 			}

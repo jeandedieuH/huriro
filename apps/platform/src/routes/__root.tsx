@@ -544,7 +544,7 @@ function RootComponent() {
 }
 
 function GlobalShortcutsBridge() {
-	useKeyboardShortcuts(useMemo(() => ({ orderedIssueIds: [] }), []))
+	useKeyboardShortcuts(useMemo(() => ({ orderedTaskIds: [] }), []))
 	return null
 }
 

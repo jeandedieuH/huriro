@@ -40,20 +40,20 @@ interface PaletteItem {
 
 export function CommandPalette({ api }: CommandPaletteProps) {
 	const engine = useSyncEngine()
-	const localIssues = useCollectionItems(engine.collections.issues)
+	const localTasks = useCollectionItems(engine.collections.tasks)
 	const localDocs = useCollectionItems(engine.collections.docPages)
 
 	const open = useUiStore((s) => s.commandPaletteOpen)
 	const setOpen = useUiStore((s) => s.setCommandPaletteOpen)
 	const setDestination = useUiStore((s) => s.setDestination)
 	const setTasksLayout = useUiStore((s) => s.setTasksLayout)
-	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const setCreateDocOpen = useUiStore((s) => s.setCreateDocOpen)
 	const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen)
 	const setShortcutsDialogOpen = useUiStore((s) => s.setShortcutsDialogOpen)
 	const setImportDialogOpen = useUiStore((s) => s.setImportDialogOpen)
 	const toggleTheme = useUiStore((s) => s.toggleTheme)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 	const pushToast = useUiStore((s) => s.pushToast)
 	const { myAvailability, updateMyAvailability } = useWorkspaceAvailability()
 	const isBoardActive = useBoardStore((s) => s.isBoardActive)
@@ -101,7 +101,7 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 		}
 		const timer = setTimeout(() => {
 			void api
-				.searchIssues(cleaned)
+				.searchTasks(cleaned)
 				.then((hits) => setServerHits(hits))
 				.catch(() => setServerHits([]))
 		}, 120)
@@ -115,14 +115,14 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 
 		const actions: PaletteItem[] = [
 			{
-				id: 'act-create-issue',
+				id: 'act-create-task',
 				section: 'actions',
-				label: t('palette.action.create-issue'),
+				label: t('palette.action.create-task'),
 				hint: 'C',
 				onRun: () => {
 					setOpen(false)
 					setDestination('tasks')
-					setCreateIssueOpen(true)
+					setCreateTaskOpen(true)
 				}
 			},
 			{
@@ -373,7 +373,7 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 							navigateToMail(convId)
 						} else {
 							setDestination('tasks')
-							selectIssue(hit.entityId, true)
+							selectTask(hit.entityId, true)
 						}
 						setOpen(false)
 					}
@@ -381,20 +381,20 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 			}
 
 			// Also surface local replica matches offline with 0ms latency
-			for (const issue of localIssues) {
-				if (mergedIds.has(issue.id)) continue
+			for (const task of localTasks) {
+				if (mergedIds.has(task.id)) continue
 				if (
 					searchTerm.length === 0 ||
-					issue.title.toLowerCase().includes(searchTerm) ||
-					issue.identifier.toLowerCase().includes(searchTerm)
+					task.title.toLowerCase().includes(searchTerm) ||
+					task.identifier.toLowerCase().includes(searchTerm)
 				) {
 					content.push({
-						id: `local-${issue.id}`,
+						id: `local-${task.id}`,
 						section: 'content',
-						label: `${issue.identifier} · ${issue.title}`,
+						label: `${task.identifier} · ${task.title}`,
 						onRun: () => {
 							setDestination('tasks')
-							selectIssue(issue.id, true)
+							selectTask(task.id, true)
 							setOpen(false)
 						}
 					})
@@ -436,17 +436,17 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 		engine,
 		isBoardActive,
 		localDocs,
-		localIssues,
+		localTasks,
 		myAvailability,
 		pushToast,
 		query,
-		selectIssue,
+		selectTask,
 		serverHits,
 		setBoardShowMinimap,
 		setBoardShowOutline,
 		setBoardTool,
 		setCreateDocOpen,
-		setCreateIssueOpen,
+		setCreateTaskOpen,
 		setCreateProjectOpen,
 		setDestination,
 		setImportDialogOpen,
@@ -537,7 +537,7 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 												}`}
 											>
 												<span className="flex min-w-0 items-center gap-2">
-													{item.id === 'act-create-issue' ? (
+													{item.id === 'act-create-task' ? (
 														<Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 													) : item.id === 'act-create-whiteboard' ? (
 														<PenTool className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />

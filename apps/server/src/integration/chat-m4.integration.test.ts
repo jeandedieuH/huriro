@@ -5,7 +5,7 @@
  *  3. Thread triggers (reply_count / last_reply_at), reactions, edit/delete rev deltas, clientId dedupe
  *  4. Two-phase attachment quarantine: PNG metadata strip + CSP: sandbox download, EICAR 403, pending 409
  *  5. SSRF-safe OpenGraph unfurl + 169.254.169.254 block
- *  6. ACL-filtered rich links (issue:, doc:) without unauthorized title leakage
+ *  6. ACL-filtered rich links (task:, doc:) without unauthorized title leakage
  *  7. Chat search indexing (#channel, type:message) + strict DM search isolation
  *  8. Notifications: fan-out, 5m collapsing, channel mute, quiet-hours email digest, Web Push 410 auto-revoke
  *  9. Slack & Jira importers: dry-run, execute, idempotent re-run, redirect mappings
@@ -685,7 +685,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		expect(blockedPreview?.status).toBe('blocked')
 	}, 20_000)
 
-	test('6. ACL-filtered rich links (issue:, doc:) omit private metadata for unauthorized viewers', async () => {
+	test('6. ACL-filtered rich links (task:, doc:) omit private metadata for unauthorized viewers', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
@@ -697,15 +697,15 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			userId: fixture.memberAId,
 			body: { key: 'VAULT', name: 'Private Vault', visibility: 'private' }
 		})
-		const privIssue = await apiRequest(app, {
+		const privTask = await apiRequest(app, {
 			method: 'POST',
-			path: '/api/v1/issues',
+			path: '/api/v1/tasks',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
 			headers: { 'idempotency-key': randomUUID() },
 			body: { projectId: String(privProj.json['id']), title: 'Secret Private Bug' }
 		})
-		const issueKey = String(privIssue.json['identifier'])
+		const taskKey = String(privTask.json['identifier'])
 
 		const privDoc = await apiRequest(app, {
 			method: 'POST',
@@ -732,7 +732,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			path: `/api/v1/chat/channels/${channelId}/messages`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { bodyText: `See issue:${issueKey} and doc:${docSlug}` }
+			body: { bodyText: `See task:${taskKey} and doc:${docSlug}` }
 		})
 
 		const viewerA = await apiRequest(app, {
@@ -1533,7 +1533,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 
 		// Jira CSV import & redirect resolution
 		const jiraCsv = [
-			'Issue key,Summary,Description,Priority,Status',
+			'Task key,Summary,Description,Priority,Status',
 			'JOPS-42,"Rotate KMS keys, quarterly","Verify rotation script",High,Todo'
 		].join('\n')
 
@@ -1545,7 +1545,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			body: { source: 'jira', jira: { projectKey: 'OPS', projectName: 'Operations', csv: jiraCsv } }
 		})
 		expect(jiraDry.status).toBe(200)
-		expect((jiraDry.json['counts'] as Record<string, unknown>)['issues']).toBe(1)
+		expect((jiraDry.json['counts'] as Record<string, unknown>)['tasks']).toBe(1)
 
 		const jiraExec = await apiRequest(app, {
 			method: 'POST',
@@ -1555,7 +1555,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			body: { source: 'jira', jira: { projectKey: 'OPS', projectName: 'Operations', csv: jiraCsv } }
 		})
 		expect(jiraExec.status).toBe(200)
-		expect((jiraExec.json['report'] as Record<string, unknown>)['importedIssues']).toBe(1)
+		expect((jiraExec.json['report'] as Record<string, unknown>)['importedTasks']).toBe(1)
 
 		const redirectRes = await apiRequest(app, {
 			path: '/api/v1/imports/redirect/JOPS-42',
@@ -1563,10 +1563,10 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			userId: fixture.memberBId
 		})
 		expect(redirectRes.status).toBe(200)
-		expect(redirectRes.json['localType']).toBe('issue')
+		expect(redirectRes.json['localType']).toBe('task')
 
 		const byKeyRes = await apiRequest(app, {
-			path: '/api/v1/issues/by-key/JOPS-42',
+			path: '/api/v1/tasks/by-key/JOPS-42',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberBId
 		})
@@ -1589,7 +1589,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			path: '/api/v1/webhooks',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.ownerId,
-			body: { name: 'Bad Internal Hook', url: 'http://127.0.0.1/hook', events: ['tasks.issue.created.v1'] }
+			body: { name: 'Bad Internal Hook', url: 'http://127.0.0.1/hook', events: ['tasks.task.created.v1'] }
 		})
 		expect(ssrfRes.status).toBe(422)
 
@@ -1599,7 +1599,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			path: '/api/v1/webhooks',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.ownerId,
-			body: { name: 'CI Hook', url: 'https://hooks.example.com/ingest', events: ['tasks.issue.created.v1'] }
+			body: { name: 'CI Hook', url: 'https://hooks.example.com/ingest', events: ['tasks.task.created.v1'] }
 		})
 		expect(createRes.status).toBe(201)
 		const signingSecret = String(createRes.json['signingSecret'])
@@ -1614,7 +1614,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 		expect(JSON.stringify(listRes.json)).not.toContain(signingSecret)
 
-		// Create project + issue to trigger `tasks.issue.created.v1`
+		// Create project + task to trigger `tasks.task.created.v1`
 		const projRes = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/projects',
@@ -1624,7 +1624,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 		await apiRequest(app, {
 			method: 'POST',
-			path: '/api/v1/issues',
+			path: '/api/v1/tasks',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
 			headers: { 'idempotency-key': randomUUID() },
@@ -1680,20 +1680,20 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		let shouldFailRateLimit = false
 
 		const mockGithub: GithubApiClient = {
-			async updateIssue(args) {
+			async updateTask(args) {
 				updateCalls++
 				if (shouldFailRateLimit) {
 					throw new GithubSyncError('GitHub API rate limit reached (HTTP 429)', 429, true)
 				}
 				return {
-					number: args.issueNumber,
-					htmlUrl: `https://github.com/${args.repoFullName}/issues/${args.issueNumber}`
+					number: args.taskNumber,
+					htmlUrl: `https://github.com/${args.repoFullName}/issues/${args.taskNumber}`
 				}
 			},
 			async createComment(args) {
 				return {
 					id: 1,
-					htmlUrl: `https://github.com/${args.repoFullName}/issues/${args.issueNumber}#issuecomment-1`
+					htmlUrl: `https://github.com/${args.repoFullName}/issues/${args.taskNumber}#issuecomment-1`
 				}
 			}
 		}
@@ -1776,7 +1776,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		)
 		expect(okRes.status).toBe(202)
 
-		// Inbound worker imports issue + runs outbox without echoing back to GitHub
+		// Inbound worker imports task + runs outbox without echoing back to GitHub
 		const inboundRes = await processPendingGithubWebhooksOnce(db.app, { rootSecret, pubsub })
 		expect(inboundRes.processed).toBe(1)
 
@@ -1788,21 +1788,21 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 		expect(updateCalls).toBe(0)
 
-		const issuesRes = await apiRequest(app, {
-			path: `/api/v1/issues?projectId=${projectId}`,
+		const tasksRes = await apiRequest(app, {
+			path: `/api/v1/tasks?projectId=${projectId}`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId
 		})
-		const syncedIssue = ((issuesRes.json['data'] ?? []) as Record<string, unknown>[])[0]!
-		const issueId = String(syncedIssue['id'])
+		const syncedTask = ((tasksRes.json['data'] ?? []) as Record<string, unknown>[])[0]!
+		const taskId = String(syncedTask['id'])
 
 		// Huriro edit pushes out once
 		const patchOk = await apiRequest(app, {
 			method: 'PATCH',
-			path: `/api/v1/issues/${issueId}`,
+			path: `/api/v1/tasks/${taskId}`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { title: 'Enable mTLS across worker pool v2', version: Number(syncedIssue['version']) }
+			body: { title: 'Enable mTLS across worker pool v2', version: Number(syncedTask['version']) }
 		})
 		expect(patchOk.status).toBe(200)
 		await drainOutboxOnce(db.app, pubsub, {
@@ -1817,7 +1817,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		shouldFailRateLimit = true
 		const patchFail = await apiRequest(app, {
 			method: 'PATCH',
-			path: `/api/v1/issues/${issueId}`,
+			path: `/api/v1/tasks/${taskId}`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
 			body: { title: 'Enable mTLS v3', version: Number(patchOk.json['version']) }
@@ -1831,7 +1831,7 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 
 		const linksAfterFail = await apiRequest(app, {
-			path: `/api/v1/issues/${issueId}/github-links`,
+			path: `/api/v1/tasks/${taskId}/github-links`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId
 		})

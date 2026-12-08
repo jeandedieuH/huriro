@@ -1,13 +1,13 @@
 import type { AutomationAction, AutomationRunDto, AutomationRunStepDto } from '@huriro/contracts'
 import { type Queryable, type Sql, setAutomationDepth, withSystem, withWorkspace } from '@huriro/db'
-import { compileFilter, type FilterableIssue, validateFilter } from '@huriro/domain'
+import { compileFilter, type FilterableTask, validateFilter } from '@huriro/domain'
 import { Cron } from 'croner'
 import { log } from '../../api/observability'
 import { resolveAutomationActor } from '../agents'
 import { getEffectiveAvailabilityForUser } from '../availability'
 import { sendMessage } from '../chat'
 import { createNote, routeNextConversationInInbox, updateConversation } from '../mail'
-import { createIssue, getIssueDetail, updateIssue } from '../tasks'
+import { createTask, getTaskDetail, updateTask } from '../tasks'
 import {
 	type AutomationRuleRow,
 	type AutomationRunRow,
@@ -131,7 +131,7 @@ export async function processAutomationOutboxEvent(
 
 function substituteTemplates(value: unknown, vars: Record<string, unknown>): unknown {
 	if (typeof value === 'string') {
-		const match = /^\{\{\s*(issueId|projectId|actorId|userId|delegateUserId)\s*\}\}$/.exec(value)
+		const match = /^\{\{\s*(taskId|projectId|actorId|userId|delegateUserId)\s*\}\}$/.exec(value)
 		if (match?.[1]) return vars[match[1]]
 		return value
 	}
@@ -164,8 +164,8 @@ async function executeAction(
 	action: AutomationAction
 ): Promise<Record<string, unknown>> {
 	switch (action.kind) {
-		case 'issue.create': {
-			const result = await createIssue(tx, actor, {
+		case 'task.create': {
+			const result = await createTask(tx, actor, {
 				projectId: action.projectId,
 				title: action.title,
 				...(action.descriptionText !== undefined ? { descriptionText: action.descriptionText } : {}),
@@ -176,24 +176,24 @@ async function executeAction(
 					: {}),
 				...(action.labelIds !== undefined ? { labelIds: action.labelIds } : {})
 			})
-			return { issueId: result.data.id, identifier: result.data.identifier }
+			return { taskId: result.data.id, identifier: result.data.identifier }
 		}
-		case 'issue.update': {
+		case 'task.update': {
 			if (
 				action.statusId === undefined &&
 				action.priority === undefined &&
 				action.assigneeUserId === undefined &&
 				action.cycleId === undefined
 			) {
-				throw new Error('issue.update requires at least one mutable field')
+				throw new Error('task.update requires at least one mutable field')
 			}
-			const detail = await getIssueDetail(tx, actor, action.issueId)
+			const detail = await getTaskDetail(tx, actor, action.taskId)
 			const delegatedAssignee =
 				action.assigneeUserId !== undefined && action.respectOooDelegate !== false
 					? await resolveDelegatedAssignee(tx, actor, action.assigneeUserId)
 					: action.assigneeUserId
-			const result = await updateIssue(tx, actor, action.issueId, {
-				version: detail.issue.version,
+			const result = await updateTask(tx, actor, action.taskId, {
+				version: detail.task.version,
 				...(action.statusId !== undefined ? { statusId: action.statusId } : {}),
 				...(action.priority !== undefined ? { priority: action.priority } : {}),
 				...(action.assigneeUserId !== undefined
@@ -204,19 +204,19 @@ async function executeAction(
 					: {}),
 				...(action.cycleId !== undefined ? { cycleId: action.cycleId } : {})
 			})
-			return { issueId: result.data.id, version: result.data.version }
+			return { taskId: result.data.id, version: result.data.version }
 		}
-		case 'issue.add_labels':
-		case 'issue.remove_labels': {
-			const detail = await getIssueDetail(tx, actor, action.issueId)
-			const current = new Set(detail.issue.labelIds)
-			if (action.kind === 'issue.add_labels') for (const id of action.labelIds) current.add(id)
+		case 'task.add_labels':
+		case 'task.remove_labels': {
+			const detail = await getTaskDetail(tx, actor, action.taskId)
+			const current = new Set(detail.task.labelIds)
+			if (action.kind === 'task.add_labels') for (const id of action.labelIds) current.add(id)
 			else for (const id of action.labelIds) current.delete(id)
-			const result = await updateIssue(tx, actor, action.issueId, {
-				version: detail.issue.version,
+			const result = await updateTask(tx, actor, action.taskId, {
+				version: detail.task.version,
 				labelIds: [...current]
 			})
-			return { issueId: result.data.id, labelIds: result.data.labelIds }
+			return { taskId: result.data.id, labelIds: result.data.labelIds }
 		}
 		case 'chat.post_message': {
 			const result = await sendMessage(tx, actor, action.channelId, { bodyText: action.bodyText })
@@ -279,18 +279,18 @@ async function statusCategoryResolver(
 	return (statusId) => categories.get(statusId)
 }
 
-async function resolveConditionIssue(
+async function resolveConditionTask(
 	tx: Queryable,
 	actor: NonNullable<Awaited<ReturnType<typeof resolveAutomationActor>>>,
 	snapshot: Record<string, unknown>
-): Promise<FilterableIssue | undefined> {
+): Promise<FilterableTask | undefined> {
 	const payload = snapshot['payload']
 	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined
-	const issueId = (payload as Record<string, unknown>)['issueId']
-	if (typeof issueId !== 'string') return undefined
+	const taskId = (payload as Record<string, unknown>)['taskId']
+	if (typeof taskId !== 'string') return undefined
 	try {
-		const detail = await getIssueDetail(tx, actor, issueId)
-		return detail.issue
+		const detail = await getTaskDetail(tx, actor, taskId)
+		return detail.task
 	} catch {
 		return undefined
 	}
@@ -386,11 +386,11 @@ async function executeRunInTx(
 
 	if (rule.conditionAst) {
 		const validation = validateFilter(rule.conditionAst)
-		const issue = validation.ok ? await resolveConditionIssue(tx, actor, run.triggerSnapshot) : undefined
+		const task = validation.ok ? await resolveConditionTask(tx, actor, run.triggerSnapshot) : undefined
 		let matches = false
-		if (validation.ok && issue) {
+		if (validation.ok && task) {
 			const categories = await statusCategoryResolver(tx, workspaceId)
-			matches = compileFilter(validation.expr, { now: new Date(), statusCategoryOf: categories })(issue)
+			matches = compileFilter(validation.expr, { now: new Date(), statusCategoryOf: categories })(task)
 		}
 		if (!validation.ok || !matches) {
 			const result = {
@@ -407,8 +407,8 @@ async function executeRunInTx(
 
 	const payload = run.triggerSnapshot['payload']
 	const vars = {
-		issueId:
-			payload && typeof payload === 'object' ? (payload as Record<string, unknown>)['issueId'] : undefined,
+		taskId:
+			payload && typeof payload === 'object' ? (payload as Record<string, unknown>)['taskId'] : undefined,
 		projectId:
 			payload && typeof payload === 'object' ? (payload as Record<string, unknown>)['projectId'] : undefined,
 		actorId:

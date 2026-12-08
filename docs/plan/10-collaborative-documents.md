@@ -4,7 +4,7 @@
 
 - **TipTap v3** (ProseMirror) as the editing surface, with a schema we own in `packages/editor`.
 - **Yjs** for CRDT state, `y-prosemirror` binding for conflict-free merging, awareness protocol for cursors/presence.
-- Extensions we build in-house: task/issue mention (atomic node with entity id), person mention, code block with syntect-class highlighting, callout, toggle, table, embed (file, image, video, Figma/Loom unfurl), inline comment anchor, and **reference blocks** that render live entity state.
+- Extensions we build in-house: task/task mention (atomic node with entity id), person mention, code block with syntect-class highlighting, callout, toggle, table, embed (file, image, video, Figma/Loom unfurl), inline comment anchor, and **reference blocks** that render live entity state.
 - Markdown import/export with round-trip tests (paste, GitHub README import, export for portability).
 - Slash menu (`/`), drag handle, floating toolbar, and a full keyboard map (see §17.6).
 
@@ -52,7 +52,7 @@ The ticket encodes `sub` (user or agent principal), `ws`, `doc`, `perm` (`read` 
 ## 10.4 Comments, mentions, and history
 
 - **Anchored comments** use relative positions (Yjs `RelativePosition`) so they survive concurrent edits; orphaned anchors are surfaced, not silently dropped.
-- **Mentions** are first-class entities (`person:<uuid>`, `issue:<uuid>`, `doc:<uuid>`) that render live and generate notifications through the outbox.
+- **Mentions** are first-class entities (`person:<uuid>`, `task:<uuid>`, `doc:<uuid>`) that render live and generate notifications through the outbox.
 - **History** is a list of compacted snapshots with author attribution, diff preview, and restore-as-new-version (never destructive).
 - **Offline doc editing**: web and mobile support it via the same local Yjs doc persisted in the local store; merges on reconnect are automatic.
 

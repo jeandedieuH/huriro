@@ -2,7 +2,7 @@ import { type Static, Type } from 'typebox'
 
 /**
  * Workflow automation wire contract (§7.2, ADR-0028).
- * Ids are plain strings in action inputs because `{{issueId}}`, `{{projectId}}`,
+ * Ids are plain strings in action inputs because `{{taskId}}`, `{{projectId}}`,
  * and `{{actorId}}` template variables are substituted at execution time.
  */
 const TemplateString = Type.String({ minLength: 1, maxLength: 256 })
@@ -14,7 +14,7 @@ const closed = { additionalProperties: false } as const
 export const AutomationActionSchema = Type.Union([
 	Type.Object(
 		{
-			kind: Type.Literal('issue.create'),
+			kind: Type.Literal('task.create'),
 			projectId: TemplateString,
 			title: Type.String({ minLength: 1, maxLength: 500 }),
 			descriptionText: Type.Optional(Type.String({ maxLength: 50000 })),
@@ -27,8 +27,8 @@ export const AutomationActionSchema = Type.Union([
 	),
 	Type.Object(
 		{
-			kind: Type.Literal('issue.update'),
-			issueId: TemplateString,
+			kind: Type.Literal('task.update'),
+			taskId: TemplateString,
 			statusId: Type.Optional(TemplateString),
 			priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
 			assigneeUserId: Type.Optional(Type.Union([TemplateString, Type.Null()])),
@@ -37,12 +37,9 @@ export const AutomationActionSchema = Type.Union([
 		},
 		closed
 	),
+	Type.Object({ kind: Type.Literal('task.add_labels'), taskId: TemplateString, labelIds: LabelIds }, closed),
 	Type.Object(
-		{ kind: Type.Literal('issue.add_labels'), issueId: TemplateString, labelIds: LabelIds },
-		closed
-	),
-	Type.Object(
-		{ kind: Type.Literal('issue.remove_labels'), issueId: TemplateString, labelIds: LabelIds },
+		{ kind: Type.Literal('task.remove_labels'), taskId: TemplateString, labelIds: LabelIds },
 		closed
 	),
 	Type.Object(

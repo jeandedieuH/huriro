@@ -48,7 +48,7 @@ export interface MessageItemProps {
 	readonly onQuote?: ((message: ChatMessageDto) => void) | undefined
 	readonly onSave?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onForward?: ((message: ChatMessageDto) => void) | undefined
-	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onCreateTask?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onMarkUnreadFromHere?: ((channelSeq: number) => void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
@@ -82,7 +82,7 @@ export function MessageItem({
 	onQuote,
 	onSave,
 	onForward,
-	onCreateIssue,
+	onCreateTask,
 	onAddToCanvas,
 	onMarkUnreadFromHere,
 	onCopyLink,
@@ -94,7 +94,7 @@ export function MessageItem({
 	onClickChannel
 }: MessageItemProps) {
 	const setDestination = useUiStore((s) => s.setDestination)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 	const availability = useUserAvailability(message.authorType === 'user' ? message.authorId : null)
 	const presenceOnline = useChatStore((s) => s.presenceByUser[message.authorId]?.status === 'online')
 	const [editing, setEditing] = useState(false)
@@ -156,9 +156,9 @@ export function MessageItem({
 		: ''
 
 	function handleSelectRichLink(rl: ChatRichLinkDto) {
-		if (rl.kind === 'issue' && rl.entityId) {
+		if (rl.kind === 'task' && rl.entityId) {
 			setDestination('tasks')
-			selectIssue(rl.entityId, true)
+			selectTask(rl.entityId, true)
 		} else if (rl.kind === 'doc_page') {
 			navigateToDoc(rl.ref)
 		}
@@ -419,7 +419,7 @@ export function MessageItem({
 						setEditing(true)
 					}}
 					onDelete={onDelete}
-					onCreateIssue={onCreateIssue}
+					onCreateTask={onCreateTask}
 					onAddToCanvas={onAddToCanvas}
 					onMarkUnreadFromHere={onMarkUnreadFromHere}
 					onCopyLink={onCopyLink}

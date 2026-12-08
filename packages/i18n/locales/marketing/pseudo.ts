@@ -65,10 +65,10 @@ export const marketingPseudo = {
 	'landing.hero.trust':
 		'⟪14-dààýý fréééé trííààl · $10/wóórkspààcéé/móónth · Fréééé tóó séélf-hóóst⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'landing.hero.demo.summary':
-		'⟪Ààníímààtééd próódúúct tóóúúr: àà tààsk móóvéés tóó dóónéé, àà tééààmmààtéé týýpéés íín àà shààrééd dóóc, ààn éémààííl béécóóméés ààn ííssúúéé, àànd ààn ààgéént próópóóséés àà chààngéé thààt àà húúmààn ààppróóvéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Ààníímààtééd próódúúct tóóúúr: àà tààsk móóvéés tóó dóónéé, àà tééààmmààtéé týýpéés íín àà shààrééd dóóc, ààn éémààííl béécóóméés àà tààsk, àànd ààn ààgéént próópóóséés àà chààngéé thààt àà húúmààn ààppróóvéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.hero.demo.pause': '⟪Pààúúséé déémóó⟫ ~~~~',
 	'landing.hero.demo.play': '⟪Plààýý déémóó⟫ ~~~',
-	'landing.hero.demo.convert': '⟪Cóónvéért tóó ííssúúéé⟫ ~~~~~~',
+	'landing.hero.demo.convert': '⟪Cóónvéért tóó tààsk⟫ ~~~~~',
 	'landing.hero.demo.approve': '⟪Ààppróóvéé⟫ ~~',
 	'landing.hero.demo.attribution': '⟪býý Ààgéént óón bééhààlf óóf Úúwààséé⟫ ~~~~~~~~~',
 	'landing.hero.demo.proposal': '⟪Ààssíígn ÉéNG-143 tóó Kààlíísàà · séét prííóóríítýý Híígh⟫ ~~~~~~~~~~~~~~~',
@@ -81,7 +81,7 @@ export const marketingPseudo = {
 		'⟪Fóóúúr tóóóóls. Fóóúúr bíílls. Fóóúúr péérmííssííóón móódééls.⟫ ~~~~~~~~~~~~~~~~',
 	'landing.consolidation.lede':
 		'⟪Éévéérýý tóóóól ýýóóúúr tééààm réénts ààdds àà bííll, àà lóógíín, àànd àà nééw plààcéé tóó lóóséé cóóntééxt. Húúrííróó rééplààcéés théé búúndléé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'landing.consolidation.tool.issues': '⟪Ííssúúéé trààckéér⟫ ~~~~~',
+	'landing.consolidation.tool.tasks': '⟪Tààsk trààckéér⟫ ~~~~',
 	'landing.consolidation.tool.wiki': '⟪Wííkíí⟫ ~',
 	'landing.consolidation.tool.chat': '⟪Chààt⟫ ~',
 	'landing.consolidation.tool.helpdesk': '⟪Héélp déésk⟫ ~~~',
@@ -100,9 +100,9 @@ export const marketingPseudo = {
 	'landing.pillars.chat.desc':
 		'⟪Chàànnééls, DMs, àànd thrééààds thààt líínk strààííght ííntóó tààsks àànd dóócs. Àà cóónvéérsààtííóón íís óónéé clííck ààwààýý fróóm béécóómííng trààckééd wóórk.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.pillars.inbox.desc':
-		'⟪Shààrééd mààíílbóóxéés wííth ààssíígnméént àànd cóóllíísííóón déétééctííóón, ííntéérnààl nóótéés, àànd óónéé clííck tóó ààn ííssúúéé. Súúppóórt stóóps bééííng àà séépààrààtéé plàànéét.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Shààrééd mààíílbóóxéés wííth ààssíígnméént àànd cóóllíísííóón déétééctííóón, ííntéérnààl nóótéés, àànd óónéé clííck tóó àà tààsk. Súúppóórt stóóps bééííng àà séépààrààtéé plàànéét.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.pillars.tasks.cap1': '⟪Bóóààrd, lííst, àànd tííméélíínéé vííééws⟫ ~~~~~~~~~~~',
-	'landing.pillars.tasks.cap2': '⟪Súúb-ííssúúéés àànd réélààtííóóns⟫ ~~~~~~~~',
+	'landing.pillars.tasks.cap2': '⟪Súúb-tààsks àànd réélààtííóóns⟫ ~~~~~~~~',
 	'landing.pillars.tasks.cap3': '⟪Cýýcléés àànd míílééstóónéés⟫ ~~~~~~~',
 	'landing.pillars.tasks.cap4': '⟪C tóó crééààtéé, J/K tóó móóvéé⟫ ~~~~~~~~',
 	'landing.pillars.docs.cap1': '⟪Rééààl-tííméé cóó-éédíítííng⟫ ~~~~~~~',
@@ -110,21 +110,21 @@ export const marketingPseudo = {
 	'landing.pillars.docs.cap3': '⟪Dààtààbààséés wííth fóórmúúlààs⟫ ~~~~~~~~',
 	'landing.pillars.docs.cap4': '⟪Véérsííóóns⟫ ~~~',
 	'landing.pillars.chat.cap1': '⟪Chàànnééls, DMs, àànd thrééààds⟫ ~~~~~~~~~',
-	'landing.pillars.chat.cap2': '⟪Mééntííóón ààn ííssúúéé tóó líínk íít⟫ ~~~~~~~~~',
+	'landing.pillars.chat.cap2': '⟪Mééntííóón àà tààsk tóó líínk íít⟫ ~~~~~~~~~',
 	'landing.pillars.chat.cap3': '⟪Úúnrééààd stààtéé thààt súúrvíívéés óófflíínéé⟫ ~~~~~~~~~~~~',
 	'landing.pillars.inbox.cap1': '⟪Shààrééd mààíílbóóxéés (Gmààííl, Míícróósóóft, ÍíMÀàP)⟫ ~~~~~~~~~~~~~~',
 	'landing.pillars.inbox.cap2': '⟪Ààssíígnméént àànd cóóllíísííóón déétééctííóón⟫ ~~~~~~~~~~~~',
 	'landing.pillars.inbox.cap3': '⟪Ííntéérnààl nóótéés⟫ ~~~~~',
-	'landing.pillars.inbox.cap4': '⟪Óónéé clííck tóó ààn ííssúúéé⟫ ~~~~~~~',
+	'landing.pillars.inbox.cap4': '⟪Óónéé clííck tóó àà tààsk⟫ ~~~~~~~',
 	'landing.pillars.explore': '⟪Ééxplóóréé {pííllààr}⟫ ~~~~~~',
 	'landing.connected.eyebrow': '⟪Cóónnééctééd⟫ ~~~',
 	'landing.connected.title': '⟪Éévéérýýthííng líínks tóó éévéérýýthííng.⟫ ~~~~~~~~~~~',
 	'landing.connected.lede':
-		'⟪Ààn éémààííl béécóóméés ààn ííssúúéé, théé ííssúúéé rééféérééncéés àà spééc, théé spééc thrééààds ííntóó chààt — óónéé grààph, nóó cóópýý-pààstéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Ààn éémààííl béécóóméés àà tààsk, théé tààsk rééféérééncéés àà spééc, théé spééc thrééààds ííntóó chààt — óónéé grààph, nóó cóópýý-pààstéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.connected.caption':
 		'⟪Hóóvéér àànýý rééféérééncéé íín Húúrííróó tóó péééék ààt íít. Nóó móóréé tààb ààrchààééóólóógýý.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.connected.node.email': '⟪Cúústóóméér éémààííl⟫ ~~~~~',
-	'landing.connected.node.issue': '⟪ÉéNG-143⟫ ~~',
+	'landing.connected.node.task': '⟪ÉéNG-143⟫ ~~',
 	'landing.connected.node.doc': '⟪Spééc: réétrýý póólíícýý⟫ ~~~~~~',
 	'landing.connected.node.chat': '⟪#ééng-plààt thrééààd⟫ ~~~~~~',
 	'landing.connected.node.pr': '⟪Púúll rééqúúéést⟫ ~~~~',
@@ -155,7 +155,7 @@ export const marketingPseudo = {
 		'⟪Éévéérýý ààctííóón ààttrííbúútééd àànd ààúúdíítééd — “býý Ààgéént óón bééhààlf óóf Úúwààséé”.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.agents.point.byom':
 		'⟪Brííng ýýóóúúr óówn móódéél: ÓópéénÀàÍí, Àànthróópííc, óór lóócààl Óóllààmàà. Ýýóóúúr kééýýs, ééncrýýptééd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'landing.agents.approval.title': '⟪Crééààtéé ííssúúéé: Rààtéé-líímíít réétrííéés⟫ ~~~~~~~~~~~',
+	'landing.agents.approval.title': '⟪Crééààtéé tààsk: Rààtéé-líímíít réétrííéés⟫ ~~~~~~~~~~~',
 	'landing.agents.approval.approve': '⟪Ààppróóvéé⟫ ~~',
 	'landing.agents.approval.reject': '⟪Rééjééct⟫ ~~',
 	'landing.agents.approval.attribution': '⟪Próópóósééd býý Ààgéént · ààwààíítííng Úúwààséé⟫ ~~~~~~~~~~~~',
@@ -287,7 +287,7 @@ export const marketingPseudo = {
 	'pricing.calc.vs': '⟪vs⟫ ~',
 	'pricing.calc.footnote':
 		'⟪Lííst príícéés bííllééd àànnúúààllýý, ààs óóf 29 Nóóv 2026. Príícéés chààngéé — chééck ééààch vééndóór’s príícííng pààgéé. Próódúúct nààméés ààréé trààdéémààrks óóf thééíír óównéérs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'pricing.calc.category.issue-tracker': '⟪Ííssúúéé trààckéér⟫ ~~~~~',
+	'pricing.calc.category.task-tracker': '⟪Tààsk trààckéér⟫ ~~~~',
 	'pricing.calc.category.wiki': '⟪Wííkíí & dóócs⟫ ~~~~',
 	'pricing.calc.category.chat': '⟪Tééààm chààt⟫ ~~~',
 	'pricing.calc.category.inbox': '⟪Shààrééd íínbóóx⟫ ~~~~',
@@ -385,16 +385,16 @@ export const marketingPseudo = {
 	'features.tasks.eyebrow': '⟪Tààsks⟫ ~~',
 	'features.tasks.title': '⟪Plààn àànd shííp wííthóóúút lééààvííng théé kééýýbóóààrd⟫ ~~~~~~~~~~~~~~~',
 	'features.tasks.lede':
-		'⟪Ííssúúéés, cýýcléés, àànd àà bóóààrd thààt néévéér wààííts óón théé néétwóórk. Éévéérýý ààctííóón íís óónéé shóórtcúút ààwààýý.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Tààsks, cýýcléés, àànd àà bóóààrd thààt néévéér wààííts óón théé néétwóórk. Éévéérýý ààctííóón íís óónéé shóórtcúút ààwààýý.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.h1.title': '⟪Bóóààrd vííééw⟫ ~~~~',
 	'features.tasks.h1.body':
 		'⟪Drààg cààrds béétwéééén cóólúúmns — théé móóvéé làànds lóócààllýý íín àà frààméé, théén sýýncs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'features.tasks.h2.title': '⟪Ííssúúéé íídééntíítýý⟫ ~~~~~',
+	'features.tasks.h2.title': '⟪Tààsk íídééntíítýý⟫ ~~~~~',
 	'features.tasks.h2.body':
 		'⟪ÉéNG-143 stýýléé ííds, prííóóríítýý, lààbééls, àànd ààssíígnéééés óón éévéérýý cààrd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.h3.title': '⟪Cóóllíísííóón-fréééé préésééncéé⟫ ~~~~~~~~',
 	'features.tasks.h3.body':
-		'⟪Séééé whóó íís lóóóókííng ààt théé sààméé ííssúúéé bééfóóréé ýýóóúú stààrt týýpííng.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Séééé whóó íís lóóóókííng ààt théé sààméé tààsk bééfóóréé ýýóóúú stààrt týýpííng.⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.cap1.title': '⟪Kééýýbóóààrd-fíírst⟫ ~~~~~',
 	'features.tasks.cap1.line': '⟪Crééààtéé, móóvéé, àànd ààssíígn wííthóóúút théé móóúúséé.⟫ ~~~~~~~~~~~~~~~',
 	'features.tasks.cap2.title': '⟪Óófflíínéé wríítéés⟫ ~~~~~',
@@ -428,7 +428,7 @@ export const marketingPseudo = {
 	'features.docs.cap3.line': '⟪Éévéérýý éédíít íís kéépt; róóll bààck àànýý pààrààgrààph.⟫ ~~~~~~~~~~~~~~~',
 	'features.docs.cap4.title': '⟪Líínk tóó wóórk⟫ ~~~~',
 	'features.docs.cap4.line':
-		'⟪Rééféérééncéé ííssúúéés àànd thrééààds; thééýý rééndéér ààs líívéé péééék cààrds.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Rééféérééncéé tààsks àànd thrééààds; thééýý rééndéér ààs líívéé péééék cààrds.⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'features.chat.eyebrow': '⟪Chààt⟫ ~',
 	'features.chat.title': '⟪Cóónvéérsààtííóóns thààt túúrn ííntóó wóórk⟫ ~~~~~~~~~~~~',
 	'features.chat.lede':
@@ -448,25 +448,25 @@ export const marketingPseudo = {
 	'features.chat.cap2.title': '⟪Thrééààdééd rééplííéés⟫ ~~~~~~',
 	'features.chat.cap2.line':
 		'⟪Síídéé cóónvéérsààtííóóns stààýý óóúút óóf théé mààíín flóów.⟫ ~~~~~~~~~~~~~~~~',
-	'features.chat.cap3.title': '⟪Cóónvéért tóó ííssúúéé⟫ ~~~~~~',
+	'features.chat.cap3.title': '⟪Cóónvéért tóó tààsk⟫ ~~~~~',
 	'features.chat.cap3.line':
-		'⟪Túúrn àànýý mééssààgéé ííntóó àà trààckééd ííssúúéé íín óónéé ààctííóón.⟫ ~~~~~~~~~~~~~~~~~~',
+		'⟪Túúrn àànýý mééssààgéé ííntóó àà trààckééd tààsk íín óónéé ààctííóón.⟫ ~~~~~~~~~~~~~~~~~~',
 	'features.chat.cap4.title': '⟪Óófflíínéé-fíírst⟫ ~~~~~',
 	'features.chat.cap4.line':
 		'⟪Rééààd àànd wríítéé óófflíínéé; mééssààgéés séénd whéén ýýóóúú réécóónnééct.⟫ ~~~~~~~~~~~~~~~~~~~~',
 	'features.inbox.eyebrow': '⟪Íínbóóx⟫ ~~',
 	'features.inbox.title': '⟪Cúústóóméér éémààííl, nééxt tóó théé wóórk íít crééààtéés⟫ ~~~~~~~~~~~~~~~',
 	'features.inbox.lede':
-		'⟪Àà shààrééd íínbóóx wííth cóóllíísííóón déétééctííóón, ààssíígnméénts, àànd óónéé-clííck cóónvéérsííóón ííntóó trààckééd ííssúúéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Àà shààrééd íínbóóx wííth cóóllíísííóón déétééctííóón, ààssíígnméénts, àànd óónéé-clííck cóónvéérsííóón ííntóó trààckééd tààsks.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.inbox.h1.title': '⟪Shààrééd víísííbíílíítýý⟫ ~~~~~~',
 	'features.inbox.h1.body':
 		'⟪Éévéérýýóónéé séééés théé sààméé qúúééúúéé — nóó móóréé fóórwààrdííng àànd CC chààííns.⟫ ~~~~~~~~~~~~~~~~~~~~~~',
 	'features.inbox.h2.title': '⟪Cóóllíísííóón déétééctííóón⟫ ~~~~~~~',
 	'features.inbox.h2.body':
 		'⟪“Ààmààràà íís rééplýýííng” ààppééààrs bééfóóréé twóó pééóópléé àànswéér théé sààméé cúústóóméér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'features.inbox.h3.title': '⟪Cóónvéért tóó ííssúúéé⟫ ~~~~~~',
+	'features.inbox.h3.title': '⟪Cóónvéért tóó tààsk⟫ ~~~~~',
 	'features.inbox.h3.body':
-		'⟪Óónéé clííck crééààtéés àà trààckééd ííssúúéé líínkééd bààck tóó théé óóríígíínààl éémààííl.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Óónéé clííck crééààtéés àà trààckééd tààsk líínkééd bààck tóó théé óóríígíínààl éémààííl.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.inbox.cap1.title': '⟪Ààssíígnméénts⟫ ~~~~',
 	'features.inbox.cap1.line': '⟪Éévéérýý cóónvéérsààtííóón hààs óónéé clééààr óównéér.⟫ ~~~~~~~~~~~~~~',
 	'features.inbox.cap2.title': '⟪Snóóóózéé àànd rúúléés⟫ ~~~~~~',
@@ -475,7 +475,7 @@ export const marketingPseudo = {
 	'features.inbox.cap3.line': '⟪Cóónnééct théé mààíílbóóxéés ýýóóúú ààlrééààdýý hààvéé.⟫ ~~~~~~~~~~~~~~',
 	'features.inbox.cap4.title': '⟪Cúústóóméér cóóntééxt⟫ ~~~~~~',
 	'features.inbox.cap4.line':
-		'⟪Séééé théé ííssúúéés àànd dóócs àà cúústóóméér ààlrééààdýý tóóúúchééd.⟫ ~~~~~~~~~~~~~~~~~~',
+		'⟪Séééé théé tààsks àànd dóócs àà cúústóóméér ààlrééààdýý tóóúúchééd.⟫ ~~~~~~~~~~~~~~~~~~',
 	'features.agents.eyebrow': '⟪Ààgéénts⟫ ~~',
 	'features.agents.title': '⟪Ààgéénts ààréé tééààmmààtéés wííth bààdgéés⟫ ~~~~~~~~~~~',
 	'features.agents.lede':
@@ -614,10 +614,10 @@ export const marketingPseudo = {
 		'⟪Théé sààméé cóódéé, rúún fóór ýýóóúú. $10 àà wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~',
 	'features.deploy.cta.selfhost': '⟪Rééààd théé séélf-hóóst gúúíídéé⟫ ~~~~~~~~',
 	'features.deploy.cta.compare': '⟪Cóómpààréé plààns⟫ ~~~~~',
-	'features.works.inbox-to-issue': '⟪Cóónvéért ààn éémààííl ííntóó àà trààckééd ííssúúéé⟫ ~~~~~~~~~~~~~',
-	'features.works.issue-to-doc': '⟪Líínk ààn ííssúúéé tóó théé spééc thààt dééscrííbéés íít⟫ ~~~~~~~~~~~~~~~',
-	'features.works.chat-to-issue':
-		'⟪Túúrn àà mééssààgéé ííntóó ààn ííssúúéé wííthóóúút lééààvííng chààt⟫ ~~~~~~~~~~~~~~~~~',
+	'features.works.inbox-to-task': '⟪Cóónvéért ààn éémààííl ííntóó àà trààckééd tààsk⟫ ~~~~~~~~~~~~~',
+	'features.works.task-to-doc': '⟪Líínk àà tààsk tóó théé spééc thààt dééscrííbéés íít⟫ ~~~~~~~~~~~~~~',
+	'features.works.chat-to-task':
+		'⟪Túúrn àà mééssààgéé ííntóó àà tààsk wííthóóúút lééààvííng chààt⟫ ~~~~~~~~~~~~~~~~',
 	'features.works.doc-to-thread': '⟪Dííscúúss àà dóóc sééctííóón íín àà líínkééd thrééààd⟫ ~~~~~~~~~~~~~~',
 	'features.persona.note': '⟪Hííghlííghtééd fóór⟫ ~~~~~'
 } as const

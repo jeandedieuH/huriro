@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/lib/workspace'
-import { IssueSavedViewEmbed } from './issue-saved-view'
+import { TaskSavedViewEmbed } from './task-saved-view'
 
 const LazyDatabaseWorkspace = lazy(() =>
 	import('@/features/databases/components/database-workspace').then((module) => ({
@@ -25,15 +25,15 @@ function DatabasePicker(props: NodeViewProps) {
 	const databases = useCollectionItems(engine.collections.docDatabases)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const [busy, setBusy] = useState(false)
-	const [sourceKind, setSourceKind] = useState<'database' | 'issue_saved_view'>('database')
+	const [sourceKind, setSourceKind] = useState<'database' | 'task_saved_view'>('database')
 	const pageId = (props.extension.options as LinkedViewNodeViewOptions).pageId
 	const chooseDatabase = (sourceId: string) => {
 		if (!sourceId) return
 		props.updateAttributes({ sourceType: 'database', sourceId, viewId: '' })
 	}
-	const chooseIssueView = (sourceId: string) => {
+	const chooseTaskView = (sourceId: string) => {
 		if (!sourceId) return
-		props.updateAttributes({ sourceType: 'issue_saved_view', sourceId, viewId: '' })
+		props.updateAttributes({ sourceType: 'task_saved_view', sourceId, viewId: '' })
 	}
 	const createDatabase = () => {
 		setBusy(true)
@@ -57,16 +57,14 @@ function DatabasePicker(props: NodeViewProps) {
 			<Database className="size-4 text-muted-foreground" aria-hidden />
 			<Select
 				value={sourceKind}
-				onValueChange={(value) =>
-					setSourceKind(value === 'issue_saved_view' ? 'issue_saved_view' : 'database')
-				}
+				onValueChange={(value) => setSourceKind(value === 'task_saved_view' ? 'task_saved_view' : 'database')}
 			>
 				<SelectTrigger aria-label={t('databases.linked.source-type')} className="h-8 w-40">
 					<SelectValue />
 				</SelectTrigger>
 				<SelectContent>
 					<SelectItem value="database">{t('databases.linked.database')}</SelectItem>
-					<SelectItem value="issue_saved_view">{t('databases.linked.issue-saved-view')}</SelectItem>
+					<SelectItem value="task_saved_view">{t('databases.linked.task-saved-view')}</SelectItem>
 				</SelectContent>
 			</Select>
 			{sourceKind === 'database' ? (
@@ -93,10 +91,10 @@ function DatabasePicker(props: NodeViewProps) {
 				</>
 			) : (
 				<>
-					<span className="text-muted-foreground text-sm">{t('databases.linked.choose-issue-view')}</span>
-					<Select onValueChange={chooseIssueView}>
-						<SelectTrigger aria-label={t('databases.linked.issue-saved-view')} className="h-8 w-56">
-							<SelectValue placeholder={t('databases.linked.issue-view-placeholder')} />
+					<span className="text-muted-foreground text-sm">{t('databases.linked.choose-task-view')}</span>
+					<Select onValueChange={chooseTaskView}>
+						<SelectTrigger aria-label={t('databases.linked.task-saved-view')} className="h-8 w-56">
+							<SelectValue placeholder={t('databases.linked.task-view-placeholder')} />
 						</SelectTrigger>
 						<SelectContent>
 							{savedViews.map((view) => (
@@ -113,7 +111,9 @@ function DatabasePicker(props: NodeViewProps) {
 }
 
 function LinkedViewNodeView(props: NodeViewProps) {
-	const sourceType = String(props.node.attrs['sourceType'] ?? 'database')
+	const rawSourceType = String(props.node.attrs['sourceType'] ?? 'database')
+	// `issue_saved_view` is the pre-0041 persisted spelling; read it as `task_saved_view`.
+	const sourceType = rawSourceType === 'issue_saved_view' ? 'task_saved_view' : rawSourceType
 	const sourceId = String(props.node.attrs['sourceId'] ?? '')
 	const viewId = String(props.node.attrs['viewId'] ?? '') || undefined
 	return (
@@ -127,9 +127,9 @@ function LinkedViewNodeView(props: NodeViewProps) {
 						readOnly={!props.editor.isEditable}
 					/>
 				</Suspense>
-			) : sourceType === 'issue_saved_view' && sourceId ? (
-				<IssueSavedViewEmbed savedViewId={sourceId} compact />
-			) : sourceType === 'database' || sourceType === 'issue_saved_view' ? (
+			) : sourceType === 'task_saved_view' && sourceId ? (
+				<TaskSavedViewEmbed savedViewId={sourceId} compact />
+			) : sourceType === 'database' || sourceType === 'task_saved_view' ? (
 				<DatabasePicker {...props} />
 			) : (
 				<div className="rounded-lg border border-border/70 border-dashed p-4 text-muted-foreground text-sm">

@@ -1,4 +1,4 @@
-import type { CycleDto, IssueDto } from '@huriro/contracts'
+import type { CycleDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { CalendarRange, ChartLine } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
@@ -12,8 +12,8 @@ const CycleBurnupChart = lazy(() => import('./cycle-burnup').then((m) => ({ defa
 
 export interface CycleStripProps {
 	readonly cycle: CycleDto
-	/** Issues in the active cycle — progress is computed locally from the replica (offline-first). */
-	readonly cycleIssues: readonly IssueDto[]
+	/** Tasks in the active cycle — progress is computed locally from the replica (offline-first). */
+	readonly cycleTasks: readonly TaskDto[]
 }
 
 /**
@@ -21,14 +21,14 @@ export interface CycleStripProps {
  * date and local completion progress directly under the filter bar, with the
  * burnup chart one click away behind a lazy boundary.
  */
-export function CycleStrip({ cycle, cycleIssues }: CycleStripProps) {
+export function CycleStrip({ cycle, cycleTasks }: CycleStripProps) {
 	const [chartOpen, setChartOpen] = useState(false)
 
 	const progress = useMemo(() => {
-		const total = cycleIssues.length
-		const done = cycleIssues.filter((i) => i.closedAt !== null).length
+		const total = cycleTasks.length
+		const done = cycleTasks.filter((i) => i.closedAt !== null).length
 		return { done, total, ratio: total > 0 ? done / total : 0 }
-	}, [cycleIssues])
+	}, [cycleTasks])
 
 	const endsLabel = useMemo(() => {
 		const endMs = Date.parse(cycle.endsAt)

@@ -309,17 +309,17 @@ export function ChatWorkspace({
 			const projectId =
 				useUiStore.getState().activeProjectId ?? engine.collections.projects.toArray[0]?.id ?? null
 			if (!projectId) {
-				pushToast({ title: t('chat.message.create-issue'), tone: 'warning' })
+				pushToast({ title: t('chat.message.create-task'), tone: 'warning' })
 				return null
 			}
-			const created = await engine.createIssue({
+			const created = await engine.createTask({
 				projectId,
 				title: titleText.trim().slice(0, 140) || 'Follow-up task',
 				descriptionText,
 				sourceKind: 'chat'
 			})
 			pushToast({
-				title: t('chat.message.issue-created', { key: created.identifier }),
+				title: t('chat.message.task-created', { key: created.identifier }),
 				tone: 'success'
 			})
 			return created
@@ -327,12 +327,12 @@ export function ChatWorkspace({
 		[engine, pushToast]
 	)
 
-	const handleCreateIssueFromMessage = useCallback(
+	const handleCreateTaskFromMessage = useCallback(
 		async (msg: ChatMessageDto) => {
 			const created = await createTaskFromText(msg.bodyText, msg.bodyText)
 			if (!created || !activeChannel) return
 			await sendMessage(api, activeChannel.id, {
-				bodyText: `${t('chat.message.issue-created', { key: created.identifier })}: ${created.title}`,
+				bodyText: `${t('chat.message.task-created', { key: created.identifier })}: ${created.title}`,
 				threadParentId: msg.id
 			})
 		},
@@ -636,8 +636,8 @@ export function ChatWorkspace({
 			}
 			return
 		}
-		if (trimmed.startsWith('/issue ')) {
-			const titleText = trimmed.slice('/issue '.length).trim()
+		if (trimmed.startsWith('/task ')) {
+			const titleText = trimmed.slice('/task '.length).trim()
 			if (titleText) {
 				await createTaskFromText(titleText, titleText)
 			}
@@ -936,7 +936,7 @@ export function ChatWorkspace({
 							onQuote={(msg) => setQuotingMessage(msg)}
 							onSave={handleSaveMessage}
 							onForward={(msg) => setForwardingMessage(msg)}
-							onCreateIssue={handleCreateIssueFromMessage}
+							onCreateTask={handleCreateTaskFromMessage}
 							onAddToCanvas={handleAddToCanvas}
 							onMarkUnreadFromHere={(seq) => markUnreadFromMessage(activeChannel.id, seq)}
 							onCopyLink={handleCopyPermalink}
@@ -1086,7 +1086,7 @@ export function ChatWorkspace({
 						onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
 						onSave={handleSaveMessage}
 						onForward={(msg) => setForwardingMessage(msg)}
-						onCreateIssue={handleCreateIssueFromMessage}
+						onCreateTask={handleCreateTaskFromMessage}
 						onAddToCanvas={handleAddToCanvas}
 						onCopyLink={handleCopyPermalink}
 					/>

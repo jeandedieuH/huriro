@@ -67,7 +67,7 @@ const sharedProps = {
 	onQuote: noopSync,
 	onSave: noopAsync,
 	onForward: noopSync,
-	onCreateIssue: noopAsync,
+	onCreateTask: noopAsync,
 	onMarkUnreadFromHere: noopSync,
 	onCopyLink: noopAsync,
 	onJumpToMessage: noopSync
@@ -209,12 +209,12 @@ export const RichEmbedsAndAttachments: Story = {
 			bodyText: 'Here are the updated specs and link reference for today’s catchup:',
 			richLinks: [
 				{
-					kind: 'issue',
+					kind: 'task',
 					ref: 'ENG-142',
 					entityId: '0190a0b1-0000-7000-8000-000000000142',
 					title: 'Redesign channel single-message row',
 					subtitle: 'In Review',
-					deepLink: '/tasks?issue=ENG-142'
+					deepLink: '/tasks?task=ENG-142'
 				},
 				{
 					kind: 'doc_page',

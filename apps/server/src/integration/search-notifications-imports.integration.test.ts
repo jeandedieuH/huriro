@@ -39,7 +39,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 
 			await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: {
@@ -50,7 +50,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			})
 			await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: {
@@ -65,7 +65,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			const drained = await drainOutboxOnce(db.app, pubsub, { onlyWorkspaceId: fixture.workspaceId })
 			expect(drained).toBeGreaterThanOrEqual(4)
 
-			// Member A sees both Kubernetes issues + exact key match OPEN-1
+			// Member A sees both Kubernetes tasks + exact key match OPEN-1
 			const memberASearch = await apiRequest(app, {
 				path: '/api/v1/search?q=Kubernetes',
 				workspaceId: fixture.workspaceId,
@@ -114,10 +114,10 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			})
 			const projectId = String(projRes.json['id'])
 
-			// Member A creates issue assigned to Member B -> notifies Member B, NOT Member A
-			const issueRes = await apiRequest(app, {
+			// Member A creates task assigned to Member B -> notifies Member B, NOT Member A
+			const taskRes = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: {
@@ -127,13 +127,13 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 					assigneeId: fixture.memberBId
 				}
 			})
-			const issueId = String(issueRes.json['id'])
+			const taskId = String(taskRes.json['id'])
 
 			// Member A comments mentioning owner's email handle
 			const ownerHandle = fixture.ownerEmail.split('@')[0] ?? 'owner'
 			await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${issueId}/comments`,
+				path: `/api/v1/tasks/${taskId}/comments`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { bodyText: `cc @${ownerHandle} please check` }
@@ -198,7 +198,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			const linearPayload = {
 				projectKey: 'IMP',
 				projectName: 'Imported Engineering',
-				issues: [
+				tasks: [
 					{
 						id: 'lin-uuid-1',
 						identifier: 'OLD-123',
@@ -223,7 +223,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			})
 			expect(deniedDryRun.status).toBe(403)
 
-			// Admin -> dry-run creates zero issues
+			// Admin -> dry-run creates zero tasks
 			const dryRun = await apiRequest(app, {
 				method: 'POST',
 				path: '/api/v1/imports/dry-run',
@@ -233,8 +233,8 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			})
 			expect(dryRun.status).toBe(200)
 			const jobId = String(dryRun.json['jobId'])
-			const counts = dryRun.json['counts'] as { issues: number; comments: number }
-			expect(counts.issues).toBe(1)
+			const counts = dryRun.json['counts'] as { tasks: number; comments: number }
+			expect(counts.tasks).toBe(1)
 			expect(counts.comments).toBe(1)
 
 			// Verify secret apiToken is NOT stored in import_jobs row
@@ -261,13 +261,13 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			})
 			expect(execRes.status).toBe(200)
 			const report1 = execRes.json['report'] as {
-				importedIssues: number
+				importedTasks: number
 				importedComments: number
-				skippedIssues: number
+				skippedTasks: number
 			}
-			expect(report1.importedIssues).toBe(1)
+			expect(report1.importedTasks).toBe(1)
 			expect(report1.importedComments).toBe(1)
-			expect(report1.skippedIssues).toBe(0)
+			expect(report1.skippedTasks).toBe(0)
 
 			// Verify coarse `grant` emitted in change_log instead of spamming N upserts
 			const changesAfter = await apiRequest(app, {
@@ -278,7 +278,7 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			const chg = changesAfter.json['changes'] as { action: string; entity: string }[]
 			expect(chg.some((c) => c.action === 'grant')).toBe(true)
 
-			// Redirect OLD-123 -> IMP-1 via both /imports/redirect/:id and /issues/by-key/:id
+			// Redirect OLD-123 -> IMP-1 via both /imports/redirect/:id and /tasks/by-key/:id
 			const redir1 = await apiRequest(app, {
 				path: '/api/v1/imports/redirect/OLD-123',
 				workspaceId: fixture.workspaceId,
@@ -288,14 +288,14 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 			expect(redir1.json['identifier']).toBe('IMP-1')
 
 			const redir2 = await apiRequest(app, {
-				path: '/api/v1/issues/by-key/OLD-123',
+				path: '/api/v1/tasks/by-key/OLD-123',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId
 			})
 			expect(redir2.status).toBe(200)
 			expect(redir2.json['redirectedFrom']).toBe('OLD-123')
 
-			// Second execute of same payload is idempotent (skippedIssues: 1, no duplicate creation)
+			// Second execute of same payload is idempotent (skippedTasks: 1, no duplicate creation)
 			const execAgain = await apiRequest(app, {
 				method: 'POST',
 				path: '/api/v1/imports/execute',
@@ -304,9 +304,9 @@ describe('M1 search, notifications, and imports integration (PostgreSQL 18)', ()
 				body: { source: 'linear', linear: linearPayload }
 			})
 			expect(execAgain.status).toBe(200)
-			const report2 = execAgain.json['report'] as { importedIssues: number; skippedIssues: number }
-			expect(report2.importedIssues).toBe(0)
-			expect(report2.skippedIssues).toBe(1)
+			const report2 = execAgain.json['report'] as { importedTasks: number; skippedTasks: number }
+			expect(report2.importedTasks).toBe(0)
+			expect(report2.skippedTasks).toBe(1)
 		} finally {
 			await pubsub.close()
 		}

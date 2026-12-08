@@ -9,7 +9,7 @@ import {
 	Smartphone
 } from 'lucide-react'
 import { ApprovalCardMock } from '@/components/product-mock/approval-card-mock'
-import { Avatar, IssueCard, PEOPLE } from '@/components/product-mock/mock-primitives'
+import { Avatar, PEOPLE, TaskCard } from '@/components/product-mock/mock-primitives'
 import { BoardMock, ChatMock, DocMock, InboxMock } from '@/components/product-mock/pillar-mocks'
 import { TerminalMock } from '@/components/product-mock/terminal-mock'
 import type { FeatureVisual } from '@/content/features'
@@ -122,7 +122,7 @@ function AutomationsMock() {
 		<div className="space-y-2 p-3">
 			<RuleRow when="Email mentions “billing”" then="Assign to Keza · label finance" active />
 			<RuleRow when="Customer thread idle 48h" then="Escalate to #support-leads" active />
-			<RuleRow when="Issue created from email" then="Ask Agent to draft a reply" beta />
+			<RuleRow when="Task created from email" then="Ask Agent to draft a reply" beta />
 		</div>
 	)
 }
@@ -171,7 +171,7 @@ function MobileMock() {
 							<p className="tnum truncate font-mono text-[9px] text-muted-foreground">ENG-143</p>
 						</div>
 					</div>
-					<IssueCard id="ENG-139" title="Offline queue retries" priority="urgent" labels={['sync']} />
+					<TaskCard id="ENG-139" title="Offline queue retries" priority="urgent" labels={['sync']} />
 					<div className="flex items-center gap-1.5 px-1">
 						<Smartphone className="size-3 text-muted-foreground" aria-hidden />
 						<span className="rounded bg-warning/15 px-1 py-px text-[9px] font-medium [color:color-mix(in_oklch,var(--warning)_45%,var(--foreground))]">

@@ -199,7 +199,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 			})
 			expect(await main(['queue'], io), io.err.join(' | ')).toBe(0)
 			expect(
-				await main(['issue', 'create', '--title', 'from cli', '--project', project.id, '--json'], io),
+				await main(['task', 'create', '--title', 'from cli', '--project', project.id, '--json'], io),
 				io.err.join(' | ')
 			).toBe(0)
 			expect(await main(['workspace', 'describe'], io)).toBe(0)
@@ -213,7 +213,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 				})
 			)
 			expect(mcpRes.status).toBe(401)
-			const sessionRoute = await rest(r, { path: '/api/v1/issues', token: key, workspaceId: ws.id })
+			const sessionRoute = await rest(r, { path: '/api/v1/tasks', token: key, workspaceId: ws.id })
 			expect(sessionRoute.status).toBe(401)
 
 			// Key cannot mint keys (bearer credential, not a session).
@@ -340,7 +340,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 			})
 			const roKey = (ro.json['data'] as Record<string, unknown>)['key'] as string
 			const roIo = cliIo(r, { HURIRO_URL: r.origin, HURIRO_API_KEY: roKey, HURIRO_WORKSPACE: ws.id })
-			expect(await main(['issue', 'comment', 'i1', '-m', 'hi'], roIo)).toBe(3)
+			expect(await main(['task', 'comment', 'i1', '-m', 'hi'], roIo)).toBe(3)
 			expect(roIo.err.join()).toContain('scope')
 
 			// R2 tool (bulk_update) → approval_required → exit 4 with approvalId.
@@ -355,7 +355,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 			const rwIo = cliIo(r, { HURIRO_URL: r.origin, HURIRO_API_KEY: rwKey, HURIRO_WORKSPACE: ws.id })
 			const ids = Array.from({ length: 21 }, () => randomUUID())
 			const rc = await main(
-				['tool', 'tasks.bulk_update', '--input', JSON.stringify({ issues: ids, priority: 1 })],
+				['tool', 'tasks.bulk_update', '--input', JSON.stringify({ tasks: ids, priority: 1 })],
 				rwIo
 			)
 			expect(rc).toBe(4)
@@ -384,10 +384,10 @@ describe('workspace API keys (M3 stage 4)', () => {
 			const key = (created.json['data'] as Record<string, unknown>)['key'] as string
 			const agentId = (created.json['data'] as Record<string, unknown>)['agentId'] as string
 
-			// Human assigns an issue to the agent principal — the G3 pickup flow.
-			const issue = await rest(r, {
+			// Human assigns a task to the agent principal — the G3 pickup flow.
+			const task = await rest(r, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				cookie,
 				workspaceId: ws.id,
 				body: {
@@ -397,23 +397,23 @@ describe('workspace API keys (M3 stage 4)', () => {
 					assigneeType: 'agent'
 				}
 			})
-			expect(issue.status, JSON.stringify(issue.json)).toBe(201)
-			const identifier = String(issue.json['identifier'])
-			const issueId = String(issue.json['id'])
+			expect(task.status, JSON.stringify(task.json)).toBe(201)
+			const identifier = String(task.json['identifier'])
+			const taskId = String(task.json['id'])
 
 			const io = cliIo(r, { HURIRO_URL: r.origin, HURIRO_API_KEY: key, HURIRO_WORKSPACE: ws.id })
 			expect(await main(['queue'], io), io.err.join(' | ')).toBe(0)
 			expect(io.out.join()).toContain(identifier)
 
-			expect(await main(['issue', 'comment', identifier, '-m', 'picked it up'], io), io.err.join(' | ')).toBe(
+			expect(await main(['task', 'comment', identifier, '-m', 'picked it up'], io), io.err.join(' | ')).toBe(
 				0
 			)
 			const cmts = await db.owner<{ authorType: string }[]>`
-				SELECT author_type AS "authorType" FROM issue_comments WHERE issue_id = ${issueId}`
+				SELECT author_type AS "authorType" FROM task_comments WHERE task_id = ${taskId}`
 			expect(cmts[0]?.authorType).toBe('agent')
 
-			// `done` closes the issue — it drops out of the queue.
-			expect(await main(['issue', 'status', identifier, '--state', 'done', '-m', 'shipped'], io)).toBe(0)
+			// `done` closes the task — it drops out of the queue.
+			expect(await main(['task', 'status', identifier, '--state', 'done', '-m', 'shipped'], io)).toBe(0)
 			expect(await main(['queue'], io)).toBe(0)
 			expect(io.out.at(-1) ?? '').not.toContain(identifier)
 
@@ -421,7 +421,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 			await db.owner`
 				UPDATE memberships SET role_id = (SELECT id FROM roles WHERE workspace_id = ${ws.id} AND key = 'guest')
 				WHERE workspace_id = ${ws.id} AND user_id = ${userId}`
-			expect(await main(['issue', 'comment', identifier, '-m', 'should fail'], io)).toBe(3)
+			expect(await main(['task', 'comment', identifier, '-m', 'should fail'], io)).toBe(3)
 		} finally {
 			void 0
 		}
@@ -444,21 +444,21 @@ describe('workspace API keys (M3 stage 4)', () => {
 			const key = (rw.json['data'] as Record<string, unknown>)['key'] as string
 			const io = cliIo(r, { HURIRO_URL: r.origin, HURIRO_API_KEY: key, HURIRO_WORKSPACE: ws.id })
 
-			const issueIds: string[] = []
+			const taskIds: string[] = []
 			for (let i = 0; i < 21; i++) {
 				const c = await rest(r, {
 					method: 'POST',
-					path: '/api/v1/issues',
+					path: '/api/v1/tasks',
 					cookie,
 					workspaceId: ws.id,
 					body: { projectId: project.id, title: `wait-${i}` }
 				})
 				expect(c.status).toBe(201)
-				issueIds.push(String(c.json['id']))
+				taskIds.push(String(c.json['id']))
 			}
 
 			const rc = await main(
-				['tool', 'tasks.bulk_update', '--input', JSON.stringify({ issues: issueIds, priority: 3 }), '--json'],
+				['tool', 'tasks.bulk_update', '--input', JSON.stringify({ tasks: taskIds, priority: 3 }), '--json'],
 				io
 			)
 			expect(rc).toBe(4)
@@ -478,7 +478,7 @@ describe('workspace API keys (M3 stage 4)', () => {
 				io.err.join(' | ')
 			).toBe(0)
 			const prio = await db.owner<{ n: number }[]>`
-				SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds}::uuid[]) AND priority = 3`
+				SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 3`
 			expect(prio[0]?.n).toBe(21)
 		} finally {
 			void 0

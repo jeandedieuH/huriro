@@ -1,4 +1,4 @@
-import type { IssueDto } from '@huriro/contracts'
+import type { TaskDto } from '@huriro/contracts'
 import {
 	appendFilterNode,
 	createPredicate,
@@ -39,9 +39,9 @@ function resetStore() {
 		tasksLayout: 'list',
 		density: 'comfortable',
 		shortcutsEnabled: true,
-		selectedIssueId: null,
-		focusedIssueId: null,
-		selectedIssueIds: [],
+		selectedTaskId: null,
+		focusedTaskId: null,
+		selectedTaskIds: [],
 		detailPanelOpen: false,
 		filters: {
 			query: '',
@@ -56,11 +56,11 @@ function resetStore() {
 			subGroupBy: 'none',
 			sortBy: 'manual',
 			sortDirection: 'asc',
-			showSubIssues: true
+			showSubTasks: true
 		},
 		commandPaletteOpen: false,
 		shortcutsDialogOpen: false,
-		createIssueOpen: false,
+		createTaskOpen: false,
 		createProjectOpen: false,
 		conflictDialogOpen: false,
 		importDialogOpen: false,
@@ -71,76 +71,76 @@ function resetStore() {
 describe('M7 selection model', () => {
 	beforeEach(resetStore)
 
-	it('toggleMultiSelectIssue adds then removes the same id', () => {
+	it('toggleMultiSelectTask adds then removes the same id', () => {
 		const s = useUiStore.getState()
-		s.toggleMultiSelectIssue('a')
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['a'])
-		useUiStore.getState().toggleMultiSelectIssue('b')
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['a', 'b'])
-		useUiStore.getState().toggleMultiSelectIssue('a')
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['b'])
+		s.toggleMultiSelectTask('a')
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['a'])
+		useUiStore.getState().toggleMultiSelectTask('b')
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['a', 'b'])
+		useUiStore.getState().toggleMultiSelectTask('a')
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['b'])
 	})
 
-	it('rangeSelectIssue selects forward and backward ranges from the anchor', () => {
+	it('rangeSelectTask selects forward and backward ranges from the anchor', () => {
 		const ordered = ['a', 'b', 'c', 'd', 'e']
-		useUiStore.setState({ focusedIssueId: 'b' })
-		useUiStore.getState().rangeSelectIssue('d', ordered)
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['b', 'c', 'd'])
+		useUiStore.setState({ focusedTaskId: 'b' })
+		useUiStore.getState().rangeSelectTask('d', ordered)
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['b', 'c', 'd'])
 
 		// Backward range over the same ordering — anchors on the new focus.
 		useUiStore.getState().clearMultiSelect()
-		useUiStore.setState({ focusedIssueId: 'd' })
-		useUiStore.getState().rangeSelectIssue('b', ordered)
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['b', 'c', 'd'])
+		useUiStore.setState({ focusedTaskId: 'd' })
+		useUiStore.getState().rangeSelectTask('b', ordered)
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['b', 'c', 'd'])
 	})
 
-	it('rangeSelectIssue without an anchor selects only the target and focuses it', () => {
-		useUiStore.setState({ focusedIssueId: null, selectedIssueIds: [] })
-		useUiStore.getState().rangeSelectIssue('c', ['a', 'b', 'c'])
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['c'])
-		expect(useUiStore.getState().focusedIssueId).toBe('c')
+	it('rangeSelectTask without an anchor selects only the target and focuses it', () => {
+		useUiStore.setState({ focusedTaskId: null, selectedTaskIds: [] })
+		useUiStore.getState().rangeSelectTask('c', ['a', 'b', 'c'])
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['c'])
+		expect(useUiStore.getState().focusedTaskId).toBe('c')
 	})
 
-	it('rangeSelectIssue ignores targets outside the visible order', () => {
-		useUiStore.setState({ focusedIssueId: 'a' })
-		useUiStore.getState().rangeSelectIssue('zzz', ['a', 'b'])
-		expect(useUiStore.getState().selectedIssueIds).toEqual([])
+	it('rangeSelectTask ignores targets outside the visible order', () => {
+		useUiStore.setState({ focusedTaskId: 'a' })
+		useUiStore.getState().rangeSelectTask('zzz', ['a', 'b'])
+		expect(useUiStore.getState().selectedTaskIds).toEqual([])
 	})
 
-	it('selectAllIssues + clearMultiSelect round out the bulk lifecycle', () => {
-		useUiStore.getState().selectAllIssues(['x', 'y', 'z'])
-		expect(useUiStore.getState().selectedIssueIds).toHaveLength(3)
+	it('selectAllTasks + clearMultiSelect round out the bulk lifecycle', () => {
+		useUiStore.getState().selectAllTasks(['x', 'y', 'z'])
+		expect(useUiStore.getState().selectedTaskIds).toHaveLength(3)
 		useUiStore.getState().clearMultiSelect()
-		expect(useUiStore.getState().selectedIssueIds).toEqual([])
+		expect(useUiStore.getState().selectedTaskIds).toEqual([])
 	})
 })
 
-function ShortcutHarness({ orderedIssueIds }: { readonly orderedIssueIds: readonly string[] }) {
-	useKeyboardShortcuts({ orderedIssueIds })
+function ShortcutHarness({ orderedTaskIds }: { readonly orderedTaskIds: readonly string[] }) {
+	useKeyboardShortcuts({ orderedTaskIds })
 	return <input aria-label="text field" />
 }
 
 describe('M7 keyboard shortcuts', () => {
 	beforeEach(resetStore)
 
-	it('Mod+A selects every issue in the current view order', () => {
-		render(<ShortcutHarness orderedIssueIds={['i1', 'i2', 'i3']} />)
+	it('Mod+A selects every task in the current view order', () => {
+		render(<ShortcutHarness orderedTaskIds={['i1', 'i2', 'i3']} />)
 		fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
-		expect(useUiStore.getState().selectedIssueIds).toEqual(['i1', 'i2', 'i3'])
+		expect(useUiStore.getState().selectedTaskIds).toEqual(['i1', 'i2', 'i3'])
 	})
 
 	it('Mod+A never hijacks text selection inside editable elements', () => {
-		render(<ShortcutHarness orderedIssueIds={['i1', 'i2']} />)
+		render(<ShortcutHarness orderedTaskIds={['i1', 'i2']} />)
 		const input = screen.getByLabelText('text field')
 		fireEvent.keyDown(input, { key: 'a', ctrlKey: true })
-		expect(useUiStore.getState().selectedIssueIds).toEqual([])
+		expect(useUiStore.getState().selectedTaskIds).toEqual([])
 	})
 
 	it('Escape clears the multi-selection', () => {
-		useUiStore.getState().selectAllIssues(['i1', 'i2'])
-		render(<ShortcutHarness orderedIssueIds={['i1', 'i2']} />)
+		useUiStore.getState().selectAllTasks(['i1', 'i2'])
+		render(<ShortcutHarness orderedTaskIds={['i1', 'i2']} />)
 		fireEvent.keyDown(window, { key: 'Escape' })
-		expect(useUiStore.getState().selectedIssueIds).toEqual([])
+		expect(useUiStore.getState().selectedTaskIds).toEqual([])
 	})
 })
 
@@ -174,7 +174,7 @@ describe('M7 filter expr round-trip', () => {
 				subGroupBy: 'assignee_id',
 				sortBy: 'due_date',
 				sortDirection: 'desc' as const,
-				showSubIssues: false
+				showSubTasks: false
 			}
 			const created = await boot.engine.createSavedView({
 				name: 'Round Trip',
@@ -209,7 +209,7 @@ describe('M7 board swimlanes', () => {
 				subGroupBy: 'priority',
 				sortBy: 'manual',
 				sortDirection: 'asc',
-				showSubIssues: true
+				showSubTasks: true
 			}
 		})
 		const boot = await createPreviewWorkspace()
@@ -245,7 +245,7 @@ describe('M7 board swimlanes', () => {
 				subGroupBy: 'assignee_id',
 				sortBy: 'manual',
 				sortDirection: 'asc',
-				showSubIssues: true
+				showSubTasks: true
 			}
 		})
 		const boot = await createPreviewWorkspace()
@@ -294,7 +294,7 @@ describe('M7 board swimlanes', () => {
 describe('M7 bulk selection integration', () => {
 	beforeEach(resetStore)
 
-	it('Mod+A in the workspace selects the visible issues and shows the bulk bar', async () => {
+	it('Mod+A in the workspace selects the visible tasks and shows the bulk bar', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
 			render(
@@ -312,7 +312,7 @@ describe('M7 bulk selection integration', () => {
 			act(() => {
 				fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
 			})
-			const selected = useUiStore.getState().selectedIssueIds
+			const selected = useUiStore.getState().selectedTaskIds
 			expect(selected.length).toBeGreaterThan(0)
 			await waitFor(() => {
 				expect(screen.getByRole('toolbar')).toBeInTheDocument()
@@ -332,10 +332,8 @@ function renderWithProviders(boot: Awaited<ReturnType<typeof createPreviewWorksp
 	)
 }
 
-/** Full IssueDto-shaped row for replica injection — the seed rows predate the triage fields. */
-function makeIssue(
-	overrides: Partial<IssueDto> & Pick<IssueDto, 'id' | 'identifier' | 'projectId'>
-): IssueDto {
+/** Full TaskDto-shaped row for replica injection — the seed rows predate the triage fields. */
+function makeTask(overrides: Partial<TaskDto> & Pick<TaskDto, 'id' | 'identifier' | 'projectId'>): TaskDto {
 	return {
 		workspaceId: PREVIEW_WORKSPACE_ID,
 		projectKey: 'ENG',
@@ -366,7 +364,7 @@ function makeIssue(
 		deletedAt: null,
 		version: 1,
 		...overrides
-	} as IssueDto
+	} as TaskDto
 }
 
 describe('M7 board multi-select', () => {
@@ -380,7 +378,7 @@ describe('M7 board multi-select', () => {
 			await waitFor(() => {
 				expect(screen.getByText('ENG-1')).toBeInTheDocument()
 			})
-			const eng1 = boot.engine.collections.issues.toArray.find((i) => i.identifier === 'ENG-1')
+			const eng1 = boot.engine.collections.tasks.toArray.find((i) => i.identifier === 'ENG-1')
 			expect(eng1).toBeDefined()
 			if (!eng1) return
 
@@ -388,7 +386,7 @@ describe('M7 board multi-select', () => {
 			act(() => {
 				fireEvent.click(checkbox)
 			})
-			expect(useUiStore.getState().selectedIssueIds).toEqual([eng1.id])
+			expect(useUiStore.getState().selectedTaskIds).toEqual([eng1.id])
 			// The BulkActionBar needs no board-specific wiring — it reads the same store.
 			await waitFor(() => {
 				expect(screen.getByRole('toolbar')).toBeInTheDocument()
@@ -397,7 +395,7 @@ describe('M7 board multi-select', () => {
 			act(() => {
 				fireEvent.click(checkbox)
 			})
-			expect(useUiStore.getState().selectedIssueIds).toEqual([])
+			expect(useUiStore.getState().selectedTaskIds).toEqual([])
 		} finally {
 			boot.engine.dispose()
 		}
@@ -411,7 +409,7 @@ describe('M7 board multi-select', () => {
 			await waitFor(() => {
 				expect(screen.getByText('ENG-1')).toBeInTheDocument()
 			})
-			const ids = new Map(boot.engine.collections.issues.toArray.map((i) => [i.identifier, i.id]))
+			const ids = new Map(boot.engine.collections.tasks.toArray.map((i) => [i.identifier, i.id]))
 			// Flat-board DOM order is column-major: ENG-2 (Todo), ENG-1 (In Progress), ENG-3 (Done).
 			const first = screen.getByRole('checkbox', { name: /Select ENG-2/ })
 			const last = screen.getByRole('checkbox', { name: /Select ENG-3/ })
@@ -424,7 +422,7 @@ describe('M7 board multi-select', () => {
 			// The whole range ENG-2 → ENG-3 in flattened order, endpoint INCLUDED —
 			// pins the preventDefault guard that stops Radix's toggle from undoing
 			// the range endpoint.
-			expect(useUiStore.getState().selectedIssueIds).toEqual([
+			expect(useUiStore.getState().selectedTaskIds).toEqual([
 				ids.get('ENG-2'),
 				ids.get('ENG-1'),
 				ids.get('ENG-3')
@@ -445,11 +443,11 @@ describe('M7 board multi-select', () => {
 			act(() => {
 				fireEvent.click(screen.getByRole('checkbox', { name: /Select ENG-2/ }))
 			})
-			expect(useUiStore.getState().selectedIssueIds.length).toBe(1)
+			expect(useUiStore.getState().selectedTaskIds.length).toBe(1)
 			act(() => {
 				fireEvent.keyDown(window, { key: 'Escape' })
 			})
-			expect(useUiStore.getState().selectedIssueIds).toEqual([])
+			expect(useUiStore.getState().selectedTaskIds).toEqual([])
 		} finally {
 			boot.engine.dispose()
 		}
@@ -474,9 +472,9 @@ describe('M7 list shift-click parity', () => {
 			act(() => {
 				fireEvent.click(screen.getByRole('checkbox', { name: /Select SEC-1/ }), { shiftKey: true })
 			})
-			const selected = useUiStore.getState().selectedIssueIds
+			const selected = useUiStore.getState().selectedTaskIds
 			const identifiers = selected.map(
-				(id) => boot.engine.collections.issues.toArray.find((i) => i.id === id)?.identifier
+				(id) => boot.engine.collections.tasks.toArray.find((i) => i.id === id)?.identifier
 			)
 			expect(identifiers).toEqual(['ENG-1', 'ENG-3', 'SEC-1'])
 		} finally {
@@ -511,29 +509,29 @@ describe('M7 triage nav gating + badge', () => {
 			if (!eng) return
 			act(() => {
 				boot.engine.collections.projectsManaged.upsertMany([{ ...eng, triageEnabled: true }])
-				boot.engine.collections.issuesManaged.upsertMany([
+				boot.engine.collections.tasksManaged.upsertMany([
 					// Two pending rows in the triage-enabled project → counted.
-					makeIssue({
+					makeTask({
 						id: '0190a0b1-0000-7000-8000-000000000901',
 						identifier: 'ENG-90',
 						projectId: PREVIEW_PROJECT_ENG_ID,
 						triageStatus: 'pending'
 					}),
-					makeIssue({
+					makeTask({
 						id: '0190a0b1-0000-7000-8000-000000000902',
 						identifier: 'ENG-91',
 						projectId: PREVIEW_PROJECT_ENG_ID,
 						triageStatus: 'pending'
 					}),
 					// Snoozed in the same project → NOT counted (badge is pending-only).
-					makeIssue({
+					makeTask({
 						id: '0190a0b1-0000-7000-8000-000000000903',
 						identifier: 'ENG-92',
 						projectId: PREVIEW_PROJECT_ENG_ID,
 						triageStatus: 'snoozed'
 					}),
 					// Pending but in a non-triage project → NOT counted.
-					makeIssue({
+					makeTask({
 						id: '0190a0b1-0000-7000-8000-000000000904',
 						identifier: 'SEC-90',
 						projectId: PREVIEW_PROJECT_SEC_ID,
@@ -541,7 +539,7 @@ describe('M7 triage nav gating + badge', () => {
 						triageStatus: 'pending'
 					}),
 					// Pending but soft-deleted → NOT counted.
-					makeIssue({
+					makeTask({
 						id: '0190a0b1-0000-7000-8000-000000000905',
 						identifier: 'ENG-93',
 						projectId: PREVIEW_PROJECT_ENG_ID,
@@ -611,11 +609,11 @@ describe('M7 entity peek focus parity', () => {
 	it('opens the peek card on keyboard focus, not just hover', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
-			const eng1 = boot.engine.collections.issues.toArray.find((i) => i.identifier === 'ENG-1')
-			if (!eng1) throw new Error('seed issue missing')
+			const eng1 = boot.engine.collections.tasks.toArray.find((i) => i.identifier === 'ENG-1')
+			if (!eng1) throw new Error('seed task missing')
 			renderWithProviders(
 				boot,
-				<EntityPeek type="issue" id={eng1.id}>
+				<EntityPeek type="task" id={eng1.id}>
 					<button type="button">reference</button>
 				</EntityPeek>
 			)
@@ -624,7 +622,7 @@ describe('M7 entity peek focus parity', () => {
 				trigger.focus()
 			})
 			// 250ms hover-intent debounce applies to focus too; the peek content is
-			// portaled to body. The preview bridge resolves issue peeks from the replica.
+			// portaled to body. The preview bridge resolves task peeks from the replica.
 			await waitFor(
 				() => {
 					expect(screen.getByText(eng1.title)).toBeInTheDocument()
@@ -706,7 +704,7 @@ describe('M7/M8 task & project dialog wiring', () => {
 		}
 	})
 
-	it('creates a full task, inspects it in IssueDetailPanel, and routes triage tasks to TasksSidebarNav + TriageInbox', async () => {
+	it('creates a full task, inspects it in TaskDetailPanel, and routes triage tasks to TasksSidebarNav + TriageInbox', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
 			const eng = boot.engine.collections.projects.toArray.find((p) => p.key === 'ENG')
@@ -725,7 +723,7 @@ describe('M7/M8 task & project dialog wiring', () => {
 			await screen.findByText('ENG-1')
 
 			act(() => {
-				useUiStore.getState().setCreateIssueOpen(true)
+				useUiStore.getState().setCreateTaskOpen(true)
 			})
 			const taskDialog = await screen.findByRole('dialog')
 			const td = within(taskDialog)
@@ -741,7 +739,7 @@ describe('M7/M8 task & project dialog wiring', () => {
 
 			let createdId = ''
 			await waitFor(() => {
-				const created = boot.engine.collections.issues.toArray.find((i) => i.title === 'Full M8 dialog task')
+				const created = boot.engine.collections.tasks.toArray.find((i) => i.title === 'Full M8 dialog task')
 				expect(created).toBeDefined()
 				expect(created?.estimate).toBe(8)
 				if (firstLabel) expect(created?.labelIds).toContain(firstLabel.id)
@@ -749,7 +747,7 @@ describe('M7/M8 task & project dialog wiring', () => {
 			})
 
 			act(() => {
-				useUiStore.getState().selectIssue(createdId, true)
+				useUiStore.getState().selectTask(createdId, true)
 			})
 			await waitFor(() => {
 				expect((screen.getByLabelText('Estimate') as HTMLInputElement).value).toBe('8')
@@ -759,7 +757,7 @@ describe('M7/M8 task & project dialog wiring', () => {
 				await boot.engine.updateProject(eng.id, { triageEnabled: true })
 			})
 			act(() => {
-				useUiStore.getState().setCreateIssueOpen(true)
+				useUiStore.getState().setCreateTaskOpen(true)
 			})
 			const triageDialog = await screen.findByRole('dialog')
 			const ttd = within(triageDialog)
@@ -768,13 +766,13 @@ describe('M7/M8 task & project dialog wiring', () => {
 			fireEvent.click(ttd.getByRole('button', { name: 'Create task' }))
 
 			await waitFor(() => {
-				const triageIssue = boot.engine.collections.issues.toArray.find(
+				const triageTask = boot.engine.collections.tasks.toArray.find(
 					(i) => i.title === 'Inbound triage item'
 				)
-				expect(triageIssue?.triageStatus).toBe('pending')
+				expect(triageTask?.triageStatus).toBe('pending')
 			})
 
-			// Pending triage items stay hidden from the active issue list while updating the nav badge.
+			// Pending triage items stay hidden from the active task list while updating the nav badge.
 			expect(screen.queryByText('Inbound triage item')).toBeNull()
 			const triageNavButton = await screen.findByRole('button', { name: /triage/i })
 			expect(within(triageNavButton).getByText('1')).toBeInTheDocument()

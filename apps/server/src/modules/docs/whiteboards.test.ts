@@ -111,15 +111,15 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 
 	test('W3 SVG card visibility resolver never renders private entity metadata or ids', () => {
 		const doc = createEmptyBoardYDoc()
-		const secretIssueId = '018f7c9e-0000-7000-8000-000000000099'
+		const secretTaskId = '018f7c9e-0000-7000-8000-000000000099'
 		applyBoardOps(doc, [
 			{
 				op: 'create',
 				element: {
 					id: 'card1',
 					type: 'entity_card',
-					entityType: 'issue',
-					entityId: secretIssueId,
+					entityType: 'task',
+					entityId: secretTaskId,
 					x: 0,
 					y: 0,
 					w: 240,
@@ -130,15 +130,15 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 
 		const denied = boardToSvg(doc, { cardLabelResolver: () => null })
 		expect(denied).toContain('Private item')
-		expect(denied).not.toContain(secretIssueId)
-		expect(denied).not.toContain('Secret private issue title')
+		expect(denied).not.toContain(secretTaskId)
+		expect(denied).not.toContain('Secret private task title')
 
 		const visible = boardToSvg(doc, {
 			cardLabelResolver: (entityType, entityId) =>
-				entityType === 'issue' && entityId === secretIssueId ? 'Visible issue title' : null
+				entityType === 'task' && entityId === secretTaskId ? 'Visible task title' : null
 		})
-		expect(visible).toContain('Visible issue title')
-		expect(visible).not.toContain(secretIssueId)
+		expect(visible).toContain('Visible task title')
+		expect(visible).not.toContain(secretTaskId)
 		doc.destroy()
 	})
 
@@ -153,7 +153,7 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 					id: 'c1',
 					type: 'entity_card',
 					parentId: 'f1',
-					entityType: 'issue',
+					entityType: 'task',
 					entityId: secretId,
 					x: 20,
 					y: 40,
@@ -172,7 +172,7 @@ describe('docs whiteboards W1 server guards & persistence helpers', () => {
 
 		const outline = boardToMarkdownOutline(doc, { title: 'Board PDF' })
 		expect(outline).toContain('## Frame: Sprint 1')
-		expect(outline).toContain('[Entity card (issue)]')
+		expect(outline).toContain('[Entity card (task)]')
 
 		writeGhostProposal(doc, {
 			id: 'p1',

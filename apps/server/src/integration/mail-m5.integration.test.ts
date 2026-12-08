@@ -1,7 +1,7 @@
 /**
  * Real PostgreSQL 18 + FORCE RLS integration suite for Milestone M5 (Gate G5):
  *  1. G5 end-to-end: inbound webhook MIME → parse/thread → assign → teammate
- *     reply via due-draft sweep → convert to issue, with notification fan-out
+ *     reply via due-draft sweep → convert to task, with notification fan-out
  *  2. Undo-send: queued draft is not sent inside the window; undo restores it
  *  3. Dedupe: same Message-Id delivered twice → one conversation, one message
  *  4. Quarantine: unparseable MIME lands as a visible conversation, not a drop
@@ -84,7 +84,7 @@ async function postRawMime(
 }
 
 describe('M5 shared inbox (PostgreSQL 18)', () => {
-	test('1. G5: inbound → assign → teammate reply → convert to issue end to end', async () => {
+	test('1. G5: inbound → assign → teammate reply → convert to task end to end', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db, {
@@ -228,7 +228,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 		const messages2 = timeline2.json['messages'] as Record<string, unknown>[]
 		expect(messages2.some((m) => m['direction'] === 'outbound')).toBe(true)
 
-		// --- convert to issue end to end ---
+		// --- convert to task end to end ---
 		const proj = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/projects',
@@ -241,21 +241,21 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 
 		const converted = await apiRequest(app, {
 			method: 'POST',
-			path: `/api/v1/mail/conversations/${convId}/convert-to-issue`,
+			path: `/api/v1/mail/conversations/${convId}/convert-to-task`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberBId,
 			body: { projectId }
 		})
 		expect(converted.status).toBe(200)
 		expect(converted.json['identifier']).toBe('SUP-1')
-		const issueId = String(converted.json['issueId'])
+		const taskId = String(converted.json['taskId'])
 
 		const timeline3 = await apiRequest(app, {
 			path: `/api/v1/mail/conversations/${convId}/timeline`,
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId
 		})
-		expect((timeline3.json['linkedTasks'] as { taskId: string }[]).some((t) => t.taskId === issueId)).toBe(
+		expect((timeline3.json['linkedTasks'] as { taskId: string }[]).some((t) => t.taskId === taskId)).toBe(
 			true
 		)
 		expect((timeline3.json['events'] as { kind: string }[]).some((e) => e.kind === 'converted')).toBe(true)
@@ -448,7 +448,7 @@ describe('M5 shared inbox (PostgreSQL 18)', () => {
 		}
 
 		// Cross-tenant BOLA: workspace B member hits A's conversation id → 404
-		// (RLS hides the row entirely — same contract as issues/docs).
+		// (RLS hides the row entirely — same contract as tasks/docs).
 		const cross = await apiRequest(app, {
 			path: `/api/v1/mail/conversations/${convId}/timeline`,
 			workspaceId: fixture.otherWorkspaceId,

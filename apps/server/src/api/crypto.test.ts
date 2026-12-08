@@ -19,7 +19,7 @@ describe('envelope crypto & HMAC signatures (§12.7, §16.5, §16.6)', () => {
 
 	test('signWebhookPayload & verifyWebhookSignature enforce replay window', () => {
 		const secret = 'whsec_abc'
-		const body = JSON.stringify({ event: 'issue.created' })
+		const body = JSON.stringify({ event: 'task.created' })
 		const now = 1_700_000_000
 		const sig = signWebhookPayload(secret, now, body)
 		expect(verifyWebhookSignature(secret, sig, body, now + 60, 300)).toBe(true)

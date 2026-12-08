@@ -140,7 +140,7 @@ export function TeammatePeekSheet() {
 					>
 						<CheckSquare size={15} color={colors.foreground} />
 						<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-							Assigned Issues
+							Assigned Tasks
 						</Text>
 					</Pressable>
 				</View>

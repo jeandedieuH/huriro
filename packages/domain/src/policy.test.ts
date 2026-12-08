@@ -23,8 +23,8 @@ function actor(over: Partial<ActorContext> = {}): ActorContext {
 			'member.read',
 			'project.read',
 			'project.write',
-			'issue.read',
-			'issue.write',
+			'task.read',
+			'task.write',
 			'doc.read',
 			'doc.comment',
 			'doc.write',
@@ -76,7 +76,7 @@ const CASES: Case[] = [
 	{
 		name: 'non-member is denied everything',
 		actor: actor({ membership: 'none', roleKey: null, roleRank: 0, permissions: new Set() }),
-		action: 'issue.read',
+		action: 'task.read',
 		resource: publicDoc,
 		expect: { effect: 'deny', reason: 'not_member' }
 	},
@@ -90,7 +90,7 @@ const CASES: Case[] = [
 	{
 		name: 'suspended member cannot read',
 		actor: actor({ membership: 'suspended' }),
-		action: 'issue.read',
+		action: 'task.read',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'suspended' }
 	},
@@ -194,9 +194,9 @@ const CASES: Case[] = [
 		expect: { effect: 'allow', via: 'role' }
 	},
 	{
-		name: 'member cannot delete issues (manage-level action)',
+		name: 'member cannot delete tasks (manage-level action)',
 		actor: actor(),
-		action: 'issue.delete',
+		action: 'task.delete',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'insufficient_role' }
 	},
@@ -356,9 +356,9 @@ const CASES: Case[] = [
 		name: 'agent within scope ceiling acts normally',
 		actor: actor({
 			kind: 'agent',
-			agentScopeCeiling: new Set(['issue.read', 'issue.write'])
+			agentScopeCeiling: new Set(['task.read', 'task.write'])
 		}),
-		action: 'issue.write',
+		action: 'task.write',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'allow', via: 'role' }
 	},
@@ -366,15 +366,15 @@ const CASES: Case[] = [
 		name: 'agent beyond scope ceiling is denied despite role perms',
 		actor: actor({
 			kind: 'agent',
-			agentScopeCeiling: new Set(['issue.read'])
+			agentScopeCeiling: new Set(['task.read'])
 		}),
-		action: 'issue.write',
+		action: 'task.write',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'agent_scope' }
 	},
 	{
 		name: 'agent ceiling blocks workspace admin actions',
-		actor: adminActor({ kind: 'agent', agentScopeCeiling: new Set(['issue.read']) }),
+		actor: adminActor({ kind: 'agent', agentScopeCeiling: new Set(['task.read']) }),
 		action: 'member.manage',
 		resource: wsResource,
 		expect: { effect: 'deny', reason: 'agent_scope' }
@@ -386,7 +386,7 @@ const CASES: Case[] = [
 			kind: 'agent',
 			agentScopeCeiling: actionsForScopes(['tasks.read'], ['tasks.read'])
 		}),
-		action: 'issue.write',
+		action: 'task.write',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'agent_scope' }
 	},
@@ -398,18 +398,18 @@ const CASES: Case[] = [
 			kind: 'agent',
 			agentScopeCeiling: actionsForScopes(['tasks.read', 'tasks.write'], ['tasks.read'])
 		}),
-		action: 'issue.write',
+		action: 'task.write',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'agent_scope' }
 	},
 	{
-		// Role ∩ ceiling: wide ceiling, but the owner's role lacks issue.delete.
+		// Role ∩ ceiling: wide ceiling, but the owner's role lacks task.delete.
 		name: 'agent role narrower than ceiling denies',
 		actor: actor({
 			kind: 'agent',
 			agentScopeCeiling: new Set(ACTIONS)
 		}),
-		action: 'issue.delete',
+		action: 'task.delete',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'insufficient_role' }
 	},
@@ -422,7 +422,7 @@ const CASES: Case[] = [
 			membership: 'suspended',
 			agentScopeCeiling: new Set(ACTIONS)
 		}),
-		action: 'issue.read',
+		action: 'task.read',
 		resource: { type: 'project', id: 'p1', visibility: 'workspace', acl: null },
 		expect: { effect: 'deny', reason: 'suspended' }
 	},
@@ -458,7 +458,7 @@ const CASES: Case[] = [
 	},
 	{
 		name: 'agent ceiling blocks import.run unless explicitly granted',
-		actor: adminActor({ kind: 'agent', agentScopeCeiling: new Set(['issue.read']) }),
+		actor: adminActor({ kind: 'agent', agentScopeCeiling: new Set(['task.read']) }),
 		action: 'import.run',
 		resource: wsResource,
 		expect: { effect: 'deny', reason: 'agent_scope' }

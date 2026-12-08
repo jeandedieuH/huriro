@@ -4,7 +4,7 @@
  * behavior or add measurement hooks to request paths.
  */
 import { randomUUID } from 'node:crypto'
-import type { IssueDto } from '@huriro/contracts'
+import type { TaskDto } from '@huriro/contracts'
 import type { TestDb } from '@huriro/test-utils'
 import type { G7ScaleFixture } from './g7-scale.seed'
 import type { createIntegrationServer } from './test-harness'
@@ -21,15 +21,15 @@ export interface DurationSummary {
 }
 
 export interface SnapshotTierCounts {
-	readonly totalIssues: number
-	readonly activeIssuesWithoutTiering: number
-	readonly tier1CoreIssues: number
-	readonly tier2HistoryIssues: number
+	readonly totalTasks: number
+	readonly activeTasksWithoutTiering: number
+	readonly tier1CoreTasks: number
+	readonly tier2HistoryTasks: number
 }
 
 export interface SnapshotUntieredSize {
-	readonly activeIssueCount: number
-	readonly additionalIssueCount: number
+	readonly activeTaskCount: number
+	readonly additionalTaskCount: number
 	readonly additionalSerializedBytes: number
 	readonly serializedBytes: number
 }
@@ -38,7 +38,7 @@ export interface SnapshotResponseMeasurement {
 	readonly status: number
 	readonly bytes: number
 	readonly elapsedMs: number
-	readonly issueCount: number
+	readonly taskCount: number
 	readonly projectCount: number
 	readonly projectStatusCount: number
 	readonly labelCount: number
@@ -64,22 +64,22 @@ export interface BulkIterationMeasurement {
 	readonly status: number
 	readonly elapsedMs: number
 	readonly outboxDelta: number
-	readonly issueUpdatedOutboxDelta: number
+	readonly taskUpdatedOutboxDelta: number
 	readonly statusChangedOutboxDelta: number
 	readonly changeLogDelta: number
 }
 
 export interface BulkBenchmarkResult {
 	readonly measuredRuns: number
-	readonly issuesPerCall: number
+	readonly tasksPerCall: number
 	readonly duration: DurationSummary
 	readonly samplesMs: readonly number[]
 	readonly iterations: readonly BulkIterationMeasurement[]
 	readonly totalOutboxRows: number
 	readonly averageOutboxRowsPerCall: number
-	readonly observedOutboxRowsPerIssue: number
+	readonly observedOutboxRowsPerTask: number
 	readonly totalChangeLogRows: number
-	readonly observedChangeLogRowsPerIssue: number
+	readonly observedChangeLogRowsPerTask: number
 }
 
 interface TimedResponse {
@@ -183,7 +183,7 @@ async function measureSnapshotOnce(
 		status: res.status,
 		bytes: res.bytes,
 		elapsedMs: res.elapsedMs,
-		issueCount: arrayLength(res.json, 'issues'),
+		taskCount: arrayLength(res.json, 'tasks'),
 		projectCount: arrayLength(res.json, 'projects'),
 		projectStatusCount: arrayLength(res.json, 'projectStatuses'),
 		labelCount: arrayLength(res.json, 'labels'),
@@ -213,25 +213,25 @@ export async function countSnapshotTiers(db: TestDb, workspaceId: string): Promi
 			(count(*) FILTER (
 				WHERE deleted_at IS NULL AND closed_at < now() - interval '30 days'
 			))::int AS tier2
-		FROM issues
+		FROM tasks
 		WHERE workspace_id = ${workspaceId}
 	`
 	return {
-		totalIssues: row?.total ?? 0,
-		activeIssuesWithoutTiering: row?.active ?? 0,
-		tier1CoreIssues: row?.tier1 ?? 0,
-		tier2HistoryIssues: row?.tier2 ?? 0
+		totalTasks: row?.total ?? 0,
+		activeTasksWithoutTiering: row?.active ?? 0,
+		tier1CoreTasks: row?.tier1 ?? 0,
+		tier2HistoryTasks: row?.tier2 ?? 0
 	}
 }
 
-type SnapshotIssueRow = Omit<IssueDto, 'identifier' | 'labelIds'>
+type SnapshotTaskRow = Omit<TaskDto, 'identifier' | 'labelIds'>
 
 /**
  * Computes the exact compact-JSON byte size the same snapshot would have if the
  * closed-over-30d predicate were removed. The snapshot wire format is compact
  * JSON.stringify output (verified by round-tripping the actual response), so the
- * delta is exactly the tier-2 DTO bytes plus one array comma per added issue.
- * This query mirrors the production ISSUE_COLS/toIssueDto mapping without
+ * delta is exactly the tier-2 DTO bytes plus one array comma per added task.
+ * This query mirrors the production ISSUE_COLS/toTaskDto mapping without
  * changing or parameterizing production code.
  */
 export async function measureUntieredSnapshotSize(args: {
@@ -240,7 +240,7 @@ export async function measureUntieredSnapshotSize(args: {
 	readonly tieredResponseBytes: number
 }): Promise<SnapshotUntieredSize> {
 	const visibleProjectIds = args.fixture.projects.map((project) => project.id)
-	const rows = await args.db.owner<SnapshotIssueRow[]>`
+	const rows = await args.db.owner<SnapshotTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -270,43 +270,43 @@ export async function measureUntieredSnapshotSize(args: {
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.fixture.workspaceId}
 			AND i.deleted_at IS NULL
 			AND i.project_id = ANY(${[...visibleProjectIds]}::uuid[])
 			AND i.closed_at < now() - interval '30 days'
 	`
-	const labelRows = await args.db.owner<{ issueId: string; labelId: string }[]>`
-		SELECT il.issue_id AS "issueId", il.label_id AS "labelId"
-		FROM issue_labels il
-		JOIN issues i ON i.workspace_id = il.workspace_id AND i.id = il.issue_id
+	const labelRows = await args.db.owner<{ taskId: string; labelId: string }[]>`
+		SELECT il.task_id AS "taskId", il.label_id AS "labelId"
+		FROM task_labels il
+		JOIN tasks i ON i.workspace_id = il.workspace_id AND i.id = il.task_id
 		WHERE il.workspace_id = ${args.fixture.workspaceId}
 			AND i.deleted_at IS NULL
 			AND i.project_id = ANY(${[...visibleProjectIds]}::uuid[])
 			AND i.closed_at < now() - interval '30 days'
 		ORDER BY il.created_at ASC
 	`
-	const labelsByIssue = new Map<string, string[]>()
+	const labelsByTask = new Map<string, string[]>()
 	for (const row of labelRows) {
-		const labels = labelsByIssue.get(row.issueId)
+		const labels = labelsByTask.get(row.taskId)
 		if (labels) labels.push(row.labelId)
-		else labelsByIssue.set(row.issueId, [row.labelId])
+		else labelsByTask.set(row.taskId, [row.labelId])
 	}
 
 	let additionalSerializedBytes = 0
 	for (const row of rows) {
-		const dto: IssueDto = {
+		const dto: TaskDto = {
 			...row,
 			identifier: `${row.projectKey}-${row.number}`,
-			labelIds: labelsByIssue.get(row.id) ?? []
+			labelIds: labelsByTask.get(row.id) ?? []
 		}
 		additionalSerializedBytes += Buffer.byteLength(JSON.stringify(dto), 'utf8') + 1
 	}
 	const tierCounts = await countSnapshotTiers(args.db, args.fixture.workspaceId)
 	return {
-		activeIssueCount: tierCounts.activeIssuesWithoutTiering,
-		additionalIssueCount: rows.length,
+		activeTaskCount: tierCounts.activeTasksWithoutTiering,
+		additionalTaskCount: rows.length,
 		additionalSerializedBytes,
 		serializedBytes: args.tieredResponseBytes + additionalSerializedBytes
 	}
@@ -340,9 +340,9 @@ export async function measureBootBenchmark(args: {
 		fixture: args.fixture,
 		tieredResponseBytes: lastResponse.bytes
 	})
-	if (untieredSize.additionalIssueCount !== tierCounts.tier2HistoryIssues) {
+	if (untieredSize.additionalTaskCount !== tierCounts.tier2HistoryTasks) {
 		throw new Error(
-			`G7 tier-size invariant failed: expected ${tierCounts.tier2HistoryIssues} tier-2 rows, serialized ${untieredSize.additionalIssueCount}`
+			`G7 tier-size invariant failed: expected ${tierCounts.tier2HistoryTasks} tier-2 rows, serialized ${untieredSize.additionalTaskCount}`
 		)
 	}
 	return {
@@ -359,7 +359,7 @@ export async function measureBootBenchmark(args: {
 
 interface BulkArtifactCounts {
 	readonly totalOutbox: number
-	readonly issueUpdatedOutbox: number
+	readonly taskUpdatedOutbox: number
 	readonly statusChangedOutbox: number
 	readonly changeLog: number
 }
@@ -368,14 +368,14 @@ async function countBulkArtifacts(db: TestDb, workspaceId: string): Promise<Bulk
 	const [outbox] = await db.owner<
 		{
 			total: number
-			issueUpdated: number
+			taskUpdated: number
 			statusChanged: number
 		}[]
 	>`
 		SELECT
 			count(*)::int AS total,
-			(count(*) FILTER (WHERE event_type = 'tasks.issue.updated.v1'))::int AS "issueUpdated",
-			(count(*) FILTER (WHERE event_type = 'tasks.issue.status_changed.v1'))::int AS "statusChanged"
+			(count(*) FILTER (WHERE event_type = 'tasks.task.updated.v1'))::int AS "taskUpdated",
+			(count(*) FILTER (WHERE event_type = 'tasks.task.status_changed.v1'))::int AS "statusChanged"
 		FROM outbox
 		WHERE workspace_id = ${workspaceId}
 	`
@@ -384,16 +384,16 @@ async function countBulkArtifacts(db: TestDb, workspaceId: string): Promise<Bulk
 	`
 	return {
 		totalOutbox: outbox?.total ?? 0,
-		issueUpdatedOutbox: outbox?.issueUpdated ?? 0,
+		taskUpdatedOutbox: outbox?.taskUpdated ?? 0,
 		statusChangedOutbox: outbox?.statusChanged ?? 0,
 		changeLog: changeLog?.n ?? 0
 	}
 }
 
 /**
- * Measures the §3.4 fast path over exactly 200 seeded issues. Operations
+ * Measures the §3.4 fast path over exactly 200 seeded tasks. Operations
  * alternate Done/priority-4 ↔ Todo/priority-1, matching the S3a benchmark: every
- * call is a real write and every issue crosses a status boundary on every call.
+ * call is a real write and every task crosses a status boundary on every call.
  */
 export async function measureBulkBenchmark(args: {
 	readonly db: TestDb
@@ -404,9 +404,9 @@ export async function measureBulkBenchmark(args: {
 	const measuredRuns = args.measuredRuns ?? 30
 	const project = args.fixture.projects[0]
 	if (!project) throw new Error('G7 bulk benchmark requires the seeded first project')
-	const issueRows = await args.db.owner<{ id: string }[]>`
+	const taskRows = await args.db.owner<{ id: string }[]>`
 		SELECT id
-		FROM issues
+		FROM tasks
 		WHERE workspace_id = ${args.fixture.workspaceId}
 			AND project_id = ${project.id}
 			AND number <= 5000
@@ -414,9 +414,9 @@ export async function measureBulkBenchmark(args: {
 		ORDER BY number ASC
 		LIMIT 200
 	`
-	const issueIds = issueRows.map((row) => row.id)
-	if (issueIds.length !== 200) {
-		throw new Error(`G7 bulk benchmark lane incomplete: expected 200 issues, found ${issueIds.length}`)
+	const taskIds = taskRows.map((row) => row.id)
+	if (taskIds.length !== 200) {
+		throw new Error(`G7 bulk benchmark lane incomplete: expected 200 tasks, found ${taskIds.length}`)
 	}
 
 	const iterations: BulkIterationMeasurement[] = []
@@ -425,12 +425,12 @@ export async function measureBulkBenchmark(args: {
 		const closing = i % 2 === 0
 		const res = await timedApiRequest(args.app, {
 			method: 'POST',
-			path: '/api/v1/issues/bulk',
+			path: '/api/v1/tasks/bulk',
 			workspaceId: args.fixture.workspaceId,
 			userId: args.fixture.ownerId,
 			email: args.fixture.ownerEmail,
 			body: {
-				issueIds,
+				taskIds,
 				patch: closing
 					? { statusId: project.statusIds.done, priority: 4 }
 					: { statusId: project.statusIds.todo, priority: 1 }
@@ -444,7 +444,7 @@ export async function measureBulkBenchmark(args: {
 				`G7 bulk benchmark request ${i + 1} failed with ${res.status}: ${problemDetail(res.json)}`
 			)
 		}
-		if (arrayLength(res.json, 'data') !== issueIds.length) {
+		if (arrayLength(res.json, 'data') !== taskIds.length) {
 			throw new Error(`G7 bulk benchmark request ${i + 1} returned an incomplete data array`)
 		}
 		iterations.push({
@@ -452,7 +452,7 @@ export async function measureBulkBenchmark(args: {
 			status: res.status,
 			elapsedMs: res.elapsedMs,
 			outboxDelta: after.totalOutbox - before.totalOutbox,
-			issueUpdatedOutboxDelta: after.issueUpdatedOutbox - before.issueUpdatedOutbox,
+			taskUpdatedOutboxDelta: after.taskUpdatedOutbox - before.taskUpdatedOutbox,
 			statusChangedOutboxDelta: after.statusChangedOutbox - before.statusChangedOutbox,
 			changeLogDelta: after.changeLog - before.changeLog
 		})
@@ -463,14 +463,14 @@ export async function measureBulkBenchmark(args: {
 	const totalChangeLogRows = iterations.reduce((sum, it) => sum + it.changeLogDelta, 0)
 	return {
 		measuredRuns,
-		issuesPerCall: issueIds.length,
+		tasksPerCall: taskIds.length,
 		duration: summarizeDurations(samples),
 		samplesMs: samples,
 		iterations,
 		totalOutboxRows,
 		averageOutboxRowsPerCall: totalOutboxRows / iterations.length,
-		observedOutboxRowsPerIssue: totalOutboxRows / (iterations.length * issueIds.length),
+		observedOutboxRowsPerTask: totalOutboxRows / (iterations.length * taskIds.length),
 		totalChangeLogRows,
-		observedChangeLogRowsPerIssue: totalChangeLogRows / (iterations.length * issueIds.length)
+		observedChangeLogRowsPerTask: totalChangeLogRows / (iterations.length * taskIds.length)
 	}
 }

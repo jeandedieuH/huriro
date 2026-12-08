@@ -1,6 +1,6 @@
 /**
  * M7 tasks integration: triage lifecycle + queue + wake, saved-view v2
- * (filterExpr/displayOptions/layout), POST /issues/query, bulk + restore,
+ * (filterExpr/displayOptions/layout), POST /tasks/query, bulk + restore,
  * deny-path matrix, and the bulk perf bound (§3.1, §3.4).
  */
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -44,10 +44,10 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			const statusList = statuses.json['data'] as { id: string; category: string }[]
 			const cancelled = statusList.find((s) => s.category === 'cancelled')!
 
-			// mail-sourced issue lands in triage.
+			// mail-sourced task lands in triage.
 			const mail = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId, title: 'Inbound mail bug', sourceKind: 'mail' }
 			})
@@ -57,22 +57,22 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			const mailId = String(mail.json['id'])
 			const mailVersion = Number(mail.json['version'])
 
-			// manual issue does NOT triage by default.
+			// manual task does NOT triage by default.
 			const manual = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
-				body: { projectId, title: 'Normal issue' }
+				body: { projectId, title: 'Normal task' }
 			})
 			expect(manual.json['triageStatus']).toBe('none')
 
-			// listIssues hides pending triage by default; explicit opt-in shows it.
-			const list = await req(app, fixture, { path: `/api/v1/issues?projectId=${projectId}` })
+			// listTasks hides pending triage by default; explicit opt-in shows it.
+			const list = await req(app, fixture, { path: `/api/v1/tasks?projectId=${projectId}` })
 			const ids = (list.json['data'] as { id: string }[]).map((i) => i.id)
 			expect(ids).not.toContain(mailId)
 			expect(ids).toContain(String(manual.json['id']))
 			const withTriage = await req(app, fixture, {
-				path: `/api/v1/issues?projectId=${projectId}&triageStatus=pending`
+				path: `/api/v1/tasks?projectId=${projectId}&triageStatus=pending`
 			})
 			expect((withTriage.json['data'] as { id: string }[]).map((i) => i.id)).toContain(mailId)
 
@@ -84,23 +84,23 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Snooze → hidden again, wake flips back to pending.
 			const snooze = await req(app, fixture, {
 				method: 'POST',
-				path: `/api/v1/issues/${mailId}/triage`,
+				path: `/api/v1/tasks/${mailId}/triage`,
 				body: { action: 'snooze', until: new Date(Date.now() + 3600_000).toISOString(), version: mailVersion }
 			})
 			expect(snooze.status).toBe(200)
 			expect(snooze.json['triageStatus']).toBe('snoozed')
-			await db.owner`UPDATE issues SET triage_snoozed_until = now() - interval '1s' WHERE id = ${mailId}`
+			await db.owner`UPDATE tasks SET triage_snoozed_until = now() - interval '1s' WHERE id = ${mailId}`
 			const woken = await runTriageWakeOnce(db.app)
 			expect(woken.woken).toBeGreaterThanOrEqual(1)
-			const afterWake = await req(app, fixture, { path: `/api/v1/issues/${mailId}` })
-			const wokenIssue = (afterWake.json['issue'] ?? afterWake.json) as Record<string, unknown>
-			expect(wokenIssue['triageStatus']).toBe('pending')
+			const afterWake = await req(app, fixture, { path: `/api/v1/tasks/${mailId}` })
+			const wokenTask = (afterWake.json['task'] ?? afterWake.json) as Record<string, unknown>
+			expect(wokenTask['triageStatus']).toBe('pending')
 
 			// Accept with field overrides.
-			const v2 = Number(wokenIssue['version'])
+			const v2 = Number(wokenTask['version'])
 			const accept = await req(app, fixture, {
 				method: 'POST',
-				path: `/api/v1/issues/${mailId}/triage`,
+				path: `/api/v1/tasks/${mailId}/triage`,
 				body: { action: 'accept', priority: 4, version: v2 }
 			})
 			expect(accept.status).toBe(200)
@@ -110,7 +110,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Illegal transition: already accepted → 409.
 			const illegal = await req(app, fixture, {
 				method: 'POST',
-				path: `/api/v1/issues/${mailId}/triage`,
+				path: `/api/v1/tasks/${mailId}/triage`,
 				body: { action: 'accept', version: Number(accept.json['version']) }
 			})
 			expect(illegal.status).toBe(409)
@@ -118,14 +118,14 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Decline → cancelled status + closed.
 			const d2 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId, title: 'Second mail', sourceKind: 'mail' }
 			})
 			const d2Id = String(d2.json['id'])
 			const decline = await req(app, fixture, {
 				method: 'POST',
-				path: `/api/v1/issues/${d2Id}/triage`,
+				path: `/api/v1/tasks/${d2Id}/triage`,
 				body: { action: 'decline', reason: 'Not a bug', version: Number(d2.json['version']) }
 			})
 			expect(decline.status).toBe(200)
@@ -137,63 +137,63 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Merge → duplicates relation + merged + closed.
 			const m1 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId, title: 'Crash on save', sourceKind: 'mail' }
 			})
 			const m2 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId, title: 'Crash when saving' }
 			})
 			const merge = await req(app, fixture, {
 				method: 'POST',
-				path: `/api/v1/issues/${String(m1.json['id'])}/triage`,
+				path: `/api/v1/tasks/${String(m1.json['id'])}/triage`,
 				body: {
 					action: 'merge',
-					duplicateOfIssueId: String(m2.json['id']),
+					duplicateOfTaskId: String(m2.json['id']),
 					version: Number(m1.json['version'])
 				}
 			})
 			expect(merge.status).toBe(200)
 			expect(merge.json['triageStatus']).toBe('merged')
 			const rels = await db.owner`
-				SELECT kind FROM issue_relations
-				WHERE source_issue_id = ${String(m1.json['id'])} AND target_issue_id = ${String(m2.json['id'])}
+				SELECT kind FROM task_relations
+				WHERE source_task_id = ${String(m1.json['id'])} AND target_task_id = ${String(m2.json['id'])}
 			`
 			expect(rels.length).toBe(1)
 			expect(rels[0]!['kind']).toBe('duplicates')
 
 			// Suggestions: m1 should surface m2 as a duplicate candidate.
 			const sug = await req(app, fixture, {
-				path: `/api/v1/issues/${String(m2.json['id'])}/triage-suggestions`
+				path: `/api/v1/tasks/${String(m2.json['id'])}/triage-suggestions`
 			})
 			expect(sug.status).toBe(200)
-			const dupIds = (sug.json['duplicates'] as { issueId: string }[]).map((d) => d.issueId)
-			// m1 is merged → excluded by spec; check other crash issues or empty.
+			const dupIds = (sug.json['duplicates'] as { taskId: string }[]).map((d) => d.taskId)
+			// m1 is merged → excluded by spec; check other crash tasks or empty.
 			expect(Array.isArray(dupIds)).toBe(true)
 
 			// Deny: guest cannot triage.
 			const pendingForGuest = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId, title: 'Guest target', sourceKind: 'mail' }
 			})
 			const guestTry = await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${String(pendingForGuest.json['id'])}/triage`,
+				path: `/api/v1/tasks/${String(pendingForGuest.json['id'])}/triage`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.guestId,
 				body: { action: 'accept', version: 1 }
 			})
 			expect([401, 403]).toContain(guestTry.status)
 
-			// Deny: another tenant's issue is invisible (404).
+			// Deny: another tenant's task is invisible (404).
 			const crossTry = await apiRequest(app, {
 				method: 'POST',
-				path: `/api/v1/issues/${String(pendingForGuest.json['id'])}/triage`,
+				path: `/api/v1/tasks/${String(pendingForGuest.json['id'])}/triage`,
 				workspaceId: fixture.otherWorkspaceId,
 				userId: fixture.otherTenantUserId,
 				body: { action: 'accept', version: 1 }
@@ -204,7 +204,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 		}
 	}, 60_000)
 
-	test('saved view v2 + POST /issues/query + 422 + ACL filtering', async () => {
+	test('saved view v2 + POST /tasks/query + 422 + ACL filtering', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
@@ -221,9 +221,9 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			for (let i = 0; i < 6; i++) {
 				await req(app, fixture, {
 					method: 'POST',
-					path: '/api/v1/issues',
+					path: '/api/v1/tasks',
 					headers: { 'idempotency-key': randomUUID() },
-					body: { projectId, title: `query-issue-${i}`, priority: i % 5 }
+					body: { projectId, title: `query-task-${i}`, priority: i % 5 }
 				})
 			}
 
@@ -240,7 +240,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 					projectId,
 					layout: 'timeline',
 					filterExpr: expr,
-					displayOptions: { groupBy: 'status', sortBy: 'priority', showSubIssues: true }
+					displayOptions: { groupBy: 'status', sortBy: 'priority', showSubTasks: true }
 				}
 			})
 			expect(view.status).toBe(201)
@@ -264,7 +264,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Query endpoint.
 			const q1 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/query',
+				path: '/api/v1/tasks/query',
 				body: {
 					filter: {
 						kind: 'and',
@@ -282,7 +282,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Pagination: limit 2 → nextCursor pages through all.
 			const page1 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/query',
+				path: '/api/v1/tasks/query',
 				body: {
 					filter: { kind: 'pred', field: 'project_id', op: 'eq', value: projectId },
 					sortBy: 'priority',
@@ -296,7 +296,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			expect(cursor).toBeTruthy()
 			const page2 = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/query',
+				path: '/api/v1/tasks/query',
 				body: {
 					filter: { kind: 'pred', field: 'project_id', op: 'eq', value: projectId },
 					sortBy: 'priority',
@@ -312,12 +312,12 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Invalid filter → 422.
 			const badQ = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/query',
+				path: '/api/v1/tasks/query',
 				body: { filter: { kind: 'pred', field: 'milestone_id', op: 'eq', value: 'x' } }
 			})
 			expect(badQ.status).toBe(422)
 
-			// ACL: private project invisible to member → its issues excluded from query.
+			// ACL: private project invisible to member → its tasks excluded from query.
 			const priv = await req(app, fixture, {
 				method: 'POST',
 				path: '/api/v1/projects',
@@ -327,13 +327,13 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			const privId = String(priv.json['id'])
 			await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				headers: { 'idempotency-key': randomUUID() },
-				body: { projectId: privId, title: 'secret issue' }
+				body: { projectId: privId, title: 'secret task' }
 			})
 			const memberQ = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues/query',
+				path: '/api/v1/tasks/query',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: {}
@@ -361,11 +361,11 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			const statusList = statuses.json['data'] as { id: string; name: string }[]
 			const doneStatus = statusList.find((s) => s.name === 'Done')!
 
-			// Seed 200 issues directly (perf path), plus a few via API for the logic tests.
+			// Seed 200 tasks directly (perf path), plus a few via API for the logic tests.
 			const seededIds: string[] = []
 			for (let i = 0; i < 200; i++) {
 				const [r] = await db.owner<{ id: string }[]>`
-					INSERT INTO issues (workspace_id, project_id, number, title, status_id, creator_id, position, priority)
+					INSERT INTO tasks (workspace_id, project_id, number, title, status_id, creator_id, position, priority)
 					VALUES (${fixture.workspaceId}, ${projectId}, ${i + 1}, ${`bulk-${i}`}, ${statusList[0]!.id}, ${fixture.ownerId}, ${`b${String(i).padStart(4, '0')}`}, 0)
 					RETURNING id
 				`
@@ -374,17 +374,17 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 
 			// Atomicity: one bogus id → 404 and NOTHING changes.
 			const before = await db.owner<{ priority: number }[]>`
-				SELECT priority FROM issues WHERE id = ${seededIds[0]!}
+				SELECT priority FROM tasks WHERE id = ${seededIds[0]!}
 			`
 			const badBulk = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk',
+				path: '/api/v1/tasks/bulk',
 				headers: { 'idempotency-key': randomUUID() },
-				body: { issueIds: [seededIds[0], randomUUID()], patch: { priority: 4 } }
+				body: { taskIds: [seededIds[0], randomUUID()], patch: { priority: 4 } }
 			})
 			expect(badBulk.status).toBe(404)
 			const after = await db.owner<{ priority: number }[]>`
-				SELECT priority FROM issues WHERE id = ${seededIds[0]!}
+				SELECT priority FROM tasks WHERE id = ${seededIds[0]!}
 			`
 			expect(after[0]!.priority).toBe(before[0]!.priority)
 
@@ -395,9 +395,9 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 				headers: { 'idempotency-key': randomUUID() },
 				body: { key: 'BLKPRV', name: 'Private', visibility: 'private' }
 			})
-			const privIssue = await apiRequest(app, {
+			const privTask = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': randomUUID() },
@@ -407,29 +407,29 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// a bulk patch by memberA spanning a private + workspace project must fail.
 			const memberBulk = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk',
+				path: '/api/v1/tasks/bulk',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': randomUUID() },
-				body: { issueIds: seededIds.slice(0, 5), patch: { priority: 2 } }
+				body: { taskIds: seededIds.slice(0, 5), patch: { priority: 2 } }
 			})
 			expect([200, 403]).toContain(memberBulk.status) // member can write workspace projects
 			const memberBulkPrivate = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk',
+				path: '/api/v1/tasks/bulk',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				headers: { 'idempotency-key': randomUUID() },
-				body: { issueIds: [String(privIssue.json?.['id'] ?? randomUUID())], patch: { priority: 2 } }
+				body: { taskIds: [String(privTask.json?.['id'] ?? randomUUID())], patch: { priority: 2 } }
 			})
 			expect([403, 404]).toContain(memberBulkPrivate.status)
 
 			// Success path + restore.
 			const bulk = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk',
+				path: '/api/v1/tasks/bulk',
 				headers: { 'idempotency-key': randomUUID() },
-				body: { issueIds: seededIds.slice(0, 10), patch: { statusId: doneStatus.id, priority: 3 } }
+				body: { taskIds: seededIds.slice(0, 10), patch: { statusId: doneStatus.id, priority: 3 } }
 			})
 			expect(bulk.status).toBe(200)
 			const bulkData = bulk.json['data'] as {
@@ -445,7 +445,7 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 				expect(i.closedAt).not.toBeNull()
 			}
 			const beforeArr = bulk.json['before'] as {
-				issueId: string
+				taskId: string
 				version: number
 				fields: { statusId: string; priority: number }
 			}[]
@@ -454,18 +454,18 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 
 			const restore = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk/restore',
+				path: '/api/v1/tasks/bulk/restore',
 				headers: { 'idempotency-key': randomUUID() },
 				body: {
 					items: beforeArr.map((b) => ({
-						issueId: b.issueId,
+						taskId: b.taskId,
 						expectedVersion: b.version,
 						fields: b.fields
 					}))
 				}
 			})
 			expect(restore.status).toBe(200)
-			const beforeById = new Map(beforeArr.map((b) => [b.issueId, b.fields]))
+			const beforeById = new Map(beforeArr.map((b) => [b.taskId, b.fields]))
 			const restored = restore.json['data'] as {
 				id: string
 				priority: number
@@ -482,11 +482,11 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			// Restore conflict: stale expectedVersion → 409 bulk_restore_conflict, nothing written.
 			const conflict = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues/bulk/restore',
+				path: '/api/v1/tasks/bulk/restore',
 				headers: { 'idempotency-key': randomUUID() },
 				body: {
 					items: beforeArr.map((b) => ({
-						issueId: b.issueId,
+						taskId: b.taskId,
 						expectedVersion: b.version,
 						fields: b.fields
 					}))
@@ -495,17 +495,17 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			expect(conflict.status).toBe(409)
 			expect(conflict.json['code'] ?? conflict.json['detail'] ?? '').toBeTruthy()
 
-			// Perf: 20× bulk status+priority over the remaining ~190 issues.
+			// Perf: 20× bulk status+priority over the remaining ~190 tasks.
 			const perfIds = seededIds.slice(10)
 			const times: number[] = []
 			for (let i = 0; i < 20; i++) {
 				const t0 = performance.now()
 				const res = await req(app, fixture, {
 					method: 'POST',
-					path: '/api/v1/issues/bulk',
+					path: '/api/v1/tasks/bulk',
 					headers: { 'idempotency-key': randomUUID() },
 					body: {
-						issueIds: perfIds,
+						taskIds: perfIds,
 						patch:
 							i % 2 === 0
 								? { statusId: doneStatus.id, priority: 4 }
@@ -518,13 +518,13 @@ describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
 			times.sort((a, b) => a - b)
 			const p50 = times[Math.floor(times.length / 2)]!
 			const p95 = times[Math.floor(times.length * 0.95) - 1]!
-			console.log(`bulk 190 issues ×20: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms`)
+			console.log(`bulk 190 tasks ×20: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms`)
 			expect(p95).toBeLessThan(300)
 
-			// Outbox per-issue events + contiguous change_log cursors.
+			// Outbox per-task events + contiguous change_log cursors.
 			const outboxCount = await db.owner<{ n: number }[]>`
 				SELECT count(*)::int AS n FROM outbox
-				WHERE workspace_id = ${fixture.workspaceId} AND event_type = 'tasks.issue.updated.v1'
+				WHERE workspace_id = ${fixture.workspaceId} AND event_type = 'tasks.task.updated.v1'
 			`
 			expect(outboxCount[0]!.n).toBeGreaterThanOrEqual(perfIds.length)
 			const cursors = await db.owner<{ cursor: number | string }[]>`

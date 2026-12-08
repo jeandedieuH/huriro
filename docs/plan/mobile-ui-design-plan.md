@@ -40,8 +40,8 @@ Core pillars of the redesign:
 
 ### 1.3 Mobile Craft Principles
 
-1. **Reader-first, intent-to-edit:** Never pop the soft keyboard unexpectedly when opening a Doc, Mail thread, or Issue. Tap into content or tap `Edit` when ready to type.
-2. **Sheets over nested routes for quick mutations:** Changing an issue status, snoozing a thread, picking an assignee, or adjusting availability uses a crisp spring bottom sheet rather than pushing a full screen.
+1. **Reader-first, intent-to-edit:** Never pop the soft keyboard unexpectedly when opening a Doc, Mail thread, or Task. Tap into content or tap `Edit` when ready to type.
+2. **Sheets over nested routes for quick mutations:** Changing a task status, snoozing a thread, picking an assignee, or adjusting availability uses a crisp spring bottom sheet rather than pushing a full screen.
 3. **Invisible sync when healthy:** Show zero persistent "Connected" badges. Surface sync status only when offline, syncing a backlog, or resolving a field-level conflict.
 4. **Every gesture has a tactile and accessible twin:** Swipe gestures fire calibrated haptics and always mirror an explicit button/menu action for accessibility (`WCAG 2.5.7`).
 
@@ -79,9 +79,9 @@ All mobile styles consume compiled tokens from `packages/design-tokens/dist/uniw
 
 ### 2.3 Typography, Tabular Numerals & Spacing
 
-- **Font Pairing:** Variable sans (`Inter` / system UI fallback on native) for UI & prose; system monospace (`SFMono-Regular` / `Menlo` / `Roboto Mono`) for issue keys (`ENG-142`), code blocks, slash commands, and server URLs.
+- **Font Pairing:** Variable sans (`Inter` / system UI fallback on native) for UI & prose; system monospace (`SFMono-Regular` / `Menlo` / `Roboto Mono`) for task keys (`ENG-142`), code blocks, slash commands, and server URLs.
 - **Scale (`core.json`):** `xs` 12 px · `sm` 13 px · `base` 14 px · `md` 16 px · `lg` 20 px · `xl` 24 px · `2xl` 32 px. Line height `1.25` for dense UI labels, `1.5` for prose reading.
-- **Tabular Figures (`tabular-nums`):** Mandatory on every unread badge, issue ID (`ENG-142`), SLA countdown (`14m left`), cycle progress (`18/24`), and relative timestamp so numbers never jitter during live updates.
+- **Tabular Figures (`tabular-nums`):** Mandatory on every unread badge, task ID (`ENG-142`), SLA countdown (`14m left`), cycle progress (`18/24`), and relative timestamp so numbers never jitter during live updates.
 - **4 pt Spatial Grid & Density:** Base unit `4 pt`; padding scale `4 / 8 / 12 / 16 / 24 / 32`. User-selectable density (`Comfortable` 48–56 pt rows vs. `Compact` 44 pt minimum touch rows — never smaller than 44 pt height on mobile).
 
 ### 2.4 Motion & Haptic Grammar
@@ -230,8 +230,8 @@ flowchart LR
 - **Search (`🔍`) & Cyan AI Spark (`✨`):** Always 1 tap away in the top bar. Search opens the local-first Command & Search Sheet; AI Spark opens the context-aware Workspace Assistant Sheet.
 - **User Avatar + Availability Dot (Top-Right):** Displays live effective availability (`green` active, `amber` away, `crimson moon` DND, `purple plane` OOO). Tapping opens the **Account, Availability & Settings Sheet**.
 - **Contextual `+` FAB:**
-  - _Single tap:_ Creates in active pillar (`New Issue` on Tasks, `New Email / Note` on Inbox, `New Message / Channel` on Chat, `New Doc / Database` on Docs).
-  - _Long-press (with `ImpactMedium` haptic):_ Opens the **Universal Quick Capture Sheet** with 6 thumb-sized tiles: `Create Issue` · `New Doc` · `Send Message` · `Compose Mail` · `Record Voice Note` · `Ask Huriro AI`.
+  - _Single tap:_ Creates in active pillar (`New Task` on Tasks, `New Email / Note` on Inbox, `New Message / Channel` on Chat, `New Doc / Database` on Docs).
+  - _Long-press (with `ImpactMedium` haptic):_ Opens the **Universal Quick Capture Sheet** with 6 thumb-sized tiles: `Create Task` · `New Doc` · `Send Message` · `Compose Mail` · `Record Voice Note` · `Ask Huriro AI`.
   - _Scroll behavior:_ Smoothly translates down + fades out on scroll down; snaps back on scroll up or reaching bottom.
 - **Persistent Mini-Bars (Above Tab Bar):**
   - **Audio Huddle Mini-Bar** (only when user joins an optional LiveKit Huddle): shows channel name, pulsing speaker wave, Mute toggle, Leave button, tap to expand Huddle room.
@@ -243,7 +243,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 
 - **Left Navigation Rail (`72 pt`):** Huriro 4-tile mark at top → 4 Pillar icons with badges → Search & AI triggers → Workspace switcher & Avatar at bottom.
 - **Master Column (`320–360 pt`):** Houses the active pillar's list (Inbox feed, Tasks My Work/List, Chat workspace list, or Docs page tree).
-- **Detail / Canvas Column (Flexible `1fr`):** Displays the selected Issue Detail, Mail Thread + inline Contact sidebar, Chat Room + right-side Thread drawer, TipTap Doc Editor, or full **Table View** for Structured Databases.
+- **Detail / Canvas Column (Flexible `1fr`):** Displays the selected Task Detail, Mail Thread + inline Contact sidebar, Chat Room + right-side Thread drawer, TipTap Doc Editor, or full **Table View** for Structured Databases.
 
 ```text
 ┌────┬──────────────────────┬───────────────────────────────────────────┐
@@ -253,7 +253,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 │ ☑  │ • ✨ Agent R2: Link  │                                           │
 │ 💬 │   PR #482 -> ENG-142 │ Description (Reader / Tap to Edit)...     │
 │ 📄 │ • Mail: Billing Q... │                                           │
-│    │                      │ Sub-issues (2/3) ▸                        │
+│    │                      │ Sub-tasks (2/3) ▸                        │
 │────│                      │ Linked Mail (1) ▸                         │
 │ 🔍 │                      │ ───────────────────────────────────────── │
 │ ✨ │                      │ Activity & Comments...                    │
@@ -272,9 +272,9 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 #### A. `For Me` (Personal Triage & Agent Approvals)
 
 - **Filter Chips:** `All` · `Unread` · `Mentions` · `Assigned` · `Approvals` (with cyan counter badge when R2 approvals await).
-- **Rich Feed Rows:** Crisp left-border/icon type indicator (Issue assignment, Doc comment, Chat mention, Mail assignment, or Cyan **Agent R2 Approval Card**).
+- **Rich Feed Rows:** Crisp left-border/icon type indicator (Task assignment, Doc comment, Chat mention, Mail assignment, or Cyan **Agent R2 Approval Card**).
 - **Inline Agent Approval Cards (Cyan `--chart-2` Border Accent):**
-  - Displays Agent avatar + `Agent` badge + `"on behalf of @sam"`, action summary (`"Update 3 issues in Mobile v2 to Ready"`), and expandable **diff preview** (`Status: Triage -> Ready`).
+  - Displays Agent avatar + `Agent` badge + `"on behalf of @sam"`, action summary (`"Update 3 tasks in Mobile v2 to Ready"`), and expandable **diff preview** (`Status: Triage -> Ready`).
   - Direct thumb buttons: **`Approve`** (crimson/cyan confirmation, optional biometric check for sensitive scopes) · **`Reject`** (with optional reason sheet) · **`Inspect`**.
 - **Row Swipe Gestures (+ Context Menu Fallback):**
   - Swipe right → **Mark Done / Archive** (`ImpactLight` haptic).
@@ -302,22 +302,22 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
   - **Power Reply Toolbar (Above Keyboard):**
     - **`;Snippets`:** Searchable canned template picker with automatic `{{contact.name}}` merge variable preview.
     - **Macros:** One-tap multi-step macros (e.g., _"Send bug ACK + tag `bug` + assign `@eng-triage` + snooze 2d"_).
-    - **✨ AI Draft Reply:** Generates a grounded reply citing linked Issues/Docs into the editable draft (never auto-sends).
+    - **✨ AI Draft Reply:** Generates a grounded reply citing linked Tasks/Docs into the editable draft (never auto-sends).
     - **Long-press `Send`:** Opens **Schedule Send** (`Tomorrow 8am · Custom time`) + **"Remind if no reply in 3 days"** toggle, plus post-send **5s Undo toast**.
   - **Contextual Action Strip (Top of Thread):**
-    - **`Contact & Org` Sheet:** Opens customer profile, organization metadata, recent conversations, and all **linked Huriro Issues & Docs**.
-    - **`Convert to Issue` / `Link Issue`:** Pre-fills issue title, description quote, and customer link in 1 tap; closing the linked issue later surfaces an alert back in the thread.
+    - **`Contact & Org` Sheet:** Opens customer profile, organization metadata, recent conversations, and all **linked Huriro Tasks & Docs**.
+    - **`Convert to Task` / `Link Task`:** Pre-fills task title, description quote, and customer link in 1 tap; closing the linked task later surfaces an alert back in the thread.
     - **`Route Round-Robin`:** Auto-assigns to next available teammate respecting working hours and OOO.
 
 ---
 
-### 5.2 Pillar 2 — `Tasks` (Linear-Class Issues, Triage & Planning)
+### 5.2 Pillar 2 — `Tasks` (Linear-Class Tasks, Triage & Planning)
 
 #### A. Landing & Scope Navigation
 
 - Opens directly into **`My Work`** (grouped `In Progress` · `Today` · `Triage` · `Assigned to me`), honoring context restoration on returning visits.
 - **Scope Switcher Pill (`My Work ▾`):** Opens a crisp Scope Drawer/Sheet containing:
-  - `My Work` · `Triage Queue` · `All Workspace Issues`
+  - `My Work` · `Triage Queue` · `All Workspace Tasks`
   - **Projects** (with lead avatar, health dot `On track / At risk / Off track`, progress ring)
   - **Active & Upcoming Cycles** (with compact **Burnup Sparkline** & scope-creep summary card)
   - **Initiatives & Milestones** (roadmap progress bars & weekly project updates)
@@ -327,7 +327,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 #### B. Touch-Native Views
 
 1. **List View:**
-   - Single-column dense rows (`>= 48 pt` height): Priority icon + Tabular ID (`ENG-142`) + Title + Status badge + Sub-issue count (`2/4`) + Assignee avatar.
+   - Single-column dense rows (`>= 48 pt` height): Priority icon + Tabular ID (`ENG-142`) + Title + Status badge + Sub-task count (`2/4`) + Assignee avatar.
    - **Swipe Right:** Quick Cycle Status / Complete. **Swipe Left:** Assign / Snooze / Move.
    - **Multi-Select Bulk Bar:** Long-press any row to enter multi-select; bottom floating bulk bar appears (`Status · Assignee · Priority · Labels · Cycle · Delete`).
 2. **Board View (Snap-Paging Columns):**
@@ -335,10 +335,10 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
    - Column header shows status icon, name, WIP limit/count, and `+` quick add.
    - **Haptic Drag & Drop + Accessible Alternative:** Long-press card to drag within or across columns; every card's `•••` menu and long-press sheet also exposes **`Move to column...`** (`WCAG 2.5.7`).
 3. **Calendar View:**
-   - **Phones:** Interactive 7-day horizontal week strip on top + scrollable daily agenda of issues by due date / cycle milestones below.
+   - **Phones:** Interactive 7-day horizontal week strip on top + scrollable daily agenda of tasks by due date / cycle milestones below.
    - **Tablets:** Full month grid with tap-to-inspect day sheet.
 
-#### C. Issue Detail Screen (`app/task/[id].tsx`)
+#### C. Task Detail Screen (`app/task/[id].tsx`)
 
 ```text
 ┌─────────────────────────────────────────┐
@@ -351,7 +351,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 │ When resuming from iOS background...    │  <- TipTap / Rich Description (Tap to edit)
 │                                         │
 │ ▸ GitHub PR #482 · ✓ CI Passing         │  <- Git / PR / CI Integration Card
-│ ▸ Sub-issues (2 / 3 done)            +  │  <- Inline Expandable Sub-issue List
+│ ▸ Sub-tasks (2 / 3 done)            +  │  <- Inline Expandable Sub-task List
 │ ▸ Linked Entities (2)                +  │  <- Cross-pillar Docs, Mail, Blocked-by
 │ ▸ Custom Fields (Severity: Sev-2)       │  <- Typed V2 Custom Fields
 │                                         │
@@ -365,7 +365,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 ```
 
 - **Tapping any Property Pill** opens an instant search-enabled bottom sheet (`StatusPicker`, `PriorityPicker`, `AssigneePicker` with live availability + OOO delegate warning, `LabelPicker`, `CyclePicker`, `MilestonePicker`, `DatePicker`, `EstimatePicker`).
-- **Triage Mode Banner:** When viewing an unaccepted Triage issue, a sticky bottom bar offers **`Accept`** · **`Duplicate`** · **`Snooze`** · **`Decline`**.
+- **Triage Mode Banner:** When viewing an unaccepted Triage task, a sticky bottom bar offers **`Accept`** · **`Duplicate`** · **`Snooze`** · **`Decline`**.
 
 ---
 
@@ -383,13 +383,13 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 - **Header:** Channel `#name` / DM partner name + live availability status line + quick icons for **Channel Canvas** (📄 opens Yjs channel doc), **Pins & Bookmarks** (📌), and **Audio Huddle** (🎧 shown **only** when server reports `huddlesEnabled`).
 - **Reverse-Virtualized `FlashList`:**
   - Grouped messages by author/timestamp; unread divider line (`"New messages"`).
-  - **Rich Embedded Previews:** `ENG-142` issue status cards (1-tap status check), Doc cards, Mail conversation cards, interactive **Polls** (tap to vote with live animated percentage bars), and cyan **Agent Approval Cards**.
+  - **Rich Embedded Previews:** `ENG-142` task status cards (1-tap status check), Doc cards, Mail conversation cards, interactive **Polls** (tap to vote with live animated percentage bars), and cyan **Agent Approval Cards**.
   - **Voice Clips:** Inline waveform bubble with play/pause, duration, speed toggle (`1x / 1.5x / 2x`), and collapsible **auto-transcription** text.
 - **Gestures & Message Actions:**
   - **Swipe Right on Message:** Opens **Thread Sheet / Push** immediately with keyboard ready (`"Also send to #channel"` broadcast toggle supported).
-  - **Long-Press Message:** Opens native Context Menu + floating Quick Reaction Pill Bar (workspace custom emoji + standard emoji) with: `Reply in Thread` · `Create Issue from Message` · `Save for Later (with reminder)` · `Quote / Forward` · `Pin` · `Copy Link` · `Edit / Delete`.
+  - **Long-Press Message:** Opens native Context Menu + floating Quick Reaction Pill Bar (workspace custom emoji + standard emoji) with: `Reply in Thread` · `Create Task from Message` · `Save for Later (with reminder)` · `Quote / Forward` · `Pin` · `Copy Link` · `Edit / Delete`.
 - **Keyboard-Synced Composer:**
-  - `@` mentions, `#` channel links, `/` **Slash Commands** (`/issue`, `/remind`, `/poll`, `/status`, `/ai`).
+  - `@` mentions, `#` channel links, `/` **Slash Commands** (`/task`, `/remind`, `/poll`, `/status`, `/ai`).
   - Formatting toggle (`Bold / Italic / Code / List`), photo/file attachment picker (shows upload progress + quarantine scan state), **Synced Drafts** saved locally every `2 s` and synced across devices.
   - **Voice Note Button (Mic icon when text empty):** Press-and-hold to record with live waveform, slide up to lock hands-free, slide left to cancel; release to preview or send.
   - **Long-Press Send:** Opens **Schedule Send** picker (`Tomorrow 9am · Custom time`).
@@ -398,7 +398,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
 
 - Strictly conditional on server `HURIRO_HUDDLES_ENABLED=1` capability flag (`advaced-features-plan.md §1.3`).
 - Joining starts an audio-first LiveKit room sheet (speaker rings, Mute, Speaker/Bluetooth route, Screen-share viewer if a desktop teammate shares, Leave).
-- Swiping down minimizes the huddle into a **persistent floating mini-bar** above the 4-tab bar so the user can view Issues, Docs, or Chat while talking.
+- Swiping down minimizes the huddle into a **persistent floating mini-bar** above the 4-tab bar so the user can view Tasks, Docs, or Chat while talking.
 
 ---
 
@@ -431,7 +431,7 @@ Rendered natively with `FlashList` + `expo-sqlite` scoped hydration (`ScopedSync
   - **`Gallery / Card`:** Clean 1–2 column visual cards showing cover/media property + key badges.
 - **Tablet / Landscape Extra View:** Full virtualized **`Table`** grid with sticky primary column and horizontal property columns.
 - **Filter & Sort Sheets:** Multi-condition `FilterExpr` builder (`Where Status is Not Done AND Owner is Me`) powered by `@huriro/domain`.
-- **Native 16-Type Record Property Sheet:** Tapping a row opens the Record Sheet with native editors for Text, Number, Select, Multi-Select, Status, Date/Range, Person (with availability dot), Checkbox, URL, Email, Phone, Files, **Relations** (searchable linked records/issues), and read-only **Formulas & Rollups** — plus **`Open Page`** to edit the row's underlying collaborative `doc_page`.
+- **Native 16-Type Record Property Sheet:** Tapping a row opens the Record Sheet with native editors for Text, Number, Select, Multi-Select, Status, Date/Range, Person (with availability dot), Checkbox, URL, Email, Phone, Files, **Relations** (searchable linked records/tasks), and read-only **Formulas & Rollups** — plus **`Open Page`** to edit the row's underlying collaborative `doc_page`.
 
 ---
 
@@ -440,8 +440,8 @@ Rendered natively with `FlashList` + `expo-sqlite` scoped hydration (`ScopedSync
 ### 6.1 Universal Search & Command Sheet (`🔍`)
 
 - **Instant Local-First Results:** Opens in `< 100 ms` with keyboard focused; queries `expo-sqlite` FTS index immediately while streaming server hybrid FTS + `pgvector` semantic matches when online.
-- **Empty Query State:** Recent items (across all 4 pillars) + contextual Quick Actions (`Create issue`, `New doc`, `Set DND 1h`, `Open Triage Deck`).
-- **Typed Filter Pills & Operators:** `All` · `Issues` · `Docs` · `Chat` · `Mail` · `People`, plus full query DSL support (`in:mobile`, `is:open`, `from:@sam`, `@`, `#`, `>actions`) parsed by `packages/domain/src/search-query.ts`.
+- **Empty Query State:** Recent items (across all 4 pillars) + contextual Quick Actions (`Create task`, `New doc`, `Set DND 1h`, `Open Triage Deck`).
+- **Typed Filter Pills & Operators:** `All` · `Tasks` · `Docs` · `Chat` · `Mail` · `People`, plus full query DSL support (`in:mobile`, `is:open`, `from:@sam`, `@`, `#`, `>actions`) parsed by `packages/domain/src/search-query.ts`.
 - **AI Bridge Row:** Persistent bottom/top action `"✨ Ask Huriro AI about '<query>'"` hands the exact query straight into the AI Assistant Sheet.
 
 ### 6.2 Workspace AI Assistant Sheet (`✨` Cyan)
@@ -451,8 +451,8 @@ Rendered natively with `FlashList` + `expo-sqlite` scoped hydration (`ScopedSync
 - **Grounded Streaming Responses:**
   - Streams tokens smoothly without stealing scroll/focus while reading.
   - **Clickable Citations:** Inline `[1] ENG-142`, `[2] Auth Spec` pills jump directly to the cited entity.
-  - **Collapsible Tool-Call Trace:** Shows exact read/search tool calls executed by the agent (`search_issues`, `read_doc`).
-  - **Inline R1/R2 Approval Cards:** If the assistant proposes a write (creating issues, updating status, drafting mail), it renders an interactive diff Approval Card requiring explicit 1-tap **`Approve`** before mutating state (`§13.5`).
+  - **Collapsible Tool-Call Trace:** Shows exact read/search tool calls executed by the agent (`search_tasks`, `read_doc`).
+  - **Inline R1/R2 Approval Cards:** If the assistant proposes a write (creating tasks, updating status, drafting mail), it renders an interactive diff Approval Card requiring explicit 1-tap **`Approve`** before mutating state (`§13.5`).
 
 ### 6.3 Shared User Availability, Live Presence & OOO
 
@@ -463,14 +463,14 @@ Directly implements `user-availability-plan.md` on mobile:
   - **Custom Status:** Emoji picker + status text + auto-expiry (`1h`, `4h`, `Today`, `This week`, `Custom`).
   - **Working Hours & Scheduled OOO:** Configure weekly hours + timezone, and create/edit **OOO Windows** with start/end dates and an **OOO Delegate** teammate.
 - **Live Accessible Status Dots:** Every avatar across Chat, Tasks, Docs, and Mail displays `resolveEffectiveAvailability()` (`online` green dot, `away` amber dot, `dnd` crimson moon, `ooo` purple plane) with localized screen-reader labels (never color-only).
-- **Teammate Peek Card:** Tapping any user's avatar anywhere opens a compact sheet showing their local time, custom status, working hours, OOO return date & delegate, and quick actions (`Message DM`, `View assigned issues`).
-- **Assignment Warning Banner:** Inside Issue/Mail Assignee Pickers, selecting an OOO or off-hours user shows a non-blocking amber banner (`"@sam is OOO until Mon · Delegate: @alex"`) with a 1-tap **`Assign to @alex instead`** action.
+- **Teammate Peek Card:** Tapping any user's avatar anywhere opens a compact sheet showing their local time, custom status, working hours, OOO return date & delegate, and quick actions (`Message DM`, `View assigned tasks`).
+- **Assignment Warning Banner:** Inside Task/Mail Assignee Pickers, selecting an OOO or off-hours user shows a non-blocking amber banner (`"@sam is OOO until Mon · Delegate: @alex"`) with a 1-tap **`Assign to @alex instead`** action.
 
 ### 6.4 Offline-First Sync, Outbox & Conflict Resolver
 
 - **Healthy State:** Zero banner, zero persistent green indicator. Sync happens silently via `HuriroSyncEngine` + WebSocket `{ t: "cursor" }` signals on foreground and push hints.
 - **Offline / Backlog Pill:** When offline or flushing mutations, a slim `28 pt` non-blocking pill appears cleanly beneath the Top Chrome (`"Offline · 3 changes pending"` or `"Syncing 3 changes..."`).
-- **Per-Item Pending State:** Optimistically created/edited issues, comments, mail notes, and chat messages render immediately (`<= 1 frame`) with a subtle dashed clock/pending badge until acknowledged.
+- **Per-Item Pending State:** Optimistically created/edited tasks, comments, mail notes, and chat messages render immediately (`<= 1 frame`) with a subtle dashed clock/pending badge until acknowledged.
 - **Outbox & Sync Inspector Sheet (Tap the pill):**
   - Lists every queued mutation with timestamp, target entity, and retry count.
   - Offers **`Sync now`**, **`Retry failed`**, and **`Discard change`** (with confirmation).
@@ -485,11 +485,11 @@ Directly implements `user-availability-plan.md` on mobile:
   - **Chat Message:** Inline `Reply` text action + `Mark as read`.
   - **Inbox / Mail:** `Mark read` + `Snooze 1h`.
   - **Agent R2 Approval:** `Inspect` (deep-links to Approval Card) + `Approve` (explicitly triggers biometric `LocalAuthentication` prompt before firing the write API).
-- **Universal & Custom Deep Links (`deep-links.ts`):** Expanded to handle `huriro://` and `https://` for `/inbox`, `/issue/:id`, `/chat/:channelId`, `/doc/:slug`, `/databases/:id`, `/mail/:conversationId`, `/invite/:token`, and `/ai`.
+- **Universal & Custom Deep Links (`deep-links.ts`):** Expanded to handle `huriro://` and `https://` for `/inbox`, `/task/:id`, `/chat/:channelId`, `/doc/:slug`, `/databases/:id`, `/mail/:conversationId`, `/invite/:token`, and `/ai`.
 - **Phased OS Integrations (Phase 3):**
-  - **Home Icon Quick Actions:** Long-press Huriro icon → `New Issue`, `Search`, `Record Voice Note`, `Toggle DND`.
-  - **OS Share Sheet Extension:** Share URLs, screenshots, PDFs, or text snippets from Safari/Chrome/other apps directly into Huriro as a **New Issue**, **Doc Clip**, or **Chat Message** (queued into `expo-sqlite` outbox if offline).
-  - **Home Screen Widgets (iOS WidgetKit / Android Glance):** `My Work Today` (top 3 priority issues) and `Inbox & Approvals` count widget reading sanitized local replica snapshots.
+  - **Home Icon Quick Actions:** Long-press Huriro icon → `New Task`, `Search`, `Record Voice Note`, `Toggle DND`.
+  - **OS Share Sheet Extension:** Share URLs, screenshots, PDFs, or text snippets from Safari/Chrome/other apps directly into Huriro as a **New Task**, **Doc Clip**, or **Chat Message** (queued into `expo-sqlite` outbox if offline).
+  - **Home Screen Widgets (iOS WidgetKit / Android Glance):** `My Work Today` (top 3 priority tasks) and `Inbox & Approvals` count widget reading sanitized local replica snapshots.
 
 ### 6.6 Settings, Multi-Server, Biometrics & Web-Only Billing
 
@@ -518,9 +518,9 @@ Accessed from **Avatar Sheet → Settings**, cleanly separated into **Personal**
 | :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ |
 | **Auth & Tenancy**          | Cloud Apple/Google/Passkey/Email + 2FA, Self-Hosted URL + QR scan, Multi-server workspace switcher, 2-step workspace creation, Invite accept                                                                                                                                                                                                           | Enterprise SAML/OIDC & SCIM directory provisioning config (web admin)                                   |
 | **Inbox & Approvals**       | `For Me` triage feed, Triage Deck swipe + buttons, Agent R2 Approval Cards (diff + approve/reject), Push quick actions                                                                                                                                                                                                                                 | —                                                                                                       |
-| **Mail**                    | Split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts, Draft Review, `;Snippets`, Macros, Contact/Org context, Outbound compose, Schedule/Undo send, Follow-up reminders, Round-Robin route, Convert to Issue                                                                                   | Connecting new IMAP/Gmail/Graph OAuth accounts & inbox routing admin setup (web handoff)                |
-| **Tasks**                   | `My Work`, Triage Queue, Projects, Cycles + burnup sparkline, Initiatives/Milestones, Saved Views, List/Board/Calendar views, Multi-select bulk bar, Issue Detail, Property sheets, Sub-issues, `entity_links`, PR/CI badges, Custom Fields, `@mention` comments                                                                                       | Multi-project interactive Gantt dependency editor & Intake Form visual builder (web)                    |
-| **Chat**                    | Unreads strip, Threads/Later/Drafts/Mentions shortcuts, Custom sections, Presence/status dots, Reverse `FlashList`, Rich embeds, Polls, Reactions/Custom emoji, Create Issue from message, Channel Canvas, Pins, Voice Notes + transcription, Scheduled send, Optional Audio Huddle + mini-bar                                                         | Custom emoji pack upload & workspace retention policy admin (web)                                       |
+| **Mail**                    | Split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts, Draft Review, `;Snippets`, Macros, Contact/Org context, Outbound compose, Schedule/Undo send, Follow-up reminders, Round-Robin route, Convert to Task                                                                                   | Connecting new IMAP/Gmail/Graph OAuth accounts & inbox routing admin setup (web handoff)                |
+| **Tasks**                   | `My Work`, Triage Queue, Projects, Cycles + burnup sparkline, Initiatives/Milestones, Saved Views, List/Board/Calendar views, Multi-select bulk bar, Task Detail, Property sheets, Sub-tasks, `entity_links`, PR/CI badges, Custom Fields, `@mention` comments                                                                                       | Multi-project interactive Gantt dependency editor & Intake Form visual builder (web)                    |
+| **Chat**                    | Unreads strip, Threads/Later/Drafts/Mentions shortcuts, Custom sections, Presence/status dots, Reverse `FlashList`, Rich embeds, Polls, Reactions/Custom emoji, Create Task from message, Channel Canvas, Pins, Voice Notes + transcription, Scheduled send, Optional Audio Huddle + mini-bar                                                         | Custom emoji pack upload & workspace retention policy admin (web)                                       |
 | **Docs & Databases**        | Recents/Favs, Teamspaces & Page Tree, Wiki verification, Reader-first TipTap/Yjs editor + native keyboard toolbar, Comments, Suggestion Mode accept/reject, TOC, Backlinks, Version history/restore, Page lock, Markdown export; **100% Native Databases** (List/Board/Gallery + Tablet Table, Filter/Sort, 16-type Property Editor, Formulas/Rollups) | Multi-page Notion/Markdown ZIP bulk importer & Public-to-Web custom domain config (web)                 |
 | **Cross-Pillar & Settings** | Universal Search (local FTS + server semantic), Contextual Cyan AI Assistant, Availability/OOO/Delegate, Outbox & Conflict Resolver, Biometric Lock, EN/FR/RW + Contrast tiers                                                                                                                                                                         | Visual Automation Graph Builder, Audit Log export, Billing Checkout (Polar/IremboPay strictly web-only) |
 
@@ -530,7 +530,7 @@ Accessed from **Avatar Sheet → Settings**, cleanly separated into **Personal**
 | :------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Cached Data Available** | Render immediately from `expo-sqlite` (`<= 1 frame`), refresh silently in background.                                                                      |
 | **First-Ever Load**       | Layout-matched skeleton rows/cards (same row height & structure) + subtle top hairline progress after `> 1 s`. Never a centered spinner over blank screen. |
-| **Empty (No Data)**       | Illustration-free, calm copy explaining purpose + 1 primary CTA (`"Create first issue"`).                                                                  |
+| **Empty (No Data)**       | Illustration-free, calm copy explaining purpose + 1 primary CTA (`"Create first task"`).                                                                  |
 | **Empty (Filtered)**      | `"No matches for current filters"` + 1-tap **`Clear filters`** button.                                                                                     |
 | **Recoverable Error**     | Inline card with human-readable cause, **`Retry`** button, and subtle `requestId` copy icon for support.                                                   |
 | **Mutation Error**        | Immediate rollback of optimistic UI, inline indicator + top toast with **`Retry`** (`aria-live` announcement).                                             |
@@ -560,7 +560,7 @@ apps/mobile/app/
 │   └── docs.tsx                    # Docs pillar (Recents/Favs + Teamspaces/Tree + Database directory)
 ├── triage-deck.tsx                 # Full-screen modal stack for Triage Swipe Deck
 ├── task/
-│   └── [id].tsx                    # Issue Detail + property sheets + sub-issues + comments
+│   └── [id].tsx                    # Task Detail + property sheets + sub-tasks + comments
 ├── chat/
 │   ├── [channelId].tsx             # Chat Room + keyboard composer + voice recorder + huddle launcher
 │   ├── thread/[messageId].tsx      # Dedicated Thread view (deep-linkable)
@@ -605,7 +605,7 @@ apps/mobile/src/
 │   ├── shell/                      # TopChrome, AdaptiveTabBar, TabletRail, QuickCaptureFab, OfflinePill, HuddleMiniBar
 │   ├── auth/                       # SelfHostServerSheet, QrScannerModal, PasskeyPromptCard
 │   ├── inbox/                      # ForMeFeed, TriageDeck, AgentApprovalCard, MailList, MailThread, YjsDraftBar, SnippetPicker, MacroPicker, ContactContextSheet
-│   ├── tasks/                      # ScopeSwitcherSheet, IssueList, SnapBoard, WeekCalendar, IssueDetail, PropertyPickers, BulkActionBar
+│   ├── tasks/                      # ScopeSwitcherSheet, TaskList, SnapBoard, WeekCalendar, TaskDetail, PropertyPickers, BulkActionBar
 │   ├── chat/                       # WorkspaceJumpList, MessageBubble, PollCard, VoiceNoteRecorder, VoiceNotePlayer, ThreadSheet, HuddleRoomSheet
 │   ├── docs/                       # DocTree, DocReaderEditor, NativeEditorToolbar, SuggestionDiffSheet, CommentThreadSheet, VersionHistorySheet
 │   ├── databases/                  # NativeDbList, NativeDbBoard, NativeDbGallery, NativeDbTable, RecordPropertySheet, FilterSortSheet
@@ -666,8 +666,8 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 
 - **Deliverables:**
   - `Inbox → For Me` feed, inline cyan **Agent R2 Approval Cards**, and **Triage Deck** swipe + button bar.
-  - `Tasks` Scope Switcher (`My Work`, `Triage`, `Projects`, `Cycles` burnup, `Initiatives`), List + Snap-Board + Week Calendar views, Multi-select bulk bar, and pill-driven Issue Detail.
-  - `Chat` Workspace Jump List, reverse `FlashList`, Threads (with broadcast toggle), Custom Reactions, Create Issue from Message, Saved for Later, Synced Drafts, and Scheduled Send.
+  - `Tasks` Scope Switcher (`My Work`, `Triage`, `Projects`, `Cycles` burnup, `Initiatives`), List + Snap-Board + Week Calendar views, Multi-select bulk bar, and pill-driven Task Detail.
+  - `Chat` Workspace Jump List, reverse `FlashList`, Threads (with broadcast toggle), Custom Reactions, Create Task from Message, Saved for Later, Synced Drafts, and Scheduled Send.
   - Full Shared Availability UI (1-tap Avatar Card, live accessible dots, Teammate Peek Card, OOO delegate warning banners).
   - Offline/Outbox Inspector Pill + Field-Level Conflict Resolver Sheet.
 - **Gate:** Full offline create/edit/conflict rehearsal passes in Maestro on iOS Simulator & Android Emulator; `check:shared-code >= 60%` green.
@@ -675,7 +675,7 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 ### Phase 2 — Rich Collaboration (`Mail`, `Docs`, `Native Databases`, `Search`, `AI Assistant`)
 
 - **Deliverables:**
-  - `Inbox → Mail` split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts + Draft Approval gate, `;Snippets`, Macros, Contact/Org context sheet, Convert to Issue.
+  - `Inbox → Mail` split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts + Draft Approval gate, `;Snippets`, Macros, Contact/Org context sheet, Convert to Task.
   - Reader-first `Docs` shell + `@huriro/editor` TipTap/Yjs Expo DOM host + native keyboard-docked Formatting & `/` Block Toolbar + Comments + Suggestion Mode accept/reject + Version History.
   - **100% Native Structured Databases** (List/Board/Gallery/Tablet Table, Filter/Sort sheets, 16-type Record Property Editor with `@huriro/domain` formulas/rollups).
   - Local-first Universal Search & Command Sheet + Context-Aware Cyan AI Assistant Sheet.
@@ -688,5 +688,5 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
   - Chat Voice Note recorder/player (`expo-audio`) + auto-transcription UI + persistent Audio mini-player.
   - Channel Canvas integration & conditional Stream Audio Huddle + persistent floating Huddle mini-bar.
   - Interactive Push Notification actions (Quick Reply, Snooze, Biometric-gated R2 Approve).
-  - App Icon Quick Actions, OS Share Sheet Extension (web/file/text → Issue/Doc/Chat), and Home Screen Widgets (`My Work Today`, `Inbox & Approvals`).
+  - App Icon Quick Actions, OS Share Sheet Extension (web/file/text → Task/Doc/Chat), and Home Screen Widgets (`My Work Today`, `Inbox & Approvals`).
 - **Gate:** Full Maestro E2E suite (auth, offline triage, mail Yjs draft, board move, doc suggestion, voice note, deep link workspace switch), zero WCAG 2.2 AA audit blockers, signed EAS iOS/Android production builds green, and `bun run verify` passes cleanly.

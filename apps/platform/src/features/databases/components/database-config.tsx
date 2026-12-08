@@ -136,25 +136,25 @@ export function PropertyConfigForm({
 	}
 
 	if (propType === 'relation') {
+		const rawTargetType = textConfig(config, 'targetType') || 'database'
+		// `issue` is the pre-0041 persisted spelling; read it as `task`.
+		const targetType = rawTargetType === 'issue' ? 'task' : rawTargetType
 		return (
 			<div className="grid gap-3 lg:grid-cols-3 sm:grid-cols-2">
 				<div className="space-y-1.5">
 					<span className="font-medium text-xs">{t('databases.config.relation-target')}</span>
-					<Select
-						value={textConfig(config, 'targetType') || 'database'}
-						onValueChange={(value) => setKey('targetType', value)}
-					>
+					<Select value={targetType} onValueChange={(value) => setKey('targetType', value)}>
 						<SelectTrigger className="h-8 text-xs">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="database">Database</SelectItem>
-							<SelectItem value="issue">Issue</SelectItem>
+							<SelectItem value="task">Task</SelectItem>
 							<SelectItem value="mail">Mail</SelectItem>
 						</SelectContent>
 					</Select>
 				</div>
-				{(textConfig(config, 'targetType') || 'database') === 'database' ? (
+				{targetType === 'database' ? (
 					<div className="space-y-1.5">
 						<span className="font-medium text-xs">{t('databases.config.target-database')}</span>
 						<Select value={targetDatabaseId} onValueChange={(value) => setKey('targetDatabaseId', value)}>

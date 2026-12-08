@@ -531,8 +531,8 @@ export function ProjectUpdateDialog({
 										</Badge>
 										<span className="text-xs text-muted-foreground">
 											{t('tasks.planning.update-counts', {
-												completed: update.completedIssues,
-												total: update.totalIssues
+												completed: update.completedTasks,
+												total: update.totalTasks
 											})}
 										</span>
 									</div>

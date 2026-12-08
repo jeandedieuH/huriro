@@ -5,11 +5,11 @@ import type {
 	DocPageDto,
 	DocVerificationStatus,
 	InitiativeDto,
-	IssueDto,
 	MailAuthResultsDto,
 	ProjectDto,
 	ProjectStatusDto,
 	SavedViewDto,
+	TaskDto,
 	UserAvailabilityDto
 } from '@huriro/contracts'
 import {
@@ -463,7 +463,7 @@ export function resolveScopeLabel(
 		case 'triage':
 			return 'Triage Queue'
 		case 'all':
-			return 'All Issues'
+			return 'All Tasks'
 		case 'project':
 			return data.projects.find((p) => p.id === scope.id)?.name ?? 'Project'
 		case 'cycle':
@@ -475,62 +475,62 @@ export function resolveScopeLabel(
 	}
 }
 
-export function filterIssuesByScope(
-	issues: readonly IssueDto[],
+export function filterTasksByScope(
+	tasks: readonly TaskDto[],
 	_statuses: readonly ProjectStatusDto[],
 	scope: TaskScope,
 	currentUserId: string,
 	initiatives: readonly InitiativeDto[] = []
-): IssueDto[] {
+): TaskDto[] {
 	switch (scope.kind) {
 		case 'my-work':
-			return issues.filter((i) => i.assigneeId === currentUserId || i.triageStatus === 'pending')
+			return tasks.filter((i) => i.assigneeId === currentUserId || i.triageStatus === 'pending')
 		case 'triage':
-			return issues.filter((i) => i.triageStatus === 'pending')
+			return tasks.filter((i) => i.triageStatus === 'pending')
 		case 'all':
-			return [...issues]
+			return [...tasks]
 		case 'project':
-			return issues.filter((i) => i.projectId === scope.id)
+			return tasks.filter((i) => i.projectId === scope.id)
 		case 'cycle':
-			return issues.filter((i) => i.cycleId === scope.id)
+			return tasks.filter((i) => i.cycleId === scope.id)
 		case 'initiative': {
 			const init = initiatives.find((x) => x.id === scope.id)
 			const projSet = new Set(init?.projectIds ?? [])
-			return issues.filter((i) => projSet.has(i.projectId))
+			return tasks.filter((i) => projSet.has(i.projectId))
 		}
 		case 'view':
-			return [...issues]
+			return [...tasks]
 	}
 }
 
 export interface MyWorkGroup {
 	readonly key: 'in_progress' | 'today' | 'triage' | 'assigned'
 	readonly title: string
-	readonly items: IssueDto[]
+	readonly items: TaskDto[]
 }
 
-export function groupMyWorkIssues(
-	issues: readonly IssueDto[],
+export function groupMyWorkTasks(
+	tasks: readonly TaskDto[],
 	statuses: readonly ProjectStatusDto[],
 	currentUserId: string,
 	todayIso: string = new Date().toISOString().slice(0, 10)
 ): MyWorkGroup[] {
 	const statusById = new Map(statuses.map((s) => [s.id, s]))
-	const inProgress: IssueDto[] = []
-	const today: IssueDto[] = []
-	const triage: IssueDto[] = []
-	const assigned: IssueDto[] = []
+	const inProgress: TaskDto[] = []
+	const today: TaskDto[] = []
+	const triage: TaskDto[] = []
+	const assigned: TaskDto[] = []
 
-	for (const issue of issues) {
-		const cat = statusById.get(issue.statusId)?.category
-		if (issue.triageStatus === 'pending') {
-			triage.push(issue)
+	for (const task of tasks) {
+		const cat = statusById.get(task.statusId)?.category
+		if (task.triageStatus === 'pending') {
+			triage.push(task)
 		} else if (cat === 'started') {
-			inProgress.push(issue)
-		} else if (issue.dueDate && issue.dueDate.slice(0, 10) <= todayIso && cat !== 'completed') {
-			today.push(issue)
-		} else if (issue.assigneeId === currentUserId) {
-			assigned.push(issue)
+			inProgress.push(task)
+		} else if (task.dueDate && task.dueDate.slice(0, 10) <= todayIso && cat !== 'completed') {
+			today.push(task)
+		} else if (task.assigneeId === currentUserId) {
+			assigned.push(task)
 		}
 	}
 
@@ -552,16 +552,16 @@ export interface CycleBurnupStats {
 
 export function computeCycleBurnup(
 	cycle: CycleDto,
-	issues: readonly IssueDto[],
+	tasks: readonly TaskDto[],
 	statuses: readonly ProjectStatusDto[]
 ): CycleBurnupStats {
 	const statusById = new Map(statuses.map((s) => [s.id, s]))
-	const cycleIssues = issues.filter((i) => i.cycleId === cycle.id)
-	const total = cycleIssues.length
+	const cycleTasks = tasks.filter((i) => i.cycleId === cycle.id)
+	const total = cycleTasks.length
 	let completed = 0
 	let inProgress = 0
-	for (const issue of cycleIssues) {
-		const cat = statusById.get(issue.statusId)?.category
+	for (const task of cycleTasks) {
+		const cat = statusById.get(task.statusId)?.category
 		if (cat === 'completed') completed++
 		else if (cat === 'started') inProgress++
 	}
@@ -578,7 +578,7 @@ export interface WeekDayBucket {
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
-export function buildWeekDays(anchorDate: Date, issues: readonly IssueDto[]): WeekDayBucket[] {
+export function buildWeekDays(anchorDate: Date, tasks: readonly TaskDto[]): WeekDayBucket[] {
 	const start = new Date(
 		Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate())
 	)
@@ -587,9 +587,9 @@ export function buildWeekDays(anchorDate: Date, issues: readonly IssueDto[]): We
 	start.setUTCDate(start.getUTCDate() + diffToMonday)
 
 	const countsByDate = new Map<string, number>()
-	for (const issue of issues) {
-		if (!issue.dueDate) continue
-		const key = issue.dueDate.slice(0, 10)
+	for (const task of tasks) {
+		if (!task.dueDate) continue
+		const key = task.dueDate.slice(0, 10)
 		countsByDate.set(key, (countsByDate.get(key) ?? 0) + 1)
 	}
 

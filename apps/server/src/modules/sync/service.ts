@@ -6,14 +6,14 @@ import {
 	CreateDocDatabaseViewBody,
 	CreateDocPageBody,
 	CreateInitiativeBody,
-	CreateIssueBody,
-	CreateIssueCommentBody,
 	CreateProjectBody,
 	CreateProjectMilestoneBody,
 	CreateProjectUpdateBody,
 	CreateSavedViewBody,
+	CreateTaskBody,
+	CreateTaskCommentBody,
 	MoveDocPageBody,
-	MoveIssueBody,
+	MoveTaskBody,
 	type MutationEnvelope,
 	type MutationResultDto,
 	type MutationsBatchResponse,
@@ -31,12 +31,12 @@ import {
 	UpdateDocDatabaseViewBody,
 	UpdateDocPageBody,
 	UpdateInitiativeBody,
-	UpdateIssueBody,
-	UpdateIssueCommentBody,
 	UpdateMyAvailabilityBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
-	UpdateSavedViewBody
+	UpdateSavedViewBody,
+	UpdateTaskBody,
+	UpdateTaskCommentBody
 } from '@huriro/contracts'
 import { isUuid, type Queryable } from '@huriro/db'
 import { type ActorContext, can } from '@huriro/domain'
@@ -71,25 +71,25 @@ import { accessibleInboxIds } from '../mail'
 import { getNotificationsSnapshot, markNotificationRead } from '../notifications'
 import {
 	createInitiative,
-	createIssue,
-	createIssueComment,
 	createProject,
 	createProjectMilestone,
 	createProjectUpdate,
 	createSavedView,
+	createTask,
+	createTaskComment,
 	deleteInitiative,
-	deleteIssue,
 	deleteProjectMilestone,
-	getIssueHistoryPage,
+	deleteTask,
+	getTaskHistoryPage,
 	getTasksSnapshotData,
 	listAccessibleProjectIds,
-	moveIssue,
+	moveTask,
 	updateInitiative,
-	updateIssue,
-	updateIssueComment,
 	updateProject,
 	updateProjectMilestone,
-	updateSavedView
+	updateSavedView,
+	updateTask,
+	updateTaskComment
 } from '../tasks'
 import { assertActiveSyncMember } from './policy'
 import {
@@ -138,8 +138,8 @@ function extractChatChannelIdFromScope(scope: readonly string[]): string | null 
 
 // ---------- Tier-2 scope protocol (§8.1, ADR-0031) ----------
 
-const SYNC_SCOPE_KINDS = new Set(['links', 'issue_hist', 'db', 'channel'] as const)
-type SyncScopeKind = 'links' | 'issue_hist' | 'db' | 'channel'
+const SYNC_SCOPE_KINDS = new Set(['links', 'task_hist', 'db', 'channel'] as const)
+type SyncScopeKind = 'links' | 'task_hist' | 'db' | 'channel'
 
 interface ParsedSyncScope {
 	readonly kind: SyncScopeKind
@@ -147,7 +147,7 @@ interface ParsedSyncScope {
 }
 
 /**
- * Scope shape is `<kind>:<id>` with kind in links|issue_hist|db|channel;
+ * Scope shape is `<kind>:<id>` with kind in links|task_hist|db|channel;
  * `links` scopes always carry the double-segment form `links:<type>:<id>`
  * (ADR-0033). Everything else is malformed → callers answer 422.
  */
@@ -179,7 +179,7 @@ function parseScopesParam(raw: string): string[] {
 			throw new HttpError(
 				422,
 				'validation_failed',
-				'Malformed scope: expected <kind>:<id> with kind in links|issue_hist|db|channel'
+				'Malformed scope: expected <kind>:<id> with kind in links|task_hist|db|channel'
 			)
 		}
 	}
@@ -211,7 +211,7 @@ function decodeScopeCursor(raw: string): { readonly closedAt: string | null; rea
 
 /**
  * `GET /sync/scope-snapshot` — tier-2 lazy hydration (§8.1). Only
- * `issue_hist:<projectId>` is implemented in M7; `db:`/`links:`/`channel:` are
+ * `task_hist:<projectId>` is implemented in M7; `db:`/`links:`/`channel:` are
  * valid shapes that intentionally hydrate to EMPTY pages until their milestone
  * lands, so forward-compatible clients can subscribe uniformly.
  */
@@ -226,7 +226,7 @@ export async function getScopeSnapshot(
 		throw new HttpError(
 			422,
 			'validation_failed',
-			'Malformed scope: expected <kind>:<id> with kind in links|issue_hist|db|channel'
+			'Malformed scope: expected <kind>:<id> with kind in links|task_hist|db|channel'
 		)
 	}
 	if (parsed.kind === 'db') {
@@ -282,16 +282,16 @@ export async function getScopeSnapshot(
 			hasMore: page.hasMore
 		}
 	}
-	if (parsed.kind !== 'issue_hist') {
+	if (parsed.kind !== 'task_hist') {
 		// `links:`/`channel:` remain forward-compatible empty pages until their milestones land.
 		return { scope: query.scope, rows: [], nextAfter: null, hasMore: false }
 	}
 	if (!isUuid(parsed.rest)) {
-		throw new HttpError(422, 'validation_failed', 'Malformed issue_hist scope: expected a project uuid')
+		throw new HttpError(422, 'validation_failed', 'Malformed task_hist scope: expected a project uuid')
 	}
 	const after = query.after ? decodeScopeCursor(query.after) : null
 	const limit = query.limit ?? 500
-	const page = await getIssueHistoryPage(tx, actor, { projectId: parsed.rest, after, limit })
+	const page = await getTaskHistoryPage(tx, actor, { projectId: parsed.rest, after, limit })
 	const last = page.items[page.items.length - 1]
 	return {
 		scope: query.scope,
@@ -831,8 +831,8 @@ export async function getSyncSnapshot(
 		projectStatuses: [],
 		labels: [],
 		cycles: [],
-		issues: [],
-		issueRelations: [],
+		tasks: [],
+		taskRelations: [],
 		initiatives: [],
 		projectMilestones: [],
 		projectUpdates: [],
@@ -853,8 +853,8 @@ export async function getSyncSnapshot(
 		projectStatuses: tasksSnap.projectStatuses as unknown as Record<string, unknown>[],
 		labels: tasksSnap.labels as unknown as Record<string, unknown>[],
 		cycles: tasksSnap.cycles as unknown as Record<string, unknown>[],
-		issues: tasksSnap.issues as unknown as Record<string, unknown>[],
-		issueRelations: tasksSnap.issueRelations as unknown as Record<string, unknown>[],
+		tasks: tasksSnap.tasks as unknown as Record<string, unknown>[],
+		taskRelations: tasksSnap.taskRelations as unknown as Record<string, unknown>[],
 		initiatives: tasksSnap.initiatives as unknown as Record<string, unknown>[],
 		projectMilestones: tasksSnap.projectMilestones as unknown as Record<string, unknown>[],
 		projectUpdates: tasksSnap.projectUpdates as unknown as Record<string, unknown>[],
@@ -909,34 +909,34 @@ async function runSingleMutation(
 		return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 	}
 
-	if (m.entity === 'issue') {
+	if (m.entity === 'task') {
 		if (m.op === 'create') {
-			const input = validateMutationPayload<CreateIssueBody>(
-				CreateIssueBody,
+			const input = validateMutationPayload<CreateTaskBody>(
+				CreateTaskBody,
 				{ ...patch, id: m.entityId },
-				'issue.create'
+				'task.create'
 			)
-			const res = await createIssue(tx, actor, input)
+			const res = await createTask(tx, actor, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
 		if (m.op === 'update') {
 			const version = m.baseVersion ?? Number(patch['version'] ?? 1)
-			const input = validateMutationPayload<UpdateIssueBody>(
-				UpdateIssueBody,
+			const input = validateMutationPayload<UpdateTaskBody>(
+				UpdateTaskBody,
 				{ ...patch, version },
-				'issue.update'
+				'task.update'
 			)
-			const res = await updateIssue(tx, actor, m.entityId, input)
+			const res = await updateTask(tx, actor, m.entityId, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
 		if (m.op === 'move') {
 			const version = m.baseVersion ?? Number(patch['version'] ?? 1)
-			const input = validateMutationPayload<MoveIssueBody>(MoveIssueBody, { ...patch, version }, 'issue.move')
-			const res = await moveIssue(tx, actor, m.entityId, input)
+			const input = validateMutationPayload<MoveTaskBody>(MoveTaskBody, { ...patch, version }, 'task.move')
+			const res = await moveTask(tx, actor, m.entityId, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
 		if (m.op === 'delete') {
-			const res = await deleteIssue(tx, actor, m.entityId, m.baseVersion)
+			const res = await deleteTask(tx, actor, m.entityId, m.baseVersion)
 			return { data: { id: res.id, deleted: true }, cursor: res.cursor }
 		}
 	}
@@ -963,29 +963,29 @@ async function runSingleMutation(
 		}
 	}
 
-	if (m.entity === 'issue_comment') {
-		const rawIssueId = typeof patch['issueId'] === 'string' ? patch['issueId'] : ''
-		if (!isUuid(rawIssueId)) {
-			throw new HttpError(422, 'validation_failed', 'Invalid issue_comment: missing or invalid issueId')
+	if (m.entity === 'task_comment') {
+		const rawTaskId = typeof patch['taskId'] === 'string' ? patch['taskId'] : ''
+		if (!isUuid(rawTaskId)) {
+			throw new HttpError(422, 'validation_failed', 'Invalid task_comment: missing or invalid taskId')
 		}
-		const { issueId: _ignoredIssueId, ...commentPatch } = patch
+		const { taskId: _ignoredTaskId, ...commentPatch } = patch
 		if (m.op === 'create') {
-			const input = validateMutationPayload<CreateIssueCommentBody>(
-				CreateIssueCommentBody,
+			const input = validateMutationPayload<CreateTaskCommentBody>(
+				CreateTaskCommentBody,
 				{ ...commentPatch, id: m.entityId },
-				'issue_comment.create'
+				'task_comment.create'
 			)
-			const res = await createIssueComment(tx, actor, rawIssueId, input)
+			const res = await createTaskComment(tx, actor, rawTaskId, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
 		if (m.op === 'update') {
 			const version = m.baseVersion ?? Number(patch['version'] ?? 1)
-			const input = validateMutationPayload<UpdateIssueCommentBody>(
-				UpdateIssueCommentBody,
+			const input = validateMutationPayload<UpdateTaskCommentBody>(
+				UpdateTaskCommentBody,
 				{ ...commentPatch, version },
-				'issue_comment.update'
+				'task_comment.update'
 			)
-			const res = await updateIssueComment(tx, actor, rawIssueId, m.entityId, input)
+			const res = await updateTaskComment(tx, actor, rawTaskId, m.entityId, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
 	}

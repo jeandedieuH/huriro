@@ -152,7 +152,7 @@ CREATE TABLE mail_drafts (
 CREATE TABLE mail_conversation_tasks (
     workspace_id    uuid NOT NULL,
     conversation_id uuid NOT NULL REFERENCES mail_conversations(id) ON DELETE CASCADE,
-    task_id         uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    task_id         uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     created_by      uuid REFERENCES users(id),
     created_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (conversation_id, task_id)

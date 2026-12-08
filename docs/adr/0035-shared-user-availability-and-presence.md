@@ -66,5 +66,5 @@ and settings had no shared answer to “is this teammate reachable right now?”
   transitions; clients compute effective state from the replicated row plus
   live presence so relative labels and expirations stay correct offline.
 - Automation actions gain `mail.route_round_robin` and OOO-delegate resolution
-  for `issue.update` / `mail.assign`; `{{userId}}` and `{{delegateUserId}}`
+  for `task.update` / `mail.assign`; `{{userId}}` and `{{delegateUserId}}`
   templates are available on `availability.*` events.

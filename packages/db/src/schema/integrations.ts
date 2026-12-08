@@ -13,7 +13,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core'
 import { users } from './identity'
-import { issues, projects } from './tasks'
+import { projects, tasks } from './tasks'
 import { workspaces } from './tenancy'
 
 export const githubInstallations = pgTable(
@@ -47,14 +47,14 @@ export const githubInstallations = pgTable(
 	]
 )
 
-export const issueGithubLinks = pgTable(
-	'issue_github_links',
+export const taskGithubLinks = pgTable(
+	'task_github_links',
 	{
 		id: uuid('id').primaryKey().default(sql`uuidv7()`),
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		issueId: uuid('issue_id').notNull(),
+		taskId: uuid('task_id').notNull(),
 		installationId: uuid('installation_id').notNull(),
 		repoFullName: text('repo_full_name').notNull(),
 		githubIssueNumber: integer('github_issue_number').notNull(),
@@ -74,18 +74,18 @@ export const issueGithubLinks = pgTable(
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
-		unique('uq_issue_github_links_ws_id').on(t.workspaceId, t.id),
-		unique('uq_issue_github_links_repo_num').on(t.workspaceId, t.repoFullName, t.githubIssueNumber),
-		unique('uq_issue_github_links_issue_repo').on(t.workspaceId, t.issueId, t.repoFullName),
+		unique('uq_task_github_links_ws_id').on(t.workspaceId, t.id),
+		unique('uq_task_github_links_repo_num').on(t.workspaceId, t.repoFullName, t.githubIssueNumber),
+		unique('uq_task_github_links_task_repo').on(t.workspaceId, t.taskId, t.repoFullName),
 		foreignKey({
-			columns: [t.workspaceId, t.issueId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_issue_github_links_issue'
+			columns: [t.workspaceId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_github_links_task'
 		}).onDelete('cascade'),
 		foreignKey({
 			columns: [t.workspaceId, t.installationId],
 			foreignColumns: [githubInstallations.workspaceId, githubInstallations.id],
-			name: 'fk_issue_github_links_installation'
+			name: 'fk_task_github_links_installation'
 		}).onDelete('cascade')
 	]
 )

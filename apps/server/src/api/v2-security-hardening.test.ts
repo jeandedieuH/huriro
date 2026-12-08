@@ -62,8 +62,8 @@ describe('Gate G12 — V2 Security Hardening', () => {
 
 	test('2. Automation principal scope ceiling cannot escalate beyond granted scopes', () => {
 		const effective = actionsForScopes(['tasks.read', 'mail.draft'], ['tasks.read'])
-		expect(effective.has('issue.read')).toBe(true)
-		expect(effective.has('issue.write')).toBe(false)
+		expect(effective.has('task.read')).toBe(true)
+		expect(effective.has('task.write')).toBe(false)
 		expect(effective.has('mail.send')).toBe(false)
 		expect(effective.has('settings.manage')).toBe(false)
 
@@ -75,10 +75,10 @@ describe('Gate G12 — V2 Security Hardening', () => {
 			roleKey: 'admin',
 			roleRank: 80,
 			membership: 'active',
-			permissions: new Set(['issue.read', 'issue.write', 'mail.send', 'settings.manage']),
+			permissions: new Set(['task.read', 'task.write', 'mail.send', 'settings.manage']),
 			agentScopeCeiling: effective
 		}
-		expect(can(agentActor, 'issue.write', { type: 'workspace' }).effect).toBe('deny')
+		expect(can(agentActor, 'task.write', { type: 'workspace' }).effect).toBe('deny')
 		expect(can(agentActor, 'mail.send', { type: 'workspace' }).effect).toBe('deny')
 		expect(can(agentActor, 'settings.manage', { type: 'workspace' }).effect).toBe('deny')
 	})

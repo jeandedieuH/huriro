@@ -1,4 +1,4 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { useSyncEngine } from '@huriro/sync-client'
 import { ArrowRightLeft, Check, Plus } from 'lucide-react-native'
 import { useState } from 'react'
@@ -9,9 +9,9 @@ import { CountBadge, ModalSheet } from '../ui'
 import { getPriorityMeta } from './task-helpers'
 
 interface SnapBoardViewProps {
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
-	readonly onOpenIssue: (issue: IssueDto) => void
+	readonly onOpenTask: (task: TaskDto) => void
 	readonly onQuickAddInStatus?: (statusId: string) => void
 }
 
@@ -19,13 +19,13 @@ interface SnapBoardViewProps {
  * Horizontal snap-paging Kanban Board (~84% column width on phones so the next column peeks).
  * Exposes a 1-tap `Move…` button on every card to move columns without requiring drag (WCAG 2.5.7).
  */
-export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatus }: SnapBoardViewProps) {
+export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus }: SnapBoardViewProps) {
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const { width } = useWindowDimensions()
 	const isTablet = width >= 768
 	const columnWidth = isTablet ? 310 : Math.max(260, Math.round(width * 0.84))
-	const [moveTarget, setMoveTarget] = useState<IssueDto | null>(null)
+	const [moveTarget, setMoveTarget] = useState<TaskDto | null>(null)
 
 	const sortedStatuses = [...statuses].sort((a, b) =>
 		a.position < b.position ? -1 : a.position > b.position ? 1 : 0
@@ -42,7 +42,7 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 				contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 96, gap: 12 }}
 			>
 				{sortedStatuses.map((status) => {
-					const columnIssues = issues
+					const columnTasks = tasks
 						.filter((i) => i.statusId === status.id)
 						.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
 
@@ -61,12 +61,12 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 									<Text numberOfLines={1} className="text-sm font-bold" style={{ color: colors.foreground }}>
 										{status.name}
 									</Text>
-									<CountBadge count={columnIssues.length} tone="neutral" />
+									<CountBadge count={columnTasks.length} tone="neutral" />
 								</View>
 								{onQuickAddInStatus ? (
 									<Pressable
 										accessibilityRole="button"
-										accessibilityLabel={`Add issue to ${status.name}`}
+										accessibilityLabel={`Add task to ${status.name}`}
 										hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 										onPress={() => {
 											void hapticSelection()
@@ -81,26 +81,26 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 							</View>
 
 							<ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-								{columnIssues.length === 0 ? (
+								{columnTasks.length === 0 ? (
 									<View className="py-8 items-center">
 										<Text className="text-xs" style={{ color: colors.muted }}>
-											No issues in {status.name}
+											No tasks in {status.name}
 										</Text>
 									</View>
 								) : (
-									columnIssues.map((issue) => {
-										const priority = getPriorityMeta(issue.priority)
+									columnTasks.map((task) => {
+										const priority = getPriorityMeta(task.priority)
 										return (
 											<Pressable
-												key={issue.id}
+												key={task.id}
 												accessibilityRole="button"
 												onPress={() => {
 													void hapticSelection()
-													onOpenIssue(issue)
+													onOpenTask(task)
 												}}
 												onLongPress={() => {
 													void hapticSelection()
-													setMoveTarget(issue)
+													setMoveTarget(task)
 												}}
 												className="rounded-2xl p-3.5 gap-2"
 												style={{
@@ -114,16 +114,16 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 														className="text-xs font-mono font-semibold"
 														style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
 													>
-														{issue.identifier}
+														{task.identifier}
 													</Text>
 													<Pressable
 														accessibilityRole="button"
-														accessibilityLabel={`Move ${issue.identifier} to column`}
+														accessibilityLabel={`Move ${task.identifier} to column`}
 														hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 														onPress={(e) => {
 															e.stopPropagation()
 															void hapticSelection()
-															setMoveTarget(issue)
+															setMoveTarget(task)
 														}}
 														className="flex-row items-center gap-1 rounded-full px-2.5 py-1 border"
 														style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
@@ -140,10 +140,10 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 													className="text-sm font-semibold"
 													style={{ color: colors.foreground }}
 												>
-													{issue.title}
+													{task.title}
 												</Text>
 
-												{issue.priority > 0 ? (
+												{task.priority > 0 ? (
 													<Text className="text-[11px] font-medium" style={{ color: colors.muted }}>
 														{priority.label}
 													</Text>
@@ -176,7 +176,7 @@ export function SnapBoardView({ issues, statuses, onOpenIssue, onQuickAddInStatu
 									onPress={() => {
 										if (moveTarget) {
 											void hapticSuccess()
-											void engine.moveIssue(moveTarget.id, { statusId: status.id })
+											void engine.moveTask(moveTarget.id, { statusId: status.id })
 										}
 										setMoveTarget(null)
 									}}

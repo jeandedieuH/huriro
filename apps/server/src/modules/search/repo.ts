@@ -114,8 +114,8 @@ export async function executeSearchQuery(
 	}
 ): Promise<SearchHitDto[]> {
 	const p = args.parsed
-	const exactIdentifier = p.issueIdentifier
-		? `${p.issueIdentifier.projectKey}-${p.issueIdentifier.number}`
+	const exactIdentifier = p.taskIdentifier
+		? `${p.taskIdentifier.projectKey}-${p.taskIdentifier.number}`
 		: null
 	const textQuery = p.freeText.trim()
 
@@ -183,8 +183,8 @@ export async function executeSearchQuery(
 				ON sd.entity_type = 'message' AND cm.workspace_id = sd.workspace_id AND cm.id = sd.entity_id AND cm.deleted_at IS NULL
 			LEFT JOIN chat_channels cc
 				ON cc.workspace_id = cm.workspace_id AND cc.id = cm.channel_id AND cc.archived_at IS NULL
-			LEFT JOIN issues iss
-				ON sd.entity_type = 'issue' AND iss.workspace_id = sd.workspace_id AND iss.id = sd.entity_id
+			LEFT JOIN tasks iss
+				ON sd.entity_type = 'task' AND iss.workspace_id = sd.workspace_id AND iss.id = sd.entity_id
 			LEFT JOIN project_statuses ps
 				ON ps.workspace_id = iss.workspace_id AND ps.id = iss.status_id
 			LEFT JOIN users assignee_u
@@ -344,12 +344,12 @@ export async function executeSearchQuery(
 				}
 				${
 					p.state === 'open'
-						? tx`AND sd.entity_type = 'issue' AND ps.category NOT IN ('completed', 'cancelled')`
+						? tx`AND sd.entity_type = 'task' AND ps.category NOT IN ('completed', 'cancelled')`
 						: p.state === 'closed'
-							? tx`AND sd.entity_type = 'issue' AND ps.category IN ('completed', 'cancelled')`
+							? tx`AND sd.entity_type = 'task' AND ps.category IN ('completed', 'cancelled')`
 							: tx``
 				}
-				${p.priority !== null ? tx`AND sd.entity_type = 'issue' AND iss.priority = ${p.priority}` : tx``}
+				${p.priority !== null ? tx`AND sd.entity_type = 'task' AND iss.priority = ${p.priority}` : tx``}
 				${
 					p.assigneeHandle
 						? tx`AND (assignee_u.email::text ILIKE ${`${p.assigneeHandle}%`} OR assignee_u.display_name ILIKE ${`%${p.assigneeHandle}%`})`
@@ -409,8 +409,8 @@ export async function executeSearchQuery(
 		let deepLink: string
 		if (r.entityType === 'project') {
 			deepLink = `/tasks/projects/${r.entityId}`
-		} else if (r.entityType === 'issue') {
-			deepLink = `/tasks/issues/${r.identifier ?? r.entityId}`
+		} else if (r.entityType === 'task') {
+			deepLink = `/tasks/tasks/${r.identifier ?? r.entityId}`
 		} else if (r.entityType === 'doc_page') {
 			const slug =
 				typeof r.metadata?.['slug'] === 'string' ? r.metadata['slug'] : (r.identifier ?? r.entityId)
@@ -428,7 +428,7 @@ export async function executeSearchQuery(
 				typeof r.metadata?.['conversationId'] === 'string' ? r.metadata['conversationId'] : r.containerId
 			deepLink = conversationId ? `/mail?conversation=${conversationId}` : '/mail'
 		} else {
-			deepLink = `/tasks/issues/${r.entityId}`
+			deepLink = `/tasks/tasks/${r.entityId}`
 		}
 
 		return {

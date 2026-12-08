@@ -38,9 +38,9 @@ import type {
 	BoardCardDto,
 	BoardVoteSessionDto,
 	BookmarkMetadataDto,
-	BulkIssuesBody,
-	BulkIssuesResponse,
 	BulkRestoreBody,
+	BulkTasksBody,
+	BulkTasksResponse,
 	CalendarConnectionDto,
 	CalendarConnectStartResponseDto,
 	CalendarProviderKind,
@@ -76,7 +76,7 @@ import type {
 	ConversationTagsBody,
 	ConvertBoardStickiesBody,
 	ConvertBoardStickiesResponse,
-	ConvertToIssueBody,
+	ConvertToTaskBody,
 	CreateAvailabilityWindowBody,
 	CreateBillingPortalBody,
 	CreateBoardVoteSessionBody,
@@ -87,7 +87,6 @@ import type {
 	CreateDocCommentBody,
 	CreateEntityLinkBody,
 	CreateGithubInstallationBody,
-	CreateIssueGithubLinkBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
@@ -100,6 +99,7 @@ import type {
 	CreateScimTokenBody,
 	CreateScimTokenResponse,
 	CreateSyncedBlockBody,
+	CreateTaskGithubLinkBody,
 	CreateTeamspaceBody,
 	CreateUserGroupBody,
 	CreateWebhookBody,
@@ -141,10 +141,6 @@ import type {
 	ImportDryRunPreviewDto,
 	ImportExecuteBody,
 	ImportJobDto,
-	IssueCommentDto,
-	IssueDto,
-	IssueGithubLinkDto,
-	IssueRelationDto,
 	KnowledgeGraphResponse,
 	LinkConversationBody,
 	ListMessagesResponse,
@@ -187,7 +183,7 @@ import type {
 	PatchSsoProviderBody,
 	PeekCardDto,
 	ProposeDocSuggestionBody,
-	QueryIssuesBody,
+	QueryTasksBody,
 	RelationKind,
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
@@ -201,6 +197,10 @@ import type {
 	SetDocVerificationBody,
 	SplitConversationBody,
 	SsoProviderDto,
+	TaskCommentDto,
+	TaskDto,
+	TaskGithubLinkDto,
+	TaskRelationDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TriageActionBody,
@@ -298,11 +298,11 @@ export interface ListApprovalsResult {
 
 export interface TaskApiBridge {
 	listMembers(): Promise<WorkspaceMemberSummary[]>
-	listComments(issueId: string): Promise<IssueCommentDto[]>
-	createComment(issueId: string, bodyText: string): Promise<IssueCommentDto>
-	listRelations(issueId: string): Promise<IssueRelationDto[]>
-	createRelation(issueId: string, targetIssueId: string, kind: RelationKind): Promise<IssueRelationDto>
-	searchIssues(query: string): Promise<SearchHitDto[]>
+	listComments(taskId: string): Promise<TaskCommentDto[]>
+	createComment(taskId: string, bodyText: string): Promise<TaskCommentDto>
+	listRelations(taskId: string): Promise<TaskRelationDto[]>
+	createRelation(taskId: string, targetTaskId: string, kind: RelationKind): Promise<TaskRelationDto>
+	searchTasks(query: string): Promise<SearchHitDto[]>
 	markAllNotificationsRead(): Promise<void>
 	archiveNotification(notificationId: string): Promise<void>
 	importDryRun(body: ImportDryRunBody): Promise<ImportDryRunPreviewDto>
@@ -319,7 +319,7 @@ export interface TaskApiBridge {
 	undoBoardStickyConversion?(
 		pageId: string,
 		undoToken: string
-	): Promise<{ readonly restored: number; readonly archivedIssueIds: readonly string[] }>
+	): Promise<{ readonly restored: number; readonly archivedTaskIds: readonly string[] }>
 	listBoardVoteSessions?(pageId: string): Promise<readonly BoardVoteSessionDto[]>
 	createBoardVoteSession?(pageId: string, body: CreateBoardVoteSessionBody): Promise<BoardVoteSessionDto>
 	castBoardVote?(pageId: string, sessionId: string, elementId: string): Promise<BoardVoteSessionDto>
@@ -546,10 +546,10 @@ export interface TaskApiBridge {
 	createGithubInstallation(body: CreateGithubInstallationBody): Promise<GithubInstallationDto>
 	updateGithubInstallation(id: string, body: UpdateGithubInstallationBody): Promise<GithubInstallationDto>
 	deleteGithubInstallation(id: string): Promise<void>
-	listIssueGithubLinks(issueId: string): Promise<IssueGithubLinkDto[]>
-	createIssueGithubLink(body: CreateIssueGithubLinkBody): Promise<IssueGithubLinkDto>
-	deleteIssueGithubLink(id: string): Promise<void>
-	retryIssueGithubPush(linkId: string): Promise<IssueGithubLinkDto>
+	listTaskGithubLinks(taskId: string): Promise<TaskGithubLinkDto[]>
+	createTaskGithubLink(body: CreateTaskGithubLinkBody): Promise<TaskGithubLinkDto>
+	deleteTaskGithubLink(id: string): Promise<void>
+	retryTaskGithubPush(linkId: string): Promise<TaskGithubLinkDto>
 	// M3: connected apps, agent management, API keys, approvals, AI settings
 	listConnectedApps(): Promise<AgentPrincipalDto[]>
 	revokeConnectedApp(agentId: string): Promise<void>
@@ -596,10 +596,10 @@ export interface TaskApiBridge {
 	linkMailConversation(id: string, body: LinkConversationBody): Promise<void>
 	unlinkMailTask(id: string, taskId: string): Promise<void>
 	unlinkMailDoc(id: string, pageId: string): Promise<void>
-	convertMailToIssue(
+	convertMailToTask(
 		id: string,
-		body: ConvertToIssueBody
-	): Promise<{ readonly issueId: string; readonly identifier: string }>
+		body: ConvertToTaskBody
+	): Promise<{ readonly taskId: string; readonly identifier: string }>
 	upsertMailDraft(conversationId: string, body: UpsertMailDraftBody): Promise<MailDraftDto>
 	updateMailDraft(draftId: string, body: UpsertMailDraftBody): Promise<MailDraftDto>
 	issueMailDraftCollabTicket(draftId: string): Promise<CollabTicketResponse>
@@ -680,13 +680,13 @@ export interface TaskApiBridge {
 	createRetentionHold(body: CreateRetentionHoldBody): Promise<RetentionHoldDto>
 	releaseRetentionHold(id: string): Promise<RetentionHoldDto>
 	// M7: triage queue, bulk actions + undo, compound queries, cycles, entity graph
-	listTriageQueue(projectId: string, state?: 'pending' | 'snoozed' | 'resolved'): Promise<IssueDto[]>
-	triageIssue(issueId: string, body: TriageActionBody): Promise<IssueDto>
-	getTriageSuggestions(issueId: string): Promise<TriageSuggestionsDto>
-	bulkUpdateIssues(body: BulkIssuesBody): Promise<BulkIssuesResponse>
-	bulkRestoreIssues(body: BulkRestoreBody): Promise<{ readonly restored: number }>
-	queryIssues(body: QueryIssuesBody): Promise<{
-		readonly data: IssueDto[]
+	listTriageQueue(projectId: string, state?: 'pending' | 'snoozed' | 'resolved'): Promise<TaskDto[]>
+	triageTask(taskId: string, body: TriageActionBody): Promise<TaskDto>
+	getTriageSuggestions(taskId: string): Promise<TriageSuggestionsDto>
+	bulkUpdateTasks(body: BulkTasksBody): Promise<BulkTasksResponse>
+	bulkRestoreTasks(body: BulkRestoreBody): Promise<{ readonly restored: number }>
+	queryTasks(body: QueryTasksBody): Promise<{
+		readonly data: TaskDto[]
 		readonly nextCursor: string | null
 		readonly hasMore: boolean
 	}>

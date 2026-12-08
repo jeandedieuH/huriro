@@ -59,7 +59,7 @@ const CAPABILITY_ROWS: readonly CapabilityRow[] = [
 	{
 		id: 'work',
 		labelId: 'settings.members.cap.work',
-		actions: ['project.write', 'issue.write', 'doc.write']
+		actions: ['project.write', 'task.write', 'doc.write']
 	},
 	{ id: 'comms', labelId: 'settings.members.cap.comms', actions: ['channel.post', 'mail.send'] },
 	{

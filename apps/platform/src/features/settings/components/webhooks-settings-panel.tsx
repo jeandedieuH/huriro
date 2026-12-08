@@ -18,8 +18,8 @@ import {
 } from './settings-primitives'
 
 const COMMON_WEBHOOK_EVENTS = [
-	'tasks.issue.created.v1',
-	'tasks.issue.updated.v1',
+	'tasks.task.created.v1',
+	'tasks.task.updated.v1',
 	'docs.page.updated.v1',
 	'chat.message.created.v1'
 ] as const
@@ -34,7 +34,7 @@ export function WebhooksSettingsPanel() {
 
 	const [name, setName] = useState('')
 	const [url, setUrl] = useState('')
-	const [eventsText, setEventsText] = useState('tasks.issue.created.v1, tasks.issue.updated.v1')
+	const [eventsText, setEventsText] = useState('tasks.task.created.v1, tasks.task.updated.v1')
 	const [loading, setLoading] = useState(true)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)

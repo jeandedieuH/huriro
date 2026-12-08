@@ -145,7 +145,7 @@ export function AssigneePickerSheet({
 	)
 
 	return (
-		<ModalSheet visible={visible} title="Assign Issue" onClose={onClose}>
+		<ModalSheet visible={visible} title="Assign Task" onClose={onClose}>
 			<View className="gap-3">
 				<View
 					className="flex-row items-center gap-2 rounded-2xl px-3.5 py-2.5 border"

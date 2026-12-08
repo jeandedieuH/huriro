@@ -40,9 +40,9 @@ describe('TasksWorkspace', () => {
 			tasksLayout: 'list',
 			density: 'comfortable',
 			shortcutsEnabled: true,
-			selectedIssueId: null,
-			focusedIssueId: null,
-			selectedIssueIds: [],
+			selectedTaskId: null,
+			focusedTaskId: null,
+			selectedTaskIds: [],
 			detailPanelOpen: false,
 			filters: {
 				query: '',
@@ -57,11 +57,11 @@ describe('TasksWorkspace', () => {
 				subGroupBy: 'none',
 				sortBy: 'manual',
 				sortDirection: 'asc',
-				showSubIssues: true
+				showSubTasks: true
 			},
 			commandPaletteOpen: false,
 			shortcutsDialogOpen: false,
-			createIssueOpen: false,
+			createTaskOpen: false,
 			createProjectOpen: false,
 			conflictDialogOpen: false,
 			importDialogOpen: false,
@@ -94,12 +94,12 @@ describe('TasksWorkspace', () => {
 			await expectNoViolations(container)
 
 			// Focus ENG-2 in Todo column and move right with 'l' -> In Progress
-			const eng2 = boot.engine.collections.issues.toArray.find((i) => i.identifier === 'ENG-2')
+			const eng2 = boot.engine.collections.tasks.toArray.find((i) => i.identifier === 'ENG-2')
 			expect(eng2).toBeDefined()
 			if (!eng2) return
 
 			act(() => {
-				useUiStore.getState().setFocusedIssueId(eng2.id)
+				useUiStore.getState().setFocusedTaskId(eng2.id)
 			})
 			fireEvent.keyDown(window, { key: 'l' })
 

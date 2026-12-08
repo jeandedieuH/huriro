@@ -32,7 +32,7 @@ import type {
 	CompleteDraftReviewBody,
 	ContactDto,
 	ContactOrganizationDto,
-	ConvertToIssueBody,
+	ConvertToTaskBody,
 	CreateAvailabilityWindowBody,
 	CreateChannelBody,
 	CreateDmBody,
@@ -52,7 +52,6 @@ import type {
 	DocVerificationDto,
 	DocVersionDto,
 	EnsureChannelCanvasBody,
-	IssueDto,
 	LinkConversationBody,
 	MailAccountDto,
 	MailConversationDto,
@@ -80,6 +79,7 @@ import type {
 	SendMailDraftBody,
 	SendMessageBody,
 	SetDocVerificationBody,
+	TaskDto,
 	TeamspaceDto,
 	ToggleReactionBody,
 	TriageActionBody,
@@ -364,8 +364,8 @@ export class HuriroMobileApiClient {
 		})
 	}
 
-	async triageIssue(issueId: string, body: TriageActionBody): Promise<IssueDto> {
-		return this.request<IssueDto>(`/api/v1/issues/${encodeURIComponent(issueId)}/triage`, {
+	async triageTask(taskId: string, body: TriageActionBody): Promise<TaskDto> {
+		return this.request<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/triage`, {
 			method: 'POST',
 			body: JSON.stringify(body)
 		})
@@ -626,12 +626,12 @@ export class HuriroMobileApiClient {
 		)
 	}
 
-	async convertMailToIssue(
+	async convertMailToTask(
 		conversationId: string,
-		body: ConvertToIssueBody
-	): Promise<{ readonly issueId: string; readonly identifier: string }> {
-		return this.request<{ readonly issueId: string; readonly identifier: string }>(
-			`/api/v1/mail/conversations/${encodeURIComponent(conversationId)}/convert-to-issue`,
+		body: ConvertToTaskBody
+	): Promise<{ readonly taskId: string; readonly identifier: string }> {
+		return this.request<{ readonly taskId: string; readonly identifier: string }>(
+			`/api/v1/mail/conversations/${encodeURIComponent(conversationId)}/convert-to-task`,
 			{
 				method: 'POST',
 				body: JSON.stringify(body)

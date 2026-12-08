@@ -5,34 +5,34 @@
  */
 import type {
 	CreateCycleBody,
-	CreateIssueBody,
-	CreateIssueCommentBody,
-	CreateIssueRelationBody,
 	CreateLabelBody,
 	CreateProjectBody,
 	CreateSavedViewBody,
 	CreateStatusBody,
+	CreateTaskBody,
+	CreateTaskCommentBody,
+	CreateTaskRelationBody,
 	CycleDailySnapshotDto,
 	CycleDto,
 	InitiativeDto,
-	IssueCommentDto,
-	IssueDto,
-	IssueRelationDto,
 	LabelDto,
-	ListIssuesQuery,
-	MoveIssueBody,
+	ListTasksQuery,
+	MoveTaskBody,
 	ProjectDto,
 	ProjectMilestoneDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
 	SavedViewDto,
+	TaskCommentDto,
+	TaskDto,
+	TaskRelationDto,
 	UpdateCycleBody,
-	UpdateIssueBody,
-	UpdateIssueCommentBody,
 	UpdateLabelBody,
 	UpdateProjectBody,
 	UpdateSavedViewBody,
-	UpdateStatusBody
+	UpdateStatusBody,
+	UpdateTaskBody,
+	UpdateTaskCommentBody
 } from '@huriro/contracts'
 import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import { isAcceptableClientId, type Queryable } from '@huriro/db'
@@ -52,65 +52,65 @@ import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject, authorizeWorkspaceTaskAction, isAdminProjectBypass } from './policy'
 import {
-	allocateIssueNumber,
+	allocateTaskNumber,
 	auditTasksAction,
-	deleteIssueRelationRow,
 	deleteSavedViewRow,
+	deleteTaskRelationRow,
 	emitTasksEvent,
 	getCycleById,
 	getDefaultStatusForProject,
-	getIssueById,
-	getIssueByKey,
-	getIssueCommentById,
 	getLabelById,
-	getLastIssuePositionInColumn,
 	getLastProjectPosition,
+	getLastTaskPositionInColumn,
 	getProjectById,
 	getProjectByKey,
 	getSavedViewById,
 	getStatusById,
+	getTaskById,
+	getTaskByKey,
+	getTaskCommentById,
 	insertCycleRow,
-	insertIssueCommentRow,
-	insertIssueRelationRow,
-	insertIssueRow,
 	insertLabelRow,
 	insertProject,
 	insertSavedViewRow,
 	insertStatusRow,
-	listColumnIssueIdsAndPositions,
-	listCoreSnapshotIssues,
+	insertTaskCommentRow,
+	insertTaskRelationRow,
+	insertTaskRow,
+	listColumnTaskIdsAndPositions,
+	listCoreSnapshotTasks,
 	listCycleSnapshotRows,
 	listCyclesForProjects,
-	listIssueComments,
-	listIssueHistoryPage,
-	listIssueRelations,
-	listIssuesFiltered,
 	listLabels,
 	listSavedViewsForUser,
 	listStatusesForProject,
+	listTaskComments,
+	listTaskHistoryPage,
+	listTaskRelations,
+	listTasksFiltered,
 	listVisibleProjects,
 	listVisibleStatuses,
-	replaceIssueLabelsRows,
-	softDeleteIssueCommentRow,
-	softDeleteIssueRow,
+	replaceTaskLabelsRows,
+	softDeleteTaskCommentRow,
+	softDeleteTaskRow,
 	updateCycleRow,
-	updateIssueCommentRow,
-	updateIssuePositionOnly,
-	updateIssueRow,
 	updateLabelRow,
 	updateProjectRow,
 	updateSavedViewRow,
-	updateStatusRow
+	updateStatusRow,
+	updateTaskCommentRow,
+	updateTaskPositionOnly,
+	updateTaskRow
 } from './repo'
 import {
 	getProjectMilestoneRow,
 	listInitiativeProjectEdges,
 	listInitiativeRows,
-	listIssueRelationsForProjects,
 	listProjectMilestoneRows,
-	listProjectUpdateRows
+	listProjectUpdateRows,
+	listTaskRelationsForProjects
 } from './repo-planning'
-import { resolveIssueDescriptionWrite } from './richtext'
+import { resolveTaskDescriptionWrite } from './richtext'
 
 const DEFAULT_STATUS_TEMPLATES = [
 	{ name: 'Backlog', category: 'backlog', color: 'neutral', isDefault: false },
@@ -230,11 +230,11 @@ export async function requireProjectWrite(tx: Queryable, actor: ActorContext, pr
 }
 
 /**
- * Cross-module seam for the sync module's tier-2 `issue_hist:<projectId>`
+ * Cross-module seam for the sync module's tier-2 `task_hist:<projectId>`
  * scope snapshot (§8.1, ADR-0031): project-read authorization is identical to
- * the tasks controller, then the keyset page comes from `listIssueHistoryPage`.
+ * the tasks controller, then the keyset page comes from `listTaskHistoryPage`.
  */
-export async function getIssueHistoryPage(
+export async function getTaskHistoryPage(
 	tx: Queryable,
 	actor: ActorContext,
 	args: {
@@ -242,9 +242,9 @@ export async function getIssueHistoryPage(
 		readonly after: { readonly closedAt: string | null; readonly id: string } | null
 		readonly limit: number
 	}
-): Promise<{ readonly items: IssueDto[]; readonly hasMore: boolean }> {
+): Promise<{ readonly items: TaskDto[]; readonly hasMore: boolean }> {
 	await requireProjectRead(tx, actor, args.projectId)
-	return listIssueHistoryPage(tx, {
+	return listTaskHistoryPage(tx, {
 		workspaceId: actor.workspaceId,
 		projectId: args.projectId,
 		after: args.after,
@@ -253,18 +253,18 @@ export async function getIssueHistoryPage(
 }
 
 /**
- * Cross-module issue access seam (graph traversal/peek). Read and write use the
+ * Cross-module task access seam (graph traversal/peek). Read and write use the
  * exact same project ACL policy as the tasks controller — never a parallel rule.
  */
-export async function requireIssueAccess(
+export async function requireTaskAccess(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
-	action: 'issue.read' | 'issue.write'
-): Promise<IssueDto> {
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	const project = await getProjectById(tx, actor.workspaceId, issue.projectId)
+	taskId: string,
+	action: 'task.read' | 'task.write'
+): Promise<TaskDto> {
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	const project = await getProjectById(tx, actor.workspaceId, task.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -273,7 +273,7 @@ export async function requireIssueAccess(
 		userId: actor.userId
 	})
 	await authorizeProject(tx, actor, action, project, acl)
-	return issue
+	return task
 }
 
 // ---------- Projects ----------
@@ -688,7 +688,7 @@ export async function createLabel(
 	actor: ActorContext,
 	input: CreateLabelBody
 ): Promise<{ readonly data: LabelDto; readonly cursor: number }> {
-	authorizeWorkspaceTaskAction(actor, 'issue.write')
+	authorizeWorkspaceTaskAction(actor, 'task.write')
 	const created = await insertLabelRow(tx, {
 		workspaceId: actor.workspaceId,
 		name: input.name.trim(),
@@ -718,7 +718,7 @@ export async function updateLabel(
 	labelId: string,
 	input: UpdateLabelBody
 ): Promise<{ readonly data: LabelDto; readonly cursor: number }> {
-	authorizeWorkspaceTaskAction(actor, 'issue.write')
+	authorizeWorkspaceTaskAction(actor, 'task.write')
 	const current = await getLabelById(tx, actor.workspaceId, labelId)
 	if (!current) throw new HttpError(404, 'not_found', 'Label not found')
 	if (current.version !== input.version) {
@@ -902,17 +902,17 @@ export async function listCycleSnapshots(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.read', project, acl)
+	await authorizeProject(tx, actor, 'task.read', project, acl)
 	return listCycleSnapshotRows(tx, actor.workspaceId, cycleId)
 }
 
-// ---------- Issues ----------
+// ---------- Tasks ----------
 
-export async function listIssues(
+export async function listTasks(
 	tx: Queryable,
 	actor: ActorContext,
-	query: ListIssuesQuery
-): Promise<{ readonly data: IssueDto[]; readonly nextCursor: string | null; readonly hasMore: boolean }> {
+	query: ListTasksQuery
+): Promise<{ readonly data: TaskDto[]; readonly nextCursor: string | null; readonly hasMore: boolean }> {
 	if (actor.membership !== 'active') {
 		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership required')
 	}
@@ -928,7 +928,7 @@ export async function listIssues(
 
 	const cursorPos = decodeCursor<{ position: string; id: string }>(query.cursor)
 	const limit = query.limit ?? 50
-	const res = await listIssuesFiltered(tx, {
+	const res = await listTasksFiltered(tx, {
 		workspaceId: actor.workspaceId,
 		visibleProjectIds: visibleIds,
 		projectId: query.projectId,
@@ -938,7 +938,7 @@ export async function listIssues(
 		parentId: query.parentId,
 		priority: query.priority,
 		mineUserId: query.mine ? actor.principalId : undefined,
-		// §3.1: pending/snoozed triage issues are hidden unless explicitly asked for.
+		// §3.1: pending/snoozed triage tasks are hidden unless explicitly asked for.
 		triageStatus: query.triageStatus === undefined ? undefined : [query.triageStatus],
 		q: query.q,
 		cursorPos,
@@ -950,56 +950,56 @@ export async function listIssues(
 	return { data: res.items, nextCursor, hasMore: res.hasMore }
 }
 
-export async function getIssueDetail(
+export async function getTaskDetail(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string
+	taskId: string
 ): Promise<{
-	readonly issue: IssueDto
-	readonly relations: IssueRelationDto[]
-	readonly comments: IssueCommentDto[]
-	readonly subIssues: IssueDto[]
+	readonly task: TaskDto
+	readonly relations: TaskRelationDto[]
+	readonly comments: TaskCommentDto[]
+	readonly subTasks: TaskDto[]
 }> {
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	await requireProjectRead(tx, actor, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	await requireProjectRead(tx, actor, task.projectId)
 
 	const [relations, comments, subRes] = await Promise.all([
-		listIssueRelations(tx, actor.workspaceId, issue.id),
-		listIssueComments(tx, actor.workspaceId, issue.id),
-		listIssuesFiltered(tx, {
+		listTaskRelations(tx, actor.workspaceId, task.id),
+		listTaskComments(tx, actor.workspaceId, task.id),
+		listTasksFiltered(tx, {
 			workspaceId: actor.workspaceId,
-			visibleProjectIds: [issue.projectId],
-			parentId: issue.id,
+			visibleProjectIds: [task.projectId],
+			parentId: task.id,
 			limit: 100
 		})
 	])
 
-	return { issue, relations, comments, subIssues: subRes.items }
+	return { task, relations, comments, subTasks: subRes.items }
 }
 
-export async function getIssueByIdentifier(
+export async function getTaskByIdentifier(
 	tx: Queryable,
 	actor: ActorContext,
 	identifier: string
-): Promise<IssueDto> {
+): Promise<TaskDto> {
 	const m = /^([A-Z][A-Z0-9]{1,9})-(\d+)$/i.exec(identifier.trim())
-	if (!m) throw new HttpError(404, 'not_found', `Unknown issue identifier "${identifier}"`)
+	if (!m) throw new HttpError(404, 'not_found', `Unknown task identifier "${identifier}"`)
 	const projectKey = (m[1] ?? '').toUpperCase()
 	const number = Number.parseInt(m[2] ?? '', 10)
-	const issue = await getIssueByKey(tx, actor.workspaceId, projectKey, number)
-	if (!issue) throw new HttpError(404, 'not_found', `Issue ${identifier} not found`)
-	await requireProjectRead(tx, actor, issue.projectId)
-	return issue
+	const task = await getTaskByKey(tx, actor.workspaceId, projectKey, number)
+	if (!task) throw new HttpError(404, 'not_found', `Task ${identifier} not found`)
+	await requireProjectRead(tx, actor, task.projectId)
+	return task
 }
 
-export async function createIssue(
+export async function createTask(
 	tx: Queryable,
 	actor: ActorContext,
-	input: CreateIssueBody,
+	input: CreateTaskBody,
 	opts?: { readonly skipChangeLog?: boolean; readonly origin?: 'github_sync' }
-): Promise<{ readonly data: IssueDto; readonly cursor: number }> {
-	assertValidClientId(input.id, 'issue id')
+): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
+	assertValidClientId(input.id, 'task id')
 	const project = await getProjectById(tx, actor.workspaceId, input.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
@@ -1008,7 +1008,7 @@ export async function createIssue(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	const status = input.statusId
 		? await getStatusById(tx, actor.workspaceId, input.statusId)
@@ -1018,9 +1018,9 @@ export async function createIssue(
 	}
 
 	if (input.parentId) {
-		const parent = await getIssueById(tx, actor.workspaceId, input.parentId)
+		const parent = await getTaskById(tx, actor.workspaceId, input.parentId)
 		if (!parent || parent.projectId !== project.id) {
-			throw new HttpError(422, 'validation_failed', 'Parent issue must exist in the same project')
+			throw new HttpError(422, 'validation_failed', 'Parent task must exist in the same project')
 		}
 	}
 
@@ -1044,9 +1044,9 @@ export async function createIssue(
 		throw new HttpError(422, 'validation_failed', 'assigneeId is required when assigneeType is set')
 	}
 
-	const lastPos = await getLastIssuePositionInColumn(tx, actor.workspaceId, project.id, status.id)
+	const lastPos = await getLastTaskPositionInColumn(tx, actor.workspaceId, project.id, status.id)
 	const position = input.position ?? generateKeyBetween(lastPos, null)
-	const number = await allocateIssueNumber(tx, actor.workspaceId, project.id)
+	const number = await allocateTaskNumber(tx, actor.workspaceId, project.id)
 	const closedAt = isClosedCategory(status.category) ? new Date().toISOString() : null
 
 	// §3.1: non-manual sources (and explicit triage:true) land in the triage
@@ -1055,8 +1055,8 @@ export async function createIssue(
 	const triageStatus =
 		project.triageEnabled && (sourceKind !== 'manual' || input.triage === true) ? 'pending' : 'none'
 
-	const descriptionWrite = resolveIssueDescriptionWrite(input)
-	const created = await insertIssueRow(tx, {
+	const descriptionWrite = resolveTaskDescriptionWrite(input)
+	const created = await insertTaskRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
 		projectId: project.id,
@@ -1085,11 +1085,11 @@ export async function createIssue(
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue',
+		aggregate: 'task',
 		aggregateId: created.id,
-		eventType: TASKS_EVENTS.IssueCreated,
+		eventType: TASKS_EVENTS.TaskCreated,
 		payload: {
-			issueId: created.id,
+			taskId: created.id,
 			projectId: project.id,
 			identifier: created.identifier,
 			title: created.title,
@@ -1102,11 +1102,11 @@ export async function createIssue(
 	if (created.assigneeType === 'user' && created.assigneeId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: created.id,
-			eventType: TASKS_EVENTS.IssueAssigned,
+			eventType: TASKS_EVENTS.TaskAssigned,
 			payload: {
-				issueId: created.id,
+				taskId: created.id,
 				projectId: project.id,
 				identifier: created.identifier,
 				title: created.title,
@@ -1121,11 +1121,11 @@ export async function createIssue(
 	if (created.assigneeType === 'agent' && created.assigneeId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: created.id,
 			eventType: 'agent.task.assigned.v1',
 			payload: {
-				issueId: created.id,
+				taskId: created.id,
 				projectId: project.id,
 				identifier: created.identifier,
 				title: created.title,
@@ -1140,8 +1140,8 @@ export async function createIssue(
 		workspaceId: actor.workspaceId,
 		actorType: actor.kind === 'agent' ? 'agent' : 'user',
 		actorId: actor.principalId,
-		action: 'issue.create',
-		targetType: 'issue',
+		action: 'task.create',
+		targetType: 'task',
 		targetId: created.id,
 		metadata: { identifier: created.identifier, projectId: project.id }
 	})
@@ -1149,7 +1149,7 @@ export async function createIssue(
 	const cursor = opts?.skipChangeLog
 		? 0
 		: await appendChange(tx, actor.workspaceId, {
-				entityType: 'issue',
+				entityType: 'task',
 				entityId: created.id,
 				action: 'upsert',
 				scope: [`project:${project.id}`],
@@ -1160,15 +1160,15 @@ export async function createIssue(
 	return { data: created, cursor }
 }
 
-export async function updateIssue(
+export async function updateTask(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
-	input: UpdateIssueBody,
+	taskId: string,
+	input: UpdateTaskBody,
 	opts?: { readonly origin?: 'github_sync' }
-): Promise<{ readonly data: IssueDto; readonly cursor: number }> {
-	const current = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!current) throw new HttpError(404, 'not_found', 'Issue not found')
+): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
+	const current = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
 	const project = await getProjectById(tx, actor.workspaceId, current.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 
@@ -1178,11 +1178,11 @@ export async function updateIssue(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	if (current.version !== input.version) {
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			current.version,
 			input.version,
 			current as unknown as Record<string, unknown>
@@ -1201,9 +1201,9 @@ export async function updateIssue(
 			resourceId: dest.id,
 			userId: actor.userId
 		})
-		await authorizeProject(tx, actor, 'issue.write', dest, destAcl)
+		await authorizeProject(tx, actor, 'task.write', dest, destAcl)
 		targetProject = dest
-		nextNumber = await allocateIssueNumber(tx, actor.workspaceId, dest.id)
+		nextNumber = await allocateTaskNumber(tx, actor.workspaceId, dest.id)
 		scopeMovedFromProjectId = current.projectId
 	}
 
@@ -1256,16 +1256,16 @@ export async function updateIssue(
 
 	const nextLabelIds = input.labelIds ?? current.labelIds
 	if (input.labelIds !== undefined) {
-		await replaceIssueLabelsRows(tx, actor.workspaceId, current.id, input.labelIds)
+		await replaceTaskLabelsRows(tx, actor.workspaceId, current.id, input.labelIds)
 	}
 
-	const descriptionWrite = resolveIssueDescriptionWrite(input, {
+	const descriptionWrite = resolveTaskDescriptionWrite(input, {
 		description: current.description,
 		descriptionText: current.descriptionText
 	})
-	const updated = await updateIssueRow(tx, {
+	const updated = await updateTaskRow(tx, {
 		workspaceId: actor.workspaceId,
-		issueId: current.id,
+		taskId: current.id,
 		expectedVersion: input.version,
 		projectId: targetProject.id !== current.projectId ? targetProject.id : undefined,
 		number: nextNumber,
@@ -1288,7 +1288,7 @@ export async function updateIssue(
 		labelIds: nextLabelIds
 	})
 	if (!updated) {
-		const latest = await getIssueById(tx, actor.workspaceId, issueId)
+		const latest = await getTaskById(tx, actor.workspaceId, taskId)
 		const changedFields = latest
 			? computeChangedKeys(
 					current as unknown as Record<string, unknown>,
@@ -1296,7 +1296,7 @@ export async function updateIssue(
 				)
 			: undefined
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			latest?.version ?? current.version + 1,
 			input.version,
 			(latest ?? current) as unknown as Record<string, unknown>,
@@ -1306,11 +1306,11 @@ export async function updateIssue(
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue',
+		aggregate: 'task',
 		aggregateId: updated.id,
-		eventType: TASKS_EVENTS.IssueUpdated,
+		eventType: TASKS_EVENTS.TaskUpdated,
 		payload: {
-			issueId: updated.id,
+			taskId: updated.id,
 			projectId: targetProject.id,
 			identifier: updated.identifier,
 			title: updated.title,
@@ -1323,11 +1323,11 @@ export async function updateIssue(
 	if (updated.assigneeType === 'user' && updated.assigneeId && updated.assigneeId !== current.assigneeId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: updated.id,
-			eventType: TASKS_EVENTS.IssueAssigned,
+			eventType: TASKS_EVENTS.TaskAssigned,
 			payload: {
-				issueId: updated.id,
+				taskId: updated.id,
 				projectId: targetProject.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -1341,11 +1341,11 @@ export async function updateIssue(
 	if (updated.assigneeType === 'agent' && updated.assigneeId && updated.assigneeId !== current.assigneeId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: updated.id,
 			eventType: 'agent.task.assigned.v1',
 			payload: {
-				issueId: updated.id,
+				taskId: updated.id,
 				projectId: targetProject.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -1359,11 +1359,11 @@ export async function updateIssue(
 	if (updated.statusId !== current.statusId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: updated.id,
-			eventType: TASKS_EVENTS.IssueStatusChanged,
+			eventType: TASKS_EVENTS.TaskStatusChanged,
 			payload: {
-				issueId: updated.id,
+				taskId: updated.id,
 				projectId: targetProject.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -1378,7 +1378,7 @@ export async function updateIssue(
 	}
 
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue',
+		entityType: 'task',
 		entityId: updated.id,
 		action: 'upsert',
 		scope: [`project:${targetProject.id}`],
@@ -1392,14 +1392,14 @@ export async function updateIssue(
 	return { data: updated, cursor }
 }
 
-export async function moveIssue(
+export async function moveTask(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
-	input: MoveIssueBody
-): Promise<{ readonly data: IssueDto; readonly rebalanced: boolean; readonly cursor: number }> {
-	const current = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!current) throw new HttpError(404, 'not_found', 'Issue not found')
+	taskId: string,
+	input: MoveTaskBody
+): Promise<{ readonly data: TaskDto; readonly rebalanced: boolean; readonly cursor: number }> {
+	const current = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
 	const project = await getProjectById(tx, actor.workspaceId, current.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
@@ -1408,11 +1408,11 @@ export async function moveIssue(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	if (current.version !== input.version) {
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			current.version,
 			input.version,
 			current as unknown as Record<string, unknown>
@@ -1429,22 +1429,22 @@ export async function moveIssue(
 	if (!newPosition) {
 		let afterPos: string | null = null
 		let beforePos: string | null = null
-		if (input.afterIssueId) {
-			const after = await getIssueById(tx, actor.workspaceId, input.afterIssueId)
+		if (input.afterTaskId) {
+			const after = await getTaskById(tx, actor.workspaceId, input.afterTaskId)
 			if (!after || after.projectId !== project.id || after.statusId !== targetStatusId) {
-				throw new HttpError(422, 'validation_failed', 'afterIssueId is not in the target column')
+				throw new HttpError(422, 'validation_failed', 'afterTaskId is not in the target column')
 			}
 			afterPos = after.position
 		}
-		if (input.beforeIssueId) {
-			const before = await getIssueById(tx, actor.workspaceId, input.beforeIssueId)
+		if (input.beforeTaskId) {
+			const before = await getTaskById(tx, actor.workspaceId, input.beforeTaskId)
 			if (!before || before.projectId !== project.id || before.statusId !== targetStatusId) {
-				throw new HttpError(422, 'validation_failed', 'beforeIssueId is not in the target column')
+				throw new HttpError(422, 'validation_failed', 'beforeTaskId is not in the target column')
 			}
 			beforePos = before.position
 		}
 		if (afterPos === null && beforePos === null) {
-			afterPos = await getLastIssuePositionInColumn(tx, actor.workspaceId, project.id, targetStatusId)
+			afterPos = await getLastTaskPositionInColumn(tx, actor.workspaceId, project.id, targetStatusId)
 			// If moving within the same column and it's already the last item, avoid comparing against self.
 			if (afterPos === current.position && targetStatusId === current.statusId) {
 				newPosition = current.position
@@ -1467,9 +1467,9 @@ export async function moveIssue(
 		? (current.closedAt ?? new Date().toISOString())
 		: null
 
-	let updated = await updateIssueRow(tx, {
+	let updated = await updateTaskRow(tx, {
 		workspaceId: actor.workspaceId,
-		issueId: current.id,
+		taskId: current.id,
 		expectedVersion: input.version,
 		projectKey: project.key,
 		parentId: current.parentId,
@@ -1491,7 +1491,7 @@ export async function moveIssue(
 	})
 	if (!updated) {
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			current.version + 1,
 			input.version,
 			current as unknown as Record<string, unknown>
@@ -1500,7 +1500,7 @@ export async function moveIssue(
 
 	const changes: ChangeLogEntry[] = []
 	let rebalanced = false
-	const colRows = await listColumnIssueIdsAndPositions(tx, actor.workspaceId, project.id, targetStatusId)
+	const colRows = await listColumnTaskIdsAndPositions(tx, actor.workspaceId, project.id, targetStatusId)
 	if (needsRebalance(colRows.map((r) => r.position))) {
 		rebalanced = true
 		const freshKeys = rebalanceKeys(colRows.length)
@@ -1508,15 +1508,15 @@ export async function moveIssue(
 			const row = colRows[i]!
 			const freshPos = freshKeys[i]!
 			if (row.position === freshPos) continue
-			const rebalancedIssue = await updateIssuePositionOnly(tx, actor.workspaceId, row.id, freshPos)
-			if (rebalancedIssue) {
-				if (rebalancedIssue.id === updated.id) updated = rebalancedIssue
+			const rebalancedTask = await updateTaskPositionOnly(tx, actor.workspaceId, row.id, freshPos)
+			if (rebalancedTask) {
+				if (rebalancedTask.id === updated.id) updated = rebalancedTask
 				changes.push({
-					entityType: 'issue',
-					entityId: rebalancedIssue.id,
+					entityType: 'task',
+					entityId: rebalancedTask.id,
 					action: 'reorder',
 					scope: [`project:${project.id}`],
-					payload: rebalancedIssue as unknown as Record<string, unknown>,
+					payload: rebalancedTask as unknown as Record<string, unknown>,
 					actorId: actor.principalId
 				})
 			}
@@ -1525,7 +1525,7 @@ export async function moveIssue(
 
 	if (!rebalanced) {
 		changes.push({
-			entityType: 'issue',
+			entityType: 'task',
 			entityId: updated.id,
 			action: 'reorder',
 			scope: [`project:${project.id}`],
@@ -1536,11 +1536,11 @@ export async function moveIssue(
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue',
+		aggregate: 'task',
 		aggregateId: updated.id,
-		eventType: TASKS_EVENTS.IssueMoved,
+		eventType: TASKS_EVENTS.TaskMoved,
 		payload: {
-			issueId: updated.id,
+			taskId: updated.id,
 			projectId: project.id,
 			statusId: updated.statusId,
 			position: updated.position,
@@ -1551,11 +1551,11 @@ export async function moveIssue(
 	if (updated.statusId !== current.statusId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
-			aggregate: 'issue',
+			aggregate: 'task',
 			aggregateId: updated.id,
-			eventType: TASKS_EVENTS.IssueStatusChanged,
+			eventType: TASKS_EVENTS.TaskStatusChanged,
 			payload: {
-				issueId: updated.id,
+				taskId: updated.id,
 				projectId: project.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -1572,24 +1572,24 @@ export async function moveIssue(
 	return { data: updated, rebalanced, cursor }
 }
 
-export async function setIssueLabels(
+export async function setTaskLabels(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	labelIds: readonly string[],
 	expectedVersion: number
-): Promise<{ readonly data: IssueDto; readonly cursor: number }> {
-	return updateIssue(tx, actor, issueId, { labelIds: [...labelIds], version: expectedVersion })
+): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
+	return updateTask(tx, actor, taskId, { labelIds: [...labelIds], version: expectedVersion })
 }
 
-export async function deleteIssue(
+export async function deleteTask(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	expectedVersion?: number
 ): Promise<{ readonly id: string; readonly cursor: number }> {
-	const current = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!current) throw new HttpError(404, 'not_found', 'Issue not found')
+	const current = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
 	const project = await getProjectById(tx, actor.workspaceId, current.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
@@ -1598,21 +1598,21 @@ export async function deleteIssue(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.delete', project, acl)
+	await authorizeProject(tx, actor, 'task.delete', project, acl)
 
 	if (expectedVersion !== undefined && current.version !== expectedVersion) {
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			current.version,
 			expectedVersion,
 			current as unknown as Record<string, unknown>
 		)
 	}
 
-	const deleted = await softDeleteIssueRow(tx, actor.workspaceId, issueId, expectedVersion)
+	const deleted = await softDeleteTaskRow(tx, actor.workspaceId, taskId, expectedVersion)
 	if (!deleted) {
 		throwStaleVersion(
-			`Issue ${current.identifier}`,
+			`Task ${current.identifier}`,
 			current.version + 1,
 			expectedVersion ?? current.version,
 			current as unknown as Record<string, unknown>
@@ -1621,55 +1621,55 @@ export async function deleteIssue(
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue',
-		aggregateId: issueId,
-		eventType: TASKS_EVENTS.IssueDeleted,
-		payload: { issueId, projectId: project.id, identifier: current.identifier }
+		aggregate: 'task',
+		aggregateId: taskId,
+		eventType: TASKS_EVENTS.TaskDeleted,
+		payload: { taskId, projectId: project.id, identifier: current.identifier }
 	})
 	await auditTasksAction(tx, {
 		workspaceId: actor.workspaceId,
 		actorType: actor.kind === 'agent' ? 'agent' : 'user',
 		actorId: actor.principalId,
-		action: 'issue.delete',
-		targetType: 'issue',
-		targetId: issueId,
+		action: 'task.delete',
+		targetType: 'task',
+		targetId: taskId,
 		metadata: { identifier: current.identifier }
 	})
 
 	// Polymorphic graph edges have no database FK (ADR-0033); cleanup is part
-	// of the same transaction as the issue tombstone.
+	// of the same transaction as the task tombstone.
 	await deleteEntityLinksFor(tx, {
 		workspaceId: actor.workspaceId,
-		entityType: 'issue',
-		entityId: issueId,
+		entityType: 'task',
+		entityId: taskId,
 		actorId: actor.principalId
 	})
 
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue',
-		entityId: issueId,
+		entityType: 'task',
+		entityId: taskId,
 		action: 'delete',
 		scope: [`project:${project.id}`],
 		payload: null,
 		actorId: actor.principalId
 	})
-	return { id: issueId, cursor }
+	return { id: taskId, cursor }
 }
 
 // ---------- Relations & Comments ----------
 
-export async function createIssueRelation(
+export async function createTaskRelation(
 	tx: Queryable,
 	actor: ActorContext,
-	sourceIssueId: string,
-	input: CreateIssueRelationBody
-): Promise<{ readonly data: IssueRelationDto; readonly cursor: number }> {
-	if (sourceIssueId === input.targetIssueId) {
-		throw new HttpError(422, 'validation_failed', 'An issue cannot relate to itself')
+	sourceTaskId: string,
+	input: CreateTaskRelationBody
+): Promise<{ readonly data: TaskRelationDto; readonly cursor: number }> {
+	if (sourceTaskId === input.targetTaskId) {
+		throw new HttpError(422, 'validation_failed', 'A task cannot relate to itself')
 	}
-	const source = await getIssueById(tx, actor.workspaceId, sourceIssueId)
-	const target = await getIssueById(tx, actor.workspaceId, input.targetIssueId)
-	if (!source || !target) throw new HttpError(404, 'not_found', 'Issue not found')
+	const source = await getTaskById(tx, actor.workspaceId, sourceTaskId)
+	const target = await getTaskById(tx, actor.workspaceId, input.targetTaskId)
+	if (!source || !target) throw new HttpError(404, 'not_found', 'Task not found')
 
 	const project = await getProjectById(tx, actor.workspaceId, source.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
@@ -1679,25 +1679,25 @@ export async function createIssueRelation(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 	await requireProjectRead(tx, actor, target.projectId)
 
-	const created = await insertIssueRelationRow(tx, {
+	const created = await insertTaskRelationRow(tx, {
 		workspaceId: actor.workspaceId,
-		sourceIssueId,
-		targetIssueId: input.targetIssueId,
+		sourceTaskId,
+		targetTaskId: input.targetTaskId,
 		kind: input.kind,
 		createdBy: actor.userId
 	})
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue_relation',
+		aggregate: 'task_relation',
 		aggregateId: created.id,
-		eventType: TASKS_EVENTS.IssueRelationCreated,
-		payload: { relationId: created.id, sourceIssueId, targetIssueId: input.targetIssueId, kind: input.kind }
+		eventType: TASKS_EVENTS.TaskRelationCreated,
+		payload: { relationId: created.id, sourceTaskId, targetTaskId: input.targetTaskId, kind: input.kind }
 	})
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue_relation',
+		entityType: 'task_relation',
 		entityId: created.id,
 		action: 'upsert',
 		scope: [`project:${project.id}`],
@@ -1707,15 +1707,15 @@ export async function createIssueRelation(
 	return { data: created, cursor }
 }
 
-export async function deleteIssueRelation(
+export async function deleteTaskRelation(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	relationId: string
 ): Promise<{ readonly deleted: boolean; readonly cursor: number }> {
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	const project = await getProjectById(tx, actor.workspaceId, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	const project = await getProjectById(tx, actor.workspaceId, task.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -1723,20 +1723,20 @@ export async function deleteIssueRelation(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
-	const deleted = await deleteIssueRelationRow(tx, actor.workspaceId, relationId)
+	const deleted = await deleteTaskRelationRow(tx, actor.workspaceId, relationId)
 	if (!deleted) throw new HttpError(404, 'not_found', 'Relation not found')
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue_relation',
+		aggregate: 'task_relation',
 		aggregateId: relationId,
-		eventType: TASKS_EVENTS.IssueRelationDeleted,
-		payload: { relationId, issueId }
+		eventType: TASKS_EVENTS.TaskRelationDeleted,
+		payload: { relationId, taskId }
 	})
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue_relation',
+		entityType: 'task_relation',
 		entityId: relationId,
 		action: 'delete',
 		scope: [`project:${project.id}`],
@@ -1746,17 +1746,17 @@ export async function deleteIssueRelation(
 	return { deleted: true, cursor }
 }
 
-export async function createIssueComment(
+export async function createTaskComment(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
-	input: CreateIssueCommentBody,
+	taskId: string,
+	input: CreateTaskCommentBody,
 	opts?: { readonly skipChangeLog?: boolean; readonly origin?: 'github_sync' }
-): Promise<{ readonly data: IssueCommentDto; readonly cursor: number }> {
+): Promise<{ readonly data: TaskCommentDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'comment id')
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	const project = await getProjectById(tx, actor.workspaceId, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	const project = await getProjectById(tx, actor.workspaceId, task.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -1764,12 +1764,12 @@ export async function createIssueComment(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
-	const created = await insertIssueCommentRow(tx, {
+	const created = await insertTaskCommentRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
-		issueId,
+		taskId,
 		authorType: actor.kind,
 		authorId: actor.principalId,
 		body: input.body ?? null,
@@ -1779,18 +1779,18 @@ export async function createIssueComment(
 	const mentionedHandles = extractMentions(input.bodyText)
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue_comment',
+		aggregate: 'task_comment',
 		aggregateId: created.id,
-		eventType: TASKS_EVENTS.IssueCommentCreated,
+		eventType: TASKS_EVENTS.TaskCommentCreated,
 		payload: {
 			commentId: created.id,
-			issueId: issue.id,
+			taskId: task.id,
 			projectId: project.id,
-			identifier: issue.identifier,
-			issueTitle: issue.title,
+			identifier: task.identifier,
+			taskTitle: task.title,
 			bodyText: created.bodyText,
-			assigneeUserId: issue.assigneeType === 'user' ? issue.assigneeId : null,
-			creatorId: issue.creatorId,
+			assigneeUserId: task.assigneeType === 'user' ? task.assigneeId : null,
+			creatorId: task.creatorId,
 			mentionedHandles,
 			actorType: actor.kind,
 			actorId: actor.principalId,
@@ -1801,7 +1801,7 @@ export async function createIssueComment(
 	const cursor = opts?.skipChangeLog
 		? 0
 		: await appendChange(tx, actor.workspaceId, {
-				entityType: 'issue_comment',
+				entityType: 'task_comment',
 				entityId: created.id,
 				action: 'upsert',
 				scope: [`project:${project.id}`],
@@ -1812,20 +1812,20 @@ export async function createIssueComment(
 	return { data: created, cursor }
 }
 
-export async function updateIssueComment(
+export async function updateTaskComment(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	commentId: string,
-	input: UpdateIssueCommentBody
-): Promise<{ readonly data: IssueCommentDto; readonly cursor: number }> {
-	const current = await getIssueCommentById(tx, actor.workspaceId, commentId)
-	if (!current || current.issueId !== issueId) {
+	input: UpdateTaskCommentBody
+): Promise<{ readonly data: TaskCommentDto; readonly cursor: number }> {
+	const current = await getTaskCommentById(tx, actor.workspaceId, commentId)
+	if (!current || current.taskId !== taskId) {
 		throw new HttpError(404, 'not_found', 'Comment not found')
 	}
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	const project = await getProjectById(tx, actor.workspaceId, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	const project = await getProjectById(tx, actor.workspaceId, task.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -1833,7 +1833,7 @@ export async function updateIssueComment(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	if (current.authorId !== actor.principalId && !isAdminProjectBypass(actor)) {
 		throw new HttpError(403, 'insufficient_role', 'Only the author or an admin can edit this comment')
@@ -1847,7 +1847,7 @@ export async function updateIssueComment(
 		)
 	}
 
-	const updated = await updateIssueCommentRow(tx, {
+	const updated = await updateTaskCommentRow(tx, {
 		workspaceId: actor.workspaceId,
 		commentId,
 		expectedVersion: input.version,
@@ -1865,22 +1865,22 @@ export async function updateIssueComment(
 
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
-		aggregate: 'issue_comment',
+		aggregate: 'task_comment',
 		aggregateId: updated.id,
-		eventType: TASKS_EVENTS.IssueCommentUpdated,
+		eventType: TASKS_EVENTS.TaskCommentUpdated,
 		payload: {
 			commentId: updated.id,
-			issueId: issue.id,
+			taskId: task.id,
 			projectId: project.id,
-			identifier: issue.identifier,
-			issueTitle: issue.title,
+			identifier: task.identifier,
+			taskTitle: task.title,
 			bodyText: updated.bodyText,
 			actorId: actor.principalId
 		}
 	})
 
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue_comment',
+		entityType: 'task_comment',
 		entityId: updated.id,
 		action: 'upsert',
 		scope: [`project:${project.id}`],
@@ -1894,19 +1894,19 @@ export async function updateIssueComment(
  * Soft-delete a comment (agent-undo seam §13.5): author-only unless admin,
  * emits the change_log delete entry. Returns false when already deleted.
  */
-export async function deleteIssueComment(
+export async function deleteTaskComment(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	commentId: string
 ): Promise<{ readonly deleted: boolean; readonly cursor: number }> {
-	const current = await getIssueCommentById(tx, actor.workspaceId, commentId)
-	if (!current || current.issueId !== issueId) {
+	const current = await getTaskCommentById(tx, actor.workspaceId, commentId)
+	if (!current || current.taskId !== taskId) {
 		throw new HttpError(404, 'not_found', 'Comment not found')
 	}
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	const project = await getProjectById(tx, actor.workspaceId, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	const project = await getProjectById(tx, actor.workspaceId, task.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
 		workspaceId: actor.workspaceId,
@@ -1914,20 +1914,20 @@ export async function deleteIssueComment(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	if (current.authorId !== actor.principalId && !isAdminProjectBypass(actor)) {
 		throw new HttpError(403, 'insufficient_role', 'Only the author or an admin can delete this comment')
 	}
 
-	const deleted = await softDeleteIssueCommentRow(tx, {
+	const deleted = await softDeleteTaskCommentRow(tx, {
 		workspaceId: actor.workspaceId,
 		commentId
 	})
 	if (!deleted) return { deleted: false, cursor: 0 }
 
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue_comment',
+		entityType: 'task_comment',
 		entityId: deleted.id,
 		action: 'delete',
 		scope: [`project:${project.id}`],
@@ -1958,7 +1958,7 @@ export async function createSavedView(
 	input: CreateSavedViewBody
 ): Promise<{ readonly data: SavedViewDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'saved view id')
-	authorizeWorkspaceTaskAction(actor, 'issue.read')
+	authorizeWorkspaceTaskAction(actor, 'task.read')
 	if (input.projectId) {
 		await requireProjectRead(tx, actor, input.projectId)
 	}
@@ -2013,7 +2013,7 @@ export async function updateSavedView(
 	viewId: string,
 	input: UpdateSavedViewBody
 ): Promise<{ readonly data: SavedViewDto; readonly cursor: number }> {
-	authorizeWorkspaceTaskAction(actor, 'issue.read')
+	authorizeWorkspaceTaskAction(actor, 'task.read')
 	const current = await getSavedViewById(tx, actor.workspaceId, viewId)
 	if (!current) throw new HttpError(404, 'not_found', 'Saved view not found')
 	if (current.ownerUserId !== actor.principalId && !isAdminProjectBypass(actor)) {
@@ -2073,7 +2073,7 @@ export async function deleteSavedView(
 	actor: ActorContext,
 	viewId: string
 ): Promise<{ readonly deleted: boolean; readonly cursor: number }> {
-	authorizeWorkspaceTaskAction(actor, 'issue.read')
+	authorizeWorkspaceTaskAction(actor, 'task.read')
 	const current = await getSavedViewById(tx, actor.workspaceId, viewId)
 	if (!current) throw new HttpError(404, 'not_found', 'Saved view not found')
 	if (current.ownerUserId !== actor.principalId && !isAdminProjectBypass(actor)) {
@@ -2107,8 +2107,8 @@ export async function getTasksSnapshotData(
 	readonly projectStatuses: ProjectStatusDto[]
 	readonly labels: LabelDto[]
 	readonly cycles: CycleDto[]
-	readonly issues: IssueDto[]
-	readonly issueRelations: IssueRelationDto[]
+	readonly tasks: TaskDto[]
+	readonly taskRelations: TaskRelationDto[]
 	readonly initiatives: InitiativeDto[]
 	readonly projectMilestones: ProjectMilestoneDto[]
 	readonly projectUpdates: ProjectUpdateDto[]
@@ -2120,8 +2120,8 @@ export async function getTasksSnapshotData(
 			projectStatuses: [],
 			labels: [],
 			cycles: [],
-			issues: [],
-			issueRelations: [],
+			tasks: [],
+			taskRelations: [],
 			initiatives: [],
 			projectMilestones: [],
 			projectUpdates: [],
@@ -2137,8 +2137,8 @@ export async function getTasksSnapshotData(
 		projectStatuses,
 		labelRows,
 		cycleRows,
-		issueRows,
-		issueRelations,
+		taskRows,
+		taskRelations,
 		initiativeRows,
 		initiativeEdges,
 		projectMilestones,
@@ -2151,14 +2151,14 @@ export async function getTasksSnapshotData(
 			: listLabels(tx, actor.workspaceId),
 		listCyclesForProjects(tx, actor.workspaceId, projectIds),
 		// Sync Engine v2 tier-1 (§8.1, ADR-0031): no hard row cap — the eager
-		// core ships every non-deleted issue except closed-over-30d ones (those
-		// hydrate lazily through the `issue_hist:<projectId>` tier-2 scope) and
+		// core ships every non-deleted task except closed-over-30d ones (those
+		// hydrate lazily through the `task_hist:<projectId>` tier-2 scope) and
 		// includes triage rows for client-side filtering.
-		listCoreSnapshotIssues(tx, {
+		listCoreSnapshotTasks(tx, {
 			workspaceId: actor.workspaceId,
 			visibleProjectIds: projectIds
 		}),
-		listIssueRelationsForProjects(tx, actor.workspaceId, projectIds),
+		listTaskRelationsForProjects(tx, actor.workspaceId, projectIds),
 		listInitiativeRows(tx, actor.workspaceId),
 		listInitiativeProjectEdges(tx, actor.workspaceId),
 		listProjectMilestoneRows(tx, actor.workspaceId, projectIds),
@@ -2181,8 +2181,8 @@ export async function getTasksSnapshotData(
 		projectStatuses,
 		labels: labelRows,
 		cycles: cycleRows,
-		issues: issueRows,
-		issueRelations,
+		tasks: taskRows,
+		taskRelations,
 		initiatives,
 		projectMilestones,
 		projectUpdates,
@@ -2233,10 +2233,10 @@ export async function ensureLabelForImport(
 	return created.data
 }
 
-export async function getIssueByIdForRedirect(
+export async function getTaskByIdForRedirect(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string
-): Promise<IssueDto | null> {
-	return getIssueById(tx, workspaceId, issueId)
+	taskId: string
+): Promise<TaskDto | null> {
+	return getTaskById(tx, workspaceId, taskId)
 }

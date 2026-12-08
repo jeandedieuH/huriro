@@ -73,14 +73,14 @@ export interface MessageRichLinksProps {
 	readonly onSelectRichLink: (link: ChatRichLinkDto) => void
 }
 
-/** Tactile entity mention chips for issues, docs, and mail conversations. */
+/** Tactile entity mention chips for tasks, docs, and mail conversations. */
 export function MessageRichLinks({ richLinks, onSelectRichLink }: MessageRichLinksProps) {
 	if (richLinks.length === 0) return null
 
 	return (
 		<div className="mt-2 flex flex-wrap gap-1.5">
 			{richLinks.map((rl) => {
-				const Icon = rl.kind === 'issue' ? CheckSquare : rl.kind === 'doc_page' ? FileText : Mail
+				const Icon = rl.kind === 'task' ? CheckSquare : rl.kind === 'doc_page' ? FileText : Mail
 				return (
 					<button
 						key={`${rl.kind}:${rl.ref}`}

@@ -310,7 +310,7 @@ export async function detachMeetingBoard(
 	return { detached: rows.length > 0 }
 }
 
-/** Issues the single-use, meeting-scoped read-only collab ticket used by admitted external guests. */
+/** Tasks the single-use, meeting-scoped read-only collab ticket used by admitted external guests. */
 export async function issueMeetingBoardGuestTicket(
 	tx: Queryable,
 	args: {

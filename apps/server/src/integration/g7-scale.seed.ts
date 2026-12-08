@@ -1,5 +1,5 @@
 /**
- * Gate G7 scale fixture (§9 Gate G7): one deterministic 50,000-issue workspace.
+ * Gate G7 scale fixture (§9 Gate G7): one deterministic 50,000-task workspace.
  *
  * IMPORTANT: this is fixture seeding, not a mutation path. Rows are written
  * directly through the OWNER/admin pool in batched INSERT ... SELECT statements
@@ -24,16 +24,16 @@ const ENTITY_LINKS_PER_PROJECT = 100
 
 /** Deliberately uneven project sizes while keeping exact 50k total volume. */
 const PROJECT_SEEDS = [
-	{ key: 'G7P01', name: 'Scale Platform', issueCount: 6200, triageEnabled: true, cycleEnabled: true },
-	{ key: 'G7P02', name: 'Scale Sync', issueCount: 5900, triageEnabled: true, cycleEnabled: true },
-	{ key: 'G7P03', name: 'Scale Mobile', issueCount: 5600, triageEnabled: false, cycleEnabled: true },
-	{ key: 'G7P04', name: 'Scale Web', issueCount: 5300, triageEnabled: true, cycleEnabled: false },
-	{ key: 'G7P05', name: 'Scale API', issueCount: 5200, triageEnabled: false, cycleEnabled: true },
-	{ key: 'G7P06', name: 'Scale Design', issueCount: 5000, triageEnabled: true, cycleEnabled: false },
-	{ key: 'G7P07', name: 'Scale Infra', issueCount: 4700, triageEnabled: false, cycleEnabled: true },
-	{ key: 'G7P08', name: 'Scale Docs', issueCount: 4500, triageEnabled: false, cycleEnabled: false },
-	{ key: 'G7P09', name: 'Scale Mail', issueCount: 4300, triageEnabled: false, cycleEnabled: true },
-	{ key: 'G7P10', name: 'Scale QA', issueCount: 3300, triageEnabled: false, cycleEnabled: false }
+	{ key: 'G7P01', name: 'Scale Platform', taskCount: 6200, triageEnabled: true, cycleEnabled: true },
+	{ key: 'G7P02', name: 'Scale Sync', taskCount: 5900, triageEnabled: true, cycleEnabled: true },
+	{ key: 'G7P03', name: 'Scale Mobile', taskCount: 5600, triageEnabled: false, cycleEnabled: true },
+	{ key: 'G7P04', name: 'Scale Web', taskCount: 5300, triageEnabled: true, cycleEnabled: false },
+	{ key: 'G7P05', name: 'Scale API', taskCount: 5200, triageEnabled: false, cycleEnabled: true },
+	{ key: 'G7P06', name: 'Scale Design', taskCount: 5000, triageEnabled: true, cycleEnabled: false },
+	{ key: 'G7P07', name: 'Scale Infra', taskCount: 4700, triageEnabled: false, cycleEnabled: true },
+	{ key: 'G7P08', name: 'Scale Docs', taskCount: 4500, triageEnabled: false, cycleEnabled: false },
+	{ key: 'G7P09', name: 'Scale Mail', taskCount: 4300, triageEnabled: false, cycleEnabled: true },
+	{ key: 'G7P10', name: 'Scale QA', taskCount: 3300, triageEnabled: false, cycleEnabled: false }
 ] as const
 
 type StatusKey = 'backlog' | 'todo' | 'inProgress' | 'done' | 'canceled'
@@ -42,21 +42,21 @@ type CycleKey = 'previous' | 'active' | 'next'
 export interface G7ScaleProjectFixture {
 	readonly id: string
 	readonly key: string
-	readonly issueCount: number
+	readonly taskCount: number
 	readonly statusIds: Record<StatusKey, string>
 	readonly cycleIds: Record<CycleKey, string>
 }
 
 export interface G7ScaleCounts {
 	readonly projects: number
-	readonly totalIssues: number
-	readonly activeIssues: number
-	readonly tier1CoreIssues: number
-	readonly tier2HistoryIssues: number
+	readonly totalTasks: number
+	readonly activeTasks: number
+	readonly tier1CoreTasks: number
+	readonly tier2HistoryTasks: number
 	readonly triagePending: number
 	readonly triageSnoozed: number
 	readonly labels: number
-	readonly issueLabels: number
+	readonly taskLabels: number
 	readonly cycles: number
 	readonly entityLinks: number
 	readonly automationRules: number
@@ -231,10 +231,10 @@ async function seedProjectsStatusesAndCycles(
 		}
 
 		await ownerSql`
-			INSERT INTO issue_counters (workspace_id, project_id, next_number)
-			VALUES (${workspaceId}, ${projectRow.id}, ${seed.issueCount + 1})
+			INSERT INTO task_counters (workspace_id, project_id, next_number)
+			VALUES (${workspaceId}, ${projectRow.id}, ${seed.taskCount + 1})
 			ON CONFLICT (project_id) DO UPDATE
-			SET next_number = GREATEST(issue_counters.next_number, EXCLUDED.next_number)
+			SET next_number = GREATEST(task_counters.next_number, EXCLUDED.next_number)
 		`
 
 		const cycleDefs = [
@@ -265,7 +265,7 @@ async function seedProjectsStatusesAndCycles(
 		projects.push({
 			id: projectRow.id,
 			key: seed.key,
-			issueCount: seed.issueCount,
+			taskCount: seed.taskCount,
 			statusIds,
 			cycleIds
 		})
@@ -274,7 +274,7 @@ async function seedProjectsStatusesAndCycles(
 }
 
 /**
- * One batch of scale issues. Distribution per number % 100:
+ * One batch of scale tasks. Distribution per number % 100:
  *   00-81 done, closed >30d ago       (82%)
  *   82-90 canceled, closed >30d ago   ( 9%)  → 91% tier-2 history
  *   91-92 done, recently closed       ( 2%)
@@ -283,7 +283,7 @@ async function seedProjectsStatusesAndCycles(
  *   98    open In Progress            ( 1%)
  *   99    open Backlog                ( 1%)  → 9% / ~4.5k tier-1 core
  */
-async function insertIssueChunk(
+async function insertTaskChunk(
 	ownerSql: Sql,
 	args: {
 		readonly workspaceId: string
@@ -296,7 +296,7 @@ async function insertIssueChunk(
 ): Promise<void> {
 	const { project } = args
 	await ownerSql`
-		INSERT INTO issues (
+		INSERT INTO tasks (
 			workspace_id, project_id, number, title, description, description_text,
 			status_id, priority, assignee_type, assignee_id, creator_id, position,
 			start_date, due_date, estimate, triage_status, triage_snoozed_until,
@@ -320,11 +320,11 @@ async function insertIssueChunk(
 				'content', jsonb_build_array(jsonb_build_object(
 					'type', 'paragraph',
 					'content', jsonb_build_array(jsonb_build_object(
-						'type', 'text', 'text', 'Seeded scale fixture body for issue ' || s.g
+						'type', 'text', 'text', 'Seeded scale fixture body for task ' || s.g
 					))
 				))
 			) ELSE NULL END,
-			CASE WHEN s.g % 3 = 0 THEN 'Seeded scale fixture body for issue ' || s.g ELSE '' END,
+			CASE WHEN s.g % 3 = 0 THEN 'Seeded scale fixture body for task ' || s.g ELSE '' END,
 			CASE
 				WHEN s.r <= 81 THEN ${project.statusIds.done}
 				WHEN s.r <= 90 THEN ${project.statusIds.canceled}
@@ -383,7 +383,7 @@ async function insertIssueChunk(
 	`
 }
 
-async function seedIssues(
+async function seedTasks(
 	ownerSql: Sql,
 	workspaceId: string,
 	ownerId: string,
@@ -393,14 +393,14 @@ async function seedIssues(
 		const seed = PROJECT_SEEDS[index]
 		if (!seed) throw new Error(`G7 scale seed invariant failed: missing seed metadata for ${project.key}`)
 		const [existing] = await ownerSql<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues
+			SELECT count(*)::int AS n FROM tasks
 			WHERE workspace_id = ${workspaceId} AND project_id = ${project.id}
 		`
-		if ((existing?.n ?? 0) >= project.issueCount) continue
+		if ((existing?.n ?? 0) >= project.taskCount) continue
 
-		for (let start = 1; start <= project.issueCount; start += ISSUE_CHUNK_SIZE) {
-			const end = Math.min(start + ISSUE_CHUNK_SIZE - 1, project.issueCount)
-			await insertIssueChunk(ownerSql, {
+		for (let start = 1; start <= project.taskCount; start += ISSUE_CHUNK_SIZE) {
+			const end = Math.min(start + ISSUE_CHUNK_SIZE - 1, project.taskCount)
+			await insertTaskChunk(ownerSql, {
 				workspaceId,
 				ownerId,
 				project,
@@ -416,14 +416,14 @@ async function seedIssues(
 	// tier-2 and silently invalidate the scale distribution.
 	for (const project of projects) {
 		await ownerSql`
-			UPDATE issues
+			UPDATE tasks
 			SET closed_at = now() - make_interval(days => 1 + (number % 28))
 			WHERE workspace_id = ${workspaceId}
 				AND project_id = ${project.id}
 				AND number % 100 IN (91, 92, 93)
 		`
 		await ownerSql`
-			UPDATE issues
+			UPDATE tasks
 			SET triage_snoozed_until = now() + interval '2 days'
 			WHERE workspace_id = ${workspaceId}
 				AND project_id = ${project.id}
@@ -431,13 +431,13 @@ async function seedIssues(
 		`
 	}
 
-	// Reserve a deterministic 200-issue bench lane in G7P01. These are ordinary
+	// Reserve a deterministic 200-task bench lane in G7P01. These are ordinary
 	// rows inside the 50k distribution; resetting them makes repeated bulk
 	// benchmark runs start from the same open/Todo state without adding rows.
 	const first = projects[0]
 	if (!first) throw new Error('G7 scale seed invariant failed: no first project')
 	await ownerSql`
-		UPDATE issues
+		UPDATE tasks
 		SET status_id = ${first.statusIds.todo}, closed_at = NULL, priority = 1, deleted_at = NULL
 		WHERE workspace_id = ${workspaceId}
 			AND project_id = ${first.id}
@@ -470,36 +470,36 @@ async function seedLabelsAndLinks(
 		labelIds.push(label.id)
 	}
 
-	const expectedIssueLabels = PROJECT_SEEDS.reduce((sum, p) => sum + Math.floor((p.issueCount * 34) / 100), 0)
+	const expectedTaskLabels = PROJECT_SEEDS.reduce((sum, p) => sum + Math.floor((p.taskCount * 34) / 100), 0)
 	const [existingLabelLinks] = await ownerSql<{ n: number }[]>`
 		SELECT count(*)::int AS n
-		FROM issue_labels il
-		JOIN issues i ON i.workspace_id = il.workspace_id AND i.id = il.issue_id
+		FROM task_labels il
+		JOIN tasks i ON i.workspace_id = il.workspace_id AND i.id = il.task_id
 		WHERE il.workspace_id = ${workspaceId}
 	`
-	if ((existingLabelLinks?.n ?? 0) < expectedIssueLabels) {
+	if ((existingLabelLinks?.n ?? 0) < expectedTaskLabels) {
 		for (const [projectIndex, project] of projects.entries()) {
 			await ownerSql`
-				INSERT INTO issue_labels (workspace_id, issue_id, label_id)
+				INSERT INTO task_labels (workspace_id, task_id, label_id)
 				SELECT i.workspace_id, i.id, l.id
-				FROM issues i
+				FROM tasks i
 				JOIN labels l ON l.workspace_id = i.workspace_id
 				WHERE i.workspace_id = ${workspaceId}
 					AND i.project_id = ${project.id}
 					AND i.number % 10 IN (1, 2, 3)
 					AND l.name = 'g7-label-' || lpad(((i.number + ${projectIndex}) % 20)::text, 2, '0')
-				ON CONFLICT (workspace_id, issue_id, label_id) DO NOTHING
+				ON CONFLICT (workspace_id, task_id, label_id) DO NOTHING
 			`
 			await ownerSql`
-				INSERT INTO issue_labels (workspace_id, issue_id, label_id)
+				INSERT INTO task_labels (workspace_id, task_id, label_id)
 				SELECT i.workspace_id, i.id, l.id
-				FROM issues i
+				FROM tasks i
 				JOIN labels l ON l.workspace_id = i.workspace_id
 				WHERE i.workspace_id = ${workspaceId}
 					AND i.project_id = ${project.id}
 					AND i.number % 25 = 4
 					AND l.name = 'g7-label-' || lpad(((i.number + ${projectIndex} + 7) % 20)::text, 2, '0')
-				ON CONFLICT (workspace_id, issue_id, label_id) DO NOTHING
+				ON CONFLICT (workspace_id, task_id, label_id) DO NOTHING
 			`
 		}
 	}
@@ -507,7 +507,7 @@ async function seedLabelsAndLinks(
 	const expectedEntityLinks = PROJECT_SEEDS.length * ENTITY_LINKS_PER_PROJECT
 	const [existingEntityLinks] = await ownerSql<{ n: number }[]>`
 		SELECT count(*)::int AS n FROM entity_links
-		WHERE workspace_id = ${workspaceId} AND source_type = 'issue' AND target_type = 'issue'
+		WHERE workspace_id = ${workspaceId} AND source_type = 'task' AND target_type = 'task'
 	`
 	if ((existingEntityLinks?.n ?? 0) < expectedEntityLinks) {
 		for (const project of projects) {
@@ -516,11 +516,11 @@ async function seedLabelsAndLinks(
 					workspace_id, source_type, source_id, target_type, target_id, relation_kind, created_by
 				)
 				SELECT
-					${workspaceId}, 'issue', src.id, 'issue', tgt.id,
+					${workspaceId}, 'task', src.id, 'task', tgt.id,
 					CASE src.number % 3 WHEN 0 THEN 'blocks' WHEN 1 THEN 'references' ELSE 'duplicates' END,
 					${ownerId}
-				FROM issues src
-				JOIN issues tgt
+				FROM tasks src
+				JOIN tasks tgt
 					ON tgt.workspace_id = src.workspace_id
 					AND tgt.project_id = src.project_id
 					AND tgt.number = src.number + 1
@@ -560,7 +560,7 @@ async function seedSavedViewsAndAutomations(
 		INSERT INTO agent_principals (id, workspace_id, kind, name, owner_user_id, scope_ceiling, status)
 		VALUES (
 			${principalId}, ${workspaceId}, 'automation', 'G7 scale automation principal', ${ownerId},
-			${'{issue.read,issue.write}'}::text[], 'active'
+			${'{task.read,task.write}'}::text[], 'active'
 		)
 		ON CONFLICT (workspace_id, id) DO NOTHING
 	`
@@ -570,22 +570,22 @@ async function seedSavedViewsAndAutomations(
 			key: 'triage-inbound',
 			name: 'G7 scale triage inbound',
 			triggerKind: 'event',
-			triggerConfig: { eventTypes: ['tasks.issue.created.v1'] },
-			actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 1 }]
+			triggerConfig: { eventTypes: ['tasks.task.created.v1'] },
+			actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 1 }]
 		},
 		{
 			key: 'close-stale',
 			name: 'G7 scale close stale',
 			triggerKind: 'event',
-			triggerConfig: { eventTypes: ['tasks.issue.updated.v1'] },
-			actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 0 }]
+			triggerConfig: { eventTypes: ['tasks.task.updated.v1'] },
+			actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 0 }]
 		},
 		{
 			key: 'nightly-cleanup',
 			name: 'G7 scale nightly cleanup',
 			triggerKind: 'cron',
 			triggerConfig: { cron: '0 3 * * *', timezone: 'UTC' },
-			actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 2 }]
+			actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 2 }]
 		}
 	] as const
 	for (const rule of rules) {
@@ -606,7 +606,7 @@ async function seedSavedViewsAndAutomations(
 }
 
 async function countFixture(ownerSql: Sql, workspaceId: string): Promise<G7ScaleCounts> {
-	const [issues] = await ownerSql<
+	const [tasks] = await ownerSql<
 		{
 			total: number
 			active: number
@@ -627,7 +627,7 @@ async function countFixture(ownerSql: Sql, workspaceId: string): Promise<G7Scale
 			))::int AS tier2,
 			(count(*) FILTER (WHERE triage_status = 'pending'))::int AS "triagePending",
 			(count(*) FILTER (WHERE triage_status = 'snoozed'))::int AS "triageSnoozed"
-		FROM issues
+		FROM tasks
 		WHERE workspace_id = ${workspaceId}
 	`
 	const [projects] = await ownerSql<{ n: number }[]>`
@@ -636,8 +636,8 @@ async function countFixture(ownerSql: Sql, workspaceId: string): Promise<G7Scale
 	const [labels] = await ownerSql<{ n: number }[]>`
 		SELECT count(*)::int AS n FROM labels WHERE workspace_id = ${workspaceId}
 	`
-	const [issueLabels] = await ownerSql<{ n: number }[]>`
-		SELECT count(*)::int AS n FROM issue_labels WHERE workspace_id = ${workspaceId}
+	const [taskLabels] = await ownerSql<{ n: number }[]>`
+		SELECT count(*)::int AS n FROM task_labels WHERE workspace_id = ${workspaceId}
 	`
 	const [cycles] = await ownerSql<{ n: number }[]>`
 		SELECT count(*)::int AS n FROM cycles WHERE workspace_id = ${workspaceId}
@@ -650,14 +650,14 @@ async function countFixture(ownerSql: Sql, workspaceId: string): Promise<G7Scale
 	`
 	return {
 		projects: projects?.n ?? 0,
-		totalIssues: issues?.total ?? 0,
-		activeIssues: issues?.active ?? 0,
-		tier1CoreIssues: issues?.tier1 ?? 0,
-		tier2HistoryIssues: issues?.tier2 ?? 0,
-		triagePending: issues?.triagePending ?? 0,
-		triageSnoozed: issues?.triageSnoozed ?? 0,
+		totalTasks: tasks?.total ?? 0,
+		activeTasks: tasks?.active ?? 0,
+		tier1CoreTasks: tasks?.tier1 ?? 0,
+		tier2HistoryTasks: tasks?.tier2 ?? 0,
+		triagePending: tasks?.triagePending ?? 0,
+		triageSnoozed: tasks?.triageSnoozed ?? 0,
 		labels: labels?.n ?? 0,
-		issueLabels: issueLabels?.n ?? 0,
+		taskLabels: taskLabels?.n ?? 0,
 		cycles: cycles?.n ?? 0,
 		entityLinks: entityLinks?.n ?? 0,
 		automationRules: automationRules?.n ?? 0
@@ -666,26 +666,26 @@ async function countFixture(ownerSql: Sql, workspaceId: string): Promise<G7Scale
 
 /** Seeds (or resumes/refreshes) the deterministic Gate G7 scale workspace. */
 export async function ensureG7ScaleFixture(ownerSql: Sql): Promise<G7ScaleFixture> {
-	if (PROJECT_SEEDS.reduce((sum, p) => sum + p.issueCount, 0) !== TOTAL_ISSUES) {
+	if (PROJECT_SEEDS.reduce((sum, p) => sum + p.taskCount, 0) !== TOTAL_ISSUES) {
 		throw new Error('G7 scale seed invariant failed: project distribution does not sum to 50,000')
 	}
 	const { workspaceId, ownerId } = await seedIdentityAndRoles(ownerSql)
 	const projects = await seedProjectsStatusesAndCycles(ownerSql, workspaceId, ownerId)
-	await seedIssues(ownerSql, workspaceId, ownerId, projects)
+	await seedTasks(ownerSql, workspaceId, ownerId, projects)
 	const labelIds = await seedLabelsAndLinks(ownerSql, workspaceId, ownerId, projects)
 	await seedSavedViewsAndAutomations(ownerSql, workspaceId, ownerId, projects)
 
 	const counts = await countFixture(ownerSql, workspaceId)
-	const expectedIssueLabels = PROJECT_SEEDS.reduce((sum, p) => sum + Math.floor((p.issueCount * 34) / 100), 0)
+	const expectedTaskLabels = PROJECT_SEEDS.reduce((sum, p) => sum + Math.floor((p.taskCount * 34) / 100), 0)
 	if (counts.projects !== PROJECT_SEEDS.length) {
 		throw new Error(`G7 scale seed invariant failed: expected 10 projects, found ${counts.projects}`)
 	}
-	if (counts.totalIssues !== TOTAL_ISSUES) {
-		throw new Error(`G7 scale seed invariant failed: expected 50,000 issues, found ${counts.totalIssues}`)
+	if (counts.totalTasks !== TOTAL_ISSUES) {
+		throw new Error(`G7 scale seed invariant failed: expected 50,000 tasks, found ${counts.totalTasks}`)
 	}
-	if (counts.labels < 20 || counts.issueLabels < expectedIssueLabels) {
+	if (counts.labels < 20 || counts.taskLabels < expectedTaskLabels) {
 		throw new Error(
-			`G7 scale seed invariant failed: label rows incomplete (${counts.labels} labels, ${counts.issueLabels} links)`
+			`G7 scale seed invariant failed: label rows incomplete (${counts.labels} labels, ${counts.taskLabels} links)`
 		)
 	}
 	if (
@@ -694,7 +694,7 @@ export async function ensureG7ScaleFixture(ownerSql: Sql): Promise<G7ScaleFixtur
 	) {
 		throw new Error('G7 scale seed invariant failed: cycle or entity-link rows incomplete')
 	}
-	if (counts.automationRules < 3 || counts.tier1CoreIssues <= 0 || counts.tier2HistoryIssues <= 0) {
+	if (counts.automationRules < 3 || counts.tier1CoreTasks <= 0 || counts.tier2HistoryTasks <= 0) {
 		throw new Error('G7 scale seed invariant failed: automation or tier distribution rows incomplete')
 	}
 

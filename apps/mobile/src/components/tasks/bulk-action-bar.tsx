@@ -84,7 +84,7 @@ export function BulkActionBar({
 
 				<Pressable
 					accessibilityRole="button"
-					accessibilityLabel="Delete selected issues"
+					accessibilityLabel="Delete selected tasks"
 					onPress={() => {
 						void hapticWarning()
 						onDeletePress()

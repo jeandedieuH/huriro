@@ -54,8 +54,8 @@ function emptySnapshot(userAvailability: UserAvailabilityDto[] = [], cursor = 1)
 		projectStatuses: [],
 		labels: [],
 		cycles: [],
-		issues: [],
-		issueRelations: [],
+		tasks: [],
+		taskRelations: [],
 		initiatives: [],
 		projectMilestones: [],
 		projectUpdates: [],
@@ -102,7 +102,7 @@ describe('user availability sync collection & engine', () => {
 				projectStatuses: [],
 				labels: [],
 				cycles: [],
-				issues: [],
+				tasks: [],
 				savedViews: [],
 				notifications: []
 			})

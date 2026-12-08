@@ -1015,7 +1015,7 @@ export async function listLinkedTasks(
 	return tx<LinkedTaskRow[]>`
 		SELECT t.task_id AS "taskId", (p.key || '-' || i.number) AS "identifier", i.title
 		FROM mail_conversation_tasks t
-		LEFT JOIN issues i ON i.workspace_id = t.workspace_id AND i.id = t.task_id
+		LEFT JOIN tasks i ON i.workspace_id = t.workspace_id AND i.id = t.task_id
 		LEFT JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE t.workspace_id = ${workspaceId} AND t.conversation_id = ${conversationId}
 		ORDER BY t.created_at ASC

@@ -59,11 +59,11 @@ describe('ChatWorkspace', () => {
 
 			// Send a new message in #engineering
 			const composer = screen.getByPlaceholderText(/Message #engineering/)
-			fireEvent.change(composer, { target: { value: 'Shipped Gate G4 tests for issue:ENG-1' } })
+			fireEvent.change(composer, { target: { value: 'Shipped Gate G4 tests for task:ENG-1' } })
 			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
 			await waitFor(() => {
-				expect(screen.getByText('Shipped Gate G4 tests for issue:ENG-1')).toBeInTheDocument()
+				expect(screen.getByText('Shipped Gate G4 tests for task:ENG-1')).toBeInTheDocument()
 			})
 		} finally {
 			boot.engine.dispose()

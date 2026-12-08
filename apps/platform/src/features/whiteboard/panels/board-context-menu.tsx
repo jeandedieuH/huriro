@@ -277,7 +277,7 @@ export function BoardContextMenu({
 							{allStickies && onConvertStickies ? (
 								<MenuItem
 									icon={Sparkles}
-									label={t('whiteboard.selection.convert-to-issues')}
+									label={t('whiteboard.selection.convert-to-tasks')}
 									onSelect={() => {
 										onConvertStickies()
 										onClose()

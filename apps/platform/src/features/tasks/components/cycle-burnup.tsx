@@ -35,7 +35,7 @@ export function CycleBurnupChart({ cycle }: { readonly cycle: CycleDto }) {
 		const W = 560
 		const H = 180
 		const PAD = 28
-		const maxScope = Math.max(...snapshots.map((s) => s.totalIssues), 1)
+		const maxScope = Math.max(...snapshots.map((s) => s.totalTasks), 1)
 		const x = (ms: number) => PAD + ((ms - startMs) / span) * (W - PAD * 2)
 		const y = (n: number) => H - PAD - (n / maxScope) * (H - PAD * 2)
 		const line = (pick: (s: CycleDailySnapshotDto) => number) =>
@@ -45,8 +45,8 @@ export function CycleBurnupChart({ cycle }: { readonly cycle: CycleDto }) {
 			H,
 			PAD,
 			maxScope,
-			scopeLine: line((s) => s.totalIssues),
-			doneLine: line((s) => s.completedIssues),
+			scopeLine: line((s) => s.totalTasks),
+			doneLine: line((s) => s.completedTasks),
 			idealLine: `${x(startMs)},${y(0)} ${x(endMs)},${y(maxScope)}`,
 			xEnd: x(endMs),
 			yMax: y(maxScope),
@@ -108,7 +108,7 @@ export function CycleBurnupChart({ cycle }: { readonly cycle: CycleDto }) {
 				<span className="flex-1" />
 				{latest ? (
 					<span className="tnum">
-						{t('tasks.cycle.progress', { done: latest.completedIssues, total: latest.totalIssues })}
+						{t('tasks.cycle.progress', { done: latest.completedTasks, total: latest.totalTasks })}
 					</span>
 				) : null}
 			</div>

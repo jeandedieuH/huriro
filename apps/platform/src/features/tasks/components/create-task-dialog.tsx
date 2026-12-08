@@ -1,11 +1,11 @@
 import type {
-	CreateIssueBody,
+	CreateTaskBody,
 	CycleDto,
-	IssueDto,
 	LabelDto,
 	ProjectDto,
 	ProjectMilestoneDto,
-	ProjectStatusDto
+	ProjectStatusDto,
+	TaskDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -37,9 +37,9 @@ export interface CreateTaskDialogProps {
 	readonly labels?: readonly LabelDto[]
 	readonly cycles?: readonly CycleDto[]
 	readonly milestones?: readonly ProjectMilestoneDto[]
-	readonly issues?: readonly IssueDto[]
+	readonly tasks?: readonly TaskDto[]
 	readonly defaultTriage?: boolean
-	readonly onSubmit: (input: Omit<CreateIssueBody, 'id' | 'position'>) => Promise<void>
+	readonly onSubmit: (input: Omit<CreateTaskBody, 'id' | 'position'>) => Promise<void>
 }
 
 export function CreateTaskDialog({
@@ -49,12 +49,12 @@ export function CreateTaskDialog({
 	labels = [],
 	cycles = [],
 	milestones = [],
-	issues = [],
+	tasks = [],
 	defaultTriage = false,
 	onSubmit
 }: CreateTaskDialogProps) {
-	const open = useUiStore((s) => s.createIssueOpen)
-	const setOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const open = useUiStore((s) => s.createTaskOpen)
+	const setOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const pushToast = useUiStore((s) => s.pushToast)
 
@@ -98,7 +98,7 @@ export function CreateTaskDialog({
 	const projectStatuses = statuses.filter((s) => s.projectId === projectId)
 	const projectCycles = cycles.filter((c) => c.projectId === projectId)
 	const projectMilestones = milestones.filter((m) => m.projectId === projectId)
-	const parentCandidates = issues.filter((i) => i.projectId === projectId && i.deletedAt === null)
+	const parentCandidates = tasks.filter((i) => i.projectId === projectId && i.deletedAt === null)
 
 	async function handleSubmit(ev: React.FormEvent) {
 		ev.preventDefault()
@@ -144,7 +144,7 @@ export function CreateTaskDialog({
 		<Dialog open={open} onOpenChange={setOpen}>
 			<DialogContent className="max-h-[85vh] overflow-y-auto">
 				<DialogHeader>
-					<DialogTitle>{t('tasks.new-issue')}</DialogTitle>
+					<DialogTitle>{t('tasks.new-task')}</DialogTitle>
 					<DialogDescription>
 						Offline writes save locally right away and sync when reconnected.
 					</DialogDescription>
@@ -152,11 +152,11 @@ export function CreateTaskDialog({
 
 				<form onSubmit={(ev) => void handleSubmit(ev)} className="space-y-4">
 					<div className="space-y-1.5">
-						<label htmlFor="create-issue-title" className="text-xs font-medium">
+						<label htmlFor="create-task-title" className="text-xs font-medium">
 							{t('tasks.create.title-label')}
 						</label>
 						<Input
-							id="create-issue-title"
+							id="create-task-title"
 							value={title}
 							onChange={(ev) => setTitle(ev.target.value)}
 							placeholder={t('tasks.create.title-placeholder')}
@@ -245,11 +245,11 @@ export function CreateTaskDialog({
 						</div>
 
 						<div className="space-y-1">
-							<label htmlFor="create-issue-estimate" className="text-xs font-medium">
+							<label htmlFor="create-task-estimate" className="text-xs font-medium">
 								{t('tasks.create.estimate')}
 							</label>
 							<Input
-								id="create-issue-estimate"
+								id="create-task-estimate"
 								type="number"
 								min={0}
 								step="any"
@@ -261,17 +261,17 @@ export function CreateTaskDialog({
 						</div>
 
 						<div className="space-y-1">
-							<label htmlFor="create-issue-start-date" className="text-xs font-medium">
+							<label htmlFor="create-task-start-date" className="text-xs font-medium">
 								{t('tasks.create.start-date')}
 							</label>
-							<DatePicker id="create-issue-start-date" value={startDate} clearable onChange={setStartDate} />
+							<DatePicker id="create-task-start-date" value={startDate} clearable onChange={setStartDate} />
 						</div>
 
 						<div className="space-y-1">
-							<label htmlFor="create-issue-due-date" className="text-xs font-medium">
+							<label htmlFor="create-task-due-date" className="text-xs font-medium">
 								{t('tasks.create.due-date')}
 							</label>
-							<DatePicker id="create-issue-due-date" value={dueDate} clearable onChange={setDueDate} />
+							<DatePicker id="create-task-due-date" value={dueDate} clearable onChange={setDueDate} />
 						</div>
 
 						{projectCycles.length > 0 || selectedProject?.cycleEnabled ? (
@@ -358,17 +358,17 @@ export function CreateTaskDialog({
 					) : null}
 
 					<div className="space-y-1.5">
-						<span id="create-issue-desc-label" className="block text-xs font-medium">
+						<span id="create-task-desc-label" className="block text-xs font-medium">
 							{t('tasks.create.description-label')}
 						</span>
 						<Suspense
 							fallback={<div className="h-32 rounded-md border border-input bg-muted/20" aria-hidden />}
 						>
 							<LazyRichTextEditor
-								id="create-issue-desc"
+								id="create-task-desc"
 								value={description}
 								placeholder={t('tasks.richtext.placeholder')}
-								ariaLabelledBy="create-issue-desc-label"
+								ariaLabelledBy="create-task-desc-label"
 								onChange={(next) => {
 									setDescription(next.document)
 									setDescriptionText(next.text)
@@ -380,12 +380,12 @@ export function CreateTaskDialog({
 					{selectedProject?.triageEnabled ? (
 						<div className="flex items-start gap-2 rounded-md border border-border px-3 py-2">
 							<Checkbox
-								id="create-issue-triage"
+								id="create-task-triage"
 								checked={sendToTriage}
 								onCheckedChange={(checked) => setSendToTriage(checked === true)}
 							/>
 							<div className="space-y-0.5 text-xs">
-								<label htmlFor="create-issue-triage" className="cursor-pointer font-medium leading-none">
+								<label htmlFor="create-task-triage" className="cursor-pointer font-medium leading-none">
 									{t('tasks.create.send-to-triage')}
 								</label>
 								<p className="text-muted-foreground">{t('tasks.create.send-to-triage-hint')}</p>

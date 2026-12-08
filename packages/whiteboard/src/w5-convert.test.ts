@@ -146,7 +146,7 @@ describe('W5 PDF-HTML & Markdown outline', () => {
 		createElement(doc, {
 			type: 'entity_card',
 			parentId: f2,
-			entityType: 'issue',
+			entityType: 'task',
 			entityId: '11111111-1111-1111-1111-111111111111',
 			x: 520,
 			y: 20
@@ -165,7 +165,7 @@ describe('W5 PDF-HTML & Markdown outline', () => {
 		expect(md).toContain('# Q1 Plan')
 		expect(md).toContain('## Frame: Discovery')
 		expect(md).toContain('User interviews')
-		expect(md).toContain('[Entity card (issue)]')
+		expect(md).toContain('[Entity card (task)]')
 		doc.destroy()
 
 		const frameless = createEmptyBoardYDoc()

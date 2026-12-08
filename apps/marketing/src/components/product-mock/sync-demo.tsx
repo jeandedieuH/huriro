@@ -1,6 +1,6 @@
 import { mt } from '@huriro/i18n/marketing'
 import { useState } from 'react'
-import { IssueCard, PEOPLE } from './mock-primitives'
+import { PEOPLE, TaskCard } from './mock-primitives'
 
 /**
  * Speed mini-demo (§6.1 S6): two side-by-side "browsers". Moving a card in
@@ -100,7 +100,7 @@ function CardStrip({ done, pending }: { readonly done: boolean; readonly pending
 				)}
 			</p>
 			<div className="transition-all duration-500 ease-(--ease-showcase)">
-				<IssueCard
+				<TaskCard
 					id="ENG-139"
 					title="Offline queue retries"
 					assignee={PEOPLE.kalisa}
@@ -110,7 +110,7 @@ function CardStrip({ done, pending }: { readonly done: boolean; readonly pending
 				/>
 			</div>
 			<div className="mt-1.5 opacity-80">
-				<IssueCard id="ENG-144" title="Thread read states" assignee={PEOPLE.amara} priority="medium" />
+				<TaskCard id="ENG-144" title="Thread read states" assignee={PEOPLE.amara} priority="medium" />
 			</div>
 		</div>
 	)

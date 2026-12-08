@@ -96,7 +96,7 @@ function capWhole(md: string): string {
 
 // ---------- renderers ----------
 
-export interface IssueLike {
+export interface TaskLike {
 	readonly id: string
 	readonly identifier?: string | null
 	readonly title?: string | null
@@ -108,29 +108,29 @@ export interface IssueLike {
 	readonly descriptionText?: string | null
 }
 
-export function renderIssue(issue: IssueLike): string {
+export function renderTask(task: TaskLike): string {
 	return capWhole(
 		frontMatter({
-			id: issue.id,
-			identifier: issue.identifier,
-			url: issue.url,
-			status: issue.statusName,
-			assignee: issue.assigneeId
+			id: task.id,
+			identifier: task.identifier,
+			url: task.url,
+			status: task.statusName,
+			assignee: task.assigneeId
 		}) +
-			`# ${issue.identifier ?? issue.id}\n\n` +
-			`**${sanitizeUntrusted(issue.title ?? '', 2048)}**\n\n` +
+			`# ${task.identifier ?? task.id}\n\n` +
+			`**${sanitizeUntrusted(task.title ?? '', 2048)}**\n\n` +
 			untrustedBlock(
-				issue.descriptionText ?? (typeof issue.description === 'string' ? issue.description : null)
+				task.descriptionText ?? (typeof task.description === 'string' ? task.description : null)
 			) +
 			'\n'
 	)
 }
 
-export function renderIssueList(issues: readonly IssueLike[]): string {
-	const lines = issues.map(
+export function renderTaskList(tasks: readonly TaskLike[]): string {
+	const lines = tasks.map(
 		(i) => `- **${i.identifier ?? i.id}** ${sanitizeUntrusted(i.title ?? '', 512)} — ${i.statusName ?? ''}`
 	)
-	return capWhole(`# Issues\n\n${lines.join('\n')}\n`)
+	return capWhole(`# Tasks\n\n${lines.join('\n')}\n`)
 }
 
 export interface CommentLike {

@@ -50,7 +50,7 @@ describe('DocsWorkspace', () => {
 			shortcutsEnabled: true,
 			commandPaletteOpen: false,
 			shortcutsDialogOpen: false,
-			createIssueOpen: false,
+			createTaskOpen: false,
 			createProjectOpen: false,
 			conflictDialogOpen: false,
 			importDialogOpen: false,
@@ -260,7 +260,7 @@ describe('DocsWorkspace', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: serverDocs
@@ -358,7 +358,7 @@ describe('DocsWorkspace', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: serverDocs
@@ -471,7 +471,7 @@ describe('DocsWorkspace', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: [ghostDoc]

@@ -4,12 +4,7 @@
  * repository so roadmap entities evolve without making the core file harder
  * to review; same composite workspace scoping and explicit projection rules.
  */
-import type {
-	InitiativeDto,
-	IssueRelationDto,
-	ProjectMilestoneDto,
-	ProjectUpdateDto
-} from '@huriro/contracts'
+import type { InitiativeDto, ProjectMilestoneDto, ProjectUpdateDto, TaskRelationDto } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 
 export type InitiativeRow = Omit<InitiativeDto, 'projectIds'>
@@ -262,7 +257,7 @@ export async function deleteProjectMilestoneRow(
 
 const PROJECT_UPDATE_COLS = `
 	id, workspace_id AS "workspaceId", project_id AS "projectId", health, body, body_text AS "bodyText",
-	completed_issues AS "completedIssues", total_issues AS "totalIssues", scope_change AS "scopeChange",
+	completed_tasks AS "completedTasks", total_tasks AS "totalTasks", scope_change AS "scopeChange",
 	created_by AS "createdBy", created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
 `
 
@@ -293,8 +288,8 @@ export async function insertProjectUpdateRow(
 		readonly health: ProjectUpdateDto['health']
 		readonly body: unknown | null
 		readonly bodyText: string
-		readonly completedIssues: number
-		readonly totalIssues: number
+		readonly completedTasks: number
+		readonly totalTasks: number
 		readonly scopeChange: number
 		readonly createdBy: string
 	}
@@ -302,13 +297,13 @@ export async function insertProjectUpdateRow(
 	const body = args.body === null ? null : tx.json(args.body as never)
 	const rows = args.id
 		? await tx<ProjectUpdateDto[]>`
-			INSERT INTO project_updates (id, workspace_id, project_id, health, body, body_text, completed_issues, total_issues, scope_change, created_by)
-			VALUES (${args.id}, ${args.workspaceId}, ${args.projectId}, ${args.health}, ${body}, ${args.bodyText}, ${args.completedIssues}, ${args.totalIssues}, ${args.scopeChange}, ${args.createdBy})
+			INSERT INTO project_updates (id, workspace_id, project_id, health, body, body_text, completed_tasks, total_tasks, scope_change, created_by)
+			VALUES (${args.id}, ${args.workspaceId}, ${args.projectId}, ${args.health}, ${body}, ${args.bodyText}, ${args.completedTasks}, ${args.totalTasks}, ${args.scopeChange}, ${args.createdBy})
 			RETURNING ${tx.unsafe(PROJECT_UPDATE_COLS)}
 		`
 		: await tx<ProjectUpdateDto[]>`
-			INSERT INTO project_updates (workspace_id, project_id, health, body, body_text, completed_issues, total_issues, scope_change, created_by)
-			VALUES (${args.workspaceId}, ${args.projectId}, ${args.health}, ${body}, ${args.bodyText}, ${args.completedIssues}, ${args.totalIssues}, ${args.scopeChange}, ${args.createdBy})
+			INSERT INTO project_updates (workspace_id, project_id, health, body, body_text, completed_tasks, total_tasks, scope_change, created_by)
+			VALUES (${args.workspaceId}, ${args.projectId}, ${args.health}, ${body}, ${args.bodyText}, ${args.completedTasks}, ${args.totalTasks}, ${args.scopeChange}, ${args.createdBy})
 			RETURNING ${tx.unsafe(PROJECT_UPDATE_COLS)}
 		`
 	const row = rows[0]
@@ -316,35 +311,35 @@ export async function insertProjectUpdateRow(
 	return row
 }
 
-export async function getProjectIssueCounts(
+export async function getProjectTaskCounts(
 	tx: Queryable,
 	workspaceId: string,
 	projectId: string
-): Promise<{ completedIssues: number; totalIssues: number }> {
-	const [row] = await tx<{ completedIssues: number; totalIssues: number }[]>`
+): Promise<{ completedTasks: number; totalTasks: number }> {
+	const [row] = await tx<{ completedTasks: number; totalTasks: number }[]>`
 		SELECT
-			count(*) FILTER (WHERE ps.category = 'completed')::int AS "completedIssues",
-			count(*)::int AS "totalIssues"
-		FROM issues i
+			count(*) FILTER (WHERE ps.category = 'completed')::int AS "completedTasks",
+			count(*)::int AS "totalTasks"
+		FROM tasks i
 		JOIN project_statuses ps ON ps.workspace_id = i.workspace_id AND ps.project_id = i.project_id AND ps.id = i.status_id
 		WHERE i.workspace_id = ${workspaceId} AND i.project_id = ${projectId} AND i.deleted_at IS NULL
 	`
-	return row ?? { completedIssues: 0, totalIssues: 0 }
+	return row ?? { completedTasks: 0, totalTasks: 0 }
 }
 
 /** Dependency arrows are meaningful only when both endpoints are visible. */
-export async function listIssueRelationsForProjects(
+export async function listTaskRelationsForProjects(
 	tx: Queryable,
 	workspaceId: string,
 	projectIds: readonly string[]
-): Promise<IssueRelationDto[]> {
+): Promise<TaskRelationDto[]> {
 	if (projectIds.length === 0) return []
-	return tx<IssueRelationDto[]>`
-		SELECT r.id, r.workspace_id AS "workspaceId", r.source_issue_id AS "sourceIssueId",
-			r.target_issue_id AS "targetIssueId", r.kind, r.created_by AS "createdBy", r.created_at::text AS "createdAt"
-		FROM issue_relations r
-		JOIN issues si ON si.workspace_id = r.workspace_id AND si.id = r.source_issue_id
-		JOIN issues ti ON ti.workspace_id = r.workspace_id AND ti.id = r.target_issue_id
+	return tx<TaskRelationDto[]>`
+		SELECT r.id, r.workspace_id AS "workspaceId", r.source_task_id AS "sourceTaskId",
+			r.target_task_id AS "targetTaskId", r.kind, r.created_by AS "createdBy", r.created_at::text AS "createdAt"
+		FROM task_relations r
+		JOIN tasks si ON si.workspace_id = r.workspace_id AND si.id = r.source_task_id
+		JOIN tasks ti ON ti.workspace_id = r.workspace_id AND ti.id = r.target_task_id
 		WHERE r.workspace_id = ${workspaceId}
 			AND si.project_id = ANY(${[...projectIds]}::uuid[])
 			AND ti.project_id = ANY(${[...projectIds]}::uuid[])

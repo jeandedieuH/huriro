@@ -48,9 +48,9 @@ Three layers that must agree, in this order:
 
 ```ts
 type Action =
-	| 'issue.read'
-	| 'issue.write'
-	| 'issue.delete'
+	| 'task.read'
+	| 'task.write'
+	| 'task.delete'
 	| 'doc.read'
 	| 'doc.write'
 	| 'doc.share'
@@ -89,10 +89,10 @@ declare function can(actor: ActorContext, action: Action, resource: ResourceRef)
 CREATE ROLE huriro_app NOINHERIT NOBYPASSRLS LOGIN;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO huriro_app;
 
-ALTER TABLE issues ENABLE ROW LEVEL SECURITY;
-ALTER TABLE issues FORCE ROW LEVEL SECURITY;   -- without FORCE, the owner bypasses RLS silently
+ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tasks FORCE ROW LEVEL SECURITY;   -- without FORCE, the owner bypasses RLS silently
 
-CREATE POLICY issues_tenant_isolation ON issues
+CREATE POLICY tasks_tenant_isolation ON tasks
   USING (workspace_id = current_setting('app.workspace_id', true)::uuid)
   WITH CHECK (workspace_id = current_setting('app.workspace_id', true)::uuid);
 ```
@@ -116,7 +116,7 @@ Rules and gotchas:
 - **Composite foreign keys** `(workspace_id, id)` across related tables make cross-tenant references impossible at the database level, not just unlikely:
 
   ```sql
-  ALTER TABLE issues ADD CONSTRAINT fk_issues_project
+  ALTER TABLE tasks ADD CONSTRAINT fk_tasks_project
     FOREIGN KEY (workspace_id, project_id) REFERENCES projects (workspace_id, id);
   ```
 - **Auth tables live in their own schema** with a narrow role: the auth library must query memberships _before_ a tenant context exists. Keep that surface small and separate from domain tables.

@@ -8,7 +8,7 @@
 import type { JiraImportPayload } from '@huriro/contracts'
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
-import type { NormalizedImportDataset, NormalizedImportIssue } from './linear'
+import type { NormalizedImportDataset, NormalizedImportTask } from './linear'
 
 /** Pure RFC 4180 CSV parser returning rows of string cells. */
 export function parseCsv(text: string): string[][] {
@@ -75,7 +75,7 @@ export function parseCsv(text: string): string[][] {
 	return rows.filter((r) => r.some((c) => c.trim().length > 0))
 }
 
-function mapJiraStatusCategory(status: string | undefined): NormalizedImportIssue['statusCategory'] {
+function mapJiraStatusCategory(status: string | undefined): NormalizedImportTask['statusCategory'] {
 	const s = (status ?? '').toLowerCase()
 	if (s.includes('done') || s.includes('closed') || s.includes('resolved') || s.includes('complete')) {
 		return 'completed'
@@ -111,13 +111,13 @@ function parseJiraCommentCell(raw: string): { readonly body: string; readonly au
 	return { authorEmail: null, body: raw.trim() }
 }
 
-function csvToJiraIssues(csv: string): NonNullable<JiraImportPayload['issues']> {
+function csvToJiraTasks(csv: string): NonNullable<JiraImportPayload['tasks']> {
 	const rows = parseCsv(csv)
 	if (rows.length < 2) return []
 	const headers = rows[0]!.map((h) => h.trim().toLowerCase())
 
-	const idxKey = headers.findIndex((h) => h === 'issue key' || h === 'key')
-	const idxId = headers.findIndex((h) => h === 'issue id' || h === 'id')
+	const idxKey = headers.findIndex((h) => h === 'task key' || h === 'key')
+	const idxId = headers.findIndex((h) => h === 'task id' || h === 'id')
 	const idxSummary = headers.findIndex((h) => h === 'summary' || h === 'title')
 	const idxDesc = headers.findIndex((h) => h === 'description')
 	const idxStatus = headers.findIndex((h) => h === 'status')
@@ -134,7 +134,7 @@ function csvToJiraIssues(csv: string): NonNullable<JiraImportPayload['issues']> 
 		throw new HttpError(422, 'validation_failed', 'Jira CSV is missing a Summary column')
 	}
 
-	const out: NonNullable<JiraImportPayload['issues']> = []
+	const out: NonNullable<JiraImportPayload['tasks']> = []
 	for (let rIdx = 1; rIdx < rows.length; rIdx++) {
 		const r = rows[rIdx]!
 		const summary = (r[idxSummary] ?? '').trim()
@@ -180,16 +180,12 @@ function csvToJiraIssues(csv: string): NonNullable<JiraImportPayload['issues']> 
 }
 
 export function normalizeJiraPayload(payload: JiraImportPayload): NormalizedImportDataset {
-	const rawIssues =
-		payload.issues && payload.issues.length > 0
-			? payload.issues
-			: payload.csv
-				? csvToJiraIssues(payload.csv)
-				: []
+	const rawTasks =
+		payload.tasks && payload.tasks.length > 0 ? payload.tasks : payload.csv ? csvToJiraTasks(payload.csv) : []
 
 	const unmapped = new Set<string>()
-	const issues: NormalizedImportIssue[] = rawIssues.map((item) => {
-		if (item.url) unmapped.add('issue.url -> import_mappings.remote_url')
+	const tasks: NormalizedImportTask[] = rawTasks.map((item) => {
+		if (item.url) unmapped.add('task.url -> import_mappings.remote_url')
 		const remoteId = (item.id ?? item.key).trim()
 		return {
 			remoteId,
@@ -214,7 +210,7 @@ export function normalizeJiraPayload(payload: JiraImportPayload): NormalizedImpo
 		source: 'jira',
 		projectKey: payload.projectKey,
 		projectName: payload.projectName,
-		issues,
+		tasks,
 		unmappedFields: [...unmapped]
 	}
 }
@@ -246,7 +242,7 @@ export async function fetchJiraProjectPayload(args: {
 	}
 
 	const json = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-		readonly issues?: readonly {
+		readonly tasks?: readonly {
 			readonly id?: string
 			readonly key?: string
 			readonly fields?: {
@@ -270,10 +266,10 @@ export async function fetchJiraProjectPayload(args: {
 	return {
 		projectKey,
 		projectName: `Jira ${args.jiraProjectKey}`,
-		issues: (json.issues ?? []).map((item) => ({
+		tasks: (json.tasks ?? []).map((item) => ({
 			id: item.id ?? item.key ?? crypto.randomUUID(),
 			key: item.key ?? 'JIRA-1',
-			summary: item.fields?.summary ?? 'Untitled Jira issue',
+			summary: item.fields?.summary ?? 'Untitled Jira task',
 			description: typeof item.fields?.description === 'string' ? item.fields.description : '',
 			...(item.fields?.status?.name !== undefined ? { status: item.fields.status.name } : {}),
 			...(item.fields?.priority?.name !== undefined ? { priority: item.fields.priority.name } : {}),

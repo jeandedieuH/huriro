@@ -7,7 +7,7 @@
 | **Unit (fast, many)**       | `bun test` / Vitest                | Pure domain logic: policy decisions, fractional indexing, threading, cursor math, sanitizers, token parsing |
 | **Integration (real deps)** | Testcontainers Postgres            | Every repository query, every RLS policy, every migration, transaction boundaries, outbox emission          |
 | **Contract**                | Generated OpenAPI snapshot         | Request/response shapes, error codes, MCP tool schemas                                                      |
-| **E2E (few, critical)**     | Playwright (web), Maestro (mobile) | Auth, create/edit issue, board drag via keyboard, doc co-editing, chat send, inbox reply, palette search    |
+| **E2E (few, critical)**     | Playwright (web), Maestro (mobile) | Auth, create/edit task, board drag via keyboard, doc co-editing, chat send, inbox reply, palette search    |
 | **Non-functional**          | k6, axe, Playwright screenshots    | Load, a11y, visual regression                                                                               |
 
 ## 21.2 The tests that must exist before a feature ships
@@ -25,7 +25,7 @@
 
 ## 21.3 Test data and environments
 
-- **Factories** in `packages/test-utils` (typed builders: `aWorkspace()`, `anIssue()`, `aMailConversation()`), seeded with deterministic randomness (seed in output on failure).
+- **Factories** in `packages/test-utils` (typed builders: `aWorkspace()`, `aTask()`, `aMailConversation()`), seeded with deterministic randomness (seed in output on failure).
 - Each integration test runs in a transaction that is rolled back, or against a **per-worker schema** — never shared global state.
 - E2E runs against a disposable stack with a seeded demo workspace and a fixed clock where time matters.
 - **Flake policy:** a test that fails intermittently is quarantined within 24 h, fixed or deleted within a week; no "retry until green" in CI.

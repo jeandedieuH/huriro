@@ -22,7 +22,7 @@ export const STACK_AS_OF = '2026-11-29'
 export const STACK_TOOLS: readonly StackTool[] = [
 	{
 		id: 'linear-basic',
-		category: 'pricing.calc.category.issue-tracker',
+		category: 'pricing.calc.category.task-tracker',
 		product: 'Linear Basic',
 		pricePerSeatMonthlyUsd: 10,
 		sourceUrl: 'https://linear.app/pricing',

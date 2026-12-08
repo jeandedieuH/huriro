@@ -5,7 +5,7 @@ Client local-first replication adapter over Huriro's change feed (§9.5).
 ## Owns
 
 - `src/storage.ts` — `ReplicaStorage` (OPFS → IndexedDB → Memory fallback)
-- `src/collections.ts` — TanStack DB collections (`projects`, `projectStatuses`, `labels`, `cycles`, `issues`, `savedViews`, `notifications`)
+- `src/collections.ts` — TanStack DB collections (`projects`, `projectStatuses`, `labels`, `cycles`, `tasks`, `savedViews`, `notifications`)
 - `src/outbox.ts` — `@tanstack/offline-transactions` durable mutation queue (5,000 / 25 MB cap) + 3-way conflict handling
 - `src/ws-signal.ts` — WebSocket signal client (`/ws?v=1`) + 10 s degraded HTTP poll + multi-tab leader coordination
 - ADR-0037 entity-change bus: `engine.subscribeEntityChanges` fires per applied

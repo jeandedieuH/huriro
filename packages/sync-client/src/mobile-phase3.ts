@@ -1,4 +1,4 @@
-import type { ChatMessageDto, IssueDto, MeetingQuotaDto, NotificationDto } from '@huriro/contracts'
+import type { ChatMessageDto, MeetingQuotaDto, NotificationDto, TaskDto } from '@huriro/contracts'
 import {
 	type HuriroDeepLinkTarget,
 	type PushNotificationHintPayload,
@@ -338,7 +338,7 @@ export function resolveInteractivePushAction(input: {
 // App Icon Quick Actions (§6.5)
 // ---------------------------------------------------------------------------
 
-export type MobileQuickActionId = 'new_issue' | 'search' | 'voice_note' | 'toggle_dnd'
+export type MobileQuickActionId = 'new_task' | 'search' | 'voice_note' | 'toggle_dnd'
 
 export interface MobileQuickActionDescriptor {
 	readonly id: MobileQuickActionId
@@ -348,8 +348,8 @@ export interface MobileQuickActionDescriptor {
 }
 
 export const MOBILE_QUICK_ACTIONS: readonly MobileQuickActionDescriptor[] = [
-	{ id: 'new_issue', title: 'New Issue', subtitle: 'Capture a task offline or online', icon: 'compose' },
-	{ id: 'search', title: 'Search', subtitle: 'Find issues, docs, mail & chat', icon: 'search' },
+	{ id: 'new_task', title: 'New Task', subtitle: 'Capture a task offline or online', icon: 'compose' },
+	{ id: 'search', title: 'Search', subtitle: 'Find tasks, docs, mail & chat', icon: 'search' },
 	{ id: 'voice_note', title: 'Record Voice Note', subtitle: 'Send an async audio clip', icon: 'audio' },
 	{ id: 'toggle_dnd', title: 'Toggle DND', subtitle: 'Switch Do Not Disturb mode', icon: 'prohibit' }
 ]
@@ -360,7 +360,7 @@ export type QuickActionResolution =
 	| { readonly kind: 'toggle_dnd' }
 
 export function resolveQuickAction(id: string): QuickActionResolution | null {
-	if (id === 'new_issue') return { kind: 'open_sheet', sheet: 'quick-capture' }
+	if (id === 'new_task') return { kind: 'open_sheet', sheet: 'quick-capture' }
 	if (id === 'search') return { kind: 'open_sheet', sheet: 'search' }
 	if (id === 'voice_note') return { kind: 'navigate', href: '/(tabs)/chat?recordVoice=1' }
 	if (id === 'toggle_dnd') return { kind: 'toggle_dnd' }
@@ -371,7 +371,7 @@ export function resolveQuickAction(id: string): QuickActionResolution | null {
 // OS Share Sheet Intake (§6.5)
 // ---------------------------------------------------------------------------
 
-export type ShareTargetKind = 'issue' | 'doc' | 'chat'
+export type ShareTargetKind = 'task' | 'doc' | 'chat'
 
 export interface SharedContentPayload {
 	readonly title?: string | null | undefined
@@ -441,7 +441,7 @@ export function normalizeSharedPayload(raw: SharedContentPayload): NormalizedSha
 	if (cleanUrl) parts.push(`Source: ${cleanUrl}`)
 	if (cleanFile) parts.push(`Attachment: ${cleanFile}${cleanMime ? ` (${cleanMime})` : ''}`)
 
-	const suggestedTarget: ShareTargetKind = cleanUrl && !cleanFile ? 'doc' : cleanFile ? 'chat' : 'issue'
+	const suggestedTarget: ShareTargetKind = cleanUrl && !cleanFile ? 'doc' : cleanFile ? 'chat' : 'task'
 
 	return {
 		title: derivedTitle.slice(0, 160),
@@ -455,7 +455,7 @@ export function normalizeSharedPayload(raw: SharedContentPayload): NormalizedSha
 }
 
 export type ShareDestinationDraft =
-	| { readonly kind: 'issue'; readonly title: string; readonly descriptionText: string }
+	| { readonly kind: 'task'; readonly title: string; readonly descriptionText: string }
 	| { readonly kind: 'doc'; readonly title: string; readonly slug: string; readonly markdown: string }
 	| { readonly kind: 'chat'; readonly bodyText: string }
 
@@ -483,7 +483,7 @@ export function buildShareDestinationDraft(
 		}
 	}
 	return {
-		kind: 'issue',
+		kind: 'task',
 		title,
 		descriptionText: body
 	}
@@ -529,17 +529,17 @@ function priorityRank(priority: number): number {
 }
 
 export function buildMyWorkWidgetSnapshot(input: {
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly currentUserId: string
 	readonly workspaceName: string
 	readonly nowIso?: string | undefined
 }): MyWorkWidgetSnapshot {
-	const openMine = input.issues.filter(
-		(issue) =>
-			issue.deletedAt === null &&
-			issue.closedAt === null &&
-			issue.triageStatus !== 'declined' &&
-			issue.assigneeId === input.currentUserId
+	const openMine = input.tasks.filter(
+		(task) =>
+			task.deletedAt === null &&
+			task.closedAt === null &&
+			task.triageStatus !== 'declined' &&
+			task.assigneeId === input.currentUserId
 	)
 
 	const sorted = [...openMine].sort((a, b) => {
@@ -554,12 +554,12 @@ export function buildMyWorkWidgetSnapshot(input: {
 		kind: 'my_work_today',
 		workspaceName: input.workspaceName,
 		totalAssignedOpen: openMine.length,
-		items: sorted.slice(0, 3).map((issue) => ({
-			id: issue.id,
-			identifier: issue.identifier,
-			title: issue.title.slice(0, 80),
-			priority: issue.priority,
-			dueDate: issue.dueDate
+		items: sorted.slice(0, 3).map((task) => ({
+			id: task.id,
+			identifier: task.identifier,
+			title: task.title.slice(0, 80),
+			priority: task.priority,
+			dueDate: task.dueDate
 		})),
 		updatedAt: input.nowIso ?? new Date().toISOString()
 	}

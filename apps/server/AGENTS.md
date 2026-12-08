@@ -33,7 +33,7 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   `request-state.ts`; no-elicitation clients fall back to R2 approvals.
   Markdown renderers live in `api/markdown.ts` (shared — `no-circular` forbids
   tasks/docs importing the agents module); `.md` reps ride inside
-  `/issues/by-key/`, `/docs/by-slug/` params plus `/agent/**.md` twins.
+  `/tasks/by-key/`, `/docs/by-slug/` params plus `/agent/**.md` twins.
 - Entity-link writes live in `api/entity-links.ts` for the same no-circular
   reason (ADR-0033): tasks/docs/mail dual-write through that helper, while the
   `graph` module reads endpoint visibility/peek metadata back through each
@@ -43,7 +43,7 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   `automation_runs` inside the drain transaction; action execution is always
   post-commit (plus the 30s `automation-runs` spillover queue) under the rule's
   active `kind='automation'` principal, never as a bypass actor. M7 conditions
-  are issue-shaped `FilterExpr`s. The loop guard is deliberately invisible to
+  are task-shaped `FilterExpr`s. The loop guard is deliberately invisible to
   producer modules: the executor sets transaction-local `app.automation_depth`
   to run depth + 1 via `setAutomationDepth`, and migration 0024's BEFORE INSERT
   trigger on `outbox` merges that value into `payload.x_automation_depth`
@@ -60,23 +60,23 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   content-hash change; `/ai/search` reuses search's ACL filter. Only
   `kind='ollama'` providers get `allowPrivate` egress — every other provider
   URL stays under strict SSRF rules (§20).
-- `tasks` module (§3.1, §3.4): `listIssues` EXCLUDES `triage_status IN
-  ('pending','snoozed')` unless `ListIssuesQuery.triageStatus` opts in — sync
-  feeds include all rows (clients filter); `POST /issues/query` +
+- `tasks` module (§3.1, §3.4): `listTasks` EXCLUDES `triage_status IN
+  ('pending','snoozed')` unless `ListTasksQuery.triageStatus` opts in — sync
+  feeds include all rows (clients filter); `POST /tasks/query` +
   `filter-sql.ts` interpret domain `FilterExpr` to SQL with semantics pinned by
   the `filter-sql.integration.test.ts` differential test (SQL id-set === domain
-  `evaluateFilter` id-set over seeded random exprs); `POST /issues/bulk` +
+  `evaluateFilter` id-set over seeded random exprs); `POST /tasks/bulk` +
   `/bulk/restore` are set-based single-tx writes (one outbox INSERT, one
   `appendChanges` change_log batch, `undoWindowMs` for restore);
   `runTriageWakeOnce` is the pg-boss `triage-snooze-wake` sweep flipping
   expired snoozes back to pending. `runCycleMaintenanceOnce` is the nightly
   `tasks-cycle-maintenance` sweep (§3.3): per cycle-enabled project in one
-  tenant tx it completes expired actives and rolls unfinished issues per
+  tenant tx it completes expired actives and rolls unfinished tasks per
   `cycle_auto_rollover_mode`, activates the due planned successor in the same
   pass, pre-creates future windows, and upserts `cycle_daily_snapshots`
-  (net-total scope delta until M8 `issue_activity`) — repeat runs with the same `now` write nothing.
+  (net-total scope delta until M8 `task_activity`) — repeat runs with the same `now` write nothing.
   Discovery rides SECURITY DEFINER `list_cycle_maintenance_projects()` (0022);
-  `GET /cycles/:cycleId/snapshots` serves the ascending series (`issue.read`).
+  `GET /cycles/:cycleId/snapshots` serves the ascending series (`task.read`).
 - Chat partitioned sync (§15.1–§15.2): `chat` allocates per-channel monotonic `channel_seq` and `rev` under `chat_channels` lock order, exposes `/api/v1/chat/channels/:id/changes?since=`, and never writes chat MESSAGE rows to workspace `change_log`. Metadata DOES ride the workspace feed as invalidation hints (ADR-0037): channel create/DM/rename/archive/member add-remove/pin/bookmark append content-free `chat_channel` rows (scoped `chat_channel:<id>`, plus `user:<affectedId>` on membership changes) as the LAST write in their tx; the sync filter permission-checks them per reader. Mail (`mail_conversation`/`mail_inbox` scoped `mail_inbox:<inboxId>` — scopeless rows fail closed) and approvals (`agent_approval` scoped `perm:approval.decide`) work the same way. Any route or worker path writing hints must capture `readWorkspaceCursor` in-transaction and `publishCursor` post-commit — skipping it makes the write invisible until the next unrelated signal.
 - Egress & secrets: every outbound URL fetch (OpenGraph unfurling, outbound webhooks) goes through `api/egress.ts`; webhook/GitHub secrets use `api/crypto.ts` and are never logged or returned after creation/rotation.
 - Agent credentials (M3, ADR-0019): identity also exposes

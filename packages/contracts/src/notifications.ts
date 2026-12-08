@@ -1,10 +1,10 @@
 import { type Static, Type } from 'typebox'
 
 export const NotificationKind = Type.Union([
-	Type.Literal('issue.assigned'),
-	Type.Literal('issue.mentioned'),
-	Type.Literal('issue.commented'),
-	Type.Literal('issue.status_changed'),
+	Type.Literal('task.assigned'),
+	Type.Literal('task.mentioned'),
+	Type.Literal('task.commented'),
+	Type.Literal('task.status_changed'),
 	Type.Literal('project.access_granted'),
 	Type.Literal('doc.mentioned'),
 	Type.Literal('doc.commented'),

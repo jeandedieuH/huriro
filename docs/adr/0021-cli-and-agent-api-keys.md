@@ -6,7 +6,7 @@
 
 ## Context
 
-Coding agents need a scriptable client (`huriro queue`, `huriro issue status
+Coding agents need a scriptable client (`huriro queue`, `huriro task status
 …`) and non-interactive credentials for CI. The OAuth device grant covers
 interactive login; CI needs something that does not depend on a browser or a
 refresh-token chain.
@@ -19,7 +19,7 @@ refresh-token chain.
   registry (`bun run gen` → `src/generated/commands.ts`; `gen:check` diffs).
   No hand-maintained SDK (plan §7 forbids them).
 - Hand-written alias map (`aliases.ts`) provides the ergonomic core loop
-  (`queue`, `issue view|create|comment|status`, `doc *`, `search`,
+  (`queue`, `task view|create|comment|status`, `doc *`, `search`,
   `approvals status|wait`) on top of the generic `tool <name>` command.
 - Stable exit codes are a contract: 0 ok, 2 usage, 3 auth, 4
   approval_required, 5 rate-limited, 6 not-found. `--json`/`--md` pick the

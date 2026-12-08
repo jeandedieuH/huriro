@@ -17,10 +17,10 @@ export interface InstantNotificationEmailProps {
 
 function resolveKindMeta(kind: string): { readonly label: string; readonly tone: EmailTone } {
 	switch (kind) {
-		case 'issue.assigned':
-			return { label: 'Issue assigned', tone: 'info' }
-		case 'issue.mentioned':
-			return { label: 'Issue mention', tone: 'brand' }
+		case 'task.assigned':
+			return { label: 'Task assigned', tone: 'info' }
+		case 'task.mentioned':
+			return { label: 'Task mention', tone: 'brand' }
 		case 'doc.mentioned':
 			return { label: 'Document mention', tone: 'brand' }
 		case 'chat.mentioned':
@@ -89,7 +89,7 @@ export function InstantNotificationEmail({
 InstantNotificationEmail.PreviewProps = {
 	recipientName: 'Ada Lovelace',
 	workspaceName: 'Acme Engineering',
-	kind: 'issue.mentioned',
+	kind: 'task.mentioned',
 	title: 'Mentioned on ENG-42: Ship email notification pipeline',
 	body: '@ada Can you double-check the Resend and Emailit retry behavior?',
 	contextLabel: 'ENG-42',

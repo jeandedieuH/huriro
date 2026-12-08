@@ -1,4 +1,4 @@
-import type { IssueDto } from '@huriro/contracts'
+import type { TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, usePendingMutations, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
@@ -7,16 +7,16 @@ import { useMemo, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { BulkActionBar } from '../../src/components/tasks/bulk-action-bar'
-import { IssueRow } from '../../src/components/tasks/issue-row'
 import { PriorityPickerSheet, StatusPickerSheet } from '../../src/components/tasks/property-pickers'
 import { ScopeSwitcherSheet } from '../../src/components/tasks/scope-switcher-sheet'
 import { SnapBoardView } from '../../src/components/tasks/snap-board-view'
 import {
-	filterIssuesByScope,
-	groupMyWorkIssues,
+	filterTasksByScope,
+	groupMyWorkTasks,
 	resolveScopeLabel,
 	type TaskScope
 } from '../../src/components/tasks/task-helpers'
+import { TaskRow } from '../../src/components/tasks/task-row'
 import { WeekCalendarView } from '../../src/components/tasks/week-calendar-view'
 import { EmptyStateView, FlashList, Pill } from '../../src/components/ui'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
@@ -26,14 +26,14 @@ type TaskViewMode = 'list' | 'board' | 'calendar'
 
 type ListRowItem =
 	| { readonly kind: 'header'; readonly id: string; readonly title: string; readonly count: number }
-	| { readonly kind: 'issue'; readonly id: string; readonly issue: IssueDto }
+	| { readonly kind: 'task'; readonly id: string; readonly task: TaskDto }
 
 export default function TasksTabScreen() {
 	const router = useRouter()
 	const engine = useSyncEngine()
 	const colors = useHuriroColors()
 
-	const allIssues = useCollectionItems(engine.collections.issues).filter((i) => i.deletedAt === null)
+	const allTasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const projects = useCollectionItems(engine.collections.projects)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const cycles = useCollectionItems(engine.collections.cycles)
@@ -57,39 +57,39 @@ export default function TasksTabScreen() {
 	)
 	const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
 
-	const subIssueStats = useMemo(() => {
+	const subTaskStats = useMemo(() => {
 		const map = new Map<string, { done: number; total: number }>()
-		for (const issue of allIssues) {
-			if (!issue.parentId) continue
-			const cur = map.get(issue.parentId) ?? { done: 0, total: 0 }
+		for (const task of allTasks) {
+			if (!task.parentId) continue
+			const cur = map.get(task.parentId) ?? { done: 0, total: 0 }
 			cur.total++
-			if (statusById.get(issue.statusId)?.category === 'completed') cur.done++
-			map.set(issue.parentId, cur)
+			if (statusById.get(task.statusId)?.category === 'completed') cur.done++
+			map.set(task.parentId, cur)
 		}
 		return map
-	}, [allIssues, statusById])
+	}, [allTasks, statusById])
 
-	const scopedIssues = useMemo(() => {
-		const base = filterIssuesByScope(allIssues, statuses, scope, engine.currentUserId, initiatives)
+	const scopedTasks = useMemo(() => {
+		const base = filterTasksByScope(allTasks, statuses, scope, engine.currentUserId, initiatives)
 		const q = search.trim().toLowerCase()
 		if (!q) return base
 		return base.filter((i) => i.title.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
-	}, [allIssues, engine.currentUserId, initiatives, scope, search, statuses])
+	}, [allTasks, engine.currentUserId, initiatives, scope, search, statuses])
 
 	const listRows = useMemo<ListRowItem[]>(() => {
 		if (scope.kind === 'my-work' && !search.trim()) {
-			const groups = groupMyWorkIssues(scopedIssues, statuses, engine.currentUserId)
+			const groups = groupMyWorkTasks(scopedTasks, statuses, engine.currentUserId)
 			const flat: ListRowItem[] = []
 			for (const g of groups) {
 				flat.push({ kind: 'header', id: `hdr-${g.key}`, title: g.title, count: g.items.length })
 				for (const item of g.items) {
-					flat.push({ kind: 'issue', id: item.id, issue: item })
+					flat.push({ kind: 'task', id: item.id, task: item })
 				}
 			}
 			return flat
 		}
-		return scopedIssues.map((issue) => ({ kind: 'issue', id: issue.id, issue }))
-	}, [engine.currentUserId, scope.kind, scopedIssues, search, statuses])
+		return scopedTasks.map((task) => ({ kind: 'task', id: task.id, task }))
+	}, [engine.currentUserId, scope.kind, scopedTasks, search, statuses])
 
 	const scopeLabel = resolveScopeLabel(scope, { projects, cycles, initiatives, views: savedViews })
 	const activeStatuses = useMemo(() => {
@@ -98,13 +98,13 @@ export default function TasksTabScreen() {
 		return firstProj ? statuses.filter((s) => s.projectId === firstProj) : statuses
 	}, [projects, scope, statuses])
 
-	async function handleAddIssue(statusId?: string) {
+	async function handleAddTask(statusId?: string) {
 		const title = draftTitle.trim()
 		const projectId = scope.kind === 'project' ? scope.id : projects[0]?.id
 		if (!title || !projectId || creating) return
 		setCreating(true)
 		try {
-			await engine.createIssue({
+			await engine.createTask({
 				projectId,
 				title,
 				priority: 2,
@@ -119,24 +119,24 @@ export default function TasksTabScreen() {
 		}
 	}
 
-	function toggleSelect(issue: IssueDto) {
+	function toggleSelect(task: TaskDto) {
 		setSelectedIds((prev) => {
 			const next = new Set(prev)
-			if (next.has(issue.id)) next.delete(issue.id)
-			else next.add(issue.id)
+			if (next.has(task.id)) next.delete(task.id)
+			else next.add(task.id)
 			return next
 		})
 	}
 
-	function handleQuickCycleStatus(issue: IssueDto) {
+	function handleQuickCycleStatus(task: TaskDto) {
 		const projStatuses = statuses
-			.filter((s) => s.projectId === issue.projectId)
+			.filter((s) => s.projectId === task.projectId)
 			.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
 		if (projStatuses.length < 2) return
-		const idx = projStatuses.findIndex((s) => s.id === issue.statusId)
+		const idx = projStatuses.findIndex((s) => s.id === task.statusId)
 		const nextStatus = projStatuses[(idx + 1) % projStatuses.length]
 		if (nextStatus) {
-			void engine.moveIssue(issue.id, { statusId: nextStatus.id })
+			void engine.moveTask(task.id, { statusId: nextStatus.id })
 		}
 	}
 
@@ -144,7 +144,7 @@ export default function TasksTabScreen() {
 		const ids = [...selectedIds]
 		setSelectedIds(new Set())
 		for (const id of ids) {
-			await engine.updateIssue(id, { statusId })
+			await engine.updateTask(id, { statusId })
 		}
 	}
 
@@ -152,7 +152,7 @@ export default function TasksTabScreen() {
 		const ids = [...selectedIds]
 		setSelectedIds(new Set())
 		for (const id of ids) {
-			await engine.updateIssue(id, { priority })
+			await engine.updateTask(id, { priority })
 		}
 	}
 
@@ -160,7 +160,7 @@ export default function TasksTabScreen() {
 		const ids = [...selectedIds]
 		setSelectedIds(new Set())
 		for (const id of ids) {
-			await engine.deleteIssue(id)
+			await engine.deleteTask(id)
 		}
 	}
 
@@ -245,7 +245,7 @@ export default function TasksTabScreen() {
 							placeholder={t('mobile.tasks.quick-title-placeholder')}
 							placeholderTextColor={colors.inkTertiary}
 							returnKeyType="done"
-							onSubmitEditing={() => void handleAddIssue()}
+							onSubmitEditing={() => void handleAddTask()}
 							className="flex-1 text-sm px-3.5 py-2.5 rounded-2xl border"
 							style={{
 								color: colors.foreground,
@@ -259,7 +259,7 @@ export default function TasksTabScreen() {
 							disabled={!draftTitle.trim() || creating}
 							onPress={() => {
 								void hapticLight()
-								void handleAddIssue()
+								void handleAddTask()
 							}}
 							className="h-11 px-3.5 rounded-2xl flex-row items-center gap-1"
 							style={{ backgroundColor: draftTitle.trim() ? colors.accent : colors.border }}
@@ -295,15 +295,15 @@ export default function TasksTabScreen() {
 									</View>
 								)
 							}
-							const issue = item.issue
+							const task = item.task
 							const inSelectionMode = selectedIds.size > 0
 							return (
-								<IssueRow
-									issue={issue}
-									status={statusById.get(issue.statusId)}
-									subIssueSummary={subIssueStats.get(issue.id)}
-									pendingSync={pendingIds.has(issue.id)}
-									selected={selectedIds.has(issue.id)}
+								<TaskRow
+									task={task}
+									status={statusById.get(task.statusId)}
+									subTaskSummary={subTaskStats.get(task.id)}
+									pendingSync={pendingIds.has(task.id)}
+									selected={selectedIds.has(task.id)}
 									selectionMode={inSelectionMode}
 									onPress={(pressed) => {
 										if (inSelectionMode) toggleSelect(pressed)
@@ -333,19 +333,19 @@ export default function TasksTabScreen() {
 				</View>
 			) : viewMode === 'board' ? (
 				<SnapBoardView
-					issues={scopedIssues}
+					tasks={scopedTasks}
 					statuses={activeStatuses}
-					onOpenIssue={(issue) => router.push(`/task/${issue.id}` as never)}
+					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 					onQuickAddInStatus={(statusId) => {
-						if (draftTitle.trim()) void handleAddIssue(statusId)
+						if (draftTitle.trim()) void handleAddTask(statusId)
 					}}
 				/>
 			) : (
 				<WeekCalendarView
-					issues={scopedIssues}
+					tasks={scopedTasks}
 					statuses={statuses}
 					pendingIds={pendingIds}
-					onOpenIssue={(issue) => router.push(`/task/${issue.id}` as never)}
+					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 				/>
 			)}
 
@@ -356,7 +356,7 @@ export default function TasksTabScreen() {
 				cycles={cycles}
 				initiatives={initiatives}
 				views={savedViews}
-				issues={allIssues}
+				tasks={allTasks}
 				statuses={statuses}
 				onSelect={setScope}
 				onClose={() => setScopeSheetOpen(false)}

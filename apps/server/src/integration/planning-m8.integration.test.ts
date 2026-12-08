@@ -1,6 +1,6 @@
 /**
  * Real PostgreSQL integration coverage for the M8 planning spine (§3.2):
- * initiatives, project milestones, project status updates, issue milestone
+ * initiatives, project milestones, project status updates, task milestone
  * links, optimistic concurrency, ACL visibility filtering, and sync replication.
  */
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -209,7 +209,7 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 		}
 	})
 
-	test('milestones validate project ownership, move/clear issue links, delete null-safe, and respect ACLs', async () => {
+	test('milestones validate project ownership, move/clear task links, delete null-safe, and respect ACLs', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, pubsub } = createIntegrationServer(db)
@@ -225,19 +225,19 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 			expect(milestone.status).toBe(201)
 			const milestoneId = String(milestone.json['id'])
 
-			const issue = await req(app, fixture, {
+			const task = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
-				body: { projectId: projectA.id, title: 'Milestone-linked issue', milestoneId }
+				path: '/api/v1/tasks',
+				body: { projectId: projectA.id, title: 'Milestone-linked task', milestoneId }
 			})
-			expect(issue.status).toBe(201)
-			expect(issue.json['milestoneId']).toBe(milestoneId)
-			const issueId = String(issue.json['id'])
+			expect(task.status).toBe(201)
+			expect(task.json['milestoneId']).toBe(milestoneId)
+			const taskId = String(task.json['id'])
 
 			// The API validates the same-project invariant before the composite FK has to.
 			const wrongProject = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				body: { projectId: projectB.id, title: 'Wrong project milestone', milestoneId }
 			})
 			expect(wrongProject.status).toBe(422)
@@ -249,11 +249,11 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 			})
 			expect(staleMilestone.status).toBe(409)
 
-			// Moving the issue to another project clears the milestone because milestones
+			// Moving the task to another project clears the milestone because milestones
 			// are project-local planning objects.
 			const move = await req(app, fixture, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${issueId}`,
+				path: `/api/v1/tasks/${taskId}`,
 				body: { projectId: projectB.id, version: 1 }
 			})
 			expect(move.status).toBe(200)
@@ -262,7 +262,7 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 
 			const moveBack = await req(app, fixture, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${issueId}`,
+				path: `/api/v1/tasks/${taskId}`,
 				body: { projectId: projectA.id, milestoneId, version: 2 }
 			})
 			expect(moveBack.status).toBe(200)
@@ -275,11 +275,11 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 				path: `/api/v1/projects/${projectA.id}/milestones/${milestoneId}`
 			})
 			expect(deleteMilestone.status).toBe(204)
-			const afterDelete = await req(app, fixture, { path: `/api/v1/issues/${issueId}` })
+			const afterDelete = await req(app, fixture, { path: `/api/v1/tasks/${taskId}` })
 			expect(afterDelete.status).toBe(200)
-			const afterIssue = afterDelete.json['issue'] as Record<string, unknown>
-			expect(afterIssue['milestoneId'] ?? null).toBeNull()
-			expect(afterIssue['projectId']).toBe(projectA.id)
+			const afterTask = afterDelete.json['task'] as Record<string, unknown>
+			expect(afterTask['milestoneId'] ?? null).toBeNull()
+			expect(afterTask['projectId']).toBe(projectA.id)
 
 			// Private project milestone reads/writes follow the underlying project ACL.
 			const privateProject = await createProject(app, fixture, 'MSP', 'private')
@@ -327,12 +327,12 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 			)
 			expect(done).toBeDefined()
 
-			const issue = await req(app, fixture, {
+			const task = await req(app, fixture, {
 				method: 'POST',
-				path: '/api/v1/issues',
-				body: { projectId: project.id, title: 'Completed issue', statusId: done?.id }
+				path: '/api/v1/tasks',
+				body: { projectId: project.id, title: 'Completed task', statusId: done?.id }
 			})
-			expect(issue.status).toBe(201)
+			expect(task.status).toBe(201)
 
 			const created = await req(app, fixture, {
 				method: 'POST',
@@ -344,8 +344,8 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 				}
 			})
 			expect(created.status).toBe(201)
-			expect(created.json['completedIssues']).toBe(1)
-			expect(created.json['totalIssues']).toBe(1)
+			expect(created.json['completedTasks']).toBe(1)
+			expect(created.json['totalTasks']).toBe(1)
 			expect(created.json['scopeChange']).toBe(2)
 			expect(created.json['createdBy']).toBe(fixture.memberAId)
 
@@ -366,9 +366,9 @@ describe('M8 planning integration (PostgreSQL + FORCE RLS)', () => {
 			const updates = snapshot.json['projectUpdates'] as {
 				id: string
 				projectId: string
-				completedIssues: number
+				completedTasks: number
 			}[]
-			expect(updates.find((u) => u.id === created.json['id'])?.completedIssues).toBe(1)
+			expect(updates.find((u) => u.id === created.json['id'])?.completedTasks).toBe(1)
 
 			const changes = await req(app, fixture, { path: '/api/v1/sync/changes?since=0&limit=500' })
 			const change = (changes.json['changes'] as { entity: string; id: string; scope: string[] }[]).find(

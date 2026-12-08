@@ -16,7 +16,7 @@ import {
 import { docPages } from './docs'
 import { files } from './files'
 import { users } from './identity'
-import { issues } from './tasks'
+import { tasks } from './tasks'
 import { workspaces } from './tenancy'
 
 export const mailInboxes = pgTable(
@@ -355,8 +355,8 @@ export const mailConversationTasks = pgTable(
 		}).onDelete('cascade'),
 		foreignKey({
 			columns: [t.workspaceId, t.taskId],
-			foreignColumns: [issues.workspaceId, issues.id],
-			name: 'fk_mail_conversation_tasks_issue'
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_mail_conversation_tasks_task'
 		}).onDelete('cascade')
 	]
 )

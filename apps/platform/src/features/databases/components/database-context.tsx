@@ -1,10 +1,10 @@
-import type { DocDatabaseRowDto, IssueDto, MailConversationDto } from '@huriro/contracts'
+import type { DocDatabaseRowDto, MailConversationDto, TaskDto } from '@huriro/contracts'
 import { createContext, useContext } from 'react'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 
 export interface DatabaseWorkspaceContextValue {
 	readonly allRows: readonly DocDatabaseRowDto[]
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly mailConversations: readonly MailConversationDto[]
 	readonly members: readonly WorkspaceMemberSummary[]
 	readonly uploadFile: TaskApiBridge['uploadFile'] | null
@@ -12,7 +12,7 @@ export interface DatabaseWorkspaceContextValue {
 
 const DatabaseWorkspaceContext = createContext<DatabaseWorkspaceContextValue>({
 	allRows: [],
-	issues: [],
+	tasks: [],
 	mailConversations: [],
 	members: [],
 	uploadFile: null

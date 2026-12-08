@@ -28,10 +28,10 @@ export const notifications = pgTable(
 		actorId: uuid('actor_id'),
 		kind: text('kind', {
 			enum: [
-				'issue.assigned',
-				'issue.mentioned',
-				'issue.commented',
-				'issue.status_changed',
+				'task.assigned',
+				'task.mentioned',
+				'task.commented',
+				'task.status_changed',
 				'project.access_granted',
 				'doc.mentioned',
 				'doc.commented',

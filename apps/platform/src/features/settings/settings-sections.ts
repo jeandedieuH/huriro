@@ -127,7 +127,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 		labelId: 'settings.sidebar.integrations',
 		descriptionId: 'settings.desc.integrations',
 		icon: GitBranch,
-		keywords: ['github', 'repository', 'sync', 'issues', 'installation']
+		keywords: ['github', 'repository', 'sync', 'tasks', 'installation']
 	},
 	{
 		id: 'webhooks',

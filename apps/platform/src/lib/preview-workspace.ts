@@ -47,10 +47,6 @@ import type {
 	GithubInstallationDto,
 	ImportDocDatabaseRowsResultDto,
 	InitiativeDto,
-	IssueCommentDto,
-	IssueDto,
-	IssueGithubLinkDto,
-	IssueRelationDto,
 	KnowledgeGraphResponse,
 	MailAccountDto,
 	MailConversationDto,
@@ -80,6 +76,10 @@ import type {
 	SearchHitDto,
 	SendTestEmailResponse,
 	SsoProviderDto,
+	TaskCommentDto,
+	TaskDto,
+	TaskGithubLinkDto,
+	TaskRelationDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	UpdateAvailabilityWindowBody,
@@ -331,7 +331,7 @@ export function createPreviewSeedSnapshot() {
 		}
 	]
 
-	const issues = [
+	const tasks = [
 		{
 			id: '0190a0b1-0000-7000-8000-000000000201',
 			workspaceId: PREVIEW_WORKSPACE_ID,
@@ -500,12 +500,12 @@ export function createPreviewSeedSnapshot() {
 		}
 	]
 
-	const issueRelations: IssueRelationDto[] = [
+	const taskRelations: TaskRelationDto[] = [
 		{
 			id: '0190a0b1-0000-7000-8000-000000000703',
 			workspaceId: PREVIEW_WORKSPACE_ID,
-			sourceIssueId: issues[0]?.id ?? '',
-			targetIssueId: issues[1]?.id ?? '',
+			sourceTaskId: tasks[0]?.id ?? '',
+			targetTaskId: tasks[1]?.id ?? '',
 			kind: 'blocks',
 			createdBy: PREVIEW_USER_ID,
 			createdAt: now
@@ -520,8 +520,8 @@ export function createPreviewSeedSnapshot() {
 			health: 'on_track',
 			body: null,
 			bodyText: 'Offline replication is green in preview.',
-			completedIssues: 1,
-			totalIssues: 3,
+			completedTasks: 1,
+			totalTasks: 3,
 			scopeChange: 0,
 			createdBy: PREVIEW_USER_ID,
 			createdAt: now,
@@ -537,9 +537,9 @@ export function createPreviewSeedSnapshot() {
 			recipientUserId: PREVIEW_USER_ID,
 			actorType: 'user',
 			actorId: PREVIEW_USER_ID,
-			kind: 'issue.assigned',
-			entityType: 'issue',
-			entityId: issues[0]?.id ?? '',
+			kind: 'task.assigned',
+			entityType: 'task',
+			entityId: tasks[0]?.id ?? '',
 			title: 'Assigned ENG-1: Enforce contiguous cursor allocation on write commit',
 			body: 'Priority set to Urgent',
 			metadata: {},
@@ -732,8 +732,8 @@ export function createPreviewSeedSnapshot() {
 			}
 		],
 		cycles: [],
-		issues,
-		issueRelations,
+		tasks,
+		taskRelations,
 		initiatives,
 		projectMilestones,
 		projectUpdates,
@@ -812,15 +812,15 @@ export function createPreviewApiBridge(
 ): TaskApiBridge {
 	const previewEntityLinks: EntityLinkDto[] = []
 	const previewCycleSnapshots: CycleDailySnapshotDto[] = []
-	const previewPeekIssues: {
+	const previewPeekTasks: {
 		id: string
 		title: string
 		identifier: string
 		statusCategory: string
 		updatedAt: string
 	}[] = []
-	const commentsByIssue = new Map<string, IssueCommentDto[]>()
-	const relationsByIssue = new Map<string, IssueRelationDto[]>()
+	const commentsByTask = new Map<string, TaskCommentDto[]>()
+	const relationsByTask = new Map<string, TaskRelationDto[]>()
 	const docStatesByPage = new Map<
 		string,
 		{ state: Uint8Array; stateVector: Uint8Array; plainText: string; headings: DocPageDetailDto['headings'] }
@@ -1079,7 +1079,7 @@ export function createPreviewApiBridge(
 			createdAt: previewNow,
 			updatedAt: previewNow,
 			channelId: PREVIEW_CHAN_GENERAL_ID,
-			messageText: 'Welcome to Huriro M4! Review doc:engineering-handbook and issue:ENG-1.'
+			messageText: 'Welcome to Huriro M4! Review doc:engineering-handbook and task:ENG-1.'
 		}
 	]
 	let previewSidebarSections: ChatSidebarSectionDto[] = [
@@ -1220,9 +1220,9 @@ export function createPreviewApiBridge(
 				clientId: null,
 				body: {
 					type: 'text',
-					text: 'Welcome to Huriro M4! Review doc:engineering-handbook and issue:ENG-1.'
+					text: 'Welcome to Huriro M4! Review doc:engineering-handbook and task:ENG-1.'
 				},
-				bodyText: 'Welcome to Huriro M4! Review doc:engineering-handbook and issue:ENG-1.',
+				bodyText: 'Welcome to Huriro M4! Review doc:engineering-handbook and task:ENG-1.',
 				reactions: [{ emoji: '🚀', count: 1, reactedByMe: true, userIds: [PREVIEW_USER_ID] }],
 				attachments: [],
 				linkPreviews: [],
@@ -1320,8 +1320,8 @@ export function createPreviewApiBridge(
 				replyCount: 0,
 				lastReplyAt: null,
 				clientId: null,
-				body: { type: 'text', text: 'Checking issue:ENG-2 fractional index rebalancing next.' },
-				bodyText: 'Checking issue:ENG-2 fractional index rebalancing next.',
+				body: { type: 'text', text: 'Checking task:ENG-2 fractional index rebalancing next.' },
+				bodyText: 'Checking task:ENG-2 fractional index rebalancing next.',
 				reactions: [],
 				attachments: [],
 				linkPreviews: [],
@@ -1369,11 +1369,11 @@ export function createPreviewApiBridge(
 			version: 1
 		}
 	]
-	let previewGithubLinks: IssueGithubLinkDto[] = [
+	let previewGithubLinks: TaskGithubLinkDto[] = [
 		{
 			id: '0190a0b1-0000-7000-8000-000000000851',
 			workspaceId: PREVIEW_WORKSPACE_ID,
-			issueId: '0190a0b1-0000-7000-8000-000000000201',
+			taskId: '0190a0b1-0000-7000-8000-000000000201',
 			installationId: '0190a0b1-0000-7000-8000-000000000850',
 			repoFullName: 'huriro-org/huriro',
 			githubIssueNumber: 12,
@@ -1390,7 +1390,7 @@ export function createPreviewApiBridge(
 		{
 			id: '0190a0b1-0000-7000-8000-000000000852',
 			workspaceId: PREVIEW_WORKSPACE_ID,
-			issueId: '0190a0b1-0000-7000-8000-000000000202',
+			taskId: '0190a0b1-0000-7000-8000-000000000202',
 			installationId: '0190a0b1-0000-7000-8000-000000000850',
 			repoFullName: 'huriro-org/huriro',
 			githubIssueNumber: 15,
@@ -1460,7 +1460,7 @@ export function createPreviewApiBridge(
 			tool: 'tasks.bulk_update',
 			argsHash: '9f2c1a',
 			tokenScopes: ['tasks.read', 'tasks.write'],
-			previewMd: '## Update 21 issues\n\nSet status to **Done** for all issues tagged `sprint-4`.',
+			previewMd: '## Update 21 tasks\n\nSet status to **Done** for all tasks tagged `sprint-4`.',
 			tier: 'R2',
 			status: 'pending',
 			decidedBy: null,
@@ -1610,11 +1610,11 @@ export function createPreviewApiBridge(
 			toAddrs: [{ email: 'customer@acme.example', name: null }],
 			ccAddrs: [],
 			subject: 'Re: Cannot export my workspace data',
-			snippet: 'Thanks for reporting — we found the issue…',
+			snippet: 'Thanks for reporting — we found the task…',
 			sentAt: '2026-11-22T10:15:00Z',
 			receivedAt: '2026-11-22T10:15:00Z',
 			bodyHtml: null,
-			bodyText: 'Thanks for reporting — we found the issue and a fix ships today.',
+			bodyText: 'Thanks for reporting — we found the task and a fix ships today.',
 			attachments: [],
 			authResults: null,
 			sendState: 'sent',
@@ -1655,21 +1655,21 @@ export function createPreviewApiBridge(
 	]
 	let previewMailNotes: MailNoteDto[] = []
 	let previewMailDrafts: MailDraftDto[] = []
-	const firstSeededIssue = engine.collections.issues.toArray[0]
+	const firstSeededTask = engine.collections.tasks.toArray[0]
 	const firstSeededDoc = engine.collections.docPages.toArray[0]
 	const previewMailLinkedTasks = new Map<
 		string,
 		{ readonly taskId: string; readonly identifier: string | null; readonly title: string | null }[]
 	>(
-		firstSeededIssue
+		firstSeededTask
 			? [
 					[
 						PREVIEW_MAIL_CONV_ID,
 						[
 							{
-								taskId: firstSeededIssue.id,
-								identifier: firstSeededIssue.identifier,
-								title: firstSeededIssue.title
+								taskId: firstSeededTask.id,
+								identifier: firstSeededTask.identifier,
+								title: firstSeededTask.title
 							}
 						]
 					]
@@ -1840,18 +1840,18 @@ export function createPreviewApiBridge(
 		const tokens = extractRichLinks(bodyText)
 		const out: ChatMessageDto['richLinks'][number][] = []
 		for (const tok of tokens) {
-			if (tok.kind === 'issue') {
-				const hit = engine.collections.issues.toArray.find(
+			if (tok.kind === 'task') {
+				const hit = engine.collections.tasks.toArray.find(
 					(i) => i.identifier.toUpperCase() === tok.ref.toUpperCase()
 				)
 				if (hit) {
 					out.push({
-						kind: 'issue',
+						kind: 'task',
 						ref: hit.identifier,
 						entityId: hit.id,
 						title: hit.title,
 						subtitle: hit.priority > 0 ? `P${hit.priority}` : null,
-						deepLink: `/tasks/issues/${hit.identifier}`
+						deepLink: `/tasks/tasks/${hit.identifier}`
 					})
 				}
 			} else if (tok.kind === 'doc_page') {
@@ -1958,14 +1958,14 @@ export function createPreviewApiBridge(
 		async listMembers() {
 			return previewMembers
 		},
-		async listComments(issueId) {
-			return commentsByIssue.get(issueId) ?? []
+		async listComments(taskId) {
+			return commentsByTask.get(taskId) ?? []
 		},
-		async createComment(issueId, bodyText) {
-			const next: IssueCommentDto = {
+		async createComment(taskId, bodyText) {
+			const next: TaskCommentDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
-				issueId,
+				taskId,
 				authorType: 'user',
 				authorId: PREVIEW_USER_ID,
 				body: bodyText,
@@ -1975,60 +1975,60 @@ export function createPreviewApiBridge(
 				deletedAt: null,
 				version: 1
 			}
-			commentsByIssue.set(issueId, [...(commentsByIssue.get(issueId) ?? []), next])
+			commentsByTask.set(taskId, [...(commentsByTask.get(taskId) ?? []), next])
 			return next
 		},
-		async listRelations(issueId) {
-			return relationsByIssue.get(issueId) ?? []
+		async listRelations(taskId) {
+			return relationsByTask.get(taskId) ?? []
 		},
-		async createRelation(issueId, targetIssueId, kind) {
-			const next: IssueRelationDto = {
+		async createRelation(taskId, targetTaskId, kind) {
+			const next: TaskRelationDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
-				sourceIssueId: issueId,
-				targetIssueId,
+				sourceTaskId: taskId,
+				targetTaskId,
 				kind,
 				createdBy: PREVIEW_USER_ID,
 				createdAt: new Date().toISOString()
 			}
-			relationsByIssue.set(issueId, [...(relationsByIssue.get(issueId) ?? []), next])
+			relationsByTask.set(taskId, [...(relationsByTask.get(taskId) ?? []), next])
 			return next
 		},
-		async searchIssues(raw) {
+		async searchTasks(raw) {
 			const parsed = parseSearchQuery(raw)
 			const q = parsed.freeText.toLowerCase()
-			const targetIdentifier = parsed.issueIdentifier
-				? `${parsed.issueIdentifier.projectKey}-${parsed.issueIdentifier.number}`
+			const targetIdentifier = parsed.taskIdentifier
+				? `${parsed.taskIdentifier.projectKey}-${parsed.taskIdentifier.number}`
 				: null
 
-			const issueHits: SearchHitDto[] =
-				parsed.entityType && parsed.entityType !== 'issue'
+			const taskHits: SearchHitDto[] =
+				parsed.entityType && parsed.entityType !== 'task'
 					? []
-					: engine.collections.issues.toArray
-							.filter((issue) => {
-								if (targetIdentifier && issue.identifier !== targetIdentifier) return false
-								if (parsed.projectKey && issue.projectKey !== parsed.projectKey) return false
-								if (parsed.priority !== null && issue.priority !== parsed.priority) return false
+					: engine.collections.tasks.toArray
+							.filter((task) => {
+								if (targetIdentifier && task.identifier !== targetIdentifier) return false
+								if (parsed.projectKey && task.projectKey !== parsed.projectKey) return false
+								if (parsed.priority !== null && task.priority !== parsed.priority) return false
 								if (q.length > 0) {
 									const matchesText =
-										issue.title.toLowerCase().includes(q) ||
-										issue.identifier.toLowerCase().includes(q) ||
-										issue.descriptionText.toLowerCase().includes(q)
+										task.title.toLowerCase().includes(q) ||
+										task.identifier.toLowerCase().includes(q) ||
+										task.descriptionText.toLowerCase().includes(q)
 									if (!matchesText) return false
 								}
 								return true
 							})
 							.slice(0, 12)
-							.map((issue) => ({
-								entityType: 'issue' as const,
-								entityId: issue.id,
-								projectId: issue.projectId,
-								identifier: issue.identifier,
-								title: issue.title,
-								snippet: issue.descriptionText.slice(0, 120),
-								score: targetIdentifier === issue.identifier ? 1 : 0.8,
-								deepLink: `/tasks/issues/${issue.identifier}`,
-								updatedAt: issue.updatedAt
+							.map((task) => ({
+								entityType: 'task' as const,
+								entityId: task.id,
+								projectId: task.projectId,
+								identifier: task.identifier,
+								title: task.title,
+								snippet: task.descriptionText.slice(0, 120),
+								score: targetIdentifier === task.identifier ? 1 : 0.8,
+								deepLink: `/tasks/tasks/${task.identifier}`,
+								updatedAt: task.updatedAt
 							}))
 
 			const docHits: SearchHitDto[] =
@@ -2089,7 +2089,7 @@ export function createPreviewApiBridge(
 								}
 							})
 
-			return [...issueHits, ...docHits, ...messageHits]
+			return [...taskHits, ...docHits, ...messageHits]
 		},
 		async markAllNotificationsRead() {
 			const nowIso = new Date().toISOString()
@@ -2116,7 +2116,7 @@ export function createPreviewApiBridge(
 					projectKey: 'DOCS',
 					projectName: body.source === 'notion' ? 'Notion Import' : 'Markdown Import',
 					counts: {
-						issues: 0,
+						tasks: 0,
 						comments: 0,
 						labels: 0,
 						skippedExisting: 0,
@@ -2144,7 +2144,7 @@ export function createPreviewApiBridge(
 					projectKey: 'CHAT',
 					projectName: 'Slack Import',
 					counts: {
-						issues: 0,
+						tasks: 0,
 						comments: 0,
 						labels: 0,
 						skippedExisting: 0,
@@ -2158,9 +2158,9 @@ export function createPreviewApiBridge(
 			}
 			const payload =
 				body.source === 'linear' ? body.linear : body.source === 'jira' ? body.jira : body.github
-			const issues =
-				payload && 'issues' in payload && Array.isArray(payload.issues)
-					? payload.issues
+			const tasks =
+				payload && 'tasks' in payload && Array.isArray(payload.tasks)
+					? payload.tasks
 					: body.source === 'jira' && body.jira?.csv
 						? body.jira.csv
 								.split(/\r?\n/)
@@ -2168,19 +2168,19 @@ export function createPreviewApiBridge(
 								.filter((l) => l.trim().length > 0)
 								.map((l, idx) => ({
 									key: `JIRA-${idx + 1}`,
-									summary: l.split(',')[2] ?? l.split(',')[0] ?? 'Jira issue',
+									summary: l.split(',')[2] ?? l.split(',')[0] ?? 'Jira task',
 									comments: [] as unknown[],
 									labels: [] as string[]
 								}))
 						: []
-			const comments = issues.reduce(
+			const comments = tasks.reduce(
 				(acc, i) => acc + ('comments' in i && Array.isArray(i.comments) ? i.comments.length : 0),
 				0
 			)
 			const labels = new Set<string>()
-			for (const issue of issues) {
-				if ('labels' in issue && Array.isArray(issue.labels)) {
-					for (const l of issue.labels) labels.add(String(l))
+			for (const task of tasks) {
+				if ('labels' in task && Array.isArray(task.labels)) {
+					for (const l of task.labels) labels.add(String(l))
 				}
 			}
 			return {
@@ -2189,7 +2189,7 @@ export function createPreviewApiBridge(
 				projectKey: payload?.projectKey ?? (body.source === 'jira' ? 'JIRA' : 'IMP'),
 				projectName: payload?.projectName ?? 'Imported',
 				counts: {
-					issues: issues.length,
+					tasks: tasks.length,
 					comments,
 					labels: labels.size,
 					skippedExisting: 0
@@ -2341,9 +2341,9 @@ export function createPreviewApiBridge(
 				name: payload?.projectName ?? projectKey,
 				visibility: 'workspace'
 			})
-			const rawIssues =
-				payload && 'issues' in payload && Array.isArray(payload.issues)
-					? payload.issues
+			const rawTasks =
+				payload && 'tasks' in payload && Array.isArray(payload.tasks)
+					? payload.tasks
 					: src === 'jira' && body.jira?.csv
 						? body.jira.csv
 								.split(/\r?\n/)
@@ -2352,24 +2352,24 @@ export function createPreviewApiBridge(
 								.map((l) => {
 									const cols = l.split(',')
 									return {
-										summary: cols[2] ?? cols[0] ?? 'Jira issue',
+										summary: cols[2] ?? cols[0] ?? 'Jira task',
 										description: cols[3] ?? '',
 										comments: []
 									}
 								})
 						: []
-			let importedIssues = 0
+			let importedTasks = 0
 			let importedComments = 0
-			for (const item of rawIssues) {
-				const title = 'title' in item ? item.title : 'summary' in item ? item.summary : 'Imported issue'
+			for (const item of rawTasks) {
+				const title = 'title' in item ? item.title : 'summary' in item ? item.summary : 'Imported task'
 				const descriptionText =
 					'description' in item ? (item.description ?? '') : 'body' in item ? (item.body ?? '') : ''
-				await engine.createIssue({
+				await engine.createTask({
 					projectId: project.id,
 					title,
 					descriptionText
 				})
-				importedIssues += 1
+				importedTasks += 1
 				importedComments += 'comments' in item && Array.isArray(item.comments) ? item.comments.length : 0
 			}
 			return {
@@ -2378,12 +2378,12 @@ export function createPreviewApiBridge(
 				source: src,
 				status: 'completed',
 				targetProjectId: project.id,
-				preview: { issues: importedIssues },
+				preview: { tasks: importedTasks },
 				report: {
 					projectId: project.id,
 					projectKey: project.key,
-					importedIssues,
-					skippedIssues: 0,
+					importedTasks,
+					skippedTasks: 0,
 					importedComments
 				},
 				createdAt: now,
@@ -2504,7 +2504,7 @@ export function createPreviewApiBridge(
 			return {
 				pageId: body.pageId,
 				summary:
-					'## Board Summary\n\n- Key ideas captured on the whiteboard.\n- Next steps ready to convert into docs or issues.',
+					'## Board Summary\n\n- Key ideas captured on the whiteboard.\n- Next steps ready to convert into docs or tasks.',
 				model: 'preview-local',
 				cached: false,
 				elementCount: body.elementIds?.length ?? 0
@@ -4252,7 +4252,7 @@ export function createPreviewApiBridge(
 					workspaceId: PREVIEW_WORKSPACE_ID,
 					endpointId: id,
 					eventId: generateUuidV7(),
-					eventType: body.events[0] ?? 'tasks.issue.created.v1',
+					eventType: body.events[0] ?? 'tasks.task.created.v1',
 					payload: {},
 					status: 'failed',
 					attempts: 1,
@@ -4349,16 +4349,16 @@ export function createPreviewApiBridge(
 		async deleteGithubInstallation(id) {
 			previewGithubInstallations = previewGithubInstallations.filter((i) => i.id !== id)
 		},
-		async listIssueGithubLinks(issueId) {
-			return previewGithubLinks.filter((l) => l.issueId === issueId)
+		async listTaskGithubLinks(taskId) {
+			return previewGithubLinks.filter((l) => l.taskId === taskId)
 		},
-		async createIssueGithubLink(body) {
+		async createTaskGithubLink(body) {
 			const ts = new Date().toISOString()
 			const inst = previewGithubInstallations.find((i) => i.id === body.installationId)
-			const created: IssueGithubLinkDto = {
+			const created: TaskGithubLinkDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
-				issueId: body.issueId,
+				taskId: body.taskId,
 				installationId: body.installationId,
 				repoFullName: inst?.repoFullName ?? 'owner/repo',
 				githubIssueNumber: body.githubIssueNumber,
@@ -4377,13 +4377,13 @@ export function createPreviewApiBridge(
 			previewGithubLinks = [created, ...previewGithubLinks]
 			return created
 		},
-		async deleteIssueGithubLink(id) {
+		async deleteTaskGithubLink(id) {
 			previewGithubLinks = previewGithubLinks.filter((l) => l.id !== id)
 		},
-		async retryIssueGithubPush(linkId) {
+		async retryTaskGithubPush(linkId) {
 			const existing = previewGithubLinks.find((l) => l.id === linkId)
 			if (!existing) throw new Error('Link not found')
-			const updated: IssueGithubLinkDto = {
+			const updated: TaskGithubLinkDto = {
 				...existing,
 				syncState: 'synced',
 				lastSyncError: null,
@@ -4616,15 +4616,15 @@ export function createPreviewApiBridge(
 		},
 		async linkMailConversation(id, body) {
 			if (body.taskId) {
-				const issue = engine.collections.issues.get(body.taskId)
+				const task = engine.collections.tasks.get(body.taskId)
 				const current = previewMailLinkedTasks.get(id) ?? []
 				if (!current.some((item) => item.taskId === body.taskId)) {
 					previewMailLinkedTasks.set(id, [
 						...current,
 						{
 							taskId: body.taskId,
-							identifier: issue?.identifier ?? 'HR-1',
-							title: issue?.title ?? 'Linked task'
+							identifier: task?.identifier ?? 'HR-1',
+							title: task?.title ?? 'Linked task'
 						}
 					])
 				}
@@ -4656,13 +4656,13 @@ export function createPreviewApiBridge(
 				(previewMailLinkedDocs.get(id) ?? []).filter((item) => item.pageId !== pageId)
 			)
 		},
-		async convertMailToIssue(id, body) {
-			const issueId = generateUuidV7()
+		async convertMailToTask(id, body) {
+			const taskId = generateUuidV7()
 			const conv = previewMailConversations.find((c) => c.id === id)
 			const current = previewMailLinkedTasks.get(id) ?? []
 			const title = body.title ?? conv?.subject ?? 'Mail follow-up task'
-			previewMailLinkedTasks.set(id, [...current, { taskId: issueId, identifier: 'HR-42', title }])
-			return { issueId, identifier: 'HR-42' }
+			previewMailLinkedTasks.set(id, [...current, { taskId: taskId, identifier: 'HR-42', title }])
+			return { taskId, identifier: 'HR-42' }
 		},
 		async upsertMailDraft(conversationId, body) {
 			const draft: MailDraftDto = {
@@ -5314,7 +5314,7 @@ export function createPreviewApiBridge(
 					slug: d.slug
 				})),
 				...tasks.map((task) => ({
-					entityType: 'issue' as const,
+					entityType: 'task' as const,
 					entityId: task.taskId,
 					label: task.identifier
 						? `${task.identifier}${task.title ? ` — ${task.title}` : ''}`
@@ -5451,7 +5451,7 @@ export function createPreviewApiBridge(
 				manifest: {
 					format: body?.format ?? 'json',
 					scopeType: body?.scopeType ?? 'workspace',
-					counts: { issues: 4, docs: 3 }
+					counts: { tasks: 4, docs: 3 }
 				},
 				expiresAt: null,
 				errorDetail: null,
@@ -5588,7 +5588,7 @@ export function createPreviewApiBridge(
 				enforced: body.enforced ?? false,
 				verifiedDomains: body.verifiedDomains,
 				autoJoinRoleId: body.autoJoinRoleId ?? null,
-				issuerUrl: body.issuerUrl ?? null,
+				taskrUrl: body.taskrUrl ?? null,
 				clientId: body.clientId ?? null,
 				hasClientSecret: Boolean(body.clientSecret ?? existing?.hasClientSecret),
 				discoveryUrl: body.discoveryUrl ?? null,
@@ -5686,23 +5686,23 @@ export function createPreviewApiBridge(
 		// M7 in the offline preview: read/write triage and cycles directly
 		// against the local replica so full end-to-end flows work offline (§9.5).
 		async listTriageQueue(projectId, state = 'pending') {
-			return engine.collections.issues.toArray
-				.filter((issue) => {
-					if (issue.deletedAt !== null || issue.projectId !== projectId) return false
+			return engine.collections.tasks.toArray
+				.filter((task) => {
+					if (task.deletedAt !== null || task.projectId !== projectId) return false
 					if (state === 'resolved') {
 						return (
-							issue.triageStatus === 'accepted' ||
-							issue.triageStatus === 'declined' ||
-							issue.triageStatus === 'merged'
+							task.triageStatus === 'accepted' ||
+							task.triageStatus === 'declined' ||
+							task.triageStatus === 'merged'
 						)
 					}
-					return issue.triageStatus === state
+					return task.triageStatus === state
 				})
 				.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 		},
-		async triageIssue(issueId, body) {
-			const current = engine.collections.issues.get(issueId)
-			if (!current) throw new Error('Issue not found')
+		async triageTask(taskId, body) {
+			const current = engine.collections.tasks.get(taskId)
+			if (!current) throw new Error('Task not found')
 			const now = new Date().toISOString()
 			const projectStatuses = engine.collections.projectStatuses.toArray
 				.filter((s) => s.projectId === current.projectId)
@@ -5712,7 +5712,7 @@ export function createPreviewApiBridge(
 				projectStatuses.find((s) => s.category === 'cancelled') ??
 				projectStatuses.find((s) => s.category === 'completed')
 
-			let updated: IssueDto
+			let updated: TaskDto
 			if (body.action === 'accept') {
 				const requestedStatus = body.statusId
 					? projectStatuses.find((s) => s.id === body.statusId)
@@ -5764,13 +5764,13 @@ export function createPreviewApiBridge(
 					version: current.version + 1
 				}
 			} else {
-				if (body.duplicateOfIssueId !== issueId) {
-					engine.collections.issueRelationsManaged.upsertMany([
+				if (body.duplicateOfTaskId !== taskId) {
+					engine.collections.taskRelationsManaged.upsertMany([
 						{
 							id: generateUuidV7(),
 							workspaceId: PREVIEW_WORKSPACE_ID,
-							sourceIssueId: issueId,
-							targetIssueId: body.duplicateOfIssueId,
+							sourceTaskId: taskId,
+							targetTaskId: body.duplicateOfTaskId,
 							kind: 'duplicates',
 							createdBy: PREVIEW_USER_ID,
 							createdAt: now
@@ -5788,20 +5788,20 @@ export function createPreviewApiBridge(
 					version: current.version + 1
 				}
 			}
-			engine.collections.issuesManaged.upsertMany([updated])
+			engine.collections.tasksManaged.upsertMany([updated])
 			void engine.persistReplica()
 			return updated
 		},
 		async getTriageSuggestions() {
 			return { duplicates: [], suggestedPriority: null, suggestedLabelIds: [], suggestedAssigneeId: null }
 		},
-		async bulkUpdateIssues() {
+		async bulkUpdateTasks() {
 			throw new Error('Bulk actions require a connected server')
 		},
-		async bulkRestoreIssues() {
+		async bulkRestoreTasks() {
 			throw new Error('Bulk restore requires a connected server')
 		},
-		async queryIssues() {
+		async queryTasks() {
 			return { data: [], nextCursor: null, hasMore: false }
 		},
 		async createCycle(body) {
@@ -5851,23 +5851,23 @@ export function createPreviewApiBridge(
 			if (idx >= 0) previewEntityLinks.splice(idx, 1)
 		},
 		async peekEntity(type, id) {
-			const issue = previewPeekIssues.find((i) => i.id === id)
-			if (type === 'issue' && issue) {
+			const task = previewPeekTasks.find((i) => i.id === id)
+			if (type === 'task' && task) {
 				return {
 					type,
 					id,
-					title: issue.title,
-					subtitle: issue.identifier,
-					status: { kind: 'status', label: issue.statusCategory },
+					title: task.title,
+					subtitle: task.identifier,
+					status: { kind: 'status', label: task.statusCategory },
 					meta: {},
-					updatedAt: issue.updatedAt
+					updatedAt: task.updatedAt
 				}
 			}
-			// Replica fallback: any synced issue is peekable in preview — without
+			// Replica fallback: any synced task is peekable in preview — without
 			// this every hover/focus peek degrades to "no access" even though the
 			// working set is right there in the local collections.
-			if (type === 'issue') {
-				const row = engine.collections.issues.get(id)
+			if (type === 'task') {
+				const row = engine.collections.tasks.get(id)
 				if (row) {
 					const status = engine.collections.projectStatuses.get(row.statusId)
 					return {
@@ -6524,7 +6524,7 @@ export function createPreviewApiBridge(
 				channelId: body.channelId ?? null,
 				messageId: null,
 				linkedDocId: body.linkedDocId ?? null,
-				linkedIssueId: body.linkedIssueId ?? null,
+				linkedTaskId: body.linkedTaskId ?? null,
 				title: body.title,
 				description: body.description ?? '',
 				scheduledStartAt: body.scheduledStartAt ?? null,
@@ -6558,7 +6558,7 @@ export function createPreviewApiBridge(
 				channelId: null,
 				messageId: null,
 				linkedDocId: null,
-				linkedIssueId: null,
+				linkedTaskId: null,
 				title: 'Preview Meeting',
 				description: '',
 				scheduledStartAt: null,

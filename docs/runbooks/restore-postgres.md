@@ -7,7 +7,7 @@
 
 ## 1. Automated Verification Drill
 
-Run the automated rehearsal script to confirm migration sequence, RLS policies (`workspaces`, `issues`, `billing_subscriptions`, `workspace_exports`), and RTO (< 15 minutes):
+Run the automated rehearsal script to confirm migration sequence, RLS policies (`workspaces`, `tasks`, `billing_subscriptions`, `workspace_exports`), and RTO (< 15 minutes):
 
 ```bash
 bun run dr:drill -- --live
@@ -33,7 +33,7 @@ pg_restore --no-owner --role=huriro -d huriro_restore_test backup-YYYY-MM-DD.dum
 psql -d huriro_restore_test -c "
   SELECT 'workspaces', count(*) FROM workspaces
   UNION ALL SELECT 'users', count(*) FROM users
-  UNION ALL SELECT 'issues', count(*) FROM issues
+  UNION ALL SELECT 'tasks', count(*) FROM tasks
   UNION ALL SELECT 'billing_subscriptions', count(*) FROM billing_subscriptions;
 "
 dropdb huriro_restore_test

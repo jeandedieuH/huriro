@@ -29,12 +29,12 @@ export function AssistantMessageList({
 	onUndo,
 	onDecideApproval
 }: AssistantMessageListProps) {
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 
 	function openCitation(citation: AiAssistantCitationDto) {
-		if (citation.entityType === 'issue') {
+		if (citation.entityType === 'task') {
 			navigateToDestination('tasks')
-			selectIssue(citation.entityId, true)
+			selectTask(citation.entityId, true)
 			return
 		}
 		if (citation.entityType === 'doc_page') {

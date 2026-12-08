@@ -283,11 +283,11 @@ export async function reconcileDocBacklinks(
 		readonly actorId: string | null
 	}
 ): Promise<void> {
-	const desired = new Map<string, { readonly targetType: 'doc_page' | 'issue'; readonly targetId: string }>()
+	const desired = new Map<string, { readonly targetType: 'doc_page' | 'task'; readonly targetId: string }>()
 
 	const docIdsToVerify = new Set<string>()
 	const docSlugsToLookup = new Set<string>()
-	const issueIdsToVerify = new Set<string>()
+	const taskIdsToVerify = new Set<string>()
 
 	for (const link of args.referencedLinks) {
 		if (link.targetType === 'doc') {
@@ -296,16 +296,16 @@ export async function reconcileDocBacklinks(
 			} else if (link.by === 'slug' && link.targetRef.length > 0) {
 				docSlugsToLookup.add(link.targetRef)
 			}
-		} else if (link.targetType === 'issue' && link.by === 'id' && isUuid(link.targetRef)) {
-			issueIdsToVerify.add(link.targetRef)
+		} else if (link.targetType === 'task' && link.by === 'id' && isUuid(link.targetRef)) {
+			taskIdsToVerify.add(link.targetRef)
 		}
 	}
 
 	for (const mention of args.mentions) {
 		if (mention.entityType === 'doc' && isUuid(mention.entityId) && mention.entityId !== args.pageId) {
 			docIdsToVerify.add(mention.entityId)
-		} else if (mention.entityType === 'issue' && isUuid(mention.entityId)) {
-			issueIdsToVerify.add(mention.entityId)
+		} else if (mention.entityType === 'task' && isUuid(mention.entityId)) {
+			taskIdsToVerify.add(mention.entityId)
 		}
 	}
 
@@ -337,15 +337,15 @@ export async function reconcileDocBacklinks(
 		}
 	}
 
-	if (issueIdsToVerify.size > 0) {
+	if (taskIdsToVerify.size > 0) {
 		const rows = await tx<{ id: string }[]>`
-			SELECT id FROM issues
+			SELECT id FROM tasks
 			WHERE workspace_id = ${args.workspaceId}
 				AND deleted_at IS NULL
-				AND id = ANY(${[...issueIdsToVerify]}::uuid[])
+				AND id = ANY(${[...taskIdsToVerify]}::uuid[])
 		`
 		for (const r of rows) {
-			desired.set(`issue:${r.id}`, { targetType: 'issue', targetId: r.id })
+			desired.set(`task:${r.id}`, { targetType: 'task', targetId: r.id })
 		}
 	}
 

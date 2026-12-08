@@ -20,7 +20,7 @@
 - ❌ No raw SQL string interpolation; parameterized queries or the ORM only.
 - ❌ No `SELECT *` on tenant tables in request paths.
 - ❌ No secret in a client bundle, log line, or error message (including LLM prompts).
-- ❌ No new tenant-scoped table without `workspace_id`, a composite `(workspace_id, id)` key for FK targets, `created_at`, an RLS policy, and an entry in the RLS coverage test. `updated_at` + `version` are required on mutable aggregate roots; pure join/append-only tables (e.g. `issue_labels`, `audit_log`) are exempt and say so in a schema comment. Instance-level tables (auth, `embedding_models`, `processed_events`) live outside the tenant schema.
+- ❌ No new tenant-scoped table without `workspace_id`, a composite `(workspace_id, id)` key for FK targets, `created_at`, an RLS policy, and an entry in the RLS coverage test. `updated_at` + `version` are required on mutable aggregate roots; pure join/append-only tables (e.g. `task_labels`, `audit_log`) are exempt and say so in a schema comment. Instance-level tables (auth, `embedding_models`, `processed_events`) live outside the tenant schema.
 - ❌ No endpoint without an explicit authorization check _and_ a test for the deny path.
 - ❌ No UI state change without a visible, accessible busy/error/empty state design.
 - ❌ No feature merged without: type check, lint, unit test for the new logic, and an a11y check on new interactive UI.

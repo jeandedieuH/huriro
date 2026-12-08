@@ -242,7 +242,7 @@ describe('AI gateway (M3 §11)', () => {
 		expect(bad.status).toBe(422)
 	})
 
-	test('outbox embeds issue chunks; semantic search finds by meaning; ACL + tenant isolation hold', async () => {
+	test('outbox embeds task chunks; semantic search finds by meaning; ACL + tenant isolation hold', async () => {
 		const r = await rig()
 		if (!r || !db) return
 		const tag = randomUUID().slice(0, 6)
@@ -269,9 +269,9 @@ describe('AI gateway (M3 §11)', () => {
 		})
 		expect(prov.status).toBe(200)
 
-		const issue = await req(r, {
+		const task = await req(r, {
 			method: 'POST',
-			path: '/api/v1/issues',
+			path: '/api/v1/tasks',
 			cookie,
 			workspaceId: ws.id,
 			body: {
@@ -280,8 +280,8 @@ describe('AI gateway (M3 §11)', () => {
 				descriptionText: 'single sign-on via kerberos tickets'
 			}
 		})
-		expect(issue.status).toBe(201)
-		const issueId = String(issue.json['id'])
+		expect(task.status).toBe(201)
+		const taskId = String(task.json['id'])
 
 		// Drain: search document indexed + chunks embedded.
 		const drained = await drainOutboxOnce(db.app, new InProcessPubSub(), {
@@ -293,7 +293,7 @@ describe('AI gateway (M3 §11)', () => {
 		expect(drained).toBeGreaterThanOrEqual(1)
 		const chunks = await db.owner<{ n: number }[]>`
 			SELECT count(*)::int AS n FROM chunk_embeddings
-			WHERE workspace_id = ${ws.id} AND entity_id = ${issueId}::uuid`
+			WHERE workspace_id = ${ws.id} AND entity_id = ${taskId}::uuid`
 		expect(chunks[0]?.n).toBeGreaterThanOrEqual(1)
 
 		// Semantic search finds it by meaning ("ticket sso"), not keyword.
@@ -305,7 +305,7 @@ describe('AI gateway (M3 §11)', () => {
 		})
 		expect(search.status, JSON.stringify(search.json)).toBe(200)
 		const hits = (search.json['hits'] ?? []) as { entityId: string }[]
-		expect(hits.map((h) => h.entityId)).toContain(issueId)
+		expect(hits.map((h) => h.entityId)).toContain(taskId)
 
 		// A second workspace with AI off sees only ai_disabled — flag isolation
 		// is also tenant isolation for the AI surface.
@@ -349,14 +349,14 @@ describe('AI gateway (M3 §11)', () => {
 				chatModel: 'gpt-test'
 			}
 		})
-		const issue = await req(r, {
+		const task = await req(r, {
 			method: 'POST',
-			path: '/api/v1/issues',
+			path: '/api/v1/tasks',
 			cookie,
 			workspaceId: ws.id,
 			body: { projectId: project.id, title: `summarize me ${tag}`, descriptionText: 'body' }
 		})
-		const issueId = String(issue.json['id'])
+		const taskId = String(task.json['id'])
 		const chatCallsBefore = r.calls.filter((c) => c.includes('chat/completions')).length
 
 		const sum = await req(r, {
@@ -364,7 +364,7 @@ describe('AI gateway (M3 §11)', () => {
 			path: '/api/v1/ai/summarize',
 			cookie,
 			workspaceId: ws.id,
-			body: { entityType: 'issue', entityId: issueId }
+			body: { entityType: 'task', entityId: taskId }
 		})
 		expect(sum.status, JSON.stringify(sum.json)).toBe(200)
 		expect(String(sum.json['summary'])).toContain('summary bullet')
@@ -391,7 +391,7 @@ describe('AI gateway (M3 §11)', () => {
 			path: '/api/v1/ai/summarize',
 			cookie,
 			workspaceId: ws.id,
-			body: { entityType: 'issue', entityId: issueId }
+			body: { entityType: 'task', entityId: taskId }
 		})
 		expect(sum2.json['cached']).toBe(true)
 		expect(r.calls.filter((c) => c.includes('chat/completions')).length).toBe(chatCallsBefore + 1)

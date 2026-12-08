@@ -254,7 +254,7 @@ TypeBox schemas & types: `WorkingHoursIntervalSchema`, `WorkingHoursScheduleSche
 - `sync.ts`: Add `'user_availability'` to `SyncEntityType` and `MutationEntity`; add optional `userAvailability` to `SyncSnapshotResponse`.
 - `mail.ts`: Add `respectWorkingHours`, `respectOoo`, `useOooDelegate` to routing config schemas.
 - `notifications.ts`: Widen delivery status union with `'skipped_dnd' | 'skipped_ooo' | 'skipped_off_hours'`.
-- `automations.ts`: Add `'mail.route_round_robin'` action and optional `respectOooDelegate` flag on `issue.update` / `mail.assign`.
+- `automations.ts`: Add `'mail.route_round_robin'` action and optional `respectOooDelegate` flag on `task.update` / `mail.assign`.
 - `index.ts`: Export `./availability`.
 
 ---
@@ -324,7 +324,7 @@ Evaluate `evaluateNotificationSuppression` using `getUsersAvailabilityMap` for w
 Upgrade `getMailRoutingConfig`, `upsertMailRoutingConfig`, and `routeConversationRoundRobin` to evaluate unified availability (`respectDnd`, `respectOoo`, `respectWorkingHours`, `requireOnline` via `PresenceRegistry` with `ADR-0034` safe fallback) and support OOO delegate routing (`useOooDelegate`).
 
 #### [MODIFY] [automations/executor.ts](file:///D:/1-Projects/Personal-projects/app-development/huriro/apps/server/src/modules/automations/executor.ts)
-Support `{{userId}}` and `{{delegateUserId}}` template substitution for `availability.*` events, execute `mail.route_round_robin`, and honor `respectOooDelegate: true` on `issue.update` and `mail.assign`.
+Support `{{userId}}` and `{{delegateUserId}}` template substitution for `availability.*` events, execute `mail.route_round_robin`, and honor `respectOooDelegate: true` on `task.update` and `mail.assign`.
 
 ---
 

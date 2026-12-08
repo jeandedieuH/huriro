@@ -7,9 +7,9 @@ import { useBoardStore } from '@/features/whiteboard/stores/use-board-store'
 import { type AppDestination, useUiStore } from '@/stores/ui-store'
 
 export interface KeyboardShortcutHandlers {
-	readonly orderedIssueIds: readonly string[]
-	readonly onMoveColumn?: (issueId: string, direction: -1 | 1) => void
-	readonly onReorderWithinColumn?: (issueId: string, direction: -1 | 1) => void
+	readonly orderedTaskIds: readonly string[]
+	readonly onMoveColumn?: (taskId: string, direction: -1 | 1) => void
+	readonly onReorderWithinColumn?: (taskId: string, direction: -1 | 1) => void
 	readonly onClearInputOrModal?: () => void
 }
 
@@ -50,7 +50,7 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 
 			if (mod && key === 'j') {
 				ev.preventDefault()
-				if (state.selectedIssueId) {
+				if (state.selectedTaskId) {
 					state.setDetailPanelOpen(!state.detailPanelOpen)
 				}
 				return
@@ -69,19 +69,19 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 				return
 			}
 
-			// Mod+A selects every issue in the current view order (§3.4). Unlike
+			// Mod+A selects every task in the current view order (§3.4). Unlike
 			// the other Mod chords it must NEVER hijack native text selection, so the
 			// editable-target guard applies here.
 			if (mod && key === 'a' && !isEditableElement(ev.target)) {
-				if (handlers.orderedIssueIds.length > 0) {
+				if (handlers.orderedTaskIds.length > 0) {
 					ev.preventDefault()
-					state.selectAllIssues(handlers.orderedIssueIds)
+					state.selectAllTasks(handlers.orderedTaskIds)
 				}
 				return
 			}
 
 			if (mod && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !isEditableElement(ev.target)) {
-				const targetId = state.focusedIssueId ?? state.selectedIssueId
+				const targetId = state.focusedTaskId ?? state.selectedTaskId
 				if (targetId && handlers.onReorderWithinColumn) {
 					ev.preventDefault()
 					handlers.onReorderWithinColumn(targetId, ev.key === 'ArrowUp' ? -1 : 1)
@@ -102,8 +102,8 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 					state.setShortcutsDialogOpen(false)
 					return
 				}
-				if (state.createIssueOpen) {
-					state.setCreateIssueOpen(false)
+				if (state.createTaskOpen) {
+					state.setCreateTaskOpen(false)
 					return
 				}
 				if (state.createProjectOpen) {
@@ -126,7 +126,7 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 					state.setDetailPanelOpen(false)
 					return
 				}
-				if (state.selectedIssueIds.length > 0) {
+				if (state.selectedTaskIds.length > 0) {
 					state.clearMultiSelect()
 					return
 				}
@@ -140,7 +140,7 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 			if (ev.altKey || mod || isEditableElement(ev.target)) return
 			if (
 				state.commandPaletteOpen ||
-				state.createIssueOpen ||
+				state.createTaskOpen ||
 				state.createProjectOpen ||
 				state.createDocOpen ||
 				state.docShareOpen ||
@@ -180,37 +180,37 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 					// CreateTaskDialog only mounts inside TasksWorkspace; switch destination
 					// first so pressing C from Chat/Mail/Home opens the dialog reliably.
 					if (state.destination !== 'tasks') state.setDestination('tasks')
-					state.setCreateIssueOpen(true)
+					state.setCreateTaskOpen(true)
 				}
 				return
 			}
 
-			const { orderedIssueIds } = handlers
-			if (orderedIssueIds.length === 0) return
+			const { orderedTaskIds } = handlers
+			if (orderedTaskIds.length === 0) return
 
 			if (key === 'j' || key === 'k') {
 				ev.preventDefault()
-				const currentId = state.focusedIssueId ?? state.selectedIssueId
-				const idx = currentId ? orderedIssueIds.indexOf(currentId) : -1
+				const currentId = state.focusedTaskId ?? state.selectedTaskId
+				const idx = currentId ? orderedTaskIds.indexOf(currentId) : -1
 				const nextIdx =
-					key === 'j' ? Math.min(orderedIssueIds.length - 1, idx + 1) : Math.max(0, idx <= 0 ? 0 : idx - 1)
-				const nextId = orderedIssueIds[nextIdx]
-				if (nextId) state.setFocusedIssueId(nextId)
+					key === 'j' ? Math.min(orderedTaskIds.length - 1, idx + 1) : Math.max(0, idx <= 0 ? 0 : idx - 1)
+				const nextId = orderedTaskIds[nextIdx]
+				if (nextId) state.setFocusedTaskId(nextId)
 				return
 			}
 
-			const activeId = state.focusedIssueId ?? state.selectedIssueId
+			const activeId = state.focusedTaskId ?? state.selectedTaskId
 			if (!activeId) return
 
 			if (ev.key === 'Enter') {
 				ev.preventDefault()
-				state.selectIssue(activeId, true)
+				state.selectTask(activeId, true)
 				return
 			}
 
 			if (ev.key === ' ') {
 				ev.preventDefault()
-				state.toggleMultiSelectIssue(activeId)
+				state.toggleMultiSelectTask(activeId)
 				return
 			}
 

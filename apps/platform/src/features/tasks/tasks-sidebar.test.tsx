@@ -36,7 +36,7 @@ describe('TasksSidebarNav redesign', () => {
 			activeProjectId: null,
 			tasksPreset: 'all',
 			tasksLayout: 'list',
-			createIssueOpen: false,
+			createTaskOpen: false,
 			createProjectOpen: false,
 			projectSettingsOpen: false,
 			filters: {
@@ -69,7 +69,7 @@ describe('TasksSidebarNav redesign', () => {
 	it('renders collapsed rail mode cleanly with zero axe violations', async () => {
 		const { boot, container } = await renderTasksSidebar({ collapsed: true })
 		try {
-			expect(screen.getByRole('button', { name: t('tasks.all-issues') })).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: t('tasks.all-tasks') })).toBeInTheDocument()
 			expect(screen.getByRole('button', { name: t('tasks.sidebar.trash') })).toBeInTheDocument()
 			await expectNoViolations(container)
 		} finally {
@@ -144,9 +144,9 @@ describe('TasksSidebarNav redesign', () => {
 			}
 
 			openFirstProjectMenu()
-			fireEvent.click(await screen.findByRole('menuitem', { name: t('tasks.new-issue') }))
+			fireEvent.click(await screen.findByRole('menuitem', { name: t('tasks.new-task') }))
 			expect(useUiStore.getState().activeProjectId).toBe(project.id)
-			expect(useUiStore.getState().createIssueOpen).toBe(true)
+			expect(useUiStore.getState().createTaskOpen).toBe(true)
 
 			openFirstProjectMenu()
 			fireEvent.click(await screen.findByRole('menuitem', { name: t('tasks.sidebar.project-settings') }))

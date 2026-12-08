@@ -235,9 +235,9 @@ describe('api contract', () => {
 		expect(body.code).toBe('not_implemented')
 	})
 
-	test('POST /issues rejects invalid project key / priority before auth or returns 422/501', async () => {
+	test('POST /tasks rejects invalid project key / priority before auth or returns 422/501', async () => {
 		const res = await app.handle(
-			new Request('http://t/api/v1/issues', {
+			new Request('http://t/api/v1/tasks', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json', 'x-workspace-id': crypto.randomUUID() },
 				body: JSON.stringify({ projectId: crypto.randomUUID(), title: 'Bad', priority: 9 })

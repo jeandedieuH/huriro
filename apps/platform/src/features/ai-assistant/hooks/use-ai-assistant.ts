@@ -29,7 +29,7 @@ export interface UseAiAssistantResult {
 
 export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistantResult {
 	const destination = useUiStore((s) => s.destination)
-	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
+	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 
 	const [threads, setThreads] = useState<AiAssistantThreadDto[]>([])
@@ -138,8 +138,8 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 			const req: AiAssistantChatRequest = {
 				...(activeThreadId ? { threadId: activeThreadId } : {}),
 				message: trimmed,
-				...(destination === 'tasks' && selectedIssueId
-					? { contextType: 'issue' as const, contextId: selectedIssueId }
+				...(destination === 'tasks' && selectedTaskId
+					? { contextType: 'task' as const, contextId: selectedTaskId }
 					: destination === 'tasks' && activeProjectId
 						? { contextType: 'project' as const, contextId: activeProjectId }
 						: {}),
@@ -176,7 +176,7 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 				setSending(false)
 			}
 		},
-		[activeProjectId, activeThreadId, api, destination, selectedIssueId, sending]
+		[activeProjectId, activeThreadId, api, destination, selectedTaskId, sending]
 	)
 
 	const undoTool = useCallback(

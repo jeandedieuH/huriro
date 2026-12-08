@@ -29,13 +29,13 @@ import {
 	countProjectCycles,
 	cycleScopeCounts,
 	emitTasksEvents,
-	getLabelMapForIssues,
+	getLabelMapForTasks,
 	getProjectById,
 	insertCycleRow,
 	listCycleMaintenanceProjects,
 	listProjectCyclesAscending,
-	priorSnapshotTotalIssues,
-	rolloverCycleIssues,
+	priorSnapshotTotalTasks,
+	rolloverCycleTasks,
 	transitionCycleStatus,
 	upsertCycleSnapshotRow
 } from './repo'
@@ -44,7 +44,7 @@ export interface CycleMaintenanceResult {
 	readonly projectsProcessed: number
 	readonly activated: number
 	readonly completed: number
-	/** Issues moved by rollover (summed over cycles and modes). */
+	/** Tasks moved by rollover (summed over cycles and modes). */
 	readonly rolledOver: number
 	/** Snapshot rows actually written — re-runs of the same day count 0. */
 	readonly snapshotted: number
@@ -123,7 +123,7 @@ async function insertPlannedCycle(
 
 /**
  * All four maintenance phases for one project inside the caller's tenant tx:
- *   a) complete expired active cycles + roll over their unfinished issues
+ *   a) complete expired active cycles + roll over their unfinished tasks
  *   b) activate the earliest due planned cycle when none is active — running
  *      completion first lets a due successor activate the same night its
  *      predecessor closes instead of losing its first day
@@ -198,7 +198,7 @@ async function maintainProjectCycles(
 			if (existing) {
 				targetCycleId = existing.id
 			} else {
-				// No planned successor — create one on the spot so issues always
+				// No planned successor — create one on the spot so tasks always
 				// have a landing zone. Prefer the first pre-creation chain window;
 				// when the chain is already satisfied by non-planned windows fall
 				// back to the window directly after the LATEST existing end,
@@ -223,7 +223,7 @@ async function maintainProjectCycles(
 			}
 		}
 
-		const rolled = await rolloverCycleIssues(tx, { workspaceId, cycleId: completedRow.id, targetCycleId })
+		const rolled = await rolloverCycleTasks(tx, { workspaceId, cycleId: completedRow.id, targetCycleId })
 		counts.rolledOver += rolled.length
 		events.push({
 			aggregate: 'cycle',
@@ -232,21 +232,21 @@ async function maintainProjectCycles(
 			payload: {
 				cycleId: completedRow.id,
 				projectId,
-				issueCount: rolled.length,
+				taskCount: rolled.length,
 				mode,
 				...(targetCycleId ? { targetCycleId } : {}),
 				actorType: 'system'
 			}
 		})
 		if (rolled.length > 0) {
-			const labelMap = await getLabelMapForIssues(
+			const labelMap = await getLabelMapForTasks(
 				tx,
 				workspaceId,
 				rolled.map((r) => r.id)
 			)
 			for (const r of rolled) {
 				changes.push({
-					entityType: 'issue',
+					entityType: 'task',
 					entityId: r.id,
 					action: 'upsert',
 					scope: [`project:${r.projectId}`],
@@ -322,21 +322,21 @@ async function maintainProjectCycles(
 	for (const c of cycles) {
 		if (c.status !== 'active') continue
 		const scope = await cycleScopeCounts(tx, workspaceId, c.id)
-		const prev = await priorSnapshotTotalIssues(tx, workspaceId, c.id, today)
-		// NET delta vs the previous snapshot's total — the exact per-issue
+		const prev = await priorSnapshotTotalTasks(tx, workspaceId, c.id, today)
+		// NET delta vs the previous snapshot's total — the exact per-task
 		// membership tracking (who entered/left the cycle and when) arrives
-		// with issue_activity in M8; until then this net approximation is the
+		// with task_activity in M8; until then this net approximation is the
 		// documented scope-creep signal. No prior snapshot → no baseline → 0/0.
-		const scopeAdded = prev === null ? 0 : Math.max(0, scope.totalIssues - prev)
-		const scopeRemoved = prev === null ? 0 : Math.max(0, prev - scope.totalIssues)
+		const scopeAdded = prev === null ? 0 : Math.max(0, scope.totalTasks - prev)
+		const scopeRemoved = prev === null ? 0 : Math.max(0, prev - scope.totalTasks)
 		const written = await upsertCycleSnapshotRow(tx, {
 			workspaceId,
 			cycleId: c.id,
 			snapshotDate: today,
-			totalIssues: scope.totalIssues,
-			completedIssues: scope.completedIssues,
-			startedIssues: scope.startedIssues,
-			cancelledIssues: scope.cancelledIssues,
+			totalTasks: scope.totalTasks,
+			completedTasks: scope.completedTasks,
+			startedTasks: scope.startedTasks,
+			cancelledTasks: scope.cancelledTasks,
 			totalEstimate: scope.totalEstimate,
 			completedEstimate: scope.completedEstimate,
 			scopeAddedCount: scopeAdded,

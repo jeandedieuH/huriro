@@ -5,9 +5,9 @@
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
 
 export interface GithubApiClient {
-	updateIssue(args: {
+	updateTask(args: {
 		readonly repoFullName: string
-		readonly issueNumber: number
+		readonly taskNumber: number
 		readonly title?: string | undefined
 		readonly body?: string | undefined
 		readonly state?: 'open' | 'closed' | undefined
@@ -15,7 +15,7 @@ export interface GithubApiClient {
 	}): Promise<{ readonly number: number; readonly htmlUrl: string }>
 	createComment(args: {
 		readonly repoFullName: string
-		readonly issueNumber: number
+		readonly taskNumber: number
 		readonly body: string
 		readonly accessToken?: string | null | undefined
 	}): Promise<{ readonly id: number; readonly htmlUrl: string }>
@@ -61,8 +61,8 @@ export function createDefaultGithubClient(opts?: {
 	readonly resolver?: DnsResolver | undefined
 }): GithubApiClient {
 	return {
-		async updateIssue(args) {
-			const url = `https://api.github.com/repos/${args.repoFullName}/issues/${args.issueNumber}`
+		async updateTask(args) {
+			const url = `https://api.github.com/repos/${args.repoFullName}/issues/${args.taskNumber}`
 			const payload: Record<string, unknown> = {}
 			if (args.title !== undefined) payload['title'] = args.title
 			if (args.body !== undefined) payload['body'] = args.body
@@ -83,13 +83,13 @@ export function createDefaultGithubClient(opts?: {
 				readonly html_url?: string
 			}
 			return {
-				number: data.number ?? args.issueNumber,
-				htmlUrl: data.html_url ?? `https://github.com/${args.repoFullName}/issues/${args.issueNumber}`
+				number: data.number ?? args.taskNumber,
+				htmlUrl: data.html_url ?? `https://github.com/${args.repoFullName}/issues/${args.taskNumber}`
 			}
 		},
 
 		async createComment(args) {
-			const url = `https://api.github.com/repos/${args.repoFullName}/issues/${args.issueNumber}/comments`
+			const url = `https://api.github.com/repos/${args.repoFullName}/issues/${args.taskNumber}/comments`
 			const res = await safeEgressFetch(url, {
 				method: 'POST',
 				headers: buildGithubHeaders(args.accessToken),
@@ -106,7 +106,7 @@ export function createDefaultGithubClient(opts?: {
 			}
 			return {
 				id: data.id ?? 0,
-				htmlUrl: data.html_url ?? `https://github.com/${args.repoFullName}/issues/${args.issueNumber}`
+				htmlUrl: data.html_url ?? `https://github.com/${args.repoFullName}/issues/${args.taskNumber}`
 			}
 		}
 	}

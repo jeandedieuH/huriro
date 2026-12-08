@@ -1,12 +1,12 @@
 /**
  * Mail service (§14): accounts/identities/inboxes, conversation timeline,
- * drafts + soft lock + undo-send, links & convert-to-issue, inbound ingest,
+ * drafts + soft lock + undo-send, links & convert-to-task, inbound ingest,
  * provider sync, retention & export. All tenant work happens inside
  * `withWorkspace` — worker entry points receive a tx from the outbox drain.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type {
-	ConvertToIssueBody,
+	ConvertToTaskBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
@@ -40,7 +40,7 @@ import { decryptSecret, encryptSecret } from '../../api/crypto'
 import { deleteEntityLinkByEndpoints, insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { type BlobStorage, getFilesByIdsForAttachment, ingestInboundAttachmentFile } from '../files'
-import { createIssue } from '../tasks'
+import { createTask } from '../tasks'
 import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { issueMailDraftCollabTicket } from './collab'
 import { MAIL_EVENTS } from './events'
@@ -1197,7 +1197,7 @@ export async function discardDraft(tx: Queryable, actor: ActorContext, draftId: 
 	await repo.updateMailDraft(tx, actor.workspaceId, draftId, { status: 'discarded' })
 }
 
-// ---------- links & convert-to-issue ----------
+// ---------- links & convert-to-task ----------
 
 export async function linkTask(
 	tx: Queryable,
@@ -1207,9 +1207,9 @@ export async function linkTask(
 ): Promise<void> {
 	await requireConversation(tx, actor, conversationId, 'mail.assign')
 	const [exists] = await tx<{ id: string }[]>`
-		SELECT id FROM issues WHERE workspace_id = ${actor.workspaceId} AND id = ${taskId}
+		SELECT id FROM tasks WHERE workspace_id = ${actor.workspaceId} AND id = ${taskId}
 	`
-	if (!exists) throw new HttpError(404, 'not_found', 'Issue not found')
+	if (!exists) throw new HttpError(404, 'not_found', 'Task not found')
 	await repo.linkConversationTask(tx, {
 		workspaceId: actor.workspaceId,
 		conversationId,
@@ -1229,7 +1229,7 @@ export async function linkTask(
 		workspaceId: actor.workspaceId,
 		sourceType: 'mail_conversation',
 		sourceId: conversationId,
-		targetType: 'issue',
+		targetType: 'task',
 		targetId: taskId,
 		relationKind: 'tracked_by',
 		createdBy: actor.userId,
@@ -1259,7 +1259,7 @@ export async function unlinkTask(
 		workspaceId: actor.workspaceId,
 		sourceType: 'mail_conversation',
 		sourceId: conversationId,
-		targetType: 'issue',
+		targetType: 'task',
 		targetId: taskId,
 		relationKind: 'tracked_by',
 		actorId: actor.principalId
@@ -1329,13 +1329,13 @@ export async function unlinkDoc(
 	})
 }
 
-/** Convert conversation → issue (§14.6): creates the issue, links it, logs the event. */
-export async function convertToIssue(
+/** Convert conversation → task (§14.6): creates the task, links it, logs the event. */
+export async function convertToTask(
 	tx: Queryable,
 	actor: ActorContext,
 	conversationId: string,
-	body: ConvertToIssueBody
-): Promise<{ issueId: string; identifier: string }> {
+	body: ConvertToTaskBody
+): Promise<{ taskId: string; identifier: string }> {
 	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
 	const messages = await repo.listConversationMessages(tx, actor.workspaceId, conversationId)
 	const firstInbound = messages.find((m) => m.direction === 'inbound')
@@ -1345,7 +1345,7 @@ export async function convertToIssue(
 		firstInbound?.bodyText?.slice(0, 4000) ?? conversation.snippet ?? ''
 	].join('\n')
 
-	const { data: issue } = await createIssue(tx, actor, {
+	const { data: task } = await createTask(tx, actor, {
 		projectId: body.projectId,
 		title: (body.title ?? conversation.subject).slice(0, 300),
 		descriptionText,
@@ -1356,7 +1356,7 @@ export async function convertToIssue(
 	await repo.linkConversationTask(tx, {
 		workspaceId: actor.workspaceId,
 		conversationId,
-		taskId: issue.id,
+		taskId: task.id,
 		createdBy: actor.userId
 	})
 	await repo.insertConversationEvent(tx, {
@@ -1364,19 +1364,19 @@ export async function convertToIssue(
 		conversationId,
 		kind: 'converted',
 		actorId: actor.principalId,
-		payload: { taskId: issue.id, identifier: issue.identifier }
+		payload: { taskId: task.id, identifier: task.identifier }
 	})
 	await insertEntityLink(tx, {
 		workspaceId: actor.workspaceId,
 		sourceType: 'mail_conversation',
 		sourceId: conversationId,
-		targetType: 'issue',
-		targetId: issue.id,
+		targetType: 'task',
+		targetId: task.id,
 		relationKind: 'tracked_by',
 		createdBy: actor.userId,
 		actorId: actor.principalId
 	})
-	return { issueId: issue.id, identifier: issue.identifier ?? '' }
+	return { taskId: task.id, identifier: task.identifier ?? '' }
 }
 
 /** Merge source conversation into target (messages keep rows, source marks merged). */
@@ -1623,7 +1623,7 @@ export async function ingestRawMime(
 			messageId: msg.id
 		}
 	)
-	// Search indexes from a dedicated event — same pattern as tasks/issues.
+	// Search indexes from a dedicated event — same pattern as tasks/tasks.
 	await insertOutbox(tx, args.workspaceId, 'mail_message', msg.id, 'mail.message.created.v1', {
 		messageId: msg.id,
 		conversationId: conversation.id,
@@ -2070,10 +2070,10 @@ export async function processMailOutboxEvent(
 		await runRetentionSweep(tx, event.workspaceId, deps.storage)
 		return { cursor: null }
 	}
-	if (event.eventType === 'tasks.issue.status_changed.v1') {
-		const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
+	if (event.eventType === 'tasks.task.status_changed.v1') {
+		const taskId = typeof p['taskId'] === 'string' ? p['taskId'] : null
 		const statusId = typeof p['statusId'] === 'string' ? p['statusId'] : null
-		if (!issueId || !statusId) return { cursor: null }
+		if (!taskId || !statusId) return { cursor: null }
 		const [status] = await tx<{ category: string }[]>`
 			SELECT category FROM project_statuses
 			WHERE workspace_id = ${event.workspaceId} AND id = ${statusId}
@@ -2081,7 +2081,7 @@ export async function processMailOutboxEvent(
 		const links = await tx<{ conversationId: string }[]>`
 			SELECT conversation_id AS "conversationId"
 			FROM mail_conversation_tasks
-			WHERE workspace_id = ${event.workspaceId} AND task_id = ${issueId}
+			WHERE workspace_id = ${event.workspaceId} AND task_id = ${taskId}
 		`
 		// Conversations whose status flipped in this pass — each gets a
 		// change-feed hint (ADR-0037) so open timelines refresh live.
@@ -2107,10 +2107,10 @@ export async function processMailOutboxEvent(
 				SELECT kind FROM mail_conversation_events
 				WHERE workspace_id = ${event.workspaceId}
 					AND conversation_id = ${conv.id}
-					AND kind IN ('linked_issue_completed', 'linked_issue_reopened')
+					AND kind IN ('linked_task_completed', 'linked_task_reopened')
 				ORDER BY created_at DESC LIMIT 1
 			`
-			if (status?.category === 'completed' && lastLoop?.kind !== 'linked_issue_completed') {
+			if (status?.category === 'completed' && lastLoop?.kind !== 'linked_task_completed') {
 				await tx`
 					UPDATE mail_conversations
 					SET status = 'closed', version = version + 1
@@ -2120,9 +2120,9 @@ export async function processMailOutboxEvent(
 				await repo.insertConversationEvent(tx, {
 					workspaceId: event.workspaceId,
 					conversationId: conv.id,
-					kind: 'linked_issue_completed',
+					kind: 'linked_task_completed',
 					actorId: null,
-					payload: { issueId, issueTitle: p['title'] ?? null }
+					payload: { taskId, taskTitle: p['title'] ?? null }
 				})
 				// Resolution-loop draft: deterministic server-generated first draft today;
 				// workspaces with AI enabled can replace this body through compose AI.
@@ -2141,13 +2141,13 @@ export async function processMailOutboxEvent(
 								${event.workspaceId}, ${conv.id}, ${identity.id},
 								${tx.json({ to: [{ email: conv.customerEmail }] } as never)},
 								'{}'::jsonb,
-								${`Hi,\n\nThe issue linked to this conversation (${String(p['identifier'] ?? '')}: ${String(p['title'] ?? '')}) has been completed. Please let us know if anything still needs attention.\n\nBest regards`},
-								'draft', ${tx.json({ generatedBy: 'issue_resolution_loop', issueId } as never)}, NULL
+								${`Hi,\n\nThe task linked to this conversation (${String(p['identifier'] ?? '')}: ${String(p['title'] ?? '')}) has been completed. Please let us know if anything still needs attention.\n\nBest regards`},
+								'draft', ${tx.json({ generatedBy: 'task_resolution_loop', taskId } as never)}, NULL
 							)
 						`
 					}
 				}
-			} else if (status && status.category !== 'completed' && lastLoop?.kind === 'linked_issue_completed') {
+			} else if (status && status.category !== 'completed' && lastLoop?.kind === 'linked_task_completed') {
 				await tx`
 					UPDATE mail_conversations
 					SET status = 'open', version = version + 1
@@ -2157,15 +2157,15 @@ export async function processMailOutboxEvent(
 				await repo.insertConversationEvent(tx, {
 					workspaceId: event.workspaceId,
 					conversationId: conv.id,
-					kind: 'linked_issue_reopened',
+					kind: 'linked_task_reopened',
 					actorId: null,
-					payload: { issueId, issueTitle: p['title'] ?? null }
+					payload: { taskId, taskTitle: p['title'] ?? null }
 				})
 				if (conv.assigneeId) {
 					await tx`
 						INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
-						VALUES (${event.workspaceId}, ${conv.assigneeId}, 'system', NULL, 'mail.linked_issue_reopened',
-							'mail_conversation', ${conv.id}, 'Linked issue reopened', ${conv.subject}, '{}'::jsonb)
+						VALUES (${event.workspaceId}, ${conv.assigneeId}, 'system', NULL, 'mail.linked_task_reopened',
+							'mail_conversation', ${conv.id}, 'Linked task reopened', ${conv.subject}, '{}'::jsonb)
 					`
 				}
 			}

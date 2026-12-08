@@ -23,7 +23,7 @@ export interface ContactContextSidebarProps {
 	readonly linkedTasks?: MailTimelineDto['linkedTasks'] | undefined
 	readonly linkedDocs?: MailTimelineDto['linkedDocs'] | undefined
 	readonly onSelectConversation?: ((conversationId: string) => void) | undefined
-	readonly onOpenIssue?: ((taskId: string) => void) | undefined
+	readonly onOpenTask?: ((taskId: string) => void) | undefined
 	readonly onOpenDoc?: ((pageId: string, slug: string | null) => void) | undefined
 	readonly onSaveContact: (body: ContactBody, id?: string) => Promise<unknown>
 	readonly onSaveOrganization?:
@@ -51,7 +51,7 @@ export function ContactContextSidebar({
 	linkedTasks = [],
 	linkedDocs = [],
 	onSelectConversation,
-	onOpenIssue,
+	onOpenTask,
 	onOpenDoc,
 	onSaveContact,
 	onSaveOrganization,
@@ -319,7 +319,7 @@ export function ContactContextSidebar({
 								<li key={task.taskId}>
 									<button
 										type="button"
-										onClick={() => onOpenIssue?.(task.taskId)}
+										onClick={() => onOpenTask?.(task.taskId)}
 										className="flex w-full items-center gap-1.5 rounded-sm border border-border/70 bg-background px-2 py-1.5 text-left text-foreground hover:bg-accent"
 									>
 										<ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />

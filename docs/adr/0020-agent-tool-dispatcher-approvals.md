@@ -83,7 +83,7 @@ as the write (before-image or a pre-write doc version checkpoint). Undo is:
 - **expiring** — 7-day window;
 - **still-checked** — the principal must remain active and the write is
   executed under the original agent's authorization, not the user's;
-- **conservative** — issue deletes and comment deletes are hard-delete; an
+- **conservative** — task deletes and comment deletes are hard-delete; an
   update only restores prior field values while the row version is
   unchanged; a doc append/create restores the named checkpoint version.
 - A tool that cannot satisfy "no later edits" semantics is marked
@@ -106,4 +106,4 @@ as the write (before-image or a pre-write doc version checkpoint). Undo is:
 - **Subscriptions deferred:** `resources/subscribe`/`listen` is not implemented in alpha; `tasks.my_queue` polling is the supported pickup path.
 - **Workspace binding:** user-level tokens resolve to a principal via active memberships (single → bind; several → `X-Huriro-Workspace` or most-recent; none → `agent_not_connected`); everything then runs under `withWorkspace` with the OWNER user id.
 - **Denial persistence:** denial/error `agent_tool_calls` rows are written in a second short `withWorkspace` tx after the work tx rolls back; pre-principal failures write `audit_log` with `actor_type='agent'`, null actor id, and {clientId, userId, tool, code} metadata.
-- **Markdown representations:** `GET …/issues/:id.md`, `…/docs/:idOrSlug.md` (session + agent-bearer twins) reuse the api/markdown renderers — untrusted blocks, link neutralization, caps.
+- **Markdown representations:** `GET …/tasks/:id.md`, `…/docs/:idOrSlug.md` (session + agent-bearer twins) reuse the api/markdown renderers — untrusted blocks, link neutralization, caps.

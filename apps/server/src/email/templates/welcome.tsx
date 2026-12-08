@@ -15,7 +15,7 @@ export interface WelcomeEmailProps {
 const PILLARS = [
 	{
 		title: 'Tasks & Cycles',
-		detail: 'Track issues, priorities, and sprint cycles with instant offline-first sync.'
+		detail: 'Track tasks, priorities, and sprint cycles with instant offline-first sync.'
 	},
 	{
 		title: 'Collaborative Docs',

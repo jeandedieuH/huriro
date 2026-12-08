@@ -36,7 +36,7 @@ Auth:
 
 Agent tool calls: POST /api/v1/agent/tools/<tool.name> with {arguments…}-shaped body, X-Workspace-Id, optional Idempotency-Key. GET /api/v1/agent/tools returns the manifest. On /mcp the same tools are registered on a stateless Streamable-HTTP endpoint (POST only).
 
-Markdown representations: GET /api/v1/issues/<id-or-key>.md and /api/v1/docs/<id-or-slug>.md (agent twins under /api/v1/agent/…) return text/markdown with untrusted-content wrapping.
+Markdown representations: GET /api/v1/tasks/<id-or-key>.md and /api/v1/docs/<id-or-slug>.md (agent twins under /api/v1/agent/…) return text/markdown with untrusted-content wrapping.
 
 OpenAPI: docs/api/openapi.json (generated; do not edit by hand). CLI reference: docs/api/cli.md (generated).
 `

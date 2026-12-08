@@ -44,7 +44,7 @@ import { HttpError } from '../../api/error'
 import { chatFeedLatencyMs, chatMessagesTotal } from '../../api/observability'
 import { getDocPageBySlugDetail } from '../docs'
 import { getFilesByIdsForAttachment } from '../files'
-import { getIssueByIdentifier } from '../tasks'
+import { getTaskByIdentifier } from '../tasks'
 import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { CHAT_EVENTS } from './events'
 import { appendChatChannelHint } from './hints'
@@ -139,7 +139,7 @@ async function resolveRichLinksForViewer(
 ): Promise<ChatMessageDto[]> {
 	if (messages.length === 0) return messages
 
-	const issueCache = new Map<string, ChatRichLinkDto | null>()
+	const taskCache = new Map<string, ChatRichLinkDto | null>()
 	const docCache = new Map<string, ChatRichLinkDto | null>()
 
 	const resolved: ChatMessageDto[] = []
@@ -155,24 +155,24 @@ async function resolveRichLinksForViewer(
 		}
 		const richLinks: ChatRichLinkDto[] = []
 		for (const token of extracted) {
-			if (token.kind === 'issue') {
-				if (!issueCache.has(token.ref)) {
+			if (token.kind === 'task') {
+				if (!taskCache.has(token.ref)) {
 					try {
-						const issue = await getIssueByIdentifier(tx, actor, token.ref)
-						issueCache.set(token.ref, {
-							kind: 'issue',
-							ref: issue.identifier,
-							entityId: issue.id,
-							title: issue.title,
-							subtitle: issue.priority > 0 ? `P${issue.priority}` : null,
-							deepLink: `/tasks/issues/${issue.identifier}`
+						const task = await getTaskByIdentifier(tx, actor, token.ref)
+						taskCache.set(token.ref, {
+							kind: 'task',
+							ref: task.identifier,
+							entityId: task.id,
+							title: task.title,
+							subtitle: task.priority > 0 ? `P${task.priority}` : null,
+							deepLink: `/tasks/tasks/${task.identifier}`
 						})
 					} catch {
-						// Forbidden/missing issues never leak title or existence metadata.
-						issueCache.set(token.ref, null)
+						// Forbidden/missing tasks never leak title or existence metadata.
+						taskCache.set(token.ref, null)
 					}
 				}
-				const hit = issueCache.get(token.ref)
+				const hit = taskCache.get(token.ref)
 				if (hit) richLinks.push(hit)
 			} else if (token.kind === 'doc_page') {
 				if (!docCache.has(token.ref)) {

@@ -21,7 +21,7 @@ function setNestedFieldError(target: ErrorNode, path: readonly PropertyKey[], er
 		}
 	}
 	const leaf = String(path[path.length - 1])
-	// Preserve the first issue per field so multiple rules do not overwrite the primary message.
+	// Preserve the first task per field so multiple rules do not overwrite the primary message.
 	if (!(leaf in cursor)) {
 		cursor[leaf] = error
 	}

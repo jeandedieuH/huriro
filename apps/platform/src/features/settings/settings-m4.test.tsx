@@ -3,7 +3,7 @@ import { SyncProvider } from '@huriro/sync-client'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { IssueDetailPanel } from '@/features/tasks/components/task-detail-panel'
+import { TaskDetailPanel } from '@/features/tasks/components/task-detail-panel'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
@@ -103,11 +103,11 @@ describe('M4 Settings & GitHub sync UI', () => {
 		}
 	})
 
-	it('renders push_failed inline warning and manual retry on IssueDetailPanel', async () => {
+	it('renders push_failed inline warning and manual retry on TaskDetailPanel', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
-			const allIssues = boot.engine.collections.issues.toArray
-			const eng2 = allIssues.find((i) => i.identifier === 'ENG-2')
+			const allTasks = boot.engine.collections.tasks.toArray
+			const eng2 = allTasks.find((i) => i.identifier === 'ENG-2')
 			expect(eng2).toBeDefined()
 			if (!eng2) return
 
@@ -116,16 +116,16 @@ describe('M4 Settings & GitHub sync UI', () => {
 				<TooltipProvider>
 					<WorkspaceProvider boot={boot}>
 						<SyncProvider engine={boot.engine}>
-							<IssueDetailPanel
-								issue={eng2}
-								allIssues={allIssues}
+							<TaskDetailPanel
+								task={eng2}
+								allTasks={allTasks}
 								statuses={boot.engine.collections.projectStatuses.toArray}
 								labels={[]}
 								members={members}
 								api={boot.api}
-								onUpdateIssue={async () => undefined}
-								onCreateSubIssue={async () => undefined}
-								onDeleteIssue={async () => undefined}
+								onUpdateTask={async () => undefined}
+								onCreateSubTask={async () => undefined}
+								onDeleteTask={async () => undefined}
 							/>
 						</SyncProvider>
 					</WorkspaceProvider>

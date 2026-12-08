@@ -1,10 +1,10 @@
 import type {
 	CycleDto,
 	InitiativeDto,
-	IssueDto,
 	ProjectDto,
 	ProjectStatusDto,
-	SavedViewDto
+	SavedViewDto,
+	TaskDto
 } from '@huriro/contracts'
 import { Bookmark, Check, Compass, FolderKanban, Inbox, Layers, Repeat } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
@@ -20,14 +20,14 @@ interface ScopeSwitcherSheetProps {
 	readonly cycles: readonly CycleDto[]
 	readonly initiatives: readonly InitiativeDto[]
 	readonly views: readonly SavedViewDto[]
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly onSelect: (scope: TaskScope) => void
 	readonly onClose: () => void
 }
 
 /**
- * Scope Switcher bottom sheet for Tasks: My Work, Triage Queue, All Issues,
+ * Scope Switcher bottom sheet for Tasks: My Work, Triage Queue, All Tasks,
  * Projects, Cycles (with burnup progress bar), Initiatives, and Saved Views (§5.2).
  */
 export function ScopeSwitcherSheet({
@@ -37,7 +37,7 @@ export function ScopeSwitcherSheet({
 	cycles,
 	initiatives,
 	views,
-	issues,
+	tasks,
 	statuses,
 	onSelect,
 	onClose
@@ -71,7 +71,7 @@ export function ScopeSwitcherSheet({
 							{ kind: 'triage', label: 'Triage Queue', icon: <Inbox size={16} color={colors.warning} /> },
 							{
 								kind: 'all',
-								label: 'All Workspace Issues',
+								label: 'All Workspace Tasks',
 								icon: <FolderKanban size={16} color={colors.muted} />
 							}
 						] as const
@@ -107,7 +107,7 @@ export function ScopeSwitcherSheet({
 						</Text>
 						{projects.map((proj) => {
 							const active = isSelected({ kind: 'project', id: proj.id })
-							const count = issues.filter((i) => i.projectId === proj.id).length
+							const count = tasks.filter((i) => i.projectId === proj.id).length
 							return (
 								<Pressable
 									key={proj.id}
@@ -147,7 +147,7 @@ export function ScopeSwitcherSheet({
 						</Text>
 						{cycles.map((cycle) => {
 							const active = isSelected({ kind: 'cycle', id: cycle.id })
-							const stats = computeCycleBurnup(cycle, issues, statuses)
+							const stats = computeCycleBurnup(cycle, tasks, statuses)
 							return (
 								<Pressable
 									key={cycle.id}

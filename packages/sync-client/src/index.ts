@@ -9,13 +9,13 @@ export {
 	type DocTreeNode,
 	extractMarkdownHeadings,
 	filterAndSortDatabaseRows,
-	filterIssuesByScope,
+	filterTasksByScope,
 	formatConflictFieldValue,
 	formatFormulaOutput,
 	formatPropertyValue,
 	getPriorityMeta,
 	getSelectOptions,
-	groupMyWorkIssues,
+	groupMyWorkTasks,
 	groupRowsForBoard,
 	interpolateSnippetPreview,
 	type MailAuthSummary,
@@ -35,7 +35,7 @@ export {
 } from './client-helpers'
 export {
 	HuriroSyncCollections,
-	isTier2Issue,
+	isTier2Task,
 	type PersistedReplicaState,
 	REPLICA_SCHEMA_VERSION,
 	TIER2_RETENTION_MS

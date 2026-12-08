@@ -96,7 +96,7 @@ export { retentionHolds, workspaceExports } from './schema/governance'
 export { entityLinks } from './schema/graph'
 export { users } from './schema/identity'
 export { importJobs, importMappings } from './schema/imports'
-export { githubInstallations, githubWebhookEvents, issueGithubLinks } from './schema/integrations'
+export { githubInstallations, githubWebhookEvents, taskGithubLinks } from './schema/integrations'
 export {
 	contactOrganizations,
 	contacts,
@@ -158,17 +158,17 @@ export {
 	cycles,
 	initiativeProjects,
 	initiatives,
-	issueComments,
-	issueCounters,
-	issueLabels,
-	issueRelations,
-	issues,
 	labels,
 	projectMilestones,
 	projectStatuses,
 	projects,
 	projectUpdates,
-	savedViews
+	savedViews,
+	taskComments,
+	taskCounters,
+	taskLabels,
+	taskRelations,
+	tasks
 } from './schema/tasks'
 export { aclEntries, invitations, memberships, rolePermissions, roles, workspaces } from './schema/tenancy'
 export { webhookDeliveries, webhookEndpoints } from './schema/webhooks'

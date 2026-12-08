@@ -5,7 +5,7 @@ import { GRAPH_EDGES, GRAPH_NODES } from '@/content/landing'
 import { cn } from '@/lib/utils'
 
 /**
- * Connected graph (§6.1 S5): email → issue → doc section → chat thread →
+ * Connected graph (§6.1 S5): email → task → doc section → chat thread →
  * pull request, edges labelled with the product's real relation types
  * (ADR-0033). Lines are drawn in SVG with percentage coordinates; nodes and
  * labels are HTML, so type never scales or overlaps oddly. Hover/focus/tap a
@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 
 const NODE_ICONS = {
 	email: Inbox,
-	issue: ListTodo,
+	task: ListTodo,
 	doc: FileText,
 	chat: MessagesSquare,
 	pr: GitPullRequest

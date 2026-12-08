@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import type {
 	InitiativeDto,
-	IssueDto,
-	IssueRelationDto,
 	ProjectMilestoneDto,
 	ProjectUpdateDto,
-	SyncSnapshotResponse
+	SyncSnapshotResponse,
+	TaskDto,
+	TaskRelationDto
 } from '@huriro/contracts'
 import { HuriroSyncCollections } from './index'
 
@@ -62,8 +62,8 @@ function projectUpdate(): ProjectUpdateDto {
 		health: 'at_risk',
 		body: null,
 		bodyText: '',
-		completedIssues: 1,
-		totalIssues: 3,
+		completedTasks: 1,
+		totalTasks: 3,
 		scopeChange: 0,
 		createdBy: USER_ID,
 		createdAt: '2026-11-22T00:00:00Z',
@@ -72,21 +72,21 @@ function projectUpdate(): ProjectUpdateDto {
 	}
 }
 
-function relation(): IssueRelationDto {
+function relation(): TaskRelationDto {
 	return {
 		id: RELATION_ID,
 		workspaceId: WS_ID,
-		sourceIssueId: ISSUE_ONE,
-		targetIssueId: ISSUE_TWO,
+		sourceTaskId: ISSUE_ONE,
+		targetTaskId: ISSUE_TWO,
 		kind: 'blocks',
 		createdBy: USER_ID,
 		createdAt: '2026-11-22T00:00:00Z'
 	}
 }
 
-function issueInProjectOne(id: string): IssueDto {
+function taskInProjectOne(id: string): TaskDto {
 	// Only identity/project/version fields matter to the revocation purge; cast a
-	// compact fixture rather than duplicating the full issue factory boilerplate.
+	// compact fixture rather than duplicating the full task factory boilerplate.
 	return {
 		id,
 		workspaceId: WS_ID,
@@ -94,7 +94,7 @@ function issueInProjectOne(id: string): IssueDto {
 		version: 1,
 		closedAt: null,
 		deletedAt: null
-	} as IssueDto
+	} as TaskDto
 }
 
 function snapshot(): SyncSnapshotResponse {
@@ -105,10 +105,10 @@ function snapshot(): SyncSnapshotResponse {
 		projectStatuses: [],
 		labels: [],
 		cycles: [],
-		issues: [issueInProjectOne(ISSUE_ONE), issueInProjectOne(ISSUE_TWO)].map(
-			(issue) => issue as unknown as Record<string, unknown>
+		tasks: [taskInProjectOne(ISSUE_ONE), taskInProjectOne(ISSUE_TWO)].map(
+			(task) => task as unknown as Record<string, unknown>
 		),
-		issueRelations: [relation() as unknown as Record<string, unknown>],
+		taskRelations: [relation() as unknown as Record<string, unknown>],
 		initiatives: [initiative() as unknown as Record<string, unknown>],
 		projectMilestones: [milestone() as unknown as Record<string, unknown>],
 		projectUpdates: [projectUpdate() as unknown as Record<string, unknown>],
@@ -125,8 +125,8 @@ describe('HuriroSyncCollections M8 planning replication', () => {
 
 		expect(collections.initiatives.get(INITIATIVE_ID)?.projectIds).toEqual([PROJECT_ONE, PROJECT_TWO])
 		expect(collections.projectMilestones.get(MILESTONE_ID)?.status).toBe('planned')
-		expect(collections.projectUpdates.get(UPDATE_ID)?.completedIssues).toBe(1)
-		expect(collections.issueRelations.get(RELATION_ID)?.kind).toBe('blocks')
+		expect(collections.projectUpdates.get(UPDATE_ID)?.completedTasks).toBe(1)
+		expect(collections.taskRelations.get(RELATION_ID)?.kind).toBe('blocks')
 
 		collections.applyChanges([
 			{
@@ -146,7 +146,7 @@ describe('HuriroSyncCollections M8 planning replication', () => {
 		collections.purgeProjectScope(PROJECT_ONE)
 		expect(collections.projectMilestones.get(MILESTONE_ID)).toBeUndefined()
 		expect(collections.projectUpdates.get(UPDATE_ID)).toBeUndefined()
-		expect(collections.issueRelations.get(RELATION_ID)).toBeUndefined()
+		expect(collections.taskRelations.get(RELATION_ID)).toBeUndefined()
 		expect(collections.initiatives.get(INITIATIVE_ID)?.projectIds).toEqual([PROJECT_TWO])
 	})
 })

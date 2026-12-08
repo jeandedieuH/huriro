@@ -1,6 +1,12 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 
-export type MentionEntityType = 'person' | 'issue' | 'doc'
+export type MentionEntityType = 'person' | 'task' | 'doc'
+
+/** Read a persisted entity type, mapping the pre-0041 `issue` spelling to `task`. */
+function normalizeMentionType(value: string | null): MentionEntityType {
+	const raw = value === 'issue' ? 'task' : value
+	return raw === 'task' || raw === 'doc' ? raw : 'person'
+}
 
 declare module '@tiptap/core' {
 	interface Commands<ReturnType> {
@@ -25,7 +31,7 @@ export const EntityMentionExtension = Node.create({
 		return {
 			entityType: {
 				default: 'person',
-				parseHTML: (el) => (el.getAttribute('data-entity-type') as MentionEntityType | null) ?? 'person',
+				parseHTML: (el) => normalizeMentionType(el.getAttribute('data-entity-type')),
 				renderHTML: (attrs) => ({ 'data-entity-type': String(attrs['entityType'] ?? 'person') })
 			},
 			entityId: {
@@ -46,9 +52,9 @@ export const EntityMentionExtension = Node.create({
 	},
 
 	renderHTML({ HTMLAttributes, node }) {
-		const entityType = String(node.attrs['entityType'] ?? 'person')
+		const entityType = normalizeMentionType(String(node.attrs['entityType'] ?? 'person'))
 		const label = String(node.attrs['label'] ?? '')
-		const prefix = entityType === 'person' ? '@' : entityType === 'issue' ? '#' : ''
+		const prefix = entityType === 'person' ? '@' : entityType === 'task' ? '#' : ''
 		return ['span', mergeAttributes(HTMLAttributes, { 'data-entity-mention': 'true' }), `${prefix}${label}`]
 	},
 

@@ -9,7 +9,7 @@ export interface NormalizedProseMirrorDocument {
 /**
  * Validate and normalize a ProseMirror document against the shared Huriro schema.
  * The returned JSON/plain-text pair is safe to persist as the rich+searchable
- * representation used by non-collaborative entity fields (issues, initiatives).
+ * representation used by non-collaborative entity fields (tasks, initiatives).
  */
 export function normalizeProseMirrorDocument(input: unknown): NormalizedProseMirrorDocument | null {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) return null

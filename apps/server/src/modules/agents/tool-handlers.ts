@@ -99,28 +99,28 @@ import {
 } from '../meetings'
 import { searchWorkspace } from '../search'
 import {
-	createIssue,
-	createIssueComment,
 	createProjectMilestone,
-	getIssueByIdentifier,
-	getIssueDetail,
+	createTask,
+	createTaskComment,
+	getTaskByIdentifier,
+	getTaskDetail,
 	listAccessibleProjects,
 	listCycleSnapshots,
 	listCycles,
-	listIssues,
 	listProjectMilestones,
 	listProjectStatuses,
-	triageIssue,
-	updateIssue,
-	updateProjectMilestone
+	listTasks,
+	triageTask,
+	updateProjectMilestone,
+	updateTask
 } from '../tasks'
 import { listWorkspaceMembers } from '../tenancy'
 import {
 	renderChatThread,
 	renderDocument,
-	renderIssue,
-	renderIssueList,
 	renderSearchHits,
+	renderTask,
+	renderTaskList,
 	untrustedBlock
 } from './markdown'
 import type { ResolvedAgent } from './principal'
@@ -194,16 +194,16 @@ function omitUndefined<T extends Record<string, unknown>>(
 	return out as { [K in keyof T]: Exclude<T[K], undefined> }
 }
 
-/** UUID or ENG-142 → IssueDto. */
-async function resolveIssue(tx: Queryable, resolved: ResolvedAgent, ref: string) {
+/** UUID or ENG-142 → TaskDto. */
+async function resolveTask(tx: Queryable, resolved: ResolvedAgent, ref: string) {
 	if (UUID_RE.test(ref)) {
-		const detail = await getIssueDetail(tx, resolved.actor, ref)
-		return detail.issue
+		const detail = await getTaskDetail(tx, resolved.actor, ref)
+		return detail.task
 	}
-	return getIssueByIdentifier(tx, resolved.actor, ref)
+	return getTaskByIdentifier(tx, resolved.actor, ref)
 }
 
-function issueSummary(i: {
+function taskSummary(i: {
 	id: string
 	identifier: string
 	title: string
@@ -218,7 +218,7 @@ function issueSummary(i: {
 		statusName: i.statusName ?? null,
 		projectId: i.projectId,
 		assigneeId: i.assigneeId,
-		url: `/issues/${i.identifier}`
+		url: `/tasks/${i.identifier}`
 	}
 }
 
@@ -267,7 +267,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'tasks.search': async (tx, resolved, raw) => {
 		const input = raw as TasksSearchInput
-		const res = await listIssues(
+		const res = await listTasks(
 			tx,
 			resolved.actor,
 			omitUndefined({
@@ -280,27 +280,27 @@ const HANDLERS: Record<string, ToolHandler> = {
 			})
 		)
 		const data = {
-			data: res.data.map(issueSummary),
+			data: res.data.map(taskSummary),
 			nextCursor: res.nextCursor,
 			hasMore: res.hasMore
 		}
-		return { data, markdown: renderIssueList(res.data), nextCursor: res.nextCursor }
+		return { data, markdown: renderTaskList(res.data), nextCursor: res.nextCursor }
 	},
 
 	'tasks.get': async (tx, resolved, raw) => {
 		const input = raw as TasksGetInput
-		const issue = await resolveIssue(tx, resolved, input.issue)
-		const detail = await getIssueDetail(tx, resolved.actor, issue.id)
+		const task = await resolveTask(tx, resolved, input.task)
+		const detail = await getTaskDetail(tx, resolved.actor, task.id)
 		const data = {
-			issue: { ...issueSummary(issue), description: issue.descriptionText ?? null },
+			task: { ...taskSummary(task), description: task.descriptionText ?? null },
 			comments: detail.comments
 		}
-		return { data, markdown: renderIssue(issue) }
+		return { data, markdown: renderTask(task) }
 	},
 
 	'tasks.my_queue': async (tx, resolved, raw) => {
 		const input = raw as TasksMyQueueInput
-		const res = await listIssues(
+		const res = await listTasks(
 			tx,
 			resolved.actor,
 			omitUndefined({
@@ -310,7 +310,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 				cursor: input.cursor
 			})
 		)
-		// Exclude done issues — statuses in completed/cancelled categories.
+		// Exclude done tasks — statuses in completed/cancelled categories.
 		const doneStatusIds = new Set<string>()
 		for (const p of await listAccessibleProjects(tx, resolved.actor)) {
 			for (const s of await listProjectStatuses(tx, resolved.actor, p.id)) {
@@ -318,13 +318,13 @@ const HANDLERS: Record<string, ToolHandler> = {
 			}
 		}
 		const items = res.data.filter((i) => !doneStatusIds.has(i.statusId))
-		const data = { data: items.map(issueSummary), nextCursor: res.nextCursor, hasMore: res.hasMore }
-		return { data, markdown: renderIssueList(items), nextCursor: res.nextCursor }
+		const data = { data: items.map(taskSummary), nextCursor: res.nextCursor, hasMore: res.hasMore }
+		return { data, markdown: renderTaskList(items), nextCursor: res.nextCursor }
 	},
 
 	'tasks.create': async (tx, resolved, raw) => {
 		const input = raw as TasksCreateInput
-		const { data: issue } = await createIssue(
+		const { data: task } = await createTask(
 			tx,
 			resolved.actor,
 			omitUndefined({
@@ -340,15 +340,15 @@ const HANDLERS: Record<string, ToolHandler> = {
 			})
 		)
 		return {
-			data: { issue: issueSummary(issue) },
-			markdown: renderIssue(issue),
-			undo: { entityType: 'issue', entityId: issue.id }
+			data: { task: taskSummary(task) },
+			markdown: renderTask(task),
+			undo: { entityType: 'task', entityId: task.id }
 		}
 	},
 
 	'tasks.update': async (tx, resolved, raw) => {
 		const input = raw as TasksUpdateInput
-		const before = await resolveIssue(tx, resolved, input.issue)
+		const before = await resolveTask(tx, resolved, input.task)
 		const patch = omitUndefined({
 			title: input.title,
 			descriptionText: input.description,
@@ -358,13 +358,13 @@ const HANDLERS: Record<string, ToolHandler> = {
 			assigneeType: input.assigneeType ?? undefined,
 			version: before.version
 		})
-		const { data: issue } = await updateIssue(tx, resolved.actor, before.id, patch)
+		const { data: task } = await updateTask(tx, resolved.actor, before.id, patch)
 		return {
-			data: { issue: issueSummary(issue) },
-			markdown: renderIssue(issue),
+			data: { task: taskSummary(task) },
+			markdown: renderTask(task),
 			undo: {
-				entityType: 'issue',
-				entityId: issue.id,
+				entityType: 'task',
+				entityId: task.id,
 				before: {
 					title: before.title,
 					descriptionText: before.descriptionText,
@@ -380,69 +380,69 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'tasks.comment': async (tx, resolved, raw) => {
 		const input = raw as TasksCommentInput
-		const issue = await resolveIssue(tx, resolved, input.issue)
-		const { data: comment } = await createIssueComment(tx, resolved.actor, issue.id, {
+		const task = await resolveTask(tx, resolved, input.task)
+		const { data: comment } = await createTaskComment(tx, resolved.actor, task.id, {
 			bodyText: input.body
 		})
 		return {
 			data: { commentId: comment.id },
-			markdown: `Comment posted on ${issue.identifier ?? issue.id}.\n\n${untrustedBlock(input.body)}\n`,
-			undo: { entityType: 'issue_comment', entityId: comment.id, before: { issueId: issue.id } }
+			markdown: `Comment posted on ${task.identifier ?? task.id}.\n\n${untrustedBlock(input.body)}\n`,
+			undo: { entityType: 'task_comment', entityId: comment.id, before: { taskId: task.id } }
 		}
 	},
 
 	'tasks.report_status': async (tx, resolved, raw, _deps) => {
 		const input = raw as TasksReportStatusInput
-		const issue = await resolveIssue(tx, resolved, input.issue)
-		// Report rows land in the issue timeline; done/failed also close the issue.
+		const task = await resolveTask(tx, resolved, input.task)
+		// Report rows land in the task timeline; done/failed also close the task.
 		const { insertStatusReport } = await import('./repo')
 		const reportId = await insertStatusReport(tx, {
 			workspaceId: resolved.actor.workspaceId,
-			issueId: issue.id,
+			taskId: task.id,
 			agentId: resolved.principal.id,
 			state: input.state,
 			message: input.message,
 			links: input.links ?? []
 		})
 		if (input.state === 'done' || input.state === 'failed') {
-			// Close out the issue so it drains from the agent's queue: done → the
+			// Close out the task so it drains from the agent's queue: done → the
 			// project's first completed-category status, failed → cancelled.
 			const want = input.state === 'done' ? 'completed' : 'cancelled'
-			const statuses = await listProjectStatuses(tx, resolved.actor, issue.projectId)
+			const statuses = await listProjectStatuses(tx, resolved.actor, task.projectId)
 			const target =
 				statuses.find((s) => s.category === want) ?? statuses.find((s) => s.category === 'completed')
-			if (target && target.id !== issue.statusId) {
-				await updateIssue(tx, resolved.actor, issue.id, { statusId: target.id, version: issue.version })
+			if (target && target.id !== task.statusId) {
+				await updateTask(tx, resolved.actor, task.id, { statusId: target.id, version: task.version })
 			}
 		}
 		return {
 			data: { reportId },
-			markdown: `Status **${input.state}** reported on ${issue.identifier ?? issue.id}.\n\n${untrustedBlock(input.message)}\n`
+			markdown: `Status **${input.state}** reported on ${task.identifier ?? task.id}.\n\n${untrustedBlock(input.message)}\n`
 		}
 	},
 
 	'tasks.bulk_update': async (tx, resolved, raw) => {
 		const input = raw as TasksBulkUpdateInput
 		const updated: string[] = []
-		for (const ref of input.issues) {
-			const issue = await resolveIssue(tx, resolved, ref)
-			const { data } = await updateIssue(
+		for (const ref of input.tasks) {
+			const task = await resolveTask(tx, resolved, ref)
+			const { data } = await updateTask(
 				tx,
 				resolved.actor,
-				issue.id,
+				task.id,
 				omitUndefined({
 					statusId: input.statusId,
 					priority: input.priority,
 					assigneeId: input.assigneeId,
 					assigneeType: input.assigneeType ?? undefined,
-					version: issue.version
+					version: task.version
 				})
 			)
 			updated.push(data.id)
 		}
 		return {
-			data: { updated: updated.length, issueIds: updated },
-			markdown: `Updated ${updated.length} issue(s).\n`
+			data: { updated: updated.length, taskIds: updated },
+			markdown: `Updated ${updated.length} task(s).\n`
 		}
 	},
 
@@ -641,7 +641,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'tasks.triage': async (tx, resolved, raw) => {
 		const input = raw as TasksTriageToolInput
-		const target = await resolveIssue(tx, resolved, input.issue)
+		const target = await resolveTask(tx, resolved, input.task)
 		const version = input.version ?? target.version
 		const body =
 			input.action === 'accept'
@@ -666,21 +666,21 @@ const HANDLERS: Record<string, ToolHandler> = {
 							}
 						: {
 								action: 'merge' as const,
-								duplicateOfIssueId: input.duplicateOfIssueId ?? '',
+								duplicateOfTaskId: input.duplicateOfTaskId ?? '',
 								version
 							}
-		if (body.action === 'merge' && !body.duplicateOfIssueId) {
-			throw new HttpError(422, 'validation_failed', 'duplicateOfIssueId is required for merge')
+		if (body.action === 'merge' && !body.duplicateOfTaskId) {
+			throw new HttpError(422, 'validation_failed', 'duplicateOfTaskId is required for merge')
 		}
-		const { data: updated } = await triageIssue(tx, resolved.actor, target.id, body)
+		const { data: updated } = await triageTask(tx, resolved.actor, target.id, body)
 		const statuses = await listProjectStatuses(tx, resolved.actor, updated.projectId)
 		const statusName = statuses.find((s) => s.id === updated.statusId)?.name ?? null
-		const summary = issueSummary({ ...updated, statusName })
+		const summary = taskSummary({ ...updated, statusName })
 		return {
-			data: { issue: summary },
-			markdown: `Triaged ${renderIssue(summary)} (action: **${input.action}**, triageStatus: **${updated.triageStatus}**)\n`,
+			data: { task: summary },
+			markdown: `Triaged ${renderTask(summary)} (action: **${input.action}**, triageStatus: **${updated.triageStatus}**)\n`,
 			undo: {
-				entityType: 'issue',
+				entityType: 'task',
 				entityId: target.id,
 				before: {
 					statusId: target.statusId,
@@ -991,7 +991,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 		const input = raw as AutomationsSimulateToolInput
 		deps.automations.requirePermission(resolved.actor, 'automation.read')
 		const sim = await deps.automations.dryRunRuleInTx(tx, resolved.actor.workspaceId, input.ruleId, {
-			eventType: input.eventType ?? 'issue.created',
+			eventType: input.eventType ?? 'task.created',
 			...(input.payload !== undefined ? { payload: input.payload } : {})
 		})
 		return {

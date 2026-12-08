@@ -39,10 +39,10 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		const publicProjectId = String(publicProject.json['id'])
 		const privateProjectId = String(privateProject.json['id'])
 
-		const createIssue = async (projectId: string, title: string) => {
+		const createTask = async (projectId: string, title: string) => {
 			const res = await apiRequest(app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
 				body: { projectId, title }
@@ -50,8 +50,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 			expect(res.status).toBe(201)
 			return String(res.json['id'])
 		}
-		const publicIssueId = await createIssue(publicProjectId, 'Public board card issue')
-		const privateIssueId = await createIssue(privateProjectId, 'Secret acquisition issue')
+		const publicTaskId = await createTask(publicProjectId, 'Public board card task')
+		const privateTaskId = await createTask(privateProjectId, 'Secret acquisition task')
 
 		const board = await apiRequest(app, {
 			method: 'POST',
@@ -77,8 +77,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 						element: {
 							id: 'card-public',
 							type: 'entity_card',
-							entityType: 'issue',
-							entityId: publicIssueId,
+							entityType: 'task',
+							entityId: publicTaskId,
 							x: 0,
 							y: 0,
 							w: 240,
@@ -90,8 +90,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 						element: {
 							id: 'card-private',
 							type: 'entity_card',
-							entityType: 'issue',
-							entityId: privateIssueId,
+							entityType: 'task',
+							entityId: privateTaskId,
 							x: 280,
 							y: 0,
 							w: 240,
@@ -113,7 +113,7 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		})
 		expect(ops.status).toBe(200)
 
-		const cardsPath = `/api/v1/docs/pages/${boardId}/board/cards?ids=issue:${publicIssueId},issue:${privateIssueId}`
+		const cardsPath = `/api/v1/docs/pages/${boardId}/board/cards?ids=task:${publicTaskId},task:${privateTaskId}`
 		const cardsA = await apiRequest(app, {
 			path: cardsPath,
 			workspaceId: fixture.workspaceId,
@@ -121,7 +121,7 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		})
 		expect(cardsA.status).toBe(200)
 		const rowsA = cardsA.json['data'] as Record<string, unknown>[]
-		expect(rowsA.find((r) => r['entityId'] === privateIssueId)?.['visible']).toBe(true)
+		expect(rowsA.find((r) => r['entityId'] === privateTaskId)?.['visible']).toBe(true)
 
 		const cardsB = await apiRequest(app, {
 			path: cardsPath,
@@ -130,8 +130,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		})
 		expect(cardsB.status).toBe(200)
 		const rowsB = cardsB.json['data'] as Record<string, unknown>[]
-		expect(rowsB.find((r) => r['entityId'] === publicIssueId)?.['visible']).toBe(true)
-		const privateRow = rowsB.find((r) => r['entityId'] === privateIssueId)
+		expect(rowsB.find((r) => r['entityId'] === publicTaskId)?.['visible']).toBe(true)
+		const privateRow = rowsB.find((r) => r['entityId'] === privateTaskId)
 		expect(privateRow?.['visible']).toBe(false)
 		expect(privateRow?.['title']).toBeUndefined()
 		expect(privateRow?.['deepLink']).toBeUndefined()
@@ -145,8 +145,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		const beforeTargets = (linksBefore.json['data'] as { targetType: string; targetId: string }[]).map(
 			(l) => `${l.targetType}:${l.targetId}`
 		)
-		expect(beforeTargets).toContain(`issue:${publicIssueId}`)
-		expect(beforeTargets).toContain(`issue:${privateIssueId}`)
+		expect(beforeTargets).toContain(`task:${publicTaskId}`)
+		expect(beforeTargets).toContain(`task:${privateTaskId}`)
 
 		const deletePrivateCard = await apiRequest(app, {
 			method: 'POST',
@@ -164,8 +164,8 @@ describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
 		const afterTargets = (linksAfter.json['data'] as { targetType: string; targetId: string }[]).map(
 			(l) => `${l.targetType}:${l.targetId}`
 		)
-		expect(afterTargets).toContain(`issue:${publicIssueId}`)
-		expect(afterTargets).not.toContain(`issue:${privateIssueId}`)
+		expect(afterTargets).toContain(`task:${publicTaskId}`)
+		expect(afterTargets).not.toContain(`task:${privateTaskId}`)
 
 		const deniedConversion = await apiRequest(app, {
 			method: 'POST',

@@ -20,7 +20,7 @@
 
 1. [Executive Summary & Version 2 Thesis](#1-executive-summary--version-2-thesis)
 2. [Category-Leader Benchmark Matrix, Guardrails & Explicit Non-Goals](#2-category-leader-benchmark-matrix-guardrails--explicit-non-goals)
-3. [Pillar 1 — Tasks v2 (Linear-Class Issue Tracking & Product Planning)](#3-pillar-1--tasks-v2-linear-class-issue-tracking--product-planning)
+3. [Pillar 1 — Tasks v2 (Linear-Class Task Tracking & Product Planning)](#3-pillar-1--tasks-v2-linear-class-task-tracking--product-planning)
 4. [Pillar 2 — Docs v2 (Notion-Class Block Authoring, Structured Databases & Knowledge Graph)](#4-pillar-2--docs-v2-notion-class-block-authoring-structured-databases--knowledge-graph)
 5. [Pillar 3 — Chat v2 (Slack-Class Real-Time Messaging & Async/Sync Collaboration)](#5-pillar-3--chat-v2-slack-class-real-time-messaging--asyncsync-collaboration)
 6. [Pillar 4 — Mail v2 (Front / Missive / Superhuman-Class Shared & Personal Inbox)](#6-pillar-4--mail-v2-front--missive--superhuman-class-shared--personal-inbox)
@@ -40,10 +40,10 @@ Huriro v1 (`M0–M6`) delivered the complete architectural spine and core workfl
 | Pillar / Layer       | Implemented v1 Baseline (Verified in Repository)                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Spine & Security** | Better Auth identity (email, passkeys, TOTP, OAuth 2.1 + MCP/CIMD), relational RBAC + `acl_entries`, `withWorkspace` / `huriro_app` + `ENABLE/FORCE RLS` across 73 tenant tables (`packages/test-utils/src/rls.ts`), outbox + pg-boss, `change_log` + `workspace_seq`, idempotency keys, audit log, `huriro` CLI, Lingui (EN/FR/RW), DTCG OKLCH tokens (`packages/design-tokens`).                                                                                                                                  |
-| **Tasks (`tasks`)**  | `projects`, `project_statuses`, `labels`, `cycles`, `issues` (with `parent_id`, `start_date`, `due_date`, `estimate`, fractional `position`), `issue_relations` (`blocks`, `relates_to`, `duplicates`), `issue_comments`, `saved_views` (`list` & `board`), `My work` view, GitHub App two-way issue sync (`integrations`), Linear/GitHub/Jira importers.                                                                                                                                                           |
+| **Tasks (`tasks`)**  | `projects`, `project_statuses`, `labels`, `cycles`, `tasks` (with `parent_id`, `start_date`, `due_date`, `estimate`, fractional `position`), `task_relations` (`blocks`, `relates_to`, `duplicates`), `task_comments`, `saved_views` (`list` & `board`), `My work` view, GitHub App two-way task sync (`integrations`), Linear/GitHub/Jira importers.                                                                                                                                                           |
 | **Docs (`docs`)**    | Hierarchical `doc_pages` (materialized path + fractional `position`, favorites, templates), `doc_state` (Yjs 13 + Hocuspocus 4 rooms with `doc_room_leases` epoch fencing), `doc_versions` (auto checkpoints + named + diff + restore), `doc_comments` (Yjs `RelativePosition` anchors), TipTap v3 MIT extensions (`BlockIdExtension`, `CalloutExtension`, `ToggleExtension`, `EntityMentionExtension`, `EmbedExtension`, `ReferenceBlockExtension`, `CommentAnchorMark`), Markdown import/export, Notion importer. |
 | **Chat (`chat`)**    | `chat_channels` (`public`, `private`, `dm`), `chat_channel_members`, `chat_messages` (per-channel `last_msg_seq` & `last_rev` + `thread_seq`, `client_id` dedupe), `chat_message_reactions`, `chat_read_state`, `chat_thread_read_state`, `chat_message_attachments` (`files` quarantine), `chat_link_previews` (SSRF-safe unfurl), typing/presence signals, Slack importer.                                                                                                                                        |
-| **Mail (`mail`)**    | `mail_inboxes`, `mail_accounts` (`inbound_parse`, `gmail`, `graph`, `imap`, `jmap` enum), `mail_identities`, `mail_conversations`, `mail_messages` (MIME parsing + sandboxed iframe HTML + SPF/DKIM/DMARC verdicts), `mail_conversation_events`, `mail_conversation_comments` (internal notes), `mail_drafts` (soft-lock + scheduled/undo send), `mail_conversation_tasks`, `mail_conversation_docs`, merge + convert-to-issue.                                                                                     |
+| **Mail (`mail`)**    | `mail_inboxes`, `mail_accounts` (`inbound_parse`, `gmail`, `graph`, `imap`, `jmap` enum), `mail_identities`, `mail_conversations`, `mail_messages` (MIME parsing + sandboxed iframe HTML + SPF/DKIM/DMARC verdicts), `mail_conversation_events`, `mail_conversation_comments` (internal notes), `mail_drafts` (soft-lock + scheduled/undo send), `mail_conversation_tasks`, `mail_conversation_docs`, merge + convert-to-task.                                                                                     |
 | **AI, Search & MCP** | Hybrid FTS + `pgvector` `halfvec` (`chunk_embeddings`), `ai_providers` (OpenAI-compatible + Ollama BYOK) + `ai_runs` / `ai_cache`, `agent_principals`, `agent_approvals` (R0–R3 risk tiers), `agent_tool_calls`, `agent_undo_log`, `agent_status_reports`, `agent_api_keys`, `packages/agent-tools` unified registry, `Mod+K` command palette (`packages/domain/src/search-query.ts`).                                                                                                                              |
 
 ### 1.2 The Version 2 Thesis
@@ -67,7 +67,7 @@ Version 1 proved that **one local-first, permission-unified workspace** can repl
 | **Workflow Automations**      | New **`automations` server module** consuming transactional `outbox` events + cron triggers, executing under scoped `automation` principals with `x_automation_depth <= 5` recursion caps.                                                    | Reuses V1's transactional outbox (`§8.5`) and `FilterExpr` AST without introducing a separate workflow cluster or unsafe arbitrary JS evaluation.                                                                                                  |
 | **Live Audio/Screen Huddles** | **Async voice/screen clips** built natively on `files` + optional **LiveKit OSS (Apache-2.0)** sidecar enabled via `HURIRO_HUDDLES_ENABLED=1` and Compose `--profile huddles`.                                                                | Minimal self-host installs (`Huriro + Postgres`) remain lightweight and unchanged; teams wanting Slack-style live audio/screen huddles enable one Apache-2.0 container.                                                                            |
 | **Desktop Application**       | **`apps/desktop` thin Tauri 2.x shell** wrapping the `apps/web` static build (superseding `ADR-0009` PWA-only v1 scope).                                                                                                                      | Delivers global quick-capture (`Alt+Space`), native tray/dock badges, OS notifications with quick-reply, `huriro://` deep links, and multi-window workflows without a second UI codebase.                                                          |
-| **Sync Engine at V2 Scale**   | **Two-tier sync in `packages/sync-client`**: eager core workspace collections at boot + **scoped/lazy hydration** for DB rows, archived issues, and full activity histories, backed by OPFS/SQLite LRU eviction.                              | Prevents large V2 workspaces (50k issues, 25k DB rows) from exhausting browser RAM or exceeding the 1.5 s cold-start budget.                                                                                                                       |
+| **Sync Engine at V2 Scale**   | **Two-tier sync in `packages/sync-client`**: eager core workspace collections at boot + **scoped/lazy hydration** for DB rows, archived tasks, and full activity histories, backed by OPFS/SQLite LRU eviction.                              | Prevents large V2 workspaces (50k tasks, 25k DB rows) from exhausting browser RAM or exceeding the 1.5 s cold-start budget.                                                                                                                       |
 
 ### 1.4 What "Done" Looks Like at v2.0
 
@@ -75,7 +75,7 @@ Version 1 proved that **one local-first, permission-unified workspace** can repl
 2. **Product Planning:** Leadership tracks company **Initiatives** across multi-project **Timelines/Roadmaps**, **Milestones**, weekly status updates, **Cycle Burnup/Scope-Creep** charts, **SLAs**, and **Insights** analytics.
 3. **Notion-Class Docs & Databases:** Writers compose multi-column pages with drag-handle reordering, **Synced Blocks**, **Mermaid** diagrams, **KaTeX** math, **Suggestion Mode** diffs, **Wiki Verification** expiry badges, and embed **Live Linked Views** of 10,000-row **Relational Databases** with deterministic formulas and rollups — while `apps/web` initial shell stays `<= 200 KB` gzip.
 4. **Slack-Class Chat:** Teams organize channels into **Custom Sidebar Sections**, pin a **Channel Canvas** backed by Yjs docs, schedule messages, triage **Saved for Later** reminders, react with custom workspace emoji, vote in native polls, send **broadcast thread replies**, drop async transcribed voice/screen clips, and optionally hop into a **LiveKit Huddle**.
-5. **Front/Superhuman-Class Mail:** Support teams co-edit replies live in **Yjs-backed drafts**, request **draft approval** before sending, trigger `;snippets` and multi-step **Macros**, rely on **Round-Robin Routing** respecting DND/WIP limits and **SLAs**, inspect **Contacts & Organizations** alongside linked Issues, and isolate personal mailboxes until shared.
+5. **Front/Superhuman-Class Mail:** Support teams co-edit replies live in **Yjs-backed drafts**, request **draft approval** before sending, trigger `;snippets` and multi-step **Macros**, rely on **Round-Robin Routing** respecting DND/WIP limits and **SLAs**, inspect **Contacts & Organizations** alongside linked Tasks, and isolate personal mailboxes until shared.
 6. **Unified Cross-Pillar Platform:** Any entity links to any other via `entity_links` with **Hover Peek Cards**; **Workflow Automations** connect Mail ↔ Chat ↔ Tasks ↔ Docs visually and via YAML; the **Workspace Assistant** (`Mod+Shift+A`) streams grounded answers and R1/R2 tool actions across every pillar.
 7. **Desktop & Mobile Craft:** **Tauri 2.x** desktop ships with global quick-capture and split-pane multitasking; **Expo Mobile v2** ships swipe triage, offline database views, native voice notes, and actionable push notifications while keeping `>= 60%` shared TypeScript client code in `packages/*`.
 
@@ -87,15 +87,15 @@ Version 1 proved that **one local-first, permission-unified workspace** can repl
 
 | Pillar       | Reference                        | Shipped in V1 (`M0–M6`)                                                                                                                                                                                           | Added in V2 (`M7–M12`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Huriro Cross-Pillar Differentiator                                                                                                                                                                    |
 | :----------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tasks**    | **Linear**                       | Projects, custom statuses, labels, basic cycles, issues/sub-issues, relations, comments, List + Board (`position`), My Work, GitHub issue two-way sync                                                            | **Triage Queue**, **Intake Forms**, **Customer Requests**, **Initiatives & Project Updates**, **Milestones**, **Timeline/Roadmap & Calendar** views, **Cycle Burnup & Auto-Rollover**, **Multi-select Bulk Bar**, **Grouping/Swimlanes & Inline Sub-issue Trees**, **Compound Filter AST**, **Issue Templates & Recurring Issues**, **Typed Custom Fields**, **GitHub PR/CI + GitLab Adapter + Auto-Status**, **Watchers, Diff Activity, SLAs, Insights**                                                                          | Customer requests unify directly with Mail `contacts`; Issues embed live inside Docs Linked Views and Chat/Mail cards; AI Agents are first-class assignable principals.                               |
-| **Docs**     | **Notion**                       | Hierarchical `doc_pages`, Yjs + Hocuspocus live collab, `doc_versions`, anchored `doc_comments`, toggles/callouts/tables/code/embeds/mentions/reference blocks, templates, favorites, MD import/export            | **Structured Relational Databases** (16+ property types, sandboxed **Formulas**, **Relations & Rollups**, 6 views: Table/Board/Gallery/Calendar/Timeline/List, **Synced Linked Views**), **Multi-Column Blocks**, **Drag Handle & Block Action Menu**, **Synced Blocks**, **Resizable Tables**, **Mermaid & KaTeX**, **Toggle Headings, Covers, Page Styles & Locks**, **In-House Suggestion Mode**, **Wiki Verification & Freshness**, **Backlinks & Knowledge Graph**, **Teamspaces**, **Publish to Web & PDF/ZIP Export**       | Databases natively relate to live Huriro **Issues** and **Mail Conversations**; Suggestion Mode is the exact diff vehicle used by the Docs AI writer; Channel Canvases are Yjs `doc_pages`.           |
-| **Chat**     | **Slack**                        | Public/private channels, 2–8 member DMs, threads (`thread_seq`), reactions, quarantined attachments, SSRF-safe link previews, rich links (`issue:`/`doc:`/`conversation:`), unread/mention state, presence/typing | **Rich Composer & Formatting**, **Slash Commands**, **Custom Workspace Emoji**, **Broadcast Thread Replies**, **Quoted Replies & Forwarding**, **Synced Drafts**, **Scheduled Messages**, **Saved for Later / Reminders**, **Custom Sidebar Sections**, **Channel Bookmarks & Pins**, **Channel Canvas**, **Custom User Statuses, DND & User Groups**, **Keyword Alerts & Per-Channel Notify Levels**, **Native Polls & Approval Cards**, **Async Voice/Screen Clips + Transcription**, **Optional LiveKit Audio/Screen Huddles**  | One-click message → **Triage/Issue** with bi-directional status updates; **Interactive Agent Approval Cards** inside DMs/channels; Channel Canvas automatically inherits channel membership ACLs.     |
-| **Mail**     | **Front / Missive / Superhuman** | Shared inboxes, IMAP/Graph/Gmail/Inbound-parse, identities, threaded conversations, assignment, internal notes, soft-locked drafts, undo-send, convert-to-issue, merge, sandboxed HTML + SPF/DKIM/DMARC           | **Yjs Collaborative Drafts**, **Draft Review/Approval Gate**, **Canned `;Snippets` & Merge Variables**, **Multi-Step Macros**, **Proactive Outbound Compose, Forward & Thread Split**, **Send Later & "If No Reply" Follow-Up Reminders**, **Bulk Triage & Split-Inbox Tabs**, **Tags, Round-Robin Routing & Mail SLAs**, **Inbox Analytics**, **Contacts & Organizations Context Sidebar**, **Bidirectional Issue ↔ Mail Resolution Loop**, **Guarded Mail AI Copilot**, **Private Connected Inboxes**, **Stalwart JMAP Profile** | Customer context sidebar pulls live Huriro Issues & Docs without a separate CRM; closing a linked engineering Issue automatically notifies the Support thread and prepares a grounded customer draft. |
+| **Tasks**    | **Linear**                       | Projects, custom statuses, labels, basic cycles, tasks/sub-tasks, relations, comments, List + Board (`position`), My Work, GitHub issue two-way sync                                                            | **Triage Queue**, **Intake Forms**, **Customer Requests**, **Initiatives & Project Updates**, **Milestones**, **Timeline/Roadmap & Calendar** views, **Cycle Burnup & Auto-Rollover**, **Multi-select Bulk Bar**, **Grouping/Swimlanes & Inline Sub-task Trees**, **Compound Filter AST**, **Task Templates & Recurring Tasks**, **Typed Custom Fields**, **GitHub PR/CI + GitLab Adapter + Auto-Status**, **Watchers, Diff Activity, SLAs, Insights**                                                                          | Customer requests unify directly with Mail `contacts`; Tasks embed live inside Docs Linked Views and Chat/Mail cards; AI Agents are first-class assignable principals.                               |
+| **Docs**     | **Notion**                       | Hierarchical `doc_pages`, Yjs + Hocuspocus live collab, `doc_versions`, anchored `doc_comments`, toggles/callouts/tables/code/embeds/mentions/reference blocks, templates, favorites, MD import/export            | **Structured Relational Databases** (16+ property types, sandboxed **Formulas**, **Relations & Rollups**, 6 views: Table/Board/Gallery/Calendar/Timeline/List, **Synced Linked Views**), **Multi-Column Blocks**, **Drag Handle & Block Action Menu**, **Synced Blocks**, **Resizable Tables**, **Mermaid & KaTeX**, **Toggle Headings, Covers, Page Styles & Locks**, **In-House Suggestion Mode**, **Wiki Verification & Freshness**, **Backlinks & Knowledge Graph**, **Teamspaces**, **Publish to Web & PDF/ZIP Export**       | Databases natively relate to live Huriro **Tasks** and **Mail Conversations**; Suggestion Mode is the exact diff vehicle used by the Docs AI writer; Channel Canvases are Yjs `doc_pages`.           |
+| **Chat**     | **Slack**                        | Public/private channels, 2–8 member DMs, threads (`thread_seq`), reactions, quarantined attachments, SSRF-safe link previews, rich links (`task:`/`doc:`/`conversation:`), unread/mention state, presence/typing | **Rich Composer & Formatting**, **Slash Commands**, **Custom Workspace Emoji**, **Broadcast Thread Replies**, **Quoted Replies & Forwarding**, **Synced Drafts**, **Scheduled Messages**, **Saved for Later / Reminders**, **Custom Sidebar Sections**, **Channel Bookmarks & Pins**, **Channel Canvas**, **Custom User Statuses, DND & User Groups**, **Keyword Alerts & Per-Channel Notify Levels**, **Native Polls & Approval Cards**, **Async Voice/Screen Clips + Transcription**, **Optional LiveKit Audio/Screen Huddles**  | One-click message → **Triage/Task** with bi-directional status updates; **Interactive Agent Approval Cards** inside DMs/channels; Channel Canvas automatically inherits channel membership ACLs.     |
+| **Mail**     | **Front / Missive / Superhuman** | Shared inboxes, IMAP/Graph/Gmail/Inbound-parse, identities, threaded conversations, assignment, internal notes, soft-locked drafts, undo-send, convert-to-task, merge, sandboxed HTML + SPF/DKIM/DMARC           | **Yjs Collaborative Drafts**, **Draft Review/Approval Gate**, **Canned `;Snippets` & Merge Variables**, **Multi-Step Macros**, **Proactive Outbound Compose, Forward & Thread Split**, **Send Later & "If No Reply" Follow-Up Reminders**, **Bulk Triage & Split-Inbox Tabs**, **Tags, Round-Robin Routing & Mail SLAs**, **Inbox Analytics**, **Contacts & Organizations Context Sidebar**, **Bidirectional Task ↔ Mail Resolution Loop**, **Guarded Mail AI Copilot**, **Private Connected Inboxes**, **Stalwart JMAP Profile** | Customer context sidebar pulls live Huriro Tasks & Docs without a separate CRM; closing a linked engineering Task automatically notifies the Support thread and prepares a grounded customer draft. |
 | **Platform** | **Unified Workspace**            | `Mod+K` palette, FTS + `pgvector` semantic search, In-app/email/push notifications, MCP `2026-07-28`, CLI, BYOK AI gateway, Web PWA + Expo Mobile                                                                 | **Unified `entity_links` Graph + Hover Peeks**, **Visual + YAML Cross-Pillar Automation Engine**, **AI Assistant Panel (`Mod+Shift+A`) + Expanded V2 Agent Tools + Live Run Inspector**, **Inbox v2 Triage + My Day Agenda + iCal Feeds**, **Search DSL v2 + Attachment Text Extraction**, **Sync Engine v2 Lazy Hydration**, **Tauri 2.x Desktop App + Split-Pane Web**, **SAML/OIDC SSO + SCIM 2.0**                                                                                                                             | One permission model (`can()` + RLS), one local replica (`TanStack DB`), and one transactional outbox power all four pillars and every AI/automation principal.                                       |
 
 ### 2.2 V2 Architectural Guardrails (Preserving V1 Invariants)
 
-1. **Five Primary Destinations Law (`§17.2`):** Navigation remains anchored strictly on **`Inbox` · `Issues` · `Docs` · `Chat` · `Settings`**. Every V2 capability slots cleanly inside those destinations (e.g., _Triage_ and _Initiatives/Roadmaps_ under `Issues`; _Databases_ and _Teamspaces_ inside `Docs`; _Later_, _Drafts_, and _Canvas_ inside `Chat`; _Contacts_ and _Analytics_ inside `Inbox → Shared` / `Mail`; _Automations_, _Custom Fields_, and _SSO/SCIM_ inside `Settings` or contextual headers). _My Day_ lives in `Home` / `Issues → My Work`, not as a sixth top-level tab.
+1. **Five Primary Destinations Law (`§17.2`):** Navigation remains anchored strictly on **`Inbox` · `Tasks` · `Docs` · `Chat` · `Settings`**. Every V2 capability slots cleanly inside those destinations (e.g., _Triage_ and _Initiatives/Roadmaps_ under `Tasks`; _Databases_ and _Teamspaces_ inside `Docs`; _Later_, _Drafts_, and _Canvas_ inside `Chat`; _Contacts_ and _Analytics_ inside `Inbox → Shared` / `Mail`; _Automations_, _Custom Fields_, and _SSO/SCIM_ inside `Settings` or contextual headers). _My Day_ lives in `Home` / `Tasks → My Work`, not as a sixth top-level tab.
 2. **Initial Web Shell `<= 200 KB` Gzip (`check:bundles`):** Heavy V2 dependencies (Timeline/Gantt grid, Recharts/visx analytics, Database table/gallery virtualizers, Formula editor autocomplete, Mermaid, KaTeX, Knowledge Graph canvas, LiveKit WebRTC SDK, Visual Automation builder) **must** reside behind dynamic `import()` route/component boundaries (see §8.3).
 3. **`>= 60%` Shared TypeScript Client Code (`check:shared-code`):** Pure logic — Compound Filter AST compilation/evaluation, Formula lexer/parser/evaluator, RRULE recurrence generation, Business-hours SLA calculator, Search Query DSL, Sync Engine v2 lazy hydration, and TypeBox contracts — lives in `packages/domain`, `packages/contracts`, `packages/editor`, `packages/sync-client`, and `packages/agent-tools`, never duplicated inside `apps/web`, `apps/desktop`, or `apps/mobile`.
 4. **Structural Tenant Isolation & Transactional Consistency (`§4.2`):** Every new tenant table declares `workspace_id`, `UNIQUE (workspace_id, id)`, composite tenant FKs `(workspace_id, x_id)`, `ENABLE + FORCE ROW LEVEL SECURITY`, a `packages/test-utils/src/rls.ts` entry, and two-tenant deny-path tests. Every mutation writes domain rows + `outbox` + `audit_log` (if security-relevant) + `change_log` (cursor allocated last) in one transaction under `withWorkspace`.
@@ -109,83 +109,83 @@ To keep the V2 scope crisp and prevent multi-year sprawl:
 - Full **CRM sales pipeline** (deal stages, revenue forecasting, billing invoices, call dialers) beyond lightweight `contacts` & `contact_organizations` for Mail and Customer Requests.
 - **Spreadsheet / Excel calculation engine** (multi-sheet cell ranges `A1:Z99`, pivot tables, macros) — Docs Databases are structured record collections like Notion, not arbitrary cell-grid spreadsheets.
 - **Scheduled multi-host video conferencing** (waiting rooms, webinar breakout rooms, cloud recording transcode farms) — Chat Huddles are lightweight audio/screen rooms via optional LiveKit.
-- **Full CalDAV server / Google Calendar replacement** — V2 ships Calendar _views_ over Issues/Databases and signed read-only **iCal/WebCal** feeds, not two-way external calendar sync or room booking.
+- **Full CalDAV server / Google Calendar replacement** — V2 ships Calendar _views_ over Tasks/Databases and signed read-only **iCal/WebCal** feeds, not two-way external calendar sync or room booking.
 - **Zero-knowledge client-side E2EE** of workspace content (incompatible with server-side FTS/semantic search, automations, and permission-filtered delta sync; deferred per V1 `§22.6`).
 - **Active-active multi-region writes** or **arbitrary user-authored server-side JS plugins** (all extensibility runs through declarative Automations, Webhooks, and OAuth/MCP Agents).
 
 ---
 
-## 3. Pillar 1 — Tasks v2 (Linear-Class Issue Tracking & Product Planning)
+## 3. Pillar 1 — Tasks v2 (Linear-Class Task Tracking & Product Planning)
 
 ### 3.1 Triage Queue & Customer Intake
 
-V1 treats every newly created issue identically. Linear's core operational advantage is a dedicated **Triage Queue** separating unvetted incoming requests (support emails, intake forms, Slack messages, GitHub issues, agent proposals) from committed engineering backlogs.
+V1 treats every newly created task identically. Linear's core operational advantage is a dedicated **Triage Queue** separating unvetted incoming requests (support emails, intake forms, Slack messages, GitHub issues, agent proposals) from committed engineering backlogs.
 
-- **Triage Lifecycle:** Add `triage_status` (`none | pending | accepted | snoozed | declined | merged`), `triage_snoozed_until`, `triage_declined_reason`, and `source_kind` (`manual | mail | chat | form | github | gitlab | api | agent`) to `issues` (expanded cleanly via expand→migrate→contract).
-- **Split-Screen Triage Inbox (`Issues → <Project> → Triage`):** Keyboard-driven queue showing source context (linked email snippet, Slack permalink, or intake form payload) alongside instant **AI Triage Suggestions** (non-destructive chips suggesting likely duplicates via `pgvector` similarity, priority, labels, and owner).
-- **Single-Key Triage Actions:** `A` Accept into backlog/todo (clears `triage_status = 'accepted'`), `H` Snooze until date/time (pg-boss wakes back to `pending`), `M` Merge into duplicate (`issue_relations(kind='duplicates')`, copies watchers/customer links/comments, closes source), `D` Decline with canned reason (notifies external requester if linked to intake/mail), `I` Assign, `P` Priority, `L` Label.
+- **Triage Lifecycle:** Add `triage_status` (`none | pending | accepted | snoozed | declined | merged`), `triage_snoozed_until`, `triage_declined_reason`, and `source_kind` (`manual | mail | chat | form | github | gitlab | api | agent`) to `tasks` (expanded cleanly via expand→migrate→contract).
+- **Split-Screen Triage Inbox (`Tasks → <Project> → Triage`):** Keyboard-driven queue showing source context (linked email snippet, Slack permalink, or intake form payload) alongside instant **AI Triage Suggestions** (non-destructive chips suggesting likely duplicates via `pgvector` similarity, priority, labels, and owner).
+- **Single-Key Triage Actions:** `A` Accept into backlog/todo (clears `triage_status = 'accepted'`), `H` Snooze until date/time (pg-boss wakes back to `pending`), `M` Merge into duplicate (`task_relations(kind='duplicates')`, copies watchers/customer links/comments, closes source), `D` Decline with canned reason (notifies external requester if linked to intake/mail), `I` Assign, `P` Priority, `L` Label.
 - **Intake Forms (`intake_forms`):** Project-scoped form definitions mapping custom form fields (`title`, `description`, `custom_fields`, `attachments`) into Triage. Forms support **workspace-authenticated** submission or **signed unauthenticated intake links** (HMAC token, strict IP/workspace rate limit, attachment quarantine, no CAPTCHA bypassing — respects workspace abuse settings).
-- **Customer Requests (`customer_requests`):** Links any `contact_organization` (shared with Mail v2 §6.4) to an `issue` with `importance` (`low | medium | high | urgent`) and an optional note/quote, surfacing `"Requested by 6 customers · $48k ARR"` (optional metadata) directly on issue rows and priority sorts.
+- **Customer Requests (`customer_requests`):** Links any `contact_organization` (shared with Mail v2 §6.4) to a `task` with `importance` (`low | medium | high | urgent`) and an optional note/quote, surfacing `"Requested by 6 customers · $48k ARR"` (optional metadata) directly on task rows and priority sorts.
 
 ### 3.2 Initiatives, Project Milestones & Zoomable Timeline / Roadmap + Calendar Views
 
 - **Initiatives (`initiatives`, `initiative_projects`):** Cross-project strategic containers (e.g., _"Q1 Reliability"_, _"Enterprise Readiness"_) with owner, target quarter/date, health rollup (`on_track | at_risk | off_track`), rich description, and many-to-many ordering across `projects`.
-- **Project Status Updates (`project_updates`):** Structured weekly pulse updates (`health`, ProseMirror body, automatic snapshot of completed/total issues & scope change) with reminder cadence and Slack/Inbox digests.
-- **Project Milestones (`project_milestones`):** Ordered checkpoints inside a project (`name`, `description`, `target_date`, `status: 'planned' | 'completed' | 'missed'`, `position`); `issues.milestone_id` links deliverables to milestones with percentage completion bars.
+- **Project Status Updates (`project_updates`):** Structured weekly pulse updates (`health`, ProseMirror body, automatic snapshot of completed/total tasks & scope change) with reminder cadence and Slack/Inbox digests.
+- **Project Milestones (`project_milestones`):** Ordered checkpoints inside a project (`name`, `description`, `target_date`, `status: 'planned' | 'completed' | 'missed'`, `position`); `tasks.milestone_id` links deliverables to milestones with percentage completion bars.
 - **Saved Views Upgrade (`saved_views.layout`):** Expand `'list' | 'board'` to `'list' | 'board' | 'timeline' | 'calendar' | 'table'`.
 - **Timeline / Roadmap View (Lazy Chunk `timeline-chunk`):**
-  - Zoom scales: **Week · Month · Quarter · Year**, with "Today" vertical hairline and collapsible Initiative → Project → Milestone → Issue hierarchy.
-  - Visualizes `start_date`..`due_date` bars, milestone diamond markers, and SVG dependency arrows for `issue_relations(kind='blocks')` (highlighting critical-path conflicts in `--warning` / `--destructive`).
+  - Zoom scales: **Week · Month · Quarter · Year**, with "Today" vertical hairline and collapsible Initiative → Project → Milestone → Task hierarchy.
+  - Visualizes `start_date`..`due_date` bars, milestone diamond markers, and SVG dependency arrows for `task_relations(kind='blocks')` (highlighting critical-path conflicts in `--warning` / `--destructive`).
   - Direct pointer drag on bar edges resizes dates optimistically; **WCAG 2.2 AA keyboard parity**: `[` / `]` shifts selected bar by 1 day (`Shift+[` / `]` by 1 week), `Enter` opens inline date-range editor.
-- **Calendar View:** Month and Week grid plotting issues by `due_date` (or `start_date..due_date` span) with overdue badges and drag/keyboard date moves.
+- **Calendar View:** Month and Week grid plotting tasks by `due_date` (or `start_date..due_date` span) with overdue badges and drag/keyboard date moves.
 
 ### 3.3 Full Cycles Engine (Sprints, Velocity, Scope Creep & Auto-Rollover)
 
-V1 created the `cycles` table and issue FK; V2 turns it into an automated planning engine:
+V1 created the `cycles` table and task FK; V2 turns it into an automated planning engine:
 
-- **Project Cycle Policy:** Columns on `projects` (`cycle_enabled`, `cycle_duration_days`, `cycle_cooldown_days`, `cycle_auto_rollover_mode: 'next_cycle' | 'backlog' | 'none'`, `cycle_start_weekday`). A nightly pg-boss worker auto-activates planned cycles, pre-creates the next N cycles, and rolls over incomplete non-cancelled issues when a cycle closes (emitting `cycle.rolled_over` outbox events + `issue_activity` entries).
-- **Daily Snapshots (`cycle_daily_snapshots`):** Nightly worker snapshots per active cycle: `{ total_issues, completed_issues, started_issues, total_estimate, completed_estimate, scope_added_count, scope_removed_count }`.
-- **Burnup & Scope-Creep Charts (`charts-chunk`):** Interactive Recharts/visx graph on every Cycle header showing ideal burn line, completed scope, and total scope line (revealing mid-sprint scope creep immediately), plus a 6-cycle **Velocity Bar Chart** (issues & points completed per cycle) and **1-Click AI Cycle Summary** (auto-drafting a doc or chat update from completed issues & linked PRs).
+- **Project Cycle Policy:** Columns on `projects` (`cycle_enabled`, `cycle_duration_days`, `cycle_cooldown_days`, `cycle_auto_rollover_mode: 'next_cycle' | 'backlog' | 'none'`, `cycle_start_weekday`). A nightly pg-boss worker auto-activates planned cycles, pre-creates the next N cycles, and rolls over incomplete non-cancelled tasks when a cycle closes (emitting `cycle.rolled_over` outbox events + `task_activity` entries).
+- **Daily Snapshots (`cycle_daily_snapshots`):** Nightly worker snapshots per active cycle: `{ total_tasks, completed_tasks, started_tasks, total_estimate, completed_estimate, scope_added_count, scope_removed_count }`.
+- **Burnup & Scope-Creep Charts (`charts-chunk`):** Interactive Recharts/visx graph on every Cycle header showing ideal burn line, completed scope, and total scope line (revealing mid-sprint scope creep immediately), plus a 6-cycle **Velocity Bar Chart** (tasks & points completed per cycle) and **1-Click AI Cycle Summary** (auto-drafting a doc or chat update from completed tasks & linked PRs).
 
-### 3.4 Linear-Grade Speed: Multi-Select, Grouping/Swimlanes, Inline Sub-Issue Trees & Compound Filter AST
+### 3.4 Linear-Grade Speed: Multi-Select, Grouping/Swimlanes, Inline Sub-Task Trees & Compound Filter AST
 
-- **Multi-Select + Floating Bulk Action Bar:** Selecting issues with `Space`, `Shift+Click`, `Shift+J/K`, or `Mod+A` reveals a bottom floating action bar (Status, Priority, Assignee, Cycle, Milestone, Labels, Move Project, Delete) executing an atomic **`POST /api/v1/issues/bulk`** call (capped at 200 issues, writing a single `change_log` batch and 10-second `Mod+Z` Undo toast).
+- **Multi-Select + Floating Bulk Action Bar:** Selecting tasks with `Space`, `Shift+Click`, `Shift+J/K`, or `Mod+A` reveals a bottom floating action bar (Status, Priority, Assignee, Cycle, Milestone, Labels, Move Project, Delete) executing an atomic **`POST /api/v1/tasks/bulk`** call (capped at 200 tasks, writing a single `change_log` batch and 10-second `Mod+Z` Undo toast).
 - **Rich View Display Options (`saved_views.display_options` JSONB):**
   - `groupBy`: `status | assignee | priority | label | cycle | milestone | project | none`
   - `subGroupBy`: `assignee | priority | label | none` (true **2D Board Swimlanes**, e.g., columns = Status, rows = Assignee or Priority!)
   - `sortBy` + `sortDirection`: `manual` (fractional `position`), `priority`, `due_date`, `updated_at`, `created_at`, `estimate`
   - `visibleProperties`: toggle badges (`id`, `priority`, `status`, `assignee`, `labels`, `cycle`, `milestone`, `due_date`, `estimate`, `pr_status`, `sla`, `customer_count`)
-  - `showSubIssues`: `'nested'` (expandable tree rows directly inside List view with keyboard `→`/`←` expand/collapse) | `'flat'` | `'hidden'`
+  - `showSubTasks`: `'nested'` (expandable tree rows directly inside List view with keyboard `→`/`←` expand/collapse) | `'flat'` | `'hidden'`
 - **Compound Filter AST (`packages/domain/src/filter-ast.ts`):** Replace V1's flat `SavedViewFilters` object with a recursive boolean AST (`AND` / `OR` / `NOT` over typed predicates: status category, priority, assignee, labels, cycle, milestone, custom fields, relative dates `due < +7d` / `updated > -48h`, `has:pr`, `has:customer`, `triage_status`). One pure TypeScript module compiles `FilterExpr` to parameterized Drizzle SQL on the server AND evaluates `FilterExpr` locally against TanStack DB collections in `< 5 ms`.
 
-### 3.5 Issue Templates, Recurring Issues & Typed Custom Fields
+### 3.5 Task Templates, Recurring Tasks & Typed Custom Fields
 
-- **Issue Templates (`issue_templates`):** Project- or workspace-scoped presets (`name`, `description`, `default_title_prefix`, `default_body` ProseMirror JSON, `default_priority`, `default_status_id`, `default_assignee_id`, `default_label_ids`, `default_sub_issues` JSONB blueprint). Invocable from `CreateIssueDialog` (`C` → template picker) or Intake Forms.
-- **Recurring Issues (`recurring_issues`):** RRULE + timezone + `next_run_at` + `template_id` (or inline payload). A pg-boss worker evaluates due occurrences and inserts issues idempotently using `(recurring_issue_id, occurrence_date)` unique key — safe across worker restarts.
-- **Typed Custom Fields (`custom_field_definitions`, `issue_custom_field_values`):**
+- **Task Templates (`task_templates`):** Project- or workspace-scoped presets (`name`, `description`, `default_title_prefix`, `default_body` ProseMirror JSON, `default_priority`, `default_status_id`, `default_assignee_id`, `default_label_ids`, `default_sub_tasks` JSONB blueprint). Invocable from `CreateTaskDialog` (`C` → template picker) or Intake Forms.
+- **Recurring Tasks (`recurring_tasks`):** RRULE + timezone + `next_run_at` + `template_id` (or inline payload). A pg-boss worker evaluates due occurrences and inserts tasks idempotently using `(recurring_task_id, occurrence_date)` unique key — safe across worker restarts.
+- **Typed Custom Fields (`custom_field_definitions`, `task_custom_field_values`):**
   - Definitions scoped to `workspace` or `project`: `key`, `name`, `field_type` (`text | number | select | multi_select | date | checkbox | url | user`), `options` JSONB, `is_required`, `position`.
   - Values stored in **typed sparse columns** (`val_text`, `val_number`, `val_bool`, `val_date`, `val_json` for `multi_select` option IDs) with partial B-tree / GIN indexes — honoring §8.1 ("JSONB never for fields you filter or join on").
 
 ### 3.6 Deep Git & CI/CD Lifecycle (GitHub v2 + GitLab Adapter)
 
-V1 implemented `github_installations` and `issue_github_links` for issue syncing (`packages/db/src/schema/integrations.ts`). V2 expands `integrations` to full PR/MR & CI workflow automation:
+V1 implemented `github_installations` and `task_github_links` for task syncing (`packages/db/src/schema/integrations.ts`). V2 expands `integrations` to full PR/MR & CI workflow automation:
 
-- **Magic Branch Name Generator (`Mod+Shift+.`):** Copies `git checkout -b <handle>/<proj>-<num>-<slug>` (configurable per workspace template) to clipboard and marks branch hint on the issue.
-- **Unified VCS Links (`issue_vcs_links`):** Links issues to GitHub Pull Requests & Branches AND **GitLab Merge Requests & Branches** (`provider: 'github' | 'gitlab'`), storing `external_id`, `repo_full_name`, `pr_number`, `branch_name`, `pr_state` (`draft | open | merged | closed`), `review_state` (`pending | changes_requested | approved`), `ci_status` (`pending | passing | failing`), `preview_url`, and diff stats (`additions`, `deletions`).
-- **Auto-Status Workflow Rules:** Per-project mapping (`on_branch_linked`, `on_pr_opened`, `on_pr_ready_for_review`, `on_pr_approved`, `on_pr_merged`, `on_pr_closed` → target `project_status_id`). When webhook delivery arrives (`github_webhook_events` / new `gitlab_webhook_events`), the worker transitions the linked issue inside `withWorkspace`, records `issue_activity`, and posts an optional backlink comment.
+- **Magic Branch Name Generator (`Mod+Shift+.`):** Copies `git checkout -b <handle>/<proj>-<num>-<slug>` (configurable per workspace template) to clipboard and marks branch hint on the task.
+- **Unified VCS Links (`task_vcs_links`):** Links tasks to GitHub Pull Requests & Branches AND **GitLab Merge Requests & Branches** (`provider: 'github' | 'gitlab'`), storing `external_id`, `repo_full_name`, `pr_number`, `branch_name`, `pr_state` (`draft | open | merged | closed`), `review_state` (`pending | changes_requested | approved`), `ci_status` (`pending | passing | failing`), `preview_url`, and diff stats (`additions`, `deletions`).
+- **Auto-Status Workflow Rules:** Per-project mapping (`on_branch_linked`, `on_pr_opened`, `on_pr_ready_for_review`, `on_pr_approved`, `on_pr_merged`, `on_pr_closed` → target `project_status_id`). When webhook delivery arrives (`github_webhook_events` / new `gitlab_webhook_events`), the worker transitions the linked task inside `withWorkspace`, records `task_activity`, and posts an optional backlink comment.
 
-### 3.7 Issue SLAs, Subscriptions/Watchers, Unified Activity Diff Timeline & Insights
+### 3.7 Task SLAs, Subscriptions/Watchers, Unified Activity Diff Timeline & Insights
 
-- **Watchers (`issue_watchers`):** Explicit subscribe/unsubscribe (`W` shortcut); auto-adds creator, assignee, and `@mentioned` teammates; drives targeted notifications without spamming an entire project.
-- **Structured Activity Diff Ledger (`issue_activity`) & Comment Reactions (`issue_comment_reactions`):** Every mutation appends immutable structured diffs (`field`, `old_value`, `new_value`, `actor_type`, `actor_id`) rendered chronologically interleaved with comments and `agent_status_reports`.
-- **Issue SLAs (`issue_sla_policies`):** Match issues via `FilterExpr` AST (e.g., `priority = urgent AND label = customer-bug`), compute `sla_response_due_at` and `sla_resolution_due_at` using the pure-TS **Business Hours Calendar** in `packages/domain`, stamp `issues.sla_status` (`on_track | at_risk | breached | met`), and emit warning outbox events at 75% elapsed time.
-- **Insights Analytics (`Issues → Insights`, `charts-chunk`):** Interactive, filterable charts for **Cycle Time**, **Lead Time**, **Throughput** (completed issues/points by week), **Backlog Growth**, and **Workload Distribution** (humans vs. agent principals), with CSV export.
+- **Watchers (`task_watchers`):** Explicit subscribe/unsubscribe (`W` shortcut); auto-adds creator, assignee, and `@mentioned` teammates; drives targeted notifications without spamming an entire project.
+- **Structured Activity Diff Ledger (`task_activity`) & Comment Reactions (`task_comment_reactions`):** Every mutation appends immutable structured diffs (`field`, `old_value`, `new_value`, `actor_type`, `actor_id`) rendered chronologically interleaved with comments and `agent_status_reports`.
+- **Task SLAs (`task_sla_policies`):** Match tasks via `FilterExpr` AST (e.g., `priority = urgent AND label = customer-bug`), compute `sla_response_due_at` and `sla_resolution_due_at` using the pure-TS **Business Hours Calendar** in `packages/domain`, stamp `tasks.sla_status` (`on_track | at_risk | breached | met`), and emit warning outbox events at 75% elapsed time.
+- **Insights Analytics (`Tasks → Insights`, `charts-chunk`):** Interactive, filterable charts for **Cycle Time**, **Lead Time**, **Throughput** (completed tasks/points by week), **Backlog Growth**, and **Workload Distribution** (humans vs. agent principals), with CSV export.
 
 ### 3.8 Tasks v2 Schema Snippets & Keyboard Map
 
 ```sql
--- Expand issues table (expand → migrate → contract)
-ALTER TABLE issues
+-- Expand tasks table (expand → migrate → contract)
+ALTER TABLE tasks
   ADD COLUMN milestone_id uuid,
   ADD COLUMN triage_status text NOT NULL DEFAULT 'none'
     CHECK (triage_status IN ('none','pending','accepted','snoozed','declined','merged')),
@@ -232,9 +232,9 @@ CREATE TABLE cycle_daily_snapshots (
   workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   cycle_id uuid NOT NULL,
   snapshot_date date NOT NULL,
-  total_issues int NOT NULL,
-  completed_issues int NOT NULL,
-  started_issues int NOT NULL,
+  total_tasks int NOT NULL,
+  completed_tasks int NOT NULL,
+  started_tasks int NOT NULL,
   total_estimate numeric(10,2) NOT NULL DEFAULT 0,
   completed_estimate numeric(10,2) NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -261,9 +261,9 @@ CREATE TABLE custom_field_definitions (
   FOREIGN KEY (workspace_id, project_id) REFERENCES projects (workspace_id, id) ON DELETE CASCADE
 );
 
-CREATE TABLE issue_custom_field_values (
+CREATE TABLE task_custom_field_values (
   workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  issue_id uuid NOT NULL,
+  task_id uuid NOT NULL,
   field_id uuid NOT NULL,
   val_text text,
   val_number numeric(18,4),
@@ -271,18 +271,18 @@ CREATE TABLE issue_custom_field_values (
   val_date timestamptz,
   val_json jsonb,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (workspace_id, issue_id, field_id),
-  FOREIGN KEY (workspace_id, issue_id) REFERENCES issues (workspace_id, id) ON DELETE CASCADE,
+  PRIMARY KEY (workspace_id, task_id, field_id),
+  FOREIGN KEY (workspace_id, task_id) REFERENCES tasks (workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, field_id) REFERENCES custom_field_definitions (workspace_id, id) ON DELETE CASCADE
 );
-CREATE INDEX idx_icfv_text ON issue_custom_field_values (workspace_id, field_id, val_text) WHERE val_text IS NOT NULL;
-CREATE INDEX idx_icfv_num  ON issue_custom_field_values (workspace_id, field_id, val_number) WHERE val_number IS NOT NULL;
+CREATE INDEX idx_icfv_text ON task_custom_field_values (workspace_id, field_id, val_text) WHERE val_text IS NOT NULL;
+CREATE INDEX idx_icfv_num  ON task_custom_field_values (workspace_id, field_id, val_number) WHERE val_number IS NOT NULL;
 
 -- Structured activity diff ledger (exempt from version; append-only)
-CREATE TABLE issue_activity (
+CREATE TABLE task_activity (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  issue_id uuid NOT NULL,
+  task_id uuid NOT NULL,
   actor_type text NOT NULL CHECK (actor_type IN ('user','agent','automation','system')),
   actor_id uuid,
   action text NOT NULL,
@@ -291,12 +291,12 @@ CREATE TABLE issue_activity (
   new_value jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (workspace_id, id),
-  FOREIGN KEY (workspace_id, issue_id) REFERENCES issues (workspace_id, id) ON DELETE CASCADE
+  FOREIGN KEY (workspace_id, task_id) REFERENCES tasks (workspace_id, id) ON DELETE CASCADE
 );
-CREATE INDEX idx_issue_activity_issue ON issue_activity (workspace_id, issue_id, created_at DESC);
+CREATE INDEX idx_task_activity_task ON task_activity (workspace_id, task_id, created_at DESC);
 ```
 
-Additional Tasks v2 tenant tables (same composite-FK + RLS pattern): `initiative_projects`, `project_updates`, `issue_templates`, `recurring_issues`, `issue_vcs_links`, `issue_watchers`, `issue_comment_reactions`, `issue_sla_policies`, `intake_forms`, `customer_requests` (linking `contact_organizations` from §6.4).
+Additional Tasks v2 tenant tables (same composite-FK + RLS pattern): `initiative_projects`, `project_updates`, `task_templates`, `recurring_tasks`, `task_vcs_links`, `task_watchers`, `task_comment_reactions`, `task_sla_policies`, `intake_forms`, `customer_requests` (linking `contact_organizations` from §6.4).
 
 | Scope        | Shortcut              | Action                                        |
 | :----------- | :-------------------- | :-------------------------------------------- |
@@ -305,9 +305,9 @@ Additional Tasks v2 tenant tables (same composite-FK + RLS pattern): `initiative
 | Quick Assign | `I` / `P` / `L`       | Assign / Set priority / Toggle labels         |
 | Quick Plan   | `Shift+P` / `Shift+C` | Set project / Add to cycle                    |
 | Git Flow     | `Mod+Shift+.`         | Copy magic Git branch name                    |
-| Watch        | `W`                   | Subscribe / unsubscribe to issue              |
+| Watch        | `W`                   | Subscribe / unsubscribe to task              |
 | Timeline     | `[` / `]`             | Shift start/due dates by 1 day (`Shift` = 1w) |
-| Selection    | `Shift+J` / `K`       | Range-select issues for bulk action bar       |
+| Selection    | `Shift+J` / `K`       | Range-select tasks for bulk action bar       |
 
 ---
 
@@ -324,7 +324,7 @@ Notion's signature capability is turning pages into **structured databases** wit
 - **16+ Property Types:**
   - Core primitives: `title`, `text`, `number` (number, currency, percent, progress bar, ring), `checkbox`, `url`, `email`, `phone`, `date` (date/time + optional end date + reminder).
   - Option collections: `select`, `multi_select`, `status` (grouped into `to_do`, `in_progress`, `complete` buckets).
-  - Workspace relations: `person` (user OR `agent_principal`), `file` (quarantined `files` links), `relation` (**to another `doc_database` OR natively to Huriro `issues`, `projects`, `mail_conversations`, or `contact_organizations`!**).
+  - Workspace relations: `person` (user OR `agent_principal`), `file` (quarantined `files` links), `relation` (**to another `doc_database` OR natively to Huriro `tasks`, `projects`, `mail_conversations`, or `contact_organizations`!**).
   - Computed properties: `rollup` (`count`, `sum`, `avg`, `min`, `max`, `percent_checked`, `unique_values` over any `relation`), `formula`, `created_time`, `created_by`, `updated_time`, `updated_by`.
 - **Sandboxed Deterministic Formula Engine (`packages/domain/src/formula/`):**
   - Pure TypeScript recursive-descent lexer → typed AST parser → static cycle detector → bounded evaluator (`maxAstNodes = 256`, `maxEvalSteps = 2000`, `maxStringLen = 16_384`). **Zero `eval()`, zero `new Function()`, zero ambient side effects.**
@@ -337,7 +337,7 @@ Notion's signature capability is turning pages into **structured databases** wit
   4. **Calendar:** Month/Week calendar plotted on any `date` property.
   5. **Timeline (Gantt):** Horizontal timeline plotted on `start_date`..`end_date` with zoom & dependency lines.
   6. **List:** Minimal compact rows for quick wikis and reading lists.
-- **Synced Linked Views (`linkedViewBlock` TipTap Node):** Embed any Database (with independent local filter/sort/view layout) OR any **Huriro Issues Saved View** directly inside any doc page! Edits flow directly into the canonical database or `issues` collection.
+- **Synced Linked Views (`linkedViewBlock` TipTap Node):** Embed any Database (with independent local filter/sort/view layout) OR any **Huriro Tasks Saved View** directly inside any doc page! Edits flow directly into the canonical database or `tasks` collection.
 
 ### 4.2 Modern Block Authoring Craft (`packages/editor` v2)
 
@@ -371,8 +371,8 @@ Building on `packages/editor/src/schema.ts` (`TipTap v3 MIT`, `BlockIdExtension`
 
 ### 4.4 Backlinks, Knowledge Graph & Teamspaces
 
-- **Backlinks Panel:** Every `doc_state` compaction extracts `EntityMentionExtension` and internal URL references into `entity_links` (§7.1). Opening any doc displays a collapsible **"Referenced by (N)"** header linking back to referencing Docs, Issues, Chat threads, and Mail conversations.
-- **Knowledge Graph View (Lazy Chunk `graph-chunk`):** Interactive node-edge map across Teamspaces, Docs, Databases, and linked Issues, filterable by tag, teamspace, or verification status, with keyboard arrow-navigation fallback (`aria-label` list sidecar for screen readers).
+- **Backlinks Panel:** Every `doc_state` compaction extracts `EntityMentionExtension` and internal URL references into `entity_links` (§7.1). Opening any doc displays a collapsible **"Referenced by (N)"** header linking back to referencing Docs, Tasks, Chat threads, and Mail conversations.
+- **Knowledge Graph View (Lazy Chunk `graph-chunk`):** Interactive node-edge map across Teamspaces, Docs, Databases, and linked Tasks, filterable by tag, teamspace, or verification status, with keyboard arrow-navigation fallback (`aria-label` list sidecar for screen readers).
 - **Teamspaces (`teamspaces`, `teamspace_members`):** Structural containers in the Docs & Projects sidebar (e.g., _General_, _Engineering_, _Product_, _HR Private_) with `visibility: 'open' | 'closed' | 'private'`. Each teamspace owns a root folder/page tree and optional default ACL template inherited by newly created pages unless overridden.
 
 ### 4.5 Publish to Web & Rich Exports
@@ -495,9 +495,9 @@ V1 implemented clean plain/markdown messaging with attachments and link previews
   - `@` People, Agent Principals, **User Groups (`@backend`)**, `@channel`, `@here`
   - `#` Public & private channels the user can access
   - `:` Standard Unicode emoji + **Custom Workspace Emoji (`workspace_emojis`)** uploaded through `files` quarantine (`name`, `file_id`, `created_by`, normalized `:shortcode:`)
-  - **`/` Slash Command Registry:** Built-in extensible palette (`/issue <title>`, `/doc <title>`, `/remind <when> <text>`, `/poll "<q>" "a" "b"`, `/topic <text>`, `/invite @user`, `/mute`, `/huddle`, `/agent @name <prompt>`).
+  - **`/` Slash Command Registry:** Built-in extensible palette (`/task <title>`, `/doc <title>`, `/remind <when> <text>`, `/poll "<q>" "a" "b"`, `/topic <text>`, `/invite @user`, `/mute`, `/huddle`, `/agent @name <prompt>`).
 - **Broadcast Thread Replies:** Adding `broadcast_to_channel boolean NOT NULL DEFAULT false` to `chat_messages`. When true, the server transaction allocates **both** `thread_seq` (inside the thread) **and** `channel_seq` (in the main channel feed), removing V1's strict XOR check in favor of `CHECK ((thread_parent_id IS NULL) OR (thread_seq IS NOT NULL))` so broadcast replies render inline in the channel with a subtle `"replied to a thread:"` header!
-- **Quoted Replies & Secure Forwarding:** `reply_to_message_id` for inline quoting; **Forward Message** to another channel/DM, Issue comment, or Mail note. _Security invariant:_ forwarding from a private channel checks target membership and inserts an attributed copy snapshot rather than a live reference that could bypass channel ACLs.
+- **Quoted Replies & Secure Forwarding:** `reply_to_message_id` for inline quoting; **Forward Message** to another channel/DM, Task comment, or Mail note. _Security invariant:_ forwarding from a private channel checks target membership and inserts an attributed copy snapshot rather than a live reference that could bypass channel ACLs.
 
 ### 5.2 Synced Drafts, Scheduled Messages & Saved for Later ("Later" Queue)
 
@@ -508,20 +508,20 @@ V1 implemented clean plain/markdown messaging with attachments and link previews
 ### 5.3 Custom Sidebar Sections, Bookmarks Bar, Pinned Messages & Channel Canvas
 
 - **Custom Sidebar Sections (`chat_sidebar_sections`, `chat_sidebar_section_items`):** Personal collapsible sections (e.g., _Starred_, _Squad Alpha_, _Incidents_, _DMs_) ordered with fractional indexing (`COLLATE "C"`), supporting per-section "Show unread only" toggles and keyboard reordering.
-- **Channel Bookmarks (`chat_channel_bookmarks`):** Pinned header bar inside each channel linking directly to Huriro Issues, Saved Views, Docs, Mail Inboxes, or external URLs (with icon + folder grouping).
+- **Channel Bookmarks (`chat_channel_bookmarks`):** Pinned header bar inside each channel linking directly to Huriro Tasks, Saved Views, Docs, Mail Inboxes, or external URLs (with icon + folder grouping).
 - **Pinned Messages (`chat_pinned_messages`):** Channel-wide pinned decisions/announcements accessible from a header pin badge drawer.
 - **Channel Canvas (`chat_channels.canvas_page_id`):** Every public/private channel and DM gets a dedicated **Canvas** tab backed by a real collaborative `doc_pages` record! Canvas access dynamically delegates to channel membership (via `chat` + `docs` policy checks), eliminating ACL drift while giving teams live Yjs runbooks, standup notes, and pinned specs right next to the chat stream.
 
 ### 5.4 Custom User Statuses, DND, User Groups & Notification Precision
 
-- **Workspace User Profiles (`user_workspace_profiles`):** `status_emoji`, `status_text`, `status_expires_at`, `dnd_until`, `working_hours` JSONB (`{ tz, start, end, days }`). Surfaces next to avatars across Chat, Issues, Docs, and Mail; auto-suppresses push/sound while DND is active unless bypassed by critical `@here`/urgent overrides (configurable).
-- **User Groups (`user_groups`, `user_group_members`):** Workspace-managed handles (`@oncall`, `@design`, `@support-leads`) with optional auto-join default channels. Mentioning `@oncall` fans out notifications and records mentions cleanly across Chat, Docs, Issue comments, and Mail internal notes.
+- **Workspace User Profiles (`user_workspace_profiles`):** `status_emoji`, `status_text`, `status_expires_at`, `dnd_until`, `working_hours` JSONB (`{ tz, start, end, days }`). Surfaces next to avatars across Chat, Tasks, Docs, and Mail; auto-suppresses push/sound while DND is active unless bypassed by critical `@here`/urgent overrides (configurable).
+- **User Groups (`user_groups`, `user_group_members`):** Workspace-managed handles (`@oncall`, `@design`, `@support-leads`) with optional auto-join default channels. Mentioning `@oncall` fans out notifications and records mentions cleanly across Chat, Docs, Task comments, and Mail internal notes.
 - **Granular Notification Rules:** Extend `chat_read_state` with `notify_level` (`'default' | 'all' | 'mentions' | 'none'`) and `muted_until` (timed mutes: 1h, 8h, tomorrow, forever), plus workspace-wide **Keyword Alerts** (`notification_preferences.alert_keywords text[]`) matched deterministically on `message.created`.
 
 ### 5.5 One-Click Cross-Pillar Actions & Interactive Cards (Polls + Approvals)
 
 - **Hover / Context Action Bar on Every Message:**
-  - **Create Issue from Message (`T`):** Opens `CreateIssueDialog` pre-populated with quoted message + permalink, creates `entity_links` edge, and posts a compact live Issue Card back in the message's thread.
+  - **Create Task from Message (`T`):** Opens `CreateTaskDialog` pre-populated with quoted message + permalink, creates `entity_links` edge, and posts a compact live Task Card back in the message's thread.
   - **Append / Save to Doc:** Sends message excerpt + attachments to any writable `doc_page` via Hocuspocus `openDirectConnection()`.
   - **Mark Unread from Here (`Alt+Click` or menu):** Resets `chat_read_state.last_read_seq = message.channel_seq - 1`.
   - **Remind Me / Save (`S`)**, **Pin to Channel**, **Forward**, **Copy Permalink**.
@@ -620,7 +620,7 @@ Additional Chat v2 tenant tables: `chat_saved_items`, `chat_sidebar_sections`, `
 | Travel  | `Alt+↑` / `Alt+↓`   | Previous / next channel in sidebar               |
 | Unreads | `Alt+Shift+↑/↓`     | Jump to previous / next unread channel           |
 | Read    | `Esc` / `Shift+Esc` | Mark active channel read / mark all read         |
-| Message | `R` / `S` / `T`     | Reply in thread / Save for later / Create issue  |
+| Message | `R` / `S` / `T`     | Reply in thread / Save for later / Create task  |
 | Edit    | `↑` (empty input)   | Edit your last message in channel/thread         |
 | Huddle  | `Mod+Shift+H`       | Start / join / leave channel huddle (if enabled) |
 
@@ -637,8 +637,8 @@ V1 `mail_drafts` relied on an exclusive `locked_by` / `locked_until` soft lock. 
 
 ### 6.2 Canned Responses / Snippets, One-Click Macros & Superhuman Composer Craft
 
-- **Canned Responses / Snippets (`mail_templates`):** Shared (workspace/inbox) or personal reusable replies with shortcut triggers (`;refund`, `;bug-triage`), rich TipTap HTML/text bodies, default attachments, and **typed merge variables** (`{{customer.first_name}}`, `{{customer.email}}`, `{{customer.org}}`, `{{assignee.name}}`, `{{issue.identifier}}`, `{{issue.status}}`).
-- **One-Click Macros (`mail_macros`):** Named sequences of atomic conversation actions (insert snippet, set status → `pending`/`closed`, apply tags, assign/unassign, snooze, link project/issue) invocable from `Mod+K` or a single key shortcut, executed transactionally in one request.
+- **Canned Responses / Snippets (`mail_templates`):** Shared (workspace/inbox) or personal reusable replies with shortcut triggers (`;refund`, `;bug-triage`), rich TipTap HTML/text bodies, default attachments, and **typed merge variables** (`{{customer.first_name}}`, `{{customer.email}}`, `{{customer.org}}`, `{{assignee.name}}`, `{{task.identifier}}`, `{{task.status}}`).
+- **One-Click Macros (`mail_macros`):** Named sequences of atomic conversation actions (insert snippet, set status → `pending`/`closed`, apply tags, assign/unassign, snooze, link project/task) invocable from `Mod+K` or a single key shortcut, executed transactionally in one request.
 - **Proactive New Outbound Compose, Forward & Thread Split:**
   - **Compose New Email (`C` in Mail):** Start an outbound conversation from any verified `mail_identity` without needing an incoming email first (supporting `To`, `Cc`, `Bcc`, and recipient autocomplete from `contacts`).
   - **Forward & Thread Split:** Forward a single message or entire conversation externally; **Split** an off-topic message into a fresh `mail_conversation` (preserving RFC `References` and emitting a `split` timeline event).
@@ -663,13 +663,13 @@ V1 `mail_drafts` relied on an exclusive `locked_by` / `locked_until` soft lock. 
 
 - **Contacts & Organizations (`contacts`, `contact_organizations`):**
   - Automatically upserted from verified inbound/outbound email addresses and domain matching (excluding free webmail domains like `gmail.com`/`outlook.com` from auto-org grouping!), enriched manually with `display_name`, `title`, `phone`, `vip_tier` (`standard | vip | strategic`), `notes`, and `metadata`.
-  - **Right-Hand Customer Context Sidebar (`ConversationView`):** Replaces a bare metadata drawer with a live customer dossier: contact details, organization profile, VIP badge, previous mail threads from the same person/org, **all linked Huriro Issues with live status**, and linked Docs — zero switching to an external CRM.
+  - **Right-Hand Customer Context Sidebar (`ConversationView`):** Replaces a bare metadata drawer with a live customer dossier: contact details, organization profile, VIP badge, previous mail threads from the same person/org, **all linked Huriro Tasks with live status**, and linked Docs — zero switching to an external CRM.
 
-### 6.5 Bidirectional Issue ↔ Mail Sync, Guarded Mail AI, Private Inboxes & Stalwart JMAP
+### 6.5 Bidirectional Task ↔ Mail Sync, Guarded Mail AI, Private Inboxes & Stalwart JMAP
 
-- **Bidirectional Issue ↔ Mail Loop:** When any Huriro `issue` linked via `entity_links` (`mail_conversation_tasks` migrated) transitions to a `completed` status, a transactional automation/subscriber posts an internal note on every linked conversation (`"ENG-142 was marked Done by @maya"`), wakes snoozed conversations waiting on engineering, and optionally generates a **pending AI update draft** for the support owner to review and send.
+- **Bidirectional Task ↔ Mail Loop:** When any Huriro `task` linked via `entity_links` (`mail_conversation_tasks` migrated) transitions to a `completed` status, a transactional automation/subscriber posts an internal note on every linked conversation (`"ENG-142 was marked Done by @maya"`), wakes snoozed conversations waiting on engineering, and optionally generates a **pending AI update draft** for the support owner to review and send.
 - **Guarded Mail AI Copilot (`§13.6` compliant):**
-  - Grounded reply suggestions retrieved strictly from docs & issues the **acting human user** can read, with clickable source citations.
+  - Grounded reply suggestions retrieved strictly from docs & tasks the **acting human user** can read, with clickable source citations.
   - One-click **Thread Summary** (for assignee handoffs) and **Intent / Tag Suggestion**.
   - **Hard Safety Invariant:** AI output is strictly untrusted against prompt injection from customer emails and **never** sends outbound email without a human clicking Send.
 - **Personal Connected Inboxes (`mail_inboxes.visibility`: `'shared' | 'private'`):** Missive-style private email connections where conversations stay strictly private to the owner (`acl_entries` + RLS check) until the owner explicitly `@mentions` a teammate in an internal note or moves/shares the thread into a team inbox.
@@ -755,7 +755,7 @@ Additional Mail v2 tenant tables: `mail_templates`, `mail_macros`, `mail_sla_pol
 | Internal     | `N`                   | Focus internal team note composer          |
 | Productivity | `;` / `Mod+M`         | Insert canned snippet / Run macro          |
 | Metadata     | `G` / `L`             | Assign teammate / Toggle conversation tags |
-| Cross-App    | `Shift+I`             | Convert or link to Huriro Issue            |
+| Cross-App    | `Shift+I`             | Convert or link to Huriro Task            |
 
 ---
 
@@ -763,18 +763,18 @@ Additional Mail v2 tenant tables: `mail_templates`, `mail_macros`, `mail_sla_pol
 
 ### 7.1 Unified Cross-Entity Graph (`entity_links`)
 
-V1 used separate link tables (`mail_conversation_tasks`, `mail_conversation_docs`, `issue_relations`). V2 unifies cross-pillar linking behind one typed, bidirectional relationship graph (`ADR-0033`):
+V1 used separate link tables (`mail_conversation_tasks`, `mail_conversation_docs`, `task_relations`). V2 unifies cross-pillar linking behind one typed, bidirectional relationship graph (`ADR-0033`):
 
 ```sql
 CREATE TABLE entity_links (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
   workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   source_type text NOT NULL CHECK (source_type IN (
-    'issue','doc_page','doc_database_row','chat_message','mail_conversation','contact_org','vcs_pr'
+    'task','doc_page','doc_database_row','chat_message','mail_conversation','contact_org','vcs_pr'
   )),
   source_id uuid NOT NULL,
   target_type text NOT NULL CHECK (target_type IN (
-    'issue','doc_page','doc_database_row','chat_message','mail_conversation','contact_org','vcs_pr'
+    'task','doc_page','doc_database_row','chat_message','mail_conversation','contact_org','vcs_pr'
   )),
   target_id uuid NOT NULL,
   relation_kind text NOT NULL DEFAULT 'references'
@@ -789,16 +789,16 @@ CREATE INDEX idx_entity_links_tgt ON entity_links (workspace_id, target_type, ta
 ```
 
 - **Migration Safety:** Follow expand→migrate→contract — backfill `mail_conversation_tasks`, `mail_conversation_docs`, and doc/chat `EntityMentionExtension` links into `entity_links`, dual-write during transition, and preserve compatibility views for V1 contracts.
-- **Universal Hover Peek Cards:** Hovering or focusing (`Mod+Shift+Space`) any entity badge (`ENG-142`, doc link, mail thread, chat permalink) across **any** pillar fetches/reads cached metadata and displays a live interactive popover (change issue status/assignee, inspect doc verification, view mail thread status) without leaving your current context.
+- **Universal Hover Peek Cards:** Hovering or focusing (`Mod+Shift+Space`) any entity badge (`ENG-142`, doc link, mail thread, chat permalink) across **any** pillar fetches/reads cached metadata and displays a live interactive popover (change task status/assignee, inspect doc verification, view mail thread status) without leaving your current context.
 
 ### 7.2 Unified Workflow Automation Engine (`apps/server/src/modules/automations/`)
 
 Because V1 writes every mutation through the transactional `outbox`, V2 unlocks no-code & code-defined **Cross-Pillar Automations** without polling or separate webhook glue:
 
 - **Tables:** `automation_rules` (`name`, `description`, `enabled`, `principal_id`, `trigger_kind`, `trigger_config`, `condition_ast`, `actions` JSONB, `version`), `automation_runs` (`rule_id`, `trigger_event_id`, `status`, `depth`, `duration_ms`, `error_detail`), `automation_run_steps`.
-- **Triggers:** Any outbox domain event (`issue.created`, `issue.status_changed`, `issue.sla_at_risk`, `doc.verification_expiring`, `doc.database_row.updated`, `chat.message.created`, `mail.inbound.received`, `mail.conversation.snoozed_woke`, `vcs.pr.merged`), plus **Cron Schedules** (e.g., Monday 09:00 weekly summary).
+- **Triggers:** Any outbox domain event (`task.created`, `task.status_changed`, `task.sla_at_risk`, `doc.verification_expiring`, `doc.database_row.updated`, `chat.message.created`, `mail.inbound.received`, `mail.conversation.snoozed_woke`, `vcs.pr.merged`), plus **Cron Schedules** (e.g., Monday 09:00 weekly summary).
 - **Conditions:** Reuses `packages/domain` `FilterExpr` AST (plus regex/keyword checks on untrusted text).
-- **Actions (Cross-Pillar):** Create/update Issue, transition status, add/remove label/tag, create Database row, post Chat message/thread reply, assign Mail conversation (including round-robin), add Mail internal note, send outbound Webhook, or **assign & wake an AI Agent Principal**.
+- **Actions (Cross-Pillar):** Create/update Task, transition status, add/remove label/tag, create Database row, post Chat message/thread reply, assign Mail conversation (including round-robin), add Mail internal note, send outbound Webhook, or **assign & wake an AI Agent Principal**.
 - **Visual Builder + YAML Portability:** Drag/keyboard linear trigger→condition→action builder (`automation-builder-chunk`) AND bidirectional **YAML Export/Import** so engineering teams can version-control workspace workflows in Git.
 - **Security & Loop Guards (`ADR-0028`):**
   1. **Least-Privilege Principal:** Every `automation_rule` executes under an explicit `agent_principals(kind='automation')` owned by an admin — **never** bypassing RLS or permissions!
@@ -811,10 +811,10 @@ V1 established `agent_principals`, MCP `2026-07-28`, OAuth 2.1 + CIMD, `agent_ap
 
 - **Built-In Workspace Assistant Panel (`Mod+Shift+A`):** Lazy-loaded (`ai-assistant-chunk`) slide-over built on shadcn **AI Elements** — streaming responses, collapsible tool-call execution trace, clickable citations (`ENG-142`, `#eng-ops`, doc anchors), inline **Undo** on R1 writes, and inline **Approve / Deny** cards on R2 actions. Retrieval queries are strictly filtered by the active user's live permissions (`§11.2`).
 - **Contextual AI Actions Across All Four Pillars:**
-  - _Tasks:_ Auto-triage suggestions, break large spec doc into structured sub-issues, natural-language query → `FilterExpr` bar.
+  - _Tasks:_ Auto-triage suggestions, break large spec doc into structured sub-tasks, natural-language query → `FilterExpr` bar.
   - _Docs:_ `/ai` inline writer emitting **Suggestion Mode** diffs (never silent overwrites!), catch-up summary on unread doc edits, auto-populate Database columns from page prose.
-  - _Chat:_ Thread & channel **"Catch me up"** digest, extract action items to Issues/Later.
-  - _Mail:_ Grounded customer reply draft citing internal Docs + linked Issues, assignee handoff summary.
+  - _Chat:_ Thread & channel **"Catch me up"** digest, extract action items to Tasks/Later.
+  - _Mail:_ Grounded customer reply draft citing internal Docs + linked Tasks, assignee handoff summary.
 - **Expanded V2 Agent Tool Registry (`packages/agent-tools/src/registry.ts`):**
 
 | Tool Name                              | Scope              |  Risk Tier  | Side Effect & Guardrails                                                                               |
@@ -833,16 +833,16 @@ V1 established `agent_principals`, MCP `2026-07-28`, OAuth 2.1 + CIMD, `agent_ap
 | `automations.list` / `simulate`        | `automations.read` |     R0      | Inspect rules and run non-mutating dry-run simulations                                                 |
 | `graph.get_links`                      | `search.read`      |     R0      | Traverse `entity_links` filtered by caller visibility                                                  |
 
-- **Live Agent Run Inspector:** Dedicated view inside `Settings → Agents` and linked Issue detail panels showing active agent runs, live tool-call stream, token/cost telemetry (`ai_runs`), and a **1-click Pause / Revoke** circuit breaker.
+- **Live Agent Run Inspector:** Dedicated view inside `Settings → Agents` and linked Task detail panels showing active agent runs, live tool-call stream, token/cost telemetry (`ai_runs`), and a **1-click Pause / Revoke** circuit breaker.
 
 ### 7.4 Unified Inbox v2 ("For Me") & "My Day" Agenda + Read-Only iCal Feeds
 
 - **Inbox v2 Triage (`Inbox → For Me`):**
   - Add `snoozed_until timestamptz` and `group_key text` to `notifications`.
-  - Keyboard triage (`J`/`K` select, `E` archive, `H` snooze until tomorrow/next week, `U` mark unread, `Enter` peek linked Issue/Doc/Chat/Mail inline).
+  - Keyboard triage (`J`/`K` select, `E` archive, `H` snooze until tomorrow/next week, `U` mark unread, `Enter` peek linked Task/Doc/Chat/Mail inline).
   - Filter pills: `All | Mentions | Assigned | Approvals | Triage | Snoozed`.
-- **My Day Agenda (Inside `Home` / `Issues → My Work`):** Morning focus view pulling due/overdue Issues, active Cycle assignments, waking snoozed Mail conversations, due Chat `Later` reminders, and Docs Database rows with today's date assigned to you.
-- **Signed Read-Only iCal / WebCal Feed (`GET /api/v1/calendar/feed/:token.ics`):** Revocable per-user calendar token (`ical_tokens` table) exporting assigned issue deadlines, milestones, and subscribed Database date views for Apple/Google/Fastmail calendars.
+- **My Day Agenda (Inside `Home` / `Tasks → My Work`):** Morning focus view pulling due/overdue Tasks, active Cycle assignments, waking snoozed Mail conversations, due Chat `Later` reminders, and Docs Database rows with today's date assigned to you.
+- **Signed Read-Only iCal / WebCal Feed (`GET /api/v1/calendar/feed/:token.ics`):** Revocable per-user calendar token (`ical_tokens` table) exporting assigned task deadlines, milestones, and subscribed Database date views for Apple/Google/Fastmail calendars.
 
 ### 7.5 Search v2 (Unified Query DSL & Attachment Text Extraction)
 
@@ -856,7 +856,7 @@ V1 established `agent_principals`, MCP `2026-07-28`, OAuth 2.1 + CIMD, `agent_ap
 
 ### 8.1 Sync Engine v2 (`packages/sync-client` Selective & Lazy Hydration)
 
-V1 `HuriroSyncCollections` (`packages/sync-client/src/collections.ts`) eagerly loads all projects, statuses, labels, cycles, issues, saved views, notifications, and doc page summaries into `PersistedReplicaState`. At V2 scale (e.g., 50,000 issues, 100k database cells, 500k activity rows), eager hydration would break the `<= 1.5 s` cold-start budget and exhaust browser/mobile memory.
+V1 `HuriroSyncCollections` (`packages/sync-client/src/collections.ts`) eagerly loads all projects, statuses, labels, cycles, tasks, saved views, notifications, and doc page summaries into `PersistedReplicaState`. At V2 scale (e.g., 50,000 tasks, 100k database cells, 500k activity rows), eager hydration would break the `<= 1.5 s` cold-start budget and exhaust browser/mobile memory.
 
 **Two-Tier V2 Sync Architecture (`ADR-0031`):**
 
@@ -864,13 +864,13 @@ V1 `HuriroSyncCollections` (`packages/sync-client/src/collections.ts`) eagerly l
 Tier 1: Eager Core Replica (Boot-Synced, Workspace-Scoped)
   ├── projects, project_statuses, labels, active cycles, project_milestones, initiatives
   ├── saved_views, doc_pages (tree metadata), teamspaces, mail_tags, mail_templates
-  ├── active/recent issues (non-archived, non-closed > 30d), notifications
+  ├── active/recent tasks (non-archived, non-closed > 30d), notifications
   └── chat_sidebar_sections, user_workspace_profiles, user_groups
 
 Tier 2: Scoped / Lazy Collections (On-Demand + OPFS/SQLite LRU Cache)
   ├── scope = "db:<databaseId>"       → doc_database_properties + doc_database_rows + cell_values
-  ├── scope = "issue_hist:<projId>"   → closed/archived issues older than 30d
-  ├── scope = "links:<type>:<id>"     → entity_links + issue_activity for open entity
+  ├── scope = "task_hist:<projId>"   → closed/archived tasks older than 30d
+  ├── scope = "links:<type>:<id>"     → entity_links + task_activity for open entity
   └── scope = "channel:<channelId>"   → per-channel chat feed (rev cursor, V1 §15.1)
 ```
 
@@ -882,7 +882,7 @@ Tier 2: Scoped / Lazy Collections (On-Demand + OPFS/SQLite LRU Cache)
 Every new V2 table adheres strictly to `§4.2` and `§8.1`. Before any migration merges, CI validates entries in `packages/test-utils/src/rls.ts`:
 
 - **New `TENANT_TABLES` (all carry `workspace_id`, `UNIQUE (workspace_id, id)`, composite FKs, `ENABLE + FORCE RLS`):**
-  - _Tasks v2:_ `initiatives`, `initiative_projects`, `project_updates`, `project_milestones`, `cycle_daily_snapshots`, `custom_field_definitions`, `issue_custom_field_values`, `issue_templates`, `recurring_issues`, `issue_vcs_links`, `issue_watchers`, `issue_comment_reactions`, `issue_activity`, `issue_sla_policies`, `intake_forms`, `customer_requests`.
+  - _Tasks v2:_ `initiatives`, `initiative_projects`, `project_updates`, `project_milestones`, `cycle_daily_snapshots`, `custom_field_definitions`, `task_custom_field_values`, `task_templates`, `recurring_tasks`, `task_vcs_links`, `task_watchers`, `task_comment_reactions`, `task_activity`, `task_sla_policies`, `intake_forms`, `customer_requests`.
   - _Docs v2:_ `teamspaces`, `teamspace_members`, `doc_databases`, `doc_database_properties`, `doc_database_rows`, `doc_database_cell_values`, `doc_database_views`, `doc_synced_blocks`, `doc_suggestions`, `doc_verifications`, `doc_public_shares`.
   - _Chat v2:_ `workspace_emojis`, `chat_drafts`, `chat_scheduled_messages`, `chat_saved_items`, `chat_sidebar_sections`, `chat_sidebar_section_items`, `chat_channel_bookmarks`, `chat_pinned_messages`, `user_workspace_profiles`, `user_groups`, `user_group_members`, `chat_polls`, `chat_poll_votes`, `file_transcripts`.
   - _Mail v2:_ `contact_organizations`, `contacts`, `mail_tags`, `mail_conversation_tags`, `mail_templates`, `mail_macros`, `mail_sla_policies`, `mail_inbox_routing_state`.
@@ -919,8 +919,8 @@ Shared business logic placed in `packages/*`: `packages/domain/src/filter-ast.ts
 
 - **Tauri 2.x Desktop App (`apps/desktop`, `ADR-0030`):**
   - Thin Rust shell bundling the exact `apps/web` Vite production build (no duplicated frontend codebase!).
-  - Features: Global system-wide Quick Capture shortcut (`Alt+Space` → create issue/note/draft from anywhere on macOS/Windows/Linux), multi-window + native tab management (`Mod+T`), system tray / dock unread badge synced to Inbox + Chat unreads, native OS notifications with inline quick-reply (Chat) and Approve/Deny (R2 Agent Approvals), `huriro://` deep-link handler, and signed auto-updater.
-- **Split-Pane Multitasking (Web & Desktop):** Press `Mod+\` (or Shift-Click any sidebar/link item) to pin two workspace destinations side-by-side (e.g., Docs Spec + Issues Board, Customer Mail + Linked Issue, Chat + Channel Canvas) with persisted split ratio and `F6` pane focus switching.
+  - Features: Global system-wide Quick Capture shortcut (`Alt+Space` → create task/note/draft from anywhere on macOS/Windows/Linux), multi-window + native tab management (`Mod+T`), system tray / dock unread badge synced to Inbox + Chat unreads, native OS notifications with inline quick-reply (Chat) and Approve/Deny (R2 Agent Approvals), `huriro://` deep-link handler, and signed auto-updater.
+- **Split-Pane Multitasking (Web & Desktop):** Press `Mod+\` (or Shift-Click any sidebar/link item) to pin two workspace destinations side-by-side (e.g., Docs Spec + Tasks Board, Customer Mail + Linked Task, Chat + Channel Canvas) with persisted split ratio and `F6` pane focus switching.
 - **Mobile v2 (`apps/mobile`, Expo SDK 58 + Uniwind + `heroui-native`):**
   - **Triage Swipe Deck:** Tinder-style right/left/down swipe gestures for Accept / Snooze / Decline with explicit accessible button bar (`§17.10` 2.5.7 compliance).
   - **Offline Database Views:** Native List, Board, and Card Detail property editors backed by `expo-sqlite` scoped hydration.
@@ -963,10 +963,10 @@ W01 ────── W06 ────────── W12 ──────
 | Sync Engine v2 (`packages/sync-client`): two-tier selective + lazy scoped hydration + LRU OPFS/SQLite cache                                                                          | §8.1, ADR-0031                                                                                                                                                                                                                                                                          |
 | Workflow Automation Engine core (`automations` module): outbox + cron triggers, `FilterExpr` conditions, YAML export/import, `x_automation_depth <= 5` loop guard, dry-run simulator | §7.2, ADR-0028                                                                                                                                                                                                                                                                          |
 | Tasks Triage Queue (`A/H/M/D` keyboard triage, AI duplicate/field hints)                                                                                                             | §3.1                                                                                                                                                                                                                                                                                    |
-| Multi-select + floating Bulk Action Bar (`POST /api/v1/issues/bulk` atomic + 5s Undo)                                                                                                | §3.4                                                                                                                                                                                                                                                                                    |
-| Compound Filter AST (`packages/domain/src/filter-ast.ts`), Grouping & 2D Board Swimlanes, Inline Nested Sub-Issues                                                                   | §3.4                                                                                                                                                                                                                                                                                    |
+| Multi-select + floating Bulk Action Bar (`POST /api/v1/tasks/bulk` atomic + 5s Undo)                                                                                                | §3.4                                                                                                                                                                                                                                                                                    |
+| Compound Filter AST (`packages/domain/src/filter-ast.ts`), Grouping & 2D Board Swimlanes, Inline Nested Sub-Tasks                                                                   | §3.4                                                                                                                                                                                                                                                                                    |
 | Cycles automation (`cycle_daily_snapshots`, auto-rollover, Burnup & Scope-Creep charts)                                                                                              | §3.3                                                                                                                                                                                                                                                                                    |
-| **Gate G7 — Sync Scale & Tasks Core**                                                                                                                                                | 50k-row seeded workspace boots `< 1.5 s` via lazy scopes; bulk update of 200 issues executes in `< 300 ms` p95 with single outbox batch; automation loop depth test kills cyclic rules at depth 5; two-tenant RLS tests pass for all new tables; `bun run verify` green. **Tag `v1.2`** |
+| **Gate G7 — Sync Scale & Tasks Core**                                                                                                                                                | 50k-row seeded workspace boots `< 1.5 s` via lazy scopes; bulk update of 200 tasks executes in `< 300 ms` p95 with single outbox batch; automation loop depth test kills cyclic rules at depth 5; two-tenant RLS tests pass for all new tables; `bun run verify` green. **Tag `v1.2`** |
 
 ### M8 — Tasks Linear Completion (Weeks 7–12 → `v1.3`)
 
@@ -974,12 +974,12 @@ W01 ────── W06 ────────── W12 ──────
 | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Initiatives, `initiative_projects`, Project Status Updates, and Project Milestones                                            | §3.2                                                                                                                                                                                                                                                                                         |
 | Zoomable Timeline / Roadmap view (dependency connectors + `[`/`]` keyboard resize) + Calendar view                            | §3.2                                                                                                                                                                                                                                                                                         |
-| Typed Custom Fields (`custom_field_definitions` + sparse indexed `issue_custom_field_values`)                                 | §3.5                                                                                                                                                                                                                                                                                         |
-| Issue Templates + Recurring Issues (RRULE + idempotent worker spawning)                                                       | §3.5                                                                                                                                                                                                                                                                                         |
+| Typed Custom Fields (`custom_field_definitions` + sparse indexed `task_custom_field_values`)                                 | §3.5                                                                                                                                                                                                                                                                                         |
+| Task Templates + Recurring Tasks (RRULE + idempotent worker spawning)                                                       | §3.5                                                                                                                                                                                                                                                                                         |
 | GitHub PR/CI v2 + GitLab Webhook/OAuth Adapter + Magic Branch (`Mod+Shift+.`) + Auto-Status Transitions                       | §3.6                                                                                                                                                                                                                                                                                         |
-| Issue Watchers, Structured `issue_activity` Diff Timeline, Comment Reactions, SLAs (`issue_sla_policies`), Insights Analytics | §3.7                                                                                                                                                                                                                                                                                         |
+| Task Watchers, Structured `task_activity` Diff Timeline, Comment Reactions, SLAs (`task_sla_policies`), Insights Analytics | §3.7                                                                                                                                                                                                                                                                                         |
 | Intake Forms (internal & signed public links) + Customer Requests linking                                                     | §3.1                                                                                                                                                                                                                                                                                         |
-| **Gate G8 — Linear Parity**                                                                                                   | End-to-end flow passes: public intake form → Triage → magic branch → PR merged auto-closes issue → SLA met; Timeline/Insights stay isolated in `timeline-charts-chunk` (`web shell <= 200 KB` gzip); keyboard-only & axe checks pass across Timeline, Calendar, and Bulk Bar. **Tag `v1.3`** |
+| **Gate G8 — Linear Parity**                                                                                                   | End-to-end flow passes: public intake form → Triage → magic branch → PR merged auto-closes task → SLA met; Timeline/Insights stay isolated in `timeline-charts-chunk` (`web shell <= 200 KB` gzip); keyboard-only & axe checks pass across Timeline, Calendar, and Bulk Bar. **Tag `v1.3`** |
 
 ### M9 — Docs Notion Authoring & Wiki (Weeks 13–18 → `v1.4`)
 
@@ -998,9 +998,9 @@ W01 ────── W06 ────────── W12 ──────
 | Deliverable                                                                                                                                                                  | Notes                                                                                                                                                                                                                                                                              |
 | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Relational Database schema (`doc_databases`, `doc_database_properties`, `doc_database_rows`, `doc_database_cell_values`, `doc_database_views`) + lazy scope sync (`db:<id>`) | §4.1, ADR-0026                                                                                                                                                                                                                                                                     |
-| All 16+ property types including **Relations to other Databases AND live Huriro Issues / Mail Conversations** + Rollups                                                      | §4.1                                                                                                                                                                                                                                                                               |
+| All 16+ property types including **Relations to other Databases AND live Huriro Tasks / Mail Conversations** + Rollups                                                      | §4.1                                                                                                                                                                                                                                                                               |
 | **Sandboxed Pure-TS Formula Engine** (`packages/domain/src/formula/*`) + Formula Editor UI (`database-grid-chunk`)                                                           | §4.1                                                                                                                                                                                                                                                                               |
-| 6 Synchronized Views (Table, Board, Gallery, Calendar, Timeline, List) + inline `linkedViewBlock` embeds (for Databases & Issue Saved Views) + CSV/JSON import/export        | §4.1                                                                                                                                                                                                                                                                               |
+| 6 Synchronized Views (Table, Board, Gallery, Calendar, Timeline, List) + inline `linkedViewBlock` embeds (for Databases & Task Saved Views) + CSV/JSON import/export        | §4.1                                                                                                                                                                                                                                                                               |
 | **Gate G10 — Databases**                                                                                                                                                     | 10,000-row database renders virtualized Table/Board views at 60 fps scrolling and filters/sorts in `< 120 ms` server / `< 16 ms` local replica; formula fuzzer confirms depth/step caps prevent ReDoS/DoS/XSS; DB row permissions respect workspace/teamspace ACLs. **Tag `v1.5`** |
 
 ### M11 — Chat Slack-Parity & Mail Front/Superhuman-Parity (Weeks 25–32 → `v1.8`)
@@ -1012,8 +1012,8 @@ W01 ────── W06 ────────── W12 ──────
 | **Chat v2:** Async voice/screen clips with AI transcription + optional **LiveKit Huddles** profile (`HURIRO_HUDDLES_ENABLED=1`)                                                                                                                                                 | §5.6, ADR-0029                                                                                                                                                                                                                                                                                                                                       |
 | **Mail v2:** Yjs real-time collaborative drafts (`mail_draft:<ws>:<id>`) + Draft Approval review gate                                                                                                                                                                           | §6.1, ADR-0032                                                                                                                                                                                                                                                                                                                                       |
 | **Mail v2:** Canned `;snippets` with merge vars, multi-step Macros, proactive compose/forward/split, Send Later + "if no reply" follow-up reminders, bulk triage & Split-Inbox tabs                                                                                             | §6.2                                                                                                                                                                                                                                                                                                                                                 |
-| **Mail v2:** Conversation tags, automated round-robin routing (respecting DND & WIP caps), Mail SLAs + Inbox Analytics, Contacts & Organizations sidebar, Bidirectional Issue ↔ Mail resolution loop, Guarded Mail AI, Private connected inboxes, Stalwart JMAP Compose profile | §6.3–6.5                                                                                                                                                                                                                                                                                                                                             |
-| **Gate G11 — Comms Parity**                                                                                                                                                                                                                                                     | Real customer thread co-edited by 2 agents in Yjs draft → reviewed → sent → follow-up wakes on silence → linked Issue completed reopens thread with AI draft; 500-msg chat burst + broadcast thread replies exact under concurrency; LiveKit token check rejects non-members; Huddles off leaves default Compose footprint unchanged. **Tag `v1.8`** |
+| **Mail v2:** Conversation tags, automated round-robin routing (respecting DND & WIP caps), Mail SLAs + Inbox Analytics, Contacts & Organizations sidebar, Bidirectional Task ↔ Mail resolution loop, Guarded Mail AI, Private connected inboxes, Stalwart JMAP Compose profile | §6.3–6.5                                                                                                                                                                                                                                                                                                                                             |
+| **Gate G11 — Comms Parity**                                                                                                                                                                                                                                                     | Real customer thread co-edited by 2 agents in Yjs draft → reviewed → sent → follow-up wakes on silence → linked Task completed reopens thread with AI draft; 500-msg chat burst + broadcast thread replies exact under concurrency; LiveKit token check rejects non-members; Huddles off leaves default Compose footprint unchanged. **Tag `v1.8`** |
 
 ### M12 — AI Assistant v2, Tauri 2 Desktop, Mobile v2, Enterprise SSO/SCIM & v2.0 GA Hardening (Weeks 33–40 → `v2.0`)
 

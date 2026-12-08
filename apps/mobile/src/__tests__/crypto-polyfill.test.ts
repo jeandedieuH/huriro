@@ -174,11 +174,11 @@ describe('mobile WebCrypto polyfill', () => {
 			})
 			try {
 				rt.engine.setOnline(false)
-				const issue = await rt.engine.createIssue({
+				const task = await rt.engine.createTask({
 					projectId: MOBILE_PREVIEW_PROJ_ID,
-					title: 'Polyfilled crypto offline issue'
+					title: 'Polyfilled crypto offline task'
 				})
-				expect(issue.id).toMatch(UUID_V7_RE)
+				expect(task.id).toMatch(UUID_V7_RE)
 				expect(rt.engine.getStatus().pendingCount).toBe(1)
 			} finally {
 				rt.dispose()

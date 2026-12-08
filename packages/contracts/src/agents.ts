@@ -226,12 +226,12 @@ export type TasksSearchInput = Static<typeof TasksSearchInput>
 
 /** tasks.get — accepts a UUID or a human identifier like "ENG-142" (§13.1a). */
 export const TasksGetInput = Type.Object(
-	{ issue: Type.String({ minLength: 1, maxLength: 64 }) },
+	{ task: Type.String({ minLength: 1, maxLength: 64 }) },
 	{ $id: 'TasksGetInput', additionalProperties: false }
 )
 export type TasksGetInput = Static<typeof TasksGetInput>
 
-/** tasks.my_queue — issues assigned to this agent principal, excluding done. */
+/** tasks.my_queue — tasks assigned to this agent principal, excluding done. */
 export const TasksMyQueueInput = Type.Object(
 	{
 		projectId: Type.Optional(Uuid),
@@ -260,7 +260,7 @@ export type TasksCreateInput = Static<typeof TasksCreateInput>
 
 export const TasksUpdateInput = Type.Object(
 	{
-		issue: Type.String({ minLength: 1, maxLength: 64, description: 'UUID or identifier (ENG-142)' }),
+		task: Type.String({ minLength: 1, maxLength: 64, description: 'UUID or identifier (ENG-142)' }),
 		title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
 		description: Type.Optional(Type.String({ maxLength: 100_000 })),
 		statusId: Type.Optional(Uuid),
@@ -274,7 +274,7 @@ export type TasksUpdateInput = Static<typeof TasksUpdateInput>
 
 export const TasksCommentInput = Type.Object(
 	{
-		issue: Type.String({ minLength: 1, maxLength: 64 }),
+		task: Type.String({ minLength: 1, maxLength: 64 }),
 		body: Type.String({ minLength: 1, maxLength: 50_000 })
 	},
 	{ $id: 'TasksCommentInput', additionalProperties: false }
@@ -287,7 +287,7 @@ export type AgentReportState = Static<typeof AgentReportState>
 
 export const TasksReportStatusInput = Type.Object(
 	{
-		issue: Type.String({ minLength: 1, maxLength: 64 }),
+		task: Type.String({ minLength: 1, maxLength: 64 }),
 		state: AgentReportState,
 		message: Type.String({ minLength: 1, maxLength: 10_000 }),
 		links: Type.Optional(Type.Array(Type.String({ format: 'uri' }), { maxItems: 20 }))
@@ -296,10 +296,10 @@ export const TasksReportStatusInput = Type.Object(
 )
 export type TasksReportStatusInput = Static<typeof TasksReportStatusInput>
 
-/** tasks.bulk_update — same patch applied to up to 200 issues (§13.5 R2). */
+/** tasks.bulk_update — same patch applied to up to 200 tasks (§13.5 R2). */
 export const TasksBulkUpdateInput = Type.Object(
 	{
-		issues: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+		tasks: Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
 			minItems: 1,
 			maxItems: 200,
 			description: 'UUIDs or identifiers; >20 requires human approval (R2)'
@@ -379,7 +379,7 @@ export type WorkspaceDescribeInput = Static<typeof WorkspaceDescribeInput>
 
 export const TasksTriageToolInput = Type.Object(
 	{
-		issue: Type.String({ minLength: 1, maxLength: 64, description: 'UUID or identifier (ENG-142)' }),
+		task: Type.String({ minLength: 1, maxLength: 64, description: 'UUID or identifier (ENG-142)' }),
 		action: Type.Union([
 			Type.Literal('accept'),
 			Type.Literal('snooze'),
@@ -391,7 +391,7 @@ export const TasksTriageToolInput = Type.Object(
 		priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
 		until: Type.Optional(Type.String({ format: 'date-time' })),
 		reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
-		duplicateOfIssueId: Type.Optional(Uuid),
+		duplicateOfTaskId: Type.Optional(Uuid),
 		version: Type.Optional(Type.Integer({ minimum: 1 }))
 	},
 	{ $id: 'TasksTriageToolInput', additionalProperties: false }
@@ -571,7 +571,7 @@ export type AutomationsSimulateToolInput = Static<typeof AutomationsSimulateTool
 export const GraphGetLinksToolInput = Type.Object(
 	{
 		entityType: Type.Union([
-			Type.Literal('issue'),
+			Type.Literal('task'),
 			Type.Literal('doc_page'),
 			Type.Literal('doc_database_row'),
 			Type.Literal('chat_message'),

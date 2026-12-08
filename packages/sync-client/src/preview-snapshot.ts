@@ -150,7 +150,7 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				version: 1
 			}
 		],
-		issues: [
+		tasks: [
 			{
 				id: '0190a0b1-0000-7000-8000-000000000201',
 				workspaceId: MOBILE_PREVIEW_WS_ID,
@@ -256,8 +256,8 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				recipientUserId: MOBILE_PREVIEW_USER_ID,
 				actorType: 'user',
 				actorId: MOBILE_PREVIEW_TEAMMATE_ID,
-				kind: 'issue.assigned',
-				entityType: 'issue',
+				kind: 'task.assigned',
+				entityType: 'task',
 				entityId: '0190a0b1-0000-7000-8000-000000000201',
 				title: 'Assigned ENG-1',
 				body: 'Verify Expo SQLite offline outbox queue',
@@ -272,8 +272,8 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				recipientUserId: MOBILE_PREVIEW_USER_ID,
 				actorType: 'user',
 				actorId: MOBILE_PREVIEW_TEAMMATE_ID,
-				kind: 'issue.mentioned',
-				entityType: 'issue',
+				kind: 'task.mentioned',
+				entityType: 'task',
 				entityId: '0190a0b1-0000-7000-8000-000000000202',
 				title: '@sam mentioned you on ENG-2',
 				body: 'Can we validate the Triage Deck accessible action bar today?',

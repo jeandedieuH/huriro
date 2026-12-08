@@ -13,7 +13,7 @@ interface QuickCaptureFabProps {
 
 const PILLAR_ACCESSIBILITY_LABEL: Record<MobileTabKey, string> = {
 	inbox: 'Quick capture or compose',
-	tasks: 'Create issue (long-press for all quick capture actions)',
+	tasks: 'Create task (long-press for all quick capture actions)',
 	chat: 'New message (long-press for all quick capture actions)',
 	docs: 'New doc (long-press for all quick capture actions)'
 }

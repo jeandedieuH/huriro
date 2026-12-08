@@ -142,16 +142,16 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 			if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
 				try {
 					const parsed = JSON.parse(trimmed) as unknown
-					const issues = Array.isArray(parsed)
-						? (parsed as JiraImportPayload['issues'])
-						: (parsed as { issues?: JiraImportPayload['issues'] }).issues
-					if (!Array.isArray(issues)) {
-						setError('Jira JSON must be an array of issues')
+					const tasks = Array.isArray(parsed)
+						? (parsed as JiraImportPayload['tasks'])
+						: (parsed as { tasks?: JiraImportPayload['tasks'] }).tasks
+					if (!Array.isArray(tasks)) {
+						setError('Jira JSON must be an array of tasks')
 						return null
 					}
 					return {
 						source: 'jira',
-						jira: { projectKey: cleanKey, projectName: cleanKey, issues }
+						jira: { projectKey: cleanKey, projectName: cleanKey, tasks }
 					}
 				} catch (err) {
 					setError(err instanceof Error ? err.message : 'Invalid Jira JSON payload')
@@ -170,7 +170,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 		try {
 			const parsed = JSON.parse(payloadText) as unknown[]
 			if (!Array.isArray(parsed)) {
-				setError('JSON payload must be an array of issues')
+				setError('JSON payload must be an array of tasks')
 				return null
 			}
 			const cleanKey = projectKey.trim().toUpperCase()
@@ -184,7 +184,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 					linear: {
 						projectKey: cleanKey,
 						projectName: cleanKey,
-						issues: parsed as LinearImportPayload['issues']
+						tasks: parsed as LinearImportPayload['tasks']
 					}
 				}
 			}
@@ -194,7 +194,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 					repo: 'owner/repo',
 					projectKey: cleanKey,
 					projectName: cleanKey,
-					issues: parsed as GithubImportPayload['issues']
+					tasks: parsed as GithubImportPayload['tasks']
 				}
 			}
 		} catch (err) {
@@ -247,7 +247,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 						: source === 'slack'
 							? t('imports.complete-chat', { channels: importedChannels, messages: importedMessages })
 							: t('imports.complete', {
-									issues: Number(res.report['importedIssues'] ?? 0),
+									tasks: Number(res.report['importedTasks'] ?? 0),
 									comments: Number(res.report['importedComments'] ?? 0)
 								})
 			})
@@ -264,7 +264,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 				<DialogHeader>
 					<DialogTitle>{t('imports.title')}</DialogTitle>
 					<DialogDescription>
-						Run a zero-write dry-run preview before creating issues and legacy ID mappings.
+						Run a zero-write dry-run preview before creating tasks and legacy ID mappings.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -357,7 +357,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 											skipped: dryRun.counts.skippedExisting
 										})
 									: t('imports.preview-summary', {
-											issues: dryRun.counts.issues,
+											tasks: dryRun.counts.tasks,
 											comments: dryRun.counts.comments,
 											skipped: dryRun.counts.skippedExisting
 										})}
@@ -374,7 +374,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 											messages: Number(result.report['importedMessages'] ?? 0)
 										})
 									: t('imports.complete', {
-											issues: Number(result.report['importedIssues'] ?? 0),
+											tasks: Number(result.report['importedTasks'] ?? 0),
 											comments: Number(result.report['importedComments'] ?? 0)
 										})}
 							</p>

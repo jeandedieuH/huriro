@@ -3,7 +3,7 @@
  *
  * `mail.read`, `mail.assign`, `mail.send` are the three permissions; the
  * `mail_account` ACL restricts per-account visibility the way `project` does
- * for issues. A conversation inherits its owning account's ACL — there is no
+ * for tasks. A conversation inherits its owning account's ACL — there is no
  * per-conversation ACL (§14.3 keeps assignment a status, not a grant).
  */
 import type { Queryable } from '@huriro/db'

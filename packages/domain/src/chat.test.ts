@@ -29,12 +29,12 @@ describe('domain chat helpers', () => {
 		])
 	})
 
-	test('extractRichLinks parses issue, doc, and conversation tokens', () => {
+	test('extractRichLinks parses task, doc, and conversation tokens', () => {
 		const links = extractRichLinks(
-			'Linked issue:ENG-42 and https://app.huriro.dev/docs/rfc-sync plus conversation:conv_99'
+			'Linked task:ENG-42 and https://app.huriro.dev/docs/rfc-sync plus conversation:conv_99'
 		)
 		expect(links).toEqual([
-			{ kind: 'issue', ref: 'ENG-42', raw: 'issue:ENG-42' },
+			{ kind: 'task', ref: 'ENG-42', raw: 'task:ENG-42' },
 			{ kind: 'doc_page', ref: 'rfc-sync', raw: '/docs/rfc-sync' },
 			{ kind: 'conversation', ref: 'conv_99', raw: 'conversation:conv_99' }
 		])

@@ -2,7 +2,7 @@ import { Type } from 'typebox'
 
 export {
 	CreateGithubInstallationBody,
-	CreateIssueGithubLinkBody,
+	CreateTaskGithubLinkBody,
 	UpdateGithubInstallationBody
 } from '@huriro/contracts'
 
@@ -14,6 +14,6 @@ export const LinkIdParam = Type.Object({
 	id: Type.String({ format: 'uuid' })
 })
 
-export const IssueIdParam = Type.Object({
-	issueId: Type.String({ format: 'uuid' })
+export const TaskIdParam = Type.Object({
+	taskId: Type.String({ format: 'uuid' })
 })

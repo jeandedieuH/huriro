@@ -133,7 +133,7 @@ export const agentStatusReports = pgTable(
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		issueId: uuid('issue_id').notNull(),
+		taskId: uuid('task_id').notNull(),
 		agentId: uuid('agent_id').notNull(),
 		state: text('state', { enum: ['working', 'needs_input', 'done', 'failed'] }).notNull(),
 		message: text('message').notNull(),

@@ -187,7 +187,7 @@ export const BlockStyleExtension = Extension.create({
 					const found = findTopOrContainerBlock(state)
 					if (!found) return false
 					if (dispatch) {
-						// Clear blockId so BlockIdExtension issues a fresh unique ID to the copy.
+						// Clear blockId so BlockIdExtension tasks a fresh unique ID to the copy.
 						const attrs = { ...found.node.attrs, blockId: null }
 						const copy = (
 							found.node as unknown as {

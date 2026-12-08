@@ -214,7 +214,7 @@ export interface ConversationViewProps {
 	readonly macros?: readonly MailMacroDto[] | undefined
 	readonly members?: readonly WorkspaceMemberSummary[] | undefined
 	readonly contacts?: readonly ContactDto[] | undefined
-	readonly availableIssues?:
+	readonly availableTasks?:
 		| readonly { readonly id: string; readonly identifier: string; readonly title: string }[]
 		| undefined
 	readonly availableDocs?:
@@ -235,10 +235,10 @@ export interface ConversationViewProps {
 		| ((draftId: string, scheduledSendAt: string, expectedVersion?: number) => Promise<void>)
 		| undefined
 	readonly onUndoSend: (draftId: string) => Promise<void>
-	readonly onConvertToIssue: (projectId: string) => Promise<void>
-	readonly onLinkIssue?: ((taskId: string) => Promise<void>) | undefined
+	readonly onConvertToTask: (projectId: string) => Promise<void>
+	readonly onLinkTask?: ((taskId: string) => Promise<void>) | undefined
 	readonly onLinkDoc?: ((pageId: string) => Promise<void>) | undefined
-	readonly onOpenIssue?: ((taskId: string) => void) | undefined
+	readonly onOpenTask?: ((taskId: string) => void) | undefined
 	readonly onOpenDoc?: ((pageId: string, slug: string | null) => void) | undefined
 	readonly onToggleTag?: ((tagId: string) => Promise<void>) | undefined
 	readonly onCreateTag?: ((body: MailTagBody) => Promise<MailTagDto>) | undefined
@@ -290,7 +290,7 @@ export function ConversationView({
 	macros = [],
 	members = [],
 	contacts = [],
-	availableIssues = [],
+	availableTasks = [],
 	availableDocs = [],
 	aiResult = null,
 	aiLoading = false,
@@ -303,10 +303,10 @@ export function ConversationView({
 	onSendDraft,
 	onScheduleSend,
 	onUndoSend,
-	onConvertToIssue,
-	onLinkIssue,
+	onConvertToTask,
+	onLinkTask,
 	onLinkDoc,
-	onOpenIssue,
+	onOpenTask,
 	onOpenDoc,
 	onToggleTag,
 	onCreateTag,
@@ -724,8 +724,8 @@ export function ConversationView({
 				{projects.length > 0 ? (
 					<div className="flex items-center gap-1.5">
 						<Select value={projectId} onValueChange={setProjectId}>
-							<SelectTrigger className="h-8 w-36" aria-label={t('mail.action.link-issue')}>
-								<SelectValue placeholder={t('mail.action.link-issue')} />
+							<SelectTrigger className="h-8 w-36" aria-label={t('mail.action.link-task')}>
+								<SelectValue placeholder={t('mail.action.link-task')} />
 							</SelectTrigger>
 							<SelectContent>
 								{projects.map((p) => (
@@ -739,10 +739,10 @@ export function ConversationView({
 							size="sm"
 							tone="outline"
 							disabled={busy || !projectId}
-							onClick={() => void run(() => onConvertToIssue(projectId))}
+							onClick={() => void run(() => onConvertToTask(projectId))}
 						>
 							<Link2 className="size-3.5" aria-hidden />
-							{t('mail.action.convert-to-issue')}
+							{t('mail.action.convert-to-task')}
 						</Button>
 					</div>
 				) : null}
@@ -764,7 +764,7 @@ export function ConversationView({
 					}}
 					onOpenCitation={(entityType, entityId, slug) => {
 						if (entityType === 'doc_page') onOpenDoc?.(entityId, slug ?? null)
-						else onOpenIssue?.(entityId)
+						else onOpenTask?.(entityId)
 					}}
 					onClear={() => onClearAi?.()}
 					onClose={() => setAiPanelOpen(false)}
@@ -786,14 +786,14 @@ export function ConversationView({
 
 			{timeline.linkedTasks.length > 0 ||
 			timeline.linkedDocs.length > 0 ||
-			(onLinkIssue && availableIssues.length > 0) ||
+			(onLinkTask && availableTasks.length > 0) ||
 			(onLinkDoc && availableDocs.length > 0) ? (
 				<div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
 					{timeline.linkedTasks.map((l) => (
 						<button
 							key={l.taskId}
 							type="button"
-							onClick={() => onOpenIssue?.(l.taskId)}
+							onClick={() => onOpenTask?.(l.taskId)}
 							className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-medium text-foreground hover:bg-accent"
 						>
 							<ExternalLink className="size-3" aria-hidden />
@@ -811,17 +811,17 @@ export function ConversationView({
 							{l.title ?? l.slug ?? l.pageId.slice(0, 8)}
 						</button>
 					))}
-					{onLinkIssue && availableIssues.length > 0 ? (
+					{onLinkTask && availableTasks.length > 0 ? (
 						<select
-							aria-label={t('mail.links.link-issue')}
+							aria-label={t('mail.links.link-task')}
 							value=""
 							onChange={(e) => {
-								if (e.target.value) void run(() => onLinkIssue(e.target.value))
+								if (e.target.value) void run(() => onLinkTask(e.target.value))
 							}}
 							className="h-7 rounded-md border border-border bg-background px-2 text-xs"
 						>
-							<option value="">{t('mail.links.pick-issue')}</option>
-							{availableIssues.map((iss) => (
+							<option value="">{t('mail.links.pick-task')}</option>
+							{availableTasks.map((iss) => (
 								<option key={iss.id} value={iss.id}>
 									{iss.identifier}: {iss.title}
 								</option>

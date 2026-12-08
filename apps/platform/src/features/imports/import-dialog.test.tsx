@@ -95,7 +95,7 @@ describe('ImportDialog', () => {
 			fireEvent.click(await screen.findByRole('option', { name: 'Jira (CSV or JSON)' }))
 
 			const jiraCsv = [
-				'Issue key,Summary,Description,Priority,Status',
+				'Task key,Summary,Description,Priority,Status',
 				'OPS-42,Rotate backup keys,Verify KMS rotation,High,Todo'
 			].join('\n')
 			fireEvent.change(screen.getByLabelText('Export payload'), { target: { value: jiraCsv } })

@@ -2,7 +2,7 @@
 
 ## 1.1 What we are building
 
-**Huriro** is a self-hostable, cloud-ready workspace that consolidates the four tools most teams pay for separately — **issues/projects**, **documents/wiki**, **chat**, and a **shared team inbox** — plus a **first-class AI/MCP surface** so agents can operate inside the same workspace with the same permissions as people.
+**Huriro** is a self-hostable, cloud-ready workspace that consolidates the four tools most teams pay for separately — **tasks/projects**, **documents/wiki**, **chat**, and a **shared team inbox** — plus a **first-class AI/MCP surface** so agents can operate inside the same workspace with the same permissions as people.
 
 The market gap is not "another Notion clone". It is the combination of:
 
@@ -41,7 +41,7 @@ The market gap is not "another Notion clone". It is the combination of:
 - A single VPS deployment survives a restore drill from S3 backups with a documented RTO.
 - Every write path is idempotent, auditable, and permission-checked at the data layer, not just the controller.
 - A self-hoster goes from a fresh 2 vCPU / 4 GB VPS to a working workspace in **≤ 10 minutes** with `curl` of one compose file + `docker compose up`, a first-run setup wizard, and no manual migration step; upgrading is `docker compose pull && docker compose up -d`.
-- An agent can be **assigned an issue**, work on it through MCP or the CLI, and every action it takes is attributed to it in the activity timeline.
+- An agent can be **assigned a task**, work on it through MCP or the CLI, and every action it takes is attributed to it in the activity timeline.
 
 ## 1.4 Timeline at a glance
 

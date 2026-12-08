@@ -282,7 +282,11 @@ export function readBoardElement(id: string, yEl: Y.Map<unknown>): BoardElement 
 			return {
 				...base,
 				type: 'entity_card',
-				entityType: asString(yEl.get('entityType'), 'issue'),
+				// `issue` is the pre-0041 persisted spelling; read it as `task`.
+				entityType:
+					asString(yEl.get('entityType'), 'task') === 'issue'
+						? 'task'
+						: asString(yEl.get('entityType'), 'task'),
 				entityId: asString(yEl.get('entityId'), '')
 			} satisfies BoardEntityCardElementDto
 		case 'bookmark':

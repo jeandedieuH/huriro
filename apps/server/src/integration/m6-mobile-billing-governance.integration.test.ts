@@ -126,7 +126,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 		}) as unknown as typeof fetch
 
 		const notifId = randomUUID()
-		const issueEntityId = randomUUID()
+		const taskEntityId = randomUUID()
 		await db.owner`
 			INSERT INTO notifications (id, workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 			VALUES (
@@ -135,12 +135,12 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 				${fx.ownerId},
 				'user',
 				${fx.adminId},
-				'issue.mentioned',
-				'issue',
-				${issueEntityId},
+				'task.mentioned',
+				'task',
+				${taskEntityId},
 				'Mentioned you in ENG-42',
 				'Short summary',
-				'{"issueKey":"ENG-42"}'::jsonb
+				'{"taskKey":"ENG-42"}'::jsonb
 			)
 		`
 
@@ -149,13 +149,13 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 			workspaceId: fx.workspaceId,
 			recipientUserId: fx.ownerId,
 			actorType: 'user' as const,
-			kind: 'issue.mentioned' as const,
+			kind: 'task.mentioned' as const,
 			title: 'Mentioned you in ENG-42',
 			body: 'Short summary',
-			entityType: 'issue' as const,
-			entityId: issueEntityId,
+			entityType: 'task' as const,
+			entityId: taskEntityId,
 			actorId: fx.adminId,
-			metadata: { issueKey: 'ENG-42' },
+			metadata: { taskKey: 'ENG-42' },
 			readAt: null,
 			archivedAt: null,
 			createdAt: new Date().toISOString()

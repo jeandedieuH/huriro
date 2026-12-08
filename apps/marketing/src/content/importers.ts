@@ -10,7 +10,7 @@ export interface Importer {
 
 export const IMPORTERS: readonly Importer[] = [
 	{ slug: 'linear', name: 'Linear' },
-	{ slug: 'github-issues', name: 'GitHub Issues' },
+	{ slug: 'github-tasks', name: 'GitHub Tasks' },
 	{ slug: 'jira', name: 'Jira' },
 	{ slug: 'notion', name: 'Notion' },
 	{ slug: 'slack', name: 'Slack' },

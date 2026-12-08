@@ -25,7 +25,7 @@ function snapshot(): SyncSnapshotResponse {
 		projectStatuses: [],
 		labels: [],
 		cycles: [],
-		issues: [],
+		tasks: [],
 		savedViews: [],
 		notifications: [],
 		docPages: []

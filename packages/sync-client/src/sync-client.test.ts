@@ -2,14 +2,14 @@ import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import type {
 	DocPageDto,
-	IssueDto,
 	MutationEnvelope,
 	MutationsBatchResponse,
 	NotificationDto,
 	ProjectDto,
 	ProjectStatusDto,
 	SyncChangesResponse,
-	SyncSnapshotResponse
+	SyncSnapshotResponse,
+	TaskDto
 } from '@huriro/contracts'
 import {
 	generateUuidV7,
@@ -67,7 +67,7 @@ function baseStatus(): ProjectStatusDto {
 	}
 }
 
-function makeIssue(id: string, over: Partial<IssueDto> = {}): IssueDto {
+function makeTask(id: string, over: Partial<TaskDto> = {}): TaskDto {
 	return {
 		id,
 		workspaceId: WS_ID,
@@ -108,7 +108,7 @@ describe('HuriroSyncEngine', () => {
 		const storage = new MemoryReplicaStorage()
 		const sentBatches: MutationEnvelope[][] = []
 		let serverCursor = 1
-		let createdFromServer: IssueDto | null = null
+		let createdFromServer: TaskDto | null = null
 
 		const makeTransport = (): SyncTransport => ({
 			async fetchSnapshot(): Promise<SyncSnapshotResponse> {
@@ -119,7 +119,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: createdFromServer ? [createdFromServer] : [],
+					tasks: createdFromServer ? [createdFromServer] : [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -138,7 +138,7 @@ describe('HuriroSyncEngine', () => {
 				const m = mutations[0]
 				if (!m) return { cursor: serverCursor, results: [] }
 				serverCursor += 1
-				createdFromServer = makeIssue(m.entityId, {
+				createdFromServer = makeTask(m.entityId, {
 					title: String(m.patch['title']),
 					number: 1,
 					identifier: 'ENG-1'
@@ -157,7 +157,7 @@ describe('HuriroSyncEngine', () => {
 			}
 		})
 
-		// First "tab" boots online, then goes offline, creates an issue, and closes.
+		// First "tab" boots online, then goes offline, creates a task, and closes.
 		const tab1 = new HuriroSyncEngine({
 			workspaceId: WS_ID,
 			currentUserId: USER_ID,
@@ -167,9 +167,9 @@ describe('HuriroSyncEngine', () => {
 		await tab1.bootstrap()
 		tab1.setOnline(false)
 
-		const created = await tab1.createIssue({ projectId: PROJ_ID, title: 'Offline queued issue' })
+		const created = await tab1.createTask({ projectId: PROJ_ID, title: 'Offline queued task' })
 		expect(tab1.getStatus().pendingCount).toBe(1)
-		expect(tab1.collections.issues.get(created.id)?.title).toBe('Offline queued issue')
+		expect(tab1.collections.tasks.get(created.id)?.title).toBe('Offline queued task')
 		tab1.dispose()
 
 		// Simulate tab reopen on the SAME persisted ReplicaStorage.
@@ -182,7 +182,7 @@ describe('HuriroSyncEngine', () => {
 		tab2.setOnline(false)
 		await tab2.bootstrap()
 		// Rendered immediately from persisted replica + re-applied optimistic queue.
-		expect(tab2.collections.issues.get(created.id)?.title).toBe('Offline queued issue')
+		expect(tab2.collections.tasks.get(created.id)?.title).toBe('Offline queued task')
 		expect(tab2.getStatus().pendingCount).toBe(1)
 		expect(sentBatches).toHaveLength(0)
 
@@ -193,14 +193,14 @@ describe('HuriroSyncEngine', () => {
 		expect(sentBatches).toHaveLength(1)
 		expect(sentBatches[0]?.[0]?.entityId).toBe(created.id)
 		expect(tab2.getStatus().pendingCount).toBe(0)
-		expect(tab2.collections.issues.get(created.id)?.identifier).toBe('ENG-1')
+		expect(tab2.collections.tasks.get(created.id)?.identifier).toBe('ENG-1')
 		tab2.dispose()
 	})
 
 	test('409 stale_version auto-merges disjoint fields onto currentVersion', async () => {
 		const storage = new MemoryReplicaStorage()
-		const issueId = generateUuidV7()
-		let serverIssue = makeIssue(issueId, { title: 'Original', priority: 1, version: 1 })
+		const taskId = generateUuidV7()
+		let serverTask = makeTask(taskId, { title: 'Original', priority: 1, version: 1 })
 		let batchCall = 0
 
 		const transport: SyncTransport = {
@@ -212,7 +212,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [serverIssue],
+					tasks: [serverTask],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -227,7 +227,7 @@ describe('HuriroSyncEngine', () => {
 				if (!m) return { cursor: 1, results: [] }
 				if (batchCall === 1) {
 					// Simulate another user changed title to v2 while we edited priority offline.
-					serverIssue = { ...serverIssue, title: 'Remote title', version: 2 }
+					serverTask = { ...serverTask, title: 'Remote title', version: 2 }
 					return {
 						cursor: 2,
 						results: [
@@ -236,7 +236,7 @@ describe('HuriroSyncEngine', () => {
 								status: 409,
 								outcome: 'stale_version',
 								currentVersion: 2,
-								currentEntity: serverIssue as unknown as Record<string, unknown>,
+								currentEntity: serverTask as unknown as Record<string, unknown>,
 								changedFields: ['title']
 							}
 						]
@@ -244,7 +244,7 @@ describe('HuriroSyncEngine', () => {
 				}
 				expect(m.baseVersion).toBe(2)
 				expect(m.patch).toEqual({ priority: 4 })
-				serverIssue = { ...serverIssue, priority: 4, version: 3 }
+				serverTask = { ...serverTask, priority: 4, version: 3 }
 				return {
 					cursor: 3,
 					results: [
@@ -252,7 +252,7 @@ describe('HuriroSyncEngine', () => {
 							mutationId: m.mutationId,
 							status: 200,
 							outcome: 'applied',
-							data: serverIssue as unknown as Record<string, unknown>
+							data: serverTask as unknown as Record<string, unknown>
 						}
 					]
 				}
@@ -267,23 +267,23 @@ describe('HuriroSyncEngine', () => {
 		})
 		await engine.bootstrap()
 		engine.setOnline(false)
-		await engine.updateIssue(issueId, { priority: 4 })
+		await engine.updateTask(taskId, { priority: 4 })
 
 		engine.setOnline(true)
 		await engine.flushOutbox()
 
 		expect(batchCall).toBe(2)
 		expect(engine.getConflicts()).toHaveLength(0)
-		expect(engine.collections.issues.get(issueId)?.title).toBe('Remote title')
-		expect(engine.collections.issues.get(issueId)?.priority).toBe(4)
-		expect(engine.collections.issues.get(issueId)?.version).toBe(3)
+		expect(engine.collections.tasks.get(taskId)?.title).toBe('Remote title')
+		expect(engine.collections.tasks.get(taskId)?.priority).toBe(4)
+		expect(engine.collections.tasks.get(taskId)?.version).toBe(3)
 		engine.dispose()
 	})
 
 	test('409 stale_version on overlapping field surfaces conflict and resolves cleanly', async () => {
 		const storage = new MemoryReplicaStorage()
-		const issueId = generateUuidV7()
-		let serverIssue = makeIssue(issueId, { title: 'Original', priority: 1, version: 1 })
+		const taskId = generateUuidV7()
+		let serverTask = makeTask(taskId, { title: 'Original', priority: 1, version: 1 })
 		let attempt = 0
 
 		const transport: SyncTransport = {
@@ -295,7 +295,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [serverIssue],
+					tasks: [serverTask],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -309,7 +309,7 @@ describe('HuriroSyncEngine', () => {
 				const m = mutations[0]
 				if (!m) return { cursor: 1, results: [] }
 				if (attempt === 1) {
-					serverIssue = { ...serverIssue, title: 'Server won?', version: 2 }
+					serverTask = { ...serverTask, title: 'Server won?', version: 2 }
 					return {
 						cursor: 2,
 						results: [
@@ -318,13 +318,13 @@ describe('HuriroSyncEngine', () => {
 								status: 409,
 								outcome: 'stale_version',
 								currentVersion: 2,
-								currentEntity: serverIssue as unknown as Record<string, unknown>,
+								currentEntity: serverTask as unknown as Record<string, unknown>,
 								changedFields: ['title']
 							}
 						]
 					}
 				}
-				serverIssue = { ...serverIssue, title: String(m.patch['title']), version: 3 }
+				serverTask = { ...serverTask, title: String(m.patch['title']), version: 3 }
 				return {
 					cursor: 3,
 					results: [
@@ -332,7 +332,7 @@ describe('HuriroSyncEngine', () => {
 							mutationId: m.mutationId,
 							status: 200,
 							outcome: 'applied',
-							data: serverIssue as unknown as Record<string, unknown>
+							data: serverTask as unknown as Record<string, unknown>
 						}
 					]
 				}
@@ -347,7 +347,7 @@ describe('HuriroSyncEngine', () => {
 		})
 		await engine.bootstrap()
 		engine.setOnline(false)
-		await engine.updateIssue(issueId, { title: 'My local title' })
+		await engine.updateTask(taskId, { title: 'My local title' })
 		engine.setOnline(true)
 		await engine.flushOutbox()
 
@@ -359,14 +359,14 @@ describe('HuriroSyncEngine', () => {
 		if (!firstConflict) throw new Error('expected conflict')
 		await engine.resolveConflict(firstConflict.id, 'keep_local')
 		expect(engine.getConflicts()).toHaveLength(0)
-		expect(engine.collections.issues.get(issueId)?.title).toBe('My local title')
-		expect(engine.collections.issues.get(issueId)?.version).toBe(3)
+		expect(engine.collections.tasks.get(taskId)?.title).toBe('My local title')
+		expect(engine.collections.tasks.get(taskId)?.version).toBe(3)
 		engine.dispose()
 	})
 
 	test('handles 410 Gone snapshot resync, grant scoped snapshot, and revoke purge', async () => {
 		const storage = new MemoryReplicaStorage()
-		const issueId = generateUuidV7()
+		const taskId = generateUuidV7()
 		let phase: 'initial' | 'expired' | 'grant' | 'revoke' = 'initial'
 		let snapshotCalls = 0
 		const requestedScopes: (string | undefined)[] = []
@@ -382,7 +382,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: phase === 'grant' ? [makeIssue(issueId, { title: 'Granted secret issue' })] : [],
+					tasks: phase === 'grant' ? [makeTask(taskId, { title: 'Granted secret task' })] : [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -453,12 +453,12 @@ describe('HuriroSyncEngine', () => {
 		phase = 'grant'
 		await engine.syncNow()
 		expect(requestedScopes).toContain(`project:${PROJ_ID}`)
-		expect(engine.collections.issues.get(issueId)?.title).toBe('Granted secret issue')
+		expect(engine.collections.tasks.get(taskId)?.title).toBe('Granted secret task')
 
-		// Revoke event purges the project & all its issues from local replica
+		// Revoke event purges the project & all its tasks from local replica
 		phase = 'revoke'
 		await engine.syncNow()
-		expect(engine.collections.issues.get(issueId)).toBeUndefined()
+		expect(engine.collections.tasks.get(taskId)).toBeUndefined()
 		expect(engine.collections.projects.get(PROJ_ID)).toBeUndefined()
 		engine.dispose()
 	})
@@ -472,7 +472,7 @@ describe('HuriroSyncEngine', () => {
 					envelope: {
 						mutationId: `0190a0b1-9a9a-7000-8000-${String(i).padStart(12, '0')}`,
 						workspaceId: WS_ID,
-						entity: 'issue',
+						entity: 'task',
 						entityId: generateUuidV7(),
 						op: 'create',
 						patch: { title: 'x' }
@@ -489,7 +489,7 @@ describe('HuriroSyncEngine', () => {
 		})
 		await engine.bootstrap({ skipNetwork: true })
 
-		await expect(engine.createIssue({ projectId: PROJ_ID, title: 'Overflow' })).rejects.toThrow(
+		await expect(engine.createTask({ projectId: PROJ_ID, title: 'Overflow' })).rejects.toThrow(
 			/5000|5,000|limit/
 		)
 		engine.dispose()
@@ -534,7 +534,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages:
@@ -659,8 +659,8 @@ describe('HuriroSyncEngine', () => {
 		expect(await storage1.get('probe')).toBeNull()
 
 		const sentBatches: MutationEnvelope[][] = []
-		const serverDocs = new Map<string, IssueDto>()
-		const issueId = generateUuidV7()
+		const serverDocs = new Map<string, TaskDto>()
+		const taskId = generateUuidV7()
 
 		const makeTransport = (): SyncTransport => ({
 			async fetchSnapshot(): Promise<SyncSnapshotResponse> {
@@ -671,7 +671,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [...serverDocs.values()],
+					tasks: [...serverDocs.values()],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -688,11 +688,11 @@ describe('HuriroSyncEngine', () => {
 			async sendBatch(mutations) {
 				sentBatches.push([...mutations])
 				for (const m of mutations) {
-					if (m.entity === 'issue' && m.op === 'create') {
+					if (m.entity === 'task' && m.op === 'create') {
 						serverDocs.set(
 							m.entityId,
-							makeIssue(m.entityId, {
-								title: String(m.patch['title'] ?? 'Offline SQLite issue'),
+							makeTask(m.entityId, {
+								title: String(m.patch['title'] ?? 'Offline SQLite task'),
 								version: 1
 							})
 						)
@@ -719,8 +719,8 @@ describe('HuriroSyncEngine', () => {
 		await engine1.bootstrap()
 		expect(engine1.getStatus().storageMode).toBe('sqlite')
 		engine1.setOnline(false)
-		await engine1.createIssue({
-			id: issueId,
+		await engine1.createTask({
+			id: taskId,
 			projectId: PROJ_ID,
 			title: 'Created offline in SQLite'
 		})
@@ -736,13 +736,13 @@ describe('HuriroSyncEngine', () => {
 			transport: makeTransport()
 		})
 		await engine2.bootstrap({ skipNetwork: true })
-		expect(engine2.collections.issues.get(issueId)?.title).toBe('Created offline in SQLite')
+		expect(engine2.collections.tasks.get(taskId)?.title).toBe('Created offline in SQLite')
 		expect(engine2.getStatus().pendingCount).toBe(1)
 
 		await engine2.flushOutbox()
 		expect(engine2.getStatus().pendingCount).toBe(0)
 		expect(sentBatches).toHaveLength(1)
-		expect(serverDocs.get(issueId)?.title).toBe('Created offline in SQLite')
+		expect(serverDocs.get(taskId)?.title).toBe('Created offline in SQLite')
 		await storage2.clear()
 		expect(await storage2.keys()).toEqual([])
 		engine2.dispose()
@@ -758,7 +758,7 @@ describe('HuriroSyncEngine', () => {
 			projectStatuses: [],
 			labels: [],
 			cycles: [],
-			issues: [],
+			tasks: [],
 			savedViews: [],
 			notifications: [],
 			docPages: []
@@ -802,7 +802,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -890,7 +890,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -979,7 +979,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -1053,7 +1053,7 @@ describe('HuriroSyncEngine', () => {
 							projectStatuses: [],
 							labels: [],
 							cycles: [],
-							issues: [],
+							tasks: [],
 							savedViews: [],
 							notifications: [],
 							docPages: []
@@ -1115,11 +1115,11 @@ describe('HuriroSyncEngine', () => {
 		}
 	})
 
-	test('treats 404 not_found on deleteDocPage and deleteIssue as idempotent while rolling back 403 forbidden deletes', async () => {
+	test('treats 404 not_found on deleteDocPage and deleteTask as idempotent while rolling back 403 forbidden deletes', async () => {
 		const storage = new MemoryReplicaStorage()
 		const ghostDocId = generateUuidV7()
 		const forbiddenDocId = generateUuidV7()
-		const ghostIssueId = generateUuidV7()
+		const ghostTaskId = generateUuidV7()
 		const nowIso = '2026-11-24T00:00:00Z'
 		const rejectedErrors: string[] = []
 
@@ -1153,7 +1153,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [makeIssue(ghostIssueId, { title: 'Ghost issue' })],
+					tasks: [makeTask(ghostTaskId, { title: 'Ghost task' })],
 					savedViews: [],
 					notifications: [],
 					docPages: [makeDoc(ghostDocId, 'Repro Doc'), makeDoc(forbiddenDocId, 'Protected Doc')]
@@ -1178,7 +1178,7 @@ describe('HuriroSyncEngine', () => {
 							mutationId: m.mutationId,
 							status: 404,
 							outcome: 'not_found',
-							error: m.entity === 'doc_page' ? 'Document page not found' : 'Issue not found'
+							error: m.entity === 'doc_page' ? 'Document page not found' : 'Task not found'
 						}
 					})
 				}
@@ -1196,9 +1196,9 @@ describe('HuriroSyncEngine', () => {
 		engine.setOnline(false)
 
 		await engine.deleteDocPage(ghostDocId)
-		await engine.deleteIssue(ghostIssueId)
+		await engine.deleteTask(ghostTaskId)
 		expect(engine.collections.docPages.get(ghostDocId)).toBeUndefined()
-		expect(engine.collections.issues.get(ghostIssueId)).toBeUndefined()
+		expect(engine.collections.tasks.get(ghostTaskId)).toBeUndefined()
 
 		engine.setOnline(true)
 		await engine.flushOutbox()
@@ -1206,7 +1206,7 @@ describe('HuriroSyncEngine', () => {
 		expect(engine.getStatus().pendingCount).toBe(0)
 		expect(rejectedErrors).toEqual([])
 		expect(engine.collections.docPages.get(ghostDocId)).toBeUndefined()
-		expect(engine.collections.issues.get(ghostIssueId)).toBeUndefined()
+		expect(engine.collections.tasks.get(ghostTaskId)).toBeUndefined()
 
 		// Confirm persisted replica does not resurrect ghost records across reload.
 		engine.dispose()
@@ -1218,7 +1218,7 @@ describe('HuriroSyncEngine', () => {
 		})
 		await reloaded.bootstrap({ skipNetwork: true })
 		expect(reloaded.collections.docPages.get(ghostDocId)).toBeUndefined()
-		expect(reloaded.collections.issues.get(ghostIssueId)).toBeUndefined()
+		expect(reloaded.collections.tasks.get(ghostTaskId)).toBeUndefined()
 
 		// 403 forbidden on delete still rolls back and reports rejection.
 		reloaded.setOnline(true)
@@ -1279,7 +1279,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications,
 					docPages: []
@@ -1376,7 +1376,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: serverDocs
@@ -1418,7 +1418,7 @@ describe('HuriroSyncEngine', () => {
 
 	test('legacy persisted replica hydrates for instant render but does not trust its cursor', async () => {
 		const storage = new MemoryReplicaStorage()
-		const issue = makeIssue(generateUuidV7(), { title: 'Recovered task' })
+		const task = makeTask(generateUuidV7(), { title: 'Recovered task' })
 		const fullSnapshot: SyncSnapshotResponse = {
 			cursor: 58,
 			serverTime: new Date().toISOString(),
@@ -1426,7 +1426,7 @@ describe('HuriroSyncEngine', () => {
 			projectStatuses: [baseStatus()],
 			labels: [],
 			cycles: [],
-			issues: [issue],
+			tasks: [task],
 			savedViews: [],
 			notifications: [],
 			docPages: []
@@ -1443,7 +1443,7 @@ describe('HuriroSyncEngine', () => {
 				projectStatuses: [],
 				labels: [],
 				cycles: [],
-				issues: [],
+				tasks: [],
 				savedViews: [],
 				notifications: [],
 				docPages: []
@@ -1478,7 +1478,7 @@ describe('HuriroSyncEngine', () => {
 		expect(changeCalls).toBe(0)
 		expect(engine.getStatus().cursor).toBe(58)
 		expect(engine.collections.projects.get(PROJ_ID)?.name).toBe('Engineering')
-		expect(engine.collections.issues.get(issue.id)?.title).toBe('Recovered task')
+		expect(engine.collections.tasks.get(task.id)?.title).toBe('Recovered task')
 		engine.dispose()
 	})
 
@@ -1493,7 +1493,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -1557,7 +1557,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -1680,7 +1680,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: [serverDoc]
@@ -1781,7 +1781,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: [serverDoc]
@@ -1902,7 +1902,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: [serverDoc]
@@ -2014,7 +2014,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: [serverDoc]
@@ -2093,7 +2093,7 @@ describe('HuriroSyncEngine', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -2261,13 +2261,13 @@ describe('HuriroSyncEngine', () => {
 		tab2.dispose()
 	})
 
-	test('createIssue preserves M7/M8 fields, triageStatus, assigneeType clearing, and offline restart', async () => {
+	test('createTask preserves M7/M8 fields, triageStatus, assigneeType clearing, and offline restart', async () => {
 		const storage = new MemoryReplicaStorage()
 		const sentBatches: Parameters<SyncTransport['sendBatch']>[0][] = []
 		const cycleId = generateUuidV7()
 		const milestoneId = generateUuidV7()
 		let serverCursor = 1
-		let serverIssue: ReturnType<typeof makeIssue> | null = null
+		let serverTask: ReturnType<typeof makeTask> | null = null
 
 		const makeTransport = (): SyncTransport => ({
 			async fetchSnapshot() {
@@ -2292,7 +2292,7 @@ describe('HuriroSyncEngine', () => {
 							version: 1
 						}
 					],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -2312,7 +2312,7 @@ describe('HuriroSyncEngine', () => {
 				for (const m of mutations) {
 					serverCursor += 1
 					if (m.op === 'create') {
-						serverIssue = makeIssue(m.entityId, {
+						serverTask = makeTask(m.entityId, {
 							title: String(m.patch['title']),
 							cycleId: (m.patch['cycleId'] as string | null | undefined) ?? null,
 							milestoneId: (m.patch['milestoneId'] as string | null | undefined) ?? null,
@@ -2327,18 +2327,18 @@ describe('HuriroSyncEngine', () => {
 							identifier: 'ENG-1',
 							version: 1
 						})
-					} else if (serverIssue) {
-						serverIssue = {
-							...serverIssue,
-							...(m.patch as Partial<typeof serverIssue>),
-							version: serverIssue.version + 1
+					} else if (serverTask) {
+						serverTask = {
+							...serverTask,
+							...(m.patch as Partial<typeof serverTask>),
+							version: serverTask.version + 1
 						}
 					}
 					results.push({
 						mutationId: m.mutationId,
 						status: 200,
 						outcome: 'applied',
-						data: serverIssue as unknown as Record<string, unknown>
+						data: serverTask as unknown as Record<string, unknown>
 					})
 				}
 				return { cursor: serverCursor, results }
@@ -2354,9 +2354,9 @@ describe('HuriroSyncEngine', () => {
 		await tab1.bootstrap()
 		tab1.setOnline(false)
 
-		const created = await tab1.createIssue({
+		const created = await tab1.createTask({
 			projectId: PROJ_ID,
-			title: 'Full M7/M8 issue',
+			title: 'Full M7/M8 task',
 			statusId: STATUS_TODO,
 			priority: 1,
 			assigneeId: USER_ID,
@@ -2370,7 +2370,7 @@ describe('HuriroSyncEngine', () => {
 			triage: true
 		})
 
-		expect(tab1.collections.issues.get(created.id)).toMatchObject({
+		expect(tab1.collections.tasks.get(created.id)).toMatchObject({
 			cycleId,
 			milestoneId,
 			startDate: '2026-12-01',
@@ -2382,9 +2382,9 @@ describe('HuriroSyncEngine', () => {
 			assigneeType: 'user'
 		})
 
-		await tab1.updateIssue(created.id, { assigneeId: null })
-		expect(tab1.collections.issues.get(created.id)?.assigneeId).toBeNull()
-		expect(tab1.collections.issues.get(created.id)?.assigneeType).toBeNull()
+		await tab1.updateTask(created.id, { assigneeId: null })
+		expect(tab1.collections.tasks.get(created.id)?.assigneeId).toBeNull()
+		expect(tab1.collections.tasks.get(created.id)?.assigneeType).toBeNull()
 		tab1.dispose()
 
 		const tab2 = new HuriroSyncEngine({
@@ -2396,7 +2396,7 @@ describe('HuriroSyncEngine', () => {
 		tab2.setOnline(false)
 		await tab2.bootstrap()
 
-		expect(tab2.collections.issues.get(created.id)).toMatchObject({
+		expect(tab2.collections.tasks.get(created.id)).toMatchObject({
 			cycleId,
 			milestoneId,
 			startDate: '2026-12-01',
@@ -2412,7 +2412,7 @@ describe('HuriroSyncEngine', () => {
 		await tab2.flushOutbox()
 
 		const sent = sentBatches.flat()
-		const createMut = sent.find((m) => m.entity === 'issue' && m.op === 'create')
+		const createMut = sent.find((m) => m.entity === 'task' && m.op === 'create')
 		expect(createMut?.patch).toMatchObject({
 			cycleId,
 			milestoneId,
@@ -2422,14 +2422,14 @@ describe('HuriroSyncEngine', () => {
 			sourceKind: 'chat',
 			triage: true
 		})
-		const updateMut = sent.find((m) => m.entity === 'issue' && m.op === 'update')
+		const updateMut = sent.find((m) => m.entity === 'task' && m.op === 'update')
 		if (updateMut) {
 			expect(updateMut.patch).toMatchObject({ assigneeId: null, assigneeType: null })
 		} else {
 			expect(createMut?.patch).toMatchObject({ assigneeId: null, assigneeType: null })
 		}
-		expect(tab2.collections.issues.get(created.id)?.assigneeType).toBeNull()
-		expect(tab2.collections.issues.get(created.id)?.triageStatus).toBe('pending')
+		expect(tab2.collections.tasks.get(created.id)?.assigneeType).toBeNull()
+		expect(tab2.collections.tasks.get(created.id)?.triageStatus).toBe('pending')
 		tab2.dispose()
 	})
 })
@@ -2558,7 +2558,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 		const nowIso = '2026-11-26T10:00:00Z'
 		let failChanges = false
 		let changeCalls = 0
-		const recoveredIssue = makeIssue('0190a0b1-9a9a-7000-8000-000000000777', {
+		const recoveredTask = makeTask('0190a0b1-9a9a-7000-8000-000000000777', {
 			title: 'Recovered via delta retry',
 			version: 1
 		})
@@ -2572,7 +2572,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -2590,11 +2590,11 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 						changes: [
 							{
 								cursor: 2,
-								entity: 'issue',
-								id: recoveredIssue.id,
+								entity: 'task',
+								id: recoveredTask.id,
 								action: 'upsert',
 								scope: [`project:${PROJ_ID}`],
-								data: recoveredIssue as unknown as Record<string, unknown>,
+								data: recoveredTask as unknown as Record<string, unknown>,
 								changedAt: nowIso
 							}
 						],
@@ -2631,7 +2631,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			expect(changeCalls).toBeGreaterThanOrEqual(2)
 			expect(engine.getStatus().lastError).toBeNull()
 			expect(engine.getStatus().cursor).toBe(2)
-			expect(engine.collections.issues.get(recoveredIssue.id)?.title).toBe('Recovered via delta retry')
+			expect(engine.collections.tasks.get(recoveredTask.id)?.title).toBe('Recovered via delta retry')
 		} finally {
 			engine.dispose()
 		}
@@ -2654,7 +2654,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 					projectStatuses: [baseStatus()],
 					labels: [],
 					cycles: [],
-					issues: [],
+					tasks: [],
 					savedViews: [],
 					notifications: [],
 					docPages: []
@@ -2793,7 +2793,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 						projectStatuses: [],
 						labels: [],
 						cycles: [],
-						issues: [],
+						tasks: [],
 						savedViews: [],
 						notifications: [],
 						docPages: []

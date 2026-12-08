@@ -26,9 +26,9 @@ workspaces ─┬─ memberships ── roles (workspace-defined, versioned)
             ├─ invitations
             ├─ projects ─┬─ project_statuses (ordered)
             │            ├─ cycles / milestones
-            │            └─ issues ─┬─ issue_relations (blocks/relates/duplicates)
-            │                       ├─ issue_comments ── comment_reactions
-            │                       └─ issue_attachments ──▶ files
+            │            └─ tasks ─┬─ task_relations (blocks/relates/duplicates)
+            │                       ├─ task_comments ── comment_reactions
+            │                       └─ task_attachments ──▶ files
             ├─ doc_pages (self-referencing tree) ─┬─ doc_state (live yjs state, 1 row) 
             │                                     ├─ doc_versions (named/historic)
             │                                     └─ doc_comments
@@ -38,7 +38,7 @@ workspaces ─┬─ memberships ── roles (workspace-defined, versioned)
             │                 └─ mail_conversations ─┬─ mail_messages (threaded)
             │                                        ├─ mail_conversation_events (assign · status · merge)
             │                                        └─ mail_conversation_comments (internal notes)
-            ├─ entity_links (conversation ↔ issue/doc, issue ↔ doc, message ↔ issue …)
+            ├─ entity_links (conversation ↔ task/doc, task ↔ doc, message ↔ task …)
             ├─ roles ── role_permissions
             └─ change_log / outbox / audit_log / jobs / search_documents
 ```
@@ -93,7 +93,7 @@ CREATE TABLE roles (
 
 CREATE TABLE role_permissions (
     role_id     uuid NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-    permission  text NOT NULL,              -- 'issue.write', 'doc.share', 'mail.assign', 'member.invite'
+    permission  text NOT NULL,              -- 'task.write', 'doc.share', 'mail.assign', 'member.invite'
     PRIMARY KEY (role_id, permission)
 );
 
@@ -155,12 +155,12 @@ CREATE TABLE labels (
     UNIQUE (workspace_id, name)
 );
 
-CREATE TABLE issues (
+CREATE TABLE tasks (
     id            uuid PRIMARY KEY DEFAULT uuidv7(),
     workspace_id  uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     project_id    uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     number        int NOT NULL,                         -- per-project; identifier = key || '-' || number
-    parent_id     uuid REFERENCES issues(id) ON DELETE SET NULL,
+    parent_id     uuid REFERENCES tasks(id) ON DELETE SET NULL,
     title         text NOT NULL,
     description   jsonb,                                -- rich text doc (ProseMirror JSON)
     status_id     uuid NOT NULL REFERENCES project_statuses(id),
@@ -181,21 +181,21 @@ CREATE TABLE issues (
     version       int NOT NULL DEFAULT 1,
     UNIQUE (project_id, number)
 );
-CREATE INDEX idx_issues_board   ON issues (workspace_id, project_id, status_id, position)
+CREATE INDEX idx_tasks_board   ON tasks (workspace_id, project_id, status_id, position)
     WHERE deleted_at IS NULL;
-CREATE INDEX idx_issues_search  ON issues USING gin (search_tsv);
-CREATE INDEX idx_issues_title_trgm ON issues USING gin (title gin_trgm_ops);
+CREATE INDEX idx_tasks_search  ON tasks USING gin (search_tsv);
+CREATE INDEX idx_tasks_title_trgm ON tasks USING gin (title gin_trgm_ops);
 
-CREATE TABLE issue_labels (
+CREATE TABLE task_labels (
     workspace_id uuid NOT NULL,
-    issue_id     uuid NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    task_id     uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     label_id     uuid NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
-    PRIMARY KEY (issue_id, label_id)
+    PRIMARY KEY (task_id, label_id)
 );
-CREATE INDEX idx_issue_labels_label ON issue_labels (label_id);
+CREATE INDEX idx_task_labels_label ON task_labels (label_id);
 
 -- Per-project counter, incremented inside the same txn as the insert (tenant-scoped + RLS like every table)
-CREATE TABLE issue_counters (
+CREATE TABLE task_counters (
     workspace_id uuid NOT NULL,
     project_id   uuid PRIMARY KEY,
     next_number  int NOT NULL DEFAULT 1,
@@ -216,7 +216,7 @@ CREATE TABLE agent_principals (
     created_at    timestamptz NOT NULL DEFAULT now(),
     UNIQUE (workspace_id, id)
 );
--- issues.assignee may reference a user OR an agent principal: modeled as
+-- tasks.assignee may reference a user OR an agent principal: modeled as
 -- assignee_type text CHECK (assignee_type IN ('user','agent')) + assignee_id uuid, validated by trigger.
 ```
 
@@ -287,7 +287,7 @@ CREATE INDEX idx_doc_versions_page ON doc_versions (workspace_id, page_id, creat
 CREATE TABLE change_log (
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     cursor       bigint NOT NULL,          -- from workspace_seq (UPDATE … RETURNING), allocated last in the txn
-    entity_type  text NOT NULL,            -- 'issue' | 'doc_page' | 'message' | 'permission' | ...
+    entity_type  text NOT NULL,            -- 'task' | 'doc_page' | 'message' | 'permission' | ...
     entity_id    uuid NOT NULL,
     action       text NOT NULL,            -- 'upsert' | 'delete' | 'reorder' | 'revoke'
     scope        text[] NOT NULL DEFAULT '{}',  -- e.g. {project:<id>} or {channel:<id>} for read filtering

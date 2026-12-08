@@ -154,7 +154,7 @@ export const ViewDisplayOptions = Type.Object({
 	sortBy: Type.Optional(Type.String({ maxLength: 64 })),
 	sortDirection: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')])),
 	visibleProperties: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 64 })),
-	showSubIssues: Type.Optional(Type.Boolean())
+	showSubTasks: Type.Optional(Type.Boolean())
 })
 export type ViewDisplayOptions = Static<typeof ViewDisplayOptions>
 
@@ -307,18 +307,18 @@ export type UpdateCycleBody = Static<typeof UpdateCycleBody>
 /**
  * Nightly burnup snapshot of one active cycle (§3.3) — composite key
  * (workspaceId, cycleId, snapshotDate), no surrogate id. Estimates serialize
- * as numbers, matching `IssueDto.estimate` (numeric → float8 on read).
- * scopeAdded/Removed are the NET total-issue delta vs the prior snapshot —
- * exact membership tracking arrives with issue_activity in M8.
+ * as numbers, matching `TaskDto.estimate` (numeric → float8 on read).
+ * scopeAdded/Removed are the NET total-task delta vs the prior snapshot —
+ * exact membership tracking arrives with task_activity in M8.
  */
 export const CycleDailySnapshotDto = Type.Object({
 	workspaceId: Type.String({ format: 'uuid' }),
 	cycleId: Type.String({ format: 'uuid' }),
 	snapshotDate: Type.String(),
-	totalIssues: Type.Integer(),
-	completedIssues: Type.Integer(),
-	startedIssues: Type.Integer(),
-	cancelledIssues: Type.Integer(),
+	totalTasks: Type.Integer(),
+	completedTasks: Type.Integer(),
+	startedTasks: Type.Integer(),
+	cancelledTasks: Type.Integer(),
 	totalEstimate: Type.Number(),
 	completedEstimate: Type.Number(),
 	scopeAddedCount: Type.Integer(),
@@ -436,8 +436,8 @@ export const ProjectUpdateDto = Type.Object({
 	health: PlanningHealth,
 	body: Type.Union([Type.Unknown(), Type.Null()]),
 	bodyText: Type.String(),
-	completedIssues: Type.Integer({ minimum: 0 }),
-	totalIssues: Type.Integer({ minimum: 0 }),
+	completedTasks: Type.Integer({ minimum: 0 }),
+	totalTasks: Type.Integer({ minimum: 0 }),
 	scopeChange: Type.Integer(),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String(),
@@ -451,13 +451,13 @@ export const CreateProjectUpdateBody = Type.Object({
 	health: PlanningHealth,
 	body: Type.Optional(Type.Union([Type.Unknown(), Type.Null()])),
 	bodyText: Type.Optional(Type.String({ maxLength: 20000 })),
-	completedIssues: Type.Optional(Type.Integer({ minimum: 0 })),
-	totalIssues: Type.Optional(Type.Integer({ minimum: 0 })),
+	completedTasks: Type.Optional(Type.Integer({ minimum: 0 })),
+	totalTasks: Type.Optional(Type.Integer({ minimum: 0 })),
 	scopeChange: Type.Optional(Type.Integer())
 })
 export type CreateProjectUpdateBody = Static<typeof CreateProjectUpdateBody>
 
-export const IssueDto = Type.Object({
+export const TaskDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	workspaceId: Type.String({ format: 'uuid' }),
 	projectId: Type.String({ format: 'uuid' }),
@@ -490,9 +490,9 @@ export const IssueDto = Type.Object({
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
 	version: Type.Integer()
 })
-export type IssueDto = Static<typeof IssueDto>
+export type TaskDto = Static<typeof TaskDto>
 
-export const CreateIssueBody = Type.Object({
+export const CreateTaskBody = Type.Object({
 	id: Type.Optional(Type.String({ format: 'uuid' })),
 	projectId: Type.String({ format: 'uuid' }),
 	parentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
@@ -511,12 +511,12 @@ export const CreateIssueBody = Type.Object({
 	estimate: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 9999 }), Type.Null()])),
 	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	sourceKind: Type.Optional(SourceKind),
-	/** Force the issue into the project's triage queue (§3.1). */
+	/** Force the task into the project's triage queue (§3.1). */
 	triage: Type.Optional(Type.Boolean())
 })
-export type CreateIssueBody = Static<typeof CreateIssueBody>
+export type CreateTaskBody = Static<typeof CreateTaskBody>
 
-export const UpdateIssueBody = Type.Object({
+export const UpdateTaskBody = Type.Object({
 	projectId: Type.Optional(Type.String({ format: 'uuid' })),
 	title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
 	description: Type.Optional(Type.Union([Type.Unknown(), Type.Null()])),
@@ -535,44 +535,44 @@ export const UpdateIssueBody = Type.Object({
 	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	version: Type.Integer({ minimum: 1 })
 })
-export type UpdateIssueBody = Static<typeof UpdateIssueBody>
+export type UpdateTaskBody = Static<typeof UpdateTaskBody>
 
-export const MoveIssueBody = Type.Object({
+export const MoveTaskBody = Type.Object({
 	statusId: Type.Optional(Type.String({ format: 'uuid' })),
-	afterIssueId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
-	beforeIssueId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	afterTaskId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	beforeTaskId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	position: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
 	version: Type.Integer({ minimum: 1 })
 })
-export type MoveIssueBody = Static<typeof MoveIssueBody>
+export type MoveTaskBody = Static<typeof MoveTaskBody>
 
-export const SetIssueLabelsBody = Type.Object({
+export const SetTaskLabelsBody = Type.Object({
 	labelIds: Type.Array(Type.String({ format: 'uuid' })),
 	version: Type.Integer({ minimum: 1 })
 })
-export type SetIssueLabelsBody = Static<typeof SetIssueLabelsBody>
+export type SetTaskLabelsBody = Static<typeof SetTaskLabelsBody>
 
-export const IssueRelationDto = Type.Object({
+export const TaskRelationDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	workspaceId: Type.String({ format: 'uuid' }),
-	sourceIssueId: Type.String({ format: 'uuid' }),
-	targetIssueId: Type.String({ format: 'uuid' }),
+	sourceTaskId: Type.String({ format: 'uuid' }),
+	targetTaskId: Type.String({ format: 'uuid' }),
 	kind: RelationKind,
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String()
 })
-export type IssueRelationDto = Static<typeof IssueRelationDto>
+export type TaskRelationDto = Static<typeof TaskRelationDto>
 
-export const CreateIssueRelationBody = Type.Object({
-	targetIssueId: Type.String({ format: 'uuid' }),
+export const CreateTaskRelationBody = Type.Object({
+	targetTaskId: Type.String({ format: 'uuid' }),
 	kind: RelationKind
 })
-export type CreateIssueRelationBody = Static<typeof CreateIssueRelationBody>
+export type CreateTaskRelationBody = Static<typeof CreateTaskRelationBody>
 
-export const IssueCommentDto = Type.Object({
+export const TaskCommentDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	workspaceId: Type.String({ format: 'uuid' }),
-	issueId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
 	authorType: AssigneeType,
 	authorId: Type.String({ format: 'uuid' }),
 	body: Type.Union([Type.Unknown(), Type.Null()]),
@@ -582,21 +582,21 @@ export const IssueCommentDto = Type.Object({
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
 	version: Type.Integer()
 })
-export type IssueCommentDto = Static<typeof IssueCommentDto>
+export type TaskCommentDto = Static<typeof TaskCommentDto>
 
-export const CreateIssueCommentBody = Type.Object({
+export const CreateTaskCommentBody = Type.Object({
 	id: Type.Optional(Type.String({ format: 'uuid' })),
 	body: Type.Optional(Type.Union([Type.Unknown(), Type.Null()])),
 	bodyText: Type.String({ minLength: 1, maxLength: 20000 })
 })
-export type CreateIssueCommentBody = Static<typeof CreateIssueCommentBody>
+export type CreateTaskCommentBody = Static<typeof CreateTaskCommentBody>
 
-export const UpdateIssueCommentBody = Type.Object({
+export const UpdateTaskCommentBody = Type.Object({
 	body: Type.Optional(Type.Union([Type.Unknown(), Type.Null()])),
 	bodyText: Type.String({ minLength: 1, maxLength: 20000 }),
 	version: Type.Integer({ minimum: 1 })
 })
-export type UpdateIssueCommentBody = Static<typeof UpdateIssueCommentBody>
+export type UpdateTaskCommentBody = Static<typeof UpdateTaskCommentBody>
 
 export const SavedViewFilters = Type.Object({
 	statusIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
@@ -655,7 +655,7 @@ export const UpdateSavedViewBody = Type.Object({
 })
 export type UpdateSavedViewBody = Static<typeof UpdateSavedViewBody>
 
-export const ListIssuesQuery = Type.Object({
+export const ListTasksQuery = Type.Object({
 	projectId: Type.Optional(Type.String({ format: 'uuid' })),
 	statusId: Type.Optional(Type.String({ format: 'uuid' })),
 	assigneeId: Type.Optional(Type.String({ format: 'uuid' })),
@@ -664,14 +664,14 @@ export const ListIssuesQuery = Type.Object({
 	priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
 	mine: Type.Optional(Type.Boolean()),
 	q: Type.Optional(Type.String()),
-	/** Explicit opt-in: without it, pending/snoozed triage issues are excluded (§3.1). */
+	/** Explicit opt-in: without it, pending/snoozed triage tasks are excluded (§3.1). */
 	triageStatus: Type.Optional(TriageStatus),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
 	cursor: Type.Optional(Type.String())
 })
-export type ListIssuesQuery = Static<typeof ListIssuesQuery>
+export type ListTasksQuery = Static<typeof ListTasksQuery>
 
-export const QueryIssuesBody = Type.Object({
+export const QueryTasksBody = Type.Object({
 	filter: Type.Optional(FilterExprSchema),
 	sortBy: Type.Optional(
 		Type.Union([
@@ -687,13 +687,13 @@ export const QueryIssuesBody = Type.Object({
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, default: 50 })),
 	cursor: Type.Optional(Type.String())
 })
-export type QueryIssuesBody = Static<typeof QueryIssuesBody>
+export type QueryTasksBody = Static<typeof QueryTasksBody>
 
 // ---------- Bulk actions (§3.4) ----------
 
 export const BULK_UNDO_WINDOW_MS = 10_000
 
-export const BulkIssuePatch = Type.Object(
+export const BulkTaskPatch = Type.Object(
 	{
 		statusId: Type.Optional(Type.String({ format: 'uuid' })),
 		priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
@@ -707,19 +707,19 @@ export const BulkIssuePatch = Type.Object(
 	},
 	{ minProperties: 1 }
 )
-export type BulkIssuePatch = Static<typeof BulkIssuePatch>
+export type BulkTaskPatch = Static<typeof BulkTaskPatch>
 
-export const BulkIssuesBody = Type.Object({
-	issueIds: Type.Array(Type.String({ format: 'uuid' }), {
+export const BulkTasksBody = Type.Object({
+	taskIds: Type.Array(Type.String({ format: 'uuid' }), {
 		minItems: 1,
 		maxItems: 200,
 		uniqueItems: true
 	}),
-	patch: BulkIssuePatch
+	patch: BulkTaskPatch
 })
-export type BulkIssuesBody = Static<typeof BulkIssuesBody>
+export type BulkTasksBody = Static<typeof BulkTasksBody>
 
-/** Pre-write snapshot per issue; `version` is the version AFTER the bulk write. */
+/** Pre-write snapshot per task; `version` is the version AFTER the bulk write. */
 export const BulkBeforeFields = Type.Object({
 	statusId: Type.String({ format: 'uuid' }),
 	priority: Type.Integer(),
@@ -732,24 +732,24 @@ export const BulkBeforeFields = Type.Object({
 export type BulkBeforeFields = Static<typeof BulkBeforeFields>
 
 export const BulkBeforeDto = Type.Object({
-	issueId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
 	version: Type.Integer(),
 	fields: BulkBeforeFields
 })
 export type BulkBeforeDto = Static<typeof BulkBeforeDto>
 
-export const BulkIssuesResponse = Type.Object({
-	data: Type.Array(IssueDto),
+export const BulkTasksResponse = Type.Object({
+	data: Type.Array(TaskDto),
 	before: Type.Array(BulkBeforeDto),
 	cursor: Type.Integer(),
 	undoWindowMs: Type.Integer()
 })
-export type BulkIssuesResponse = Static<typeof BulkIssuesResponse>
+export type BulkTasksResponse = Static<typeof BulkTasksResponse>
 
 export const BulkRestoreBody = Type.Object({
 	items: Type.Array(
 		Type.Object({
-			issueId: Type.String({ format: 'uuid' }),
+			taskId: Type.String({ format: 'uuid' }),
 			expectedVersion: Type.Integer({ minimum: 1 }),
 			fields: BulkBeforeFields
 		}),
@@ -781,7 +781,7 @@ export const TriageActionBody = Type.Union([
 	}),
 	Type.Object({
 		action: Type.Literal('merge'),
-		duplicateOfIssueId: Type.String({ format: 'uuid' }),
+		duplicateOfTaskId: Type.String({ format: 'uuid' }),
 		version: Type.Integer({ minimum: 1 })
 	})
 ])
@@ -790,7 +790,7 @@ export type TriageActionBody = Static<typeof TriageActionBody>
 export const TriageSuggestionsDto = Type.Object({
 	duplicates: Type.Array(
 		Type.Object({
-			issueId: Type.String({ format: 'uuid' }),
+			taskId: Type.String({ format: 'uuid' }),
 			identifier: Type.String(),
 			title: Type.String(),
 			statusCategory: StatusCategory,

@@ -19,7 +19,7 @@ DROP TABLE IF EXISTS
 	web_push_subscriptions,
 	webhook_deliveries,
 	webhook_endpoints,
-	issue_github_links,
+	task_github_links,
 	github_webhook_events,
 	github_installations
 CASCADE;

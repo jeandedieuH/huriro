@@ -28,7 +28,7 @@ export function AiAssistantSheet({
 	const aiInitialPrompt = useMobileUiStore((s) => s.aiInitialPrompt)
 	const clearAiInitialPrompt = useMobileUiStore((s) => s.clearAiInitialPrompt)
 
-	const issues = useCollectionItems(engine.collections.issues).filter((i) => i.deletedAt === null)
+	const tasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const notifications = useCollectionItems(engine.collections.notifications).filter(
 		(n) => n.archivedAt === null && n.readAt === null
 	)
@@ -72,17 +72,17 @@ export function AiAssistantSheet({
 					return
 				}
 
-				const highPriority = issues.filter((i) => i.priority <= 2).slice(0, 3)
+				const highPriority = tasks.filter((i) => i.priority <= 2).slice(0, 3)
 				const citations: AiAssistantCitationDto[] = highPriority.map((i) => ({
-					entityType: 'issue',
+					entityType: 'task',
 					entityId: i.id,
 					label: `${i.identifier} · ${i.title}`,
-					deepLink: `/issues/${i.id}`
+					deepLink: `/tasks/${i.id}`
 				}))
 				const summaryLines = [
 					`Context: ${activeContextLabel ?? lastActiveTab.toUpperCase()}`,
 					`• Unread inbox items: ${notifications.length}`,
-					`• Open workspace issues: ${issues.length}`,
+					`• Open workspace tasks: ${tasks.length}`,
 					highPriority.length > 0
 						? `• Top priorities: ${highPriority.map((i) => `${i.identifier} (${i.title})`).join(', ')}`
 						: '• No urgent blockers in local replica.'
@@ -100,7 +100,7 @@ export function AiAssistantSheet({
 								tool: 'replica.query_context',
 								tier: 'r0',
 								status: 'ok',
-								summary: `Read ${issues.length} issues & ${notifications.length} notifications`
+								summary: `Read ${tasks.length} tasks & ${notifications.length} notifications`
 							}
 						],
 						model: 'local-replica-snapshot',
@@ -111,7 +111,7 @@ export function AiAssistantSheet({
 				setBusy(false)
 			}
 		},
-		[activeContextLabel, busy, issues, lastActiveTab, notifications.length, runtime, threadId]
+		[activeContextLabel, busy, tasks, lastActiveTab, notifications.length, runtime, threadId]
 	)
 
 	useEffect(() => {
@@ -134,7 +134,7 @@ export function AiAssistantSheet({
 				<View className="flex-row flex-wrap gap-2">
 					{[
 						'Summarize unread inbox',
-						'List high-priority issues',
+						'List high-priority tasks',
 						'Extract action items',
 						'Draft daily standup'
 					].map((chip) => (
@@ -154,7 +154,7 @@ export function AiAssistantSheet({
 						style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 					>
 						<Text className="text-xs leading-5" style={{ color: colors.muted }}>
-							Ask across your Issues, Docs, Chat, and Mail. Any write action proposed by an agent pauses for
+							Ask across your Tasks, Docs, Chat, and Mail. Any write action proposed by an agent pauses for
 							your explicit 1-tap approval.
 						</Text>
 					</View>

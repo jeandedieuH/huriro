@@ -193,7 +193,7 @@ export async function aProject(
 		RETURNING id
 	`
 	const projectId = proj!.id
-	await sql`INSERT INTO issue_counters (workspace_id, project_id, next_number) VALUES (${args.workspaceId}, ${projectId}, 1)`
+	await sql`INSERT INTO task_counters (workspace_id, project_id, next_number) VALUES (${args.workspaceId}, ${projectId}, 1)`
 
 	const defaults = [
 		{ name: 'Backlog', category: 'backlog', color: 'neutral', pos: 'B', isDefault: false },
@@ -273,7 +273,7 @@ export async function aCycle(
 	return row!.id
 }
 
-export async function anIssue(
+export async function anTask(
 	sql: Sql,
 	args: {
 		workspaceId: string
@@ -289,13 +289,13 @@ export async function anIssue(
 ): Promise<{ id: string; number: number }> {
 	const n = seq()
 	const [cnt] = await sql<{ num: number }[]>`
-		UPDATE issue_counters SET next_number = next_number + 1
+		UPDATE task_counters SET next_number = next_number + 1
 		WHERE workspace_id = ${args.workspaceId} AND project_id = ${args.projectId}
 		RETURNING next_number - 1 AS num
 	`
 	const num = cnt!.num
 	const [row] = await sql<{ id: string }[]>`
-		INSERT INTO issues (
+		INSERT INTO tasks (
 			workspace_id, project_id, number, title, status_id, priority,
 			assignee_type, assignee_id, creator_id, position
 		)
@@ -303,7 +303,7 @@ export async function anIssue(
 			${args.workspaceId},
 			${args.projectId},
 			${num},
-			${args.title ?? `Test issue ${n}`},
+			${args.title ?? `Test task ${n}`},
 			${args.statusId},
 			${args.priority ?? 0},
 			${args.assigneeType ?? null},
@@ -316,14 +316,14 @@ export async function anIssue(
 	return { id: row!.id, number: num }
 }
 
-export async function anIssueComment(
+export async function anTaskComment(
 	sql: Sql,
-	args: { workspaceId: string; issueId: string; authorId: string; bodyText?: string }
+	args: { workspaceId: string; taskId: string; authorId: string; bodyText?: string }
 ): Promise<string> {
 	const n = seq()
 	const [row] = await sql<{ id: string }[]>`
-		INSERT INTO issue_comments (workspace_id, issue_id, author_type, author_id, body_text)
-		VALUES (${args.workspaceId}, ${args.issueId}, 'user', ${args.authorId}, ${args.bodyText ?? `Comment ${n}`})
+		INSERT INTO task_comments (workspace_id, task_id, author_type, author_id, body_text)
+		VALUES (${args.workspaceId}, ${args.taskId}, 'user', ${args.authorId}, ${args.bodyText ?? `Comment ${n}`})
 		RETURNING id
 	`
 	return row!.id
@@ -338,10 +338,10 @@ export async function aNotification(
 		entityId: string
 		title?: string
 		kind?:
-			| 'issue.assigned'
-			| 'issue.mentioned'
-			| 'issue.commented'
-			| 'issue.status_changed'
+			| 'task.assigned'
+			| 'task.mentioned'
+			| 'task.commented'
+			| 'task.status_changed'
 			| 'project.access_granted'
 	}
 ): Promise<string> {
@@ -354,7 +354,7 @@ export async function aNotification(
 			${args.workspaceId},
 			${args.recipientUserId},
 			'system',
-			${args.kind ?? 'issue.assigned'},
+			${args.kind ?? 'task.assigned'},
 			${args.entityType},
 			${args.entityId},
 			${args.title ?? `Notification ${n}`}

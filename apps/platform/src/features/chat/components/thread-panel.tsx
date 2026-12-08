@@ -41,7 +41,7 @@ export interface ThreadPanelProps {
 	readonly onToggleReaction: (messageId: string, emoji: string, currentlyReacted: boolean) => Promise<void>
 	readonly onSave?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onForward?: ((message: ChatMessageDto) => void) | undefined
-	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onCreateTask?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 }
@@ -66,7 +66,7 @@ export function ThreadPanel({
 	onToggleReaction,
 	onSave,
 	onForward,
-	onCreateIssue,
+	onCreateTask,
 	onAddToCanvas,
 	onCopyLink
 }: ThreadPanelProps) {
@@ -98,7 +98,7 @@ export function ThreadPanel({
 						onToggleReaction={onToggleReaction}
 						onSave={onSave}
 						onForward={onForward}
-						onCreateIssue={onCreateIssue}
+						onCreateTask={onCreateTask}
 						onAddToCanvas={onAddToCanvas}
 						onCopyLink={onCopyLink}
 					/>
@@ -124,7 +124,7 @@ export function ThreadPanel({
 									onToggleReaction={onToggleReaction}
 									onSave={onSave}
 									onForward={onForward}
-									onCreateIssue={onCreateIssue}
+									onCreateTask={onCreateTask}
 									onAddToCanvas={onAddToCanvas}
 									onCopyLink={onCopyLink}
 								/>

@@ -49,10 +49,10 @@ export const UpdateGithubInstallationBody = Type.Object({
 })
 export type UpdateGithubInstallationBody = Static<typeof UpdateGithubInstallationBody>
 
-export const IssueGithubLinkDto = Type.Object({
+export const TaskGithubLinkDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	workspaceId: Type.String({ format: 'uuid' }),
-	issueId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
 	installationId: Type.String({ format: 'uuid' }),
 	repoFullName: Type.String(),
 	githubIssueNumber: Type.Integer({ minimum: 1 }),
@@ -66,14 +66,14 @@ export const IssueGithubLinkDto = Type.Object({
 	createdAt: Type.String(),
 	updatedAt: Type.String()
 })
-export type IssueGithubLinkDto = Static<typeof IssueGithubLinkDto>
+export type TaskGithubLinkDto = Static<typeof TaskGithubLinkDto>
 
-export const CreateIssueGithubLinkBody = Type.Object({
-	issueId: Type.String({ format: 'uuid' }),
+export const CreateTaskGithubLinkBody = Type.Object({
+	taskId: Type.String({ format: 'uuid' }),
 	installationId: Type.String({ format: 'uuid' }),
 	githubIssueNumber: Type.Integer({ minimum: 1 }),
 	githubIssueId: Type.Optional(Type.Integer({ minimum: 1 })),
 	githubUrl: Type.Optional(Type.String()),
 	sourceOfTruth: Type.Optional(GithubSourceOfTruth)
 })
-export type CreateIssueGithubLinkBody = Static<typeof CreateIssueGithubLinkBody>
+export type CreateTaskGithubLinkBody = Static<typeof CreateTaskGithubLinkBody>

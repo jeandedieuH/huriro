@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { plainTextToProseMirrorDocument } from '@huriro/editor'
-import { resolveIssueDescriptionWrite } from './richtext'
+import { resolveTaskDescriptionWrite } from './richtext'
 
 const richDoc = {
 	type: 'doc',
@@ -15,9 +15,9 @@ const richDoc = {
 	]
 }
 
-describe('resolveIssueDescriptionWrite', () => {
+describe('resolveTaskDescriptionWrite', () => {
 	test('uses the rich document as source of truth and derives plain text', () => {
-		const resolved = resolveIssueDescriptionWrite({
+		const resolved = resolveTaskDescriptionWrite({
 			description: richDoc,
 			descriptionText: 'stale client text'
 		})
@@ -27,19 +27,19 @@ describe('resolveIssueDescriptionWrite', () => {
 
 	test('rejects malformed rich documents instead of persisting arbitrary JSON', () => {
 		expect(() =>
-			resolveIssueDescriptionWrite({
+			resolveTaskDescriptionWrite({
 				description: { type: 'doc', content: [{ type: 'bogus' }] }
 			})
 		).toThrow(/valid rich-text document/)
 	})
 
 	test('keeps legacy text-only writes text-only when no rich document exists', () => {
-		const resolved = resolveIssueDescriptionWrite({ descriptionText: 'plain notes' })
+		const resolved = resolveTaskDescriptionWrite({ descriptionText: 'plain notes' })
 		expect(resolved).toEqual({ description: null, descriptionText: 'plain notes' })
 	})
 
 	test('replaces an existing rich document when a text-only client edits it', () => {
-		const resolved = resolveIssueDescriptionWrite(
+		const resolved = resolveTaskDescriptionWrite(
 			{ descriptionText: 'edited externally' },
 			{ description: richDoc, descriptionText: 'Rich description' }
 		)
@@ -52,11 +52,11 @@ describe('resolveIssueDescriptionWrite', () => {
 			type: 'doc',
 			content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x'.repeat(50_001) }] }]
 		}
-		expect(() => resolveIssueDescriptionWrite({ description: oversized })).toThrow(/too large/)
+		expect(() => resolveTaskDescriptionWrite({ description: oversized })).toThrow(/too large/)
 	})
 
 	test('explicit null clears both representations', () => {
-		const resolved = resolveIssueDescriptionWrite(
+		const resolved = resolveTaskDescriptionWrite(
 			{ description: null, descriptionText: 'ignored' },
 			{ description: richDoc, descriptionText: 'Rich description' }
 		)

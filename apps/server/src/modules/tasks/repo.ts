@@ -5,13 +5,13 @@
 import type {
 	CycleDailySnapshotDto,
 	CycleDto,
-	IssueCommentDto,
-	IssueDto,
-	IssueRelationDto,
 	LabelDto,
 	ProjectDto,
 	ProjectStatusDto,
-	SavedViewDto
+	SavedViewDto,
+	TaskCommentDto,
+	TaskDto,
+	TaskRelationDto
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 
@@ -197,7 +197,7 @@ export async function insertProject(
 	const row = rows[0]
 	if (!row) throw new Error('Failed to insert project')
 	await tx`
-		INSERT INTO issue_counters (workspace_id, project_id, next_number)
+		INSERT INTO task_counters (workspace_id, project_id, next_number)
 		VALUES (${args.workspaceId}, ${row.id}, 1)
 	`
 	return row
@@ -543,9 +543,9 @@ export async function updateCycleRow(
 	return row ?? null
 }
 
-// ---------- Issues ----------
+// ---------- Tasks ----------
 
-interface RawIssueRow {
+interface RawTaskRow {
 	readonly id: string
 	readonly workspaceId: string
 	readonly projectId: string
@@ -577,7 +577,7 @@ interface RawIssueRow {
 	readonly version: number
 }
 
-function toIssueDto(row: RawIssueRow, labelIds: string[]): IssueDto {
+function toTaskDto(row: RawTaskRow, labelIds: string[]): TaskDto {
 	return {
 		...row,
 		identifier: `${row.projectKey}-${row.number}`,
@@ -585,49 +585,49 @@ function toIssueDto(row: RawIssueRow, labelIds: string[]): IssueDto {
 	}
 }
 
-export async function getLabelMapForIssues(
+export async function getLabelMapForTasks(
 	tx: Queryable,
 	workspaceId: string,
-	issueIds: readonly string[]
+	taskIds: readonly string[]
 ): Promise<Map<string, string[]>> {
 	const map = new Map<string, string[]>()
-	if (issueIds.length === 0) return map
-	const rows = await tx<{ issueId: string; labelId: string }[]>`
-		SELECT issue_id AS "issueId", label_id AS "labelId"
-		FROM issue_labels
-		WHERE workspace_id = ${workspaceId} AND issue_id = ANY(${[...issueIds]}::uuid[])
+	if (taskIds.length === 0) return map
+	const rows = await tx<{ taskId: string; labelId: string }[]>`
+		SELECT task_id AS "taskId", label_id AS "labelId"
+		FROM task_labels
+		WHERE workspace_id = ${workspaceId} AND task_id = ANY(${[...taskIds]}::uuid[])
 		ORDER BY created_at ASC
 	`
 	for (const r of rows) {
-		const list = map.get(r.issueId)
+		const list = map.get(r.taskId)
 		if (list) list.push(r.labelId)
-		else map.set(r.issueId, [r.labelId])
+		else map.set(r.taskId, [r.labelId])
 	}
 	return map
 }
 
-export async function allocateIssueNumber(
+export async function allocateTaskNumber(
 	tx: Queryable,
 	workspaceId: string,
 	projectId: string
 ): Promise<number> {
 	const [row] = await tx<{ number: number }[]>`
-		UPDATE issue_counters
+		UPDATE task_counters
 		SET next_number = next_number + 1
 		WHERE workspace_id = ${workspaceId} AND project_id = ${projectId}
 		RETURNING next_number - 1 AS number
 	`
-	if (!row) throw new Error(`Missing issue_counters row for project ${projectId}`)
+	if (!row) throw new Error(`Missing task_counters row for project ${projectId}`)
 	return row.number
 }
 
-export async function getIssueById(
+export async function getTaskById(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string,
+	taskId: string,
 	includeDeleted = false
-): Promise<IssueDto | null> {
-	const [row] = await tx<RawIssueRow[]>`
+): Promise<TaskDto | null> {
+	const [row] = await tx<RawTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -658,24 +658,24 @@ export async function getIssueById(
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${workspaceId}
-			AND i.id = ${issueId}
+			AND i.id = ${taskId}
 			${includeDeleted ? tx`` : tx`AND i.deleted_at IS NULL`}
 	`
 	if (!row) return null
-	const labelsMap = await getLabelMapForIssues(tx, workspaceId, [row.id])
-	return toIssueDto(row, labelsMap.get(row.id) ?? [])
+	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [])
 }
 
-export async function getIssueByKey(
+export async function getTaskByKey(
 	tx: Queryable,
 	workspaceId: string,
 	projectKey: string,
 	number: number
-): Promise<IssueDto | null> {
-	const [row] = await tx<RawIssueRow[]>`
+): Promise<TaskDto | null> {
+	const [row] = await tx<RawTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -706,7 +706,7 @@ export async function getIssueByKey(
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${workspaceId}
 			AND p.key = ${projectKey.toUpperCase()}
@@ -714,11 +714,11 @@ export async function getIssueByKey(
 			AND i.deleted_at IS NULL
 	`
 	if (!row) return null
-	const labelsMap = await getLabelMapForIssues(tx, workspaceId, [row.id])
-	return toIssueDto(row, labelsMap.get(row.id) ?? [])
+	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [])
 }
 
-export async function listIssuesFiltered(
+export async function listTasksFiltered(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
@@ -735,7 +735,7 @@ export async function listIssuesFiltered(
 		readonly cursorPos?: { readonly position: string; readonly id: string } | undefined
 		readonly limit: number
 	}
-): Promise<{ readonly items: IssueDto[]; readonly hasMore: boolean }> {
+): Promise<{ readonly items: TaskDto[]; readonly hasMore: boolean }> {
 	if (args.visibleProjectIds.length === 0) return { items: [], hasMore: false }
 	const projectFilter = args.projectId
 		? args.visibleProjectIds.includes(args.projectId)
@@ -744,7 +744,7 @@ export async function listIssuesFiltered(
 		: [...args.visibleProjectIds]
 	if (projectFilter.length === 0) return { items: [], hasMore: false }
 
-	const rows = await tx<RawIssueRow[]>`
+	const rows = await tx<RawTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -775,7 +775,7 @@ export async function listIssuesFiltered(
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.deleted_at IS NULL
@@ -799,18 +799,18 @@ export async function listIssuesFiltered(
 
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForIssues(
+	const labelMap = await getLabelMapForTasks(
 		tx,
 		args.workspaceId,
 		sliced.map((r) => r.id)
 	)
 	return {
-		items: sliced.map((r) => toIssueDto(r, labelMap.get(r.id) ?? [])),
+		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [])),
 		hasMore
 	}
 }
 
-// Shared SELECT list for issue rows (same projection as listIssuesFiltered).
+// Shared SELECT list for task rows (same projection as listTasksFiltered).
 const ISSUE_COLS = `
 		i.id,
 		i.workspace_id AS "workspaceId",
@@ -844,30 +844,30 @@ const ISSUE_COLS = `
 `
 
 /**
- * Sync Engine v2 tier-1 core issue set (§8.1, ADR-0031): every NON-deleted
- * issue in the given projects except those closed more than 30 days ago —
- * closed-over-30d rows are the tier-2 `issue_hist` lazy scope instead. No
+ * Sync Engine v2 tier-1 core task set (§8.1, ADR-0031): every NON-deleted
+ * task in the given projects except those closed more than 30 days ago —
+ * closed-over-30d rows are the tier-2 `task_hist` lazy scope instead. No
  * row cap and NO triage filter: sync feeds ship all rows and clients filter
- * (unlike `listIssues`, which hides pending/snoozed triage by default).
+ * (unlike `listTasks`, which hides pending/snoozed triage by default).
  *
- * Index note: per-project scans ride `idx_issues_board (workspace_id,
+ * Index note: per-project scans ride `idx_tasks_board (workspace_id,
  * project_id, status_id, position) WHERE deleted_at IS NULL` — workspace +
  * project + the partial deleted_at predicate all match. The closed_at cutoff
  * is applied as a heap filter inside those per-project scans (no closed_at
  * index exists yet; acceptable at M7 scale because only active-project rows
  * are scanned — see slice S6 report).
  */
-export async function listCoreSnapshotIssues(
+export async function listCoreSnapshotTasks(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
 		readonly visibleProjectIds: readonly string[]
 	}
-): Promise<IssueDto[]> {
+): Promise<TaskDto[]> {
 	if (args.visibleProjectIds.length === 0) return []
-	const rows = await tx<RawIssueRow[]>`
+	const rows = await tx<RawTaskRow[]>`
 		SELECT ${tx.unsafe(ISSUE_COLS)}
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.deleted_at IS NULL
@@ -875,16 +875,16 @@ export async function listCoreSnapshotIssues(
 			AND (i.closed_at IS NULL OR i.closed_at >= now() - interval '30 days')
 		ORDER BY i.project_id ASC, i.position COLLATE "C" ASC, i.id ASC
 	`
-	const labelMap = await getLabelMapForIssues(
+	const labelMap = await getLabelMapForTasks(
 		tx,
 		args.workspaceId,
 		rows.map((r) => r.id)
 	)
-	return rows.map((r) => toIssueDto(r, labelMap.get(r.id) ?? []))
+	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? []))
 }
 
 /**
- * Tier-2 `issue_hist:<projectId>` page (§8.1): issues that are tier-2 eligible —
+ * Tier-2 `task_hist:<projectId>` page (§8.1): tasks that are tier-2 eligible —
  * closed more than 30 days ago OR soft-deleted more than 30 days ago — keyset-
  * paginated by (closed_at DESC NULLS LAST, id ASC). NULLS LAST because rows
  * deleted without ever being closed carry `closed_at IS NULL`; the keyset
@@ -893,7 +893,7 @@ export async function listCoreSnapshotIssues(
  * strictly older closed_at, or the same closed_at at a larger id; given a NULL
  * key, only NULL rows at larger ids follow.
  */
-export async function listIssueHistoryPage(
+export async function listTaskHistoryPage(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
@@ -901,7 +901,7 @@ export async function listIssueHistoryPage(
 		readonly after: { readonly closedAt: string | null; readonly id: string } | null
 		readonly limit: number
 	}
-): Promise<{ readonly items: IssueDto[]; readonly hasMore: boolean }> {
+): Promise<{ readonly items: TaskDto[]; readonly hasMore: boolean }> {
 	const keyset = args.after
 		? args.after.closedAt !== null
 			? tx`AND (
@@ -911,9 +911,9 @@ export async function listIssueHistoryPage(
 				)`
 			: tx`AND (i.closed_at IS NULL AND i.id > ${args.after.id}::uuid)`
 		: tx``
-	const rows = await tx<RawIssueRow[]>`
+	const rows = await tx<RawTaskRow[]>`
 		SELECT ${tx.unsafe(ISSUE_COLS)}
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.project_id = ${args.projectId}
@@ -927,25 +927,25 @@ export async function listIssueHistoryPage(
 	`
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForIssues(
+	const labelMap = await getLabelMapForTasks(
 		tx,
 		args.workspaceId,
 		sliced.map((r) => r.id)
 	)
 	return {
-		items: sliced.map((r) => toIssueDto(r, labelMap.get(r.id) ?? [])),
+		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [])),
 		hasMore
 	}
 }
 
-export async function getLastIssuePositionInColumn(
+export async function getLastTaskPositionInColumn(
 	tx: Queryable,
 	workspaceId: string,
 	projectId: string,
 	statusId: string
 ): Promise<string | null> {
 	const [row] = await tx<{ position: string }[]>`
-		SELECT position FROM issues
+		SELECT position FROM tasks
 		WHERE workspace_id = ${workspaceId}
 			AND project_id = ${projectId}
 			AND status_id = ${statusId}
@@ -956,14 +956,14 @@ export async function getLastIssuePositionInColumn(
 	return row?.position ?? null
 }
 
-export async function listColumnIssueIdsAndPositions(
+export async function listColumnTaskIdsAndPositions(
 	tx: Queryable,
 	workspaceId: string,
 	projectId: string,
 	statusId: string
 ): Promise<{ readonly id: string; readonly position: string }[]> {
 	return tx<{ id: string; position: string }[]>`
-		SELECT id, position FROM issues
+		SELECT id, position FROM tasks
 		WHERE workspace_id = ${workspaceId}
 			AND project_id = ${projectId}
 			AND status_id = ${statusId}
@@ -972,7 +972,7 @@ export async function listColumnIssueIdsAndPositions(
 	`
 }
 
-export async function insertIssueRow(
+export async function insertTaskRow(
 	tx: Queryable,
 	args: {
 		readonly id?: string | undefined
@@ -1002,11 +1002,11 @@ export async function insertIssueRow(
 		readonly triageDeclinedReason?: string | null | undefined
 		readonly sourceKind?: string | undefined
 	}
-): Promise<IssueDto> {
+): Promise<TaskDto> {
 	const descJson = args.description === null ? null : tx.json(args.description as never)
 	const rows = args.id
-		? await tx<RawIssueRow[]>`
-			INSERT INTO issues (
+		? await tx<RawTaskRow[]>`
+			INSERT INTO tasks (
 				id, workspace_id, project_id, number, parent_id, cycle_id, milestone_id, title,
 				description, description_text, status_id, priority,
 				assignee_type, assignee_id, creator_id, position,
@@ -1035,8 +1035,8 @@ export async function insertIssueRow(
 				created_at::text AS "createdAt", updated_at::text AS "updatedAt",
 				deleted_at::text AS "deletedAt", version
 		`
-		: await tx<RawIssueRow[]>`
-			INSERT INTO issues (
+		: await tx<RawTaskRow[]>`
+			INSERT INTO tasks (
 				workspace_id, project_id, number, parent_id, cycle_id, milestone_id, title,
 				description, description_text, status_id, priority,
 				assignee_type, assignee_id, creator_id, position,
@@ -1067,37 +1067,37 @@ export async function insertIssueRow(
 		`
 
 	const row = rows[0]
-	if (!row) throw new Error('Failed to insert issue')
+	if (!row) throw new Error('Failed to insert task')
 
 	if (args.labelIds.length > 0) {
-		await replaceIssueLabelsRows(tx, args.workspaceId, row.id, args.labelIds)
+		await replaceTaskLabelsRows(tx, args.workspaceId, row.id, args.labelIds)
 	}
-	return toIssueDto(row, [...args.labelIds])
+	return toTaskDto(row, [...args.labelIds])
 }
 
-export async function replaceIssueLabelsRows(
+export async function replaceTaskLabelsRows(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string,
+	taskId: string,
 	labelIds: readonly string[]
 ): Promise<void> {
 	await tx`
-		DELETE FROM issue_labels WHERE workspace_id = ${workspaceId} AND issue_id = ${issueId}
+		DELETE FROM task_labels WHERE workspace_id = ${workspaceId} AND task_id = ${taskId}
 	`
 	for (const labelId of new Set(labelIds)) {
 		await tx`
-			INSERT INTO issue_labels (workspace_id, issue_id, label_id)
-			VALUES (${workspaceId}, ${issueId}, ${labelId})
-			ON CONFLICT (workspace_id, issue_id, label_id) DO NOTHING
+			INSERT INTO task_labels (workspace_id, task_id, label_id)
+			VALUES (${workspaceId}, ${taskId}, ${labelId})
+			ON CONFLICT (workspace_id, task_id, label_id) DO NOTHING
 		`
 	}
 }
 
-export async function updateIssueRow(
+export async function updateTaskRow(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly issueId: string
+		readonly taskId: string
 		readonly expectedVersion: number
 		readonly projectId?: string | undefined
 		readonly number?: number | undefined
@@ -1123,10 +1123,10 @@ export async function updateIssueRow(
 		readonly triageSnoozedUntil?: string | null
 		readonly triageDeclinedReason?: string | null
 	}
-): Promise<IssueDto | null> {
+): Promise<TaskDto | null> {
 	const descJson = args.description === null ? null : tx.json(args.description as never)
-	const [row] = await tx<RawIssueRow[]>`
-		UPDATE issues
+	const [row] = await tx<RawTaskRow[]>`
+		UPDATE tasks
 		SET project_id = COALESCE(${args.projectId ?? null}::uuid, project_id),
 			number = COALESCE(${args.number ?? null}::int, number),
 			parent_id = ${args.parentId},
@@ -1151,7 +1151,7 @@ export async function updateIssueRow(
 				THEN ${args.triageDeclinedReason ?? null}::text ELSE triage_declined_reason END,
 			version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
-			AND id = ${args.issueId}
+			AND id = ${args.taskId}
 			AND version = ${args.expectedVersion}
 			AND deleted_at IS NULL
 		RETURNING
@@ -1168,21 +1168,21 @@ export async function updateIssueRow(
 			deleted_at::text AS "deletedAt", version
 	`
 	if (!row) return null
-	return toIssueDto(row, [...args.labelIds])
+	return toTaskDto(row, [...args.labelIds])
 }
 
-export async function updateIssuePositionOnly(
+export async function updateTaskPositionOnly(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string,
+	taskId: string,
 	position: string
-): Promise<IssueDto | null> {
-	const [row] = await tx<RawIssueRow[]>`
-		UPDATE issues i
+): Promise<TaskDto | null> {
+	const [row] = await tx<RawTaskRow[]>`
+		UPDATE tasks i
 		SET position = ${position}, version = i.version + 1
 		FROM projects p
 		WHERE i.workspace_id = ${workspaceId}
-			AND i.id = ${issueId}
+			AND i.id = ${taskId}
 			AND p.workspace_id = i.workspace_id
 			AND p.id = i.project_id
 			AND i.deleted_at IS NULL
@@ -1200,21 +1200,21 @@ export async function updateIssuePositionOnly(
 			i.deleted_at::text AS "deletedAt", i.version
 	`
 	if (!row) return null
-	const labelMap = await getLabelMapForIssues(tx, workspaceId, [row.id])
-	return toIssueDto(row, labelMap.get(row.id) ?? [])
+	const labelMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
+	return toTaskDto(row, labelMap.get(row.id) ?? [])
 }
 
-export async function softDeleteIssueRow(
+export async function softDeleteTaskRow(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string,
+	taskId: string,
 	expectedVersion: number | undefined
 ): Promise<{ id: string; projectId: string } | null> {
 	const [row] = await tx<{ id: string; projectId: string }[]>`
-		UPDATE issues
+		UPDATE tasks
 		SET deleted_at = now(), version = version + 1
 		WHERE workspace_id = ${workspaceId}
-			AND id = ${issueId}
+			AND id = ${taskId}
 			AND deleted_at IS NULL
 			${expectedVersion !== undefined ? tx`AND version = ${expectedVersion}` : tx``}
 		RETURNING id, project_id AS "projectId"
@@ -1224,137 +1224,137 @@ export async function softDeleteIssueRow(
 
 // ---------- Relations & Comments ----------
 
-export async function listIssueRelations(
+export async function listTaskRelations(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string
-): Promise<IssueRelationDto[]> {
-	return tx<IssueRelationDto[]>`
+	taskId: string
+): Promise<TaskRelationDto[]> {
+	return tx<TaskRelationDto[]>`
 		SELECT
-			id, workspace_id AS "workspaceId", source_issue_id AS "sourceIssueId",
-			target_issue_id AS "targetIssueId", kind, created_by AS "createdBy",
+			id, workspace_id AS "workspaceId", source_task_id AS "sourceTaskId",
+			target_task_id AS "targetTaskId", kind, created_by AS "createdBy",
 			created_at::text AS "createdAt"
-		FROM issue_relations
+		FROM task_relations
 		WHERE workspace_id = ${workspaceId}
-			AND (source_issue_id = ${issueId} OR target_issue_id = ${issueId})
+			AND (source_task_id = ${taskId} OR target_task_id = ${taskId})
 		ORDER BY created_at ASC
 	`
 }
 
-export async function insertIssueRelationRow(
+export async function insertTaskRelationRow(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly sourceIssueId: string
-		readonly targetIssueId: string
-		readonly kind: IssueRelationDto['kind']
+		readonly sourceTaskId: string
+		readonly targetTaskId: string
+		readonly kind: TaskRelationDto['kind']
 		readonly createdBy: string
 	}
-): Promise<IssueRelationDto> {
-	const [row] = await tx<IssueRelationDto[]>`
-		INSERT INTO issue_relations (workspace_id, source_issue_id, target_issue_id, kind, created_by)
-		VALUES (${args.workspaceId}, ${args.sourceIssueId}, ${args.targetIssueId}, ${args.kind}, ${args.createdBy})
+): Promise<TaskRelationDto> {
+	const [row] = await tx<TaskRelationDto[]>`
+		INSERT INTO task_relations (workspace_id, source_task_id, target_task_id, kind, created_by)
+		VALUES (${args.workspaceId}, ${args.sourceTaskId}, ${args.targetTaskId}, ${args.kind}, ${args.createdBy})
 		RETURNING
-			id, workspace_id AS "workspaceId", source_issue_id AS "sourceIssueId",
-			target_issue_id AS "targetIssueId", kind, created_by AS "createdBy",
+			id, workspace_id AS "workspaceId", source_task_id AS "sourceTaskId",
+			target_task_id AS "targetTaskId", kind, created_by AS "createdBy",
 			created_at::text AS "createdAt"
 	`
-	if (!row) throw new Error('Failed to insert issue_relation')
+	if (!row) throw new Error('Failed to insert task_relation')
 	return row
 }
 
-export async function deleteIssueRelationRow(
+export async function deleteTaskRelationRow(
 	tx: Queryable,
 	workspaceId: string,
 	relationId: string
-): Promise<IssueRelationDto | null> {
-	const [row] = await tx<IssueRelationDto[]>`
-		DELETE FROM issue_relations
+): Promise<TaskRelationDto | null> {
+	const [row] = await tx<TaskRelationDto[]>`
+		DELETE FROM task_relations
 		WHERE workspace_id = ${workspaceId} AND id = ${relationId}
 		RETURNING
-			id, workspace_id AS "workspaceId", source_issue_id AS "sourceIssueId",
-			target_issue_id AS "targetIssueId", kind, created_by AS "createdBy",
+			id, workspace_id AS "workspaceId", source_task_id AS "sourceTaskId",
+			target_task_id AS "targetTaskId", kind, created_by AS "createdBy",
 			created_at::text AS "createdAt"
 	`
 	return row ?? null
 }
 
-export async function listIssueComments(
+export async function listTaskComments(
 	tx: Queryable,
 	workspaceId: string,
-	issueId: string
-): Promise<IssueCommentDto[]> {
-	return tx<IssueCommentDto[]>`
+	taskId: string
+): Promise<TaskCommentDto[]> {
+	return tx<TaskCommentDto[]>`
 		SELECT
-			id, workspace_id AS "workspaceId", issue_id AS "issueId",
+			id, workspace_id AS "workspaceId", task_id AS "taskId",
 			author_type AS "authorType", author_id AS "authorId",
 			body, body_text AS "bodyText",
 			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
 			deleted_at::text AS "deletedAt", version
-		FROM issue_comments
-		WHERE workspace_id = ${workspaceId} AND issue_id = ${issueId} AND deleted_at IS NULL
+		FROM task_comments
+		WHERE workspace_id = ${workspaceId} AND task_id = ${taskId} AND deleted_at IS NULL
 		ORDER BY created_at ASC, id ASC
 	`
 }
 
-export async function getIssueCommentById(
+export async function getTaskCommentById(
 	tx: Queryable,
 	workspaceId: string,
 	commentId: string
-): Promise<IssueCommentDto | null> {
-	const [row] = await tx<IssueCommentDto[]>`
+): Promise<TaskCommentDto | null> {
+	const [row] = await tx<TaskCommentDto[]>`
 		SELECT
-			id, workspace_id AS "workspaceId", issue_id AS "issueId",
+			id, workspace_id AS "workspaceId", task_id AS "taskId",
 			author_type AS "authorType", author_id AS "authorId",
 			body, body_text AS "bodyText",
 			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
 			deleted_at::text AS "deletedAt", version
-		FROM issue_comments
+		FROM task_comments
 		WHERE workspace_id = ${workspaceId} AND id = ${commentId} AND deleted_at IS NULL
 	`
 	return row ?? null
 }
 
-export async function insertIssueCommentRow(
+export async function insertTaskCommentRow(
 	tx: Queryable,
 	args: {
 		readonly id?: string | undefined
 		readonly workspaceId: string
-		readonly issueId: string
+		readonly taskId: string
 		readonly authorType: 'user' | 'agent'
 		readonly authorId: string
 		readonly body: unknown | null
 		readonly bodyText: string
 	}
-): Promise<IssueCommentDto> {
+): Promise<TaskCommentDto> {
 	const bodyJson = args.body === null ? null : tx.json(args.body as never)
 	const rows = args.id
-		? await tx<IssueCommentDto[]>`
-			INSERT INTO issue_comments (id, workspace_id, issue_id, author_type, author_id, body, body_text)
-			VALUES (${args.id}, ${args.workspaceId}, ${args.issueId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
+		? await tx<TaskCommentDto[]>`
+			INSERT INTO task_comments (id, workspace_id, task_id, author_type, author_id, body, body_text)
+			VALUES (${args.id}, ${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
 			RETURNING
-				id, workspace_id AS "workspaceId", issue_id AS "issueId",
+				id, workspace_id AS "workspaceId", task_id AS "taskId",
 				author_type AS "authorType", author_id AS "authorId",
 				body, body_text AS "bodyText",
 				created_at::text AS "createdAt", updated_at::text AS "updatedAt",
 				deleted_at::text AS "deletedAt", version
 		`
-		: await tx<IssueCommentDto[]>`
-			INSERT INTO issue_comments (workspace_id, issue_id, author_type, author_id, body, body_text)
-			VALUES (${args.workspaceId}, ${args.issueId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
+		: await tx<TaskCommentDto[]>`
+			INSERT INTO task_comments (workspace_id, task_id, author_type, author_id, body, body_text)
+			VALUES (${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
 			RETURNING
-				id, workspace_id AS "workspaceId", issue_id AS "issueId",
+				id, workspace_id AS "workspaceId", task_id AS "taskId",
 				author_type AS "authorType", author_id AS "authorId",
 				body, body_text AS "bodyText",
 				created_at::text AS "createdAt", updated_at::text AS "updatedAt",
 				deleted_at::text AS "deletedAt", version
 		`
 	const row = rows[0]
-	if (!row) throw new Error('Failed to insert issue_comment')
+	if (!row) throw new Error('Failed to insert task_comment')
 	return row
 }
 
-export async function updateIssueCommentRow(
+export async function updateTaskCommentRow(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
@@ -1363,17 +1363,17 @@ export async function updateIssueCommentRow(
 		readonly body: unknown | null
 		readonly bodyText: string
 	}
-): Promise<IssueCommentDto | null> {
+): Promise<TaskCommentDto | null> {
 	const bodyJson = args.body === null ? null : tx.json(args.body as never)
-	const [row] = await tx<IssueCommentDto[]>`
-		UPDATE issue_comments
+	const [row] = await tx<TaskCommentDto[]>`
+		UPDATE task_comments
 		SET body = ${bodyJson}, body_text = ${args.bodyText}, version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
 			AND id = ${args.commentId}
 			AND version = ${args.expectedVersion}
 			AND deleted_at IS NULL
 		RETURNING
-			id, workspace_id AS "workspaceId", issue_id AS "issueId",
+			id, workspace_id AS "workspaceId", task_id AS "taskId",
 			author_type AS "authorType", author_id AS "authorId",
 			body, body_text AS "bodyText",
 			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
@@ -1382,15 +1382,15 @@ export async function updateIssueCommentRow(
 	return row ?? null
 }
 
-export async function softDeleteIssueCommentRow(
+export async function softDeleteTaskCommentRow(
 	tx: Queryable,
 	args: { readonly workspaceId: string; readonly commentId: string }
-): Promise<IssueCommentDto | null> {
-	const rows = await tx<IssueCommentDto[]>`
-		UPDATE issue_comments SET deleted_at = now()
+): Promise<TaskCommentDto | null> {
+	const rows = await tx<TaskCommentDto[]>`
+		UPDATE task_comments SET deleted_at = now()
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.commentId} AND deleted_at IS NULL
 		RETURNING
-			id, workspace_id AS "workspaceId", issue_id AS "issueId",
+			id, workspace_id AS "workspaceId", task_id AS "taskId",
 			author_type AS "authorType", author_id AS "authorId",
 			body, body_text AS "bodyText",
 			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
@@ -1587,15 +1587,15 @@ export { PROJECT_COLS }
 
 type SqlFrag = ReturnType<Queryable>
 
-export interface IssueFilterFragment {
+export interface TaskFilterFragment {
 	readonly where: SqlFrag
 	readonly needsStatusJoin: boolean
 }
 
-export type IssueSortBy = 'position' | 'priority' | 'due_date' | 'updated_at' | 'created_at' | 'estimate'
-export type IssueSortDir = 'asc' | 'desc'
+export type TaskSortBy = 'position' | 'priority' | 'due_date' | 'updated_at' | 'created_at' | 'estimate'
+export type TaskSortDir = 'asc' | 'desc'
 
-function sortExpr(tx: Queryable, sortBy: IssueSortBy): SqlFrag {
+function sortExpr(tx: Queryable, sortBy: TaskSortBy): SqlFrag {
 	switch (sortBy) {
 		case 'position':
 			return tx`i.position COLLATE "C"`
@@ -1612,7 +1612,7 @@ function sortExpr(tx: Queryable, sortBy: IssueSortBy): SqlFrag {
 	}
 }
 
-function sortKeyExpr(tx: Queryable, sortBy: IssueSortBy): SqlFrag {
+function sortKeyExpr(tx: Queryable, sortBy: TaskSortBy): SqlFrag {
 	switch (sortBy) {
 		case 'position':
 			return tx`i.position`
@@ -1629,7 +1629,7 @@ function sortKeyExpr(tx: Queryable, sortBy: IssueSortBy): SqlFrag {
 	}
 }
 
-function cursorVal(tx: Queryable, sortBy: IssueSortBy, k: string | number): SqlFrag {
+function cursorVal(tx: Queryable, sortBy: TaskSortBy, k: string | number): SqlFrag {
 	switch (sortBy) {
 		case 'priority':
 			return tx`${k}::int`
@@ -1646,21 +1646,21 @@ function cursorVal(tx: Queryable, sortBy: IssueSortBy, k: string | number): SqlF
 }
 
 /**
- * FilterExpr-driven issue listing for POST /issues/query. Keyset-paginates on
+ * FilterExpr-driven task listing for POST /tasks/query. Keyset-paginates on
  * (sortExpr, id) with explicit NULLS LAST/FIRST so the cursor stays stable.
  */
-export async function queryIssuesExpr(
+export async function queryTasksExpr(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
 		readonly visibleProjectIds: readonly string[]
-		readonly filter?: IssueFilterFragment | undefined
-		readonly sortBy: IssueSortBy
-		readonly sortDir: IssueSortDir
+		readonly filter?: TaskFilterFragment | undefined
+		readonly sortBy: TaskSortBy
+		readonly sortDir: TaskSortDir
 		readonly cursor?: { readonly k: string | number | null; readonly id: string } | undefined
 		readonly limit: number
 	}
-): Promise<{ readonly items: IssueDto[]; readonly hasMore: boolean }> {
+): Promise<{ readonly items: TaskDto[]; readonly hasMore: boolean }> {
 	if (args.visibleProjectIds.length === 0) return { items: [], hasMore: false }
 	const expr = sortExpr(tx, args.sortBy)
 	const keyExpr = sortKeyExpr(tx, args.sortBy)
@@ -1675,7 +1675,7 @@ export async function queryIssuesExpr(
 				? tx`AND ${expr} IS NOT NULL`
 				: tx`AND ((${expr} < ${cursorVal(tx, args.sortBy, cur.k)} AND ${expr} IS NOT NULL) OR (${expr} = ${cursorVal(tx, args.sortBy, cur.k)} AND i.id > ${cur.id}::uuid))`
 
-	const rows = await tx<(RawIssueRow & { sortKey: string | number | null })[]>`
+	const rows = await tx<(RawTaskRow & { sortKey: string | number | null })[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -1707,7 +1707,7 @@ export async function queryIssuesExpr(
 			i.deleted_at::text AS "deletedAt",
 			i.version,
 			${keyExpr} AS "sortKey"
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		${args.filter?.needsStatusJoin ? tx`LEFT JOIN project_statuses s ON s.workspace_id = i.workspace_id AND s.id = i.status_id` : tx``}
 		WHERE i.workspace_id = ${args.workspaceId}
@@ -1720,14 +1720,14 @@ export async function queryIssuesExpr(
 	`
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForIssues(
+	const labelMap = await getLabelMapForTasks(
 		tx,
 		args.workspaceId,
 		sliced.map((r) => r.id)
 	)
 	return {
 		items: sliced.map((r) => ({
-			...toIssueDto(r, labelMap.get(r.id) ?? []),
+			...toTaskDto(r, labelMap.get(r.id) ?? []),
 			// sortKey is stashed on the DTO so the service can build the cursor.
 			sortKey: r.sortKey
 		})),
@@ -1743,7 +1743,7 @@ export async function listTriageQueueRows(
 		readonly state: 'pending' | 'snoozed' | 'resolved'
 		readonly limit: number
 	}
-): Promise<IssueDto[]> {
+): Promise<TaskDto[]> {
 	const stateFrag =
 		args.state === 'resolved'
 			? tx`i.triage_status IN ('accepted', 'declined', 'merged')
@@ -1751,7 +1751,7 @@ export async function listTriageQueueRows(
 			: args.state === 'snoozed'
 				? tx`i.triage_status = 'snoozed'`
 				: tx`i.triage_status = 'pending'`
-	const rows = await tx<RawIssueRow[]>`
+	const rows = await tx<RawTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -1782,7 +1782,7 @@ export async function listTriageQueueRows(
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.project_id = ${args.projectId}
@@ -1791,16 +1791,16 @@ export async function listTriageQueueRows(
 		ORDER BY i.created_at ASC, i.id ASC
 		LIMIT ${args.limit}
 	`
-	const labelMap = await getLabelMapForIssues(
+	const labelMap = await getLabelMapForTasks(
 		tx,
 		args.workspaceId,
 		rows.map((r) => r.id)
 	)
-	return rows.map((r) => toIssueDto(r, labelMap.get(r.id) ?? []))
+	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? []))
 }
 
 /**
- * Workspaces with snoozed issues past their wake time — for the 60s sweep.
+ * Workspaces with snoozed tasks past their wake time — for the 60s sweep.
  * Called under `withSystem`, so it goes through the SECURITY DEFINER
  * function (0021) rather than a tenant-scoped query.
  */
@@ -1814,17 +1814,17 @@ export async function listWorkspacesWithSnoozedDue(
 	`
 }
 
-/** Flips due snoozed issues back to pending; idempotent, capped batch. */
-export async function wakeSnoozedIssues(
+/** Flips due snoozed tasks back to pending; idempotent, capped batch. */
+export async function wakeSnoozedTasks(
 	tx: Queryable,
 	workspaceId: string,
 	now: string,
 	limit = 500
-): Promise<RawIssueRow[]> {
-	return tx<RawIssueRow[]>`
+): Promise<RawTaskRow[]> {
+	return tx<RawTaskRow[]>`
 		WITH due AS (
 			SELECT i.id, p.key AS project_key
-			FROM issues i
+			FROM tasks i
 			JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 			WHERE i.workspace_id = ${workspaceId}
 				AND i.triage_status = 'snoozed'
@@ -1835,7 +1835,7 @@ export async function wakeSnoozedIssues(
 			LIMIT ${limit}
 			FOR UPDATE OF i SKIP LOCKED
 		)
-		UPDATE issues i
+		UPDATE tasks i
 		SET triage_status = 'pending',
 			triage_snoozed_until = NULL,
 			version = i.version + 1
@@ -1874,16 +1874,16 @@ export async function wakeSnoozedIssues(
 	`
 }
 
-/** Locks the requested issues (id-ordered to avoid deadlocks). */
-export async function lockIssuesByIds(
+/** Locks the requested tasks (id-ordered to avoid deadlocks). */
+export async function lockTasksByIds(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly issueIds: readonly string[]
+		readonly taskIds: readonly string[]
 		readonly includeDeleted?: boolean
 	}
-): Promise<RawIssueRow[]> {
-	return tx<RawIssueRow[]>`
+): Promise<RawTaskRow[]> {
+	return tx<RawTaskRow[]>`
 		SELECT
 			i.id,
 			i.workspace_id AS "workspaceId",
@@ -1914,10 +1914,10 @@ export async function lockIssuesByIds(
 			i.updated_at::text AS "updatedAt",
 			i.deleted_at::text AS "deletedAt",
 			i.version
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		WHERE i.workspace_id = ${args.workspaceId}
-			AND i.id = ANY(${[...args.issueIds]}::uuid[])
+			AND i.id = ANY(${[...args.taskIds]}::uuid[])
 			${args.includeDeleted ? tx`` : tx`AND i.deleted_at IS NULL`}
 		ORDER BY i.id ASC
 		FOR UPDATE OF i
@@ -1926,14 +1926,14 @@ export async function lockIssuesByIds(
 
 /**
  * One set-based UPDATE for the uniform bulk patch (status / priority /
- * assignee / cycle). All patched issues must share the project when statusId
+ * assignee / cycle). All patched tasks must share the project when statusId
  * or cycleId is set — enforced by the service.
  */
-export async function updateIssuesSetColumns(
+export async function updateTasksSetColumns(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly issueIds: readonly string[]
+		readonly taskIds: readonly string[]
 		readonly statusId?: string | undefined
 		readonly closedAt?: string | null | undefined
 		readonly priority?: number | undefined
@@ -1943,9 +1943,9 @@ export async function updateIssuesSetColumns(
 		readonly setCycle?: boolean | undefined
 		readonly cycleId?: string | null | undefined
 	}
-): Promise<RawIssueRow[]> {
-	return tx<RawIssueRow[]>`
-		UPDATE issues i
+): Promise<RawTaskRow[]> {
+	return tx<RawTaskRow[]>`
+		UPDATE tasks i
 		SET status_id = COALESCE(${args.statusId ?? null}::uuid, i.status_id),
 			closed_at = CASE WHEN ${args.statusId !== undefined}
 				THEN ${args.closedAt ?? null}::timestamptz ELSE i.closed_at END,
@@ -1959,7 +1959,7 @@ export async function updateIssuesSetColumns(
 			version = i.version + 1
 		FROM projects p
 		WHERE i.workspace_id = ${args.workspaceId}
-			AND i.id = ANY(${[...args.issueIds]}::uuid[])
+			AND i.id = ANY(${[...args.taskIds]}::uuid[])
 			AND i.deleted_at IS NULL
 			AND p.workspace_id = i.workspace_id AND p.id = i.project_id
 		RETURNING
@@ -1995,70 +1995,70 @@ export async function updateIssuesSetColumns(
 	`
 }
 
-export async function addIssueLabelsToMany(
+export async function addTaskLabelsToMany(
 	tx: Queryable,
 	workspaceId: string,
-	issueIds: readonly string[],
+	taskIds: readonly string[],
 	labelIds: readonly string[]
 ): Promise<void> {
 	if (labelIds.length === 0) return
 	await tx`
-		INSERT INTO issue_labels (workspace_id, issue_id, label_id)
+		INSERT INTO task_labels (workspace_id, task_id, label_id)
 		SELECT ${workspaceId}, ii, ll
-		FROM unnest(${[...issueIds]}::uuid[]) ii
+		FROM unnest(${[...taskIds]}::uuid[]) ii
 		CROSS JOIN unnest(${[...labelIds]}::uuid[]) ll
-		ON CONFLICT (workspace_id, issue_id, label_id) DO NOTHING
+		ON CONFLICT (workspace_id, task_id, label_id) DO NOTHING
 	`
 }
 
-export async function removeIssueLabelsFromMany(
+export async function removeTaskLabelsFromMany(
 	tx: Queryable,
 	workspaceId: string,
-	issueIds: readonly string[],
+	taskIds: readonly string[],
 	labelIds: readonly string[]
 ): Promise<void> {
 	if (labelIds.length === 0) return
 	await tx`
-		DELETE FROM issue_labels
+		DELETE FROM task_labels
 		WHERE workspace_id = ${workspaceId}
-			AND issue_id = ANY(${[...issueIds]}::uuid[])
+			AND task_id = ANY(${[...taskIds]}::uuid[])
 			AND label_id = ANY(${[...labelIds]}::uuid[])
 	`
 }
 
-/** Replaces the label set for each issue in one delete + one multi-row insert. */
-export async function replaceIssueLabelsForMany(
+/** Replaces the label set for each task in one delete + one multi-row insert. */
+export async function replaceTaskLabelsForMany(
 	tx: Queryable,
 	workspaceId: string,
-	pairs: readonly { readonly issueId: string; readonly labelId: string }[]
+	pairs: readonly { readonly taskId: string; readonly labelId: string }[]
 ): Promise<void> {
-	const issueIds = [...new Set(pairs.map((p) => p.issueId))]
-	if (issueIds.length === 0) return
+	const taskIds = [...new Set(pairs.map((p) => p.taskId))]
+	if (taskIds.length === 0) return
 	await tx`
-		DELETE FROM issue_labels
-		WHERE workspace_id = ${workspaceId} AND issue_id = ANY(${issueIds}::uuid[])
+		DELETE FROM task_labels
+		WHERE workspace_id = ${workspaceId} AND task_id = ANY(${taskIds}::uuid[])
 	`
 	if (pairs.length === 0) return
 	await tx`
-		INSERT INTO issue_labels (workspace_id, issue_id, label_id)
+		INSERT INTO task_labels (workspace_id, task_id, label_id)
 		SELECT ${workspaceId}, p.iid, p.lid
-		FROM unnest(${pairs.map((p) => p.issueId)}::uuid[], ${pairs.map((p) => p.labelId)}::uuid[]) AS p(iid, lid)
-		ON CONFLICT (workspace_id, issue_id, label_id) DO NOTHING
+		FROM unnest(${pairs.map((p) => p.taskId)}::uuid[], ${pairs.map((p) => p.labelId)}::uuid[]) AS p(iid, lid)
+		ON CONFLICT (workspace_id, task_id, label_id) DO NOTHING
 	`
 }
 
-/** Soft-deletes a set of issues in one UPDATE; used by bulk delete. */
-export async function softDeleteIssuesRows(
+/** Soft-deletes a set of tasks in one UPDATE; used by bulk delete. */
+export async function softDeleteTasksRows(
 	tx: Queryable,
 	workspaceId: string,
-	issueIds: readonly string[]
-): Promise<RawIssueRow[]> {
-	return tx<RawIssueRow[]>`
-		UPDATE issues i
+	taskIds: readonly string[]
+): Promise<RawTaskRow[]> {
+	return tx<RawTaskRow[]>`
+		UPDATE tasks i
 		SET deleted_at = now(), version = i.version + 1
 		FROM projects p
 		WHERE i.workspace_id = ${workspaceId}
-			AND i.id = ANY(${[...issueIds]}::uuid[])
+			AND i.id = ANY(${[...taskIds]}::uuid[])
 			AND i.deleted_at IS NULL
 			AND p.workspace_id = i.workspace_id AND p.id = i.project_id
 		RETURNING
@@ -2094,8 +2094,8 @@ export async function softDeleteIssuesRows(
 	`
 }
 
-/** Restore-applies per-issue snapshots in one UPDATE ... FROM unnest. */
-export async function restoreIssueRows(
+/** Restore-applies per-task snapshots in one UPDATE ... FROM unnest. */
+export async function restoreTaskRows(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
@@ -2109,11 +2109,11 @@ export async function restoreIssueRows(
 			readonly projectKey: string
 		}[]
 	}
-): Promise<RawIssueRow[]> {
+): Promise<RawTaskRow[]> {
 	const { items, workspaceId } = args
 	if (items.length === 0) return []
-	return tx<RawIssueRow[]>`
-		UPDATE issues i
+	return tx<RawTaskRow[]>`
+		UPDATE tasks i
 		SET status_id = v.status_id,
 			priority = v.priority,
 			assignee_type = v.assignee_type,
@@ -2167,7 +2167,7 @@ export async function restoreIssueRows(
 	`
 }
 
-/** Batched outbox insert — one multi-row INSERT for all per-issue events. */
+/** Batched outbox insert — one multi-row INSERT for all per-task events. */
 export async function emitTasksEvents(
 	tx: Queryable,
 	workspaceId: string,
@@ -2193,12 +2193,12 @@ export async function emitTasksEvents(
 }
 
 /** FTS candidates for triage duplicate-suggestions (§3.1). */
-export async function searchSimilarIssues(
+export async function searchSimilarTasks(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
 		readonly projectIds: readonly string[]
-		readonly excludeIssueId: string
+		readonly excludeTaskId: string
 		readonly queryText: string
 		readonly limit: number
 	}
@@ -2221,12 +2221,12 @@ export async function searchSimilarIssues(
 				to_tsvector('english', i.title || ' ' || i.description_text),
 				websearch_to_tsquery('english', ${args.queryText})
 			)::float8 AS rank
-		FROM issues i
+		FROM tasks i
 		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
 		LEFT JOIN project_statuses s ON s.workspace_id = i.workspace_id AND s.id = i.status_id
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.deleted_at IS NULL
-			AND i.id <> ${args.excludeIssueId}::uuid
+			AND i.id <> ${args.excludeTaskId}::uuid
 			AND i.triage_status NOT IN ('declined', 'merged')
 			AND i.project_id = ANY(${[...args.projectIds]}::uuid[])
 			AND to_tsvector('english', i.title || ' ' || i.description_text)
@@ -2237,20 +2237,20 @@ export async function searchSimilarIssues(
 }
 
 /** Idempotent duplicates-link insert for triage merge (§3.1). */
-export async function ensureIssueRelationRow(
+export async function ensureTaskRelationRow(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly sourceIssueId: string
-		readonly targetIssueId: string
-		readonly kind: IssueRelationDto['kind']
+		readonly sourceTaskId: string
+		readonly targetTaskId: string
+		readonly kind: TaskRelationDto['kind']
 		readonly createdBy: string
 	}
 ): Promise<void> {
 	await tx`
-		INSERT INTO issue_relations (workspace_id, source_issue_id, target_issue_id, kind, created_by)
-		VALUES (${args.workspaceId}, ${args.sourceIssueId}, ${args.targetIssueId}, ${args.kind}, ${args.createdBy})
-		ON CONFLICT (workspace_id, source_issue_id, target_issue_id, kind) DO NOTHING
+		INSERT INTO task_relations (workspace_id, source_task_id, target_task_id, kind, created_by)
+		VALUES (${args.workspaceId}, ${args.sourceTaskId}, ${args.targetTaskId}, ${args.kind}, ${args.createdBy})
+		ON CONFLICT (workspace_id, source_task_id, target_task_id, kind) DO NOTHING
 	`
 }
 
@@ -2317,20 +2317,20 @@ export async function transitionCycleStatus(
 }
 
 /**
- * Set-based rollover: every non-deleted issue of `cycleId` whose status
+ * Set-based rollover: every non-deleted task of `cycleId` whose status
  * category is NOT completed/cancelled moves to `targetCycleId` (null = the
  * backlog). One UPDATE, full rows back for change_log payloads.
  */
-export async function rolloverCycleIssues(
+export async function rolloverCycleTasks(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
 		readonly cycleId: string
 		readonly targetCycleId: string | null
 	}
-): Promise<RawIssueRow[]> {
-	return tx<RawIssueRow[]>`
-		UPDATE issues i
+): Promise<RawTaskRow[]> {
+	return tx<RawTaskRow[]>`
+		UPDATE tasks i
 		SET cycle_id = ${args.targetCycleId}::uuid,
 			version = i.version + 1
 		FROM projects p
@@ -2392,15 +2392,15 @@ export async function countProjectCycles(
 }
 
 export interface CycleScopeCounts {
-	readonly totalIssues: number
-	readonly completedIssues: number
-	readonly startedIssues: number
-	readonly cancelledIssues: number
+	readonly totalTasks: number
+	readonly completedTasks: number
+	readonly startedTasks: number
+	readonly cancelledTasks: number
 	readonly totalEstimate: number
 	readonly completedEstimate: number
 }
 
-/** One grouped scope query over the cycle's non-deleted issues (§3.3). */
+/** One grouped scope query over the cycle's non-deleted tasks (§3.3). */
 export async function cycleScopeCounts(
 	tx: Queryable,
 	workspaceId: string,
@@ -2408,13 +2408,13 @@ export async function cycleScopeCounts(
 ): Promise<CycleScopeCounts> {
 	const [row] = await tx<CycleScopeCounts[]>`
 		SELECT
-			count(*)::int AS "totalIssues",
-			count(*) FILTER (WHERE s.category = 'completed')::int AS "completedIssues",
-			count(*) FILTER (WHERE s.category = 'started')::int AS "startedIssues",
-			count(*) FILTER (WHERE s.category = 'cancelled')::int AS "cancelledIssues",
+			count(*)::int AS "totalTasks",
+			count(*) FILTER (WHERE s.category = 'completed')::int AS "completedTasks",
+			count(*) FILTER (WHERE s.category = 'started')::int AS "startedTasks",
+			count(*) FILTER (WHERE s.category = 'cancelled')::int AS "cancelledTasks",
 			COALESCE(sum(i.estimate), 0)::float8 AS "totalEstimate",
 			COALESCE(sum(i.estimate) FILTER (WHERE s.category = 'completed'), 0)::float8 AS "completedEstimate"
-		FROM issues i
+		FROM tasks i
 		JOIN project_statuses s ON s.workspace_id = i.workspace_id AND s.id = i.status_id
 		WHERE i.workspace_id = ${workspaceId}
 			AND i.cycle_id = ${cycleId}
@@ -2422,25 +2422,25 @@ export async function cycleScopeCounts(
 	`
 	return (
 		row ?? {
-			totalIssues: 0,
-			completedIssues: 0,
-			startedIssues: 0,
-			cancelledIssues: 0,
+			totalTasks: 0,
+			completedTasks: 0,
+			startedTasks: 0,
+			cancelledTasks: 0,
 			totalEstimate: 0,
 			completedEstimate: 0
 		}
 	)
 }
 
-/** total_issues of the most recent snapshot strictly before `beforeDate`. */
-export async function priorSnapshotTotalIssues(
+/** total_tasks of the most recent snapshot strictly before `beforeDate`. */
+export async function priorSnapshotTotalTasks(
 	tx: Queryable,
 	workspaceId: string,
 	cycleId: string,
 	beforeDate: string
 ): Promise<number | null> {
-	const [row] = await tx<{ totalIssues: number }[]>`
-		SELECT total_issues AS "totalIssues"
+	const [row] = await tx<{ totalTasks: number }[]>`
+		SELECT total_tasks AS "totalTasks"
 		FROM cycle_daily_snapshots
 		WHERE workspace_id = ${workspaceId}
 			AND cycle_id = ${cycleId}
@@ -2448,7 +2448,7 @@ export async function priorSnapshotTotalIssues(
 		ORDER BY snapshot_date DESC
 		LIMIT 1
 	`
-	return row?.totalIssues ?? null
+	return row?.totalTasks ?? null
 }
 
 /**
@@ -2462,10 +2462,10 @@ export async function upsertCycleSnapshotRow(
 		readonly workspaceId: string
 		readonly cycleId: string
 		readonly snapshotDate: string
-		readonly totalIssues: number
-		readonly completedIssues: number
-		readonly startedIssues: number
-		readonly cancelledIssues: number
+		readonly totalTasks: number
+		readonly completedTasks: number
+		readonly startedTasks: number
+		readonly cancelledTasks: number
 		readonly totalEstimate: number
 		readonly completedEstimate: number
 		readonly scopeAddedCount: number
@@ -2475,27 +2475,27 @@ export async function upsertCycleSnapshotRow(
 	const rows = await tx<{ cycleId: string }[]>`
 		INSERT INTO cycle_daily_snapshots (
 			workspace_id, cycle_id, snapshot_date,
-			total_issues, completed_issues, started_issues, cancelled_issues,
+			total_tasks, completed_tasks, started_tasks, cancelled_tasks,
 			total_estimate, completed_estimate, scope_added_count, scope_removed_count
 		) VALUES (
 			${args.workspaceId}, ${args.cycleId}, ${args.snapshotDate}::date,
-			${args.totalIssues}, ${args.completedIssues}, ${args.startedIssues}, ${args.cancelledIssues},
+			${args.totalTasks}, ${args.completedTasks}, ${args.startedTasks}, ${args.cancelledTasks},
 			${args.totalEstimate}, ${args.completedEstimate}, ${args.scopeAddedCount}, ${args.scopeRemovedCount}
 		)
 		ON CONFLICT (workspace_id, cycle_id, snapshot_date) DO UPDATE SET
-			total_issues = excluded.total_issues,
-			completed_issues = excluded.completed_issues,
-			started_issues = excluded.started_issues,
-			cancelled_issues = excluded.cancelled_issues,
+			total_tasks = excluded.total_tasks,
+			completed_tasks = excluded.completed_tasks,
+			started_tasks = excluded.started_tasks,
+			cancelled_tasks = excluded.cancelled_tasks,
 			total_estimate = excluded.total_estimate,
 			completed_estimate = excluded.completed_estimate,
 			scope_added_count = excluded.scope_added_count,
 			scope_removed_count = excluded.scope_removed_count
 		WHERE
-			cycle_daily_snapshots.total_issues IS DISTINCT FROM excluded.total_issues
-			OR cycle_daily_snapshots.completed_issues IS DISTINCT FROM excluded.completed_issues
-			OR cycle_daily_snapshots.started_issues IS DISTINCT FROM excluded.started_issues
-			OR cycle_daily_snapshots.cancelled_issues IS DISTINCT FROM excluded.cancelled_issues
+			cycle_daily_snapshots.total_tasks IS DISTINCT FROM excluded.total_tasks
+			OR cycle_daily_snapshots.completed_tasks IS DISTINCT FROM excluded.completed_tasks
+			OR cycle_daily_snapshots.started_tasks IS DISTINCT FROM excluded.started_tasks
+			OR cycle_daily_snapshots.cancelled_tasks IS DISTINCT FROM excluded.cancelled_tasks
 			OR cycle_daily_snapshots.total_estimate IS DISTINCT FROM excluded.total_estimate
 			OR cycle_daily_snapshots.completed_estimate IS DISTINCT FROM excluded.completed_estimate
 			OR cycle_daily_snapshots.scope_added_count IS DISTINCT FROM excluded.scope_added_count
@@ -2516,10 +2516,10 @@ export async function listCycleSnapshotRows(
 			workspace_id AS "workspaceId",
 			cycle_id AS "cycleId",
 			snapshot_date::text AS "snapshotDate",
-			total_issues AS "totalIssues",
-			completed_issues AS "completedIssues",
-			started_issues AS "startedIssues",
-			cancelled_issues AS "cancelledIssues",
+			total_tasks AS "totalTasks",
+			completed_tasks AS "completedTasks",
+			started_tasks AS "startedTasks",
+			cancelled_tasks AS "cancelledTasks",
 			total_estimate::float8 AS "totalEstimate",
 			completed_estimate::float8 AS "completedEstimate",
 			scope_added_count AS "scopeAddedCount",

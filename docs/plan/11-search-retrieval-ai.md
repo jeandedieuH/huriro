@@ -7,7 +7,7 @@ One unified index table, populated by outbox consumers, queried by one endpoint.
 ```sql
 CREATE TABLE search_documents (
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    entity_type  text NOT NULL,          -- issue | doc_page | message | mail_message | comment
+    entity_type  text NOT NULL,          -- task | doc_page | message | mail_message | comment
     entity_id    uuid NOT NULL,
     project_id   uuid,
     container_id uuid,                   -- channel / page / conversation, for scoping
@@ -71,9 +71,9 @@ CREATE INDEX idx_chunk_ws ON chunk_embeddings (workspace_id, model_id);
 | Capability                                        | Where it appears                  | Guardrails                                            |
 | :------------------------------------------------ | :-------------------------------- | :---------------------------------------------------- |
 | **Semantic search / ask**                         | Command palette, doc sidebar      | Read-only, workspace-scoped, cites sources with links |
-| **Summarize thread/conversation**                 | Issue, channel, mail conversation | Read-only; shows "summarized from N messages"         |
+| **Summarize thread/conversation**                 | Task, channel, mail conversation | Read-only; shows "summarized from N messages"         |
 | **Draft reply** (chat, mail, comment)             | Compose boxes                     | Suggestion only; never auto-sends                     |
-| **Triage suggestion** (labels, project, assignee) | Inbox/issue creation              | Suggestion chips, human applies                       |
+| **Triage suggestion** (labels, project, assignee) | Inbox/task creation              | Suggestion chips, human applies                       |
 | **Agent tools (MCP)**                             | External agents                   | Scoped tokens, explicit confirmation for writes       |
 | **Doc Q&A**                                       | Doc page "Ask" panel              | Answers only from documents the _viewer_ can read     |
 

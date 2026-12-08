@@ -7,7 +7,7 @@
 1. **Latency is a design material.** Local writes render in ≤ 1 frame; nothing waits on the network that the user already knows the answer to. (NN/g's 0.1 s "instantaneous", 1 s "flow", 10 s "attention" limits are the budget, see Appendix B.)
 2. **Density with air.** Show more per screen, but with a strict rhythm: one dominant column, one subordinate panel, generous line height in prose, tight rows in tables.
 3. **Keyboard is the primary input; pointer is the discovery mechanism.** Every action reachable by keyboard, every shortcut discoverable in the UI (not buried in docs).
-4. **One canonical place per concept.** Inbox is _your_ triage, Issues is issues, Docs is docs, Chat is chat. Cross-linking is a feature; duplication of surfaces is not.
+4. **One canonical place per concept.** Inbox is _your_ triage, Tasks is tasks, Docs is docs, Chat is chat. Cross-linking is a feature; duplication of surfaces is not.
 5. **Optimistic, reversible, explained.** Every mutation is instant, undoable where feasible (`Mod+Z` toast with 5 s window), and failures are specific.
 6. **No dead ends.** Every empty state teaches; every error offers a next step; every permission denial explains who can grant it.
 7. **Respect the user's context.** Restore scroll, filters, and open panels on back navigation; never reset the nav stack.
@@ -20,7 +20,7 @@ Workspace
 ├── Inbox        (two sidebar groups:
 │                  For me  — notifications · mentions · assigned to me · agent approvals
 │                  Shared  — one entry per shared mail inbox (Support, Sales…), only for its members)
-├── Issues       (projects → views: Board · List · Timeline · Backlog · My work)
+├── Tasks       (projects → views: Board · List · Timeline · Backlog · My work)
 ├── Docs         (page tree; pinned/favorites; templates)
 ├── Chat         (channels; DMs; threads)
 └── Settings     (workspace: members/roles, integrations, mail accounts,
@@ -30,13 +30,13 @@ Workspace
 
 Navigation laws:
 
-- **Five primary destinations**, no more: Inbox · Issues · Docs · Chat · Settings. "My work" is a **default saved view** inside Issues (also one palette action away), not a sixth destination.
+- **Five primary destinations**, no more: Inbox · Tasks · Docs · Chat · Settings. "My work" is a **default saved view** inside Tasks (also one palette action away), not a sixth destination.
 - **Personal triage and customer mail are separate groups inside Inbox** (changed in v1.1). v1.0 merged them into one list, which would bury an engineer's mentions under support traffic and show mail UI to people with no mail access. A conversation _assigned to you_ appears in both places; everything else stays in its shared inbox.
 - **Agents are visible, not hidden.** Agent activity uses the same timeline components as people, with an agent badge and "on behalf of" attribution; _Inbox → For me → Approvals_ holds R2 requests (§13.5).
-- **Contextual sidebar** per destination (projects list under Issues; page tree under Docs; channels under Chat) — consistent position across destinations.
-- **Right panel** is reserved for _detail of the selected thing_ (issue properties, doc comments, mail metadata) and is toggleable with `Mod+J`, remembered per destination.
+- **Contextual sidebar** per destination (projects list under Tasks; page tree under Docs; channels under Chat) — consistent position across destinations.
+- **Right panel** is reserved for _detail of the selected thing_ (task properties, doc comments, mail metadata) and is toggleable with `Mod+J`, remembered per destination.
 - **Breadcrumbs** appear once nesting exceeds two levels (Docs, settings pages).
-- **Deep links everywhere:** every issue, doc, message, and conversation has a stable URL that restores the exact view.
+- **Deep links everywhere:** every task, doc, message, and conversation has a stable URL that restores the exact view.
 
 ## 17.3 App shell and layout
 
@@ -54,7 +54,7 @@ Navigation laws:
 - **Grid:** 4 px base unit; spacing scale 4/8/12/16/24/32/48/64. Sidebar 220–280 px (resizable, persisted), detail panel 320–420 px, content max-width 72 ch for prose, full-bleed for boards.
 - **Row heights (density setting):** comfortable 36 px, compact 32 px, dense 28 px. Default compact for power users, comfortable for new users.
 - **Fixed chrome, scrolling content:** sidebar and headers stay; only the content column scrolls. The tab bar is sticky and shows unsaved/pending indicators.
-- **Split view:** issues can open beside the list (peek panel) on ≥ 1280 px; full-page on smaller screens. Never a modal for primary navigation.
+- **Split view:** tasks can open beside the list (peek panel) on ≥ 1280 px; full-page on smaller screens. Never a modal for primary navigation.
 - **Multi-tab (desktop/PWA):** tabs are a first-class concept (`Mod+T`), restoring with history and scroll position.
 
 ## 17.4 Design tokens
@@ -124,7 +124,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | :---------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Primitives  | Button, IconButton, Input, Textarea, Select, Combobox, Checkbox, Radio, Switch, Slider, Tooltip, Popover, Dialog, Drawer/Sheet, Menu, ContextMenu, Tabs, Toast, Badge, Avatar, Separator, Progress, Skeleton |
 | Data        | DataTable (sortable, virtualized, column resize/reorder, `aria-sort`), VirtualList, EmptyState, ErrorState, Pagination (cursor), FilterBar, FacetedFilter, Kbd                                               |
-| Work        | IssueRow, IssueCard (board), Board (drag + keyboard move), Timeline (zoomable lanes), StatusPicker, AssigneePicker, LabelPicker, PriorityIcon, MentionPicker, ReactionBar                                    |
+| Work        | TaskRow, TaskCard (board), Board (drag + keyboard move), Timeline (zoomable lanes), StatusPicker, AssigneePicker, LabelPicker, PriorityIcon, MentionPicker, ReactionBar                                    |
 | Docs        | EditorShell, SlashMenu, FloatingToolbar, CommentThread, PresenceCursors, VersionTimeline, TocRail                                                                                                            |
 | Chat        | ChannelList, MessageList (virtualized, grouped by author/time), Composer (with mentions, attachments, drafts), ThreadPanel, TypingIndicator                                                                  |
 | Mail        | ConversationList, ConversationTimeline, MessageCard (sandboxed body), ReplyComposer, AssigneeControl, SnoozeMenu, CollisionAvatars                                                                           |
@@ -147,8 +147,8 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | Global | `Mod+K`                                   | Command palette (search + actions)                      |
 | Global | `?`                                       | Shortcut reference sheet (contextual)                   |
 | Global | `Mod+J`                                   | Toggle detail panel                                     |
-| Global | `C`                                       | Create in current context (issue/doc/message)           |
-| Global | `G` then `I/T/D/C/S`                      | Go to Inbox / Issues / Docs / Chat / Settings           |
+| Global | `C`                                       | Create in current context (task/doc/message)           |
+| Global | `G` then `I/T/D/C/S`                      | Go to Inbox / Tasks / Docs / Chat / Settings           |
 | Global | `Mod+Enter`                               | Submit the active form/composer                         |
 | Global | `Esc`                                     | Dismiss popover/dialog/panel (in that order)            |
 | Lists  | `J` / `K`                                 | Move selection down/up                                  |
@@ -165,7 +165,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 ## 17.7 Command palette (the spine of the product)
 
 - Opens in < 100 ms from a warm cache, first keystroke never dropped.
-- Three sections in fixed order: **Actions** (create issue, assign to me, change status…), **Navigation** (jump to project/channel/page), **Content** (issues, docs, messages, people, emails).
+- Three sections in fixed order: **Actions** (create task, assign to me, change status…), **Navigation** (jump to project/channel/page), **Content** (tasks, docs, messages, people, emails).
 - Typed operators: `> ` actions only, `#` channels, `@` people, `in:` project, `is:` state, `from:` sender.
 - Recent items first on empty query; each row shows type icon, title, and a contextual secondary line (project key, channel, sender, timestamp).
 - Fully keyboard-driven with the ARIA combobox/listbox pattern; screen-reader announcement of result count; `Esc` returns focus to the previously focused element.
@@ -196,7 +196,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 - **Easings:** enter `cubic-bezier(0.16, 1, 0.3, 1)` (fast out), exit `cubic-bezier(0.4, 0, 1, 1)`, move `cubic-bezier(0.2, 0, 0, 1)`. Springs for drag/sheet gestures.
 - **Animate only `transform` and `opacity`.** Never width/height/top/left. Layout changes use FLIP when cross-fading between list and board layouts.
 - **Interruptible:** a second input cancels the running animation immediately; never block input during animation.
-- **Shared elements:** opening an issue from a board morphs the card into the peek panel (spatial continuity), rather than sliding a generic panel.
+- **Shared elements:** opening a task from a board morphs the card into the peek panel (spatial continuity), rather than sliding a generic panel.
 - **Respect `prefers-reduced-motion`:** replace movement with 100 ms opacity fades; disable morphs and parallax entirely.
 - **Optimistic feedback beats animation:** the best "animation" is a state that was already correct.
 
@@ -231,7 +231,7 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 | Render from cache before auth completes                                                    | App boot                     |
 | Route-level code splitting + prefetch on hover/focus/`requestIdleCallback`                 | All navigation               |
 | Prefetch the likely next entity (board → top card, list → selected row)                    | Lists and boards             |
-| Virtualized lists with overscan; windowed boards                                           | Chat, inbox, issue lists     |
+| Virtualized lists with overscan; windowed boards                                           | Chat, inbox, task lists     |
 | Optimistic mutations with pending badges                                                   | Everywhere                   |
 | Skeleton → content cross-fade at 120 ms (no flash)                                         | First load only              |
 | Images/video poster placeholders with reserved aspect ratio                                | Attachments, previews        |
@@ -241,29 +241,29 @@ Single source of truth: **DTCG-format JSON** (2025.10 stable spec) in `packages/
 
 ## 17.12 Mobile UX (platform-native, not a shrunk web app)
 
-- **Navigation:** bottom tab bar with ≤ 5 destinations (Inbox, Issues, Docs, Chat, More), native stack pushes, system back/gesture honored, deep links + universal links for every entity.
+- **Navigation:** bottom tab bar with ≤ 5 destinations (Inbox, Tasks, Docs, Chat, More), native stack pushes, system back/gesture honored, deep links + universal links for every entity.
 - **Density:** single-column, 44 pt minimum touch targets, sheets instead of modals, pull-to-refresh, infinite scroll with a loading row (not a spinner overlay).
 - **Composition:** message/reply composer is a bottom sheet that survives the keyboard; draft autosave every 2 s locally; mentions via a native-styled picker.
 - **Offline is a first-class state:** a persistent "offline" pill, pending badges on queued items, and a manual "Sync now" affordance.
 - **Adaptive:** tablet/iPad split view with the same sidebar+content model as desktop where space allows.
 - **Haptics:** light impact on send/reaction, notification-style success on submit; never on scroll.
 - **Dynamic Type:** all text scales; layouts reflow instead of truncating; no fixed-height text containers.
-- **Push:** deep-links into the exact thread/issue; per-workspace mute; quiet hours respected.
+- **Push:** deep-links into the exact thread/task; per-workspace mute; quiet hours respected.
 
 ## 17.13 Microcopy rules
 
 - **Sentence case everywhere.** No Title Case Buttons.
-- **Verbs that describe the outcome**: "Create issue", "Send reply", "Assign to me" — not "Submit", "OK", "Confirm".
+- **Verbs that describe the outcome**: "Create task", "Send reply", "Assign to me" — not "Submit", "OK", "Confirm".
 - **Errors state cause + fix**, and never blame the user: "This link expired. Request a new one?" not "Invalid token."
 - **Destructive confirmations name the object**: "Delete _ENG-142: Rate limit retries_?" with the count when bulk.
-- **Empty states are invitations**: "No issues yet — create the first one, or press ⌘K to search."
+- **Empty states are invitations**: "No tasks yet — create the first one, or press ⌘K to search."
 - **Time:** relative for recent ("2 m ago"), absolute on hover/expand, localized; always show timezone for scheduled sends.
 - **Numbers:** locale-formatted, tabular figures, units in labels not values ("3 days", not "3d").
 
 ## 17.13a Internationalization and localization (added in v1.1)
 
 - **Every user-facing string goes through Lingui** (`t`/`<Trans>`), extracted to ICU catalogs in `packages/i18n`; a CI check fails on new hardcoded strings in `apps/*`. Server-generated text (emails, notifications, errors) uses the same catalogs, keyed by the recipient's locale.
-- **ICU plurals and gender**, never string concatenation ("1 issue" / "3 issues" / languages with more plural forms).
+- **ICU plurals and gender**, never string concatenation ("1 task" / "3 tasks" / languages with more plural forms).
 - **Locale-aware formatting** via `Intl` (dates, relative time, numbers, lists); user timezone from the profile, never the server's.
 - **RTL-safe by construction:** Tailwind logical utilities only (`ms-*`, `me-*`, `ps-*`, `start-*`), `dir` set from the locale, directional icons mirrored. A pseudo-locale (accented + 30% longer + RTL) runs in visual regression to catch truncation and mirroring bugs before real translations exist.
 - **Content is not UI:** documents, messages, and mail are stored as written; search uses per-document language detection (§11.1).
@@ -276,7 +276,7 @@ The first ten minutes decide adoption, for operators and for teams.
 - **Operator:** the setup wizard (§12.2) checks DNS/TLS, mail sending, storage, and backup configuration, shows a green/red health list (`huriro doctor` in the UI), and creates the first workspace.
 - **Workspace:** a three-step wizard (name → invite → choose a starter: _engineering team_, _product team_, _support team_) seeds statuses, labels, a sample project, a doc template set, and `#general`. Sample data is clearly marked and removable in one click.
 - **Import before invite:** importers (Linear, GitHub Issues, Jira CSV/API, Notion/Markdown zip, Slack export) run as resumable jobs with a **dry-run preview** (counts, user mapping, unmapped fields) and an import report; imported entities keep a link to their source and redirects from old identifiers (`LIN-123 → ENG-123`).
-- **Activation checklist:** create an issue with the keyboard, open the palette, write a doc, connect an agent (MCP or CLI), invite a teammate — each item deep-links to the action and disappears when done.
+- **Activation checklist:** create a task with the keyboard, open the palette, write a doc, connect an agent (MCP or CLI), invite a teammate — each item deep-links to the action and disappears when done.
 
 ## 17.14 Design operations
 

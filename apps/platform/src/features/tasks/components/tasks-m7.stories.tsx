@@ -36,13 +36,13 @@ const PREVIEW_CYCLE: CycleDto = {
 function resetM7Store() {
 	useUiStore.setState({
 		filterExpr: null,
-		selectedIssueIds: [],
+		selectedTaskIds: [],
 		tasksDisplay: {
 			groupBy: 'none',
 			subGroupBy: 'none',
 			sortBy: 'manual',
 			sortDirection: 'asc',
-			showSubIssues: true
+			showSubTasks: true
 		},
 		toasts: []
 	})
@@ -57,11 +57,11 @@ function resetM7Store() {
  * widgets (filter builder, display menu) — faster and isolation-tested.
  */
 function PreviewHarness({
-	selectedIssueIds = [],
+	selectedTaskIds = [],
 	onBoot,
 	children
 }: {
-	readonly selectedIssueIds?: readonly string[]
+	readonly selectedTaskIds?: readonly string[]
 	readonly onBoot?: (boot: BootstrappedWorkspace) => void
 	readonly children: (boot: BootstrappedWorkspace) => React.ReactNode
 }) {
@@ -78,8 +78,8 @@ function PreviewHarness({
 				return
 			}
 			active = b
-			if (selectedIssueIds.length > 0) {
-				useUiStore.getState().selectAllIssues(selectedIssueIds)
+			if (selectedTaskIds.length > 0) {
+				useUiStore.getState().selectAllTasks(selectedTaskIds)
 			}
 			onBoot?.(b)
 			setBoot(b)
@@ -185,7 +185,7 @@ export const CycleStripActive: Story = {
 	render: () => (
 		<PreviewHarness>
 			{(boot) => (
-				<CycleStrip cycle={PREVIEW_CYCLE} cycleIssues={boot.engine.collections.issues.toArray.slice(0, 4)} />
+				<CycleStrip cycle={PREVIEW_CYCLE} cycleTasks={boot.engine.collections.tasks.toArray.slice(0, 4)} />
 			)}
 		</PreviewHarness>
 	)
@@ -195,7 +195,7 @@ export const CycleStripBurnupPopover: Story = {
 	render: () => (
 		<PreviewHarness>
 			{(boot) => (
-				<CycleStrip cycle={PREVIEW_CYCLE} cycleIssues={boot.engine.collections.issues.toArray.slice(0, 4)} />
+				<CycleStrip cycle={PREVIEW_CYCLE} cycleTasks={boot.engine.collections.tasks.toArray.slice(0, 4)} />
 			)}
 		</PreviewHarness>
 	),
@@ -234,9 +234,9 @@ export const BulkBarWithSelection: Story = {
 	render: () => (
 		<PreviewHarness
 			onBoot={(boot) => {
-				// Select the first two seed issues once the replica is up.
-				const first = boot.engine.collections.issues.toArray.slice(0, 2).map((i) => i.id)
-				useUiStore.getState().selectAllIssues(first)
+				// Select the first two seed tasks once the replica is up.
+				const first = boot.engine.collections.tasks.toArray.slice(0, 2).map((i) => i.id)
+				useUiStore.getState().selectAllTasks(first)
 			}}
 		>
 			{(boot) => <BulkBarSurface boot={boot} />}
@@ -256,8 +256,8 @@ export const EntityLinksEmpty: Story = {
 	render: () => (
 		<PreviewHarness>
 			{(boot) => {
-				const first = boot.engine.collections.issues.toArray[0]
-				return first ? <EntityLinksSection issueId={first.id} /> : null
+				const first = boot.engine.collections.tasks.toArray[0]
+				return first ? <EntityLinksSection taskId={first.id} /> : null
 			}}
 		</PreviewHarness>
 	)
@@ -293,7 +293,7 @@ function ClosedHistorySurface() {
 				return (
 					<ClosedHistorySection
 						projectId={project.id}
-						issues={boot.engine.collections.issues.toArray}
+						tasks={boot.engine.collections.tasks.toArray}
 						statusesById={new Map(boot.engine.collections.projectStatuses.toArray.map((s) => [s.id, s]))}
 						membersById={new Map()}
 						pendingEntityIds={new Set()}

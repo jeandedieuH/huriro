@@ -24,13 +24,13 @@ function seatPrice(toolId: string): string {
 }
 
 export const CONSOLIDATION_TOOLS: readonly ConsolidationTool[] = [
-	{ key: 'issues', labelId: 'landing.consolidation.tool.issues', priceTag: seatPrice('linear-basic') },
+	{ key: 'tasks', labelId: 'landing.consolidation.tool.tasks', priceTag: seatPrice('linear-basic') },
 	{ key: 'wiki', labelId: 'landing.consolidation.tool.wiki', priceTag: seatPrice('notion-plus') },
 	{ key: 'chat', labelId: 'landing.consolidation.tool.chat', priceTag: seatPrice('slack-pro') },
 	{ key: 'helpdesk', labelId: 'landing.consolidation.tool.helpdesk', priceTag: seatPrice('front-starter') }
 ]
 
-// S5: node graph — email → issue → doc section → chat thread → pull request,
+// S5: node graph — email → task → doc section → chat thread → pull request,
 // edges labelled with the real relation types. Titles are fixture content for
 // the decorative mock (proper-noun style constants, not user-facing copy).
 export interface GraphNode {
@@ -53,15 +53,15 @@ export interface GraphEdge {
 
 export const GRAPH_NODES: readonly GraphNode[] = [
 	{ key: 'email', type: 'Email', title: 'Checkout fails on retry', x: 10, y: 62 },
-	{ key: 'issue', type: 'ENG-143', title: 'Rate-limit retries', x: 36, y: 22 },
+	{ key: 'task', type: 'ENG-143', title: 'Rate-limit retries', x: 36, y: 22 },
 	{ key: 'doc', type: 'Spec', title: 'Retry policy §2', x: 58, y: 68 },
 	{ key: 'chat', type: '#eng-platform', title: 'Thread', x: 74, y: 18 },
 	{ key: 'pr', type: 'PR #418', title: 'Add backoff', x: 90, y: 60 }
 ]
 
 export const GRAPH_EDGES: readonly GraphEdge[] = [
-	{ from: 'email', to: 'issue', relation: 'originated_from', labelDx: 0, labelDy: -7 },
-	{ from: 'issue', to: 'doc', relation: 'references', labelDx: -4, labelDy: -7 },
+	{ from: 'email', to: 'task', relation: 'originated_from', labelDx: 0, labelDy: -7 },
+	{ from: 'task', to: 'doc', relation: 'references', labelDx: -4, labelDy: -7 },
 	{ from: 'doc', to: 'chat', relation: 'references', labelDx: 5, labelDy: -6 },
-	{ from: 'issue', to: 'pr', relation: 'tracked_by', labelDx: 4, labelDy: 9 }
+	{ from: 'task', to: 'pr', relation: 'tracked_by', labelDx: 4, labelDy: 9 }
 ]

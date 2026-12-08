@@ -25,7 +25,7 @@ export interface DocMention {
 }
 
 export interface DocReferencedLink {
-	readonly targetType: 'doc' | 'issue'
+	readonly targetType: 'doc' | 'task'
 	readonly targetRef: string
 	readonly by: 'id' | 'slug'
 }
@@ -61,9 +61,9 @@ function recordInternalLinkHref(href: string, links: Map<string, DocReferencedLi
 		links.set(`doc:id:${docPrefix[1]}`, { targetType: 'doc', targetRef: docPrefix[1], by: 'id' })
 		return
 	}
-	const issuePrefix = /^issue:([0-9a-f-]{36})$/i.exec(clean)
-	if (issuePrefix?.[1]) {
-		links.set(`issue:id:${issuePrefix[1]}`, { targetType: 'issue', targetRef: issuePrefix[1], by: 'id' })
+	const taskPrefix = /^task:([0-9a-f-]{36})$/i.exec(clean)
+	if (taskPrefix?.[1]) {
+		links.set(`task:id:${taskPrefix[1]}`, { targetType: 'task', targetRef: taskPrefix[1], by: 'id' })
 		return
 	}
 	const docSlugPath = /^\/docs\/([a-z0-9-]+)(?:#.*)?$/i.exec(clean)
@@ -114,25 +114,28 @@ function collectElementTextAndMentions(
 
 	const name = node.nodeName
 	if (name === 'entityMention' || name.toLowerCase() === 'entitymention') {
-		const entityTypeRaw = String(node.getAttribute('entityType') ?? 'person')
+		// `issue` is the pre-0041 persisted spelling; read it as `task`.
+		const rawType = String(node.getAttribute('entityType') ?? 'person')
+		const entityTypeRaw = rawType === 'issue' ? 'task' : rawType
 		const entityType: MentionEntityType =
-			entityTypeRaw === 'issue' || entityTypeRaw === 'doc' ? entityTypeRaw : 'person'
+			entityTypeRaw === 'task' || entityTypeRaw === 'doc' ? entityTypeRaw : 'person'
 		const entityId = String(node.getAttribute('entityId') ?? '')
 		const label = String(node.getAttribute('label') ?? '')
 		if (entityId) {
 			mentions.set(`${entityType}:${entityId}`, { entityType, entityId, label })
-			if (entityType === 'doc' || entityType === 'issue') {
+			if (entityType === 'doc' || entityType === 'task') {
 				links.set(`${entityType}:id:${entityId}`, { targetType: entityType, targetRef: entityId, by: 'id' })
 			}
 		}
-		const prefix = entityType === 'person' ? '@' : entityType === 'issue' ? '#' : ''
+		const prefix = entityType === 'person' ? '@' : entityType === 'task' ? '#' : ''
 		return `${prefix}${label}`
 	}
 
 	if (name === 'referenceBlock') {
-		const entityTypeRaw = String(node.getAttribute('entityType') ?? 'issue')
+		const rawType = String(node.getAttribute('entityType') ?? 'task')
+		const entityTypeRaw = rawType === 'issue' ? 'task' : rawType
 		const entityId = String(node.getAttribute('entityId') ?? '')
-		if (entityId && (entityTypeRaw === 'doc' || entityTypeRaw === 'issue')) {
+		if (entityId && (entityTypeRaw === 'doc' || entityTypeRaw === 'task')) {
 			links.set(`${entityTypeRaw}:id:${entityId}`, {
 				targetType: entityTypeRaw,
 				targetRef: entityId,

@@ -19,25 +19,25 @@ describe('TaskTimelineView', () => {
 	it('renders dependency connectors and resizes the start edge with bracket shortcuts', async () => {
 		boot = await createPreviewWorkspace()
 		const engine = boot.engine
-		const issues = engine.collections.issues.toArray
-		const firstIssue = issues.find((issue) => issue.identifier === 'ENG-1')
-		expect(firstIssue?.startDate).toBe('2026-11-20')
+		const tasks = engine.collections.tasks.toArray
+		const firstTask = tasks.find((task) => task.identifier === 'ENG-1')
+		expect(firstTask?.startDate).toBe('2026-11-20')
 
 		const { container } = render(
 			<SyncProvider engine={engine}>
 				<TaskTimelineView
-					issues={issues}
+					tasks={tasks}
 					projects={engine.collections.projects.toArray}
 					initiatives={engine.collections.initiatives.toArray}
 					milestones={engine.collections.projectMilestones.toArray}
-					relations={engine.collections.issueRelations.toArray}
+					relations={engine.collections.taskRelations.toArray}
 					statusesById={
 						new Map(engine.collections.projectStatuses.toArray.map((status) => [status.id, status]))
 					}
 					canManageInitiatives
 					canWriteProjects
 					initialAnchorDate="2026-11-22"
-					onPatchIssue={(id, patch) => engine.updateIssue(id, patch)}
+					onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 				/>
 			</SyncProvider>
 		)
@@ -49,8 +49,8 @@ describe('TaskTimelineView', () => {
 			key: '[',
 			code: 'BracketLeft'
 		})
-		if (!firstIssue) throw new Error('missing ENG-1 preview issue')
-		await waitFor(() => expect(engine.collections.issues.get(firstIssue.id)?.startDate).toBe('2026-11-19'))
+		if (!firstTask) throw new Error('missing ENG-1 preview task')
+		await waitFor(() => expect(engine.collections.tasks.get(firstTask.id)?.startDate).toBe('2026-11-19'))
 		await expectNoViolations(container)
 	})
 })

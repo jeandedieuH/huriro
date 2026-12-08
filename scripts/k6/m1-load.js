@@ -22,7 +22,7 @@ export const options = {
 		'http_req_duration{kind:read_list}': ['p(95)<250'],
 		'http_req_duration{kind:read_sync}': ['p(95)<120'],
 		'http_req_duration{kind:search}': ['p(95)<150'],
-		'http_req_duration{kind:write_issue}': ['p(95)<300']
+		'http_req_duration{kind:write_task}': ['p(95)<300']
 	}
 }
 
@@ -42,11 +42,11 @@ function headers(extra = {}) {
 }
 
 export default function () {
-	const r1 = http.get(`${BASE_URL}/api/v1/issues?limit=50`, {
+	const r1 = http.get(`${BASE_URL}/api/v1/tasks?limit=50`, {
 		headers: headers(),
 		tags: { kind: 'read_list' }
 	})
-	check(r1, { 'issues list 200': (r) => r.status === 200 })
+	check(r1, { 'tasks list 200': (r) => r.status === 200 })
 
 	const r2 = http.get(`${BASE_URL}/api/v1/sync/changes?since=0&limit=100`, {
 		headers: headers(),
@@ -62,18 +62,18 @@ export default function () {
 
 	if (__ITER % 5 === 0 && PROJECT_ID) {
 		const w = http.post(
-			`${BASE_URL}/api/v1/issues`,
+			`${BASE_URL}/api/v1/tasks`,
 			JSON.stringify({
 				projectId: PROJECT_ID,
-				title: `Load test issue vu=${__VU} iter=${__ITER}`,
+				title: `Load test task vu=${__VU} iter=${__ITER}`,
 				priority: 2
 			}),
 			{
 				headers: headers({ 'idempotency-key': `k6-${__VU}-${__ITER}` }),
-				tags: { kind: 'write_issue' }
+				tags: { kind: 'write_task' }
 			}
 		)
-		check(w, { 'issue created 201': (r) => r.status === 201 })
+		check(w, { 'task created 201': (r) => r.status === 201 })
 	}
 
 	sleep(0.5)

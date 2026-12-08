@@ -55,7 +55,7 @@ export interface ScopedSyncManagerOptions {
 	 * Remove the scope's rows from the local replica. `rowIds` are the ids this
 	 * manager applied during hydration — empty for boot-restored stale entries,
 	 * so implementations that need completeness should scan by scope rather than
-	 * trust the id list (the engine does exactly that for `issue_hist`).
+	 * trust the id list (the engine does exactly that for `task_hist`).
 	 */
 	readonly purgeRows: (scope: string, rowIds: readonly string[]) => void
 	readonly quotaBytes: number

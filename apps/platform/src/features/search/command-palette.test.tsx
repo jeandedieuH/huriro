@@ -14,7 +14,7 @@ describe('CommandPalette', () => {
 		useUiStore.setState({
 			commandPaletteOpen: true,
 			destination: 'tasks',
-			selectedIssueId: null,
+			selectedTaskId: null,
 			detailPanelOpen: false
 		})
 	})

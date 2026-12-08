@@ -23,8 +23,8 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 
 	it('surfaces overlapping conflict in banner and resolves with keep-local patch', async () => {
 		const seed = createPreviewSeedSnapshot()
-		const targetIssue = seed.issues[0]
-		if (!targetIssue) throw new Error('missing seed issue')
+		const targetTask = seed.tasks[0]
+		if (!targetTask) throw new Error('missing seed task')
 
 		let attempt = 0
 		const transport: SyncTransport = {
@@ -52,7 +52,7 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 								status: 409,
 								outcome: 'stale_version',
 								currentVersion: 2,
-								currentEntity: { ...targetIssue, title: 'Server conflict title', version: 2 },
+								currentEntity: { ...targetTask, title: 'Server conflict title', version: 2 },
 								changedFields: ['title']
 							}
 						]
@@ -65,7 +65,7 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 							mutationId: m.mutationId,
 							status: 200,
 							outcome: 'applied',
-							data: { ...targetIssue, title: String(m.patch['title']), version: 3 }
+							data: { ...targetTask, title: String(m.patch['title']), version: 3 }
 						}
 					]
 				}
@@ -81,7 +81,7 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 		})
 		await engine.bootstrap()
 		engine.setOnline(false)
-		await engine.updateIssue(targetIssue.id, { title: 'My offline edit' })
+		await engine.updateTask(targetTask.id, { title: 'My offline edit' })
 		engine.setOnline(true)
 		await engine.flushOutbox()
 
@@ -105,7 +105,7 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 
 			await waitFor(() => {
 				expect(engine.getConflicts()).toHaveLength(0)
-				expect(engine.collections.issues.get(targetIssue.id)?.title).toBe('My offline edit')
+				expect(engine.collections.tasks.get(targetTask.id)?.title).toBe('My offline edit')
 			})
 		} finally {
 			engine.dispose()
@@ -219,9 +219,9 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 
 	it('renders plural conflict banner when multiple records conflict and keeps dialog open until all resolve', async () => {
 		const seed = createPreviewSeedSnapshot()
-		const issueA = seed.issues[0]
-		const issueB = seed.issues[1]
-		if (!issueA || !issueB) throw new Error('missing two seed issues')
+		const taskA = seed.tasks[0]
+		const taskB = seed.tasks[1]
+		if (!taskA || !taskB) throw new Error('missing two seed tasks')
 
 		const transport: SyncTransport = {
 			async fetchSnapshot() {
@@ -239,13 +239,13 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 				return {
 					cursor: 2,
 					results: mutations.map((m) => {
-						const baseIssue = m.entityId === issueA.id ? issueA : issueB
+						const baseTask = m.entityId === taskA.id ? taskA : taskB
 						return {
 							mutationId: m.mutationId,
 							status: 409,
 							outcome: 'stale_version' as const,
 							currentVersion: 2,
-							currentEntity: { ...baseIssue, title: 'Server title', version: 2 },
+							currentEntity: { ...baseTask, title: 'Server title', version: 2 },
 							changedFields: ['title']
 						}
 					})
@@ -261,8 +261,8 @@ describe('SyncStatusBanner & ConflictResolverDialog', () => {
 		})
 		await engine.bootstrap()
 		engine.setOnline(false)
-		await engine.updateIssue(issueA.id, { title: 'Local A' })
-		await engine.updateIssue(issueB.id, { title: 'Local B' })
+		await engine.updateTask(taskA.id, { title: 'Local A' })
+		await engine.updateTask(taskB.id, { title: 'Local B' })
 		engine.setOnline(true)
 		await engine.flushOutbox()
 

@@ -204,7 +204,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		)
 		expect([400, 422]).toContain(badShape.status)
 
-		// Create an issue assigned to the agent principal, then it appears in my_queue.
+		// Create a task assigned to the agent principal, then it appears in my_queue.
 		const created = await toolCall(
 			r.app,
 			{
@@ -221,7 +221,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 			'tasks.create'
 		)
 		expect(created.status).toBe(200)
-		const createdData = (created.json['data'] as { issue: { id: string } }).issue
+		const createdData = (created.json['data'] as { task: { id: string } }).task
 		expect(created.json['undoId']).toBeTruthy()
 
 		// Attribution: audit row + tool-call row recorded as the agent.
@@ -244,20 +244,20 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		// Comment: author_type must be 'agent'.
 		const comment = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issue: createdData.id, body: 'agent says hi' } },
+			{ token, workspaceId: ws.id, body: { task: createdData.id, body: 'agent says hi' } },
 			'tasks.comment'
 		)
 		expect(comment.status).toBe(200)
 		const cmts = await db.owner<{ authorType: string; authorId: string }[]>`
-			SELECT author_type AS "authorType", author_id AS "authorId" FROM issue_comments
-			WHERE issue_id = ${createdData.id}
+			SELECT author_type AS "authorType", author_id AS "authorId" FROM task_comments
+			WHERE task_id = ${createdData.id}
 		`
 		expect(cmts[0]?.authorType).toBe('agent')
 		expect(cmts[0]?.authorId).toBe(principalId)
 
 		const report = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issue: createdData.id, state: 'working', message: 'on it' } },
+			{ token, workspaceId: ws.id, body: { task: createdData.id, state: 'working', message: 'on it' } },
 			'tasks.report_status'
 		)
 		expect(report.status).toBe(200)
@@ -275,7 +275,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		})
 		expect(undoRes.status).toBe(200)
 		const gone = await db.owner<{ deleted: string | null }[]>`
-			SELECT deleted_at AS deleted FROM issues WHERE id = ${createdData.id}
+			SELECT deleted_at AS deleted FROM tasks WHERE id = ${createdData.id}
 		`
 		expect(gone[0]?.deleted).not.toBeNull()
 	})
@@ -331,8 +331,8 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		// rows (same behavior a human guest gets — ACLs, not a hard gate).
 		const downgraded = await toolCall(r.app, { token: roToken, workspaceId: ws.id, body: {} }, 'tasks.search')
 		if (downgraded.status === 200) {
-			const d = downgraded.json['data'] as { data?: unknown[]; issues?: unknown[] }
-			expect((d.data ?? d.issues ?? []).length).toBe(0)
+			const d = downgraded.json['data'] as { data?: unknown[]; tasks?: unknown[] }
+			expect((d.data ?? d.tasks ?? []).length).toBe(0)
 		} else {
 			expect([401, 403]).toContain(downgraded.status)
 		}
@@ -428,32 +428,32 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		await aMembership(db.owner, { workspaceId: ws.id, userId: guest.userId, roleId: guestRole })
 		const token = await mintToken(r, { userId, scopes: ['tasks.read', 'tasks.write'] })
 
-		// Create 21 issues via REST (agent token works only on /agent).
-		const issueIds: string[] = []
+		// Create 21 tasks via REST (agent token works only on /agent).
+		const taskIds: string[] = []
 		for (let i = 0; i < 21; i++) {
 			const c = await req(r.app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: ws.id,
 				cookie,
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId: project.id, title: `bulk-${i}` }
 			})
 			expect(c.status).toBe(201)
-			issueIds.push(String(c.json['id']))
+			taskIds.push(String(c.json['id']))
 		}
 
 		// bulk_update 21 -> approval_required, ZERO rows changed.
 		const bulk = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issues: issueIds, priority: 4 } },
+			{ token, workspaceId: ws.id, body: { tasks: taskIds, priority: 4 } },
 			'tasks.bulk_update'
 		)
 		expect(bulk.status).toBe(200)
 		const parked = bulk.json as { status: string; approvalId: string }
 		expect(parked.status).toBe('approval_required')
 		const prio = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds}::uuid[]) AND priority = 4
+			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 4
 		`
 		expect(prio[0]?.n).toBe(0)
 
@@ -493,7 +493,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		})
 		expect(decide.status).toBe(200)
 		const after = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds}::uuid[]) AND priority = 4
+			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 4
 		`
 		expect(after[0]?.n).toBe(21)
 		// Attribution: the approval execution is audited as the agent, not the approver.
@@ -517,7 +517,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		// Tamper: second parked approval's args changed after parking -> refuse.
 		const bulk2 = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issues: issueIds, priority: 1 } },
+			{ token, workspaceId: ws.id, body: { tasks: taskIds, priority: 1 } },
 			'tasks.bulk_update'
 		)
 		const ap2 = (bulk2.json as { approvalId: string }).approvalId
@@ -536,14 +536,14 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(tampered.status).toBe(200)
 		expect((tampered.json['data'] as { status: string }).status).toBe('failed')
 		const stillOne = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds}::uuid[]) AND priority = 1
+			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 1
 		`
 		expect(stillOne[0]?.n).toBe(0)
 
 		// Expired approval cannot be approved.
 		const bulk3 = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issues: issueIds, priority: 2 } },
+			{ token, workspaceId: ws.id, body: { tasks: taskIds, priority: 2 } },
 			'tasks.bulk_update'
 		)
 		const ap3 = (bulk3.json as { approvalId: string }).approvalId
@@ -562,7 +562,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		// Principal revoked after parking -> approve fails, no write.
 		const bulk4 = await toolCall(
 			r.app,
-			{ token, workspaceId: ws.id, body: { issues: issueIds, priority: 3 } },
+			{ token, workspaceId: ws.id, body: { tasks: taskIds, priority: 3 } },
 			'tasks.bulk_update'
 		)
 		const ap4 = (bulk4.json as { approvalId: string }).approvalId
@@ -583,7 +583,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		`
 		expect(ap4row[0]?.status).toBe('failed')
 		const noPrio3 = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds}::uuid[]) AND priority = 3
+			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 3
 		`
 		expect(noPrio3[0]?.n).toBe(0)
 	})
@@ -653,22 +653,22 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(secRows.some((a) => a.code === 'agent_not_connected')).toBe(true)
 
 		// --- A3: scope binding — read-only token cannot even PARK a write. ---
-		const issueIds: string[] = []
+		const taskIds: string[] = []
 		for (let i = 0; i < 21; i++) {
 			const c = await req(r.app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: ws.id,
 				cookie,
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId: project.id, title: `a2-${i}` }
 			})
 			expect(c.status).toBe(201)
-			issueIds.push(String(c.json['id']))
+			taskIds.push(String(c.json['id']))
 		}
 		const roBulk = await toolCall(
 			r.app,
-			{ token: roToken, workspaceId: ws.id, body: { issues: issueIds, priority: 4 } },
+			{ token: roToken, workspaceId: ws.id, body: { tasks: taskIds, priority: 4 } },
 			'tasks.bulk_update'
 		)
 		expect(roBulk.status).toBe(403)
@@ -682,7 +682,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		const rwToken = await mintToken(r, { userId, scopes: ['tasks.read', 'tasks.write'] })
 		const parked = await toolCall(
 			r.app,
-			{ token: rwToken, workspaceId: ws.id, body: { issues: issueIds, priority: 4 } },
+			{ token: rwToken, workspaceId: ws.id, body: { tasks: taskIds, priority: 4 } },
 			'tasks.bulk_update'
 		)
 		expect((parked.json as { status: string }).status).toBe('approval_required')
@@ -708,24 +708,24 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(execCall[0]?.effective).not.toContain('docs.write')
 
 		// --- A2: a mid-batch failure rolls back EVERY write of the approval. ---
-		const issueIds2: string[] = []
+		const taskIds2: string[] = []
 		for (let i = 0; i < 21; i++) {
 			const c = await req(r.app, {
 				method: 'POST',
-				path: '/api/v1/issues',
+				path: '/api/v1/tasks',
 				workspaceId: ws.id,
 				cookie,
 				headers: { 'idempotency-key': randomUUID() },
 				body: { projectId: project.id, title: `a2b-${i}` }
 			})
 			expect(c.status).toBe(201)
-			issueIds2.push(String(c.json['id']))
+			taskIds2.push(String(c.json['id']))
 		}
-		// Bogus issue mid-list: sequential handler writes ~10, then throws.
-		issueIds2.splice(10, 0, randomUUID())
+		// Bogus task mid-list: sequential handler writes ~10, then throws.
+		taskIds2.splice(10, 0, randomUUID())
 		const parked2 = await toolCall(
 			r.app,
-			{ token: rwToken, workspaceId: ws.id, body: { issues: issueIds2, priority: 1 } },
+			{ token: rwToken, workspaceId: ws.id, body: { tasks: taskIds2, priority: 1 } },
 			'tasks.bulk_update'
 		)
 		expect((parked2.json as { status: string }).status).toBe('approval_required')
@@ -740,7 +740,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(decide2.status).toBe(200)
 		expect((decide2.json['data'] as { status: string }).status).toBe('failed')
 		const saved = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE id = ANY(${issueIds2}::uuid[]) AND priority = 1`
+			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds2}::uuid[]) AND priority = 1`
 		expect(saved[0]?.n).toBe(0)
 		const errCall = await db.owner<{ status: string; code: string | null }[]>`
 			SELECT status, error_code AS code FROM agent_tool_calls
@@ -748,7 +748,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(errCall.length).toBe(1)
 	})
 
-	test('idempotent replay of tasks.create returns the same issue', async () => {
+	test('idempotent replay of tasks.create returns the same task', async () => {
 		const r = await rig()
 		if (!r || !db) return
 		const { ws, userId, project } = await seedOwner(r, randomUUID().slice(0, 6))
@@ -769,7 +769,7 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 		expect(b.status).toBe(200)
 		expect((b.json['data'] as { id: string }).id).toBe((a.json['data'] as { id: string }).id)
 		const count = await db.owner<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM issues WHERE workspace_id = ${ws.id} AND title = 'once'
+			SELECT count(*)::int AS n FROM tasks WHERE workspace_id = ${ws.id} AND title = 'once'
 		`
 		expect(count[0]?.n).toBe(1)
 	})

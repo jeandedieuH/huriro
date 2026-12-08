@@ -155,14 +155,14 @@ import {
 	acceptBoardGhostProposal,
 	assertWithinBoardLimits,
 	type BoardCardBatchResolver,
-	convertStickiesToIssues,
+	convertStickiesToTasks,
 	createWhiteboardPage,
 	discardBoardGhostProposal,
 	exportWhiteboardPdfHtml,
 	exportWhiteboardSvg,
 	getWhiteboardPeekMetadata,
 	readWhiteboardForAi,
-	undoConvertStickiesToIssues,
+	undoConvertStickiesToTasks,
 	writeBoardGhostProposal,
 	writeBoardOps
 } from './service-whiteboards'
@@ -621,7 +621,7 @@ export function docsModule(
 							requestBody: { pageId: params.id, ...body },
 							successStatus: 200,
 							execute: async () => ({
-								data: await convertStickiesToIssues(tx, actor, params.id, body, { collabBridge })
+								data: await convertStickiesToTasks(tx, actor, params.id, body, { collabBridge })
 							})
 						})
 					)
@@ -634,7 +634,7 @@ export function docsModule(
 				{ params: PageIdParam, body: UndoStickyConversionBody },
 				async ({ params, body, inWorkspace }) => ({
 					data: await inWorkspace((tx, actor) =>
-						undoConvertStickiesToIssues(tx, actor, params.id, body.undoToken, { collabBridge })
+						undoConvertStickiesToTasks(tx, actor, params.id, body.undoToken, { collabBridge })
 					)
 				})
 			)
@@ -750,7 +750,7 @@ export function docsModule(
 					}
 				})
 			)
-			// GET /docs/:id accepts `<uuid>.md` too — same pattern as issues.
+			// GET /docs/:id accepts `<uuid>.md` too — same pattern as tasks.
 			.get('/docs/:id', { params: PageGetParam }, ({ params, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => {
 					const { id: ref, markdown } = splitMdParam(params.id)

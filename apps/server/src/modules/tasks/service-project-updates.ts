@@ -10,7 +10,7 @@ import type { ActorContext } from '@huriro/domain'
 import { appendChanges } from '../../api/changelog'
 import { TASKS_EVENTS } from './events'
 import { auditTasksAction, emitTasksEvent } from './repo'
-import { getProjectIssueCounts, insertProjectUpdateRow, listProjectUpdateRows } from './repo-planning'
+import { getProjectTaskCounts, insertProjectUpdateRow, listProjectUpdateRows } from './repo-planning'
 import { assertValidClientId, requireProjectRead, requireProjectWrite } from './service'
 
 export async function listProjectUpdates(
@@ -30,7 +30,7 @@ export async function createProjectUpdate(
 ): Promise<{ data: ProjectUpdateDto; cursor: number }> {
 	await requireProjectWrite(tx, actor, projectId)
 	assertValidClientId(input.id, 'project update id')
-	const counts = await getProjectIssueCounts(tx, actor.workspaceId, projectId)
+	const counts = await getProjectTaskCounts(tx, actor.workspaceId, projectId)
 	const update = await insertProjectUpdateRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
@@ -38,8 +38,8 @@ export async function createProjectUpdate(
 		health: input.health,
 		body: input.body ?? null,
 		bodyText: input.bodyText ?? '',
-		completedIssues: input.completedIssues ?? counts.completedIssues,
-		totalIssues: input.totalIssues ?? counts.totalIssues,
+		completedTasks: input.completedTasks ?? counts.completedTasks,
+		totalTasks: input.totalTasks ?? counts.totalTasks,
 		scopeChange: input.scopeChange ?? 0,
 		// project_updates.created_by references users.id; for agent writes the
 		// accountable owner user is stored, while principalId remains in audit/event attribution.

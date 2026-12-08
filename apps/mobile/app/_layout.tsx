@@ -51,7 +51,7 @@ function RootNavigator() {
 	const triggerQuickAction = useCallback(
 		(actionId: MobileQuickActionId) => {
 			if (!runtime) return
-			if (actionId === 'new_issue') {
+			if (actionId === 'new_task') {
 				openSheet('quick-capture')
 				return
 			}
@@ -188,7 +188,6 @@ function RootNavigator() {
 			>
 				<Stack.Screen name="triage-deck" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="task/[id]" />
-				<Stack.Screen name="issue/[id]" />
 				<Stack.Screen name="chat/[channelId]" />
 				<Stack.Screen name="chat/thread/[messageId]" />
 				<Stack.Screen name="chat/later" />

@@ -13,7 +13,7 @@ import {
 	ContactBody,
 	ContactOrganizationBody,
 	ConversationTagsBody,
-	ConvertToIssueBody,
+	ConvertToTaskBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
@@ -348,10 +348,10 @@ export function mailModule(
 					inWorkspace((tx, actor) => svc.unlinkDoc(tx, actor, params.id, params.pageId))
 			)
 			.post(
-				'/mail/conversations/:id/convert-to-issue',
-				{ params: MailIdParam, body: ConvertToIssueBody },
+				'/mail/conversations/:id/convert-to-task',
+				{ params: MailIdParam, body: ConvertToTaskBody },
 				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.convertToIssue(tx, actor, params.id, body))
+					inWorkspace((tx, actor) => svc.convertToTask(tx, actor, params.id, body))
 			)
 			.get('/mail/conversations/:id/export', { params: MailIdParam }, async ({ params, inWorkspace }) => {
 				const { json, emls } = await inWorkspace((tx, actor) =>

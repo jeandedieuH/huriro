@@ -30,7 +30,7 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 					id: '00000000-0000-7000-8000-000000000102',
 					threadId: '00000000-0000-7000-8000-000000000101',
 					role: 'user',
-					content: 'Summarize auth issue and notify #eng',
+					content: 'Summarize auth task and notify #eng',
 					citations: [],
 					toolCalls: [],
 					model: null,
@@ -43,10 +43,10 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 					content: 'Triaged ENG-142 and queued a post to #eng for approval.',
 					citations: [
 						{
-							entityType: 'issue',
+							entityType: 'task',
 							entityId: '00000000-0000-7000-8000-000000000201',
 							label: 'ENG-142 — Fix SSO callback',
-							deepLink: '/tasks?issue=ENG-142'
+							deepLink: '/tasks?task=ENG-142'
 						}
 					],
 					toolCalls: [
@@ -77,7 +77,7 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 			expect(screen.getByRole('dialog', { name: 'Workspace Assistant' })).toBeInTheDocument()
 
 			const input = screen.getByLabelText('Ask anything or request a workspace action…')
-			fireEvent.change(input, { target: { value: 'Summarize auth issue and notify #eng' } })
+			fireEvent.change(input, { target: { value: 'Summarize auth task and notify #eng' } })
 			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
 
 			await waitFor(() => expect(chatSpy).toHaveBeenCalledTimes(1))

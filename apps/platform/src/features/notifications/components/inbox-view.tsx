@@ -17,7 +17,7 @@ export function InboxView({ api }: InboxViewProps) {
 	const engine = useSyncEngine()
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const setDestination = useUiStore((s) => s.setDestination)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 
 	const inboxFilter = useUiStore((s) => s.inboxFilter)
 	const setInboxFilter = useUiStore((s) => s.setInboxFilter)
@@ -96,9 +96,9 @@ export function InboxView({ api }: InboxViewProps) {
 								type="button"
 								onClick={() => {
 									void engine.markNotificationRead(n.id)
-									if (n.entityType === 'issue') {
+									if (n.entityType === 'task') {
 										setDestination('tasks')
-										selectIssue(n.entityId, true)
+										selectTask(n.entityId, true)
 									} else if (n.entityType === 'doc_page') {
 										// Board/comment notifications carry a server-computed deep
 										// link (`/docs/:slug#el-...`); honor it before falling back

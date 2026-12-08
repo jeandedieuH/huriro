@@ -44,7 +44,7 @@ import { appendChange } from '../../api/changelog'
 import { insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
-import { createIssue, deleteIssue } from '../tasks'
+import { createTask, deleteTask } from '../tasks'
 import type { CollabDirectBridge } from './collab-ticket'
 import { DOCS_EVENTS } from './events'
 import { assertPageUnlocked, requireDocPageAccess } from './page-access'
@@ -250,7 +250,7 @@ function encodeStickyUndoToken(payload: unknown): string {
 function decodeStickyUndoToken(token: string): {
 	readonly pageId: string
 	readonly expiresAt: number
-	readonly issueIds: string[]
+	readonly taskIds: string[]
 	readonly stickies: {
 		readonly elementId: string
 		readonly colorToken?: string
@@ -264,7 +264,7 @@ function decodeStickyUndoToken(token: string): {
 		if (
 			typeof parsed['pageId'] !== 'string' ||
 			typeof parsed['expiresAt'] !== 'number' ||
-			!Array.isArray(parsed['issueIds']) ||
+			!Array.isArray(parsed['taskIds']) ||
 			!Array.isArray(parsed['stickies'])
 		) {
 			return null
@@ -275,8 +275,8 @@ function decodeStickyUndoToken(token: string): {
 	}
 }
 
-/** Convert stickies into issues and replace them with live issue cards in one transaction. */
-export async function convertStickiesToIssues(
+/** Convert stickies into tasks and replace them with live task cards in one transaction. */
+export async function convertStickiesToTasks(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
@@ -314,7 +314,7 @@ export async function convertStickiesToIssues(
 		const elementsById = new Map(listBoardElements(ydoc).map((el) => [el.id, el]))
 		const uniqueIds = [...new Set(input.elementIds)]
 		const converted: ConvertBoardStickiesResponse['converted'][number][] = []
-		const issueIds: string[] = []
+		const taskIds: string[] = []
 		const undoStickies: {
 			elementId: string
 			colorToken?: string
@@ -330,7 +330,7 @@ export async function convertStickiesToIssues(
 			}
 			const text = getElementPlainText(ydoc, elementId).trim()
 			const title = (text.split('\n')[0] ?? '').trim() || 'Untitled sticky'
-			const created = await createIssue(tx, actor, {
+			const created = await createTask(tx, actor, {
 				projectId: input.projectId,
 				title: title.slice(0, 200),
 				descriptionText: text,
@@ -339,9 +339,9 @@ export async function convertStickiesToIssues(
 				...(input.assigneeId ? { assigneeType: 'user' as const, assigneeId: input.assigneeId } : {}),
 				sourceKind: 'manual'
 			})
-			const issue = created.data
-			issueIds.push(issue.id)
-			converted.push({ elementId, issueId: issue.id, identifier: issue.identifier, title: issue.title })
+			const task = created.data
+			taskIds.push(task.id)
+			converted.push({ elementId, taskId: task.id, identifier: task.identifier, title: task.title })
 			undoStickies.push({
 				elementId,
 				...(sticky.colorToken ? { colorToken: sticky.colorToken } : {}),
@@ -352,8 +352,8 @@ export async function convertStickiesToIssues(
 
 			await insertEntityLink(tx, {
 				workspaceId: actor.workspaceId,
-				sourceType: 'issue',
-				sourceId: issue.id,
+				sourceType: 'task',
+				sourceId: task.id,
 				targetType: 'doc_page',
 				targetId: page.id,
 				relationKind: 'originated_from',
@@ -364,8 +364,8 @@ export async function convertStickiesToIssues(
 				workspaceId: actor.workspaceId,
 				sourceType: 'doc_page',
 				sourceId: page.id,
-				targetType: 'issue',
-				targetId: issue.id,
+				targetType: 'task',
+				targetId: task.id,
 				relationKind: 'references',
 				createdBy: actor.userId,
 				actorId: actor.principalId
@@ -375,7 +375,7 @@ export async function convertStickiesToIssues(
 				!convertStickyToEntityCard(
 					ydoc,
 					elementId,
-					{ entityType: 'issue', entityId: issue.id },
+					{ entityType: 'task', entityId: task.id },
 					`server:sticky-convert:${actor.principalId}`
 				)
 			) {
@@ -404,7 +404,7 @@ export async function convertStickiesToIssues(
 							!convertStickyToEntityCard(
 								liveDoc,
 								item.elementId,
-								{ entityType: 'issue', entityId: item.issueId },
+								{ entityType: 'task', entityId: item.taskId },
 								`server:sticky-convert:${actor.principalId}`
 							)
 						) {
@@ -451,14 +451,14 @@ export async function convertStickiesToIssues(
 			action: 'doc.whiteboard.stickies_converted',
 			targetType: 'doc_page',
 			targetId: page.id,
-			metadata: { elementIds: uniqueIds, issueIds, projectId: input.projectId }
+			metadata: { elementIds: uniqueIds, taskIds, projectId: input.projectId }
 		})
 
 		const expiresAt = Date.now() + 10 * 60 * 1000
 		return {
 			converted,
-			issueIds,
-			undoToken: encodeStickyUndoToken({ pageId: page.id, expiresAt, issueIds, stickies: undoStickies }),
+			taskIds,
+			undoToken: encodeStickyUndoToken({ pageId: page.id, expiresAt, taskIds, stickies: undoStickies }),
 			undoWindowMs: 10 * 60 * 1000
 		}
 	} finally {
@@ -466,14 +466,14 @@ export async function convertStickiesToIssues(
 	}
 }
 
-/** Undo a conversion inside its window: archive created issues and restore sticky cards. */
-export async function undoConvertStickiesToIssues(
+/** Undo a conversion inside its window: archive created tasks and restore sticky cards. */
+export async function undoConvertStickiesToTasks(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
 	undoToken: string,
 	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
-): Promise<{ readonly restored: number; readonly archivedIssueIds: readonly string[] }> {
+): Promise<{ readonly restored: number; readonly archivedTaskIds: readonly string[] }> {
 	const payload = decodeStickyUndoToken(undoToken)
 	if (!payload || payload.pageId !== pageId || payload.expiresAt < Date.now()) {
 		throw new HttpError(422, 'validation_failed', 'Sticky conversion undo token is invalid or expired')
@@ -482,8 +482,8 @@ export async function undoConvertStickiesToIssues(
 	if (page.pageKind !== 'whiteboard')
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 
-	for (const issueId of payload.issueIds) {
-		await deleteIssue(tx, actor, issueId)
+	for (const taskId of payload.taskIds) {
+		await deleteTask(tx, actor, taskId)
 	}
 
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
@@ -567,9 +567,9 @@ export async function undoConvertStickiesToIssues(
 			action: 'doc.whiteboard.sticky_conversion_undone',
 			targetType: 'doc_page',
 			targetId: page.id,
-			metadata: { issueIds: payload.issueIds, restored }
+			metadata: { taskIds: payload.taskIds, restored }
 		})
-		return { restored, archivedIssueIds: payload.issueIds }
+		return { restored, archivedTaskIds: payload.taskIds }
 	} finally {
 		ydoc.destroy()
 	}

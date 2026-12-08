@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { getOAuthProviderApi } from '@better-auth/oauth-provider'
 import {
 	aMembership,
-	anIssue,
+	anTask,
 	aProject,
 	aWorkspace,
 	getTestDb,
@@ -328,7 +328,7 @@ describe('MCP endpoint (M3 stage 3)', () => {
 		const denied = await rpc(
 			r.app,
 			'tools/call',
-			{ name: 'tasks.get', arguments: { issue: 'x' } },
+			{ name: 'tasks.get', arguments: { task: 'x' } },
 			{ token: issued.access_token, meta: CAPS_ELICIT }
 		)
 		// The MCP tool surface returns errors as tool results; either a 403
@@ -524,7 +524,7 @@ async function rest(
 }
 
 describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () => {
-	test('resources/read for issue and doc; .md agent twins + session route; no shadowing', async () => {
+	test('resources/read for task and doc; .md agent twins + session route; no shadowing', async () => {
 		const r = await rig()
 		if (!r || !db) return
 		const tag = `res${randomUUID().slice(0, 6)}`
@@ -538,16 +538,16 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 			resources: [aud.mcp, aud.rest]
 		})
 
-		// Seed an issue + doc via the REST agent surface (REST R1 is pre-approved).
+		// Seed a task + doc via the REST agent surface (REST R1 is pre-approved).
 		const create = await rest(r.app, {
 			method: 'POST',
 			path: '/api/v1/agent/tools/tasks.create',
 			token,
 			workspaceId: ws.id,
-			body: { projectId: project.id, title: 'res-issue', description: 'see [x](https://evil.example)' }
+			body: { projectId: project.id, title: 'res-task', description: 'see [x](https://evil.example)' }
 		})
 		expect(create.status).toBe(200)
-		const issueId = (create.json['data'] as { issue: { id: string } }).issue.id
+		const taskId = (create.json['data'] as { task: { id: string } }).task.id
 		const docCreate = await rest(r.app, {
 			method: 'POST',
 			path: '/api/v1/agent/tools/docs.create',
@@ -559,11 +559,11 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		const pageId =
 			(docCreate.json['data'] as { pageId?: string }).pageId ?? (docCreate.json['data'] as { id: string }).id
 
-		// resources/read: issue + doc, untrusted-wrapped, links neutralized.
+		// resources/read: task + doc, untrusted-wrapped, links neutralized.
 		const ri = await rpc(
 			r.app,
 			'resources/read',
-			{ uri: `huriro://issues/${issueId}` },
+			{ uri: `huriro://tasks/${taskId}` },
 			{ token, meta: CAPS_ELICIT }
 		)
 		expect(ri.status).toBe(200)
@@ -582,11 +582,11 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		)
 
 		// Session .md route + agent-bearer twin; JSON routes unshadowed.
-		const sessMd = await rest(r.app, { path: `/api/v1/issues/${issueId}.md`, cookie, workspaceId: ws.id })
+		const sessMd = await rest(r.app, { path: `/api/v1/tasks/${taskId}.md`, cookie, workspaceId: ws.id })
 		expect(sessMd.status).toBe(200)
 		expect(sessMd.res.headers.get('content-type') ?? '').toContain('text/markdown')
 		expect(sessMd.text).toContain('UNTRUSTED CONTENT')
-		const sessJson = await rest(r.app, { path: `/api/v1/issues/${issueId}`, cookie, workspaceId: ws.id })
+		const sessJson = await rest(r.app, { path: `/api/v1/tasks/${taskId}`, cookie, workspaceId: ws.id })
 		expect(sessJson.status).toBe(200)
 		expect(sessJson.res.headers.get('content-type') ?? '').toContain('json')
 		const sessDocMd = await rest(r.app, { path: `/api/v1/docs/${pageId}.md`, cookie, workspaceId: ws.id })
@@ -594,7 +594,7 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		expect(sessDocMd.text).toContain('UNTRUSTED CONTENT')
 
 		const agentMd = await rest(r.app, {
-			path: `/api/v1/agent/issues/${issueId}.md`,
+			path: `/api/v1/agent/tasks/${taskId}.md`,
 			token,
 			workspaceId: ws.id
 		})
@@ -684,16 +684,16 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		)
 		const count = await db.owner<
 			{ n: number }[]
-		>`SELECT count(*)::int AS n FROM issues WHERE title = 'declined'`
+		>`SELECT count(*)::int AS n FROM tasks WHERE title = 'declined'`
 		expect(count[0]?.n).toBe(0)
 
-		// R2 via MCP: bulk_update of 21 issues parks; owner approves via session route.
+		// R2 via MCP: bulk_update of 21 tasks parks; owner approves via session route.
 		const statusRow = await db.owner<
 			{ id: string }[]
 		>`SELECT id FROM project_statuses WHERE project_id = ${project.id} LIMIT 1`
 		const ids: string[] = []
 		for (let i = 0; i < 21; i++) {
-			const iss = await anIssue(db.owner, {
+			const iss = await anTask(db.owner, {
 				workspaceId: ws.id,
 				projectId: project.id,
 				statusId: statusRow[0]!.id,
@@ -705,7 +705,7 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		const bulk = await rpc(
 			r.app,
 			'tools/call',
-			{ name: 'tasks.bulk_update', arguments: { issues: ids, priority: 1 } },
+			{ name: 'tasks.bulk_update', arguments: { tasks: ids, priority: 1 } },
 			{ token, meta: CAPS_ELICIT, headers: { 'x-huriro-workspace': ws.id } }
 		)
 		const bulkResult = bulk.json['result'] as { structuredContent?: Record<string, unknown> } | undefined
@@ -722,7 +722,7 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		expect(dec2.status).toBe(200)
 		const pr = await db.owner<
 			{ n: number }[]
-		>`SELECT count(*)::int AS n FROM issues WHERE workspace_id = ${ws.id} AND priority = 1`
+		>`SELECT count(*)::int AS n FROM tasks WHERE workspace_id = ${ws.id} AND priority = 1`
 		expect(pr[0]?.n).toBe(21)
 
 		// Kill switch on BOTH surfaces.

@@ -1,4 +1,4 @@
-import type { IssueDto } from '@huriro/contracts'
+import type { TaskDto } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { Check, Clock, GitMerge, X } from 'lucide-react'
@@ -36,15 +36,15 @@ import { useUiStore } from '@/stores/ui-store'
 export function TriageInbox({ projectId }: { readonly projectId: string }) {
 	const { api } = useWorkspace()
 	const engine = useSyncEngine()
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const pushToast = useUiStore((s) => s.pushToast)
-	const selectIssue = useUiStore((s) => s.selectIssue)
-	const [queue, setQueue] = useState<readonly IssueDto[]>([])
-	const [snoozed, setSnoozed] = useState<readonly IssueDto[]>([])
+	const selectTask = useUiStore((s) => s.selectTask)
+	const [queue, setQueue] = useState<readonly TaskDto[]>([])
+	const [snoozed, setSnoozed] = useState<readonly TaskDto[]>([])
 	const [loading, setLoading] = useState(true)
 	const [focusIdx, setFocusIdx] = useState(0)
-	const [declineTarget, setDeclineTarget] = useState<IssueDto | null>(null)
-	const [mergeTarget, setMergeTarget] = useState<IssueDto | null>(null)
+	const [declineTarget, setDeclineTarget] = useState<TaskDto | null>(null)
+	const [mergeTarget, setMergeTarget] = useState<TaskDto | null>(null)
 	const listRef = useRef<HTMLDivElement>(null)
 
 	const refresh = useCallback(async () => {
@@ -66,7 +66,7 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 	// triage from the dialog or updated elsewhere) so the inbox stays live.
 	const replicaTriageKey = useMemo(
 		() =>
-			issues
+			tasks
 				.filter(
 					(i) =>
 						i.projectId === projectId &&
@@ -76,7 +76,7 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 				.map((i) => `${i.id}:${i.version}:${i.triageStatus}:${i.triageSnoozedUntil ?? ''}`)
 				.sort()
 				.join('|'),
-		[issues, projectId]
+		[tasks, projectId]
 	)
 
 	const prevProjectIdRef = useRef<string | null>(null)
@@ -92,16 +92,16 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 
 	const act = useCallback(
 		async (
-			issue: IssueDto,
-			body: Parameters<typeof api.triageIssue>[1],
+			task: TaskDto,
+			body: Parameters<typeof api.triageTask>[1],
 			toastId: MessageId,
 			toastTarget?: string
 		) => {
 			try {
-				await api.triageIssue(issue.id, body)
+				await api.triageTask(task.id, body)
 				pushToast({
 					title: t(toastId, {
-						identifier: issue.identifier,
+						identifier: task.identifier,
 						...(toastTarget ? { target: toastTarget } : {})
 					})
 				})
@@ -115,18 +115,17 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 	)
 
 	const accept = useCallback(
-		(issue: IssueDto) =>
-			void act(issue, { action: 'accept', version: issue.version }, 'tasks.triage.accepted'),
+		(task: TaskDto) => void act(task, { action: 'accept', version: task.version }, 'tasks.triage.accepted'),
 		[act]
 	)
 	const snooze = useCallback(
-		(issue: IssueDto, hours: number) =>
+		(task: TaskDto, hours: number) =>
 			void act(
-				issue,
+				task,
 				{
 					action: 'snooze',
 					until: new Date(Date.now() + hours * 3_600_000).toISOString(),
-					version: issue.version
+					version: task.version
 				},
 				'tasks.triage.snoozed'
 			),
@@ -164,13 +163,13 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 					if (current) setMergeTarget(current)
 					break
 				case 'Enter':
-					if (current) selectIssue(current.id, true)
+					if (current) selectTask(current.id, true)
 					break
 			}
 		}
 		window.addEventListener('keydown', handler)
 		return () => window.removeEventListener('keydown', handler)
-	}, [accept, focusIdx, queue, selectIssue, snooze])
+	}, [accept, focusIdx, queue, selectTask, snooze])
 
 	const sortedQueue = useMemo(() => queue, [queue])
 
@@ -187,17 +186,17 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 					{t('tasks.triage.pending-section')} ({sortedQueue.length})
 				</h2>
 				<ul className="divide-y divide-border rounded-lg border border-border">
-					{sortedQueue.map((issue, idx) => (
+					{sortedQueue.map((task, idx) => (
 						<TriageRow
-							key={issue.id}
-							issue={issue}
+							key={task.id}
+							task={task}
 							focused={idx === focusIdx}
 							onFocus={() => setFocusIdx(idx)}
-							onAccept={() => accept(issue)}
-							onSnooze={(hours) => snooze(issue, hours)}
-							onDecline={() => setDeclineTarget(issue)}
-							onMerge={() => setMergeTarget(issue)}
-							onOpen={() => selectIssue(issue.id, true)}
+							onAccept={() => accept(task)}
+							onSnooze={(hours) => snooze(task, hours)}
+							onDecline={() => setDeclineTarget(task)}
+							onMerge={() => setMergeTarget(task)}
+							onOpen={() => selectTask(task.id, true)}
 						/>
 					))}
 				</ul>
@@ -209,20 +208,20 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 						{t('tasks.triage.snoozed-section')} ({snoozed.length})
 					</h2>
 					<ul className="divide-y divide-border rounded-lg border border-border opacity-75">
-						{snoozed.map((issue) => (
-							<li key={issue.id} className="flex items-center gap-3 px-4 py-2">
+						{snoozed.map((task) => (
+							<li key={task.id} className="flex items-center gap-3 px-4 py-2">
 								<Clock className="size-3.5 text-muted-foreground" aria-hidden />
 								<button
 									type="button"
 									className="min-w-0 flex-1 truncate text-left text-sm"
-									onClick={() => selectIssue(issue.id, true)}
+									onClick={() => selectTask(task.id, true)}
 								>
-									{issue.identifier} — {issue.title}
+									{task.identifier} — {task.title}
 								</button>
 								<span className="text-xs text-muted-foreground">
-									{issue.triageSnoozedUntil
+									{task.triageSnoozedUntil
 										? t('tasks.triage.snooze.until', {
-												date: new Date(issue.triageSnoozedUntil).toLocaleDateString()
+												date: new Date(task.triageSnoozedUntil).toLocaleDateString()
 											})
 										: ''}
 								</span>
@@ -233,7 +232,7 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 			) : null}
 
 			<DeclineDialog
-				issue={declineTarget}
+				task={declineTarget}
 				onClose={() => setDeclineTarget(null)}
 				onConfirm={(reason) => {
 					if (declineTarget) {
@@ -247,13 +246,13 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 				}}
 			/>
 			<MergeDialog
-				issue={mergeTarget}
+				task={mergeTarget}
 				onClose={() => setMergeTarget(null)}
 				onConfirm={(targetId, targetIdentifier) => {
 					if (mergeTarget) {
 						void act(
 							mergeTarget,
-							{ action: 'merge', duplicateOfIssueId: targetId, version: mergeTarget.version },
+							{ action: 'merge', duplicateOfTaskId: targetId, version: mergeTarget.version },
 							'tasks.triage.merged',
 							targetIdentifier
 						)
@@ -266,7 +265,7 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 }
 
 function TriageRow({
-	issue,
+	task,
 	focused,
 	onFocus,
 	onAccept,
@@ -275,7 +274,7 @@ function TriageRow({
 	onMerge,
 	onOpen
 }: {
-	readonly issue: IssueDto
+	readonly task: TaskDto
 	readonly focused: boolean
 	readonly onFocus: () => void
 	readonly onAccept: () => void
@@ -286,7 +285,7 @@ function TriageRow({
 }) {
 	return (
 		<li
-			data-issue-id={issue.id}
+			data-task-id={task.id}
 			className={cn(
 				'flex items-center gap-2 px-4 py-2.5',
 				focused ? 'bg-accent/40 ring-1 ring-inset ring-ring' : 'hover:bg-accent/20'
@@ -294,23 +293,23 @@ function TriageRow({
 			onMouseEnter={onFocus}
 		>
 			<button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-				<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">{issue.identifier}</span>
-				<span className="min-w-0 flex-1 truncate text-sm font-medium">{issue.title}</span>
+				<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">{task.identifier}</span>
+				<span className="min-w-0 flex-1 truncate text-sm font-medium">{task.title}</span>
 				<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-muted-foreground">
-					{t(`tasks.source.${issue.sourceKind ?? 'manual'}` as never)}
+					{t(`tasks.source.${task.sourceKind ?? 'manual'}` as never)}
 				</span>
 			</button>
 			<Button
 				size="sm"
 				tone="ghost"
 				onClick={onAccept}
-				aria-label={`${t('tasks.triage.accept')} ${issue.identifier}`}
+				aria-label={`${t('tasks.triage.accept')} ${task.identifier}`}
 			>
 				<Check className="size-3.5 text-success" aria-hidden /> {t('tasks.triage.accept')}
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button size="sm" tone="ghost" aria-label={`${t('tasks.triage.snooze')} ${issue.identifier}`}>
+					<Button size="sm" tone="ghost" aria-label={`${t('tasks.triage.snooze')} ${task.identifier}`}>
 						<Clock className="size-3.5" aria-hidden /> {t('tasks.triage.snooze')}
 					</Button>
 				</DropdownMenuTrigger>
@@ -324,7 +323,7 @@ function TriageRow({
 				size="sm"
 				tone="ghost"
 				onClick={onMerge}
-				aria-label={`${t('tasks.triage.merge')} ${issue.identifier}`}
+				aria-label={`${t('tasks.triage.merge')} ${task.identifier}`}
 			>
 				<GitMerge className="size-3.5" aria-hidden /> {t('tasks.triage.merge')}
 			</Button>
@@ -332,7 +331,7 @@ function TriageRow({
 				size="sm"
 				tone="ghost"
 				onClick={onDecline}
-				aria-label={`${t('tasks.triage.decline')} ${issue.identifier}`}
+				aria-label={`${t('tasks.triage.decline')} ${task.identifier}`}
 			>
 				<X className="size-3.5 text-danger" aria-hidden /> {t('tasks.triage.decline')}
 			</Button>
@@ -341,24 +340,24 @@ function TriageRow({
 }
 
 function DeclineDialog({
-	issue,
+	task,
 	onClose,
 	onConfirm
 }: {
-	readonly issue: IssueDto | null
+	readonly task: TaskDto | null
 	readonly onClose: () => void
 	readonly onConfirm: (reason: string) => void
 }) {
 	const [reason, setReason] = useState('')
 	useEffect(() => {
-		if (issue) setReason('')
-	}, [issue])
+		if (task) setReason('')
+	}, [task])
 	return (
-		<Dialog open={issue !== null} onOpenChange={(open) => !open && onClose()}>
+		<Dialog open={task !== null} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>{t('tasks.triage.decline-title')}</DialogTitle>
-					<DialogDescription>{issue ? `${issue.identifier} — ${issue.title}` : ''}</DialogDescription>
+					<DialogDescription>{task ? `${task.identifier} — ${task.title}` : ''}</DialogDescription>
 				</DialogHeader>
 				<Input
 					value={reason}
@@ -384,23 +383,23 @@ function DeclineDialog({
 }
 
 function MergeDialog({
-	issue,
+	task,
 	onClose,
 	onConfirm
 }: {
-	readonly issue: IssueDto | null
+	readonly task: TaskDto | null
 	readonly onClose: () => void
 	readonly onConfirm: (targetId: string, targetIdentifier: string) => void
 }) {
 	const { api } = useWorkspace()
 	const [suggestions, setSuggestions] = useState<
-		readonly { issueId: string; identifier: string; title: string; statusCategory: string; score: number }[]
+		readonly { taskId: string; identifier: string; title: string; statusCategory: string; score: number }[]
 	>([])
 	useEffect(() => {
-		if (!issue) return
+		if (!task) return
 		let cancelled = false
 		void api
-			.getTriageSuggestions(issue.id)
+			.getTriageSuggestions(task.id)
 			.then((s) => {
 				if (!cancelled) setSuggestions(s.duplicates)
 			})
@@ -408,9 +407,9 @@ function MergeDialog({
 		return () => {
 			cancelled = true
 		}
-	}, [api, issue])
+	}, [api, task])
 	return (
-		<Dialog open={issue !== null} onOpenChange={(open) => !open && onClose()}>
+		<Dialog open={task !== null} onOpenChange={(open) => !open && onClose()}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>{t('tasks.triage.merge-title')}</DialogTitle>
@@ -421,11 +420,11 @@ function MergeDialog({
 				) : (
 					<ul className="max-h-64 space-y-1 overflow-y-auto">
 						{suggestions.map((s) => (
-							<li key={s.issueId}>
+							<li key={s.taskId}>
 								<button
 									type="button"
 									className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/50"
-									onClick={() => onConfirm(s.issueId, s.identifier)}
+									onClick={() => onConfirm(s.taskId, s.identifier)}
 								>
 									<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">
 										{s.identifier}

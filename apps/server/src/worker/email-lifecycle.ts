@@ -236,7 +236,7 @@ export async function processEmailLifecycleOutboxEvent(
 				byteSize: Number(prepared.exp.byteSize ?? 0),
 				expiresAtIso: prepared.exp.expiresAt,
 				manifestSummary: {
-					issues: typeof m['issues'] === 'number' ? m['issues'] : 0,
+					tasks: typeof m['tasks'] === 'number' ? m['tasks'] : 0,
 					docPages: typeof m['docPages'] === 'number' ? m['docPages'] : 0,
 					chatMessages: typeof m['chatMessages'] === 'number' ? m['chatMessages'] : 0,
 					mailConversations: typeof m['mailConversations'] === 'number' ? m['mailConversations'] : 0

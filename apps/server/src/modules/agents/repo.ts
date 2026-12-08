@@ -409,7 +409,7 @@ export async function insertStatusReport(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly issueId: string
+		readonly taskId: string
 		readonly agentId: string
 		readonly state: 'working' | 'needs_input' | 'done' | 'failed'
 		readonly message: string
@@ -417,8 +417,8 @@ export async function insertStatusReport(
 	}
 ): Promise<string> {
 	const rows = await tx<{ id: string }[]>`
-		INSERT INTO agent_status_reports (workspace_id, issue_id, agent_id, state, message, links)
-		VALUES (${args.workspaceId}, ${args.issueId}, ${args.agentId}, ${args.state}, ${args.message}, ${tx.json(args.links as never)})
+		INSERT INTO agent_status_reports (workspace_id, task_id, agent_id, state, message, links)
+		VALUES (${args.workspaceId}, ${args.taskId}, ${args.agentId}, ${args.state}, ${args.message}, ${tx.json(args.links as never)})
 		RETURNING id
 	`
 	return rows[0]?.id ?? ''

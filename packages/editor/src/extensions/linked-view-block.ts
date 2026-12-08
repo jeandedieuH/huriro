@@ -1,6 +1,11 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 
-export type LinkedViewSourceType = 'database' | 'issue_saved_view'
+export type LinkedViewSourceType = 'database' | 'task_saved_view'
+
+/** Read a persisted source type, mapping the pre-0041 `issue_saved_view` to `task_saved_view`. */
+function normalizeSourceType(value: string | null): LinkedViewSourceType {
+	return value === 'task_saved_view' || value === 'issue_saved_view' ? 'task_saved_view' : 'database'
+}
 
 declare module '@tiptap/core' {
 	interface Commands<ReturnType> {
@@ -16,7 +21,7 @@ declare module '@tiptap/core' {
 }
 
 /**
- * Atom embedding a live structured database view or issue saved view (§4.1).
+ * Atom embedding a live structured database view or task saved view (§4.1).
  * The package stays framework-free — apps replace rendering through
  * `nodeViewOverrides` and hydrate the target collection themselves.
  */
@@ -30,7 +35,7 @@ export const LinkedViewBlockExtension = Node.create({
 		return {
 			sourceType: {
 				default: 'database',
-				parseHTML: (el) => el.getAttribute('data-source-type') ?? 'database',
+				parseHTML: (el) => normalizeSourceType(el.getAttribute('data-source-type')),
 				renderHTML: (attrs) => ({ 'data-source-type': String(attrs['sourceType'] ?? 'database') })
 			},
 			sourceId: {

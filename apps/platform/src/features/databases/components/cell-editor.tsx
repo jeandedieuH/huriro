@@ -229,15 +229,17 @@ function relationOptions(
 	context: ReturnType<typeof useDatabaseWorkspaceContext>
 ): SelectOptionRecord[] {
 	const config = property.config as Record<string, unknown>
-	const targetType = typeof config['targetType'] === 'string' ? config['targetType'] : 'database'
-	if (targetType === 'issue') {
-		return context.issues
-			.filter((issue) => issue.deletedAt === null)
-			.map((issue) => ({
-				id: issue.id,
-				label: issue.title,
-				description: issue.identifier,
-				payload: { id: issue.id, type: 'issue', title: issue.title, identifier: issue.identifier }
+	const rawTargetType = typeof config['targetType'] === 'string' ? config['targetType'] : 'database'
+	// `issue` is the pre-0041 persisted spelling; read it as `task`.
+	const targetType = rawTargetType === 'issue' ? 'task' : rawTargetType
+	if (targetType === 'task') {
+		return context.tasks
+			.filter((task) => task.deletedAt === null)
+			.map((task) => ({
+				id: task.id,
+				label: task.title,
+				description: task.identifier,
+				payload: { id: task.id, type: 'task', title: task.title, identifier: task.identifier }
 			}))
 	}
 	if (targetType === 'mail') {

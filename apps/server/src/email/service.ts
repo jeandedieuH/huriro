@@ -132,7 +132,7 @@ export interface EmailPipeline {
 		readonly byteSize: number
 		readonly expiresAtIso?: string | null | undefined
 		readonly manifestSummary: {
-			readonly issues?: number | undefined
+			readonly tasks?: number | undefined
 			readonly docPages?: number | undefined
 			readonly chatMessages?: number | undefined
 			readonly mailConversations?: number | undefined

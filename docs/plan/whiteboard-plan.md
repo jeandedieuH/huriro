@@ -26,7 +26,7 @@ built into the rest of the platform, comparable to FigJam or Miro.
   - Mobile reuses the web renderer through **Expo DOM**, the same pattern as
     `doc-dom-editor.tsx`.
 - It integrates with the rest of Huriro: docs embed block, live entity cards
-  (`entity_links`), sticky → issue, search, a chat-channel board tab, a meeting/huddle
+  (`entity_links`), sticky → task, search, a chat-channel board tab, a meeting/huddle
   board, AI diagramming in a preview "ghost" layer, MCP tools, Excalidraw/Miro import,
   PNG/SVG/PDF export and publish to web.
 - It ships in **five flagged stages (W1→W5)**, each mergeable on its own and each passing
@@ -49,7 +49,7 @@ built into the rest of the platform, comparable to FigJam or Miro.
 | Q1  | Boards are `doc_pages` with `page_kind = 'whiteboard'`, inside **Docs**, mixed into the page tree.                                                                                                                                                                                                         |
 | Q2  | **Every tool in v1**: shapes, attached connectors (straight/elbow/curved), pen and highlighter, sticky notes, text, frames, images/files, eraser, snapping and guides, grouping, z-order, minimap, templates, laser, comments, reactions, voting, timer, PNG/SVG/PDF export, Mermaid import. |
 | Q3  | **All collaboration features**: Yjs merging, live cursors, live selections, follow mode, bring-everyone-to-me, per-user undo/redo, offline editing (`y-indexeddb`).                                                                                                                       |
-| Q4  | **All integrations**: docs embed, live entity cards, sticky → issue, search, meetings/huddles, chat-channel tab, AI, MCP tools, publish to web.                                                                                                                                           |
+| Q4  | **All integrations**: docs embed, live entity cards, sticky → task, search, meetings/huddles, chat-channel tab, AI, MCP tools, publish to web.                                                                                                                                           |
 | Q5  | Mobile v1 = **view plus light editing** (pan/zoom, stickies, comments, move, pen/Apple Pencil), offline-first.                                                                                                                                                                                        |
 | Q6  | **Clean professional style**, built from design tokens (light and dark). No sketch mode in v1.                                                                                                                                                                                                                  |
 | Q7  | About 20k elements per board (hard limit 50k); 50 editors and 200 viewers at once; images go through `files`, never the Y.Doc; board rooms warn at 10 MB and stop at 40 MB.                                                                                                                                      |
@@ -75,7 +75,7 @@ built into the rest of the platform, comparable to FigJam or Miro.
 | Q27 | `import_jobs.source += excalidraw, miro`; dry run plus unsupported-features report; images go through egress into quarantined `files`; idempotent via `import_mappings`.                                                                                                                                                  |
 | Q28 | Votes live **server-side** (`whiteboard_vote_sessions`, `whiteboard_votes`), hidden until revealed, optionally anonymous. Timer and bring-everyone-to-me live in the Y `session` map.                                                                                                                                             |
 | Q29 | Entity cards store **only `{entityType, entityId}`** in the Y.Doc. Each viewer resolves metadata with their own visibility checks; items they can't see appear as "Private item".                                                                                                                                                     |
-| Q30 | Sticky → issue: the sticky becomes a live issue card in place, with an `originated_from` link, in one transaction. Bulk conversion uses the bulk issue path with undo.                                                                                                                                                       |
+| Q30 | Sticky → task: the sticky becomes a live task card in place, with an `originated_from` link, in one transaction. Bulk conversion uses the bulk task path with undo.                                                                                                                                                       |
 | Q31 | Built-in templates are code in `packages/whiteboard`; workspace templates use `doc_pages.is_template`.                                                                                                                                                                                              |
 | Q32 | Performance and quality targets are stage gates (§16).                                                                                                                                                                                                                                       |
 | Q33 | Typed flags `whiteboards`, `whiteboards_ai`, `whiteboards_meetings`, `whiteboards_import`; rollout goes off → internal → percentage → 100%; env kill switch.                                                                                                                                                 |
@@ -260,7 +260,7 @@ with the cursor allocated last.
 
 - `service-whiteboards.ts`: create board (blank or template), convert template,
   `writeBoardOps(pageId, ops, actor)` (the server-side write path through
-  `openDirectConnection` plus core `ops`; used by AI, MCP, import, sticky → issue),
+  `openDirectConnection` plus core `ops`; used by AI, MCP, import, sticky → task),
   export, and the thumbnail endpoint.
 - Routes (problem+json errors, `workspaceDerive`, schemas in `@huriro/contracts`):
   - `POST /api/v1/docs/whiteboards` (create; `doc.write` on the parent/teamspace)
@@ -278,7 +278,7 @@ with the cursor allocated last.
 
 | Module          | Work                                                                                                                                                                                                                         |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tasks`         | `convertStickiesToIssues` uses the existing bulk issue path. In one transaction it creates issues, writes `entity_links` `originated_from`, and adds outbox and audit rows. Then board ops (sticky → `entity_card`) go through `writeBoardOps` with an undo token.       |
+| `tasks`         | `convertStickiesToTasks` uses the existing bulk task path. In one transaction it creates tasks, writes `entity_links` `originated_from`, and adds outbox and audit rows. Then board ops (sticky → `entity_card`) go through `writeBoardOps` with an undo token.       |
 | `graph`         | Peek metadata for `doc_page` of kind whiteboard (thumbnail plus element count). Board ↔ meeting links (`meeting` entity type).                                                                                                                   |
 | `chat`          | `ensureChannelWhiteboard(channelId)`, the same as canvas creation (advisory lock, idempotent). Access delegates to channel membership. Changes to `whiteboard_page_id` emit `chat_channel` invalidation hints (ADR-0037).                       |
 | `meetings`      | `attachBoardToMeeting`, `createMeetingBoard` (a page under the host's private pages), guest ticket issuance, and a meeting-ended hook that revokes guest tickets.                                                                                                  |
@@ -406,8 +406,8 @@ laser?: point[], editingElementId? }`. Throttled to 30 Hz for cursors and 10 Hz 
 | Integration          | Plan                                                                                                                                                                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Docs embed block     | New `whiteboardEmbed` TipTap node in `packages/editor/src/extensions/` holding `{pageId, frameId?}`. Renders the `preview_svg` thumbnail (or a live read-only render when focused); click opens the board or zooms to the frame. Writes a `references` entity link. |
-| Live entity cards    | Drop from search or the peek card, paste a URL, or `/` insert. Metadata comes from the sync replica (issues, docs) or the batch cards endpoint (mail, chat, PRs). Each one creates a board → entity `references` link (removed when the last card for that entity is removed). |
-| Sticky → issue       | §5.3. A context menu on one or more stickies opens a project picker (last used is the default). One undo restores the stickies and archives the created issues within the undo window.                                                                                     |
+| Live entity cards    | Drop from search or the peek card, paste a URL, or `/` insert. Metadata comes from the sync replica (tasks, docs) or the batch cards endpoint (mail, chat, PRs). Each one creates a board → entity `references` link (removed when the last card for that entity is removed). |
+| Sticky → task       | §5.3. A context menu on one or more stickies opens a project picker (last used is the default). One undo restores the stickies and archives the created tasks within the undo window.                                                                                     |
 | Search               | `type:board` filter; results deep-link to the element containing the matched text.                                                                                                                                                                  |
 | Chat channel board   | A "Board" tab next to Canvas; created on first open; access follows membership.                                                                                                                                                                        |
 | Meetings and huddles | §9.                                                                                                                                                                                                                                         |
@@ -565,7 +565,7 @@ laser?: point[], editingElementId? }`. Throttled to 30 Hz for cursors and 10 Hz 
 | Visual         | Playwright visual regression for renderer scenes (light, dark, pseudo-locale), plus the SVG export diff                                                      |
 | Soak           | `soak:collab` extended to 50 board editors + 200 viewers for 30 minutes; no divergence, memory within budget                                             |
 | Data           | RLS coverage entries and deny-path tests for new tables and columns; `policy.test.ts` rows for each board rule                                              |
-| Integration    | `whiteboards.integration.test.ts`: create, collab persist, version, restore, comments, sticky → issue, cards visibility, votes, guest tickets, import   |
+| Integration    | `whiteboards.integration.test.ts`: create, collab persist, version, restore, comments, sticky → task, cards visibility, votes, guest tickets, import   |
 | Coverage       | ≥ 80% of changed lines in `packages/whiteboard` and `packages/domain` changes (§21.4)                                                                 |
 | Gate           | `bun run verify` green at every stage                                                                                                      |
 
@@ -615,10 +615,10 @@ Each stage = one or more PRs, flagged, with `bun run verify` green and its exit 
 
 ### W3 — Integrations
 
-- Docs `whiteboardEmbed` block, live entity cards plus the cards endpoint, sticky → issue
+- Docs `whiteboardEmbed` block, live entity cards plus the cards endpoint, sticky → task
   (single and bulk), search `type:board` plus element deep links, chat channel board tab
   (migration `0036` rest), peek cards, notifications. Optional: mobile view-only.
-- **Exit gate:** card visibility deny tests (a private issue never shows its title to a
+- **Exit gate:** card visibility deny tests (a private task never shows its title to a
   non-member, including in SVG export); integration tests.
 
 ### W4 — Live sessions

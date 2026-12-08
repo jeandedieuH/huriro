@@ -5,7 +5,7 @@
  * domain rows + outbox events + batched change_log — all inside the
  * caller's `withWorkspace` tx.
  */
-import type { IssueDto, TriageActionBody, TriageSuggestionsDto } from '@huriro/contracts'
+import type { TaskDto, TriageActionBody, TriageSuggestionsDto } from '@huriro/contracts'
 import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { appendChange, appendChanges } from '../../api/changelog'
@@ -15,19 +15,19 @@ import { TASKS_EVENTS } from './events'
 import { authorizeProject } from './policy'
 import {
 	emitTasksEvents,
-	ensureIssueRelationRow,
-	getIssueById,
-	getLabelMapForIssues,
+	ensureTaskRelationRow,
+	getLabelMapForTasks,
 	getProjectById,
 	getStatusById,
+	getTaskById,
 	listStatusesForProject,
 	listTriageQueueRows,
 	listWorkspacesWithSnoozedDue,
-	lockIssuesByIds,
-	replaceIssueLabelsRows,
-	searchSimilarIssues,
-	updateIssueRow,
-	wakeSnoozedIssues
+	lockTasksByIds,
+	replaceTaskLabelsRows,
+	searchSimilarTasks,
+	updateTaskRow,
+	wakeSnoozedTasks
 } from './repo'
 import { isClosedCategory as closedCat, listAccessibleProjects, requireProjectRead } from './service'
 
@@ -38,7 +38,7 @@ export async function listTriageQueue(
 	actor: ActorContext,
 	projectId: string,
 	state: 'pending' | 'snoozed' | 'resolved'
-): Promise<IssueDto[]> {
+): Promise<TaskDto[]> {
 	await requireProjectRead(tx, actor, projectId)
 	return listTriageQueueRows(tx, {
 		workspaceId: actor.workspaceId,
@@ -58,14 +58,14 @@ async function firstCancelledStatusId(
 	return cancelled?.id ?? null
 }
 
-export async function triageIssue(
+export async function triageTask(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string,
+	taskId: string,
 	body: TriageActionBody
-): Promise<{ readonly data: IssueDto; readonly cursor: number }> {
-	const current = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!current) throw new HttpError(404, 'not_found', 'Issue not found')
+): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
+	const current = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
 	const project = await getProjectById(tx, actor.workspaceId, current.projectId)
 	if (!project) throw new HttpError(404, 'not_found', 'Project not found')
 	const acl = await resolveResourceAcl(tx, {
@@ -74,24 +74,18 @@ export async function triageIssue(
 		resourceId: project.id,
 		userId: actor.userId
 	})
-	await authorizeProject(tx, actor, 'issue.write', project, acl)
+	await authorizeProject(tx, actor, 'task.write', project, acl)
 
 	if (current.version !== body.version) {
-		throw new HttpError(409, 'stale_version', `Issue ${current.identifier} was modified`, undefined, {
+		throw new HttpError(409, 'stale_version', `Task ${current.identifier} was modified`, undefined, {
 			expected: body.version,
 			actual: current.version
 		})
 	}
 	if (current.triageStatus !== 'pending' && current.triageStatus !== 'snoozed') {
-		throw new HttpError(
-			409,
-			'conflict',
-			`Issue ${current.identifier} is not in the triage queue`,
-			undefined,
-			{
-				triageStatus: current.triageStatus
-			}
-		)
+		throw new HttpError(409, 'conflict', `Task ${current.identifier} is not in the triage queue`, undefined, {
+			triageStatus: current.triageStatus
+		})
 	}
 
 	let nextStatusId = current.statusId
@@ -129,7 +123,7 @@ export async function triageIssue(
 			nextStatusId = def.id
 		}
 		nextTriage = 'accepted'
-		triageEvent = TASKS_EVENTS.IssueTriageAccepted
+		triageEvent = TASKS_EVENTS.TaskTriageAccepted
 	} else if (body.action === 'snooze') {
 		const until = new Date(body.until)
 		if (!Number.isFinite(until.getTime())) {
@@ -142,36 +136,36 @@ export async function triageIssue(
 		}
 		snoozedUntil = until.toISOString()
 		nextTriage = 'snoozed'
-		triageEvent = TASKS_EVENTS.IssueTriageSnoozed
+		triageEvent = TASKS_EVENTS.TaskTriageSnoozed
 		eventPayload['until'] = snoozedUntil
 	} else {
-		// decline | merge — both close the issue into the cancelled status.
+		// decline | merge — both close the task into the cancelled status.
 		const cancelledId = await firstCancelledStatusId(tx, actor.workspaceId, project.id)
 		if (!cancelledId) {
 			throw new HttpError(422, 'validation_failed', 'Project has no cancelled status')
 		}
 		if (body.action === 'merge') {
-			if (body.duplicateOfIssueId === issueId) {
-				throw new HttpError(422, 'validation_failed', 'Cannot merge an issue into itself')
+			if (body.duplicateOfTaskId === taskId) {
+				throw new HttpError(422, 'validation_failed', 'Cannot merge a task into itself')
 			}
-			const target = await getIssueById(tx, actor.workspaceId, body.duplicateOfIssueId)
-			if (!target) throw new HttpError(404, 'not_found', 'Duplicate target issue not found')
+			const target = await getTaskById(tx, actor.workspaceId, body.duplicateOfTaskId)
+			if (!target) throw new HttpError(404, 'not_found', 'Duplicate target task not found')
 			await requireProjectRead(tx, actor, target.projectId)
-			await ensureIssueRelationRow(tx, {
+			await ensureTaskRelationRow(tx, {
 				workspaceId: actor.workspaceId,
-				sourceIssueId: issueId,
-				targetIssueId: target.id,
+				sourceTaskId: taskId,
+				targetTaskId: target.id,
 				kind: 'duplicates',
 				createdBy: actor.userId
 			})
 			nextTriage = 'merged'
-			triageEvent = TASKS_EVENTS.IssueTriageMerged
-			eventPayload['duplicateOfIssueId'] = target.id
+			triageEvent = TASKS_EVENTS.TaskTriageMerged
+			eventPayload['duplicateOfTaskId'] = target.id
 			eventPayload['duplicateOfIdentifier'] = target.identifier
 		} else {
 			declinedReason = body.reason
 			nextTriage = 'declined'
-			triageEvent = TASKS_EVENTS.IssueTriageDeclined
+			triageEvent = TASKS_EVENTS.TaskTriageDeclined
 			eventPayload['reason'] = body.reason
 		}
 		nextStatusId = cancelledId
@@ -179,12 +173,12 @@ export async function triageIssue(
 	}
 
 	if (nextLabelIds !== current.labelIds) {
-		await replaceIssueLabelsRows(tx, actor.workspaceId, issueId, nextLabelIds)
+		await replaceTaskLabelsRows(tx, actor.workspaceId, taskId, nextLabelIds)
 	}
 
-	const updated = await updateIssueRow(tx, {
+	const updated = await updateTaskRow(tx, {
 		workspaceId: actor.workspaceId,
-		issueId,
+		taskId,
 		expectedVersion: body.version,
 		projectKey: project.key,
 		parentId: current.parentId,
@@ -208,7 +202,7 @@ export async function triageIssue(
 		triageDeclinedReason: declinedReason
 	})
 	if (!updated) {
-		throw new HttpError(409, 'stale_version', `Issue ${current.identifier} was modified`, undefined, {
+		throw new HttpError(409, 'stale_version', `Task ${current.identifier} was modified`, undefined, {
 			expected: body.version
 		})
 	}
@@ -220,11 +214,11 @@ export async function triageIssue(
 		payload: Record<string, unknown>
 	}[] = [
 		{
-			aggregate: 'issue',
-			aggregateId: issueId,
+			aggregate: 'task',
+			aggregateId: taskId,
 			eventType: triageEvent,
 			payload: {
-				issueId,
+				taskId,
 				projectId: project.id,
 				identifier: current.identifier,
 				title: current.title,
@@ -236,11 +230,11 @@ export async function triageIssue(
 	]
 	if (updated.statusId !== current.statusId) {
 		events.push({
-			aggregate: 'issue',
-			aggregateId: issueId,
-			eventType: TASKS_EVENTS.IssueStatusChanged,
+			aggregate: 'task',
+			aggregateId: taskId,
+			eventType: TASKS_EVENTS.TaskStatusChanged,
 			payload: {
-				issueId,
+				taskId,
 				projectId: project.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -254,11 +248,11 @@ export async function triageIssue(
 	}
 	if (updated.assigneeType === 'user' && updated.assigneeId && updated.assigneeId !== current.assigneeId) {
 		events.push({
-			aggregate: 'issue',
-			aggregateId: issueId,
-			eventType: TASKS_EVENTS.IssueAssigned,
+			aggregate: 'task',
+			aggregateId: taskId,
+			eventType: TASKS_EVENTS.TaskAssigned,
 			payload: {
-				issueId,
+				taskId,
 				projectId: project.id,
 				identifier: updated.identifier,
 				title: updated.title,
@@ -271,8 +265,8 @@ export async function triageIssue(
 	await emitTasksEvents(tx, actor.workspaceId, events)
 
 	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'issue',
-		entityId: issueId,
+		entityType: 'task',
+		entityId: taskId,
 		action: 'upsert',
 		scope: [`project:${project.id}`],
 		payload: updated as unknown as Record<string, unknown>,
@@ -285,18 +279,18 @@ export async function triageIssue(
 export async function getTriageSuggestions(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string
+	taskId: string
 ): Promise<TriageSuggestionsDto> {
-	const issue = await getIssueById(tx, actor.workspaceId, issueId)
-	if (!issue) throw new HttpError(404, 'not_found', 'Issue not found')
-	await requireProjectRead(tx, actor, issue.projectId)
+	const task = await getTaskById(tx, actor.workspaceId, taskId)
+	if (!task) throw new HttpError(404, 'not_found', 'Task not found')
+	await requireProjectRead(tx, actor, task.projectId)
 
 	const projects = await listAccessibleProjects(tx, actor)
-	const candidates = await searchSimilarIssues(tx, {
+	const candidates = await searchSimilarTasks(tx, {
 		workspaceId: actor.workspaceId,
 		projectIds: projects.map((p) => p.id),
-		excludeIssueId: issue.id,
-		queryText: `${issue.title} ${issue.descriptionText}`.trim() || issue.title,
+		excludeTaskId: task.id,
+		queryText: `${task.title} ${task.descriptionText}`.trim() || task.title,
 		limit: 10
 	})
 
@@ -304,7 +298,7 @@ export async function getTriageSuggestions(
 	// normalized by the top rank so `score` lands in (0, 1]).
 	const top = candidates[0]?.rank ?? 0
 	const duplicates = candidates.map((c, i) => ({
-		issueId: c.id,
+		taskId: c.id,
 		identifier: c.identifier,
 		title: c.title,
 		statusCategory: c.statusCategory as TriageSuggestionsDto['duplicates'][number]['statusCategory'],
@@ -314,17 +308,17 @@ export async function getTriageSuggestions(
 	const strong = duplicates.slice(0, 3).filter((d) => d.score >= 0.5)
 	let suggestedPriority: number | null = null
 	if (strong.length > 0) {
-		const rows = await lockIssuesByIds(tx, {
+		const rows = await lockTasksByIds(tx, {
 			workspaceId: actor.workspaceId,
-			issueIds: strong.map((d) => d.issueId)
+			taskIds: strong.map((d) => d.taskId)
 		})
 		const ps = rows.map((r) => r.priority).sort((a, b) => a - b)
 		suggestedPriority = ps.length > 0 ? Math.round(ps[Math.floor(ps.length / 2)]!) : null
 	}
 
-	const strongIds = strong.map((d) => d.issueId)
+	const strongIds = strong.map((d) => d.taskId)
 	const labelMap = strongIds.length
-		? await getLabelMapForIssues(tx, actor.workspaceId, strongIds)
+		? await getLabelMapForTasks(tx, actor.workspaceId, strongIds)
 		: new Map<string, string[]>()
 	const labelCounts = new Map<string, number>()
 	const assigneeCounts = new Map<string, number>()
@@ -335,9 +329,9 @@ export async function getTriageSuggestions(
 	}
 	const suggestedLabelIds = [...labelCounts.entries()].filter(([, n]) => n >= 2).map(([lid]) => lid)
 	if (strongIds.length) {
-		const rows = await lockIssuesByIds(tx, {
+		const rows = await lockTasksByIds(tx, {
 			workspaceId: actor.workspaceId,
-			issueIds: strongIds
+			taskIds: strongIds
 		})
 		for (const r of rows) {
 			if (r.assigneeType === 'user' && r.assigneeId) {
@@ -354,7 +348,7 @@ export async function getTriageSuggestions(
 // ---------- Snooze wake sweep (§3.1) ----------
 
 /**
- * 60s pg-boss sweep: flips snoozed issues past `triage_snoozed_until` back to
+ * 60s pg-boss sweep: flips snoozed tasks past `triage_snoozed_until` back to
  * pending — one withWorkspace tx per workspace, capped at 500 rows per run.
  */
 export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonly woken: number }> {
@@ -363,17 +357,17 @@ export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonl
 	let woken = 0
 	for (const ws of workspaces) {
 		const rows = await withWorkspace(app, { workspaceId: ws.workspaceId }, async (tx) => {
-			const updated = await wakeSnoozedIssues(tx, ws.workspaceId, ts)
+			const updated = await wakeSnoozedTasks(tx, ws.workspaceId, ts)
 			if (updated.length === 0) return updated
 			await emitTasksEvents(
 				tx,
 				ws.workspaceId,
 				updated.map((r) => ({
-					aggregate: 'issue',
+					aggregate: 'task',
 					aggregateId: r.id,
-					eventType: TASKS_EVENTS.IssueTriageWoken,
+					eventType: TASKS_EVENTS.TaskTriageWoken,
 					payload: {
-						issueId: r.id,
+						taskId: r.id,
 						projectId: r.projectId,
 						identifier: `${r.projectKey}-${r.number}`,
 						title: r.title,
@@ -381,7 +375,7 @@ export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonl
 					}
 				}))
 			)
-			const labelMap = await getLabelMapForIssues(
+			const labelMap = await getLabelMapForTasks(
 				tx,
 				ws.workspaceId,
 				updated.map((r) => r.id)
@@ -390,7 +384,7 @@ export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonl
 				tx,
 				ws.workspaceId,
 				updated.map((r) => ({
-					entityType: 'issue' as const,
+					entityType: 'task' as const,
 					entityId: r.id,
 					action: 'upsert' as const,
 					scope: [`project:${r.projectId}`],
@@ -403,7 +397,7 @@ export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonl
 				}))
 			)
 			return updated
-		}).catch(() => [] as Awaited<ReturnType<typeof wakeSnoozedIssues>>)
+		}).catch(() => [] as Awaited<ReturnType<typeof wakeSnoozedTasks>>)
 		woken += rows.length
 	}
 	return { woken }

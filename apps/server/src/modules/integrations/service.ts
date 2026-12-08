@@ -8,9 +8,9 @@
 import { createHash } from 'node:crypto'
 import type {
 	CreateGithubInstallationBody,
-	CreateIssueGithubLinkBody,
+	CreateTaskGithubLinkBody,
 	GithubInstallationDto,
-	IssueGithubLinkDto,
+	TaskGithubLinkDto,
 	UpdateGithubInstallationBody
 } from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7, withSystem, withWorkspace } from '@huriro/db'
@@ -21,34 +21,34 @@ import { HttpError } from '../../api/error'
 import { githubSyncTotal } from '../../api/observability'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import {
-	createIssue,
-	createIssueComment,
-	getIssueDetail,
+	createTask,
+	createTaskComment,
+	getTaskDetail,
 	listProjectStatuses,
 	TASKS_EVENTS,
-	updateIssue
+	updateTask
 } from '../tasks'
 import { GITHUB_OUTBOUND_CONSUMER, INTEGRATIONS_EVENTS } from './events'
 import { createDefaultGithubClient, type GithubApiClient } from './github-client'
-import { authorizeIntegrationsManage, authorizeIssueLinkRead } from './policy'
+import { authorizeIntegrationsManage, authorizeTaskLinkRead } from './policy'
 import {
 	claimPendingGithubWebhookRows,
 	deleteGithubInstallationRow,
-	deleteIssueGithubLinkRow,
+	deleteTaskGithubLinkRow,
 	getGithubInstallationWithSecrets,
-	getIssueGithubLinkByRepoNumber,
-	getIssueGithubLinkWithInstallation,
+	getTaskGithubLinkByRepoNumber,
+	getTaskGithubLinkWithInstallation,
 	insertGithubInstallationRow,
 	insertGithubWebhookEventRow,
-	insertIssueGithubLinkRow,
+	insertTaskGithubLinkRow,
 	listGithubInstallationRows,
-	listIssueGithubLinkRows,
-	listIssueLinksWithInstallation,
+	listTaskGithubLinkRows,
+	listTaskLinksWithInstallation,
 	markGithubWebhookEventStatus,
 	resolveGithubInstallationRoutes,
 	touchInstallationSyncedAt,
 	updateGithubInstallationRow,
-	updateIssueGithubLinkSyncState
+	updateTaskGithubLinkSyncState
 } from './repo'
 
 export interface IntegrationsOptions {
@@ -240,27 +240,27 @@ export async function deleteGithubInstallation(
 	if (!ok) throw new HttpError(404, 'not_found', 'GitHub installation not found')
 }
 
-export async function listLinksForIssue(
+export async function listLinksForTask(
 	tx: Queryable,
 	actor: ActorContext,
-	issueId: string
-): Promise<IssueGithubLinkDto[]> {
-	authorizeIssueLinkRead(actor)
-	return listIssueGithubLinkRows(tx, actor.workspaceId, issueId)
+	taskId: string
+): Promise<TaskGithubLinkDto[]> {
+	authorizeTaskLinkRead(actor)
+	return listTaskGithubLinkRows(tx, actor.workspaceId, taskId)
 }
 
-export async function createIssueGithubLink(
+export async function createTaskGithubLink(
 	tx: Queryable,
 	actor: ActorContext,
-	input: CreateIssueGithubLinkBody
-): Promise<IssueGithubLinkDto> {
+	input: CreateTaskGithubLinkBody
+): Promise<TaskGithubLinkDto> {
 	authorizeIntegrationsManage(actor)
 	const inst = await getGithubInstallationWithSecrets(tx, actor.workspaceId, input.installationId)
 	if (!inst) throw new HttpError(404, 'not_found', 'GitHub installation not found')
 
-	return insertIssueGithubLinkRow(tx, {
+	return insertTaskGithubLinkRow(tx, {
 		workspaceId: actor.workspaceId,
-		issueId: input.issueId,
+		taskId: input.taskId,
 		installationId: inst.installation.id,
 		repoFullName: inst.installation.repoFullName,
 		githubIssueNumber: input.githubIssueNumber,
@@ -272,13 +272,13 @@ export async function createIssueGithubLink(
 	})
 }
 
-export async function deleteIssueGithubLink(
+export async function deleteTaskGithubLink(
 	tx: Queryable,
 	actor: ActorContext,
 	linkId: string
 ): Promise<void> {
 	authorizeIntegrationsManage(actor)
-	const ok = await deleteIssueGithubLinkRow(tx, actor.workspaceId, linkId)
+	const ok = await deleteTaskGithubLinkRow(tx, actor.workspaceId, linkId)
 	if (!ok) throw new HttpError(404, 'not_found', 'GitHub link not found')
 }
 
@@ -396,22 +396,22 @@ export async function processPendingGithubWebhooksOnce(
 
 					if (ev.eventName === 'issues') {
 						const action = String(ev.payload['action'] ?? '')
-						const issueObj = ev.payload['issue'] as Record<string, unknown> | undefined
-						if (!issueObj || typeof issueObj['number'] !== 'number') return 0
+						const taskObj = ev.payload['issue'] as Record<string, unknown> | undefined
+						if (!taskObj || typeof taskObj['number'] !== 'number') return 0
 
-						const ghNumber = issueObj['number']
-						const ghId = typeof issueObj['id'] === 'number' ? issueObj['id'] : ghNumber
-						const title = String(issueObj['title'] ?? 'Untitled issue')
-						const body = typeof issueObj['body'] === 'string' ? issueObj['body'] : ''
-						const ghState: 'open' | 'closed' = issueObj['state'] === 'closed' ? 'closed' : 'open'
+						const ghNumber = taskObj['number']
+						const ghId = typeof taskObj['id'] === 'number' ? taskObj['id'] : ghNumber
+						const title = String(taskObj['title'] ?? 'Untitled task')
+						const body = typeof taskObj['body'] === 'string' ? taskObj['body'] : ''
+						const ghState: 'open' | 'closed' = taskObj['state'] === 'closed' ? 'closed' : 'open'
 						const htmlUrl =
-							typeof issueObj['html_url'] === 'string'
-								? issueObj['html_url']
+							typeof taskObj['html_url'] === 'string'
+								? taskObj['html_url']
 								: `https://github.com/${ev.repoFullName}/issues/${ghNumber}`
-						const nodeId = typeof issueObj['node_id'] === 'string' ? issueObj['node_id'] : null
+						const nodeId = typeof taskObj['node_id'] === 'string' ? taskObj['node_id'] : null
 
 						const incomingHash = computeGithubSyncHash({ title, body, state: ghState })
-						const existingLink = await getIssueGithubLinkByRepoNumber(
+						const existingLink = await getTaskGithubLinkByRepoNumber(
 							tx,
 							route.workspaceId,
 							ev.repoFullName!,
@@ -429,20 +429,20 @@ export async function processPendingGithubWebhooksOnce(
 									: (statuses.find((s) => s.category === 'unstarted' || s.isDefault) ??
 										statuses.find((s) => s.category !== 'completed' && s.category !== 'cancelled'))
 
-							const detail = await getIssueDetail(tx, actor, existingLink.issueId)
-							const res = await updateIssue(
+							const detail = await getTaskDetail(tx, actor, existingLink.taskId)
+							const res = await updateTask(
 								tx,
 								actor,
-								existingLink.issueId,
+								existingLink.taskId,
 								{
 									title,
 									descriptionText: body,
 									...(targetStatus ? { statusId: targetStatus.id } : {}),
-									version: detail.issue.version
+									version: detail.task.version
 								},
 								{ origin: 'github_sync' }
 							)
-							await updateIssueGithubLinkSyncState(tx, {
+							await updateTaskGithubLinkSyncState(tx, {
 								workspaceId: route.workspaceId,
 								linkId: existingLink.id,
 								syncState: 'synced',
@@ -462,7 +462,7 @@ export async function processPendingGithubWebhooksOnce(
 									? statuses.find((s) => s.category === 'completed')
 									: (statuses.find((s) => s.isDefault) ??
 										statuses.find((s) => s.category !== 'completed' && s.category !== 'cancelled'))
-							const created = await createIssue(
+							const created = await createTask(
 								tx,
 								actor,
 								{
@@ -474,9 +474,9 @@ export async function processPendingGithubWebhooksOnce(
 								},
 								{ origin: 'github_sync' }
 							)
-							await insertIssueGithubLinkRow(tx, {
+							await insertTaskGithubLinkRow(tx, {
 								workspaceId: route.workspaceId,
-								issueId: created.data.id,
+								taskId: created.data.id,
 								installationId: inst.installation.id,
 								repoFullName: inst.installation.repoFullName,
 								githubIssueNumber: ghNumber,
@@ -493,26 +493,26 @@ export async function processPendingGithubWebhooksOnce(
 						}
 					} else if (ev.eventName === 'issue_comment') {
 						const action = String(ev.payload['action'] ?? '')
-						const issueObj = ev.payload['issue'] as Record<string, unknown> | undefined
+						const taskObj = ev.payload['issue'] as Record<string, unknown> | undefined
 						const commentObj = ev.payload['comment'] as Record<string, unknown> | undefined
 						if (
 							action === 'created' &&
-							issueObj &&
-							typeof issueObj['number'] === 'number' &&
+							taskObj &&
+							typeof taskObj['number'] === 'number' &&
 							commentObj &&
 							typeof commentObj['body'] === 'string'
 						) {
-							const existingLink = await getIssueGithubLinkByRepoNumber(
+							const existingLink = await getTaskGithubLinkByRepoNumber(
 								tx,
 								route.workspaceId,
 								ev.repoFullName!,
-								issueObj['number']
+								taskObj['number']
 							)
 							if (existingLink && existingLink.sourceOfTruth !== 'huriro') {
-								const res = await createIssueComment(
+								const res = await createTaskComment(
 									tx,
 									actor,
-									existingLink.issueId,
+									existingLink.taskId,
 									{
 										id: uuid7(),
 										bodyText: commentObj['body']
@@ -562,13 +562,13 @@ export async function processGithubOutboundOutboxEvent(
 	opts: IntegrationsOptions
 ): Promise<number> {
 	if (!event.workspaceId) return 0
-	const isIssueUpdate =
-		event.eventType === TASKS_EVENTS.IssueUpdated || event.eventType === TASKS_EVENTS.IssueStatusChanged
-	const isCommentCreate = event.eventType === TASKS_EVENTS.IssueCommentCreated
-	if (!isIssueUpdate && !isCommentCreate) return 0
+	const isTaskUpdate =
+		event.eventType === TASKS_EVENTS.TaskUpdated || event.eventType === TASKS_EVENTS.TaskStatusChanged
+	const isCommentCreate = event.eventType === TASKS_EVENTS.TaskCommentCreated
+	if (!isTaskUpdate && !isCommentCreate) return 0
 
-	const issueId = typeof event.payload['issueId'] === 'string' ? event.payload['issueId'] : null
-	if (!issueId) return 0
+	const taskId = typeof event.payload['taskId'] === 'string' ? event.payload['taskId'] : null
+	if (!taskId) return 0
 
 	// Echo-loop guard #1: suppress outbound writes triggered by inbound GitHub sync.
 	if (event.payload['origin'] === 'github_sync') {
@@ -591,31 +591,31 @@ export async function processGithubOutboundOutboxEvent(
 		`
 		if (claimed.length === 0) return null
 
-		const links = await listIssueLinksWithInstallation(tx, event.workspaceId!, issueId)
+		const links = await listTaskLinksWithInstallation(tx, event.workspaceId!, taskId)
 		const pushable = links.filter((l) => l.syncEnabled && l.link.sourceOfTruth !== 'github')
 		if (pushable.length === 0) return null
 
-		const [issueRow] = await tx<{ title: string; descriptionText: string; category: string }[]>`
+		const [taskRow] = await tx<{ title: string; descriptionText: string; category: string }[]>`
 			SELECT
 				i.title,
 				i.description_text AS "descriptionText",
 				ps.category
-			FROM issues i
+			FROM tasks i
 			JOIN project_statuses ps ON ps.workspace_id = i.workspace_id AND ps.id = i.status_id
-			WHERE i.workspace_id = ${event.workspaceId!} AND i.id = ${issueId}
+			WHERE i.workspace_id = ${event.workspaceId!} AND i.id = ${taskId}
 		`
-		if (!issueRow) return null
+		if (!taskRow) return null
 
 		const state: 'open' | 'closed' =
-			issueRow.category === 'completed' || issueRow.category === 'cancelled' ? 'closed' : 'open'
+			taskRow.category === 'completed' || taskRow.category === 'cancelled' ? 'closed' : 'open'
 		const outgoingHash = computeGithubSyncHash({
-			title: issueRow.title,
-			body: issueRow.descriptionText,
+			title: taskRow.title,
+			body: taskRow.descriptionText,
 			state
 		})
 
 		return {
-			issue: { title: issueRow.title, body: issueRow.descriptionText, state },
+			task: { title: taskRow.title, body: taskRow.descriptionText, state },
 			outgoingHash,
 			commentBody: isCommentCreate ? String(event.payload['bodyText'] ?? '') : null,
 			links: pushable.filter((l) => isCommentCreate || l.link.lastSyncHash !== outgoingHash)
@@ -650,17 +650,17 @@ export async function processGithubOutboundOutboxEvent(
 			if (prepared.commentBody !== null) {
 				await client.createComment({
 					repoFullName: item.link.repoFullName,
-					issueNumber: item.link.githubIssueNumber,
+					taskNumber: item.link.githubIssueNumber,
 					body: prepared.commentBody,
 					accessToken
 				})
 			} else {
-				await client.updateIssue({
+				await client.updateTask({
 					repoFullName: item.link.repoFullName,
-					issueNumber: item.link.githubIssueNumber,
-					title: prepared.issue.title,
-					body: prepared.issue.body,
-					state: prepared.issue.state,
+					taskNumber: item.link.githubIssueNumber,
+					title: prepared.task.title,
+					body: prepared.task.body,
+					state: prepared.task.state,
 					accessToken
 				})
 			}
@@ -678,7 +678,7 @@ export async function processGithubOutboundOutboxEvent(
 
 	await withWorkspace(app, { workspaceId: event.workspaceId }, async (tx) => {
 		for (const r of results) {
-			await updateIssueGithubLinkSyncState(tx, {
+			await updateTaskGithubLinkSyncState(tx, {
 				workspaceId: event.workspaceId!,
 				linkId: r.linkId,
 				syncState: r.ok ? 'synced' : 'push_failed',
@@ -692,38 +692,38 @@ export async function processGithubOutboundOutboxEvent(
 	return results.length
 }
 
-export async function retryIssueGithubPush(
+export async function retryTaskGithubPush(
 	app: Sql,
 	actor: ActorContext,
 	linkId: string,
 	opts: IntegrationsOptions
-): Promise<IssueGithubLinkDto> {
+): Promise<TaskGithubLinkDto> {
 	const prepared = await withWorkspace(
 		app,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
 		async (tx) => {
-			authorizeIssueLinkRead(actor)
-			const found = await getIssueGithubLinkWithInstallation(tx, actor.workspaceId, linkId)
+			authorizeTaskLinkRead(actor)
+			const found = await getTaskGithubLinkWithInstallation(tx, actor.workspaceId, linkId)
 			if (!found) throw new HttpError(404, 'not_found', 'GitHub link not found')
 
-			const [issueRow] = await tx<{ title: string; descriptionText: string; category: string }[]>`
+			const [taskRow] = await tx<{ title: string; descriptionText: string; category: string }[]>`
 				SELECT
 					i.title,
 					i.description_text AS "descriptionText",
 					ps.category
-				FROM issues i
+				FROM tasks i
 				JOIN project_statuses ps ON ps.workspace_id = i.workspace_id AND ps.id = i.status_id
-				WHERE i.workspace_id = ${actor.workspaceId} AND i.id = ${found.link.issueId}
+				WHERE i.workspace_id = ${actor.workspaceId} AND i.id = ${found.link.taskId}
 			`
-			if (!issueRow) throw new HttpError(404, 'not_found', 'Linked issue not found')
+			if (!taskRow) throw new HttpError(404, 'not_found', 'Linked task not found')
 			const state: 'open' | 'closed' =
-				issueRow.category === 'completed' || issueRow.category === 'cancelled' ? 'closed' : 'open'
+				taskRow.category === 'completed' || taskRow.category === 'cancelled' ? 'closed' : 'open'
 			return {
 				found,
-				issue: { title: issueRow.title, body: issueRow.descriptionText, state },
+				task: { title: taskRow.title, body: taskRow.descriptionText, state },
 				hash: computeGithubSyncHash({
-					title: issueRow.title,
-					body: issueRow.descriptionText,
+					title: taskRow.title,
+					body: taskRow.descriptionText,
 					state
 				})
 			}
@@ -748,12 +748,12 @@ export async function retryIssueGithubPush(
 	let ok = true
 	let errorMsg: string | null = null
 	try {
-		await client.updateIssue({
+		await client.updateTask({
 			repoFullName: prepared.found.link.repoFullName,
-			issueNumber: prepared.found.link.githubIssueNumber,
-			title: prepared.issue.title,
-			body: prepared.issue.body,
-			state: prepared.issue.state,
+			taskNumber: prepared.found.link.githubIssueNumber,
+			title: prepared.task.title,
+			body: prepared.task.body,
+			state: prepared.task.state,
 			accessToken
 		})
 		githubSyncTotal.inc({ direction: 'outbound', status: 'ok' })
@@ -764,7 +764,7 @@ export async function retryIssueGithubPush(
 	}
 
 	const updated = await withWorkspace(app, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		updateIssueGithubLinkSyncState(tx, {
+		updateTaskGithubLinkSyncState(tx, {
 			workspaceId: actor.workspaceId,
 			linkId,
 			syncState: ok ? 'synced' : 'push_failed',

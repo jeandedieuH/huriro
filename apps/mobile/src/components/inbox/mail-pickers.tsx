@@ -167,7 +167,7 @@ export function ContactContextSheet({
 	organization,
 	linkedTasks,
 	linkedDocs,
-	onOpenIssue,
+	onOpenTask,
 	onOpenDoc,
 	onClose
 }: {
@@ -185,7 +185,7 @@ export function ContactContextSheet({
 		readonly slug: string | null
 		readonly title: string | null
 	}[]
-	readonly onOpenIssue: (issueId: string) => void
+	readonly onOpenTask: (taskId: string) => void
 	readonly onOpenDoc: (slug: string) => void
 	readonly onClose: () => void
 }) {
@@ -241,11 +241,11 @@ export function ContactContextSheet({
 
 				<View className="gap-2">
 					<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-						Linked Issues ({linkedTasks.length})
+						Linked Tasks ({linkedTasks.length})
 					</Text>
 					{linkedTasks.length === 0 ? (
 						<Text className="text-xs" style={{ color: colors.muted }}>
-							No issues linked yet.
+							No tasks linked yet.
 						</Text>
 					) : (
 						linkedTasks.map((task) => (
@@ -254,21 +254,21 @@ export function ContactContextSheet({
 								accessibilityRole="button"
 								onPress={() => {
 									onClose()
-									onOpenIssue(task.taskId)
+									onOpenTask(task.taskId)
 								}}
 								className="flex-row items-center gap-2.5 rounded-2xl px-3.5 py-3 border min-h-12"
 								style={{ backgroundColor: colors.surface, borderColor: colors.border }}
 							>
 								<CheckSquare size={15} color={colors.accent} />
 								<Text className="text-xs font-mono" style={{ color: colors.accent }}>
-									{task.identifier ?? 'ISSUE'}
+									{task.identifier ?? 'TASK'}
 								</Text>
 								<Text
 									numberOfLines={1}
 									className="text-xs font-medium flex-1"
 									style={{ color: colors.foreground }}
 								>
-									{task.title ?? 'Linked issue'}
+									{task.title ?? 'Linked task'}
 								</Text>
 							</Pressable>
 						))
@@ -313,7 +313,7 @@ export function ContactContextSheet({
 	)
 }
 
-export function ConvertToIssueSheet({
+export function ConvertToTaskSheet({
 	visible,
 	defaultTitle,
 	projects,
@@ -336,19 +336,19 @@ export function ConvertToIssueSheet({
 	return (
 		<ModalSheet
 			visible={visible}
-			title="Convert to Issue"
-			subtitle="Creates a linked issue in Tasks"
+			title="Convert to Task"
+			subtitle="Creates a linked task in Tasks"
 			onClose={onClose}
 		>
 			<View className="gap-3.5">
 				<View className="gap-1.5">
 					<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-						Issue title
+						Task title
 					</Text>
 					<TextInput
 						value={title}
 						onChangeText={setTitle}
-						placeholder="Issue summary..."
+						placeholder="Task summary..."
 						placeholderTextColor={colors.inkTertiary}
 						className="rounded-2xl px-3.5 py-3 text-sm border"
 						style={{
@@ -400,7 +400,7 @@ export function ConvertToIssueSheet({
 					}}
 				>
 					<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
-						{busy ? 'Creating…' : 'Create Linked Issue'}
+						{busy ? 'Creating…' : 'Create Linked Task'}
 					</Text>
 				</Pressable>
 			</View>

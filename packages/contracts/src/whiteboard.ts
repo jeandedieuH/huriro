@@ -395,7 +395,7 @@ export type ConvertBoardStickiesBody = Static<typeof ConvertBoardStickiesBody>
 
 export const ConvertedBoardStickyDto = Type.Object({
 	elementId: Type.String(),
-	issueId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
 	identifier: Type.String(),
 	title: Type.String()
 })
@@ -403,7 +403,7 @@ export type ConvertedBoardStickyDto = Static<typeof ConvertedBoardStickyDto>
 
 export const ConvertBoardStickiesResponse = Type.Object({
 	converted: Type.Array(ConvertedBoardStickyDto),
-	issueIds: Type.Array(Type.String({ format: 'uuid' })),
+	taskIds: Type.Array(Type.String({ format: 'uuid' })),
 	undoToken: Type.String(),
 	undoWindowMs: Type.Integer({ minimum: 0 })
 })

@@ -25,8 +25,8 @@ The signal plane and replicated collections are solid, but several high-traffic 
 | Surface | File | Why |
 |---|---|---|
 | Mail conversation list, timeline, inbox `openCount` badges | `features/mail/store/mail-store.ts`, `mail-workspace.tsx` | `mail_*` change rows have no scope, so the sync filter drops them. Inbound mail writes no change row. |
-| Issue comments | `task-detail-panel.tsx` | `issue_comment` rows are delivered, but `collections.applyChanges` ignores them (`default: break`). |
-| Issue relations in the detail panel | `task-detail-panel.tsx` | Fetched over REST even though the `issueRelations` collection is replicated and live. |
+| Task comments | `task-detail-panel.tsx` | `task_comment` rows are delivered, but `collections.applyChanges` ignores them (`default: break`). |
+| Task relations in the detail panel | `task-detail-panel.tsx` | Fetched over REST even though the `taskRelations` collection is replicated and live. |
 | Doc comments, suggestions, versions | `docs-workspace.tsx` | Loaded once when the page opens. `doc_comment` rows are dropped on the client. |
 | Agent approvals queue | `approvals-panel.tsx` | No change row exists for approvals. |
 | Triage queue | `triage-inbox.tsx` | Uses REST `listTriageQueue` once. |
@@ -83,7 +83,7 @@ Each access set is computed **lazily**, only when the page actually contains row
 | `mail_inbox`, `mail_conversation` | `mail_inbox:<inboxId>` | Inbox ids from `accessibleInboxIds` (exported via the mail `index.ts`; `null` means all). Rows without the scope are dropped (fail closed). |
 | `chat_channel` | `chat_channel:<id>` and, for membership changes, `user:<affectedUserId>` | Actors with `canUserAccessChannel`, plus the affected user. The removed user gets a content-free hint so their client can drop the channel. Do **not** use the `channel:` prefix: it is a tier-2 subscription kind and would be shipped raw through scope intersection. |
 | `agent_approval` | `perm:approval.decide` | Actors where domain `can(actor, 'approval.decide')` is true. Payload is `{ id, status }` only. |
-| `issue_comment`, `doc_comment` | already scoped | Unchanged; the client now routes them to the bus. |
+| `task_comment`, `doc_comment` | already scoped | Unchanged; the client now routes them to the bus. |
 
 ### Writers that must append hints (last statement in the tx, then `publishCursor`)
 - **Mail**: every service writer that changes a conversation or inbox. That includes assign/status/snooze/tags/bulk triage/split/notes/draft send/the outbound-due sweep and `ingestRawMime`.
@@ -124,9 +124,9 @@ Each access set is computed **lazily**, only when the page actually contains row
    - On `mail_conversation` or `mail_inbox` hints, debounce-refresh `loadInboxes` (for badges) and `loadConversations`, keeping pagination and selection.
    - Run `refreshTimeline` when the hint id equals `activeConversationId`.
    - Add a `refreshInPlace` action that merges by id instead of resetting the list, so scroll position survives.
-10. **Task detail**: replace the REST relations fetch with a live query on `engine.collections.issueRelations`. Refetch comments through `useSyncInvalidation` on `issue_comment` where `data.issueId === issue.id`.
+10. **Task detail**: replace the REST relations fetch with a live query on `engine.collections.taskRelations`. Refetch comments through `useSyncInvalidation` on `task_comment` where `data.taskId === task.id`.
 11. **Docs** (`docs-workspace.tsx`): on `doc_comment` or `doc_page` hints for the open page id, refetch comments and suggestions. Refetch versions only while the versions panel is open.
-12. **Approvals panel and triage inbox**: refetch on `agent_approval` hints, and on `issue` hints for the project, respectively.
+12. **Approvals panel and triage inbox**: refetch on `agent_approval` hints, and on `task` hints for the project, respectively.
 13. **Chat** (`chat-store.ts` and a new `features/chat/hooks/use-chat-realtime.ts`):
     - **`chat_channel` hint**: refresh `listChannels`. For `pins`/`bookmarks` on the active channel, reload those. If the channel is no longer accessible, drop it and leave it if it is active.
     - **`handleChatSignal` for an inactive channel**:

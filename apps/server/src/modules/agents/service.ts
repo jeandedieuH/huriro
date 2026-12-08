@@ -27,7 +27,7 @@ import { appendChanges } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { updateDocDatabaseRow } from '../doc-databases'
 import { deleteDocPage, prepareRestoreDocVersion, writeBoardOps } from '../docs'
-import { deleteIssue, deleteIssueComment, updateIssue } from '../tasks'
+import { deleteTask, deleteTaskComment, updateTask } from '../tasks'
 import { argsHashOf } from './dispatch'
 import { MAX_RESULT_BYTES, truncateBytes } from './markdown'
 import { assertRaiseOnlyTierOverrides } from './policy'
@@ -715,15 +715,15 @@ export async function undoAgentAction(
 		}
 		const resolved = await resolveAgentActor(tx, credential, actor.workspaceId, undefined)
 
-		// The inverse op (delete a created issue/comment, restore a doc version)
+		// The inverse op (delete a created task/comment, restore a doc version)
 		// needs actions beyond the write scopes that produced it — the undo is
 		// human-authorized via agent.manage (or owner on builtin_assistant), so widen ONLY this actor's ceiling.
 		const undoActor: ActorContext = {
 			...resolved.actor,
 			agentScopeCeiling: new Set([
 				...(resolved.actor.agentScopeCeiling ?? []),
-				'issue.delete',
-				'issue.write',
+				'task.delete',
+				'task.write',
 				'doc.write',
 				'database.write'
 			] as Action[])
@@ -733,13 +733,13 @@ export async function undoAgentAction(
 		if (!claimed) throw new HttpError(409, 'conflict', 'Undo token already used or expired')
 
 		const before = (entry.before ?? {}) as Record<string, unknown>
-		if (entry.entityType === 'issue' && entry.tool === 'tasks.create') {
-			await deleteIssue(tx, undoActor, entry.entityId)
+		if (entry.entityType === 'task' && entry.tool === 'tasks.create') {
+			await deleteTask(tx, undoActor, entry.entityId)
 		} else if (
-			entry.entityType === 'issue' &&
+			entry.entityType === 'task' &&
 			(entry.tool === 'tasks.update' || entry.tool === 'tasks.triage')
 		) {
-			await updateIssue(tx, undoActor, entry.entityId, {
+			await updateTask(tx, undoActor, entry.entityId, {
 				...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
 				...(before['descriptionText'] !== undefined
 					? { descriptionText: before['descriptionText'] as string }
@@ -768,10 +768,10 @@ export async function undoAgentAction(
 					version: (before['version'] as number | undefined) ?? 1
 				})
 			}
-		} else if (entry.entityType === 'issue_comment') {
-			const issueId = (before['issueId'] ?? undefined) as string | undefined
-			if (!issueId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent issue')
-			await deleteIssueComment(tx, undoActor, issueId, entry.entityId)
+		} else if (entry.entityType === 'task_comment') {
+			const taskId = (before['taskId'] ?? undefined) as string | undefined
+			if (!taskId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent task')
+			await deleteTaskComment(tx, undoActor, taskId, entry.entityId)
 		} else if (entry.entityType === 'doc_page' && Array.isArray(before['boardAddedElementIds'])) {
 			const ids = before['boardAddedElementIds'].filter((id): id is string => typeof id === 'string')
 			if (ids.length > 0) {

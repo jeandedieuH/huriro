@@ -87,7 +87,7 @@ export function LabelChip({
 }
 
 /** A board card the way the real product renders it: id, title, meta row. */
-export function IssueCard({
+export function TaskCard({
 	id,
 	title,
 	assignee,

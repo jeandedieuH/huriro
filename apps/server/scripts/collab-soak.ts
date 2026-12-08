@@ -347,7 +347,7 @@ async function main() {
 				workspaceId: fixture.workspaceId,
 				userId
 			})
-			if (tRes.status !== 200) throw new Error(`Ticket issue failed for ${role} ${i}: ${tRes.status}`)
+			if (tRes.status !== 200) throw new Error(`Ticket task failed for ${role} ${i}: ${tRes.status}`)
 			const expectedPermission = role === 'editor' ? 'write' : 'read'
 			if (tRes.json['permission'] !== expectedPermission) {
 				throw new Error(`Ticket permission mismatch for ${role} ${i}: expected ${expectedPermission}`)

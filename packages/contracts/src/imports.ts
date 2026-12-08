@@ -23,7 +23,7 @@ export const ImportJobStatus = Type.Union([
 ])
 export type ImportJobStatus = Static<typeof ImportJobStatus>
 
-export const LinearImportIssue = Type.Object({
+export const LinearImportTask = Type.Object({
 	id: Type.String({ minLength: 1 }),
 	identifier: Type.String({ minLength: 1 }),
 	title: Type.String({ minLength: 1 }),
@@ -48,11 +48,11 @@ export const LinearImportIssue = Type.Object({
 export const LinearImportPayload = Type.Object({
 	projectKey: Type.String({ pattern: '^[A-Z][A-Z0-9]{1,9}$' }),
 	projectName: Type.String({ minLength: 1, maxLength: 120 }),
-	issues: Type.Array(LinearImportIssue)
+	tasks: Type.Array(LinearImportTask)
 })
 export type LinearImportPayload = Static<typeof LinearImportPayload>
 
-export const GithubImportIssue = Type.Object({
+export const GithubImportTask = Type.Object({
 	id: Type.Union([Type.String({ minLength: 1 }), Type.Integer()]),
 	number: Type.Integer({ minimum: 1 }),
 	title: Type.String({ minLength: 1 }),
@@ -77,7 +77,7 @@ export const GithubImportPayload = Type.Object({
 	repo: Type.String({ minLength: 1 }),
 	projectKey: Type.String({ pattern: '^[A-Z][A-Z0-9]{1,9}$' }),
 	projectName: Type.String({ minLength: 1, maxLength: 120 }),
-	issues: Type.Array(GithubImportIssue)
+	tasks: Type.Array(GithubImportTask)
 })
 export type GithubImportPayload = Static<typeof GithubImportPayload>
 
@@ -107,7 +107,7 @@ export const MarkdownImportPayload = Type.Object({
 })
 export type MarkdownImportPayload = Static<typeof MarkdownImportPayload>
 
-export const JiraImportIssue = Type.Object({
+export const JiraImportTask = Type.Object({
 	id: Type.Optional(Type.String({ minLength: 1 })),
 	key: Type.String({ minLength: 1 }),
 	summary: Type.String({ minLength: 1 }),
@@ -132,7 +132,7 @@ export const JiraImportPayload = Type.Object({
 	projectKey: Type.String({ pattern: '^[A-Z][A-Z0-9]{1,9}$' }),
 	projectName: Type.String({ minLength: 1, maxLength: 120 }),
 	csv: Type.Optional(Type.String()),
-	issues: Type.Optional(Type.Array(JiraImportIssue))
+	tasks: Type.Optional(Type.Array(JiraImportTask))
 })
 export type JiraImportPayload = Static<typeof JiraImportPayload>
 
@@ -202,7 +202,7 @@ export const ImportDryRunPreviewDto = Type.Object({
 	projectKey: Type.String(),
 	projectName: Type.String(),
 	counts: Type.Object({
-		issues: Type.Integer(),
+		tasks: Type.Integer(),
 		comments: Type.Integer(),
 		labels: Type.Integer(),
 		skippedExisting: Type.Integer(),

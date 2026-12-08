@@ -24,8 +24,8 @@ interface SurfaceSpec {
 const SURFACES = {
 	work: {
 		title: 'Work management',
-		description: 'Issues, projects, cycles, initiatives, labels, statuses, views, and mutation workflows.',
-		segments: ['issues', 'projects', 'cycles', 'initiatives', 'labels', 'statuses', 'views', 'mutations']
+		description: 'Tasks, projects, cycles, initiatives, labels, statuses, views, and mutation workflows.',
+		segments: ['tasks', 'projects', 'cycles', 'initiatives', 'labels', 'statuses', 'views', 'mutations']
 	},
 	workspace: {
 		title: 'Workspace and people',

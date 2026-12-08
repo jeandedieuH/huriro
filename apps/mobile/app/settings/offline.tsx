@@ -24,7 +24,7 @@ export default function OfflineSettingsScreen() {
 	const conflicts = useSyncConflicts()
 	const session = useMobileUiStore((s) => s.session)
 
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const docs = useCollectionItems(engine.collections.docPages)
 	const databases = useCollectionItems(engine.collections.docDatabases)
 	const notifications = useCollectionItems(engine.collections.notifications)
@@ -33,11 +33,11 @@ export default function OfflineSettingsScreen() {
 	const myWorkWidget = useMemo(
 		() =>
 			buildMyWorkWidgetSnapshot({
-				issues,
+				tasks,
 				currentUserId: engine.currentUserId,
 				workspaceName
 			}),
-		[engine.currentUserId, issues, workspaceName]
+		[engine.currentUserId, tasks, workspaceName]
 	)
 	const inboxWidget = useMemo(
 		() =>
@@ -75,7 +75,7 @@ export default function OfflineSettingsScreen() {
 	}
 
 	const stats = [
-		{ label: 'Issues', count: issues.length },
+		{ label: 'Tasks', count: tasks.length },
 		{ label: 'Docs', count: docs.length },
 		{ label: 'Databases', count: databases.length },
 		{ label: 'Inbox items', count: notifications.length },
@@ -175,7 +175,7 @@ export default function OfflineSettingsScreen() {
 					</Text>
 					{myWorkWidget.items.length === 0 ? (
 						<Text className="text-xs" style={{ color: colors.muted }}>
-							No open assigned issues queued.
+							No open assigned tasks queued.
 						</Text>
 					) : (
 						myWorkWidget.items.map((item) => (

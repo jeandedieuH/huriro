@@ -1,6 +1,6 @@
 import { mergeAttributes, Node } from '@tiptap/core'
 
-export type ReferenceEntityType = 'issue' | 'doc'
+export type ReferenceEntityType = 'task' | 'doc'
 
 declare module '@tiptap/core' {
 	interface Commands<ReturnType> {
@@ -25,9 +25,13 @@ export const ReferenceBlockExtension = Node.create({
 	addAttributes() {
 		return {
 			entityType: {
-				default: 'issue',
-				parseHTML: (el) => (el.getAttribute('data-ref-type') as ReferenceEntityType | null) ?? 'issue',
-				renderHTML: (attrs) => ({ 'data-ref-type': String(attrs['entityType'] ?? 'issue') })
+				default: 'task',
+				// `issue` is the pre-0041 persisted spelling; read it as `task`.
+				parseHTML: (el) => {
+					const raw = el.getAttribute('data-ref-type')
+					return (raw === 'issue' ? 'task' : raw) === 'doc' ? 'doc' : 'task'
+				},
+				renderHTML: (attrs) => ({ 'data-ref-type': String(attrs['entityType'] ?? 'task') })
 			},
 			entityId: {
 				default: '',

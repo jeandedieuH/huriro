@@ -39,7 +39,7 @@ describe('@huriro/editor schema & headless Yjs', () => {
 		const md = [
 			'# Architecture Overview',
 			'',
-			'Reviewed with @[Alice](person:0190a0b1-0000-7000-8000-000000000010) on #[ENG-1](issue:0190a0b1-0000-7000-8000-000000000020).',
+			'Reviewed with @[Alice](person:0190a0b1-0000-7000-8000-000000000010) on #[ENG-1](task:0190a0b1-0000-7000-8000-000000000020).',
 			'',
 			'## Sync Invariants',
 			'',
@@ -58,7 +58,7 @@ describe('@huriro/editor schema & headless Yjs', () => {
 		expect(extracted.headings[1]?.level).toBe(2)
 		expect(extracted.mentions).toEqual([
 			{ entityType: 'person', entityId: '0190a0b1-0000-7000-8000-000000000010', label: 'Alice' },
-			{ entityType: 'issue', entityId: '0190a0b1-0000-7000-8000-000000000020', label: 'ENG-1' }
+			{ entityType: 'task', entityId: '0190a0b1-0000-7000-8000-000000000020', label: 'ENG-1' }
 		])
 		expect(extracted.blocks.length).toBeGreaterThanOrEqual(4)
 		expect(extracted.plainText).toContain('Architecture Overview')

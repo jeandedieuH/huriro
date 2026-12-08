@@ -21,7 +21,7 @@ function isSafeBookmarkUrl(raw: string): boolean {
 function inferBookmarkTargetType(url: string): ChatBookmarkBody['targetType'] {
 	const trimmed = url.trim()
 	if (trimmed.startsWith('/docs/')) return 'doc_page'
-	if (trimmed.startsWith('/tasks')) return 'issue'
+	if (trimmed.startsWith('/tasks')) return 'task'
 	if (trimmed.startsWith('/inbox') || trimmed.startsWith('/mail')) return 'mail_inbox'
 	if (trimmed.startsWith('/')) return 'saved_view'
 	return 'external_url'

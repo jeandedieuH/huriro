@@ -26,7 +26,7 @@ export interface MessageListProps {
 	readonly onQuote?: ((message: ChatMessageDto) => void) | undefined
 	readonly onSave?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onForward?: ((message: ChatMessageDto) => void) | undefined
-	readonly onCreateIssue?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
+	readonly onCreateTask?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onAddToCanvas?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
 	readonly onMarkUnreadFromHere?: ((channelSeq: number) => void) | undefined
 	readonly onCopyLink?: ((message: ChatMessageDto) => Promise<void> | void) | undefined
@@ -57,7 +57,7 @@ export function MessageList({
 	onQuote,
 	onSave,
 	onForward,
-	onCreateIssue,
+	onCreateTask,
 	onAddToCanvas,
 	onMarkUnreadFromHere,
 	onCopyLink,
@@ -120,7 +120,7 @@ export function MessageList({
 								onQuote={onQuote}
 								onSave={onSave}
 								onForward={onForward}
-								onCreateIssue={onCreateIssue}
+								onCreateTask={onCreateTask}
 								onAddToCanvas={onAddToCanvas}
 								onMarkUnreadFromHere={onMarkUnreadFromHere}
 								onCopyLink={onCopyLink}

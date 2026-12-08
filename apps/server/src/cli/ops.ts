@@ -15,7 +15,7 @@ import { replayDeadLetterEvents } from '../worker/index'
 const SENTINEL_TABLES = [
 	'workspaces',
 	'users',
-	'issues',
+	'tasks',
 	'doc_pages',
 	'chat_messages',
 	'mail_conversations',
@@ -159,7 +159,7 @@ export async function backup(args: string[]): Promise<void> {
 					}
 				}
 				console.log(
-					`verify: restored into ${scratch} (${restoredCounts['workspaces']} workspaces, ${restoredCounts['issues']} issues, ${restoredCounts['doc_pages']} docs)`
+					`verify: restored into ${scratch} (${restoredCounts['workspaces']} workspaces, ${restoredCounts['tasks']} tasks, ${restoredCounts['doc_pages']} docs)`
 				)
 			} finally {
 				await s.end()

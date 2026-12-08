@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type PillarKey, TileMark } from '@/components/brand/tile-mark'
 import { cn } from '@/lib/utils'
 import { AppFrame } from './app-frame'
-import { Avatar, IssueCard, PEOPLE } from './mock-primitives'
+import { Avatar, PEOPLE, TaskCard } from './mock-primitives'
 
 /**
  * HeroProductDemo (plan §6.1 S1): an 18-second scripted loop in four beats —
@@ -157,7 +157,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 								(at(0) && landed) || past(0) ? '-translate-y-1 opacity-0' : 'translate-y-0 opacity-100'
 							)}
 						>
-							<IssueCard
+							<TaskCard
 								id="ENG-139"
 								title="Offline queue retries"
 								assignee={PEOPLE.kalisa}
@@ -166,7 +166,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 							/>
 						</div>
 						<div className="mt-1.5">
-							<IssueCard id="ENG-144" title="Thread read states" assignee={PEOPLE.amara} priority="medium" />
+							<TaskCard id="ENG-144" title="Thread read states" assignee={PEOPLE.amara} priority="medium" />
 						</div>
 					</div>
 					<div className="w-1/2 rounded-md bg-muted/60 p-1.5">
@@ -179,7 +179,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 								(at(0) && landed) || past(0) ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
 							)}
 						>
-							<IssueCard
+							<TaskCard
 								id="ENG-139"
 								title="Offline queue retries"
 								assignee={PEOPLE.kalisa}
@@ -189,13 +189,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 							/>
 						</div>
 						<div className="mt-1.5">
-							<IssueCard
-								id="ENG-131"
-								title="Passkey enrollment"
-								assignee={PEOPLE.uwase}
-								done
-								priority="low"
-							/>
+							<TaskCard id="ENG-131" title="Passkey enrollment" assignee={PEOPLE.uwase} done priority="low" />
 						</div>
 					</div>
 				</div>
@@ -226,7 +220,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 				</p>
 			</Strip>
 
-			{/* inbox strip: email arrives → Convert to issue → ENG-143 */}
+			{/* inbox strip: email arrives → Convert to task → ENG-143 */}
 			<Strip active={at(2)}>
 				<div className="mb-2 flex items-center justify-between">
 					<span className="text-[10px] font-medium text-muted-foreground">Shared inbox</span>

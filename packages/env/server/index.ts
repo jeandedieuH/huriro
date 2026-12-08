@@ -191,7 +191,7 @@ export const serverSchemas = {
 		.string()
 		.default('mailto:admin@huriro.local')
 		.describe('Web Push VAPID contact subject URI'),
-	GITHUB_APP_ID: z.string().optional().describe('GitHub App numeric ID for two-way issue sync'),
+	GITHUB_APP_ID: z.string().optional().describe('GitHub App numeric ID for two-way task sync'),
 	GITHUB_APP_PRIVATE_KEY: z.string().optional().describe('GitHub App PEM private key (or use _FILE)'),
 	GITHUB_APP_PRIVATE_KEY_FILE: z
 		.string()

@@ -33,10 +33,10 @@ function createInMemorySqliteAdapter(): SqliteDatabaseLike {
 
 describe('Huriro mobile core (§18)', () => {
 	test('parseHuriroDeepLink resolves custom scheme, universal links, and blocks unsafe URLs', () => {
-		expect(parseHuriroDeepLink('huriro://issues/ENG-42')).toEqual({
-			kind: 'issue',
+		expect(parseHuriroDeepLink('huriro://tasks/ENG-42')).toEqual({
+			kind: 'task',
 			id: 'ENG-42',
-			href: '/issue/ENG-42'
+			href: '/task/ENG-42'
 		})
 		expect(parseHuriroDeepLink('https://app.huriro.dev/chat/ch_01abc')).toEqual({
 			kind: 'chat',
@@ -56,7 +56,7 @@ describe('Huriro mobile core (§18)', () => {
 
 		expect(parseHuriroDeepLink('javascript:alert(1)')).toBeNull()
 		expect(parseHuriroDeepLink('file:///etc/passwd')).toBeNull()
-		expect(parseHuriroDeepLink('huriro://issues/..')).toBeNull()
+		expect(parseHuriroDeepLink('huriro://tasks/..')).toBeNull()
 		expect(parseHuriroDeepLink('https://evil.test/unknown/123')).toBeNull()
 	})
 
@@ -64,12 +64,12 @@ describe('Huriro mobile core (§18)', () => {
 		expect(
 			resolvePushHintTarget({
 				notificationId: 'notif_1',
-				deepLink: 'huriro://issues/ENG-9'
+				deepLink: 'huriro://tasks/ENG-9'
 			})
 		).toEqual({
-			kind: 'issue',
+			kind: 'task',
 			id: 'ENG-9',
-			href: '/issue/ENG-9'
+			href: '/task/ENG-9'
 		})
 
 		expect(
@@ -104,7 +104,7 @@ describe('Huriro mobile core (§18)', () => {
 		expect(await store.loadSession()).toBeNull()
 	})
 
-	test('bootstrapMobileRuntime persists offline SQLite issues across runtime restart', async () => {
+	test('bootstrapMobileRuntime persists offline SQLite tasks across runtime restart', async () => {
 		const dbAdapter = createInMemorySqliteAdapter()
 		const rt1 = await bootstrapMobileRuntime({
 			preview: true,
@@ -112,9 +112,9 @@ describe('Huriro mobile core (§18)', () => {
 		})
 		expect(rt1.engine.getStatus().storageMode).toBe('sqlite')
 		rt1.engine.setOnline(false)
-		const created = await rt1.engine.createIssue({
+		const created = await rt1.engine.createTask({
 			projectId: MOBILE_PREVIEW_PROJ_ID,
-			title: 'Mobile offline SQLite issue'
+			title: 'Mobile offline SQLite task'
 		})
 		expect(rt1.engine.getStatus().pendingCount).toBe(1)
 		rt1.dispose()
@@ -136,7 +136,7 @@ describe('Huriro mobile core (§18)', () => {
 			httpAdapter: offlineAdapter
 		})
 		// Offline before sync: previous SQLite replica + queued mutation rehydrate immediately.
-		expect(rt2.engine.collections.issues.get(created.id)?.title).toBe('Mobile offline SQLite issue')
+		expect(rt2.engine.collections.tasks.get(created.id)?.title).toBe('Mobile offline SQLite task')
 		expect(rt2.engine.getStatus().pendingCount).toBe(1)
 		rt2.dispose()
 	})

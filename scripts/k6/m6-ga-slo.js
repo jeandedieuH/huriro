@@ -42,8 +42,8 @@ export default function () {
 		const sync = http.get(`${BASE_URL}/api/v1/sync/changes?cursor=0`, { headers })
 		check(sync, { 'sync changes 200': (r) => r.status === 200 })
 
-		const issues = http.get(`${BASE_URL}/api/v1/issues`, { headers })
-		check(issues, { 'issues 200': (r) => r.status === 200 })
+		const tasks = http.get(`${BASE_URL}/api/v1/tasks`, { headers })
+		check(tasks, { 'tasks 200': (r) => r.status === 200 })
 
 		const channels = http.get(`${BASE_URL}/api/v1/chat/channels`, { headers })
 		check(channels, { 'chat channels 200': (r) => r.status === 200 })

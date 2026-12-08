@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 const LINES: readonly { readonly text: string; readonly kind: 'cmd' | 'out' | 'ok' }[] = [
 	{ text: '$ claude mcp add huriro --transport oauth', kind: 'cmd' },
 	{ text: '✓ OAuth handshake complete — scopes: read, write:approved', kind: 'ok' },
-	{ text: '$ huriro issue list --assignee me', kind: 'cmd' },
+	{ text: '$ huriro task list --assignee me', kind: 'cmd' },
 	{ text: 'ENG-142  Rate-limit retries        In progress   High', kind: 'out' },
 	{ text: 'ENG-143  Import fails on CSV       Backlog       Medium', kind: 'out' },
 	{ text: 'ENG-147  Inline math in specs     Todo          Low', kind: 'out' }

@@ -8,11 +8,11 @@ import type {
 	CreateDocDatabaseViewBody,
 	CreateDocPageBody,
 	CreateInitiativeBody,
-	CreateIssueBody,
 	CreateProjectBody,
 	CreateProjectMilestoneBody,
 	CreateProjectUpdateBody,
 	CreateSavedViewBody,
+	CreateTaskBody,
 	DocDatabaseDetailDto,
 	DocDatabaseDto,
 	DocDatabasePropertyDto,
@@ -20,9 +20,8 @@ import type {
 	DocDatabaseViewDto,
 	DocPageDto,
 	InitiativeDto,
-	IssueDto,
 	MoveDocPageBody,
-	MoveIssueBody,
+	MoveTaskBody,
 	MutationEntity,
 	MutationEnvelope,
 	MutationResultDto,
@@ -35,16 +34,17 @@ import type {
 	SyncChangesResponse,
 	SyncScopeSnapshotResponse,
 	SyncSnapshotResponse,
+	TaskDto,
 	UpdateDocDatabaseBody,
 	UpdateDocDatabasePropertyBody,
 	UpdateDocDatabaseRowBody,
 	UpdateDocDatabaseViewBody,
 	UpdateDocPageBody,
 	UpdateInitiativeBody,
-	UpdateIssueBody,
 	UpdateMyAvailabilityBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
+	UpdateTaskBody,
 	UserAvailabilityDto,
 	WorkingHoursSchedule,
 	WorkingHoursScheduleInput,
@@ -54,7 +54,7 @@ import { generateKeyBetween } from '@huriro/domain'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
 import {
 	HuriroSyncCollections,
-	isTier2Issue,
+	isTier2Task,
 	type PersistedReplicaState,
 	REPLICA_SCHEMA_VERSION
 } from './collections'
@@ -158,7 +158,7 @@ function hasPersistedReplicaShape(state: PersistedReplicaState): boolean {
 		Array.isArray(state.projectStatuses) &&
 		Array.isArray(state.labels) &&
 		Array.isArray(state.cycles) &&
-		Array.isArray(state.issues) &&
+		Array.isArray(state.tasks) &&
 		Array.isArray(state.savedViews) &&
 		Array.isArray(state.notifications) &&
 		(state.docPages === undefined || Array.isArray(state.docPages)) &&
@@ -324,7 +324,7 @@ export interface HuriroSyncEngineOptions {
 /**
  * ADR-0037: entity-change bus. Every applied change — replicated or pure
  * invalidation hint (mail_conversation, chat_channel, agent_approval,
- * issue_comment, doc_comment) — is emitted here so non-replicated surfaces
+ * task_comment, doc_comment) — is emitted here so non-replicated surfaces
  * can refetch live. Payloads are deliberately content-free for hints.
  */
 export interface SyncEntityChange {
@@ -427,10 +427,10 @@ export class HuriroSyncEngine {
 		this.onScopeEvicted = opts.onScopeEvicted
 
 		// Tier-2 lazy scope hydration (§8.1, ADR-0031). Rows land in the SAME
-		// issues collection as the core feed — version-guarded upserts keep
+		// tasks collection as the core feed — version-guarded upserts keep
 		// mid-pagination pages from clobbering newer change-feed rows, and the
 		// purge only deletes rows that are STILL tier-2 shaped so reopened
-		// issues survive their scope's release/eviction.
+		// tasks survive their scope's release/eviction.
 		this.scopedSync = new ScopedSyncManager({
 			quotaBytes: opts.scopeQuotaBytes ?? DEFAULT_SCOPE_QUOTA_BYTES,
 			fetchPage: async (scope, after) => {
@@ -446,8 +446,8 @@ export class HuriroSyncEngine {
 					this.reapplyPendingOptimisticState()
 					return
 				}
-				if (!scope.startsWith('issue_hist:')) return
-				this.collections.issuesManaged.upsertMany(rows as unknown as IssueDto[])
+				if (!scope.startsWith('task_hist:')) return
+				this.collections.tasksManaged.upsertMany(rows as unknown as TaskDto[])
 				// Re-overlay pending optimistic edits so hydration pages never hide
 				// a local offline change that is still queued in the outbox.
 				this.reapplyPendingOptimisticState()
@@ -457,18 +457,18 @@ export class HuriroSyncEngine {
 					this.collections.purgeDatabaseScope(scope.slice('db:'.length))
 					return
 				}
-				if (!scope.startsWith('issue_hist:')) return
-				const projectId = scope.slice('issue_hist:'.length)
+				if (!scope.startsWith('task_hist:')) return
+				const projectId = scope.slice('task_hist:'.length)
 				const nowMs = Date.now()
 				// Scan by project rather than trust the manager's id list: boot-restored
 				// scopes have no recorded ids, and tier-1 rows that aged into tier-2 while
 				// held belong to the scope's memory budget just the same. Rows that no
 				// longer look like tier-2 (reopened, deletedAt cleared) survive the purge.
-				const keys = this.collections.issuesManaged
+				const keys = this.collections.tasksManaged
 					.values()
-					.filter((i) => i.projectId === projectId && isTier2Issue(i, nowMs))
+					.filter((i) => i.projectId === projectId && isTier2Task(i, nowMs))
 					.map((i) => i.id)
-				this.collections.issuesManaged.deleteMany(keys)
+				this.collections.tasksManaged.deleteMany(keys)
 			},
 			onEvict: (scope) => {
 				this.onScopeEvicted?.(scope)
@@ -907,8 +907,8 @@ export class HuriroSyncEngine {
 						health: (envelope.patch['health'] as ProjectUpdateDto['health']) ?? 'on_track',
 						body: envelope.patch['body'] ?? null,
 						bodyText: String(envelope.patch['bodyText'] ?? ''),
-						completedIssues: Number(envelope.patch['completedIssues'] ?? 0),
-						totalIssues: Number(envelope.patch['totalIssues'] ?? 0),
+						completedTasks: Number(envelope.patch['completedTasks'] ?? 0),
+						totalTasks: Number(envelope.patch['totalTasks'] ?? 0),
 						scopeChange: Number(envelope.patch['scopeChange'] ?? 0),
 						createdBy: this.currentUserId,
 						createdAt: nowIso,
@@ -990,9 +990,9 @@ export class HuriroSyncEngine {
 						{ force: true }
 					)
 				}
-			} else if (envelope.entity === 'issue') {
+			} else if (envelope.entity === 'task') {
 				if (envelope.op === 'delete') {
-					this.collections.issuesManaged.deleteMany([envelope.entityId])
+					this.collections.tasksManaged.deleteMany([envelope.entityId])
 				} else if (envelope.op === 'create') {
 					const proj = this.collections.projects.get(String(envelope.patch['projectId'] ?? ''))
 					const nowIso = envelope.queuedAt ?? new Date().toISOString()
@@ -1000,12 +1000,12 @@ export class HuriroSyncEngine {
 					const status = statusId ? this.collections.projectStatuses.get(statusId) : undefined
 					const closedAt =
 						status && (status.category === 'completed' || status.category === 'cancelled') ? nowIso : null
-					const sourceKind = (envelope.patch['sourceKind'] as IssueDto['sourceKind']) ?? 'manual'
-					const triageStatus: IssueDto['triageStatus'] =
+					const sourceKind = (envelope.patch['sourceKind'] as TaskDto['sourceKind']) ?? 'manual'
+					const triageStatus: TaskDto['triageStatus'] =
 						proj?.triageEnabled && (sourceKind !== 'manual' || envelope.patch['triage'] === true)
 							? 'pending'
 							: 'none'
-					const synthetic: IssueDto = {
+					const synthetic: TaskDto = {
 						id: envelope.entityId,
 						workspaceId: this.workspaceId,
 						projectId: String(envelope.patch['projectId'] ?? ''),
@@ -1038,11 +1038,11 @@ export class HuriroSyncEngine {
 						deletedAt: null,
 						version: 1
 					}
-					this.collections.issuesManaged.upsertMany([synthetic])
+					this.collections.tasksManaged.upsertMany([synthetic])
 				} else {
-					const existing = this.collections.issues.get(envelope.entityId)
+					const existing = this.collections.tasks.get(envelope.entityId)
 					if (existing) {
-						this.collections.issuesManaged.upsertMany([
+						this.collections.tasksManaged.upsertMany([
 							{ ...existing, ...envelope.patch, updatedAt: new Date().toISOString() }
 						])
 					}
@@ -1508,8 +1508,8 @@ export class HuriroSyncEngine {
 	private applyAuthoritativeResult(item: QueuedMutation, result: MutationResultDto): void {
 		const { entity, entityId, op } = item.envelope
 		if (op === 'delete') {
-			if (entity === 'issue') {
-				this.collections.issuesManaged.deleteMany([entityId])
+			if (entity === 'task') {
+				this.collections.tasksManaged.deleteMany([entityId])
 			} else if (entity === 'doc_database') {
 				this.collections.purgeDatabaseScope(entityId)
 			} else if (entity === 'doc_database_property') {
@@ -1528,8 +1528,8 @@ export class HuriroSyncEngine {
 			return
 		}
 		if (!result.data) return
-		if (entity === 'issue') {
-			this.collections.issuesManaged.upsertMany([result.data as unknown as IssueDto])
+		if (entity === 'task') {
+			this.collections.tasksManaged.upsertMany([result.data as unknown as TaskDto])
 		} else if (entity === 'project') {
 			this.collections.projectsManaged.upsertMany([result.data as unknown as ProjectDto])
 		} else if (entity === 'saved_view') {
@@ -1563,11 +1563,11 @@ export class HuriroSyncEngine {
 
 	private rollbackOptimistic(item: QueuedMutation): void {
 		const { entity, entityId, op } = item.envelope
-		if (entity === 'issue') {
+		if (entity === 'task') {
 			if (op === 'create') {
-				this.collections.issuesManaged.deleteMany([entityId])
+				this.collections.tasksManaged.deleteMany([entityId])
 			} else if (item.base) {
-				this.collections.issuesManaged.upsertMany([item.base as unknown as IssueDto])
+				this.collections.tasksManaged.upsertMany([item.base as unknown as TaskDto])
 			}
 		} else if (entity === 'project') {
 			if (op === 'create') {
@@ -1635,12 +1635,12 @@ export class HuriroSyncEngine {
 		choice: 'keep_local' | 'keep_server' | Record<string, unknown>
 	): Promise<void> {
 		const { conflict, rebased } = await this.outbox.resolveConflict(conflictId, choice)
-		if (conflict.entity === 'issue') {
+		if (conflict.entity === 'task') {
 			if (rebased === null) {
-				this.collections.issuesManaged.upsertMany([conflict.serverValues as unknown as IssueDto])
+				this.collections.tasksManaged.upsertMany([conflict.serverValues as unknown as TaskDto])
 			} else {
-				this.collections.issuesManaged.upsertMany([
-					{ ...(conflict.serverValues as unknown as IssueDto), ...rebased.patch }
+				this.collections.tasksManaged.upsertMany([
+					{ ...(conflict.serverValues as unknown as TaskDto), ...rebased.patch }
 				])
 			}
 		} else if (conflict.entity === 'doc_page') {
@@ -1715,7 +1715,7 @@ export class HuriroSyncEngine {
 
 	// ---------- Optimistic client write operations ----------
 
-	async createIssue(input: Omit<CreateIssueBody, 'id'> & { readonly id?: string }): Promise<IssueDto> {
+	async createTask(input: Omit<CreateTaskBody, 'id'> & { readonly id?: string }): Promise<TaskDto> {
 		const id = input.id ?? generateUuidV7()
 		const proj = this.collections.projects.get(input.projectId)
 		const statuses = this.collections.projectStatuses.toArray
@@ -1723,22 +1723,22 @@ export class HuriroSyncEngine {
 			.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
 		const statusId = input.statusId ?? statuses.find((s) => s.isDefault)?.id ?? statuses[0]?.id ?? ''
 		const selectedStatus = statusId ? statuses.find((s) => s.id === statusId) : undefined
-		const colIssues = this.collections.issues.toArray
+		const colTasks = this.collections.tasks.toArray
 			.filter((i) => i.projectId === input.projectId && i.statusId === statusId)
 			.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
-		const position = input.position ?? generateKeyBetween(colIssues.at(-1)?.position ?? null, null)
+		const position = input.position ?? generateKeyBetween(colTasks.at(-1)?.position ?? null, null)
 		const nowIso = new Date().toISOString()
 		const closedAt =
 			selectedStatus && (selectedStatus.category === 'completed' || selectedStatus.category === 'cancelled')
 				? nowIso
 				: null
 		const sourceKind = input.sourceKind ?? 'manual'
-		const triageStatus: IssueDto['triageStatus'] =
+		const triageStatus: TaskDto['triageStatus'] =
 			proj?.triageEnabled && (sourceKind !== 'manual' || input.triage === true) ? 'pending' : 'none'
 		const assigneeId = input.assigneeId ?? null
 		const assigneeType = assigneeId ? (input.assigneeType ?? 'user') : null
 
-		const optimistic: IssueDto = {
+		const optimistic: TaskDto = {
 			id,
 			workspaceId: this.workspaceId,
 			projectId: input.projectId,
@@ -1776,7 +1776,7 @@ export class HuriroSyncEngine {
 			envelope: {
 				mutationId: generateUuidV7(),
 				workspaceId: this.workspaceId,
-				entity: 'issue',
+				entity: 'task',
 				entityId: id,
 				op: 'create',
 				patch: {
@@ -1808,7 +1808,7 @@ export class HuriroSyncEngine {
 			title: input.title
 		})
 
-		this.collections.issuesManaged.upsertMany([optimistic])
+		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
 		await this.persistReplica()
 		this.emit()
@@ -1819,20 +1819,20 @@ export class HuriroSyncEngine {
 		return optimistic
 	}
 
-	async updateIssue(issueId: string, patch: Omit<UpdateIssueBody, 'version'>): Promise<void> {
-		const current = this.collections.issues.get(issueId)
-		if (!current) throw new Error(`Issue "${issueId}" not found in local replica`)
+	async updateTask(taskId: string, patch: Omit<UpdateTaskBody, 'version'>): Promise<void> {
+		const current = this.collections.tasks.get(taskId)
+		if (!current) throw new Error(`Task "${taskId}" not found in local replica`)
 
 		// Normalize assigneeType whenever assigneeId changes so both optimistic state
 		// and replayed/restarted outbox mutations clear assigneeType consistently.
-		const wirePatch: Omit<UpdateIssueBody, 'version'> = {
+		const wirePatch: Omit<UpdateTaskBody, 'version'> = {
 			...patch,
 			...(patch.assigneeId !== undefined
 				? { assigneeType: patch.assigneeId === null ? null : (patch.assigneeType ?? 'user') }
 				: {})
 		}
 
-		const optimistic: IssueDto = {
+		const optimistic: TaskDto = {
 			...current,
 			...wirePatch,
 			projectKey: wirePatch.projectId
@@ -1845,8 +1845,8 @@ export class HuriroSyncEngine {
 			envelope: {
 				mutationId: generateUuidV7(),
 				workspaceId: this.workspaceId,
-				entity: 'issue',
-				entityId: issueId,
+				entity: 'task',
+				entityId: taskId,
 				op: 'update',
 				patch: wirePatch as Record<string, unknown>,
 				baseVersion: current.version,
@@ -1856,7 +1856,7 @@ export class HuriroSyncEngine {
 			title: current.title
 		})
 
-		this.collections.issuesManaged.upsertMany([optimistic])
+		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
 		await this.persistReplica()
 		this.emit()
@@ -1866,24 +1866,24 @@ export class HuriroSyncEngine {
 		}
 	}
 
-	async moveIssue(issueId: string, move: Omit<MoveIssueBody, 'version'>): Promise<void> {
-		const current = this.collections.issues.get(issueId)
-		if (!current) throw new Error(`Issue "${issueId}" not found in local replica`)
+	async moveTask(taskId: string, move: Omit<MoveTaskBody, 'version'>): Promise<void> {
+		const current = this.collections.tasks.get(taskId)
+		if (!current) throw new Error(`Task "${taskId}" not found in local replica`)
 
 		const targetStatusId = move.statusId ?? current.statusId
 		let position = move.position
 		if (!position) {
-			const afterPos = move.afterIssueId
-				? (this.collections.issues.get(move.afterIssueId)?.position ?? null)
+			const afterPos = move.afterTaskId
+				? (this.collections.tasks.get(move.afterTaskId)?.position ?? null)
 				: null
-			const beforePos = move.beforeIssueId
-				? (this.collections.issues.get(move.beforeIssueId)?.position ?? null)
+			const beforePos = move.beforeTaskId
+				? (this.collections.tasks.get(move.beforeTaskId)?.position ?? null)
 				: null
 			if (afterPos === null && beforePos === null) {
 				const tail =
-					this.collections.issues.toArray
+					this.collections.tasks.toArray
 						.filter(
-							(i) => i.projectId === current.projectId && i.statusId === targetStatusId && i.id !== issueId
+							(i) => i.projectId === current.projectId && i.statusId === targetStatusId && i.id !== taskId
 						)
 						.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
 						.at(-1)?.position ?? null
@@ -1893,7 +1893,7 @@ export class HuriroSyncEngine {
 			}
 		}
 
-		const optimistic: IssueDto = {
+		const optimistic: TaskDto = {
 			...current,
 			statusId: targetStatusId,
 			position,
@@ -1904,14 +1904,14 @@ export class HuriroSyncEngine {
 			envelope: {
 				mutationId: generateUuidV7(),
 				workspaceId: this.workspaceId,
-				entity: 'issue',
-				entityId: issueId,
+				entity: 'task',
+				entityId: taskId,
 				op: 'move',
 				patch: {
 					statusId: targetStatusId,
 					position,
-					...(move.afterIssueId !== undefined ? { afterIssueId: move.afterIssueId } : {}),
-					...(move.beforeIssueId !== undefined ? { beforeIssueId: move.beforeIssueId } : {})
+					...(move.afterTaskId !== undefined ? { afterTaskId: move.afterTaskId } : {}),
+					...(move.beforeTaskId !== undefined ? { beforeTaskId: move.beforeTaskId } : {})
 				},
 				baseVersion: current.version,
 				queuedAt: new Date().toISOString()
@@ -1920,7 +1920,7 @@ export class HuriroSyncEngine {
 			title: current.title
 		})
 
-		this.collections.issuesManaged.upsertMany([optimistic])
+		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
 		await this.persistReplica()
 		this.emit()
@@ -1930,15 +1930,15 @@ export class HuriroSyncEngine {
 		}
 	}
 
-	async deleteIssue(issueId: string): Promise<void> {
-		const current = this.collections.issues.get(issueId)
+	async deleteTask(taskId: string): Promise<void> {
+		const current = this.collections.tasks.get(taskId)
 		if (!current) return
 		const persistOutbox = this.outbox.enqueueImmediate({
 			envelope: {
 				mutationId: generateUuidV7(),
 				workspaceId: this.workspaceId,
-				entity: 'issue',
-				entityId: issueId,
+				entity: 'task',
+				entityId: taskId,
 				op: 'delete',
 				patch: {},
 				baseVersion: current.version,
@@ -1947,7 +1947,7 @@ export class HuriroSyncEngine {
 			base: current as unknown as Record<string, unknown>,
 			title: current.title
 		})
-		this.collections.issuesManaged.deleteMany([issueId])
+		this.collections.tasksManaged.deleteMany([taskId])
 		await persistOutbox
 		await this.persistReplica()
 		this.emit()
@@ -2159,11 +2159,11 @@ export class HuriroSyncEngine {
 		input: Omit<CreateProjectUpdateBody, 'id'> & { readonly id?: string }
 	): Promise<ProjectUpdateDto> {
 		const id = input.id ?? generateUuidV7()
-		const projectIssues = this.collections.issues.toArray.filter(
-			(issue) => issue.projectId === projectId && issue.deletedAt === null
+		const projectTasks = this.collections.tasks.toArray.filter(
+			(task) => task.projectId === projectId && task.deletedAt === null
 		)
-		const completedIssues = projectIssues.filter(
-			(issue) => this.collections.projectStatuses.get(issue.statusId)?.category === 'completed'
+		const completedTasks = projectTasks.filter(
+			(task) => this.collections.projectStatuses.get(task.statusId)?.category === 'completed'
 		).length
 		const nowIso = new Date().toISOString()
 		const optimistic: ProjectUpdateDto = {
@@ -2173,8 +2173,8 @@ export class HuriroSyncEngine {
 			health: input.health,
 			body: input.body ?? null,
 			bodyText: input.bodyText ?? '',
-			completedIssues: input.completedIssues ?? completedIssues,
-			totalIssues: input.totalIssues ?? projectIssues.length,
+			completedTasks: input.completedTasks ?? completedTasks,
+			totalTasks: input.totalTasks ?? projectTasks.length,
 			scopeChange: input.scopeChange ?? 0,
 			createdBy: this.currentUserId,
 			createdAt: nowIso,
@@ -3078,7 +3078,7 @@ export class HuriroSyncEngine {
 	// ---------- Tier-2 scope subscriptions (§8.1, ADR-0031) ----------
 
 	/**
-	 * Subscribe a tier-2 scope (in M7: `issue_hist:<projectId>`). Resolves when
+	 * Subscribe a tier-2 scope (in M7: `task_hist:<projectId>`). Resolves when
 	 * hydrated; rejects when hydration fails — the caller owns a ref either way
 	 * and MUST pair every call with `releaseScope`. Recovery from a failed
 	 * hydration is release + re-subscribe.

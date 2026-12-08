@@ -39,7 +39,7 @@ function TabletNavigationRail({
 		},
 		{
 			key: 'tasks',
-			label: t('mobile.tabs.issues'),
+			label: t('mobile.tabs.tasks'),
 			renderIcon: (color) => <CheckSquare size={20} color={color} />
 		},
 		{
@@ -234,7 +234,7 @@ function TabLayoutInner() {
 						<Tabs.Screen
 							name="tasks"
 							options={{
-								title: t('mobile.tabs.issues'),
+								title: t('mobile.tabs.tasks'),
 								tabBarIcon: ({ color, size }) => <CheckSquare size={size} color={color} />
 							}}
 						/>

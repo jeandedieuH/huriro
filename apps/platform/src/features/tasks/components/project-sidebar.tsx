@@ -54,7 +54,7 @@ export function ProjectSidebar({ projects, savedViews, onSelectView }: ProjectSi
 					)}
 				>
 					<FolderKanban className="size-4 shrink-0" aria-hidden />
-					<span className="truncate">{t('tasks.all-issues')}</span>
+					<span className="truncate">{t('tasks.all-tasks')}</span>
 				</button>
 
 				{projects.map((p) => (

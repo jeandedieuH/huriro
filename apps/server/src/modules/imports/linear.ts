@@ -2,7 +2,7 @@ import type { LinearImportPayload } from '@huriro/contracts'
 import axios from 'axios'
 import { HttpError } from '../../api/error'
 
-export interface NormalizedImportIssue {
+export interface NormalizedImportTask {
 	readonly remoteId: string
 	readonly remoteIdentifier: string
 	readonly remoteUrl: string | null
@@ -24,14 +24,14 @@ export interface NormalizedImportDataset {
 	readonly source: 'linear' | 'github' | 'jira'
 	readonly projectKey: string
 	readonly projectName: string
-	readonly issues: readonly NormalizedImportIssue[]
+	readonly tasks: readonly NormalizedImportTask[]
 	readonly unmappedFields: readonly string[]
 }
 
 function mapLinearStateCategory(
 	stateType: string | undefined,
 	stateName: string | undefined
-): NormalizedImportIssue['statusCategory'] {
+): NormalizedImportTask['statusCategory'] {
 	const t = (stateType ?? stateName ?? '').toLowerCase()
 	if (t.includes('backlog') || t === 'triage') return 'backlog'
 	if (t.includes('started') || t.includes('progress') || t.includes('review')) return 'started'
@@ -42,8 +42,8 @@ function mapLinearStateCategory(
 
 export function normalizeLinearPayload(payload: LinearImportPayload): NormalizedImportDataset {
 	const unmapped = new Set<string>()
-	const issues: NormalizedImportIssue[] = payload.issues.map((item) => {
-		if (item.url) unmapped.add('issue.url -> import_mappings.remote_url')
+	const tasks: NormalizedImportTask[] = payload.tasks.map((item) => {
+		if (item.url) unmapped.add('task.url -> import_mappings.remote_url')
 		return {
 			remoteId: item.id,
 			remoteIdentifier: item.identifier,
@@ -67,7 +67,7 @@ export function normalizeLinearPayload(payload: LinearImportPayload): Normalized
 		source: 'linear',
 		projectKey: payload.projectKey,
 		projectName: payload.projectName,
-		issues,
+		tasks,
 		unmappedFields: [...unmapped]
 	}
 }
@@ -81,12 +81,12 @@ export async function fetchLinearTeamPayload(
 		throw new HttpError(422, 'validation_failed', `Invalid Linear team key "${teamKey}"`)
 	}
 	const query = `
-		query ImportTeamIssues($key: String!) {
+		query ImportTeamTasks($key: String!) {
 			teams(filter: { key: { eq: $key } }, first: 1) {
 				nodes {
 					name
 					key
-					issues(first: 100) {
+					tasks(first: 100) {
 						nodes {
 							id
 							identifier
@@ -121,7 +121,7 @@ export async function fetchLinearTeamPayload(
 				nodes?: {
 					name: string
 					key: string
-					issues: {
+					tasks: {
 						nodes: {
 							id: string
 							identifier: string
@@ -147,7 +147,7 @@ export async function fetchLinearTeamPayload(
 	return {
 		projectKey: team.key,
 		projectName: team.name,
-		issues: team.issues.nodes.map((i) => ({
+		tasks: team.tasks.nodes.map((i) => ({
 			id: i.id,
 			identifier: i.identifier,
 			title: i.title,

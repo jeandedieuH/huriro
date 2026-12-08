@@ -43,11 +43,7 @@ export const AiProviderUpsert = Type.Object({
 export type AiProviderUpsert = Static<typeof AiProviderUpsert>
 
 export const AiSummarizeRequest = Type.Object({
-	entityType: Type.Union([
-		Type.Literal('issue'),
-		Type.Literal('doc_page'),
-		Type.Literal('mail_conversation')
-	]),
+	entityType: Type.Union([Type.Literal('task'), Type.Literal('doc_page'), Type.Literal('mail_conversation')]),
 	entityId: Type.String({ format: 'uuid' })
 })
 export type AiSummarizeRequest = Static<typeof AiSummarizeRequest>
@@ -67,7 +63,7 @@ export const AiMailAssistRequest = Type.Object({
 export type AiMailAssistRequest = Static<typeof AiMailAssistRequest>
 
 export const AiMailAssistCitationDto = Type.Object({
-	entityType: Type.Union([Type.Literal('doc_page'), Type.Literal('issue')]),
+	entityType: Type.Union([Type.Literal('doc_page'), Type.Literal('task')]),
 	entityId: Type.String({ format: 'uuid' }),
 	label: Type.String(),
 	slug: Type.Optional(Type.Union([Type.String(), Type.Null()]))
@@ -138,7 +134,7 @@ export type AiSemanticSearchResponse = Static<typeof AiSemanticSearchResponse>
 
 export const AiAssistantCitationDto = Type.Object({
 	entityType: Type.Union([
-		Type.Literal('issue'),
+		Type.Literal('task'),
 		Type.Literal('doc_page'),
 		Type.Literal('chat_message'),
 		Type.Literal('mail_conversation')
@@ -201,7 +197,7 @@ export const AiAssistantChatRequest = Type.Object({
 	message: Type.String({ minLength: 1, maxLength: 8000 }),
 	contextType: Type.Optional(
 		Type.Union([
-			Type.Literal('issue'),
+			Type.Literal('task'),
 			Type.Literal('doc_page'),
 			Type.Literal('chat_channel'),
 			Type.Literal('mail_conversation'),
@@ -223,7 +219,7 @@ export type AiAssistantChatResponse = Static<typeof AiAssistantChatResponse>
 export const AiContextualActionKind = Type.Union([
 	Type.Literal('tasks.triage_suggest'),
 	Type.Literal('tasks.nl_filter'),
-	Type.Literal('tasks.spec_to_subissues'),
+	Type.Literal('tasks.spec_to_subtasks'),
 	Type.Literal('docs.suggest_edit'),
 	Type.Literal('docs.catch_up'),
 	Type.Literal('chat.catch_up'),

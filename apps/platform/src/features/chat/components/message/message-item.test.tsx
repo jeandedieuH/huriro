@@ -61,7 +61,7 @@ function renderMessage(props: Partial<MessageItemProps> = {}) {
 		onForward: vi.fn(),
 		onPin: vi.fn().mockResolvedValue(undefined),
 		onUnpin: vi.fn().mockResolvedValue(undefined),
-		onCreateIssue: vi.fn().mockResolvedValue(undefined),
+		onCreateTask: vi.fn().mockResolvedValue(undefined),
 		onMarkUnreadFromHere: vi.fn(),
 		onCopyLink: vi.fn().mockResolvedValue(undefined),
 		...props
@@ -260,12 +260,12 @@ describe('MessageItem', () => {
 			replyToMessageId: quoted.id,
 			richLinks: [
 				{
-					kind: 'issue',
+					kind: 'task',
 					ref: 'ENG-42',
 					entityId: '0190a0b1-0000-7000-8000-000000000420',
 					title: 'Polish message row typography',
 					subtitle: 'In Progress',
-					deepLink: '/tasks?issue=ENG-42'
+					deepLink: '/tasks?task=ENG-42'
 				}
 			],
 			attachments: [

@@ -9,7 +9,7 @@ export function assertCanSearch(actor: ActorContext): {
 		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership is required')
 	}
 	if (actor.roleKey !== 'guest') {
-		const decision = can(actor, 'issue.read', {
+		const decision = can(actor, 'task.read', {
 			type: 'project',
 			id: actor.workspaceId,
 			visibility: 'workspace',

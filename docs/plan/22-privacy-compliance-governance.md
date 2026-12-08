@@ -5,7 +5,7 @@
 | Class            | Examples                                                      | Handling                                                                                                                 |
 | :--------------- | :------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
 | **Restricted**   | Mail bodies/attachments, OAuth tokens, API keys, auth secrets | Encrypted at rest (tokens via envelope encryption), never logged, never sent to AI without policy consent, access-logged |
-| **Confidential** | Docs, issues, chat, file contents                             | Tenant-isolated (RLS), encrypted at rest, egress-controlled                                                              |
+| **Confidential** | Docs, tasks, chat, file contents                             | Tenant-isolated (RLS), encrypted at rest, egress-controlled                                                              |
 | **Internal**     | Workspace metadata, usage metrics                             | Aggregated/anonymized where possible                                                                                     |
 | **Public**       | Marketing site, docs site                                     | No tenant linkage                                                                                                        |
 

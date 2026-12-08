@@ -72,22 +72,22 @@ function QuickCaptureSheet({
 	const openSheet = useMobileUiStore((s) => s.openSheet)
 	const projects = useCollectionItems(engine.collections.projects)
 
-	const [issueTitle, setIssueTitle] = useState('')
+	const [taskTitle, setTaskTitle] = useState('')
 	const [saving, setSaving] = useState(false)
 
-	async function handleCreateQuickIssue() {
-		const title = issueTitle.trim()
+	async function handleCreateQuickTask() {
+		const title = taskTitle.trim()
 		const project = projects[0]
 		if (!title || !project || saving) return
 		setSaving(true)
 		try {
-			const created = await engine.createIssue({
+			const created = await engine.createTask({
 				projectId: project.id,
 				title,
 				priority: 2
 			})
 			void hapticSuccess()
-			setIssueTitle('')
+			setTaskTitle('')
 			onClose()
 			router.push(`/task/${created.id}` as never)
 		} finally {
@@ -114,8 +114,8 @@ function QuickCaptureSheet({
 
 	const actions = [
 		{
-			key: 'issue',
-			label: 'Triage / Issues',
+			key: 'task',
+			label: 'Triage / Tasks',
 			icon: <CheckSquare size={18} color={colors.accent} />,
 			onPress: () => {
 				onClose()
@@ -175,22 +175,22 @@ function QuickCaptureSheet({
 			onClose={onClose}
 		>
 			<View className="gap-4">
-				{/* Fast 2-second issue capture */}
+				{/* Fast 2-second task capture */}
 				<View
 					className="rounded-2xl p-3 gap-2.5 border"
 					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 				>
 					<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-						Capture issue to {projects[0]?.name ?? 'default project'}
+						Capture task to {projects[0]?.name ?? 'default project'}
 					</Text>
 					<View className="flex-row items-center gap-2">
 						<TextInput
-							value={issueTitle}
-							onChangeText={setIssueTitle}
+							value={taskTitle}
+							onChangeText={setTaskTitle}
 							placeholder="What needs doing?"
 							placeholderTextColor={colors.inkTertiary}
 							returnKeyType="done"
-							onSubmitEditing={() => void handleCreateQuickIssue()}
+							onSubmitEditing={() => void handleCreateQuickTask()}
 							className="flex-1 text-sm py-2 px-3 rounded-xl"
 							style={{
 								color: colors.foreground,
@@ -201,12 +201,12 @@ function QuickCaptureSheet({
 						/>
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Create issue"
-							disabled={!issueTitle.trim() || !projects[0] || saving}
-							onPress={() => void handleCreateQuickIssue()}
+							accessibilityLabel="Create task"
+							disabled={!taskTitle.trim() || !projects[0] || saving}
+							onPress={() => void handleCreateQuickTask()}
 							className="h-11 px-4 rounded-xl items-center justify-center"
 							style={{
-								backgroundColor: issueTitle.trim() && projects[0] ? colors.accent : colors.border
+								backgroundColor: taskTitle.trim() && projects[0] ? colors.accent : colors.border
 							}}
 						>
 							<Plus size={18} color={colors.accentForeground} />

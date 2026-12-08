@@ -171,7 +171,7 @@ export async function findMappedRemoteIds(
 	tx: Queryable,
 	workspaceId: string,
 	source: ImportSource,
-	remoteType: 'issue' | 'comment' | 'doc_page' | 'channel' | 'message' | 'board' | 'item'
+	remoteType: 'task' | 'comment' | 'doc_page' | 'channel' | 'message' | 'board' | 'item'
 ): Promise<Map<string, string>> {
 	const rows = await tx<{ remoteId: string; localId: string }[]>`
 		SELECT remote_id AS "remoteId", local_id AS "localId"
@@ -191,7 +191,7 @@ export async function insertImportMapping(
 		readonly source: ImportSource
 		readonly remoteType:
 			| 'project'
-			| 'issue'
+			| 'task'
 			| 'comment'
 			| 'label'
 			| 'cycle'

@@ -2,10 +2,10 @@ appId: app.huriro.mobile
 ---
 - launchApp
 - tapOn: "Explore offline demo"
-- tapOn: "Issues"
+- tapOn: "Tasks"
 - assertVisible: "ENG-1"
-- tapOn: "Quick issue title…"
+- tapOn: "Quick task title…"
 - inputText: "Offline mobile QA task"
-- tapOn: "Add Issue"
+- tapOn: "Add Task"
 - assertVisible: "Offline mobile QA task"
 - assertVisible: "Offline"

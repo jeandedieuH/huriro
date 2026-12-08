@@ -1,6 +1,6 @@
 export type HuriroDeepLinkTarget =
 	| { readonly kind: 'inbox'; readonly href: '/(tabs)/inbox' }
-	| { readonly kind: 'issue'; readonly id: string; readonly href: `/issue/${string}` }
+	| { readonly kind: 'task'; readonly id: string; readonly href: `/task/${string}` }
 	| { readonly kind: 'chat'; readonly channelId: string; readonly href: `/chat/${string}` }
 	| { readonly kind: 'doc'; readonly slug: string; readonly href: `/doc/${string}` }
 	| { readonly kind: 'database'; readonly id: string; readonly href: `/databases/${string}` }
@@ -13,7 +13,7 @@ export type HuriroDeepLinkTarget =
 	| { readonly kind: 'approval'; readonly id: string; readonly href: '/(tabs)/inbox' }
 	| {
 			readonly kind: 'quick_action'
-			readonly action: 'new_issue' | 'search' | 'voice_note' | 'toggle_dnd'
+			readonly action: 'new_task' | 'search' | 'voice_note' | 'toggle_dnd'
 			readonly href: string
 	  }
 
@@ -80,8 +80,8 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	const targetId = parts[1]
 	if (!section || !targetId || !isValidSegment(targetId)) return null
 
-	if (section === 'issues' || section === 'issue') {
-		return { kind: 'issue', id: targetId, href: `/issue/${targetId}` }
+	if (section === 'tasks' || section === 'task') {
+		return { kind: 'task', id: targetId, href: `/task/${targetId}` }
 	}
 	if (section === 'chat' || section === 'channels') {
 		return { kind: 'chat', channelId: targetId, href: `/chat/${targetId}` }
@@ -102,8 +102,8 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 		return { kind: 'approval', id: targetId, href: '/(tabs)/inbox' }
 	}
 	if (section === 'quick') {
-		if (targetId === 'new_issue') {
-			return { kind: 'quick_action', action: 'new_issue', href: '/(tabs)/tasks' }
+		if (targetId === 'new_task') {
+			return { kind: 'quick_action', action: 'new_task', href: '/(tabs)/tasks' }
 		}
 		if (targetId === 'search') {
 			return { kind: 'quick_action', action: 'search', href: '/(tabs)/inbox' }
@@ -139,7 +139,7 @@ export function resolvePushHintTarget(
 	const entityId = typeof data.entityId === 'string' ? data.entityId : ''
 	if (!entityId) return null
 
-	if (entityType === 'issue') return parseHuriroDeepLink(`/issues/${entityId}`)
+	if (entityType === 'task') return parseHuriroDeepLink(`/tasks/${entityId}`)
 	if (entityType === 'chat_message' || entityType === 'chat_channel') {
 		return parseHuriroDeepLink(`/chat/${entityId}`)
 	}

@@ -46,7 +46,7 @@ function emptySnapshot(): SyncSnapshotResponse {
 		projectStatuses: [],
 		labels: [],
 		cycles: [],
-		issues: [],
+		tasks: [],
 		savedViews: [],
 		notifications: [],
 		docPages: []

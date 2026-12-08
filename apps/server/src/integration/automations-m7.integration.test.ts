@@ -34,7 +34,7 @@ async function createProject(app: App, fixture: Fixture, key = 'AUTO'): Promise<
 	return String(res.json['id'])
 }
 
-async function createIssue(
+async function createTask(
 	app: App,
 	fixture: Fixture,
 	projectId: string,
@@ -42,7 +42,7 @@ async function createIssue(
 ): Promise<Record<string, unknown>> {
 	const res = await req(app, fixture, {
 		method: 'POST',
-		path: '/api/v1/issues',
+		path: '/api/v1/tasks',
 		headers: { 'idempotency-key': randomUUID() },
 		body: { projectId, title: `automation-${randomUUID().slice(0, 8)}`, ...body }
 	})
@@ -97,33 +97,33 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			const projectId = await createProject(app, fixture)
 			const passRule = await createEventRule(app, fixture, {
 				name: 'urgent gets triaged down',
-				eventTypes: ['tasks.issue.created.v1'],
+				eventTypes: ['tasks.task.created.v1'],
 				condition: { kind: 'pred', field: 'priority', op: 'eq', value: 4 },
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 2 }]
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 2 }]
 			})
 			const skipRule = await createEventRule(app, fixture, {
 				name: 'low priority only',
-				eventTypes: ['tasks.issue.created.v1'],
+				eventTypes: ['tasks.task.created.v1'],
 				condition: { kind: 'pred', field: 'priority', op: 'eq', value: 3 },
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 1 }]
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 1 }]
 			})
 			const failureRule = await createEventRule(app, fixture, {
 				name: 'failure aborts tail',
-				eventTypes: ['tasks.issue.created.v1'],
+				eventTypes: ['tasks.task.created.v1'],
 				actions: [
-					{ kind: 'issue.update', issueId: '{{issueId}}', priority: 1 },
+					{ kind: 'task.update', taskId: '{{taskId}}', priority: 1 },
 					{ kind: 'chat.post_message', channelId: randomUUID(), bodyText: 'cannot post here' },
-					{ kind: 'issue.update', issueId: '{{issueId}}', priority: 0 }
+					{ kind: 'task.update', taskId: '{{taskId}}', priority: 0 }
 				]
 			})
 
-			const issue = await createIssue(app, fixture, projectId, { priority: 4 })
+			const task = await createTask(app, fixture, projectId, { priority: 4 })
 			await drainWorkspace(db, fixture.workspaceId)
 
-			const after = await req(app, fixture, { path: `/api/v1/issues/${String(issue['id'])}` })
-			const afterIssue = (after.json['issue'] ?? after.json) as Record<string, unknown>
+			const after = await req(app, fixture, { path: `/api/v1/tasks/${String(task['id'])}` })
+			const afterTask = (after.json['task'] ?? after.json) as Record<string, unknown>
 			// passRule sets 2; failureRule's first step then sets 1 before its second step fails.
-			expect(afterIssue['priority']).toBe(1)
+			expect(afterTask['priority']).toBe(1)
 
 			const passRuns = await runsForRule(app, fixture, String(passRule['id']))
 			expect(passRuns.map((r) => r['status'])).toContain('succeeded')
@@ -155,8 +155,8 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 				body: {
 					name: 'member denied',
 					triggerKind: 'event',
-					triggerConfig: { eventTypes: ['tasks.issue.created.v1'] },
-					actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 1 }]
+					triggerConfig: { eventTypes: ['tasks.task.created.v1'] },
+					actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 1 }]
 				}
 			})
 			expect(memberWrite.status).toBe(403)
@@ -183,16 +183,16 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 		}
 	}, 60_000)
 
-	test('chat.message.created can execute issue.create through the actor seam', async () => {
+	test('chat.message.created can execute task.create through the actor seam', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app } = createIntegrationServer(db)
 		try {
 			const projectId = await createProject(app, fixture)
 			const rule = await createEventRule(app, fixture, {
-				name: 'chat intake creates issue',
+				name: 'chat intake creates task',
 				eventTypes: ['chat.message.created.v1'],
-				actions: [{ kind: 'issue.create', projectId, title: 'Created from chat intake', priority: 2 }]
+				actions: [{ kind: 'task.create', projectId, title: 'Created from chat intake', priority: 2 }]
 			})
 			const channel = await req(app, fixture, {
 				method: 'POST',
@@ -209,8 +209,8 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			await drainWorkspace(db, fixture.workspaceId)
 			const runs = await runsForRule(app, fixture, String(rule['id']))
 			expect(runs.map((r) => r['status'])).toContain('succeeded')
-			const issues = await req(app, fixture, { path: `/api/v1/issues?projectId=${projectId}` })
-			const titles = (issues.json['data'] as Record<string, unknown>[]).map((issue) => issue['title'])
+			const tasks = await req(app, fixture, { path: `/api/v1/tasks?projectId=${projectId}` })
+			const titles = (tasks.json['data'] as Record<string, unknown>[]).map((task) => task['title'])
 			expect(titles).toContain('Created from chat intake')
 		} finally {
 			await app.stop()
@@ -225,14 +225,14 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			const projectId = await createProject(app, fixture)
 			const rule = await createEventRule(app, fixture, {
 				name: 'self looping priority update',
-				eventTypes: ['tasks.issue.updated.v1'],
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 4 }]
+				eventTypes: ['tasks.task.updated.v1'],
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 4 }]
 			})
-			const issue = await createIssue(app, fixture, projectId)
+			const task = await createTask(app, fixture, projectId)
 			const patch = await req(app, fixture, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${String(issue['id'])}`,
-				body: { version: Number(issue['version']), title: 'manual trigger' }
+				path: `/api/v1/tasks/${String(task['id'])}`,
+				body: { version: Number(task['version']), title: 'manual trigger' }
 			})
 			expect(patch.status).toBe(200)
 
@@ -246,8 +246,8 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			const guard = runs.find((r) => r['status'] === 'loop_guard_tripped')
 			expect(guard?.['depth']).toBe(5)
 
-			const finalIssue = await req(app, fixture, { path: `/api/v1/issues/${String(issue['id'])}` })
-			const finalBody = (finalIssue.json['issue'] ?? finalIssue.json) as Record<string, unknown>
+			const finalTask = await req(app, fixture, { path: `/api/v1/tasks/${String(task['id'])}` })
+			const finalBody = (finalTask.json['task'] ?? finalTask.json) as Record<string, unknown>
 			// Manual patch + exactly five successful automation mutations; the guard
 			// run performs no action and therefore emits no sixth mutation.
 			expect(finalBody['version']).toBe(7)
@@ -269,15 +269,15 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			`
 			const first = await createEventRule(app, fixture, {
 				name: 'quota first',
-				eventTypes: ['tasks.issue.created.v1'],
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 1 }]
+				eventTypes: ['tasks.task.created.v1'],
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 1 }]
 			})
 			const second = await createEventRule(app, fixture, {
 				name: 'quota second',
-				eventTypes: ['tasks.issue.created.v1'],
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 2 }]
+				eventTypes: ['tasks.task.created.v1'],
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 2 }]
 			})
-			await createIssue(app, fixture, projectId)
+			await createTask(app, fixture, projectId)
 			await drainWorkspace(db, fixture.workspaceId)
 			const statuses = [
 				...(await runsForRule(app, fixture, String(first['id']))),
@@ -293,10 +293,10 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			`
 			const disabledRule = await createEventRule(app, fixture, {
 				name: 'kill switch rule',
-				eventTypes: ['tasks.issue.created.v1'],
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 3 }]
+				eventTypes: ['tasks.task.created.v1'],
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 3 }]
 			})
-			await createIssue(app, fixture, projectId)
+			await createTask(app, fixture, projectId)
 			await drainWorkspace(db, fixture.workspaceId)
 			expect(await runsForRule(app, fixture, String(disabledRule['id']))).toHaveLength(0)
 		} finally {
@@ -310,12 +310,12 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 		const { app } = createIntegrationServer(db)
 		try {
 			const projectId = await createProject(app, fixture)
-			const issue = await createIssue(app, fixture, projectId, { priority: 0 })
+			const task = await createTask(app, fixture, projectId, { priority: 0 })
 			const rule = await createEventRule(app, fixture, {
 				name: 'portable simulation rule',
-				eventTypes: ['tasks.issue.created.v1'],
+				eventTypes: ['tasks.task.created.v1'],
 				condition: { kind: 'pred', field: 'priority', op: 'gte', value: 0 },
-				actions: [{ kind: 'issue.update', issueId: '{{issueId}}', priority: 4 }]
+				actions: [{ kind: 'task.update', taskId: '{{taskId}}', priority: 4 }]
 			})
 			// Simulation is the pre-enable check: disabling the rule must not make
 			// the dry-run useless (and this exercises the version-locked PATCH route).
@@ -329,14 +329,14 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 			const simulation = await req(app, fixture, {
 				method: 'POST',
 				path: `/api/v1/automations/rules/${String(rule['id'])}/simulate`,
-				body: { eventType: 'tasks.issue.created.v1', payload: { issueId: String(issue['id']), projectId } }
+				body: { eventType: 'tasks.task.created.v1', payload: { taskId: String(task['id']), projectId } }
 			})
 			expect(simulation.status).toBe(200)
 			expect(simulation.json['status']).toBe('succeeded')
 			expect((simulation.json['steps'] as Record<string, unknown>[])[0]?.['status']).toBe('simulated')
 			expect((simulation.json['run'] as Record<string, unknown>)['dryRun']).toBe(true)
-			const unchanged = await req(app, fixture, { path: `/api/v1/issues/${String(issue['id'])}` })
-			expect(((unchanged.json['issue'] ?? unchanged.json) as Record<string, unknown>)['priority']).toBe(0)
+			const unchanged = await req(app, fixture, { path: `/api/v1/tasks/${String(task['id'])}` })
+			expect(((unchanged.json['task'] ?? unchanged.json) as Record<string, unknown>)['priority']).toBe(0)
 			const dryRuns = await runsForRule(app, fixture, String(rule['id']))
 			expect(dryRuns.some((r) => r['dryRun'] === true && r['status'] === 'dry_run')).toBe(true)
 
@@ -368,7 +368,7 @@ describe('M7 workflow automation engine (PostgreSQL 18)', () => {
 					enabled: true,
 					triggerKind: 'cron',
 					triggerConfig: { cron: '* * * * *', timezone: 'UTC' },
-					actions: [{ kind: 'issue.update', issueId: String(issue['id']), priority: 3 }]
+					actions: [{ kind: 'task.update', taskId: String(task['id']), priority: 3 }]
 				}
 			})
 			expect(cronRuleRes.status).toBe(201)

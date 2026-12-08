@@ -9,7 +9,7 @@ export interface WorkspaceExportReadyEmailProps {
 	readonly expiresAtIso?: string | null | undefined
 	readonly downloadUrl: string
 	readonly manifestSummary: {
-		readonly issues?: number | undefined
+		readonly tasks?: number | undefined
 		readonly docPages?: number | undefined
 		readonly chatMessages?: number | undefined
 		readonly mailConversations?: number | undefined
@@ -56,7 +56,7 @@ export function WorkspaceExportReadyEmail({
 				rows={[
 					{ label: 'Export ID', value: exportId, monospace: true },
 					{ label: 'Archive size', value: formatBytes(byteSize), monospace: true },
-					{ label: 'Issues included', value: String(manifestSummary.issues ?? 0) },
+					{ label: 'Tasks included', value: String(manifestSummary.tasks ?? 0) },
 					{ label: 'Documents included', value: String(manifestSummary.docPages ?? 0) },
 					{ label: 'Chat messages', value: String(manifestSummary.chatMessages ?? 0) },
 					{ label: 'Mail threads', value: String(manifestSummary.mailConversations ?? 0) },
@@ -80,7 +80,7 @@ WorkspaceExportReadyEmail.PreviewProps = {
 	expiresAtIso: '2026-11-25T15:00:00.000Z',
 	downloadUrl: 'https://app.huriro.dev/settings?section=governance',
 	manifestSummary: {
-		issues: 148,
+		tasks: 148,
 		docPages: 34,
 		chatMessages: 812,
 		mailConversations: 19

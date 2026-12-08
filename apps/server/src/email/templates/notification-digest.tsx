@@ -28,7 +28,7 @@ export interface NotificationDigestEmailProps {
 }
 
 function formatCategory(kind: string): { readonly label: string; readonly tone: EmailTone } {
-	if (kind.startsWith('issue.')) return { label: 'Tasks', tone: 'info' }
+	if (kind.startsWith('task.')) return { label: 'Tasks', tone: 'info' }
 	if (kind.startsWith('doc.')) return { label: 'Docs', tone: 'brand' }
 	if (kind.startsWith('chat.')) return { label: 'Chat', tone: 'success' }
 	if (kind.startsWith('mail.')) return { label: 'Mail', tone: 'warning' }
@@ -112,7 +112,7 @@ NotificationDigestEmail.PreviewProps = {
 	totalUnread: 3,
 	items: [
 		{
-			kind: 'issue.assigned',
+			kind: 'task.assigned',
 			title: 'Assigned to ENG-42: Ship email notification pipeline',
 			body: 'Please verify Resend, SMTP, and Emailit transports.',
 			createdAt: '2026-11-24T13:15:00Z'

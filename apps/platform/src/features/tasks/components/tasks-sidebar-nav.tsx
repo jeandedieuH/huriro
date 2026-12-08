@@ -87,7 +87,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 	const engine = useSyncEngine()
 	const projects = useCollectionItems(engine.collections.projects)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
@@ -127,21 +127,21 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 			let overdue = 0
 			const byProject = new Map<string, number>()
 
-			for (const issue of issues) {
-				if (issue.deletedAt !== null) continue
-				if (issue.triageStatus === 'pending' && triageProjectIds.has(issue.projectId)) {
+			for (const task of tasks) {
+				if (task.deletedAt !== null) continue
+				if (task.triageStatus === 'pending' && triageProjectIds.has(task.projectId)) {
 					triagePending += 1
 				}
-				if (issue.triageStatus === 'pending' || issue.triageStatus === 'snoozed') continue
-				if (issue.closedAt !== null) continue
-				const category = statusesById.get(issue.statusId)?.category
+				if (task.triageStatus === 'pending' || task.triageStatus === 'snoozed') continue
+				if (task.closedAt !== null) continue
+				const category = statusesById.get(task.statusId)?.category
 				if (category === 'completed' || category === 'cancelled') continue
 
 				totalOpen += 1
-				byProject.set(issue.projectId, (byProject.get(issue.projectId) ?? 0) + 1)
-				if (currentUserId && issue.assigneeId === currentUserId) myTasks += 1
-				if (issue.dueDate) {
-					const dueMs = Date.parse(issue.dueDate)
+				byProject.set(task.projectId, (byProject.get(task.projectId) ?? 0) + 1)
+				if (currentUserId && task.assigneeId === currentUserId) myTasks += 1
+				if (task.dueDate) {
+					const dueMs = Date.parse(task.dueDate)
 					if (!Number.isNaN(dueMs) && dueMs < startOfTodayMs) overdue += 1
 				}
 			}
@@ -153,7 +153,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 				overdueCount: overdue,
 				openCountByProject: byProject
 			}
-		}, [currentUserId, issues, statusesById, triageProjectIds])
+		}, [currentUserId, tasks, statusesById, triageProjectIds])
 
 	const filteredProjects = useMemo(() => {
 		if (!needle) return activeProjects
@@ -180,7 +180,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 			subGroupBy: coerceSubGroupBy(opts.subGroupBy),
 			sortBy: coerceSortBy(opts.sortBy),
 			sortDirection: opts.sortDirection === 'desc' ? 'desc' : 'asc',
-			showSubIssues: opts.showSubIssues ?? true
+			showSubTasks: opts.showSubTasks ?? true
 		})
 		const priorityRaw = view.filters.priorities?.[0]
 		const statusRaw = view.filters.statusIds?.[0]
@@ -228,7 +228,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 							<>
 								<SidebarActionRow
 									icon={<ListChecks className="size-4" />}
-									label={t('tasks.all-issues')}
+									label={t('tasks.all-tasks')}
 									active={tasksPreset === 'all' && activeViewId === null}
 									isCurrentPage={tasksPreset === 'all' && activeViewId === null}
 									badgeCount={totalOpenCount}
@@ -368,20 +368,20 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 }
 
 export function TasksSidebarHeaderAction() {
-	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
 				<button
 					type="button"
-					aria-label={t('tasks.new-issue')}
-					onClick={() => setCreateIssueOpen(true)}
+					aria-label={t('tasks.new-task')}
+					onClick={() => setCreateTaskOpen(true)}
 					className="flex size-7 items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
 				>
 					<Plus className="size-4" aria-hidden />
 				</button>
 			</TooltipTrigger>
-			<TooltipContent side="bottom">{t('tasks.new-issue')}</TooltipContent>
+			<TooltipContent side="bottom">{t('tasks.new-task')}</TooltipContent>
 		</Tooltip>
 	)
 }
@@ -390,13 +390,13 @@ export function TasksSidebarFooterUtility({ collapsed }: { readonly collapsed?: 
 	const ctxCollapsed = useSidebarCollapsed()
 	const isCollapsed = collapsed ?? ctxCollapsed
 	const engine = useSyncEngine()
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const tasksPreset = useUiStore((s) => s.tasksPreset)
 	const activeViewId = useUiStore((s) => s.filters.activeViewId)
 	const setTasksPreset = useUiStore((s) => s.setTasksPreset)
 	const resetFilters = useUiStore((s) => s.resetFilters)
 
-	const trashedCount = useMemo(() => issues.filter((i) => i.deletedAt !== null).length, [issues])
+	const trashedCount = useMemo(() => tasks.filter((i) => i.deletedAt !== null).length, [tasks])
 
 	return (
 		<SidebarActionRow

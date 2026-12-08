@@ -281,7 +281,7 @@ export function createApp(deps: AppDeps) {
 					tags: [
 						{ name: 'identity', description: 'Authentication providers and sessions' },
 						{ name: 'tenancy', description: 'Workspaces, membership, bootstrap, ACLs' },
-						{ name: 'tasks', description: 'Projects, statuses, labels, cycles, issues, views' },
+						{ name: 'tasks', description: 'Projects, statuses, labels, cycles, tasks, views' },
 						{
 							name: 'automations',
 							description: 'Workflow automation rules, runs, simulation, YAML portability'
@@ -301,7 +301,7 @@ export function createApp(deps: AppDeps) {
 						},
 						{ name: 'files', description: 'Two-phase malware-quarantined attachment uploads' },
 						{ name: 'webhooks', description: 'Signed outbound webhooks with retry and replay' },
-						{ name: 'integrations', description: 'GitHub App two-way issue synchronization' },
+						{ name: 'integrations', description: 'GitHub App two-way task synchronization' },
 						{ name: 'agents', description: 'Agent principals (human-managed)' },
 						{ name: 'approvals', description: 'Human approval decisions for R2 agent calls' },
 						{ name: 'agent', description: 'Agent tool surface — OAuth bearer, audience-separated (§13)' },

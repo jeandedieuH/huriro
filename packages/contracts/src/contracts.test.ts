@@ -5,8 +5,8 @@ import {
 	CreateCheckoutBody,
 	CreateDocCommentBody,
 	CreateDocPageBody,
-	CreateIssueBody,
 	CreateProjectBody,
+	CreateTaskBody,
 	decodeCursor,
 	ERROR_CODES,
 	ERROR_DOC_BASE,
@@ -67,10 +67,10 @@ describe('M1 wire contracts', () => {
 		expect(Value.Check(CreateProjectBody, { key: 'bad-key', name: 'Engineering' })).toBe(false)
 	})
 
-	test('CreateIssueBody validates priority bounds', () => {
+	test('CreateTaskBody validates priority bounds', () => {
 		const projectId = '0190a0b1-9a9a-7000-8000-000000000001'
-		expect(Value.Check(CreateIssueBody, { projectId, title: 'Fix bug', priority: 3 })).toBe(true)
-		expect(Value.Check(CreateIssueBody, { projectId, title: 'Fix bug', priority: 9 })).toBe(false)
+		expect(Value.Check(CreateTaskBody, { projectId, title: 'Fix bug', priority: 3 })).toBe(true)
+		expect(Value.Check(CreateTaskBody, { projectId, title: 'Fix bug', priority: 9 })).toBe(false)
 	})
 
 	test('MutationEnvelope validates op and entity enums', () => {
@@ -78,7 +78,7 @@ describe('M1 wire contracts', () => {
 			Value.Check(MutationEnvelope, {
 				mutationId: '0190a0b1-9a9a-7000-8000-000000000001',
 				workspaceId: '0190a0b1-9a9a-7000-8000-000000000002',
-				entity: 'issue',
+				entity: 'task',
 				entityId: '0190a0b1-9a9a-7000-8000-000000000003',
 				op: 'update',
 				patch: { title: 'New' },

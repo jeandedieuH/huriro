@@ -89,7 +89,7 @@ The logo is **four rounded, skewed tiles** forming one mark. That maps directly 
 
 - **The tile is the primary graphic motif.** It shows up as a hero background lattice, section dividers, bullet glyphs, pricing card corners, focus and hover accents, and loading shimmers. Its geometry: a rounded parallelogram skewed about −12° with an `xl` (12 px) radius.
 - **Pillars own a tile position, not a color.** Tasks is bottom-right (the deepest crimson), Docs top-right, Chat bottom-left, Inbox top-left. When a pillar is in focus, its tile lights up in the mark. Pillars also carry their own icon and label, so identity never relies on color alone (§17.15 bans color-only status).
-- **Agents are "the fifth element".** They're shown as a cool cyan spark that moves *between* tiles: it links an email to an issue, or proposes a change for approval. Cyan (`chart-2`, hue 200) is **reserved for agent and AI moments**. This mirrors the product's "agents are teammates with badges" principle.
+- **Agents are "the fifth element".** They're shown as a cool cyan spark that moves *between* tiles: it links an email to a task, or proposes a change for approval. Cyan (`chart-2`, hue 200) is **reserved for agent and AI moments**. This mirrors the product's "agents are teammates with badges" principle.
 - **Brand story (optional, confirm wording, Q10):** *Huriro* comes from Kinyarwanda *ihuriro*, "the meeting place": where your team's work comes together.
 
 ### 4.2 Design principles for the site
@@ -245,7 +245,7 @@ flowchart TD
 
    ┌──────────────────────── perspective-tilted app frame ─────────────────────┐
    │  sidebar │ Board: ENG  ▸ cards move, live cursor in doc peek, chat ping,   │
-   │          │ inbox email → "Convert to issue" → agent approval card (cyan)   │
+   │          │ inbox email → "Convert to task" → agent approval card (cyan)   │
    └───────────────────────────────────────────────────────────────────────────┘
                   (aurora glow under the frame, tile lattice behind)
 ```
@@ -256,9 +256,9 @@ flowchart TD
   3. "Your team's entire workflow, on your terms."
 - **Secondary CTA = the copy command itself.** It's a mono-styled button that copies the real install command, with a check-morph confirmation and an `aria-live` "Copied" message. This is aimed at the self-hosting developer audience.
 - **Live product mock** (`HeroProductDemo`). It's a looped, 18-second scripted story in four beats, each of which lights up its pillar tile in a small mark beside the frame:
-  1. *Tasks:* an issue card slides from **In progress** to **Done** (with a FLIP animation), and the count updates instantly.
+  1. *Tasks:* a task card slides from **In progress** to **Done** (with a FLIP animation), and the count updates instantly.
   2. *Docs:* a second cursor ("Amara") types a sentence in a spec. Presence avatars are shown.
-  3. *Inbox:* a customer email arrives, and **Convert to issue** creates `ENG-143`, linked to the email.
+  3. *Inbox:* a customer email arrives, and **Convert to task** creates `ENG-143`, linked to the email.
   4. *Agent:* a cyan agent badge proposes "Assign ENG-143 to Kalisa · set priority High". An **Approve** button gets pressed. The activity timeline shows "by Agent on behalf of Uwase".
   - Static first frame for LCP. The text H1 is the LCP element; the mock is decorative with `aria-hidden` plus a visually hidden summary. It hydrates after idle, and with reduced motion it shows the final composed frame.
 
@@ -268,7 +268,7 @@ flowchart TD
 
 #### S3. Consolidation: "Four tools. Four bills. Four permission models."
 
-A scroll-linked animation where four scattered cards (issue tracker, wiki, chat, help desk), each with its own little price tag and lock icon, **snap together into the four-tile Huriro mark** while the price tags merge into one "$10 / workspace". With reduced motion, it's a static before/after pair. Below it are three short proof points: **one permission model** · **one search box (`⌘K`)** · **one bill**.
+A scroll-linked animation where four scattered cards (task tracker, wiki, chat, help desk), each with its own little price tag and lock icon, **snap together into the four-tile Huriro mark** while the price tags merge into one "$10 / workspace". With reduced motion, it's a static before/after pair. Below it are three short proof points: **one permission model** · **one search box (`⌘K`)** · **one bill**.
 
 #### S4. Pillars showcase (tabbed)
 
@@ -278,14 +278,14 @@ A segmented control with **Tasks · Docs · Chat · Inbox** (keyboard: ←/→ a
 
 | Pillar | Headline idea | Capabilities to show |
 | :--- | :--- | :--- |
-| Tasks | "Plan and ship without leaving the keyboard." | Board, list, and timeline views · sub-issues and relations · cycles and milestones · `C` to create, `J/K` to move |
+| Tasks | "Plan and ship without leaving the keyboard." | Board, list, and timeline views · sub-tasks and relations · cycles and milestones · `C` to create, `J/K` to move |
 | Docs | "Specs your team actually keeps up to date." | Real-time co-editing · comments and suggestion mode · databases with formulas · versions |
-| Chat | "Conversations that turn into work." | Channels, DMs, and threads · mention an issue to link it · unread state that survives offline |
-| Inbox | "Customer email, next to the work it creates." | Shared mailboxes (Gmail, Microsoft, IMAP) · assignment and collision detection · internal notes · one click to an issue |
+| Chat | "Conversations that turn into work." | Channels, DMs, and threads · mention a task to link it · unread state that survives offline |
+| Inbox | "Customer email, next to the work it creates." | Shared mailboxes (Gmail, Microsoft, IMAP) · assignment and collision detection · internal notes · one click to a task |
 
 #### S5. Connected: "Everything links to everything"
 
-An animated node graph (SVG, less than 10 nodes) shows an **email → issue → doc section → chat thread → pull request** chain, with relation labels from ADR-0033 (`originated_from`, `references`, `tracked_by`). Hovering a node shows a peek card. Caption: "Hover any reference in Huriro to peek at it. No more tab archaeology."
+An animated node graph (SVG, less than 10 nodes) shows an **email → task → doc section → chat thread → pull request** chain, with relation labels from ADR-0033 (`originated_from`, `references`, `tracked_by`). Hovering a node shows a peek card. Caption: "Hover any reference in Huriro to peek at it. No more tab archaeology."
 
 #### S6. Speed: "Faster than your network"
 
@@ -296,8 +296,8 @@ An animated node graph (SVG, less than 10 nodes) shows an **email → issue → 
 #### S7. Agents: "Agents are teammates with badges"
 
 A split layout:
-- **Left:** a terminal mock showing an MCP client (Claude, Cursor) connecting via OAuth, then `huriro issue list --assignee me` in the CLI, with typed-out output.
-- **Right:** an **ApprovalCard** mock. It shows a diff-style preview of "Create issue: Rate-limit retries", **Approve / Reject** buttons, and attribution.
+- **Left:** a terminal mock showing an MCP client (Claude, Cursor) connecting via OAuth, then `huriro task list --assignee me` in the CLI, with typed-out output.
+- **Right:** an **ApprovalCard** mock. It shows a diff-style preview of "Create task: Rate-limit retries", **Approve / Reject** buttons, and attribution.
 - Three points: **scoped access** (read and write scopes) · **human approval for writes** · **every action attributed and audited**. A fourth point: "Bring your own model: OpenAI, Anthropic, or local Ollama. Your keys, encrypted." (ADR-0022)
 - Cyan accent only in this section and in agent moments elsewhere.
 
@@ -336,17 +336,17 @@ Sticky pill sub-nav (scroll-spy, horizontally scrollable on mobile):
 1. Eyebrow (pillar tile glyph + name), H2, lede.
 2. A large **real screenshot** in a device frame (light or dark matched to the theme via `<picture>`), with numbered hotspots. Each hotspot has a tooltip and is keyboard-focusable.
 3. A **capability grid** of 4–6 items. Each item has an icon, a title, one line of text, and an optional `Kbd` hint. Items carry `status: available | beta | soon` from the content model, and "Beta" / "Coming soon" badges are rendered automatically.
-4. An optional "Works with" row of cross-links (for example, Inbox → "Convert to issue", "Link to doc").
+4. An optional "Works with" row of cross-links (for example, Inbox → "Convert to task", "Link to doc").
 
 | Section | Key capabilities (only claim what has shipped; the content owner verifies each one) |
 | :--- | :--- |
-| **Tasks** | Projects, issues, sub-issues, relations, labels, custom statuses · Board, List, Timeline, Backlog, My work · Cycles and milestones · Keyboard moves (`H/L`) · GitHub PR links |
+| **Tasks** | Projects, tasks, sub-tasks, relations, labels, custom statuses · Board, List, Timeline, Backlog, My work · Cycles and milestones · Keyboard moves (`H/L`) · GitHub PR links |
 | **Docs** | Page tree and templates · Real-time co-editing with presence · Comments, mentions, suggestion mode (ADR-0027) · Databases with relations and formulas (ADR-0026) · Version history · Public share pages |
-| **Chat** | Public and private channels, DMs, threads · Reactions, attachments, link previews · Mention issues and docs to link them · Presence and availability (ADR-0035) |
-| **Inbox** | Connected Gmail, Microsoft 365, and IMAP inboxes · Threading, assignment, collision detection · Internal notes, drafts, snooze · Convert to issue or link a doc · "For me" triage, separate from shared mail (§17.2) |
+| **Chat** | Public and private channels, DMs, threads · Reactions, attachments, link previews · Mention tasks and docs to link them · Presence and availability (ADR-0035) |
+| **Inbox** | Connected Gmail, Microsoft 365, and IMAP inboxes · Threading, assignment, collision detection · Internal notes, drafts, snooze · Convert to task or link a doc · "For me" triage, separate from shared mail (§17.2) |
 | **Agents & AI** | MCP server (OAuth 2.1) · Agents as assignable principals · Write approvals · `huriro` CLI · Summaries and semantic search · Bring your own key or local models |
 | **Search** | `⌘K` palette with typed operators (`@`, `#`, `in:`, `is:`) · Full-text and semantic search across tasks, docs, chat, and mail |
-| **Automations** | Cross-pillar rules triggered by events (ADR-0028), for example "when a PR merges, close the issue and post to #eng" · Loop and privilege guards. Badge: Beta or Soon (verify) |
+| **Automations** | Cross-pillar rules triggered by events (ADR-0028), for example "when a PR merges, close the task and post to #eng" · Loop and privilege guards. Badge: Beta or Soon (verify) |
 | **Mobile & offline** | iOS and Android (Expo) · Opens offline instantly · Push notifications with deep links · PWA on desktop; native desktop app later |
 | **Security & admin** | RLS isolation · Roles and ACLs · Audit log · Passkeys, 2FA, SSO, SCIM · GDPR export and erasure · Rate limits |
 | **Integrations & importers** | A grid of logo cards: Linear, GitHub, Jira, Notion, Slack, Markdown, Gmail, Microsoft, OpenAI, Anthropic, Ollama |
@@ -395,7 +395,7 @@ The page ends with a pricing teaser and the final CTA (shared components).
 
 1. **Currency toggle (USD | RWF).** RWF shows "Pay in Rwandan francs with MTN MoMo or Airtel Money. Converted at the day's rate at checkout" **instead of a hard-coded RWF number**, because FX is resolved live by `UsdToRwfConverter` (ADR-0024). The toggle never auto-detects location (a static site has no geo data, and we don't track visitors). It defaults to USD and is remembered in the URL.
 2. **"Not per seat" explainer.** A tooltip or popover: "One price for the whole workspace: invite your entire team." Seat or storage limits depend on Q1.
-3. **Cost comparison calculator** *(scope depends on Q5)*. A slider for team size (1–200) compares "a typical stack: issue tracker + wiki + team chat + shared inbox at list prices" with Huriro Cloud's flat $10. It shows monthly and yearly savings with a count-up animation (tabular figures). Competitor prices live in `content/stack-pricing.ts` with an `asOf` date and a source URL per row, plus a footnote. **Legal review is needed before naming competitors**; the fallback is to show category names only.
+3. **Cost comparison calculator** *(scope depends on Q5)*. A slider for team size (1–200) compares "a typical stack: task tracker + wiki + team chat + shared inbox at list prices" with Huriro Cloud's flat $10. It shows monthly and yearly savings with a count-up animation (tabular figures). Competitor prices live in `content/stack-pricing.ts` with an `asOf` date and a source URL per row, plus a footnote. **Legal review is needed before naming competitors**; the fallback is to show category names only.
 4. **Comparison table: "What's the difference?"** It has sticky column headers, and every row uses icon + text (no color-only cues). Groups:
    - *Product:* Tasks, Docs, Chat, Inbox, Agents/MCP, CLI and API, Mobile apps, SSO/SCIM, Audit log, AI (BYOK). Every row is **✓ Included** in every column. This is the visual proof that features aren't gated.
    - *Operations:* Hosting, Updates, Backups, Monitoring, Data location *(Q4)*, Uptime target *(Q4)*.
@@ -456,7 +456,7 @@ A Vitest **content invariants** test checks that:
 ### 7.2 Voice and microcopy
 
 This follows §17.13 (sentence case, outcome verbs, no blame), plus:
-- **Confident, concrete, calm.** Avoid "revolutionary", "supercharge", and "AI-powered" as filler. Say what the product actually does: "Converts an email to an issue in one click."
+- **Confident, concrete, calm.** Avoid "revolutionary", "supercharge", and "AI-powered" as filler. Say what the product actually does: "Converts an email to a task in one click."
 - **Second person, present tense.** Short sentences, and one idea per sentence.
 - **Numbers as proof**, always with units and context, using tabular figures.
 - **CTAs:** "Start on Huriro Cloud", "Read the self-host guide", "Copy install command", "Compare plans", "Contact us". Never "Learn more" on its own, and never "Submit".

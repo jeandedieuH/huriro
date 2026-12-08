@@ -95,7 +95,7 @@ export {
 	serializeCsv
 } from './database-portability'
 export type {
-	FilterableIssue,
+	FilterableTask,
 	FilterContext,
 	FilterExpr,
 	FilterField,

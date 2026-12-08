@@ -8,7 +8,7 @@ import { users } from './identity'
 import { workspaces } from './tenancy'
 
 const ENTITY_TYPES = [
-	'issue',
+	'task',
 	'doc_page',
 	'doc_database_row',
 	'chat_message',

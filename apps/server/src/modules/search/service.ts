@@ -40,15 +40,15 @@ export async function processSearchOutboxEvent(tx: Queryable, event: OutboxEvent
 			})
 			return true
 		}
-		case 'tasks.issue.created.v1':
-		case 'tasks.issue.updated.v1': {
-			const issueId = String(p['issueId'] ?? '')
+		case 'tasks.task.created.v1':
+		case 'tasks.task.updated.v1': {
+			const taskId = String(p['taskId'] ?? '')
 			const projectId = typeof p['projectId'] === 'string' ? p['projectId'] : null
-			if (!issueId) return false
+			if (!taskId) return false
 			await upsertSearchDocument(tx, {
 				workspaceId: event.workspaceId,
-				entityType: 'issue',
-				entityId: issueId,
+				entityType: 'task',
+				entityId: taskId,
 				projectId,
 				containerId: projectId,
 				identifier: typeof p['identifier'] === 'string' ? p['identifier'] : null,
@@ -57,26 +57,26 @@ export async function processSearchOutboxEvent(tx: Queryable, event: OutboxEvent
 			})
 			return true
 		}
-		case 'tasks.issue.deleted.v1': {
-			const issueId = String(p['issueId'] ?? '')
-			if (!issueId) return false
-			await deleteSearchDocument(tx, event.workspaceId, 'issue', issueId)
+		case 'tasks.task.deleted.v1': {
+			const taskId = String(p['taskId'] ?? '')
+			if (!taskId) return false
+			await deleteSearchDocument(tx, event.workspaceId, 'task', taskId)
 			return true
 		}
-		case 'tasks.issue_comment.created.v1':
-		case 'tasks.issue_comment.updated.v1': {
+		case 'tasks.task_comment.created.v1':
+		case 'tasks.task_comment.updated.v1': {
 			const commentId = String(p['commentId'] ?? '')
 			const projectId = typeof p['projectId'] === 'string' ? p['projectId'] : null
-			const issueId = typeof p['issueId'] === 'string' ? p['issueId'] : null
+			const taskId = typeof p['taskId'] === 'string' ? p['taskId'] : null
 			if (!commentId) return false
 			await upsertSearchDocument(tx, {
 				workspaceId: event.workspaceId,
 				entityType: 'comment',
 				entityId: commentId,
 				projectId,
-				containerId: issueId,
+				containerId: taskId,
 				identifier: typeof p['identifier'] === 'string' ? p['identifier'] : null,
-				title: String(p['issueTitle'] ?? ''),
+				title: String(p['taskTitle'] ?? ''),
 				body: String(p['bodyText'] ?? '')
 			})
 			return true

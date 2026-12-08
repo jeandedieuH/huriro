@@ -10,7 +10,7 @@ import { useUiStore } from '@/stores/ui-store'
 
 /**
  * Entity-graph UI (§7.1): a hover peek card for any linked entity plus the
- * per-issue linked-entities management section. Both directions of
+ * per-task linked-entities management section. Both directions of
  * `GET /graph/links` render here; deletes hit `DELETE /graph/links/:id`.
  */
 
@@ -109,20 +109,20 @@ export function EntityPeek({
 	)
 }
 
-/** Linked-entities section for the issue detail panel. */
-export function EntityLinksSection({ issueId }: { readonly issueId: string }) {
+/** Linked-entities section for the task detail panel. */
+export function EntityLinksSection({ taskId }: { readonly taskId: string }) {
 	const { api } = useWorkspace()
 	const pushToast = useUiStore((s) => s.pushToast)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 	const [links, setLinks] = useState<readonly EntityLinkDto[]>([])
 	const [pickerOpen, setPickerOpen] = useState(false)
 
 	const refresh = useCallback(() => {
 		void api
-			.listEntityLinks('issue', issueId)
+			.listEntityLinks('task', taskId)
 			.then(setLinks)
 			.catch(() => {})
-	}, [api, issueId])
+	}, [api, taskId])
 
 	useEffect(() => {
 		refresh()
@@ -158,7 +158,7 @@ export function EntityLinksSection({ issueId }: { readonly issueId: string }) {
 			) : (
 				<ul className="space-y-1">
 					{links.map((link) => {
-						const outbound = link.sourceType === 'issue' && link.sourceId === issueId
+						const outbound = link.sourceType === 'task' && link.sourceId === taskId
 						const otherType = outbound ? link.targetType : link.sourceType
 						const otherId = outbound ? link.targetId : link.sourceId
 						return (
@@ -176,7 +176,7 @@ export function EntityLinksSection({ issueId }: { readonly issueId: string }) {
 										onClick={() => {
 											// Task↔task links navigate in-app; other entity kinds
 											// stay peek-only until their surfaces deep-link (§7.1).
-											if (otherType === 'issue') selectIssue(otherId, true)
+											if (otherType === 'task') selectTask(otherId, true)
 										}}
 									>
 										{otherId.slice(0, 8)}…
@@ -201,7 +201,7 @@ export function EntityLinksSection({ issueId }: { readonly issueId: string }) {
 			)}
 			{pickerOpen ? (
 				<LinkTargetPicker
-					issueId={issueId}
+					taskId={taskId}
 					onDone={() => {
 						setPickerOpen(false)
 						refresh()
@@ -212,8 +212,8 @@ export function EntityLinksSection({ issueId }: { readonly issueId: string }) {
 	)
 }
 
-/** Issue→issue link creation: searches workspace tasks via the existing search endpoint. */
-function LinkTargetPicker({ issueId, onDone }: { readonly issueId: string; readonly onDone: () => void }) {
+/** Task→task link creation: searches workspace tasks via the existing search endpoint. */
+function LinkTargetPicker({ taskId, onDone }: { readonly taskId: string; readonly onDone: () => void }) {
 	const { api } = useWorkspace()
 	const pushToast = useUiStore((s) => s.pushToast)
 	const [query, setQuery] = useState('')
@@ -227,12 +227,12 @@ function LinkTargetPicker({ issueId, onDone }: { readonly issueId: string; reado
 		let cancelled = false
 		const handle = setTimeout(() => {
 			void api
-				.searchIssues(query.trim())
+				.searchTasks(query.trim())
 				.then((res) => {
 					if (!cancelled) {
 						setHits(
 							res
-								.filter((h) => h.entityType === 'issue' && h.entityId !== issueId)
+								.filter((h) => h.entityType === 'task' && h.entityId !== taskId)
 								.slice(0, 8)
 								.map((h) => ({ id: h.entityId, title: h.title }))
 						)
@@ -244,7 +244,7 @@ function LinkTargetPicker({ issueId, onDone }: { readonly issueId: string; reado
 			cancelled = true
 			clearTimeout(handle)
 		}
-	}, [api, issueId, query])
+	}, [api, taskId, query])
 
 	return (
 		<div className="space-y-1 rounded-md border border-border p-2">
@@ -265,9 +265,9 @@ function LinkTargetPicker({ issueId, onDone }: { readonly issueId: string; reado
 							onClick={() => {
 								void api
 									.createEntityLink({
-										sourceType: 'issue',
-										sourceId: issueId,
-										targetType: 'issue',
+										sourceType: 'task',
+										sourceId: taskId,
+										targetType: 'task',
 										targetId: h.id,
 										relationKind: 'references'
 									})

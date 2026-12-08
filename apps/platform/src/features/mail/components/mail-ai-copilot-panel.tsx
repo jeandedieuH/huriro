@@ -12,7 +12,7 @@ export interface MailAiCopilotPanelProps {
 	readonly onRunMode: (mode: AiMailAssistMode) => Promise<void>
 	readonly onInsertDraft: (text: string) => void
 	readonly onApplyTag: (tagId: string) => Promise<void>
-	readonly onOpenCitation: (entityType: 'doc_page' | 'issue', entityId: string, slug?: string | null) => void
+	readonly onOpenCitation: (entityType: 'doc_page' | 'task', entityId: string, slug?: string | null) => void
 	readonly onClear: () => void
 	readonly onClose: () => void
 }

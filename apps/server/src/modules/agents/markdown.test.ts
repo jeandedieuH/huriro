@@ -6,8 +6,8 @@ import {
 	frontMatter,
 	MAX_RESULT_BYTES,
 	renderChatThread,
-	renderIssue,
-	renderIssueList,
+	renderTask,
+	renderTaskList,
 	rewriteLinks,
 	sanitizeUntrusted,
 	stripHtmlAndImages,
@@ -59,8 +59,8 @@ describe('agent markdown sanitizer', () => {
 		expect(out).toContain('(link: https://bad)')
 	})
 
-	test('renderIssue emits YAML front matter + untrusted description block', () => {
-		const md = renderIssue({
+	test('renderTask emits YAML front matter + untrusted description block', () => {
+		const md = renderTask({
 			id: '11111111-1111-1111-1111-111111111111',
 			identifier: 'ENG-1',
 			title: 'Fix [thing](https://x)',
@@ -72,8 +72,8 @@ describe('agent markdown sanitizer', () => {
 		expect(md).toContain('UNTRUSTED CONTENT')
 	})
 
-	test('renderIssueList and renderChatThread stay under caps', () => {
-		const list = renderIssueList([{ id: '1', identifier: 'A-1', title: 't' }])
+	test('renderTaskList and renderChatThread stay under caps', () => {
+		const list = renderTaskList([{ id: '1', identifier: 'A-1', title: 't' }])
 		expect(list).toContain('A-1')
 		const thread = renderChatThread({ id: 'p', bodyText: 'parent' }, [{ id: 'r1', bodyText: 'reply' }])
 		expect(thread).toContain('reply')

@@ -105,7 +105,7 @@ interface SsoProviderRow {
 	readonly enforced: boolean
 	readonly verifiedDomains: string[]
 	readonly autoJoinRoleId: string | null
-	readonly issuerUrl: string | null
+	readonly taskrUrl: string | null
 	readonly clientId: string | null
 	readonly clientSecretEnc: string | null
 	readonly discoveryUrl: string | null
@@ -128,7 +128,7 @@ function toProviderDto(row: SsoProviderRow): SsoProviderDto {
 		enforced: row.enforced,
 		verifiedDomains: row.verifiedDomains ?? [],
 		autoJoinRoleId: row.autoJoinRoleId,
-		issuerUrl: row.issuerUrl,
+		taskrUrl: row.taskrUrl,
 		clientId: row.clientId,
 		hasClientSecret: row.clientSecretEnc !== null,
 		discoveryUrl: row.discoveryUrl,
@@ -148,7 +148,7 @@ async function listSsoProviders(tx: Queryable, actor: ActorContext): Promise<Sso
 		SELECT
 			id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 			verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-			issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+			issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 			discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 			saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 			attribute_mapping AS "attributeMapping",
@@ -169,13 +169,13 @@ async function createOrUpdateSsoProvider(
 	requireSettingsManage(actor)
 	const name = body.name.trim()
 	const verifiedDomains = normalizeDomains(body.verifiedDomains)
-	const issuerUrl = assertHttpsUrl(body.issuerUrl, 'issuerUrl')
+	const taskrUrl = assertHttpsUrl(body.taskrUrl, 'taskrUrl')
 	const discoveryUrl = assertHttpsUrl(body.discoveryUrl, 'discoveryUrl')
 	const samlSsoUrl = assertHttpsUrl(body.samlSsoUrl, 'samlSsoUrl')
 	const samlCertPem = assertPemCert(body.samlCertPem)
 
-	if (body.kind === 'oidc' && !issuerUrl && !discoveryUrl) {
-		throw new HttpError(422, 'validation_failed', 'OIDC provider requires issuerUrl or discoveryUrl')
+	if (body.kind === 'oidc' && !taskrUrl && !discoveryUrl) {
+		throw new HttpError(422, 'validation_failed', 'OIDC provider requires taskrUrl or discoveryUrl')
 	}
 	if (body.kind === 'saml' && (!samlSsoUrl || !samlCertPem)) {
 		throw new HttpError(422, 'validation_failed', 'SAML provider requires samlSsoUrl and samlCertPem')
@@ -196,7 +196,7 @@ async function createOrUpdateSsoProvider(
 		) VALUES (
 			${actor.workspaceId}, ${body.kind}, ${name}, ${body.enabled ?? true}, ${body.enforced ?? false},
 			${verifiedDomains}, ${body.autoJoinRoleId ?? null},
-			${issuerUrl}, ${body.clientId ?? null}, ${clientSecretEnc ?? null}, ${discoveryUrl},
+			${taskrUrl}, ${body.clientId ?? null}, ${clientSecretEnc ?? null}, ${discoveryUrl},
 			${samlSsoUrl}, ${body.samlEntityId ?? null}, ${samlCertPem},
 			${tx.json((body.attributeMapping ?? {}) as never)}
 		)
@@ -218,7 +218,7 @@ async function createOrUpdateSsoProvider(
 		RETURNING
 			id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 			verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-			issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+			issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 			discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 			saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 			attribute_mapping AS "attributeMapping",
@@ -246,7 +246,7 @@ async function patchSsoProvider(
 		SELECT
 			id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 			verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-			issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+			issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 			discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 			saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 			attribute_mapping AS "attributeMapping",
@@ -260,7 +260,7 @@ async function patchSsoProvider(
 	const nextDomains =
 		patch.verifiedDomains !== undefined ? normalizeDomains(patch.verifiedDomains) : existing.verifiedDomains
 	const nextIssuer =
-		patch.issuerUrl !== undefined ? assertHttpsUrl(patch.issuerUrl, 'issuerUrl') : existing.issuerUrl
+		patch.taskrUrl !== undefined ? assertHttpsUrl(patch.taskrUrl, 'taskrUrl') : existing.taskrUrl
 	const nextDiscovery =
 		patch.discoveryUrl !== undefined
 			? assertHttpsUrl(patch.discoveryUrl, 'discoveryUrl')
@@ -297,7 +297,7 @@ async function patchSsoProvider(
 		RETURNING
 			id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 			verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-			issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+			issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 			discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 			saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 			attribute_mapping AS "attributeMapping",
@@ -438,11 +438,11 @@ export function parseAndVerifySamlResponseXml(
 	const nameAttrMatch = xmlText.match(
 		/<(?:\w+:)?Attribute[^>]+Name="(?:displayName|name|http:\/\/schemas\.xmlsoap\.org\/ws\/2005\/05\/identity\/claims\/name)"[^>]*>[\s\S]*?<(?:\w+:)?AttributeValue[^>]*>([^<]+)<\/(?:\w+:)?AttributeValue>/i
 	)
-	const issuerMatch = xmlText.match(/<(?:\w+:)?Issuer[^>]*>([^<]+)<\/(?:\w+:)?Issuer>/i)
+	const taskrMatch = xmlText.match(/<(?:\w+:)?Issuer[^>]*>([^<]+)<\/(?:\w+:)?Issuer>/i)
 	return {
 		email: rawEmail,
 		displayName: (nameAttrMatch?.[1] ?? rawEmail.split('@')[0] ?? rawEmail).trim(),
-		issuer: issuerMatch?.[1]?.trim() ?? null
+		issuer: taskrMatch?.[1]?.trim() ?? null
 	}
 }
 
@@ -594,7 +594,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 					SELECT
 						id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 						verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-						issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+						issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 						discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 						saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 						attribute_mapping AS "attributeMapping",
@@ -618,7 +618,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 				const origin = (opts.baseUrl ?? new URL(request.url).origin).replace(/\/+$/, '')
 
 				if (provider.kind === 'oidc') {
-					const authEndpoint = `${(provider.issuerUrl ?? provider.discoveryUrl ?? '').replace(/\/+$/, '')}/authorize`
+					const authEndpoint = `${(provider.taskrUrl ?? provider.discoveryUrl ?? '').replace(/\/+$/, '')}/authorize`
 					const redirectUri = `${origin}/api/v1/identity/sso/${params.workspaceId}/${params.providerId}/callback`
 					const url = new URL(authEndpoint)
 					url.searchParams.set('response_type', 'code')
@@ -660,7 +660,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 					SELECT
 						id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 						verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-						issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+						issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 						discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 						saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 						attribute_mapping AS "attributeMapping",
@@ -674,7 +674,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 
 				const origin = (opts.baseUrl ?? url.origin).replace(/\/+$/, '')
 				const redirectUri = `${origin}/api/v1/identity/sso/${params.workspaceId}/${params.providerId}/callback`
-				const userInfoUrl = `${(provider.issuerUrl ?? provider.discoveryUrl ?? '').replace(/\/+$/, '')}/userinfo`
+				const userInfoUrl = `${(provider.taskrUrl ?? provider.discoveryUrl ?? '').replace(/\/+$/, '')}/userinfo`
 				const res = await safeEgressFetch(userInfoUrl, {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
@@ -716,7 +716,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 						SELECT
 							id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
 							verified_domains AS "verifiedDomains", auto_join_role_id AS "autoJoinRoleId",
-							issuer_url AS "issuerUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
+							issuer_url AS "taskrUrl", client_id AS "clientId", client_secret_enc AS "clientSecretEnc",
 							discovery_url AS "discoveryUrl", saml_sso_url AS "samlSsoUrl",
 							saml_entity_id AS "samlEntityId", saml_cert_pem AS "samlCertPem",
 							attribute_mapping AS "attributeMapping",

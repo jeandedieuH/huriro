@@ -163,7 +163,7 @@ Merge to main
 Production deploy (rolling)
  ├─ migrations job (expand phase) with lock_timeout + retries
  ├─ rolling restart, health-gated (readiness = DB + migrations applied + cache reachable)
- ├─ smoke tests (login, delta pull, create issue, socket connect)
+ ├─ smoke tests (login, delta pull, create task, socket connect)
  └─ auto-rollback if smoke fails or error rate spikes in the first 10 minutes
 ```
 

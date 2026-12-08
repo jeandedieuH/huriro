@@ -119,7 +119,7 @@ export function MailWorkspace({
 	const setForwardOpen = useMailStore((s) => s.setForwardOpen)
 
 	const setDestination = useUiStore((s) => s.setDestination)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
 
 	const [identities, setIdentities] = useState<MailIdentityDto[]>([])
@@ -167,14 +167,14 @@ export function MailWorkspace({
 				.map((p) => ({ id: p.id, name: p.name })),
 		[engine.collections.projects.toArray]
 	)
-	const availableIssues = useMemo(
+	const availableTasks = useMemo(
 		() =>
-			engine.collections.issues.toArray.slice(0, 50).map((iss) => ({
+			engine.collections.tasks.toArray.slice(0, 50).map((iss) => ({
 				id: iss.id,
 				identifier: iss.identifier,
 				title: iss.title
 			})),
-		[engine.collections.issues.toArray]
+		[engine.collections.tasks.toArray]
 	)
 	const availableDocs = useMemo(
 		() =>
@@ -249,7 +249,7 @@ export function MailWorkspace({
 				dispatchShortcut('tag')
 			} else if (e.shiftKey && lower === 'i' && projects[0]) {
 				e.preventDefault()
-				void api.convertMailToIssue(activeConversationId, { projectId: projects[0].id }).then(() => {
+				void api.convertMailToTask(activeConversationId, { projectId: projects[0].id }).then(() => {
 					void refreshTimeline(api)
 				})
 			}
@@ -314,12 +314,12 @@ export function MailWorkspace({
 	}, [activeConv, conversations])
 	const senderConversationCount = sameContactConversations.length + (activeConv?.customerEmail ? 1 : 0)
 
-	const handleOpenIssue = useCallback(
+	const handleOpenTask = useCallback(
 		(taskId: string) => {
-			selectIssue(taskId, true)
+			selectTask(taskId, true)
 			setDestination('tasks')
 		},
-		[selectIssue, setDestination]
+		[selectTask, setDestination]
 	)
 
 	const handleOpenDoc = useCallback((pageId: string, slug: string | null) => {
@@ -561,7 +561,7 @@ export function MailWorkspace({
 							macros={macros}
 							members={members}
 							contacts={contacts}
-							availableIssues={availableIssues}
+							availableTasks={availableTasks}
 							availableDocs={availableDocs}
 							aiResult={aiAssistResult}
 							aiLoading={aiAssistLoading}
@@ -576,11 +576,11 @@ export function MailWorkspace({
 								scheduleDraftSend(api, draftId, scheduledSendAt, expectedVersion)
 							}
 							onUndoSend={(draftId) => undoSend(api, draftId)}
-							onConvertToIssue={async (projectId) => {
-								await api.convertMailToIssue(activeConversationId, { projectId })
+							onConvertToTask={async (projectId) => {
+								await api.convertMailToTask(activeConversationId, { projectId })
 								await refreshTimeline(api)
 							}}
-							onLinkIssue={async (taskId) => {
+							onLinkTask={async (taskId) => {
 								await api.linkMailConversation(activeConversationId, { taskId })
 								await refreshTimeline(api)
 							}}
@@ -588,7 +588,7 @@ export function MailWorkspace({
 								await api.linkMailConversation(activeConversationId, { pageId })
 								await refreshTimeline(api)
 							}}
-							onOpenIssue={handleOpenIssue}
+							onOpenTask={handleOpenTask}
 							onOpenDoc={handleOpenDoc}
 							onToggleTag={async (tagId) => {
 								const currentIds = new Set(activeConvTags.map((item) => item.id))
@@ -630,7 +630,7 @@ export function MailWorkspace({
 						linkedTasks={timeline?.linkedTasks}
 						linkedDocs={timeline?.linkedDocs}
 						onSelectConversation={(convId) => void selectConversation(api, convId)}
-						onOpenIssue={handleOpenIssue}
+						onOpenTask={handleOpenTask}
 						onOpenDoc={handleOpenDoc}
 						onSaveContact={(body, id) => upsertContact(api, body, id)}
 						onSaveOrganization={(body, id) => upsertOrganization(api, body, id)}

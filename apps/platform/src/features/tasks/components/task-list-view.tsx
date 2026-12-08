@@ -1,4 +1,4 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Clock } from 'lucide-react'
 import { useMemo } from 'react'
@@ -11,8 +11,8 @@ import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 import { PriorityBadge, StatusBadge } from './priority-status-badge'
 
-export interface IssueListViewProps {
-	readonly issues: readonly IssueDto[]
+export interface TaskListViewProps {
+	readonly tasks: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
 	readonly pendingEntityIds: ReadonlySet<string>
@@ -23,25 +23,25 @@ function comparePos(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0
 }
 
-export function IssueListView({
-	issues,
+export function TaskListView({
+	tasks,
 	statusesById,
 	membersById,
 	pendingEntityIds,
 	hasActiveFilters
-}: IssueListViewProps) {
+}: TaskListViewProps) {
 	const tasksDisplay = useUiStore((s) => s.tasksDisplay)
-	const setCreateIssueOpen = useUiStore((s) => s.setCreateIssueOpen)
+	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const resetFilters = useUiStore((s) => s.resetFilters)
-	// ADR-0037: ids of issues changed remotely in the last ~2.5 s — rows flash.
-	const remoteChanged = useRemoteChangeHighlight('issue')
+	// ADR-0037: ids of tasks changed remotely in the last ~2.5 s — rows flash.
+	const remoteChanged = useRemoteChangeHighlight('task')
 
 	// Sort + tree-shape + group — display options are ephemeral ui-store state
-	// (§3.4). Sub-issue nesting only applies to the flat (ungrouped) list:
+	// (§3.4). Sub-task nesting only applies to the flat (ungrouped) list:
 	// grouped rows stay flat so group membership stays unambiguous.
 	const rows = useMemo(() => {
 		const dir = tasksDisplay.sortDirection === 'desc' ? -1 : 1
-		const sorted = [...issues].sort((a, b) => {
+		const sorted = [...tasks].sort((a, b) => {
 			switch (tasksDisplay.sortBy) {
 				case 'priority':
 					return (a.priority - b.priority) * dir || comparePos(a.position, b.position)
@@ -64,29 +64,29 @@ export function IssueListView({
 			}
 		})
 
-		if (tasksDisplay.groupBy === 'none' && tasksDisplay.showSubIssues) {
+		if (tasksDisplay.groupBy === 'none' && tasksDisplay.showSubTasks) {
 			// Nest children directly under their parent when both are visible;
 			// orphans (parent filtered out) render as top-level rows.
 			const visible = new Set(sorted.map((i) => i.id))
-			const childrenOf = new Map<string, IssueDto[]>()
-			const roots: IssueDto[] = []
-			for (const issue of sorted) {
-				if (issue.parentId && visible.has(issue.parentId)) {
-					const list = childrenOf.get(issue.parentId) ?? []
-					list.push(issue)
-					childrenOf.set(issue.parentId, list)
+			const childrenOf = new Map<string, TaskDto[]>()
+			const roots: TaskDto[] = []
+			for (const task of sorted) {
+				if (task.parentId && visible.has(task.parentId)) {
+					const list = childrenOf.get(task.parentId) ?? []
+					list.push(task)
+					childrenOf.set(task.parentId, list)
 				} else {
-					roots.push(issue)
+					roots.push(task)
 				}
 			}
 			// roll-up counts across the *whole* subtree, not just visible rows
 			const rollup = new Map<string, { done: number; total: number }>()
-			const allByParent = new Map<string, IssueDto[]>()
-			for (const issue of issues) {
-				if (!issue.parentId) continue
-				const list = allByParent.get(issue.parentId) ?? []
-				list.push(issue)
-				allByParent.set(issue.parentId, list)
+			const allByParent = new Map<string, TaskDto[]>()
+			for (const task of tasks) {
+				if (!task.parentId) continue
+				const list = allByParent.get(task.parentId) ?? []
+				list.push(task)
+				allByParent.set(task.parentId, list)
 			}
 			for (const [parentId, kids] of allByParent) {
 				const done = kids.filter(
@@ -94,23 +94,23 @@ export function IssueListView({
 				).length
 				rollup.set(parentId, { done, total: kids.length })
 			}
-			const flat: { issue: IssueDto; depth: number; rollup?: { done: number; total: number } }[] = []
-			const walk = (issue: IssueDto, depth: number) => {
-				const r = rollup.get(issue.id)
-				flat.push({ issue, depth, ...(r && r.total > 0 ? { rollup: r } : {}) })
-				for (const kid of childrenOf.get(issue.id) ?? []) walk(kid, depth + 1)
+			const flat: { task: TaskDto; depth: number; rollup?: { done: number; total: number } }[] = []
+			const walk = (task: TaskDto, depth: number) => {
+				const r = rollup.get(task.id)
+				flat.push({ task, depth, ...(r && r.total > 0 ? { rollup: r } : {}) })
+				for (const kid of childrenOf.get(task.id) ?? []) walk(kid, depth + 1)
 			}
 			for (const root of roots) walk(root, 0)
 			return flat
 		}
-		return sorted.map((issue) => ({ issue, depth: 0 }))
-	}, [issues, statusesById, tasksDisplay])
+		return sorted.map((task) => ({ task, depth: 0 }))
+	}, [tasks, statusesById, tasksDisplay])
 
 	const groups = useMemo(() => {
 		if (tasksDisplay.groupBy === 'none') return [{ key: 'all', label: null as string | null, rows }]
 		const byGroup = new Map<string, typeof rows>()
 		for (const row of rows) {
-			const key = groupKey(row.issue, tasksDisplay.groupBy, statusesById)
+			const key = groupKey(row.task, tasksDisplay.groupBy, statusesById)
 			const list = byGroup.get(key) ?? []
 			list.push(row)
 			byGroup.set(key, list)
@@ -124,7 +124,7 @@ export function IssueListView({
 			}))
 	}, [membersById, rows, statusesById, tasksDisplay.groupBy])
 
-	if (issues.length === 0) {
+	if (tasks.length === 0) {
 		return (
 			<EmptyState
 				className="m-6"
@@ -136,8 +136,8 @@ export function IssueListView({
 							{t('tasks.filter.clear')}
 						</Button>
 					) : (
-						<Button size="sm" onClick={() => setCreateIssueOpen(true)}>
-							{t('tasks.new-issue')}
+						<Button size="sm" onClick={() => setCreateTaskOpen(true)}>
+							{t('tasks.new-task')}
 						</Button>
 					)
 				}
@@ -156,15 +156,15 @@ export function IssueListView({
 					) : null}
 					<ul className="divide-y divide-border">
 						{group.rows.map((row) => (
-							<IssueRow
-								key={row.issue.id}
-								issue={row.issue}
+							<TaskRow
+								key={row.task.id}
+								task={row.task}
 								depth={row.depth}
 								rollup={(row as { rollup?: { done: number; total: number } }).rollup}
 								statusesById={statusesById}
 								membersById={membersById}
-								isPending={pendingEntityIds.has(row.issue.id)}
-								remoteChanged={remoteChanged.has(row.issue.id)}
+								isPending={pendingEntityIds.has(row.task.id)}
+								remoteChanged={remoteChanged.has(row.task.id)}
 							/>
 						))}
 					</ul>
@@ -175,23 +175,23 @@ export function IssueListView({
 }
 
 function groupKey(
-	issue: IssueDto,
+	task: TaskDto,
 	groupBy: string,
 	statusesById: ReadonlyMap<string, ProjectStatusDto>
 ): string {
 	switch (groupBy) {
 		case 'status_category':
-			return statusesById.get(issue.statusId)?.category ?? 'unstarted'
+			return statusesById.get(task.statusId)?.category ?? 'unstarted'
 		case 'priority':
-			return `p${issue.priority}`
+			return `p${task.priority}`
 		case 'assignee_id':
-			return issue.assigneeId ?? 'unassigned'
+			return task.assigneeId ?? 'unassigned'
 		case 'project_id':
-			return issue.projectId
+			return task.projectId
 		case 'cycle_id':
-			return issue.cycleId ?? 'no-cycle'
+			return task.cycleId ?? 'no-cycle'
 		case 'due_date':
-			return issue.dueDate ? issue.dueDate.slice(0, 10) : 'no-due-date'
+			return task.dueDate ? task.dueDate.slice(0, 10) : 'no-due-date'
 		default:
 			return 'all'
 	}
@@ -213,8 +213,8 @@ function groupLabel(
 }
 
 // Exported for the closed-history section (§8.1) — one row style everywhere.
-export function IssueRow({
-	issue,
+export function TaskRow({
+	task,
 	depth,
 	rollup,
 	statusesById,
@@ -222,7 +222,7 @@ export function IssueRow({
 	isPending,
 	remoteChanged = false
 }: {
-	readonly issue: IssueDto
+	readonly task: TaskDto
 	readonly depth: number
 	readonly rollup?: { readonly done: number; readonly total: number } | undefined
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
@@ -231,22 +231,22 @@ export function IssueRow({
 	readonly remoteChanged?: boolean
 }) {
 	const density = useUiStore((s) => s.density)
-	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
-	const focusedIssueId = useUiStore((s) => s.focusedIssueId)
-	const selectedIssueIds = useUiStore((s) => s.selectedIssueIds)
-	const selectIssue = useUiStore((s) => s.selectIssue)
-	const toggleMultiSelectIssue = useUiStore((s) => s.toggleMultiSelectIssue)
-	const rangeSelectIssue = useUiStore((s) => s.rangeSelectIssue)
+	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
+	const focusedTaskId = useUiStore((s) => s.focusedTaskId)
+	const selectedTaskIds = useUiStore((s) => s.selectedTaskIds)
+	const selectTask = useUiStore((s) => s.selectTask)
+	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
+	const rangeSelectTask = useUiStore((s) => s.rangeSelectTask)
 
-	const isFocused = focusedIssueId === issue.id
-	const isSelected = selectedIssueId === issue.id
-	const isChecked = selectedIssueIds.includes(issue.id)
-	const status = statusesById.get(issue.statusId)
-	const assignee = issue.assigneeId ? membersById.get(issue.assigneeId) : undefined
+	const isFocused = focusedTaskId === task.id
+	const isSelected = selectedTaskId === task.id
+	const isChecked = selectedTaskIds.includes(task.id)
+	const status = statusesById.get(task.statusId)
+	const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
 
 	return (
 		<li
-			data-issue-id={issue.id}
+			data-task-id={task.id}
 			data-focused={isFocused || undefined}
 			className={cn(
 				'flex items-center gap-3 px-4 transition-colors',
@@ -264,29 +264,29 @@ export function IssueRow({
 		>
 			<Checkbox
 				checked={isChecked}
-				onCheckedChange={() => toggleMultiSelectIssue(issue.id)}
+				onCheckedChange={() => toggleMultiSelectTask(task.id)}
 				onClick={(e) => {
 					// Shift-click extends the selection across the visible order (§3.4).
 					// preventDefault suppresses Radix's internal checked-flip so the
 					// range select is not immediately undone by a toggle of the endpoint.
 					if (e.shiftKey) {
 						e.preventDefault()
-						const ordered = [...document.querySelectorAll('[data-issue-id]')]
-							.map((el) => el.getAttribute('data-issue-id'))
+						const ordered = [...document.querySelectorAll('[data-task-id]')]
+							.map((el) => el.getAttribute('data-task-id'))
 							.filter((v): v is string => v !== null)
-						rangeSelectIssue(issue.id, ordered)
+						rangeSelectTask(task.id, ordered)
 					}
 				}}
-				aria-label={t('tasks.issue.select', { identifier: issue.identifier, title: issue.title })}
+				aria-label={t('tasks.task.select', { identifier: task.identifier, title: task.title })}
 			/>
 			<button
 				type="button"
-				onClick={() => selectIssue(issue.id, true)}
+				onClick={() => selectTask(task.id, true)}
 				className="flex min-w-0 flex-1 items-center gap-3 text-left"
 			>
-				<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">{issue.identifier}</span>
+				<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">{task.identifier}</span>
 				<StatusBadge status={status} />
-				<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{issue.title}</span>
+				<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
 				{rollup ? (
 					<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-muted-foreground tnum">
 						{t('tasks.display.subcount', { done: rollup.done, total: rollup.total })}
@@ -301,7 +301,7 @@ export function IssueRow({
 						<span>{t('tasks.pending-sync')}</span>
 					</span>
 				) : null}
-				<PriorityBadge priority={issue.priority} />
+				<PriorityBadge priority={task.priority} />
 				<span className="hidden w-28 truncate text-right text-xs text-muted-foreground sm:inline">
 					{assignee?.displayName ?? t('tasks.detail.unassigned')}
 				</span>

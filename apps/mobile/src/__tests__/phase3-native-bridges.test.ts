@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import type { ChatMessageDto, IssueDto, MeetingQuotaDto, NotificationDto } from '@huriro/contracts'
+import type { ChatMessageDto, MeetingQuotaDto, NotificationDto, TaskDto } from '@huriro/contracts'
 import {
 	buildInboxApprovalsWidgetSnapshot,
 	buildMyWorkWidgetSnapshot,
@@ -105,7 +105,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 
 		const markRead = resolveInteractivePushAction({
 			actionIdentifier: PUSH_ACTION_IDS.MARK_READ,
-			payload: { notificationId: 'n-1', entityType: 'issue', entityId: 'i-1' }
+			payload: { notificationId: 'n-1', entityType: 'task', entityId: 'i-1' }
 		})
 		expect(markRead?.kind).toBe('mark_read')
 
@@ -182,7 +182,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 	})
 
 	test('resolveQuickAction and parseHuriroDeepLink cover Phase 3 actions and routes', () => {
-		expect(resolveQuickAction('new_issue')).toEqual({ kind: 'open_sheet', sheet: 'quick-capture' })
+		expect(resolveQuickAction('new_task')).toEqual({ kind: 'open_sheet', sheet: 'quick-capture' })
 		expect(resolveQuickAction('search')).toEqual({ kind: 'open_sheet', sheet: 'search' })
 		expect(resolveQuickAction('voice_note')).toEqual({ kind: 'navigate', href: '/(tabs)/chat?recordVoice=1' })
 		expect(resolveQuickAction('toggle_dnd')).toEqual({ kind: 'toggle_dnd' })
@@ -196,14 +196,14 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		)
 	})
 
-	test('normalizeSharedPayload rejects unsafe URLs and builds Issue/Doc/Chat drafts', () => {
+	test('normalizeSharedPayload rejects unsafe URLs and builds Task/Doc/Chat drafts', () => {
 		const unsafe = normalizeSharedPayload({
 			title: 'Malicious',
 			url: 'javascript:alert(1)',
 			text: 'Inspect this payload'
 		})
 		expect(unsafe.url).toBeNull()
-		expect(unsafe.suggestedTarget).toBe('issue')
+		expect(unsafe.suggestedTarget).toBe('task')
 
 		const safe = normalizeSharedPayload({
 			url: 'https://huriro.dev/docs/offline',
@@ -212,8 +212,8 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		expect(safe.url).toBe('https://huriro.dev/docs/offline')
 		expect(safe.suggestedTarget).toBe('doc')
 
-		expect(buildShareDestinationDraft(safe, 'issue')).toEqual({
-			kind: 'issue',
+		expect(buildShareDestinationDraft(safe, 'task')).toEqual({
+			kind: 'task',
 			title: 'huriro.dev',
 			descriptionText: 'Offline sync spec notes\n\nSource: https://huriro.dev/docs/offline'
 		})
@@ -228,11 +228,11 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 
 	test('widget snapshot builders and publishWidgetSnapshots persist sanitized top-3 summaries', async () => {
 		const snapshot = createMobilePreviewSnapshot()
-		const baseIssue = snapshot.issues[0] as IssueDto
-		const extraIssues: IssueDto[] = [
-			...(snapshot.issues as IssueDto[]),
+		const baseTask = snapshot.tasks[0] as TaskDto
+		const extraTasks: TaskDto[] = [
+			...(snapshot.tasks as TaskDto[]),
 			{
-				...baseIssue,
+				...baseTask,
 				id: '0190a0b1-0000-7000-8000-000000000299',
 				identifier: 'ENG-99',
 				title: 'Low priority cleanup',
@@ -241,10 +241,10 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 				closedAt: null
 			},
 			{
-				...baseIssue,
+				...baseTask,
 				id: '0190a0b1-0000-7000-8000-000000000298',
 				identifier: 'ENG-98',
-				title: 'Closed issue should be excluded',
+				title: 'Closed task should be excluded',
 				priority: 1,
 				assigneeId: USER_1,
 				closedAt: '2026-12-01T10:00:00Z'
@@ -252,7 +252,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		]
 
 		const myWork = buildMyWorkWidgetSnapshot({
-			issues: extraIssues,
+			tasks: extraTasks,
 			currentUserId: USER_1,
 			workspaceName: 'Acme Eng',
 			nowIso: '2026-12-01T12:00:00Z'
@@ -274,7 +274,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		const fakeEngine = {
 			currentUserId: USER_1,
 			collections: {
-				issues: { toArray: extraIssues },
+				tasks: { toArray: extraTasks },
 				notifications: { toArray: snapshot.notifications }
 			}
 		} as never

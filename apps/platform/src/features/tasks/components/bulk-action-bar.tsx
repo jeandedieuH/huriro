@@ -1,4 +1,4 @@
-import type { BulkBeforeDto, BulkIssuePatch, CycleDto, LabelDto, ProjectStatusDto } from '@huriro/contracts'
+import type { BulkBeforeDto, BulkTaskPatch, CycleDto, LabelDto, ProjectStatusDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useSyncEngine } from '@huriro/sync-client'
 import { Check, ChevronDown, Trash2, X } from 'lucide-react'
@@ -17,9 +17,9 @@ import { useUiStore } from '@/stores/ui-store'
 
 /**
  * Floating bulk-action bar (§3.4) — appears whenever the multi-selection is
- * non-empty. Writes go through `POST /issues/bulk` (server validates one
+ * non-empty. Writes go through `POST /tasks/bulk` (server validates one
  * transaction across the whole selection); the response carries the `before`
- * snapshot which the undo toast hands back to `POST /issues/bulk/restore`
+ * snapshot which the undo toast hands back to `POST /tasks/bulk/restore`
  * within the server's undo window (surfaced live in the toast label).
  */
 export function BulkActionBar({
@@ -33,18 +33,18 @@ export function BulkActionBar({
 }) {
 	const { api } = useWorkspace()
 	const engine = useSyncEngine()
-	const selectedIssueIds = useUiStore((s) => s.selectedIssueIds)
+	const selectedTaskIds = useUiStore((s) => s.selectedTaskIds)
 	const clearMultiSelect = useUiStore((s) => s.clearMultiSelect)
 	const pushToast = useUiStore((s) => s.pushToast)
 	const [confirmingDelete, setConfirmingDelete] = useState(false)
 	const [busy, setBusy] = useState(false)
 
 	const runBulk = useCallback(
-		async (patch: BulkIssuePatch, undoable: boolean) => {
-			if (busy || selectedIssueIds.length === 0) return
+		async (patch: BulkTaskPatch, undoable: boolean) => {
+			if (busy || selectedTaskIds.length === 0) return
 			setBusy(true)
 			try {
-				const res = await api.bulkUpdateIssues({ issueIds: [...selectedIssueIds], patch })
+				const res = await api.bulkUpdateTasks({ taskIds: [...selectedTaskIds], patch })
 				const count = res.data.length
 				const isDelete = patch.delete === true
 				clearMultiSelect()
@@ -59,9 +59,9 @@ export function BulkActionBar({
 						actionLabel: t('common.undo'),
 						onAction: () => {
 							void api
-								.bulkRestoreIssues({
+								.bulkRestoreTasks({
 									items: before.map((b) => ({
-										issueId: b.issueId,
+										taskId: b.taskId,
 										expectedVersion: b.version,
 										fields: b.fields
 									}))
@@ -83,19 +83,19 @@ export function BulkActionBar({
 				setBusy(false)
 			}
 		},
-		[api, busy, clearMultiSelect, engine, pushToast, selectedIssueIds]
+		[api, busy, clearMultiSelect, engine, pushToast, selectedTaskIds]
 	)
 
-	if (selectedIssueIds.length === 0) return null
+	if (selectedTaskIds.length === 0) return null
 
 	return (
 		<div
 			role="toolbar"
-			aria-label={t('tasks.bulk.selected', { count: selectedIssueIds.length })}
+			aria-label={t('tasks.bulk.selected', { count: selectedTaskIds.length })}
 			className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border bg-popover px-3 py-1.5 shadow-lg"
 		>
 			<span className="px-1 text-xs font-medium text-muted-foreground tnum">
-				{t('tasks.bulk.selected', { count: selectedIssueIds.length })}
+				{t('tasks.bulk.selected', { count: selectedTaskIds.length })}
 			</span>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>

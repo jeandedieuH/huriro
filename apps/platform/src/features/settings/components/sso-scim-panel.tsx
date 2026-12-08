@@ -38,7 +38,7 @@ export function SsoScimSettingsPanel() {
 	const [name, setName] = useState('')
 	const [domainsInput, setDomainsInput] = useState('')
 	const [enforced, setEnforced] = useState(false)
-	const [issuerUrl, setIssuerUrl] = useState('')
+	const [taskrUrl, setTaskrUrl] = useState('')
 	const [clientId, setClientId] = useState('')
 	const [clientSecret, setClientSecret] = useState('')
 	const [samlSsoUrl, setSamlSsoUrl] = useState('')
@@ -85,7 +85,7 @@ export function SsoScimSettingsPanel() {
 				verifiedDomains,
 				...(kind === 'oidc'
 					? {
-							issuerUrl: issuerUrl.trim(),
+							taskrUrl: taskrUrl.trim(),
 							clientId: clientId.trim() || null,
 							...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {})
 						}
@@ -98,7 +98,7 @@ export function SsoScimSettingsPanel() {
 			setProviders((prev) => [...prev.filter((p) => p.id !== saved.id), saved])
 			setName('')
 			setDomainsInput('')
-			setIssuerUrl('')
+			setTaskrUrl('')
 			setClientId('')
 			setClientSecret('')
 			setSamlSsoUrl('')
@@ -254,8 +254,8 @@ export function SsoScimSettingsPanel() {
 								<Input
 									aria-label="Issuer URL"
 									placeholder="https://idp.acme.com/oauth2/default"
-									value={issuerUrl}
-									onChange={(e) => setIssuerUrl(e.target.value)}
+									value={taskrUrl}
+									onChange={(e) => setTaskrUrl(e.target.value)}
 									required
 								/>
 								<Input

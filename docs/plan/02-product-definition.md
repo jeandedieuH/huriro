@@ -5,7 +5,7 @@
 | Persona                  | Primary job                            | What must feel great                                                    |
 | :----------------------- | :------------------------------------- | :---------------------------------------------------------------------- |
 | **Engineer** (core ICP)  | Track work, read specs, discuss, ship  | Keyboard velocity, fast board/list, deep links from Git, instant search |
-| **Product manager**      | Plan, write specs, triage              | Docs editor, timeline/roadmap, inbox→issue conversion                   |
+| **Product manager**      | Plan, write specs, triage              | Docs editor, timeline/roadmap, inbox→task conversion                   |
 | **Designer**             | Review, comment, attach artifacts      | Rich comments/annotations, image/video previews, notification control   |
 | **Support/success**      | Answer customers, file bugs            | Shared inbox, assignment, collision detection, one-click → task         |
 | **Ops/admin**            | Control access, audit, comply          | Role management, audit log, SCIM, data export/deletion                  |
@@ -14,7 +14,7 @@
 ## 2.2 In scope for v1
 
 - Workspaces, members, roles, invitations, API keys, sessions, SSO-ready identity model.
-- Projects, issues (sub-issues, relations, labels, cycles/milestones), custom statuses, Board (fractional index), List, Timeline.
+- Projects, tasks (sub-tasks, relations, labels, cycles/milestones), custom statuses, Board (fractional index), List, Timeline.
 - Docs: hierarchical pages, collaborative editing, comments, mentions, versions, permissions.
 - Chat: channels (public/private), DMs, threads, attachments, link previews, reactions, unread state.
 - Inbox: connected mailboxes (IMAP/Graph/Gmail), conversation threading, assignment, internal notes, task/doc linking, drafts.
@@ -41,7 +41,7 @@
 ## 2.4 Product principles (behavioral contracts)
 
 1. **Never make the user wait on the network for their own action.** Writes apply locally in ≤ 1 frame and reconcile.
-2. **Every object is addressable.** Issue `ENG-142`, doc slug, message permalink, mail conversation ID all have stable URLs and deep links.
+2. **Every object is addressable.** Task `ENG-142`, doc slug, message permalink, mail conversation ID all have stable URLs and deep links.
 3. **One search box.** One shortcut (`Mod+K`) finds tasks, docs, people, channels, and emails.
 4. **Nothing happens invisibly.** Every write is attributable, auditable, and reversible where feasible.
 5. **Agents are teammates with badges.** Same permissions model, visible attribution, human approval for external side effects.

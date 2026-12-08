@@ -2,10 +2,10 @@
  * Pure search & command-palette query parser (§11.1, §17.7).
  * Recognizes:
  *   - leading `>` → actions mode
- *   - exact issue identifier (`ENG-142`)
+ *   - exact task identifier (`ENG-142`)
  *   - typed operators: `in:<projectKey>`, `is:open|closed`, `@<person>`, `#<channel>`,
  *     `label:<name|"quoted">`, `priority:<0..4|none|urgent|high|medium|low>`,
- *     `type:<issue|project|comment|doc|doc_page|message|chat>`
+ *     `type:<task|project|comment|doc|doc_page|message|chat>`
  */
 
 export type SearchMode = 'all' | 'actions'
@@ -14,14 +14,14 @@ export interface ParsedSearchQuery {
 	readonly raw: string
 	readonly mode: SearchMode
 	readonly freeText: string
-	readonly issueIdentifier: { readonly projectKey: string; readonly number: number } | null
+	readonly taskIdentifier: { readonly projectKey: string; readonly number: number } | null
 	readonly projectKey: string | null
 	readonly channelName: string | null
 	readonly state: 'open' | 'closed' | null
 	readonly assigneeHandle: string | null
 	readonly labels: readonly string[]
 	readonly priority: number | null
-	readonly entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null
+	readonly entityType: 'task' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null
 }
 
 const PRIORITY_MAP: Record<string, number> = {
@@ -51,7 +51,7 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 			raw: rawInput,
 			mode: 'actions',
 			freeText: raw.slice(1).trim(),
-			issueIdentifier: null,
+			taskIdentifier: null,
 			projectKey: null,
 			channelName: null,
 			state: null,
@@ -64,14 +64,14 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 
 	const tokens = raw.match(TOKEN_RE) ?? []
 	const freeTokens: string[] = []
-	let issueIdentifier: { readonly projectKey: string; readonly number: number } | null = null
+	let taskIdentifier: { readonly projectKey: string; readonly number: number } | null = null
 	let projectKey: string | null = null
 	let channelName: string | null = null
 	let state: 'open' | 'closed' | null = null
 	let assigneeHandle: string | null = null
 	const labels: string[] = []
 	let priority: number | null = null
-	let entityType: 'issue' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null = null
+	let entityType: 'task' | 'project' | 'comment' | 'doc_page' | 'message' | 'board' | null = null
 
 	for (const token of tokens) {
 		const lower = token.toLowerCase()
@@ -105,7 +105,7 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 		}
 		if (lower.startsWith('type:') && token.length > 5) {
 			const t = unquote(token.slice(5)).toLowerCase()
-			if (t === 'issue' || t === 'project' || t === 'comment' || t === 'message') {
+			if (t === 'task' || t === 'project' || t === 'comment' || t === 'message') {
 				entityType = t
 				continue
 			}
@@ -123,10 +123,10 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 			}
 		}
 		const keyMatch = ISSUE_KEY_RE.exec(token)
-		if (keyMatch && !issueIdentifier) {
+		if (keyMatch && !taskIdentifier) {
 			const parsedNumber = Number.parseInt(keyMatch[2] ?? '', 10)
 			if (Number.isSafeInteger(parsedNumber) && parsedNumber > 0) {
-				issueIdentifier = {
+				taskIdentifier = {
 					projectKey: (keyMatch[1] ?? '').toUpperCase(),
 					number: parsedNumber
 				}
@@ -139,7 +139,7 @@ export function parseSearchQuery(rawInput: string): ParsedSearchQuery {
 		raw: rawInput,
 		mode: 'all',
 		freeText: freeTokens.join(' '),
-		issueIdentifier,
+		taskIdentifier,
 		projectKey,
 		channelName,
 		state,

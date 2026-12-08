@@ -24,10 +24,11 @@ function renderInlineHtml(
 				return `<code data-math="inline">${escapeHtml(String(node.attrs?.['latex'] ?? ''))}</code>`
 			}
 			if (node.type === 'entityMention') {
-				const entityType = String(node.attrs?.['entityType'] ?? 'person')
+				const rawEntityType = String(node.attrs?.['entityType'] ?? 'person')
+				const entityType = rawEntityType === 'issue' ? 'task' : rawEntityType
 				const entityId = String(node.attrs?.['entityId'] ?? '')
 				const label = String(node.attrs?.['label'] ?? entityId)
-				const prefix = entityType === 'person' ? '@' : entityType === 'issue' ? '#' : ''
+				const prefix = entityType === 'person' ? '@' : entityType === 'task' ? '#' : ''
 				return `<span data-entity-mention="true" data-entity-type="${escapeHtml(entityType)}" data-entity-id="${escapeHtml(entityId)}">${escapeHtml(`${prefix}${label}`)}</span>`
 			}
 			if (node.type === 'image') {

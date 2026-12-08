@@ -55,7 +55,7 @@ export const importMappings = pgTable(
 		remoteType: text('remote_type', {
 			enum: [
 				'project',
-				'issue',
+				'task',
 				'comment',
 				'label',
 				'cycle',

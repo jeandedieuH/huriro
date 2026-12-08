@@ -43,7 +43,7 @@ describe('toolTierForCall — raise-only tier math', () => {
 		expect(raised.effective).toBe('R2')
 		const lowerAttempt = toolTierForCall(
 			tool('tasks.bulk_update'),
-			{ issues: [] },
+			{ tasks: [] },
 			{
 				...base,
 				tierOverrides: { 'tasks.bulk_update': 'R0' }
@@ -59,19 +59,19 @@ describe('toolTierForCall — raise-only tier math', () => {
 		expect(toolTierForCall(tool('tasks.search'), {}, p).effective).toBe('R0')
 	})
 
-	test('bulk threshold: <=20 issues stays R1, 21 becomes R2', () => {
+	test('bulk threshold: <=20 tasks stays R1, 21 becomes R2', () => {
 		const t = tool('tasks.bulk_update')
-		const small = { issues: Array.from({ length: 20 }, (_, i) => `i${i}`) }
-		const large = { issues: Array.from({ length: 21 }, (_, i) => `i${i}`) }
+		const small = { tasks: Array.from({ length: 20 }, (_, i) => `i${i}`) }
+		const large = { tasks: Array.from({ length: 21 }, (_, i) => `i${i}`) }
 		expect(toolTierForCall(t, small, base).effective).toBe('R1')
 		expect(toolTierForCall(t, large, base).effective).toBe('R2')
 	})
 
-	test('input schemas reject >200 bulk issues and unknown properties', async () => {
+	test('input schemas reject >200 bulk tasks and unknown properties', async () => {
 		const { Value } = await import('typebox/value')
 		const t = tool('tasks.bulk_update')
-		expect(Value.Check(t.input, { issues: Array.from({ length: 201 }, (_, i) => `i${i}`) })).toBe(false)
-		expect(Value.Check(t.input, { issues: ['x'], evil: true })).toBe(false)
+		expect(Value.Check(t.input, { tasks: Array.from({ length: 201 }, (_, i) => `i${i}`) })).toBe(false)
+		expect(Value.Check(t.input, { tasks: ['x'], evil: true })).toBe(false)
 	})
 
 	test('R3 is never executable (registry refuses to register it too)', () => {

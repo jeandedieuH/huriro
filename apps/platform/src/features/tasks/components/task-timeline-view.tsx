@@ -1,11 +1,11 @@
 import type {
 	InitiativeDto,
-	IssueDto,
-	IssueRelationDto,
 	ProjectDto,
 	ProjectMilestoneDto,
 	ProjectStatusDto,
-	UpdateIssueBody
+	TaskDto,
+	TaskRelationDto,
+	UpdateTaskBody
 } from '@huriro/contracts'
 import {
 	resizeDateSpan,
@@ -22,33 +22,33 @@ import { cn } from '@/lib/utils'
 import { InitiativeDialog, MilestoneDialog, ProjectUpdateDialog } from './planning-dialogs'
 
 export interface TaskTimelineViewProps {
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly projects: readonly ProjectDto[]
 	readonly initiatives: readonly InitiativeDto[]
 	readonly milestones: readonly ProjectMilestoneDto[]
-	readonly relations: readonly IssueRelationDto[]
+	readonly relations: readonly TaskRelationDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly canManageInitiatives: boolean
 	readonly canWriteProjects: boolean
 	readonly initialAnchorDate?: string | undefined
-	readonly onPatchIssue: (id: string, patch: UpdateIssueBody) => Promise<unknown>
+	readonly onPatchTask: (id: string, patch: UpdateTaskBody) => Promise<unknown>
 }
 
 function comparePos(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0
 }
 
-function issueSpan(issue: IssueDto): { startDate: string; dueDate: string } | null {
-	if (!issue.startDate && !issue.dueDate) return null
-	const startDate = issue.startDate ?? issue.dueDate
-	const dueDate = issue.dueDate ?? issue.startDate
+function taskSpan(task: TaskDto): { startDate: string; dueDate: string } | null {
+	if (!task.startDate && !task.dueDate) return null
+	const startDate = task.startDate ?? task.dueDate
+	const dueDate = task.dueDate ?? task.startDate
 	if (!startDate || !dueDate) return null
 	return { startDate, dueDate }
 }
 
 /** Zoomable roadmap/timeline canvas. Bars expose keyboard date controls (§3.2). */
 export function TaskTimelineView({
-	issues,
+	tasks,
 	projects,
 	initiatives,
 	milestones,
@@ -57,7 +57,7 @@ export function TaskTimelineView({
 	canManageInitiatives,
 	canWriteProjects,
 	initialAnchorDate,
-	onPatchIssue
+	onPatchTask
 }: TaskTimelineViewProps) {
 	const engine = useSyncEngine()
 	const projectUpdates = useCollectionItems(engine.collections.projectUpdates)
@@ -80,29 +80,29 @@ export function TaskTimelineView({
 	const [updateEditorOpen, setUpdateEditorOpen] = useState(false)
 	const range = useMemo(() => timelineRangeForZoom(zoom, anchorDate), [zoom, anchorDate])
 	const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects])
-	const relationCountByIssue = useMemo(() => {
+	const relationCountByTask = useMemo(() => {
 		const counts = new Map<string, number>()
 		for (const relation of relations) {
 			if (relation.kind !== 'blocks') continue
-			counts.set(relation.sourceIssueId, (counts.get(relation.sourceIssueId) ?? 0) + 1)
-			counts.set(relation.targetIssueId, (counts.get(relation.targetIssueId) ?? 0) + 1)
+			counts.set(relation.sourceTaskId, (counts.get(relation.sourceTaskId) ?? 0) + 1)
+			counts.set(relation.targetTaskId, (counts.get(relation.targetTaskId) ?? 0) + 1)
 		}
 		return counts
 	}, [relations])
 	const rows = useMemo(() => {
-		return issues
-			.map((issue) => ({ issue, span: issueSpan(issue) }))
+		return tasks
+			.map((task) => ({ task, span: taskSpan(task) }))
 			.filter(
-				(row): row is { issue: IssueDto; span: { startDate: string; dueDate: string } } => row.span !== null
+				(row): row is { task: TaskDto; span: { startDate: string; dueDate: string } } => row.span !== null
 			)
 			.sort(
 				(a, b) =>
 					comparePos(
-						projectsById.get(a.issue.projectId)?.position ?? '',
-						projectsById.get(b.issue.projectId)?.position ?? ''
-					) || comparePos(a.issue.position, b.issue.position)
+						projectsById.get(a.task.projectId)?.position ?? '',
+						projectsById.get(b.task.projectId)?.position ?? ''
+					) || comparePos(a.task.position, b.task.position)
 			)
-	}, [issues, projectsById])
+	}, [tasks, projectsById])
 	const renderRows = useMemo(
 		() =>
 			rows
@@ -116,8 +116,8 @@ export function TaskTimelineView({
 				),
 		[rows, range]
 	)
-	const rowIndexByIssueId = useMemo(
-		() => new Map(renderRows.map((row, index) => [row.issue.id, index] as const)),
+	const rowIndexByTaskId = useMemo(
+		() => new Map(renderRows.map((row, index) => [row.task.id, index] as const)),
 		[renderRows]
 	)
 	// Dependency connectors are meaningful only when both endpoints are visible in
@@ -125,8 +125,8 @@ export function TaskTimelineView({
 	const connectors = useMemo(() => {
 		return relations.flatMap((relation) => {
 			if (relation.kind !== 'blocks') return []
-			const sourceIndex = rowIndexByIssueId.get(relation.sourceIssueId)
-			const targetIndex = rowIndexByIssueId.get(relation.targetIssueId)
+			const sourceIndex = rowIndexByTaskId.get(relation.sourceTaskId)
+			const targetIndex = rowIndexByTaskId.get(relation.targetTaskId)
 			if (sourceIndex === undefined || targetIndex === undefined) return []
 			const source = renderRows[sourceIndex]
 			const target = renderRows[targetIndex]
@@ -141,7 +141,7 @@ export function TaskTimelineView({
 				}
 			]
 		})
-	}, [relations, renderRows, rowIndexByIssueId])
+	}, [relations, renderRows, rowIndexByTaskId])
 
 	function shiftRange(days: number) {
 		setAnchorDate((current) => {
@@ -150,8 +150,8 @@ export function TaskTimelineView({
 		})
 	}
 
-	async function handleDateKey(issue: IssueDto, event: KeyboardEvent<HTMLButtonElement>) {
-		const current = { startDate: issue.startDate ?? null, dueDate: issue.dueDate ?? null }
+	async function handleDateKey(task: TaskDto, event: KeyboardEvent<HTMLButtonElement>) {
+		const current = { startDate: task.startDate ?? null, dueDate: task.dueDate ?? null }
 		if (!current.startDate && !current.dueDate) return
 		// Linear-style resize shortcuts: [ extends/moves the start edge, ] the end
 		// edge. Shift reverses the direction so both extension and contraction are
@@ -164,9 +164,9 @@ export function TaskTimelineView({
 			const edge = bracketEdge
 			const days = event.shiftKey ? 1 : -1
 			const resizeDays = edge === 'end' ? -days : days
-			await onPatchIssue(issue.id, {
+			await onPatchTask(task.id, {
 				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, edge, resizeDays),
-				version: issue.version
+				version: task.version
 			})
 			return
 		}
@@ -174,20 +174,20 @@ export function TaskTimelineView({
 		event.preventDefault()
 		const days = event.key === 'ArrowLeft' ? -1 : 1
 		if (event.shiftKey && current.startDate && current.dueDate) {
-			await onPatchIssue(issue.id, {
+			await onPatchTask(task.id, {
 				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, 'end', days),
-				version: issue.version
+				version: task.version
 			})
 			return
 		}
 		if (event.altKey && current.startDate && current.dueDate) {
-			await onPatchIssue(issue.id, {
+			await onPatchTask(task.id, {
 				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, 'start', days),
-				version: issue.version
+				version: task.version
 			})
 			return
 		}
-		await onPatchIssue(issue.id, { ...shiftDateSpan(current, days), version: issue.version })
+		await onPatchTask(task.id, { ...shiftDateSpan(current, days), version: task.version })
 	}
 
 	return (
@@ -306,17 +306,17 @@ export function TaskTimelineView({
 						) : (
 							<div className="grid grid-cols-[220px_1fr] gap-3">
 								<div className="space-y-1">
-									{renderRows.map(({ issue }) => {
-										const status = statusesById.get(issue.statusId)
+									{renderRows.map(({ task }) => {
+										const status = statusesById.get(task.statusId)
 										return (
-											<div key={issue.id} className="flex h-9 min-w-0 flex-col justify-center text-sm">
+											<div key={task.id} className="flex h-9 min-w-0 flex-col justify-center text-sm">
 												<div className="truncate font-medium">
-													{issue.identifier} · {issue.title}
+													{task.identifier} · {task.title}
 												</div>
 												<div className="truncate text-xs text-muted-foreground">
-													{projectsById.get(issue.projectId)?.name} · {status?.name}
-													{(relationCountByIssue.get(issue.id) ?? 0) > 0
-														? ` · ${t('tasks.timeline.dependencies', { count: relationCountByIssue.get(issue.id) ?? 0 })}`
+													{projectsById.get(task.projectId)?.name} · {status?.name}
+													{(relationCountByTask.get(task.id) ?? 0) > 0
+														? ` · ${t('tasks.timeline.dependencies', { count: relationCountByTask.get(task.id) ?? 0 })}`
 														: ''}
 												</div>
 											</div>
@@ -358,12 +358,12 @@ export function TaskTimelineView({
 										})}
 									</svg>
 									<div className="relative z-10 space-y-1">
-										{renderRows.map(({ issue, span, geometry }) => {
+										{renderRows.map(({ task, span, geometry }) => {
 											const projectMilestones = milestones.filter(
-												(milestone) => milestone.projectId === issue.projectId && milestone.targetDate
+												(milestone) => milestone.projectId === task.projectId && milestone.targetDate
 											)
 											return (
-												<div key={issue.id} className="relative h-9 rounded-md bg-muted/50">
+												<div key={task.id} className="relative h-9 rounded-md bg-muted/50">
 													{projectMilestones.map((milestone) => {
 														if (!milestone.targetDate) return null
 														const marker = timelineBarGeometry(
@@ -392,7 +392,7 @@ export function TaskTimelineView({
 													})}
 													<button
 														type="button"
-														onKeyDown={(event) => void handleDateKey(issue, event)}
+														onKeyDown={(event) => void handleDateKey(task, event)}
 														className="absolute top-1.5 h-6 rounded-md border border-primary/30 bg-primary/85 px-2 text-left text-xs font-medium text-primary-foreground shadow-(--shadow-1) focus-visible:outline-2 focus-visible:outline-ring"
 														style={{
 															left: `${geometry.leftPercent}%`,
@@ -400,7 +400,7 @@ export function TaskTimelineView({
 														}}
 														title={`${span.startDate} — ${span.dueDate}`}
 													>
-														<span className="truncate">{issue.identifier}</span>
+														<span className="truncate">{task.identifier}</span>
 													</button>
 												</div>
 											)

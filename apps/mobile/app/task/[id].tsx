@@ -34,7 +34,7 @@ import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 type ActivePicker = 'none' | 'status' | 'priority' | 'assignee' | 'cycle' | 'labels'
 
-export default function IssueDetailScreen() {
+export default function TaskDetailScreen() {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const { id } = useLocalSearchParams<{ id: string }>()
@@ -45,25 +45,22 @@ export default function IssueDetailScreen() {
 	const setActiveContextLabel = useMobileUiStore((s) => s.setActiveContextLabel)
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
 
-	const issues = useCollectionItems(engine.collections.issues).filter((i) => i.deletedAt === null)
+	const tasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const cycles = useCollectionItems(engine.collections.cycles)
 	const labels = useCollectionItems(engine.collections.labels)
 
-	const issue = useMemo(() => issues.find((i) => i.id === id || i.identifier === id) ?? null, [id, issues])
+	const task = useMemo(() => tasks.find((i) => i.id === id || i.identifier === id) ?? null, [id, tasks])
 	const projectStatuses = useMemo(
-		() => (issue ? statuses.filter((s) => s.projectId === issue.projectId) : []),
-		[issue, statuses]
+		() => (task ? statuses.filter((s) => s.projectId === task.projectId) : []),
+		[task, statuses]
 	)
 	const projectCycles = useMemo(
-		() => (issue ? cycles.filter((c) => c.projectId === issue.projectId) : []),
-		[cycles, issue]
+		() => (task ? cycles.filter((c) => c.projectId === task.projectId) : []),
+		[cycles, task]
 	)
 	const projectLabels = labels
-	const subIssues = useMemo(
-		() => (issue ? issues.filter((i) => i.parentId === issue.id) : []),
-		[issue, issues]
-	)
+	const subTasks = useMemo(() => (task ? tasks.filter((i) => i.parentId === task.id) : []), [task, tasks])
 
 	const [picker, setPicker] = useState<ActivePicker>('none')
 	const [editingText, setEditingText] = useState(false)
@@ -72,20 +69,20 @@ export default function IssueDetailScreen() {
 	const [newSubTitle, setNewSubTitle] = useState('')
 
 	useEffect(() => {
-		if (issue) {
-			setDraftTitle(issue.title)
-			setDraftDescription(issue.descriptionText)
-			setActiveContextLabel(issue.identifier)
+		if (task) {
+			setDraftTitle(task.title)
+			setDraftDescription(task.descriptionText)
+			setActiveContextLabel(task.identifier)
 		}
 		return () => setActiveContextLabel(null)
-	}, [issue, setActiveContextLabel])
+	}, [task, setActiveContextLabel])
 
-	if (!issue) {
+	if (!task) {
 		return (
 			<Container edges={['top', 'bottom']}>
 				<EmptyStateView
-					title="Issue not found"
-					description="This issue may have been deleted or not yet synced."
+					title="Task not found"
+					description="This task may have been deleted or not yet synced."
 					actionLabel="Go back"
 					onAction={() => router.back()}
 				/>
@@ -93,19 +90,19 @@ export default function IssueDetailScreen() {
 		)
 	}
 
-	const currentStatus = projectStatuses.find((s) => s.id === issue.statusId)
-	const priorityMeta = getPriorityMeta(issue.priority)
-	const assignee = issue.assigneeId ? byUser[issue.assigneeId] : null
+	const currentStatus = projectStatuses.find((s) => s.id === task.statusId)
+	const priorityMeta = getPriorityMeta(task.priority)
+	const assignee = task.assigneeId ? byUser[task.assigneeId] : null
 	const assigneeName =
-		assignee?.displayName ?? assignee?.handle ?? (issue.assigneeId ? 'Assigned' : 'Unassigned')
-	const currentCycle = issue.cycleId ? projectCycles.find((c) => c.id === issue.cycleId) : null
-	const isTriage = issue.triageStatus === 'pending'
+		assignee?.displayName ?? assignee?.handle ?? (task.assigneeId ? 'Assigned' : 'Unassigned')
+	const currentCycle = task.cycleId ? projectCycles.find((c) => c.id === task.cycleId) : null
+	const isTriage = task.triageStatus === 'pending'
 
 	async function handleSaveText() {
-		if (!issue) return
+		if (!task) return
 		const nextTitle = draftTitle.trim()
 		if (!nextTitle) return
-		await engine.updateIssue(issue.id, {
+		await engine.updateTask(task.id, {
 			title: nextTitle,
 			descriptionText: draftDescription
 		})
@@ -113,13 +110,13 @@ export default function IssueDetailScreen() {
 		void hapticSuccess()
 	}
 
-	async function handleAddSubIssue() {
-		if (!issue) return
+	async function handleAddSubTask() {
+		if (!task) return
 		const title = newSubTitle.trim()
 		if (!title) return
-		await engine.createIssue({
-			projectId: issue.projectId,
-			parentId: issue.id,
+		await engine.createTask({
+			projectId: task.projectId,
+			parentId: task.id,
 			title,
 			priority: 3
 		})
@@ -128,20 +125,20 @@ export default function IssueDetailScreen() {
 	}
 
 	async function handleAcceptTriage() {
-		if (!issue) return
+		if (!task) return
 		const nextStatus =
 			projectStatuses.find((s) => s.category === 'unstarted') ??
-			projectStatuses.find((s) => s.id !== issue.statusId)
-		const targetStatusId = nextStatus?.id ?? issue.statusId
-		engine.collections.issuesManaged.upsertMany([
-			{ ...issue, triageStatus: 'accepted', statusId: targetStatusId }
+			projectStatuses.find((s) => s.id !== task.statusId)
+		const targetStatusId = nextStatus?.id ?? task.statusId
+		engine.collections.tasksManaged.upsertMany([
+			{ ...task, triageStatus: 'accepted', statusId: targetStatusId }
 		])
 		if (runtime && !runtime.isPreview) {
 			await runtime.api
-				.triageIssue(issue.id, {
+				.triageTask(task.id, {
 					action: 'accept',
 					statusId: targetStatusId,
-					version: issue.version
+					version: task.version
 				})
 				.catch(() => {})
 		}
@@ -149,17 +146,17 @@ export default function IssueDetailScreen() {
 	}
 
 	async function handleSnoozeTriage() {
-		if (!issue) return
+		if (!task) return
 		const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
-		engine.collections.issuesManaged.upsertMany([
-			{ ...issue, triageStatus: 'snoozed', triageSnoozedUntil: tomorrow }
+		engine.collections.tasksManaged.upsertMany([
+			{ ...task, triageStatus: 'snoozed', triageSnoozedUntil: tomorrow }
 		])
 		if (runtime && !runtime.isPreview) {
 			await runtime.api
-				.triageIssue(issue.id, {
+				.triageTask(task.id, {
 					action: 'snooze',
 					until: tomorrow,
-					version: issue.version
+					version: task.version
 				})
 				.catch(() => {})
 		}
@@ -167,16 +164,16 @@ export default function IssueDetailScreen() {
 	}
 
 	async function handleDeclineTriage() {
-		if (!issue) return
-		engine.collections.issuesManaged.upsertMany([
-			{ ...issue, triageStatus: 'declined', triageDeclinedReason: 'Declined on mobile' }
+		if (!task) return
+		engine.collections.tasksManaged.upsertMany([
+			{ ...task, triageStatus: 'declined', triageDeclinedReason: 'Declined on mobile' }
 		])
 		if (runtime && !runtime.isPreview) {
 			await runtime.api
-				.triageIssue(issue.id, {
+				.triageTask(task.id, {
 					action: 'decline',
 					reason: 'Declined on mobile',
-					version: issue.version
+					version: task.version
 				})
 				.catch(() => {})
 		}
@@ -211,7 +208,7 @@ export default function IssueDetailScreen() {
 							className="text-sm font-mono font-bold"
 							style={[TABULAR_NUMS_STYLE, { color: colors.foreground }]}
 						>
-							{issue.identifier}
+							{task.identifier}
 						</Text>
 					</View>
 
@@ -221,17 +218,17 @@ export default function IssueDetailScreen() {
 							tone="ai"
 							icon={<Sparkles size={12} color={colors.ai} />}
 							onPress={() => {
-								setActiveContextLabel(issue.identifier)
+								setActiveContextLabel(task.identifier)
 								openSheet('ai')
 							}}
 						/>
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Delete issue"
+							accessibilityLabel="Delete task"
 							hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 							onPress={() => {
 								void hapticWarning()
-								void engine.deleteIssue(issue.id).then(() => router.back())
+								void engine.deleteTask(task.id).then(() => router.back())
 							}}
 							className="h-10 w-10 rounded-full items-center justify-center"
 							style={{ backgroundColor: colors.surfaceSecondary }}
@@ -300,11 +297,11 @@ export default function IssueDetailScreen() {
 					<Pill label={assigneeName} onPress={() => setPicker('assignee')} />
 					<Pill label={currentCycle?.name ?? 'No cycle'} onPress={() => setPicker('cycle')} />
 					<Pill
-						label={issue.labelIds.length > 0 ? `${issue.labelIds.length} labels` : 'Labels'}
+						label={task.labelIds.length > 0 ? `${task.labelIds.length} labels` : 'Labels'}
 						icon={<Tag size={11} color={colors.muted} />}
 						onPress={() => setPicker('labels')}
 					/>
-					{issue.estimate !== null ? <Pill label={`${issue.estimate} pts`} tabularNums /> : null}
+					{task.estimate !== null ? <Pill label={`${task.estimate} pts`} tabularNums /> : null}
 				</ScrollView>
 
 				{/* Reader-first Title & Description (tap to edit) */}
@@ -317,7 +314,7 @@ export default function IssueDetailScreen() {
 							<TextInput
 								value={draftTitle}
 								onChangeText={setDraftTitle}
-								placeholder="Issue title"
+								placeholder="Task title"
 								placeholderTextColor={colors.inkTertiary}
 								className="text-lg font-bold"
 								style={{ color: colors.foreground }}
@@ -336,8 +333,8 @@ export default function IssueDetailScreen() {
 								<Pressable
 									accessibilityRole="button"
 									onPress={() => {
-										setDraftTitle(issue.title)
-										setDraftDescription(issue.descriptionText)
+										setDraftTitle(task.title)
+										setDraftDescription(task.descriptionText)
 										setEditingText(false)
 									}}
 									className="rounded-xl px-4 py-2.5 min-h-10 border"
@@ -363,7 +360,7 @@ export default function IssueDetailScreen() {
 					) : (
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Edit issue title and description"
+							accessibilityLabel="Edit task title and description"
 							onPress={() => {
 								void hapticSelection()
 								setEditingText(true)
@@ -372,30 +369,30 @@ export default function IssueDetailScreen() {
 							style={{ backgroundColor: colors.surface, borderColor: colors.border }}
 						>
 							<Text className="text-lg font-bold leading-6" style={{ color: colors.foreground }}>
-								{issue.title}
+								{task.title}
 							</Text>
 							<Text
 								className="text-sm leading-6"
-								style={{ color: issue.descriptionText ? colors.muted : colors.inkTertiary }}
+								style={{ color: task.descriptionText ? colors.muted : colors.inkTertiary }}
 							>
-								{issue.descriptionText || 'Tap to add description...'}
+								{task.descriptionText || 'Tap to add description...'}
 							</Text>
 						</Pressable>
 					)}
 				</View>
 
-				{/* Sub-issues */}
+				{/* Sub-tasks */}
 				<View className="px-4 gap-2">
 					<View className="flex-row items-center justify-between">
 						<View className="flex-row items-center gap-2">
 							<GitBranch size={15} color={colors.muted} />
 							<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
-								Sub-issues ({subIssues.length})
+								Sub-tasks ({subTasks.length})
 							</Text>
 						</View>
 					</View>
 
-					{subIssues.map((sub) => {
+					{subTasks.map((sub) => {
 						const subStatus = projectStatuses.find((s) => s.id === sub.statusId)
 						return (
 							<Pressable
@@ -431,10 +428,10 @@ export default function IssueDetailScreen() {
 						<TextInput
 							value={newSubTitle}
 							onChangeText={setNewSubTitle}
-							placeholder="Add sub-issue..."
+							placeholder="Add sub-task..."
 							placeholderTextColor={colors.inkTertiary}
 							returnKeyType="done"
-							onSubmitEditing={() => void handleAddSubIssue()}
+							onSubmitEditing={() => void handleAddSubTask()}
 							className="flex-1 text-xs px-3.5 py-2.5 rounded-xl border"
 							style={{
 								color: colors.foreground,
@@ -444,9 +441,9 @@ export default function IssueDetailScreen() {
 						/>
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Add sub-issue"
+							accessibilityLabel="Add sub-task"
 							disabled={!newSubTitle.trim()}
-							onPress={() => void handleAddSubIssue()}
+							onPress={() => void handleAddSubTask()}
 							className="h-10 w-10 rounded-xl items-center justify-center"
 							style={{ backgroundColor: newSubTitle.trim() ? colors.accent : colors.border }}
 						>
@@ -459,37 +456,37 @@ export default function IssueDetailScreen() {
 			<StatusPickerSheet
 				visible={picker === 'status'}
 				statuses={projectStatuses}
-				selectedStatusId={issue.statusId}
-				onSelect={(statusId) => void engine.moveIssue(issue.id, { statusId })}
+				selectedStatusId={task.statusId}
+				onSelect={(statusId) => void engine.moveTask(task.id, { statusId })}
 				onClose={() => setPicker('none')}
 			/>
 			<PriorityPickerSheet
 				visible={picker === 'priority'}
-				selectedPriority={issue.priority}
-				onSelect={(priority) => void engine.updateIssue(issue.id, { priority })}
+				selectedPriority={task.priority}
+				onSelect={(priority) => void engine.updateTask(task.id, { priority })}
 				onClose={() => setPicker('none')}
 			/>
 			<AssigneePickerSheet
 				visible={picker === 'assignee'}
-				selectedAssigneeId={issue.assigneeId}
-				onSelect={(assigneeId) => void engine.updateIssue(issue.id, { assigneeId })}
+				selectedAssigneeId={task.assigneeId}
+				onSelect={(assigneeId) => void engine.updateTask(task.id, { assigneeId })}
 				onClose={() => setPicker('none')}
 			/>
 			<CyclePickerSheet
 				visible={picker === 'cycle'}
 				cycles={projectCycles}
-				selectedCycleId={issue.cycleId}
-				onSelect={(cycleId) => void engine.updateIssue(issue.id, { cycleId })}
+				selectedCycleId={task.cycleId}
+				onSelect={(cycleId) => void engine.updateTask(task.id, { cycleId })}
 				onClose={() => setPicker('none')}
 			/>
 			<LabelPickerSheet
 				visible={picker === 'labels'}
 				labels={projectLabels}
-				selectedLabelIds={issue.labelIds}
+				selectedLabelIds={task.labelIds}
 				onToggle={(labelId) => {
-					const exists = issue.labelIds.includes(labelId)
-					const next = exists ? issue.labelIds.filter((l) => l !== labelId) : [...issue.labelIds, labelId]
-					void engine.updateIssue(issue.id, { labelIds: next })
+					const exists = task.labelIds.includes(labelId)
+					const next = exists ? task.labelIds.filter((l) => l !== labelId) : [...task.labelIds, labelId]
+					void engine.updateTask(task.id, { labelIds: next })
 				}}
 				onClose={() => setPicker('none')}
 			/>

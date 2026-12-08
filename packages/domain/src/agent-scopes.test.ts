@@ -19,7 +19,7 @@ import { ACTIONS, type Action } from './permissions'
 
 const WRITE_ACTIONS = new Set<Action>([
 	'project.write',
-	'issue.write',
+	'task.write',
 	'doc.write',
 	'doc.comment',
 	'channel.post',
@@ -55,20 +55,20 @@ describe('AGENT_SCOPES', () => {
 
 describe('actionsForScopes', () => {
 	test('token ∩ ceiling intersection', () => {
-		expect(actionsForScopes(['tasks.read'], ['tasks.read'])).toEqual(new Set(['project.read', 'issue.read']))
+		expect(actionsForScopes(['tasks.read'], ['tasks.read'])).toEqual(new Set(['project.read', 'task.read']))
 		// Token asks for write but ceiling only holds read.
 		expect(actionsForScopes(['tasks.read', 'tasks.write'], ['tasks.read'])).toEqual(
-			new Set(['project.read', 'issue.read'])
+			new Set(['project.read', 'task.read'])
 		)
 		// Ceiling holds write but token only carries read.
 		expect(actionsForScopes(['tasks.read'], ['tasks.read', 'tasks.write'])).toEqual(
-			new Set(['project.read', 'issue.read'])
+			new Set(['project.read', 'task.read'])
 		)
 	})
 
 	test('OIDC and unknown scopes are ignored, not errors', () => {
 		expect(actionsForScopes(['openid', 'profile', 'tasks.read'], ['openid', 'tasks.read', 'bogus'])).toEqual(
-			new Set(['project.read', 'issue.read'])
+			new Set(['project.read', 'task.read'])
 		)
 		expect(actionsForScopes(['openid'], ['openid'])).toEqual(new Set())
 	})

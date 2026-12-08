@@ -78,7 +78,7 @@ export async function ensureBootstrapSetupToken(adminSql: Sql): Promise<Bootstra
 }
 
 /**
- * Issue a fresh one-time setup token before initial setup completes (replaces
+ * Task a fresh one-time setup token before initial setup completes (replaces
  * any prior unconsumed hash). Fails once `setup_completed` is true.
  */
 export async function rotateBootstrapSetupToken(adminSql: Sql): Promise<{ readonly token: string }> {

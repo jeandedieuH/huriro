@@ -87,7 +87,7 @@ Huriro splits traffic into a **control plane** (stateless, HTTP) and a **signal 
 | `identity`      | users, sessions, oauth_accounts, api_keys                     | `user.created`, `session.revoked`      | —                                     |
 | `tenancy`       | workspaces, memberships, invitations, roles                   | `member.joined`, `member.role_changed` | identity                              |
 | `projects`      | projects, statuses, labels, cycles, milestones                | `project.*`                            | tenancy                               |
-| `tasks`         | issues, relations, comments, attachments                      | `issue.*`                              | projects, tenancy                     |
+| `tasks`         | tasks, relations, comments, attachments                      | `task.*`                              | projects, tenancy                     |
 | `docs`          | pages, doc_state, doc_versions, doc_comments                  | `doc.*`                                | tenancy                               |
 | `chat`          | channels, messages, reactions, read_state                     | `message.*`                            | tenancy                               |
 | `notifications` | notifications, delivery_log, preferences                      | `notification.*`                       | all                                   |

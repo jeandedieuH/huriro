@@ -1,7 +1,7 @@
 import { type Static, Type } from 'typebox'
 
 export const SearchEntityType = Type.Union([
-	Type.Literal('issue'),
+	Type.Literal('task'),
 	Type.Literal('project'),
 	Type.Literal('comment'),
 	Type.Literal('doc_page'),

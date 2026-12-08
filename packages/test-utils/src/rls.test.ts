@@ -18,7 +18,7 @@ import {
 	aCycle,
 	aMembership,
 	anAclEntry,
-	anIssue,
+	anTask,
 	aProject,
 	aUser,
 	aWorkspace,
@@ -319,13 +319,13 @@ describe('rls coverage', () => {
 		const cycleId = await aCycle(db!.owner, { workspaceId: wsA.id, projectId: projA.id })
 		await db!.owner`
 			INSERT INTO cycle_daily_snapshots
-				(workspace_id, cycle_id, snapshot_date, total_issues, completed_issues, started_issues)
+				(workspace_id, cycle_id, snapshot_date, total_tasks, completed_tasks, started_tasks)
 			VALUES (${wsA.id}, ${cycleId}, '2026-11-24', 10, 4, 5)
 		`
 		await db!.owner`
 			INSERT INTO entity_links
 				(workspace_id, source_type, source_id, target_type, target_id, relation_kind)
-			VALUES (${wsA.id}, 'issue', ${randomUUID()}, 'doc_page', ${randomUUID()}, 'references')
+			VALUES (${wsA.id}, 'task', ${randomUUID()}, 'doc_page', ${randomUUID()}, 'references')
 		`
 		const [principalA] = await db!.owner<{ id: string }[]>`
 			INSERT INTO agent_principals (workspace_id, kind, name, owner_user_id, scope_ceiling)
@@ -344,7 +344,7 @@ describe('rls coverage', () => {
 		`
 		await db!.owner`
 			INSERT INTO automation_run_steps (workspace_id, run_id, step_index, action_kind, status)
-			VALUES (${wsA.id}, ${runA!.id}, 0, 'issue.create', 'succeeded')
+			VALUES (${wsA.id}, ${runA!.id}, 0, 'task.create', 'succeeded')
 		`
 
 		const M7_TABLES = [
@@ -379,11 +379,11 @@ describe('rls coverage', () => {
 		const crossInsert = async (table: string) => {
 			const inserts: Record<string, string> = {
 				cycle_daily_snapshots: `INSERT INTO cycle_daily_snapshots
-					(workspace_id, cycle_id, snapshot_date, total_issues, completed_issues, started_issues)
+					(workspace_id, cycle_id, snapshot_date, total_tasks, completed_tasks, started_tasks)
 					VALUES ('${wsA.id}', '${cycleId}', '2026-11-25', 11, 5, 5)`,
 				entity_links: `INSERT INTO entity_links
 					(workspace_id, source_type, source_id, target_type, target_id)
-					VALUES ('${wsA.id}', 'issue', '${randomUUID()}', 'doc_page', '${randomUUID()}')`,
+					VALUES ('${wsA.id}', 'task', '${randomUUID()}', 'doc_page', '${randomUUID()}')`,
 				automation_rules: `INSERT INTO automation_rules
 					(workspace_id, name, principal_id, trigger_kind)
 					VALUES ('${wsA.id}', 'rule-x', '${principalA!.id}', 'cron')`,
@@ -392,7 +392,7 @@ describe('rls coverage', () => {
 					VALUES ('${wsA.id}', '${ruleA!.id}', 'running')`,
 				automation_run_steps: `INSERT INTO automation_run_steps
 					(workspace_id, run_id, step_index, action_kind, status)
-					VALUES ('${wsA.id}', '${runA!.id}', 9, 'issue.create', 'skipped')`
+					VALUES ('${wsA.id}', '${runA!.id}', 9, 'task.create', 'skipped')`
 			}
 			try {
 				await withWorkspace(db!.app, { workspaceId: wsB.id, userId: userB.id }, async (tx) => {
@@ -430,19 +430,19 @@ describe('rls coverage', () => {
 			RETURNING id
 		`
 		await db!.owner`
-			INSERT INTO project_updates (workspace_id, project_id, health, completed_issues, total_issues, created_by)
+			INSERT INTO project_updates (workspace_id, project_id, health, completed_tasks, total_tasks, created_by)
 			VALUES (${wsA.id}, ${projA.id}, 'at_risk', 1, 3, ${userA.id})
 		`
 
-		const linkedIssue = await anIssue(db!.owner, {
+		const linkedTask = await anTask(db!.owner, {
 			workspaceId: wsA.id,
 			projectId: projA.id,
 			statusId: projA.statusIds['Todo']!,
 			creatorId: userA.id
 		})
 		await db!.owner`
-			UPDATE issues SET milestone_id = ${milestone!.id}
-			WHERE workspace_id = ${wsA.id} AND id = ${linkedIssue.id}
+			UPDATE tasks SET milestone_id = ${milestone!.id}
+			WHERE workspace_id = ${wsA.id} AND id = ${linkedTask.id}
 		`
 
 		const M8_TABLES = ['initiatives', 'initiative_projects', 'project_milestones', 'project_updates'] as const
@@ -514,14 +514,14 @@ describe('rls coverage', () => {
 			(
 				await denied(
 					db!
-						.owner`INSERT INTO project_updates (workspace_id, project_id, health, completed_issues, total_issues)
+						.owner`INSERT INTO project_updates (workspace_id, project_id, health, completed_tasks, total_tasks)
 						VALUES (${wsA.id}, ${projA.id}, 'on_track', 4, 3)`
 				)
 			)?.code
 		).toBe('23514')
 
-		// The composite issue FK enforces same-project milestone ownership even for owner SQL.
-		const otherProjectIssue = await anIssue(db!.owner, {
+		// The composite task FK enforces same-project milestone ownership even for owner SQL.
+		const otherProjectTask = await anTask(db!.owner, {
 			workspaceId: wsA.id,
 			projectId: projA2.id,
 			statusId: projA2.statusIds['Todo']!,
@@ -530,18 +530,18 @@ describe('rls coverage', () => {
 		expect(
 			(
 				await denied(db!.owner`
-					UPDATE issues SET milestone_id = ${milestone!.id}
-					WHERE workspace_id = ${wsA.id} AND id = ${otherProjectIssue.id}
+					UPDATE tasks SET milestone_id = ${milestone!.id}
+					WHERE workspace_id = ${wsA.id} AND id = ${otherProjectTask.id}
 				`)
 			)?.code
 		).toBe('23503')
 
 		// Regression for migration 0026: milestone deletion must null ONLY milestone_id,
-		// preserving workspace_id/project_id on the issue row.
+		// preserving workspace_id/project_id on the task row.
 		await db!.owner`DELETE FROM project_milestones WHERE workspace_id = ${wsA.id} AND id = ${milestone!.id}`
 		const [after] = await db!.owner<{ workspaceId: string; projectId: string; milestoneId: string | null }[]>`
 			SELECT workspace_id AS "workspaceId", project_id AS "projectId", milestone_id AS "milestoneId"
-			FROM issues WHERE workspace_id = ${wsA.id} AND id = ${linkedIssue.id}
+			FROM tasks WHERE workspace_id = ${wsA.id} AND id = ${linkedTask.id}
 		`
 		expect(after?.workspaceId).toBe(wsA.id)
 		expect(after?.projectId).toBe(projA.id)
@@ -562,16 +562,14 @@ describe('rls coverage', () => {
 			}
 		}
 
-		// issues.triage_status enum
-		const issue = await anIssue(db!.owner, {
+		// tasks.triage_status enum
+		const task = await anTask(db!.owner, {
 			workspaceId: wsA.id,
 			projectId: projA.id,
 			statusId: projA.statusIds['Todo']!,
 			creatorId: userA.id
 		})
-		const triageErr = await denied(
-			db!.owner`UPDATE issues SET triage_status = 'bogus' WHERE id = ${issue.id}`
-		)
+		const triageErr = await denied(db!.owner`UPDATE tasks SET triage_status = 'bogus' WHERE id = ${task.id}`)
 		expect(triageErr?.code).toBe('23514')
 
 		// entity_links self-edge
@@ -579,7 +577,7 @@ describe('rls coverage', () => {
 		const selfErr = await denied(db!.owner`
 			INSERT INTO entity_links
 				(workspace_id, source_type, source_id, target_type, target_id)
-			VALUES (${wsA.id}, 'issue', ${selfId}, 'issue', ${selfId})
+			VALUES (${wsA.id}, 'task', ${selfId}, 'task', ${selfId})
 		`)
 		expect(selfErr?.code).toBe('23514')
 

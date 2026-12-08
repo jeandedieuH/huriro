@@ -20,7 +20,7 @@ import { useHuriroColors } from '../src/lib/theme'
 /**
  * OS Share Sheet Extension intake route (`huriro://share`, §6.5 Phase 3):
  * accepts URLs, text snippets, or file metadata shared from other apps and
- * saves them offline-capable as a New Issue, Doc Clip, or Chat Message.
+ * saves them offline-capable as a New Task, Doc Clip, or Chat Message.
  */
 export default function ShareIntakeScreen() {
 	const router = useRouter()
@@ -81,13 +81,13 @@ export default function ShareIntakeScreen() {
 		setStatusMsg(null)
 		try {
 			const draft = buildShareDestinationDraft(normalized, target, { title, body })
-			if (draft.kind === 'issue') {
+			if (draft.kind === 'task') {
 				const projectId = selectedProjectId || projects[0]?.id
 				if (!projectId) {
-					setStatusMsg('No project available to create an issue.')
+					setStatusMsg('No project available to create a task.')
 					return
 				}
-				const created = await engine.createIssue({
+				const created = await engine.createTask({
 					projectId,
 					title: draft.title,
 					descriptionText: draft.descriptionText,
@@ -128,9 +128,9 @@ export default function ShareIntakeScreen() {
 		readonly icon: React.ReactNode
 	}> = [
 		{
-			key: 'issue',
-			label: 'New Issue',
-			icon: <CheckSquare size={14} color={target === 'issue' ? colors.accentForeground : colors.foreground} />
+			key: 'task',
+			label: 'New Task',
+			icon: <CheckSquare size={14} color={target === 'task' ? colors.accentForeground : colors.foreground} />
 		},
 		{
 			key: 'doc',
@@ -252,7 +252,7 @@ export default function ShareIntakeScreen() {
 				/>
 			</View>
 
-			{target === 'issue' && projects.length > 0 ? (
+			{target === 'task' && projects.length > 0 ? (
 				<View className="gap-2">
 					<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
 						Project
@@ -312,8 +312,8 @@ export default function ShareIntakeScreen() {
 				<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
 					{saving
 						? 'Saving…'
-						: target === 'issue'
-							? 'Create Issue'
+						: target === 'task'
+							? 'Create Task'
 							: target === 'doc'
 								? 'Save Doc Clip'
 								: 'Post to Channel'}

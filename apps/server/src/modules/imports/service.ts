@@ -23,11 +23,11 @@ import {
 } from '../docs'
 import { type BlobStorage, ingestInboundAttachmentFile, MemoryBlobStorage } from '../files'
 import {
-	createIssue,
-	createIssueComment,
+	createTask,
+	createTaskComment,
 	ensureLabelForImport,
 	ensureProjectForImport,
-	getIssueByIdForRedirect
+	getTaskByIdForRedirect
 } from '../tasks'
 import { listWorkspaceMembers } from '../tenancy'
 import { IMPORTS_EVENTS } from './events'
@@ -205,7 +205,7 @@ export async function dryRunImport(
 				projectKey: 'BOARD',
 				projectName: normalized.title,
 				counts: {
-					issues: 0,
+					tasks: 0,
 					comments: 0,
 					labels: 0,
 					skippedExisting,
@@ -262,7 +262,7 @@ export async function dryRunImport(
 			projectKey: 'BOARD',
 			projectName: normalized.title,
 			counts: {
-				issues: 0,
+				tasks: 0,
 				comments: 0,
 				labels: 0,
 				skippedExisting,
@@ -326,7 +326,7 @@ export async function dryRunImport(
 			projectKey: 'DOCS',
 			projectName,
 			counts: {
-				issues: 0,
+				tasks: 0,
 				comments: 0,
 				labels: 0,
 				skippedExisting,
@@ -385,7 +385,7 @@ export async function dryRunImport(
 			projectKey: 'CHAT',
 			projectName: 'Slack Workspace Import',
 			counts: {
-				issues: 0,
+				tasks: 0,
 				comments: 0,
 				labels: 0,
 				skippedExisting,
@@ -435,19 +435,19 @@ export async function dryRunImport(
 
 	const members = await listWorkspaceMembers(tx, actor.workspaceId)
 	const memberByEmail = new Map(members.map((m) => [m.email.toLowerCase(), m.userId]))
-	const existingIssues = await findMappedRemoteIds(tx, actor.workspaceId, dataset.source, 'issue')
+	const existingTasks = await findMappedRemoteIds(tx, actor.workspaceId, dataset.source, 'task')
 
 	let commentCount = 0
 	let skippedExisting = 0
 	const labelSet = new Set<string>()
 	const userMap = new Map<string, string | null>()
 
-	for (const issue of dataset.issues) {
-		if (existingIssues.has(issue.remoteId)) skippedExisting++
-		commentCount += issue.comments.length
-		for (const l of issue.labels) labelSet.add(l)
-		if (issue.assigneeEmail && !userMap.has(issue.assigneeEmail)) {
-			userMap.set(issue.assigneeEmail, memberByEmail.get(issue.assigneeEmail) ?? null)
+	for (const task of dataset.tasks) {
+		if (existingTasks.has(task.remoteId)) skippedExisting++
+		commentCount += task.comments.length
+		for (const l of task.labels) labelSet.add(l)
+		if (task.assigneeEmail && !userMap.has(task.assigneeEmail)) {
+			userMap.set(task.assigneeEmail, memberByEmail.get(task.assigneeEmail) ?? null)
 		}
 	}
 
@@ -466,7 +466,7 @@ export async function dryRunImport(
 					linear: body.linear ?? {
 						projectKey: dataset.projectKey,
 						projectName: dataset.projectName,
-						issues: []
+						tasks: []
 					}
 				}
 			: dataset.source === 'jira'
@@ -474,7 +474,7 @@ export async function dryRunImport(
 						jira: body.jira ?? {
 							projectKey: dataset.projectKey,
 							projectName: dataset.projectName,
-							issues: []
+							tasks: []
 						}
 					}
 				: {
@@ -482,7 +482,7 @@ export async function dryRunImport(
 							repo: body.repo ?? dataset.projectName,
 							projectKey: dataset.projectKey,
 							projectName: dataset.projectName,
-							issues: []
+							tasks: []
 						}
 					})
 	}
@@ -492,7 +492,7 @@ export async function dryRunImport(
 		projectKey: dataset.projectKey,
 		projectName: dataset.projectName,
 		counts: {
-			issues: dataset.issues.length,
+			tasks: dataset.tasks.length,
 			comments: commentCount,
 			labels: labelSet.size,
 			skippedExisting
@@ -1151,7 +1151,7 @@ export async function executeImport(
 			targetProjectId: body.targetProjectId ?? null,
 			createdBy: actor.userId,
 			config: { source, projectKey: dataset.projectKey, projectName: dataset.projectName },
-			preview: { issues: dataset.issues.length }
+			preview: { tasks: dataset.tasks.length }
 		}))
 
 	const { project, statuses } = await ensureProjectForImport(tx, actor, {
@@ -1169,22 +1169,22 @@ export async function executeImport(
 
 	const members = await listWorkspaceMembers(tx, actor.workspaceId)
 	const memberByEmail = new Map(members.map((m) => [m.email.toLowerCase(), m.userId]))
-	const existingIssues = await findMappedRemoteIds(tx, actor.workspaceId, source, 'issue')
+	const existingTasks = await findMappedRemoteIds(tx, actor.workspaceId, source, 'task')
 	const existingComments = await findMappedRemoteIds(tx, actor.workspaceId, source, 'comment')
 
 	const labelIdCache = new Map<string, string>()
-	let importedIssues = 0
-	let skippedIssues = 0
+	let importedTasks = 0
+	let skippedTasks = 0
 	let importedComments = 0
-	const redirects: { remoteIdentifier: string; localIdentifier: string; issueId: string }[] = []
+	const redirects: { remoteIdentifier: string; localIdentifier: string; taskId: string }[] = []
 
-	for (const issue of dataset.issues) {
-		let localIssueId = existingIssues.get(issue.remoteId)
-		if (localIssueId) {
-			skippedIssues++
+	for (const task of dataset.tasks) {
+		let localTaskId = existingTasks.get(task.remoteId)
+		if (localTaskId) {
+			skippedTasks++
 		} else {
 			const labelIds: string[] = []
-			for (const lblName of issue.labels) {
+			for (const lblName of task.labels) {
 				let lblId = labelIdCache.get(lblName.toLowerCase())
 				if (!lblId) {
 					const ensured = await ensureLabelForImport(tx, actor, lblName)
@@ -1195,53 +1195,53 @@ export async function executeImport(
 			}
 
 			const statusId =
-				(issue.statusName ? statusByName.get(issue.statusName.toLowerCase()) : undefined) ??
-				statusByCategory.get(issue.statusCategory) ??
+				(task.statusName ? statusByName.get(task.statusName.toLowerCase()) : undefined) ??
+				statusByCategory.get(task.statusCategory) ??
 				defaultStatusId
-			const assigneeId = issue.assigneeEmail ? (memberByEmail.get(issue.assigneeEmail) ?? null) : null
+			const assigneeId = task.assigneeEmail ? (memberByEmail.get(task.assigneeEmail) ?? null) : null
 
-			const created = await createIssue(
+			const created = await createTask(
 				tx,
 				actor,
 				{
 					projectId: project.id,
-					title: issue.title,
-					descriptionText: issue.descriptionText,
+					title: task.title,
+					descriptionText: task.descriptionText,
 					statusId,
-					priority: issue.priority,
+					priority: task.priority,
 					...(assigneeId ? { assigneeType: 'user' as const, assigneeId } : {}),
 					labelIds
 				},
 				{ skipChangeLog: true } // Coarse sync grant emitted once below (§9.2).
 			)
-			localIssueId = created.data.id
-			existingIssues.set(issue.remoteId, localIssueId)
-			importedIssues++
+			localTaskId = created.data.id
+			existingTasks.set(task.remoteId, localTaskId)
+			importedTasks++
 			redirects.push({
-				remoteIdentifier: issue.remoteIdentifier,
+				remoteIdentifier: task.remoteIdentifier,
 				localIdentifier: created.data.identifier,
-				issueId: created.data.id
+				taskId: created.data.id
 			})
 
 			await insertImportMapping(tx, {
 				workspaceId: actor.workspaceId,
 				importJobId: job.id,
 				source,
-				remoteType: 'issue',
-				remoteId: issue.remoteId,
-				remoteIdentifier: issue.remoteIdentifier,
-				remoteUrl: issue.remoteUrl,
-				localType: 'issue',
-				localId: localIssueId
+				remoteType: 'task',
+				remoteId: task.remoteId,
+				remoteIdentifier: task.remoteIdentifier,
+				remoteUrl: task.remoteUrl,
+				localType: 'task',
+				localId: localTaskId
 			})
 		}
 
-		for (const comment of issue.comments) {
+		for (const comment of task.comments) {
 			if (existingComments.has(comment.remoteId)) continue
-			const createdComment = await createIssueComment(
+			const createdComment = await createTaskComment(
 				tx,
 				actor,
-				localIssueId,
+				localTaskId,
 				{ bodyText: comment.bodyText },
 				{ skipChangeLog: true }
 			)
@@ -1255,7 +1255,7 @@ export async function executeImport(
 				remoteId: comment.remoteId,
 				remoteIdentifier: null,
 				remoteUrl: null,
-				localType: 'issue_comment',
+				localType: 'task_comment',
 				localId: createdComment.data.id
 			})
 		}
@@ -1264,8 +1264,8 @@ export async function executeImport(
 	const report = {
 		projectId: project.id,
 		projectKey: project.key,
-		importedIssues,
-		skippedIssues,
+		importedTasks,
+		skippedTasks,
 		importedComments,
 		redirects
 	}
@@ -1297,7 +1297,7 @@ export async function executeImport(
 			'import.execute',
 			'import_job',
 			${completed.id},
-			${tx.json({ source, projectId: project.id, importedIssues, skippedIssues } as never)}
+			${tx.json({ source, projectId: project.id, importedTasks, skippedTasks } as never)}
 		)
 	`
 
@@ -1371,16 +1371,14 @@ export async function resolveImportRedirect(
 			deepLink: `/chat?message=${mapping.localId}`
 		}
 	}
-	const issue =
-		mapping.localType === 'issue'
-			? await getIssueByIdForRedirect(tx, actor.workspaceId, mapping.localId)
-			: null
-	const identifier = issue?.identifier ?? null
+	const task =
+		mapping.localType === 'task' ? await getTaskByIdForRedirect(tx, actor.workspaceId, mapping.localId) : null
+	const identifier = task?.identifier ?? null
 	return {
 		remoteIdentifier: mapping.remoteIdentifier,
 		localType: mapping.localType,
 		localId: mapping.localId,
 		identifier,
-		deepLink: identifier ? `/tasks/issues/${identifier}` : `/tasks/issues/${mapping.localId}`
+		deepLink: identifier ? `/tasks/tasks/${identifier}` : `/tasks/tasks/${mapping.localId}`
 	}
 }

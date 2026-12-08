@@ -580,7 +580,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			totalUnread: 2,
 			items: [
 				{
-					kind: 'issue.mentioned',
+					kind: 'task.mentioned',
 					title: 'Grace mentioned you on ENG-42',
 					body: 'Ready for security review',
 					createdAt: '2026-11-24T10:00:00Z'
@@ -596,7 +596,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			to: 'ada@example.com',
 			recipientName: 'Ada',
 			workspaceName: 'Acme Eng',
-			kind: 'issue.assigned',
+			kind: 'task.assigned',
 			title: 'ENG-99 assigned to you',
 			body: 'Finalize email templates',
 			contextLabel: 'ENG-99',
@@ -608,7 +608,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			recipientName: 'Ada',
 			workspaceName: 'Acme Eng',
 			agentName: 'triage-bot',
-			toolName: 'issues.close',
+			toolName: 'tasks.close',
 			tier: 'R2',
 			approvalId: 'apr_1'
 		})
@@ -630,7 +630,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			exportId: 'exp_1',
 			byteSize: 245760,
 			expiresAtIso: '2026-11-25T12:00:00Z',
-			manifestSummary: { issues: 14, docPages: 8, chatMessages: 120, mailConversations: 5 }
+			manifestSummary: { tasks: 14, docPages: 8, chatMessages: 120, mailConversations: 5 }
 		})
 		await pipeline.sendAccountErased({
 			to: 'ada@example.com',

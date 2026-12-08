@@ -23,7 +23,7 @@ import { HttpError } from '../../api/error'
 import { exportDocPageMarkdown, getDocPageDetail } from '../docs'
 import { getConversationTimeline, listMailTags } from '../mail'
 import { assertCanSearch } from '../search'
-import { getIssueDetail } from '../tasks'
+import { getTaskDetail } from '../tasks'
 import { chat, embed, type GatewayDeps } from './gateway'
 import { AiDisabledError, requirePerm } from './policy'
 import {
@@ -31,8 +31,8 @@ import {
 	suggestMailReplyPrompt,
 	suggestMailTagsPrompt,
 	summarizeDocPrompt,
-	summarizeIssuePrompt,
-	summarizeMailPrompt
+	summarizeMailPrompt,
+	summarizeTaskPrompt
 } from './prompts'
 import {
 	type AiProviderRow,
@@ -165,7 +165,7 @@ export async function summarize(
 	sql: Sql,
 	actor: ActorContext,
 	deps: GatewayDeps,
-	args: { entityType: 'issue' | 'doc_page' | 'mail_conversation'; entityId: string }
+	args: { entityType: 'task' | 'doc_page' | 'mail_conversation'; entityId: string }
 ): Promise<AiSummaryDto> {
 	requirePerm(actor, 'ai.use')
 	const { provider, tracePrompts } = await requireAiReady(sql, actor)
@@ -174,13 +174,13 @@ export async function summarize(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
 		async (tx) => {
-			if (args.entityType === 'issue') {
-				const detail = await getIssueDetail(tx, actor, args.entityId)
+			if (args.entityType === 'task') {
+				const detail = await getTaskDetail(tx, actor, args.entityId)
 				return {
 					sourceCount: 1 + detail.comments.length,
-					prompt: summarizeIssuePrompt({
-						title: detail.issue.title,
-						description: detail.issue.descriptionText ?? '',
+					prompt: summarizeTaskPrompt({
+						title: detail.task.title,
+						description: detail.task.descriptionText ?? '',
 						comments: detail.comments.map((c) => c.bodyText ?? '')
 					})
 				}
@@ -316,7 +316,7 @@ export async function assistMail(
 					slug: d.slug
 				})),
 				...timeline.linkedTasks.map((tItem) => ({
-					entityType: 'issue' as const,
+					entityType: 'task' as const,
 					entityId: tItem.taskId,
 					label: tItem.identifier
 						? `${tItem.identifier}${tItem.title ? ` — ${tItem.title}` : ''}`
@@ -447,7 +447,7 @@ export async function semanticSearch(
 			title: r.title,
 			snippet: r.snippet,
 			score: 1 - r.distance,
-			deepLink: r.entityType === 'doc_page' ? `/docs/${r.entityId}` : `/tasks/issues/${r.entityId}`
+			deepLink: r.entityType === 'doc_page' ? `/docs/${r.entityId}` : `/tasks/tasks/${r.entityId}`
 		}))
 	}
 }

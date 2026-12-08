@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import type {
 	CycleDto,
 	InitiativeDto,
-	IssueDto,
 	ProjectStatusDto,
+	TaskDto,
 	UserAvailabilityDto
 } from '@huriro/contracts'
 import { resolveAssigneeWarning } from '../components/availability/availability-helpers'
@@ -11,8 +11,8 @@ import { formatConflictFieldValue } from '../components/sync/sync-helpers'
 import {
 	buildWeekDays,
 	computeCycleBurnup,
-	filterIssuesByScope,
-	groupMyWorkIssues
+	filterTasksByScope,
+	groupMyWorkTasks
 } from '../components/tasks/task-helpers'
 import { HuriroMobileApiClient } from '../lib/api-client'
 import { useMobileUiStore } from '../stores/mobile-ui-store'
@@ -65,9 +65,9 @@ const STATUSES: ProjectStatusDto[] = [
 	}
 ]
 
-function makeIssue(
-	overrides: Partial<IssueDto> & { readonly id: string; readonly identifier: string }
-): IssueDto {
+function makeTask(
+	overrides: Partial<TaskDto> & { readonly id: string; readonly identifier: string }
+): TaskDto {
 	return {
 		workspaceId: WS_ID,
 		projectId: PROJ_1,
@@ -75,7 +75,7 @@ function makeIssue(
 		number: 1,
 		parentId: null,
 		cycleId: null,
-		title: 'Sample issue',
+		title: 'Sample task',
 		description: null,
 		descriptionText: '',
 		statusId: 'st-progress',
@@ -103,22 +103,22 @@ function makeIssue(
 
 describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 	test('task-helpers filters scopes, groups My Work, computes cycle burnup, and builds week buckets', () => {
-		const issues: IssueDto[] = [
-			makeIssue({
+		const tasks: TaskDto[] = [
+			makeTask({
 				id: 'i1',
 				identifier: 'ENG-1',
 				statusId: 'st-progress',
 				cycleId: CYCLE_1,
 				dueDate: '2026-12-01'
 			}),
-			makeIssue({
+			makeTask({
 				id: 'i2',
 				identifier: 'ENG-2',
 				statusId: 'st-done',
 				cycleId: CYCLE_1,
 				dueDate: '2026-12-02'
 			}),
-			makeIssue({
+			makeTask({
 				id: 'i3',
 				identifier: 'ENG-3',
 				statusId: 'st-triage',
@@ -157,25 +157,25 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 			}
 		]
 
-		expect(filterIssuesByScope(issues, STATUSES, { kind: 'triage' }, USER_1).map((i) => i.id)).toEqual(['i3'])
+		expect(filterTasksByScope(tasks, STATUSES, { kind: 'triage' }, USER_1).map((i) => i.id)).toEqual(['i3'])
 		expect(
-			filterIssuesByScope(issues, STATUSES, { kind: 'cycle', id: CYCLE_1 }, USER_1).map((i) => i.id)
+			filterTasksByScope(tasks, STATUSES, { kind: 'cycle', id: CYCLE_1 }, USER_1).map((i) => i.id)
 		).toEqual(['i1', 'i2'])
 		expect(
-			filterIssuesByScope(issues, STATUSES, { kind: 'initiative', id: 'init-1' }, USER_1, initiatives)
+			filterTasksByScope(tasks, STATUSES, { kind: 'initiative', id: 'init-1' }, USER_1, initiatives)
 		).toHaveLength(3)
 
-		const groups = groupMyWorkIssues(issues, STATUSES, USER_1, '2026-12-01')
+		const groups = groupMyWorkTasks(tasks, STATUSES, USER_1, '2026-12-01')
 		expect(groups.map((g) => g.key)).toEqual(['in_progress', 'triage', 'assigned'])
 
-		expect(computeCycleBurnup(cycle, issues, STATUSES)).toEqual({
+		expect(computeCycleBurnup(cycle, tasks, STATUSES)).toEqual({
 			total: 2,
 			completed: 1,
 			inProgress: 1,
 			percent: 50
 		})
 
-		const week = buildWeekDays(new Date('2026-12-02T12:00:00Z'), issues)
+		const week = buildWeekDays(new Date('2026-12-02T12:00:00Z'), tasks)
 		expect(week).toHaveLength(7)
 		expect(week.find((d) => d.isoDate === '2026-12-01')?.dueCount).toBe(1)
 		expect(week.find((d) => d.isoDate === '2026-12-02')?.dueCount).toBe(1)

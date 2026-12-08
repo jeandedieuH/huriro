@@ -1,6 +1,6 @@
 /**
  * M7 Sync Engine v2 integration tests (§8.1, ADR-0031):
- * - Tier-1 core snapshot excludes closed-over-30d issues, keeps open/triage/recent
+ * - Tier-1 core snapshot excludes closed-over-30d tasks, keeps open/triage/recent
  * - GET /sync/scope-snapshot keyset pagination over >1000 history rows (no dupes/gaps)
  * - Forward-compat empty scopes, malformed scope/cursor 422s, permission deny paths
  * - /sync/changes `scopes` intersection delivers entity_link rows (and only then)
@@ -52,7 +52,7 @@ async function createProject(
 	return String(res.json['id'])
 }
 
-async function createIssue(
+async function createTask(
 	app: App,
 	fixture: Fixture,
 	projectId: string,
@@ -61,7 +61,7 @@ async function createIssue(
 ) {
 	const res = await apiRequest(app, {
 		method: 'POST',
-		path: '/api/v1/issues',
+		path: '/api/v1/tasks',
 		workspaceId: fixture.workspaceId,
 		userId: fixture.ownerId,
 		headers: { 'idempotency-key': randomUUID() },
@@ -80,7 +80,7 @@ async function completedStatusId(app: App, fixture: Fixture, projectId: string):
 }
 
 describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)', () => {
-	test('core snapshot excludes closed>30d but includes open, triage, and recently closed issues', async () => {
+	test('core snapshot excludes closed>30d but includes open, triage, and recently closed tasks', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, pubsub } = createIntegrationServer(db)
@@ -92,29 +92,29 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			})
 			const doneStatus = await completedStatusId(app, fixture, projectId)
 
-			// Open issue — tier-1.
-			const open = await createIssue(app, fixture, projectId, 'Open issue')
-			// Triage-pending issue — tier-1 (sync feeds include triage rows; clients filter).
-			const triage = await createIssue(app, fixture, projectId, 'Inbound triage', { sourceKind: 'mail' })
+			// Open task — tier-1.
+			const open = await createTask(app, fixture, projectId, 'Open task')
+			// Triage-pending task — tier-1 (sync feeds include triage rows; clients filter).
+			const triage = await createTask(app, fixture, projectId, 'Inbound triage', { sourceKind: 'mail' })
 			expect(triage['triageStatus']).toBe('pending')
 			// Recently closed (5 days ago) — still tier-1.
-			const recentClosed = await createIssue(app, fixture, projectId, 'Recently closed')
+			const recentClosed = await createTask(app, fixture, projectId, 'Recently closed')
 			const patch = await req(app, fixture, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${String(recentClosed['id'])}`,
+				path: `/api/v1/tasks/${String(recentClosed['id'])}`,
 				body: { statusId: doneStatus, version: 1 }
 			})
 			expect(patch.status).toBe(200)
 			expect(patch.json['closedAt']).not.toBeNull()
 			// Closed 40 days ago — tier-2, must NOT be in the core snapshot.
-			const oldClosed = await createIssue(app, fixture, projectId, 'Ancient closed')
+			const oldClosed = await createTask(app, fixture, projectId, 'Ancient closed')
 			await req(app, fixture, {
 				method: 'PATCH',
-				path: `/api/v1/issues/${String(oldClosed['id'])}`,
+				path: `/api/v1/tasks/${String(oldClosed['id'])}`,
 				body: { statusId: doneStatus, version: 1 }
 			})
 			await db.owner`
-				UPDATE issues SET closed_at = now() - interval '40 days'
+				UPDATE tasks SET closed_at = now() - interval '40 days'
 				WHERE workspace_id = ${fixture.workspaceId} AND id = ${String(oldClosed['id'])}
 			`
 
@@ -128,14 +128,14 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 				'projectStatuses',
 				'labels',
 				'cycles',
-				'issues',
+				'tasks',
 				'savedViews',
 				'notifications',
 				'docPages'
 			]) {
 				expect(key in snap.json).toBe(true)
 			}
-			const ids = (snap.json['issues'] as { id: string }[]).map((i) => i.id)
+			const ids = (snap.json['tasks'] as { id: string }[]).map((i) => i.id)
 			expect(ids).toContain(String(open['id']))
 			expect(ids).toContain(String(triage['id']))
 			expect(ids).toContain(String(recentClosed['id']))
@@ -144,7 +144,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// The scoped legacy `project:<id>` snapshot follows the same tiering.
 			const scoped = await req(app, fixture, { path: `/api/v1/sync/snapshot?scope=project:${projectId}` })
 			expect(scoped.status).toBe(200)
-			const scopedIds = (scoped.json['issues'] as { id: string }[]).map((i) => i.id)
+			const scopedIds = (scoped.json['tasks'] as { id: string }[]).map((i) => i.id)
 			expect(scopedIds).toContain(String(open['id']))
 			expect(scopedIds).not.toContain(String(oldClosed['id']))
 		} finally {
@@ -165,7 +165,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// 1100 old-closed rows with an IDENTICAL closed_at — maximal stress for the
 			// (closed_at, id) keyset tiebreak across pages.
 			await db.owner`
-				INSERT INTO issues (
+				INSERT INTO tasks (
 					workspace_id, project_id, number, title, description_text, status_id,
 					creator_id, position, closed_at, created_at, updated_at
 				)
@@ -177,7 +177,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			`
 			// One deleted-long-ago row that was never closed → closed_at NULL → NULLS LAST tail.
 			await db.owner`
-				INSERT INTO issues (
+				INSERT INTO tasks (
 					workspace_id, project_id, number, title, description_text, status_id,
 					creator_id, position, closed_at, created_at, updated_at, deleted_at
 				)
@@ -189,7 +189,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			`
 			// Ineligible rows that must never appear: recently closed, open, recently deleted.
 			await db.owner`
-				INSERT INTO issues (
+				INSERT INTO tasks (
 					workspace_id, project_id, number, title, description_text, status_id,
 					creator_id, position, closed_at, created_at, updated_at, deleted_at
 				)
@@ -211,10 +211,10 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 				expect(pages).toBeLessThanOrEqual(8)
 				const qs = after ? `&after=${encodeURIComponent(after)}` : ''
 				const res = await req(app, fixture, {
-					path: `/api/v1/sync/scope-snapshot?scope=issue_hist:${projectId}&limit=200${qs}`
+					path: `/api/v1/sync/scope-snapshot?scope=task_hist:${projectId}&limit=200${qs}`
 				})
 				expect(res.status).toBe(200)
-				expect(res.json['scope']).toBe(`issue_hist:${projectId}`)
+				expect(res.json['scope']).toBe(`task_hist:${projectId}`)
 				const rows = res.json['rows'] as { id: string; closedAt: string | null }[]
 				collected.push(...rows)
 				if (res.json['hasMore'] === true) {
@@ -249,7 +249,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			const titles = collected.map((r) => r.id)
 			expect(titles).toHaveLength(1101)
 			const rowLookup = await db.owner`
-				SELECT id, title FROM issues
+				SELECT id, title FROM tasks
 				WHERE workspace_id = ${fixture.workspaceId} AND project_id = ${projectId} AND number >= 990000
 			`
 			for (const r of rowLookup) {
@@ -263,17 +263,17 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// Malformed inputs → 422.
 			for (const bad of [
 				'/api/v1/sync/scope-snapshot?scope=foo:bar',
-				'/api/v1/sync/scope-snapshot?scope=issue_hist:',
-				'/api/v1/sync/scope-snapshot?scope=issue_hist:not-a-uuid',
+				'/api/v1/sync/scope-snapshot?scope=task_hist:',
+				'/api/v1/sync/scope-snapshot?scope=task_hist:not-a-uuid',
 				'/api/v1/sync/scope-snapshot?scope=nocolon',
-				`/api/v1/sync/scope-snapshot?scope=issue_hist:${projectId}&after=!!!not-base64!!!`
+				`/api/v1/sync/scope-snapshot?scope=task_hist:${projectId}&after=!!!not-base64!!!`
 			]) {
 				const badRes = await req(app, fixture, { path: bad })
 				expect(badRes.status).toBe(422)
 			}
 
 			// Forward-compat valid-but-unimplemented scopes → 200 with empty rows.
-			for (const scope of [`links:issue:${randomUUID()}`, `channel:${randomUUID()}`]) {
+			for (const scope of [`links:task:${randomUUID()}`, `channel:${randomUUID()}`]) {
 				const empty = await req(app, fixture, {
 					path: `/api/v1/sync/scope-snapshot?scope=${encodeURIComponent(scope)}`
 				})
@@ -306,7 +306,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 				userId: fixture.memberAId
 			})
 			const denied = await apiRequest(app, {
-				path: `/api/v1/sync/scope-snapshot?scope=issue_hist:${privProject}`,
+				path: `/api/v1/sync/scope-snapshot?scope=task_hist:${privProject}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberBId
 			})
@@ -314,7 +314,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 
 			// MemberA (with access) gets a clean empty page.
 			const allowed = await apiRequest(app, {
-				path: `/api/v1/sync/scope-snapshot?scope=issue_hist:${privProject}`,
+				path: `/api/v1/sync/scope-snapshot?scope=task_hist:${privProject}`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId
 			})
@@ -323,7 +323,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// Cross-tenant: workspace B user asking through workspace B context for a
 			// workspace A project id → 404 not_found (existence never leaks).
 			const xtenant = await apiRequest(app, {
-				path: `/api/v1/sync/scope-snapshot?scope=issue_hist:${privProject}`,
+				path: `/api/v1/sync/scope-snapshot?scope=task_hist:${privProject}`,
 				workspaceId: fixture.otherWorkspaceId,
 				userId: fixture.otherTenantUserId
 			})
@@ -334,14 +334,14 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 		}
 	})
 
-	test('changes scopes=links:issue:<id> delivers entity_link rows; absent scopes never do', async () => {
+	test('changes scopes=links:task:<id> delivers entity_link rows; absent scopes never do', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
 		const { app, pubsub } = createIntegrationServer(db)
 		try {
 			const projectId = await createProject(app, fixture, { key: 'LNK', name: 'Links' })
-			const a = await createIssue(app, fixture, projectId, 'Link source')
-			const b = await createIssue(app, fixture, projectId, 'Link target')
+			const a = await createTask(app, fixture, projectId, 'Link source')
+			const b = await createTask(app, fixture, projectId, 'Link target')
 			const aId = String(a['id'])
 			const bId = String(b['id'])
 
@@ -353,9 +353,9 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 				path: '/api/v1/graph/links',
 				headers: { 'idempotency-key': randomUUID() },
 				body: {
-					sourceType: 'issue',
+					sourceType: 'task',
 					sourceId: aId,
-					targetType: 'issue',
+					targetType: 'task',
 					targetId: bId,
 					relationKind: 'blocks'
 				}
@@ -372,7 +372,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 
 			// With the non-intersecting scope of an unrelated entity: still nothing.
 			const wrongScope = await req(app, fixture, {
-				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:issue:${randomUUID()}`)}`
+				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:task:${randomUUID()}`)}`
 			})
 			expect(wrongScope.status).toBe(200)
 			expect((wrongScope.json['changes'] as { entity: string }[]).map((c) => c.entity)).not.toContain(
@@ -381,7 +381,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 
 			// With intersecting scope: the raw edge row is delivered.
 			const scoped = await req(app, fixture, {
-				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:issue:${aId}`)}`
+				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:task:${aId}`)}`
 			})
 			expect(scoped.status).toBe(200)
 			const linkRows = (
@@ -390,14 +390,14 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			expect(linkRows).toHaveLength(1)
 			const payload = linkRows[0]!.data
 			expect(payload).not.toBeNull()
-			expect(payload!['sourceType']).toBe('issue')
+			expect(payload!['sourceType']).toBe('task')
 			expect(payload!['sourceId']).toBe(aId)
 			expect(payload!['targetId']).toBe(bId)
 			expect(payload!['relationKind']).toBe('blocks')
 
 			// The other endpoint's scope intersects too (dual-scoped rows).
 			const otherSide = await req(app, fixture, {
-				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:issue:${bId}`)}`
+				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:task:${bId}`)}`
 			})
 			expect(
 				(otherSide.json['changes'] as { entity: string }[]).filter((c) => c.entity === 'entity_link')
@@ -408,7 +408,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			const del = await req(app, fixture, { method: 'DELETE', path: `/api/v1/graph/links/${linkId}` })
 			expect(del.status).toBe(200)
 			const afterDelete = await req(app, fixture, {
-				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:issue:${aId}`)}`
+				path: `/api/v1/sync/changes?since=${sinceCursor}&limit=500&scopes=${encodeURIComponent(`links:task:${aId}`)}`
 			})
 			const deleteRows = (afterDelete.json['changes'] as { entity: string; action: string }[]).filter(
 				(c) => c.entity === 'entity_link'
@@ -420,9 +420,9 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// Malformed scopes validation → 422.
 			for (const bad of [
 				'scopes=foo:bar',
-				'scopes=links:issue', // links requires the <type>:<id> double segment
-				'scopes=issue_hist:',
-				`scopes=${Array.from({ length: 51 }, () => `issue_hist:${randomUUID()}`).join(',')}`
+				'scopes=links:task', // links requires the <type>:<id> double segment
+				'scopes=task_hist:',
+				`scopes=${Array.from({ length: 51 }, () => `task_hist:${randomUUID()}`).join(',')}`
 			]) {
 				const badRes = await req(app, fixture, {
 					path: `/api/v1/sync/changes?since=${sinceCursor}&limit=10&${bad}`
@@ -433,7 +433,7 @@ describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)
 			// Cross-tenant: subscribing the exact entity scope in workspace B yields nothing —
 			// the change feed itself is workspace-scoped before any intersection logic runs.
 			const xtenant = await apiRequest(app, {
-				path: `/api/v1/sync/changes?since=0&limit=500&scopes=${encodeURIComponent(`links:issue:${aId}`)}`,
+				path: `/api/v1/sync/changes?since=0&limit=500&scopes=${encodeURIComponent(`links:task:${aId}`)}`,
 				workspaceId: fixture.otherWorkspaceId,
 				userId: fixture.otherTenantUserId
 			})

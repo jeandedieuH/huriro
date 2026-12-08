@@ -12,16 +12,16 @@ activateI18n('en')
 
 function TimelineCanvas() {
 	const engine = useSyncEngine()
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const projects = useCollectionItems(engine.collections.projects)
 	const initiatives = useCollectionItems(engine.collections.initiatives)
 	const milestones = useCollectionItems(engine.collections.projectMilestones)
-	const relations = useCollectionItems(engine.collections.issueRelations)
+	const relations = useCollectionItems(engine.collections.taskRelations)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const statusesById = useMemo(() => new Map(statuses.map((status) => [status.id, status])), [statuses])
 	return (
 		<TaskTimelineView
-			issues={issues}
+			tasks={tasks}
 			projects={projects}
 			initiatives={initiatives}
 			milestones={milestones}
@@ -30,7 +30,7 @@ function TimelineCanvas() {
 			canManageInitiatives
 			canWriteProjects
 			initialAnchorDate="2026-11-22"
-			onPatchIssue={(id, patch) => engine.updateIssue(id, patch)}
+			onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 		/>
 	)
 }

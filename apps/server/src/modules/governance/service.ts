@@ -64,8 +64,8 @@ export function formatSnapshotAsCsv(
 	for (const p of snapshot.docPages) {
 		lines.push(['doc_page', escapeCsv(p['id']), escapeCsv(p['title']), escapeCsv(p['createdAt'])].join(','))
 	}
-	for (const i of snapshot.issues) {
-		lines.push(['issue', escapeCsv(i['id']), escapeCsv(i['title']), escapeCsv(i['createdAt'])].join(','))
+	for (const i of snapshot.tasks) {
+		lines.push(['task', escapeCsv(i['id']), escapeCsv(i['title']), escapeCsv(i['createdAt'])].join(','))
 	}
 	for (const c of snapshot.mailConversations) {
 		lines.push(
@@ -173,7 +173,7 @@ export async function createWorkspaceExport(
 		format,
 		members: snapshot.members.length,
 		projects: snapshot.projects.length,
-		issues: snapshot.issues.length,
+		tasks: snapshot.tasks.length,
 		docPages: snapshot.docPages.length,
 		chatChannels: snapshot.chatChannels.length,
 		chatMessages: snapshot.chatMessages.length,

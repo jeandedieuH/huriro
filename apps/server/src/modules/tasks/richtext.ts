@@ -1,12 +1,12 @@
 import { normalizeProseMirrorDocument, plainTextToProseMirrorDocument } from '@huriro/editor'
 import { HttpError } from '../../api/error'
 
-export interface IssueDescriptionWrite {
+export interface TaskDescriptionWrite {
 	readonly description: unknown | null
 	readonly descriptionText: string
 }
 
-export interface IssueDescriptionInput {
+export interface TaskDescriptionInput {
 	readonly description?: unknown | null | undefined
 	readonly descriptionText?: string | undefined
 }
@@ -17,10 +17,10 @@ export interface IssueDescriptionInput {
  * still write `descriptionText`, which replaces a rich document with an
  * equivalent plain document rather than leaving the two representations stale.
  */
-export function resolveIssueDescriptionWrite(
-	input: IssueDescriptionInput,
-	current?: IssueDescriptionWrite
-): IssueDescriptionWrite {
+export function resolveTaskDescriptionWrite(
+	input: TaskDescriptionInput,
+	current?: TaskDescriptionWrite
+): TaskDescriptionWrite {
 	if (input.description !== undefined) {
 		if (input.description === null) return { description: null, descriptionText: '' }
 		const normalized = normalizeProseMirrorDocument(input.description)

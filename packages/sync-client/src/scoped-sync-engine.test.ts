@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import type {
-	IssueDto,
 	MutationsBatchResponse,
 	ProjectDto,
 	ProjectStatusDto,
 	SyncChangesResponse,
 	SyncScopeSnapshotResponse,
-	SyncSnapshotResponse
+	SyncSnapshotResponse,
+	TaskDto
 } from '@huriro/contracts'
 import {
 	generateUuidV7,
@@ -20,7 +20,7 @@ const WS_ID = '0190a0b1-9a9a-7000-8000-000000000001'
 const USER_ID = '0190a0b1-9a9a-7000-8000-000000000002'
 const PROJ_ID = '0190a0b1-9a9a-7000-8000-000000000003'
 const STATUS_TODO = '0190a0b1-9a9a-7000-8000-000000000004'
-const HIST_SCOPE = `issue_hist:${PROJ_ID}`
+const HIST_SCOPE = `task_hist:${PROJ_ID}`
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -67,7 +67,7 @@ function baseStatus(): ProjectStatusDto {
 	}
 }
 
-function makeIssue(id: string, over: Partial<IssueDto> = {}): IssueDto {
+function makeTask(id: string, over: Partial<TaskDto> = {}): TaskDto {
 	return {
 		id,
 		workspaceId: WS_ID,
@@ -104,22 +104,22 @@ function makeIssue(id: string, over: Partial<IssueDto> = {}): IssueDto {
 }
 
 /** Tier-2 shaped row: closed over 30 days ago. */
-function histIssue(id: string, over: Partial<IssueDto> = {}): IssueDto {
-	return makeIssue(id, { closedAt: daysAgoIso(40), ...over })
+function histTask(id: string, over: Partial<TaskDto> = {}): TaskDto {
+	return makeTask(id, { closedAt: daysAgoIso(40), ...over })
 }
 
 interface ScopeHarness {
 	readonly transport: SyncTransport
-	readonly snapshotIssues: () => IssueDto[]
-	readonly setSnapshotIssues: (issues: IssueDto[]) => void
-	readonly scopePages: Record<string, { rows: IssueDto[]; nextAfter: string | null; hasMore: boolean }[]>
+	readonly snapshotTasks: () => TaskDto[]
+	readonly setSnapshotTasks: (tasks: TaskDto[]) => void
+	readonly scopePages: Record<string, { rows: TaskDto[]; nextAfter: string | null; hasMore: boolean }[]>
 	readonly changesQueue: SyncChangesResponse['changes'][number][][]
 	readonly fetchChangesCalls: { since: number; scopes: string | undefined }[]
 	readonly scopeFetches: { scope: string; after: string | null }[]
 }
 
-function makeScopeTransport(opts?: { readonly initialSnapshotIssues?: IssueDto[] }): ScopeHarness {
-	let snapshotIssues = opts?.initialSnapshotIssues ?? []
+function makeScopeTransport(opts?: { readonly initialSnapshotTasks?: TaskDto[] }): ScopeHarness {
+	let snapshotTasks = opts?.initialSnapshotTasks ?? []
 	const scopePages: ScopeHarness['scopePages'] = {}
 	const changesQueue: SyncChangesResponse['changes'][number][][] = []
 	const fetchChangesCalls: { since: number; scopes: string | undefined }[] = []
@@ -135,7 +135,7 @@ function makeScopeTransport(opts?: { readonly initialSnapshotIssues?: IssueDto[]
 				projectStatuses: [baseStatus()],
 				labels: [],
 				cycles: [],
-				issues: snapshotIssues,
+				tasks: snapshotTasks,
 				savedViews: [],
 				notifications: [],
 				docPages: []
@@ -183,9 +183,9 @@ function makeScopeTransport(opts?: { readonly initialSnapshotIssues?: IssueDto[]
 		changesQueue,
 		fetchChangesCalls,
 		scopeFetches,
-		snapshotIssues: () => snapshotIssues,
-		setSnapshotIssues: (issues) => {
-			snapshotIssues = issues
+		snapshotTasks: () => snapshotTasks,
+		setSnapshotTasks: (tasks) => {
+			snapshotTasks = tasks
 		}
 	}
 }
@@ -200,11 +200,11 @@ function makeEngine(harness: ScopeHarness, storage?: MemoryReplicaStorage): Huri
 }
 
 describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
-	test('hydrates issue_hist pages into the issues collection in order', async () => {
+	test('hydrates task_hist pages into the tasks collection in order', async () => {
 		const harness = makeScopeTransport()
-		const h1 = histIssue(generateUuidV7(), { title: 'Hist 1' })
-		const h2 = histIssue(generateUuidV7(), { title: 'Hist 2' })
-		const h3 = histIssue(generateUuidV7(), { title: 'Hist 3' })
+		const h1 = histTask(generateUuidV7(), { title: 'Hist 1' })
+		const h2 = histTask(generateUuidV7(), { title: 'Hist 2' })
+		const h3 = histTask(generateUuidV7(), { title: 'Hist 3' })
 		harness.scopePages[HIST_SCOPE] = [
 			{ rows: [h1, h2], nextAfter: 'cur1', hasMore: true },
 			{ rows: [h3], nextAfter: null, hasMore: false }
@@ -213,16 +213,16 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		const engine = makeEngine(harness)
 		await engine.bootstrap()
 		// Tier-2 rows are not part of the core snapshot — absent before subscription.
-		expect(engine.collections.issues.get(h1.id)).toBeUndefined()
+		expect(engine.collections.tasks.get(h1.id)).toBeUndefined()
 
 		await engine.subscribeScope(HIST_SCOPE)
 		expect(harness.scopeFetches).toEqual([
 			{ scope: HIST_SCOPE, after: null },
 			{ scope: HIST_SCOPE, after: 'cur1' }
 		])
-		expect(engine.collections.issues.get(h1.id)?.title).toBe('Hist 1')
-		expect(engine.collections.issues.get(h2.id)?.title).toBe('Hist 2')
-		expect(engine.collections.issues.get(h3.id)?.title).toBe('Hist 3')
+		expect(engine.collections.tasks.get(h1.id)?.title).toBe('Hist 1')
+		expect(engine.collections.tasks.get(h2.id)?.title).toBe('Hist 2')
+		expect(engine.collections.tasks.get(h3.id)?.title).toBe('Hist 3')
 		expect(engine.getScopeState(HIST_SCOPE)?.state).toBe('ready')
 		expect(engine.activeScopes()).toEqual([HIST_SCOPE])
 		engine.dispose()
@@ -230,26 +230,26 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 
 	test('version-guarded upsert: stale hydration rows never clobber newer change-feed rows', async () => {
 		const harness = makeScopeTransport()
-		const issueId = generateUuidV7()
+		const taskId = generateUuidV7()
 		// The collection already carries v5 (delivered by the core feed earlier);
 		// the history snapshot is staler (v4) — the guard must keep v5.
-		const newer = makeIssue(issueId, { title: 'Newer v5', version: 5, closedAt: daysAgoIso(40) })
-		const staler = makeIssue(issueId, { title: 'Stale v4', version: 4, closedAt: daysAgoIso(40) })
-		harness.setSnapshotIssues([newer])
+		const newer = makeTask(taskId, { title: 'Newer v5', version: 5, closedAt: daysAgoIso(40) })
+		const staler = makeTask(taskId, { title: 'Stale v4', version: 4, closedAt: daysAgoIso(40) })
+		harness.setSnapshotTasks([newer])
 		harness.scopePages[HIST_SCOPE] = [{ rows: [staler], nextAfter: null, hasMore: false }]
 
 		const engine = makeEngine(harness)
 		await engine.bootstrap()
-		expect(engine.collections.issues.get(issueId)?.version).toBe(5)
+		expect(engine.collections.tasks.get(taskId)?.version).toBe(5)
 
 		await engine.subscribeScope(HIST_SCOPE)
-		const after = engine.collections.issues.get(issueId)
+		const after = engine.collections.tasks.get(taskId)
 		expect(after?.version).toBe(5)
 		expect(after?.title).toBe('Newer v5')
 		engine.dispose()
 	})
 
-	test('release purges tier-2 rows but reopened issues survive the purge', async () => {
+	test('release purges tier-2 rows but reopened tasks survive the purge', async () => {
 		const harness = makeScopeTransport()
 		const closedId = generateUuidV7()
 		const reopenedId = generateUuidV7()
@@ -257,30 +257,30 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		harness.scopePages[HIST_SCOPE] = [
 			{
 				rows: [
-					histIssue(closedId, { title: 'Still ancient' }),
-					histIssue(reopenedId, { title: 'About to reopen' })
+					histTask(closedId, { title: 'Still ancient' }),
+					histTask(reopenedId, { title: 'About to reopen' })
 				],
 				nextAfter: null,
 				hasMore: false
 			}
 		]
-		harness.setSnapshotIssues([makeIssue(openId, { title: 'Tier-1 open' })])
+		harness.setSnapshotTasks([makeTask(openId, { title: 'Tier-1 open' })])
 
 		const engine = makeEngine(harness)
 		await engine.bootstrap()
 		await engine.subscribeScope(HIST_SCOPE)
-		expect(engine.collections.issues.get(closedId)).toBeDefined()
+		expect(engine.collections.tasks.get(closedId)).toBeDefined()
 
 		// The change feed delivers the reopen: closedAt cleared, version bumped —
 		// the row is now tier-1 shaped and must survive any scope purge.
 		harness.changesQueue.push([
 			{
 				cursor: 11,
-				entity: 'issue',
+				entity: 'task',
 				id: reopenedId,
 				action: 'upsert',
 				scope: [`project:${PROJ_ID}`],
-				data: makeIssue(reopenedId, { title: 'Reopened', version: 2, closedAt: null }) as unknown as Record<
+				data: makeTask(reopenedId, { title: 'Reopened', version: 2, closedAt: null }) as unknown as Record<
 					string,
 					unknown
 				>,
@@ -288,23 +288,21 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 			}
 		])
 		await engine.syncNow()
-		expect(engine.collections.issues.get(reopenedId)?.closedAt).toBeNull()
+		expect(engine.collections.tasks.get(reopenedId)?.closedAt).toBeNull()
 
 		engine.releaseScope(HIST_SCOPE)
 		expect(engine.getScopeState(HIST_SCOPE)).toBeNull()
 		// Ancient row purged, reopened + tier-1 rows survive.
-		expect(engine.collections.issues.get(closedId)).toBeUndefined()
-		expect(engine.collections.issues.get(reopenedId)?.title).toBe('Reopened')
-		expect(engine.collections.issues.get(openId)?.title).toBe('Tier-1 open')
+		expect(engine.collections.tasks.get(closedId)).toBeUndefined()
+		expect(engine.collections.tasks.get(reopenedId)?.title).toBe('Reopened')
+		expect(engine.collections.tasks.get(openId)?.title).toBe('Tier-1 open')
 		expect(engine.activeScopes()).toEqual([])
 		engine.dispose()
 	})
 
 	test('active scopes ride along on /sync/changes once hydrated', async () => {
 		const harness = makeScopeTransport()
-		harness.scopePages[HIST_SCOPE] = [
-			{ rows: [histIssue(generateUuidV7())], nextAfter: null, hasMore: false }
-		]
+		harness.scopePages[HIST_SCOPE] = [{ rows: [histTask(generateUuidV7())], nextAfter: null, hasMore: false }]
 
 		const engine = makeEngine(harness)
 		await engine.bootstrap()
@@ -331,7 +329,7 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		const storage = new MemoryReplicaStorage()
 		const harness = makeScopeTransport()
 		const histId = generateUuidV7()
-		harness.scopePages[HIST_SCOPE] = [{ rows: [histIssue(histId)], nextAfter: null, hasMore: false }]
+		harness.scopePages[HIST_SCOPE] = [{ rows: [histTask(histId)], nextAfter: null, hasMore: false }]
 
 		const engine1 = makeEngine(harness, storage)
 		await engine1.bootstrap()
@@ -344,7 +342,7 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		// "Restart" on the same storage: rows render instantly, scope is stale.
 		const engine2 = makeEngine(harness, storage)
 		await engine2.bootstrap({ skipNetwork: true })
-		expect(engine2.collections.issues.get(histId)).toBeDefined()
+		expect(engine2.collections.tasks.get(histId)).toBeDefined()
 		expect(engine2.getScopeState(HIST_SCOPE)?.state).toBe('stale')
 		// Stale scopes join activeScopes so the change feed keeps their rows fresh.
 		expect(engine2.activeScopes()).toEqual([HIST_SCOPE])
@@ -361,18 +359,18 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		const harness = makeScopeTransport()
 		const tier1Id = generateUuidV7()
 		const histId = generateUuidV7()
-		harness.setSnapshotIssues([makeIssue(tier1Id, { title: 'Tier-1 row' })])
-		harness.scopePages[HIST_SCOPE] = [{ rows: [histIssue(histId)], nextAfter: null, hasMore: false }]
+		harness.setSnapshotTasks([makeTask(tier1Id, { title: 'Tier-1 row' })])
+		harness.scopePages[HIST_SCOPE] = [{ rows: [histTask(histId)], nextAfter: null, hasMore: false }]
 
 		const engine = makeEngine(harness)
 		await engine.bootstrap()
 		await engine.subscribeScope(HIST_SCOPE)
-		expect(engine.collections.issues.get(tier1Id)).toBeDefined()
-		expect(engine.collections.issues.get(histId)).toBeDefined()
+		expect(engine.collections.tasks.get(tier1Id)).toBeDefined()
+		expect(engine.collections.tasks.get(histId)).toBeDefined()
 
 		// Server snapshot no longer contains the tier-1 row (deleted remotely) —
 		// tier-2 rows are NEVER in snapshots, so their absence is not a deletion.
-		harness.setSnapshotIssues([])
+		harness.setSnapshotTasks([])
 		harness.changesQueue.push([]) // force cursor-advancing pull
 		const originalFetch = harness.transport.fetchChanges.bind(harness.transport)
 		let thrown = false
@@ -387,8 +385,8 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		}
 
 		await engine.syncNow()
-		expect(engine.collections.issues.get(tier1Id)).toBeUndefined()
-		expect(engine.collections.issues.get(histId)).toBeDefined()
+		expect(engine.collections.tasks.get(tier1Id)).toBeUndefined()
+		expect(engine.collections.tasks.get(histId)).toBeDefined()
 		engine.dispose()
 	})
 
@@ -396,15 +394,15 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		const storage = new MemoryReplicaStorage()
 		const harness = makeScopeTransport()
 		const histId = generateUuidV7()
-		harness.scopePages[HIST_SCOPE] = [{ rows: [histIssue(histId)], nextAfter: null, hasMore: false }]
+		harness.scopePages[HIST_SCOPE] = [{ rows: [histTask(histId)], nextAfter: null, hasMore: false }]
 
 		const engine = makeEngine(harness, storage)
 		await engine.bootstrap()
 		await engine.subscribeScope(HIST_SCOPE)
-		expect(engine.collections.issues.get(histId)).toBeDefined()
+		expect(engine.collections.tasks.get(histId)).toBeDefined()
 
 		await engine.signOutAndWipe()
-		expect(engine.collections.issues.get(histId)).toBeUndefined()
+		expect(engine.collections.tasks.get(histId)).toBeUndefined()
 		expect(engine.getScopeState(HIST_SCOPE)).toBeNull()
 		expect(engine.activeScopes()).toEqual([])
 		// No scope metadata survives in storage — it embeds project ids.
@@ -437,12 +435,12 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 		// Quota fits exactly one scope — the second hydration must evict the
 		// first. Byte accounting mirrors the manager: JSON.stringify(row).length.
 		const proj2 = '0190a0b1-9a9a-7000-8000-000000000099'
-		const scope2 = `issue_hist:${proj2}`
+		const scope2 = `task_hist:${proj2}`
 		const pad = 'x'.repeat(150)
 		const aId = generateUuidV7()
 		const bId = generateUuidV7()
-		const rowA = histIssue(aId, { title: pad })
-		const rowB = histIssue(bId, { title: pad, projectId: proj2 })
+		const rowA = histTask(aId, { title: pad })
+		const rowB = histTask(bId, { title: pad, projectId: proj2 })
 		const quota = Math.max(JSON.stringify(rowA).length, JSON.stringify(rowB).length) + 8
 		harness.scopePages[HIST_SCOPE] = [{ rows: [rowA], nextAfter: null, hasMore: false }]
 		harness.scopePages[scope2] = [{ rows: [rowB], nextAfter: null, hasMore: false }]
@@ -462,13 +460,13 @@ describe('HuriroSyncEngine tier-2 scoped sync (§8.1, ADR-0031)', () => {
 
 		await engine.bootstrap()
 		await engine.subscribeScope(HIST_SCOPE)
-		expect(engine.collections.issues.get(aId)).toBeDefined()
+		expect(engine.collections.tasks.get(aId)).toBeDefined()
 		await engine.subscribeScope(scope2)
 
 		expect(evicted).toEqual([HIST_SCOPE])
 		// Eviction purged the rows from the collection, not just the registry.
-		expect(engine.collections.issues.get(aId)).toBeUndefined()
-		expect(engine.collections.issues.get(bId)).toBeDefined()
+		expect(engine.collections.tasks.get(aId)).toBeUndefined()
+		expect(engine.collections.tasks.get(bId)).toBeDefined()
 		engine.dispose()
 	})
 

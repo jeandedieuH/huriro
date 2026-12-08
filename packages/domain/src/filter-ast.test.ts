@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type {
-	FilterableIssue,
+	FilterableTask,
 	FilterContext,
 	FilterExpr,
 	FilterField,
@@ -40,8 +40,8 @@ const CTX: FilterContext = {
 	statusCategoryOf: (statusId) => CATEGORIES[statusId]
 }
 
-function makeIssue(over: Partial<FilterableIssue> = {}): FilterableIssue {
-	const base: FilterableIssue = {
+function makeTask(over: Partial<FilterableTask> = {}): FilterableTask {
+	const base: FilterableTask = {
 		id: U(999),
 		projectId: PROJECT,
 		statusId: STATUS_STARTED,
@@ -68,8 +68,8 @@ function pred(field: FilterField, op: FilterOp, value?: FilterPredicate['value']
 	return value === undefined ? { kind: 'pred', field, op } : { kind: 'pred', field, op, value }
 }
 
-function check(expr: FilterExpr, over: Partial<FilterableIssue> = {}): boolean {
-	return evaluateFilter(expr, makeIssue(over), CTX)
+function check(expr: FilterExpr, over: Partial<FilterableTask> = {}): boolean {
+	return evaluateFilter(expr, makeTask(over), CTX)
 }
 
 describe('scalar ops per field type', () => {
@@ -139,7 +139,7 @@ describe('scalar ops per field type', () => {
 })
 
 describe('null semantics (SQL IS DISTINCT FROM parity)', () => {
-	const NULLISH: Partial<FilterableIssue> = {
+	const NULLISH: Partial<FilterableTask> = {
 		assigneeId: null,
 		assigneeType: null,
 		cycleId: null,
@@ -422,18 +422,18 @@ describe('legacyFiltersToExpr', () => {
 
 describe('compileFilter safety & perf', () => {
 	it('never throws on unvalidated input — defensive false', () => {
-		expect(compileFilter({ kind: 'bogus' } as unknown as FilterExpr, CTX)(makeIssue())).toBe(false)
+		expect(compileFilter({ kind: 'bogus' } as unknown as FilterExpr, CTX)(makeTask())).toBe(false)
 		expect(
 			compileFilter(
 				{ kind: 'pred', field: 'nope', op: 'eq', value: 1 } as unknown as FilterExpr,
 				CTX
-			)(makeIssue())
+			)(makeTask())
 		).toBe(false)
 		expect(
-			compileFilter({ kind: 'pred', field: 'priority', op: 'eq' } as unknown as FilterExpr, CTX)(makeIssue())
+			compileFilter({ kind: 'pred', field: 'priority', op: 'eq' } as unknown as FilterExpr, CTX)(makeTask())
 		).toBe(false)
 	})
-	it('evaluates 50k issues through a 5-predicate expression in < 250 ms', () => {
+	it('evaluates 50k tasks through a 5-predicate expression in < 250 ms', () => {
 		const expr: FilterExpr = {
 			kind: 'and',
 			args: [
@@ -441,24 +441,24 @@ describe('compileFilter safety & perf', () => {
 				pred('status_category', 'in', ['backlog', 'unstarted', 'started']),
 				pred('label_id', 'nin', [LABEL_C]),
 				pred('due_date', 'lt', { relative: '+30d' }),
-				pred('title', 'contains', 'issue')
+				pred('title', 'contains', 'task')
 			]
 		}
 		const fn = compileFilter(expr, CTX)
-		const issues = Array.from({ length: 50_000 }, (_, i) =>
-			makeIssue({
+		const tasks = Array.from({ length: 50_000 }, (_, i) =>
+			makeTask({
 				id: U(i),
 				priority: i % 5,
-				title: `Issue number ${i}`,
+				title: `Task number ${i}`,
 				dueDate: i % 3 === 0 ? '2026-12-20' : null
 			})
 		)
 		const started = performance.now()
 		let matched = 0
-		for (const issue of issues) if (fn(issue)) matched += 1
+		for (const task of tasks) if (fn(task)) matched += 1
 		const elapsed = performance.now() - started
 		// biome-ignore lint/suspicious/noConsole: the measured number is the point of this test
-		console.log(`50k issues x 5 predicates: ${elapsed.toFixed(1)} ms (${matched} matched)`)
+		console.log(`50k tasks x 5 predicates: ${elapsed.toFixed(1)} ms (${matched} matched)`)
 		expect(matched).toBeGreaterThan(0)
 		expect(elapsed).toBeLessThan(250)
 	})

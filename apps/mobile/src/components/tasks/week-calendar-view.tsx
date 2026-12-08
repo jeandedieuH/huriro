@@ -1,43 +1,43 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { EmptyStateView, FlashList } from '../ui'
-import { IssueRow } from './issue-row'
 import { buildWeekDays } from './task-helpers'
+import { TaskRow } from './task-row'
 
 interface WeekCalendarViewProps {
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly pendingIds: ReadonlySet<string>
-	readonly onOpenIssue: (issue: IssueDto) => void
+	readonly onOpenTask: (task: TaskDto) => void
 }
 
 /**
- * Interactive 7-day horizontal Week Calendar strip + daily agenda FlashList of due issues (§5.2).
+ * Interactive 7-day horizontal Week Calendar strip + daily agenda FlashList of due tasks (§5.2).
  */
-export function WeekCalendarView({ issues, statuses, pendingIds, onOpenIssue }: WeekCalendarViewProps) {
+export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: WeekCalendarViewProps) {
 	const colors = useHuriroColors()
 	const [anchorDate, setAnchorDate] = useState(() => new Date())
 	const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10))
 	const [showUnscheduled, setShowUnscheduled] = useState(false)
 
 	const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
-	const weekDays = useMemo(() => buildWeekDays(anchorDate, issues), [anchorDate, issues])
+	const weekDays = useMemo(() => buildWeekDays(anchorDate, tasks), [anchorDate, tasks])
 
-	const dayIssues = useMemo(() => {
-		if (showUnscheduled) return issues.filter((i) => !i.dueDate)
-		return issues.filter((i) => i.dueDate?.slice(0, 10) === selectedDate)
-	}, [issues, selectedDate, showUnscheduled])
+	const dayTasks = useMemo(() => {
+		if (showUnscheduled) return tasks.filter((i) => !i.dueDate)
+		return tasks.filter((i) => i.dueDate?.slice(0, 10) === selectedDate)
+	}, [tasks, selectedDate, showUnscheduled])
 
 	function shiftWeek(deltaDays: number) {
 		void hapticSelection()
 		const next = new Date(anchorDate)
 		next.setUTCDate(next.getUTCDate() + deltaDays)
 		setAnchorDate(next)
-		const days = buildWeekDays(next, issues)
+		const days = buildWeekDays(next, tasks)
 		if (days[0]) setSelectedDate(days[0].isoDate)
 	}
 
@@ -52,7 +52,7 @@ export function WeekCalendarView({ issues, statuses, pendingIds, onOpenIssue }: 
 					<View className="flex-row items-center gap-1.5">
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Toggle unscheduled issues"
+							accessibilityLabel="Toggle unscheduled tasks"
 							onPress={() => {
 								void hapticSelection()
 								setShowUnscheduled((prev) => !prev)
@@ -141,21 +141,21 @@ export function WeekCalendarView({ issues, statuses, pendingIds, onOpenIssue }: 
 			</View>
 
 			<FlashList
-				data={dayIssues}
+				data={dayTasks}
 				keyExtractor={(item) => item.id}
 				contentContainerClassName="p-4 pt-3 pb-24"
 				renderItem={({ item }) => (
-					<IssueRow
-						issue={item}
+					<TaskRow
+						task={item}
 						status={statusById.get(item.statusId)}
 						pendingSync={pendingIds.has(item.id)}
-						onPress={onOpenIssue}
+						onPress={onOpenTask}
 					/>
 				)}
 				ListEmptyComponent={
 					<EmptyStateView
 						icon={<CalendarIcon size={22} color={colors.muted} />}
-						title={showUnscheduled ? 'No unscheduled issues' : `Nothing due on ${selectedDate}`}
+						title={showUnscheduled ? 'No unscheduled tasks' : `Nothing due on ${selectedDate}`}
 						description="Tap another day above or switch to Unscheduled to plan upcoming work."
 					/>
 				}

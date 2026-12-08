@@ -40,11 +40,11 @@ export function GeneralSettingsPanel() {
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
 
 	const projects = useCollectionItems(engine.collections.projects)
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const docPages = useCollectionItems(engine.collections.docPages)
 
 	const activeProjectCount = projects.filter((p) => p.archivedAt === null).length
-	const openIssueCount = issues.filter((i) => i.deletedAt === null && i.closedAt === null).length
+	const openTaskCount = tasks.filter((i) => i.deletedAt === null && i.closedAt === null).length
 	const activeDocCount = docPages.filter((d) => d.archivedAt === null && !d.isTemplate).length
 
 	const quickLinks: readonly {
@@ -127,8 +127,8 @@ export function GeneralSettingsPanel() {
 							<p className="mt-1 text-xl font-semibold text-foreground tnum">{activeProjectCount}</p>
 						</div>
 						<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
-							<p className="text-xs text-muted-foreground">{t('settings.general.stats.issues')}</p>
-							<p className="mt-1 text-xl font-semibold text-foreground tnum">{openIssueCount}</p>
+							<p className="text-xs text-muted-foreground">{t('settings.general.stats.tasks')}</p>
+							<p className="mt-1 text-xl font-semibold text-foreground tnum">{openTaskCount}</p>
 						</div>
 						<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
 							<p className="text-xs text-muted-foreground">{t('settings.general.stats.docs')}</p>

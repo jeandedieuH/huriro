@@ -1,4 +1,4 @@
-import type { IssueDto, ProjectStatusDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { ArrowRightLeft, Clock } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -17,19 +17,19 @@ import { cn } from '@/lib/utils'
 import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 import { PriorityBadge, StatusIcon } from './priority-status-badge'
 
-export interface IssueBoardViewProps {
+export interface TaskBoardViewProps {
 	readonly statuses: readonly ProjectStatusDto[]
-	readonly issues: readonly IssueDto[]
+	readonly tasks: readonly TaskDto[]
 	readonly members: readonly WorkspaceMemberSummary[]
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly announcement: string
-	readonly onMoveIssue: (
-		issueId: string,
-		target: { statusId: string; afterIssueId?: string; beforeIssueId?: string }
+	readonly onMoveTask: (
+		taskId: string,
+		target: { statusId: string; afterTaskId?: string; beforeTaskId?: string }
 	) => Promise<void>
 	/** Lane-dimension patch for swimlane drops (§3.4) — same contract as the detail panel update. */
-	readonly onPatchIssue: (
-		issueId: string,
+	readonly onPatchTask: (
+		taskId: string,
 		patch: {
 			priority?: number
 			assigneeId?: string | null
@@ -45,19 +45,19 @@ function comparePos(a: string, b: string): number {
 type SubGroupBy = TasksDisplayOptions['subGroupBy']
 
 /**
- * One swimlane: a lane value test plus the patch that moves an issue INTO the
- * lane. `patch` is applied on drops when the dragged issue fails `test`.
+ * One swimlane: a lane value test plus the patch that moves a task INTO the
+ * lane. `patch` is applied on drops when the dragged task fails `test`.
  */
 interface BoardLane {
 	readonly key: string
 	readonly label: string
-	readonly test: (issue: IssueDto) => boolean
+	readonly test: (task: TaskDto) => boolean
 	readonly patch: { priority?: number; assigneeId?: string | null; assigneeType?: 'user' | 'agent' | null }
 }
 
 function buildLanes(
 	subGroupBy: Exclude<SubGroupBy, 'none'>,
-	issues: readonly IssueDto[],
+	tasks: readonly TaskDto[],
 	members: readonly WorkspaceMemberSummary[]
 ): BoardLane[] {
 	if (subGroupBy === 'priority') {
@@ -66,7 +66,7 @@ function buildLanes(
 		return [4, 3, 2, 1, 0].map((p) => ({
 			key: `p${p}`,
 			label: t(`tasks.priority.${p}` as never),
-			test: (issue) => issue.priority === p,
+			test: (task) => task.priority === p,
 			patch: { priority: p }
 		}))
 	}
@@ -80,26 +80,26 @@ function buildLanes(
 		lanes.push({
 			key: m.userId,
 			label: m.displayName,
-			test: (issue) => issue.assigneeId === m.userId,
+			test: (task) => task.assigneeId === m.userId,
 			patch: { assigneeId: m.userId, assigneeType: 'user' }
 		})
 	}
-	for (const issue of issues) {
-		if (issue.assigneeId !== null && !seen.has(issue.assigneeId)) {
-			seen.add(issue.assigneeId)
-			const assigneeId = issue.assigneeId
+	for (const task of tasks) {
+		if (task.assigneeId !== null && !seen.has(task.assigneeId)) {
+			seen.add(task.assigneeId)
+			const assigneeId = task.assigneeId
 			lanes.push({
 				key: assigneeId,
 				label: assigneeId.slice(0, 8),
 				test: (row) => row.assigneeId === assigneeId,
-				patch: { assigneeId, assigneeType: issue.assigneeType === 'agent' ? 'agent' : 'user' }
+				patch: { assigneeId, assigneeType: task.assigneeType === 'agent' ? 'agent' : 'user' }
 			})
 		}
 	}
 	lanes.push({
 		key: 'unassigned',
 		label: t('tasks.detail.unassigned'),
-		test: (issue) => issue.assigneeId === null,
+		test: (task) => task.assigneeId === null,
 		patch: { assigneeId: null, assigneeType: null }
 	})
 	return lanes
@@ -107,7 +107,7 @@ function buildLanes(
 
 /**
  * Kanban Board view (§9.5, §17.6, WCAG 2.2.2.1):
- * - Columns sorted by status `position`, cards sorted by issue `position` (COLLATE "C").
+ * - Columns sorted by status `position`, cards sorted by task `position` (COLLATE "C").
  * - Supports HTML5 drag-and-drop AND full non-drag alternatives:
  *   keyboard `H`/`L` (column move), `Mod+↑`/`Mod+↓` (reorder), and explicit `"Move to…"` menu.
  * - Live region announces moves for screen readers.
@@ -115,15 +115,15 @@ function buildLanes(
  *   the status dimension and rows split horizontally per lane value; dropping
  *   into a lane patches that dimension too.
  */
-export function IssueBoardView({
+export function TaskBoardView({
 	statuses,
-	issues,
+	tasks,
 	members,
 	pendingEntityIds,
 	announcement,
-	onMoveIssue,
-	onPatchIssue
-}: IssueBoardViewProps) {
+	onMoveTask,
+	onPatchTask
+}: TaskBoardViewProps) {
 	const subGroupBy = useUiStore((s) => s.tasksDisplay.subGroupBy)
 
 	const [draggedId, setDraggedId] = useState<string | null>(null)
@@ -136,54 +136,52 @@ export function IssueBoardView({
 
 	const lanes = useMemo<readonly BoardLane[] | null>(() => {
 		if (subGroupBy === 'none') return null
-		return buildLanes(subGroupBy, issues, members)
-	}, [issues, members, subGroupBy])
+		return buildLanes(subGroupBy, tasks, members)
+	}, [tasks, members, subGroupBy])
 
-	const columnIssues = useMemo(() => {
-		const byStatus = new Map<string, IssueDto[]>()
+	const columnTasks = useMemo(() => {
+		const byStatus = new Map<string, TaskDto[]>()
 		for (const status of sortedStatuses) {
 			byStatus.set(
 				status.id,
-				issues
-					.filter((issue) => issue.statusId === status.id)
-					.sort((a, b) => comparePos(a.position, b.position))
+				tasks.filter((task) => task.statusId === status.id).sort((a, b) => comparePos(a.position, b.position))
 			)
 		}
 		return byStatus
-	}, [issues, sortedStatuses])
+	}, [tasks, sortedStatuses])
 
 	// Shared drop logic for flat columns and lane cells: positional anchors are
 	// column-wide in both cases (lanes are a visual regrouping, positions stay
 	// one fractional-index ordering per status column).
-	function dropIntoStatus(statusId: string, cellIssues: readonly IssueDto[], beforeIssueId?: string) {
+	function dropIntoStatus(statusId: string, cellTasks: readonly TaskDto[], beforeTaskId?: string) {
 		const droppedId = draggedId
 		setDraggedId(null)
 		setDragOverKey(null)
 		if (!droppedId) return
-		if (beforeIssueId !== undefined && droppedId === beforeIssueId) return
-		const target: { statusId: string; afterIssueId?: string; beforeIssueId?: string } = { statusId }
-		if (beforeIssueId !== undefined) {
-			target.beforeIssueId = beforeIssueId
+		if (beforeTaskId !== undefined && droppedId === beforeTaskId) return
+		const target: { statusId: string; afterTaskId?: string; beforeTaskId?: string } = { statusId }
+		if (beforeTaskId !== undefined) {
+			target.beforeTaskId = beforeTaskId
 		} else {
-			const tail = cellIssues.filter((i) => i.id !== droppedId).at(-1)
-			if (tail) target.afterIssueId = tail.id
+			const tail = cellTasks.filter((i) => i.id !== droppedId).at(-1)
+			if (tail) target.afterTaskId = tail.id
 		}
-		void onMoveIssue(droppedId, target)
+		void onMoveTask(droppedId, target)
 	}
 
 	function dropIntoLane(
 		statusId: string,
 		lane: BoardLane,
-		cellIssues: readonly IssueDto[],
-		beforeIssueId?: string
+		cellTasks: readonly TaskDto[],
+		beforeTaskId?: string
 	) {
 		const droppedId = draggedId
-		dropIntoStatus(statusId, cellIssues, beforeIssueId)
+		dropIntoStatus(statusId, cellTasks, beforeTaskId)
 		if (!droppedId) return
-		const issue = issues.find((i) => i.id === droppedId)
+		const task = tasks.find((i) => i.id === droppedId)
 		// Lane patch only when the drop actually crosses a lane boundary.
-		if (issue && !lane.test(issue)) {
-			void onPatchIssue(droppedId, lane.patch)
+		if (task && !lane.test(task)) {
+			void onPatchTask(droppedId, lane.patch)
 		}
 	}
 
@@ -196,14 +194,14 @@ export function IssueBoardView({
 			{lanes === null ? (
 				<div className="flex flex-1 gap-4 overflow-x-auto p-4">
 					{sortedStatuses.map((status) => {
-						const colIssues = columnIssues.get(status.id) ?? []
+						const colTasks = columnTasks.get(status.id) ?? []
 						return (
 							<BoardColumn
 								key={status.id}
 								status={status}
-								columnIssues={colIssues}
+								columnTasks={colTasks}
 								sortedStatuses={sortedStatuses}
-								allIssues={issues}
+								allTasks={tasks}
 								pendingEntityIds={pendingEntityIds}
 								dragOver={dragOverKey === status.id}
 								onDragOverCell={() => setDragOverKey(status.id)}
@@ -211,9 +209,9 @@ export function IssueBoardView({
 									if (dragOverKey === status.id) setDragOverKey(null)
 								}}
 								onDragStartCard={setDraggedId}
-								onDropCard={(beforeIssueId) => dropIntoStatus(status.id, colIssues, beforeIssueId)}
-								onDropColumn={() => dropIntoStatus(status.id, colIssues)}
-								onMoveIssue={onMoveIssue}
+								onDropCard={(beforeTaskId) => dropIntoStatus(status.id, colTasks, beforeTaskId)}
+								onDropColumn={() => dropIntoStatus(status.id, colTasks)}
+								onMoveTask={onMoveTask}
 							/>
 						)
 					})}
@@ -229,23 +227,23 @@ export function IssueBoardView({
 									<StatusIcon category={status.category} />
 									<span className="text-sm font-semibold">{status.name}</span>
 									<span className="font-mono text-xs text-muted-foreground tnum">
-										{(columnIssues.get(status.id) ?? []).length}
+										{(columnTasks.get(status.id) ?? []).length}
 									</span>
 								</div>
 							))}
 						</div>
 
 						{lanes.map((lane) => {
-							const laneIssueCount = issues.filter(lane.test).length
+							const laneTaskCount = tasks.filter(lane.test).length
 							return (
 								<section key={lane.key} aria-label={lane.label}>
 									<h3 className="flex items-center gap-2 px-1 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-										{lane.label} <span className="tnum">({laneIssueCount})</span>
+										{lane.label} <span className="tnum">({laneTaskCount})</span>
 									</h3>
 									<div className="flex gap-4">
 										{sortedStatuses.map((status) => {
 											const cellKey = `${lane.key}:${status.id}`
-											const cellIssues = (columnIssues.get(status.id) ?? []).filter(lane.test)
+											const cellTasks = (columnTasks.get(status.id) ?? []).filter(lane.test)
 											return (
 												// Labeled <section> (region role) like the flat BoardColumn —
 												// a plain div with drag handlers is a static-element interaction.
@@ -261,23 +259,23 @@ export function IssueBoardView({
 													}}
 													onDrop={(ev) => {
 														ev.preventDefault()
-														dropIntoLane(status.id, lane, cellIssues)
+														dropIntoLane(status.id, lane, cellTasks)
 													}}
 													className={cn(
 														'flex min-h-16 w-72 shrink-0 flex-col gap-2 rounded-lg border border-border bg-surface-2/40 p-2',
 														dragOverKey === cellKey && 'border-ring bg-accent/30'
 													)}
 												>
-													{cellIssues.map((issue) => (
+													{cellTasks.map((task) => (
 														<BoardCard
-															key={issue.id}
-															issue={issue}
+															key={task.id}
+															task={task}
 															sortedStatuses={sortedStatuses}
-															allIssues={issues}
-															isPending={pendingEntityIds.has(issue.id)}
+															allTasks={tasks}
+															isPending={pendingEntityIds.has(task.id)}
 															onDragStart={setDraggedId}
-															onDropCard={(beforeId) => dropIntoLane(status.id, lane, cellIssues, beforeId)}
-															onMoveIssue={onMoveIssue}
+															onDropCard={(beforeId) => dropIntoLane(status.id, lane, cellTasks, beforeId)}
+															onMoveTask={onMoveTask}
 														/>
 													))}
 												</section>
@@ -296,24 +294,24 @@ export function IssueBoardView({
 
 interface BoardColumnProps {
 	readonly status: ProjectStatusDto
-	readonly columnIssues: readonly IssueDto[]
+	readonly columnTasks: readonly TaskDto[]
 	readonly sortedStatuses: readonly ProjectStatusDto[]
-	readonly allIssues: readonly IssueDto[]
+	readonly allTasks: readonly TaskDto[]
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly dragOver: boolean
 	readonly onDragOverCell: () => void
 	readonly onDragLeaveCell: () => void
 	readonly onDragStartCard: (id: string) => void
-	readonly onDropCard: (beforeIssueId: string) => void
+	readonly onDropCard: (beforeTaskId: string) => void
 	readonly onDropColumn: () => void
-	readonly onMoveIssue: IssueBoardViewProps['onMoveIssue']
+	readonly onMoveTask: TaskBoardViewProps['onMoveTask']
 }
 
 function BoardColumn({
 	status,
-	columnIssues,
+	columnTasks,
 	sortedStatuses,
-	allIssues,
+	allTasks,
 	pendingEntityIds,
 	dragOver,
 	onDragOverCell,
@@ -321,7 +319,7 @@ function BoardColumn({
 	onDragStartCard,
 	onDropCard,
 	onDropColumn,
-	onMoveIssue
+	onMoveTask
 }: BoardColumnProps) {
 	return (
 		<section
@@ -345,20 +343,20 @@ function BoardColumn({
 					<StatusIcon category={status.category} />
 					<h3 className="text-sm font-semibold">{status.name}</h3>
 				</div>
-				<span className="font-mono text-xs text-muted-foreground tnum">{columnIssues.length}</span>
+				<span className="font-mono text-xs text-muted-foreground tnum">{columnTasks.length}</span>
 			</header>
 
 			<div className="flex flex-1 flex-col gap-2 overflow-y-auto p-2">
-				{columnIssues.map((issue) => (
+				{columnTasks.map((task) => (
 					<BoardCard
-						key={issue.id}
-						issue={issue}
+						key={task.id}
+						task={task}
 						sortedStatuses={sortedStatuses}
-						allIssues={allIssues}
-						isPending={pendingEntityIds.has(issue.id)}
+						allTasks={allTasks}
+						isPending={pendingEntityIds.has(task.id)}
 						onDragStart={onDragStartCard}
 						onDropCard={onDropCard}
-						onMoveIssue={onMoveIssue}
+						onMoveTask={onMoveTask}
 					/>
 				))}
 			</div>
@@ -367,48 +365,48 @@ function BoardColumn({
 }
 
 interface BoardCardProps {
-	readonly issue: IssueDto
+	readonly task: TaskDto
 	readonly sortedStatuses: readonly ProjectStatusDto[]
-	readonly allIssues: readonly IssueDto[]
+	readonly allTasks: readonly TaskDto[]
 	readonly isPending: boolean
 	readonly onDragStart: (id: string) => void
-	readonly onDropCard: (beforeIssueId: string) => void
-	readonly onMoveIssue: IssueBoardViewProps['onMoveIssue']
+	readonly onDropCard: (beforeTaskId: string) => void
+	readonly onMoveTask: TaskBoardViewProps['onMoveTask']
 }
 
 function BoardCard({
-	issue,
+	task,
 	sortedStatuses,
-	allIssues,
+	allTasks,
 	isPending,
 	onDragStart,
 	onDropCard,
-	onMoveIssue
+	onMoveTask
 }: BoardCardProps) {
-	const focusedIssueId = useUiStore((s) => s.focusedIssueId)
-	const selectedIssueId = useUiStore((s) => s.selectedIssueId)
-	const selectedIssueIds = useUiStore((s) => s.selectedIssueIds)
-	const selectIssue = useUiStore((s) => s.selectIssue)
-	const setFocusedIssueId = useUiStore((s) => s.setFocusedIssueId)
-	const toggleMultiSelectIssue = useUiStore((s) => s.toggleMultiSelectIssue)
-	const rangeSelectIssue = useUiStore((s) => s.rangeSelectIssue)
+	const focusedTaskId = useUiStore((s) => s.focusedTaskId)
+	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
+	const selectedTaskIds = useUiStore((s) => s.selectedTaskIds)
+	const selectTask = useUiStore((s) => s.selectTask)
+	const setFocusedTaskId = useUiStore((s) => s.setFocusedTaskId)
+	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
+	const rangeSelectTask = useUiStore((s) => s.rangeSelectTask)
 
-	const isFocused = focusedIssueId === issue.id
-	const isSelected = selectedIssueId === issue.id
-	const isChecked = selectedIssueIds.includes(issue.id)
+	const isFocused = focusedTaskId === task.id
+	const isSelected = selectedTaskId === task.id
+	const isChecked = selectedTaskIds.includes(task.id)
 	// Hover-reveal parity with the mail/task list pattern: checkboxes stay
 	// visible while any selection is active so the bulk-selection state of the
 	// board is scannable without scrubbing every card.
-	const revealCheckbox = isChecked || selectedIssueIds.length > 0
+	const revealCheckbox = isChecked || selectedTaskIds.length > 0
 
 	return (
 		<article
 			draggable
-			data-issue-id={issue.id}
+			data-task-id={task.id}
 			data-focused={isFocused || undefined}
 			onDragStart={(ev) => {
-				onDragStart(issue.id)
-				ev.dataTransfer.setData('text/plain', issue.id)
+				onDragStart(task.id)
+				ev.dataTransfer.setData('text/plain', task.id)
 				ev.dataTransfer.effectAllowed = 'move'
 			}}
 			onDragOver={(ev) => {
@@ -417,9 +415,9 @@ function BoardCard({
 			onDrop={(ev) => {
 				ev.stopPropagation()
 				ev.preventDefault()
-				onDropCard(issue.id)
+				onDropCard(task.id)
 			}}
-			onFocus={() => setFocusedIssueId(issue.id)}
+			onFocus={() => setFocusedTaskId(task.id)}
 			className={cn(
 				'group rounded-md border border-border bg-card p-3 shadow-(--shadow-1) transition-shadow',
 				isSelected && 'border-primary',
@@ -430,10 +428,10 @@ function BoardCard({
 				<span className="flex min-w-0 items-center gap-1.5">
 					<Checkbox
 						checked={isChecked}
-						onCheckedChange={() => toggleMultiSelectIssue(issue.id)}
+						onCheckedChange={() => toggleMultiSelectTask(task.id)}
 						onMouseDown={(e) => {
 							// Never let the checkbox steal DOM focus: the click would
-							// otherwise re-anchor `focusedIssueId` onto the shift-clicked
+							// otherwise re-anchor `focusedTaskId` onto the shift-clicked
 							// card before the range handler reads it (focus moves on
 							// mousedown, before click), collapsing the range to the target.
 							e.preventDefault()
@@ -446,19 +444,19 @@ function BoardCard({
 							// the endpoint.
 							if (e.shiftKey) {
 								e.preventDefault()
-								const ordered = [...document.querySelectorAll('[data-issue-id]')]
-									.map((el) => el.getAttribute('data-issue-id'))
+								const ordered = [...document.querySelectorAll('[data-task-id]')]
+									.map((el) => el.getAttribute('data-task-id'))
 									.filter((v): v is string => v !== null)
-								rangeSelectIssue(issue.id, ordered)
+								rangeSelectTask(task.id, ordered)
 							}
 						}}
-						aria-label={t('tasks.issue.select', { identifier: issue.identifier, title: issue.title })}
+						aria-label={t('tasks.task.select', { identifier: task.identifier, title: task.title })}
 						className={cn(
 							'transition-opacity',
 							!revealCheckbox && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
 						)}
 					/>
-					<span className="font-mono text-xs text-muted-foreground tnum">{issue.identifier}</span>
+					<span className="font-mono text-xs text-muted-foreground tnum">{task.identifier}</span>
 				</span>
 				<div className="flex items-center gap-1">
 					{isPending ? <Clock className="size-3 text-warning" aria-label={t('tasks.pending-sync')} /> : null}
@@ -468,7 +466,7 @@ function BoardCard({
 								size="icon"
 								tone="ghost"
 								className="size-6"
-								aria-label={`${t('tasks.move-to')} (${issue.identifier})`}
+								aria-label={`${t('tasks.move-to')} (${task.identifier})`}
 							>
 								<ArrowRightLeft className="size-3.5" aria-hidden />
 							</Button>
@@ -479,15 +477,15 @@ function BoardCard({
 							{sortedStatuses.map((targetStatus) => (
 								<DropdownMenuItem
 									key={targetStatus.id}
-									disabled={targetStatus.id === issue.statusId}
+									disabled={targetStatus.id === task.statusId}
 									onSelect={() => {
-										const colTail = allIssues
-											.filter((i) => i.statusId === targetStatus.id && i.id !== issue.id)
+										const colTail = allTasks
+											.filter((i) => i.statusId === targetStatus.id && i.id !== task.id)
 											.sort((a, b) => comparePos(a.position, b.position))
 											.at(-1)
-										void onMoveIssue(issue.id, {
+										void onMoveTask(task.id, {
 											statusId: targetStatus.id,
-											...(colTail ? { afterIssueId: colTail.id } : {})
+											...(colTail ? { afterTaskId: colTail.id } : {})
 										})
 									}}
 								>
@@ -502,14 +500,14 @@ function BoardCard({
 
 			<button
 				type="button"
-				onClick={() => selectIssue(issue.id, true)}
+				onClick={() => selectTask(task.id, true)}
 				className="mt-1.5 block w-full text-left text-sm font-medium text-foreground hover:text-primary"
 			>
-				{issue.title}
+				{task.title}
 			</button>
 
 			<div className="mt-2.5 flex items-center justify-between">
-				<PriorityBadge priority={issue.priority} />
+				<PriorityBadge priority={task.priority} />
 			</div>
 		</article>
 	)

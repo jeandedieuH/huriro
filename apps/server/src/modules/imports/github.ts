@@ -1,11 +1,11 @@
 import type { GithubImportPayload } from '@huriro/contracts'
 import axios from 'axios'
 import { HttpError } from '../../api/error'
-import type { NormalizedImportDataset, NormalizedImportIssue } from './linear'
+import type { NormalizedImportDataset, NormalizedImportTask } from './linear'
 
 export function normalizeGithubPayload(payload: GithubImportPayload): NormalizedImportDataset {
 	const unmapped = new Set<string>()
-	const issues: NormalizedImportIssue[] = payload.issues.map((item) => {
+	const tasks: NormalizedImportTask[] = payload.tasks.map((item) => {
 		if (item.assigneeLogin && !item.assigneeEmail) {
 			unmapped.add(`github assignee login @${item.assigneeLogin} (no email)`)
 		}
@@ -32,7 +32,7 @@ export function normalizeGithubPayload(payload: GithubImportPayload): Normalized
 		source: 'github',
 		projectKey: payload.projectKey,
 		projectName: payload.projectName,
-		issues,
+		tasks,
 		unmappedFields: [...unmapped]
 	}
 }
@@ -61,7 +61,7 @@ export async function fetchGithubRepoPayload(apiToken: string, repo: string): Pr
 	if (res.status >= 300) {
 		throw new HttpError(502, 'internal', `GitHub API responded with ${res.status}`)
 	}
-	const rawIssues = res.data as {
+	const rawTasks = res.data as {
 		id: number
 		number: number
 		title: string
@@ -73,12 +73,12 @@ export async function fetchGithubRepoPayload(apiToken: string, repo: string): Pr
 		labels?: { name?: string }[]
 	}[]
 
-	const filtered = rawIssues.filter((i) => !i.pull_request)
+	const filtered = rawTasks.filter((i) => !i.pull_request)
 	return {
 		repo: cleanRepo,
 		projectKey: deriveProjectKeyFromRepo(cleanRepo),
 		projectName: cleanRepo,
-		issues: filtered.map((i) => ({
+		tasks: filtered.map((i) => ({
 			id: i.id,
 			number: i.number,
 			title: i.title,

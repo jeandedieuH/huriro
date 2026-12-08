@@ -8,14 +8,14 @@ import { credentialsPath, getCredential, redactSecret, setCredential } from './s
 
 describe('arg parser', () => {
 	it('positional + flags + value flags', () => {
-		const p = parseArgs(['issue', 'view', 'ENG-1', '--md', '--workspace', 'ws1'])
+		const p = parseArgs(['task', 'view', 'ENG-1', '--md', '--workspace', 'ws1'])
 		if (isArgsError(p)) throw new Error('parse failed')
-		expect(p.positional).toEqual(['issue', 'view', 'ENG-1'])
+		expect(p.positional).toEqual(['task', 'view', 'ENG-1'])
 		expect(p.flags['md']).toBe(true)
 		expect(p.flags['workspace']).toBe('ws1')
 	})
 	it('unknown value-flag missing value → usage error', () => {
-		expect(isArgsError(parseArgs(['issue', 'view', '--id']))).toBe(true)
+		expect(isArgsError(parseArgs(['task', 'view', '--id']))).toBe(true)
 	})
 })
 
@@ -122,7 +122,7 @@ describe('command dispatch', () => {
 				return new Response(JSON.stringify({ status: 'executed', data: { ok: true } }))
 			}
 		})
-		expect(await main(['tool', 'tasks.comment', '--issue', 'i1', '-m', 'hi'], io)).toBe(EXIT.ok)
+		expect(await main(['tool', 'tasks.comment', '--task', 'i1', '-m', 'hi'], io)).toBe(EXIT.ok)
 		expect(sawIdem.length).toBeGreaterThan(0)
 	})
 })

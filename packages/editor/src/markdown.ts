@@ -51,7 +51,8 @@ function withMarks(nodes: ProseMirrorNodeJson[], mark: ProseMirrorMarkJson): Pro
 	})
 }
 
-const MENTION_PATTERN = /@\[([^\]]+)\]\((person|issue|doc):([^)]+)\)/g
+// `issue` is the pre-0041 persisted spelling; it parses back to `task`.
+const MENTION_PATTERN = /@\[([^\]]+)\]\((person|task|issue|doc):([^)]+)\)/g
 const INLINE_MATH_PATTERN = /(?<!\$)\$([^$\n]+)\$(?!\$)/g
 
 function parseTextWithMentions(rawText: string): ProseMirrorNodeJson[] {
@@ -64,7 +65,8 @@ function parseTextWithMentions(rawText: string): ProseMirrorNodeJson[] {
 			out.push(...parseInlineMathRuns(rawText.slice(lastIndex, match.index)))
 		}
 		const label = match[1] ?? ''
-		const entityType = match[2] ?? 'person'
+		const rawEntityType = match[2] ?? 'person'
+		const entityType = rawEntityType === 'issue' ? 'task' : rawEntityType
 		const entityId = match[3] ?? ''
 		out.push({
 			type: 'entityMention',
@@ -151,12 +153,12 @@ function inlineTokensToNodes(tokens: readonly Token[] | undefined): ProseMirrorN
 			}
 			case 'link': {
 				const l = tok as Tokens.Link
-				const mentionMatch = /^(person|issue|doc):([A-Za-z0-9-]+)$/.exec(l.href)
+				const mentionMatch = /^(person|task|issue|doc):([A-Za-z0-9-]+)$/.exec(l.href)
 				if (mentionMatch) {
-					const entityType = mentionMatch[1] ?? 'person'
+					const entityType = mentionMatch[1] === 'issue' ? 'task' : (mentionMatch[1] ?? 'person')
 					const entityId = mentionMatch[2] ?? ''
 					const prev = nodes[nodes.length - 1]
-					const prefixChar = entityType === 'person' ? '@' : entityType === 'issue' ? '#' : null
+					const prefixChar = entityType === 'person' ? '@' : entityType === 'task' ? '#' : null
 					if (prefixChar && prev?.type === 'text' && prev.text?.endsWith(prefixChar)) {
 						const trimmed = prev.text.slice(0, -1)
 						if (trimmed.length > 0) {
@@ -443,7 +445,8 @@ function serializeInline(nodes: readonly ProseMirrorNodeJson[] | undefined): str
 			}
 			if (node.type === 'entityMention') {
 				const label = String(node.attrs?.['label'] ?? '')
-				const entityType = String(node.attrs?.['entityType'] ?? 'person')
+				const rawEntityType = String(node.attrs?.['entityType'] ?? 'person')
+				const entityType = rawEntityType === 'issue' ? 'task' : rawEntityType
 				const entityId = String(node.attrs?.['entityId'] ?? '')
 				return `@[${label}](${entityType}:${entityId})`
 			}

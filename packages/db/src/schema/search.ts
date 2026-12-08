@@ -10,7 +10,7 @@ export const searchDocuments = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		entityType: text('entity_type', {
-			enum: ['issue', 'project', 'comment', 'doc_page', 'message', 'mail_message']
+			enum: ['task', 'project', 'comment', 'doc_page', 'message', 'mail_message']
 		}).notNull(),
 		entityId: uuid('entity_id').notNull(),
 		projectId: uuid('project_id'),

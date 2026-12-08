@@ -9,7 +9,7 @@
 The workspace change feed was designed as a replication channel: clients apply
 rows into local collections and render offline-first. Several busy surfaces are
 deliberately NOT replicated — mail conversations (high volume, server-side
-pagination), chat metadata, agent approvals, issue/doc comments — and before
+pagination), chat metadata, agent approvals, task/doc comments — and before
 this ADR they never updated live:
 
 - Mail change rows existed but carried no scope, so the sync filter dropped

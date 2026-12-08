@@ -1,4 +1,4 @@
-import type { DocPageDto, IssueDto, NotificationDto, ProjectStatusDto } from '@huriro/contracts'
+import type { DocPageDto, NotificationDto, ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { Bell, FileText } from 'lucide-react'
@@ -52,14 +52,14 @@ export function HomeView() {
 	const { userDisplayName } = useWorkspace()
 	const engine = useSyncEngine()
 
-	const issues = useCollectionItems(engine.collections.issues)
+	const tasks = useCollectionItems(engine.collections.tasks)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const docPages = useCollectionItems(engine.collections.docPages)
 
 	const setDestination = useUiStore((s) => s.setDestination)
 	const setTasksPreset = useUiStore((s) => s.setTasksPreset)
-	const selectIssue = useUiStore((s) => s.selectIssue)
+	const selectTask = useUiStore((s) => s.selectTask)
 
 	const nowMs = Date.now()
 	const greetingKey = getGreetingKey(new Date(nowMs).getHours())
@@ -70,10 +70,10 @@ export function HomeView() {
 		[statuses]
 	)
 
-	const { dueIssues, dueCount } = useMemo(() => {
-		const openIssues = issues.filter((i) => i.deletedAt === null && i.closedAt === null)
+	const { dueTasks, dueCount } = useMemo(() => {
+		const openTasks = tasks.filter((i) => i.deletedAt === null && i.closedAt === null)
 		const weekEnd = nowMs + 7 * 86_400_000
-		const withDueInWindow = openIssues
+		const withDueInWindow = openTasks
 			.filter((i) => {
 				if (!i.dueDate) return false
 				const ms = Date.parse(i.dueDate)
@@ -82,10 +82,10 @@ export function HomeView() {
 			.sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
 
 		if (withDueInWindow.length > 0) {
-			return { dueIssues: withDueInWindow.slice(0, 6), dueCount: withDueInWindow.length }
+			return { dueTasks: withDueInWindow.slice(0, 6), dueCount: withDueInWindow.length }
 		}
-		return { dueIssues: openIssues.slice(0, 6), dueCount: openIssues.length }
-	}, [issues, nowMs])
+		return { dueTasks: openTasks.slice(0, 6), dueCount: openTasks.length }
+	}, [tasks, nowMs])
 
 	const unreadNotifications = useMemo<readonly NotificationDto[]>(() => {
 		return notifications
@@ -100,16 +100,16 @@ export function HomeView() {
 			.slice(0, 7)
 	}, [docPages])
 
-	function handleOpenIssue(issue: IssueDto) {
+	function handleOpenTask(task: TaskDto) {
 		setDestination('tasks')
-		selectIssue(issue.id, true)
+		selectTask(task.id, true)
 	}
 
 	function handleOpenNotification(n: NotificationDto) {
 		void engine.markNotificationRead(n.id)
-		if (n.entityType === 'issue') {
+		if (n.entityType === 'task') {
 			setDestination('tasks')
-			selectIssue(n.entityId, true)
+			selectTask(n.entityId, true)
 			return
 		}
 		if (n.entityType === 'doc_page') {
@@ -162,25 +162,25 @@ export function HomeView() {
 						</button>
 					</div>
 
-					{dueIssues.length === 0 ? (
+					{dueTasks.length === 0 ? (
 						<p className="px-4 py-6 text-sm text-muted-foreground">{t('home.empty.tasks')}</p>
 					) : (
 						<ul className="divide-y divide-border/70">
-							{dueIssues.map((issue) => {
-								const status = statusesById.get(issue.statusId)
-								const dueLabel = formatDueLabel(issue.dueDate, nowMs)
+							{dueTasks.map((task) => {
+								const status = statusesById.get(task.statusId)
+								const dueLabel = formatDueLabel(task.dueDate, nowMs)
 								return (
-									<li key={issue.id}>
+									<li key={task.id}>
 										<button
 											type="button"
-											onClick={() => handleOpenIssue(issue)}
+											onClick={() => handleOpenTask(task)}
 											className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-accent/50"
 										>
 											<StatusIcon category={status?.category ?? 'unstarted'} />
 											<span className="shrink-0 font-mono text-xs text-muted-foreground tnum">
-												{issue.identifier}
+												{task.identifier}
 											</span>
-											<span className="min-w-0 flex-1 truncate text-sm text-foreground">{issue.title}</span>
+											<span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.title}</span>
 											{dueLabel ? (
 												<span className="shrink-0 text-xs text-muted-foreground tnum">{dueLabel}</span>
 											) : null}

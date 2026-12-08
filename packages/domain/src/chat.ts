@@ -10,14 +10,14 @@ export interface ExtractedChatMentions {
 }
 
 export interface ExtractedRichLink {
-	readonly kind: 'issue' | 'doc_page' | 'conversation'
+	readonly kind: 'task' | 'doc_page' | 'conversation'
 	readonly ref: string
 	readonly raw: string
 }
 
 const HANDLE_RE = /(?:^|[\s(])@([a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|[a-zA-Z0-9._-]{2,})/g
 const URL_RE = /https?:\/\/[^\s<>"')`]+/gi
-const RICH_ISSUE_RE = /(?:issue:|\/tasks\/issues\/)([A-Z][A-Z0-9]{1,9}-\d+)\b/gi
+const RICH_ISSUE_RE = /(?:task:|\/tasks\/tasks\/)([A-Z][A-Z0-9]{1,9}-\d+)\b/gi
 const RICH_DOC_RE = /(?:doc:|\/docs\/)([a-z0-9][a-z0-9-]{0,120})\b/gi
 const RICH_CONV_RE = /\bconversation:([a-zA-Z0-9_-]{3,80})\b/gi
 
@@ -67,7 +67,7 @@ export function extractUrls(text: string, maxUrls = 5): string[] {
 	return out
 }
 
-/** Extract typed inline rich links (`issue:KEY-1`, `doc:slug`, `conversation:id`). */
+/** Extract typed inline rich links (`task:KEY-1`, `doc:slug`, `conversation:id`). */
 export function extractRichLinks(text: string, maxLinks = 10): ExtractedRichLink[] {
 	const seen = new Set<string>()
 	const links: ExtractedRichLink[] = []
@@ -75,10 +75,10 @@ export function extractRichLinks(text: string, maxLinks = 10): ExtractedRichLink
 	for (const m of text.matchAll(RICH_ISSUE_RE)) {
 		const ref = (m[1] ?? '').toUpperCase()
 		if (!ref) continue
-		const key = `issue:${ref}`
+		const key = `task:${ref}`
 		if (!seen.has(key)) {
 			seen.add(key)
-			links.push({ kind: 'issue', ref, raw: m[0] ?? key })
+			links.push({ kind: 'task', ref, raw: m[0] ?? key })
 		}
 		if (links.length >= maxLinks) return links
 	}

@@ -263,7 +263,7 @@ export const INTEGRATION_GROUPS: readonly IntegrationGroup[] = [
 		titleId: 'features.integrations.importers',
 		entries: [
 			{ name: 'Linear', href: '/import/linear' },
-			{ name: 'GitHub Issues', href: '/import/github-issues' },
+			{ name: 'GitHub Tasks', href: '/import/github-tasks' },
 			{ name: 'Jira', href: '/import/jira' },
 			{ name: 'Notion', href: '/import/notion' },
 			{ name: 'Slack', href: '/import/slack' },
@@ -288,8 +288,8 @@ export interface WorksWithRow {
 }
 
 export const WORKS_WITH: readonly WorksWithRow[] = [
-	{ id: 'features.works.inbox-to-issue', sectionIds: ['inbox', 'tasks'] },
-	{ id: 'features.works.issue-to-doc', sectionIds: ['tasks', 'docs'] },
-	{ id: 'features.works.chat-to-issue', sectionIds: ['chat', 'tasks'] },
+	{ id: 'features.works.inbox-to-task', sectionIds: ['inbox', 'tasks'] },
+	{ id: 'features.works.task-to-doc', sectionIds: ['tasks', 'docs'] },
+	{ id: 'features.works.chat-to-task', sectionIds: ['chat', 'tasks'] },
 	{ id: 'features.works.doc-to-thread', sectionIds: ['docs', 'chat'] }
 ]
