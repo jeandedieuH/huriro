@@ -17,6 +17,12 @@ export const serverSchemas = {
 		.url()
 		.default('http://localhost:3000')
 		.describe('Public base URL, e.g. https://app.example.com'),
+	HURIRO_ADMIN_ORIGIN: z
+		.url()
+		.optional()
+		.describe(
+			'Cloud internal admin SPA origin allowed for CSRF/CORS/passkeys, e.g. https://admin.huriro.xyz'
+		),
 	HURIRO_DOMAIN: z.string().optional().describe('Public hostname (Caddyfile/ingress). Set by `huriro init`.'),
 	HURIRO_ENV: z
 		.enum(['development', 'production', 'test'])

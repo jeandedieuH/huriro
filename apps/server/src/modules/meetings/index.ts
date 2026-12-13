@@ -52,6 +52,7 @@ import {
 	runIdleMeetingsSweepOnce,
 	runMeetingRemindersOnce,
 	startChannelHuddleInMeetings,
+	terminateCloudStreamCall,
 	updateMeeting
 } from './service'
 import {
@@ -92,6 +93,7 @@ export {
 	runIdleMeetingsSweepOnce,
 	runMeetingRemindersOnce,
 	startChannelHuddleInMeetings,
+	terminateCloudStreamCall,
 	updateMeeting
 }
 

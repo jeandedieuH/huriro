@@ -1007,3 +1007,21 @@ export async function runMeetingRemindersOnce(sql: Sql, lookaheadMinutes = 10): 
 	}
 	return reminded
 }
+
+/** Terminate an active Cloud GetStream call without reading tenant DB state (for admin ops). */
+export async function terminateCloudStreamCall(
+	cfg: MeetingsModuleConfig,
+	workspaceId: string,
+	meetingId: string,
+	tier: 'voice' | 'video'
+): Promise<boolean> {
+	if (!cfg.streamApiKey || !cfg.streamApiSecret) return false
+	const provider = createGetStreamVideoProvider({ fetchImpl: cfg.fetchImpl, resolver: cfg.resolver })
+	const callIds = provider.buildCallIdentifier(workspaceId, meetingId, tier)
+	await provider.endCall({
+		credentials: { provider: 'getstream', apiKey: cfg.streamApiKey, apiSecret: cfg.streamApiSecret },
+		callType: callIds.callType,
+		callId: callIds.callId
+	})
+	return true
+}

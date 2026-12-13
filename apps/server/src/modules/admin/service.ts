@@ -1,0 +1,1119 @@
+/**
+ * Cloud internal admin service (ADR-0041).
+ * Enforces RBAC, Tier-1 step-up, reason validation, and immutable audit logging
+ * across all metadata-only operations.
+ */
+import type { AdminDependencyHealthDto, AdminPostureDto } from '@huriro/contracts'
+import type { Sql } from '@huriro/db'
+import {
+	canPlatformAdmin,
+	isValidAdminReason,
+	listPermissionsForRole,
+	type PlatformAdminPermission,
+	type PlatformAdminRole,
+	requiresStepUp,
+	STEP_UP_TTL_SECONDS
+} from '@huriro/domain'
+import { HttpError } from '../../api/error'
+import type { EmailPipeline } from '../../email'
+import {
+	type BillingModuleConfig,
+	reconcileFlutterwaveTxRefManual,
+	replayPolarWebhookEvent
+} from '../billing'
+import type { BlobStorage } from '../files'
+import type { Auth } from '../identity'
+import { type MeetingsModuleConfig, terminateCloudStreamCall } from '../meetings'
+import {
+	deleteFlagOverrideTx,
+	extendGracePeriodTx,
+	fetchOverviewKpisTx,
+	forceEndMeetingTx,
+	getDeadLetterTx,
+	getPaymentIntentAuditTx,
+	getPolarWebhookTx,
+	getUserDetailTx,
+	getWorkspaceDetailTx,
+	grantAiCreditsTx,
+	grantMeetingMinutesTx,
+	listActiveCloudMeetingsTx,
+	listAiLedgerTx,
+	listDeadLettersTx,
+	listFeatureFlagsTx,
+	listInstanceSettingsTx,
+	listPaymentIntentsTx,
+	listPlatformAdminsTx,
+	listPolarWebhooksTx,
+	listStuckJobsTx,
+	listUsersTx,
+	listWorkspacesTx,
+	queryAuditLogTx,
+	recordStepUpTx,
+	replayDeadLettersTx,
+	resetUserMfaTx,
+	revokePlatformAdminTx,
+	revokeUserSessionsTx,
+	runAdminTx,
+	type SelfPostureRow,
+	setFlagOverrideTx,
+	setUserBanTx,
+	setWorkspaceDeletedTx,
+	setWorkspacePlanOverrideTx,
+	setWorkspaceSuspensionTx,
+	upsertFeatureFlagTx,
+	upsertInstanceSettingTx,
+	upsertPlatformAdminTx,
+	writeAdminAuditTx
+} from './repo'
+
+export interface AdminRequestContext {
+	readonly userId: string
+	readonly email: string
+	readonly sessionId: string
+	readonly role: PlatformAdminRole
+	readonly stepUpExpiresAt: string | null
+	readonly requestId: string
+	readonly posture: SelfPostureRow
+}
+
+export interface AdminModuleDeps {
+	readonly sql: Sql
+	readonly auth: Auth | null
+	readonly mode: 'selfhost' | 'cloud'
+	readonly billing: BillingModuleConfig
+	readonly meetings: MeetingsModuleConfig
+	readonly blobStorage?: BlobStorage | undefined
+	readonly email?: EmailPipeline | undefined
+	readonly aiConfigured?: boolean | undefined
+	readonly valkeyConfigured?: boolean | undefined
+	readonly publicBaseUrl?: string | undefined
+	readonly onMaintenanceChanged?: (() => void) | undefined
+}
+
+export function assertAdminPerm(ctx: AdminRequestContext, perm: PlatformAdminPermission): void {
+	if (!canPlatformAdmin(ctx.role, perm)) {
+		throw new HttpError(403, 'admin_forbidden', `Role ${ctx.role} lacks permission ${perm}`)
+	}
+}
+
+export function assertTier1Guard(
+	ctx: AdminRequestContext,
+	perm: PlatformAdminPermission,
+	reason: unknown
+): string {
+	assertAdminPerm(ctx, perm)
+	if (!isValidAdminReason(reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	if (requiresStepUp(perm)) {
+		const expMs = ctx.stepUpExpiresAt ? Date.parse(ctx.stepUpExpiresAt) : Number.NaN
+		if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+			throw new HttpError(
+				403,
+				'mfa_step_up_required',
+				'Fresh MFA or password verification is required for this Tier-1 action'
+			)
+		}
+	}
+	return reason.trim()
+}
+
+export function toAdminPostureDto(ctx: AdminRequestContext): AdminPostureDto {
+	return {
+		userId: ctx.userId,
+		email: ctx.posture.email,
+		displayName: ctx.posture.displayName,
+		role: ctx.role,
+		permissions: [...listPermissionsForRole(ctx.role)],
+		mfaEnabled: ctx.posture.mfaEnabled,
+		passkeyCount: ctx.posture.passkeyCount,
+		stepUpExpiresAt: ctx.stepUpExpiresAt
+	}
+}
+
+export async function performAdminStepUp(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	request: Request,
+	body: { readonly method: 'password' | 'totp'; readonly secret: string }
+): Promise<{ readonly stepUpExpiresAt: string }> {
+	if (!deps.auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
+	let verified = false
+	try {
+		if (body.method === 'password') {
+			const res = await deps.auth.api.verifyPassword({
+				body: { password: body.secret },
+				headers: request.headers
+			})
+			verified = Boolean(res?.status)
+		} else {
+			const res = await deps.auth.api.verifyTOTP({
+				body: { code: body.secret, trustDevice: false },
+				headers: request.headers
+			})
+			verified = Boolean(res)
+		}
+	} catch {
+		verified = false
+	}
+	if (!verified) {
+		throw new HttpError(401, 'unauthorized', 'Step-up verification failed')
+	}
+
+	const expiresAt = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const exp = await recordStepUpTx(tx, ctx.sessionId, STEP_UP_TTL_SECONDS)
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.auth.step_up',
+			targetType: 'user',
+			targetId: ctx.userId,
+			metadata: { adminRole: ctx.role, method: body.method, requestId: ctx.requestId }
+		})
+		return exp
+	})
+	return { stepUpExpiresAt: expiresAt }
+}
+
+export async function getAdminOverview(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'overview.read')
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => fetchOverviewKpisTx(tx))
+}
+
+export async function listAdminWorkspaces(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly q?: string | undefined
+		readonly plan?: string | undefined
+		readonly status?: string | undefined
+		readonly suspended?: 'true' | 'false' | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'workspaces.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const suspended = query.suspended === 'true' ? true : query.suspended === 'false' ? false : undefined
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listWorkspacesTx(tx, {
+			...(query.q ? { query: query.q } : {}),
+			...(query.plan ? { plan: query.plan } : {}),
+			...(query.status ? { status: query.status } : {}),
+			...(suspended !== undefined ? { suspended } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function getAdminWorkspaceDetail(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string
+) {
+	assertAdminPerm(ctx, 'workspaces.read')
+	const detail = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		getWorkspaceDetailTx(tx, workspaceId)
+	)
+	if (!detail) throw new HttpError(404, 'not_found', 'Workspace not found')
+	return detail
+}
+
+export async function suspendAdminWorkspace(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	suspended: boolean,
+	body: { readonly reason: string; readonly allowExportWhenSuspended?: boolean | undefined }
+) {
+	const reason = assertTier1Guard(ctx, 'workspaces.suspend', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await setWorkspaceSuspensionTx(
+			tx,
+			workspaceId,
+			suspended,
+			reason,
+			Boolean(body.allowExportWhenSuspended)
+		)
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: suspended ? 'admin.workspace.suspend' : 'admin.workspace.unsuspend',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { workspaceId, suspended, ...diff }
+	})
+}
+
+export async function softDeleteAdminWorkspace(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	deleted: boolean,
+	body: { readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'workspaces.delete', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await setWorkspaceDeletedTx(tx, workspaceId, deleted, reason)
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: deleted ? 'admin.workspace.soft_delete' : 'admin.workspace.restore',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { workspaceId, deleted, ...diff }
+	})
+}
+
+export async function overrideWorkspacePlan(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	body: {
+		readonly plan: 'free' | 'pro' | 'enterprise'
+		readonly expiresAt?: string | null | undefined
+		readonly seatLimitOverride?: number | null | undefined
+		readonly storageLimitBytesOverride?: number | null | undefined
+		readonly reason: string
+	}
+) {
+	const reason = assertTier1Guard(ctx, 'billing.override', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await setWorkspacePlanOverrideTx(tx, {
+			workspaceId,
+			plan: body.plan,
+			expiresAt: body.expiresAt ?? null,
+			seatLimitOverride: body.seatLimitOverride ?? null,
+			storageLimitBytesOverride: body.storageLimitBytesOverride ?? null,
+			reason
+		})
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: 'admin.billing.plan_override',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { workspaceId, ...diff }
+	})
+}
+
+export async function extendWorkspaceGrace(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	body: { readonly gracePeriodEndsAt: string; readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'billing.extend_grace')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	const reason = body.reason.trim()
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await extendGracePeriodTx(tx, workspaceId, body.gracePeriodEndsAt, reason)
+		if (!diff) throw new HttpError(404, 'not_found', 'Billing subscription not found for workspace')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: 'admin.billing.extend_grace',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { workspaceId, ...diff }
+	})
+}
+
+export async function grantWorkspaceAiCredits(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	body: { readonly creditsDelta: number; readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'billing.grant_credits', body.reason)
+	if (body.creditsDelta === 0) {
+		throw new HttpError(422, 'validation_failed', 'creditsDelta must be non-zero')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await grantAiCreditsTx(tx, workspaceId, body.creditsDelta, reason)
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: 'admin.billing.grant_ai_credits',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				creditsDelta: body.creditsDelta,
+				...diff,
+				requestId: ctx.requestId
+			}
+		})
+		return { workspaceId, ...diff }
+	})
+}
+
+export async function grantWorkspaceMeetingMinutes(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	body: { readonly minutesDelta: number; readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'billing.grant_minutes', body.reason)
+	if (body.minutesDelta === 0) {
+		throw new HttpError(422, 'validation_failed', 'minutesDelta must be non-zero')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await grantMeetingMinutesTx(tx, workspaceId, body.minutesDelta, reason)
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: 'admin.billing.grant_meeting_minutes',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				minutesDelta: body.minutesDelta,
+				...diff,
+				requestId: ctx.requestId
+			}
+		})
+		return { workspaceId, ...diff }
+	})
+}
+
+export async function listAdminUsers(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly q?: string | undefined
+		readonly banned?: 'true' | 'false' | undefined
+		readonly mfaOnly?: 'true' | 'false' | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'users.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const banned = query.banned === 'true' ? true : query.banned === 'false' ? false : undefined
+	const mfaOnly = query.mfaOnly === 'true' ? true : query.mfaOnly === 'false' ? false : undefined
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listUsersTx(tx, {
+			...(query.q ? { query: query.q } : {}),
+			...(banned !== undefined ? { banned } : {}),
+			...(mfaOnly !== undefined ? { mfaOnly } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function getAdminUserDetail(deps: AdminModuleDeps, ctx: AdminRequestContext, userId: string) {
+	assertAdminPerm(ctx, 'users.read')
+	const detail = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => getUserDetailTx(tx, userId))
+	if (!detail) throw new HttpError(404, 'not_found', 'User not found')
+	return detail
+}
+
+export async function revokeAdminUserSessions(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'users.revoke_sessions')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	const reason = body.reason.trim()
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await revokeUserSessionsTx(tx, userId)
+		if (!res) throw new HttpError(404, 'not_found', 'User not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.user.revoke_sessions',
+			targetType: 'user',
+			targetId: userId,
+			metadata: { adminRole: ctx.role, reason, ...res, requestId: ctx.requestId }
+		})
+		return { userId, ...res }
+	})
+}
+
+export async function triggerAdminUserPasswordReset(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'users.reset_password')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	if (!deps.auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
+	const detail = await getAdminUserDetail(deps, ctx, userId)
+	const redirectTo = `${(deps.publicBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '')}/reset-password`
+	await deps.auth.api.requestPasswordReset({
+		body: { email: detail.email, redirectTo }
+	})
+	await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.user.password_reset_triggered',
+			targetType: 'user',
+			targetId: userId,
+			metadata: { adminRole: ctx.role, reason: body.reason.trim(), requestId: ctx.requestId }
+		})
+	)
+	return { userId, sent: true }
+}
+
+export async function resetAdminUserMfa(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	body: { readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'users.reset_mfa', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await resetUserMfaTx(tx, userId)
+		if (!diff) throw new HttpError(404, 'not_found', 'User not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.user.reset_mfa',
+			targetType: 'user',
+			targetId: userId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { userId, ...diff }
+	})
+}
+
+export async function banAdminUser(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	banned: boolean,
+	body: { readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'users.ban', body.reason)
+	if (banned && userId === ctx.userId) {
+		throw new HttpError(409, 'conflict', 'You cannot ban your own platform admin account')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await setUserBanTx(tx, userId, banned, reason)
+		if (!diff) throw new HttpError(404, 'not_found', 'User not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: banned ? 'admin.user.ban' : 'admin.user.unban',
+			targetType: 'user',
+			targetId: userId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { userId, banned, ...diff }
+	})
+}
+
+export async function listAdminPaymentIntents(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly status?: string | undefined
+		readonly provider?: string | undefined
+		readonly workspaceId?: string | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'billing.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listPaymentIntentsTx(tx, {
+			...(query.status ? { status: query.status } : {}),
+			...(query.provider ? { provider: query.provider } : {}),
+			...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function getAdminIntentAudit(deps: AdminModuleDeps, ctx: AdminRequestContext, intentId: string) {
+	assertAdminPerm(ctx, 'billing.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		getPaymentIntentAuditTx(tx, intentId)
+	)
+	return { data: rows }
+}
+
+export async function reconcileAdminIntent(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	intentId: string,
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'billing.reconcile')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	const listRes = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listPaymentIntentsTx(tx, { limit: 200, offset: 0 })
+	)
+	const intent = listRes.items.find((i) => i.id === intentId)
+	if (!intent) throw new HttpError(404, 'not_found', 'Payment intent not found')
+	const verified = await reconcileFlutterwaveTxRefManual(deps.sql, intent.txRef, deps.billing)
+	await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		writeAdminAuditTx(tx, {
+			workspaceId: intent.workspaceId,
+			action: 'admin.billing.reconcile_intent',
+			targetType: 'payment_intent',
+			targetId: intentId,
+			metadata: {
+				adminRole: ctx.role,
+				reason: body.reason.trim(),
+				txRef: intent.txRef,
+				result: verified,
+				requestId: ctx.requestId
+			}
+		})
+	)
+	return verified
+}
+
+export async function listAdminPolarWebhooks(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly failedOnly?: 'true' | 'false' | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'billing.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listPolarWebhooksTx(tx, { failedOnly: query.failedOnly === 'true', limit, offset })
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function replayAdminPolarWebhook(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	eventId: string,
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'billing.reconcile')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	const row = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => getPolarWebhookTx(tx, eventId))
+	if (!row) throw new HttpError(404, 'not_found', 'Polar webhook event not found')
+	const res = await replayPolarWebhookEvent(deps.sql, {
+		eventId: row.providerEventId,
+		payload: row.payload,
+		workspaceId: row.workspaceId,
+		cfg: deps.billing
+	})
+	await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		writeAdminAuditTx(tx, {
+			workspaceId: res.workspaceId,
+			action: 'admin.billing.replay_polar_webhook',
+			targetType: 'polar_webhook',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason: body.reason.trim(),
+				eventId,
+				requestId: ctx.requestId
+			}
+		})
+	)
+	return res
+}
+
+export async function listAdminAiLedger(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly workspaceId?: string | undefined
+		readonly entryType?: string | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'billing.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listAiLedgerTx(tx, {
+			...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+			...(query.entryType ? { entryType: query.entryType } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function listAdminActiveMeetings(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'meetings.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listActiveCloudMeetingsTx(tx, 50)
+	)
+	return { data: rows }
+}
+
+export async function terminateAdminMeeting(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	meetingId: string,
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'meetings.terminate')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	const tier = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const endedTier = await forceEndMeetingTx(tx, workspaceId, meetingId)
+		if (!endedTier) throw new HttpError(404, 'not_found', 'Active meeting not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: 'admin.meeting.force_terminate',
+			targetType: 'meeting',
+			targetId: meetingId,
+			metadata: { adminRole: ctx.role, reason: body.reason.trim(), tier: endedTier, requestId: ctx.requestId }
+		})
+		return endedTier
+	})
+	await terminateCloudStreamCall(deps.meetings, workspaceId, meetingId, tier).catch(() => false)
+	return { workspaceId, meetingId, terminated: true }
+}
+
+export async function listAdminFlags(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'flags.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listFeatureFlagsTx(tx))
+	return { data: rows }
+}
+
+export async function upsertAdminFlag(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	key: string,
+	body: {
+		readonly description?: string | undefined
+		readonly enabled: boolean
+		readonly rollout: number
+		readonly reason: string
+	}
+) {
+	assertAdminPerm(ctx, 'flags.write')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await upsertFeatureFlagTx(tx, {
+			key,
+			description: body.description ?? '',
+			enabled: body.enabled,
+			rollout: body.rollout
+		})
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.flag.upsert',
+			targetType: 'feature_flag',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				flagKey: key,
+				reason: body.reason.trim(),
+				...diff,
+				requestId: ctx.requestId
+			}
+		})
+		return diff.after
+	})
+}
+
+export async function setAdminFlagOverride(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	key: string,
+	body: {
+		readonly scopeType: 'workspace' | 'user'
+		readonly scopeId: string
+		readonly enabled: boolean
+		readonly reason: string
+	}
+) {
+	assertAdminPerm(ctx, 'flags.write')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await setFlagOverrideTx(tx, {
+			flagKey: key,
+			scopeType: body.scopeType,
+			scopeId: body.scopeId,
+			enabled: body.enabled
+		})
+		await writeAdminAuditTx(tx, {
+			workspaceId: body.scopeType === 'workspace' ? body.scopeId : null,
+			action: 'admin.flag.override_set',
+			targetType: 'feature_flag',
+			targetId: body.scopeId,
+			metadata: {
+				adminRole: ctx.role,
+				flagKey: key,
+				scopeType: body.scopeType,
+				enabled: body.enabled,
+				reason: body.reason.trim(),
+				requestId: ctx.requestId
+			}
+		})
+		return res
+	})
+}
+
+export async function removeAdminFlagOverride(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	params: { readonly key: string; readonly scopeType: 'workspace' | 'user'; readonly scopeId: string },
+	body: { readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'flags.write')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const deleted = await deleteFlagOverrideTx(tx, {
+			flagKey: params.key,
+			scopeType: params.scopeType,
+			scopeId: params.scopeId
+		})
+		if (!deleted) throw new HttpError(404, 'not_found', 'Feature flag override not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId: params.scopeType === 'workspace' ? params.scopeId : null,
+			action: 'admin.flag.override_delete',
+			targetType: 'feature_flag',
+			targetId: params.scopeId,
+			metadata: {
+				adminRole: ctx.role,
+				flagKey: params.key,
+				scopeType: params.scopeType,
+				reason: body.reason.trim(),
+				requestId: ctx.requestId
+			}
+		})
+		return { deleted: true }
+	})
+}
+
+export async function listAdminSettings(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'settings.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listInstanceSettingsTx(tx))
+	return { data: rows }
+}
+
+export async function updateAdminSetting(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	key: 'workspace_creation' | 'maintenance_read_only' | 'global_announcement_banner',
+	body: { readonly value: unknown; readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'settings.write', body.reason)
+	if (key === 'workspace_creation' && body.value !== 'open' && body.value !== 'restricted') {
+		throw new HttpError(422, 'validation_failed', 'workspace_creation must be "open" or "restricted"')
+	}
+	if (key === 'maintenance_read_only' && typeof body.value !== 'boolean') {
+		throw new HttpError(422, 'validation_failed', 'maintenance_read_only must be a boolean')
+	}
+	if (key === 'global_announcement_banner' && body.value !== null && typeof body.value !== 'object') {
+		throw new HttpError(422, 'validation_failed', 'global_announcement_banner must be an object or null')
+	}
+
+	const diff = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await upsertInstanceSettingTx(tx, key, body.value)
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.setting.update',
+			targetType: 'instance_setting',
+			targetId: null,
+			metadata: { adminRole: ctx.role, key, reason, ...res, requestId: ctx.requestId }
+		})
+		return res
+	})
+	if (key === 'maintenance_read_only') {
+		deps.onMaintenanceChanged?.()
+	}
+	return { key, value: diff.after }
+}
+
+export async function getAdminDependenciesHealth(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext
+): Promise<{ readonly data: AdminDependencyHealthDto[] }> {
+	assertAdminPerm(ctx, 'ops.read')
+	const checks: AdminDependencyHealthDto[] = []
+
+	const dbStart = performance.now()
+	try {
+		await deps.sql`SELECT 1`
+		checks.push({
+			name: 'PostgreSQL',
+			status: 'healthy',
+			latencyMs: Math.round(performance.now() - dbStart),
+			detail: 'Connected as huriro_app'
+		})
+	} catch (err) {
+		checks.push({
+			name: 'PostgreSQL',
+			status: 'degraded',
+			latencyMs: Math.round(performance.now() - dbStart),
+			detail: err instanceof Error ? err.message : 'Database ping failed'
+		})
+	}
+
+	checks.push({
+		name: 'Valkey / PubSub',
+		status: deps.valkeyConfigured ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.valkeyConfigured ? 'VALKEY_URL configured' : 'Using Postgres/InProcess fallback'
+	})
+
+	checks.push({
+		name: 'Blob Storage',
+		status: deps.blobStorage ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.blobStorage ? 'Storage adapter mounted' : 'Memory fallback'
+	})
+
+	checks.push({
+		name: 'Polar Billing',
+		status: deps.billing.polarAccessToken ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.billing.polarAccessToken ? 'Access token & webhook configured' : 'POLAR_ACCESS_TOKEN unset'
+	})
+
+	checks.push({
+		name: 'Flutterwave MoMo',
+		status: deps.billing.flutterwaveSecretKey ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.billing.flutterwaveSecretKey
+			? 'Direct Charge pull-verify active'
+			: 'FLUTTERWAVE_SECRET_KEY unset'
+	})
+
+	checks.push({
+		name: 'Vercel AI Gateway',
+		status: deps.aiConfigured ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.aiConfigured ? 'Gateway key configured' : 'VERCEL_AI_GATEWAY_API_KEY unset'
+	})
+
+	checks.push({
+		name: 'GetStream Meetings',
+		status: deps.meetings.streamApiKey && deps.meetings.streamApiSecret ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.meetings.streamApiKey ? 'Stream video credentials configured' : 'STREAM_API_KEY unset'
+	})
+
+	checks.push({
+		name: 'Transactional Email',
+		status: deps.email?.configured ? 'healthy' : 'unconfigured',
+		latencyMs: null,
+		detail: deps.email?.configured ? `Provider ${deps.email.provider}` : 'No external email transport'
+	})
+
+	return { data: checks }
+}
+
+export async function listAdminDeadLetters(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: { readonly limit?: number | undefined; readonly offset?: number | undefined }
+) {
+	assertAdminPerm(ctx, 'ops.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listDeadLettersTx(tx, limit, offset)
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function getAdminDeadLetter(deps: AdminModuleDeps, ctx: AdminRequestContext, id: string) {
+	assertAdminPerm(ctx, 'ops.read')
+	const row = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => getDeadLetterTx(tx, id))
+	if (!row) throw new HttpError(404, 'not_found', 'Dead-letter row not found')
+	return row
+}
+
+export async function replayAdminDeadLetters(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: { readonly ids?: readonly string[] | undefined; readonly reason: string }
+) {
+	assertAdminPerm(ctx, 'ops.replay_dead_letters')
+	if (!isValidAdminReason(body.reason)) {
+		throw new HttpError(422, 'validation_failed', 'Reason must be at least 8 characters')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const replayed = await replayDeadLettersTx(tx, body.ids)
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ops.replay_dead_letters',
+			targetType: 'outbox',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason: body.reason.trim(),
+				ids: body.ids ?? 'all',
+				replayed,
+				requestId: ctx.requestId
+			}
+		})
+		return { replayed }
+	})
+}
+
+export async function listAdminStuckJobs(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'ops.read')
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listStuckJobsTx(tx, 50))
+}
+
+export async function queryAdminAudit(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly workspaceId?: string | undefined
+		readonly actorId?: string | undefined
+		readonly action?: string | undefined
+		readonly from?: string | undefined
+		readonly to?: string | undefined
+		readonly format?: 'json' | 'csv' | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, query.format === 'csv' ? 'audit.export' : 'audit.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		queryAuditLogTx(tx, {
+			...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+			...(query.actorId ? { actorId: query.actorId } : {}),
+			...(query.action ? { action: query.action } : {}),
+			...(query.from ? { from: query.from } : {}),
+			...(query.to ? { to: query.to } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
+}
+
+export async function listAdminTeam(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'team.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listPlatformAdminsTx(tx))
+	return { data: rows }
+}
+
+export async function upsertAdminTeamMember(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: { readonly email: string; readonly role: PlatformAdminRole; readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'team.write', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		try {
+			const res = await upsertPlatformAdminTx(tx, body.email, body.role, reason)
+			if (!res) throw new HttpError(404, 'not_found', `No active user found for email ${body.email}`)
+			await writeAdminAuditTx(tx, {
+				workspaceId: null,
+				action: 'admin.team.upsert',
+				targetType: 'user',
+				targetId: res.userId,
+				metadata: {
+					adminRole: ctx.role,
+					email: body.email.toLowerCase(),
+					beforeRole: res.beforeRole,
+					afterRole: res.afterRole,
+					reason,
+					requestId: ctx.requestId
+				}
+			})
+			return res
+		} catch (err) {
+			if (err instanceof Error && err.message.includes('last active super_admin')) {
+				throw new HttpError(409, 'conflict', 'Cannot downgrade the last active super_admin')
+			}
+			throw err
+		}
+	})
+}
+
+export async function updateAdminTeamMemberRole(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	body: { readonly role: PlatformAdminRole; readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'team.write', body.reason)
+	const members = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listPlatformAdminsTx(tx))
+	const target = members.find((m) => m.userId === userId && !m.revokedAt)
+	if (!target) {
+		throw new HttpError(404, 'not_found', 'Active platform admin not found')
+	}
+	return upsertAdminTeamMember(deps, ctx, { email: target.email, role: body.role, reason })
+}
+
+export async function revokeAdminTeamMember(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	userId: string,
+	body: { readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'team.write', body.reason)
+	if (userId === ctx.userId) {
+		throw new HttpError(409, 'conflict', 'You cannot revoke your own platform admin access')
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		try {
+			const res = await revokePlatformAdminTx(tx, userId, reason)
+			if (!res) throw new HttpError(404, 'not_found', 'Active platform admin not found')
+			await writeAdminAuditTx(tx, {
+				workspaceId: null,
+				action: 'admin.team.revoke',
+				targetType: 'user',
+				targetId: userId,
+				metadata: {
+					adminRole: ctx.role,
+					revokedRole: res.revokedRole,
+					reason,
+					requestId: ctx.requestId
+				}
+			})
+			return res
+		} catch (err) {
+			if (err instanceof Error && err.message.includes('last active super_admin')) {
+				throw new HttpError(409, 'conflict', 'Cannot revoke the last active super_admin')
+			}
+			throw err
+		}
+	})
+}

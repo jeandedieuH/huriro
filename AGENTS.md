@@ -25,6 +25,7 @@ A secure, self-hostable, modular workspace platform. Monorepo: Bun workspaces
 
 - `apps/server` — one image, three roles (api/worker/realtime) + `huriro` CLI.
 - `apps/platform` — Vite + React 19 + Tailwind v4 app; `components/ui` shadcn-contract set, app shell, PWA, Storybook.
+- `apps/admin` — Cloud-only (`HURIRO_MODE=cloud`) internal ops SPA (Vite+ + TanStack Router/Query/Table + `@huriro/ui`).
 - `apps/marketing` — TanStack Start marketing site, fully prerendered to static HTML for Cloudflare Pages.
 - `apps/docs` — Fumadocs documentation site on TanStack Start, fully prerendered to static HTML for Cloudflare Pages.
 - `apps/mobile` — Expo SDK 58 + Expo Router + Uniwind + `heroui-native` offline-first mobile app (EAS + Maestro).

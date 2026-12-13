@@ -14,6 +14,7 @@ import {
 	ingestPolarWebhook,
 	reconcileFlutterwaveIntentsOnce,
 	reconcileFlutterwaveTxRefManual,
+	replayPolarWebhookEvent,
 	runMomoPassLifecycleOnce,
 	verifyFlutterwaveIntentForActor
 } from './service'
@@ -26,6 +27,7 @@ export {
 	captureDailyBillingUsageOnce,
 	reconcileFlutterwaveIntentsOnce,
 	reconcileFlutterwaveTxRefManual,
+	replayPolarWebhookEvent,
 	runMomoPassLifecycleOnce
 }
 

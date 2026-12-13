@@ -34,7 +34,8 @@ const MODULE_SCHEMA_OWNERSHIP = {
 	audit: ['audit'],
 	sync: ['sync'],
 	graph: ['graph'],
-	automations: ['automations']
+	automations: ['automations'],
+	admin: ['admin']
 }
 
 const modules = Object.keys(MODULE_SCHEMA_OWNERSHIP)
@@ -115,8 +116,16 @@ module.exports = {
 			name: 'no-server-only-in-clients',
 			severity: 'error',
 			comment: 'Server-only code must never reach a client bundle (Â§7.4)',
-			from: { path: '(apps/(platform|mobile|marketing|docs)|packages/(sync-client|editor|whiteboard))/' },
+			from: { path: '(apps/(platform|mobile|marketing|docs|admin)|packages/(sync-client|editor|whiteboard))/' },
 			to: { path: '(packages/(db|test-utils)|apps/server)/' }
+		},
+		{
+			name: 'admin-allowed-deps',
+			severity: 'error',
+			comment:
+				'apps/admin is a Cloud-only pure SPA: design-tokens/env/ui/contracts/domain only — never server internals, db, i18n, editor, or whiteboard (ADR-0041)',
+			from: { path: 'apps/admin/' },
+			to: { path: '(packages/(db|test-utils|editor|whiteboard|sync-client|cli|i18n)|apps/server)/' }
 		},
 		{
 			name: 'whiteboard-core-is-pure',
@@ -173,10 +182,12 @@ module.exports = {
 		...schemaBoundaryRules
 	],
 	options: {
-		// Generated/bundled artifacts are not source: Nitro output (apps/web/.output),
-		// the static Storybook bundle, Expo native build dirs, and TanStack's
-		// generated route tree (type-only back-imports by design).
-		exclude: { path: '\\.output/|storybook-static/|\\.expo/|android/|ios/|routeTree\\.gen\\.[tj]sx?$' },
+		// Generated/bundled artifacts are not source: Nitro output (.output),
+		// apps/admin Vite build output (apps/admin/dist), static Storybook bundle,
+		// Expo native build dirs, and TanStack's generated route tree.
+		exclude: {
+			path: '\\.output/|apps/admin/dist/|storybook-static/|\\.expo/|android/|ios/|routeTree\\.gen\\.[tj]sx?$'
+		},
 		doNotFollow: { path: 'node_modules' },
 		tsPreCompilationDeps: true,
 		enhancedResolveOptions: {

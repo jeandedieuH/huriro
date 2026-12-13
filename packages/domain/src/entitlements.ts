@@ -37,6 +37,8 @@ export interface EntitlementResolutionInput {
 	readonly plan: BillingPlanKind
 	readonly status: BillingStatusKind
 	readonly gracePeriodActive?: boolean
+	readonly manualSeatLimitOverride?: number | null | undefined
+	readonly manualStorageLimitBytesOverride?: number | null | undefined
 }
 
 export type EntitlementDenialCode =
@@ -184,6 +186,14 @@ export function resolveWorkspaceEntitlements(input: EntitlementResolutionInput):
 	const base = input.plan === 'enterprise' ? CLOUD_ENTERPRISE_LIMITS : CLOUD_PRO_LIMITS
 	return {
 		...base,
+		seatLimit:
+			input.manualSeatLimitOverride !== null && input.manualSeatLimitOverride !== undefined
+				? input.manualSeatLimitOverride
+				: base.seatLimit,
+		storageLimitBytes:
+			input.manualStorageLimitBytesOverride !== null && input.manualStorageLimitBytesOverride !== undefined
+				? input.manualStorageLimitBytesOverride
+				: base.storageLimitBytes,
 		inGracePeriod: inGrace
 	}
 }

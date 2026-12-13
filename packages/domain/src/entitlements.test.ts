@@ -73,4 +73,16 @@ describe('workspace entitlements', () => {
 		expect(frozen.isSoftFrozen).toBe(true)
 		expect(frozen.seatLimit).toBe(5)
 	})
+
+	test('manual seat and storage overrides apply on active paid plans', () => {
+		const comp = resolveWorkspaceEntitlements({
+			mode: 'cloud',
+			plan: 'pro',
+			status: 'active',
+			manualSeatLimitOverride: 250,
+			manualStorageLimitBytesOverride: 500_000_000_000
+		})
+		expect(comp.seatLimit).toBe(250)
+		expect(comp.storageLimitBytes).toBe(500_000_000_000)
+	})
 })

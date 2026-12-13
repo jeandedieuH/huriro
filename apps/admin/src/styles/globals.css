@@ -1,0 +1,27 @@
+/* Generated token layer (css vars) + tailwind theme mapping — shared with Huriro design system. */
+@import 'tailwindcss';
+@import '../../../../packages/design-tokens/dist/css/tokens.css';
+@import '../../../../packages/design-tokens/dist/tailwind/theme.css';
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	body {
+		@apply bg-background text-foreground font-sans antialiased;
+		font-feature-settings: 'cv05', 'ss01';
+	}
+	.tnum,
+	time,
+	data {
+		font-variant-numeric: tabular-nums;
+	}
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+}
+
+.huriro-popover {
+	transform-origin: var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin, center));
+}

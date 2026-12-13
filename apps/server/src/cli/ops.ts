@@ -53,8 +53,12 @@ export async function migrateCmd(args: string[]): Promise<void> {
 export async function createAdmin(args: string[]): Promise<void> {
 	const email = flag(args, '--email')
 	const name = flag(args, '--name') ?? 'Instance Admin'
-	if (!email) {
-		console.error('usage: huriro create-admin --email <email> [--name <name>]')
+	const role = flag(args, '--role') ?? 'super_admin'
+	const allowedRoles = ['super_admin', 'billing_ops', 'support', 'auditor']
+	if (!email || !allowedRoles.includes(role)) {
+		console.error(
+			'usage: huriro create-admin --email <email> [--name <name>] [--role super_admin|billing_ops|support|auditor]'
+		)
 		process.exit(1)
 	}
 	const env = await loadEnv()
@@ -69,7 +73,17 @@ export async function createAdmin(args: string[]): Promise<void> {
 			INSERT INTO instance_settings (key, value) VALUES ('instance_admin_user_id', to_jsonb(${row!.id}::text))
 			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 		`
-		console.log(`instance admin: ${row!.id} <${email}>`)
+		await sql`
+			INSERT INTO platform_admins (user_id, role, granted_reason, revoked_at, revoked_by)
+			VALUES (${row!.id}, ${role}, 'bootstrapped via huriro create-admin CLI', NULL, NULL)
+			ON CONFLICT (user_id) DO UPDATE
+			SET role = EXCLUDED.role,
+				granted_reason = EXCLUDED.granted_reason,
+				revoked_at = NULL,
+				revoked_by = NULL,
+				updated_at = now()
+		`
+		console.log(`instance admin (${role}): ${row!.id} <${email}>`)
 	} finally {
 		await sql.end()
 	}

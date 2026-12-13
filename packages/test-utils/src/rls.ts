@@ -174,7 +174,9 @@ export const SYSTEM_TABLES = [
 	'embedding_models',
 	'billing_webhook_events',
 	'stream_webhook_events',
-	'meeting_public_codes'
+	'meeting_public_codes',
+	'platform_admins',
+	'platform_admin_step_ups'
 ] as const
 
 export type TableClass = 'tenant' | 'instance_rls' | 'system'

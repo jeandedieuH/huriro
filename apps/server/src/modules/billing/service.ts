@@ -592,9 +592,75 @@ export async function ingestPolarWebhook(
 		return { accepted: true, deduplicated: false }
 	}
 
+	await applyPolarWebhookPayload(sql, { eventId, parsed, resolvedWsId, cfg: args.cfg })
+	return { accepted: true, deduplicated: false }
+}
+
+export async function replayPolarWebhookEvent(
+	sql: Sql,
+	args: {
+		readonly eventId: string
+		readonly payload: Record<string, unknown>
+		readonly workspaceId: string | null
+		readonly cfg: BillingModuleConfig
+	}
+): Promise<{ readonly replayed: boolean; readonly workspaceId: string }> {
+	assertCloudMode(args.cfg)
+	const parsed = args.payload as unknown as PolarWebhookPayload
+	const obj = parsed.data
+	if (!parsed.type || !obj) {
+		throw new HttpError(400, 'validation_failed', 'Stored webhook payload missing type or data')
+	}
+	const customerId = obj.customer_id ?? obj.customer?.id ?? null
+	const subscriptionId =
+		parsed.type.startsWith('subscription.') && typeof obj.id === 'string'
+			? obj.id
+			: typeof obj.subscription_id === 'string'
+				? obj.subscription_id
+				: null
+	const resolvedWsId =
+		args.workspaceId ??
+		(typeof obj.metadata?.['workspace_id'] === 'string' && isUuid(obj.metadata['workspace_id'])
+			? obj.metadata['workspace_id']
+			: null) ??
+		(await withSystem(sql, (tx) => resolveWorkspaceByProviderIds(tx, customerId, subscriptionId)))
+
+	if (!resolvedWsId) {
+		throw new HttpError(422, 'validation_failed', 'Unable to resolve workspace for Polar webhook event')
+	}
+
+	await applyPolarWebhookPayload(sql, {
+		eventId: args.eventId,
+		parsed,
+		resolvedWsId,
+		cfg: args.cfg
+	})
+	return { replayed: true, workspaceId: resolvedWsId }
+}
+
+async function applyPolarWebhookPayload(
+	sql: Sql,
+	args: {
+		readonly eventId: string
+		readonly parsed: PolarWebhookPayload
+		readonly resolvedWsId: string
+		readonly cfg: BillingModuleConfig
+	}
+): Promise<void> {
+	const { eventId, parsed, resolvedWsId, cfg } = args
+	const eventType = parsed.type!.trim()
+	const obj = parsed.data!
+	const customerId = obj.customer_id ?? obj.customer?.id ?? null
+	const subscriptionId =
+		eventType.startsWith('subscription.') && typeof obj.id === 'string'
+			? obj.id
+			: typeof obj.subscription_id === 'string'
+				? obj.subscription_id
+				: null
+
 	const isRevoked = eventType === 'subscription.revoked' || eventType === 'subscription.canceled'
 	const rawItemMeta = typeof obj.metadata?.['item'] === 'string' ? obj.metadata['item'] : 'pro_monthly'
-	const spec = resolveCheckoutItemSpec(rawItemMeta as BillingCheckoutItem, args.cfg)
+	const spec = resolveCheckoutItemSpec(rawItemMeta as BillingCheckoutItem, cfg)
 	const plan: BillingPlan = isRevoked ? 'free' : 'pro'
 	const status: BillingStatus = isRevoked
 		? 'canceled'
@@ -730,6 +796,27 @@ export async function ingestPolarWebhook(
 			return
 		}
 
+		if (isRevoked || status === 'past_due') {
+			const [manual] = await tx<{ provider: string; expiresAt: string | null }[]>`
+				SELECT provider, manual_override_expires_at::text AS "expiresAt"
+				FROM billing_subscriptions
+				WHERE workspace_id = ${resolvedWsId}
+			`
+			const manualActive =
+				manual?.provider === 'manual' &&
+				(manual.expiresAt === null || Date.parse(manual.expiresAt) > Date.now())
+			if (manualActive) {
+				await insertBillingAudit(tx, {
+					workspaceId: resolvedWsId,
+					actorType: 'system',
+					action: 'billing.subscription.webhook_skipped_manual_override',
+					targetId: resolvedWsId,
+					metadata: { provider: 'polar', eventId, eventType }
+				})
+				return
+			}
+		}
+
 		const updated = await upsertBillingSubscriptionFromSettlement(tx, {
 			workspaceId: resolvedWsId,
 			provider: 'polar',
@@ -768,7 +855,6 @@ export async function ingestPolarWebhook(
 	})
 
 	await withSystem(sql, (tx) => markBillingWebhookProcessed(tx, eventId, resolvedWsId, null))
-	return { accepted: true, deduplicated: false }
 }
 
 /** Daily metering snapshot across active workspaces (worker job in HURIRO_MODE=cloud). */

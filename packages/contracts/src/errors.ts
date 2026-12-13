@@ -103,7 +103,13 @@ export const ERROR_CODES = [
 	'plan_upgrade_required',
 	'payment_intent_invalid',
 	'payment_verification_failed',
-	'payment_replay_detected'
+	'payment_replay_detected',
+	// Cloud admin backoffice (ADR-0041)
+	'workspace_suspended',
+	'account_suspended',
+	'mfa_step_up_required',
+	'admin_forbidden',
+	'admin_cloud_only'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

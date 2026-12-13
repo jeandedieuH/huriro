@@ -28,6 +28,10 @@
 		"./docs": {
 			"types": "./docs/index.ts",
 			"default": "./docs/index.ts"
+		},
+		"./admin": {
+			"types": "./admin/index.ts",
+			"default": "./admin/index.ts"
 		}
 	},
 	"dependencies": {

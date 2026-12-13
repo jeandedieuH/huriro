@@ -23,6 +23,10 @@ export const workspaces = pgTable('workspaces', {
 	name: text('name').notNull(),
 	plan: text('plan').notNull().default('free'),
 	settings: jsonb('settings').notNull().default({}),
+	suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+	suspendedReason: text('suspended_reason'),
+	suspendedBy: uuid('suspended_by').references(() => users.id, { onDelete: 'set null' }),
+	allowExportWhenSuspended: boolean('allow_export_when_suspended').notNull().default(false),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	deletedAt: timestamp('deleted_at', { withTimezone: true })
 })

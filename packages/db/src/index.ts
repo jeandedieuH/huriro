@@ -5,18 +5,20 @@
 export { drizzle as drizzlePg } from 'drizzle-orm/postgres-js'
 export type { PoolOptions, Queryable, Sql } from './client'
 export { createAppPool, createOwnerPool, resolveSecret } from './client'
-export type { WorkspaceContext } from './context'
+export type { PlatformAdminContext, WorkspaceContext } from './context'
 export {
 	currentContext,
 	NIL_UUID,
 	setAutomationDepth,
 	TenantContextError,
+	withPlatformAdmin,
 	withSystem,
 	withWorkspace
 } from './context'
 export { isAcceptableClientId, isUuid, isUuidV7, uuid7, uuid7TimestampMs } from './ids'
 export type { AppliedMigration } from './migrate'
 export { listMigrationFiles, migrate, migrationsDir, pendingMigrations } from './migrate'
+export { platformAdminStepUps, platformAdmins } from './schema/admin'
 export { agentPrincipals } from './schema/agents'
 export {
 	aiAssistantMessages,

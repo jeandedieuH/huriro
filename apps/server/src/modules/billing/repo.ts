@@ -170,6 +170,11 @@ export async function upsertBillingSubscriptionFromSettlement(
 			grace_period_ends_at = EXCLUDED.grace_period_ends_at,
 			renewal_reminder_stage = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.renewal_reminder_stage END,
 			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+			manual_override_expires_at = CASE WHEN EXCLUDED.provider <> 'manual' AND EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.manual_override_expires_at END,
+			manual_seat_limit_override = CASE WHEN EXCLUDED.provider <> 'manual' AND EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.manual_seat_limit_override END,
+			manual_storage_limit_bytes_override = CASE WHEN EXCLUDED.provider <> 'manual' AND EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.manual_storage_limit_bytes_override END,
+			manual_override_reason = CASE WHEN EXCLUDED.provider <> 'manual' AND EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.manual_override_reason END,
+			manual_override_by = CASE WHEN EXCLUDED.provider <> 'manual' AND EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.manual_override_by END,
 			version = billing_subscriptions.version + 1
 		RETURNING ${SUB_SELECT}`,
 		[

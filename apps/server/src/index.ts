@@ -48,7 +48,7 @@ const USAGE = `huriro <command>
   doctor                                 preflight checks with fix hints
   migrate                                apply pending migrations (advisory-locked)
   setup-token                            generate/rotate one-time setup token (before setup)
-  create-admin --email E [--name N]      grant instance admin
+  create-admin --email E [--name N] [--role R]  grant instance/platform admin
   backup [--out DIR] [--verify]          pg_dump to file; --verify restores into scratch db
   restore <file> --yes                   pg_restore over DATABASE_ADMIN_URL's db
   genenv [--check]                       emit .env.example from the env schema
@@ -322,6 +322,7 @@ async function serve(args: string[]) {
 			rootSecret,
 			email: emailPipeline,
 			readOnly: env.HURIRO_READ_ONLY,
+			valkeyConfigured: Boolean(env.VALKEY_URL),
 			rateLimitPerMinute: env.API_RATE_LIMIT_PER_MINUTE,
 			billing: billingConfig,
 			ai: {
@@ -345,7 +346,10 @@ async function serve(args: string[]) {
 			...(env.githubAppWebhookSecret ? { githubAppWebhookSecret: env.githubAppWebhookSecret } : {}),
 			...(vapid ? { vapid } : {}),
 			mail: mailConfig,
-			allowedOrigins: [new URL(env.HURIRO_URL).origin],
+			allowedOrigins: [
+				new URL(env.HURIRO_URL).origin,
+				...(env.HURIRO_ADMIN_ORIGIN ? [new URL(env.HURIRO_ADMIN_ORIGIN).origin] : [])
+			],
 			...(collab ? { collabBridge: collab.bridge } : {})
 		}).listen(env.PORT)
 		log.info({ port: env.PORT }, 'api listening')

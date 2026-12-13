@@ -13,7 +13,11 @@ import { HttpError } from './error'
 interface SubscriptionEntitlementRow {
 	readonly plan: BillingPlanKind
 	readonly status: BillingStatusKind
+	readonly provider: string
 	readonly gracePeriodEndsAt: string | null
+	readonly manualOverrideExpiresAt: string | null
+	readonly manualSeatLimitOverride: number | null
+	readonly manualStorageLimitBytesOverride: number | null
 }
 
 /**
@@ -33,7 +37,11 @@ export async function getWorkspaceEntitlements(
 		SELECT
 			plan,
 			status,
-			grace_period_ends_at::text AS "gracePeriodEndsAt"
+			provider,
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
+			manual_override_expires_at::text AS "manualOverrideExpiresAt",
+			manual_seat_limit_override AS "manualSeatLimitOverride",
+			manual_storage_limit_bytes_override::double precision AS "manualStorageLimitBytesOverride"
 		FROM billing_subscriptions
 		WHERE workspace_id = ${workspaceId}
 	`
@@ -46,13 +54,21 @@ export async function getWorkspaceEntitlements(
 		})
 	}
 
+	const manualExpiresMs = row.manualOverrideExpiresAt ? Date.parse(row.manualOverrideExpiresAt) : Number.NaN
+	const manualExpired =
+		row.provider === 'manual' && Number.isFinite(manualExpiresMs) && manualExpiresMs <= Date.now()
+	const effectivePlan: BillingPlanKind = manualExpired ? 'free' : row.plan
+	const effectiveStatus: BillingStatusKind = manualExpired ? 'canceled' : row.status
+
 	const graceEndsMs = row.gracePeriodEndsAt ? Date.parse(row.gracePeriodEndsAt) : Number.NaN
 	const gracePeriodActive = Number.isFinite(graceEndsMs) && graceEndsMs > Date.now()
 	return resolveWorkspaceEntitlements({
 		mode: 'cloud',
-		plan: row.plan,
-		status: row.status,
-		gracePeriodActive
+		plan: effectivePlan,
+		status: effectiveStatus,
+		gracePeriodActive,
+		manualSeatLimitOverride: manualExpired ? null : row.manualSeatLimitOverride,
+		manualStorageLimitBytesOverride: manualExpired ? null : row.manualStorageLimitBytesOverride
 	})
 }
 

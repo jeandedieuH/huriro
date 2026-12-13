@@ -73,6 +73,34 @@ export function withSystem<T>(sql: Sql, fn: (tx: Queryable) => Promise<T>): Prom
 	})
 }
 
+export interface PlatformAdminContext {
+	readonly adminUserId: string
+	readonly requestId?: string | undefined
+}
+
+/**
+ * Cloud internal admin operations: pins transaction-local `app.platform_admin_id`
+ * for `admin_*` SECURITY DEFINER functions while remaining on the `huriro_app` role.
+ */
+export function withPlatformAdmin<T>(
+	sql: Sql,
+	ctx: PlatformAdminContext,
+	fn: (tx: Queryable) => Promise<T>
+): Promise<T> {
+	if (!UUID_RE.test(ctx.adminUserId)) {
+		throw new TenantContextError(`adminUserId must be a uuid, got: ${ctx.adminUserId}`)
+	}
+	return sql.begin(async (tx) => {
+		await tx`
+			SELECT
+				set_config('app.platform_admin_id', ${ctx.adminUserId}, true),
+				set_config('app.user_id', ${ctx.adminUserId}, true),
+				set_config('app.request_id', ${ctx.requestId ?? ''}, true)
+		`
+		return fn(tx)
+	})
+}
+
 /**
  * Set the transaction-local automation depth consumed by the outbox trigger
  * from migration 0024. This helper is the sanctioned exception to the "no raw

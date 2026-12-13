@@ -9,6 +9,7 @@ import { problem } from '@huriro/contracts'
 import { pendingMigrations, type Sql, withSystem } from '@huriro/db'
 import { Elysia } from 'elysia'
 import type { EmailPipeline } from '../email'
+import { adminModule } from '../modules/admin'
 import { agentsModule } from '../modules/agents'
 import { mcpEndpoint } from '../modules/agents/mcp'
 import { aiModule } from '../modules/ai'
@@ -93,6 +94,7 @@ export interface AppDeps {
 	readonly email?: EmailPipeline | undefined
 	readonly readOnly?: boolean | undefined
 	readonly isReadOnly?: (() => boolean) | undefined
+	readonly valkeyConfigured?: boolean | undefined
 	readonly rateLimitPerMinute?: number | undefined
 }
 
@@ -277,6 +279,29 @@ export function createApp(deps: AppDeps) {
 		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 	}
 	const rateLimiter = new ApiRateLimiter({ limitPerMinute: deps.rateLimitPerMinute ?? 600 })
+	let maintenanceCache: { value: boolean; expiresAt: number } | null = null
+	const invalidateMaintenanceCache = () => {
+		maintenanceCache = null
+	}
+	async function isRuntimeMaintenanceReadOnly(): Promise<boolean> {
+		if (deps.readOnly || deps.isReadOnly?.()) return true
+		const now = Date.now()
+		if (maintenanceCache && maintenanceCache.expiresAt > now) {
+			return maintenanceCache.value
+		}
+		try {
+			const val = await withSystem(sql, async (tx) => {
+				const [row] = await tx<{ value: unknown }[]>`
+					SELECT value FROM instance_settings WHERE key = 'maintenance_read_only'
+				`
+				return row?.value === true
+			})
+			maintenanceCache = { value: val, expiresAt: now + 5_000 }
+			return val
+		} catch {
+			return false
+		}
+	}
 
 	async function checkReadiness() {
 		let database = false
@@ -394,10 +419,14 @@ export function createApp(deps: AppDeps) {
 				.use(meetingsPublicModule(sql, meetingsCfg))
 				.use(docsPublicModule(sql))
 				// Global read-only maintenance guard, rate limiting, and CSRF gate (§12.6, §20.3).
-				.onBeforeHandle(({ request, set }) => {
+				.onBeforeHandle(async ({ request, set }) => {
 					const path = new URL(request.url).pathname
 					const method = request.method.toUpperCase()
-					if ((deps.readOnly || deps.isReadOnly?.()) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+					if (
+						!['GET', 'HEAD', 'OPTIONS'].includes(method) &&
+						!path.startsWith('/api/v1/admin/') &&
+						(await isRuntimeMaintenanceReadOnly())
+					) {
 						throw new HttpError(
 							503,
 							'read_only_mode',
@@ -549,6 +578,23 @@ export function createApp(deps: AppDeps) {
 				.use(mailModule(sql, auth, blobStorage, mailCfg, pubsub, deps.presence))
 				.use(governanceModule(sql, auth, blobStorage, pubsub, { email: deps.email, mode }))
 				.use(billingModule(sql, auth, billingCfg))
+				.use(
+					mode === 'cloud'
+						? adminModule({
+								sql,
+								auth,
+								mode,
+								billing: billingCfg,
+								meetings: meetingsCfg,
+								blobStorage,
+								email: deps.email,
+								aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
+								valkeyConfigured: deps.valkeyConfigured,
+								publicBaseUrl: deps.allowedOrigins?.[0],
+								onMaintenanceChanged: invalidateMaintenanceCache
+							})
+						: new Elysia({ name: 'huriro.adminDisabled' })
+				)
 		)
 
 	// /mcp lives at the app root (not under /api/v1): the OAuth resource URI is

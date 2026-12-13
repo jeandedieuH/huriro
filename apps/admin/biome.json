@@ -1,0 +1,19 @@
+{
+	"root": false,
+	"extends": ["../../packages/config/biome.base.json"],
+	"files": {
+		"includes": ["src", "scripts", "vite.config.ts", "!dist", "!src/styles"]
+	},
+	"overrides": [
+		{
+			"includes": ["scripts/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		}
+	]
+}

@@ -2,7 +2,7 @@
  * Shared request context, CSRF checks, and idempotency wrapper (§8.6, §12.2, §12.6).
  */
 import { createHash } from 'node:crypto'
-import { isUuid, type Queryable } from '@huriro/db'
+import { isUuid, type Queryable, type Sql } from '@huriro/db'
 import { type Auth, type AuthSession, requireSession } from '../modules/identity'
 import { HttpError } from './error'
 
@@ -49,7 +49,8 @@ export function assertCookieCsrf(request: Request, allowedOrigins: readonly stri
 export async function requireWorkspaceRequest(
 	auth: Auth | null,
 	request: Request,
-	requestId: string
+	requestId: string,
+	sql?: Sql
 ): Promise<WorkspaceRequestContext> {
 	if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
 
@@ -63,7 +64,7 @@ export async function requireWorkspaceRequest(
 		)
 	}
 
-	const session = await requireSession(auth, request)
+	const session = await requireSession(auth, request, sql)
 
 	const workspaceId = request.headers.get('x-workspace-id')?.trim()
 	if (!workspaceId || !isUuid(workspaceId)) {

@@ -15,6 +15,9 @@ export const users = pgTable('users', {
 	mfaEnabled: boolean('mfa_enabled').notNull().default(false),
 	// better-auth's user.emailVerified maps onto this column (0005_auth.sql).
 	emailVerified: boolean('email_verified').notNull().default(false),
+	bannedAt: timestamp('banned_at', { withTimezone: true }),
+	banReason: text('ban_reason'),
+	bannedBy: uuid('banned_by'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 	deletedAt: timestamp('deleted_at', { withTimezone: true })

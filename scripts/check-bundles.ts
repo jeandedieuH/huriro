@@ -414,3 +414,68 @@ if (!docsOk) {
 	process.exit(1)
 }
 console.log('bundle check: docs budget passed')
+
+// ---------- admin SPA budget (ADR-0041) ----------
+function checkAdminBundles(): boolean {
+	const ADMIN_DIST = join(ROOT, 'apps/admin/dist')
+	const MAX_INITIAL_JS_GZIP = 204_800 // 200 KB
+	const MAX_CSS_GZIP = 40_960 // 40 KB
+
+	if (!existsSync(ADMIN_DIST)) {
+		console.error(`admin bundle check: missing ${ADMIN_DIST} (run apps/admin build first)`)
+		return false
+	}
+	const indexHtml = readFileSync(join(ADMIN_DIST, 'index.html'), 'utf8')
+	const assetsDir = join(ADMIN_DIST, 'assets')
+	const initialFiles = new Set<string>()
+	for (const match of indexHtml.matchAll(/<script[^>]+src="\/assets\/([^"]+\.js)"/g)) {
+		if (match[1]) initialFiles.add(match[1])
+	}
+	for (const match of indexHtml.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="\/assets\/([^"]+\.js)"/g)) {
+		if (match[1]) initialFiles.add(match[1])
+	}
+
+	let ok = true
+	let initialGzip = 0
+	for (const file of initialFiles) {
+		const path = join(assetsDir, file)
+		if (!existsSync(path)) {
+			console.error(`admin bundle check: missing initial chunk ${file}`)
+			ok = false
+			continue
+		}
+		initialGzip += gzipSync(readFileSync(path), { level: 9 }).byteLength
+	}
+	if (initialGzip > MAX_INITIAL_JS_GZIP) {
+		console.error(
+			`admin bundle check: initial JS = ${initialGzip} B gz (${initialFiles.size} chunks) > ${MAX_INITIAL_JS_GZIP} B limit`
+		)
+		ok = false
+	} else {
+		console.log(
+			`  ok: admin initial JS = ${initialGzip} B gz (${initialFiles.size} chunks) <= ${MAX_INITIAL_JS_GZIP} B limit`
+		)
+	}
+
+	let cssGzip = 0
+	if (existsSync(assetsDir)) {
+		for (const name of readdirSync(assetsDir)) {
+			if (!name.endsWith('.css')) continue
+			cssGzip += gzipSync(readFileSync(join(assetsDir, name)), { level: 9 }).byteLength
+		}
+	}
+	if (cssGzip > MAX_CSS_GZIP) {
+		console.error(`admin bundle check: total CSS = ${cssGzip} B gz > ${MAX_CSS_GZIP} B limit`)
+		ok = false
+	} else {
+		console.log(`  ok: admin total CSS = ${cssGzip} B gz <= ${MAX_CSS_GZIP} B limit`)
+	}
+	return ok
+}
+
+const adminOk = checkAdminBundles()
+if (!adminOk) {
+	console.error('bundle check: admin budget FAILED')
+	process.exit(1)
+}
+console.log('bundle check: admin budget passed')

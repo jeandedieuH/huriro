@@ -1,6 +1,7 @@
 // Public wire contract of Huriro (§7.2). No barrel-bypassing internals —
 // everything importable by clients is exported here or via explicit subpaths.
 
+export * from './admin'
 export * from './agents'
 export * from './ai'
 export * from './automations'

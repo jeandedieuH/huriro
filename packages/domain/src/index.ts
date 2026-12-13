@@ -253,6 +253,18 @@ export {
 	SYSTEM_ROLE_KEYS,
 	SYSTEM_ROLES
 } from './permissions'
+export type { PlatformAdminPermission, PlatformAdminRole } from './platform-admin'
+export {
+	canPlatformAdmin,
+	isPlatformAdminRole,
+	isValidAdminReason,
+	listPermissionsForRole,
+	MIN_ADMIN_REASON_LENGTH,
+	PLATFORM_ADMIN_PERMISSIONS,
+	PLATFORM_ADMIN_ROLES,
+	requiresStepUp,
+	STEP_UP_TTL_SECONDS
+} from './platform-admin'
 export type {
 	AclLevel,
 	AclResourceType,

@@ -9,6 +9,7 @@
  * put into app.user_id / app.user_email — the RLS link between auth and tenancy.
  */
 
+import { type Sql, withSystem } from '@huriro/db'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
 import { HttpError } from '../../api/error'
@@ -62,11 +63,26 @@ export interface AuthSession {
 	readonly sessionId: string
 }
 
-/** Resolve the better-auth session, or throw a problem+json 401. */
-export async function requireSession(auth: Auth, request: Request): Promise<AuthSession> {
+/** Resolve the better-auth session, or throw a problem+json 401 / 403 account_suspended. */
+export async function requireSession(auth: Auth, request: Request, sql?: Sql): Promise<AuthSession> {
 	try {
 		const session = await auth.api.getSession({ headers: request.headers })
 		if (!session) throw new HttpError(401, 'unauthorized', 'Sign-in required')
+		const bannedOnUser = (session.user as { bannedAt?: string | Date | null }).bannedAt
+		if (bannedOnUser) {
+			throw new HttpError(403, 'account_suspended', 'Account has been suspended')
+		}
+		if (sql) {
+			const banned = await withSystem(sql, async (tx) => {
+				const [row] = await tx<{ banned: boolean }[]>`
+					SELECT is_user_banned(${session.user.id}::uuid) AS banned
+				`
+				return row?.banned === true
+			}).catch(() => false)
+			if (banned) {
+				throw new HttpError(403, 'account_suspended', 'Account has been suspended')
+			}
+		}
 		return {
 			userId: session.user.id,
 			email: session.user.email,

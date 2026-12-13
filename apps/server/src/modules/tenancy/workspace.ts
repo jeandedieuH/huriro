@@ -18,6 +18,7 @@
 import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { requireWorkspaceRequest, type WorkspaceRequestContext } from '../../api/context'
+import { HttpError } from '../../api/error'
 import type { Auth } from '../identity'
 import { resolveActor } from './service'
 
@@ -26,19 +27,43 @@ export type WorkspaceScope = {
 	readonly inWorkspace: <T>(fn: (tx: Queryable, actor: ActorContext) => T | Promise<T>) => Promise<T>
 }
 
+function isExportOrPortalBypassPath(pathname: string): boolean {
+	return (
+		pathname.startsWith('/api/v1/governance/exports') ||
+		pathname === '/api/v1/billing/portal' ||
+		pathname === '/api/v1/billing/subscription'
+	)
+}
+
 export function workspaceDerive(sql: Sql, auth: Auth | null) {
 	return async ({ request, store }: { request: Request; store: unknown }): Promise<WorkspaceScope> => {
 		// requestId is written by the app's observability hooks (onRequest);
 		// the store isn't in this transform's parameter type, hence the cast.
 		const requestId = (store as { requestId?: string } | undefined)?.requestId ?? 'req_unknown'
-		const workspaceCtx = await requireWorkspaceRequest(auth, request, requestId)
+		const pathname = new URL(request.url).pathname
+		const workspaceCtx = await requireWorkspaceRequest(auth, request, requestId, sql)
 		const { workspaceId, session } = workspaceCtx
 		return {
 			workspaceCtx,
 			inWorkspace: (fn) =>
-				withWorkspace(sql, { workspaceId, userId: session.userId, requestId }, async (tx) =>
-					fn(tx, await resolveActor(tx, { workspaceId, userId: session.userId, requestId }))
-				)
+				withWorkspace(sql, { workspaceId, userId: session.userId, requestId }, async (tx) => {
+					const [ws] = await tx<{ suspendedAt: string | null; allowExportWhenSuspended: boolean }[]>`
+						SELECT
+							suspended_at::text AS "suspendedAt",
+							allow_export_when_suspended AS "allowExportWhenSuspended"
+						FROM workspaces
+						WHERE id = ${workspaceId}
+					`.catch(() => [])
+					if (ws?.suspendedAt && !(ws.allowExportWhenSuspended && isExportOrPortalBypassPath(pathname))) {
+						throw new HttpError(
+							403,
+							'workspace_suspended',
+							'Workspace is suspended',
+							'This workspace has been suspended by Huriro Cloud operations. Contact support@huriro.xyz.'
+						)
+					}
+					return fn(tx, await resolveActor(tx, { workspaceId, userId: session.userId, requestId }))
+				})
 		}
 	}
 }
