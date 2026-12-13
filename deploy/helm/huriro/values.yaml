@@ -1,0 +1,111 @@
+image:
+  repository: ghcr.io/jeandedieuh/huriro
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Topology:
+#   "all"   -> single Deployment running api + worker + realtime on port 3001
+#   "split" -> separate api, worker, and realtime Deployments (use Valkey + S3)
+topology:
+  mode: all
+  all:
+    replicas: 1
+    resources: {}
+  api:
+    replicas: 2
+    resources: {}
+  worker:
+    replicas: 1
+    resources: {}
+  realtime:
+    replicas: 1
+    resources: {}
+
+config:
+  url: https://workspace.example.com
+  env: production
+  mode: selfhost
+  blobStore: fs # fs | s3
+  blobDir: /var/lib/huriro/files
+  s3:
+    endpoint: ""
+    bucket: ""
+    region: auto
+    accessKey: ""
+  emailProvider: auto
+  emailFrom: noreply@example.com
+  extraEnv: {}
+
+# Supply secrets inline (for quick start) or reference an existing Kubernetes Secret
+# containing DATABASE_ADMIN_URL (or DATABASE_URL), HURIRO_SECRET_KEY, and optional S3_SECRET_KEY / RESEND_API_KEY.
+secrets:
+  existingSecret: ""
+  huriroSecretKey: ""
+  databaseAdminUrl: ""
+  s3SecretKey: ""
+  resendApiKey: ""
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClassName: ""
+  accessMode: ReadWriteOnce
+  size: 20Gi
+
+service:
+  type: ClusterIP
+  port: 3001
+  wsPort: 3005
+
+ingress:
+  enabled: false
+  className: ""
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+  hosts:
+    - host: workspace.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Optional bundled PostgreSQL 18 + pgvector + pgBackRest StatefulSet.
+# Set postgres.enabled=false if using an external managed Postgres 18+pgvector database.
+postgres:
+  enabled: true
+  image:
+    repository: ghcr.io/jeandedieuh/huriro-postgres
+    tag: latest
+    pullPolicy: IfNotPresent
+  database: huriro
+  username: huriro
+  password: ""
+  existingSecret: ""
+  storage:
+    storageClassName: ""
+    size: 20Gi
+  resources: {}
+
+# Optional Valkey (required when topology.mode=split and realtime replicas > 1 or api/worker split).
+valkey:
+  enabled: false
+  image:
+    repository: valkey/valkey
+    tag: 8.1.4-alpine
+    pullPolicy: IfNotPresent
+  resources: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL

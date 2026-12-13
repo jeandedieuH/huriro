@@ -1,0 +1,46 @@
+# Huriro App on Fly.io (`fly.toml`)
+# Uses single-port multiplexing (HTTP + /ws + /collab + SPA UI on port 3001).
+# Pair with `postgres.fly.toml` (private 6PN Postgres 18 + pgvector) and either
+# a Fly volume (`huriro_files`) or Tigris S3 (`BLOB_STORE=s3`).
+
+app = "huriro-workspace"
+primary_region = "iad"
+
+[build]
+  image = "ghcr.io/jeandedieuh/huriro:latest"
+
+[env]
+  HURIRO_ENV = "production"
+  HURIRO_MODE = "selfhost"
+  PORT = "3001"
+  BLOB_STORE = "fs"
+  BLOB_DIR = "/var/lib/huriro/files"
+  EMAIL_PROVIDER = "auto"
+
+[mounts]
+  source = "huriro_files"
+  destination = "/var/lib/huriro/files"
+
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2gb"

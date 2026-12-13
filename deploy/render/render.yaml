@@ -1,0 +1,53 @@
+# Render Blueprint for Huriro
+# Deploys the unified Huriro service (UI + API + Worker + Realtime on port 3001)
+# alongside a private PostgreSQL 18 + pgvector service.
+
+services:
+  - type: web
+    name: huriro
+    runtime: image
+    image:
+      url: ghcr.io/jeandedieuh/huriro:latest
+    plan: standard
+    healthCheckPath: /healthz
+    disk:
+      name: huriro-files
+      mountPath: /var/lib/huriro/files
+      sizeGB: 20
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: HURIRO_ENV
+        value: production
+      - key: HURIRO_MODE
+        value: selfhost
+      - key: HURIRO_URL
+        sync: false # Set to https://<your-service>.onrender.com or your custom domain
+      - key: HURIRO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_ADMIN_URL
+        sync: false # Format: postgres://huriro:<POSTGRES_PASSWORD>@huriro-postgres:5432/huriro
+      - key: BLOB_STORE
+        value: fs
+      - key: BLOB_DIR
+        value: /var/lib/huriro/files
+      - key: EMAIL_PROVIDER
+        value: auto
+
+  - type: pserv
+    name: huriro-postgres
+    runtime: image
+    image:
+      url: ghcr.io/jeandedieuh/huriro-postgres:latest
+    plan: standard
+    disk:
+      name: huriro-pgdata
+      mountPath: /var/lib/postgresql
+      sizeGB: 20
+    envVars:
+      - key: POSTGRES_DB
+        value: huriro
+      - key: POSTGRES_USER
+        value: huriro
+      - key: POSTGRES_PASSWORD
+        generateValue: true

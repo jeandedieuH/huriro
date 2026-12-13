@@ -43,6 +43,22 @@ export const serverSchemas = {
 		.optional()
 		.describe('postgres://… as role huriro_auth — identity/session lookups only'),
 	DATABASE_AUTH_URL_FILE: z.string().optional(),
+	HURIRO_APP_DB_PASSWORD: z
+		.string()
+		.optional()
+		.describe('Optional explicit password for huriro_app when auto-provisioning from DATABASE_ADMIN_URL'),
+	HURIRO_APP_DB_PASSWORD_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_APP_DB_PASSWORD'),
+	HURIRO_AUTH_DB_PASSWORD: z
+		.string()
+		.optional()
+		.describe('Optional explicit password for huriro_auth when auto-provisioning from DATABASE_ADMIN_URL'),
+	HURIRO_AUTH_DB_PASSWORD_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_AUTH_DB_PASSWORD'),
 
 	// ---- auth (better-auth: email/password + passkey + TOTP, ADR-0003) ----
 	BETTER_AUTH_SECRET: z
@@ -102,8 +118,13 @@ export const serverSchemas = {
 	BLOB_DIR: z.string().default('/var/lib/huriro/files').describe('Filesystem blob root when BLOB_STORE=fs'),
 	S3_ENDPOINT: z.string().optional(),
 	S3_BUCKET: z.string().optional(),
+	S3_REGION: z
+		.string()
+		.default('auto')
+		.describe('S3 region when BLOB_STORE=s3 (auto for R2, garage for Garage, or AWS region)'),
 	S3_ACCESS_KEY: z.string().optional(),
 	S3_SECRET_KEY: z.string().optional(),
+	S3_SECRET_KEY_FILE: z.string().optional().describe('Path to file containing S3_SECRET_KEY (Docker secret)'),
 
 	// ---- service ----
 	PORT: z.coerce.number().int().min(1).max(65535).default(3001).describe('HTTP port for the api role'),
@@ -114,6 +135,10 @@ export const serverSchemas = {
 		.max(65535)
 		.default(3005)
 		.describe('WebSocket port for the realtime role'),
+	HURIRO_STATIC_DIR: z
+		.string()
+		.optional()
+		.describe('Directory containing built apps/platform static SPA files served by api/all roles'),
 	LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
 	// ---- optional observability (ADR-0014: never required on self-host) ----

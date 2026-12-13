@@ -1,0 +1,19 @@
+[variables]
+main_domain = "${domain}"
+postgres_password = "${password:32}"
+secret_key = "${base64:48}"
+
+[config]
+[[config.domains]]
+serviceName = "huriro"
+port = 3001
+host = "${main_domain}"
+
+[config.env]
+HURIRO_DOMAIN = "${main_domain}"
+HURIRO_URL = "https://${main_domain}"
+POSTGRES_PASSWORD = "${postgres_password}"
+HURIRO_SECRET_KEY = "${secret_key}"
+BLOB_STORE = "fs"
+EMAIL_PROVIDER = "auto"
+EMAIL_FROM = "noreply@${main_domain}"

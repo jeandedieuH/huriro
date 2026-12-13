@@ -26,12 +26,19 @@ import {
 	settingsCmd,
 	setupTokenCmd
 } from './cli/ops'
+import { provisionDatabaseRoles, provisionDbCmd } from './cli/provision-db'
 import { createEmailPipelineFromConfig } from './email'
 import { loadEnv } from './env'
-import { FilesystemBlobStorage } from './modules/files'
+import { resolveStaticDir, startUnifiedServer } from './http-server'
+import { FilesystemBlobStorage, S3BlobStorage } from './modules/files'
 import { createAuth, ensureAgentOAuthSeed } from './modules/identity'
 import { ensureBootstrapSetupToken } from './modules/tenancy'
-import { createCollabRuntime, createPresenceRegistry, startRealtime } from './realtime'
+import {
+	createCollabRuntime,
+	createPresenceRegistry,
+	createRealtimeHandler,
+	type SocketData
+} from './realtime'
 import {
 	InProcessPubSub,
 	PostgresNotifyPubSub,
@@ -46,6 +53,7 @@ const USAGE = `huriro <command>
   serve --role=api|worker|realtime|all   run services (default: all)
   init [--domain D] [--dir P]            write secrets, .env, Caddyfile, setup token
   doctor                                 preflight checks with fix hints
+  provision-db                           create/update least-privilege Postgres roles
   migrate                                apply pending migrations (advisory-locked)
   setup-token                            generate/rotate one-time setup token (before setup)
   create-admin --email E [--name N] [--role R]  grant instance/platform admin
@@ -69,6 +77,8 @@ async function main() {
 			return init(args)
 		case 'doctor':
 			return doctor(args)
+		case 'provision-db':
+			return provisionDbCmd()
 		case 'migrate':
 			return migrateCmd(args)
 		case 'setup-token':
@@ -100,9 +110,17 @@ async function main() {
 	}
 }
 
+function parseRole(args: string[]): string {
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i]
+		if (arg === '--role' && args[i + 1]) return args[i + 1]!
+		if (arg?.startsWith('--role=')) return arg.slice('--role='.length)
+	}
+	return 'all'
+}
+
 async function serve(args: string[]) {
-	const roleIdx = args.indexOf('--role')
-	const role = (roleIdx >= 0 ? args[roleIdx + 1] : 'all') ?? 'all'
+	const role = parseRole(args)
 	if (!['api', 'worker', 'realtime', 'all'].includes(role)) {
 		console.error(`--role must be api|worker|realtime|all, got "${role}"`)
 		process.exit(1)
@@ -111,9 +129,15 @@ async function serve(args: string[]) {
 	const env = await loadEnv()
 	log.info({ role, env: env.HURIRO_ENV, mode: env.HURIRO_MODE }, 'huriro starting')
 
-	// Migrations run at boot under an advisory lock (§19.2) — every replica
-	// converges; the lock makes concurrent boots safe.
+	// Migrations & role provisioning run under advisory locks (§19.2) — every
+	// replica converges safely.
 	const admin = createOwnerPool(env.databaseAdminUrl, { max: 2 })
+	if (env.autoProvisionRoles && env.provisionedAppDbPassword && env.provisionedAuthDbPassword) {
+		await provisionDatabaseRoles(admin, {
+			appPassword: env.provisionedAppDbPassword,
+			authPassword: env.provisionedAuthDbPassword
+		})
+	}
 	const applied = await migrate(admin, migrationsDir)
 	if (applied.length > 0) log.info({ applied: applied.map((m) => m.name) }, 'migrations applied')
 
@@ -167,7 +191,16 @@ async function serve(args: string[]) {
 	const emailPipeline = createEmailPipelineFromConfig(env)
 	const collabTicketSecret = env.betterAuthSecret ?? env.secretKey ?? 'huriro-dev-collab'
 	const rootSecret = resolveRootEnvelopeSecret(env.secretKey)
-	const blobStorage = new FilesystemBlobStorage(env.BLOB_DIR)
+	const blobStorage =
+		env.BLOB_STORE === 's3'
+			? new S3BlobStorage({
+					endpoint: env.S3_ENDPOINT!,
+					bucket: env.S3_BUCKET!,
+					accessKeyId: env.S3_ACCESS_KEY!,
+					secretAccessKey: env.s3SecretKey!,
+					region: env.S3_REGION
+				})
+			: new FilesystemBlobStorage(env.BLOB_DIR)
 	const vapid =
 		env.VAPID_PUBLIC_KEY && env.vapidPrivateKey
 			? {
@@ -307,10 +340,23 @@ async function serve(args: string[]) {
 		...(enabledCountries ? { flutterwaveEnabledCountries: enabledCountries } : {})
 	}
 
+	const realtimeHandler =
+		role === 'realtime' || role === 'all'
+			? createRealtimeHandler({
+					sql: app,
+					auth,
+					pubsub,
+					presence: presenceBinding.registry,
+					allowedOrigins: [env.HURIRO_URL],
+					...(collab ? { collab } : {})
+				})
+			: undefined
+	if (realtimeHandler) stoppers.push(() => realtimeHandler.stop())
+
 	if (role === 'api' || role === 'all') {
 		// Identity lives behind a flag-free factory — better-auth needs the
 		// DB pool, so it constructs after migration (the auth schema exists).
-		createApp({
+		const apiApp = createApp({
 			sql: app,
 			migrationsDir,
 			mode: env.HURIRO_MODE,
@@ -351,8 +397,16 @@ async function serve(args: string[]) {
 				...(env.HURIRO_ADMIN_ORIGIN ? [new URL(env.HURIRO_ADMIN_ORIGIN).origin] : [])
 			],
 			...(collab ? { collabBridge: collab.bridge } : {})
-		}).listen(env.PORT)
-		log.info({ port: env.PORT }, 'api listening')
+		})
+		const staticDir = resolveStaticDir(env.HURIRO_STATIC_DIR)
+		const httpServer = startUnifiedServer({
+			port: env.PORT,
+			app: apiApp,
+			staticDir,
+			realtime: role === 'all' ? realtimeHandler : undefined
+		})
+		stoppers.push(() => httpServer.stop())
+		log.info({ port: httpServer.port, staticServed: Boolean(staticDir) }, 'api listening')
 	}
 	if (role === 'worker' || role === 'all') {
 		const worker = await startWorker({
@@ -395,17 +449,16 @@ async function serve(args: string[]) {
 		})
 		stoppers.push(() => worker.stop())
 	}
-	if (role === 'realtime' || role === 'all') {
-		const rt = startRealtime({
+	if (realtimeHandler && (role === 'realtime' || (role === 'all' && env.WS_PORT !== env.PORT))) {
+		const wsServer = Bun.serve<SocketData>({
 			port: env.WS_PORT,
-			sql: app,
-			auth,
-			pubsub,
-			presence: presenceBinding.registry,
-			allowedOrigins: [env.HURIRO_URL],
-			...(collab ? { collab } : {})
+			fetch: realtimeHandler.fetch,
+			websocket: realtimeHandler.websocket
 		})
-		stoppers.push(() => rt.stop())
+		stoppers.push(() => {
+			wsServer.stop(true)
+		})
+		log.info({ port: wsServer.port }, 'realtime signal + collab server listening')
 	}
 
 	// Graceful shutdown: stop accepting work, drain pools (§19.1).

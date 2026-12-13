@@ -18,7 +18,13 @@ export default defineConfig({
 	// app shell + 404 for /api/* instead of forwarding to :3001).
 	plugins: [
 		tailwindcss(),
-		tanstackStart({ srcDirectory: 'src' }),
+		tanstackStart({
+			srcDirectory: 'src',
+			spa: {
+				enabled: true,
+				prerender: { outputPath: '/index.html' }
+			}
+		}),
 		viteReact(),
 		nitro({
 			devProxy: {

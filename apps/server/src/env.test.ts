@@ -1,0 +1,101 @@
+import { afterEach, describe, expect, it } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadEnv, resetEnvCache } from './env'
+
+const BASE_ENV: Record<string, string> = {
+	HURIRO_ENV: 'production',
+	HURIRO_URL: 'https://app.example.com',
+	HURIRO_SECRET_KEY: 'a-very-secure-secret-key-at-least-32-chars'
+}
+
+describe('loadEnv PaaS DB provisioning and S3 secrets', () => {
+	let tempDir: string | undefined
+
+	afterEach(async () => {
+		resetEnvCache()
+		if (tempDir) {
+			await rm(tempDir, { recursive: true, force: true })
+			tempDir = undefined
+		}
+	})
+
+	it('derives least-privilege huriro_app and huriro_auth URLs when only DATABASE_ADMIN_URL is given', async () => {
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: 'postgres://postgres:supersecret@db.internal:5432/huriro?sslmode=require'
+		})
+
+		expect(cfg.autoProvisionRoles).toBe(true)
+		expect(cfg.provisionedAppDbPassword).toBeTruthy()
+		expect(cfg.provisionedAuthDbPassword).toBeTruthy()
+		expect(cfg.provisionedAppDbPassword).not.toBe(cfg.provisionedAuthDbPassword)
+
+		const appUrl = new URL(cfg.databaseUrl)
+		expect(appUrl.username).toBe('huriro_app')
+		expect(appUrl.password).toBe(cfg.provisionedAppDbPassword!)
+		expect(appUrl.hostname).toBe('db.internal')
+		expect(appUrl.searchParams.get('sslmode')).toBe('require')
+
+		const authUrl = new URL(cfg.databaseAuthUrl)
+		expect(authUrl.username).toBe('huriro_auth')
+		expect(authUrl.password).toBe(cfg.provisionedAuthDbPassword!)
+		expect(cfg.databaseAdminUrl).toContain('postgres:supersecret@db.internal')
+	})
+
+	it('preserves explicit DATABASE_URL without enabling autoProvisionRoles', async () => {
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_URL: 'postgres://huriro_app:pw1@postgres:5432/huriro',
+			DATABASE_ADMIN_URL: 'postgres://huriro:pw2@postgres:5432/huriro',
+			DATABASE_AUTH_URL: 'postgres://huriro_auth:pw3@postgres:5432/huriro'
+		})
+
+		expect(cfg.autoProvisionRoles).toBe(false)
+		expect(cfg.databaseUrl).toBe('postgres://huriro_app:pw1@postgres:5432/huriro')
+		expect(cfg.databaseAuthUrl).toBe('postgres://huriro_auth:pw3@postgres:5432/huriro')
+	})
+
+	it('rejects DATABASE_ADMIN_URL without secret key or explicit role passwords', async () => {
+		await expect(
+			loadEnv({
+				HURIRO_ENV: 'development',
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@localhost:5432/huriro'
+			})
+		).rejects.toThrow('When using DATABASE_ADMIN_URL without DATABASE_URL')
+	})
+
+	it('resolves S3_SECRET_KEY_FILE when BLOB_STORE=s3', async () => {
+		tempDir = await mkdtemp(join(tmpdir(), 'huriro-env-test-'))
+		const s3SecretPath = join(tempDir, 's3_secret_key')
+		await writeFile(s3SecretPath, 's3-secret-from-file\n', 'utf8')
+
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+			BLOB_STORE: 's3',
+			S3_ENDPOINT: 'https://r2.example.com',
+			S3_BUCKET: 'huriro-files',
+			S3_ACCESS_KEY: 'access-key-id',
+			S3_SECRET_KEY_FILE: s3SecretPath,
+			S3_REGION: 'auto'
+		})
+
+		expect(cfg.BLOB_STORE).toBe('s3')
+		expect(cfg.s3SecretKey).toBe('s3-secret-from-file')
+		expect(cfg.S3_REGION).toBe('auto')
+	})
+
+	it('fails fast when BLOB_STORE=s3 is missing credentials', async () => {
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+				BLOB_STORE: 's3',
+				S3_ENDPOINT: 'https://r2.example.com',
+				S3_BUCKET: 'huriro-files'
+			})
+		).rejects.toThrow('S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY')
+	})
+})

@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import type { WsClientMessage, WsDocPresencePage, WsPresenceUser, WsServerMessage } from '@huriro/contracts'
 import { isUuid, type Sql, withWorkspace } from '@huriro/db'
-import type { ServerWebSocket } from 'bun'
+import type { Server, ServerWebSocket, WebSocketHandler } from 'bun'
 import { log, wsConnectionsGauge } from '../api/observability'
 import { canUserAccessChannel } from '../modules/chat'
 import { verifyLiveCollabSessionAccess } from '../modules/docs'
@@ -63,7 +63,7 @@ interface CollabSocketData {
 	clientConnection: ReturnType<CollabRuntime['handleConnection']> | null
 }
 
-type SocketData = SignalSocketData | CollabSocketData
+export type SocketData = SignalSocketData | CollabSocketData
 
 interface CoalesceEntry {
 	latest: number
@@ -84,8 +84,13 @@ function sendMsg(ws: ServerWebSocket<SocketData>, msg: WsServerMessage): void {
 	}
 }
 
-export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Promise<void>; port: number } {
-	const deps: RealtimeDeps = typeof portOrDeps === 'number' ? { port: portOrDeps } : portOrDeps
+export interface RealtimeHandler {
+	fetch(req: Request, srv: Server<SocketData>): Promise<Response | undefined>
+	readonly websocket: WebSocketHandler<SocketData>
+	stop(): Promise<void>
+}
+
+export function createRealtimeHandler(deps: Omit<RealtimeDeps, 'port'>): RealtimeHandler {
 	const pubsub = deps.pubsub ?? new InProcessPubSub()
 	const coalesceMs = deps.coalesceMs ?? 250
 	const maxCoalesceMs = deps.maxCoalesceMs ?? 1_000
@@ -609,208 +614,195 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 		}
 	}, 60_000)
 
-	const server = Bun.serve<SocketData>({
-		port: deps.port,
-		async fetch(req, srv) {
-			const url = new URL(req.url)
-			if (url.pathname === '/healthz') {
-				return Response.json({ status: 'ok', role: 'realtime' })
-			}
-			if (url.pathname === '/ws') {
-				if (!deps.sql) {
-					return new Response('Realtime signal server requires database configuration.', { status: 501 })
-				}
-				const origin = req.headers.get('origin')
-				if (
-					origin &&
-					allowedOrigins.length > 0 &&
-					!allowedOrigins.includes(origin) &&
-					origin !== url.origin
-				) {
-					return new Response('Forbidden origin', { status: 403 })
-				}
-
-				let cookieUserId: string | null = null
-				if (deps.auth && req.headers.has('cookie')) {
-					try {
-						const session = await requireSession(deps.auth, req)
-						cookieUserId = session.userId
-					} catch {
-						cookieUserId = null
-					}
-				}
-
-				const upgraded = srv.upgrade(req, {
-					data: {
-						kind: 'signal',
-						cookieUserId,
-						userId: null,
-						workspaceId: null,
-						authenticated: false,
-						counted: false,
-						msgTokens: MAX_TOKENS,
-						lastRefillAt: Date.now(),
-						handshakeTimer: null
-					}
-				})
-				return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 400 })
-			}
-			if (url.pathname === '/collab') {
-				if (!deps.collab) {
-					return new Response('Collaborative editor runtime not configured.', { status: 501 })
-				}
-				const origin = req.headers.get('origin')
-				if (
-					origin &&
-					allowedOrigins.length > 0 &&
-					!allowedOrigins.includes(origin) &&
-					origin !== url.origin
-				) {
-					return new Response('Forbidden origin', { status: 403 })
-				}
-				if (url.searchParams.has('ticket') || url.searchParams.has('token')) {
-					return new Response('Ticket must not be sent in query string', { status: 400 })
-				}
-				const upgraded = srv.upgrade(req, {
-					data: {
-						kind: 'collab',
-						request: req,
-						clientConnection: null
-					}
-				})
-				return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 400 })
-			}
-			return new Response('Not found', { status: 404 })
-		},
-		websocket: {
-			open(ws) {
-				if (ws.data.kind === 'collab') {
-					const collab = deps.collab
-					if (!collab) {
-						ws.close(1011, 'collab_unconfigured')
-						return
-					}
-					const wsLike = {
-						get readyState() {
-							return ws.readyState
-						},
-						send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
-							try {
-								if (ws.readyState === 1) {
-									ws.send(data as Parameters<ServerWebSocket<SocketData>['send']>[0])
-								}
-							} catch {
-								// Socket closed mid-send.
-							}
-						},
-						close(code?: number, reason?: string) {
-							try {
-								ws.close(code, reason)
-							} catch {
-								// Socket already closed.
-							}
-						}
-					}
-					ws.data.clientConnection = collab.handleConnection(wsLike, ws.data.request)
-					return
-				}
-
-				ws.data.handshakeTimer = setTimeout(() => {
-					if (ws.data.kind === 'signal' && !ws.data.authenticated) {
-						ws.close(4008, 'handshake_timeout')
-					}
-				}, 10_000)
-			},
-			async message(ws, raw) {
-				if (ws.data.kind === 'collab') {
-					const bytes =
-						typeof raw === 'string' ? new Uint8Array(Buffer.from(raw, 'utf8')) : new Uint8Array(raw)
-					ws.data.clientConnection?.handleMessage(bytes)
-					return
-				}
-
-				// Per-socket 60/min rate limit (§12.9).
-				const now = Date.now()
-				const elapsed = now - ws.data.lastRefillAt
-				if (elapsed >= REFILL_WINDOW_MS) {
-					ws.data.msgTokens = MAX_TOKENS
-					ws.data.lastRefillAt = now
-				}
-				if (ws.data.msgTokens <= 0) {
-					sendMsg(ws, { t: 'error', code: 'rate_limited', message: 'Too many socket messages' })
-					ws.close(4029, 'rate_limited')
-					return
-				}
-				ws.data.msgTokens -= 1
-
-				const text = typeof raw === 'string' ? raw : Buffer.from(raw).toString('utf8')
-				let msg: WsClientMessage
-				try {
-					msg = JSON.parse(text) as WsClientMessage
-				} catch {
-					sendMsg(ws, { t: 'error', code: 'validation_failed', message: 'Invalid JSON message' })
-					return
-				}
-
-				if (msg.t === 'pong') return
-				if (msg.t === 'hello') {
-					await handleHello(ws, msg)
-					return
-				}
-				if (!ws.data.authenticated || !ws.data.workspaceId || !ws.data.userId) {
-					return
-				}
-				if (msg.t === 'presence') {
-					if (msg.status === 'online' || msg.status === 'away') {
-						setUserPresence(ws.data.workspaceId, ws.data.userId, msg.status)
-					}
-					return
-				}
-				if (msg.t === 'typing' && isUuid(msg.channelId) && deps.sql) {
-					const throttleKey = `${ws.data.workspaceId}:${msg.channelId}:${ws.data.userId}`
-					const lastTyping = typingThrottle.get(throttleKey) ?? 0
-					if (now - lastTyping < 2_500) return
-					typingThrottle.set(throttleKey, now)
-
-					const senderId = ws.data.userId
-					const wsId = ws.data.workspaceId
-					const okSender = await withWorkspace(
-						deps.sql,
-						{ workspaceId: wsId, userId: senderId },
-						async (tx) => {
-							const actor = await resolveActor(tx, { workspaceId: wsId, userId: senderId })
-							return canUserAccessChannel(tx, actor, msg.channelId)
-						}
-					).catch(() => false)
-					if (!okSender) return
-
-					const until = now + 5_000
-					await broadcastTypingSignal(wsId, msg.channelId, senderId, until)
-					void pubsub.publishTyping?.(wsId, msg.channelId, senderId, until, nodeId).catch(() => {})
-				}
-			},
-			pong(ws) {
-				if (ws.data.kind === 'collab') {
-					ws.data.clientConnection?.touch()
-					return
-				}
-				if (ws.data.kind === 'signal' && ws.data.authenticated && ws.data.workspaceId && ws.data.userId) {
-					refreshUserPresence(ws.data.workspaceId, ws.data.userId)
-				}
-			},
-			close(ws, code, reason) {
-				if (ws.data.kind === 'collab') {
-					ws.data.clientConnection?.handleClose({ code, reason })
-					return
-				}
-				removeSocket(ws)
-			}
+	async function fetch(req: Request, srv: Server<SocketData>): Promise<Response | undefined> {
+		const url = new URL(req.url)
+		if (url.pathname === '/healthz') {
+			return Response.json({ status: 'ok', role: 'realtime' })
 		}
-	})
+		if (url.pathname === '/ws') {
+			if (!deps.sql) {
+				return new Response('Realtime signal server requires database configuration.', { status: 501 })
+			}
+			const origin = req.headers.get('origin')
+			if (origin && allowedOrigins.length > 0 && !allowedOrigins.includes(origin) && origin !== url.origin) {
+				return new Response('Forbidden origin', { status: 403 })
+			}
 
-	log.info({ port: server.port }, 'realtime signal + collab server listening')
+			let cookieUserId: string | null = null
+			if (deps.auth && req.headers.has('cookie')) {
+				try {
+					const session = await requireSession(deps.auth, req)
+					cookieUserId = session.userId
+				} catch {
+					cookieUserId = null
+				}
+			}
+
+			const upgraded = srv.upgrade(req, {
+				data: {
+					kind: 'signal',
+					cookieUserId,
+					userId: null,
+					workspaceId: null,
+					authenticated: false,
+					counted: false,
+					msgTokens: MAX_TOKENS,
+					lastRefillAt: Date.now(),
+					handshakeTimer: null
+				}
+			})
+			return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 400 })
+		}
+		if (url.pathname === '/collab') {
+			if (!deps.collab) {
+				return new Response('Collaborative editor runtime not configured.', { status: 501 })
+			}
+			const origin = req.headers.get('origin')
+			if (origin && allowedOrigins.length > 0 && !allowedOrigins.includes(origin) && origin !== url.origin) {
+				return new Response('Forbidden origin', { status: 403 })
+			}
+			if (url.searchParams.has('ticket') || url.searchParams.has('token')) {
+				return new Response('Ticket must not be sent in query string', { status: 400 })
+			}
+			const upgraded = srv.upgrade(req, {
+				data: {
+					kind: 'collab',
+					request: req,
+					clientConnection: null
+				}
+			})
+			return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 400 })
+		}
+		return new Response('Not found', { status: 404 })
+	}
+
+	const websocket: WebSocketHandler<SocketData> = {
+		open(ws) {
+			if (ws.data.kind === 'collab') {
+				const collab = deps.collab
+				if (!collab) {
+					ws.close(1011, 'collab_unconfigured')
+					return
+				}
+				const wsLike = {
+					get readyState() {
+						return ws.readyState
+					},
+					send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+						try {
+							if (ws.readyState === 1) {
+								ws.send(data as Parameters<ServerWebSocket<SocketData>['send']>[0])
+							}
+						} catch {
+							// Socket closed mid-send.
+						}
+					},
+					close(code?: number, reason?: string) {
+						try {
+							ws.close(code, reason)
+						} catch {
+							// Socket already closed.
+						}
+					}
+				}
+				ws.data.clientConnection = collab.handleConnection(wsLike, ws.data.request)
+				return
+			}
+
+			ws.data.handshakeTimer = setTimeout(() => {
+				if (ws.data.kind === 'signal' && !ws.data.authenticated) {
+					ws.close(4008, 'handshake_timeout')
+				}
+			}, 10_000)
+		},
+		async message(ws, raw) {
+			if (ws.data.kind === 'collab') {
+				const bytes = typeof raw === 'string' ? new Uint8Array(Buffer.from(raw, 'utf8')) : new Uint8Array(raw)
+				ws.data.clientConnection?.handleMessage(bytes)
+				return
+			}
+
+			// Per-socket 60/min rate limit (§12.9).
+			const now = Date.now()
+			const elapsed = now - ws.data.lastRefillAt
+			if (elapsed >= REFILL_WINDOW_MS) {
+				ws.data.msgTokens = MAX_TOKENS
+				ws.data.lastRefillAt = now
+			}
+			if (ws.data.msgTokens <= 0) {
+				sendMsg(ws, { t: 'error', code: 'rate_limited', message: 'Too many socket messages' })
+				ws.close(4029, 'rate_limited')
+				return
+			}
+			ws.data.msgTokens -= 1
+
+			const text = typeof raw === 'string' ? raw : Buffer.from(raw).toString('utf8')
+			let msg: WsClientMessage
+			try {
+				msg = JSON.parse(text) as WsClientMessage
+			} catch {
+				sendMsg(ws, { t: 'error', code: 'validation_failed', message: 'Invalid JSON message' })
+				return
+			}
+
+			if (msg.t === 'pong') return
+			if (msg.t === 'hello') {
+				await handleHello(ws, msg)
+				return
+			}
+			if (!ws.data.authenticated || !ws.data.workspaceId || !ws.data.userId) {
+				return
+			}
+			if (msg.t === 'presence') {
+				if (msg.status === 'online' || msg.status === 'away') {
+					setUserPresence(ws.data.workspaceId, ws.data.userId, msg.status)
+				}
+				return
+			}
+			if (msg.t === 'typing' && isUuid(msg.channelId) && deps.sql) {
+				const throttleKey = `${ws.data.workspaceId}:${msg.channelId}:${ws.data.userId}`
+				const lastTyping = typingThrottle.get(throttleKey) ?? 0
+				if (now - lastTyping < 2_500) return
+				typingThrottle.set(throttleKey, now)
+
+				const senderId = ws.data.userId
+				const wsId = ws.data.workspaceId
+				const okSender = await withWorkspace(
+					deps.sql,
+					{ workspaceId: wsId, userId: senderId },
+					async (tx) => {
+						const actor = await resolveActor(tx, { workspaceId: wsId, userId: senderId })
+						return canUserAccessChannel(tx, actor, msg.channelId)
+					}
+				).catch(() => false)
+				if (!okSender) return
+
+				const until = now + 5_000
+				await broadcastTypingSignal(wsId, msg.channelId, senderId, until)
+				void pubsub.publishTyping?.(wsId, msg.channelId, senderId, until, nodeId).catch(() => {})
+			}
+		},
+		pong(ws) {
+			if (ws.data.kind === 'collab') {
+				ws.data.clientConnection?.touch()
+				return
+			}
+			if (ws.data.kind === 'signal' && ws.data.authenticated && ws.data.workspaceId && ws.data.userId) {
+				refreshUserPresence(ws.data.workspaceId, ws.data.userId)
+			}
+		},
+		close(ws, code, reason) {
+			if (ws.data.kind === 'collab') {
+				ws.data.clientConnection?.handleClose({ code, reason })
+				return
+			}
+			removeSocket(ws)
+		}
+	}
+
 	return {
-		port: server.port ?? deps.port,
+		fetch,
+		websocket,
 		stop: async () => {
 			clearInterval(heartbeatInterval)
 			clearInterval(reauthInterval)
@@ -819,10 +811,28 @@ export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Prom
 			pendingCursors.clear()
 			workspaceDocPresence.clear()
 			unsubscribe()
+			if (deps.collab) {
+				await deps.collab.stop()
+			}
+		}
+	}
+}
+
+export function startRealtime(portOrDeps: number | RealtimeDeps): { stop(): Promise<void>; port: number } {
+	const deps: RealtimeDeps = typeof portOrDeps === 'number' ? { port: portOrDeps } : portOrDeps
+	const handler = createRealtimeHandler(deps)
+	const server = Bun.serve<SocketData>({
+		port: deps.port,
+		fetch: handler.fetch,
+		websocket: handler.websocket
+	})
+
+	log.info({ port: server.port }, 'realtime signal + collab server listening')
+	return {
+		port: server.port ?? deps.port,
+		stop: async () => {
 			try {
-				if (deps.collab) {
-					await deps.collab.stop()
-				}
+				await handler.stop()
 			} finally {
 				server.stop(true)
 			}

@@ -1,23 +1,49 @@
 # One image, three roles (ADR-0018): `bun src/index.ts serve --role=…`.
+# Bundles built `apps/platform` static SPA assets into the same image.
 # Non-root, read-only-rootfs compatible (compose sets tmpfs /tmp).
 
-FROM oven/bun:1.4.5-slim AS deps
+FROM oven/bun:1.4.5-slim AS manifests
 WORKDIR /app
-COPY package.json bun.lock ./
+COPY package.json bun.lock bunfig.toml tsconfig.json ./
+COPY packages/agent-tools/package.json packages/agent-tools/
+COPY packages/cli/package.json packages/cli/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
-COPY packages/domain/package.json packages/domain/
 COPY packages/db/package.json packages/db/
+COPY packages/design-tokens/package.json packages/design-tokens/
+COPY packages/domain/package.json packages/domain/
+COPY packages/editor/package.json packages/editor/
+COPY packages/env/package.json packages/env/
+COPY packages/i18n/package.json packages/i18n/
+COPY packages/sync-client/package.json packages/sync-client/
 COPY packages/test-utils/package.json packages/test-utils/
+COPY packages/ui/package.json packages/ui/
+COPY packages/whiteboard/package.json packages/whiteboard/
+COPY apps/admin/package.json apps/admin/
+COPY apps/docs/package.json apps/docs/
+COPY apps/marketing/package.json apps/marketing/
+COPY apps/mobile/package.json apps/mobile/
+COPY apps/platform/package.json apps/platform/
 COPY apps/server/package.json apps/server/
+
+FROM manifests AS web-builder
+RUN bun install --frozen-lockfile
+COPY packages ./packages
+COPY apps/platform ./apps/platform
+RUN bun run --cwd apps/platform build
+
+FROM manifests AS prod-deps
 RUN bun install --frozen-lockfile --production
 
 FROM oven/bun:1.4.5-slim
 WORKDIR /app
-ENV NODE_ENV=production BUN_ENV=production
-COPY --from=deps /app/node_modules ./node_modules
+ENV NODE_ENV=production \
+	BUN_ENV=production \
+	HURIRO_STATIC_DIR=/app/apps/platform/.output/public
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY packages ./packages
 COPY apps/server ./apps/server
+COPY --from=web-builder /app/apps/platform/.output/public ./apps/platform/.output/public
 COPY package.json ./
 # pg_dump/pg_restore for `huriro backup|restore` (§19.3) — matching major.
 USER root

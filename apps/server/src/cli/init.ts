@@ -56,20 +56,7 @@ export async function init(args: string[]): Promise<void> {
 	].join('\n')
 	await Bun.write(join(dir, '.env'), env, { mode: 0o600 })
 
-	const caddyfile = [
-		`${domain} {`,
-		`\thandle /ws* {`,
-		`\t\treverse_proxy huriro:3005`,
-		`\t}`,
-		`\thandle /collab* {`,
-		`\t\treverse_proxy huriro:3005`,
-		`\t}`,
-		`\thandle {`,
-		`\t\treverse_proxy huriro:3001`,
-		`\t}`,
-		`}`,
-		''
-	].join('\n')
+	const caddyfile = [`${domain} {`, `\treverse_proxy huriro:3001`, `}`, ''].join('\n')
 	await Bun.write(join(dir, 'Caddyfile'), caddyfile)
 
 	console.log(

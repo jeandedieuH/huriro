@@ -11,54 +11,53 @@ Secrets support `*_FILE` indirection. Prefer mounted secret files over literal v
 
 ## Instance identity
 
-- `HURIRO_URL` — canonical public base URL, for example `https://huriro.example.com`
+- `HURIRO_URL` — canonical public base URL, for example `https://workspace.example.com`
 - `HURIRO_DOMAIN` — public hostname used by generated ingress configuration
 - `HURIRO_ENV=production` — production behavior
 - `HURIRO_MODE=selfhost` — self-hosted mode; cloud-only billing and abuse-control paths stay disabled
+- `HURIRO_STATIC_DIR` — path to built `apps/platform` static SPA assets (pre-set inside the official image)
 
-The public URL must match the URL users actually open. Mismatched hostnames break passkeys, callbacks, links in email, and some client redirect behavior.
+The public URL must match the URL users actually open. Mismatched hostnames break passkeys, callbacks, links in email, and client redirect behavior.
 
 ## Database roles
 
-Huriro distinguishes runtime and administrative PostgreSQL roles:
+Huriro separates runtime and administrative PostgreSQL roles:
 
-- `DATABASE_URL` — application runtime traffic as `huriro_app`
+- `DATABASE_URL` — application runtime traffic as `huriro_app` (`NOBYPASSRLS`)
 - `DATABASE_ADMIN_URL` — migrations, queue maintenance, and CLI administration
 - `DATABASE_AUTH_URL` — constrained identity/session lookups as `huriro_auth`
 
-Do not collapse these into a superuser because it is convenient. Tenant isolation depends on application traffic running through the intended role and workspace context.
+On Docker Compose with `huriro init`, all three URLs are generated into `./secrets/`. On PaaS targets (Dokploy, Coolify, Fly.io, Railway, Render, Helm), you may provide `DATABASE_ADMIN_URL` together with `HURIRO_SECRET_KEY`: Huriro automatically provisions `huriro_app` and `huriro_auth` with deterministic HKDF-derived passwords on boot and routes all application traffic strictly through `huriro_app`.
 
 ## Root key and derived secrets
 
 `HURIRO_SECRET_KEY` is the root secret from which purpose-specific keys are derived. `BETTER_AUTH_SECRET` can remain unset when the root key is strong; set it explicitly only when your secret-management policy requires independent rotation.
 
-Use at least 32 high-entropy characters, mount through files, and plan rotation before production launch.
+Use at least 32 high-entropy characters, mount through files when possible, and back up `HURIRO_SECRET_KEY` separately from database dumps.
 
 ## Storage
 
 Choose one object-storage mode:
 
-- `BLOB_STORE=fs` with a durable backed-up `BLOB_DIR` volume
-- `BLOB_STORE=s3` with the matching endpoint, bucket, and credentials
+- `BLOB_STORE=fs` with a durable backed-up `BLOB_DIR` volume (`/var/lib/huriro/files`)
+- `BLOB_STORE=s3` with `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, and `S3_SECRET_KEY` (or `S3_SECRET_KEY_FILE`) — compatible with Cloudflare R2, AWS S3, Tigris, Garage, and Backblaze B2
 
-Filesystem storage is simpler for a single-node deployment. S3-compatible storage is easier to replicate independently but still needs backup and credential lifecycle planning.
+Filesystem storage is simpler for a single-node deployment. S3-compatible storage is required when scaling across multiple replicas or stateless PaaS instances.
 
 ## Email and notifications
 
-Transactional email can use Resend or SMTP depending on provider configuration. Set `EMAIL_FROM` and the provider credentials deliberately, then send a real verification or notification test. Shared-inbox inbound mail has additional domain and provider requirements; do not confuse transactional email delivery with inbound shared-inbox routing.
+Transactional email uses Resend or SMTP depending on provider configuration. Set `EMAIL_FROM` and `RESEND_API_KEY[_FILE]` or `SMTP_URL[_FILE]` / `SMTP_HOST`, then verify delivery with `doctor` or **Settings → Notifications → Send test email**.
 
 ## Observability
 
-OpenTelemetry, error reporting, heartbeat URLs, and ClamAV are optional hardening/operations integrations. They should never be required just to boot a self-hosted instance. Configure them after the core system is healthy.
+OpenTelemetry (`OTEL_ENDPOINT`), error reporting (`ERROR_DSN`), dead-man-switch pings (`HEARTBEAT_URL`), and ClamAV (`CLAMAV_HOST`) are optional operations integrations and are never required to boot.
 
 ## Validate before exposing users
 
 ```bash
 docker compose config
-docker compose run --rm huriro doctor
-docker compose run --rm huriro migrate
-docker compose up -d
-curl -fsS https://huriro.example.com/ready
+docker compose exec huriro bun src/index.ts doctor
+curl -fsS https://workspace.example.com/readyz
 ```
 
-A ready HTTP response is necessary but not sufficient. Also confirm email delivery, file upload/storage, backup completion, and the absence of secret material in container logs.
+Confirm `/readyz` returns `200`, email delivery succeeds, file uploads work, and backups are scheduled before onboarding your team.

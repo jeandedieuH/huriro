@@ -1,0 +1,32 @@
+---
+title: Railway, Render & Kubernetes
+description: Deploy Huriro with Railway, Render Blueprints, or the Kubernetes Helm chart.
+---
+
+## Railway
+
+Use `deploy/railway/railway.json` (or deploy `ghcr.io/jeandedieuh/huriro:latest` alongside `ghcr.io/jeandedieuh/huriro-postgres:latest`):
+
+1. Deploy `ghcr.io/jeandedieuh/huriro-postgres:latest` with a persistent volume at `/var/lib/postgresql`.
+2. Deploy `ghcr.io/jeandedieuh/huriro:latest` with a volume at `/var/lib/huriro/files` (or `BLOB_STORE=s3`).
+3. Set `PORT=3001`, `HURIRO_ENV=production`, `HURIRO_URL`, `HURIRO_SECRET_KEY`, and `DATABASE_ADMIN_URL` pointing to the private Postgres service, then expose port `3001`.
+
+## Render
+
+Connect your repository in Render → **New → Blueprint** and select `deploy/render/render.yaml`. Once `huriro-postgres` boots, set `DATABASE_ADMIN_URL` and `HURIRO_URL` on the `huriro` web service and deploy.
+
+## Kubernetes (Helm)
+
+The Helm chart in `deploy/helm/huriro/` supports both single-process (`topology.mode=all`) and horizontally scaled split-role (`topology.mode=split` with `api`, `worker`, `realtime`, Valkey, and S3) deployments:
+
+```bash
+helm install huriro ./deploy/helm/huriro \
+  --namespace huriro --create-namespace \
+  --set config.url=https://workspace.example.com \
+  --set secrets.huriroSecretKey="$(openssl rand -base64 32)" \
+  --set postgres.password="$(openssl rand -base64 24)" \
+  --set ingress.enabled=true \
+  --set ingress.hosts[0].host=workspace.example.com
+```
+
+See `deploy/helm/huriro/README.md` for split-role, external Postgres, and S3 options.

@@ -1,0 +1,26 @@
+---
+title: Deploy on Dokploy
+description: Run Huriro behind Traefik on a Dokploy server using the official Compose template.
+---
+
+## Overview
+
+Huriro provides a Dokploy-ready stack (`deploy/dokploy/docker-compose.yml` and `deploy/dokploy/template.toml`) that runs the unified `huriro` container (`--role=all` on port `3001`) alongside `huriro-postgres` (PostgreSQL 18 + `pgvector` + `pgBackRest`).
+
+## Steps
+
+1. In Dokploy, open your project and choose **Create Service → Compose**.
+2. Point it to `https://github.com/jeandedieuH/huriro` (`main`) with Compose Path `deploy/dokploy/docker-compose.yml` (or download it from `https://get.huriro.xyz/dokploy/docker-compose.yml`).
+3. Add environment variables:
+   - `HURIRO_URL=https://workspace.example.com`
+   - `HURIRO_DOMAIN=workspace.example.com`
+   - `POSTGRES_PASSWORD` (32+ random characters)
+   - `HURIRO_SECRET_KEY` (48+ random characters)
+   - Optional email (`EMAIL_FROM`, `RESEND_API_KEY`) and S3 (`BLOB_STORE=s3`, `S3_*`) variables
+4. Under **Domains**, map `workspace.example.com` to service `huriro`, port `3001`, with HTTPS enabled.
+5. Deploy, copy the one-time setup token from the `huriro` container logs, and open `https://workspace.example.com/setup`.
+
+## Security & backups on Dokploy
+
+- Keep the Dokploy panel port (`3000`) private over Tailscale, Cloudflare Tunnel, or VPN.
+- **Do not** back up the live `pgdata` volume with panel filesystem snapshots. Schedule `bun src/index.ts backup --verify` or configure `PGBACKREST_S3_*` for continuous WAL archiving.

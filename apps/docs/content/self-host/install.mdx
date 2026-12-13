@@ -1,51 +1,70 @@
 ---
 title: Install with Compose
-description: Create a small production Huriro deployment with Docker Compose.
+description: Create a production Huriro deployment with Docker Compose (Caddy auto-HTTPS or your own reverse proxy).
 ---
 
 ## Outcome
 
-A running Huriro instance with API, worker, realtime, PostgreSQL, and Valkey services behind HTTPS.
+A running Huriro instance serving the web UI, API, background worker, and realtime WebSockets on port `3001`, backed by PostgreSQL 18 (`pgvector` + `pgBackRest`).
 
 ## Prerequisites
 
 - Docker Engine and Docker Compose v2
-- A DNS name pointed at the host
+- A DNS name pointed at your host
 - At least 2 CPU cores, 4 GB RAM, and reliable disk for PostgreSQL
-- A secret manager or Docker secrets location
 
-## Install
+## Option A: Quick install with automatic HTTPS (Caddy)
 
 ```bash
+curl -fsSL https://get.huriro.xyz/install.sh | sh -s -- --domain workspace.example.com
+```
+
+Or run each step manually:
+
+```bash
+mkdir huriro && cd huriro
 curl -fsSL https://get.huriro.xyz/compose.yml -o compose.yml
-mkdir -p secrets
-# create postgres_password, valkey_password, session_secret, and encryption_key files
-docker compose run --rm huriro init
+docker compose run --rm --no-deps -v "$PWD:/work" huriro init --domain workspace.example.com --dir /work
 docker compose up -d
 ```
 
-The `init` command validates required secrets, applies database migrations, and prints first-run setup instructions. Do not paste secret values directly into shell commands; use files mounted through `*_FILE` variables.
+`huriro init` generates distinct least-privilege database role credentials (`huriro_app`, `huriro_auth`, `huriro_maint`), your root `HURIRO_SECRET_KEY`, `./secrets/*` files, `.env`, `Caddyfile`, and a one-time setup token.
+
+## Option B: Bring your own reverse proxy (Nginx, Traefik, Cloudflare Tunnel)
+
+If another reverse proxy already handles ports 80/443 on your server, use `compose.byo-proxy.yml`, which binds Huriro strictly to `127.0.0.1:3001`:
+
+```bash
+mkdir huriro && cd huriro
+curl -fsSL https://get.huriro.xyz/compose.byo-proxy.yml -o compose.yml
+curl -fsSL https://get.huriro.xyz/compose.env.example -o .env
+# Edit .env and set HURIRO_URL, POSTGRES_PASSWORD, and HURIRO_SECRET_KEY
+docker compose up -d
+```
+
+Forward all HTTP and WebSocket (`Upgrade` / `Connection: upgrade` for `/ws` and `/collab`) traffic for your domain to `http://127.0.0.1:3001`.
 
 ## First-run setup
 
-Open the instance URL and finish setup promptly. The setup token is single-purpose: after the first administrator exists, setup is closed. Create the first workspace only after confirming email delivery and backup configuration.
+Retrieve your one-time setup token from `huriro init` output (or `docker compose logs huriro`), open `https://workspace.example.com/setup`, and create the initial administrator account and workspace. Setup closes permanently after completion.
 
 ## Verify
 
 ```bash
 docker compose ps
-docker compose logs --tail=100 api worker realtime
-curl -fsS https://huriro.example.com/ready
+docker compose exec huriro bun src/index.ts doctor
+curl -fsS https://workspace.example.com/healthz
+curl -fsS https://workspace.example.com/readyz
 ```
 
-The readiness endpoint must return success before exposing the instance broadly.
+Both `/healthz` and `/readyz` must return `200` before inviting users.
 
 ## Upgrade
 
 ```bash
 docker compose pull
-docker compose run --rm huriro migrate
+docker compose exec huriro bun src/index.ts backup --verify
 docker compose up -d
 ```
 
-Read release notes before upgrading. Migrations are expand-migrate-contract; rollback is not always a reverse migration, so take a verified backup first.
+Migrations follow expand-migrate-contract and apply automatically under a PostgreSQL advisory lock on startup. Always verify a backup before upgrading across major versions.

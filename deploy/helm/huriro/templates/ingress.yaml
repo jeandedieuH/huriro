@@ -1,0 +1,55 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "huriro.fullname" . }}
+  labels:
+    {{- include "huriro.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    {{- toYaml .Values.ingress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- if eq $.Values.topology.mode "split" }}
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ printf "%s-realtime" (include "huriro.fullname" $) }}
+                port:
+                  number: {{ $.Values.service.wsPort }}
+          - path: /collab
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ printf "%s-realtime" (include "huriro.fullname" $) }}
+                port:
+                  number: {{ $.Values.service.wsPort }}
+          {{- end }}
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                {{- if eq $.Values.topology.mode "split" }}
+                name: {{ printf "%s-api" (include "huriro.fullname" $) }}
+                {{- else }}
+                name: {{ include "huriro.fullname" $ }}
+                {{- end }}
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}

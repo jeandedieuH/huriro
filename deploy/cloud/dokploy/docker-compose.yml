@@ -1,0 +1,153 @@
+# Huriro Cloud Core stack for Dokploy (Stage 0: unified `huriro` + `huriro-postgres`).
+# Static/edge apps (`marketing`, `docs`, `admin`, `get`) run as separate Dokploy
+# Applications so content updates never restart the Cloud backend.
+#
+# Dokploy Traefik domain:
+#   - Service: huriro | Port: 3001 | Host: app.huriro.xyz (HTTPS)
+#
+# Never expose `postgres` or `valkey` on `dokploy-network` (§19.2, §19.3).
+
+networks:
+  dokploy-network:
+    external: true
+  data:
+
+volumes:
+  pgdata:
+  huriro_files:
+
+services:
+  huriro:
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ["serve", "--role=all"]
+    networks: [dokploy-network, data]
+    environment:
+      HURIRO_ENV: production
+      HURIRO_MODE: cloud
+      HURIRO_URL: ${HURIRO_URL:-https://app.huriro.xyz}
+      HURIRO_DOMAIN: ${HURIRO_DOMAIN:-app.huriro.xyz}
+      HURIRO_ADMIN_ORIGIN: ${HURIRO_ADMIN_ORIGIN:-https://admin.huriro.xyz}
+      PASSKEY_RP_ID: ${PASSKEY_RP_ID:-huriro.xyz}
+      PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-https://app.huriro.xyz,https://admin.huriro.xyz}
+      HURIRO_SECRET_KEY: ${HURIRO_SECRET_KEY:?HURIRO_SECRET_KEY is required}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      # Huriro auto-provisions huriro_app (NOBYPASSRLS) and huriro_auth on boot
+      # from DATABASE_ADMIN_URL + HURIRO_SECRET_KEY.
+      DATABASE_ADMIN_URL: postgres://huriro:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/huriro
+      VALKEY_URL: ${VALKEY_URL:-}
+
+      # Object storage (Cloudflare R2 / S3 recommended in production; fs fallback uses volume)
+      BLOB_STORE: ${BLOB_STORE:-s3}
+      BLOB_DIR: /var/lib/huriro/files
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+
+      # Transactional email (Cloud defaults to Emailit)
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
+      EMAIL_FROM: ${EMAIL_FROM:-Huriro <noreply@huriro.xyz>}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-support@huriro.xyz}
+      EMAIL_REQUIRE_VERIFICATION: ${EMAIL_REQUIRE_VERIFICATION:-true}
+      EMAILIT_API_KEY: ${EMAILIT_API_KEY:-}
+
+      # Social OAuth
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      APPLE_CLIENT_SECRET: ${APPLE_CLIENT_SECRET:-}
+
+      # Cloud billing (Polar + Flutterwave Mobile Money)
+      POLAR_ACCESS_TOKEN: ${POLAR_ACCESS_TOKEN:-}
+      POLAR_WEBHOOK_SECRET: ${POLAR_WEBHOOK_SECRET:-}
+      POLAR_PRODUCT_ID: ${POLAR_PRODUCT_ID:-}
+      POLAR_PRO_ANNUAL_PRODUCT_ID: ${POLAR_PRO_ANNUAL_PRODUCT_ID:-}
+      POLAR_VOICE_ADDON_PRODUCT_ID: ${POLAR_VOICE_ADDON_PRODUCT_ID:-}
+      POLAR_VOICE_ANNUAL_PRODUCT_ID: ${POLAR_VOICE_ANNUAL_PRODUCT_ID:-}
+      POLAR_VIDEO_ADDON_PRODUCT_ID: ${POLAR_VIDEO_ADDON_PRODUCT_ID:-}
+      POLAR_VIDEO_ANNUAL_PRODUCT_ID: ${POLAR_VIDEO_ANNUAL_PRODUCT_ID:-}
+      POLAR_TOPUP_PRODUCT_ID: ${POLAR_TOPUP_PRODUCT_ID:-}
+      POLAR_AI_STARTER_PRODUCT_ID: ${POLAR_AI_STARTER_PRODUCT_ID:-}
+      POLAR_AI_STARTER_ANNUAL_PRODUCT_ID: ${POLAR_AI_STARTER_ANNUAL_PRODUCT_ID:-}
+      POLAR_AI_PRO_PRODUCT_ID: ${POLAR_AI_PRO_PRODUCT_ID:-}
+      POLAR_AI_PRO_ANNUAL_PRODUCT_ID: ${POLAR_AI_PRO_ANNUAL_PRODUCT_ID:-}
+      POLAR_AI_TOPUP_PRODUCT_ID: ${POLAR_AI_TOPUP_PRODUCT_ID:-}
+      FLUTTERWAVE_SECRET_KEY: ${FLUTTERWAVE_SECRET_KEY:-}
+      FLUTTERWAVE_PUBLIC_KEY: ${FLUTTERWAVE_PUBLIC_KEY:-}
+      FLUTTERWAVE_ENABLED_COUNTRIES: ${FLUTTERWAVE_ENABLED_COUNTRIES:-}
+
+      # GetStream Huddles / Meetings & Vercel AI Gateway
+      STREAM_API_KEY: ${STREAM_API_KEY:-}
+      STREAM_API_SECRET: ${STREAM_API_SECRET:-}
+      STREAM_WEBHOOK_SECRET: ${STREAM_WEBHOOK_SECRET:-}
+      VERCEL_AI_GATEWAY_URL: ${VERCEL_AI_GATEWAY_URL:-https://ai-gateway.vercel.sh/v4/ai}
+      VERCEL_AI_GATEWAY_API_KEY: ${VERCEL_AI_GATEWAY_API_KEY:-}
+
+      # Optional integrations & observability
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      MICROSOFT_CALENDAR_CLIENT_ID: ${MICROSOFT_CALENDAR_CLIENT_ID:-}
+      MICROSOFT_CALENDAR_CLIENT_SECRET: ${MICROSOFT_CALENDAR_CLIENT_SECRET:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:support@huriro.xyz}
+      OTEL_ENDPOINT: ${OTEL_ENDPOINT:-}
+      ERROR_DSN: ${ERROR_DSN:-}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-}
+    volumes:
+      - huriro_files:/var/lib/huriro/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "src/index.ts", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+
+  postgres:
+    image: ghcr.io/jeandedieuh/huriro-postgres:${HURIRO_PG_TAG:-latest}
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      POSTGRES_DB: huriro
+      POSTGRES_USER: huriro
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      # Optional continuous WAL archiving to S3/R2 via pgBackRest (§19.5)
+      PGBACKREST_S3_BUCKET: ${PGBACKREST_S3_BUCKET:-}
+      PGBACKREST_S3_ENDPOINT: ${PGBACKREST_S3_ENDPOINT:-}
+      PGBACKREST_S3_REGION: ${PGBACKREST_S3_REGION:-auto}
+      PGBACKREST_S3_KEY: ${PGBACKREST_S3_KEY:-}
+      PGBACKREST_S3_KEY_SECRET: ${PGBACKREST_S3_KEY_SECRET:-}
+      PGBACKREST_CIPHER_PASS: ${PGBACKREST_CIPHER_PASS:-}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U huriro -d huriro"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /var/run/postgresql]
+
+  valkey:
+    image: valkey/valkey:8.1.4-alpine
+    profiles: [valkey]
+    restart: unless-stopped
+    networks: [data]
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /data]

@@ -5,22 +5,26 @@ description: Install, configure, secure, back up, and operate a production Hurir
 
 ## What you operate
 
-Huriro is packaged as one application image with three process roles:
+Huriro is packaged as one unified container image (`ghcr.io/jeandedieuh/huriro`) that bundles the web app UI, REST/MCP API, background worker, and realtime WebSocket server with three selectable process roles:
 
-- **api** — REST API, authentication, background HTTP surface, and the `huriro` CLI
+- **all** — single-container deployment serving UI, API, worker, `/ws`, and `/collab` on port `3001`
+- **api** — REST API, authentication, MCP surface, and static web app UI (`:3001`)
 - **worker** — asynchronous jobs, email, indexing, automations, imports, and AI work
-- **realtime** — collaboration and realtime subscriptions
+- **realtime** — collaboration and realtime subscriptions (`:3005` when run standalone)
 
-A production deployment also runs PostgreSQL 18 with pgvector, Valkey/Redis-compatible cache and pub/sub, object storage for files, and an outbound email provider.
+A production deployment pairs Huriro with PostgreSQL 18 + `pgvector` (`ghcr.io/jeandedieuh/huriro-postgres`), optional Valkey for multi-replica realtime fan-out, local disk or S3-compatible object storage, and an outbound email provider.
 
-## Operator path
+## Choose your deployment path
 
-1. [Install with Compose](/self-host/install) and complete first-run setup.
-2. [Configure environment and secrets](/self-host/configure) before inviting users.
-3. [Back up and rehearse restore](/self-host/backup-restore) before production data matters.
-4. [Operate upgrades and incidents](/self-host/operate) with health checks, logs, and runbooks.
-5. Review [security hardening](/self-host/security) for network, secrets, agents, and egress controls.
+1. [Install with Docker Compose](/self-host/install) — standalone VPS with Caddy auto-HTTPS or Bring Your Own Proxy.
+2. [Deploy on Dokploy](/self-host/dokploy) — Compose / Dokploy Blueprint template behind Traefik.
+3. [Deploy on Coolify](/self-host/coolify) — 1-click Compose with auto-generated secrets and TLS.
+4. [Deploy on Fly.io](/self-host/fly) — `fly.toml` + private 6PN Postgres + volume or Tigris S3.
+5. [Railway, Render & Kubernetes (Helm)](/self-host/paas-and-kubernetes) — PaaS blueprints and production Helm chart.
 
-## Production baseline
+## Day-2 operations
 
-Do not expose Postgres or Valkey publicly. Put the API behind TLS, use `*_FILE` secret injection, keep the setup token out of shell history, restrict agent egress deliberately, and test disaster recovery before launch.
+1. [Configure environment and secrets](/self-host/configure) before inviting users.
+2. [Back up and rehearse restore](/self-host/backup-restore) before production data matters.
+3. [Operate upgrades and incidents](/self-host/operate) with health checks, logs, and runbooks.
+4. Review [security hardening](/self-host/security) for network, secrets, agents, and egress controls.

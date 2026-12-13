@@ -3,8 +3,9 @@
 # setup-token hash from secret files — provision-time secrets must never live
 # in migration files (§12.7).
 #
-# The hash lands in `huriro_bootstrap` (NOT instance_settings, which migration
-# 0003 owns and creates with CREATE TABLE — creating it here would collide).
+# When password env/secret vars are omitted (e.g. PaaS deployments that pass
+# only DATABASE_ADMIN_URL + HURIRO_SECRET_KEY), roles are created here and
+# passwords are set idempotently on boot by `huriro` under advisory lock.
 set -eu
 
 read_secret() {
@@ -37,12 +38,34 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-S
 		END IF;
 	END
 	\$\$;
-	ALTER ROLE huriro_app PASSWORD '${APP_PW}';
-	ALTER ROLE huriro_maint PASSWORD '${MAINT_PW}';
-	ALTER ROLE huriro_auth PASSWORD '${AUTH_PW}';
-
-	CREATE TABLE IF NOT EXISTS huriro_bootstrap (key text PRIMARY KEY, value jsonb NOT NULL);
-	INSERT INTO huriro_bootstrap (key, value)
-	VALUES ('setup_token_hash', '"${SETUP_HASH}"'::jsonb)
-	ON CONFLICT (key) DO NOTHING;
 SQL
+
+if [ -n "$APP_PW" ]; then
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$APP_PW" <<-SQL
+		SELECT set_config('huriro.provision_pw', :'pw', true);
+		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_app PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+	SQL
+fi
+
+if [ -n "$MAINT_PW" ]; then
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$MAINT_PW" <<-SQL
+		SELECT set_config('huriro.provision_pw', :'pw', true);
+		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_maint PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+	SQL
+fi
+
+if [ -n "$AUTH_PW" ]; then
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$AUTH_PW" <<-SQL
+		SELECT set_config('huriro.provision_pw', :'pw', true);
+		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_auth PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+	SQL
+fi
+
+if [ -n "$SETUP_HASH" ]; then
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v setup_hash="$SETUP_HASH" <<-SQL
+		CREATE TABLE IF NOT EXISTS huriro_bootstrap (key text PRIMARY KEY, value jsonb NOT NULL);
+		INSERT INTO huriro_bootstrap (key, value)
+		VALUES ('setup_token_hash', to_jsonb(:'setup_hash'::text))
+		ON CONFLICT (key) DO NOTHING;
+	SQL
+fi

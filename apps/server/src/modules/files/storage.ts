@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
+import { S3Client } from 'bun'
 
 export interface BlobStorage {
 	putQuarantine(key: string, data: Uint8Array): Promise<void>
@@ -107,5 +108,100 @@ export class MemoryBlobStorage implements BlobStorage {
 
 	async deleteObject(key: string): Promise<void> {
 		this.objects.delete(assertSafeKey(key))
+	}
+}
+
+export interface S3FileHandle {
+	exists(): Promise<boolean>
+	arrayBuffer(): Promise<ArrayBuffer>
+	write(data: Uint8Array): Promise<number>
+	delete(): Promise<void>
+}
+
+export interface S3ObjectStoreClient {
+	file(key: string): S3FileHandle
+}
+
+export interface S3BlobStorageOptions {
+	readonly endpoint: string
+	readonly bucket: string
+	readonly accessKeyId: string
+	readonly secretAccessKey: string
+	readonly region?: string | undefined
+	readonly client?: S3ObjectStoreClient | undefined
+}
+
+function isS3MissingError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false
+	const record = err as { readonly code?: unknown; readonly name?: unknown; readonly status?: unknown }
+	return (
+		record.code === 'NoSuchKey' ||
+		record.code === 'NotFound' ||
+		record.code === 'ERR_S3_MISSING_KEY' ||
+		record.name === 'NoSuchKey' ||
+		record.status === 404
+	)
+}
+
+function s3NotFoundError(kind: string, key: string): Error {
+	const err = new Error(`${kind} object "${key}" not found`) as Error & { code: string }
+	err.code = 'NoSuchKey'
+	return err
+}
+
+export class S3BlobStorage implements BlobStorage {
+	private readonly client: S3ObjectStoreClient
+
+	constructor(opts: S3BlobStorageOptions) {
+		this.client =
+			opts.client ??
+			(new S3Client({
+				endpoint: opts.endpoint,
+				bucket: opts.bucket,
+				accessKeyId: opts.accessKeyId,
+				secretAccessKey: opts.secretAccessKey,
+				...(opts.region ? { region: opts.region } : {})
+			}) as unknown as S3ObjectStoreClient)
+	}
+
+	async putQuarantine(key: string, data: Uint8Array): Promise<void> {
+		await this.client.file(assertSafeKey(key)).write(data)
+	}
+
+	async readQuarantine(key: string): Promise<Uint8Array> {
+		return this.readKey('Quarantine', key)
+	}
+
+	async promoteToFiles(quarantineKey: string, storageKey: string, processedBytes: Uint8Array): Promise<void> {
+		await this.client.file(assertSafeKey(storageKey)).write(processedBytes)
+		await this.deleteObject(quarantineKey).catch(() => {})
+	}
+
+	async readFile(storageKey: string): Promise<Uint8Array> {
+		return this.readKey('File', storageKey)
+	}
+
+	async deleteObject(key: string): Promise<void> {
+		try {
+			await this.client.file(assertSafeKey(key)).delete()
+		} catch (err) {
+			if (isS3MissingError(err)) return
+			throw err
+		}
+	}
+
+	private async readKey(kind: string, key: string): Promise<Uint8Array> {
+		const safe = assertSafeKey(key)
+		const file = this.client.file(safe)
+		try {
+			if (!(await file.exists())) {
+				throw s3NotFoundError(kind, key)
+			}
+			return new Uint8Array(await file.arrayBuffer())
+		} catch (err) {
+			if (isMissingBlobError(err)) throw err
+			if (isS3MissingError(err)) throw s3NotFoundError(kind, key)
+			throw err
+		}
 	}
 }

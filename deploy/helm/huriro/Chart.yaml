@@ -1,0 +1,9 @@
+apiVersion: v2
+name: huriro
+description: Secure, self-hostable unified workspace platform (docs, tasks, mail, chat, whiteboards, MCP)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://huriro.xyz
+sources:
+  - https://github.com/jeandedieuH/huriro

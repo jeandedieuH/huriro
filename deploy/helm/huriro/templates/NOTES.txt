@@ -1,0 +1,12 @@
+Huriro has been deployed!
+
+Public URL: {{ .Values.config.url }}
+
+1. Retrieve the one-time setup token from the logs:
+{{- if eq .Values.topology.mode "split" }}
+   kubectl logs -n {{ .Release.Namespace }} deploy/{{ include "huriro.fullname" . }}-api
+{{- else }}
+   kubectl logs -n {{ .Release.Namespace }} deploy/{{ include "huriro.fullname" . }}
+{{- end }}
+
+2. Open {{ .Values.config.url }}/setup to create your administrator account and first workspace.

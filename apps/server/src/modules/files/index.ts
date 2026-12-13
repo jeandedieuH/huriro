@@ -16,7 +16,7 @@ import {
 	sanitizeDisplayFilename,
 	storeQuarantinedFileBytes
 } from './service'
-import { type BlobStorage, FilesystemBlobStorage, MemoryBlobStorage } from './storage'
+import { type BlobStorage, FilesystemBlobStorage, MemoryBlobStorage, S3BlobStorage } from './storage'
 
 export {
 	type BlobStorage,
@@ -24,7 +24,8 @@ export {
 	getFilesByIdsForAttachment,
 	ingestInboundAttachmentFile,
 	MemoryBlobStorage,
-	processFileQuarantineOutboxEvent
+	processFileQuarantineOutboxEvent,
+	S3BlobStorage
 }
 
 export function filesModule(

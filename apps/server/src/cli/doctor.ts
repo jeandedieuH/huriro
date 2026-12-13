@@ -112,7 +112,11 @@ export async function doctor(args: string[]): Promise<void> {
 			await probe.delete().catch(() => {})
 			checks.push({ name: 'blob store', ok: true, detail: `${env.BLOB_DIR} writable` })
 		} else {
-			checks.push({ name: 'blob store', ok: !!env.S3_ENDPOINT && !!env.S3_BUCKET, detail: 's3 configured' })
+			checks.push({
+				name: 'blob store',
+				ok: Boolean(env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY && env.s3SecretKey),
+				detail: `s3 (${env.S3_BUCKET ?? 'unset'} @ ${env.S3_ENDPOINT ?? 'unset'})`
+			})
 		}
 	} catch (err) {
 		checks.push({

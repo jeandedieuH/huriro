@@ -5,9 +5,21 @@
  * the cross-field rules a schema can't express. `.env['example']` is GENERATED
  * by `cli/genenv['ts']` — update @huriro/env, never the file.
  */
+import { hkdfSync } from 'node:crypto'
 import { createServerEnv, type ServerEnv } from '@huriro/env/server'
 
 export type Env = ServerEnv
+
+function deriveRolePassword(secretKey: string, roleName: 'huriro_app' | 'huriro_auth'): string {
+	return Buffer.from(hkdfSync('sha256', secretKey, 'huriro:db-roles:v1', roleName, 24)).toString('base64url')
+}
+
+function withPostgresRoleCredentials(baseUrl: string, username: string, password: string): string {
+	const u = new URL(baseUrl)
+	u.username = username
+	u.password = password
+	return u.toString()
+}
 
 async function readSecretFile(path: string | undefined): Promise<string | undefined> {
 	if (!path) return undefined
@@ -23,6 +35,10 @@ export interface Config extends Env {
 	readonly databaseUrl: string
 	readonly databaseAdminUrl: string
 	readonly databaseAuthUrl: string
+	readonly s3SecretKey: string | undefined
+	readonly autoProvisionRoles: boolean
+	readonly provisionedAppDbPassword: string | undefined
+	readonly provisionedAuthDbPassword: string | undefined
 	readonly secretKey: string | undefined
 	readonly betterAuthSecret: string | undefined
 	readonly googleClientSecret: string | undefined
@@ -63,12 +79,42 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const env = createServerEnv(source)
 	const problems: string[] = []
 
-	const databaseUrl = env.DATABASE_URL ?? (await readSecretFile(env.DATABASE_URL_FILE))
-	const databaseAdminUrl =
-		env.DATABASE_ADMIN_URL ?? (await readSecretFile(env.DATABASE_ADMIN_URL_FILE)) ?? databaseUrl // minimal self-host: one privileged URL acceptable, doctor warns
-	const databaseAuthUrl =
-		env.DATABASE_AUTH_URL ?? (await readSecretFile(env.DATABASE_AUTH_URL_FILE)) ?? databaseUrl // dev fallback: session lookups through the app role's own URL
+	const rawDatabaseUrl = env.DATABASE_URL ?? (await readSecretFile(env.DATABASE_URL_FILE))
+	const rawDatabaseAdminUrl = env.DATABASE_ADMIN_URL ?? (await readSecretFile(env.DATABASE_ADMIN_URL_FILE))
+	const rawDatabaseAuthUrl = env.DATABASE_AUTH_URL ?? (await readSecretFile(env.DATABASE_AUTH_URL_FILE))
+	const explicitAppPw = env.HURIRO_APP_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_APP_DB_PASSWORD_FILE))
+	const explicitAuthPw =
+		env.HURIRO_AUTH_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_AUTH_DB_PASSWORD_FILE))
 	const secretKey = env.HURIRO_SECRET_KEY ?? (await readSecretFile(env.HURIRO_SECRET_KEY_FILE))
+	const s3SecretKey = env.S3_SECRET_KEY ?? (await readSecretFile(env.S3_SECRET_KEY_FILE))
+
+	let databaseUrl = rawDatabaseUrl
+	const databaseAdminUrl = rawDatabaseAdminUrl ?? rawDatabaseUrl
+	let databaseAuthUrl = rawDatabaseAuthUrl ?? rawDatabaseUrl
+	let autoProvisionRoles = false
+	let provisionedAppDbPassword: string | undefined
+	let provisionedAuthDbPassword: string | undefined
+
+	// Zero-friction PaaS mode: when only DATABASE_ADMIN_URL is configured, derive
+	// least-privilege role passwords from HURIRO_SECRET_KEY (or explicit role passwords)
+	// and connect app/auth pools strictly as huriro_app / huriro_auth.
+	if (!rawDatabaseUrl && rawDatabaseAdminUrl) {
+		if (!secretKey && (!explicitAppPw || !explicitAuthPw)) {
+			problems.push(
+				'When using DATABASE_ADMIN_URL without DATABASE_URL, set HURIRO_SECRET_KEY (or explicit HURIRO_APP_DB_PASSWORD/HURIRO_AUTH_DB_PASSWORD) so least-privilege roles can be provisioned'
+			)
+		} else {
+			const appPw = explicitAppPw ?? deriveRolePassword(secretKey!, 'huriro_app')
+			const authPw = explicitAuthPw ?? deriveRolePassword(secretKey!, 'huriro_auth')
+			databaseUrl = withPostgresRoleCredentials(rawDatabaseAdminUrl, 'huriro_app', appPw)
+			databaseAuthUrl =
+				rawDatabaseAuthUrl ?? withPostgresRoleCredentials(rawDatabaseAdminUrl, 'huriro_auth', authPw)
+			autoProvisionRoles = true
+			provisionedAppDbPassword = appPw
+			provisionedAuthDbPassword = authPw
+		}
+	}
+
 	const betterAuthSecret = env.BETTER_AUTH_SECRET ?? (await readSecretFile(env.BETTER_AUTH_SECRET_FILE))
 	const googleClientSecret = env.GOOGLE_CLIENT_SECRET ?? (await readSecretFile(env.GOOGLE_CLIENT_SECRET_FILE))
 	const githubClientSecret = env.GITHUB_CLIENT_SECRET ?? (await readSecretFile(env.GITHUB_CLIENT_SECRET_FILE))
@@ -102,12 +148,18 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const microsoftCalendarClientSecret =
 		env.MICROSOFT_CALENDAR_CLIENT_SECRET ?? (await readSecretFile(env.MICROSOFT_CALENDAR_CLIENT_SECRET_FILE))
 
-	if (!databaseUrl) problems.push('DATABASE_URL or DATABASE_URL_FILE is required')
+	if (!rawDatabaseUrl && !rawDatabaseAdminUrl) {
+		problems.push(
+			'DATABASE_URL (or DATABASE_URL_FILE) or DATABASE_ADMIN_URL (or DATABASE_ADMIN_URL_FILE) is required'
+		)
+	}
 	if (env.HURIRO_ENV === 'production' && !secretKey) {
 		problems.push('HURIRO_SECRET_KEY or HURIRO_SECRET_KEY_FILE is required in production')
 	}
-	if (env.BLOB_STORE === 's3' && (!env.S3_ENDPOINT || !env.S3_BUCKET)) {
-		problems.push('S3_ENDPOINT and S3_BUCKET are required when BLOB_STORE=s3')
+	if (env.BLOB_STORE === 's3' && (!env.S3_ENDPOINT || !env.S3_BUCKET || !env.S3_ACCESS_KEY || !s3SecretKey)) {
+		problems.push(
+			'S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY (or S3_SECRET_KEY_FILE) are required when BLOB_STORE=s3'
+		)
 	}
 	if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(googleClientSecret)) {
 		problems.push(
@@ -155,6 +207,10 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		databaseUrl: databaseUrl!,
 		databaseAdminUrl: databaseAdminUrl!,
 		databaseAuthUrl: databaseAuthUrl!,
+		s3SecretKey,
+		autoProvisionRoles,
+		provisionedAppDbPassword,
+		provisionedAuthDbPassword,
 		secretKey,
 		betterAuthSecret,
 		googleClientSecret,

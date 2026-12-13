@@ -1,0 +1,113 @@
+# Huriro Self-Host Stack — Bring Your Own Proxy (Nginx / Traefik / Caddy / Cloudflare Tunnel)
+#
+# Binds Huriro (HTTP + /ws + /collab + UI) to 127.0.0.1:3001 only so an external
+# reverse proxy or tunnel can terminate TLS and forward traffic to localhost:3001.
+#
+# Quick start:
+#   cp compose.env.example .env   # (or .env.example from deploy/compose/.env.example)
+#   # Fill POSTGRES_PASSWORD, HURIRO_SECRET_KEY, and HURIRO_URL
+#   docker compose -f compose.byo-proxy.yml up -d
+
+name: huriro
+
+networks:
+  data:
+
+volumes:
+  pgdata:
+  huriro_files:
+  clamav_db:
+
+services:
+  huriro:
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ["serve", "--role=all"]
+    networks: [data]
+    ports:
+      - "${HURIRO_BIND_HOST:-127.0.0.1}:${HURIRO_BIND_PORT:-3001}:3001"
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      HURIRO_ENV: production
+      HURIRO_MODE: selfhost
+      HURIRO_URL: ${HURIRO_URL:?HURIRO_URL is required (e.g. https://workspace.example.com)}
+      HURIRO_SECRET_KEY: ${HURIRO_SECRET_KEY:?HURIRO_SECRET_KEY is required}
+      DATABASE_ADMIN_URL: postgres://huriro:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/huriro
+      BLOB_STORE: ${BLOB_STORE:-fs}
+      BLOB_DIR: /var/lib/huriro/files
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@huriro.local}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      VALKEY_URL: ${VALKEY_URL:-}
+    volumes:
+      - huriro_files:/var/lib/huriro/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "src/index.ts", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+
+  postgres:
+    image: ghcr.io/jeandedieuh/huriro-postgres:${HURIRO_PG_TAG:-latest}
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      POSTGRES_DB: huriro
+      POSTGRES_USER: huriro
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PGBACKREST_S3_BUCKET: ${PGBACKREST_S3_BUCKET:-}
+      PGBACKREST_S3_ENDPOINT: ${PGBACKREST_S3_ENDPOINT:-}
+      PGBACKREST_S3_REGION: ${PGBACKREST_S3_REGION:-auto}
+      PGBACKREST_S3_KEY: ${PGBACKREST_S3_KEY:-}
+      PGBACKREST_S3_KEY_SECRET: ${PGBACKREST_S3_KEY_SECRET:-}
+      PGBACKREST_CIPHER_PASS: ${PGBACKREST_CIPHER_PASS:-}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U huriro -d huriro"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /var/run/postgresql]
+
+  valkey:
+    image: valkey/valkey:8.1.4-alpine
+    profiles: [valkey]
+    networks: [data]
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /data]
+
+  clamav:
+    image: clamav/clamav:1.4.3-1
+    profiles: [clamav]
+    networks: [data]
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav

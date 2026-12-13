@@ -1,0 +1,127 @@
+# Deploying Huriro Cloud on Dokploy
+
+This directory deploys the full Huriro Cloud stack on Dokploy using a split architecture:
+
+1. **Cloud Core (Compose stack)** — `huriro` (`--role=all`, `HURIRO_MODE=cloud`, serving API, worker, realtime `/ws` + `/collab`, and `apps/platform` UI on port `3001`) + `postgres` (`huriro-postgres` 18 + `pgvector` + `pgBackRest`).
+2. **Four independent Dokploy Applications** — `marketing` (`huriro.xyz`), `docs` (`docs.huriro.xyz`), `admin` (`admin.huriro.xyz`), and `get` (`get.huriro.xyz`). Keeping these as standalone Applications means marketing/docs/admin edits never restart the Cloud core.
+
+> **Security baseline (§19.3):** Never expose Dokploy's panel port (`3000`) publicly — access it via Tailscale, Cloudflare Tunnel, or VPN only, enable 2FA on Dokploy, and keep host firewall rules Docker-aware.
+
+---
+
+## 1. DNS Records
+
+Point these A/CNAME records at your Dokploy server (or Cloudflare proxy):
+
+| Subdomain        | Target service             | Port |
+| ---------------- | -------------------------- | ---- |
+| `huriro.xyz`     | Dokploy App: `marketing`   | 8080 |
+| `app.huriro.xyz` | Dokploy Compose: `huriro`  | 3001 |
+| `admin.huriro.xyz` | Dokploy App: `admin`     | 8080 |
+| `docs.huriro.xyz` | Dokploy App: `docs`       | 8080 |
+| `get.huriro.xyz` | Dokploy App: `get`         | 8080 |
+
+---
+
+## 2. Deploy Huriro Cloud Core (Compose)
+
+1. In Dokploy, create a **Project** (e.g. `huriro-cloud`) → **Create Service → Compose**.
+2. Choose **GitHub / Git** pointing to `jeandedieuH/huriro` (`main` branch) and set Compose Path to:
+   `deploy/cloud/dokploy/docker-compose.yml`
+3. Copy values from `deploy/cloud/dokploy/.env.example` into Dokploy's **Environment** tab:
+   - Generate `POSTGRES_PASSWORD` and `HURIRO_SECRET_KEY` (`openssl rand -base64 32`).
+   - Configure `S3_*` (Cloudflare R2 / S3 bucket) or set `BLOB_STORE=fs` to store files on the `huriro_files` volume.
+   - Configure `EMAILIT_API_KEY`, `POLAR_*`, `FLUTTERWAVE_*`, `STREAM_*`, `VERCEL_AI_GATEWAY_API_KEY`, and OAuth credentials as needed.
+4. Under **Domains** in Dokploy:
+   - Attach **`app.huriro.xyz`** → Service: `huriro` → Container Port: `3001` → HTTPS: On (Let's Encrypt).
+5. Click **Deploy**.
+   - On first boot, `huriro` auto-provisions `huriro_app` (`NOBYPASSRLS`) and `huriro_auth` roles, runs advisory-locked migrations, and prints the one-time setup token in container logs.
+   - Verify: `curl -fsS https://app.huriro.xyz/readyz`
+
+---
+
+## 3. Deploy the 4 Web Apps as Separate Dokploy Applications
+
+Create four **Application** services in the same Dokploy project, each using **Build Type: Dockerfile**, Context: `.` (monorepo root), Branch: `main`:
+
+### A. Marketing (`huriro.xyz`)
+- **Dockerfile**: `apps/marketing/Dockerfile`
+- **Build Args** (Dokploy → Environment → Build-time):
+  ```env
+  VITE_SITE_URL=https://huriro.xyz
+  VITE_PLATFORM_URL=https://app.huriro.xyz
+  VITE_DOCS_URL=https://docs.huriro.xyz
+  VITE_GET_URL=https://get.huriro.xyz
+  VITE_REPO_URL=https://github.com/jeandedieuH/huriro
+  VITE_CONTACT_EMAIL=support@huriro.xyz
+  ```
+- **Domain**: `huriro.xyz` → Port `8080` → HTTPS On. (Optionally add a redirect from `www.huriro.xyz` → `huriro.xyz`.)
+
+### B. Documentation (`docs.huriro.xyz`)
+- **Dockerfile**: `apps/docs/Dockerfile`
+- **Build Args**:
+  ```env
+  VITE_SITE_URL=https://docs.huriro.xyz
+  VITE_MARKETING_URL=https://huriro.xyz
+  VITE_PLATFORM_URL=https://app.huriro.xyz
+  VITE_REPO_URL=https://github.com/jeandedieuH/huriro
+  ```
+- **Domain**: `docs.huriro.xyz` → Port `8080` → HTTPS On.
+
+### C. Internal Admin Console (`admin.huriro.xyz`)
+`apps/admin` embeds a Caddy reverse proxy for `/api/*` so Better Auth `SameSite=Lax` cookies and WebAuthn passkeys remain strictly same-origin on `admin.huriro.xyz`.
+
+- **Dockerfile**: `apps/admin/Dockerfile`
+- **Build Args**:
+  ```env
+  VITE_ADMIN_ENV_LABEL=HURIRO CLOUD ADMIN
+  ```
+- **Runtime Environment**:
+  ```env
+  # Option 1 (same Dokploy host / dokploy-network): use the internal huriro container service name,
+  # e.g. http://<dokploy-compose-service-name>:3001 (check `docker network inspect dokploy-network`)
+  # Option 2 (always works even across hosts):
+  HURIRO_API_UPSTREAM=https://app.huriro.xyz
+  ```
+- **Domain**: `admin.huriro.xyz` → Port `8080` → HTTPS On.
+- **Edge Protection (Mandatory per ADR-0041)**: Gate `admin.huriro.xyz` before public traffic using **one** of:
+  1. **Cloudflare Access (Zero Trust)**: Proxy `admin.huriro.xyz` through Cloudflare and attach an Access policy requiring your staff emails/IdP.
+  2. **Tailscale / Private DNS**: Bind `admin.huriro.xyz` only on your tailnet / VPN.
+  3. **Dokploy Traefik IP Allowlist**: Add a Traefik `ipAllowList` middleware file in `/etc/dokploy/traefik/dynamic/admin-allowlist.yml`.
+
+### D. Self-Host Installer Assets (`get.huriro.xyz`)
+- **Dockerfile**: `deploy/get/Dockerfile`
+- **Domain**: `get.huriro.xyz` → Port `8080` → HTTPS On.
+- Test: `curl -fsSL https://get.huriro.xyz/install.sh | head -n 10`
+
+---
+
+## 4. First-Run Setup & Admin Bootstrap
+
+1. Open `https://app.huriro.xyz/setup` and paste the one-time setup token from the `huriro` container logs.
+2. Promote your staff account to `super_admin` and ensure MFA/passkey is enabled on that user (ADR-0041 requires active MFA/passkey on every `/api/v1/admin/*` call):
+   ```bash
+   docker compose exec huriro bun src/index.ts create-admin \
+     --email you@huriro.xyz \
+     --name "Your Name" \
+     --role super_admin
+   ```
+3. Sign in at `https://admin.huriro.xyz`.
+
+---
+
+## 5. Backups & Disaster Recovery (Important!)
+
+> **Do NOT use Dokploy's raw volume backup feature on `pgdata` while Postgres is running.** Raw filesystem copies of a live Postgres directory are not crash-consistent (§19.3).
+
+Instead, use **both** layers:
+
+1. **Continuous WAL archiving (recommended)**: Set `PGBACKREST_S3_*` variables in Dokploy Environment on a dedicated S3/R2 backup bucket, redeploy, and schedule a daily Dokploy/host cron:
+   ```bash
+   docker exec <postgres-container> /usr/local/bin/huriro-pg-backup.sh diff
+   ```
+2. **Verified logical backups (zero-config baseline)**: Schedule a daily Dokploy cron / host timer running:
+   ```bash
+   docker exec <huriro-container> bun src/index.ts backup --out /var/lib/huriro/files/backups --verify
+   ```
+   `--verify` restores the dump into a temporary scratch database and checks row counts automatically.

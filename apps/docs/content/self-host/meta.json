@@ -2,5 +2,16 @@
 	"title": "Self-host",
 	"description": "Operator documentation",
 	"root": true,
-	"pages": ["index", "install", "configure", "backup-restore", "operate", "security"]
+	"pages": [
+		"index",
+		"install",
+		"dokploy",
+		"coolify",
+		"fly",
+		"paas-and-kubernetes",
+		"configure",
+		"backup-restore",
+		"operate",
+		"security"
+	]
 }

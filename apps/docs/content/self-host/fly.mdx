@@ -1,0 +1,29 @@
+---
+title: Deploy on Fly.io
+description: Run Huriro and a private PostgreSQL 18 + pgvector instance on Fly.io.
+---
+
+## Architecture
+
+The Fly.io kit (`deploy/fly/`) deploys two Fly apps connected over Fly's private 6PN network:
+
+- **`huriro-postgres`** (`postgres.fly.toml`) — private `ghcr.io/jeandedieuh/huriro-postgres` with no public ingress, reachable at `<db-app>.internal:5432`.
+- **`huriro`** (`fly.toml`) — single-port `3001` app serving the UI, API, worker, and `/ws` + `/collab` WebSockets behind Fly's TLS proxy.
+
+## Guided deploy
+
+```bash
+cd deploy/fly
+chmod +x deploy.sh
+./deploy.sh --app my-huriro --region iad --org personal
+```
+
+Then inspect logs for your setup token and finish onboarding:
+
+```bash
+flyctl logs -a my-huriro
+```
+
+## Scaling with Tigris S3
+
+To run multiple Fly machines, provision a Tigris object-storage bucket (`flyctl storage create -a my-huriro`), set `BLOB_STORE=s3` + `S3_*` via `flyctl secrets set`, and remove the local `[mounts]` block from `fly.toml`.

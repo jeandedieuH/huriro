@@ -1,0 +1,16 @@
+---
+title: Deploy on Coolify
+description: 1-click Docker Compose deployment for Huriro on Coolify.
+---
+
+## Overview
+
+`deploy/coolify/docker-compose.yml` uses Coolify's built-in magic variables (`SERVICE_FQDN_HURIRO_3001`, `SERVICE_PASSWORD_POSTGRES`, and `SERVICE_BASE64_64_SECRETKEY`) so Coolify automatically generates strong secrets, provisions TLS, and routes HTTP + WebSocket traffic to port `3001`.
+
+## Steps
+
+1. In Coolify, create a **New Resource → Docker Compose**.
+2. Paste `https://get.huriro.xyz/coolify/docker-compose.yml` (or point to `deploy/coolify/docker-compose.yml` in Git).
+3. Assign your custom domain (`https://workspace.example.com`) to the `huriro` service.
+4. Optionally add `EMAIL_FROM` + `RESEND_API_KEY` (or `BLOB_STORE=s3` + `S3_*`) in Coolify's Environment tab.
+5. Deploy, read the one-time setup token from container logs, and visit `https://workspace.example.com/setup`.
