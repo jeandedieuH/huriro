@@ -9,9 +9,16 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { CreateScimTokenBody, type CreateScimTokenResponse, type ScimTokenDto } from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7, withWorkspace } from '@huriro/db'
-import { type ActorContext, can } from '@huriro/domain'
+import {
+	type ActorContext,
+	can,
+	checkFeatureEnabled,
+	checkSeatLimit,
+	type DeploymentMode
+} from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import type { WorkspaceDeriveFn } from './sso'
 
@@ -223,7 +230,7 @@ const ScimResourceParam = Type.Object({
 	id: Type.String({ format: 'uuid' })
 })
 
-export function scimAdminModule(deriveWorkspace: WorkspaceDeriveFn) {
+export function scimAdminModule(deriveWorkspace: WorkspaceDeriveFn, mode: DeploymentMode = 'selfhost') {
 	return new Elysia({ name: 'huriro.identity.scim.admin' })
 		.derive(deriveWorkspace)
 		.get('/identity/scim/tokens', ({ inWorkspace }) =>
@@ -245,6 +252,10 @@ export function scimAdminModule(deriveWorkspace: WorkspaceDeriveFn) {
 		.post('/identity/scim/tokens', { body: CreateScimTokenBody }, async ({ inWorkspace, body, set }) => {
 			const res: CreateScimTokenResponse = await inWorkspace(async (tx, actor) => {
 				requireSettingsManage(actor)
+				if (mode === 'cloud') {
+					const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+					assertEntitlement(checkFeatureEnabled(ent.ssoScim, 'SCIM 2.0 Provisioning'))
+				}
 				const minted = generateScimToken()
 				const expiresAt = body.expiresInDays
 					? new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString()
@@ -295,7 +306,7 @@ export function scimAdminModule(deriveWorkspace: WorkspaceDeriveFn) {
 		)
 }
 
-export function scimProvisioningModule(sql: Sql) {
+export function scimProvisioningModule(sql: Sql, mode: DeploymentMode = 'selfhost') {
 	return new Elysia({ name: 'huriro.identity.scim.v2' })
 		.get('/scim/v2/:workspaceId/ServiceProviderConfig', { params: ScimWorkspaceParam }, ({ params }) =>
 			withWorkspace(sql, { workspaceId: params.workspaceId }, async () =>
@@ -419,6 +430,21 @@ export function scimProvisioningModule(sql: Sql) {
 				if (!user) return scimError(500, 'Failed to provision user')
 
 				const targetStatus = payload.active === false ? 'suspended' : 'active'
+				if (mode === 'cloud' && targetStatus === 'active') {
+					const [existingMem] = await tx<{ status: string }[]>`
+						SELECT status FROM memberships WHERE workspace_id = ${params.workspaceId} AND user_id = ${user.id}
+					`
+					if (!existingMem || existingMem.status !== 'active') {
+						const ent = await getWorkspaceEntitlements(tx, params.workspaceId, 'cloud')
+						const [seatRow] = await tx<{ n: number }[]>`
+							SELECT count(*)::int AS n FROM memberships WHERE workspace_id = ${params.workspaceId} AND status = 'active'
+						`
+						const seatCheck = checkSeatLimit(ent, seatRow?.n ?? 0, 1)
+						if (!seatCheck.allowed) {
+							return scimError(403, seatCheck.reason)
+						}
+					}
+				}
 				const [memberRole] = await tx<{ id: string }[]>`
 					SELECT id FROM roles WHERE workspace_id = ${params.workspaceId} AND key = 'member' LIMIT 1
 				`

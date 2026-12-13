@@ -20,7 +20,12 @@ import {
 	runAutomationCronOnce
 } from '../modules/automations'
 import { runAvailabilitySweepOnce } from '../modules/availability'
-import { captureDailyBillingUsageOnce } from '../modules/billing'
+import {
+	type BillingModuleConfig,
+	captureDailyBillingUsageOnce,
+	reconcileFlutterwaveIntentsOnce,
+	runMomoPassLifecycleOnce
+} from '../modules/billing'
 import {
 	processChatLinkPreviewOutboxEvent,
 	runChatSavedRemindersOnce,
@@ -87,12 +92,20 @@ export interface DrainOutboxOptions {
 	/** Base for the capped exponential backoff between attempts. Test seam —
 	 * pass 0 so drained rows are due again immediately. */
 	readonly backoffBaseMs?: number | undefined
+	readonly mode?: 'selfhost' | 'cloud' | undefined
+	readonly ai?:
+		| {
+				readonly vercelAiGatewayApiKey?: string | undefined
+				readonly vercelAiGatewayUrl?: string | undefined
+				readonly aiCostMultiplier?: number | undefined
+				readonly cloudEmbeddingCharCap?: number | undefined
+		  }
+		| undefined
 }
 
 export interface WorkerDeps extends DrainOutboxOptions {
 	readonly adminUrl: string
 	readonly app: Sql
-	readonly mode?: 'selfhost' | 'cloud' | undefined
 	readonly pubsub?: RealtimePubSub
 	readonly presence?: import('../realtime/presence-registry').PresenceRegistry
 	readonly heartbeatUrl?: string | undefined
@@ -100,6 +113,7 @@ export interface WorkerDeps extends DrainOutboxOptions {
 	readonly emailTransport?: EmailTransport | undefined
 	readonly smtp?: { readonly host?: string; readonly port?: number; readonly from?: string } | undefined
 	readonly mailSyncIntervalSeconds?: number | undefined
+	readonly billing?: BillingModuleConfig | undefined
 	readonly meetings?: MeetingsModuleConfig | undefined
 }
 
@@ -186,6 +200,7 @@ export async function drainOutboxOnce(
 					storage: opts.blobStorage,
 					cfg: {
 						rootSecret,
+						mode: opts.mode ?? 'selfhost',
 						maxMessageBytes: opts.mail.maxMessageBytes ?? 52_428_800,
 						undoSendSeconds: opts.mail.undoSendSeconds ?? 10,
 						inboundDomain: opts.mail.inboundDomain,
@@ -213,7 +228,7 @@ export async function drainOutboxOnce(
 					actorId ? { workspaceId: row.workspaceId, userId: actorId } : { workspaceId: row.workspaceId },
 					async (tx) => {
 						await processSearchOutboxEvent(tx, row)
-						const automationRunRefs = await processAutomationOutboxEvent(tx, row)
+						const automationRunRefs = await processAutomationOutboxEvent(tx, row, opts?.mode ?? 'selfhost')
 						const notifRes = await processNotificationOutboxEvent(tx, row, opts?.presence)
 						await enqueueWebhookDeliveriesForOutboxEvent(tx, row)
 						if (opts?.blobStorage) {
@@ -296,8 +311,17 @@ export async function drainOutboxOnce(
 				await processEmbeddingOutboxEvent(app, row, {
 					sql: app,
 					rootSecret,
+					mode: opts?.mode ?? 'selfhost',
 					...(opts?.egressFetch ? { fetcher: opts.egressFetch } : {}),
-					...(opts?.egressResolver ? { resolver: opts.egressResolver } : {})
+					...(opts?.egressResolver ? { resolver: opts.egressResolver } : {}),
+					...(opts?.ai?.vercelAiGatewayApiKey
+						? { vercelAiGatewayApiKey: opts.ai.vercelAiGatewayApiKey }
+						: {}),
+					...(opts?.ai?.vercelAiGatewayUrl ? { vercelAiGatewayUrl: opts.ai.vercelAiGatewayUrl } : {}),
+					...(opts?.ai?.aiCostMultiplier !== undefined ? { aiCostMultiplier: opts.ai.aiCostMultiplier } : {}),
+					...(opts?.ai?.cloudEmbeddingCharCap !== undefined
+						? { cloudEmbeddingCharCap: opts.ai.cloudEmbeddingCharCap }
+						: {})
 				}).catch((err) => log.warn({ err, outboxId: row.id }, 'embedding consumer failed'))
 			} else {
 				await app.begin(async (tx) => {
@@ -425,7 +449,7 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 	await boss.createQueue('automation-cron')
 	await boss.schedule('automation-cron', '0 * * * * *', {}, { tz: 'UTC' })
 	await boss.work('automation-cron', async () => {
-		await runAutomationCronOnce(deps.app)
+		await runAutomationCronOnce(deps.app, new Date(), deps.mode ?? 'selfhost')
 	})
 
 	await boss.createQueue('doc-versions-thin')
@@ -536,6 +560,7 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 					storage: deps.blobStorage,
 					cfg: {
 						rootSecret,
+						mode: deps.mode ?? 'selfhost',
 						maxMessageBytes: deps.mail.maxMessageBytes ?? 52_428_800,
 						undoSendSeconds: deps.mail.undoSendSeconds ?? 10,
 						inboundDomain: deps.mail.inboundDomain,
@@ -649,11 +674,31 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 
 	// Dead-man switch: page the operator if the worker loop goes quiet (§20.4).
 	if (deps.mode === 'cloud') {
+		const billingCfg: BillingModuleConfig = deps.billing ?? {
+			mode: 'cloud',
+			...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
+			...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+		}
+
 		await boss.createQueue('billing-usage-snapshot')
 		await boss.schedule('billing-usage-snapshot', '0 1 * * *', {}, { tz: 'UTC' })
 		await boss.work('billing-usage-snapshot', async () => {
 			const count = await captureDailyBillingUsageOnce(deps.app)
 			if (count > 0) log.info({ workspaces: count }, 'daily billing usage snapshot captured')
+		})
+
+		await boss.createQueue('billing-flw-reconcile')
+		await boss.schedule('billing-flw-reconcile', '*/30 * * * * *', {}, { tz: 'UTC' })
+		await boss.work('billing-flw-reconcile', async () => {
+			const settled = await reconcileFlutterwaveIntentsOnce(deps.app, billingCfg)
+			if (settled > 0) log.info({ settled }, 'flutterwave intents reconciled')
+		})
+
+		await boss.createQueue('billing-pass-lifecycle')
+		await boss.schedule('billing-pass-lifecycle', '15 * * * *', {}, { tz: 'UTC' })
+		await boss.work('billing-pass-lifecycle', async () => {
+			const updated = await runMomoPassLifecycleOnce(deps.app)
+			if (updated > 0) log.info({ updated }, 'momo pass lifecycle sweep updated workspaces')
 		})
 	}
 

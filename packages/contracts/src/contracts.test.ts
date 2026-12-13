@@ -165,11 +165,37 @@ describe('M6 mobile, billing & governance contracts', () => {
 		).toBe(false)
 	})
 
-	test('CreateCheckoutBody accepts Polar international and IremboPay Rwanda Mobile Money checkout', () => {
+	test('CreateCheckoutBody accepts Polar international and Flutterwave African Mobile Money checkout', () => {
 		expect(
 			Value.Check(CreateCheckoutBody, {
 				plan: 'pro',
 				provider: 'polar',
+				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
+				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
+			})
+		).toBe(true)
+		expect(
+			Value.Check(CreateCheckoutBody, {
+				plan: 'pro',
+				provider: 'flutterwave',
+				countryCode: 'KE',
+				network: 'MPESA',
+				paymentMethod: 'mpesa',
+				phoneNumber: '+254712345678',
+				billingEmail: 'founder@huriro.ke',
+				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
+				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
+			})
+		).toBe(true)
+		expect(
+			Value.Check(CreateCheckoutBody, {
+				plan: 'pro',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
+				paymentMethod: 'mtn_momo',
+				phoneNumber: '0788123456',
+				billingEmail: 'founder@huriro.rw',
 				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
 				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
 			})
@@ -184,7 +210,7 @@ describe('M6 mobile, billing & governance contracts', () => {
 				successUrl: 'https://app.huriro.xyz/settings?billing=ok',
 				cancelUrl: 'https://app.huriro.xyz/settings?billing=cancel'
 			})
-		).toBe(true)
+		).toBe(false)
 		expect(
 			Value.Check(CreateCheckoutBody, {
 				plan: 'enterprise',

@@ -1,6 +1,6 @@
 import { type Action, SYSTEM_ROLES, type SystemRoleKey } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
-import { Check, Minus, Search, Shield, UserPlus, Users } from 'lucide-react'
+import { Check, Minus, Search, Shield, Trash2, UserPlus, Users, UserX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +12,7 @@ import {
 	availabilityStateTone
 } from '@/features/availability/availability-state'
 import { useUserAvailability } from '@/features/availability/hooks/use-availability'
-import type { WorkspaceMemberSummary } from '@/lib/api-bridge'
+import type { WorkspaceInvitationSummary, WorkspaceMemberSummary } from '@/lib/api-bridge'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -99,12 +99,15 @@ function getRoleLabel(role: string): string {
 }
 
 export function MembersSettingsPanel() {
-	const { api, currentUserId } = useWorkspace()
+	const { api, currentUserId, mode } = useWorkspace()
 	const pushToast = useUiStore((s) => s.pushToast)
+	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
 
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
+	const [invitations, setInvitations] = useState<WorkspaceInvitationSummary[]>([])
 	const [query, setQuery] = useState('')
 	const [loading, setLoading] = useState(true)
+	const [memberBusyId, setMemberBusyId] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [inviteEmail, setInviteEmail] = useState('')
 	const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'guest'>('member')
@@ -112,7 +115,18 @@ export function MembersSettingsPanel() {
 	const [inviteNotice, setInviteNotice] = useState<{
 		readonly tone: 'success' | 'info' | 'warning' | 'danger'
 		readonly message: string
+		readonly showUpgradeCta?: boolean | undefined
 	} | null>(null)
+
+	const loadInvitations = useCallback(() => {
+		if (!api.listInvitations) return
+		void api
+			.listInvitations()
+			.then((rows) => setInvitations(rows))
+			.catch(() => {
+				// Non-admin members cannot view pending invites; keep empty silently.
+			})
+	}, [api])
 
 	async function handleInvite(ev: React.FormEvent) {
 		ev.preventDefault()
@@ -148,14 +162,18 @@ export function MembersSettingsPanel() {
 			}[res.emailStatus]
 			setInviteNotice({ tone: outcome.noticeTone, message: outcome.message })
 			setInviteEmail('')
+			loadInvitations()
 			pushToast({
 				tone: outcome.toastTone,
 				title: res.emailStatus === 'not_configured' ? t('settings.members.invite-title') : outcome.message
 			})
 		} catch (err) {
+			const apiErr = err as Error & { status?: number; code?: string }
+			const isSeatCap = apiErr.status === 402 || apiErr.code === 'seat_limit_exceeded'
 			setInviteNotice({
 				tone: 'danger',
-				message: err instanceof Error ? err.message : t('settings.members.invite-error')
+				message: err instanceof Error ? err.message : t('settings.members.invite-error'),
+				showUpgradeCta: isSeatCap && mode === 'cloud'
 			})
 		} finally {
 			setInviting(false)
@@ -175,7 +193,53 @@ export function MembersSettingsPanel() {
 				setError(err instanceof Error ? err.message : t('settings.members.error'))
 				setLoading(false)
 			})
-	}, [api])
+		loadInvitations()
+	}, [api, loadInvitations])
+
+	async function handleToggleSuspend(member: WorkspaceMemberSummary) {
+		if (!api.updateMemberStatus || memberBusyId) return
+		const nextStatus = member.status === 'suspended' ? 'active' : 'suspended'
+		setMemberBusyId(member.userId)
+		setError(null)
+		try {
+			await api.updateMemberStatus(member.userId, nextStatus)
+			setMembers((prev) => prev.map((m) => (m.userId === member.userId ? { ...m, status: nextStatus } : m)))
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Unable to update member status')
+		} finally {
+			setMemberBusyId(null)
+		}
+	}
+
+	async function handleRemoveMember(userId: string) {
+		if (!api.removeMember || memberBusyId) return
+		setMemberBusyId(userId)
+		setError(null)
+		try {
+			await api.removeMember(userId)
+			setMembers((prev) => prev.filter((m) => m.userId !== userId))
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Unable to remove member')
+		} finally {
+			setMemberBusyId(null)
+		}
+	}
+
+	async function handleRevokeInvitation(invitationId: string) {
+		if (!api.revokeInvitation || memberBusyId) return
+		setMemberBusyId(invitationId)
+		try {
+			await api.revokeInvitation(invitationId)
+			setInvitations((prev) => prev.filter((inv) => inv.id !== invitationId))
+		} catch (err) {
+			setInviteNotice({
+				tone: 'danger',
+				message: err instanceof Error ? err.message : 'Unable to revoke invitation'
+			})
+		} finally {
+			setMemberBusyId(null)
+		}
+	}
 
 	useEffect(() => {
 		loadMembers()
@@ -275,8 +339,39 @@ export function MembersSettingsPanel() {
 															</p>
 														</div>
 													</div>
-													<Badge tone={tone}>{getRoleLabel(member.role)}</Badge>
-													<MemberAvailabilityBadge userId={member.userId} />
+													<div className="flex flex-wrap items-center gap-2">
+														{member.status === 'suspended' ? <Badge tone="danger">Suspended</Badge> : null}
+														<Badge tone={tone}>{getRoleLabel(member.role)}</Badge>
+														<MemberAvailabilityBadge userId={member.userId} />
+														{!isSelf && member.role !== 'owner' ? (
+															<>
+																{api.updateMemberStatus ? (
+																	<Button
+																		type="button"
+																		size="sm"
+																		tone="ghost"
+																		disabled={memberBusyId === member.userId}
+																		onClick={() => void handleToggleSuspend(member)}
+																	>
+																		<UserX className="mr-1 size-3.5" aria-hidden />
+																		{member.status === 'suspended' ? 'Reactivate' : 'Suspend'}
+																	</Button>
+																) : null}
+																{api.removeMember ? (
+																	<Button
+																		type="button"
+																		size="sm"
+																		tone="ghost"
+																		aria-label={`Remove ${member.displayName}`}
+																		disabled={memberBusyId === member.userId}
+																		onClick={() => void handleRemoveMember(member.userId)}
+																	>
+																		<Trash2 className="size-3.5 text-destructive" aria-hidden />
+																	</Button>
+																) : null}
+															</>
+														) : null}
+													</div>
 												</li>
 											)
 										})}
@@ -343,7 +438,44 @@ export function MembersSettingsPanel() {
 						</Button>
 					</form>
 					{inviteNotice ? (
-						<SettingsNotice tone={inviteNotice.tone}>{inviteNotice.message}</SettingsNotice>
+						<SettingsNotice
+							tone={inviteNotice.tone}
+							action={
+								inviteNotice.showUpgradeCta ? (
+									<Button type="button" size="sm" onClick={() => setSettingsSection('billing')}>
+										Upgrade in Billing
+									</Button>
+								) : undefined
+							}
+						>
+							{inviteNotice.message}
+						</SettingsNotice>
+					) : null}
+					{invitations.length > 0 ? (
+						<div className="mt-4 space-y-2 border-t border-border/70 pt-3">
+							<p className="text-xs font-semibold text-foreground">Pending invitations</p>
+							<ul className="divide-y divide-border rounded-lg border border-border bg-surface-2/30 text-xs">
+								{invitations.map((inv) => (
+									<li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+										<div className="min-w-0">
+											<p className="truncate font-mono text-foreground">{inv.email}</p>
+											<p className="text-[11px] text-muted-foreground">Role: {inv.roleName}</p>
+										</div>
+										{api.revokeInvitation ? (
+											<Button
+												type="button"
+												size="sm"
+												tone="outline"
+												disabled={memberBusyId === inv.id}
+												onClick={() => void handleRevokeInvitation(inv.id)}
+											>
+												Revoke
+											</Button>
+										) : null}
+									</li>
+								))}
+							</ul>
+						</div>
 					) : null}
 				</SettingsCardBody>
 			</SettingsCard>

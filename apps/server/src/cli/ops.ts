@@ -6,9 +6,10 @@
 
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { migrate, migrationsDir, type Sql } from '@huriro/db'
+import { createAppPool, migrate, migrationsDir, type Sql } from '@huriro/db'
 import postgres from 'postgres'
 import { loadEnv } from '../env'
+import { reconcileFlutterwaveTxRefManual } from '../modules/billing'
 import { rotateBootstrapSetupToken, SetupError } from '../modules/tenancy'
 import { replayDeadLetterEvents } from '../worker/index'
 
@@ -384,6 +385,49 @@ export async function settingsCmd(args: string[]): Promise<void> {
 		process.exit(1)
 	} finally {
 		await sql.end()
+	}
+}
+
+export async function billingCmd(args: string[]): Promise<void> {
+	const [sub, ...rest] = args
+	if (sub !== 'reconcile') {
+		console.error('usage: huriro billing reconcile --tx-ref <ref>')
+		process.exit(1)
+	}
+	const txRef = flag(rest, '--tx-ref')
+	if (!txRef) {
+		console.error('usage: huriro billing reconcile --tx-ref <ref>')
+		process.exit(1)
+	}
+	const env = await loadEnv()
+	const app = createAppPool(env.databaseUrl, { max: 2 })
+	try {
+		const res = await reconcileFlutterwaveTxRefManual(app, txRef, {
+			mode: env.HURIRO_MODE,
+			flutterwaveApiUrl: env.FLUTTERWAVE_API_URL,
+			flutterwaveSecretKey: env.flutterwaveSecretKey,
+			workspacePriceUsdCents: env.BILLING_WORKSPACE_PRICE_USD_CENTS,
+			workspaceAnnualUsdCents: env.BILLING_WORKSPACE_ANNUAL_USD_CENTS,
+			voiceAddonUsdCents: env.BILLING_VOICE_ADDON_USD_CENTS,
+			voiceAnnualUsdCents: env.BILLING_VOICE_ANNUAL_USD_CENTS,
+			voiceIncludedMinutes: env.BILLING_VOICE_INCLUDED_MINUTES,
+			videoAddonUsdCents: env.BILLING_VIDEO_ADDON_USD_CENTS,
+			videoAnnualUsdCents: env.BILLING_VIDEO_ANNUAL_USD_CENTS,
+			videoIncludedMinutes: env.BILLING_VIDEO_INCLUDED_MINUTES,
+			topupPackUsdCents: env.BILLING_TOPUP_PACK_USD_CENTS,
+			topupPackMinutes: env.BILLING_TOPUP_PACK_MINUTES,
+			aiStarterUsdCents: env.BILLING_AI_STARTER_USD_CENTS,
+			aiStarterAnnualUsdCents: env.BILLING_AI_STARTER_ANNUAL_USD_CENTS,
+			aiStarterCredits: env.BILLING_AI_STARTER_CREDITS,
+			aiProUsdCents: env.BILLING_AI_PRO_USD_CENTS,
+			aiProAnnualUsdCents: env.BILLING_AI_PRO_ANNUAL_USD_CENTS,
+			aiProCredits: env.BILLING_AI_PRO_CREDITS,
+			aiTopupUsdCents: env.BILLING_AI_TOPUP_USD_CENTS,
+			aiTopupCredits: env.BILLING_AI_TOPUP_CREDITS
+		})
+		console.log(JSON.stringify(res, null, 2))
+	} finally {
+		await app.end()
 	}
 }
 

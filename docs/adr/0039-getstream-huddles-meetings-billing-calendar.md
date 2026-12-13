@@ -1,6 +1,6 @@
 # ADR-0039: GetStream Huddles, Video Meetings, Cloud Add-On Billing, BYOK & Two-Way Calendar Sync
 
-- **Status:** Accepted
+- **Status:** Accepted (standalone Free+Pro add-on, Cloud BYOK removal, and Flutterwave replacement updated in [ADR-0040](./0040-cloud-payments-flutterwave-entitlements-ai-credits.md))
 - **Date:** 2026-12-01
 - **Supersedes:** LiveKit huddles decision in ADR-0034 (and planned ADR-0029)
 - **Plan refs:** [huddles-meetings-stream-plan.md](../plan/huddles-meetings-stream-plan.md), [ADR-0022](./0022-ai-gateway-byok.md), [ADR-0024](./0024-mobile-and-cloud-billing-boundary.md), [ADR-0034](./0034-comms-parity-chat-v2-mail-v2.md), [ADR-0035](./0035-shared-user-availability-and-presence.md)

@@ -6,6 +6,7 @@ import type {
 	AiAssistantThreadDto,
 	AiContextualActionRequest,
 	AiContextualActionResponse,
+	AiCreditsSummaryDto,
 	AiMailAssistRequest,
 	AiMailAssistResponse,
 	AiSemanticSearchResponse,
@@ -958,6 +959,18 @@ export class HuriroMobileApiClient {
 	async getBillingSummaryReadOnly(): Promise<BillingSummaryResponse | null> {
 		try {
 			return await this.request<BillingSummaryResponse>('/api/v1/billing/subscription')
+		} catch (err) {
+			if (err instanceof MobileApiError && (err.status === 404 || err.status === 403)) {
+				return null
+			}
+			throw err
+		}
+	}
+
+	/** Read-only Cloud AI credit summary (returns null on selfhost / unavailable). */
+	async getAiCreditsReadOnly(): Promise<AiCreditsSummaryDto | null> {
+		try {
+			return await this.request<AiCreditsSummaryDto>('/api/v1/ai/credits')
 		} catch (err) {
 			if (err instanceof MobileApiError && (err.status === 404 || err.status === 403)) {
 				return null

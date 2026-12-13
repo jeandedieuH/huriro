@@ -130,7 +130,8 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 						: {})
 				},
 				limits: {
-					...(input.maxParticipants ? { max_participants: input.maxParticipants } : {})
+					...(input.maxParticipants ? { max_participants: input.maxParticipants } : {}),
+					...(input.maxDurationSeconds ? { max_duration_seconds: input.maxDurationSeconds } : {})
 				}
 			}
 

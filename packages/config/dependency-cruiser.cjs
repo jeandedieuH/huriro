@@ -156,7 +156,9 @@ module.exports = {
 			comment:
 				'apps/marketing is the static public tier (Â§22): only design-tokens/env/i18n/ui â€” never server-side or product-runtime code (ADR-0036)',
 			from: { path: 'apps/marketing/' },
-			to: { path: '(packages/(db|sync-client|editor|whiteboard|test-utils|domain|contracts|agent-tools|cli)|apps/server)/' }
+			to: {
+				path: '(packages/(db|sync-client|editor|whiteboard|test-utils|domain|contracts|agent-tools|cli)|apps/server)/'
+			}
 		},
 		{
 			name: 'cli-is-client-only',

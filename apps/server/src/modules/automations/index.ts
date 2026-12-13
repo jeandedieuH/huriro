@@ -1,5 +1,6 @@
 import type { AutomationRunDto, AutomationRunStepDto } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
+import type { DeploymentMode } from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { HttpError } from '../../api/error'
 import type { Auth } from '../identity'
@@ -84,7 +85,7 @@ function stepToDto(row: AutomationRunStepRow): AutomationRunStepDto {
 
 /** Automations controller. Rule management is session/workspace scoped; the
  * worker imports only the executor functions exported above, never routes. */
-export function automationsModule(sql: Sql, auth: Auth | null) {
+export function automationsModule(sql: Sql, auth: Auth | null, mode: DeploymentMode = 'selfhost') {
 	return new Elysia({ name: 'huriro.automations' })
 		.derive(workspaceDerive(sql, auth))
 		.get('/automations/rules', { query: ListAutomationRulesQuery }, ({ query, inWorkspace }) =>
@@ -93,7 +94,7 @@ export function automationsModule(sql: Sql, auth: Auth | null) {
 			).then((data) => ({ data }))
 		)
 		.post('/automations/rules', { body: CreateAutomationRuleBody }, async ({ body, inWorkspace, set }) => {
-			const data = await inWorkspace((tx, actor) => createAutomationRule(tx, actor, body))
+			const data = await inWorkspace((tx, actor) => createAutomationRule(tx, actor, body, mode))
 			set.status = 201
 			return data
 		})
@@ -113,7 +114,7 @@ export function automationsModule(sql: Sql, auth: Auth | null) {
 			'/automations/rules/:id',
 			{ params: AutomationRuleIdParam, body: UpdateAutomationRuleBody },
 			({ params, body, inWorkspace }) =>
-				inWorkspace((tx, actor) => updateAutomationRule(tx, actor, params.id, body))
+				inWorkspace((tx, actor) => updateAutomationRule(tx, actor, params.id, body, mode))
 		)
 		.delete(
 			'/automations/rules/:id',

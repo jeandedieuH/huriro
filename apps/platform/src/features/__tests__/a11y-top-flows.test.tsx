@@ -203,10 +203,10 @@ describe('Top 20 GA flows accessibility audit (vitest-axe)', () => {
 		}
 	}, 25_000)
 
-	it('passes axe on Cloud Billing (Polar + IremboPay MoMo), Governance, SyncBanner, and ShortcutsDialog', async () => {
+	it('passes axe on Cloud Billing (Polar + Flutterwave MoMo), Governance, SyncBanner, and ShortcutsDialog', async () => {
 		const cloudBoot = await createPreviewWorkspace(undefined, { mode: 'cloud' })
 		try {
-			// 18. BillingSettingsPanel (cloud mode: Polar $10 USD + IremboPay RWF MTN MoMo/Airtel)
+			// 18. BillingSettingsPanel (cloud mode: Polar $10 USD + Flutterwave Mobile Money)
 			const r18 = render(
 				<WorkspaceProvider boot={cloudBoot}>
 					<BillingSettingsPanel />

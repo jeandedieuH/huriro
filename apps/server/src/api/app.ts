@@ -82,6 +82,14 @@ export interface AppDeps {
 	readonly mail?: Partial<MailModuleConfig> | undefined
 	readonly billing?: Partial<BillingModuleConfig> | undefined
 	readonly meetings?: Partial<MeetingsModuleConfig> | undefined
+	readonly ai?:
+		| {
+				readonly vercelAiGatewayApiKey?: string | undefined
+				readonly vercelAiGatewayUrl?: string | undefined
+				readonly aiCostMultiplier?: number | undefined
+				readonly cloudEmbeddingCharCap?: number | undefined
+		  }
+		| undefined
 	readonly email?: EmailPipeline | undefined
 	readonly readOnly?: boolean | undefined
 	readonly isReadOnly?: (() => boolean) | undefined
@@ -121,11 +129,13 @@ export function createApp(deps: AppDeps) {
 	}
 	const webhookOpts = {
 		rootSecret,
+		mode,
 		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
 		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 	}
 	const mailCfg: MailModuleConfig = {
 		rootSecret,
+		mode,
 		collabTicketSecret: deps.collabTicketSecret,
 		maxMessageBytes: deps.mail?.maxMessageBytes ?? 52_428_800,
 		undoSendSeconds: deps.mail?.undoSendSeconds ?? 10,
@@ -142,14 +152,23 @@ export function createApp(deps: AppDeps) {
 		...(deps.billing?.workspacePriceUsdCents !== undefined
 			? { workspacePriceUsdCents: deps.billing.workspacePriceUsdCents }
 			: {}),
+		...(deps.billing?.workspaceAnnualUsdCents !== undefined
+			? { workspaceAnnualUsdCents: deps.billing.workspaceAnnualUsdCents }
+			: {}),
 		...(deps.billing?.voiceAddonUsdCents !== undefined
 			? { voiceAddonUsdCents: deps.billing.voiceAddonUsdCents }
+			: {}),
+		...(deps.billing?.voiceAnnualUsdCents !== undefined
+			? { voiceAnnualUsdCents: deps.billing.voiceAnnualUsdCents }
 			: {}),
 		...(deps.billing?.voiceIncludedMinutes !== undefined
 			? { voiceIncludedMinutes: deps.billing.voiceIncludedMinutes }
 			: {}),
 		...(deps.billing?.videoAddonUsdCents !== undefined
 			? { videoAddonUsdCents: deps.billing.videoAddonUsdCents }
+			: {}),
+		...(deps.billing?.videoAnnualUsdCents !== undefined
+			? { videoAnnualUsdCents: deps.billing.videoAnnualUsdCents }
 			: {}),
 		...(deps.billing?.videoIncludedMinutes !== undefined
 			? { videoIncludedMinutes: deps.billing.videoIncludedMinutes }
@@ -160,9 +179,28 @@ export function createApp(deps: AppDeps) {
 		...(deps.billing?.topupPackMinutes !== undefined
 			? { topupPackMinutes: deps.billing.topupPackMinutes }
 			: {}),
+		...(deps.billing?.aiStarterUsdCents !== undefined
+			? { aiStarterUsdCents: deps.billing.aiStarterUsdCents }
+			: {}),
+		...(deps.billing?.aiStarterAnnualUsdCents !== undefined
+			? { aiStarterAnnualUsdCents: deps.billing.aiStarterAnnualUsdCents }
+			: {}),
+		...(deps.billing?.aiStarterCredits !== undefined
+			? { aiStarterCredits: deps.billing.aiStarterCredits }
+			: {}),
+		...(deps.billing?.aiProUsdCents !== undefined ? { aiProUsdCents: deps.billing.aiProUsdCents } : {}),
+		...(deps.billing?.aiProAnnualUsdCents !== undefined
+			? { aiProAnnualUsdCents: deps.billing.aiProAnnualUsdCents }
+			: {}),
+		...(deps.billing?.aiProCredits !== undefined ? { aiProCredits: deps.billing.aiProCredits } : {}),
+		...(deps.billing?.aiTopupUsdCents !== undefined ? { aiTopupUsdCents: deps.billing.aiTopupUsdCents } : {}),
+		...(deps.billing?.aiTopupCredits !== undefined ? { aiTopupCredits: deps.billing.aiTopupCredits } : {}),
 		...(deps.billing?.fxApiUrl ? { fxApiUrl: deps.billing.fxApiUrl } : {}),
 		...(deps.billing?.usdToRwfFallback !== undefined
 			? { usdToRwfFallback: deps.billing.usdToRwfFallback }
+			: {}),
+		...(deps.billing?.fallbackRatesByCurrency
+			? { fallbackRatesByCurrency: deps.billing.fallbackRatesByCurrency }
 			: {}),
 		...(deps.billing?.fxConverter ? { fxConverter: deps.billing.fxConverter } : {}),
 		...(deps.billing?.polarProvider ? { polarProvider: deps.billing.polarProvider } : {}),
@@ -170,36 +208,44 @@ export function createApp(deps: AppDeps) {
 		...(deps.billing?.polarAccessToken ? { polarAccessToken: deps.billing.polarAccessToken } : {}),
 		...(deps.billing?.polarWebhookSecret ? { polarWebhookSecret: deps.billing.polarWebhookSecret } : {}),
 		...(deps.billing?.polarProductId ? { polarProductId: deps.billing.polarProductId } : {}),
+		...(deps.billing?.polarProAnnualProductId
+			? { polarProAnnualProductId: deps.billing.polarProAnnualProductId }
+			: {}),
 		...(deps.billing?.polarVoiceAddonProductId
 			? { polarVoiceAddonProductId: deps.billing.polarVoiceAddonProductId }
+			: {}),
+		...(deps.billing?.polarVoiceAnnualProductId
+			? { polarVoiceAnnualProductId: deps.billing.polarVoiceAnnualProductId }
 			: {}),
 		...(deps.billing?.polarVideoAddonProductId
 			? { polarVideoAddonProductId: deps.billing.polarVideoAddonProductId }
 			: {}),
+		...(deps.billing?.polarVideoAnnualProductId
+			? { polarVideoAnnualProductId: deps.billing.polarVideoAnnualProductId }
+			: {}),
 		...(deps.billing?.polarTopupProductId ? { polarTopupProductId: deps.billing.polarTopupProductId } : {}),
-		...(deps.billing?.iremboPayProvider ? { iremboPayProvider: deps.billing.iremboPayProvider } : {}),
-		...(deps.billing?.iremboPayApiUrl ? { iremboPayApiUrl: deps.billing.iremboPayApiUrl } : {}),
-		...(deps.billing?.iremboPaySecretKey ? { iremboPaySecretKey: deps.billing.iremboPaySecretKey } : {}),
-		...(deps.billing?.iremboPayWebhookSecret
-			? { iremboPayWebhookSecret: deps.billing.iremboPayWebhookSecret }
+		...(deps.billing?.polarAiStarterProductId
+			? { polarAiStarterProductId: deps.billing.polarAiStarterProductId }
 			: {}),
-		...(deps.billing?.iremboPayWebhookDelimiter
-			? { iremboPayWebhookDelimiter: deps.billing.iremboPayWebhookDelimiter }
+		...(deps.billing?.polarAiStarterAnnualProductId
+			? { polarAiStarterAnnualProductId: deps.billing.polarAiStarterAnnualProductId }
 			: {}),
-		...(deps.billing?.iremboPayPaymentAccountId
-			? { iremboPayPaymentAccountId: deps.billing.iremboPayPaymentAccountId }
+		...(deps.billing?.polarAiProProductId ? { polarAiProProductId: deps.billing.polarAiProProductId } : {}),
+		...(deps.billing?.polarAiProAnnualProductId
+			? { polarAiProAnnualProductId: deps.billing.polarAiProAnnualProductId }
 			: {}),
-		...(deps.billing?.iremboPayProductCode
-			? { iremboPayProductCode: deps.billing.iremboPayProductCode }
+		...(deps.billing?.polarAiTopupProductId
+			? { polarAiTopupProductId: deps.billing.polarAiTopupProductId }
 			: {}),
-		...(deps.billing?.iremboPayVoiceAddonProductCode
-			? { iremboPayVoiceAddonProductCode: deps.billing.iremboPayVoiceAddonProductCode }
+		...(deps.billing?.flutterwaveApiUrl ? { flutterwaveApiUrl: deps.billing.flutterwaveApiUrl } : {}),
+		...(deps.billing?.flutterwaveSecretKey
+			? { flutterwaveSecretKey: deps.billing.flutterwaveSecretKey }
 			: {}),
-		...(deps.billing?.iremboPayVideoAddonProductCode
-			? { iremboPayVideoAddonProductCode: deps.billing.iremboPayVideoAddonProductCode }
+		...(deps.billing?.flutterwavePublicKey
+			? { flutterwavePublicKey: deps.billing.flutterwavePublicKey }
 			: {}),
-		...(deps.billing?.iremboPayTopupProductCode
-			? { iremboPayTopupProductCode: deps.billing.iremboPayTopupProductCode }
+		...(deps.billing?.flutterwaveEnabledCountries
+			? { flutterwaveEnabledCountries: deps.billing.flutterwaveEnabledCountries }
 			: {}),
 		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
 		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
@@ -381,7 +427,6 @@ export function createApp(deps: AppDeps) {
 					if (
 						path === '/api/v1/integrations/github/webhook' ||
 						path === '/api/v1/billing/webhooks/polar' ||
-						path === '/api/v1/billing/webhooks/irembopay' ||
 						path === '/api/v1/webhooks/stream'
 					) {
 						return
@@ -403,17 +448,18 @@ export function createApp(deps: AppDeps) {
 				.use(
 					ssoPublicModule(sql, {
 						rootSecret,
+						mode,
 						baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
 						...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
 						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 					})
 				)
-				.use(ssoAdminModule(workspaceDerive(sql, auth), rootSecret))
-				.use(scimAdminModule(workspaceDerive(sql, auth)))
-				.use(scimProvisioningModule(sql))
+				.use(ssoAdminModule(workspaceDerive(sql, auth), rootSecret, mode))
+				.use(scimAdminModule(workspaceDerive(sql, auth), mode))
+				.use(scimProvisioningModule(sql, mode))
 				.use(tenancyModule(sql, mode, auth, pubsub, { email: deps.email }))
 				.use(tasksModule(sql, auth, pubsub))
-				.use(automationsModule(sql, auth))
+				.use(automationsModule(sql, auth, mode))
 				.use(availabilityModule(sql, auth, pubsub, { presence: deps.presence }))
 				.use(
 					docsModule(
@@ -427,7 +473,8 @@ export function createApp(deps: AppDeps) {
 							...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 						},
 						{
-							resolveBoardCards: resolveEntityCards
+							resolveBoardCards: resolveEntityCards,
+							mode
 						}
 					)
 				)
@@ -435,7 +482,7 @@ export function createApp(deps: AppDeps) {
 				.use(graphModule(sql, auth, pubsub))
 				.use(syncModule(sql, auth, pubsub))
 				.use(searchModule(sql, auth))
-				.use(filesModule(sql, auth, blobStorage, scanOpts))
+				.use(filesModule(sql, auth, blobStorage, scanOpts, mode))
 				.use(chatModule(sql, auth, pubsub, { enabled: true, meetingsConfig: meetingsCfg }))
 				.use(meetingsModule(sql, auth, meetingsCfg, { pubsub, email: deps.email }))
 				.use(
@@ -462,6 +509,7 @@ export function createApp(deps: AppDeps) {
 						auth,
 						{
 							baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
+							mode,
 							...(collabBridge ? { collabBridge } : {}),
 							automations: {
 								listRules: listAutomationRules,
@@ -480,15 +528,26 @@ export function createApp(deps: AppDeps) {
 						{
 							sql,
 							rootSecret,
+							mode,
 							baseUrl: (auth?.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0],
 							...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
-							...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
+							...(deps.egressResolver ? { resolver: deps.egressResolver } : {}),
+							...(deps.ai?.vercelAiGatewayApiKey
+								? { vercelAiGatewayApiKey: deps.ai.vercelAiGatewayApiKey }
+								: {}),
+							...(deps.ai?.vercelAiGatewayUrl ? { vercelAiGatewayUrl: deps.ai.vercelAiGatewayUrl } : {}),
+							...(deps.ai?.aiCostMultiplier !== undefined
+								? { aiCostMultiplier: deps.ai.aiCostMultiplier }
+								: {}),
+							...(deps.ai?.cloudEmbeddingCharCap !== undefined
+								? { cloudEmbeddingCharCap: deps.ai.cloudEmbeddingCharCap }
+								: {})
 						},
 						collabBridge
 					)
 				)
 				.use(mailModule(sql, auth, blobStorage, mailCfg, pubsub, deps.presence))
-				.use(governanceModule(sql, auth, blobStorage, pubsub, { email: deps.email }))
+				.use(governanceModule(sql, auth, blobStorage, pubsub, { email: deps.email, mode }))
 				.use(billingModule(sql, auth, billingCfg))
 		)
 

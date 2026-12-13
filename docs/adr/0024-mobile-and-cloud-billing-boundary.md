@@ -1,6 +1,6 @@
 # ADR-0024: Native Mobile Client Stack & Web-Only Cloud Billing Boundary
 
-- **Status:** Accepted (M6)
+- **Status:** Accepted (M6 — payment rail & Free tier details superseded in part by [ADR-0040](./0040-cloud-payments-flutterwave-entitlements-ai-credits.md))
 - **Date:** 2026-11-24
 - **Plan refs:** §18 (Mobile & Shared Client Core), §2.5 / §23 M6 (Cloud Billing), ADR-0016, ADR-0018
 

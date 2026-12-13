@@ -46,7 +46,7 @@ In `selfhost` mode (`HURIRO_MODE=selfhost`), billing endpoints return `404 billi
 In `HURIRO_MODE=cloud`, workspace owners (`workspace.billing`) manage a flat **$10.00 USD / workspace / month** plan on the **Huriro web app** using two payment rails:
 
 - **International Cards (Polar)**: Card & digital-wallet checkouts in USD (`POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, `POLAR_WEBHOOK_SECRET`), plus self-service customer portal access.
-- **Rwanda Local Payments (IremboPay)**: Converted dynamically to RWF using `UsdToRwfConverter` (`BILLING_FX_API_URL` live rate, 6h cache, or `BILLING_USD_TO_RWF_FALLBACK`), supporting direct MTN Mobile Money (`078`/`079`), Airtel Money (`072`/`073`) USSD push prompts, or hosted web invoices (`IREMBOPAY_SECRET_KEY`, `IREMBOPAY_WEBHOOK_SECRET`).
+- **Africa Mobile Money (Flutterwave)**: Converted dynamically into 17+ local African currencies (`UsdToLocalCurrencyConverter` using `BILLING_FX_API_URL`, 6h cache, or `BILLING_FX_FALLBACKS_JSON` / `BILLING_USD_TO_RWF_FALLBACK`), supporting direct charges (M-Pesa, MTN MoMo, Airtel Money, Orange Money, Wave, Moov, Telecel, etc.) and Flutterwave hosted checkout (`FLUTTERWAVE_SECRET_KEY`, zero webhooks — verified via authenticated pull verification + worker reconciliation).
 
 ### Web-Only Billing Boundary
 

@@ -3,7 +3,9 @@ import type {
 	AiAssistantCitationDto,
 	AiAssistantMessageDto,
 	AiAssistantThreadDto,
-	AiAssistantToolTraceDto
+	AiAssistantToolTraceDto,
+	AiCreditsSummaryDto,
+	AiModelTier
 } from '@huriro/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TaskApiBridge } from '@/lib/api-bridge'
@@ -19,6 +21,10 @@ export interface UseAiAssistantResult {
 	readonly loading: boolean
 	readonly sending: boolean
 	readonly error: string | null
+	readonly errorCode: string | null
+	readonly modelTier: AiModelTier
+	readonly setModelTier: (tier: AiModelTier) => void
+	readonly credits: AiCreditsSummaryDto | null
 	readonly loadThread: (threadId: string) => Promise<void>
 	readonly startNewThread: () => void
 	readonly removeThread: (threadId: string) => Promise<void>
@@ -41,6 +47,9 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 	const [loading, setLoading] = useState(false)
 	const [sending, setSending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+	const [errorCode, setErrorCode] = useState<string | null>(null)
+	const [modelTier, setModelTier] = useState<AiModelTier>('balanced')
+	const [credits, setCredits] = useState<AiCreditsSummaryDto | null>(null)
 	const abortRef = useRef<AbortController | null>(null)
 
 	useEffect(() => {
@@ -60,6 +69,18 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 			.finally(() => {
 				if (!cancelled) setLoading(false)
 			})
+		if (api.getAiCredits) {
+			void api
+				.getAiCredits()
+				.then((c) => {
+					if (cancelled) return
+					setCredits(c)
+					setModelTier(c.defaultModelTier)
+				})
+				.catch(() => {
+					// Self-host returns 404 for billing credits; silently ignore.
+				})
+		}
 		return () => {
 			cancelled = true
 		}
@@ -114,6 +135,7 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 			const trimmed = rawMessage.trim()
 			if (!trimmed || sending) return
 			setError(null)
+			setErrorCode(null)
 			setSending(true)
 			setStreamingText('')
 			setStreamingCitations([])
@@ -143,7 +165,8 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 					: destination === 'tasks' && activeProjectId
 						? { contextType: 'project' as const, contextId: activeProjectId }
 						: {}),
-				allowTools: true
+				allowTools: true,
+				modelTier
 			}
 
 			try {
@@ -170,13 +193,21 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 				setStreamingText('')
 				setStreamingCitations([])
 				setStreamingTools([])
+				if (credits && api.getAiCredits) {
+					void api
+						.getAiCredits()
+						.then((c) => setCredits(c))
+						.catch(() => {})
+				}
 			} catch (err) {
+				const apiErr = err as Error & { code?: string; status?: number }
 				setError(err instanceof Error ? err.message : 'Assistant request failed')
+				setErrorCode(apiErr.code ?? (apiErr.status === 402 ? 'ai_credits_exhausted' : null))
 			} finally {
 				setSending(false)
 			}
 		},
-		[activeProjectId, activeThreadId, api, destination, selectedTaskId, sending]
+		[activeProjectId, activeThreadId, api, credits, destination, modelTier, selectedTaskId, sending]
 	)
 
 	const undoTool = useCallback(
@@ -215,6 +246,10 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 		loading,
 		sending,
 		error,
+		errorCode,
+		modelTier,
+		setModelTier,
+		credits,
 		loadThread,
 		startNewThread,
 		removeThread,

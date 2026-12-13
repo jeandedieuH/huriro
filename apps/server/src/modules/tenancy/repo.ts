@@ -162,6 +162,126 @@ export async function markInvitationAccepted(tx: Queryable, id: string) {
 	`
 }
 
+export async function countSeatOccupancy(
+	tx: Queryable,
+	workspaceId: string
+): Promise<{ readonly activeSeats: number; readonly pendingInvites: number }> {
+	const [m] = await tx<{ n: number }[]>`
+		SELECT count(*)::int AS n FROM memberships WHERE workspace_id = ${workspaceId} AND status = 'active'
+	`
+	const [inv] = await tx<{ n: number }[]>`
+		SELECT count(*)::int AS n
+		FROM invitations
+		WHERE workspace_id = ${workspaceId} AND status = 'pending' AND expires_at > now()
+	`
+	return { activeSeats: m?.n ?? 0, pendingInvites: inv?.n ?? 0 }
+}
+
+export async function hasPendingInvitationForEmail(
+	tx: Queryable,
+	workspaceId: string,
+	email: string
+): Promise<boolean> {
+	const [row] = await tx<{ id: string }[]>`
+		SELECT id FROM invitations
+		WHERE workspace_id = ${workspaceId} AND lower(email) = ${email.toLowerCase()} AND status = 'pending' AND expires_at > now()
+		LIMIT 1
+	`
+	return Boolean(row)
+}
+
+export interface PendingInvitationSummary {
+	readonly id: string
+	readonly email: string
+	readonly roleKey: string
+	readonly roleName: string
+	readonly expiresAt: string
+	readonly createdAt: string
+}
+
+export async function listPendingInvitations(
+	tx: Queryable,
+	workspaceId: string
+): Promise<PendingInvitationSummary[]> {
+	return tx<PendingInvitationSummary[]>`
+		SELECT
+			i.id,
+			i.email::text AS email,
+			r.key AS "roleKey",
+			r.name AS "roleName",
+			i.expires_at::text AS "expiresAt",
+			i.created_at::text AS "createdAt"
+		FROM invitations i
+		JOIN roles r ON r.workspace_id = i.workspace_id AND r.id = i.role_id
+		WHERE i.workspace_id = ${workspaceId} AND i.status = 'pending'
+		ORDER BY i.created_at DESC
+	`
+}
+
+export async function revokePendingInvitation(
+	tx: Queryable,
+	workspaceId: string,
+	invitationId: string
+): Promise<{ id: string; email: string } | null> {
+	const [row] = await tx<{ id: string; email: string }[]>`
+		UPDATE invitations
+		SET status = 'revoked'
+		WHERE workspace_id = ${workspaceId} AND id = ${invitationId} AND status = 'pending'
+		RETURNING id, email::text AS email
+	`
+	return row ?? null
+}
+
+export async function getMemberTargetRoleAndStatus(
+	tx: Queryable,
+	workspaceId: string,
+	userId: string
+): Promise<{
+	readonly userId: string
+	readonly roleKey: string
+	readonly status: 'active' | 'suspended'
+} | null> {
+	const [row] = await tx<{ userId: string; roleKey: string; status: 'active' | 'suspended' }[]>`
+		SELECT m.user_id AS "userId", r.key AS "roleKey", m.status
+		FROM memberships m
+		JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+		WHERE m.workspace_id = ${workspaceId} AND m.user_id = ${userId}
+	`
+	return row ?? null
+}
+
+export async function countActiveOwners(tx: Queryable, workspaceId: string): Promise<number> {
+	const [row] = await tx<{ n: number }[]>`
+		SELECT count(*)::int AS n
+		FROM memberships m
+		JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+		WHERE m.workspace_id = ${workspaceId} AND m.status = 'active' AND r.key = 'owner'
+	`
+	return row?.n ?? 0
+}
+
+export async function updateMembershipStatus(
+	tx: Queryable,
+	workspaceId: string,
+	userId: string,
+	status: 'active' | 'suspended'
+): Promise<void> {
+	await tx`
+		UPDATE memberships
+		SET status = ${status}
+		WHERE workspace_id = ${workspaceId} AND user_id = ${userId}
+	`
+}
+
+export async function deleteMembership(tx: Queryable, workspaceId: string, userId: string): Promise<boolean> {
+	const rows = await tx<{ userId: string }[]>`
+		DELETE FROM memberships
+		WHERE workspace_id = ${workspaceId} AND user_id = ${userId}
+		RETURNING user_id AS "userId"
+	`
+	return rows.length > 0
+}
+
 export async function getRoleIdByKey(tx: Queryable, workspaceId: string, key: string) {
 	const [row] = await tx<{ id: string }[]>`
 		SELECT id FROM roles WHERE workspace_id = ${workspaceId} AND key = ${key}

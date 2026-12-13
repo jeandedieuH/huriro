@@ -19,7 +19,15 @@ import type {
 	SplitConversationBody
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
-import { type ActorContext, isPlausibleEmail, normalizeEmail, normalizeMailSubject } from '@huriro/domain'
+import {
+	type ActorContext,
+	checkFeatureEnabled,
+	type DeploymentMode,
+	isPlausibleEmail,
+	normalizeEmail,
+	normalizeMailSubject
+} from '@huriro/domain'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
@@ -435,9 +443,14 @@ export async function upsertMailMacro(
 	tx: Queryable,
 	actor: ActorContext,
 	input: MailMacroBody,
-	macroId?: string
+	macroId?: string,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<Row> {
 	authorizeMailWorkspaceAction(actor, 'mail.assign')
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.mailSlasAndMacros, 'Mail Macros'))
+	}
 	if (input.inboxId) {
 		await authorizeMailInboxAction(tx, actor, 'mail.assign', input.inboxId)
 	}
@@ -1043,9 +1056,14 @@ export async function upsertMailSlaPolicy(
 	tx: Queryable,
 	actor: ActorContext,
 	input: MailSlaPolicyBody,
-	policyId?: string
+	policyId?: string,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<Row> {
 	authorizeMailWorkspaceAction(actor, 'mail.assign')
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.mailSlasAndMacros, 'Mail SLA Policies'))
+	}
 	if (input.inboxId) {
 		await authorizeMailInboxAction(tx, actor, 'mail.assign', input.inboxId)
 	}

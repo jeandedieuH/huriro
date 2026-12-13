@@ -10,7 +10,8 @@ import type {
 	WorkspaceExportScopeType
 } from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7 } from '@huriro/db'
-import type { ActorContext } from '@huriro/domain'
+import { type ActorContext, checkFeatureEnabled, type DeploymentMode } from '@huriro/domain'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
 import type { EmailPipeline } from '../../email'
@@ -121,9 +122,14 @@ export async function createWorkspaceExport(
 	tx: Queryable,
 	actor: ActorContext,
 	storage: BlobStorage,
-	body?: CreateWorkspaceExportBody
+	body?: CreateWorkspaceExportBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<WorkspaceExportDto> {
 	authorizeWorkspaceExport(actor)
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.auditExport, 'Workspace & Audit Exports'))
+	}
 	const scopeType: WorkspaceExportScopeType = body?.scopeType ?? 'workspace'
 	const scopeId = scopeType === 'workspace' ? null : (body?.scopeId ?? null)
 	if (scopeType !== 'workspace' && !scopeId) {
@@ -302,9 +308,14 @@ export async function listRetentionHolds(tx: Queryable, actor: ActorContext): Pr
 export async function createRetentionHold(
 	tx: Queryable,
 	actor: ActorContext,
-	body: CreateRetentionHoldBody
+	body: CreateRetentionHoldBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<RetentionHoldDto> {
 	authorizeWorkspaceExport(actor)
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.legalHolds, 'Legal Retention Holds'))
+	}
 	const scopeId = body.scopeType === 'workspace' ? null : (body.scopeId ?? null)
 	if (body.scopeType !== 'workspace' && !scopeId) {
 		throw new HttpError(422, 'validation_failed', `scopeId is required for ${body.scopeType} holds`)
@@ -354,4 +365,58 @@ export async function hasActiveRetentionHold(
 	scopeId?: string | null
 ): Promise<boolean> {
 	return queryActiveRetentionHold(tx, workspaceId, scopeType, scopeId)
+}
+
+export async function listWorkspaceAuditLog(
+	tx: Queryable,
+	actor: ActorContext,
+	opts: { readonly limit?: number | undefined; readonly mode?: DeploymentMode | undefined }
+): Promise<
+	{
+		readonly id: string
+		readonly actorType: string
+		readonly actorId: string | null
+		readonly action: string
+		readonly targetType: string | null
+		readonly targetId: string | null
+		readonly metadata: Record<string, unknown>
+		readonly createdAt: string
+	}[]
+> {
+	authorizeWorkspaceExport(actor)
+	const limit = Math.min(200, Math.max(1, opts.limit ?? 50))
+	let sinceIso: string | null = null
+	if (opts.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		if (ent.auditLogDays !== null) {
+			sinceIso = new Date(Date.now() - ent.auditLogDays * 24 * 60 * 60_000).toISOString()
+		}
+	}
+	return tx<
+		{
+			id: string
+			actorType: string
+			actorId: string | null
+			action: string
+			targetType: string | null
+			targetId: string | null
+			metadata: Record<string, unknown>
+			createdAt: string
+		}[]
+	>`
+		SELECT
+			id,
+			actor_type AS "actorType",
+			actor_id AS "actorId",
+			action,
+			target_type AS "targetType",
+			target_id AS "targetId",
+			metadata,
+			created_at::text AS "createdAt"
+		FROM audit_log
+		WHERE workspace_id = ${actor.workspaceId}
+			${sinceIso ? tx`AND created_at >= ${sinceIso}::timestamptz` : tx``}
+		ORDER BY created_at DESC
+		LIMIT ${limit}
+	`
 }

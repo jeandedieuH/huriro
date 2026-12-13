@@ -2,45 +2,66 @@
  * AI module repo — every query runs inside `withWorkspace` (§12.4). The
  * embedding_models registry is instance-level; everything else is tenant data.
  */
+import type { AiModelTier, AiProviderKind } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
+
+export const DEFAULT_PROVIDER_BASE_URLS: Record<AiProviderKind, string> = {
+	openrouter: 'https://openrouter.ai/api/v1',
+	gemini: 'https://generativelanguage.googleapis.com/v1beta',
+	claude: 'https://api.anthropic.com/v1',
+	openai: 'https://api.openai.com/v1',
+	ollama: 'http://localhost:11434/v1',
+	openai_compatible: 'https://api.openai.com/v1'
+}
 
 export interface AiProviderRow {
 	readonly id: string
-	readonly kind: 'openai_compatible' | 'ollama'
+	readonly kind: AiProviderKind
 	readonly name: string
 	readonly baseUrl: string
 	readonly apiKeyEnc: string | null
 	readonly chatModel: string | null
 	readonly embeddingModel: string | null
 	readonly isDefault: boolean
+	readonly isDefaultChat: boolean
+	readonly isDefaultEmbedding: boolean
 	readonly createdAt: string
 }
 
 export interface AiWorkspaceFlags {
 	readonly aiEnabled: boolean
 	readonly aiTracePrompts: boolean
+	readonly defaultModelTier: AiModelTier
 }
 
 export async function getAiFlags(tx: Queryable, workspaceId: string): Promise<AiWorkspaceFlags> {
-	const [row] = await tx<{ aiEnabled: boolean; aiTracePrompts: boolean }[]>`
+	const [row] = await tx<{ aiEnabled: boolean; aiTracePrompts: boolean; defaultModelTier: string | null }[]>`
 		SELECT
 			COALESCE((settings->>'ai_enabled')::boolean, false) AS "aiEnabled",
-			COALESCE((settings->>'ai_trace_prompts')::boolean, false) AS "aiTracePrompts"
+			COALESCE((settings->>'ai_trace_prompts')::boolean, false) AS "aiTracePrompts",
+			settings->>'ai_default_model_tier' AS "defaultModelTier"
 		FROM workspaces WHERE id = ${workspaceId}
 	`
-	return row ?? { aiEnabled: false, aiTracePrompts: false }
+	const rawTier = row?.defaultModelTier
+	const defaultModelTier: AiModelTier = rawTier === 'fast' || rawTier === 'deep' ? rawTier : 'balanced'
+	return {
+		aiEnabled: row?.aiEnabled ?? false,
+		aiTracePrompts: row?.aiTracePrompts ?? false,
+		defaultModelTier
+	}
 }
 
 export async function setAiFlags(
 	tx: Queryable,
 	workspaceId: string,
-	patch: { aiEnabled?: boolean; aiTracePrompts?: boolean }
+	patch: { aiEnabled?: boolean; aiTracePrompts?: boolean; defaultModelTier?: AiModelTier }
 ): Promise<AiWorkspaceFlags> {
 	await tx`
 		UPDATE workspaces
 		SET settings = settings
 			${patch.aiEnabled !== undefined ? tx`|| jsonb_build_object('ai_enabled', ${patch.aiEnabled}::boolean)` : tx``}
 			${patch.aiTracePrompts !== undefined ? tx`|| jsonb_build_object('ai_trace_prompts', ${patch.aiTracePrompts}::boolean)` : tx``}
+			${patch.defaultModelTier !== undefined ? tx`|| jsonb_build_object('ai_default_model_tier', ${patch.defaultModelTier}::text)` : tx``}
 		WHERE id = ${workspaceId}
 	`
 	return getAiFlags(tx, workspaceId)
@@ -50,54 +71,145 @@ export async function listProviders(tx: Queryable, workspaceId: string): Promise
 	return tx<AiProviderRow[]>`
 		SELECT id, kind, name, base_url AS "baseUrl", api_key_enc AS "apiKeyEnc",
 			chat_model AS "chatModel", embedding_model AS "embeddingModel",
-			is_default AS "isDefault", created_at::text AS "createdAt"
+			is_default AS "isDefault",
+			is_default_chat AS "isDefaultChat",
+			is_default_embedding AS "isDefaultEmbedding",
+			created_at::text AS "createdAt"
 		FROM ai_providers
 		WHERE workspace_id = ${workspaceId}
 		ORDER BY created_at ASC
 	`
 }
 
-export async function getDefaultProvider(tx: Queryable, workspaceId: string): Promise<AiProviderRow | null> {
+export async function getProviderById(
+	tx: Queryable,
+	workspaceId: string,
+	id: string
+): Promise<AiProviderRow | null> {
 	const [row] = await tx<AiProviderRow[]>`
 		SELECT id, kind, name, base_url AS "baseUrl", api_key_enc AS "apiKeyEnc",
 			chat_model AS "chatModel", embedding_model AS "embeddingModel",
-			is_default AS "isDefault", created_at::text AS "createdAt"
+			is_default AS "isDefault",
+			is_default_chat AS "isDefaultChat",
+			is_default_embedding AS "isDefaultEmbedding",
+			created_at::text AS "createdAt"
 		FROM ai_providers
-		WHERE workspace_id = ${workspaceId} AND is_default = true
-		ORDER BY created_at ASC
+		WHERE workspace_id = ${workspaceId} AND id = ${id}
 		LIMIT 1
 	`
 	return row ?? null
+}
+
+export async function getDefaultChatProvider(
+	tx: Queryable,
+	workspaceId: string
+): Promise<AiProviderRow | null> {
+	const [row] = await tx<AiProviderRow[]>`
+		SELECT id, kind, name, base_url AS "baseUrl", api_key_enc AS "apiKeyEnc",
+			chat_model AS "chatModel", embedding_model AS "embeddingModel",
+			is_default AS "isDefault",
+			is_default_chat AS "isDefaultChat",
+			is_default_embedding AS "isDefaultEmbedding",
+			created_at::text AS "createdAt"
+		FROM ai_providers
+		WHERE workspace_id = ${workspaceId}
+			AND (is_default_chat = true OR is_default = true)
+		ORDER BY is_default_chat DESC, is_default DESC, created_at ASC
+		LIMIT 1
+	`
+	return row ?? null
+}
+
+export async function getDefaultEmbeddingProvider(
+	tx: Queryable,
+	workspaceId: string
+): Promise<AiProviderRow | null> {
+	const [row] = await tx<AiProviderRow[]>`
+		SELECT id, kind, name, base_url AS "baseUrl", api_key_enc AS "apiKeyEnc",
+			chat_model AS "chatModel", embedding_model AS "embeddingModel",
+			is_default AS "isDefault",
+			is_default_chat AS "isDefaultChat",
+			is_default_embedding AS "isDefaultEmbedding",
+			created_at::text AS "createdAt"
+		FROM ai_providers
+		WHERE workspace_id = ${workspaceId}
+			AND embedding_model IS NOT NULL
+			AND kind <> 'claude'
+			AND (is_default_embedding = true OR is_default = true)
+		ORDER BY is_default_embedding DESC, is_default DESC, created_at ASC
+		LIMIT 1
+	`
+	return row ?? null
+}
+
+export async function getDefaultProvider(tx: Queryable, workspaceId: string): Promise<AiProviderRow | null> {
+	return getDefaultChatProvider(tx, workspaceId)
 }
 
 export async function upsertProvider(
 	tx: Queryable,
 	workspaceId: string,
 	args: {
-		readonly kind: 'openai_compatible' | 'ollama'
+		readonly kind: AiProviderKind
 		readonly name: string
 		readonly baseUrl: string
 		readonly apiKeyEnc: string | null | undefined
-		readonly chatModel?: string | undefined
-		readonly embeddingModel?: string | undefined
+		readonly chatModel?: string | null | undefined
+		readonly embeddingModel?: string | null | undefined
+		readonly isDefaultChat?: boolean | undefined
+		readonly isDefaultEmbedding?: boolean | undefined
 	}
 ): Promise<AiProviderRow> {
+	const existing = await listProviders(tx, workspaceId)
+	const matching = existing.find((p) => p.name === args.name)
+	const isFirst = existing.length === 0
+	const wantsDefaultChat = args.isDefaultChat ?? matching?.isDefaultChat ?? isFirst
+	const wantsDefaultEmbed =
+		args.kind === 'claude'
+			? false
+			: (args.isDefaultEmbedding ?? matching?.isDefaultEmbedding ?? (isFirst && Boolean(args.embeddingModel)))
+
+	if (wantsDefaultChat) {
+		await tx`
+			UPDATE ai_providers
+			SET is_default_chat = false, is_default = false
+			WHERE workspace_id = ${workspaceId}
+		`
+	}
+	if (wantsDefaultEmbed) {
+		await tx`
+			UPDATE ai_providers
+			SET is_default_embedding = false
+			WHERE workspace_id = ${workspaceId}
+		`
+	}
+
 	const [row] = await tx<AiProviderRow[]>`
-		INSERT INTO ai_providers (workspace_id, kind, name, base_url, api_key_enc, chat_model, embedding_model)
+		INSERT INTO ai_providers (
+			workspace_id, kind, name, base_url, api_key_enc, chat_model, embedding_model,
+			is_default, is_default_chat, is_default_embedding
+		)
 		VALUES (
 			${workspaceId}, ${args.kind}, ${args.name}, ${args.baseUrl},
 			${args.apiKeyEnc === undefined ? null : args.apiKeyEnc},
-			${args.chatModel ?? null}, ${args.embeddingModel ?? null}
+			${args.chatModel ?? null}, ${args.embeddingModel ?? null},
+			${wantsDefaultChat}, ${wantsDefaultChat}, ${wantsDefaultEmbed}
 		)
 		ON CONFLICT (workspace_id, name) DO UPDATE SET
 			kind = EXCLUDED.kind,
 			base_url = EXCLUDED.base_url,
 			api_key_enc = COALESCE(EXCLUDED.api_key_enc, ai_providers.api_key_enc),
-			chat_model = COALESCE(EXCLUDED.chat_model, ai_providers.chat_model),
-			embedding_model = COALESCE(EXCLUDED.embedding_model, ai_providers.embedding_model)
+			chat_model = CASE WHEN ${args.chatModel !== undefined} THEN EXCLUDED.chat_model ELSE ai_providers.chat_model END,
+			embedding_model = CASE WHEN ${args.embeddingModel !== undefined} THEN EXCLUDED.embedding_model ELSE ai_providers.embedding_model END,
+			is_default = EXCLUDED.is_default_chat,
+			is_default_chat = EXCLUDED.is_default_chat,
+			is_default_embedding = EXCLUDED.is_default_embedding
 		RETURNING id, kind, name, base_url AS "baseUrl", api_key_enc AS "apiKeyEnc",
 			chat_model AS "chatModel", embedding_model AS "embeddingModel",
-			is_default AS "isDefault", created_at::text AS "createdAt"
+			is_default AS "isDefault",
+			is_default_chat AS "isDefaultChat",
+			is_default_embedding AS "isDefaultEmbedding",
+			created_at::text AS "createdAt"
 	`
 	if (!row) throw new Error('ai provider upsert returned no row')
 	return row
@@ -115,6 +227,7 @@ export async function insertAiRun(
 	tx: Queryable,
 	workspaceId: string,
 	args: {
+		readonly id?: string | undefined
 		readonly runType: 'chat' | 'embedding' | 'summary'
 		readonly providerId?: string | null
 		readonly model?: string | null
@@ -127,20 +240,30 @@ export async function insertAiRun(
 		readonly promptHash?: string | null
 		readonly promptTrace?: Record<string, unknown> | null
 		readonly errorCode?: string | null
+		readonly creditsCharged?: number | null
+		readonly providerCostUsdMicros?: number | null
+		readonly gatewayGenerationId?: string | null
+		readonly modelTier?: string | null
 	}
 ): Promise<void> {
 	await tx`
 		INSERT INTO ai_runs (
-			workspace_id, run_type, provider_id, model, user_id,
+			id, workspace_id, run_type, provider_id, model, user_id,
 			tokens_in, tokens_out, latency_ms, outcome, cache_key,
-			prompt_hash, prompt_trace, error_code
+			prompt_hash, prompt_trace, error_code,
+			credits_charged, provider_cost_usd_micros, gateway_generation_id, model_tier
 		) VALUES (
+			COALESCE(${args.id ?? null}::uuid, uuidv7()),
 			${workspaceId}, ${args.runType}, ${args.providerId ?? null}, ${args.model ?? null},
 			${args.userId ?? null}, ${args.tokensIn ?? null}, ${args.tokensOut ?? null},
 			${args.latencyMs ?? null}, ${args.outcome}, ${args.cacheKey ?? null},
 			${args.promptHash ?? null},
 			${args.promptTrace ? tx.json(args.promptTrace as never) : null},
-			${args.errorCode ?? null}
+			${args.errorCode ?? null},
+			${args.creditsCharged ?? null},
+			${args.providerCostUsdMicros ?? null},
+			${args.gatewayGenerationId ?? null},
+			${args.modelTier ?? null}
 		)
 	`
 }

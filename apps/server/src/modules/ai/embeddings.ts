@@ -8,16 +8,19 @@
 import { createHash } from 'node:crypto'
 import type { Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
+import { hasActiveCloudAiAccess } from './credits'
 import type { GatewayDeps } from './gateway'
 import { embed } from './gateway'
 import {
 	deleteEntityChunks,
 	getAiFlags,
 	getChunkHashes,
-	getDefaultProvider,
+	getDefaultEmbeddingProvider,
 	getEmbeddingModel,
 	upsertChunks
 } from './repo'
+
+const CLOUD_EMBEDDING_MODEL_ID = 'openai/text-embedding-3-small'
 
 const CHUNK_CHARS = 1500
 const CHUNK_OVERLAP = 150
@@ -80,8 +83,17 @@ export async function processEmbeddingOutboxEvent(
 	const plan = await withWorkspace(app, { workspaceId: event.workspaceId }, async (tx) => {
 		const flags = await getAiFlags(tx, event.workspaceId as string)
 		if (!flags.aiEnabled) return null
-		const provider = await getDefaultProvider(tx, event.workspaceId as string)
-		if (!provider?.embeddingModel) return null
+		let provider: Awaited<ReturnType<typeof getDefaultEmbeddingProvider>> = null
+		let modelId: string | null = null
+		if (deps.mode === 'cloud') {
+			const hasAccess = await hasActiveCloudAiAccess(tx, event.workspaceId as string)
+			if (!hasAccess) return null
+			modelId = CLOUD_EMBEDDING_MODEL_ID
+		} else {
+			provider = await getDefaultEmbeddingProvider(tx, event.workspaceId as string)
+			modelId = provider?.embeddingModel ?? null
+		}
+		if (!modelId) return null
 
 		if (DELETED_RE.test(event.eventType)) {
 			await deleteEntityChunks(tx, event.workspaceId as string, entity.entityType, entity.entityId)
@@ -105,14 +117,14 @@ export async function processEmbeddingOutboxEvent(
 			event.workspaceId as string,
 			entity.entityType,
 			entity.entityId,
-			provider.embeddingModel
+			modelId
 		)
 		const wanted = texts.map((text, i) => ({ chunkIx: i, text, contentHash: hash(text) }))
 		const dirty = wanted.filter((w) => existing.get(w.chunkIx) !== w.contentHash)
 		// Whole-doc replace when any chunk changed or count differs — keeps
 		// chunk_ix alignment simple at v1 scale.
 		if (dirty.length === 0 && existing.size === wanted.length) return null
-		return { provider, modelId: provider.embeddingModel, texts: wanted.map((w) => w.text), wanted }
+		return { provider, modelId, texts: wanted.map((w) => w.text), wanted }
 	})
 	if (!plan) return true
 
@@ -122,9 +134,7 @@ export async function processEmbeddingOutboxEvent(
 	if (!model) return true
 
 	// Phase 2 (outside tx): provider call.
-	const vectors = await withWorkspace(app, { workspaceId: event.workspaceId }, (tx) =>
-		embed(tx, deps, event.workspaceId as string, null, plan.provider, plan.texts, model.id)
-	)
+	const vectors = await embed(deps, event.workspaceId, null, plan.provider, plan.texts, model.id)
 
 	// Phase 3 (fresh tenant tx): write-back.
 	await withWorkspace(app, { workspaceId: event.workspaceId }, (tx) =>

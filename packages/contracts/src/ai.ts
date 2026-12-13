@@ -2,8 +2,18 @@
 // API never returns them; responses expose `hasApiKey` instead.
 import { type Static, Type } from 'typebox'
 
-export const AiProviderKind = Type.Union([Type.Literal('openai_compatible'), Type.Literal('ollama')])
+export const AiProviderKind = Type.Union([
+	Type.Literal('openrouter'),
+	Type.Literal('gemini'),
+	Type.Literal('claude'),
+	Type.Literal('openai'),
+	Type.Literal('ollama'),
+	Type.Literal('openai_compatible')
+])
 export type AiProviderKind = Static<typeof AiProviderKind>
+
+export const AiModelTier = Type.Union([Type.Literal('fast'), Type.Literal('balanced'), Type.Literal('deep')])
+export type AiModelTier = Static<typeof AiModelTier>
 
 export const AiProviderDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
@@ -14,37 +24,120 @@ export const AiProviderDto = Type.Object({
 	chatModel: Type.Union([Type.String(), Type.Null()]),
 	embeddingModel: Type.Union([Type.String(), Type.Null()]),
 	isDefault: Type.Boolean(),
+	isDefaultChat: Type.Boolean(),
+	isDefaultEmbedding: Type.Boolean(),
 	createdAt: Type.String()
 })
 export type AiProviderDto = Static<typeof AiProviderDto>
 
+export const AiCreditLedgerEntryDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	userId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	entryType: Type.Union([
+		Type.Literal('reserve'),
+		Type.Literal('settle'),
+		Type.Literal('refund'),
+		Type.Literal('grant_monthly'),
+		Type.Literal('grant_topup'),
+		Type.Literal('adjustment')
+	]),
+	creditsDelta: Type.Number(),
+	model: Type.Union([Type.String(), Type.Null()]),
+	tokensIn: Type.Union([Type.Integer(), Type.Null()]),
+	tokensOut: Type.Union([Type.Integer(), Type.Null()]),
+	createdAt: Type.String()
+})
+export type AiCreditLedgerEntryDto = Static<typeof AiCreditLedgerEntryDto>
+
+export const AiMemberCapDto = Type.Object({
+	userId: Type.String({ format: 'uuid' }),
+	monthlyCreditCap: Type.Number({ minimum: 0 }),
+	periodCreditsUsed: Type.Number({ minimum: 0 })
+})
+export type AiMemberCapDto = Static<typeof AiMemberCapDto>
+
+export const AiCreditsSummaryDto = Type.Object({
+	tier: Type.Union([Type.Literal('none'), Type.Literal('starter'), Type.Literal('pro')]),
+	status: Type.Union([
+		Type.Literal('inactive'),
+		Type.Literal('active'),
+		Type.Literal('past_due'),
+		Type.Literal('canceled')
+	]),
+	monthlyIncludedCredits: Type.Number({ minimum: 0 }),
+	periodCreditsUsed: Type.Number({ minimum: 0 }),
+	reservedCredits: Type.Number({ minimum: 0 }),
+	topupCreditsBalance: Type.Number({ minimum: 0 }),
+	remainingCredits: Type.Number({ minimum: 0 }),
+	defaultModelTier: AiModelTier,
+	warn80Pct: Type.Boolean(),
+	capped100Pct: Type.Boolean(),
+	currentPeriodStart: Type.Union([Type.String(), Type.Null()]),
+	currentPeriodEnd: Type.Union([Type.String(), Type.Null()]),
+	memberCaps: Type.Array(AiMemberCapDto),
+	recentLedger: Type.Array(AiCreditLedgerEntryDto)
+})
+export type AiCreditsSummaryDto = Static<typeof AiCreditsSummaryDto>
+
+export const UpsertAiMemberCapBody = Type.Object({
+	monthlyCreditCap: Type.Integer({ minimum: 0, maximum: 100_000_000 })
+})
+export type UpsertAiMemberCapBody = Static<typeof UpsertAiMemberCapBody>
+
 export const AiSettingsResponse = Type.Object({
+	mode: Type.Union([Type.Literal('selfhost'), Type.Literal('cloud')]),
+	byokAllowed: Type.Boolean(),
 	aiEnabled: Type.Boolean(),
 	aiTracePrompts: Type.Boolean(),
-	providers: Type.Array(AiProviderDto)
+	defaultModelTier: AiModelTier,
+	providers: Type.Array(AiProviderDto),
+	credits: Type.Optional(AiCreditsSummaryDto)
 })
 export type AiSettingsResponse = Static<typeof AiSettingsResponse>
 
 export const AiSettingsPatch = Type.Object({
 	aiEnabled: Type.Optional(Type.Boolean()),
-	aiTracePrompts: Type.Optional(Type.Boolean())
+	aiTracePrompts: Type.Optional(Type.Boolean()),
+	defaultModelTier: Type.Optional(AiModelTier)
 })
 export type AiSettingsPatch = Static<typeof AiSettingsPatch>
 
 export const AiProviderUpsert = Type.Object({
 	kind: AiProviderKind,
 	name: Type.String({ minLength: 1, maxLength: 120 }),
-	baseUrl: Type.String({ minLength: 1, maxLength: 500 }),
+	baseUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
 	// Omit → keep existing key; null → clear (keyless local provider).
+	apiKey: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 500 }), Type.Null()])),
+	chatModel: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+	embeddingModel: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+	isDefaultChat: Type.Optional(Type.Boolean()),
+	isDefaultEmbedding: Type.Optional(Type.Boolean())
+})
+export type AiProviderUpsert = Static<typeof AiProviderUpsert>
+
+export const TestAiProviderBody = Type.Object({
+	providerId: Type.Optional(Type.String({ format: 'uuid' })),
+	kind: Type.Optional(AiProviderKind),
+	baseUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
 	apiKey: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 500 }), Type.Null()])),
 	chatModel: Type.Optional(Type.String({ maxLength: 200 })),
 	embeddingModel: Type.Optional(Type.String({ maxLength: 200 }))
 })
-export type AiProviderUpsert = Static<typeof AiProviderUpsert>
+export type TestAiProviderBody = Static<typeof TestAiProviderBody>
+
+export const TestAiProviderResponse = Type.Object({
+	ok: Type.Boolean(),
+	chatOk: Type.Boolean(),
+	embeddingOk: Type.Union([Type.Boolean(), Type.Null()]),
+	latencyMs: Type.Integer({ minimum: 0 }),
+	message: Type.String()
+})
+export type TestAiProviderResponse = Static<typeof TestAiProviderResponse>
 
 export const AiSummarizeRequest = Type.Object({
 	entityType: Type.Union([Type.Literal('task'), Type.Literal('doc_page'), Type.Literal('mail_conversation')]),
-	entityId: Type.String({ format: 'uuid' })
+	entityId: Type.String({ format: 'uuid' }),
+	modelTier: Type.Optional(AiModelTier)
 })
 export type AiSummarizeRequest = Static<typeof AiSummarizeRequest>
 
@@ -58,7 +151,8 @@ export type AiMailAssistMode = Static<typeof AiMailAssistMode>
 export const AiMailAssistRequest = Type.Object({
 	conversationId: Type.String({ format: 'uuid' }),
 	mode: AiMailAssistMode,
-	instruction: Type.Optional(Type.String({ maxLength: 1000 }))
+	instruction: Type.Optional(Type.String({ maxLength: 1000 })),
+	modelTier: Type.Optional(AiModelTier)
 })
 export type AiMailAssistRequest = Static<typeof AiMailAssistRequest>
 
@@ -94,7 +188,8 @@ export type AiSummaryDto = Static<typeof AiSummaryDto>
 export const AiDocBlockAssistRequest = Type.Object({
 	pageId: Type.String({ format: 'uuid' }),
 	blockId: Type.String({ minLength: 1, maxLength: 120 }),
-	instruction: Type.String({ minLength: 1, maxLength: 1000 })
+	instruction: Type.String({ minLength: 1, maxLength: 1000 }),
+	modelTier: Type.Optional(AiModelTier)
 })
 export type AiDocBlockAssistRequest = Static<typeof AiDocBlockAssistRequest>
 
@@ -205,7 +300,8 @@ export const AiAssistantChatRequest = Type.Object({
 		])
 	),
 	contextId: Type.Optional(Type.String({ format: 'uuid' })),
-	allowTools: Type.Optional(Type.Boolean())
+	allowTools: Type.Optional(Type.Boolean()),
+	modelTier: Type.Optional(AiModelTier)
 })
 export type AiAssistantChatRequest = Static<typeof AiAssistantChatRequest>
 
@@ -232,7 +328,8 @@ export const AiContextualActionRequest = Type.Object({
 	action: AiContextualActionKind,
 	entityId: Type.Optional(Type.String({ format: 'uuid' })),
 	query: Type.Optional(Type.String({ maxLength: 2000 })),
-	instruction: Type.Optional(Type.String({ maxLength: 2000 }))
+	instruction: Type.Optional(Type.String({ maxLength: 2000 })),
+	modelTier: Type.Optional(AiModelTier)
 })
 export type AiContextualActionRequest = Static<typeof AiContextualActionRequest>
 

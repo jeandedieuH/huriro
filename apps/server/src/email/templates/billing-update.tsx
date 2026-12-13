@@ -8,7 +8,7 @@ export interface BillingUpdateEmailProps {
 	readonly plan: 'free' | 'pro' | 'enterprise'
 	readonly status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete'
 	readonly provider: string
-	readonly currency: 'USD' | 'RWF'
+	readonly currency: string
 	readonly amountCharged: number
 	readonly periodEndIso?: string | null | undefined
 	readonly billingUrl: string
@@ -16,11 +16,11 @@ export interface BillingUpdateEmailProps {
 	readonly baseUrl?: string | undefined
 }
 
-function formatAmount(currency: 'USD' | 'RWF', amount: number): string {
+function formatAmount(currency: string, amount: number): string {
 	if (currency === 'USD') {
 		return `$${(amount / 100).toFixed(2)} USD`
 	}
-	return `${amount.toLocaleString('en-US')} RWF`
+	return `${amount.toLocaleString('en-US')} ${currency}`
 }
 
 function resolveBillingCopy(
@@ -86,7 +86,8 @@ export function BillingUpdateEmail({
 }: BillingUpdateEmailProps) {
 	const copy = resolveBillingCopy(status, plan, workspaceName)
 	const greeting = recipientName?.trim() ? `Hi ${recipientName.trim()},` : 'Hi there,'
-	const providerLabel = provider === 'irembopay' ? 'IremboPay' : provider === 'polar' ? 'Polar' : provider
+	const providerLabel =
+		provider === 'flutterwave' ? 'Flutterwave Mobile Money' : provider === 'polar' ? 'Polar' : provider
 
 	return (
 		<HuriroEmailLayout
@@ -116,7 +117,7 @@ export function BillingUpdateEmail({
 			/>
 			{status === 'past_due' ? (
 				<CalloutCard tone="danger" title="Renew via Web Billing">
-					Update your card on Polar or complete your MTN MoMo / Airtel Money renewal in the Huriro web app.
+					Update your card on Polar or complete your Mobile Money renewal in the Huriro web app.
 				</CalloutCard>
 			) : null}
 			<PrimaryButton href={billingUrl} label="Manage workspace billing" tone={copy.tone} />

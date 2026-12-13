@@ -18,6 +18,7 @@ import type {
 import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
 import {
 	type ActorContext,
+	computeSafeMaxDurationSeconds,
 	evaluateMeetingQuota,
 	type MeetingTier,
 	resolveMediaTierEntitlement
@@ -89,6 +90,32 @@ async function checkQuotaForTier(
 		requestedTier
 	})
 	return { creds, ent, evalResult }
+}
+
+async function computeCloudCallLimits(
+	tx: Queryable,
+	workspaceId: string,
+	meetingId: string,
+	remainingMinutes: number,
+	cfg: MeetingsModuleConfig
+): Promise<{
+	readonly maxParticipants?: number | undefined
+	readonly maxDurationSeconds?: number | undefined
+}> {
+	if (cfg.mode !== 'cloud') return {}
+	const [row] = await tx<{ cnt: number }[]>`
+		SELECT COUNT(*)::int AS cnt
+		FROM meeting_participants
+		WHERE workspace_id = ${workspaceId}
+			AND meeting_id = ${meetingId}
+			AND joined_at IS NOT NULL
+			AND left_at IS NULL
+	`
+	const maxDurationSeconds = computeSafeMaxDurationSeconds(remainingMinutes, Math.max(1, row?.cnt ?? 1))
+	return {
+		maxParticipants: cfg.cloudMaxParticipants ?? 25,
+		...(maxDurationSeconds !== null ? { maxDurationSeconds } : {})
+	}
 }
 
 function throwQuotaHttpError(reason: ReturnType<typeof evaluateMeetingQuota>['reason']): never {
@@ -286,13 +313,20 @@ export async function createMeeting(
 	}
 
 	if (status === 'active') {
+		const limits = await computeCloudCallLimits(
+			tx,
+			actor.workspaceId,
+			meetingId,
+			evalResult.remainingMinutes,
+			cfg
+		)
 		await provider.ensureCall({
 			credentials: creds,
 			workspaceId: actor.workspaceId,
 			meetingId,
 			tier,
 			createdByUserId: actor.userId,
-			...(cfg.mode === 'cloud' ? { maxParticipants: cfg.cloudMaxParticipants ?? 25 } : {})
+			...limits
 		})
 	}
 
@@ -468,16 +502,6 @@ export async function joinMeeting(
 		`
 	}
 
-	const callIds = provider.buildCallIdentifier(actor.workspaceId, meeting.id, meeting.tier)
-	await provider.ensureCall({
-		credentials: creds,
-		workspaceId: actor.workspaceId,
-		meetingId: meeting.id,
-		tier: meeting.tier,
-		createdByUserId: meeting.hostUserId ?? actor.userId,
-		...(cfg.mode === 'cloud' ? { maxParticipants: cfg.cloudMaxParticipants ?? 25 } : {})
-	})
-
 	await tx`
 		INSERT INTO meeting_participants (
 			workspace_id, meeting_id, principal_type, user_id, role, rsvp_status, joined_at, left_at
@@ -489,6 +513,23 @@ export async function joinMeeting(
 		ON CONFLICT (workspace_id, meeting_id, user_id) WHERE user_id IS NOT NULL
 		DO UPDATE SET joined_at = now(), left_at = NULL
 	`
+
+	const callIds = provider.buildCallIdentifier(actor.workspaceId, meeting.id, meeting.tier)
+	const limits = await computeCloudCallLimits(
+		tx,
+		actor.workspaceId,
+		meeting.id,
+		evalResult.remainingMinutes,
+		cfg
+	)
+	await provider.ensureCall({
+		credentials: creds,
+		workspaceId: actor.workspaceId,
+		meetingId: meeting.id,
+		tier: meeting.tier,
+		createdByUserId: meeting.hostUserId ?? actor.userId,
+		...limits
+	})
 
 	await grantMeetingCreatedBoardAccess(tx, actor, meeting.id)
 
@@ -777,13 +818,20 @@ export async function startChannelHuddleInMeetings(
 		ON CONFLICT DO NOTHING
 	`
 
+	const limits = await computeCloudCallLimits(
+		tx,
+		actor.workspaceId,
+		huddleId,
+		evalResult.remainingMinutes,
+		args.cfg
+	)
 	await provider.ensureCall({
 		credentials: creds,
 		workspaceId: actor.workspaceId,
 		meetingId: huddleId,
 		tier,
 		createdByUserId: actor.userId,
-		...(args.cfg.mode === 'cloud' ? { maxParticipants: args.cfg.cloudMaxParticipants ?? 25 } : {})
+		...limits
 	})
 
 	await tx`
@@ -875,6 +923,46 @@ export async function runIdleMeetingsSweepOnce(
 			closed++
 		})
 	}
+
+	if (cfg.mode === 'cloud') {
+		const graceCutoff = new Date(Date.now() - 2 * 60_000).toISOString()
+		const activePastGrace = await withSystem(
+			sql,
+			(tx) =>
+				tx<{ workspaceId: string; meetingId: string }[]>`
+					SELECT workspace_id AS "workspaceId", meeting_id AS "meetingId"
+					FROM list_active_cloud_meetings_past_grace(${graceCutoff}::timestamptz)
+				`
+		)
+		for (const item of activePastGrace) {
+			await withWorkspace(sql, { workspaceId: item.workspaceId }, async (tx) => {
+				const meeting = await getMeetingRow(tx, item.workspaceId, item.meetingId)
+				if (!meeting || meeting.status !== 'active') return
+				const ent = await getAddonEntitlementRow(tx, item.workspaceId)
+				const evalResult = evaluateMeetingQuota({
+					mode: 'cloud',
+					byokConfigured: false,
+					workspacePlan: ent.workspacePlan,
+					workspacePlanStatus: ent.workspacePlanStatus,
+					addonTier: ent.addonTier,
+					addonStatus: ent.addonStatus,
+					monthlyIncludedMinutes: ent.monthlyIncludedMinutes,
+					periodMinutesUsed: ent.periodMinutesUsed,
+					topupMinutesBalance: ent.topupMinutesBalance,
+					requestedTier: meeting.tier
+				})
+				if (evalResult.allowed && evalResult.remainingMinutes > 0) return
+				await finalizeMeetingEnd(tx, item.workspaceId, meeting.id, null, meeting.messageId)
+				const creds = await resolveStreamCredentials(tx, item.workspaceId, cfg)
+				if (creds) {
+					const callIds = provider.buildCallIdentifier(item.workspaceId, meeting.id, meeting.tier)
+					await provider.endCall({ credentials: creds, callType: callIds.callType, callId: callIds.callId })
+				}
+				closed++
+			})
+		}
+	}
+
 	return closed
 }
 

@@ -14,6 +14,7 @@
 import { TOOLS, toolManifest } from '@huriro/agent-tools'
 import type { ToolResult } from '@huriro/contracts'
 import { type Sql, withWorkspace } from '@huriro/db'
+import type { DeploymentMode } from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
 import { readWorkspaceCursor } from '../../api/changelog'
@@ -109,6 +110,7 @@ export function agentsModule(
 	auth: Auth | null,
 	opts: {
 		readonly baseUrl: string
+		readonly mode?: DeploymentMode | undefined
 		readonly collabBridge?: CollabDirectBridge | undefined
 		readonly automations?: AutomationToolBridge | undefined
 		readonly meetings?: MeetingsModuleConfig | undefined
@@ -148,7 +150,7 @@ export function agentsModule(
 				)
 		)
 		.post('/agents', { body: CreateAgentBody }, async ({ body, inWorkspace }) => ({
-			data: await inWorkspace((tx, actor) => createAgent(tx, actor, body))
+			data: await inWorkspace((tx, actor) => createAgent(tx, actor, body, opts.mode))
 		}))
 		.get('/agents/:id', { params: AgentIdParam }, async ({ params, inWorkspace }) => ({
 			data: await inWorkspace((tx, actor) => getAgent(tx, actor, params.id))
@@ -373,7 +375,7 @@ export function agentsModule(
 		.use(human)
 		.use(approvals)
 		.use(agent)
-		.use(apiKeyRoutes(sql, auth))
+		.use(apiKeyRoutes(sql, auth, opts.mode))
 		.use(consentRoutes(sql, auth))
 }
 

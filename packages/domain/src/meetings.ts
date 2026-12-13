@@ -55,22 +55,11 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 		}
 	}
 
-	const isPaidPlan =
-		(input.workspacePlan === 'pro' || input.workspacePlan === 'enterprise') &&
-		(input.workspacePlanStatus === 'active' || input.workspacePlanStatus === 'trialing')
-	if (!isPaidPlan) {
-		return {
-			allowed: false,
-			reason: 'plan_upgrade_required',
-			effectiveTierLimit: 'none',
-			totalPoolMinutes: 0,
-			remainingMinutes: 0,
-			usageRatio: 0,
-			warn80Pct: false,
-			capped100Pct: false
-		}
-	}
+	const totalPoolMinutes = Math.max(0, input.monthlyIncludedMinutes) + Math.max(0, input.topupMinutesBalance)
+	const used = Math.max(0, input.periodMinutesUsed)
+	const remainingMinutes = Math.max(0, totalPoolMinutes - used)
 
+	// Both Free and Pro/Enterprise workspaces can buy Meetings add-ons standalone on Cloud.
 	if (input.addonStatus !== 'active' || input.addonTier === 'none') {
 		return {
 			allowed: false,
@@ -89,20 +78,14 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 			allowed: false,
 			reason: 'video_addon_required',
 			effectiveTierLimit: input.addonTier,
-			totalPoolMinutes: input.monthlyIncludedMinutes + input.topupMinutesBalance,
-			remainingMinutes: Math.max(
-				0,
-				input.monthlyIncludedMinutes + input.topupMinutesBalance - input.periodMinutesUsed
-			),
+			totalPoolMinutes,
+			remainingMinutes,
 			usageRatio: 0,
 			warn80Pct: false,
 			capped100Pct: false
 		}
 	}
 
-	const totalPoolMinutes = Math.max(0, input.monthlyIncludedMinutes) + Math.max(0, input.topupMinutesBalance)
-	const used = Math.max(0, input.periodMinutesUsed)
-	const remainingMinutes = Math.max(0, totalPoolMinutes - used)
 	const usageRatio = totalPoolMinutes > 0 ? used / totalPoolMinutes : 1
 	const warn80Pct = totalPoolMinutes > 0 && usageRatio >= 0.8
 	const capped100Pct = remainingMinutes <= 0
@@ -117,6 +100,16 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 		warn80Pct,
 		capped100Pct
 	}
+}
+
+/**
+ * Computes a safe GetStream `max_duration_seconds` limit from remaining participant-minutes
+ * and expected concurrent participants, clamped to [300s, 14400s].
+ */
+export function computeSafeMaxDurationSeconds(remainingMinutes: number, activeParticipants = 2): number {
+	const participants = Math.max(1, Math.floor(activeParticipants))
+	const safeMinutes = Math.max(5, Math.floor(Math.max(0, remainingMinutes) / participants))
+	return Math.min(14_400, Math.max(300, safeMinutes * 60))
 }
 
 export interface MediaTierCapabilities {

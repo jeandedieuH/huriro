@@ -3,6 +3,7 @@
  */
 import { CreateWhiteboardBody } from '@huriro/contracts'
 import type { Queryable, Sql } from '@huriro/db'
+import type { DeploymentMode } from '@huriro/domain'
 import { markdownToProseMirrorJson, replaceYDocContent } from '@huriro/editor'
 import { Elysia } from 'elysia'
 import { withIdempotency } from '../../api/context'
@@ -352,8 +353,12 @@ export function docsModule(
 	collabBridge?: CollabDirectBridge,
 	ticketSecret = 'huriro-dev-collab',
 	egressOpts?: SafeEgressOptions,
-	integrations?: { readonly resolveBoardCards?: BoardCardBatchResolver | undefined }
+	integrations?: {
+		readonly resolveBoardCards?: BoardCardBatchResolver | undefined
+		readonly mode?: DeploymentMode | undefined
+	}
 ) {
+	const mode = integrations?.mode ?? 'selfhost'
 	return (
 		new Elysia({ name: 'huriro.docs' })
 			.derive(workspaceDerive(sql, auth))
@@ -1033,7 +1038,9 @@ export function docsModule(
 				'/docs/:id/public-share',
 				{ params: PageIdParam, body: UpsertDocPublicShareBody },
 				async ({ params, body, workspaceCtx, inWorkspace }) => {
-					const result = await inWorkspace((tx, actor) => upsertDocPublicShare(tx, actor, params.id, body))
+					const result = await inWorkspace((tx, actor) =>
+						upsertDocPublicShare(tx, actor, params.id, body, mode)
+					)
 					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
@@ -1050,7 +1057,7 @@ export function docsModule(
 			// ---- Versions ----
 			.get('/docs/:id/versions', { params: PageIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({
-					data: await listDocVersions(tx, actor, params.id)
+					data: await listDocVersions(tx, actor, params.id, mode)
 				}))
 			)
 			.post(

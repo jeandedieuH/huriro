@@ -14,6 +14,7 @@ export interface EnsureMediaCallInput {
 	readonly tier: MeetingTier
 	readonly createdByUserId: string
 	readonly maxParticipants?: number | undefined
+	readonly maxDurationSeconds?: number | undefined
 }
 
 export interface EnsureMediaCallResult {

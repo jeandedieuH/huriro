@@ -27,7 +27,13 @@ import type {
 	UpdateDocPageBody
 } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
-import { type ActorContext, generateKeyBetween, needsRebalance, rebalanceKeys } from '@huriro/domain'
+import {
+	type ActorContext,
+	type DeploymentMode,
+	generateKeyBetween,
+	needsRebalance,
+	rebalanceKeys
+} from '@huriro/domain'
 import {
 	appendProseMirrorNodesToYDoc,
 	createEmptyYDocState,
@@ -61,6 +67,7 @@ import {
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
+import { getWorkspaceEntitlements } from '../../api/entitlements'
 import { deleteEntityLinksFor } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { grantAcl } from '../tenancy'
@@ -1935,10 +1942,16 @@ async function syncCommentAnchorOrphanStates(
 export async function listDocVersions(
 	tx: Queryable,
 	actor: ActorContext,
-	pageId: string
+	pageId: string,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<DocVersionDto[]> {
 	await requireDocPageAccess(tx, actor, pageId, 'doc.read')
-	return listDocVersionRows(tx, actor.workspaceId, pageId)
+	const versions = await listDocVersionRows(tx, actor.workspaceId, pageId)
+	if (mode !== 'cloud') return versions
+	const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+	if (ent.docHistoryDays === null) return versions
+	const cutoffMs = Date.now() - ent.docHistoryDays * 24 * 60 * 60_000
+	return versions.filter((v) => Date.parse(v.createdAt) >= cutoffMs)
 }
 
 export async function createNamedDocVersion(

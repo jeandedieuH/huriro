@@ -2,41 +2,44 @@ import type { Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
-import { CreateBillingPortalBody, CreateCheckoutBody } from './schema'
+import { BillingIntentParams, BillingQuoteQuery, CreateBillingPortalBody, CreateCheckoutBody } from './schema'
 import {
 	type BillingModuleConfig,
 	captureDailyBillingUsageOnce,
 	createBillingCheckout,
 	createBillingPortal,
+	getFlutterwaveIntentStatus,
+	getLocalCurrencyQuote,
 	getWorkspaceBillingSummary,
-	ingestIremboPayWebhook,
-	ingestPolarWebhook
+	ingestPolarWebhook,
+	reconcileFlutterwaveIntentsOnce,
+	reconcileFlutterwaveTxRefManual,
+	runMomoPassLifecycleOnce,
+	verifyFlutterwaveIntentForActor
 } from './service'
 
-export { UsdToRwfConverter } from './fx'
+export { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
+export { MultiCurrencyFxConverter, UsdToRwfConverter } from './fx'
+export { createPolarBillingProvider, type PolarBillingProvider } from './provider'
 export {
-	createIremboPayBillingProvider,
-	createPolarBillingProvider,
-	type IremboPayBillingProvider,
-	type PolarBillingProvider
-} from './provider'
-export { type BillingModuleConfig, captureDailyBillingUsageOnce }
+	type BillingModuleConfig,
+	captureDailyBillingUsageOnce,
+	reconcileFlutterwaveIntentsOnce,
+	reconcileFlutterwaveTxRefManual,
+	runMomoPassLifecycleOnce
+}
 
 export function billingWebhookPublicModule(sql: Sql, cfg: BillingModuleConfig) {
-	return new Elysia({ name: 'huriro.billingWebhook' })
-		.post('/billing/webhooks/polar', { parse: 'text' }, async ({ body, request, set }) => {
+	return new Elysia({ name: 'huriro.billingWebhook' }).post(
+		'/billing/webhooks/polar',
+		{ parse: 'text' },
+		async ({ body, request, set }) => {
 			const rawBody = typeof body === 'string' ? body : await request.text()
 			const res = await ingestPolarWebhook(sql, { rawBody, headers: request.headers, cfg })
 			set.status = 200
 			return res
-		})
-		.post('/billing/webhooks/irembopay', { parse: 'text' }, async ({ body, request, set }) => {
-			const rawBody = typeof body === 'string' ? body : await request.text()
-			const signatureHeader = request.headers.get('irembopay-signature')
-			const res = await ingestIremboPayWebhook(sql, { rawBody, signatureHeader, cfg })
-			set.status = 200
-			return res
-		})
+		}
+	)
 }
 
 export function billingModule(sql: Sql, auth: Auth | null, cfg: BillingModuleConfig) {
@@ -44,6 +47,11 @@ export function billingModule(sql: Sql, auth: Auth | null, cfg: BillingModuleCon
 		.derive(workspaceDerive(sql, auth))
 		.get('/billing/subscription', ({ inWorkspace }) =>
 			inWorkspace((tx, actor) => getWorkspaceBillingSummary(tx, actor, cfg))
+		)
+		.get('/billing/quote', { query: BillingQuoteQuery }, ({ query, inWorkspace }) =>
+			inWorkspace((_tx, actor) =>
+				getLocalCurrencyQuote(actor, { item: query.item, countryCode: query.country ?? 'RW' }, cfg)
+			)
 		)
 		.post('/billing/checkout', { body: CreateCheckoutBody }, async ({ body, request, inWorkspace, set }) => {
 			const actor = await inWorkspace(async (_tx, resolved) => resolved)
@@ -55,6 +63,20 @@ export function billingModule(sql: Sql, auth: Auth | null, cfg: BillingModuleCon
 			set.status = res.status
 			return res.body
 		})
+		.get('/billing/flutterwave/intents/:id', { params: BillingIntentParams }, ({ params, inWorkspace }) =>
+			inWorkspace((tx, actor) => getFlutterwaveIntentStatus(tx, actor, params.id, cfg))
+		)
+		.post(
+			'/billing/flutterwave/intents/:id/verify',
+			{ params: BillingIntentParams },
+			async ({ params, request, inWorkspace }) => {
+				const actor = await inWorkspace(async (_tx, resolved) => resolved)
+				return verifyFlutterwaveIntentForActor(sql, actor, params.id, cfg, {
+					clientName: request.headers.get('x-huriro-client'),
+					platform: request.headers.get('x-huriro-platform')
+				})
+			}
+		)
 		.post('/billing/portal', { body: CreateBillingPortalBody }, async ({ body, request, inWorkspace }) => {
 			const actor = await inWorkspace(async (_tx, resolved) => resolved)
 			return createBillingPortal(sql, actor, body, cfg, {

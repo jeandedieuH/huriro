@@ -6,10 +6,18 @@ import {
 	type UpdateAutomationRuleBody
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
-import { type Action, type ActorContext, can, validateFilter } from '@huriro/domain'
+import {
+	type Action,
+	type ActorContext,
+	can,
+	checkNumericLimit,
+	type DeploymentMode,
+	validateFilter
+} from '@huriro/domain'
 import { Cron } from 'croner'
 import { Value } from 'typebox/value'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { findActiveAutomationPrincipalByName, getPrincipalById, insertPrincipal } from '../agents'
 import {
@@ -232,11 +240,24 @@ export function automationRuleToDto(row: AutomationRuleRow): AutomationRuleDto {
 export async function createAutomationRule(
 	tx: Queryable,
 	actor: ActorContext,
-	body: CreateAutomationRuleBody
+	body: CreateAutomationRuleBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<AutomationRuleDto> {
 	requireAutomationPermission(actor, 'automation.manage')
 	if (!body.name.trim()) throw new HttpError(422, 'validation_failed', 'name cannot be blank')
 	const normalized = await normalizeCreate(tx, actor, body)
+	if (mode === 'cloud' && normalized.enabled) {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const activeRules = await listRules(tx, actor.workspaceId, true)
+		assertEntitlement(
+			checkNumericLimit(
+				ent.automationRulesLimit,
+				activeRules.length,
+				'automation_rule_limit_exceeded',
+				'Active automation rules'
+			)
+		)
+	}
 	const row = await insertRule(tx, {
 		workspaceId: actor.workspaceId,
 		...normalized,
@@ -284,13 +305,26 @@ export async function updateAutomationRule(
 	tx: Queryable,
 	actor: ActorContext,
 	ruleId: string,
-	body: UpdateAutomationRuleBody
+	body: UpdateAutomationRuleBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<AutomationRuleDto> {
 	requireAutomationPermission(actor, 'automation.manage')
 	const existing = await getRule(tx, actor.workspaceId, ruleId)
 	if (!existing) throw new HttpError(404, 'not_found', 'Automation rule not found')
 	const merged = mergeUpdate(existing, body)
 	const normalized = await normalizeCreate(tx, actor, merged)
+	if (mode === 'cloud' && normalized.enabled && !existing.enabled) {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const activeRules = await listRules(tx, actor.workspaceId, true)
+		assertEntitlement(
+			checkNumericLimit(
+				ent.automationRulesLimit,
+				activeRules.length,
+				'automation_rule_limit_exceeded',
+				'Active automation rules'
+			)
+		)
+	}
 	const row = await updateRule(tx, actor.workspaceId, ruleId, body.version, normalized)
 	if (!row) throw new HttpError(409, 'stale_version', 'Automation rule was modified — reload and retry')
 	await recordRuleMutation(tx, actor, row, 'automation.rule.update', 'automation.rule.updated.v1')

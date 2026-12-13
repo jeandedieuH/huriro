@@ -11,7 +11,7 @@ import type {
 	UpsertDocPublicShareBody
 } from '@huriro/contracts'
 import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
-import type { ActorContext } from '@huriro/domain'
+import { type ActorContext, checkFeatureEnabled, type DeploymentMode } from '@huriro/domain'
 import {
 	createEmptyYDocState,
 	extractDocumentContent,
@@ -37,6 +37,7 @@ import {
 import { strToU8, zipSync } from 'fflate'
 import * as Y from 'yjs'
 import { appendChange } from '../../api/changelog'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { DOCS_EVENTS } from './events'
 import { requireDocPageAccess, slugifyDocTitle } from './page-access'
@@ -90,9 +91,14 @@ export async function upsertDocPublicShare(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
-	input: UpsertDocPublicShareBody
+	input: UpsertDocPublicShareBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<{ readonly data: DocPublicShareDto; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.publish')
+	if (mode === 'cloud' && typeof input.password === 'string' && input.password.length > 0) {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.passwordPublicShares, 'Password-protected public doc shares'))
+	}
 	const existing = await getDocPublicShareByPageId(tx, actor.workspaceId, page.id)
 	const publicSlug = await ensureUniquePublicSlug(
 		tx,

@@ -1,3 +1,4 @@
+import type { AiModelTier } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { History, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
@@ -20,10 +21,16 @@ export interface AiAssistantDrawerProps {
 export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 	const open = useUiStore((s) => s.aiAssistantOpen)
 	const setOpen = useUiStore((s) => s.setAiAssistantOpen)
+	const setDestination = useUiStore((s) => s.setDestination)
+	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
 	const [draft, setDraft] = useState('')
 	const [showHistory, setShowHistory] = useState(false)
 
 	const assistant = useAiAssistant(api, open)
+	const isCloudQuotaError =
+		assistant.errorCode === 'ai_addon_required' ||
+		assistant.errorCode === 'ai_credits_exhausted' ||
+		assistant.errorCode === 'member_cap_exceeded'
 
 	if (!open) return null
 
@@ -125,9 +132,46 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 				</div>
 			) : null}
 
+			{assistant.credits ? (
+				<div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-4 py-2 text-xs">
+					<div className="flex items-center gap-1">
+						{(['fast', 'balanced', 'deep'] as const).map((tier: AiModelTier) => (
+							<Button
+								key={tier}
+								type="button"
+								size="sm"
+								tone={assistant.modelTier === tier ? 'default' : 'ghost'}
+								aria-pressed={assistant.modelTier === tier}
+								onClick={() => assistant.setModelTier(tier)}
+								className="h-6 px-2 text-[11px] capitalize"
+							>
+								{tier}
+							</Button>
+						))}
+					</div>
+					<Badge tone={assistant.credits.warn80Pct ? 'warning' : 'secondary'} className="tnum text-[11px]">
+						{assistant.credits.remainingCredits.toLocaleString()} credits
+					</Badge>
+				</div>
+			) : null}
+
 			{assistant.error ? (
-				<div className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
-					{assistant.error}
+				<div className="space-y-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+					<p>{assistant.error}</p>
+					{isCloudQuotaError ? (
+						<Button
+							type="button"
+							size="sm"
+							tone="outline"
+							onClick={() => {
+								setSettingsSection('billing')
+								setDestination('settings')
+								setOpen(false)
+							}}
+						>
+							{t('settings.ai.assistant.upgrade-cta')}
+						</Button>
+					) : null}
 				</div>
 			) : null}
 

@@ -1,5 +1,7 @@
 import type { Sql } from '@huriro/db'
+import type { DeploymentMode } from '@huriro/domain'
 import { Elysia } from 'elysia'
+import { Type } from 'typebox'
 import { HttpError } from '../../api/error'
 import type { EmailPipeline } from '../../email'
 import type { RealtimePubSub } from '../../realtime/pubsub'
@@ -20,6 +22,7 @@ import {
 	eraseMyAccount,
 	hasActiveRetentionHold,
 	listRetentionHolds,
+	listWorkspaceAuditLog,
 	listWorkspaceExports,
 	releaseRetentionHold
 } from './service'
@@ -31,8 +34,9 @@ export function governanceModule(
 	auth: Auth | null,
 	storage: BlobStorage = new MemoryBlobStorage(),
 	pubsub?: RealtimePubSub,
-	opts?: { readonly email?: EmailPipeline | undefined }
+	opts?: { readonly email?: EmailPipeline | undefined; readonly mode?: DeploymentMode | undefined }
 ) {
+	const mode = opts?.mode ?? 'selfhost'
 	return (
 		new Elysia({ name: 'huriro.governance' })
 			// GDPR Art. 17 self-erasure works with a session even after leaving/before joining a workspace.
@@ -52,7 +56,7 @@ export function governanceModule(
 				{ body: OptionalCreateWorkspaceExportBody },
 				async ({ body, inWorkspace, set }) => {
 					const created = await inWorkspace((tx, actor) =>
-						createWorkspaceExport(tx, actor, storage, body ?? undefined)
+						createWorkspaceExport(tx, actor, storage, body ?? undefined, mode)
 					)
 					set.status = 201
 					return created
@@ -84,12 +88,20 @@ export function governanceModule(
 				inWorkspace(async (tx, actor) => ({ data: await listRetentionHolds(tx, actor) }))
 			)
 			.post('/governance/holds', { body: CreateRetentionHoldBody }, async ({ body, inWorkspace, set }) => {
-				const created = await inWorkspace((tx, actor) => createRetentionHold(tx, actor, body))
+				const created = await inWorkspace((tx, actor) => createRetentionHold(tx, actor, body, mode))
 				set.status = 201
 				return created
 			})
 			.post('/governance/holds/:id/release', { params: HoldIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => releaseRetentionHold(tx, actor, params.id))
+			)
+			.get(
+				'/governance/audit-log',
+				{ query: Type.Object({ limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }) },
+				({ query, inWorkspace }) =>
+					inWorkspace(async (tx, actor) => ({
+						data: await listWorkspaceAuditLog(tx, actor, { limit: query.limit, mode })
+					}))
 			)
 	)
 }

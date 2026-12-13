@@ -1,5 +1,6 @@
 import type {
 	AgentPrincipalDto,
+	AiCreditsSummaryDto,
 	AutomationRuleDto,
 	BillingSummaryResponse,
 	MailAccountDto,
@@ -7,7 +8,16 @@ import type {
 } from '@huriro/contracts'
 import { formatMeetingQuotaBanner } from '@huriro/sync-client'
 import * as Linking from 'expo-linking'
-import { Bot, CreditCard, ExternalLink, Headphones, Mail, Users, Workflow } from 'lucide-react-native'
+import {
+	Bot,
+	CreditCard,
+	ExternalLink,
+	Headphones,
+	Mail,
+	Sparkles,
+	Users,
+	Workflow
+} from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
@@ -29,6 +39,7 @@ export default function WorkspaceAdminSettingsScreen() {
 	const [rules, setRules] = useState<AutomationRuleDto[]>([])
 	const [billing, setBilling] = useState<BillingSummaryResponse | null>(null)
 	const [meetingsQuota, setMeetingsQuota] = useState<MeetingQuotaDto | null>(null)
+	const [aiCredits, setAiCredits] = useState<AiCreditsSummaryDto | null>(null)
 
 	useEffect(() => {
 		if (!runtime || runtime.isPreview) return
@@ -38,14 +49,16 @@ export default function WorkspaceAdminSettingsScreen() {
 			runtime.api.listWorkspaceAgents().catch(() => []),
 			runtime.api.listAutomationRules().catch(() => []),
 			runtime.api.getBillingSummaryReadOnly().catch(() => null),
-			runtime.api.getMeetingsQuotaReadOnly().catch(() => null)
-		]).then(([accs, ags, rls, bill, mQuota]) => {
+			runtime.api.getMeetingsQuotaReadOnly().catch(() => null),
+			runtime.api.getAiCreditsReadOnly().catch(() => null)
+		]).then(([accs, ags, rls, bill, mQuota, credits]) => {
 			if (cancelled) return
 			setAccounts(accs)
 			setAgents(ags)
 			setRules(rls)
 			setBilling(bill)
 			setMeetingsQuota(mQuota)
+			setAiCredits(credits)
 		})
 		return () => {
 			cancelled = true
@@ -176,35 +189,71 @@ export default function WorkspaceAdminSettingsScreen() {
 						</Text>
 					</View>
 					<StatusBadge
-						label={billing ? billing.subscription.plan.toUpperCase() : 'FREE'}
-						tone="primary"
+						label={
+							billing
+								? billing.entitlements.isSoftFrozen
+									? `${billing.subscription.plan.toUpperCase()} · SOFT FREEZE`
+									: billing.subscription.plan.toUpperCase()
+								: 'FREE'
+						}
+						tone={billing?.entitlements.isSoftFrozen ? 'danger' : 'primary'}
 						icon={<CreditCard size={10} color={colors.accent} />}
 					/>
 				</View>
 				{billing ? (
-					<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
-						Status: {billing.subscription.status} · Seats: {billing.usage.activeSeats}/
-						{billing.subscription.seatLimit}
-					</Text>
-				) : (
-					<Text className="text-xs" style={{ color: colors.muted }}>
-						Billing and checkout (Polar / IremboPay) are managed exclusively on the web.
-					</Text>
-				)}
-				<Pressable
-					accessibilityRole="link"
-					onPress={() => void Linking.openURL(`${webBaseUrl}/settings/billing`)}
-					className="flex-row items-center justify-center gap-2 rounded-2xl py-3 border min-h-12"
-					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-				>
-					<ExternalLink size={14} color={colors.accent} />
-					<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
-						Manage billing on web
-					</Text>
-				</Pressable>
+					<View className="gap-1.5">
+						<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
+							Status: {billing.subscription.status} · Seats: {billing.usage.occupiedSeats}/
+							{billing.entitlements.seatLimit ?? billing.subscription.seatLimit} · Storage:{' '}
+							{(billing.usage.storageBytes / 1_048_576).toFixed(1)} MB /{' '}
+							{(
+								(billing.entitlements.storageLimitBytes ?? billing.subscription.storageLimitBytes) /
+								1_073_741_824
+							).toFixed(1)}{' '}
+							GB
+						</Text>
+						{billing.entitlements.inGracePeriod ? (
+							<Text className="text-[11px]" style={{ color: colors.warning }}>
+								Mobile Money renewal grace period active.
+							</Text>
+						) : null}
+					</View>
+				) : null}
+				<Text className="text-xs" style={{ color: colors.muted }}>
+					Workspace plans, add-ons, and payments (Polar & Flutterwave Mobile Money) are managed exclusively on
+					the Huriro web app.
+				</Text>
 			</View>
 
-			{/* Meetings & Huddles Quota (Read-Only — Add-ons & BYOK configured on web) */}
+			{/* Cloud AI Smart Credits (Read-Only per ADR-0024) */}
+			{aiCredits ? (
+				<View
+					className="rounded-2xl p-4 gap-2.5 border"
+					style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+				>
+					<View className="flex-row items-center justify-between gap-2">
+						<View className="flex-row items-center gap-2">
+							<Sparkles size={16} color={colors.ai} />
+							<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+								Cloud AI Credits (Read-Only)
+							</Text>
+						</View>
+						<StatusBadge
+							label={aiCredits.tier.toUpperCase()}
+							tone={aiCredits.status === 'active' ? 'success' : 'default'}
+							icon={<Sparkles size={10} color={colors.ai} />}
+						/>
+					</View>
+					<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
+						Remaining: {aiCredits.remainingCredits.toLocaleString()} credits · Monthly used:{' '}
+						{aiCredits.periodCreditsUsed.toLocaleString()} /{' '}
+						{aiCredits.monthlyIncludedCredits.toLocaleString()} · Top-up:{' '}
+						{aiCredits.topupCreditsBalance.toLocaleString()}
+					</Text>
+				</View>
+			) : null}
+
+			{/* Meetings & Huddles Quota (Strictly Read-Only per ADR-0024) */}
 			<View
 				className="rounded-2xl p-4 gap-3 border"
 				style={{ backgroundColor: colors.surface, borderColor: colors.border }}
@@ -235,20 +284,9 @@ export default function WorkspaceAdminSettingsScreen() {
 					</Text>
 				) : (
 					<Text className="text-xs" style={{ color: colors.muted }}>
-						Configure Stream BYOK (self-hosted) or Meetings add-ons (cloud) on the web.
+						Configure Meetings add-ons or self-hosted settings on the Huriro web app.
 					</Text>
 				)}
-				<Pressable
-					accessibilityRole="link"
-					onPress={() => void Linking.openURL(`${webBaseUrl}/settings/meetings`)}
-					className="flex-row items-center justify-center gap-2 rounded-2xl py-3 border min-h-12"
-					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-				>
-					<ExternalLink size={14} color={colors.accent} />
-					<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
-						Manage meetings settings on web
-					</Text>
-				</Pressable>
 			</View>
 		</Container>
 	)

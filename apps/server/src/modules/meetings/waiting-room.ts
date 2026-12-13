@@ -18,13 +18,24 @@ import type {
 	PublicMeetingPreviewDto
 } from '@huriro/contracts'
 import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
-import { type ActorContext, canTransitionGuestRequest, type GuestRequestStatus } from '@huriro/domain'
+import {
+	type ActorContext,
+	canTransitionGuestRequest,
+	computeSafeMaxDurationSeconds,
+	evaluateMeetingQuota,
+	type GuestRequestStatus
+} from '@huriro/domain'
 import { HttpError } from '../../api/error'
 import { type MeetingsModuleConfig, resolveStreamCredentials } from './byok'
 import { MEETINGS_EVENTS } from './events'
 import { authorizeMeetingsHost } from './policy'
 import type { MeetingsMediaProvider } from './provider'
-import { emitMeetingAuditAndOutbox, getMeetingRow, listGuestRequestsForMeeting } from './repo'
+import {
+	emitMeetingAuditAndOutbox,
+	getAddonEntitlementRow,
+	getMeetingRow,
+	listGuestRequestsForMeeting
+} from './repo'
 
 export function hashSecretToken(token: string): string {
 	return createHash('sha256').update(token, 'utf8').digest('hex')
@@ -112,6 +123,41 @@ async function mintGuestJoinToken(
 	if (!creds) {
 		throw new HttpError(503, 'internal', 'Meeting media provider is not configured')
 	}
+	let maxDurationSeconds: number | null = null
+	if (args.cfg.mode === 'cloud') {
+		const ent = await getAddonEntitlementRow(tx, args.workspaceId)
+		const evalResult = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: ent.workspacePlan,
+			workspacePlanStatus: ent.workspacePlanStatus,
+			addonTier: ent.addonTier,
+			addonStatus: ent.addonStatus,
+			monthlyIncludedMinutes: ent.monthlyIncludedMinutes,
+			periodMinutesUsed: ent.periodMinutesUsed,
+			topupMinutesBalance: ent.topupMinutesBalance,
+			requestedTier: meeting.tier
+		})
+		if (!evalResult.allowed) {
+			throw new HttpError(
+				402,
+				evalResult.reason === 'quota_exhausted' ? 'rate_limited' : 'forbidden',
+				'Meeting quota or add-on unavailable for external guest admission'
+			)
+		}
+		const [cntRow] = await tx<{ cnt: number }[]>`
+			SELECT COUNT(*)::int AS cnt
+			FROM meeting_participants
+			WHERE workspace_id = ${args.workspaceId}
+				AND meeting_id = ${meeting.id}
+				AND joined_at IS NOT NULL
+				AND left_at IS NULL
+		`
+		maxDurationSeconds = computeSafeMaxDurationSeconds(
+			evalResult.remainingMinutes,
+			Math.max(1, (cntRow?.cnt ?? 1) + 1)
+		)
+	}
 	const callIdParts = meeting.externalCallCid.split(':')
 	const callType = (callIdParts[0] === 'huriro_voice' ? 'huriro_voice' : 'huriro_video') as
 		| 'huriro_voice'
@@ -125,7 +171,12 @@ async function mintGuestJoinToken(
 		meetingId: meeting.id,
 		tier: meeting.tier,
 		createdByUserId: meeting.hostUserId ?? `guest_${args.guestRequestId}`,
-		...(args.cfg.mode === 'cloud' ? { maxParticipants: args.cfg.cloudMaxParticipants ?? 25 } : {})
+		...(args.cfg.mode === 'cloud'
+			? {
+					maxParticipants: args.cfg.cloudMaxParticipants ?? 25,
+					...(maxDurationSeconds !== null ? { maxDurationSeconds } : {})
+				}
+			: {})
 	})
 
 	const guestUserId = `guest_${args.guestRequestId.replaceAll('-', '')}`

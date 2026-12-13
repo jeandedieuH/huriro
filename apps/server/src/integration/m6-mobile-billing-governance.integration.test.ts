@@ -1,12 +1,12 @@
 /**
  * Real PostgreSQL 18 M6 integration tests:
  *   - Mobile push token CRUD + Expo hint dispatch + DeviceNotRegistered auto-revoke + RLS
- *   - Cloud Billing (mode='cloud'): Polar ($10 USD) + IremboPay (Rwanda RWF + MTN MoMo / Airtel Money)
- *   - Live/cache/fallback USD->RWF currency conversion + web-only billing guard (`403 web_only_billing`)
+ *   - Cloud Billing (mode='cloud'): Polar ($10 USD) + Flutterwave African Mobile Money (zero-webhook pull verification)
+ *   - Live/cache/fallback USD->local currency conversion, Cloud Free tier 5-seat cap, anti-replay & web-only billing guard (`403 web_only_billing`)
  *   - Governance: GDPR JSON workspace export + download CSP headers + `erase_user_identity`
  */
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type { TestDb } from '@huriro/test-utils'
 import { captureDailyBillingUsageOnce } from '../modules/billing'
 import { UsdToRwfConverter } from '../modules/billing/fx'
@@ -23,7 +23,6 @@ let db: TestDb | null = null
 let fx: M1SeededFixture
 
 const POLAR_WEBHOOK_SECRET = 'whsec_polar_m6_integration_secret'
-const IREMBOPAY_WEBHOOK_SECRET = 'irembopay_m6_integration_secret'
 
 function signPolarWebhook(rawBody: string, webhookId: string): Headers {
 	const ts = String(Math.floor(Date.now() / 1000))
@@ -38,15 +37,9 @@ function signPolarWebhook(rawBody: string, webhookId: string): Headers {
 	})
 }
 
-function signIremboPayWebhook(rawBody: string, secret = IREMBOPAY_WEBHOOK_SECRET): string {
-	const ts = String(Date.now())
-	const sig = createHmac('sha256', secret).update(`${ts}#${rawBody}`, 'utf8').digest('hex')
-	return `t=${ts},s=${sig}`
-}
-
 const publicDnsResolver = async () => [{ address: '93.184.216.34', family: 4 as const }]
 
-describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)', () => {
+describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG18)', () => {
 	beforeAll(async () => {
 		db = await getTestDb()
 		if (db) fx = await seedM1Fixture(db.owner)
@@ -213,8 +206,8 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 				polarAccessToken: 'polar_test_token',
 				polarProductId: 'polar_prod_123',
 				polarWebhookSecret: POLAR_WEBHOOK_SECRET,
-				iremboPaySecretKey: 'irembo_test_secret',
-				iremboPayWebhookSecret: IREMBOPAY_WEBHOOK_SECRET
+				flutterwaveSecretKey: 'FLWSECK_TEST-m6_secret',
+				flutterwaveApiUrl: 'https://api.flutterwave.test'
 			}
 		})
 
@@ -259,14 +252,22 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 		expect(memberSub.status).toBe(403)
 	})
 
-	it('supports Polar ($10 USD) + IremboPay (RWF + MTN/Airtel MoMo) checkouts, live FX, and signed webhooks', async () => {
+	it('supports Polar ($10 USD) + Flutterwave (African MoMo pull verification), Free seat cap, and anti-replay invariants', async () => {
 		if (!db) return
 		const runTag = randomUUID().slice(0, 8)
-		const iremboInvoiceNo = `INV-RW-${runTag}`
-		const fxFetch = (async (input: string | URL | Request) => {
+		const runTxBase = (randomBytes(3).readUIntBE(0, 3) + 100_000) * 10
+		const txOkId = runTxBase + 1
+		const txUnderpaidId = runTxBase + 2
+		const txMismatchId = runTxBase + 3
+		let chargeSeq = runTxBase
+		const verifyOverrides = new Map<
+			string,
+			{ id: number | string; amount: number; currency: string; status: string }
+		>()
+		const fxFetch = (async (input: string | URL | Request, init?: RequestInit) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
 			if (url.includes('fx.huriro.test')) {
-				return new Response(JSON.stringify({ rates: { RWF: 1425 } }), {
+				return new Response(JSON.stringify({ rates: { RWF: 1425, KES: 130 } }), {
 					status: 200,
 					headers: { 'content-type': 'application/json' }
 				})
@@ -286,22 +287,47 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 					{ status: 201, headers: { 'content-type': 'application/json' } }
 				)
 			}
-			if (url.includes('irembopay.test/payments/invoices')) {
+			if (url.includes('api.flutterwave.test/v3/charges')) {
+				chargeSeq += 1
+				const parsedBody =
+					typeof init?.body === 'string' ? (JSON.parse(init.body) as { tx_ref?: string }) : {}
 				return new Response(
 					JSON.stringify({
+						status: 'success',
 						data: {
-							invoiceNumber: iremboInvoiceNo,
-							paymentLinkUrl: `https://payments.irembopay.rw/pay/${iremboInvoiceNo}`
+							id: chargeSeq,
+							tx_ref: parsedBody.tx_ref ?? '',
+							status: 'pending'
+						},
+						meta: {
+							authorization: {
+								mode: 'ussd',
+								note: 'Dial *182# to authorize payment.'
+							}
 						}
 					}),
-					{ status: 201, headers: { 'content-type': 'application/json' } }
+					{ status: 200, headers: { 'content-type': 'application/json' } }
 				)
 			}
-			if (url.includes('irembopay.test/payments/transactions/initiate')) {
-				return new Response(JSON.stringify({ success: true, data: { transactionId: `TX-MOMO-${runTag}` } }), {
-					status: 200,
-					headers: { 'content-type': 'application/json' }
-				})
+			if (url.includes('api.flutterwave.test/v3/transactions/verify_by_reference')) {
+				const parsedUrl = new URL(url)
+				const txRef = parsedUrl.searchParams.get('tx_ref') ?? ''
+				const override = verifyOverrides.get(txRef)
+				return new Response(
+					JSON.stringify({
+						status: 'success',
+						data: override
+							? { ...override, tx_ref: txRef }
+							: {
+									id: 9001,
+									tx_ref: txRef,
+									status: 'successful',
+									amount: 14250,
+									currency: 'RWF'
+								}
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
 			}
 			return new Response('Not found', { status: 404 })
 		}) as unknown as typeof fetch
@@ -332,12 +358,26 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 				polarAccessToken: 'polar_live_test_token',
 				polarProductId: 'prod_huriro_10_usd',
 				polarWebhookSecret: POLAR_WEBHOOK_SECRET,
-				iremboPayApiUrl: 'https://irembopay.test',
-				iremboPaySecretKey: 'irembo_secret_key',
-				iremboPayWebhookSecret: IREMBOPAY_WEBHOOK_SECRET,
-				iremboPayWebhookDelimiter: '#'
+				flutterwaveApiUrl: 'https://api.flutterwave.test',
+				flutterwaveSecretKey: 'FLWSECK_TEST-m6_secret'
 			}
 		})
+
+		// Cloud Free tier 5-seat limit blocks 6th seat invite before upgrading (wsA has 5 active seats)
+		const freeSeatBlocked = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/invitations',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			email: fx.ownerEmail,
+			body: {
+				workspaceId: fx.workspaceId,
+				email: `sixth-seat-${runTag}@test.huriro.xyz`,
+				role: 'member'
+			}
+		})
+		expect(freeSeatBlocked.status).toBe(402)
+		expect(freeSeatBlocked.json['code']).toBe('seat_limit_exceeded')
 
 		// Usage snapshot + live FX quote ($10 USD -> 14,250 RWF)
 		const count = await captureDailyBillingUsageOnce(db.app)
@@ -453,8 +493,10 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 			userId: fx.ownerId,
 			headers: { 'idempotency-key': randomUUID() },
 			body: {
-				plan: 'pro',
-				provider: 'irembopay',
+				item: 'pro_monthly',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
 				paymentMethod: 'mtn_momo',
 				phoneNumber: '1234567890',
 				successUrl: 'https://app.huriro.test/settings?billing=success',
@@ -463,7 +505,17 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 		})
 		expect(badPhoneRes.status).toBe(422)
 
-		// IremboPay Rwanda MTN Mobile Money checkout + USSD push + webhook
+		// Zero Flutterwave webhook endpoint is exposed
+		const flwWebhookRes = await app.handle(
+			new Request('http://localhost/api/v1/billing/webhooks/flutterwave', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ event: 'charge.completed' })
+			})
+		)
+		expect(flwWebhookRes.status).toBe(404)
+
+		// Flutterwave Rwanda MTN Mobile Money checkout + USSD push + server-side pull verification
 		const momoCheckout = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/billing/checkout',
@@ -471,8 +523,10 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 			userId: fx.otherTenantUserId,
 			headers: { 'idempotency-key': randomUUID() },
 			body: {
-				plan: 'pro',
-				provider: 'irembopay',
+				item: 'pro_monthly',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
 				paymentMethod: 'mtn_momo',
 				phoneNumber: '0788123456',
 				billingEmail: fx.otherTenantEmail,
@@ -481,48 +535,28 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 			}
 		})
 		expect(momoCheckout.status).toBe(201)
-		expect(momoCheckout.json['provider']).toBe('irembopay')
+		expect(momoCheckout.json['provider']).toBe('flutterwave')
 		expect(momoCheckout.json['currency']).toBe('RWF')
 		expect(momoCheckout.json['amount']).toBe(14250)
-		expect(momoCheckout.json['invoiceNumber']).toBe(iremboInvoiceNo)
 		expect(momoCheckout.json['mobileMoneyPromptSent']).toBe(true)
+		const momoIntentId = String(momoCheckout.json['intentId'])
+		const momoTxRef = String(momoCheckout.json['sessionId'])
 
-		const iremboPayload = JSON.stringify({
-			success: true,
-			data: {
-				invoiceNumber: iremboInvoiceNo,
-				transactionId: `TX-MOMO-${runTag}`,
-				amount: 14250,
-				currency: 'RWF',
-				paymentStatus: 'PAID',
-				paymentMethod: 'MTN_MOMO',
-				customer: { email: fx.otherTenantEmail, phoneNumber: '250788123456' }
-			}
+		verifyOverrides.set(momoTxRef, {
+			id: txOkId,
+			amount: 14250,
+			currency: 'RWF',
+			status: 'successful'
 		})
-		const badIremboHook = await app.handle(
-			new Request('http://localhost/api/v1/billing/webhooks/irembopay', {
-				method: 'POST',
-				headers: {
-					'content-type': 'application/json',
-					'irembopay-signature': `t=${Date.now()},s=${'0'.repeat(64)}`
-				},
-				body: iremboPayload
-			})
-		)
-		expect(badIremboHook.status).toBe(401)
-
-		const okIremboHook = await app.handle(
-			new Request('http://localhost/api/v1/billing/webhooks/irembopay', {
-				method: 'POST',
-				headers: {
-					'content-type': 'application/json',
-					'irembopay-signature': signIremboPayWebhook(iremboPayload)
-				},
-				body: iremboPayload
-			})
-		)
-		expect(okIremboHook.status).toBe(200)
-		expect(await okIremboHook.json()).toEqual({ accepted: true, deduplicated: false })
+		const verifyOk = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/billing/flutterwave/intents/${momoIntentId}/verify`,
+			workspaceId: fx.otherWorkspaceId,
+			userId: fx.otherTenantUserId
+		})
+		expect(verifyOk.status).toBe(200)
+		expect(verifyOk.json['settledNow']).toBe(true)
+		expect((verifyOk.json['intent'] as { status: string }).status).toBe('succeeded')
 
 		const wsBSub = await apiRequest(app, {
 			path: '/api/v1/billing/subscription',
@@ -539,9 +573,126 @@ describe('M6 Mobile Push, Cloud Billing (Polar + IremboPay), & Governance (PG18)
 		}
 		expect(subObj.plan).toBe('pro')
 		expect(subObj.status).toBe('active')
-		expect(subObj.provider).toBe('irembopay')
+		expect(subObj.provider).toBe('flutterwave')
 		expect(subObj.currency).toBe('RWF')
 		expect(subObj.paymentMethod).toBe('mtn_momo')
+
+		// Settlement invariant checks: underpayment rejected
+		const underpaidCheckout = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/billing/checkout',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: {
+				item: 'topup_ai_credits',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
+				paymentMethod: 'mtn_momo',
+				phoneNumber: '0788222333',
+				billingEmail: fx.ownerEmail,
+				successUrl: 'https://app.huriro.test/settings?billing=success',
+				cancelUrl: 'https://app.huriro.test/settings?billing=cancel'
+			}
+		})
+		expect(underpaidCheckout.status).toBe(201)
+		const underpaidIntentId = String(underpaidCheckout.json['intentId'])
+		const underpaidTxRef = String(underpaidCheckout.json['sessionId'])
+		verifyOverrides.set(underpaidTxRef, {
+			id: txUnderpaidId,
+			amount: 100,
+			currency: 'RWF',
+			status: 'successful'
+		})
+		const underpaidVerify = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/billing/flutterwave/intents/${underpaidIntentId}/verify`,
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId
+		})
+		expect(underpaidVerify.status).toBe(200)
+		expect(underpaidVerify.json['settledNow']).toBe(false)
+		const underpaidIntent = underpaidVerify.json['intent'] as { status: string; failureReason: string | null }
+		expect(underpaidIntent.status).toBe('failed')
+		expect(underpaidIntent.failureReason).toContain('Underpayment rejected')
+
+		// Settlement invariant checks: currency mismatch rejected
+		const mismatchCheckout = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/billing/checkout',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: {
+				item: 'topup_ai_credits',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
+				paymentMethod: 'mtn_momo',
+				phoneNumber: '0788333444',
+				billingEmail: fx.ownerEmail,
+				successUrl: 'https://app.huriro.test/settings?billing=success',
+				cancelUrl: 'https://app.huriro.test/settings?billing=cancel'
+			}
+		})
+		expect(mismatchCheckout.status).toBe(201)
+		const mismatchIntentId = String(mismatchCheckout.json['intentId'])
+		const mismatchTxRef = String(mismatchCheckout.json['sessionId'])
+		verifyOverrides.set(mismatchTxRef, {
+			id: txMismatchId,
+			amount: 14250,
+			currency: 'KES',
+			status: 'successful'
+		})
+		const mismatchVerify = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/billing/flutterwave/intents/${mismatchIntentId}/verify`,
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId
+		})
+		expect(mismatchVerify.status).toBe(200)
+		expect(mismatchVerify.json['settledNow']).toBe(false)
+		const mismatchIntent = mismatchVerify.json['intent'] as { status: string; failureReason: string | null }
+		expect(mismatchIntent.status).toBe('failed')
+		expect(mismatchIntent.failureReason).toContain('Currency mismatch')
+
+		// Settlement invariant checks: global provider_tx_id replay attack rejected with 409 payment_replay_detected
+		const replayCheckout = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/billing/checkout',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: {
+				item: 'topup_ai_credits',
+				provider: 'flutterwave',
+				countryCode: 'RW',
+				network: 'MTN',
+				paymentMethod: 'mtn_momo',
+				phoneNumber: '0788444555',
+				billingEmail: fx.ownerEmail,
+				successUrl: 'https://app.huriro.test/settings?billing=success',
+				cancelUrl: 'https://app.huriro.test/settings?billing=cancel'
+			}
+		})
+		expect(replayCheckout.status).toBe(201)
+		const replayIntentId = String(replayCheckout.json['intentId'])
+		const replayTxRef = String(replayCheckout.json['sessionId'])
+		verifyOverrides.set(replayTxRef, {
+			id: txOkId,
+			amount: 14250,
+			currency: 'RWF',
+			status: 'successful'
+		})
+		const replayVerify = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/billing/flutterwave/intents/${replayIntentId}/verify`,
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId
+		})
+		expect(replayVerify.status).toBe(409)
+		expect(replayVerify.json['code']).toBe('payment_replay_detected')
 	})
 
 	it('exports workspace JSON safely with sandbox CSP and erases user identity cleanly (GDPR)', async () => {

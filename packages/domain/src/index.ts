@@ -11,6 +11,21 @@ export {
 	SCOPE_ACTIONS
 } from './agent-scopes'
 export type {
+	AiCreditQuotaEvaluation,
+	AiCreditQuotaInput,
+	CloudAiModelPreset,
+	CloudAiModelTier,
+	CloudAiStatus,
+	CloudAiTier
+} from './ai-credits'
+export {
+	CLOUD_AI_MODEL_PRESETS,
+	computeAiCreditsFromUsdMicros,
+	estimateReserveCredits,
+	evaluateAiCreditQuota,
+	resolveCloudAiPreset
+} from './ai-credits'
+export type {
 	AvailabilityProfileLike,
 	AvailabilityWarning,
 	AvailabilityWarningKey,
@@ -95,6 +110,26 @@ export {
 	serializeCsv
 } from './database-portability'
 export type {
+	BillingPlanKind,
+	BillingStatusKind,
+	DeploymentMode,
+	EntitlementCheckResult,
+	EntitlementDenialCode,
+	EntitlementResolutionInput,
+	WorkspaceEntitlements
+} from './entitlements'
+export {
+	CLOUD_ENTERPRISE_LIMITS,
+	CLOUD_FREE_LIMITS,
+	CLOUD_PRO_LIMITS,
+	checkFeatureEnabled,
+	checkNumericLimit,
+	checkSeatLimit,
+	checkStorageAndFileLimit,
+	resolveWorkspaceEntitlements,
+	SELFHOST_ENTITLEMENTS
+} from './entitlements'
+export type {
 	FilterableTask,
 	FilterContext,
 	FilterExpr,
@@ -134,6 +169,23 @@ export {
 	toggleFilterNot,
 	updateFilterNode
 } from './filter-builder'
+export type {
+	FlutterwaveChargeType,
+	FlutterwaveCountrySpec,
+	FlutterwaveNetworkSpec,
+	FlutterwavePaymentMethod
+} from './flutterwave-momo'
+export {
+	computeNextVerifyDelayMs,
+	computePassRenewalPeriod,
+	convertUsdCentsToLocalAmount,
+	DEFAULT_USD_FX_FALLBACKS,
+	FLUTTERWAVE_MOMO_COUNTRIES,
+	getFlutterwaveCountrySpec,
+	listFlutterwaveCountries,
+	maskPhoneNumber,
+	normalizeAfricaPhoneNumber
+} from './flutterwave-momo'
 export type {
 	FormulaDateValue,
 	FormulaErrorCode,
@@ -187,6 +239,7 @@ export type {
 } from './meetings'
 export {
 	canTransitionGuestRequest,
+	computeSafeMaxDurationSeconds,
 	evaluateMeetingQuota,
 	findActiveCalendarBusyBlock,
 	resolveMediaTierEntitlement

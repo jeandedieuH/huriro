@@ -618,7 +618,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			workspaceName: 'Acme Eng',
 			plan: 'pro',
 			status: 'active',
-			provider: 'irembopay',
+			provider: 'flutterwave',
 			currency: 'RWF',
 			amountCharged: 13850,
 			periodEndIso: '2026-12-24T00:00:00Z'

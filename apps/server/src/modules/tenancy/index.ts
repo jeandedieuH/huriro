@@ -31,8 +31,11 @@ import {
 	CreateWorkspaceBody,
 	CreateWorkspaceResponse,
 	GrantAclBody,
+	InvitationIdParam,
 	InviteBody,
+	MemberUserIdParam,
 	SetupStatusResponse,
+	UpdateMemberStatusBody,
 	WorkspaceListResponse
 } from './schema'
 import {
@@ -43,10 +46,14 @@ import {
 	grantAcl,
 	InvitationError,
 	listAclEntriesForResource,
+	listWorkspaceInvitations,
 	listWorkspaceMembers,
+	removeWorkspaceMember,
 	resolveActor,
 	resolveResourceAcl,
-	revokeAcl
+	revokeAcl,
+	revokeWorkspaceInvitation,
+	setWorkspaceMemberStatus
 } from './service'
 import {
 	type BootstrapTokenEnsureResult,
@@ -255,7 +262,8 @@ export function tenancyModule(
 							workspaceId: body.workspaceId,
 							email: body.email,
 							roleId,
-							invitedBy: session.userId
+							invitedBy: session.userId,
+							mode
 						})
 						const [wsRow] = await tx<{ name: string }[]>`
 						SELECT name FROM workspaces WHERE id = ${body.workspaceId}
@@ -312,7 +320,12 @@ export function tenancyModule(
 				const session = await requireSession(auth, request)
 				try {
 					return await sql.begin((tx) =>
-						acceptInvitation(tx, { token: body.token, userId: session.userId, userEmail: session.email })
+						acceptInvitation(tx, {
+							token: body.token,
+							userId: session.userId,
+							userEmail: session.email,
+							mode
+						})
 					)
 				} catch (err) {
 					if (err instanceof InvitationError) {
@@ -332,6 +345,36 @@ export function tenancyModule(
 					}
 					return { data: await listWorkspaceMembers(tx, workspaceCtx.workspaceId) }
 				})
+			)
+			.patch(
+				'/members/:userId/status',
+				{ params: MemberUserIdParam, body: UpdateMemberStatusBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const res = await inWorkspace((tx, actor) =>
+						setWorkspaceMemberStatus(tx, actor, params.userId, body.status, mode)
+					)
+					if (body.status === 'suspended' && pubsub) {
+						await pubsub.publishRevoke(workspaceCtx.workspaceId, params.userId, 'member_suspended')
+					}
+					return res
+				}
+			)
+			.delete(
+				'/members/:userId',
+				{ params: MemberUserIdParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const res = await inWorkspace((tx, actor) => removeWorkspaceMember(tx, actor, params.userId))
+					if (pubsub) {
+						await pubsub.publishRevoke(workspaceCtx.workspaceId, params.userId, 'member_removed')
+					}
+					return res
+				}
+			)
+			.get('/invitations', ({ inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listWorkspaceInvitations(tx, actor) }))
+			)
+			.delete('/invitations/:id', { params: InvitationIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => revokeWorkspaceInvitation(tx, actor, params.id))
 			)
 			// Workspace kill switch for agent surfaces (§13.1b): mcp_enabled
 			// lives in workspaces.settings, gated on settings.manage.

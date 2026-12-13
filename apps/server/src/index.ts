@@ -17,6 +17,7 @@ import { genenv } from './cli/genenv'
 import { init } from './cli/init'
 import {
 	backup,
+	billingCmd,
 	createAdmin,
 	deadLettersCmd,
 	health,
@@ -53,6 +54,7 @@ const USAGE = `huriro <command>
   genenv [--check]                       emit .env.example from the env schema
   health                                 exit 0 iff the app db answers (container healthcheck)
   settings [list] | get K | set K V      inspect/flip instance settings (workspace_creation)
+  billing reconcile --tx-ref <ref>       pull-verify & settle a Flutterwave intent
   dead-letters [--limit N]               list outbox events parked in dead-letter state (§5.5)
   dead-letters show <id>                 print one dead letter's full payload + error
   dead-letters replay <id> | --all       re-arm dead letters for another round of draining
@@ -81,6 +83,8 @@ async function main() {
 			return genenv(args)
 		case 'settings':
 			return settingsCmd(args)
+		case 'billing':
+			return billingCmd(args)
 		case 'dead-letters':
 			return deadLettersCmd(args)
 		case 'health':
@@ -246,6 +250,63 @@ async function serve(args: string[]) {
 		...(env.expoPushAccessToken ? { accessToken: env.expoPushAccessToken } : {})
 	}
 
+	const enabledCountries = env.FLUTTERWAVE_ENABLED_COUNTRIES
+		? env.FLUTTERWAVE_ENABLED_COUNTRIES.split(',')
+				.map((s) => s.trim().toUpperCase())
+				.filter(Boolean)
+		: undefined
+	let fallbackRatesByCurrency: Record<string, number> | undefined
+	if (env.BILLING_FX_FALLBACKS_JSON) {
+		try {
+			fallbackRatesByCurrency = JSON.parse(env.BILLING_FX_FALLBACKS_JSON) as Record<string, number>
+		} catch {
+			// Ignore malformed optional fallback JSON.
+		}
+	}
+	const billingConfig = {
+		mode: env.HURIRO_MODE,
+		workspacePriceUsdCents: env.BILLING_WORKSPACE_PRICE_USD_CENTS,
+		workspaceAnnualUsdCents: env.BILLING_WORKSPACE_ANNUAL_USD_CENTS,
+		voiceAddonUsdCents: env.BILLING_VOICE_ADDON_USD_CENTS,
+		voiceAnnualUsdCents: env.BILLING_VOICE_ANNUAL_USD_CENTS,
+		voiceIncludedMinutes: env.BILLING_VOICE_INCLUDED_MINUTES,
+		videoAddonUsdCents: env.BILLING_VIDEO_ADDON_USD_CENTS,
+		videoAnnualUsdCents: env.BILLING_VIDEO_ANNUAL_USD_CENTS,
+		videoIncludedMinutes: env.BILLING_VIDEO_INCLUDED_MINUTES,
+		topupPackUsdCents: env.BILLING_TOPUP_PACK_USD_CENTS,
+		topupPackMinutes: env.BILLING_TOPUP_PACK_MINUTES,
+		aiStarterUsdCents: env.BILLING_AI_STARTER_USD_CENTS,
+		aiStarterAnnualUsdCents: env.BILLING_AI_STARTER_ANNUAL_USD_CENTS,
+		aiStarterCredits: env.BILLING_AI_STARTER_CREDITS,
+		aiProUsdCents: env.BILLING_AI_PRO_USD_CENTS,
+		aiProAnnualUsdCents: env.BILLING_AI_PRO_ANNUAL_USD_CENTS,
+		aiProCredits: env.BILLING_AI_PRO_CREDITS,
+		aiTopupUsdCents: env.BILLING_AI_TOPUP_USD_CENTS,
+		aiTopupCredits: env.BILLING_AI_TOPUP_CREDITS,
+		fxApiUrl: env.BILLING_FX_API_URL,
+		usdToRwfFallback: env.BILLING_USD_TO_RWF_FALLBACK,
+		...(fallbackRatesByCurrency ? { fallbackRatesByCurrency } : {}),
+		polarApiUrl: env.POLAR_API_URL,
+		polarAccessToken: env.polarAccessToken,
+		polarWebhookSecret: env.polarWebhookSecret,
+		polarProductId: env.POLAR_PRODUCT_ID,
+		polarProAnnualProductId: env.POLAR_PRO_ANNUAL_PRODUCT_ID,
+		polarVoiceAddonProductId: env.POLAR_VOICE_ADDON_PRODUCT_ID,
+		polarVoiceAnnualProductId: env.POLAR_VOICE_ANNUAL_PRODUCT_ID,
+		polarVideoAddonProductId: env.POLAR_VIDEO_ADDON_PRODUCT_ID,
+		polarVideoAnnualProductId: env.POLAR_VIDEO_ANNUAL_PRODUCT_ID,
+		polarTopupProductId: env.POLAR_TOPUP_PRODUCT_ID,
+		polarAiStarterProductId: env.POLAR_AI_STARTER_PRODUCT_ID,
+		polarAiStarterAnnualProductId: env.POLAR_AI_STARTER_ANNUAL_PRODUCT_ID,
+		polarAiProProductId: env.POLAR_AI_PRO_PRODUCT_ID,
+		polarAiProAnnualProductId: env.POLAR_AI_PRO_ANNUAL_PRODUCT_ID,
+		polarAiTopupProductId: env.POLAR_AI_TOPUP_PRODUCT_ID,
+		flutterwaveApiUrl: env.FLUTTERWAVE_API_URL,
+		flutterwaveSecretKey: env.flutterwaveSecretKey,
+		flutterwavePublicKey: env.FLUTTERWAVE_PUBLIC_KEY,
+		...(enabledCountries ? { flutterwaveEnabledCountries: enabledCountries } : {})
+	}
+
 	if (role === 'api' || role === 'all') {
 		// Identity lives behind a flag-free factory — better-auth needs the
 		// DB pool, so it constructs after migration (the auth schema exists).
@@ -262,32 +323,12 @@ async function serve(args: string[]) {
 			email: emailPipeline,
 			readOnly: env.HURIRO_READ_ONLY,
 			rateLimitPerMinute: env.API_RATE_LIMIT_PER_MINUTE,
-			billing: {
-				workspacePriceUsdCents: env.BILLING_WORKSPACE_PRICE_USD_CENTS,
-				voiceAddonUsdCents: env.BILLING_VOICE_ADDON_USD_CENTS,
-				voiceIncludedMinutes: env.BILLING_VOICE_INCLUDED_MINUTES,
-				videoAddonUsdCents: env.BILLING_VIDEO_ADDON_USD_CENTS,
-				videoIncludedMinutes: env.BILLING_VIDEO_INCLUDED_MINUTES,
-				topupPackUsdCents: env.BILLING_TOPUP_PACK_USD_CENTS,
-				topupPackMinutes: env.BILLING_TOPUP_PACK_MINUTES,
-				fxApiUrl: env.BILLING_FX_API_URL,
-				usdToRwfFallback: env.BILLING_USD_TO_RWF_FALLBACK,
-				polarApiUrl: env.POLAR_API_URL,
-				polarAccessToken: env.polarAccessToken,
-				polarWebhookSecret: env.polarWebhookSecret,
-				polarProductId: env.POLAR_PRODUCT_ID,
-				polarVoiceAddonProductId: env.POLAR_VOICE_ADDON_PRODUCT_ID,
-				polarVideoAddonProductId: env.POLAR_VIDEO_ADDON_PRODUCT_ID,
-				polarTopupProductId: env.POLAR_TOPUP_PRODUCT_ID,
-				iremboPayApiUrl: env.IREMBOPAY_API_URL,
-				iremboPaySecretKey: env.iremboPaySecretKey,
-				iremboPayWebhookSecret: env.iremboPayWebhookSecret,
-				iremboPayWebhookDelimiter: env.IREMBOPAY_WEBHOOK_DELIMITER,
-				iremboPayPaymentAccountId: env.IREMBOPAY_PAYMENT_ACCOUNT_ID,
-				iremboPayProductCode: env.IREMBOPAY_PRODUCT_CODE,
-				iremboPayVoiceAddonProductCode: env.IREMBOPAY_VOICE_ADDON_PRODUCT_CODE,
-				iremboPayVideoAddonProductCode: env.IREMBOPAY_VIDEO_ADDON_PRODUCT_CODE,
-				iremboPayTopupProductCode: env.IREMBOPAY_TOPUP_PRODUCT_CODE
+			billing: billingConfig,
+			ai: {
+				...(env.vercelAiGatewayApiKey ? { vercelAiGatewayApiKey: env.vercelAiGatewayApiKey } : {}),
+				vercelAiGatewayUrl: env.VERCEL_AI_GATEWAY_URL,
+				aiCostMultiplier: env.BILLING_AI_COST_MULTIPLIER,
+				cloudEmbeddingCharCap: env.AI_CLOUD_EMBEDDING_MONTHLY_CHAR_CAP
 			},
 			meetings: {
 				publicBaseUrl: env.HURIRO_URL,
@@ -324,6 +365,13 @@ async function serve(args: string[]) {
 			smtp,
 			mail: mailConfig,
 			mailSyncIntervalSeconds: env.MAIL_SYNC_INTERVAL_SECONDS,
+			billing: billingConfig,
+			ai: {
+				...(env.vercelAiGatewayApiKey ? { vercelAiGatewayApiKey: env.vercelAiGatewayApiKey } : {}),
+				vercelAiGatewayUrl: env.VERCEL_AI_GATEWAY_URL,
+				aiCostMultiplier: env.BILLING_AI_COST_MULTIPLIER,
+				cloudEmbeddingCharCap: env.AI_CLOUD_EMBEDDING_MONTHLY_CHAR_CAP
+			},
 			meetings: {
 				mode: env.HURIRO_MODE,
 				rootSecret,

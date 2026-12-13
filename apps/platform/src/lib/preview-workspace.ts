@@ -1472,7 +1472,18 @@ export function createPreviewApiBridge(
 		}
 	]
 	let previewAiEnabled = false
+	let previewAiTracePrompts = false
+	let previewAiDefaultTier: 'fast' | 'balanced' | 'deep' = 'balanced'
 	let previewAiProviders: AiProviderDto[] = []
+	let previewAiMemberCaps: { userId: string; monthlyCreditCap: number; periodCreditsUsed: number }[] = []
+	let previewInvitations: {
+		id: string
+		email: string
+		roleKey: string
+		roleName: string
+		expiresAt: string
+		createdAt: string
+	}[] = []
 
 	// M5: preview-mode mail seed — enough shape for the shared inbox UI to render
 	// a believable demo without a server.
@@ -4461,26 +4472,139 @@ export function createPreviewApiBridge(
 			return updated
 		},
 		async getAiSettings() {
-			return { aiEnabled: previewAiEnabled, aiTracePrompts: false, providers: previewAiProviders }
+			const mode = opts?.mode ?? 'selfhost'
+			return {
+				mode,
+				byokAllowed: mode !== 'cloud',
+				aiEnabled: previewAiEnabled,
+				aiTracePrompts: previewAiTracePrompts,
+				defaultModelTier: previewAiDefaultTier,
+				providers: mode === 'cloud' ? [] : previewAiProviders,
+				...(mode === 'cloud'
+					? {
+							credits: {
+								tier: 'starter' as const,
+								status: 'active' as const,
+								monthlyIncludedCredits: 10000,
+								periodCreditsUsed: 1250,
+								reservedCredits: 0,
+								topupCreditsBalance: 2500,
+								remainingCredits: 11250,
+								defaultModelTier: previewAiDefaultTier,
+								warn80Pct: false,
+								capped100Pct: false,
+								currentPeriodStart: now,
+								currentPeriodEnd: null,
+								memberCaps: previewAiMemberCaps,
+								recentLedger: []
+							}
+						}
+					: {})
+			}
 		},
 		async updateAiSettings(body) {
 			if (body.aiEnabled !== undefined) previewAiEnabled = body.aiEnabled
-			return { aiEnabled: previewAiEnabled, aiTracePrompts: false, providers: previewAiProviders }
+			if (body.aiTracePrompts !== undefined) previewAiTracePrompts = body.aiTracePrompts
+			if (body.defaultModelTier !== undefined) previewAiDefaultTier = body.defaultModelTier
+			const mode = opts?.mode ?? 'selfhost'
+			return {
+				mode,
+				byokAllowed: mode !== 'cloud',
+				aiEnabled: previewAiEnabled,
+				aiTracePrompts: previewAiTracePrompts,
+				defaultModelTier: previewAiDefaultTier,
+				providers: mode === 'cloud' ? [] : previewAiProviders
+			}
 		},
 		async upsertAiProvider(body) {
+			const isFirst = previewAiProviders.length === 0
+			const wantsChat = body.isDefaultChat ?? isFirst
+			const wantsEmbed =
+				body.kind === 'claude'
+					? false
+					: (body.isDefaultEmbedding ?? (isFirst && Boolean(body.embeddingModel)))
 			const provider: AiProviderDto = {
 				id: generateUuidV7(),
 				kind: body.kind,
 				name: body.name,
-				baseUrl: body.baseUrl,
+				baseUrl: body.baseUrl ?? 'https://api.openai.com/v1',
 				hasApiKey: body.apiKey !== undefined && body.apiKey !== null,
 				chatModel: body.chatModel ?? null,
-				embeddingModel: body.embeddingModel ?? null,
-				isDefault: previewAiProviders.length === 0,
+				embeddingModel: body.kind === 'claude' ? null : (body.embeddingModel ?? null),
+				isDefault: wantsChat,
+				isDefaultChat: wantsChat,
+				isDefaultEmbedding: wantsEmbed,
 				createdAt: new Date().toISOString()
 			}
-			previewAiProviders = [...previewAiProviders.filter((p) => p.name !== provider.name), provider]
+			previewAiProviders = [
+				...previewAiProviders
+					.filter((p) => p.name !== provider.name)
+					.map((p) => ({
+						...p,
+						isDefault: wantsChat ? false : p.isDefault,
+						isDefaultChat: wantsChat ? false : p.isDefaultChat,
+						isDefaultEmbedding: wantsEmbed ? false : p.isDefaultEmbedding
+					})),
+				provider
+			]
 			return provider
+		},
+		async testAiProvider() {
+			return {
+				ok: true,
+				chatOk: true,
+				embeddingOk: true,
+				latencyMs: 42,
+				message: 'Preview provider test succeeded'
+			}
+		},
+		async deleteAiProvider(id) {
+			previewAiProviders = previewAiProviders.filter((p) => p.id !== id)
+		},
+		async getAiCredits() {
+			return {
+				tier: 'starter',
+				status: 'active',
+				monthlyIncludedCredits: 10000,
+				periodCreditsUsed: 1250,
+				reservedCredits: 0,
+				topupCreditsBalance: 2500,
+				remainingCredits: 11250,
+				defaultModelTier: previewAiDefaultTier,
+				warn80Pct: false,
+				capped100Pct: false,
+				currentPeriodStart: now,
+				currentPeriodEnd: null,
+				memberCaps: previewAiMemberCaps,
+				recentLedger: []
+			}
+		},
+		async upsertAiMemberCap(userId, body) {
+			const cap = { userId, monthlyCreditCap: body.monthlyCreditCap, periodCreditsUsed: 0 }
+			previewAiMemberCaps = [...previewAiMemberCaps.filter((c) => c.userId !== userId), cap]
+			return cap
+		},
+		async deleteAiMemberCap(userId) {
+			previewAiMemberCaps = previewAiMemberCaps.filter((c) => c.userId !== userId)
+		},
+		async listInvitations() {
+			return previewInvitations
+		},
+		async revokeInvitation(invitationId) {
+			previewInvitations = previewInvitations.filter((inv) => inv.id !== invitationId)
+			return { revoked: true, id: invitationId }
+		},
+		async updateMemberStatus(userId, status) {
+			const idx = previewMembers.findIndex((m) => m.userId === userId)
+			if (idx >= 0 && previewMembers[idx]) {
+				previewMembers[idx] = { ...previewMembers[idx], status }
+			}
+			return { userId, status }
+		},
+		async removeMember(userId) {
+			const idx = previewMembers.findIndex((m) => m.userId === userId)
+			if (idx >= 0) previewMembers.splice(idx, 1)
+			return { removed: true, userId }
 		},
 		// M5: shared inbox mail — small in-memory seed so preview mode renders a real inbox
 		async listMailAccounts() {
@@ -5373,23 +5497,55 @@ export function createPreviewApiBridge(
 					currency: 'USD',
 					amountCharged: 0,
 					paymentMethod: null,
+					billingInterval: 'monthly',
 					seatLimit: 5,
 					storageLimitBytes: 1_073_741_824,
 					currentPeriodStart: now,
 					currentPeriodEnd: null,
+					gracePeriodEndsAt: null,
 					cancelAtPeriodEnd: false,
 					createdAt: now,
 					updatedAt: now,
 					version: 1
 				},
+				entitlements: {
+					effectivePlan: 'free',
+					isSoftFrozen: false,
+					inGracePeriod: false,
+					seatLimit: 5,
+					storageLimitBytes: 1_073_741_824,
+					maxFileBytes: 10_485_760,
+					mailInboxesLimit: 1,
+					mailAccountsLimit: 1,
+					mailSlasAndMacros: false,
+					automationRulesLimit: 3,
+					automationRunsPerMonth: 250,
+					webhooksLimit: 2,
+					apiKeysLimit: 2,
+					agentPrincipalsLimit: 1,
+					docHistoryDays: 14,
+					auditLogDays: 7,
+					auditExport: false,
+					ssoScim: false,
+					customRoles: false,
+					legalHolds: false,
+					passwordPublicShares: false
+				},
 				usage: {
 					activeSeats: 2,
+					pendingInvites: 0,
+					occupiedSeats: 2,
 					storageBytes: 12_582_912,
-					aiTokensUsed: 4200
+					aiTokensUsed: 4200,
+					automationRunsThisMonth: 18,
+					activeAutomationRules: 1,
+					mailInboxesCount: 1,
+					mailAccountsCount: 1
 				},
 				quote: {
 					plan: 'pro',
 					usdCents: 1000,
+					annualUsdCents: 10000,
 					usdAmount: 10,
 					rwfAmount: 14000,
 					exchangeRateUsdToRwf: 1400,
@@ -5397,26 +5553,97 @@ export function createPreviewApiBridge(
 					exchangeRateFetchedAt: now
 				},
 				webOnlyCheckout: true,
-				providers: { polar: true, irembopay: true }
+				providers: { polar: true, flutterwave: true },
+				momoCountries: [
+					{
+						countryCode: 'RW',
+						countryName: 'Rwanda',
+						currency: 'RWF',
+						dialCode: '+250',
+						checkoutMode: 'direct_charge',
+						requiresNetwork: true,
+						networks: [
+							{ code: 'MTN', label: 'MTN Mobile Money', paymentMethod: 'mtn_momo' },
+							{ code: 'AIRTEL', label: 'Airtel Money', paymentMethod: 'airtel_money' }
+						]
+					},
+					{
+						countryCode: 'KE',
+						countryName: 'Kenya',
+						currency: 'KES',
+						dialCode: '+254',
+						checkoutMode: 'direct_charge',
+						requiresNetwork: false,
+						networks: [{ code: 'MPESA', label: 'M-Pesa', paymentMethod: 'mpesa' }]
+					}
+				],
+				activeIntents: []
+			}
+		},
+		async getBillingQuote(item, countryCode) {
+			return {
+				item,
+				countryCode: countryCode.toUpperCase(),
+				currency: countryCode.toUpperCase() === 'KE' ? 'KES' : 'RWF',
+				usdCents: 1000,
+				localAmount: countryCode.toUpperCase() === 'KE' ? 1300 : 14000,
+				exchangeRate: countryCode.toUpperCase() === 'KE' ? 130 : 1400,
+				exchangeRateSource: 'fallback',
+				exchangeRateFetchedAt: now,
+				checkoutMode: 'direct_charge'
+			}
+		},
+		async verifyFlutterwaveIntent(intentId) {
+			return {
+				intent: {
+					id: intentId,
+					txRef: `HUR-FLW-${intentId.slice(0, 8)}`,
+					item: 'pro_monthly',
+					countryCode: 'RW',
+					network: 'MTN',
+					paymentMethod: 'mtn_momo',
+					phoneNumberMasked: '+250***456',
+					checkoutMode: 'direct_charge',
+					usdCents: 1000,
+					expectedAmount: 14000,
+					expectedCurrency: 'RWF',
+					fxRateSnapshot: 1400,
+					fxSource: 'fallback',
+					status: 'succeeded',
+					authMode: 'ussd',
+					authRedirectUrl: null,
+					authInstructions: 'Approved in preview',
+					verifyAttempts: 1,
+					lastVerifiedAt: now,
+					settledAt: now,
+					failureReason: null,
+					expiresAt: now,
+					createdAt: now
+				},
+				settledNow: true
 			}
 		},
 		async createBillingCheckout(body) {
-			if (body.provider === 'irembopay') {
+			if (body.provider === 'flutterwave') {
 				const channel = body.paymentMethod ?? 'mtn_momo'
 				return {
-					provider: 'irembopay',
-					sessionId: 'preview-irembo-inv-001',
-					url: 'https://payments.irembopay.rw/checkout/preview-irembo-inv-001',
+					provider: 'flutterwave',
+					sessionId: '0190a0b1-0000-7000-8000-000000000f01',
+					intentId: '0190a0b1-0000-7000-8000-000000000f01',
+					url: channel === 'flutterwave_hosted' ? 'https://checkout.flutterwave.com/v3/preview' : null,
 					currency: 'RWF',
 					amount: 14000,
 					exchangeRateUsdToRwf: 1400,
+					exchangeRate: 1400,
 					paymentMethod: channel,
-					invoiceNumber: 'INV-PREVIEW-001',
-					mobileMoneyPromptSent: channel !== 'irembopay_hosted',
+					checkoutMode: channel === 'flutterwave_hosted' ? 'hosted_checkout' : 'direct_charge',
+					authMode: channel === 'flutterwave_hosted' ? 'redirect' : 'ussd',
+					invoiceNumber: 'HUR-FLW-PREVIEW-001',
+					mobileMoneyPromptSent: channel !== 'flutterwave_hosted',
 					instructions:
-						channel === 'irembopay_hosted'
-							? 'Complete 14,000 RWF payment on IremboPay hosted checkout.'
-							: 'Dial *182*7*1# or approve the Mobile Money prompt on your phone (14,000 RWF).'
+						channel === 'flutterwave_hosted'
+							? 'Complete 14,000 RWF Mobile Money payment via Flutterwave.'
+							: 'Approve the Mobile Money prompt on your phone (14,000 RWF).'
 				}
 			}
 			return {
@@ -5426,6 +5653,7 @@ export function createPreviewApiBridge(
 				currency: 'USD',
 				amount: 10,
 				exchangeRateUsdToRwf: null,
+				exchangeRate: null,
 				paymentMethod: 'card',
 				invoiceNumber: null,
 				mobileMoneyPromptSent: false,

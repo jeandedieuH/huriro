@@ -1,46 +1,54 @@
 import type {
 	BillingAddonStatus,
 	BillingAddonTier,
-	BillingCheckoutItem,
+	BillingAiTier,
 	BillingCheckoutProvider,
 	BillingCurrency,
+	BillingInterval,
 	BillingPaymentMethod,
 	BillingPlan,
+	BillingProviderKind,
 	BillingStatus,
 	BillingSubscriptionDto,
-	BillingUsageDto
+	BillingUsageDto,
+	FlutterwavePaymentIntentDto,
+	FlutterwavePaymentIntentStatus
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
+
+const SUB_SELECT = `
+	id,
+	workspace_id AS "workspaceId",
+	plan,
+	status,
+	provider,
+	provider_customer_id AS "providerCustomerId",
+	provider_subscription_id AS "providerSubscriptionId",
+	billing_email AS "billingEmail",
+	billing_phone AS "billingPhone",
+	currency,
+	amount_charged::int AS "amountCharged",
+	payment_method AS "paymentMethod",
+	billing_interval AS "billingInterval",
+	seat_limit AS "seatLimit",
+	storage_limit_bytes::double precision AS "storageLimitBytes",
+	current_period_start::text AS "currentPeriodStart",
+	current_period_end::text AS "currentPeriodEnd",
+	grace_period_ends_at::text AS "gracePeriodEndsAt",
+	cancel_at_period_end AS "cancelAtPeriodEnd",
+	created_at::text AS "createdAt",
+	updated_at::text AS "updatedAt",
+	version
+`
 
 export async function getBillingSubscriptionRow(
 	tx: Queryable,
 	workspaceId: string
 ): Promise<BillingSubscriptionDto | null> {
-	const [row] = await tx<BillingSubscriptionDto[]>`
-		SELECT
-			id,
-			workspace_id AS "workspaceId",
-			plan,
-			status,
-			provider,
-			provider_customer_id AS "providerCustomerId",
-			provider_subscription_id AS "providerSubscriptionId",
-			billing_email AS "billingEmail",
-			billing_phone AS "billingPhone",
-			currency,
-			amount_charged::int AS "amountCharged",
-			payment_method AS "paymentMethod",
-			seat_limit AS "seatLimit",
-			storage_limit_bytes::double precision AS "storageLimitBytes",
-			current_period_start::text AS "currentPeriodStart",
-			current_period_end::text AS "currentPeriodEnd",
-			cancel_at_period_end AS "cancelAtPeriodEnd",
-			created_at::text AS "createdAt",
-			updated_at::text AS "updatedAt",
-			version
-		FROM billing_subscriptions
-		WHERE workspace_id = ${workspaceId}
-	`
+	const [row] = await tx.unsafe<BillingSubscriptionDto[]>(
+		`SELECT ${SUB_SELECT} FROM billing_subscriptions WHERE workspace_id = $1`,
+		[workspaceId]
+	)
 	return row ?? null
 }
 
@@ -52,33 +60,13 @@ export async function ensureBillingSubscriptionRow(
 	const existing = await getBillingSubscriptionRow(tx, workspaceId)
 	if (existing) return existing
 
-	const [row] = await tx<BillingSubscriptionDto[]>`
-		INSERT INTO billing_subscriptions (workspace_id, plan, status, provider, currency, billing_email)
-		VALUES (${workspaceId}, 'free', 'active', 'polar', 'USD', ${billingEmail ?? null})
-		ON CONFLICT (workspace_id) DO UPDATE
-		SET workspace_id = EXCLUDED.workspace_id
-		RETURNING
-			id,
-			workspace_id AS "workspaceId",
-			plan,
-			status,
-			provider,
-			provider_customer_id AS "providerCustomerId",
-			provider_subscription_id AS "providerSubscriptionId",
-			billing_email AS "billingEmail",
-			billing_phone AS "billingPhone",
-			currency,
-			amount_charged::int AS "amountCharged",
-			payment_method AS "paymentMethod",
-			seat_limit AS "seatLimit",
-			storage_limit_bytes::double precision AS "storageLimitBytes",
-			current_period_start::text AS "currentPeriodStart",
-			current_period_end::text AS "currentPeriodEnd",
-			cancel_at_period_end AS "cancelAtPeriodEnd",
-			created_at::text AS "createdAt",
-			updated_at::text AS "updatedAt",
-			version
-	`
+	const [row] = await tx.unsafe<BillingSubscriptionDto[]>(
+		`INSERT INTO billing_subscriptions (workspace_id, plan, status, provider, currency, billing_email)
+		VALUES ($1, 'free', 'active', 'polar', 'USD', $2)
+		ON CONFLICT (workspace_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id
+		RETURNING ${SUB_SELECT}`,
+		[workspaceId, billingEmail ?? null]
+	)
 	if (!row) throw new Error('Failed to initialize billing subscription')
 	return row
 }
@@ -94,25 +82,15 @@ export async function recordPendingCheckoutInvoice(
 		readonly currency: BillingCurrency
 		readonly amountCharged: number
 		readonly paymentMethod: BillingPaymentMethod
+		readonly billingInterval?: BillingInterval
 	}
 ): Promise<BillingSubscriptionDto> {
-	const [row] = await tx<BillingSubscriptionDto[]>`
-		INSERT INTO billing_subscriptions (
+	const [row] = await tx.unsafe<BillingSubscriptionDto[]>(
+		`INSERT INTO billing_subscriptions (
 			workspace_id, plan, status, provider, provider_subscription_id,
-			billing_email, billing_phone, currency, amount_charged, payment_method
+			billing_email, billing_phone, currency, amount_charged, payment_method, billing_interval
 		)
-		VALUES (
-			${args.workspaceId},
-			'free',
-			'incomplete',
-			${args.provider},
-			${args.subscriptionOrInvoiceId},
-			${args.billingEmail},
-			${args.billingPhone},
-			${args.currency},
-			${args.amountCharged},
-			${args.paymentMethod}
-		)
+		VALUES ($1, 'free', 'incomplete', $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (workspace_id) DO UPDATE
 		SET
 			provider = EXCLUDED.provider,
@@ -122,38 +100,30 @@ export async function recordPendingCheckoutInvoice(
 			currency = EXCLUDED.currency,
 			amount_charged = EXCLUDED.amount_charged,
 			payment_method = EXCLUDED.payment_method,
+			billing_interval = EXCLUDED.billing_interval,
 			version = billing_subscriptions.version + 1
-		RETURNING
-			id,
-			workspace_id AS "workspaceId",
-			plan,
-			status,
-			provider,
-			provider_customer_id AS "providerCustomerId",
-			provider_subscription_id AS "providerSubscriptionId",
-			billing_email AS "billingEmail",
-			billing_phone AS "billingPhone",
-			currency,
-			amount_charged::int AS "amountCharged",
-			payment_method AS "paymentMethod",
-			seat_limit AS "seatLimit",
-			storage_limit_bytes::double precision AS "storageLimitBytes",
-			current_period_start::text AS "currentPeriodStart",
-			current_period_end::text AS "currentPeriodEnd",
-			cancel_at_period_end AS "cancelAtPeriodEnd",
-			created_at::text AS "createdAt",
-			updated_at::text AS "updatedAt",
-			version
-	`
+		RETURNING ${SUB_SELECT}`,
+		[
+			args.workspaceId,
+			args.provider,
+			args.subscriptionOrInvoiceId,
+			args.billingEmail,
+			args.billingPhone,
+			args.currency,
+			Math.round(args.amountCharged),
+			args.paymentMethod,
+			args.billingInterval ?? 'monthly'
+		]
+	)
 	if (!row) throw new Error('Failed to record pending checkout')
 	return row
 }
 
-export async function upsertBillingSubscriptionFromWebhook(
+export async function upsertBillingSubscriptionFromSettlement(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly provider: BillingCheckoutProvider
+		readonly provider: BillingProviderKind
 		readonly plan: BillingPlan
 		readonly status: BillingStatus
 		readonly providerCustomerId: string | null
@@ -163,38 +133,23 @@ export async function upsertBillingSubscriptionFromWebhook(
 		readonly currency: BillingCurrency
 		readonly amountCharged: number
 		readonly paymentMethod: BillingPaymentMethod | null
+		readonly billingInterval: BillingInterval
 		readonly seatLimit: number
 		readonly storageLimitBytes: number
 		readonly currentPeriodStart: string | null
 		readonly currentPeriodEnd: string | null
+		readonly gracePeriodEndsAt?: string | null
 		readonly cancelAtPeriodEnd: boolean
 	}
 ): Promise<BillingSubscriptionDto> {
-	const [row] = await tx<BillingSubscriptionDto[]>`
-		INSERT INTO billing_subscriptions (
+	const [row] = await tx.unsafe<BillingSubscriptionDto[]>(
+		`INSERT INTO billing_subscriptions (
 			workspace_id, plan, status, provider, provider_customer_id, provider_subscription_id,
-			billing_email, billing_phone, currency, amount_charged, payment_method,
+			billing_email, billing_phone, currency, amount_charged, payment_method, billing_interval,
 			seat_limit, storage_limit_bytes, current_period_start, current_period_end,
-			cancel_at_period_end
+			grace_period_ends_at, renewal_reminder_stage, cancel_at_period_end
 		)
-		VALUES (
-			${args.workspaceId},
-			${args.plan},
-			${args.status},
-			${args.provider},
-			${args.providerCustomerId},
-			${args.providerSubscriptionId},
-			${args.billingEmail},
-			${args.billingPhone},
-			${args.currency},
-			${args.amountCharged},
-			${args.paymentMethod},
-			${args.seatLimit},
-			${args.storageLimitBytes},
-			${args.currentPeriodStart}::timestamptz,
-			${args.currentPeriodEnd}::timestamptz,
-			${args.cancelAtPeriodEnd}
-		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::timestamptz, $16::timestamptz, $17::timestamptz, NULL, $18)
 		ON CONFLICT (workspace_id) DO UPDATE
 		SET
 			plan = EXCLUDED.plan,
@@ -207,34 +162,37 @@ export async function upsertBillingSubscriptionFromWebhook(
 			currency = EXCLUDED.currency,
 			amount_charged = EXCLUDED.amount_charged,
 			payment_method = COALESCE(EXCLUDED.payment_method, billing_subscriptions.payment_method),
+			billing_interval = EXCLUDED.billing_interval,
 			seat_limit = EXCLUDED.seat_limit,
 			storage_limit_bytes = EXCLUDED.storage_limit_bytes,
 			current_period_start = COALESCE(EXCLUDED.current_period_start, billing_subscriptions.current_period_start),
 			current_period_end = COALESCE(EXCLUDED.current_period_end, billing_subscriptions.current_period_end),
+			grace_period_ends_at = EXCLUDED.grace_period_ends_at,
+			renewal_reminder_stage = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE billing_subscriptions.renewal_reminder_stage END,
 			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
 			version = billing_subscriptions.version + 1
-		RETURNING
-			id,
-			workspace_id AS "workspaceId",
-			plan,
-			status,
-			provider,
-			provider_customer_id AS "providerCustomerId",
-			provider_subscription_id AS "providerSubscriptionId",
-			billing_email AS "billingEmail",
-			billing_phone AS "billingPhone",
-			currency,
-			amount_charged::int AS "amountCharged",
-			payment_method AS "paymentMethod",
-			seat_limit AS "seatLimit",
-			storage_limit_bytes::double precision AS "storageLimitBytes",
-			current_period_start::text AS "currentPeriodStart",
-			current_period_end::text AS "currentPeriodEnd",
-			cancel_at_period_end AS "cancelAtPeriodEnd",
-			created_at::text AS "createdAt",
-			updated_at::text AS "updatedAt",
-			version
-	`
+		RETURNING ${SUB_SELECT}`,
+		[
+			args.workspaceId,
+			args.plan,
+			args.status,
+			args.provider,
+			args.providerCustomerId,
+			args.providerSubscriptionId,
+			args.billingEmail,
+			args.billingPhone,
+			args.currency,
+			Math.round(args.amountCharged),
+			args.paymentMethod,
+			args.billingInterval,
+			args.seatLimit,
+			args.storageLimitBytes,
+			args.currentPeriodStart,
+			args.currentPeriodEnd,
+			args.gracePeriodEndsAt ?? null,
+			args.cancelAtPeriodEnd
+		]
+	)
 	if (!row) throw new Error('Failed to upsert billing subscription')
 
 	await tx`
@@ -249,25 +207,76 @@ export async function computeWorkspaceBillingUsage(
 	tx: Queryable,
 	workspaceId: string
 ): Promise<BillingUsageDto> {
-	const [seatRow] = await tx<{ n: number }[]>`
-		SELECT count(*)::int AS n
-		FROM memberships
-		WHERE workspace_id = ${workspaceId} AND status = 'active'
+	const [row] = await tx<
+		{
+			activeSeats: number
+			pendingInvites: number
+			storageBytes: number
+			aiTokensUsed: number
+			activeAutomationRules: number
+			automationRunsThisMonth: number
+			mailInboxesCount: number
+			mailAccountsCount: number
+		}[]
+	>`
+		SELECT
+			(
+				SELECT count(*)::int
+				FROM memberships
+				WHERE workspace_id = ${workspaceId} AND status = 'active'
+			) AS "activeSeats",
+			(
+				SELECT count(*)::int
+				FROM invitations
+				WHERE workspace_id = ${workspaceId}
+					AND status = 'pending'
+					AND expires_at > now()
+			) AS "pendingInvites",
+			(
+				SELECT COALESCE(sum(byte_size), 0)::double precision
+				FROM files
+				WHERE workspace_id = ${workspaceId}
+			) AS "storageBytes",
+			(
+				SELECT COALESCE(sum(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0)::double precision
+				FROM ai_runs
+				WHERE workspace_id = ${workspaceId}
+			) AS "aiTokensUsed",
+			(
+				SELECT count(*)::int
+				FROM automation_rules
+				WHERE workspace_id = ${workspaceId} AND enabled = true
+			) AS "activeAutomationRules",
+			(
+				SELECT count(*)::int
+				FROM automation_runs
+				WHERE workspace_id = ${workspaceId}
+					AND started_at >= date_trunc('month', now())
+			) AS "automationRunsThisMonth",
+			(
+				SELECT count(*)::int
+				FROM mail_inboxes
+				WHERE workspace_id = ${workspaceId}
+			) AS "mailInboxesCount",
+			(
+				SELECT count(*)::int
+				FROM mail_accounts
+				WHERE workspace_id = ${workspaceId}
+			) AS "mailAccountsCount"
 	`
-	const [fileRow] = await tx<{ total: string | number }[]>`
-		SELECT COALESCE(sum(byte_size), 0)::double precision AS total
-		FROM files
-		WHERE workspace_id = ${workspaceId}
-	`
-	const [aiRow] = await tx<{ total: string | number }[]>`
-		SELECT COALESCE(sum(COALESCE(tokens_in, 0) + COALESCE(tokens_out, 0)), 0)::double precision AS total
-		FROM ai_runs
-		WHERE workspace_id = ${workspaceId}
-	`
+
+	const activeSeats = row?.activeSeats ?? 0
+	const pendingInvites = row?.pendingInvites ?? 0
 	return {
-		activeSeats: seatRow?.n ?? 0,
-		storageBytes: Number(fileRow?.total ?? 0),
-		aiTokensUsed: Number(aiRow?.total ?? 0)
+		activeSeats,
+		pendingInvites,
+		occupiedSeats: activeSeats + pendingInvites,
+		storageBytes: Number(row?.storageBytes ?? 0),
+		aiTokensUsed: Number(row?.aiTokensUsed ?? 0),
+		automationRunsThisMonth: row?.automationRunsThisMonth ?? 0,
+		activeAutomationRules: row?.activeAutomationRules ?? 0,
+		mailInboxesCount: row?.mailInboxesCount ?? 0,
+		mailAccountsCount: row?.mailAccountsCount ?? 0
 	}
 }
 
@@ -297,7 +306,7 @@ export async function recordBillingWebhookEvent(
 	tx: Queryable,
 	args: {
 		readonly providerEventId: string
-		readonly provider: BillingCheckoutProvider
+		readonly provider: 'polar'
 		readonly eventType: string
 		readonly workspaceId: string | null
 		readonly payload: Record<string, unknown>
@@ -375,14 +384,16 @@ export interface BillingAddonRow {
 	readonly workspaceId: string
 	readonly addonTier: BillingAddonTier
 	readonly status: BillingAddonStatus
-	readonly provider: 'polar' | 'irembopay' | 'manual'
+	readonly provider: BillingProviderKind
 	readonly providerSubscriptionId: string | null
+	readonly billingInterval: BillingInterval
 	readonly currency: BillingCurrency
 	readonly monthlyIncludedMinutes: number
 	readonly periodMinutesUsed: number
 	readonly topupMinutesBalance: number
 	readonly currentPeriodStart: string | null
 	readonly currentPeriodEnd: string | null
+	readonly gracePeriodEndsAt: string | null
 	readonly cancelAtPeriodEnd: boolean
 }
 
@@ -398,12 +409,14 @@ export async function getBillingAddonRow(
 			status,
 			provider,
 			provider_subscription_id AS "providerSubscriptionId",
+			billing_interval AS "billingInterval",
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
 			cancel_at_period_end AS "cancelAtPeriodEnd"
 		FROM billing_addon_subscriptions
 		WHERE workspace_id = ${workspaceId}
@@ -411,62 +424,35 @@ export async function getBillingAddonRow(
 	return row ?? null
 }
 
-export async function recordPendingAddonCheckoutInvoice(
-	tx: Queryable,
-	args: {
-		readonly workspaceId: string
-		readonly invoiceOrSessionId: string
-		readonly item: BillingCheckoutItem
-	}
-): Promise<void> {
-	await tx`
-		UPDATE billing_subscriptions
-		SET metadata = jsonb_set(
-			COALESCE(metadata, '{}'::jsonb),
-			'{pending_invoices}',
-			COALESCE(metadata->'pending_invoices', '{}'::jsonb) || ${tx.json({ [args.invoiceOrSessionId]: args.item } as never)}
-		)
-		WHERE workspace_id = ${args.workspaceId}
-	`
-}
-
-export async function resolvePendingInvoiceItem(
-	tx: Queryable,
-	workspaceId: string,
-	invoiceOrSessionId: string
-): Promise<BillingCheckoutItem> {
-	const [row] = await tx<{ item: BillingCheckoutItem | null }[]>`
-		SELECT metadata->'pending_invoices'->>${invoiceOrSessionId} AS item
-		FROM billing_subscriptions
-		WHERE workspace_id = ${workspaceId}
-	`
-	return row?.item ?? 'pro_plan'
-}
-
-export async function upsertBillingAddonFromWebhook(
+export async function upsertBillingAddonFromSettlement(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
 		readonly addonTier: BillingAddonTier
 		readonly status: BillingAddonStatus
-		readonly provider: BillingCheckoutProvider
+		readonly provider: BillingProviderKind
 		readonly providerSubscriptionId: string | null
+		readonly billingInterval: BillingInterval
 		readonly currency: BillingCurrency
 		readonly monthlyIncludedMinutes: number
 		readonly currentPeriodStart: string | null
 		readonly currentPeriodEnd: string | null
+		readonly gracePeriodEndsAt?: string | null
 		readonly cancelAtPeriodEnd: boolean
 	}
 ): Promise<BillingAddonRow> {
 	const [row] = await tx<BillingAddonRow[]>`
 		INSERT INTO billing_addon_subscriptions (
 			workspace_id, addon_tier, status, provider, provider_subscription_id,
-			currency, monthly_included_minutes, current_period_start, current_period_end, cancel_at_period_end
+			billing_interval, currency, monthly_included_minutes, current_period_start,
+			current_period_end, grace_period_ends_at, renewal_reminder_stage, cancel_at_period_end
 		)
 		VALUES (
 			${args.workspaceId}, ${args.addonTier}, ${args.status}, ${args.provider},
-			${args.providerSubscriptionId}, ${args.currency}, ${args.monthlyIncludedMinutes},
-			${args.currentPeriodStart}::timestamptz, ${args.currentPeriodEnd}::timestamptz, ${args.cancelAtPeriodEnd}
+			${args.providerSubscriptionId}, ${args.billingInterval}, ${args.currency},
+			${args.monthlyIncludedMinutes}, ${args.currentPeriodStart}::timestamptz,
+			${args.currentPeriodEnd}::timestamptz, ${args.gracePeriodEndsAt ?? null}::timestamptz,
+			NULL, ${args.cancelAtPeriodEnd}
 		)
 		ON CONFLICT (workspace_id) DO UPDATE
 		SET
@@ -474,6 +460,7 @@ export async function upsertBillingAddonFromWebhook(
 			status = EXCLUDED.status,
 			provider = EXCLUDED.provider,
 			provider_subscription_id = COALESCE(EXCLUDED.provider_subscription_id, billing_addon_subscriptions.provider_subscription_id),
+			billing_interval = EXCLUDED.billing_interval,
 			currency = EXCLUDED.currency,
 			monthly_included_minutes = EXCLUDED.monthly_included_minutes,
 			period_minutes_used = CASE
@@ -496,6 +483,8 @@ export async function upsertBillingAddonFromWebhook(
 			END,
 			current_period_start = COALESCE(EXCLUDED.current_period_start, billing_addon_subscriptions.current_period_start),
 			current_period_end = COALESCE(EXCLUDED.current_period_end, billing_addon_subscriptions.current_period_end),
+			grace_period_ends_at = EXCLUDED.grace_period_ends_at,
+			renewal_reminder_stage = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE billing_addon_subscriptions.renewal_reminder_stage END,
 			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
 			version = billing_addon_subscriptions.version + 1
 		RETURNING
@@ -505,12 +494,14 @@ export async function upsertBillingAddonFromWebhook(
 			status,
 			provider,
 			provider_subscription_id AS "providerSubscriptionId",
+			billing_interval AS "billingInterval",
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
 			cancel_at_period_end AS "cancelAtPeriodEnd"
 	`
 	if (!row) throw new Error('Failed to upsert billing addon subscription')
@@ -522,7 +513,7 @@ export async function creditBillingTopupMinutes(
 	args: {
 		readonly workspaceId: string
 		readonly minutes: number
-		readonly provider: BillingCheckoutProvider
+		readonly provider: BillingProviderKind
 		readonly currency: BillingCurrency
 	}
 ): Promise<BillingAddonRow> {
@@ -543,16 +534,483 @@ export async function creditBillingTopupMinutes(
 			status,
 			provider,
 			provider_subscription_id AS "providerSubscriptionId",
+			billing_interval AS "billingInterval",
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
 			cancel_at_period_end AS "cancelAtPeriodEnd"
 	`
 	if (!row) throw new Error('Failed to credit top-up minutes')
 	return row
+}
+
+// ---------- Cloud AI Add-on Subscriptions & Credit Grants ----------
+
+export interface BillingAiRow {
+	readonly id: string
+	readonly workspaceId: string
+	readonly tier: BillingAiTier
+	readonly status: BillingAddonStatus
+	readonly provider: BillingProviderKind
+	readonly providerSubscriptionId: string | null
+	readonly billingInterval: BillingInterval
+	readonly currency: BillingCurrency
+	readonly monthlyIncludedCredits: number
+	readonly periodCreditsUsed: number
+	readonly reservedCredits: number
+	readonly topupCreditsBalance: number
+	readonly defaultModelTier: 'fast' | 'balanced' | 'deep'
+	readonly currentPeriodStart: string | null
+	readonly currentPeriodEnd: string | null
+	readonly gracePeriodEndsAt: string | null
+	readonly cancelAtPeriodEnd: boolean
+}
+
+const AI_SUB_SELECT = `
+	id,
+	workspace_id AS "workspaceId",
+	tier,
+	status,
+	provider,
+	provider_subscription_id AS "providerSubscriptionId",
+	billing_interval AS "billingInterval",
+	currency,
+	monthly_included_credits::double precision AS "monthlyIncludedCredits",
+	period_credits_used::double precision AS "periodCreditsUsed",
+	reserved_credits::double precision AS "reservedCredits",
+	topup_credits_balance::double precision AS "topupCreditsBalance",
+	default_model_tier AS "defaultModelTier",
+	current_period_start::text AS "currentPeriodStart",
+	current_period_end::text AS "currentPeriodEnd",
+	grace_period_ends_at::text AS "gracePeriodEndsAt",
+	cancel_at_period_end AS "cancelAtPeriodEnd"
+`
+
+export async function getBillingAiRow(tx: Queryable, workspaceId: string): Promise<BillingAiRow | null> {
+	const [row] = await tx.unsafe<BillingAiRow[]>(
+		`SELECT ${AI_SUB_SELECT} FROM billing_ai_subscriptions WHERE workspace_id = $1`,
+		[workspaceId]
+	)
+	return row ?? null
+}
+
+export async function upsertBillingAiFromSettlement(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly tier: BillingAiTier
+		readonly status: BillingAddonStatus
+		readonly provider: BillingProviderKind
+		readonly providerSubscriptionId: string | null
+		readonly billingInterval: BillingInterval
+		readonly currency: BillingCurrency
+		readonly monthlyIncludedCredits: number
+		readonly currentPeriodStart: string | null
+		readonly currentPeriodEnd: string | null
+		readonly gracePeriodEndsAt?: string | null
+		readonly cancelAtPeriodEnd: boolean
+	}
+): Promise<BillingAiRow> {
+	const [row] = await tx.unsafe<BillingAiRow[]>(
+		`INSERT INTO billing_ai_subscriptions (
+			workspace_id, tier, status, provider, provider_subscription_id,
+			billing_interval, currency, monthly_included_credits, current_period_start,
+			current_period_end, grace_period_ends_at, renewal_reminder_stage, cancel_at_period_end
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz, NULL, $12)
+		ON CONFLICT (workspace_id) DO UPDATE
+		SET
+			tier = EXCLUDED.tier,
+			status = EXCLUDED.status,
+			provider = EXCLUDED.provider,
+			provider_subscription_id = COALESCE(EXCLUDED.provider_subscription_id, billing_ai_subscriptions.provider_subscription_id),
+			billing_interval = EXCLUDED.billing_interval,
+			currency = EXCLUDED.currency,
+			monthly_included_credits = EXCLUDED.monthly_included_credits,
+			period_credits_used = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_ai_subscriptions.current_period_start
+				THEN 0
+				ELSE billing_ai_subscriptions.period_credits_used
+			END,
+			warned_80_pct_at = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_ai_subscriptions.current_period_start
+				THEN NULL
+				ELSE billing_ai_subscriptions.warned_80_pct_at
+			END,
+			capped_100_pct_at = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_ai_subscriptions.current_period_start
+				THEN NULL
+				ELSE billing_ai_subscriptions.capped_100_pct_at
+			END,
+			current_period_start = COALESCE(EXCLUDED.current_period_start, billing_ai_subscriptions.current_period_start),
+			current_period_end = COALESCE(EXCLUDED.current_period_end, billing_ai_subscriptions.current_period_end),
+			grace_period_ends_at = EXCLUDED.grace_period_ends_at,
+			renewal_reminder_stage = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE billing_ai_subscriptions.renewal_reminder_stage END,
+			cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+			version = billing_ai_subscriptions.version + 1
+		RETURNING ${AI_SUB_SELECT}`,
+		[
+			args.workspaceId,
+			args.tier,
+			args.status,
+			args.provider,
+			args.providerSubscriptionId,
+			args.billingInterval,
+			args.currency,
+			args.monthlyIncludedCredits,
+			args.currentPeriodStart,
+			args.currentPeriodEnd,
+			args.gracePeriodEndsAt ?? null,
+			args.cancelAtPeriodEnd
+		]
+	)
+	if (!row) throw new Error('Failed to upsert billing AI subscription')
+
+	if (args.status === 'active' && args.monthlyIncludedCredits > 0) {
+		await tx`
+			INSERT INTO ai_credit_ledger (workspace_id, entry_type, credits_delta, metadata)
+			VALUES (
+				${args.workspaceId},
+				'grant_monthly',
+				${args.monthlyIncludedCredits},
+				${tx.json({ tier: args.tier, provider: args.provider } as never)}
+			)
+		`
+	}
+	return row
+}
+
+export async function creditBillingAiTopup(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly credits: number
+		readonly provider: BillingProviderKind
+		readonly currency: BillingCurrency
+	}
+): Promise<BillingAiRow> {
+	const [row] = await tx.unsafe<BillingAiRow[]>(
+		`INSERT INTO billing_ai_subscriptions (
+			workspace_id, tier, status, provider, currency, topup_credits_balance
+		)
+		VALUES ($1, 'none', 'inactive', $2, $3, $4)
+		ON CONFLICT (workspace_id) DO UPDATE
+		SET
+			topup_credits_balance = billing_ai_subscriptions.topup_credits_balance + EXCLUDED.topup_credits_balance,
+			capped_100_pct_at = NULL,
+			version = billing_ai_subscriptions.version + 1
+		RETURNING ${AI_SUB_SELECT}`,
+		[args.workspaceId, args.provider, args.currency, args.credits]
+	)
+	if (!row) throw new Error('Failed to credit AI top-up credits')
+
+	await tx`
+		INSERT INTO ai_credit_ledger (workspace_id, entry_type, credits_delta, metadata)
+		VALUES (
+			${args.workspaceId},
+			'grant_topup',
+			${args.credits},
+			${tx.json({ provider: args.provider } as never)}
+		)
+	`
+	return row
+}
+
+// ---------- Webhook-less Flutterwave Payment Intents & Audit ----------
+
+const INTENT_SELECT = `
+	id,
+	tx_ref AS "txRef",
+	item,
+	country_code AS "countryCode",
+	network,
+	payment_method AS "paymentMethod",
+	phone_number_masked AS "phoneNumberMasked",
+	checkout_mode AS "checkoutMode",
+	usd_cents::int AS "usdCents",
+	expected_amount::double precision AS "expectedAmount",
+	expected_currency AS "expectedCurrency",
+	fx_rate_snapshot::double precision AS "fxRateSnapshot",
+	fx_source AS "fxSource",
+	status,
+	auth_mode AS "authMode",
+	auth_redirect_url AS "authRedirectUrl",
+	auth_instructions AS "authInstructions",
+	verify_attempts::int AS "verifyAttempts",
+	last_verified_at::text AS "lastVerifiedAt",
+	settled_at::text AS "settledAt",
+	failure_reason AS "failureReason",
+	expires_at::text AS "expiresAt",
+	created_at::text AS "createdAt"
+`
+
+export interface PaymentIntentFullRow extends FlutterwavePaymentIntentDto {
+	readonly workspaceId: string
+	readonly actorUserId: string | null
+	readonly provider: 'flutterwave' | 'polar'
+	readonly providerTxId: string | null
+	readonly fxLockedUntil: string
+	readonly nextVerifyAt: string | null
+}
+
+const INTENT_FULL_SELECT = `
+	${INTENT_SELECT},
+	workspace_id AS "workspaceId",
+	actor_user_id AS "actorUserId",
+	provider,
+	provider_tx_id AS "providerTxId",
+	fx_locked_until::text AS "fxLockedUntil",
+	next_verify_at::text AS "nextVerifyAt"
+`
+
+export async function countRecentFlutterwaveAttempts(
+	tx: Queryable,
+	workspaceId: string,
+	phoneMasked: string | null
+): Promise<number> {
+	const [row] = await tx<{ n: number }[]>`
+		SELECT count(*)::int AS n
+		FROM billing_payment_intents
+		WHERE workspace_id = ${workspaceId}
+			AND provider = 'flutterwave'
+			AND created_at >= now() - interval '15 minutes'
+			AND (${phoneMasked}::text IS NULL OR phone_number_masked = ${phoneMasked})
+	`
+	return row?.n ?? 0
+}
+
+export async function insertFlutterwavePaymentIntent(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly actorUserId: string | null
+		readonly idempotencyKey: string | null
+		readonly txRef: string
+		readonly item: string
+		readonly countryCode: string
+		readonly network: string
+		readonly paymentMethod: BillingPaymentMethod
+		readonly phoneNumberMasked: string | null
+		readonly checkoutMode: 'direct_charge' | 'hosted_checkout'
+		readonly usdCents: number
+		readonly expectedAmount: number
+		readonly expectedCurrency: string
+		readonly fxRateSnapshot: number
+		readonly fxSource: string
+		readonly fxLockedUntilIso: string
+		readonly expiresAtIso: string
+	}
+): Promise<PaymentIntentFullRow> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`INSERT INTO billing_payment_intents (
+			workspace_id, actor_user_id, idempotency_key, provider, tx_ref, item,
+			country_code, network, payment_method, phone_number_masked, checkout_mode,
+			usd_cents, expected_amount, expected_currency, fx_rate_snapshot, fx_source,
+			fx_locked_until, status, next_verify_at, expires_at
+		)
+		VALUES (
+			$1, $2, $3, 'flutterwave', $4, $5,
+			$6, $7, $8, $9, $10,
+			$11, $12, $13, $14, $15,
+			$16::timestamptz, 'pending', now() + interval '30 seconds', $17::timestamptz
+		)
+		RETURNING ${INTENT_FULL_SELECT}`,
+		[
+			args.workspaceId,
+			args.actorUserId,
+			args.idempotencyKey,
+			args.txRef,
+			args.item,
+			args.countryCode,
+			args.network,
+			args.paymentMethod,
+			args.phoneNumberMasked,
+			args.checkoutMode,
+			args.usdCents,
+			args.expectedAmount,
+			args.expectedCurrency,
+			args.fxRateSnapshot,
+			args.fxSource,
+			args.fxLockedUntilIso,
+			args.expiresAtIso
+		]
+	)
+	if (!row) throw new Error('Failed to create payment intent')
+	return row
+}
+
+export async function updateFlutterwaveIntentInitiated(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly intentId: string
+		readonly providerTxId: string | null
+		readonly status: FlutterwavePaymentIntentStatus
+		readonly authMode: string | null
+		readonly authRedirectUrl: string | null
+		readonly authInstructions: string | null
+		readonly failureReason?: string | null
+	}
+): Promise<PaymentIntentFullRow> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`UPDATE billing_payment_intents
+		SET
+			provider_tx_id = COALESCE($3, provider_tx_id),
+			status = $4,
+			auth_mode = $5,
+			auth_redirect_url = $6,
+			auth_instructions = $7,
+			failure_reason = $8,
+			version = version + 1
+		WHERE workspace_id = $1 AND id = $2
+		RETURNING ${INTENT_FULL_SELECT}`,
+		[
+			args.workspaceId,
+			args.intentId,
+			args.providerTxId,
+			args.status,
+			args.authMode,
+			args.authRedirectUrl,
+			args.authInstructions,
+			args.failureReason ?? null
+		]
+	)
+	if (!row) throw new Error('Failed to update payment intent')
+	return row
+}
+
+export async function getPaymentIntent(
+	tx: Queryable,
+	workspaceId: string,
+	intentId: string
+): Promise<PaymentIntentFullRow | null> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`SELECT ${INTENT_FULL_SELECT}
+		FROM billing_payment_intents
+		WHERE workspace_id = $1 AND id = $2`,
+		[workspaceId, intentId]
+	)
+	return row ?? null
+}
+
+export async function lockPaymentIntentForUpdate(
+	tx: Queryable,
+	workspaceId: string,
+	intentId: string
+): Promise<PaymentIntentFullRow | null> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`SELECT ${INTENT_FULL_SELECT}
+		FROM billing_payment_intents
+		WHERE workspace_id = $1 AND id = $2
+		FOR UPDATE`,
+		[workspaceId, intentId]
+	)
+	return row ?? null
+}
+
+export async function listActivePaymentIntents(
+	tx: Queryable,
+	workspaceId: string
+): Promise<FlutterwavePaymentIntentDto[]> {
+	return tx.unsafe<FlutterwavePaymentIntentDto[]>(
+		`SELECT ${INTENT_SELECT}
+		FROM billing_payment_intents
+		WHERE workspace_id = $1
+			AND created_at >= now() - interval '24 hours'
+		ORDER BY created_at DESC
+		LIMIT 10`,
+		[workspaceId]
+	)
+}
+
+export async function recordVerifyAttemptRow(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly intentId: string
+		readonly nextVerifyAtIso: string | null
+		readonly status?: FlutterwavePaymentIntentStatus
+		readonly failureReason?: string | null
+	}
+): Promise<PaymentIntentFullRow> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`UPDATE billing_payment_intents
+		SET
+			verify_attempts = verify_attempts + 1,
+			last_verified_at = now(),
+			next_verify_at = $3::timestamptz,
+			status = COALESCE($4, status),
+			failure_reason = COALESCE($5, failure_reason),
+			version = version + 1
+		WHERE workspace_id = $1 AND id = $2
+		RETURNING ${INTENT_FULL_SELECT}`,
+		[args.workspaceId, args.intentId, args.nextVerifyAtIso, args.status ?? null, args.failureReason ?? null]
+	)
+	if (!row) throw new Error('Failed to record verification attempt')
+	return row
+}
+
+export async function markIntentSucceededRow(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly intentId: string
+		readonly providerTxId: string
+	}
+): Promise<PaymentIntentFullRow> {
+	const [row] = await tx.unsafe<PaymentIntentFullRow[]>(
+		`UPDATE billing_payment_intents
+		SET
+			provider_tx_id = $3,
+			status = 'succeeded',
+			verify_attempts = verify_attempts + 1,
+			last_verified_at = now(),
+			next_verify_at = NULL,
+			settled_at = now(),
+			failure_reason = NULL,
+			version = version + 1
+		WHERE workspace_id = $1 AND id = $2
+		RETURNING ${INTENT_FULL_SELECT}`,
+		[args.workspaceId, args.intentId, args.providerTxId]
+	)
+	if (!row) throw new Error('Failed to mark payment intent succeeded')
+	return row
+}
+
+export async function insertPaymentAudit(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly intentId: string
+		readonly eventKind:
+			| 'created'
+			| 'charge_initiated'
+			| 'verify_attempt'
+			| 'settled'
+			| 'rejected_invariant'
+			| 'manual_reconcile'
+			| 'expired'
+		readonly providerStatus?: string | null
+		readonly redactedPayload?: Record<string, unknown>
+	}
+): Promise<void> {
+	await tx`
+		INSERT INTO billing_payment_audit (workspace_id, intent_id, event_kind, provider_status, redacted_payload)
+		VALUES (
+			${args.workspaceId},
+			${args.intentId},
+			${args.eventKind},
+			${args.providerStatus ?? null},
+			${tx.json((args.redactedPayload ?? {}) as never)}
+		)
+	`
 }
 
 export async function emitBillingOutbox(

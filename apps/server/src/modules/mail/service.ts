@@ -28,6 +28,8 @@ import type {
 import { type Queryable, uuid7 } from '@huriro/db'
 import {
 	type ActorContext,
+	checkNumericLimit,
+	type DeploymentMode,
 	generateKeyBetween,
 	isPlausibleEmail,
 	normalizeEmail,
@@ -37,6 +39,7 @@ import { prosemirrorJsonToYDoc } from '@huriro/editor'
 import * as Y from 'yjs'
 import { appendChanges } from '../../api/changelog'
 import { decryptSecret, encryptSecret } from '../../api/crypto'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { deleteEntityLinkByEndpoints, insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { type BlobStorage, getFilesByIdsForAttachment, ingestInboundAttachmentFile } from '../files'
@@ -349,6 +352,7 @@ async function insertOutbox(
 // ---------- accounts ----------
 
 export interface MailModuleConfig {
+	readonly mode?: DeploymentMode | undefined
 	readonly inboundDomain?: string | undefined
 	readonly publicBaseUrl?: string | undefined
 	readonly rootSecret: string
@@ -395,6 +399,19 @@ export async function createAccount(
 	}
 	const existing = await repo.getMailAccountByAddress(tx, actor.workspaceId, address)
 	if (existing) throw new HttpError(409, 'conflict', 'A mail account already uses this address')
+
+	if (cfg.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const accounts = await repo.listMailAccounts(tx, actor.workspaceId)
+		assertEntitlement(
+			checkNumericLimit(
+				ent.mailAccountsLimit,
+				accounts.length,
+				'mail_account_limit_exceeded',
+				'Connected mail accounts'
+			)
+		)
+	}
 
 	const config: Record<string, unknown> = { visibility: 'workspace' }
 	let credentialsEncrypted: string | null = null
@@ -580,10 +597,23 @@ export async function listInboxes(tx: Queryable, actor: ActorContext): Promise<M
 export async function createInbox(
 	tx: Queryable,
 	actor: ActorContext,
-	body: CreateMailInboxBody
+	body: CreateMailInboxBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<{ data: MailInboxDto; cursor: number }> {
 	authorizeMailWorkspaceAction(actor, 'mail.assign')
-	const last = (await repo.listMailInboxes(tx, actor.workspaceId)).at(-1)
+	const existingInboxes = await repo.listMailInboxes(tx, actor.workspaceId)
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(
+			checkNumericLimit(
+				ent.mailInboxesLimit,
+				existingInboxes.length,
+				'mail_inbox_limit_exceeded',
+				'Mail inboxes'
+			)
+		)
+	}
+	const last = existingInboxes.at(-1)
 	const position = generateKeyBetween(last?.position ?? null, null)
 	// Private inboxes default their owner to the creator unless explicitly set.
 	const visibility = body.visibility ?? 'shared'
@@ -1454,7 +1484,8 @@ export async function ingestRawMime(
 		readonly raw: Uint8Array
 		readonly providerRef?: Record<string, unknown> | undefined
 	},
-	storage: BlobStorage
+	storage: BlobStorage,
+	mode: 'selfhost' | 'cloud' = 'selfhost'
 ): Promise<{ messageId: string; conversationId: string; cursor: number } | null> {
 	if (args.raw.byteLength === 0 || args.raw.byteLength > MAIL_PARSE_LIMITS.maxBytes) {
 		throw new HttpError(
@@ -1570,7 +1601,8 @@ export async function ingestRawMime(
 					uploadedBy: null,
 					filename: att.filename,
 					declaredContentType: att.contentType,
-					bytes: att.bytes
+					bytes: att.bytes,
+					mode
 				},
 				storage
 			)
@@ -1734,6 +1766,16 @@ export async function syncAccount(
 ): Promise<{ ingested: number; cursor: number | null }> {
 	const account = await repo.getMailAccount(tx, workspaceId, accountId)
 	if (!account || account.status === 'disconnected') return { ingested: 0, cursor: null }
+	if (deps.cfg.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, workspaceId, 'cloud')
+		if (ent.mailAccountsLimit !== null) {
+			const accounts = await repo.listMailAccounts(tx, workspaceId)
+			const allowedIds = new Set(accounts.slice(0, ent.mailAccountsLimit).map((a) => a.id))
+			if (!allowedIds.has(account.id)) {
+				return { ingested: 0, cursor: null }
+			}
+		}
+	}
 	const creds = decryptedCreds(account, deps.cfg.rootSecret)
 
 	let poller: MailPoller
@@ -1778,7 +1820,8 @@ export async function syncAccount(
 				raw: m.raw,
 				providerRef: { provider: account.provider, providerMessageId: m.providerMessageId }
 			},
-			deps.storage
+			deps.storage,
+			deps.cfg.mode ?? 'selfhost'
 		)
 		if (res) {
 			ingested++
@@ -2048,7 +2091,8 @@ export async function processMailOutboxEvent(
 		const ingested = await ingestRawMime(
 			tx,
 			{ workspaceId: event.workspaceId, accountId, inboxId, raw, providerRef: { origin: 'inbound_parse' } },
-			deps.storage
+			deps.storage,
+			deps.cfg.mode ?? 'selfhost'
 		)
 		return { cursor: ingested?.cursor ?? null }
 	}

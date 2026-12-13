@@ -36,8 +36,8 @@ export interface Config extends Env {
 	readonly expoPushAccessToken: string | undefined
 	readonly polarAccessToken: string | undefined
 	readonly polarWebhookSecret: string | undefined
-	readonly iremboPaySecretKey: string | undefined
-	readonly iremboPayWebhookSecret: string | undefined
+	readonly flutterwaveSecretKey: string | undefined
+	readonly vercelAiGatewayApiKey: string | undefined
 	readonly resendApiKey: string | undefined
 	readonly emailitApiKey: string | undefined
 	readonly smtpUrl: string | undefined
@@ -85,9 +85,10 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		env.EXPO_PUSH_ACCESS_TOKEN ?? (await readSecretFile(env.EXPO_PUSH_ACCESS_TOKEN_FILE))
 	const polarAccessToken = env.POLAR_ACCESS_TOKEN ?? (await readSecretFile(env.POLAR_ACCESS_TOKEN_FILE))
 	const polarWebhookSecret = env.POLAR_WEBHOOK_SECRET ?? (await readSecretFile(env.POLAR_WEBHOOK_SECRET_FILE))
-	const iremboPaySecretKey = env.IREMBOPAY_SECRET_KEY ?? (await readSecretFile(env.IREMBOPAY_SECRET_KEY_FILE))
-	const iremboPayWebhookSecret =
-		env.IREMBOPAY_WEBHOOK_SECRET ?? (await readSecretFile(env.IREMBOPAY_WEBHOOK_SECRET_FILE))
+	const flutterwaveSecretKey =
+		env.FLUTTERWAVE_SECRET_KEY ?? (await readSecretFile(env.FLUTTERWAVE_SECRET_KEY_FILE))
+	const vercelAiGatewayApiKey =
+		env.VERCEL_AI_GATEWAY_API_KEY ?? (await readSecretFile(env.VERCEL_AI_GATEWAY_API_KEY_FILE))
 	const resendApiKey = env.RESEND_API_KEY ?? (await readSecretFile(env.RESEND_API_KEY_FILE))
 	const emailitApiKey = env.EMAILIT_API_KEY ?? (await readSecretFile(env.EMAILIT_API_KEY_FILE))
 	const smtpUrl = env.SMTP_URL ?? (await readSecretFile(env.SMTP_URL_FILE))
@@ -167,8 +168,8 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		expoPushAccessToken,
 		polarAccessToken,
 		polarWebhookSecret,
-		iremboPaySecretKey,
-		iremboPayWebhookSecret,
+		flutterwaveSecretKey,
+		vercelAiGatewayApiKey,
 		resendApiKey,
 		emailitApiKey,
 		smtpUrl,

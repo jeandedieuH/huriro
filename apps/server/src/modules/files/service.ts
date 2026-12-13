@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import type { FileDto, InitUploadBody, InitUploadResponse } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
-import type { ActorContext } from '@huriro/domain'
+import { type ActorContext, checkStorageAndFileLimit, type DeploymentMode } from '@huriro/domain'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { fileScansTotal } from '../../api/observability'
 import { FILES_EVENTS } from './events'
@@ -50,14 +51,41 @@ function sha256Hex(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex')
 }
 
+async function computeWorkspaceFileBytes(
+	tx: Queryable,
+	workspaceId: string,
+	excludeFileId?: string
+): Promise<number> {
+	const [row] = excludeFileId
+		? await tx<{ total: string | number }[]>`
+			SELECT COALESCE(sum(byte_size), 0)::double precision AS total
+			FROM files
+			WHERE workspace_id = ${workspaceId} AND id <> ${excludeFileId}
+		`
+		: await tx<{ total: string | number }[]>`
+			SELECT COALESCE(sum(byte_size), 0)::double precision AS total
+			FROM files
+			WHERE workspace_id = ${workspaceId}
+		`
+	return Number(row?.total ?? 0)
+}
+
 export async function initiateFileUpload(
 	tx: Queryable,
 	actor: ActorContext,
-	body: InitUploadBody
+	body: InitUploadBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<InitUploadResponse> {
 	authorizeFileAction(actor, 'file.write')
 	if (body.byteSize > MAX_FILE_UPLOAD_BYTES) {
 		throw new HttpError(413, 'file_too_large', 'Attachment exceeds 25 MB upload limit')
+	}
+	let maxBytes = MAX_FILE_UPLOAD_BYTES
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const currentBytes = await computeWorkspaceFileBytes(tx, actor.workspaceId)
+		assertEntitlement(checkStorageAndFileLimit(ent, currentBytes, body.byteSize))
+		maxBytes = ent.maxFileBytes
 	}
 
 	const id = uuid7()
@@ -78,7 +106,7 @@ export async function initiateFileUpload(
 	return {
 		file: toPublicFileDto(row),
 		uploadUrl: `/api/v1/files/uploads/${id}/content`,
-		maxBytes: MAX_FILE_UPLOAD_BYTES
+		maxBytes
 	}
 }
 
@@ -87,7 +115,8 @@ export async function storeQuarantinedFileBytes(
 	actor: ActorContext,
 	fileId: string,
 	rawBytes: Uint8Array,
-	storage: BlobStorage
+	storage: BlobStorage,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<FileDto> {
 	authorizeFileAction(actor, 'file.write')
 	if (rawBytes.byteLength === 0 || rawBytes.byteLength > MAX_FILE_UPLOAD_BYTES) {
@@ -106,6 +135,11 @@ export async function storeQuarantinedFileBytes(
 	}
 	if (!existing.quarantineKey) {
 		throw new HttpError(409, 'conflict', 'Upload session missing quarantine key')
+	}
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const currentBytes = await computeWorkspaceFileBytes(tx, actor.workspaceId, existing.id)
+		assertEntitlement(checkStorageAndFileLimit(ent, currentBytes, rawBytes.byteLength))
 	}
 
 	await storage.putQuarantine(existing.quarantineKey, rawBytes)
@@ -145,11 +179,17 @@ export async function ingestInboundAttachmentFile(
 		readonly filename: string
 		readonly declaredContentType: string
 		readonly bytes: Uint8Array
+		readonly mode?: DeploymentMode | undefined
 	},
 	storage: BlobStorage
 ): Promise<FileDto> {
 	if (args.bytes.byteLength === 0 || args.bytes.byteLength > MAX_FILE_UPLOAD_BYTES) {
 		throw new HttpError(413, 'file_too_large', 'Mail attachment exceeds 25 MB limit')
+	}
+	if (args.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, args.workspaceId, 'cloud')
+		const currentBytes = await computeWorkspaceFileBytes(tx, args.workspaceId)
+		assertEntitlement(checkStorageAndFileLimit(ent, currentBytes, args.bytes.byteLength))
 	}
 	const id = uuid7()
 	const quarantineKey = `quarantine/${args.workspaceId}/${id}`

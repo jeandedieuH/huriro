@@ -26,7 +26,7 @@ Deploy and operate a single-node or multi-replica Huriro workspace instance unde
 
 ## 2. Environment & Secret Management
 
-- Never store secrets directly in git or container `environment:` maps. Huriro resolves secrets from `*_FILE` paths (e.g., `DATABASE_URL_FILE`, `BETTER_AUTH_SECRET_FILE`, `ENVELOPE_ROOT_KEY_FILE`, `POLAR_ACCESS_TOKEN_FILE`, `IREMBOPAY_SECRET_KEY_FILE`).
+- Never store secrets directly in git or container `environment:` maps. Huriro resolves secrets from `*_FILE` paths (e.g., `DATABASE_URL_FILE`, `BETTER_AUTH_SECRET_FILE`, `ENVELOPE_ROOT_KEY_FILE`, `POLAR_ACCESS_TOKEN_FILE`, `FLUTTERWAVE_SECRET_KEY_FILE`, `VERCEL_AI_GATEWAY_API_KEY_FILE`).
 - Run `bun run genenv` after schema changes to refresh `.env.example`.
 
 ## 2a. Email Provider Configuration

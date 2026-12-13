@@ -121,11 +121,6 @@
 				"operationId": "postApiV1BillingWebhooksPolar"
 			}
 		},
-		"/api/v1/billing/webhooks/irembopay": {
-			"post": {
-				"operationId": "postApiV1BillingWebhooksIrembopay"
-			}
-		},
 		"/api/v1/webhooks/stream": {
 			"post": {
 				"operationId": "postApiV1WebhooksStream"
@@ -2132,6 +2127,9 @@
 					}
 				},
 				"operationId": "postApiV1Invitations"
+			},
+			"get": {
+				"operationId": "getApiV1Invitations"
 			}
 		},
 		"/api/v1/invitations/accept": {
@@ -2189,6 +2187,110 @@
 		"/api/v1/members": {
 			"get": {
 				"operationId": "getApiV1Members"
+			}
+		},
+		"/api/v1/members/{userId}/status": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"status"
+								],
+								"properties": {
+									"status": {
+										"type": "string",
+										"enum": [
+											"active",
+											"suspended"
+										]
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"status"
+								],
+								"properties": {
+									"status": {
+										"type": "string",
+										"enum": [
+											"active",
+											"suspended"
+										]
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"status"
+								],
+								"properties": {
+									"status": {
+										"type": "string",
+										"enum": [
+											"active",
+											"suspended"
+										]
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "patchApiV1MembersByUserIdStatus"
+			}
+		},
+		"/api/v1/members/{userId}": {
+			"delete": {
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1MembersByUserId"
+			}
+		},
+		"/api/v1/invitations/{id}": {
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1InvitationsById"
 			}
 		},
 		"/api/v1/settings/agents": {
@@ -35155,6 +35257,14 @@
 									},
 									"aiTracePrompts": {
 										"type": "boolean"
+									},
+									"defaultModelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35168,6 +35278,14 @@
 									},
 									"aiTracePrompts": {
 										"type": "boolean"
+									},
+									"defaultModelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35181,6 +35299,14 @@
 									},
 									"aiTracePrompts": {
 										"type": "boolean"
+									},
+									"defaultModelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35200,15 +35326,18 @@
 								"type": "object",
 								"required": [
 									"kind",
-									"name",
-									"baseUrl"
+									"name"
 								],
 								"properties": {
 									"kind": {
 										"type": "string",
 										"enum": [
-											"openai_compatible",
-											"ollama"
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
 										]
 									},
 									"name": {
@@ -35230,12 +35359,24 @@
 										"maxLength": 500
 									},
 									"chatModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
 									},
 									"embeddingModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
+									},
+									"isDefaultChat": {
+										"type": "boolean"
+									},
+									"isDefaultEmbedding": {
+										"type": "boolean"
 									}
 								}
 							}
@@ -35245,15 +35386,18 @@
 								"type": "object",
 								"required": [
 									"kind",
-									"name",
-									"baseUrl"
+									"name"
 								],
 								"properties": {
 									"kind": {
 										"type": "string",
 										"enum": [
-											"openai_compatible",
-											"ollama"
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
 										]
 									},
 									"name": {
@@ -35275,12 +35419,24 @@
 										"maxLength": 500
 									},
 									"chatModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
 									},
 									"embeddingModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
+									},
+									"isDefaultChat": {
+										"type": "boolean"
+									},
+									"isDefaultEmbedding": {
+										"type": "boolean"
 									}
 								}
 							}
@@ -35290,15 +35446,18 @@
 								"type": "object",
 								"required": [
 									"kind",
-									"name",
-									"baseUrl"
+									"name"
 								],
 								"properties": {
 									"kind": {
 										"type": "string",
 										"enum": [
-											"openai_compatible",
-											"ollama"
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
 										]
 									},
 									"name": {
@@ -35320,12 +35479,24 @@
 										"maxLength": 500
 									},
 									"chatModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
 									},
 									"embeddingModel": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"maxLength": 200
+									},
+									"isDefaultChat": {
+										"type": "boolean"
+									},
+									"isDefaultEmbedding": {
+										"type": "boolean"
 									}
 								}
 							}
@@ -35349,6 +35520,230 @@
 					}
 				],
 				"operationId": "deleteApiV1AiProvidersById"
+			}
+		},
+		"/api/v1/ai/providers/test": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"providerId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"kind": {
+										"type": "string",
+										"enum": [
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
+										]
+									},
+									"baseUrl": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"apiKey": {
+										"type": [
+											"string",
+											"null"
+										],
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"chatModel": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"embeddingModel": {
+										"type": "string",
+										"maxLength": 200
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"providerId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"kind": {
+										"type": "string",
+										"enum": [
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
+										]
+									},
+									"baseUrl": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"apiKey": {
+										"type": [
+											"string",
+											"null"
+										],
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"chatModel": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"embeddingModel": {
+										"type": "string",
+										"maxLength": 200
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"providerId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"kind": {
+										"type": "string",
+										"enum": [
+											"openrouter",
+											"gemini",
+											"claude",
+											"openai",
+											"ollama",
+											"openai_compatible"
+										]
+									},
+									"baseUrl": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"apiKey": {
+										"type": [
+											"string",
+											"null"
+										],
+										"minLength": 1,
+										"maxLength": 500
+									},
+									"chatModel": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"embeddingModel": {
+										"type": "string",
+										"maxLength": 200
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AiProvidersTest"
+			}
+		},
+		"/api/v1/ai/credits": {
+			"get": {
+				"operationId": "getApiV1AiCredits"
+			}
+		},
+		"/api/v1/ai/credits/member-caps/{userId}": {
+			"put": {
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"monthlyCreditCap"
+								],
+								"properties": {
+									"monthlyCreditCap": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 100000000
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"monthlyCreditCap"
+								],
+								"properties": {
+									"monthlyCreditCap": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 100000000
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"monthlyCreditCap"
+								],
+								"properties": {
+									"monthlyCreditCap": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 100000000
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "putApiV1AiCreditsMember-capsByUserId"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1AiCreditsMember-capsByUserId"
 			}
 		},
 		"/api/v1/ai/summarize": {
@@ -35375,6 +35770,14 @@
 									"entityId": {
 										"type": "string",
 										"format": "uuid"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35398,6 +35801,14 @@
 									"entityId": {
 										"type": "string",
 										"format": "uuid"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35421,6 +35832,14 @@
 									"entityId": {
 										"type": "string",
 										"format": "uuid"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35457,6 +35876,14 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35483,6 +35910,14 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35509,6 +35944,14 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35546,6 +35989,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35573,6 +36024,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35600,6 +36059,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 1000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35709,6 +36176,14 @@
 									},
 									"allowTools": {
 										"type": "boolean"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35745,6 +36220,14 @@
 									},
 									"allowTools": {
 										"type": "boolean"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35781,6 +36264,14 @@
 									},
 									"allowTools": {
 										"type": "boolean"
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35826,6 +36317,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 2000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35861,6 +36360,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 2000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -35896,6 +36403,14 @@
 									"instruction": {
 										"type": "string",
 										"maxLength": 2000
+									},
+									"modelTier": {
+										"type": "string",
+										"enum": [
+											"fast",
+											"balanced",
+											"deep"
+										]
 									}
 								}
 							}
@@ -42408,9 +42923,53 @@
 				"operationId": "postApiV1GovernanceHoldsByIdRelease"
 			}
 		},
+		"/api/v1/governance/audit-log": {
+			"get": {
+				"parameters": [
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 200
+						}
+					}
+				],
+				"operationId": "getApiV1GovernanceAudit-log"
+			}
+		},
 		"/api/v1/billing/subscription": {
 			"get": {
 				"operationId": "getApiV1BillingSubscription"
+			}
+		},
+		"/api/v1/billing/quote": {
+			"get": {
+				"parameters": [
+					{
+						"name": "item",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						}
+					},
+					{
+						"name": "country",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"minLength": 2,
+							"maxLength": 2
+						}
+					}
+				],
+				"operationId": "getApiV1BillingQuote"
 			}
 		},
 		"/api/v1/billing/checkout": {
@@ -42435,16 +42994,27 @@
 										"type": "string",
 										"enum": [
 											"pro_plan",
+											"pro_monthly",
+											"pro_annual",
 											"addon_voice",
+											"addon_voice_monthly",
+											"addon_voice_annual",
 											"addon_video",
-											"topup_minutes"
+											"addon_video_monthly",
+											"addon_video_annual",
+											"topup_minutes",
+											"addon_ai_starter_monthly",
+											"addon_ai_starter_annual",
+											"addon_ai_pro_monthly",
+											"addon_ai_pro_annual",
+											"topup_ai_credits"
 										]
 									},
 									"provider": {
 										"type": "string",
 										"enum": [
 											"polar",
-											"irembopay"
+											"flutterwave"
 										]
 									},
 									"successUrl": {
@@ -42470,15 +43040,37 @@
 										"type": "string",
 										"enum": [
 											"card",
+											"mpesa",
 											"mtn_momo",
 											"airtel_money",
-											"irembopay_hosted"
+											"orange_money",
+											"wave",
+											"moov_money",
+											"telecel_cash",
+											"tigo_pesa",
+											"halopesa",
+											"zamtel_money",
+											"free_money",
+											"mobicash",
+											"flooz",
+											"tmoney",
+											"flutterwave_hosted"
 										]
+									},
+									"countryCode": {
+										"type": "string",
+										"minLength": 2,
+										"maxLength": 2
+									},
+									"network": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40
 									},
 									"phoneNumber": {
 										"type": "string",
-										"minLength": 9,
-										"maxLength": 20
+										"minLength": 7,
+										"maxLength": 24
 									}
 								}
 							}
@@ -42500,16 +43092,27 @@
 										"type": "string",
 										"enum": [
 											"pro_plan",
+											"pro_monthly",
+											"pro_annual",
 											"addon_voice",
+											"addon_voice_monthly",
+											"addon_voice_annual",
 											"addon_video",
-											"topup_minutes"
+											"addon_video_monthly",
+											"addon_video_annual",
+											"topup_minutes",
+											"addon_ai_starter_monthly",
+											"addon_ai_starter_annual",
+											"addon_ai_pro_monthly",
+											"addon_ai_pro_annual",
+											"topup_ai_credits"
 										]
 									},
 									"provider": {
 										"type": "string",
 										"enum": [
 											"polar",
-											"irembopay"
+											"flutterwave"
 										]
 									},
 									"successUrl": {
@@ -42535,15 +43138,37 @@
 										"type": "string",
 										"enum": [
 											"card",
+											"mpesa",
 											"mtn_momo",
 											"airtel_money",
-											"irembopay_hosted"
+											"orange_money",
+											"wave",
+											"moov_money",
+											"telecel_cash",
+											"tigo_pesa",
+											"halopesa",
+											"zamtel_money",
+											"free_money",
+											"mobicash",
+											"flooz",
+											"tmoney",
+											"flutterwave_hosted"
 										]
+									},
+									"countryCode": {
+										"type": "string",
+										"minLength": 2,
+										"maxLength": 2
+									},
+									"network": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40
 									},
 									"phoneNumber": {
 										"type": "string",
-										"minLength": 9,
-										"maxLength": 20
+										"minLength": 7,
+										"maxLength": 24
 									}
 								}
 							}
@@ -42565,16 +43190,27 @@
 										"type": "string",
 										"enum": [
 											"pro_plan",
+											"pro_monthly",
+											"pro_annual",
 											"addon_voice",
+											"addon_voice_monthly",
+											"addon_voice_annual",
 											"addon_video",
-											"topup_minutes"
+											"addon_video_monthly",
+											"addon_video_annual",
+											"topup_minutes",
+											"addon_ai_starter_monthly",
+											"addon_ai_starter_annual",
+											"addon_ai_pro_monthly",
+											"addon_ai_pro_annual",
+											"topup_ai_credits"
 										]
 									},
 									"provider": {
 										"type": "string",
 										"enum": [
 											"polar",
-											"irembopay"
+											"flutterwave"
 										]
 									},
 									"successUrl": {
@@ -42600,15 +43236,37 @@
 										"type": "string",
 										"enum": [
 											"card",
+											"mpesa",
 											"mtn_momo",
 											"airtel_money",
-											"irembopay_hosted"
+											"orange_money",
+											"wave",
+											"moov_money",
+											"telecel_cash",
+											"tigo_pesa",
+											"halopesa",
+											"zamtel_money",
+											"free_money",
+											"mobicash",
+											"flooz",
+											"tmoney",
+											"flutterwave_hosted"
 										]
+									},
+									"countryCode": {
+										"type": "string",
+										"minLength": 2,
+										"maxLength": 2
+									},
+									"network": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40
 									},
 									"phoneNumber": {
 										"type": "string",
-										"minLength": 9,
-										"maxLength": 20
+										"minLength": 7,
+										"maxLength": 24
 									}
 								}
 							}
@@ -42616,6 +43274,38 @@
 					}
 				},
 				"operationId": "postApiV1BillingCheckout"
+			}
+		},
+		"/api/v1/billing/flutterwave/intents/{id}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1BillingFlutterwaveIntentsById"
+			}
+		},
+		"/api/v1/billing/flutterwave/intents/{id}/verify": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "postApiV1BillingFlutterwaveIntentsByIdVerify"
 			}
 		},
 		"/api/v1/billing/portal": {

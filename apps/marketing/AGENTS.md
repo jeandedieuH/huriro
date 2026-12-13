@@ -60,9 +60,9 @@ dashboard, not in this repo.
   must exist (or the default change) before launch; pricing FAQ and support
   rows mailto it.
 - **Billing backend must exist before launch**: the annual $100/workspace
-  plan and the 14-day free trial are marketed on /pricing — the matching
-  Polar (USD) and IremboPay (RWF) products + trial logic must be live, and
-  MTN MoMo / Airtel Money checkout must actually work.
+  plan, Free tier, and standalone Meetings/AI add-ons are marketed on /pricing —
+  the matching Polar (USD) and Flutterwave Africa Mobile Money products must be live,
+  and direct charge / hosted MoMo checkout must actually work.
 - **Platform sign-up attribution**: marketing CTAs link to
   `https://app.huriro.xyz/sign-up?plan=cloud&utm_source=huriro.xyz&utm_medium=…`
   — the platform must read `?plan=cloud` on /sign-up (and ideally keep the

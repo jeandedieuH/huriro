@@ -21,9 +21,10 @@ import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import { type Queryable, withWorkspace } from '@huriro/db'
 import type { Action, ActorContext } from '@huriro/domain'
-import { AGENT_SCOPES, isAgentScope } from '@huriro/domain'
+import { AGENT_SCOPES, checkNumericLimit, type DeploymentMode, isAgentScope } from '@huriro/domain'
 import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { updateDocDatabaseRow } from '../doc-databases'
 import { deleteDocPage, prepareRestoreDocVersion, writeBoardOps } from '../docs'
@@ -96,9 +97,19 @@ export async function getAgent(tx: Queryable, actor: ActorContext, id: string): 
 export async function createAgent(
 	tx: Queryable,
 	actor: ActorContext,
-	body: CreateAgentBody
+	body: CreateAgentBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<AgentPrincipalDto> {
 	requirePerm(actor, 'agent.manage')
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const existing = (await listPrincipals(tx, actor.workspaceId)).filter(
+			(p) => p.status === 'active' && p.kind !== 'builtin_assistant'
+		)
+		assertEntitlement(
+			checkNumericLimit(ent.agentPrincipalsLimit, existing.length, 'agent_limit_exceeded', 'Agent principals')
+		)
+	}
 	const ownerUserId = body.ownerUserId ?? actor.userId
 	const ceiling = body.scopes.filter(isAgentScope)
 	const p = await insertPrincipal(tx, {

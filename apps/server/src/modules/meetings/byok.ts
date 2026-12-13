@@ -70,17 +70,11 @@ export async function getStreamProviderConfigStatus(
 ): Promise<MeetingProviderConfigDto> {
 	authorizeMeetingsManage(actor)
 	if (cfg.mode === 'cloud') {
-		const configured = Boolean(cfg.streamApiKey && cfg.streamApiSecret)
-		return {
-			source: configured ? 'cloud' : 'unconfigured',
-			provider: 'getstream',
-			enabled: configured,
-			apiKeyPreview: cfg.streamApiKey ? maskKey(cfg.streamApiKey) : null,
-			hasApiSecret: Boolean(cfg.streamApiSecret),
-			hasWebhookSecret: Boolean(cfg.streamWebhookSecret),
-			byokAllowed: false,
-			updatedAt: null
-		}
+		throw new HttpError(
+			404,
+			'meetings_byok_disabled_cloud',
+			'GetStream BYOK is disabled on Huriro Cloud; meetings use managed Huriro infrastructure.'
+		)
 	}
 
 	const row = await getWorkspaceProviderRow(tx, actor.workspaceId)
@@ -131,9 +125,9 @@ export async function upsertStreamByokConfig(
 	authorizeMeetingsManage(actor)
 	if (cfg.mode === 'cloud') {
 		throw new HttpError(
-			403,
-			'forbidden',
-			'BYOK GetStream keys are only supported in self-hosted mode; Huriro Cloud uses managed add-ons.'
+			404,
+			'meetings_byok_disabled_cloud',
+			'GetStream BYOK is disabled on Huriro Cloud; meetings use managed Huriro infrastructure.'
 		)
 	}
 

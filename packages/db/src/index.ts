@@ -22,6 +22,8 @@ export {
 	aiAssistantMessages,
 	aiAssistantThreads,
 	aiCache,
+	aiCreditLedger,
+	aiMemberCreditCaps,
 	aiProviders,
 	aiRuns,
 	chunkEmbeddings,
@@ -40,6 +42,9 @@ export { automationRules, automationRunSteps, automationRuns } from './schema/au
 export { userAvailabilityWindows, userWorkspaceProfiles } from './schema/availability'
 export {
 	billingAddonSubscriptions,
+	billingAiSubscriptions,
+	billingPaymentAudit,
+	billingPaymentIntents,
 	billingSubscriptions,
 	billingUsageSnapshots,
 	billingWebhookEvents

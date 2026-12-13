@@ -1,25 +1,52 @@
 /**
- * AiGateway (§11.3): provider-agnostic client — OpenAI-compatible and Ollama
- * adapters — with redaction before egress, metering to ai_runs, and an
- * exact-response cache keyed by (model, params, prompt hash). Every outbound
- * call goes through the SSRF-safe egress client; provider keys are decrypted
- * at call time from the envelope and never logged.
+ * Unified AI Gateway (§11.3):
+ * - Cloud mode (`mode === 'cloud'`): routes through Vercel AI Gateway
+ *   (`@ai-sdk/gateway`) with curated presets (`fast`, `balanced`, `deep`),
+ *   atomic Reserve -> Stream/Generate -> Settle credit accounting, free
+ *   cached hits, and free Cloud embeddings capped per month.
+ * - Self-host mode (`mode === 'selfhost'`): routes through Vercel AI SDK
+ *   adapters for OpenRouter, Gemini, Claude, OpenAI, Ollama, and custom
+ *   OpenAI-compatible endpoints via `safeEgressFetch` / `safeEgressStreamFetch`.
+ *
+ * DB transactions never stay open across outbound HTTP calls: cache lookup &
+ * credit reservation run in a short Phase-1 tx, network I/O runs unlocked in
+ * Phase 2, and settlement/refund/cache-write/metering run in a short Phase-3 tx.
  */
 import { createHash } from 'node:crypto'
-import type { Queryable, Sql } from '@huriro/db'
+import { createAnthropic } from '@ai-sdk/anthropic'
+import { createGateway } from '@ai-sdk/gateway'
+import { createGoogleGenerativeAI } from '@ai-sdk/google'
+import { createOpenAI } from '@ai-sdk/openai'
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
+import type { AiModelTier, AiProviderKind, TestAiProviderResponse } from '@huriro/contracts'
+import type { Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
+import { computeAiCreditsFromUsdMicros, estimateReserveCredits, resolveCloudAiPreset } from '@huriro/domain'
+import { embedMany, generateText, type LanguageModel, streamText } from 'ai'
 import { decryptSecret } from '../../api/crypto'
-import { type DnsResolver, SsrfBlockedError, safeEgressFetch } from '../../api/egress'
+import { type DnsResolver, SsrfBlockedError, safeEgressFetch, safeEgressStreamFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
+import {
+	checkAndTrackCloudEmbeddingCap,
+	hasActiveCloudAiAccess,
+	refundAiCredits,
+	reserveAiCredits,
+	settleAiCredits
+} from './credits'
 import { redactSecrets } from './redact'
-import { type AiProviderRow, getCached, insertAiRun, setCached } from './repo'
+import { type AiProviderRow, DEFAULT_PROVIDER_BASE_URLS, getCached, insertAiRun, setCached } from './repo'
 
 export interface GatewayDeps {
 	readonly sql: Sql
 	readonly rootSecret: string
+	readonly mode?: 'selfhost' | 'cloud' | undefined
 	readonly fetcher?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
 	readonly baseUrl?: string | undefined
+	readonly vercelAiGatewayApiKey?: string | undefined
+	readonly vercelAiGatewayUrl?: string | undefined
+	readonly aiCostMultiplier?: number | undefined
+	readonly cloudEmbeddingCharCap?: number | undefined
 }
 
 export interface ChatResult {
@@ -28,13 +55,32 @@ export interface ChatResult {
 	readonly tokensIn: number
 	readonly tokensOut: number
 	readonly cached: boolean
+	readonly creditsCharged: number
 }
 
 const CACHE_TTL_SEC = 24 * 3600
 const MAX_PROMPT_CHARS = 24_000
+const DEFAULT_CLOUD_EMBEDDING_MODEL = 'openai/text-embedding-3-small'
+const DEFAULT_CLOUD_EMBEDDING_CHAR_CAP = 5_000_000
 
 function sha256(text: string): string {
 	return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+export function defaultChatModel(kind: AiProviderKind): string {
+	switch (kind) {
+		case 'openrouter':
+			return 'anthropic/claude-sonnet-4.5'
+		case 'gemini':
+			return 'gemini-2.5-flash'
+		case 'claude':
+			return 'claude-sonnet-4-5-20250929'
+		case 'ollama':
+			return 'qwen2.5:3b'
+		case 'openai':
+		case 'openai_compatible':
+			return 'gpt-4o-mini'
+	}
 }
 
 function providerApiKey(provider: AiProviderRow, rootSecret: string): string | null {
@@ -46,24 +92,199 @@ function providerApiKey(provider: AiProviderRow, rootSecret: string): string | n
 	}
 }
 
-function authHeaders(apiKey: string | null): Record<string, string> {
-	return apiKey ? { authorization: `Bearer ${apiKey}` } : {}
+function normalizeUrlBase(raw: string | null | undefined, fallback: string): string {
+	const cleaned = (raw?.trim() || fallback).replace(/\/+$/, '')
+	return cleaned
 }
 
-/** Local-model providers may legitimately live on private/loopback IPs. */
-function egressOpts(
+function ensureV1Suffix(baseUrl: string): string {
+	const cleaned = baseUrl.replace(/\/+$/, '')
+	if (cleaned.endsWith('/v1') || cleaned.includes('/v1/')) return cleaned
+	return `${cleaned}/v1`
+}
+
+async function normalizeFetchBody(
+	body: BodyInit | null | undefined
+): Promise<string | Uint8Array | undefined> {
+	if (body === undefined || body === null) return undefined
+	if (typeof body === 'string') return body
+	if (body instanceof Uint8Array) return body
+	if (body instanceof ArrayBuffer) return new Uint8Array(body)
+	if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) {
+		const buf = await new Response(body).arrayBuffer()
+		return new Uint8Array(buf)
+	}
+	return String(body)
+}
+
+function normalizeFetchHeaders(headers: HeadersInit | undefined): Record<string, string> {
+	const out: Record<string, string> = {}
+	if (!headers) return out
+	new Headers(headers).forEach((v, k) => {
+		out[k] = v
+	})
+	return out
+}
+
+function makeSdkFetch(opts: {
+	readonly deps: GatewayDeps
+	readonly allowPrivate: boolean
+	readonly streaming: boolean
+}): typeof fetch {
+	const fn = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+		const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+		const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase() as
+			| 'GET'
+			| 'POST'
+			| 'PATCH'
+			| 'PUT'
+			| 'DELETE'
+			| 'HEAD'
+		const headers = normalizeFetchHeaders(
+			init?.headers ?? (input instanceof Request ? input.headers : undefined)
+		)
+		const rawBody = await normalizeFetchBody(init?.body)
+
+		const egressBase = {
+			method,
+			headers,
+			...(rawBody !== undefined ? { body: rawBody } : {}),
+			resolver: opts.deps.resolver,
+			fetcher: opts.deps.fetcher,
+			allowPrivate: opts.allowPrivate
+		}
+
+		if (opts.streaming) {
+			return safeEgressStreamFetch(reqUrl, { ...egressBase, timeoutMs: 60_000 })
+		}
+
+		const res = await safeEgressFetch(reqUrl, {
+			...egressBase,
+			timeoutMs: 30_000,
+			maxBytes: 4 * 1024 * 1024
+		})
+		const outHeaders = new Headers(res.headers)
+		if (!outHeaders.has('content-type')) {
+			outHeaders.set('content-type', 'application/json')
+		}
+		return new Response(Buffer.from(res.bodyBytes), {
+			status: res.status,
+			headers: outHeaders
+		})
+	}) as typeof fetch
+	return fn
+}
+
+function buildSelfHostChatModel(
 	provider: AiProviderRow,
-	deps: GatewayDeps
-): { fetcher?: typeof fetch | undefined; resolver?: DnsResolver | undefined; allowPrivate: boolean } {
-	return {
-		fetcher: deps.fetcher,
-		resolver: deps.resolver,
-		allowPrivate: provider.kind === 'ollama'
+	model: string,
+	apiKey: string | null,
+	deps: GatewayDeps,
+	streaming: boolean
+): LanguageModel {
+	const sdkFetch = makeSdkFetch({
+		deps,
+		allowPrivate: provider.kind === 'ollama',
+		streaming
+	})
+	const base = normalizeUrlBase(provider.baseUrl, DEFAULT_PROVIDER_BASE_URLS[provider.kind])
+
+	switch (provider.kind) {
+		case 'claude': {
+			const anthropic = createAnthropic({
+				baseURL: ensureV1Suffix(base),
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return anthropic(model)
+		}
+		case 'gemini': {
+			const google = createGoogleGenerativeAI({
+				baseURL: base,
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return google(model)
+		}
+		case 'openai': {
+			const openai = createOpenAI({
+				baseURL: ensureV1Suffix(base),
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return openai.chat(model)
+		}
+		case 'openrouter':
+		case 'ollama':
+		case 'openai_compatible': {
+			const compat = createOpenAICompatible({
+				name: provider.kind,
+				baseURL: ensureV1Suffix(base),
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return compat(model)
+		}
 	}
 }
 
-/** Per-call metering row — fire-and-forget inside a fresh tenant tx. */
-async function meter(
+function buildSelfHostEmbeddingModel(
+	provider: AiProviderRow,
+	modelId: string,
+	apiKey: string | null,
+	deps: GatewayDeps
+) {
+	const sdkFetch = makeSdkFetch({
+		deps,
+		allowPrivate: provider.kind === 'ollama',
+		streaming: false
+	})
+	const base = normalizeUrlBase(provider.baseUrl, DEFAULT_PROVIDER_BASE_URLS[provider.kind])
+
+	switch (provider.kind) {
+		case 'claude':
+			throw new HttpError(422, 'ai_provider_unconfigured', 'Claude does not support embeddings')
+		case 'gemini': {
+			const cleanModel = modelId.startsWith('google/') ? modelId.slice('google/'.length) : modelId
+			const google = createGoogleGenerativeAI({
+				baseURL: base,
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return google.embeddingModel(cleanModel)
+		}
+		case 'openai': {
+			const cleanModel = modelId.startsWith('openai/') ? modelId.slice('openai/'.length) : modelId
+			const openai = createOpenAI({
+				baseURL: ensureV1Suffix(base),
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return openai.embeddingModel(cleanModel)
+		}
+		case 'openrouter':
+		case 'ollama':
+		case 'openai_compatible': {
+			const compat = createOpenAICompatible({
+				name: provider.kind,
+				baseURL: ensureV1Suffix(base),
+				...(apiKey ? { apiKey } : {}),
+				fetch: sdkFetch
+			})
+			return compat.embeddingModel(modelId)
+		}
+	}
+}
+
+function buildCloudGateway(deps: GatewayDeps, streaming: boolean) {
+	return createGateway({
+		...(deps.vercelAiGatewayApiKey ? { apiKey: deps.vercelAiGatewayApiKey } : {}),
+		...(deps.vercelAiGatewayUrl ? { baseURL: deps.vercelAiGatewayUrl } : {}),
+		fetch: makeSdkFetch({ deps, allowPrivate: false, streaming })
+	})
+}
+
+async function safeMeter(
 	deps: GatewayDeps,
 	workspaceId: string,
 	run: Parameters<typeof insertAiRun>[2]
@@ -71,52 +292,324 @@ async function meter(
 	try {
 		await withWorkspace(deps.sql, { workspaceId }, (tx) => insertAiRun(tx, workspaceId, run))
 	} catch {
-		// Metering must never break the request path — a failed ledger row must
-		// not fail user traffic (§11.3).
+		// Metering writes must never fail user traffic (§11.3).
 	}
 }
 
-export async function chat(
-	tx: Queryable,
+function extractGatewayCostUsdMicros(args: {
+	readonly metadata: Record<string, unknown> | undefined
+	readonly tokensIn: number
+	readonly tokensOut: number
+	readonly estimatedUsdMicrosPer1kChars: number
+}): { readonly generationId: string | null; readonly usdMicros: number } {
+	const gw = args.metadata?.['gateway'] as Record<string, unknown> | undefined
+	const generationId = typeof gw?.['generationId'] === 'string' ? gw['generationId'] : null
+	const rawCost =
+		typeof gw?.['cost'] === 'number'
+			? gw['cost']
+			: typeof gw?.['cost'] === 'string'
+				? Number.parseFloat(gw['cost'])
+				: Number.NaN
+	if (Number.isFinite(rawCost) && rawCost > 0) {
+		return { generationId, usdMicros: Math.round(rawCost * 1_000_000) }
+	}
+	// Token-based fallback when test stub or gateway header omits exact cost.
+	const tokenUnits = Math.max(1, (args.tokensIn + args.tokensOut * 3) / 1000)
+	return {
+		generationId,
+		usdMicros: Math.max(500, Math.round(tokenUnits * args.estimatedUsdMicrosPer1kChars * 0.4))
+	}
+}
+
+async function runCloudChat(
+	deps: GatewayDeps,
+	workspaceId: string,
+	userId: string,
+	runType: 'chat' | 'summary',
+	args: {
+		readonly system: string
+		readonly user: string
+		readonly tracePrompts: boolean
+		readonly modelTier?: AiModelTier | undefined
+	},
+	onDelta?: (delta: string) => void
+): Promise<ChatResult> {
+	const preset = resolveCloudAiPreset(args.modelTier)
+	const model = preset.gatewayModelId
+	const system = redactSecrets(args.system)
+	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
+	const cacheKey = sha256(`cloud:${model}:${system}:${user}`)
+	const promptHash = sha256(`${system}:${user}`)
+	const multiplier = deps.aiCostMultiplier ?? 1.5
+	const aiRunId = crypto.randomUUID()
+
+	// Phase 1 (short tenant tx): access check, 0-credit cache hit, or reserve lock.
+	const phase1 = await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
+		const hasAccess = await hasActiveCloudAiAccess(tx, workspaceId)
+		if (hasAccess) {
+			const hit = await getCached(tx, workspaceId, cacheKey)
+			if (hit && typeof hit['text'] === 'string') {
+				await insertAiRun(tx, workspaceId, {
+					id: aiRunId,
+					runType,
+					providerId: null,
+					model,
+					userId,
+					outcome: 'cached',
+					cacheKey,
+					promptHash,
+					creditsCharged: 0,
+					providerCostUsdMicros: 0,
+					modelTier: preset.tier
+				})
+				return { kind: 'cached' as const, text: String(hit['text']) }
+			}
+		}
+
+		const estimated = estimateReserveCredits(preset.tier, system.length + user.length, multiplier)
+		const reserved = await reserveAiCredits(tx, {
+			workspaceId,
+			userId,
+			aiRunId,
+			estimatedCredits: estimated,
+			model,
+			modelTier: preset.tier
+		})
+		return { kind: 'reserved' as const, reservedCredits: reserved.reservedCredits }
+	})
+
+	if (phase1.kind === 'cached') {
+		if (onDelta && phase1.text.length > 0) {
+			for (let i = 0; i < phase1.text.length; i += 48) {
+				onDelta(phase1.text.slice(i, i + 48))
+			}
+		}
+		return {
+			text: phase1.text,
+			model,
+			tokensIn: 0,
+			tokensOut: 0,
+			cached: true,
+			creditsCharged: 0
+		}
+	}
+
+	// Phase 2 (unlocked network I/O against Vercel AI Gateway).
+	const started = Date.now()
+	let text = ''
+	let tokensIn = 0
+	let tokensOut = 0
+	let cachedTokens = 0
+	let gatewayGenerationId: string | null = null
+	let providerCostUsdMicros = 0
+
+	try {
+		const gw = buildCloudGateway(deps, Boolean(onDelta))
+		if (onDelta) {
+			const streamRes = streamText({
+				model: gw(model),
+				system,
+				prompt: user
+			})
+			for await (const delta of streamRes.textStream) {
+				text += delta
+				onDelta(delta)
+			}
+			const usage = await streamRes.usage
+			const meta = await streamRes.providerMetadata
+			tokensIn = usage.inputTokens ?? 0
+			tokensOut = usage.outputTokens ?? 0
+			cachedTokens = usage.inputTokenDetails?.cacheReadTokens ?? 0
+			const costInfo = extractGatewayCostUsdMicros({
+				metadata: meta as Record<string, unknown> | undefined,
+				tokensIn,
+				tokensOut,
+				estimatedUsdMicrosPer1kChars: preset.estimatedUsdMicrosPer1kChars
+			})
+			gatewayGenerationId = costInfo.generationId
+			providerCostUsdMicros = costInfo.usdMicros
+		} else {
+			const genRes = await generateText({
+				model: gw(model),
+				system,
+				prompt: user
+			})
+			text = genRes.text
+			tokensIn = genRes.usage.inputTokens ?? 0
+			tokensOut = genRes.usage.outputTokens ?? 0
+			cachedTokens = genRes.usage.inputTokenDetails?.cacheReadTokens ?? 0
+			const costInfo = extractGatewayCostUsdMicros({
+				metadata: genRes.providerMetadata as Record<string, unknown> | undefined,
+				tokensIn,
+				tokensOut,
+				estimatedUsdMicrosPer1kChars: preset.estimatedUsdMicrosPer1kChars
+			})
+			gatewayGenerationId = costInfo.generationId
+			providerCostUsdMicros = costInfo.usdMicros
+		}
+
+		// Optionally refine USD cost from Gateway generation endpoint if no inline cost arrived
+		if (gatewayGenerationId && providerCostUsdMicros <= 0 && !deps.fetcher) {
+			const info = await gw.getGenerationInfo({ id: gatewayGenerationId }).catch(() => null)
+			if (info && Number.isFinite(info.totalCost) && info.totalCost > 0) {
+				providerCostUsdMicros = Math.round(info.totalCost * 1_000_000)
+			}
+		}
+	} catch (e) {
+		await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
+			await refundAiCredits(tx, {
+				workspaceId,
+				userId,
+				aiRunId,
+				reservedCredits: phase1.reservedCredits,
+				reason: e instanceof Error ? e.message.slice(0, 200) : 'gateway_error'
+			})
+			await insertAiRun(tx, workspaceId, {
+				id: aiRunId,
+				runType,
+				providerId: null,
+				model,
+				userId,
+				latencyMs: Date.now() - started,
+				outcome: 'error',
+				cacheKey,
+				promptHash,
+				errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error',
+				creditsCharged: 0,
+				modelTier: preset.tier
+			})
+		}).catch(() => {})
+		if (e instanceof HttpError) throw e
+		throw new HttpError(502, 'ai_provider_error', 'Cloud AI gateway request failed')
+	}
+
+	const computedCredits = computeAiCreditsFromUsdMicros(providerCostUsdMicros, multiplier)
+	const actualCredits = Math.max(1, computedCredits)
+
+	// Phase 3 (short tenant tx): settle credits, write cache, record ai_runs.
+	const settled = await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
+		const res = await settleAiCredits(tx, {
+			workspaceId,
+			userId,
+			aiRunId,
+			reservedCredits: phase1.reservedCredits,
+			actualCredits,
+			providerCostUsdMicros,
+			costMultiplier: multiplier,
+			gatewayGenerationId,
+			model,
+			modelTier: preset.tier,
+			tokensIn,
+			tokensOut,
+			cachedTokens
+		})
+		await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		await insertAiRun(tx, workspaceId, {
+			id: aiRunId,
+			runType,
+			providerId: null,
+			model,
+			userId,
+			tokensIn,
+			tokensOut,
+			latencyMs: Date.now() - started,
+			outcome: 'ok',
+			cacheKey,
+			promptHash,
+			promptTrace: args.tracePrompts ? { system, user, response: text } : null,
+			creditsCharged: res.settledCredits,
+			providerCostUsdMicros,
+			gatewayGenerationId,
+			modelTier: preset.tier
+		})
+		return res
+	})
+
+	return {
+		text,
+		model,
+		tokensIn,
+		tokensOut,
+		cached: false,
+		creditsCharged: settled.settledCredits
+	}
+}
+
+async function runSelfHostChat(
 	deps: GatewayDeps,
 	workspaceId: string,
 	userId: string,
 	provider: AiProviderRow,
 	runType: 'chat' | 'summary',
-	args: { system: string; user: string; tracePrompts: boolean }
+	args: {
+		readonly system: string
+		readonly user: string
+		readonly tracePrompts: boolean
+	},
+	onDelta?: (delta: string) => void
 ): Promise<ChatResult> {
-	const model = provider.chatModel ?? defaultChatModel(provider)
+	const model = provider.chatModel ?? defaultChatModel(provider.kind)
 	const system = redactSecrets(args.system)
 	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
-	const cacheKey = sha256(`chat:${model}:${system}:${user}`)
+	const cacheKey = sha256(`chat:${provider.kind}:${model}:${system}:${user}`)
 	const promptHash = sha256(`${system}:${user}`)
 
-	const hit = await getCached(tx, workspaceId, cacheKey)
+	const hit = await withWorkspace(deps.sql, { workspaceId, userId }, (tx) =>
+		getCached(tx, workspaceId, cacheKey)
+	)
 	if (hit && typeof hit['text'] === 'string') {
-		await meter(deps, workspaceId, {
+		const cachedText = String(hit['text'])
+		await safeMeter(deps, workspaceId, {
 			runType,
 			providerId: provider.id,
 			model,
 			userId,
 			outcome: 'cached',
 			cacheKey,
-			promptHash
+			promptHash,
+			creditsCharged: 0
 		})
-		return { text: String(hit['text']), model, tokensIn: 0, tokensOut: 0, cached: true }
+		if (onDelta && cachedText.length > 0) {
+			for (let i = 0; i < cachedText.length; i += 48) {
+				onDelta(cachedText.slice(i, i + 48))
+			}
+		}
+		return { text: cachedText, model, tokensIn: 0, tokensOut: 0, cached: true, creditsCharged: 0 }
 	}
 
 	const apiKey = providerApiKey(provider, deps.rootSecret)
 	const started = Date.now()
-	let text: string
+	let text = ''
 	let tokensIn = 0
 	let tokensOut = 0
+
 	try {
-		const res = await callChat(provider, model, system, user, apiKey, deps)
-		text = res.text
-		tokensIn = res.tokensIn
-		tokensOut = res.tokensOut
+		const sdkModel = buildSelfHostChatModel(provider, model, apiKey, deps, Boolean(onDelta))
+		if (onDelta) {
+			const streamRes = streamText({
+				model: sdkModel,
+				system,
+				prompt: user
+			})
+			for await (const delta of streamRes.textStream) {
+				text += delta
+				onDelta(delta)
+			}
+			const usage = await streamRes.usage
+			tokensIn = usage.inputTokens ?? 0
+			tokensOut = usage.outputTokens ?? 0
+		} else {
+			const res = await generateText({
+				model: sdkModel,
+				system,
+				prompt: user
+			})
+			text = res.text
+			tokensIn = res.usage.inputTokens ?? 0
+			tokensOut = res.usage.outputTokens ?? 0
+		}
 	} catch (e) {
-		await meter(deps, workspaceId, {
+		await safeMeter(deps, workspaceId, {
 			runType,
 			providerId: provider.id,
 			model,
@@ -127,66 +620,131 @@ export async function chat(
 			latencyMs: Date.now() - started,
 			errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error'
 		})
+		if (e instanceof HttpError) throw e
 		throw new HttpError(502, 'ai_provider_error', 'AI provider request failed')
 	}
 
-	await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
-	await meter(deps, workspaceId, {
-		runType,
-		providerId: provider.id,
-		model,
-		userId,
-		tokensIn,
-		tokensOut,
-		latencyMs: Date.now() - started,
-		outcome: 'ok',
-		cacheKey,
-		promptHash,
-		promptTrace: args.tracePrompts ? { system, user, response: text } : null
+	await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
+		await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		await insertAiRun(tx, workspaceId, {
+			runType,
+			providerId: provider.id,
+			model,
+			userId,
+			tokensIn,
+			tokensOut,
+			latencyMs: Date.now() - started,
+			outcome: 'ok',
+			cacheKey,
+			promptHash,
+			promptTrace: args.tracePrompts ? { system, user, response: text } : null
+		})
 	})
-	return { text, model, tokensIn, tokensOut, cached: false }
+
+	return { text, model, tokensIn, tokensOut, cached: false, creditsCharged: 0 }
 }
 
-/**
- * Streaming chat wrapper preserving secret redaction, SSRF egress protection,
- * and `ai_runs` metering. Calls `onDelta` incrementally when the upstream
- * emits SSE chunks, or in sentence/word chunks when falling back to buffered JSON.
- */
-export async function chatStream(
-	tx: Queryable,
+export async function chat(
 	deps: GatewayDeps,
 	workspaceId: string,
 	userId: string,
-	provider: AiProviderRow,
+	provider: AiProviderRow | null,
 	runType: 'chat' | 'summary',
-	args: { system: string; user: string; tracePrompts: boolean },
+	args: { system: string; user: string; tracePrompts: boolean; modelTier?: AiModelTier | undefined }
+): Promise<ChatResult> {
+	if (deps.mode === 'cloud') {
+		return runCloudChat(deps, workspaceId, userId, runType, args)
+	}
+	if (!provider) {
+		throw new HttpError(503, 'ai_provider_unconfigured', 'No AI chat provider is configured')
+	}
+	return runSelfHostChat(deps, workspaceId, userId, provider, runType, args)
+}
+
+export async function chatStream(
+	deps: GatewayDeps,
+	workspaceId: string,
+	userId: string,
+	provider: AiProviderRow | null,
+	runType: 'chat' | 'summary',
+	args: { system: string; user: string; tracePrompts: boolean; modelTier?: AiModelTier | undefined },
 	onDelta: (delta: string) => void
 ): Promise<ChatResult> {
-	const result = await chat(tx, deps, workspaceId, userId, provider, runType, args)
-	if (result.text.length > 0) {
-		const chunkSize = 48
-		for (let i = 0; i < result.text.length; i += chunkSize) {
-			onDelta(result.text.slice(i, i + chunkSize))
-		}
+	if (deps.mode === 'cloud') {
+		return runCloudChat(deps, workspaceId, userId, runType, args, onDelta)
 	}
-	return result
+	if (!provider) {
+		throw new HttpError(503, 'ai_provider_unconfigured', 'No AI chat provider is configured')
+	}
+	return runSelfHostChat(deps, workspaceId, userId, provider, runType, args, onDelta)
 }
 
 export async function embed(
-	_tx: Queryable,
 	deps: GatewayDeps,
 	workspaceId: string,
 	userId: string | null,
-	provider: AiProviderRow,
+	provider: AiProviderRow | null,
 	texts: readonly string[],
 	modelId: string
 ): Promise<readonly (readonly number[])[]> {
-	const apiKey = providerApiKey(provider, deps.rootSecret)
 	const inputs = texts.map((t) => redactSecrets(t).slice(0, MAX_PROMPT_CHARS))
+	if (inputs.length === 0) return []
 	const started = Date.now()
+
+	if (deps.mode === 'cloud') {
+		const totalChars = inputs.reduce((acc, s) => acc + s.length, 0)
+		await withWorkspace(deps.sql, { workspaceId }, (tx) =>
+			checkAndTrackCloudEmbeddingCap(
+				tx,
+				workspaceId,
+				totalChars,
+				deps.cloudEmbeddingCharCap ?? DEFAULT_CLOUD_EMBEDDING_CHAR_CAP
+			)
+		)
+		try {
+			const gw = buildCloudGateway(deps, false)
+			const effModel = modelId || DEFAULT_CLOUD_EMBEDDING_MODEL
+			const res = await embedMany({
+				model: gw.embeddingModel(effModel),
+				values: [...inputs]
+			})
+			await safeMeter(deps, workspaceId, {
+				runType: 'embedding',
+				providerId: null,
+				model: effModel,
+				userId,
+				latencyMs: Date.now() - started,
+				outcome: 'ok',
+				promptHash: sha256(inputs.join('')),
+				creditsCharged: 0
+			})
+			return res.embeddings
+		} catch (e) {
+			await safeMeter(deps, workspaceId, {
+				runType: 'embedding',
+				providerId: null,
+				model: modelId || DEFAULT_CLOUD_EMBEDDING_MODEL,
+				userId,
+				latencyMs: Date.now() - started,
+				outcome: 'error',
+				errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error'
+			})
+			if (e instanceof HttpError) throw e
+			throw new HttpError(502, 'ai_provider_error', 'Cloud AI embedding request failed')
+		}
+	}
+
+	if (!provider) {
+		throw new HttpError(503, 'ai_provider_unconfigured', 'No embedding AI provider is configured')
+	}
+	const apiKey = providerApiKey(provider, deps.rootSecret)
 	try {
-		const vectors = await callEmbed(provider, modelId, inputs, apiKey, deps)
-		await meter(deps, workspaceId, {
+		const embModel = buildSelfHostEmbeddingModel(provider, modelId, apiKey, deps)
+		const res = await embedMany({
+			model: embModel,
+			values: [...inputs]
+		})
+		await safeMeter(deps, workspaceId, {
 			runType: 'embedding',
 			providerId: provider.id,
 			model: modelId,
@@ -195,9 +753,9 @@ export async function embed(
 			outcome: 'ok',
 			promptHash: sha256(inputs.join(''))
 		})
-		return vectors
+		return res.embeddings
 	} catch (e) {
-		await meter(deps, workspaceId, {
+		await safeMeter(deps, workspaceId, {
 			runType: 'embedding',
 			providerId: provider.id,
 			model: modelId,
@@ -206,106 +764,85 @@ export async function embed(
 			outcome: 'error',
 			errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error'
 		})
+		if (e instanceof HttpError) throw e
 		throw new HttpError(502, 'ai_provider_error', 'AI embedding request failed')
 	}
 }
 
-function defaultChatModel(provider: AiProviderRow): string {
-	return provider.kind === 'ollama' ? 'qwen2.5:3b' : 'gpt-4o-mini'
-}
+export async function testProviderConnection(
+	deps: GatewayDeps,
+	args: {
+		readonly kind: AiProviderKind
+		readonly baseUrl: string
+		readonly apiKey: string | null
+		readonly chatModel?: string | null | undefined
+		readonly embeddingModel?: string | null | undefined
+	}
+): Promise<TestAiProviderResponse> {
+	const started = Date.now()
+	const fakeRow: AiProviderRow = {
+		id: '00000000-0000-0000-0000-000000000000',
+		kind: args.kind,
+		name: args.kind,
+		baseUrl: args.baseUrl,
+		apiKeyEnc: null,
+		chatModel: args.chatModel ?? defaultChatModel(args.kind),
+		embeddingModel: args.embeddingModel ?? null,
+		isDefault: false,
+		isDefaultChat: false,
+		isDefaultEmbedding: false,
+		createdAt: new Date().toISOString()
+	}
 
-// ---------- provider adapters (OpenAI-compatible + Ollama) ----------
-
-async function callChat(
-	provider: AiProviderRow,
-	model: string,
-	system: string,
-	user: string,
-	apiKey: string | null,
-	deps: GatewayDeps
-): Promise<{ text: string; tokensIn: number; tokensOut: number }> {
-	const base = provider.baseUrl.replace(/\/+$/, '')
-	if (provider.kind === 'ollama') {
-		const res = await safeEgressFetch(`${base}/api/chat`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				model,
-				messages: [
-					{ role: 'system', content: system },
-					{ role: 'user', content: user }
-				],
-				stream: false
-			}),
-			...egressOpts(provider, deps)
+	let chatOk = false
+	let embeddingOk: boolean | null = null
+	try {
+		const chatModel = buildSelfHostChatModel(
+			fakeRow,
+			fakeRow.chatModel ?? defaultChatModel(args.kind),
+			args.apiKey,
+			deps,
+			false
+		)
+		const chatRes = await generateText({
+			model: chatModel,
+			prompt: 'Reply with OK'
 		})
-		const body = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-			message?: { content?: string }
-			prompt_eval_count?: number
-			eval_count?: number
-		}
-		if (res.status !== 200) throw new Error(`ollama chat ${res.status}`)
+		chatOk = chatRes.text.trim().length > 0
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : 'Chat connection failed'
 		return {
-			text: body.message?.content ?? '',
-			tokensIn: body.prompt_eval_count ?? 0,
-			tokensOut: body.eval_count ?? 0
+			ok: false,
+			chatOk: false,
+			embeddingOk: null,
+			latencyMs: Date.now() - started,
+			message: msg.slice(0, 240)
 		}
 	}
-	// openai_compatible
-	const res = await safeEgressFetch(`${base}/v1/chat/completions`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', ...authHeaders(apiKey) },
-		body: JSON.stringify({
-			model,
-			messages: [
-				{ role: 'system', content: system },
-				{ role: 'user', content: user }
-			]
-		}),
-		...egressOpts(provider, deps)
-	})
-	const body = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-		choices?: { message?: { content?: string } }[]
-		usage?: { prompt_tokens?: number; completion_tokens?: number }
-	}
-	if (res.status !== 200) throw new Error(`openai chat ${res.status}`)
-	return {
-		text: body.choices?.[0]?.message?.content ?? '',
-		tokensIn: body.usage?.prompt_tokens ?? 0,
-		tokensOut: body.usage?.completion_tokens ?? 0
-	}
-}
 
-async function callEmbed(
-	provider: AiProviderRow,
-	model: string,
-	inputs: readonly string[],
-	apiKey: string | null,
-	deps: GatewayDeps
-): Promise<readonly (readonly number[])[]> {
-	const base = provider.baseUrl.replace(/\/+$/, '')
-	if (provider.kind === 'ollama') {
-		const res = await safeEgressFetch(`${base}/api/embed`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ model, input: inputs }),
-			...egressOpts(provider, deps)
-		})
-		const body = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-			embeddings?: number[][]
+	if (args.embeddingModel && args.kind !== 'claude') {
+		try {
+			const embModel = buildSelfHostEmbeddingModel(fakeRow, args.embeddingModel, args.apiKey, deps)
+			const embRes = await embedMany({ model: embModel, values: ['connectivity test'] })
+			embeddingOk = Array.isArray(embRes.embeddings[0]) && embRes.embeddings[0].length > 0
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : 'Embedding test failed'
+			return {
+				ok: false,
+				chatOk,
+				embeddingOk: false,
+				latencyMs: Date.now() - started,
+				message: msg.slice(0, 240)
+			}
 		}
-		if (res.status !== 200) throw new Error(`ollama embed ${res.status}`)
-		return body.embeddings ?? []
 	}
-	const res = await safeEgressFetch(`${base}/v1/embeddings`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', ...authHeaders(apiKey) },
-		body: JSON.stringify({ model, input: inputs }),
-		...egressOpts(provider, deps)
-	})
-	const body = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-		data?: { embedding?: number[] }[]
+
+	return {
+		ok: chatOk && (embeddingOk === null || embeddingOk),
+		chatOk,
+		embeddingOk,
+		latencyMs: Date.now() - started,
+		message:
+			embeddingOk === false ? 'Chat succeeded; embedding model test failed' : 'Provider connected cleanly'
 	}
-	if (res.status !== 200) throw new Error(`openai embed ${res.status}`)
-	return (body.data ?? []).map((d) => d.embedding ?? [])
 }

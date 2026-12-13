@@ -43,9 +43,12 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/ai/assistant/threads`
 - `/api/v1/ai/assistant/threads/{id}`
 - `/api/v1/ai/contextual`
+- `/api/v1/ai/credits`
+- `/api/v1/ai/credits/member-caps/{userId}`
 - `/api/v1/ai/docs/block-assist`
 - `/api/v1/ai/mail/assist`
 - `/api/v1/ai/providers`
+- `/api/v1/ai/providers/test`
 - `/api/v1/ai/providers/{id}`
 - `/api/v1/ai/search`
 - `/api/v1/ai/settings`
@@ -70,9 +73,11 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/availability/windows`
 - `/api/v1/availability/windows/{id}`
 - `/api/v1/billing/checkout`
+- `/api/v1/billing/flutterwave/intents/{id}`
+- `/api/v1/billing/flutterwave/intents/{id}/verify`
 - `/api/v1/billing/portal`
+- `/api/v1/billing/quote`
 - `/api/v1/billing/subscription`
-- `/api/v1/billing/webhooks/irembopay`
 - `/api/v1/billing/webhooks/polar`
 - `/api/v1/chat/bookmarks/{id}`
 - `/api/v1/chat/channels`
@@ -179,6 +184,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/files/{id}/download`
 - `/api/v1/files/{id}/finalize`
 - `/api/v1/flags`
+- `/api/v1/governance/audit-log`
 - `/api/v1/governance/erase-me`
 - `/api/v1/governance/exports`
 - `/api/v1/governance/exports/{id}/download`
@@ -211,6 +217,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/integrations/github/webhook`
 - `/api/v1/invitations`
 - `/api/v1/invitations/accept`
+- `/api/v1/invitations/{id}`
 - `/api/v1/labels`
 - `/api/v1/labels/{id}`
 - `/api/v1/mail/accounts`
@@ -285,6 +292,8 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/meetings/{id}/waiting-room/{requestId}/admit`
 - `/api/v1/meetings/{id}/waiting-room/{requestId}/deny`
 - `/api/v1/members`
+- `/api/v1/members/{userId}`
+- `/api/v1/members/{userId}/status`
 - `/api/v1/mutations`
 - `/api/v1/notifications`
 - `/api/v1/notifications/deliveries`

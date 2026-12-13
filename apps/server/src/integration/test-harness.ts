@@ -17,6 +17,7 @@ import { type BlobStorage, MemoryBlobStorage } from '../modules/files'
 import type { Auth } from '../modules/identity'
 import type { GithubApiClient } from '../modules/integrations'
 import type { MailModuleConfig } from '../modules/mail'
+import type { MeetingsModuleConfig } from '../modules/meetings'
 import type { VapidConfig } from '../modules/notifications'
 import { InProcessPubSub, type RealtimePubSub } from '../realtime/pubsub'
 
@@ -76,6 +77,12 @@ export function createIntegrationServer(
 		readonly egressResolver?: DnsResolver
 		readonly mail?: Partial<MailModuleConfig>
 		readonly billing?: Partial<BillingModuleConfig>
+		readonly meetings?: Partial<MeetingsModuleConfig>
+		readonly ai?: {
+			readonly vercelAiGatewayApiKey?: string
+			readonly vercelAiGatewayUrl?: string
+			readonly aiCostMultiplier?: number
+		}
 		readonly email?: EmailPipeline
 		readonly readOnly?: boolean
 		readonly isReadOnly?: () => boolean
@@ -106,6 +113,8 @@ export function createIntegrationServer(
 		...(opts?.egressResolver ? { egressResolver: opts.egressResolver } : {}),
 		...(opts?.mail ? { mail: opts.mail } : {}),
 		...(opts?.billing ? { billing: opts.billing } : {}),
+		...(opts?.meetings ? { meetings: opts.meetings } : {}),
+		...(opts?.ai ? { ai: opts.ai } : {}),
 		...(opts?.email ? { email: opts.email } : {}),
 		...(opts?.readOnly !== undefined ? { readOnly: opts.readOnly } : {}),
 		...(opts?.isReadOnly ? { isReadOnly: opts.isReadOnly } : {}),

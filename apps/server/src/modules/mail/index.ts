@@ -283,7 +283,7 @@ export function mailModule(
 				'/mail/inboxes',
 				{ body: CreateMailInboxBody },
 				async ({ body, workspaceCtx, inWorkspace, set }) => {
-					const res = await inWorkspace((tx, actor) => svc.createInbox(tx, actor, body))
+					const res = await inWorkspace((tx, actor) => svc.createInbox(tx, actor, body, cfg.mode))
 					set.status = 201
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
 					return res.data
@@ -557,7 +557,9 @@ export function mailModule(
 				)
 			)
 			.post('/mail/macros', { body: MailMacroBody }, async ({ body, inWorkspace, set }) => {
-				const data = await inWorkspace((tx, actor) => mailV2.upsertMailMacro(tx, actor, body))
+				const data = await inWorkspace((tx, actor) =>
+					mailV2.upsertMailMacro(tx, actor, body, undefined, cfg.mode)
+				)
 				set.status = 201
 				return data
 			})
@@ -565,7 +567,7 @@ export function mailModule(
 				'/mail/macros/:id',
 				{ params: MailIdParam, body: MailMacroBody },
 				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => mailV2.upsertMailMacro(tx, actor, body, params.id))
+					inWorkspace((tx, actor) => mailV2.upsertMailMacro(tx, actor, body, params.id, cfg.mode))
 			)
 			.delete('/mail/macros/:id', { params: MailIdParam }, async ({ params, inWorkspace }) => {
 				await inWorkspace((tx, actor) => mailV2.deleteMailMacro(tx, actor, params.id))
@@ -609,7 +611,9 @@ export function mailModule(
 				)
 			)
 			.post('/mail/sla-policies', { body: MailSlaPolicyBody }, async ({ body, inWorkspace, set }) => {
-				const data = await inWorkspace((tx, actor) => mailV2.upsertMailSlaPolicy(tx, actor, body))
+				const data = await inWorkspace((tx, actor) =>
+					mailV2.upsertMailSlaPolicy(tx, actor, body, undefined, cfg.mode)
+				)
 				set.status = 201
 				return data
 			})
@@ -617,7 +621,7 @@ export function mailModule(
 				'/mail/sla-policies/:id',
 				{ params: MailIdParam, body: MailSlaPolicyBody },
 				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => mailV2.upsertMailSlaPolicy(tx, actor, body, params.id))
+					inWorkspace((tx, actor) => mailV2.upsertMailSlaPolicy(tx, actor, body, params.id, cfg.mode))
 			)
 			.delete('/mail/sla-policies/:id', { params: MailIdParam }, async ({ params, inWorkspace }) => {
 				await inWorkspace((tx, actor) => mailV2.deleteMailSlaPolicy(tx, actor, params.id))

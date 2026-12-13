@@ -21,11 +21,18 @@ import {
 	UpsertSsoProviderBody
 } from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7, withSystem, withWorkspace } from '@huriro/db'
-import { type ActorContext, can } from '@huriro/domain'
+import {
+	type ActorContext,
+	can,
+	checkFeatureEnabled,
+	checkSeatLimit,
+	type DeploymentMode
+} from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
 import { derivePurposeKey, encryptSecret } from '../../api/crypto'
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 
 export type WorkspaceDeriveFn = (ctx: { request: Request; store: unknown }) => Promise<{
@@ -36,6 +43,7 @@ export type WorkspaceDeriveFn = (ctx: { request: Request; store: unknown }) => P
 export interface SsoModuleOpts {
 	readonly rootSecret: string
 	readonly baseUrl?: string | undefined
+	readonly mode?: DeploymentMode | undefined
 	readonly fetcher?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
 }
@@ -164,9 +172,14 @@ async function createOrUpdateSsoProvider(
 	tx: Queryable,
 	actor: ActorContext,
 	rootSecret: string,
-	body: UpsertSsoProviderBody
+	body: UpsertSsoProviderBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<SsoProviderDto> {
 	requireSettingsManage(actor)
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.ssoScim, 'Enterprise SSO (SAML / OIDC)'))
+	}
 	const name = body.name.trim()
 	const verifiedDomains = normalizeDomains(body.verifiedDomains)
 	const taskrUrl = assertHttpsUrl(body.taskrUrl, 'taskrUrl')
@@ -239,9 +252,14 @@ async function patchSsoProvider(
 	actor: ActorContext,
 	rootSecret: string,
 	providerId: string,
-	patch: PatchSsoProviderBody
+	patch: PatchSsoProviderBody,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<SsoProviderDto> {
 	requireSettingsManage(actor)
+	if (mode === 'cloud' && patch.enabled !== false) {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		assertEntitlement(checkFeatureEnabled(ent.ssoScim, 'Enterprise SSO (SAML / OIDC)'))
+	}
 	const [existing] = await tx<SsoProviderRow[]>`
 		SELECT
 			id, workspace_id AS "workspaceId", kind, name, enabled, enforced,
@@ -449,7 +467,8 @@ export function parseAndVerifySamlResponseXml(
 async function provisionSsoUserInWorkspace(
 	tx: Queryable,
 	provider: SsoProviderRow,
-	identity: { readonly email: string; readonly displayName: string }
+	identity: { readonly email: string; readonly displayName: string },
+	mode: DeploymentMode = 'selfhost'
 ): Promise<{ readonly userId: string; readonly email: string; readonly membershipCreated: boolean }> {
 	const email = identity.email.trim().toLowerCase()
 	const domain = email.split('@')[1] ?? ''
@@ -480,6 +499,13 @@ async function provisionSsoUserInWorkspace(
 		SELECT status FROM memberships WHERE workspace_id = ${provider.workspaceId} AND user_id = ${user.id}
 	`
 	if (!existingMember) {
+		if (mode === 'cloud') {
+			const ent = await getWorkspaceEntitlements(tx, provider.workspaceId, 'cloud')
+			const [seatRow] = await tx<{ n: number }[]>`
+				SELECT count(*)::int AS n FROM memberships WHERE workspace_id = ${provider.workspaceId} AND status = 'active'
+			`
+			assertEntitlement(checkSeatLimit(ent, seatRow?.n ?? 0, 1))
+		}
 		let roleId = provider.autoJoinRoleId
 		if (!roleId) {
 			const [memberRole] = await tx<{ id: string }[]>`
@@ -513,14 +539,20 @@ const SsoFlowParams = Type.Object({
 	providerId: Type.String({ format: 'uuid' })
 })
 
-export function ssoAdminModule(deriveWorkspace: WorkspaceDeriveFn, rootSecret: string) {
+export function ssoAdminModule(
+	deriveWorkspace: WorkspaceDeriveFn,
+	rootSecret: string,
+	mode: DeploymentMode = 'selfhost'
+) {
 	return new Elysia({ name: 'huriro.identity.sso.admin' })
 		.derive(deriveWorkspace)
 		.get('/identity/sso/providers', ({ inWorkspace }) =>
 			inWorkspace(async (tx, actor) => ({ data: await listSsoProviders(tx, actor) }))
 		)
 		.post('/identity/sso/providers', { body: UpsertSsoProviderBody }, async ({ inWorkspace, body, set }) => {
-			const created = await inWorkspace((tx, actor) => createOrUpdateSsoProvider(tx, actor, rootSecret, body))
+			const created = await inWorkspace((tx, actor) =>
+				createOrUpdateSsoProvider(tx, actor, rootSecret, body, mode)
+			)
 			set.status = 201
 			return created
 		})
@@ -528,7 +560,7 @@ export function ssoAdminModule(deriveWorkspace: WorkspaceDeriveFn, rootSecret: s
 			'/identity/sso/providers/:id',
 			{ params: ProviderIdParam, body: PatchSsoProviderBody },
 			({ inWorkspace, params, body }) =>
-				inWorkspace((tx, actor) => patchSsoProvider(tx, actor, rootSecret, params.id, body))
+				inWorkspace((tx, actor) => patchSsoProvider(tx, actor, rootSecret, params.id, body, mode))
 		)
 		.delete('/identity/sso/providers/:id', { params: ProviderIdParam }, async ({ inWorkspace, params }) => {
 			await inWorkspace((tx, actor) => deleteSsoProvider(tx, actor, params.id))
@@ -693,10 +725,15 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 					throw new HttpError(422, 'validation_failed', 'OIDC response missing email claim')
 				}
 				const result = await withWorkspace(sql, { workspaceId: params.workspaceId }, (tx) =>
-					provisionSsoUserInWorkspace(tx, provider, {
-						email: profile.email ?? '',
-						displayName: profile.name ?? profile.email ?? ''
-					})
+					provisionSsoUserInWorkspace(
+						tx,
+						provider,
+						{
+							email: profile.email ?? '',
+							displayName: profile.name ?? profile.email ?? ''
+						},
+						opts.mode ?? 'selfhost'
+					)
 				)
 				return { authenticated: true, kind: 'oidc', ...result }
 			}
@@ -739,10 +776,15 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 					expectedAudience: provider.samlEntityId ?? origin
 				})
 				const result = await withWorkspace(sql, { workspaceId: params.workspaceId }, (tx) =>
-					provisionSsoUserInWorkspace(tx, provider, {
-						email: assertion.email,
-						displayName: assertion.displayName
-					})
+					provisionSsoUserInWorkspace(
+						tx,
+						provider,
+						{
+							email: assertion.email,
+							displayName: assertion.displayName
+						},
+						opts.mode ?? 'selfhost'
+					)
 				)
 				return { authenticated: true, kind: 'saml', ...result }
 			}

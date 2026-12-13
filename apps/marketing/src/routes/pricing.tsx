@@ -7,7 +7,15 @@ import { MoveFreely, PricingFaq } from '@/components/sections/pricing/pricing-ex
 import { FinalCta } from '@/components/shared/final-cta'
 import { Section } from '@/components/shared/section'
 import { SectionHeading } from '@/components/shared/section-heading'
-import { type Billing, type Currency, PRICING_FAQ, parseBilling, parseCurrency } from '@/content/pricing'
+import {
+	type Billing,
+	CLOUD_TIERS,
+	type Currency,
+	PRICING_FAQ,
+	parseBilling,
+	parseCurrency,
+	STANDALONE_ADDONS
+} from '@/content/pricing'
 import { env } from '@/lib/env'
 import { idleThen } from '@/lib/lazy-island'
 import { buildHead } from '@/lib/seo'
@@ -56,6 +64,32 @@ function PricingPage() {
 				</p>
 				<div className="mt-12">
 					<PlanCards billing={billing} currency={currency} />
+				</div>
+			</Section>
+
+			<Section>
+				<SectionHeading
+					eyebrow={mt('pricing.tiers.eyebrow')}
+					title={mt('pricing.tiers.title')}
+					lede={mt('pricing.tiers.lede')}
+				/>
+				<div className="mt-10 grid gap-5 md:grid-cols-3">
+					{CLOUD_TIERS.map((tier) => (
+						<div key={tier.id} className="rounded-2xl border border-hairline bg-card p-6">
+							<p className="text-sm font-medium text-muted-foreground">{mt(tier.nameId)}</p>
+							<p className="mt-2 text-2xl font-semibold tracking-tight">{mt(tier.priceId)}</p>
+							<p className="mt-3 text-sm leading-relaxed text-muted-foreground">{mt(tier.descId)}</p>
+						</div>
+					))}
+				</div>
+				<div className="mt-6 rounded-2xl border border-hairline bg-card p-6">
+					<h3 className="text-base font-semibold">{mt('pricing.addons.title')}</h3>
+					<ul className="mt-3 grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
+						{STANDALONE_ADDONS.map((addonId) => (
+							<li key={addonId}>• {mt(addonId)}</li>
+						))}
+					</ul>
+					<p className="mt-4 text-xs text-muted-foreground">{mt('pricing.selfhost.note')}</p>
 				</div>
 			</Section>
 

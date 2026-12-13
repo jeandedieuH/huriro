@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { resolveEffectiveAvailability } from './availability'
 import {
 	canTransitionGuestRequest,
+	computeSafeMaxDurationSeconds,
 	evaluateMeetingQuota,
 	findActiveCalendarBusyBlock,
 	resolveMediaTierEntitlement
@@ -40,7 +41,7 @@ describe('evaluateMeetingQuota', () => {
 		).toMatchObject({ allowed: true, reason: 'ok', effectiveTierLimit: 'byok' })
 	})
 
-	test('cloud blocks free workspaces and missing/lower add-on tiers', () => {
+	test('cloud allows free workspaces with active addon and blocks missing/lower add-on tiers', () => {
 		expect(
 			evaluateMeetingQuota({
 				mode: 'cloud',
@@ -54,7 +55,22 @@ describe('evaluateMeetingQuota', () => {
 				topupMinutesBalance: 0,
 				requestedTier: 'voice'
 			})
-		).toMatchObject({ allowed: false, reason: 'plan_upgrade_required' })
+		).toMatchObject({ allowed: true, reason: 'ok', remainingMinutes: 1000 })
+
+		expect(
+			evaluateMeetingQuota({
+				mode: 'cloud',
+				byokConfigured: false,
+				workspacePlan: 'free',
+				workspacePlanStatus: 'active',
+				addonTier: 'none',
+				addonStatus: 'inactive',
+				monthlyIncludedMinutes: 0,
+				periodMinutesUsed: 0,
+				topupMinutesBalance: 0,
+				requestedTier: 'voice'
+			})
+		).toMatchObject({ allowed: false, reason: 'addon_required' })
 
 		expect(
 			evaluateMeetingQuota({
@@ -70,6 +86,9 @@ describe('evaluateMeetingQuota', () => {
 				requestedTier: 'video'
 			})
 		).toMatchObject({ allowed: false, reason: 'video_addon_required' })
+
+		expect(computeSafeMaxDurationSeconds(100, 4)).toBe(1500)
+		expect(computeSafeMaxDurationSeconds(2, 5)).toBe(300)
 	})
 
 	test('cloud computes 80% warning and 100% hard cap including top-up balance', () => {

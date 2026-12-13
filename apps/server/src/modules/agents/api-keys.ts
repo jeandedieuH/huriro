@@ -15,9 +15,10 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Queryable, Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
-import { AGENT_SCOPES } from '@huriro/domain'
+import { AGENT_SCOPES, checkNumericLimit, type DeploymentMode } from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { Type } from 'typebox'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import type { Auth, VerifiedAgentCredential } from '../identity'
 import { verifyAgentBearer } from '../identity'
@@ -244,13 +245,13 @@ function toDto(k: ApiKeyRow): Record<string, unknown> {
  * bearer credentials never reach it). Key creation is an R3 operation and is
  * deliberately NOT a registry tool — agents cannot mint their own keys.
  */
-export function apiKeyRoutes(sql: Sql, auth: Auth | null) {
+export function apiKeyRoutes(sql: Sql, auth: Auth | null, mode: DeploymentMode = 'selfhost') {
 	return new Elysia({ name: 'huriro.agent-api-keys' })
 		.derive(workspaceDerive(sql, auth))
 		.post('/agents/api-keys', { body: CreateApiKeyBody }, async ({ body, inWorkspace }) => ({
 			data: await inWorkspace((tx, actor) => {
 				requireAgentManage(actor)
-				return createKey(tx, actor, body)
+				return createKey(tx, actor, body, mode)
 			})
 		}))
 		.get('/agents/api-keys', ({ inWorkspace }) =>
@@ -294,8 +295,20 @@ export function apiKeyRoutes(sql: Sql, auth: Auth | null) {
 async function createKey(
 	tx: Queryable,
 	actor: ActorContext,
-	body: { name: string; scopes: string[]; expiresInDays?: number | undefined }
+	body: { name: string; scopes: string[]; expiresInDays?: number | undefined },
+	mode: DeploymentMode = 'selfhost'
 ): Promise<Record<string, unknown>> {
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const [countRow] = await tx<{ n: number }[]>`
+			SELECT count(*)::int AS n
+			FROM agent_api_keys
+			WHERE workspace_id = ${actor.workspaceId} AND revoked_at IS NULL
+		`
+		assertEntitlement(
+			checkNumericLimit(ent.apiKeysLimit, countRow?.n ?? 0, 'api_key_limit_exceeded', 'API keys')
+		)
+	}
 	const scopes = body.scopes.filter((s) => (AGENT_SCOPES as readonly string[]).includes(s))
 	if (scopes.length === 0) {
 		throw new HttpError(422, 'validation_failed', 'scopes must contain at least one agent scope')

@@ -4,12 +4,14 @@
 // dimension-less `halfvec` column + per-model partial HNSW indexes (§11.1).
 import { sql } from 'drizzle-orm'
 import {
+	bigint,
 	boolean,
 	customType,
 	foreignKey,
 	index,
 	integer,
 	jsonb,
+	numeric,
 	pgTable,
 	text,
 	timestamp,
@@ -42,13 +44,17 @@ export const aiProviders = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		id: uuid('id').notNull().default(sql`uuidv7()`),
-		kind: text('kind', { enum: ['openai_compatible', 'ollama'] }).notNull(),
+		kind: text('kind', {
+			enum: ['openrouter', 'gemini', 'claude', 'openai', 'ollama', 'openai_compatible']
+		}).notNull(),
 		name: text('name').notNull(),
 		baseUrl: text('base_url').notNull(),
 		apiKeyEnc: text('api_key_enc'),
 		chatModel: text('chat_model'),
 		embeddingModel: text('embedding_model').references(() => embeddingModels.id),
 		isDefault: boolean('is_default').notNull().default(true),
+		isDefaultChat: boolean('is_default_chat').notNull().default(false),
+		isDefaultEmbedding: boolean('is_default_embedding').notNull().default(false),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
@@ -76,12 +82,63 @@ export const aiRuns = pgTable(
 		promptHash: text('prompt_hash'),
 		promptTrace: jsonb('prompt_trace'),
 		errorCode: text('error_code'),
+		creditsCharged: bigint('credits_charged', { mode: 'number' }),
+		providerCostUsdMicros: bigint('provider_cost_usd_micros', { mode: 'number' }),
+		gatewayGenerationId: text('gateway_generation_id'),
+		modelTier: text('model_tier'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
 		unique('uq_ai_runs_ws_id').on(t.workspaceId, t.id),
 		index('idx_ai_runs_ws_created').on(t.workspaceId, t.createdAt),
 		index('idx_ai_runs_cache').on(t.workspaceId, t.cacheKey)
+	]
+)
+
+export const aiCreditLedger = pgTable(
+	'ai_credit_ledger',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+		aiRunId: uuid('ai_run_id'),
+		entryType: text('entry_type', {
+			enum: ['reserve', 'settle', 'refund', 'grant_monthly', 'grant_topup', 'adjustment']
+		}).notNull(),
+		creditsDelta: bigint('credits_delta', { mode: 'number' }).notNull(),
+		providerCostUsdMicros: bigint('provider_cost_usd_micros', { mode: 'number' }),
+		costMultiplier: numeric('cost_multiplier', { precision: 6, scale: 3 }),
+		gatewayGenerationId: text('gateway_generation_id'),
+		model: text('model'),
+		tokensIn: integer('tokens_in'),
+		tokensOut: integer('tokens_out'),
+		cachedTokens: integer('cached_tokens'),
+		metadata: jsonb('metadata').notNull().default({}),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [unique('uq_ai_credit_ledger_ws_id').on(t.workspaceId, t.id)]
+)
+
+export const aiMemberCreditCaps = pgTable(
+	'ai_member_credit_caps',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		monthlyCreditCap: bigint('monthly_credit_cap', { mode: 'number' }).notNull(),
+		updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_ai_member_credit_caps_ws_id').on(t.workspaceId, t.id),
+		unique('uq_ai_member_credit_caps_ws_user').on(t.workspaceId, t.userId)
 	]
 )
 

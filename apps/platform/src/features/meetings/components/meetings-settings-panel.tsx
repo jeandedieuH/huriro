@@ -14,6 +14,11 @@ import {
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 
+/**
+ * Meetings & Huddles settings:
+ * - Cloud: displays managed Voice/Video add-on quota & links to Billing (zero BYOK UI; `/meetings/provider` returns 404 on Cloud).
+ * - Self-host: manages workspace-encrypted GetStream Video BYOK credentials.
+ */
 export function MeetingsSettingsPanel() {
 	const { api, mode } = useWorkspace()
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
@@ -31,6 +36,24 @@ export function MeetingsSettingsPanel() {
 
 	useEffect(() => {
 		let cancelled = false
+		if (mode === 'cloud') {
+			void api
+				.getMeetingsQuota()
+				.then((q) => {
+					if (cancelled) return
+					setQuota(q)
+					setLoading(false)
+				})
+				.catch((err) => {
+					if (cancelled) return
+					setError(err instanceof Error ? err.message : 'Unable to load meeting settings')
+					setLoading(false)
+				})
+			return () => {
+				cancelled = true
+			}
+		}
+
 		void Promise.all([api.getMeetingProviderConfig(), api.getMeetingsQuota()])
 			.then(([cfg, q]) => {
 				if (cancelled) return
@@ -46,7 +69,7 @@ export function MeetingsSettingsPanel() {
 		return () => {
 			cancelled = true
 		}
-	}, [api])
+	}, [api, mode])
 
 	async function handleSaveByok(ev: React.FormEvent) {
 		ev.preventDefault()
@@ -74,24 +97,34 @@ export function MeetingsSettingsPanel() {
 
 	if (loading) return <SettingsSkeleton rows={4} />
 
+	const isCloud = mode === 'cloud' || quota?.mode === 'cloud'
+
 	return (
 		<div className="space-y-4">
 			<SettingsCard>
 				<SettingsCardHeader
-					title="GetStream Video & Huddles"
+					title={isCloud ? 'Huddles & Meetings (Managed Cloud)' : 'GetStream Video & Huddles'}
 					description={
-						mode === 'cloud'
-							? 'Huriro Cloud runs calling on managed GetStream infrastructure via paid Voice and Video add-ons.'
+						isCloud
+							? 'Huriro Cloud runs calling on managed infrastructure. Voice Huddles and Video Meetings add-ons work on both Free and Pro plans.'
 							: 'Self-hosted instances use BYOK GetStream Video credentials (encrypted at rest; $100/mo free credits on GetStream).'
 					}
 					badge={
-						<Badge tone={config?.enabled ? 'default' : 'secondary'}>
-							{config?.enabled ? `Configured (${config.source})` : 'Not configured'}
-						</Badge>
+						isCloud ? (
+							<Badge tone={quota?.addonStatus === 'active' ? 'success' : 'secondary'}>
+								{quota?.addonTier && quota.addonTier !== 'none'
+									? `${quota.addonTier} (${quota.addonStatus})`
+									: 'No active add-on'}
+							</Badge>
+						) : (
+							<Badge tone={config?.enabled ? 'default' : 'secondary'}>
+								{config?.enabled ? `Configured (${config.source})` : 'Not configured'}
+							</Badge>
+						)
 					}
 				/>
 				<SettingsCardBody className="space-y-4">
-					{mode === 'cloud' ? (
+					{isCloud ? (
 						<div className="space-y-3 text-xs">
 							<div className="flex items-center gap-2 text-foreground">
 								<Video className="size-4 text-primary" aria-hidden />
@@ -100,10 +133,10 @@ export function MeetingsSettingsPanel() {
 									{quota?.addonStatus ?? 'inactive'})
 								</span>
 							</div>
-							<p className="text-muted-foreground">
+							<p className="text-muted-foreground tnum">
 								Usage this period: {(quota?.periodMinutesUsed ?? 0).toLocaleString()} /{' '}
 								{((quota?.monthlyIncludedMinutes ?? 0) + (quota?.topupMinutesBalance ?? 0)).toLocaleString()}{' '}
-								participant-minutes.
+								participant-minutes. Remaining: {(quota?.remainingMinutes ?? 0).toLocaleString()} mins.
 							</p>
 							<Button type="button" size="sm" onClick={() => setSettingsSection('billing')}>
 								Manage Calling Add-Ons & Top-Ups in Billing

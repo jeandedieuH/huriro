@@ -18,16 +18,19 @@ import type {
 	AiAssistantThreadDto,
 	AiContextualActionRequest,
 	AiContextualActionResponse,
+	AiCreditsSummaryDto,
 	AiDocBlockAssistRequest,
 	AiDocBlockAssistResponse,
 	AiMailAssistRequest,
 	AiMailAssistResponse,
+	AiMemberCapDto,
 	AiProviderDto,
 	AiProviderUpsert,
 	AiSettingsPatch,
 	AiSettingsResponse,
 	ApplyMailMacroBody,
 	AvailabilityWindowDto,
+	BillingLocalQuoteDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
 	BoardAiClusterBody,
@@ -132,6 +135,7 @@ import type {
 	EraseAccountBody,
 	EraseAccountResponse,
 	FileDto,
+	FlutterwavePaymentIntentDto,
 	ForwardConversationBody,
 	ForwardMessageBody,
 	GithubInstallationDto,
@@ -203,6 +207,8 @@ import type {
 	TaskRelationDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
+	TestAiProviderBody,
+	TestAiProviderResponse,
 	TriageActionBody,
 	TriageSuggestionsDto,
 	UpdateAvailabilityWindowBody,
@@ -222,6 +228,7 @@ import type {
 	UpdateTeamspaceBody,
 	UpdateUserStatusBody,
 	UpdateWebhookBody,
+	UpsertAiMemberCapBody,
 	UpsertDocPublicShareBody,
 	UpsertMailDraftBody,
 	UpsertSsoProviderBody,
@@ -229,6 +236,7 @@ import type {
 	UserAvailabilityDto,
 	UserGroupDto,
 	UserWorkspaceProfileDto,
+	VerifyFlutterwaveIntentResponse,
 	VotePollBody,
 	WebhookDeliveryDto,
 	WebhookEndpointDto,
@@ -249,6 +257,16 @@ export interface WorkspaceMemberSummary {
 	readonly displayName: string
 	readonly email: string
 	readonly role: string
+	readonly status?: 'active' | 'suspended' | undefined
+}
+
+export interface WorkspaceInvitationSummary {
+	readonly id: string
+	readonly email: string
+	readonly roleKey: string
+	readonly roleName: string
+	readonly expiresAt: string
+	readonly createdAt: string
 }
 
 export interface ResourceAclItemDto {
@@ -741,6 +759,21 @@ export interface TaskApiBridge {
 		databaseId: string,
 		rowId: string
 	): Promise<{ readonly pageId: string; readonly created: boolean }>
+	getBillingQuote?(item: string, countryCode: string): Promise<BillingLocalQuoteDto>
+	getFlutterwaveIntent?(intentId: string): Promise<FlutterwavePaymentIntentDto>
+	verifyFlutterwaveIntent?(intentId: string): Promise<VerifyFlutterwaveIntentResponse>
+	testAiProvider?(body: TestAiProviderBody): Promise<TestAiProviderResponse>
+	deleteAiProvider?(id: string): Promise<void>
+	getAiCredits?(): Promise<AiCreditsSummaryDto>
+	upsertAiMemberCap?(userId: string, body: UpsertAiMemberCapBody): Promise<AiMemberCapDto>
+	deleteAiMemberCap?(userId: string): Promise<void>
+	listInvitations?(): Promise<WorkspaceInvitationSummary[]>
+	revokeInvitation?(invitationId: string): Promise<{ readonly revoked: boolean; readonly id: string }>
+	updateMemberStatus?(
+		userId: string,
+		status: 'active' | 'suspended'
+	): Promise<{ readonly userId: string; readonly status: 'active' | 'suspended' }>
+	removeMember?(userId: string): Promise<{ readonly removed: boolean; readonly userId: string }>
 }
 
 export interface CreateInvitationResponse {

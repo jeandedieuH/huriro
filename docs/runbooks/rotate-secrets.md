@@ -18,5 +18,5 @@ Every credential in Huriro is injected via `*_FILE` paths (`secrets/` in Docker 
 
 - **`BETTER_AUTH_SECRET_FILE`**: Generate 32+ random bytes. Note rotating invalidates existing browser session cookies cleanly.
 - **`COLLAB_TICKET_SECRET_FILE`**: Short-lived Hocuspocus join tickets (< 5 min TTL); rolling restarts invalidate in-flight tickets cleanly and clients auto-refresh on reconnect.
-- **Polar / IremboPay Webhook Secrets** (`POLAR_WEBHOOK_SECRET_FILE`, `IREMBOPAY_WEBHOOK_SECRET_FILE`): Create replacement secret in Polar/IremboPay dashboard, update the mounted secret file, reload server processes, and confirm `200 OK` on webhook test deliveries.
+- **Polar Webhook & Flutterwave API Secrets** (`POLAR_WEBHOOK_SECRET_FILE`, `FLUTTERWAVE_SECRET_KEY_FILE`): Create replacement secrets in Polar / Flutterwave dashboards, update the mounted secret files, reload server processes, and confirm `200 OK` on Polar webhook deliveries and Flutterwave verification calls.
 - **Agent API Keys (`hrk_...`)**: Revoke individual keys in **Settings → Agents & API keys** without restarting servers.

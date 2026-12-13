@@ -68,6 +68,12 @@ export const InviteBody = Type.Object({
 
 export const AcceptBody = Type.Object({ token: Type.String({ minLength: 20 }) })
 
+export const InvitationIdParam = Type.Object({ id: Type.String({ format: 'uuid' }) })
+export const MemberUserIdParam = Type.Object({ userId: Type.String({ format: 'uuid' }) })
+export const UpdateMemberStatusBody = Type.Object({
+	status: Type.Union([Type.Literal('active'), Type.Literal('suspended')])
+})
+
 export const AclListQuery = Type.Object({
 	resourceType: Type.Union([
 		Type.Literal('project'),

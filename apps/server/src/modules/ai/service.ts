@@ -4,27 +4,40 @@
  * phase opens its own short `withWorkspace` tx.
  */
 import type {
+	AiCreditsSummaryDto,
 	AiDocBlockAssistResponse,
 	AiMailAssistCitationDto,
 	AiMailAssistMode,
 	AiMailAssistResponse,
+	AiMemberCapDto,
+	AiModelTier,
 	AiProviderDto,
+	AiProviderUpsert,
 	AiSemanticHitDto,
 	AiSettingsResponse,
-	AiSummaryDto
+	AiSummaryDto,
+	TestAiProviderBody,
+	TestAiProviderResponse
 } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { type ProseMirrorNodeJson, proseMirrorJsonToMarkdown, ydocToProseMirrorJson } from '@huriro/editor'
 import * as Y from 'yjs'
-import { encryptSecret } from '../../api/crypto'
+import { decryptSecret, encryptSecret } from '../../api/crypto'
 import { HttpError } from '../../api/error'
 import { exportDocPageMarkdown, getDocPageDetail } from '../docs'
 import { getConversationTimeline, listMailTags } from '../mail'
-import { assertCanSearch } from '../search'
+import { assertCanSearch, searchWorkspace } from '../search'
 import { getTaskDetail } from '../tasks'
-import { chat, embed, type GatewayDeps } from './gateway'
+import {
+	deleteAiMemberCreditCap,
+	getAiCreditsSummary,
+	hasActiveCloudAiAccess,
+	setWorkspaceDefaultModelTier,
+	upsertAiMemberCreditCap
+} from './credits'
+import { chat, embed, type GatewayDeps, testProviderConnection } from './gateway'
 import { AiDisabledError, requirePerm } from './policy'
 import {
 	docBlockAssistPrompt,
@@ -36,15 +49,20 @@ import {
 } from './prompts'
 import {
 	type AiProviderRow,
+	DEFAULT_PROVIDER_BASE_URLS,
 	deleteProvider,
 	getAiFlags,
-	getDefaultProvider,
+	getDefaultChatProvider,
+	getDefaultEmbeddingProvider,
 	getEmbeddingModel,
+	getProviderById,
 	listProviders,
 	setAiFlags,
 	upsertProvider,
 	vectorSearch
 } from './repo'
+
+const CLOUD_EMBEDDING_MODEL_ID = 'openai/text-embedding-3-small'
 
 function providerDto(p: AiProviderRow): AiProviderDto {
 	return {
@@ -56,21 +74,43 @@ function providerDto(p: AiProviderRow): AiProviderDto {
 		chatModel: p.chatModel,
 		embeddingModel: p.embeddingModel,
 		isDefault: p.isDefault,
+		isDefaultChat: p.isDefaultChat,
+		isDefaultEmbedding: p.isDefaultEmbedding,
 		createdAt: p.createdAt
 	}
 }
 
-// ---------- settings ----------
+function assertSelfHostByok(deps: GatewayDeps): void {
+	if (deps.mode === 'cloud') {
+		throw new HttpError(
+			404,
+			'ai_byok_disabled_cloud',
+			'BYOK AI providers are disabled on Huriro Cloud; Cloud AI uses managed credits.'
+		)
+	}
+}
 
-export async function getAiSettings(sql: Sql, actor: ActorContext): Promise<AiSettingsResponse> {
+// ---------- settings & credits ----------
+
+export async function getAiSettings(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps
+): Promise<AiSettingsResponse> {
 	requirePerm(actor, 'ai.manage')
+	const isCloud = deps.mode === 'cloud'
 	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		const flags = await getAiFlags(tx, actor.workspaceId)
-		const providers = await listProviders(tx, actor.workspaceId)
+		const providers = isCloud ? [] : await listProviders(tx, actor.workspaceId)
+		const credits = isCloud ? await getAiCreditsSummary(tx, actor.workspaceId) : undefined
 		return {
+			mode: isCloud ? 'cloud' : 'selfhost',
+			byokAllowed: !isCloud,
 			aiEnabled: flags.aiEnabled,
 			aiTracePrompts: flags.aiTracePrompts,
-			providers: providers.map(providerDto)
+			defaultModelTier: credits?.defaultModelTier ?? flags.defaultModelTier,
+			providers: providers.map(providerDto),
+			...(credits ? { credits } : {})
 		}
 	})
 }
@@ -78,85 +118,197 @@ export async function getAiSettings(sql: Sql, actor: ActorContext): Promise<AiSe
 export async function patchAiSettings(
 	sql: Sql,
 	actor: ActorContext,
-	patch: { aiEnabled?: boolean; aiTracePrompts?: boolean }
-): Promise<{ aiEnabled: boolean; aiTracePrompts: boolean }> {
+	deps: GatewayDeps,
+	patch: { aiEnabled?: boolean; aiTracePrompts?: boolean; defaultModelTier?: AiModelTier }
+): Promise<{ aiEnabled: boolean; aiTracePrompts: boolean; defaultModelTier: AiModelTier }> {
 	requirePerm(actor, 'ai.manage')
-	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		setAiFlags(tx, actor.workspaceId, patch)
-	)
+	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
+		const updated = await setAiFlags(tx, actor.workspaceId, patch)
+		if (deps.mode === 'cloud' && patch.defaultModelTier !== undefined) {
+			await setWorkspaceDefaultModelTier(tx, actor.workspaceId, patch.defaultModelTier)
+		}
+		return updated
+	})
 }
 
 export async function upsertAiProvider(
 	sql: Sql,
 	actor: ActorContext,
-	rootSecret: string,
-	body: {
-		kind: 'openai_compatible' | 'ollama'
-		name: string
-		baseUrl: string
-		apiKey?: string | null
-		chatModel?: string
-		embeddingModel?: string
-	}
+	deps: GatewayDeps,
+	body: AiProviderUpsert
 ): Promise<AiProviderDto> {
 	requirePerm(actor, 'ai.manage')
+	assertSelfHostByok(deps)
 	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
-		// A configured embedding model must exist in the registry — its
-		// dimensions drive the halfvec cast at query time.
+		if (body.kind === 'claude' && body.embeddingModel) {
+			throw new HttpError(422, 'validation_failed', 'Claude does not support embedding models')
+		}
 		if (body.embeddingModel) {
 			const m = await getEmbeddingModel(tx, body.embeddingModel)
 			if (!m) {
 				throw new HttpError(422, 'ai_provider_unconfigured', `Unknown embedding model ${body.embeddingModel}`)
 			}
 		}
-		// Envelope AAD is the provider name — the natural unique key per
-		// workspace, stable across upserts (gateway decrypts with the same AAD).
+		const baseUrl = body.baseUrl?.trim() || DEFAULT_PROVIDER_BASE_URLS[body.kind]
 		const apiKeyEnc =
 			body.apiKey === undefined
 				? undefined
 				: body.apiKey === null
 					? null
-					: encryptSecret(rootSecret, `ai-provider:${body.name}`, body.apiKey)
+					: encryptSecret(deps.rootSecret, `ai-provider:${body.name}`, body.apiKey)
 		const row = await upsertProvider(tx, actor.workspaceId, {
 			kind: body.kind,
 			name: body.name,
-			baseUrl: body.baseUrl,
+			baseUrl,
 			apiKeyEnc,
 			chatModel: body.chatModel,
-			embeddingModel: body.embeddingModel
+			embeddingModel: body.kind === 'claude' ? null : body.embeddingModel,
+			isDefaultChat: body.isDefaultChat,
+			isDefaultEmbedding: body.kind === 'claude' ? false : body.isDefaultEmbedding
 		})
 		return providerDto(row)
 	})
 }
 
-export async function deleteAiProvider(sql: Sql, actor: ActorContext, id: string): Promise<void> {
+export async function deleteAiProvider(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	id: string
+): Promise<void> {
 	requirePerm(actor, 'ai.manage')
+	assertSelfHostByok(deps)
 	const ok = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
 		deleteProvider(tx, actor.workspaceId, id)
 	)
 	if (!ok) throw new HttpError(404, 'not_found', 'AI provider not found')
 }
 
+export async function testAiProvider(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	body: TestAiProviderBody
+): Promise<TestAiProviderResponse> {
+	requirePerm(actor, 'ai.manage')
+	assertSelfHostByok(deps)
+	const resolved = await withWorkspace(
+		sql,
+		{ workspaceId: actor.workspaceId, userId: actor.userId },
+		async (tx) => {
+			if (body.providerId) {
+				const existing = await getProviderById(tx, actor.workspaceId, body.providerId)
+				if (!existing) throw new HttpError(404, 'not_found', 'AI provider not found')
+				const decKey =
+					body.apiKey !== undefined
+						? body.apiKey
+						: existing.apiKeyEnc
+							? decryptSecret(deps.rootSecret, `ai-provider:${existing.name}`, existing.apiKeyEnc)
+							: null
+				return {
+					kind: body.kind ?? existing.kind,
+					baseUrl: body.baseUrl?.trim() || existing.baseUrl,
+					apiKey: decKey,
+					chatModel: body.chatModel ?? existing.chatModel,
+					embeddingModel: body.embeddingModel ?? existing.embeddingModel
+				}
+			}
+			if (!body.kind) {
+				throw new HttpError(422, 'validation_failed', 'kind or providerId is required')
+			}
+			return {
+				kind: body.kind,
+				baseUrl: body.baseUrl?.trim() || DEFAULT_PROVIDER_BASE_URLS[body.kind],
+				apiKey: body.apiKey ?? null,
+				chatModel: body.chatModel ?? null,
+				embeddingModel: body.embeddingModel ?? null
+			}
+		}
+	)
+	return testProviderConnection(deps, resolved)
+}
+
+export async function getCreditsSummaryForActor(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps
+): Promise<AiCreditsSummaryDto> {
+	requirePerm(actor, 'ai.use')
+	if (deps.mode !== 'cloud') {
+		throw new HttpError(404, 'not_found', 'AI credit billing is only active on Huriro Cloud')
+	}
+	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		getAiCreditsSummary(tx, actor.workspaceId)
+	)
+}
+
+export async function setMemberCreditCapForActor(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	targetUserId: string,
+	monthlyCreditCap: number
+): Promise<AiMemberCapDto> {
+	if (deps.mode !== 'cloud') {
+		throw new HttpError(404, 'not_found', 'AI credit caps are only supported on Huriro Cloud')
+	}
+	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		upsertAiMemberCreditCap(tx, actor, targetUserId, monthlyCreditCap)
+	)
+}
+
+export async function removeMemberCreditCapForActor(
+	sql: Sql,
+	actor: ActorContext,
+	deps: GatewayDeps,
+	targetUserId: string
+): Promise<{ removed: boolean; userId: string }> {
+	if (deps.mode !== 'cloud') {
+		throw new HttpError(404, 'not_found', 'AI credit caps are only supported on Huriro Cloud')
+	}
+	const removed = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		deleteAiMemberCreditCap(tx, actor, targetUserId)
+	)
+	return { removed, userId: targetUserId }
+}
+
 // ---------- enabled gate ----------
 
 export async function requireAiReady(
 	sql: Sql,
-	actor: ActorContext
-): Promise<{ provider: AiProviderRow; tracePrompts: boolean }> {
+	actor: ActorContext,
+	deps?: Pick<GatewayDeps, 'mode'>
+): Promise<{
+	readonly provider: AiProviderRow | null
+	readonly embeddingProvider: AiProviderRow | null
+	readonly tracePrompts: boolean
+	readonly defaultModelTier: AiModelTier
+}> {
+	const isCloud = deps?.mode === 'cloud'
 	const flags = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
 		async (tx) => {
 			const f = await getAiFlags(tx, actor.workspaceId)
-			if (!f.aiEnabled) return { f, provider: null }
-			return { f, provider: await getDefaultProvider(tx, actor.workspaceId) }
+			if (!f.aiEnabled) return { f, provider: null, embeddingProvider: null }
+			if (isCloud) return { f, provider: null, embeddingProvider: null }
+			const [provider, embeddingProvider] = await Promise.all([
+				getDefaultChatProvider(tx, actor.workspaceId),
+				getDefaultEmbeddingProvider(tx, actor.workspaceId)
+			])
+			return { f, provider, embeddingProvider }
 		}
 	)
 	if (!flags.f.aiEnabled) throw new AiDisabledError()
-	if (!flags.provider) {
+	if (!isCloud && !flags.provider) {
 		throw new HttpError(503, 'ai_provider_unconfigured', 'No AI provider is configured for this workspace')
 	}
-	return { provider: flags.provider, tracePrompts: flags.f.aiTracePrompts }
+	return {
+		provider: flags.provider,
+		embeddingProvider: flags.embeddingProvider,
+		tracePrompts: flags.f.aiTracePrompts,
+		defaultModelTier: flags.f.defaultModelTier
+	}
 }
 
 // ---------- summarize ----------
@@ -165,10 +317,14 @@ export async function summarize(
 	sql: Sql,
 	actor: ActorContext,
 	deps: GatewayDeps,
-	args: { entityType: 'task' | 'doc_page' | 'mail_conversation'; entityId: string }
+	args: {
+		entityType: 'task' | 'doc_page' | 'mail_conversation'
+		entityId: string
+		modelTier?: AiModelTier | undefined
+	}
 ): Promise<AiSummaryDto> {
 	requirePerm(actor, 'ai.use')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 
 	const content = await withWorkspace(
 		sql,
@@ -209,12 +365,11 @@ export async function summarize(
 		}
 	)
 
-	const result = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'summary', {
-			...content.prompt,
-			tracePrompts
-		})
-	)
+	const result = await chat(deps, actor.workspaceId, actor.userId, provider, 'summary', {
+		...content.prompt,
+		tracePrompts,
+		modelTier: args.modelTier ?? defaultModelTier
+	})
 
 	return {
 		entityType: args.entityType,
@@ -248,10 +403,10 @@ export async function assistDocBlock(
 	sql: Sql,
 	actor: ActorContext,
 	deps: GatewayDeps,
-	args: { pageId: string; blockId: string; instruction: string }
+	args: { pageId: string; blockId: string; instruction: string; modelTier?: AiModelTier | undefined }
 ): Promise<AiDocBlockAssistResponse> {
 	requirePerm(actor, 'ai.use')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 	const content = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
@@ -270,12 +425,11 @@ export async function assistDocBlock(
 			}
 		}
 	)
-	const result = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'chat', {
-			...docBlockAssistPrompt(content.promptInput),
-			tracePrompts
-		})
-	)
+	const result = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
+		...docBlockAssistPrompt(content.promptInput),
+		tracePrompts,
+		modelTier: args.modelTier ?? defaultModelTier
+	})
 	return {
 		pageId: args.pageId,
 		blockId: args.blockId,
@@ -293,10 +447,15 @@ export async function assistMail(
 	sql: Sql,
 	actor: ActorContext,
 	deps: GatewayDeps,
-	args: { conversationId: string; mode: AiMailAssistMode; instruction?: string | undefined }
+	args: {
+		conversationId: string
+		mode: AiMailAssistMode
+		instruction?: string | undefined
+		modelTier?: AiModelTier | undefined
+	}
 ): Promise<AiMailAssistResponse> {
 	requirePerm(actor, 'ai.use')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 
 	const context = await withWorkspace(
 		sql,
@@ -357,19 +516,17 @@ export async function assistMail(
 		}
 	)
 
-	const result = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(
-			tx,
-			deps,
-			actor.workspaceId,
-			actor.userId,
-			provider,
-			args.mode === 'summarize' ? 'summary' : 'chat',
-			{
-				...context.prompt,
-				tracePrompts
-			}
-		)
+	const result = await chat(
+		deps,
+		actor.workspaceId,
+		actor.userId,
+		provider,
+		args.mode === 'summarize' ? 'summary' : 'chat',
+		{
+			...context.prompt,
+			tracePrompts,
+			modelTier: args.modelTier ?? defaultModelTier
+		}
 	)
 
 	// Extract matching workspace/inbox tag names conservatively so suggestions stay grounded.
@@ -402,27 +559,62 @@ export async function semanticSearch(
 ): Promise<{ query: string; mode: 'semantic'; hits: AiSemanticHitDto[] }> {
 	requirePerm(actor, 'ai.use')
 	const { isGuest, bypassAcl } = assertCanSearch(actor)
-	const { provider } = await requireAiReady(sql, actor)
-	if (!provider.embeddingModel) {
-		throw new HttpError(
-			503,
-			'ai_provider_unconfigured',
-			'The default AI provider has no embedding model configured'
+	const { embeddingProvider } = await requireAiReady(sql, actor, deps)
+
+	if (deps.mode === 'cloud') {
+		const hasCloudAccess = await withWorkspace(
+			sql,
+			{ workspaceId: actor.workspaceId, userId: actor.userId },
+			(tx) => hasActiveCloudAiAccess(tx, actor.workspaceId)
 		)
+		if (!hasCloudAccess) {
+			const fts = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+				searchWorkspace(tx, actor, query, limit)
+			)
+			return {
+				query,
+				mode: 'semantic',
+				hits: fts.hits.map((h) => ({
+					entityType: h.entityType,
+					entityId: h.entityId,
+					title: h.title,
+					snippet: h.snippet,
+					score: 1,
+					deepLink: h.deepLink
+				}))
+			}
+		}
+	}
+
+	const modelId =
+		deps.mode === 'cloud' ? CLOUD_EMBEDDING_MODEL_ID : (embeddingProvider?.embeddingModel ?? null)
+	if (!modelId) {
+		// Self-hosted chat-only providers (e.g. Claude) gracefully degrade to PostgreSQL FTS.
+		const fts = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+			searchWorkspace(tx, actor, query, limit)
+		)
+		return {
+			query,
+			mode: 'semantic',
+			hits: fts.hits.map((h) => ({
+				entityType: h.entityType,
+				entityId: h.entityId,
+				title: h.title,
+				snippet: h.snippet,
+				score: 1,
+				deepLink: h.deepLink
+			}))
+		}
 	}
 
 	const model = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		getEmbeddingModel(tx, provider.embeddingModel ?? '')
+		getEmbeddingModel(tx, modelId)
 	)
 	if (!model) {
 		throw new HttpError(503, 'ai_provider_unconfigured', 'Configured embedding model is not in the registry')
 	}
 
-	const [queryVec] = await withWorkspace(
-		sql,
-		{ workspaceId: actor.workspaceId, userId: actor.userId },
-		(tx) => embed(tx, deps, actor.workspaceId, actor.userId, provider, [query], model.id)
-	)
+	const [queryVec] = await embed(deps, actor.workspaceId, actor.userId, embeddingProvider, [query], model.id)
 	if (!queryVec) throw new HttpError(502, 'ai_provider_error', 'Provider returned no embedding')
 
 	const rows = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>

@@ -7,5 +7,5 @@ Expo SDK 58 + React Native 0.88 + Expo Router + Uniwind companion client (§18).
 - Reuse workspace packages (`@huriro/contracts`, `@huriro/domain`, `@huriro/sync-client`, `@huriro/i18n`, `@huriro/design-tokens`, `@huriro/editor`, `@huriro/env`) rather than duplicating logic.
 - Persist local replica and offline outbox in `expo-sqlite` via `SqliteReplicaStorage`; store tokens exclusively in `expo-secure-store`.
 - Push notifications carry hint payloads only (`notificationId`, `entityType`, `entityId`, `deepLink`) — fetch full content after verifying session/workspace context.
-- Billing and checkout are **web-only** (Polar international + IremboPay Rwanda Mobile Money); never initiate checkout or IAP from mobile.
+- Billing and checkout are **web-only** (Polar international + Flutterwave African Mobile Money); never initiate checkout or IAP from mobile.
 - `lib0/webcrypto` (transitive via yjs) is redirected to `src/lib/lib0-webcrypto-shim.ts` in `metro.config.js` — lib0's `react-native` export condition requires the uninstallable `isomorphic-webcrypto` package. Never install `isomorphic-webcrypto` or patch lib0; randomness comes from `src/lib/crypto-polyfill.ts` (OS CSPRNG via `expo.uuidv4`), so no extra native dependency is needed.

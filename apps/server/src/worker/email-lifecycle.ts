@@ -134,7 +134,12 @@ export async function processEmailLifecycleOutboxEvent(
 		return
 	}
 
-	if (event.eventType === 'billing.subscription.updated.v1') {
+	if (
+		event.eventType === 'billing.subscription.updated.v1' ||
+		event.eventType === 'billing.pass.expiring_reminder.v1' ||
+		event.eventType === 'billing.pass.grace_entered.v1' ||
+		event.eventType === 'billing.pass.soft_freeze.v1'
+	) {
 		const prepared = await withWorkspace(app, { workspaceId }, async (tx) => {
 			if (!(await claimLifecycleEvent(tx, event.id))) return null
 			const [sub] = await tx<
@@ -143,7 +148,7 @@ export async function processEmailLifecycleOutboxEvent(
 					status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete'
 					provider: string
 					billingEmail: string | null
-					currency: 'USD' | 'RWF'
+					currency: string
 					amountCharged: number
 					currentPeriodEnd: string | null
 				}[]
@@ -176,6 +181,14 @@ export async function processEmailLifecycleOutboxEvent(
 		})
 		if (!prepared || prepared.targets.length === 0) return
 
+		const effectiveStatus =
+			event.eventType === 'billing.pass.expiring_reminder.v1' ||
+			event.eventType === 'billing.pass.grace_entered.v1'
+				? 'past_due'
+				: event.eventType === 'billing.pass.soft_freeze.v1'
+					? 'canceled'
+					: prepared.sub.status
+
 		for (const target of prepared.targets) {
 			await opts.email
 				.sendBillingUpdate({
@@ -183,7 +196,7 @@ export async function processEmailLifecycleOutboxEvent(
 					recipientName: target.name,
 					workspaceName: prepared.workspaceName,
 					plan: prepared.sub.plan,
-					status: prepared.sub.status,
+					status: effectiveStatus,
 					provider: prepared.sub.provider,
 					currency: prepared.sub.currency,
 					amountCharged: prepared.sub.amountCharged,

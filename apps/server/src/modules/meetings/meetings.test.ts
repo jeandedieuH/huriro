@@ -50,6 +50,41 @@ describe('GetStream Video Provider', () => {
 		expect(verifyStreamWebhookSignature(secret, body, '0'.repeat(64))).toBe(false)
 		expect(verifyStreamWebhookSignature(secret, body, null)).toBe(false)
 	})
+
+	test('ensureCall forwards dynamic maxDurationSeconds to GetStream settings_override.limits', async () => {
+		const calls: { url: string; body: Record<string, unknown> }[] = []
+		const mockedProvider = createGetStreamVideoProvider({
+			apiBaseUrl: 'https://video.stream-io.test',
+			resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+			fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+				const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+				const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+				calls.push({ url, body })
+				return new Response(JSON.stringify({ call: { cid: 'huriro_voice:ws_test' } }), {
+					status: 201,
+					headers: { 'content-type': 'application/json' }
+				})
+			}) as unknown as typeof fetch
+		})
+
+		await mockedProvider.ensureCall({
+			credentials: creds,
+			workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+			meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e88',
+			tier: 'voice',
+			createdByUserId: 'user-1',
+			maxParticipants: 25,
+			maxDurationSeconds: 1800
+		})
+
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.url).toContain('https://video.stream-io.test/video/call/huriro_voice/')
+		const settingsOverride = (
+			calls[0]?.body['data'] as { settings_override?: { limits?: Record<string, unknown> } } | undefined
+		)?.settings_override
+		expect(settingsOverride?.limits?.['max_participants']).toBe(25)
+		expect(settingsOverride?.limits?.['max_duration_seconds']).toBe(1800)
+	})
 })
 
 describe('Waiting room passcodes, tokens & .ics', () => {

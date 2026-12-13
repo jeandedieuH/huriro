@@ -1,5 +1,5 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { BillingPaymentMethod, CheckoutSessionDto } from '@huriro/contracts'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import type { CheckoutSessionDto } from '@huriro/contracts'
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
 
@@ -25,39 +25,10 @@ export interface PolarBillingProvider {
 	verifyWebhookSignature(rawBody: string, headers: Headers): boolean
 }
 
-export interface IremboPayCheckoutArgs {
-	readonly workspaceId: string
-	readonly rwfAmount: number
-	readonly exchangeRateUsdToRwf: number
-	readonly paymentMethod: Exclude<BillingPaymentMethod, 'card'>
-	readonly phoneNumber?: string | null | undefined
-	readonly billingEmail?: string | null | undefined
-	readonly billingName?: string | null | undefined
-	readonly successUrl: string
-	readonly productCode?: string | undefined
-	readonly description?: string | undefined
-}
-
-export interface IremboPayBillingProvider {
-	createCheckoutSession(args: IremboPayCheckoutArgs): Promise<CheckoutSessionDto>
-	verifyWebhookSignature(rawBody: string, signatureHeader: string | null | undefined): boolean
-}
-
 export interface PolarProviderOptions {
 	readonly apiUrl?: string | undefined
 	readonly accessToken?: string | undefined
 	readonly webhookSecret?: string | undefined
-	readonly fetchImpl?: typeof fetch | undefined
-	readonly resolver?: DnsResolver | undefined
-}
-
-export interface IremboPayProviderOptions {
-	readonly apiUrl?: string | undefined
-	readonly secretKey?: string | undefined
-	readonly webhookSecret?: string | undefined
-	readonly webhookDelimiter?: '#' | '.' | undefined
-	readonly paymentAccountId?: string | undefined
-	readonly productCode?: string | undefined
 	readonly fetchImpl?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
 }
@@ -113,41 +84,6 @@ export function verifyPolarStandardWebhook(
 	return false
 }
 
-/**
- * Verifies IremboPay `irembopay-signature` (`t=<epoch>,s=<hex-hmac-sha256>`).
- */
-export function verifyIremboPayHmac(
-	secret: string,
-	signatureHeader: string | null | undefined,
-	rawBody: string,
-	delimiter: '#' | '.' = '#',
-	maxSkewSec = 300,
-	nowSec = Math.floor(Date.now() / 1000)
-): boolean {
-	if (!secret || !signatureHeader) return false
-	let tRaw = ''
-	let sHex = ''
-	for (const part of signatureHeader.split(',')) {
-		const eqIdx = part.indexOf('=')
-		if (eqIdx === -1) continue
-		const k = part.slice(0, eqIdx).trim()
-		const v = part.slice(eqIdx + 1).trim()
-		if (k === 't') tRaw = v
-		else if (k === 's') sHex = v
-	}
-	if (!tRaw || !sHex || !/^[0-9a-f]{64}$/i.test(sHex)) return false
-
-	const parsedTs = Number.parseInt(tRaw, 10)
-	if (!Number.isFinite(parsedTs)) return false
-	const tsSec = parsedTs > 1_000_000_000_000 ? Math.floor(parsedTs / 1000) : parsedTs
-	if (Math.abs(nowSec - tsSec) > maxSkewSec) return false
-
-	const signedPayload = `${tRaw}${delimiter}${rawBody}`
-	const expected = createHmac('sha256', secret).update(signedPayload, 'utf8').digest()
-	const provided = Buffer.from(sHex, 'hex')
-	return constantTimeEqualsBuf(expected, provided)
-}
-
 export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBillingProvider {
 	const apiUrl = (opts.apiUrl ?? 'https://api.polar.sh').replace(/\/$/, '')
 
@@ -163,7 +99,7 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 				metadata: {
 					workspace_id: args.workspaceId,
 					plan: 'pro',
-					item: args.item ?? 'pro_plan'
+					item: args.item ?? 'pro_monthly'
 				}
 			}
 			if (args.customerId) {
@@ -187,7 +123,6 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 			const body = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
 				id?: string
 				url?: string
-				detail?: unknown
 			}
 			if (res.status < 200 || res.status >= 300 || !body.id || !body.url) {
 				throw new HttpError(502, 'internal', 'Failed to create Polar checkout session')
@@ -199,6 +134,7 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 				currency: 'USD',
 				amount: Number((args.usdCents / 100).toFixed(2)),
 				exchangeRateUsdToRwf: null,
+				exchangeRate: null,
 				paymentMethod: 'card',
 				invoiceNumber: null,
 				mobileMoneyPromptSent: false,
@@ -238,123 +174,6 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 		verifyWebhookSignature(rawBody, headers) {
 			if (!opts.webhookSecret) return false
 			return verifyPolarStandardWebhook(opts.webhookSecret, rawBody, headers)
-		}
-	}
-}
-
-export function createIremboPayBillingProvider(opts: IremboPayProviderOptions): IremboPayBillingProvider {
-	const apiUrl = (opts.apiUrl ?? 'https://api.irembopay.com').replace(/\/$/, '')
-	const delimiter = opts.webhookDelimiter ?? '#'
-
-	return {
-		async createCheckoutSession(args) {
-			if (!opts.secretKey) {
-				throw new HttpError(503, 'not_implemented', 'IremboPay secret key is not configured')
-			}
-			const transactionId = `HURIRO-${randomUUID()}`
-			const invoicePayload: Record<string, unknown> = {
-				transactionId,
-				paymentAccountIdentifier: opts.paymentAccountId ?? 'HURIRO-DEFAULT',
-				customer: {
-					email: args.billingEmail ?? 'billing@huriro.local',
-					name: args.billingName ?? 'Huriro Workspace',
-					...(args.phoneNumber ? { phoneNumber: args.phoneNumber } : {})
-				},
-				paymentItems: [
-					{
-						unitAmount: args.rwfAmount,
-						quantity: 1,
-						code: args.productCode ?? opts.productCode ?? 'HURIRO_CLOUD_PRO'
-					}
-				],
-				description:
-					args.description ??
-					`Huriro Cloud Workspace ($10 USD = ${args.rwfAmount.toLocaleString('en-US')} RWF)`,
-				currency: 'RWF',
-				language: 'EN',
-				returnUrl: args.successUrl
-			}
-
-			const invoiceRes = await safeEgressFetch(`${apiUrl}/payments/invoices`, {
-				method: 'POST',
-				headers: {
-					'irembopay-secretkey': opts.secretKey,
-					'x-api-version': '2',
-					'content-type': 'application/json'
-				},
-				body: JSON.stringify(invoicePayload),
-				timeoutMs: 8_000,
-				maxBytes: 131_072,
-				...(opts.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
-				...(opts.resolver ? { resolver: opts.resolver } : {})
-			})
-			const invoiceBody = JSON.parse(new TextDecoder().decode(invoiceRes.bodyBytes)) as {
-				data?: {
-					invoiceNumber?: string
-					paymentLinkUrl?: string
-				}
-				invoiceNumber?: string
-				paymentLinkUrl?: string
-			}
-			const invoiceNumber = invoiceBody.data?.invoiceNumber ?? invoiceBody.invoiceNumber ?? null
-			const paymentLinkUrl = invoiceBody.data?.paymentLinkUrl ?? invoiceBody.paymentLinkUrl ?? null
-			if (invoiceRes.status < 200 || invoiceRes.status >= 300 || !invoiceNumber) {
-				throw new HttpError(502, 'internal', 'Failed to create IremboPay invoice')
-			}
-
-			let mobileMoneyPromptSent = false
-			let instructions =
-				paymentLinkUrl !== null
-					? 'Complete payment via the IremboPay web checkout link.'
-					: `Invoice ${invoiceNumber} created.`
-
-			if ((args.paymentMethod === 'mtn_momo' || args.paymentMethod === 'airtel_money') && args.phoneNumber) {
-				const mobileProvider = args.paymentMethod === 'mtn_momo' ? 'MTN' : 'AIRTEL'
-				try {
-					const pushRes = await safeEgressFetch(`${apiUrl}/payments/transactions/initiate`, {
-						method: 'POST',
-						headers: {
-							'irembopay-secretkey': opts.secretKey,
-							'x-api-version': '2',
-							'content-type': 'application/json'
-						},
-						body: JSON.stringify({
-							accountIdentifier: args.phoneNumber,
-							paymentProvider: mobileProvider,
-							invoiceNumber
-						}),
-						timeoutMs: 8_000,
-						maxBytes: 65_536,
-						...(opts.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
-						...(opts.resolver ? { resolver: opts.resolver } : {})
-					})
-					if (pushRes.status >= 200 && pushRes.status < 300) {
-						mobileMoneyPromptSent = true
-						const label = args.paymentMethod === 'mtn_momo' ? 'MTN Mobile Money' : 'Airtel Money'
-						instructions = `A ${label} USSD prompt for ${args.rwfAmount.toLocaleString('en-US')} RWF has been sent to ${args.phoneNumber}. Enter your MoMo PIN to confirm.`
-					}
-				} catch {
-					// Fall back to hosted web payment link if USSD initiation temporarily fails.
-				}
-			}
-
-			return {
-				provider: 'irembopay',
-				sessionId: invoiceNumber,
-				url: paymentLinkUrl,
-				currency: 'RWF',
-				amount: args.rwfAmount,
-				exchangeRateUsdToRwf: args.exchangeRateUsdToRwf,
-				paymentMethod: args.paymentMethod,
-				invoiceNumber,
-				mobileMoneyPromptSent,
-				instructions
-			}
-		},
-
-		verifyWebhookSignature(rawBody, signatureHeader) {
-			if (!opts.webhookSecret) return false
-			return verifyIremboPayHmac(opts.webhookSecret, signatureHeader, rawBody, delimiter)
 		}
 	}
 }

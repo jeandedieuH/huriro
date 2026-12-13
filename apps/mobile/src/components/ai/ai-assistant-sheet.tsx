@@ -1,4 +1,9 @@
-import type { AiAssistantCitationDto, AiAssistantMessageDto } from '@huriro/contracts'
+import type {
+	AiAssistantCitationDto,
+	AiAssistantMessageDto,
+	AiCreditsSummaryDto,
+	AiModelTier
+} from '@huriro/contracts'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { ChevronDown, ChevronRight, ShieldAlert, Sparkles } from 'lucide-react-native'
@@ -37,7 +42,26 @@ export function AiAssistantSheet({
 	const [threadId, setThreadId] = useState<string | undefined>(undefined)
 	const [messages, setMessages] = useState<AiAssistantMessageDto[]>([])
 	const [busy, setBusy] = useState(false)
+	const [modelTier, setModelTier] = useState<AiModelTier>('balanced')
+	const [credits, setCredits] = useState<AiCreditsSummaryDto | null>(null)
+	const [quotaError, setQuotaError] = useState<string | null>(null)
 	const [expandedTraces, setExpandedTraces] = useState<Set<string>>(() => new Set())
+
+	useEffect(() => {
+		if (!visible || !runtime || runtime.isPreview) return
+		let cancelled = false
+		void runtime.api
+			.getAiCreditsReadOnly()
+			.then((c) => {
+				if (cancelled || !c) return
+				setCredits(c)
+				setModelTier(c.defaultModelTier)
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [runtime, visible])
 
 	const submitPrompt = useCallback(
 		async (text: string) => {
@@ -45,6 +69,7 @@ export function AiAssistantSheet({
 			if (!trimmed || busy) return
 			void hapticLight()
 			setBusy(true)
+			setQuotaError(null)
 			setPrompt('')
 
 			const now = new Date().toISOString()
@@ -65,10 +90,19 @@ export function AiAssistantSheet({
 					const res = await runtime.api.chatWithAssistant({
 						...(threadId ? { threadId } : {}),
 						message: trimmed,
-						allowTools: true
+						allowTools: true,
+						...(credits ? { modelTier } : {})
 					})
 					setThreadId(res.thread.id)
 					setMessages((prev) => [...prev.slice(0, -1), res.userMessage, res.assistantMessage])
+					if (credits) {
+						void runtime.api
+							.getAiCreditsReadOnly()
+							.then((c) => {
+								if (c) setCredits(c)
+							})
+							.catch(() => {})
+					}
 					return
 				}
 
@@ -107,11 +141,35 @@ export function AiAssistantSheet({
 						createdAt: new Date().toISOString()
 					}
 				])
+			} catch (err) {
+				const mobileErr = err as Error & { status?: number; code?: string }
+				if (
+					mobileErr.status === 402 ||
+					mobileErr.code === 'ai_addon_required' ||
+					mobileErr.code === 'ai_credits_exhausted' ||
+					mobileErr.code === 'member_cap_exceeded'
+				) {
+					setQuotaError(
+						'Cloud AI credits are unavailable or exhausted. Workspace admins can manage the AI add-on on the Huriro web app.'
+					)
+				} else {
+					setQuotaError(err instanceof Error ? err.message : 'Unable to send prompt')
+				}
 			} finally {
 				setBusy(false)
 			}
 		},
-		[activeContextLabel, busy, tasks, lastActiveTab, notifications.length, runtime, threadId]
+		[
+			activeContextLabel,
+			busy,
+			credits,
+			modelTier,
+			tasks,
+			lastActiveTab,
+			notifications.length,
+			runtime,
+			threadId
+		]
 	)
 
 	useEffect(() => {
@@ -131,6 +189,40 @@ export function AiAssistantSheet({
 			onClose={onClose}
 		>
 			<View className="gap-3.5">
+				{credits ? (
+					<View className="flex-row flex-wrap items-center justify-between gap-2">
+						<View className="flex-row items-center gap-1.5">
+							{(['fast', 'balanced', 'deep'] as const).map((tier) => (
+								<Pill
+									key={tier}
+									label={tier.toUpperCase()}
+									tone={modelTier === tier ? 'ai' : 'default'}
+									onPress={() => {
+										void hapticSelection()
+										setModelTier(tier)
+									}}
+								/>
+							))}
+						</View>
+						<StatusBadge
+							label={`${credits.remainingCredits.toLocaleString()} credits`}
+							tone={credits.warn80Pct ? 'warning' : 'ai'}
+							icon={<Sparkles size={11} color={credits.warn80Pct ? colors.warning : colors.ai} />}
+						/>
+					</View>
+				) : null}
+
+				{quotaError ? (
+					<View
+						className="rounded-2xl p-3 border"
+						style={{ backgroundColor: `${colors.warning}15`, borderColor: `${colors.warning}50` }}
+					>
+						<Text className="text-xs leading-5" style={{ color: colors.foreground }}>
+							{quotaError}
+						</Text>
+					</View>
+				) : null}
+
 				<View className="flex-row flex-wrap gap-2">
 					{[
 						'Summarize unread inbox',

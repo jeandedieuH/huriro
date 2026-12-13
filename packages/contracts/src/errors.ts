@@ -69,6 +69,12 @@ export const ERROR_CODES = [
 	'ai_disabled',
 	'ai_provider_unconfigured',
 	'ai_provider_error',
+	'ai_byok_disabled_cloud',
+	'ai_addon_required',
+	'ai_credits_exhausted',
+	'member_cap_exceeded',
+	// Meetings & Huddles
+	'meetings_byok_disabled_cloud',
 	// M5 shared inbox (§14)
 	'mail_domain_unverified',
 	'mail_draft_locked',
@@ -83,7 +89,21 @@ export const ERROR_CODES = [
 	'read_only_mode',
 	'billing_disabled',
 	'web_only_billing',
-	'export_failed'
+	'export_failed',
+	'seat_limit_exceeded',
+	'storage_limit_exceeded',
+	'file_size_limit_exceeded',
+	'mail_inbox_limit_exceeded',
+	'mail_account_limit_exceeded',
+	'automation_rule_limit_exceeded',
+	'automation_run_limit_exceeded',
+	'webhook_limit_exceeded',
+	'api_key_limit_exceeded',
+	'agent_limit_exceeded',
+	'plan_upgrade_required',
+	'payment_intent_invalid',
+	'payment_verification_failed',
+	'payment_replay_detected'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

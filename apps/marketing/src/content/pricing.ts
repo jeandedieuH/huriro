@@ -103,6 +103,43 @@ export const COMPARE_GROUPS: readonly CompareGroup[] = [
 	}
 ]
 
+export interface TierOfferMeta {
+	readonly id: string
+	readonly nameId: MarketingMessageId
+	readonly priceId: MarketingMessageId
+	readonly descId: MarketingMessageId
+}
+
+export const CLOUD_TIERS: readonly TierOfferMeta[] = [
+	{
+		id: 'free',
+		nameId: 'pricing.tier.free.name',
+		priceId: 'pricing.tier.free.price',
+		descId: 'pricing.tier.free.desc'
+	},
+	{
+		id: 'pro',
+		nameId: 'pricing.tier.pro.name',
+		priceId: 'pricing.tier.pro.price',
+		descId: 'pricing.tier.pro.desc'
+	},
+	{
+		id: 'enterprise',
+		nameId: 'pricing.tier.enterprise.name',
+		priceId: 'pricing.tier.enterprise.price',
+		descId: 'pricing.tier.enterprise.desc'
+	}
+]
+
+export const STANDALONE_ADDONS: readonly MarketingMessageId[] = [
+	'pricing.addons.meetings.voice',
+	'pricing.addons.meetings.video',
+	'pricing.addons.meetings.topup',
+	'pricing.addons.ai.starter',
+	'pricing.addons.ai.pro',
+	'pricing.addons.ai.topup'
+]
+
 // ——— FAQ ———
 
 export interface FaqEntry {

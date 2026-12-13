@@ -119,7 +119,7 @@ export interface EmailPipeline {
 		readonly plan: 'free' | 'pro' | 'enterprise'
 		readonly status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete'
 		readonly provider: string
-		readonly currency: 'USD' | 'RWF'
+		readonly currency: string
 		readonly amountCharged: number
 		readonly periodEndIso?: string | null | undefined
 		readonly idempotencyKey?: string | undefined

@@ -119,7 +119,7 @@ export async function generateBoardDiagram(
 ): Promise<BoardAiProposalResponse> {
 	requirePerm(actor, 'ai.use')
 	await assertWhiteboardFlagEnabled(sql, 'whiteboards_ai')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 
 	const boardContext = await withWorkspace(
 		sql,
@@ -133,12 +133,11 @@ export async function generateBoardDiagram(
 		prompt: body.prompt
 	})
 
-	const chatRes = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'chat', {
-			...prompt,
-			tracePrompts
-		})
-	)
+	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
+		...prompt,
+		tracePrompts,
+		modelTier: defaultModelTier
+	})
 
 	const offsetX = body.offsetX ?? 120
 	const offsetY = body.offsetY ?? 120
@@ -194,7 +193,7 @@ export async function clusterBoardStickies(
 ): Promise<BoardAiProposalResponse> {
 	requirePerm(actor, 'ai.use')
 	await assertWhiteboardFlagEnabled(sql, 'whiteboards_ai')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 
 	const boardContext = await withWorkspace(
 		sql,
@@ -216,12 +215,11 @@ export async function clusterBoardStickies(
 		stickies: stickies.map((s) => ({ id: s.id, text: boardContext.textById[s.id] ?? '' }))
 	})
 
-	const chatRes = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'chat', {
-			...prompt,
-			tracePrompts
-		})
-	)
+	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
+		...prompt,
+		tracePrompts,
+		modelTier: defaultModelTier
+	})
 
 	const jsonObj = extractJsonObject(chatRes.text)
 	const rawClusters = Array.isArray(jsonObj?.['clusters'])
@@ -344,7 +342,7 @@ export async function summarizeBoard(
 ): Promise<BoardAiSummarizeResponse> {
 	requirePerm(actor, 'ai.use')
 	await assertWhiteboardFlagEnabled(sql, 'whiteboards_ai')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 
 	const boardContext = await withWorkspace(
 		sql,
@@ -362,12 +360,11 @@ export async function summarizeBoard(
 		outline: boardContext.outline
 	})
 
-	const chatRes = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'summary', {
-			...prompt,
-			tracePrompts
-		})
-	)
+	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'summary', {
+		...prompt,
+		tracePrompts,
+		modelTier: defaultModelTier
+	})
 
 	return {
 		pageId: body.pageId,

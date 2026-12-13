@@ -258,7 +258,7 @@ export async function chatWithAssistant(
 	hooks: AssistantStreamHooks
 ): Promise<AiAssistantChatResponse> {
 	requirePerm(actor, 'ai.use')
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 	const allowTools = body.allowTools !== false
 
 	const prep = await withWorkspace(
@@ -326,23 +326,21 @@ export async function chatWithAssistant(
 		availableTools: [...TOOLS.keys()]
 	})
 
-	const llmRes = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		hooks.onEvent
-			? chatStream(
-					tx,
-					deps,
-					actor.workspaceId,
-					actor.userId,
-					provider,
-					'chat',
-					{ ...prompt, tracePrompts },
-					(delta) => hooks.onEvent?.('delta', { text: delta })
-				)
-			: chat(tx, deps, actor.workspaceId, actor.userId, provider, 'chat', {
-					...prompt,
-					tracePrompts
-				})
-	)
+	const llmRes = hooks.onEvent
+		? await chatStream(
+				deps,
+				actor.workspaceId,
+				actor.userId,
+				provider,
+				'chat',
+				{ ...prompt, tracePrompts, modelTier: body.modelTier ?? defaultModelTier },
+				(delta) => hooks.onEvent?.('delta', { text: delta })
+			)
+		: await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
+				...prompt,
+				tracePrompts,
+				modelTier: body.modelTier ?? defaultModelTier
+			})
 
 	const { cleanText, intents } = parseToolCallIntents(llmRes.text)
 	const toolTraces: AiAssistantToolTraceDto[] = []
@@ -518,7 +516,7 @@ export async function runContextualAiAction(
 		}
 	}
 
-	const { provider, tracePrompts } = await requireAiReady(sql, actor)
+	const { provider: ctxProvider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 	const citations: AiAssistantCitationDto[] = []
 	let contextTitle: string = body.action
 	let contextBody = body.query ?? body.instruction ?? ''
@@ -589,12 +587,11 @@ export async function runContextualAiAction(
 		instruction: body.instruction
 	})
 
-	const llm = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		chat(tx, deps, actor.workspaceId, actor.userId, provider, 'summary', {
-			...prompt,
-			tracePrompts
-		})
-	)
+	const llm = await chat(deps, actor.workspaceId, actor.userId, ctxProvider, 'summary', {
+		...prompt,
+		tracePrompts,
+		modelTier: body.modelTier ?? defaultModelTier
+	})
 
 	if (body.action === 'tasks.nl_filter') {
 		let filterExpr = compileNlFilterFallback(body.query ?? body.instruction ?? '')

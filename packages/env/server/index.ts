@@ -306,16 +306,27 @@ export const serverSchemas = {
 		.min(100)
 		.max(1_000_000)
 		.default(1000)
-		.describe('Monthly per-workspace price in USD cents (default 1000 = $10/workspace)'),
+		.describe('Monthly per-workspace Pro price in USD cents (default 1000 = $10/workspace)'),
+	BILLING_WORKSPACE_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(10000)
+		.describe('Annual per-workspace Pro price in USD cents (default 10000 = $100/year)'),
 	BILLING_FX_API_URL: z
 		.url()
 		.default('https://open.er-api.com/v6/latest/USD')
-		.describe('Live USD base FX rate endpoint for local RWF conversion'),
+		.describe('Live USD base FX rate endpoint for African local currency conversion'),
 	BILLING_USD_TO_RWF_FALLBACK: z.coerce
 		.number()
 		.positive()
 		.default(1400)
 		.describe('Fallback USD->RWF exchange rate used only when live FX fetch is unavailable'),
+	BILLING_FX_FALLBACKS_JSON: z
+		.string()
+		.optional()
+		.describe('Optional JSON map of currency->rate fallbacks when live FX fetch is unavailable'),
 	POLAR_API_URL: z
 		.url()
 		.default('https://api.polar.sh')
@@ -339,39 +350,33 @@ export const serverSchemas = {
 	POLAR_PRODUCT_ID: z
 		.string()
 		.optional()
-		.describe('Polar product ID representing the $10/workspace Cloud plan'),
-	IREMBOPAY_API_URL: z
+		.describe('Polar product ID representing the monthly Cloud Pro plan'),
+	POLAR_PRO_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID representing the annual Cloud Pro plan'),
+	FLUTTERWAVE_API_URL: z
 		.url()
-		.default('https://api.irembopay.com')
-		.describe('IremboPay REST API base URL for Rwanda local RWF & Mobile Money payments'),
-	IREMBOPAY_SECRET_KEY: z
+		.default('https://api.flutterwave.com')
+		.describe('Flutterwave REST API base URL for African Mobile Money payments (no webhooks)'),
+	FLUTTERWAVE_SECRET_KEY: z
 		.string()
 		.optional()
-		.describe('IremboPay API secret key for HURIRO_MODE=cloud billing (or use _FILE)'),
-	IREMBOPAY_SECRET_KEY_FILE: z
+		.describe('Flutterwave API secret key for HURIRO_MODE=cloud mobile money (or use _FILE)'),
+	FLUTTERWAVE_SECRET_KEY_FILE: z
 		.string()
 		.optional()
-		.describe('Path to file containing IREMBOPAY_SECRET_KEY (Docker secret)'),
-	IREMBOPAY_WEBHOOK_SECRET: z
+		.describe('Path to file containing FLUTTERWAVE_SECRET_KEY (Docker secret)'),
+	FLUTTERWAVE_PUBLIC_KEY: z
 		.string()
 		.optional()
-		.describe('IremboPay webhook signing secret for HURIRO_MODE=cloud (or use _FILE)'),
-	IREMBOPAY_WEBHOOK_SECRET_FILE: z
+		.describe('Flutterwave public key (optional metadata for hosted checkout)'),
+	FLUTTERWAVE_ENABLED_COUNTRIES: z
 		.string()
 		.optional()
-		.describe('Path to file containing IREMBOPAY_WEBHOOK_SECRET (Docker secret)'),
-	IREMBOPAY_WEBHOOK_DELIMITER: z
-		.enum(['#', '.'])
-		.default('#')
-		.describe('Delimiter between timestamp and payload in irembopay-signature HMAC verification'),
-	IREMBOPAY_PAYMENT_ACCOUNT_ID: z
-		.string()
-		.optional()
-		.describe('IremboPay merchant payment account identifier'),
-	IREMBOPAY_PRODUCT_CODE: z
-		.string()
-		.optional()
-		.describe('IremboPay product code registered for Huriro Cloud Workspace'),
+		.describe(
+			'Comma-separated ISO country codes enabled for Flutterwave Mobile Money (defaults to all supported)'
+		),
 	// ---- GetStream Huddles, Video Meetings, Cloud Add-Ons & Calendar Sync (ADR-0039) ----
 	STREAM_API_KEY: z
 		.string()
@@ -407,6 +412,13 @@ export const serverSchemas = {
 		.max(10_000_000)
 		.default(2500)
 		.describe('Monthly included participant-minutes for the Cloud Voice Huddles add-on'),
+	BILLING_VOICE_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(5000)
+		.describe('Annual Cloud Voice Huddles add-on price in USD cents (default 5000 = $50/yr)'),
 	BILLING_VIDEO_ADDON_USD_CENTS: z.coerce
 		.number()
 		.int()
@@ -414,6 +426,13 @@ export const serverSchemas = {
 		.max(1_000_000)
 		.default(1500)
 		.describe('Monthly Cloud Meetings & Video add-on price in USD cents (default 1500 = $15/workspace)'),
+	BILLING_VIDEO_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(15000)
+		.describe('Annual Cloud Meetings & Video add-on price in USD cents (default 15000 = $150/yr)'),
 	BILLING_VIDEO_INCLUDED_MINUTES: z.coerce
 		.number()
 		.int()
@@ -445,27 +464,123 @@ export const serverSchemas = {
 	POLAR_VOICE_ADDON_PRODUCT_ID: z
 		.string()
 		.optional()
-		.describe('Polar product ID for the Cloud Voice Huddles add-on'),
+		.describe('Polar product ID for the monthly Cloud Voice Huddles add-on'),
+	POLAR_VOICE_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for the annual Cloud Voice Huddles add-on'),
 	POLAR_VIDEO_ADDON_PRODUCT_ID: z
 		.string()
 		.optional()
-		.describe('Polar product ID for the Cloud Meetings & Video add-on'),
+		.describe('Polar product ID for the monthly Cloud Meetings & Video add-on'),
+	POLAR_VIDEO_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for the annual Cloud Meetings & Video add-on'),
 	POLAR_TOPUP_PRODUCT_ID: z
 		.string()
 		.optional()
 		.describe('Polar product ID for the prepaid participant-minute top-up pack'),
-	IREMBOPAY_VOICE_ADDON_PRODUCT_CODE: z
+	// ---- Cloud AI Add-on & Vercel AI Gateway Smart Credits ----
+	VERCEL_AI_GATEWAY_URL: z
+		.url()
+		.default('https://ai-gateway.vercel.sh/v4/ai')
+		.describe('Vercel AI Gateway base URL for Huriro Cloud AI'),
+	VERCEL_AI_GATEWAY_API_KEY: z
 		.string()
 		.optional()
-		.describe('IremboPay product code for the Cloud Voice Huddles add-on'),
-	IREMBOPAY_VIDEO_ADDON_PRODUCT_CODE: z
+		.describe('Vercel AI Gateway API key for HURIRO_MODE=cloud (or use _FILE)'),
+	VERCEL_AI_GATEWAY_API_KEY_FILE: z
 		.string()
 		.optional()
-		.describe('IremboPay product code for the Cloud Meetings & Video add-on'),
-	IREMBOPAY_TOPUP_PRODUCT_CODE: z
+		.describe('Path to file containing VERCEL_AI_GATEWAY_API_KEY (Docker secret)'),
+	BILLING_AI_STARTER_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(1000)
+		.describe('Monthly Cloud AI Starter add-on price in USD cents (default 1000 = $10/mo)'),
+	BILLING_AI_STARTER_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(10000)
+		.describe('Annual Cloud AI Starter add-on price in USD cents (default 10000 = $100/yr)'),
+	BILLING_AI_STARTER_CREDITS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(100_000_000)
+		.default(10000)
+		.describe('Monthly included AI credits for AI Starter'),
+	BILLING_AI_PRO_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(2500)
+		.describe('Monthly Cloud AI Pro add-on price in USD cents (default 2500 = $25/mo)'),
+	BILLING_AI_PRO_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(25000)
+		.describe('Annual Cloud AI Pro add-on price in USD cents (default 25000 = $250/yr)'),
+	BILLING_AI_PRO_CREDITS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(100_000_000)
+		.default(28000)
+		.describe('Monthly included AI credits for AI Pro'),
+	BILLING_AI_TOPUP_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(1000)
+		.describe('One-time AI credit top-up pack price in USD cents (default 1000 = $10)'),
+	BILLING_AI_TOPUP_CREDITS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(100_000_000)
+		.default(10000)
+		.describe('AI credits granted per one-time top-up pack'),
+	BILLING_AI_COST_MULTIPLIER: z.coerce
+		.number()
+		.positive()
+		.min(1)
+		.max(10)
+		.default(1.5)
+		.describe('Retail credit margin multiplier over Vercel AI Gateway USD cost (default 1.5x)'),
+	AI_CLOUD_EMBEDDING_MONTHLY_CHAR_CAP: z.coerce
+		.number()
+		.int()
+		.min(100_000)
+		.max(1_000_000_000)
+		.default(50_000_000)
+		.describe('Monthly free embedding character cap per Cloud workspace to guard against indexing abuse'),
+	POLAR_AI_STARTER_PRODUCT_ID: z
 		.string()
 		.optional()
-		.describe('IremboPay product code for the prepaid participant-minute top-up pack'),
+		.describe('Polar product ID for monthly Cloud AI Starter add-on'),
+	POLAR_AI_STARTER_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for annual Cloud AI Starter add-on'),
+	POLAR_AI_PRO_PRODUCT_ID: z.string().optional().describe('Polar product ID for monthly Cloud AI Pro add-on'),
+	POLAR_AI_PRO_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for annual Cloud AI Pro add-on'),
+	POLAR_AI_TOPUP_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID for one-time Cloud AI credit top-up pack'),
 	GOOGLE_CALENDAR_CLIENT_ID: z
 		.string()
 		.optional()

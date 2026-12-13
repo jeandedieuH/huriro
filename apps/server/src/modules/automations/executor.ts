@@ -1,7 +1,8 @@
 import type { AutomationAction, AutomationRunDto, AutomationRunStepDto } from '@huriro/contracts'
 import { type Queryable, type Sql, setAutomationDepth, withSystem, withWorkspace } from '@huriro/db'
-import { compileFilter, type FilterableTask, validateFilter } from '@huriro/domain'
+import { compileFilter, type DeploymentMode, type FilterableTask, validateFilter } from '@huriro/domain'
 import { Cron } from 'croner'
+import { getWorkspaceEntitlements } from '../../api/entitlements'
 import { log } from '../../api/observability'
 import { resolveAutomationActor } from '../agents'
 import { getEffectiveAvailabilityForUser } from '../availability'
@@ -70,16 +71,36 @@ function terminalRunSnapshot(row: AutomationOutboxRow): Record<string, unknown> 
  */
 export async function processAutomationOutboxEvent(
 	tx: Queryable,
-	row: AutomationOutboxRow
+	row: AutomationOutboxRow,
+	mode: DeploymentMode = 'selfhost'
 ): Promise<AutomationRunRef[]> {
 	if (!row.workspaceId) return []
 	const settings = await workspaceAutomationSettings(tx, row.workspaceId)
 	if (!settings.enabled) return []
 
-	const rules = (await listEnabledEventRules(tx, row.workspaceId)).filter((rule) =>
+	let rules = (await listEnabledEventRules(tx, row.workspaceId)).filter((rule) =>
 		eventTypesOf(rule).includes(row.eventType)
 	)
 	if (rules.length === 0) return []
+
+	if (mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, row.workspaceId, 'cloud')
+		if (ent.automationRulesLimit !== null) {
+			const allEnabled = await listEnabledEventRules(tx, row.workspaceId)
+			const allowedIds = new Set(allEnabled.slice(0, ent.automationRulesLimit).map((r) => r.id))
+			rules = rules.filter((r) => allowedIds.has(r.id))
+			if (rules.length === 0) return []
+		}
+		if (ent.automationRunsPerMonth !== null) {
+			const monthStart = new Date(
+				Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)
+			).toISOString()
+			const monthUsed = await countRunsSince(tx, row.workspaceId, monthStart)
+			if (monthUsed >= ent.automationRunsPerMonth) {
+				return []
+			}
+		}
+	}
 
 	const depth = asDepth(row.payload['x_automation_depth'])
 	const since = new Date(Date.now() - 60_000).toISOString()
@@ -550,7 +571,8 @@ function nextRunIso(triggerConfig: Record<string, unknown>, now: Date): string |
  * claim; duplicate workers cannot both fire the same occurrence. */
 export async function runAutomationCronOnce(
 	app: Sql,
-	now: Date = new Date()
+	now: Date = new Date(),
+	mode: DeploymentMode = 'selfhost'
 ): Promise<{ readonly due: number; readonly fired: number; readonly runIds: AutomationRunRef[] }> {
 	const due = await withSystem(
 		app,
@@ -578,6 +600,16 @@ export async function runAutomationCronOnce(
 			if (claimed.length === 0) return null
 			const settings = await workspaceAutomationSettings(tx, item.workspaceId)
 			if (!settings.enabled) return null
+			if (mode === 'cloud') {
+				const ent = await getWorkspaceEntitlements(tx, item.workspaceId, 'cloud')
+				if (ent.automationRunsPerMonth !== null) {
+					const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+					const monthUsed = await countRunsSince(tx, item.workspaceId, monthStart)
+					if (monthUsed >= ent.automationRunsPerMonth) {
+						return null
+					}
+				}
+			}
 			const used = await countRunsSince(tx, item.workspaceId, new Date(now.getTime() - 60_000).toISOString())
 			const snapshot = { cron: true, scheduledFor: rule.nextRunAt }
 			const status = used >= settings.maxRunsPerMinute ? 'quota_exceeded' : 'running'

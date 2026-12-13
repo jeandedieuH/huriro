@@ -1,4 +1,5 @@
 import type { Sql } from '@huriro/db'
+import type { DeploymentMode } from '@huriro/domain'
 import { Elysia } from 'elysia'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
@@ -30,12 +31,13 @@ export function filesModule(
 	sql: Sql,
 	auth: Auth | null,
 	storage: BlobStorage = new MemoryBlobStorage(),
-	scanOpts?: { readonly clamavHost?: string | undefined; readonly clamavPort?: number | undefined }
+	scanOpts?: { readonly clamavHost?: string | undefined; readonly clamavPort?: number | undefined },
+	mode: DeploymentMode = 'selfhost'
 ) {
 	return new Elysia({ name: 'huriro.files' })
 		.derive(workspaceDerive(sql, auth))
 		.post('/files/uploads', { body: InitUploadBody }, async ({ body, inWorkspace, set }) => {
-			const res = await inWorkspace((tx, actor) => initiateFileUpload(tx, actor, body))
+			const res = await inWorkspace((tx, actor) => initiateFileUpload(tx, actor, body, mode))
 			set.status = 201
 			return res
 		})
@@ -49,7 +51,9 @@ export function filesModule(
 						: body instanceof Uint8Array
 							? body
 							: new Uint8Array(await request.arrayBuffer())
-				return inWorkspace((tx, actor) => storeQuarantinedFileBytes(tx, actor, params.id, bytes, storage))
+				return inWorkspace((tx, actor) =>
+					storeQuarantinedFileBytes(tx, actor, params.id, bytes, storage, mode)
+				)
 			}
 		)
 		.post('/files/:id/finalize', { params: FileIdParam }, ({ params, inWorkspace }) =>

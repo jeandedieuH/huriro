@@ -7,7 +7,12 @@ import type {
 	WebhookEndpointDto
 } from '@huriro/contracts'
 import { type Queryable, type Sql, uuid7, withSystem, withWorkspace } from '@huriro/db'
-import { type ActorContext, computeWebhookBackoffMs } from '@huriro/domain'
+import {
+	type ActorContext,
+	checkNumericLimit,
+	computeWebhookBackoffMs,
+	type DeploymentMode
+} from '@huriro/domain'
 import { decryptSecret, encryptSecret, signWebhookPayload } from '../../api/crypto'
 import {
 	type DnsResolver,
@@ -15,6 +20,7 @@ import {
 	safeEgressFetch,
 	validateAndResolveEgressUrl
 } from '../../api/egress'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { webhookDeliveriesTotal } from '../../api/observability'
 import { WEBHOOK_EVENTS, WEBHOOKS_CONSUMER } from './events'
@@ -35,6 +41,7 @@ import {
 } from './repo'
 
 export interface WebhookRuntimeOptions {
+	readonly mode?: DeploymentMode | undefined
 	readonly rootSecret: string
 	readonly fetchImpl?: typeof fetch | undefined
 	readonly resolver?: DnsResolver | undefined
@@ -76,6 +83,13 @@ export async function createWebhookEndpoint(
 	opts: WebhookRuntimeOptions
 ): Promise<CreateWebhookResponse> {
 	authorizeWebhookManage(actor)
+	if (opts.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const existing = await listWebhookEndpointRows(tx, actor.workspaceId)
+		assertEntitlement(
+			checkNumericLimit(ent.webhooksLimit, existing.length, 'webhook_limit_exceeded', 'Outbound webhooks')
+		)
+	}
 	await assertSafeWebhookUrl(input.url, opts.resolver)
 
 	const id = uuid7()

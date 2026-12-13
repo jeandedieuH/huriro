@@ -12,31 +12,43 @@ import {
 	type Action,
 	type ActorContext,
 	aclSatisfies,
+	checkSeatLimit,
+	type DeploymentMode,
 	isAction,
 	SYSTEM_ROLES
 } from '@huriro/domain'
 import { appendChange } from '../../api/changelog'
+import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { TENANCY_EVENTS } from './events'
 import {
 	type AclEntryRow,
 	audit,
+	countActiveOwners,
+	countSeatOccupancy,
 	deleteAclEntryById,
+	deleteMembership,
 	emitEvent,
 	findMembershipByEmail,
 	findPendingInvitation,
 	getActorMembershipAndPermissions,
+	getMemberTargetRoleAndStatus,
 	getSetting,
+	hasPendingInvitationForEmail,
 	insertAclEntry,
 	insertMembership,
 	insertRole,
 	insertRolePermission,
 	insertWorkspace,
 	listMembers,
+	listPendingInvitations,
 	listResourceAclEntries,
 	listResourceAclLevelsForUser,
 	type MembershipSummaryRow,
 	markInvitationAccepted,
+	type PendingInvitationSummary,
+	revokePendingInvitation,
+	updateMembershipStatus,
 	upsertPendingInvitation
 } from './repo'
 // insertMembership is used by seedWorkspace; the accept path needs ON CONFLICT
@@ -165,11 +177,22 @@ function hashToken(token: string): string {
  */
 export async function createInvitation(
 	tx: Queryable,
-	args: { workspaceId: string; email: string; roleId: string; invitedBy: string }
+	args: {
+		workspaceId: string
+		email: string
+		roleId: string
+		invitedBy: string
+		mode?: DeploymentMode | undefined
+	}
 ): Promise<{ id: string; token: string; resent: boolean }> {
 	const email = args.email.toLowerCase()
 	if (await findMembershipByEmail(tx, args.workspaceId, email)) {
 		throw new InvitationError('already_member', 'That person is already a member of this workspace')
+	}
+	if (args.mode === 'cloud' && !(await hasPendingInvitationForEmail(tx, args.workspaceId, email))) {
+		const ent = await getWorkspaceEntitlements(tx, args.workspaceId, 'cloud')
+		const occ = await countSeatOccupancy(tx, args.workspaceId)
+		assertEntitlement(checkSeatLimit(ent, occ.activeSeats + occ.pendingInvites, 1))
 	}
 	const token = randomBytes(32).toString('base64url')
 	const { id, inserted } = await upsertPendingInvitation(tx, {
@@ -209,7 +232,7 @@ export async function createInvitation(
  */
 export async function acceptInvitation(
 	tx: Queryable,
-	args: { token: string; userId: string; userEmail: string }
+	args: { token: string; userId: string; userEmail: string; mode?: DeploymentMode | undefined }
 ): Promise<{ workspaceId: string; membershipCreated: boolean }> {
 	await tx`
 		SELECT
@@ -224,6 +247,14 @@ export async function acceptInvitation(
 	}
 
 	await tx`SELECT set_config('app.workspace_id', ${invite.workspaceId}, true)`
+	if (args.mode === 'cloud') {
+		const alreadyMember = await getMemberTargetRoleAndStatus(tx, invite.workspaceId, args.userId)
+		if (alreadyMember?.status !== 'active') {
+			const ent = await getWorkspaceEntitlements(tx, invite.workspaceId, 'cloud')
+			const occ = await countSeatOccupancy(tx, invite.workspaceId)
+			assertEntitlement(checkSeatLimit(ent, occ.activeSeats, 1))
+		}
+	}
 	// Idempotent under re-acceptance: a user already seated by another path
 	// doesn't fail — the invite still burns.
 	const inserted = await tx`
@@ -316,6 +347,135 @@ export async function listWorkspaceMembers(
 	workspaceId: string
 ): Promise<MembershipSummaryRow[]> {
 	return listMembers(tx, workspaceId)
+}
+
+export async function listWorkspaceInvitations(
+	tx: Queryable,
+	actor: ActorContext
+): Promise<PendingInvitationSummary[]> {
+	if (!['owner', 'admin'].includes(actor.roleKey ?? '')) {
+		throw new HttpError(403, 'insufficient_role', 'Only owner/admin can view invitations')
+	}
+	return listPendingInvitations(tx, actor.workspaceId)
+}
+
+export async function revokeWorkspaceInvitation(
+	tx: Queryable,
+	actor: ActorContext,
+	invitationId: string
+): Promise<{ readonly revoked: true; readonly id: string }> {
+	if (!['owner', 'admin'].includes(actor.roleKey ?? '')) {
+		throw new HttpError(403, 'insufficient_role', 'Only owner/admin can revoke invitations')
+	}
+	const revoked = await revokePendingInvitation(tx, actor.workspaceId, invitationId)
+	if (!revoked) throw new HttpError(404, 'not_found', 'Pending invitation not found')
+	await emitEvent(tx, {
+		aggregate: 'invitation',
+		aggregateId: revoked.id,
+		eventType: TENANCY_EVENTS.InvitationRevoked,
+		workspaceId: actor.workspaceId,
+		payload: { invitationId: revoked.id, email: revoked.email }
+	})
+	await audit(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: 'user',
+		actorId: actor.userId,
+		action: 'invitation.revoke',
+		targetType: 'invitation',
+		targetId: revoked.id,
+		metadata: { email: revoked.email }
+	})
+	return { revoked: true, id: revoked.id }
+}
+
+export async function setWorkspaceMemberStatus(
+	tx: Queryable,
+	actor: ActorContext,
+	targetUserId: string,
+	status: 'active' | 'suspended',
+	mode: DeploymentMode = 'selfhost'
+): Promise<{ readonly userId: string; readonly status: 'active' | 'suspended' }> {
+	if (!['owner', 'admin'].includes(actor.roleKey ?? '')) {
+		throw new HttpError(403, 'insufficient_role', 'Only owner/admin can manage member status')
+	}
+	if (targetUserId === actor.userId && status === 'suspended') {
+		throw new HttpError(409, 'conflict', 'You cannot suspend your own workspace membership')
+	}
+	const target = await getMemberTargetRoleAndStatus(tx, actor.workspaceId, targetUserId)
+	if (!target) throw new HttpError(404, 'not_found', 'Member not found')
+	if (target.roleKey === 'owner' && actor.roleKey !== 'owner') {
+		throw new HttpError(403, 'insufficient_role', 'Only an owner can manage another owner')
+	}
+	if (target.roleKey === 'owner' && status === 'suspended') {
+		const owners = await countActiveOwners(tx, actor.workspaceId)
+		if (owners <= 1) {
+			throw new HttpError(409, 'conflict', 'Cannot suspend the last active workspace owner')
+		}
+	}
+	if (status === 'active' && target.status !== 'active' && mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const occ = await countSeatOccupancy(tx, actor.workspaceId)
+		assertEntitlement(checkSeatLimit(ent, occ.activeSeats, 1))
+	}
+	await updateMembershipStatus(tx, actor.workspaceId, targetUserId, status)
+	await emitEvent(tx, {
+		aggregate: 'membership',
+		aggregateId: targetUserId,
+		eventType: status === 'suspended' ? TENANCY_EVENTS.MemberSuspended : TENANCY_EVENTS.MemberReactivated,
+		workspaceId: actor.workspaceId,
+		payload: { userId: targetUserId, status }
+	})
+	await audit(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: 'user',
+		actorId: actor.userId,
+		action: status === 'suspended' ? 'member.suspend' : 'member.reactivate',
+		targetType: 'user',
+		targetId: targetUserId,
+		metadata: { status }
+	})
+	return { userId: targetUserId, status }
+}
+
+export async function removeWorkspaceMember(
+	tx: Queryable,
+	actor: ActorContext,
+	targetUserId: string
+): Promise<{ readonly removed: true; readonly userId: string }> {
+	if (!['owner', 'admin'].includes(actor.roleKey ?? '')) {
+		throw new HttpError(403, 'insufficient_role', 'Only owner/admin can remove members')
+	}
+	if (targetUserId === actor.userId) {
+		throw new HttpError(409, 'conflict', 'You cannot remove your own membership')
+	}
+	const target = await getMemberTargetRoleAndStatus(tx, actor.workspaceId, targetUserId)
+	if (!target) throw new HttpError(404, 'not_found', 'Member not found')
+	if (target.roleKey === 'owner' && actor.roleKey !== 'owner') {
+		throw new HttpError(403, 'insufficient_role', 'Only an owner can remove another owner')
+	}
+	if (target.roleKey === 'owner' && target.status === 'active') {
+		const owners = await countActiveOwners(tx, actor.workspaceId)
+		if (owners <= 1) {
+			throw new HttpError(409, 'conflict', 'Cannot remove the last active workspace owner')
+		}
+	}
+	await deleteMembership(tx, actor.workspaceId, targetUserId)
+	await emitEvent(tx, {
+		aggregate: 'membership',
+		aggregateId: targetUserId,
+		eventType: TENANCY_EVENTS.MemberRemoved,
+		workspaceId: actor.workspaceId,
+		payload: { userId: targetUserId }
+	})
+	await audit(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: 'user',
+		actorId: actor.userId,
+		action: 'member.remove',
+		targetType: 'user',
+		targetId: targetUserId
+	})
+	return { removed: true, userId: targetUserId }
 }
 
 export async function listAclEntriesForResource(

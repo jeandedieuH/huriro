@@ -75,7 +75,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 		labelId: 'settings.sidebar.billing',
 		descriptionId: 'settings.desc.billing',
 		icon: CreditCard,
-		keywords: ['billing', 'subscription', 'plan', 'polar', 'irembopay', 'momo', 'rwf', 'seats'],
+		keywords: ['billing', 'subscription', 'plan', 'polar', 'flutterwave', 'momo', 'credits', 'seats'],
 		cloudOnly: true
 	},
 	{

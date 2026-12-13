@@ -13,11 +13,14 @@ import type {
 	AiAssistantThreadDetailResponse,
 	AiAssistantThreadDto,
 	AiContextualActionResponse,
+	AiCreditsSummaryDto,
 	AiDocBlockAssistResponse,
 	AiMailAssistResponse,
+	AiMemberCapDto,
 	AiProviderDto,
 	AiSettingsResponse,
 	AvailabilityWindowDto,
+	BillingLocalQuoteDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
 	BoardAiClusterBody,
@@ -119,12 +122,14 @@ import type {
 	TaskRelationDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
+	TestAiProviderResponse,
 	TriageSuggestionsDto,
 	UpdateAvailabilityWindowBody,
 	UpdateMyAvailabilityBody,
 	UserAvailabilityDto,
 	UserGroupDto,
 	UserWorkspaceProfileDto,
+	VerifyFlutterwaveIntentResponse,
 	WebhookDeliveryDto,
 	WebhookEndpointDto,
 	WebPushSubscriptionDto,
@@ -144,7 +149,8 @@ import type {
 	CreateInvitationResponse,
 	ListApprovalsResult,
 	ResourceAclItemDto,
-	TaskApiBridge
+	TaskApiBridge,
+	WorkspaceInvitationSummary
 } from './api-bridge'
 import { PREVIEW_USER_ID } from './api-bridge'
 import type { SocialProviderId } from './auth'
@@ -248,13 +254,20 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 	return {
 		async listMembers() {
 			const res = await apiFetch<{
-				data: { userId: string; displayName: string; email: string; roleKey: string }[]
+				data: {
+					userId: string
+					displayName: string
+					email: string
+					roleKey: string
+					status?: 'active' | 'suspended'
+				}[]
 			}>('/api/v1/members')
 			return res.data.map((m) => ({
 				userId: m.userId,
 				displayName: m.displayName,
 				email: m.email,
-				role: m.roleKey
+				role: m.roleKey,
+				...(m.status ? { status: m.status } : {})
 			}))
 		},
 		async listComments(taskId) {
@@ -1112,6 +1125,51 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			})
 			return res.data
 		},
+		async testAiProvider(body) {
+			return apiFetch<TestAiProviderResponse>('/api/v1/ai/providers/test', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteAiProvider(id) {
+			await apiFetch(`/api/v1/ai/providers/${encodeURIComponent(id)}`, { method: 'DELETE' })
+		},
+		async getAiCredits() {
+			return apiFetch<AiCreditsSummaryDto>('/api/v1/ai/credits')
+		},
+		async upsertAiMemberCap(userId, body) {
+			return apiFetch<AiMemberCapDto>(`/api/v1/ai/credits/member-caps/${encodeURIComponent(userId)}`, {
+				method: 'PUT',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteAiMemberCap(userId) {
+			await apiFetch(`/api/v1/ai/credits/member-caps/${encodeURIComponent(userId)}`, { method: 'DELETE' })
+		},
+		async listInvitations() {
+			const res = await apiFetch<{ data: WorkspaceInvitationSummary[] }>('/api/v1/invitations')
+			return res.data
+		},
+		async revokeInvitation(invitationId) {
+			return apiFetch<{ revoked: boolean; id: string }>(
+				`/api/v1/invitations/${encodeURIComponent(invitationId)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async updateMemberStatus(userId, status) {
+			return apiFetch<{ userId: string; status: 'active' | 'suspended' }>(
+				`/api/v1/members/${encodeURIComponent(userId)}/status`,
+				{
+					method: 'PATCH',
+					body: JSON.stringify({ status })
+				}
+			)
+		},
+		async removeMember(userId) {
+			return apiFetch<{ removed: boolean; userId: string }>(`/api/v1/members/${encodeURIComponent(userId)}`, {
+				method: 'DELETE'
+			})
+		},
 		// M5: shared inbox mail
 		async listMailAccounts() {
 			const res = await apiFetch<{ data: MailAccountDto[] }>('/api/v1/mail/accounts')
@@ -1428,6 +1486,20 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		async getBillingSubscription() {
 			return apiFetch<BillingSummaryResponse>('/api/v1/billing/subscription')
 		},
+		async getBillingQuote(item, countryCode) {
+			return apiFetch<BillingLocalQuoteDto>(
+				`/api/v1/billing/quote?item=${encodeURIComponent(item)}&country=${encodeURIComponent(countryCode)}`
+			)
+		},
+		async getFlutterwaveIntent(intentId) {
+			return apiFetch(`/api/v1/billing/flutterwave/intents/${encodeURIComponent(intentId)}`)
+		},
+		async verifyFlutterwaveIntent(intentId) {
+			return apiFetch<VerifyFlutterwaveIntentResponse>(
+				`/api/v1/billing/flutterwave/intents/${encodeURIComponent(intentId)}/verify`,
+				{ method: 'POST' }
+			)
+		},
 		async createBillingCheckout(body) {
 			return apiFetch<CheckoutSessionDto>('/api/v1/billing/checkout', {
 				method: 'POST',
@@ -1497,7 +1569,18 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			})
 			if (!response.ok) {
 				const errText = await response.text().catch(() => '')
-				throw new Error(errText || `HTTP ${response.status}`)
+				let parsedProblem: { code?: string; detail?: string; title?: string } | null = null
+				try {
+					parsedProblem = JSON.parse(errText) as { code?: string; detail?: string; title?: string }
+				} catch {
+					// non-JSON response body
+				}
+				const err = new Error(
+					parsedProblem?.detail ?? parsedProblem?.title ?? (errText || `HTTP ${response.status}`)
+				) as Error & { status?: number; code?: string }
+				err.status = response.status
+				if (parsedProblem?.code) err.code = parsedProblem.code
+				throw err
 			}
 			const contentType = response.headers.get('content-type') ?? ''
 			if (!contentType.includes('text/event-stream') || !response.body) {

@@ -8,6 +8,10 @@ export const TENANCY_EVENTS = {
 	SetupCompleted: 'tenancy.setup.completed.v1',
 	InvitationCreated: 'tenancy.invitation.created.v1',
 	InvitationAccepted: 'tenancy.invitation.accepted.v1',
+	InvitationRevoked: 'tenancy.invitation.revoked.v1',
+	MemberSuspended: 'tenancy.member.suspended.v1',
+	MemberReactivated: 'tenancy.member.reactivated.v1',
+	MemberRemoved: 'tenancy.member.removed.v1',
 	AclGranted: 'tenancy.acl.granted.v1',
 	AclRevoked: 'tenancy.acl.revoked.v1'
 } as const

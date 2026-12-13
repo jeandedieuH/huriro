@@ -22,6 +22,7 @@ import {
 	AiContextualActionRequest,
 	AiDocBlockAssistRequest,
 	AiMailAssistRequest,
+	AiMemberCapUserParam,
 	AiProviderIdParam,
 	AiProviderUpsert,
 	AiSemanticSearchQuery,
@@ -30,16 +31,22 @@ import {
 	AiThreadIdParam,
 	BoardAiClusterBody,
 	BoardAiGenerateBody,
-	BoardAiSummarizeBody
+	BoardAiSummarizeBody,
+	TestAiProviderBody,
+	UpsertAiMemberCapBody
 } from './schema'
 import {
 	assistDocBlock,
 	assistMail,
 	deleteAiProvider,
 	getAiSettings,
+	getCreditsSummaryForActor,
 	patchAiSettings,
+	removeMemberCreditCapForActor,
 	semanticSearch,
+	setMemberCreditCapForActor,
 	summarize,
+	testAiProvider,
 	upsertAiProvider
 } from './service'
 import { clusterBoardStickies, generateBoardDiagram, summarizeBoard } from './whiteboard'
@@ -52,15 +59,36 @@ export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabB
 		new Elysia({ name: 'huriro.ai' })
 			.derive(workspaceDerive(sql, auth))
 			// Settings + provider config — ai.manage (owner/admin).
-			.get('/ai/settings', ({ inWorkspace }) => inWorkspace((_tx, actor) => getAiSettings(sql, actor)))
+			.get('/ai/settings', ({ inWorkspace }) => inWorkspace((_tx, actor) => getAiSettings(sql, actor, deps)))
 			.patch('/ai/settings', { body: AiSettingsPatch }, ({ inWorkspace, body }) =>
-				inWorkspace((_tx, actor) => patchAiSettings(sql, actor, body))
+				inWorkspace((_tx, actor) => patchAiSettings(sql, actor, deps, body))
 			)
 			.put('/ai/providers', { body: AiProviderUpsert }, ({ inWorkspace, body }) =>
-				inWorkspace((_tx, actor) => upsertAiProvider(sql, actor, deps.rootSecret, body))
+				inWorkspace((_tx, actor) => upsertAiProvider(sql, actor, deps, body))
 			)
 			.delete('/ai/providers/:id', { params: AiProviderIdParam }, ({ inWorkspace, params }) =>
-				inWorkspace((_tx, actor) => deleteAiProvider(sql, actor, params.id))
+				inWorkspace((_tx, actor) => deleteAiProvider(sql, actor, deps, params.id))
+			)
+			.post('/ai/providers/test', { body: TestAiProviderBody }, ({ inWorkspace, body }) =>
+				inWorkspace((_tx, actor) => testAiProvider(sql, actor, deps, body))
+			)
+			// Cloud AI Smart Credits & per-member caps
+			.get('/ai/credits', ({ inWorkspace }) =>
+				inWorkspace((_tx, actor) => getCreditsSummaryForActor(sql, actor, deps))
+			)
+			.put(
+				'/ai/credits/member-caps/:userId',
+				{ params: AiMemberCapUserParam, body: UpsertAiMemberCapBody },
+				({ inWorkspace, params, body }) =>
+					inWorkspace((_tx, actor) =>
+						setMemberCreditCapForActor(sql, actor, deps, params.userId, body.monthlyCreditCap)
+					)
+			)
+			.delete(
+				'/ai/credits/member-caps/:userId',
+				{ params: AiMemberCapUserParam },
+				({ inWorkspace, params }) =>
+					inWorkspace((_tx, actor) => removeMemberCreditCapForActor(sql, actor, deps, params.userId))
 			)
 			// AI use — ai.use (members+).
 			.post('/ai/summarize', { body: AiSummarizeRequest }, ({ inWorkspace, body }) =>

@@ -334,3 +334,58 @@ export async function safeEgressFetch(
 
 	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
 }
+
+/**
+ * Streaming variant of `safeEgressFetch` for SSE responses (AI SDK `streamText`):
+ * validates every hop against SSRF rules before returning the raw `Response` stream.
+ */
+export async function safeEgressStreamFetch(rawUrl: string, opts: SafeEgressOptions = {}): Promise<Response> {
+	const maxRedirects = opts.maxRedirects ?? 3
+	const timeoutMs = opts.timeoutMs ?? 60_000
+	const resolver = opts.resolver ?? defaultResolver
+	const fetcher = opts.fetcher ?? fetch
+
+	let currentUrl = rawUrl
+	let currentMethod = opts.method ?? 'GET'
+	let currentBody = opts.body
+
+	for (let hop = 0; hop <= maxRedirects; hop++) {
+		const { cleanUrl } = await validateAndResolveEgressUrl(currentUrl, resolver, opts.allowPrivate === true)
+		const controller = new AbortController()
+		const timer = setTimeout(() => controller.abort(new Error('Egress stream fetch timed out')), timeoutMs)
+		let res: Response
+		try {
+			res = await fetcher(cleanUrl, {
+				method: currentMethod,
+				...(opts.headers ? { headers: opts.headers } : {}),
+				...(currentBody !== undefined && currentMethod !== 'GET' && currentMethod !== 'HEAD'
+					? { body: currentBody as BodyInit }
+					: {}),
+				redirect: 'manual',
+				signal: controller.signal
+			})
+		} finally {
+			clearTimeout(timer)
+		}
+
+		if (res.status >= 300 && res.status < 400) {
+			const location = res.headers.get('location')
+			if (!location) {
+				throw new SsrfBlockedError(`Redirect status ${res.status} without Location header`)
+			}
+			if (hop === maxRedirects) {
+				throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+			}
+			currentUrl = new URL(location, cleanUrl).toString()
+			if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
+				currentMethod = 'GET'
+				currentBody = undefined
+			}
+			continue
+		}
+
+		return res
+	}
+
+	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+}
