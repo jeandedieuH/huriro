@@ -8,7 +8,7 @@ import {
 	type RowData,
 	rowSortingFeature,
 	type SortingState,
-	sortFns,
+	sortFn_alphanumeric,
 	tableFeatures,
 	useTable
 } from '@tanstack/react-table'
@@ -21,7 +21,7 @@ import { useState } from 'react'
 export const dataTableFeatures = tableFeatures({
 	rowSortingFeature,
 	sortedRowModel: createSortedRowModel(),
-	sortFns
+	sortFns: { alphanumeric: sortFn_alphanumeric }
 })
 
 /**

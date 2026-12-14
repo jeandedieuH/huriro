@@ -35,6 +35,50 @@ export default defineConfig({
 			}
 		})
 	],
+	build: {
+		rollupOptions: {
+			output: {
+				manualChunks(id) {
+					if (id.includes('/packages/i18n/')) return 'vendor-i18n'
+					if (!id.includes('node_modules')) return undefined
+					if (
+						id.includes('/node_modules/react/') ||
+						id.includes('/node_modules/react-dom/') ||
+						id.includes('/node_modules/scheduler/')
+					) {
+						return 'vendor-react'
+					}
+					if (
+						id.includes('/node_modules/@tanstack/react-router') ||
+						id.includes('/node_modules/@tanstack/router-core') ||
+						id.includes('/node_modules/@tanstack/react-start') ||
+						id.includes('/node_modules/@tanstack/history') ||
+						id.includes('/node_modules/@tanstack/react-store') ||
+						id.includes('/node_modules/@tanstack/store') ||
+						id.includes('/node_modules/@tanstack/db')
+					) {
+						return 'vendor-tanstack'
+					}
+					if (id.includes('/node_modules/@radix-ui/')) return 'vendor-radix'
+					if (
+						id.includes('/node_modules/zod/') ||
+						id.includes('/node_modules/better-auth/') ||
+						id.includes('/node_modules/@lingui/') ||
+						id.includes('/node_modules/zustand/') ||
+						id.includes('/node_modules/react-hook-form/') ||
+						id.includes('/node_modules/typebox/') ||
+						id.includes('/node_modules/axios/') ||
+						id.includes('/node_modules/seroval') ||
+						id.includes('/node_modules/cn/')
+					) {
+						return 'vendor-core'
+					}
+					if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons'
+					return undefined
+				}
+			}
+		}
+	},
 	test: {
 		environment: 'jsdom',
 		globals: true,

@@ -10,7 +10,7 @@ describe('i18n', () => {
 		expect(t('nav.tasks')).toBe('Tasks')
 	})
 
-	test('pseudo locale wraps + accents every message', () => {
+	test('pseudo locale wraps + accents every message', async () => {
 		for (const [id, msg] of Object.entries(en)) {
 			const p = (pseudo as Record<string, string>)[id]
 			if (!p) throw new Error(`missing pseudo for ${id}`)
@@ -18,7 +18,7 @@ describe('i18n', () => {
 			expect(p).toContain('⟫')
 			expect(p.length).toBeGreaterThan(msg.length)
 		}
-		activateI18n('pseudo')
+		await activateI18n('pseudo')
 		expect(t('app.name')).toContain('⟪')
 	})
 })

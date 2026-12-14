@@ -16,9 +16,9 @@ export default defineConfig({
 		rollupOptions: {
 			output: {
 				manualChunks(id) {
-					if (id.includes('@tanstack/react-table')) return 'vendor-table'
-					if (id.includes('@tanstack/react-query') || id.includes('@tanstack/react-router'))
-						return 'vendor-tanstack'
+					if (id.includes('@tanstack/react-table') || id.includes('@tanstack/table-core'))
+						return 'vendor-table'
+					if (id.includes('@tanstack/')) return 'vendor-tanstack'
 					if (id.includes('lucide-react')) return 'vendor-icons'
 					return undefined
 				}

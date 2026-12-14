@@ -2,8 +2,6 @@ import { Skeleton } from '@huriro/ui/skeleton'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect } from 'react'
-import { AdminCommandPalette } from '@/components/command-palette'
-import { InspectorHost } from '@/components/drawers/inspector-host'
 import { AdminShell } from '@/components/layout/admin-shell'
 import { StepUpDialog } from '@/components/security/step-up-dialog'
 import { AdminApiError, adminApi } from '@/lib/api'
@@ -11,6 +9,13 @@ import { queryClient } from '@/lib/query-client'
 import { useAdminPosture } from '@/lib/use-posture'
 import { SignInPage } from '@/pages/sign-in-page'
 import { useAdminUiStore } from '@/stores/admin-ui-store'
+
+const AdminCommandPalette = lazy(() =>
+	import('@/components/command-palette').then((m) => ({ default: m.AdminCommandPalette }))
+)
+const InspectorHost = lazy(() =>
+	import('@/components/drawers/inspector-host').then((m) => ({ default: m.InspectorHost }))
+)
 
 const OverviewPage = lazy(() => import('@/pages/overview-page'))
 const WorkspacesPage = lazy(() => import('@/pages/workspaces-page'))
@@ -86,8 +91,10 @@ function RootLayout() {
 					<Outlet />
 				</Suspense>
 			</AdminShell>
-			<AdminCommandPalette />
-			<InspectorHost role={posture.role} />
+			<Suspense fallback={null}>
+				<AdminCommandPalette />
+				<InspectorHost role={posture.role} />
+			</Suspense>
 			<StepUpDialog />
 		</>
 	)
