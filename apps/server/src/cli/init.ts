@@ -1,11 +1,12 @@
 /**
  * `huriro init` — the self-host bootstrap (§19.2, §12.2):
- *   1. writes secrets/ (0600 files): role passwords, DB URLs, secret_key,
+ *   1. writes secrets/ (0700 dir, 0444 files): role passwords, DB URLs, secret_key,
  *      the setup-token HASH (plaintext token is shown once on stdout)
  *   2. writes .env (no secrets — only file references) + Caddyfile
  *   3. prints the one-time setup token for POST /api/v1/setup
  */
 import { createHash, randomBytes } from 'node:crypto'
+import { chmod, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 function secret(bytes = 32): string {
@@ -13,7 +14,12 @@ function secret(bytes = 32): string {
 }
 
 async function writeSecret(dir: string, name: string, value: string) {
-	await Bun.write(join(dir, name), value, { mode: 0o600 })
+	// secrets/ is 0700 (owner-only traversal on host); files inside are 0444 so
+	// bind-mounted /run/secrets/* are readable by non-root container UIDs.
+	const path = join(dir, name)
+	await chmod(path, 0o600).catch(() => {})
+	await Bun.write(path, value, { mode: 0o444 })
+	await chmod(path, 0o444)
 }
 
 export async function init(args: string[]): Promise<void> {
@@ -22,6 +28,8 @@ export async function init(args: string[]): Promise<void> {
 	const url = domain === 'localhost' ? 'http://localhost:3000' : `https://${domain}`
 
 	const secretsDir = join(dir, 'secrets')
+	await mkdir(secretsDir, { recursive: true, mode: 0o700 })
+	await chmod(secretsDir, 0o700)
 	const pgPassword = secret(24)
 	const appDbPassword = secret(24)
 	const maintDbPassword = secret(24)
@@ -62,7 +70,7 @@ export async function init(args: string[]): Promise<void> {
 	console.log(
 		[
 			`Initialized Huriro for ${domain}`,
-			'  secrets/   — passwords, DB URLs, secret_key, setup-token hash (mode 600)',
+			'  secrets/   — passwords, DB URLs, secret_key, setup-token hash (dir 700, files 444)',
 			'  .env       — configuration (references secrets, contains none)',
 			'  Caddyfile  — automatic HTTPS vhost',
 			'',

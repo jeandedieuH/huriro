@@ -41,23 +41,29 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-S
 SQL
 
 if [ -n "$APP_PW" ]; then
-	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$APP_PW" <<-SQL
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$APP_PW" <<-SQL >/dev/null
+		BEGIN;
 		SELECT set_config('huriro.provision_pw', :'pw', true);
 		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_app PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+		COMMIT;
 	SQL
 fi
 
 if [ -n "$MAINT_PW" ]; then
-	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$MAINT_PW" <<-SQL
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$MAINT_PW" <<-SQL >/dev/null
+		BEGIN;
 		SELECT set_config('huriro.provision_pw', :'pw', true);
 		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_maint PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+		COMMIT;
 	SQL
 fi
 
 if [ -n "$AUTH_PW" ]; then
-	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$AUTH_PW" <<-SQL
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$AUTH_PW" <<-SQL >/dev/null
+		BEGIN;
 		SELECT set_config('huriro.provision_pw', :'pw', true);
 		DO \$\$ BEGIN EXECUTE format('ALTER ROLE huriro_auth PASSWORD %L', current_setting('huriro.provision_pw')); END \$\$;
+		COMMIT;
 	SQL
 fi
 

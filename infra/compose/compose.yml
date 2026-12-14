@@ -119,6 +119,8 @@ services:
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+    # Official postgres entrypoint runs as root to chown PGDATA/socket, then gosu -> postgres.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     tmpfs: [/tmp, /var/run/postgresql]
 
   # ---------- optional profiles (§19.2) ----------

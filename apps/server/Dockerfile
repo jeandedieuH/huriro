@@ -44,16 +44,22 @@ WORKDIR /app
 ENV NODE_ENV=production \
 	BUN_ENV=production \
 	HURIRO_STATIC_DIR=/app/apps/platform/.output/public
-COPY --from=prod-deps /app/node_modules ./node_modules
 COPY packages ./packages
 COPY apps/server ./apps/server
+# Bun uses isolated node_modules per workspace; copy root store + workspace links.
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=prod-deps /app/packages ./packages
+COPY --from=prod-deps /app/apps/server/node_modules ./apps/server/node_modules
 COPY --from=web-builder /app/apps/platform/.output/public ./apps/platform/.output/public
 COPY package.json ./
 # pg_dump/pg_restore for `huriro backup|restore` (§19.3) — matching major.
+# Pre-create the fs blob mountpoint owned by bun so the named volume is writable.
 USER root
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends postgresql-client-18 || apt-get install -y --no-install-recommends postgresql-client \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /var/lib/huriro/files \
+	&& chown -R bun:bun /var/lib/huriro
 USER bun
 WORKDIR /app/apps/server
 EXPOSE 3001 3005
