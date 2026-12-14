@@ -84,10 +84,10 @@ jobs:
       - name: init a throwaway instance
         run: bun apps/server/src/index.ts init --domain localhost --dir /tmp/huriro-smoke
       - name: build + up
-        working-directory: /tmp/huriro-smoke
         run: |
-          cp -r "$GITHUB_WORKSPACE/infra" ./infra
-          docker compose -f infra/compose/compose.yml up -d --build
+          docker compose -f infra/compose/compose.yml build
+          cp -r "$GITHUB_WORKSPACE/infra" /tmp/huriro-smoke/infra
+          docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml up -d
       - name: api becomes healthy
         run: |
           for i in $(seq 1 60); do
