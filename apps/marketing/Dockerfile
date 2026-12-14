@@ -1,7 +1,9 @@
 FROM oven/bun:1.4.5-slim AS builder
 WORKDIR /app
 
-COPY package.json bun.lock bunfig.toml tsconfig.json ./
+# The root tsconfig.json is a solution file with project references outside this
+# partial build context; omit it so Vite uses each app/package tsconfig instead.
+COPY package.json bun.lock bunfig.toml ./
 COPY packages/agent-tools/package.json packages/agent-tools/
 COPY packages/cli/package.json packages/cli/
 COPY packages/config/package.json packages/config/
@@ -26,6 +28,8 @@ COPY apps/server/package.json apps/server/
 RUN bun install --frozen-lockfile
 
 COPY packages ./packages
+# dist/ is excluded from the Docker context; rebuild the token artifacts from source.
+RUN bun run --cwd packages/design-tokens gen
 COPY apps/marketing ./apps/marketing
 
 ARG VITE_SITE_URL=https://huriro.xyz

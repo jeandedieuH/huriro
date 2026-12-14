@@ -2,7 +2,16 @@
 	"name": "huriro",
 	"version": "1.0.0",
 	"private": true,
+	"license": "AGPL-3.0-only",
 	"description": "Huriro — a secure, scalable, modular workspace platform (server + apps: AGPL-3.0, SDK/CLI: MIT)",
+	"homepage": "https://huriro.xyz",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/jeandedieuH/huriro.git"
+	},
+	"bugs": {
+		"url": "https://github.com/jeandedieuH/huriro/issues"
+	},
 	"type": "module",
 	"workspaces": [
 		"apps/*",

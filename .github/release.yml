@@ -1,0 +1,39 @@
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - dependabot
+      - dependabot[bot]
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Security
+      labels:
+        - security
+    - title: Self-Hosting & Operations
+      labels:
+        - self-host
+        - infra
+        - docker
+    - title: Documentation
+      labels:
+        - documentation
+        - docs
+    - title: Maintenance & Dependencies
+      labels:
+        - dependencies
+        - chore
+        - ci
+    - title: Other Changes
+      labels:
+        - "*"
