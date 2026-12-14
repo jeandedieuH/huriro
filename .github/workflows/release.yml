@@ -109,6 +109,9 @@ jobs:
           RELEASE_TAG="${{ inputs.tag || github.ref_name }}"
           echo "value=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare release directory
+        run: mkdir -p dist/release
+
       - name: Generate CycloneDX SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
