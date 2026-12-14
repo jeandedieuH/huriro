@@ -40,7 +40,7 @@ ENV VITE_API_URL=$VITE_API_URL \
 
 RUN bun run --cwd apps/admin build
 
-FROM caddy:2.10.2-alpine
+FROM caddy:2.11.9-alpine
 ENV XDG_CONFIG_HOME=/tmp/caddy-config \
 	XDG_DATA_HOME=/tmp/caddy-data \
 	HURIRO_API_UPSTREAM=http://huriro:3001
