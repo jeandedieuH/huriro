@@ -20,7 +20,7 @@ secrets/
 
 # data / backups (local dev volumes)
 backups/
-data/
+/data/
 infra/compose/secrets/
 infra/compose/Caddyfile
 infra/compose/.env
