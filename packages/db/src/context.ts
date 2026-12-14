@@ -9,7 +9,7 @@
  * Unset settings make `current_setting(…, true)` return NULL → policies yield
  * NULL → zero rows. The system fails closed by construction.
  */
-import type { Queryable, Sql } from './client'
+import type { Queryable, Sql, TransactionSql } from './client'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -39,7 +39,7 @@ export class TenantContextError extends Error {
 export function withWorkspace<T>(
 	sql: Sql,
 	ctx: WorkspaceContext,
-	fn: (tx: Queryable) => Promise<T>
+	fn: (tx: TransactionSql) => Promise<T>
 ): Promise<T> {
 	if (!UUID_RE.test(ctx.workspaceId)) {
 		throw new TenantContextError(`workspace_id must be a uuid, got: ${ctx.workspaceId}`)
@@ -66,7 +66,7 @@ export function withWorkspace<T>(
  * Instance-level operations only (auth bootstrap, migrations, admin CLI).
  * Tenant tables return zero rows here — that is the point.
  */
-export function withSystem<T>(sql: Sql, fn: (tx: Queryable) => Promise<T>): Promise<T> {
+export function withSystem<T>(sql: Sql, fn: (tx: TransactionSql) => Promise<T>): Promise<T> {
 	return sql.begin(async (tx) => {
 		await tx`SELECT set_config('app.user_id', ${NIL_UUID}, true)`
 		return fn(tx)
@@ -85,7 +85,7 @@ export interface PlatformAdminContext {
 export function withPlatformAdmin<T>(
 	sql: Sql,
 	ctx: PlatformAdminContext,
-	fn: (tx: Queryable) => Promise<T>
+	fn: (tx: TransactionSql) => Promise<T>
 ): Promise<T> {
 	if (!UUID_RE.test(ctx.adminUserId)) {
 		throw new TenantContextError(`adminUserId must be a uuid, got: ${ctx.adminUserId}`)

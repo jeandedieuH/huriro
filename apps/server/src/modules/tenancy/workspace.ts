@@ -15,7 +15,7 @@
  * applies only to routes registered after it — session-only routes in the
  * same controller stay unaffected (see tenancy/index.ts ordering).
  */
-import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
+import { type Sql, type TransactionSql, withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { requireWorkspaceRequest, type WorkspaceRequestContext } from '../../api/context'
 import { HttpError } from '../../api/error'
@@ -24,7 +24,7 @@ import { resolveActor } from './service'
 
 export type WorkspaceScope = {
 	readonly workspaceCtx: WorkspaceRequestContext
-	readonly inWorkspace: <T>(fn: (tx: Queryable, actor: ActorContext) => T | Promise<T>) => Promise<T>
+	readonly inWorkspace: <T>(fn: (tx: TransactionSql, actor: ActorContext) => T | Promise<T>) => Promise<T>
 }
 
 function isExportOrPortalBypassPath(pathname: string): boolean {

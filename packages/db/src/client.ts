@@ -14,6 +14,7 @@
 import postgres from 'postgres'
 
 export type Sql = ReturnType<typeof postgres>
+export type TransactionSql = import('postgres').TransactionSql
 
 /**
  * The callable query fragment shared by a pool and a transaction.
@@ -21,7 +22,7 @@ export type Sql = ReturnType<typeof postgres>
  * surface, no pool lifecycle. Repo/service code always takes this type so a tx
  * handle is interchangeable with the pool for query purposes (§12.4).
  */
-export type Queryable = Sql | import('postgres').TransactionSql
+export type Queryable = Sql | TransactionSql
 
 export interface PoolOptions {
 	/** Max connections; API default 10, CLI/worker lower. */

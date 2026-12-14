@@ -38,7 +38,7 @@ import {
 	UpdateTaskBody,
 	UpdateTaskCommentBody
 } from '@huriro/contracts'
-import { isUuid, type Queryable } from '@huriro/db'
+import { isUuid, type Queryable, type TransactionSql } from '@huriro/db'
 import { type ActorContext, can } from '@huriro/domain'
 import type { TSchema } from 'typebox'
 import { Value } from 'typebox/value'
@@ -1286,7 +1286,7 @@ function mapMutationError(mutationId: string, err: unknown): MutationResultDto {
 }
 
 export async function applyMutationsBatch(
-	tx: Queryable,
+	tx: TransactionSql,
 	actor: ActorContext,
 	mutations: readonly MutationEnvelope[]
 ): Promise<{ readonly response: MutationsBatchResponse; readonly maxCursor: number | null }> {

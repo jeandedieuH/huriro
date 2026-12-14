@@ -3,7 +3,7 @@
 // Re-exported so consumers build drizzle instances without carrying their own
 // drizzle-orm dependency — one version source of truth lives in this package.
 export { drizzle as drizzlePg } from 'drizzle-orm/postgres-js'
-export type { PoolOptions, Queryable, Sql } from './client'
+export type { PoolOptions, Queryable, Sql, TransactionSql } from './client'
 export { createAppPool, createOwnerPool, resolveSecret } from './client'
 export type { PlatformAdminContext, WorkspaceContext } from './context'
 export {
