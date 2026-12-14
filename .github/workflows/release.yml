@@ -85,7 +85,7 @@ jobs:
             chmod +x "${OUT_DIR}/huriro"
             tar -czf "dist/upload/huriro-cli-${TAG}-${{ matrix.label }}.tar.gz" -C "$OUT_DIR" huriro LICENSE
           fi
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.label }}
           path: dist/upload/*
