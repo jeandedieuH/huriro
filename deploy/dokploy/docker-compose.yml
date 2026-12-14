@@ -38,6 +38,8 @@ services:
       VALKEY_URL: ${VALKEY_URL:-}
     volumes:
       - huriro_files:/var/lib/huriro/files
+      - type: tmpfs
+        target: /tmp
     depends_on:
       - postgres
     healthcheck:
@@ -49,12 +51,14 @@ services:
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    tmpfs: [/tmp]
 
   postgres:
     image: ghcr.io/jeandedieuh/huriro-postgres:${HURIRO_PG_TAG:-latest}
     restart: unless-stopped
-    networks: [data]
+    networks:
+      data:
+        aliases:
+          - postgres
     environment:
       POSTGRES_DB: huriro
       POSTGRES_USER: huriro
@@ -67,6 +71,10 @@ services:
       PGBACKREST_CIPHER_PASS: ${PGBACKREST_CIPHER_PASS:-}
     volumes:
       - pgdata:/var/lib/postgresql
+      - type: tmpfs
+        target: /tmp
+      - type: tmpfs
+        target: /var/run/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U huriro -d huriro"]
       interval: 10s
@@ -76,4 +84,3 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
-    tmpfs: [/tmp, /var/run/postgresql]

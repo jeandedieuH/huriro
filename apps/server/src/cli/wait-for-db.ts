@@ -22,7 +22,7 @@ export interface WaitForDatabaseOptions {
 	readonly onRetry?: (attempt: number, error: unknown, delayMs: number) => void
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000
+const DEFAULT_TIMEOUT_MS = 60_000
 const DEFAULT_INITIAL_DELAY_MS = 250
 const DEFAULT_MAX_DELAY_MS = 2_000
 

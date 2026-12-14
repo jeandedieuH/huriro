@@ -52,10 +52,12 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    volumes:
+      - type: tmpfs
+        target: /tmp
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    tmpfs: [/tmp]
 
   huriro-worker:
     image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
@@ -85,10 +87,12 @@ services:
     depends_on:
       - postgres
       - valkey
+    volumes:
+      - type: tmpfs
+        target: /tmp
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    tmpfs: [/tmp]
 
   huriro-realtime:
     image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
@@ -111,17 +115,26 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    volumes:
+      - type: tmpfs
+        target: /tmp
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    tmpfs: [/tmp]
 
   valkey:
     image: valkey/valkey:8.1.4-alpine
     restart: unless-stopped
-    networks: [data]
+    networks:
+      data:
+        aliases:
+          - valkey
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    volumes:
+      - type: tmpfs
+        target: /tmp
+      - type: tmpfs
+        target: /data
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
-    tmpfs: [/tmp, /data]
