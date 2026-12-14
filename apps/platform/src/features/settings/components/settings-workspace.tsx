@@ -61,10 +61,15 @@ const MeetingsSettingsPanel = lazy(() =>
 
 export interface SettingsWorkspaceProps {
 	readonly billingStatus?: 'success' | 'cancel' | undefined
+	readonly mailRefreshKey?: number | undefined
 	readonly onDismissBillingStatus?: (() => void) | undefined
 }
 
-export function SettingsWorkspace({ billingStatus, onDismissBillingStatus }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({
+	billingStatus,
+	mailRefreshKey,
+	onDismissBillingStatus
+}: SettingsWorkspaceProps) {
 	const { isPreview, mode } = useWorkspace()
 	const settingsSection = useUiStore((s) => s.settingsSection)
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
@@ -115,7 +120,7 @@ export function SettingsWorkspace({ billingStatus, onDismissBillingStatus }: Set
 			case 'mail':
 				return (
 					<Suspense fallback={<SettingsSkeleton rows={3} />}>
-						<MailSettingsPanel />
+						<MailSettingsPanel key={mailRefreshKey ?? 0} />
 					</Suspense>
 				)
 			case 'meetings':

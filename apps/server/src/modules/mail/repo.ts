@@ -3,6 +3,7 @@
  * `withWorkspace`, so `workspace_id` is pinned by RLS and the composite FKs.
  */
 import type { Queryable } from '@huriro/db'
+import { MAIL_EVENTS } from './events'
 
 export interface MailAccountRow {
 	readonly id: string
@@ -267,6 +268,7 @@ export async function updateMailAccount(
 	patch: {
 		readonly displayName?: string | null | undefined
 		readonly defaultInboxId?: string | null | undefined
+		readonly credentialsEncrypted?: string | null | undefined
 		readonly status?: MailAccountRow['status'] | undefined
 		readonly statusDetail?: string | null | undefined
 		readonly syncState?: Record<string, unknown> | undefined
@@ -275,16 +277,24 @@ export async function updateMailAccount(
 	},
 	expectedVersion?: number
 ): Promise<MailAccountRow | null> {
+	// Track explicit null assignments so clearing nullable columns (e.g.
+	// statusDetail: null after reconnect) is not swallowed by COALESCE.
+	const hasDisplayName = 'displayName' in patch && patch.displayName !== undefined
+	const hasDefaultInboxId = 'defaultInboxId' in patch && patch.defaultInboxId !== undefined
+	const hasCredentialsEncrypted = 'credentialsEncrypted' in patch && patch.credentialsEncrypted !== undefined
+	const hasStatusDetail = 'statusDetail' in patch && patch.statusDetail !== undefined
+	const hasLastSyncedAt = 'lastSyncedAt' in patch && patch.lastSyncedAt !== undefined
 	const [row] = await tx<MailAccountRow[]>`
 		UPDATE mail_accounts SET
-			display_name  = COALESCE(${patch.displayName ?? null}, display_name),
-			default_inbox_id = COALESCE(${patch.defaultInboxId ?? null}, default_inbox_id),
-			status        = COALESCE(${patch.status ?? null}, status),
-			status_detail = COALESCE(${patch.statusDetail ?? null}, status_detail),
-			sync_state    = COALESCE(${patch.syncState ? tx.json(patch.syncState as never) : null}, sync_state),
-			config        = COALESCE(${patch.config ? tx.json(patch.config as never) : null}, config),
-			last_synced_at = COALESCE(${patch.lastSyncedAt ?? null}, last_synced_at),
-			version       = version + 1
+			display_name          = CASE WHEN ${hasDisplayName} THEN ${patch.displayName ?? null} ELSE display_name END,
+			default_inbox_id      = CASE WHEN ${hasDefaultInboxId} THEN ${patch.defaultInboxId ?? null} ELSE default_inbox_id END,
+			credentials_encrypted = CASE WHEN ${hasCredentialsEncrypted} THEN ${patch.credentialsEncrypted ?? null} ELSE credentials_encrypted END,
+			status                = COALESCE(${patch.status ?? null}, status),
+			status_detail         = CASE WHEN ${hasStatusDetail} THEN ${patch.statusDetail ?? null} ELSE status_detail END,
+			sync_state            = COALESCE(${patch.syncState ? tx.json(patch.syncState as never) : null}, sync_state),
+			config                = COALESCE(${patch.config ? tx.json(patch.config as never) : null}, config),
+			last_synced_at        = CASE WHEN ${hasLastSyncedAt} THEN ${patch.lastSyncedAt ?? null} ELSE last_synced_at END,
+			version               = version + 1
 		WHERE workspace_id = ${workspaceId}
 			AND id = ${accountId}
 			${expectedVersion !== undefined ? tx`AND version = ${expectedVersion}` : tx``}
@@ -295,6 +305,26 @@ export async function updateMailAccount(
 			created_at AS "createdAt", updated_at AS "updatedAt", version
 	`
 	return row ?? null
+}
+
+/** Check if an active (un-published, non-dead-lettered) sync event is already queued. */
+export async function hasPendingAccountSync(
+	tx: Queryable,
+	workspaceId: string,
+	accountId: string
+): Promise<boolean> {
+	const [row] = await tx<{ exists: number }[]>`
+		SELECT 1 AS exists
+		FROM outbox
+		WHERE workspace_id = ${workspaceId}
+			AND aggregate = 'mail_account'
+			AND aggregate_id = ${accountId}
+			AND event_type = ${MAIL_EVENTS.AccountSyncRequested}
+			AND published_at IS NULL
+			AND dead_lettered_at IS NULL
+		LIMIT 1
+	`
+	return Boolean(row)
 }
 
 // ---------- identities ----------

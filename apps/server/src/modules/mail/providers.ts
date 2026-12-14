@@ -13,6 +13,7 @@
  */
 import { createHash } from 'node:crypto'
 import axios from 'axios'
+import { type DnsResolver, safeEgressFetch } from '../../api/egress'
 import { resolveSmtpConnectionTarget } from '../../email'
 
 export interface MailAddress {
@@ -211,10 +212,12 @@ export function createGraphTransport(accessToken: string): MailTransport {
 
 export class MailProviderError extends Error {
 	readonly providerCode: string
-	constructor(providerCode: string, message: string) {
+	readonly permanent: boolean
+	constructor(providerCode: string, message: string, opts?: { readonly permanent?: boolean | undefined }) {
 		super(message)
 		this.name = 'MailProviderError'
 		this.providerCode = providerCode
+		this.permanent = opts?.permanent ?? false
 	}
 }
 
@@ -405,10 +408,38 @@ export async function refreshOAuthToken(
 	provider: 'gmail' | 'graph',
 	creds: OAuthCredentials,
 	clientId: string,
-	clientSecret: string
-): Promise<{ accessToken: string; expiresAt: number }> {
+	clientSecret: string,
+	opts?: {
+		readonly fetchImpl?: typeof fetch | undefined
+		readonly resolver?: DnsResolver | undefined
+	}
+): Promise<{
+	readonly accessToken: string
+	readonly expiresAt: number
+	readonly refreshToken: string
+	readonly refreshed: boolean
+}> {
 	if (creds.accessToken && creds.expiresAt && creds.expiresAt > Date.now() + 60_000) {
-		return { accessToken: creds.accessToken, expiresAt: creds.expiresAt }
+		return {
+			accessToken: creds.accessToken,
+			expiresAt: creds.expiresAt,
+			refreshToken: creds.refreshToken ?? '',
+			refreshed: false
+		}
+	}
+	if (!creds.refreshToken || typeof creds.refreshToken !== 'string' || creds.refreshToken.trim() === '') {
+		throw new MailProviderError(
+			'oauth_missing_refresh_token',
+			'OAuth credentials are missing — reconnect this account.',
+			{ permanent: true }
+		)
+	}
+	if (!clientId || !clientSecret) {
+		throw new MailProviderError(
+			'mail_provider_unconfigured',
+			'OAuth client credentials are not configured on this server.',
+			{ permanent: true }
+		)
 	}
 	const url =
 		provider === 'gmail'
@@ -426,16 +457,39 @@ export async function refreshOAuthToken(
 				}
 			: {})
 	})
-	const res = await axios.post(url, body.toString(), {
+	const res = await safeEgressFetch(url, {
+		method: 'POST',
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
-		validateStatus: () => true
+		body: body.toString(),
+		timeoutMs: 8_000,
+		maxBytes: 65_536,
+		...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
+		...(opts?.resolver ? { resolver: opts.resolver } : {})
 	})
-	if (res.status >= 300)
+	if (res.status >= 300) {
+		if (res.status === 400 || res.status === 401 || res.status === 403) {
+			throw new MailProviderError(
+				'oauth_refresh_failed',
+				'OAuth token expired or revoked — reconnect this account.',
+				{ permanent: true }
+			)
+		}
 		throw new MailProviderError('oauth_refresh_failed', `Token refresh failed (${res.status})`)
-	const json = res.data as { access_token?: string; expires_in?: number }
-	if (!json.access_token)
+	}
+	const json = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
+		access_token?: string
+		refresh_token?: string
+		expires_in?: number
+	}
+	if (!json.access_token) {
 		throw new MailProviderError('oauth_refresh_failed', 'Token refresh returned no access token')
-	return { accessToken: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000 }
+	}
+	return {
+		accessToken: json.access_token,
+		expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000,
+		refreshToken: json.refresh_token ?? creds.refreshToken,
+		refreshed: true
+	}
 }
 
 // ---------- domain verification (phase 1: DKIM/SPF/DMARC) ----------

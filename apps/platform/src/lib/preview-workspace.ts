@@ -4639,7 +4639,18 @@ export function createPreviewApiBridge(
 		async verifyMailAccountDomain() {
 			return { verified: false, missingRecords: ['MX huriro.in'] }
 		},
-		async syncMailAccount() {},
+		async syncMailAccount() {
+			return { queued: true }
+		},
+		async getMailOAuthProviders() {
+			return { gmail: false, graph: false }
+		},
+		async startMailOAuth() {
+			throw new Error('Mail OAuth is not available in preview mode')
+		},
+		async completeMailOAuth() {
+			throw new Error('Mail OAuth is not available in preview mode')
+		},
 		async listMailIdentities() {
 			return previewMailIdentities
 		},

@@ -10,6 +10,7 @@
 import {
 	ApplyMailMacroBody,
 	CompleteDraftReviewBody,
+	CompleteMailOAuthBody,
 	ContactBody,
 	ContactOrganizationBody,
 	ConversationTagsBody,
@@ -34,6 +35,7 @@ import {
 	RequestDraftReviewBody,
 	SendMailDraftBody,
 	SplitConversationBody,
+	StartMailOAuthBody,
 	UpdateConversationBody,
 	UpdateMailAccountBody,
 	UpsertMailDraftBody
@@ -59,6 +61,7 @@ import {
 	MailIdParam,
 	MailLinkDocParam,
 	MailLinkTaskParam,
+	MailOAuthProviderParam,
 	MailSyncBody,
 	WebhookSyncBody
 } from './schema'
@@ -91,20 +94,24 @@ export {
 } from './providers'
 export type { MailConversationEndpoint, MailModuleConfig, MailOutboxEvent, MailWorkerDeps } from './service'
 export {
+	completeMailOAuth,
 	createAgentDraftReply,
 	createAgentNote,
 	createNote,
 	exportConversation,
 	getConversationTimeline,
+	getOAuthProviderStatus,
 	ingestRawMime,
 	listAccounts,
 	listConversations,
 	processMailOutboxEvent,
+	requestAccountSync,
 	requireMailConversationAccess,
 	resolveInboundRoute,
 	runRetentionSweep,
 	sendDueDraft,
 	setConversationTagsForAgent,
+	startMailOAuth,
 	syncAccount,
 	updateConversation,
 	verifyLiveMailDraftAccess
@@ -223,6 +230,20 @@ export function mailModule(
 			)
 			// ---- workspace-scoped routes ----
 			.derive(workspaceDerive(sql, auth))
+			// OAuth mailbox connection (Gmail & Microsoft Graph)
+			.get('/mail/oauth/providers', ({ inWorkspace }) =>
+				inWorkspace((_tx, actor) => Promise.resolve(svc.getOAuthProviderStatus(actor, cfg)))
+			)
+			.post(
+				'/mail/oauth/:provider/start',
+				{ params: MailOAuthProviderParam, body: StartMailOAuthBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => svc.startMailOAuth(tx, actor, params.provider, body, cfg))
+			)
+			.post('/mail/oauth/complete', { body: CompleteMailOAuthBody }, async ({ body, inWorkspace }) => {
+				const actor = await inWorkspace(async (_tx, resolved) => resolved)
+				return svc.completeMailOAuth(sql, actor, body, cfg)
+			})
 			// Accounts
 			.get('/mail/accounts', ({ inWorkspace }) =>
 				inWorkspace((tx, actor) => svc.listAccounts(tx, actor, cfg).then((data) => ({ data })))
@@ -247,23 +268,10 @@ export function mailModule(
 			.post(
 				'/mail/accounts/:id/sync',
 				{ params: MailIdParam, body: MailSyncBody },
-				async ({ params, workspaceCtx, inWorkspace, set }) => {
-					const out = await inWorkspace(async (tx, actor) => {
-						await svc.getAccount(tx, actor, params.id, cfg)
-						await tx`
-							INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
-							VALUES (
-								${workspaceCtx.workspaceId},
-								'mail_account',
-								${params.id},
-								${MAIL_EVENTS.AccountSyncRequested},
-								${tx.json({ accountId: params.id, reason: 'manual' } as never)}
-							)
-						`
-						return true
-					})
+				async ({ params, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) => svc.requestAccountSync(tx, actor, params.id, cfg))
 					set.status = 202
-					return { queued: out }
+					return res
 				}
 			)
 			// Identities

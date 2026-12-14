@@ -92,12 +92,14 @@ import type {
 	MailInboxDto,
 	MailMacroDto,
 	MailNoteDto,
+	MailOAuthProvidersDto,
 	MailOutboundResultDto,
 	MailRouteResultDto,
 	MailRoutingConfigDto,
 	MailSlaAnalyticsDto,
 	MailSlaPolicyDto,
 	MailSplitResultDto,
+	MailSyncResponseDto,
 	MailTagDto,
 	MailTemplateDto,
 	MailTimelineDto,
@@ -116,6 +118,7 @@ import type {
 	SearchResponse,
 	SendTestEmailResponse,
 	SsoProviderDto,
+	StartMailOAuthResponseDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
@@ -1194,9 +1197,24 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			)
 		},
 		async syncMailAccount(id) {
-			await apiFetch(`/api/v1/mail/accounts/${encodeURIComponent(id)}/sync`, {
+			return apiFetch<MailSyncResponseDto>(`/api/v1/mail/accounts/${encodeURIComponent(id)}/sync`, {
 				method: 'POST',
 				body: JSON.stringify({})
+			})
+		},
+		async getMailOAuthProviders() {
+			return apiFetch<MailOAuthProvidersDto>('/api/v1/mail/oauth/providers')
+		},
+		async startMailOAuth(provider, body) {
+			return apiFetch<StartMailOAuthResponseDto>(`/api/v1/mail/oauth/${encodeURIComponent(provider)}/start`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async completeMailOAuth(body) {
+			return apiFetch<MailAccountDto>('/api/v1/mail/oauth/complete', {
+				method: 'POST',
+				body: JSON.stringify(body)
 			})
 		},
 		async listMailIdentities(accountId) {

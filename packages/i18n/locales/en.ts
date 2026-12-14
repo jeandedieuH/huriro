@@ -378,7 +378,7 @@ export const en = {
 	'auth.social.error.default': 'We could not complete social sign-in. Please try again or use email.',
 	'auth.social.error.access-denied': 'Sign-in was cancelled with your provider. You can try again below.',
 	'auth.social.error.link-failed':
-		'Your provider email could not be matched cleanly. Sign in with email first or verify your email with the provider.',
+		'We could not link this sign-in automatically. If you already created a Huriro account with this email, verify your email address from the verification email or sign in with your password first.',
 	'auth.onboarding.title': 'Create or join a workspace',
 	'auth.onboarding.subtitle': 'Your account is active, but you are not a member of any workspace yet.',
 	'auth.onboarding.tab-create': 'Create workspace',
@@ -1073,6 +1073,19 @@ export const en = {
 	'mail.settings.account-created': 'Account created.',
 	'mail.settings.inbox-created': 'Inbox created.',
 	'mail.settings.empty': 'No mail accounts yet — add an inbound address or connect a provider.',
+	'mail.settings.connect-gmail': 'Connect Gmail',
+	'mail.settings.connect-graph': 'Connect Microsoft 365',
+	'mail.settings.connect-oauth': 'Connect account',
+	'mail.settings.reconnect-oauth': 'Reconnect',
+	'mail.settings.oauth-not-configured':
+		'{provider} mailbox OAuth is not configured on this server yet. Set {clientIdKey} and {secretKey} in the server environment, and add {redirectUri} as an authorized redirect URI.',
+	'mail.settings.oauth-connected': 'Connected {address} via {provider}.',
+	'mail.settings.oauth-failed': 'Could not complete mailbox authorization. Please try again.',
+	'mail.settings.oauth-cancelled': 'Mailbox authorization was cancelled.',
+	'mail.settings.oauth-hint':
+		'Authorize your mailbox with {provider} to start syncing messages. Callback URL: {redirectUri}',
+	'mail.settings.sync-queued': 'Sync queued.',
+	'mail.settings.sync-already-queued': 'Sync is already queued for this account.',
 	'mail.tasks.none': 'No linked tasks or docs yet.',
 	'mail.converted': 'Created task {identifier}',
 

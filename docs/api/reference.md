@@ -259,6 +259,9 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/mail/macros`
 - `/api/v1/mail/macros/{id}`
 - `/api/v1/mail/macros/{id}/apply`
+- `/api/v1/mail/oauth/complete`
+- `/api/v1/mail/oauth/providers`
+- `/api/v1/mail/oauth/{provider}/start`
 - `/api/v1/mail/outbound`
 - `/api/v1/mail/sla-analytics`
 - `/api/v1/mail/sla-policies`

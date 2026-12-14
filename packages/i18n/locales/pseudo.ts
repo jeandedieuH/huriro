@@ -386,7 +386,7 @@ export const pseudo = {
 	'auth.social.error.access-denied':
 		'⟪Síígn-íín wààs cààncééllééd wííth ýýóóúúr próóvíídéér. Ýýóóúú cààn trýý ààgààíín béélóów.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'auth.social.error.link-failed':
-		'⟪Ýýóóúúr próóvíídéér éémààííl cóóúúld nóót béé mààtchééd clééàànlýý. Síígn íín wííth éémààííl fíírst óór vééríífýý ýýóóúúr éémààííl wííth théé próóvíídéér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Wéé cóóúúld nóót líínk thíís síígn-íín ààúútóómààtíícààllýý. Ííf ýýóóúú ààlrééààdýý crééààtééd àà Húúrííróó ààccóóúúnt wííth thíís éémààííl, vééríífýý ýýóóúúr éémààííl ààddrééss fróóm théé vééríífíícààtííóón éémààííl óór síígn íín wííth ýýóóúúr pààsswóórd fíírst.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'auth.onboarding.title': '⟪Crééààtéé óór jóóíín àà wóórkspààcéé⟫ ~~~~~~~~~',
 	'auth.onboarding.subtitle':
 		'⟪Ýýóóúúr ààccóóúúnt íís ààctíívéé, búút ýýóóúú ààréé nóót àà méémbéér óóf àànýý wóórkspààcéé ýýéét.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
@@ -1142,6 +1142,21 @@ export const pseudo = {
 	'mail.settings.inbox-created': '⟪Íínbóóx crééààtééd.⟫ ~~~~~',
 	'mail.settings.empty':
 		'⟪Nóó mààííl ààccóóúúnts ýýéét — ààdd ààn íínbóóúúnd ààddrééss óór cóónnééct àà próóvíídéér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mail.settings.connect-gmail': '⟪Cóónnééct Gmààííl⟫ ~~~~~',
+	'mail.settings.connect-graph': '⟪Cóónnééct Míícróósóóft 365⟫ ~~~~~~~',
+	'mail.settings.connect-oauth': '⟪Cóónnééct ààccóóúúnt⟫ ~~~~~',
+	'mail.settings.reconnect-oauth': '⟪Réécóónnééct⟫ ~~~',
+	'mail.settings.oauth-not-configured':
+		'⟪{próóvíídéér} mààíílbóóx ÓóÀàúúth íís nóót cóónfíígúúrééd óón thíís séérvéér ýýéét. Séét {clííééntÍídKééýý} àànd {séécréétKééýý} íín théé séérvéér éénvííróónméént, àànd ààdd {réédíírééctÚúríí} ààs ààn ààúúthóóríízééd réédíírééct ÚúRÍí.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mail.settings.oauth-connected': '⟪Cóónnééctééd {ààddrééss} vííàà {próóvíídéér}.⟫ ~~~~~~~~~~~~',
+	'mail.settings.oauth-failed':
+		'⟪Cóóúúld nóót cóómpléétéé mààíílbóóx ààúúthóóríízààtííóón. Plééààséé trýý ààgààíín.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+	'mail.settings.oauth-cancelled': '⟪Mààíílbóóx ààúúthóóríízààtííóón wààs cààncééllééd.⟫ ~~~~~~~~~~~~~',
+	'mail.settings.oauth-hint':
+		'⟪Ààúúthóóríízéé ýýóóúúr mààíílbóóx wííth {próóvíídéér} tóó stààrt sýýncííng mééssààgéés. Cààllbààck ÚúRL: {réédíírééctÚúríí}⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mail.settings.sync-queued': '⟪Sýýnc qúúééúúééd.⟫ ~~~~',
+	'mail.settings.sync-already-queued':
+		'⟪Sýýnc íís ààlrééààdýý qúúééúúééd fóór thíís ààccóóúúnt.⟫ ~~~~~~~~~~~~~~',
 	'mail.tasks.none': '⟪Nóó líínkééd tààsks óór dóócs ýýéét.⟫ ~~~~~~~~~~',
 	'mail.converted': '⟪Crééààtééd tààsk {íídééntíífííéér}⟫ ~~~~~~~~~',
 	'settings.notifications.mobile-push':

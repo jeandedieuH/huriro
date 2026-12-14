@@ -6,6 +6,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type {
+	CompleteMailOAuthBody,
 	ConvertToTaskBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
@@ -19,15 +20,21 @@ import type {
 	MailInboxDto,
 	MailMessageDto,
 	MailNoteDto,
+	MailOAuthProvider,
+	MailOAuthProvidersDto,
+	MailSyncResponseDto,
 	MailTimelineDto,
 	MergeConversationsBody,
+	StartMailOAuthBody,
+	StartMailOAuthResponseDto,
 	UpdateConversationBody,
 	UpdateMailAccountBody,
 	UpsertMailDraftBody
 } from '@huriro/contracts'
-import { type Queryable, uuid7 } from '@huriro/db'
+import { type Queryable, type Sql, uuid7, withWorkspace } from '@huriro/db'
 import {
 	type ActorContext,
+	attributionOf,
 	checkNumericLimit,
 	type DeploymentMode,
 	generateKeyBetween,
@@ -39,6 +46,7 @@ import { prosemirrorJsonToYDoc } from '@huriro/editor'
 import * as Y from 'yjs'
 import { appendChanges } from '../../api/changelog'
 import { decryptSecret, encryptSecret } from '../../api/crypto'
+import type { DnsResolver } from '../../api/egress'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { deleteEntityLinkByEndpoints, insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
@@ -49,6 +57,15 @@ import { issueMailDraftCollabTicket } from './collab'
 import { MAIL_EVENTS } from './events'
 import { appendMailConversationHint, readWorkspaceCursor } from './hints'
 import { MAIL_PARSE_LIMITS, MimeParseError, type ParsedMime, parseMime } from './mime'
+import {
+	buildGmailAuthUrl,
+	buildGraphAuthUrl,
+	exchangeGmailOAuthCode,
+	exchangeGraphOAuthCode,
+	signMailOAuthState,
+	validateMailOAuthRedirectUri,
+	verifyMailOAuthState
+} from './oauth'
 import {
 	accessibleInboxIds,
 	authorizeMailAccountAction,
@@ -366,6 +383,317 @@ export interface MailModuleConfig {
 	readonly smtpRelay?:
 		| { host: string; port: number; secure: boolean; user?: string; pass?: string }
 		| undefined
+	readonly fetchImpl?: typeof fetch | undefined
+	readonly resolver?: DnsResolver | undefined
+}
+
+function getOAuthClientCredentials(
+	provider: MailOAuthProvider,
+	cfg: MailModuleConfig
+): { readonly clientId: string; readonly clientSecret: string } | null {
+	if (provider === 'gmail') {
+		if (!cfg.gmailClientId || !cfg.gmailClientSecret) return null
+		return { clientId: cfg.gmailClientId, clientSecret: cfg.gmailClientSecret }
+	}
+	if (!cfg.msClientId || !cfg.msClientSecret) return null
+	return { clientId: cfg.msClientId, clientSecret: cfg.msClientSecret }
+}
+
+/** Report which connected-mailbox OAuth providers have server client credentials configured. */
+export function getOAuthProviderStatus(actor: ActorContext, cfg: MailModuleConfig): MailOAuthProvidersDto {
+	authorizeMailWorkspaceAction(actor, 'mail.read')
+	return {
+		gmail: Boolean(cfg.gmailClientId && cfg.gmailClientSecret),
+		graph: Boolean(cfg.msClientId && cfg.msClientSecret)
+	}
+}
+
+/** Generate a signed OAuth authorization URL to connect or reconnect a Gmail/Graph mail account. */
+export async function startMailOAuth(
+	tx: Queryable,
+	actor: ActorContext,
+	provider: MailOAuthProvider,
+	body: StartMailOAuthBody,
+	cfg: MailModuleConfig
+): Promise<StartMailOAuthResponseDto> {
+	authorizeMailWorkspaceAction(actor, 'mail.assign')
+	const creds = getOAuthClientCredentials(provider, cfg)
+	if (!creds) {
+		throw new HttpError(
+			503,
+			'mail_provider_unconfigured',
+			`${provider === 'gmail' ? 'Gmail' : 'Microsoft Graph'} OAuth is not configured on this server`
+		)
+	}
+	const redirectUri = validateMailOAuthRedirectUri(body.redirectUri, cfg.publicBaseUrl)
+
+	let loginHint: string | undefined
+	if (body.accountId) {
+		const existing = await repo.getMailAccount(tx, actor.workspaceId, body.accountId)
+		if (!existing) throw new HttpError(404, 'not_found', 'Mail account not found')
+		await authorizeMailAccountAction(tx, actor, 'mail.assign', {
+			id: existing.id,
+			visibility: accountVisibility(existing)
+		})
+		if (existing.provider !== provider) {
+			throw new HttpError(422, 'validation_failed', 'Mail account provider does not match OAuth provider')
+		}
+		loginHint = existing.address
+	} else if (cfg.mode === 'cloud') {
+		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+		const accounts = await repo.listMailAccounts(tx, actor.workspaceId)
+		assertEntitlement(
+			checkNumericLimit(
+				ent.mailAccountsLimit,
+				accounts.length,
+				'mail_account_limit_exceeded',
+				'Connected mail accounts'
+			)
+		)
+	}
+
+	const state = signMailOAuthState(cfg.rootSecret, {
+		workspaceId: actor.workspaceId,
+		userId: actor.userId,
+		provider,
+		redirectUri,
+		...(body.accountId ? { accountId: body.accountId } : {}),
+		...(body.displayName?.trim() ? { displayName: body.displayName.trim() } : {}),
+		...(body.defaultInboxId ? { defaultInboxId: body.defaultInboxId } : {})
+	})
+
+	const authorizationUrl =
+		provider === 'gmail'
+			? buildGmailAuthUrl({ clientId: creds.clientId, redirectUri, state, loginHint })
+			: buildGraphAuthUrl({ clientId: creds.clientId, redirectUri, state, loginHint })
+
+	return { provider, authorizationUrl }
+}
+
+/**
+ * Exchange an OAuth authorization code (outside DB transactions), encrypt and
+ * persist the mailbox tokens, ensure a default sending identity exists, and
+ * queue an initial deduplicated sync.
+ */
+export async function completeMailOAuth(
+	sql: Sql,
+	actor: ActorContext,
+	body: CompleteMailOAuthBody,
+	cfg: MailModuleConfig
+): Promise<MailAccountDto> {
+	authorizeMailWorkspaceAction(actor, 'mail.assign')
+	const verified = verifyMailOAuthState(cfg.rootSecret, body.state)
+	if (verified.workspaceId !== actor.workspaceId || verified.userId !== actor.userId) {
+		throw new HttpError(403, 'forbidden', 'Mail OAuth state does not match current user or workspace')
+	}
+	const clientCreds = getOAuthClientCredentials(verified.provider, cfg)
+	if (!clientCreds) {
+		throw new HttpError(
+			503,
+			'mail_provider_unconfigured',
+			`${verified.provider === 'gmail' ? 'Gmail' : 'Microsoft Graph'} OAuth is not configured on this server`
+		)
+	}
+
+	const exchanged =
+		verified.provider === 'gmail'
+			? await exchangeGmailOAuthCode({
+					clientId: clientCreds.clientId,
+					clientSecret: clientCreds.clientSecret,
+					code: body.code,
+					redirectUri: verified.redirectUri,
+					fetchImpl: cfg.fetchImpl,
+					resolver: cfg.resolver
+				})
+			: await exchangeGraphOAuthCode({
+					clientId: clientCreds.clientId,
+					clientSecret: clientCreds.clientSecret,
+					code: body.code,
+					redirectUri: verified.redirectUri,
+					fetchImpl: cfg.fetchImpl,
+					resolver: cfg.resolver
+				})
+
+	const address = normalizeEmail(exchanged.email)
+	if (!isPlausibleEmail(address)) {
+		throw new HttpError(422, 'validation_failed', 'OAuth provider returned an invalid email address')
+	}
+
+	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
+		let target: repo.MailAccountRow | null = null
+		if (verified.accountId) {
+			target = await repo.getMailAccount(tx, actor.workspaceId, verified.accountId)
+			if (!target) throw new HttpError(404, 'not_found', 'Mail account not found')
+			await authorizeMailAccountAction(tx, actor, 'mail.assign', {
+				id: target.id,
+				visibility: accountVisibility(target)
+			})
+			if (target.provider !== verified.provider) {
+				throw new HttpError(422, 'validation_failed', 'Mail account provider does not match OAuth provider')
+			}
+			if (normalizeEmail(target.address) !== address) {
+				throw new HttpError(409, 'conflict', 'Authenticated mailbox address does not match this mail account')
+			}
+		} else {
+			const existing = await repo.getMailAccountByAddress(tx, actor.workspaceId, address)
+			if (existing) {
+				if (existing.provider !== verified.provider) {
+					throw new HttpError(409, 'conflict', 'A mail account already uses this address')
+				}
+				await authorizeMailAccountAction(tx, actor, 'mail.assign', {
+					id: existing.id,
+					visibility: accountVisibility(existing)
+				})
+				target = existing
+			}
+		}
+
+		// Preserve an existing refresh token if Google/Microsoft omits it on re-consent.
+		const previousCreds = target ? decryptedCreds(target, cfg.rootSecret) : {}
+		const prevRefresh =
+			typeof previousCreds['refreshToken'] === 'string' && previousCreds['refreshToken'].trim() !== ''
+				? previousCreds['refreshToken']
+				: null
+		const refreshToken = exchanged.credentials.refreshToken ?? prevRefresh
+		if (!refreshToken) {
+			throw new HttpError(
+				502,
+				'mail_provider_unconfigured',
+				'Provider did not return a refresh token; revoke existing app access and reconnect'
+			)
+		}
+
+		const credentialsEncrypted = encryptSecret(
+			cfg.rootSecret,
+			`mail-account:${actor.workspaceId}`,
+			JSON.stringify({
+				accessToken: exchanged.credentials.accessToken,
+				refreshToken,
+				expiresAt: exchanged.credentials.expiresAt
+			})
+		)
+
+		let saved: repo.MailAccountRow
+		if (target) {
+			const { oauthNeedsReconnect: _removed, ...restConfig } = target.config
+			const updated = await repo.updateMailAccount(tx, actor.workspaceId, target.id, {
+				credentialsEncrypted,
+				status: 'active',
+				statusDetail: null,
+				config: restConfig,
+				...(verified.displayName && !target.displayName ? { displayName: verified.displayName } : {})
+			})
+			if (!updated) throw new HttpError(404, 'not_found', 'Mail account not found')
+			saved = updated
+		} else {
+			if (cfg.mode === 'cloud') {
+				const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
+				const accounts = await repo.listMailAccounts(tx, actor.workspaceId)
+				assertEntitlement(
+					checkNumericLimit(
+						ent.mailAccountsLimit,
+						accounts.length,
+						'mail_account_limit_exceeded',
+						'Connected mail accounts'
+					)
+				)
+			}
+			saved = await repo.insertMailAccount(tx, {
+				workspaceId: actor.workspaceId,
+				provider: verified.provider,
+				address,
+				displayName: verified.displayName ?? exchanged.displayName ?? null,
+				credentialsEncrypted,
+				config: { visibility: 'workspace' },
+				defaultInboxId: verified.defaultInboxId ?? null,
+				createdBy: actor.userId,
+				status: 'active'
+			})
+		}
+
+		const identities = await repo.listMailIdentities(tx, actor.workspaceId, saved.id)
+		if (identities.length === 0) {
+			await repo.insertMailIdentity(tx, {
+				workspaceId: actor.workspaceId,
+				accountId: saved.id,
+				address: saved.address,
+				displayName: saved.displayName,
+				signature: {},
+				isDefault: true,
+				createdBy: actor.userId
+			})
+		}
+
+		if (!(await repo.hasPendingAccountSync(tx, actor.workspaceId, saved.id))) {
+			await insertOutbox(tx, actor.workspaceId, 'mail_account', saved.id, MAIL_EVENTS.AccountSyncRequested, {
+				accountId: saved.id,
+				reason: 'manual'
+			})
+		}
+
+		const { actorType, actorId } = attributionOf(actor)
+		await tx`
+			INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+			VALUES (
+				${actor.workspaceId},
+				${actorType},
+				${actorId},
+				'mail.account.oauth_connected',
+				'mail_account',
+				${saved.id},
+				${tx.json({ provider: saved.provider, reconnected: Boolean(target) } as never)}
+			)
+		`
+
+		return toAccountDto(saved, { inboundUrl: inboundUrlFor(saved, cfg) })
+	})
+}
+
+/** Validate account readiness and enqueue a deduplicated sync outbox event. */
+export async function requestAccountSync(
+	tx: Queryable,
+	actor: ActorContext,
+	accountId: string,
+	cfg: MailModuleConfig
+): Promise<MailSyncResponseDto> {
+	await getAccount(tx, actor, accountId, cfg)
+	const account = await repo.getMailAccount(tx, actor.workspaceId, accountId)
+	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
+
+	if (account.provider === 'inbound_parse' || account.provider === 'jmap') {
+		throw new HttpError(422, 'mail_provider_unconfigured', 'This mail provider does not support manual sync')
+	}
+	if (account.status === 'disconnected') {
+		throw new HttpError(422, 'mail_provider_unconfigured', 'Mail account is disconnected')
+	}
+	if (account.provider === 'gmail' || account.provider === 'graph') {
+		if (!account.credentialsEncrypted || account.status === 'pending_verification') {
+			throw new HttpError(422, 'mail_provider_unconfigured', 'Connect this account with OAuth before syncing')
+		}
+		if (account.config['oauthNeedsReconnect'] === true) {
+			throw new HttpError(
+				422,
+				'mail_provider_unconfigured',
+				'OAuth authorization expired — reconnect this account before syncing'
+			)
+		}
+		if (!getOAuthClientCredentials(account.provider, cfg)) {
+			throw new HttpError(
+				503,
+				'mail_provider_unconfigured',
+				'OAuth client credentials are not configured on this server'
+			)
+		}
+	}
+
+	if (await repo.hasPendingAccountSync(tx, actor.workspaceId, accountId)) {
+		return { queued: true, alreadyQueued: true }
+	}
+	await insertOutbox(tx, actor.workspaceId, 'mail_account', accountId, MAIL_EVENTS.AccountSyncRequested, {
+		accountId,
+		reason: 'manual'
+	})
+	return { queued: true }
 }
 
 export async function listAccounts(
@@ -1765,7 +2093,14 @@ export async function syncAccount(
 	deps: MailWorkerDeps
 ): Promise<{ ingested: number; cursor: number | null }> {
 	const account = await repo.getMailAccount(tx, workspaceId, accountId)
-	if (!account || account.status === 'disconnected') return { ingested: 0, cursor: null }
+	if (
+		!account ||
+		account.status === 'disconnected' ||
+		account.status === 'pending_verification' ||
+		account.config['oauthNeedsReconnect'] === true
+	) {
+		return { ingested: 0, cursor: null }
+	}
 	if (deps.cfg.mode === 'cloud') {
 		const ent = await getWorkspaceEntitlements(tx, workspaceId, 'cloud')
 		if (ent.mailAccountsLimit !== null) {
@@ -1779,64 +2114,99 @@ export async function syncAccount(
 	const creds = decryptedCreds(account, deps.cfg.rootSecret)
 
 	let poller: MailPoller
-	if (account.provider === 'imap') {
-		poller = createImapPoller()
-	} else if (account.provider === 'gmail') {
-		const token = await refreshOAuthToken(
-			'gmail',
-			creds as unknown as OAuthCredentials,
-			deps.cfg.gmailClientId ?? '',
-			deps.cfg.gmailClientSecret ?? ''
-		)
-		poller = createGmailPoller(token.accessToken)
-	} else if (account.provider === 'graph') {
-		const token = await refreshOAuthToken(
-			'graph',
-			creds as unknown as OAuthCredentials,
-			deps.cfg.msClientId ?? '',
-			deps.cfg.msClientSecret ?? ''
-		)
-		poller = createGraphPoller(token.accessToken)
-	} else {
-		return { ingested: 0, cursor: null } // inbound_parse accounts have no poller
-	}
-
-	const batch = await poller.poll({
-		accountAddress: account.address,
-		credentials: creds,
-		syncState: account.syncState,
-		maxMessages: 500
-	})
-	let ingested = 0
-	let maxCursor: number | null = null
-	for (const m of batch.messages) {
-		const inboxId = account.defaultInboxId ?? (await ensureDefaultInbox(tx, workspaceId, account.createdBy))
-		const res = await ingestRawMime(
-			tx,
-			{
-				workspaceId,
-				accountId: account.id,
-				inboxId,
-				raw: m.raw,
-				providerRef: { provider: account.provider, providerMessageId: m.providerMessageId }
-			},
-			deps.storage,
-			deps.cfg.mode ?? 'selfhost'
-		)
-		if (res) {
-			ingested++
-			// Cursors allocate monotonically per workspace, so the last ingest's
-			// cursor covers all earlier ones in this batch.
-			maxCursor = res.cursor
+	let refreshedCredentialsEncrypted: string | undefined
+	try {
+		if (account.provider === 'imap') {
+			poller = createImapPoller()
+		} else if (account.provider === 'gmail' || account.provider === 'graph') {
+			if (!account.credentialsEncrypted) {
+				await repo.updateMailAccount(tx, workspaceId, accountId, {
+					status: 'pending_verification',
+					statusDetail: 'OAuth authorization required — connect this account in Mail settings.'
+				})
+				return { ingested: 0, cursor: null }
+			}
+			const clientId =
+				account.provider === 'gmail' ? (deps.cfg.gmailClientId ?? '') : (deps.cfg.msClientId ?? '')
+			const clientSecret =
+				account.provider === 'gmail' ? (deps.cfg.gmailClientSecret ?? '') : (deps.cfg.msClientSecret ?? '')
+			const token = await refreshOAuthToken(
+				account.provider,
+				creds as unknown as OAuthCredentials,
+				clientId,
+				clientSecret,
+				{
+					fetchImpl: deps.cfg.fetchImpl,
+					resolver: deps.cfg.resolver
+				}
+			)
+			if (token.refreshed) {
+				refreshedCredentialsEncrypted = encryptSecret(
+					deps.cfg.rootSecret,
+					`mail-account:${workspaceId}`,
+					JSON.stringify({
+						accessToken: token.accessToken,
+						refreshToken: token.refreshToken,
+						expiresAt: token.expiresAt
+					})
+				)
+			}
+			poller =
+				account.provider === 'gmail'
+					? createGmailPoller(token.accessToken)
+					: createGraphPoller(token.accessToken)
+		} else {
+			return { ingested: 0, cursor: null } // inbound_parse accounts have no poller
 		}
+
+		const batch = await poller.poll({
+			accountAddress: account.address,
+			credentials: creds,
+			syncState: account.syncState,
+			maxMessages: 500
+		})
+		let ingested = 0
+		let maxCursor: number | null = null
+		for (const m of batch.messages) {
+			const inboxId = account.defaultInboxId ?? (await ensureDefaultInbox(tx, workspaceId, account.createdBy))
+			const res = await ingestRawMime(
+				tx,
+				{
+					workspaceId,
+					accountId: account.id,
+					inboxId,
+					raw: m.raw,
+					providerRef: { provider: account.provider, providerMessageId: m.providerMessageId }
+				},
+				deps.storage,
+				deps.cfg.mode ?? 'selfhost'
+			)
+			if (res) {
+				ingested++
+				// Cursors allocate monotonically per workspace, so the last ingest's
+				// cursor covers all earlier ones in this batch.
+				maxCursor = res.cursor
+			}
+		}
+		await repo.updateMailAccount(tx, workspaceId, accountId, {
+			syncState: batch.nextSyncState,
+			lastSyncedAt: new Date().toISOString(),
+			status: 'active',
+			statusDetail: null,
+			...(refreshedCredentialsEncrypted ? { credentialsEncrypted: refreshedCredentialsEncrypted } : {})
+		})
+		return { ingested, cursor: maxCursor }
+	} catch (err) {
+		if (err instanceof MailProviderError && err.permanent) {
+			await repo.updateMailAccount(tx, workspaceId, accountId, {
+				status: 'error',
+				statusDetail: err.message,
+				config: { ...account.config, oauthNeedsReconnect: true }
+			})
+			return { ingested: 0, cursor: null }
+		}
+		throw err
 	}
-	await repo.updateMailAccount(tx, workspaceId, accountId, {
-		syncState: batch.nextSyncState,
-		lastSyncedAt: new Date().toISOString(),
-		status: 'active',
-		statusDetail: null
-	})
-	return { ingested, cursor: maxCursor }
 }
 
 async function ensureDefaultInbox(
@@ -1877,13 +2247,30 @@ export async function sendDueDraft(
 	const creds = decryptedCreds(account, deps.cfg.rootSecret)
 	let accessToken: string | undefined
 	if ((account.provider === 'gmail' || account.provider === 'graph') && !deps.transportOverride) {
-		const oauth = await refreshOAuthToken(
-			account.provider,
-			creds as unknown as OAuthCredentials,
-			account.provider === 'gmail' ? (deps.cfg.gmailClientId ?? '') : (deps.cfg.msClientId ?? ''),
-			account.provider === 'gmail' ? (deps.cfg.gmailClientSecret ?? '') : (deps.cfg.msClientSecret ?? '')
-		)
-		accessToken = oauth.accessToken
+		try {
+			const oauth = await refreshOAuthToken(
+				account.provider,
+				creds as unknown as OAuthCredentials,
+				account.provider === 'gmail' ? (deps.cfg.gmailClientId ?? '') : (deps.cfg.msClientId ?? ''),
+				account.provider === 'gmail' ? (deps.cfg.gmailClientSecret ?? '') : (deps.cfg.msClientSecret ?? ''),
+				{
+					fetchImpl: deps.cfg.fetchImpl,
+					resolver: deps.cfg.resolver
+				}
+			)
+			accessToken = oauth.accessToken
+		} catch (err) {
+			if (err instanceof MailProviderError && err.permanent) {
+				await repo.updateMailAccount(tx, workspaceId, account.id, {
+					status: 'error',
+					statusDetail: err.message,
+					config: { ...account.config, oauthNeedsReconnect: true }
+				})
+				await repo.updateMailDraft(tx, workspaceId, draftId, { status: 'draft' })
+				throw new HttpError(502, 'mail_provider_unconfigured', 'Outbound transport failed')
+			}
+			throw err
+		}
 	}
 	const transport = deps.transportOverride ?? transportFor(account, creds, deps.cfg, accessToken)
 

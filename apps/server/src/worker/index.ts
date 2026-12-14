@@ -209,7 +209,9 @@ export async function drainOutboxOnce(
 						gmailClientSecret: opts.mail.gmailClientSecret,
 						msClientId: opts.mail.msClientId,
 						msClientSecret: opts.mail.msClientSecret,
-						smtpRelay: opts.mail.smtpRelay
+						smtpRelay: opts.mail.smtpRelay,
+						...(opts.egressFetch ? { fetchImpl: opts.egressFetch } : {}),
+						...(opts.egressResolver ? { resolver: opts.egressResolver } : {})
 					} satisfies MailModuleConfig
 				}
 			: null
@@ -569,7 +571,9 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 						gmailClientSecret: deps.mail.gmailClientSecret,
 						msClientId: deps.mail.msClientId,
 						msClientSecret: deps.mail.msClientSecret,
-						smtpRelay: deps.mail.smtpRelay
+						smtpRelay: deps.mail.smtpRelay,
+						...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
+						...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 					} satisfies MailModuleConfig
 				}
 			: null

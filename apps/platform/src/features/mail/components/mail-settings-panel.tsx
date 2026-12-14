@@ -1,6 +1,11 @@
-import type { MailAccountDto, MailInboxDto } from '@huriro/contracts'
+import type {
+	MailAccountDto,
+	MailInboxDto,
+	MailOAuthProvider,
+	MailOAuthProvidersDto
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { Inbox, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Inbox, Link2, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +26,34 @@ import { MailV2SettingsSection } from './mail-v2-settings-section'
 
 const PROVIDERS = ['inbound_parse', 'imap', 'jmap', 'gmail', 'graph'] as const
 
+const OAUTH_ENV_META: Record<
+	MailOAuthProvider,
+	{ readonly label: string; readonly clientIdKey: string; readonly secretKey: string }
+> = {
+	gmail: {
+		label: 'Gmail',
+		clientIdKey: 'GMAIL_CLIENT_ID (or GOOGLE_CLIENT_ID)',
+		secretKey: 'GMAIL_CLIENT_SECRET (or GOOGLE_CLIENT_SECRET)'
+	},
+	graph: {
+		label: 'Microsoft 365',
+		clientIdKey: 'MICROSOFT_CLIENT_ID',
+		secretKey: 'MICROSOFT_CLIENT_SECRET'
+	}
+}
+
+function isOAuthProvider(provider: string): provider is MailOAuthProvider {
+	return provider === 'gmail' || provider === 'graph'
+}
+
+function isPollableProvider(provider: MailAccountDto['provider']): boolean {
+	return provider === 'imap' || provider === 'gmail' || provider === 'graph'
+}
+
+function mailOAuthRedirectUri(): string {
+	return `${window.location.origin}/settings`
+}
+
 function statusTone(status: MailAccountDto['status']): 'success' | 'warning' | 'danger' | 'secondary' {
 	if (status === 'active') return 'success'
 	if (status === 'pending_verification') return 'warning'
@@ -32,6 +65,10 @@ export function MailSettingsPanel() {
 	const { api } = useWorkspace()
 	const [accounts, setAccounts] = useState<MailAccountDto[]>([])
 	const [inboxes, setInboxes] = useState<MailInboxDto[]>([])
+	const [oauthProviders, setOauthProviders] = useState<MailOAuthProvidersDto>({
+		gmail: false,
+		graph: false
+	})
 	const [loading, setLoading] = useState(true)
 	const [busy, setBusy] = useState<string | null>(null)
 	const [form, setForm] = useState<{ provider: string; address: string; displayName: string }>({
@@ -46,11 +83,16 @@ export function MailSettingsPanel() {
 
 	useEffect(() => {
 		let cancelled = false
-		void Promise.all([api.listMailAccounts(), api.listMailInboxes()])
-			.then(([a, i]) => {
+		void Promise.all([
+			api.listMailAccounts(),
+			api.listMailInboxes(),
+			api.getMailOAuthProviders().catch(() => ({ gmail: false, graph: false }))
+		])
+			.then(([a, i, p]) => {
 				if (!cancelled) {
 					setAccounts(a)
 					setInboxes(i)
+					setOauthProviders(p)
 					setLoading(false)
 				}
 			})
@@ -65,9 +107,51 @@ export function MailSettingsPanel() {
 		}
 	}, [api])
 
+	const startOAuthFlow = async (
+		provider: MailOAuthProvider,
+		opts?: { readonly accountId?: string; readonly displayName?: string }
+	) => {
+		const redirectUri = mailOAuthRedirectUri()
+		if (!oauthProviders[provider]) {
+			const meta = OAUTH_ENV_META[provider]
+			setNotice(null)
+			setError(
+				t('mail.settings.oauth-not-configured', {
+					provider: meta.label,
+					clientIdKey: meta.clientIdKey,
+					secretKey: meta.secretKey,
+					redirectUri
+				})
+			)
+			return
+		}
+		const busyKey = opts?.accountId ? `oauth-${opts.accountId}` : 'create-account'
+		setBusy(busyKey)
+		setError(null)
+		setNotice(null)
+		try {
+			const res = await api.startMailOAuth(provider, {
+				redirectUri,
+				...(opts?.accountId ? { accountId: opts.accountId } : {}),
+				...(opts?.displayName ? { displayName: opts.displayName } : {})
+			})
+			window.location.assign(res.authorizationUrl)
+		} catch (err) {
+			setError(err instanceof Error ? err.message : t('mail.settings.oauth-failed'))
+			setBusy(null)
+		}
+	}
+
 	const createAccount = async (ev: React.FormEvent) => {
 		ev.preventDefault()
-		if (busy || form.address.trim().length < 3) return
+		if (busy) return
+		if (isOAuthProvider(form.provider)) {
+			await startOAuthFlow(form.provider, {
+				...(form.displayName.trim() ? { displayName: form.displayName.trim() } : {})
+			})
+			return
+		}
+		if (form.address.trim().length < 3) return
 		setBusy('create-account')
 		setError(null)
 		try {
@@ -81,6 +165,20 @@ export function MailSettingsPanel() {
 			setNotice(t('mail.settings.account-created'))
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to create mail account')
+		} finally {
+			setBusy(null)
+		}
+	}
+
+	const handleSyncAccount = async (accountId: string) => {
+		setBusy(`sync-${accountId}`)
+		setError(null)
+		setNotice(null)
+		try {
+			const res = await api.syncMailAccount(accountId)
+			setNotice(res.alreadyQueued ? t('mail.settings.sync-already-queued') : t('mail.settings.sync-queued'))
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Failed to queue mailbox sync')
 		} finally {
 			setBusy(null)
 		}
@@ -111,6 +209,9 @@ export function MailSettingsPanel() {
 		return <SettingsSkeleton rows={3} />
 	}
 
+	const selectedOAuthProvider = isOAuthProvider(form.provider) ? form.provider : null
+	const redirectUri = typeof window !== 'undefined' ? mailOAuthRedirectUri() : '/settings'
+
 	return (
 		<div className="space-y-5">
 			{notice ? (
@@ -119,7 +220,11 @@ export function MailSettingsPanel() {
 				</SettingsNotice>
 			) : null}
 
-			{error ? <SettingsNotice tone="danger">{error}</SettingsNotice> : null}
+			{error ? (
+				<SettingsNotice tone="danger" onDismiss={() => setError(null)}>
+					{error}
+				</SettingsNotice>
+			) : null}
 
 			<SettingsCard labelledBy="mail-settings-heading">
 				<SettingsCardHeader
@@ -138,112 +243,157 @@ export function MailSettingsPanel() {
 						<SettingsEmptyState icon={<Mail className="size-4" />} message={t('mail.settings.empty')} />
 					) : (
 						<ul className="space-y-3">
-							{accounts.map((account) => (
-								<li
-									key={account.id}
-									className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-4 text-xs"
-								>
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<div className="min-w-0">
-											<div className="flex flex-wrap items-center gap-2">
-												<span className="text-sm font-semibold text-foreground">
-													{account.displayName ?? account.address}
-												</span>
-												<Badge tone={statusTone(account.status)}>{account.status}</Badge>
-												<Badge tone="outline" className="font-mono">
-													{account.provider}
-												</Badge>
+							{accounts.map((account) => {
+								const oauthProvider = isOAuthProvider(account.provider) ? account.provider : null
+								const canSync =
+									isPollableProvider(account.provider) &&
+									account.status !== 'pending_verification' &&
+									account.status !== 'disconnected' &&
+									!(oauthProvider !== null && account.status === 'error')
+								return (
+									<li
+										key={account.id}
+										className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-4 text-xs"
+									>
+										<div className="flex flex-wrap items-center justify-between gap-2">
+											<div className="min-w-0">
+												<div className="flex flex-wrap items-center gap-2">
+													<span className="text-sm font-semibold text-foreground">
+														{account.displayName ?? account.address}
+													</span>
+													<Badge tone={statusTone(account.status)}>{account.status}</Badge>
+													<Badge tone="outline" className="font-mono">
+														{account.provider}
+													</Badge>
+												</div>
+												<p className="mt-0.5 font-mono text-muted-foreground">{account.address}</p>
 											</div>
-											<p className="mt-0.5 font-mono text-muted-foreground">{account.address}</p>
-										</div>
-										<div className="flex flex-wrap gap-1.5">
-											<Button
-												size="sm"
-												tone="outline"
-												type="button"
-												disabled={busy === `sync-${account.id}`}
-												onClick={() => {
-													setBusy(`sync-${account.id}`)
-													void api.syncMailAccount(account.id).finally(() => setBusy(null))
-												}}
-											>
-												<RefreshCw className="size-3.5" aria-hidden />
-												<span>{t('mail.settings.sync-now')}</span>
-											</Button>
-											{account.provider === 'inbound_parse' ? (
-												<Button
-													size="sm"
-													tone="outline"
-													type="button"
-													disabled={busy === `verify-${account.id}`}
-													onClick={() => {
-														setBusy(`verify-${account.id}`)
-														void api
-															.verifyMailAccountDomain(account.id)
-															.then((res) => {
-																setAccounts((prev) =>
-																	prev.map((a) =>
-																		a.id === account.id
-																			? { ...a, status: res.verified ? 'active' : a.status }
-																			: a
+											<div className="flex flex-wrap gap-1.5">
+												{oauthProvider ? (
+													<Button
+														size="sm"
+														tone={
+															account.status === 'pending_verification' || account.status === 'error'
+																? 'default'
+																: 'outline'
+														}
+														type="button"
+														loading={busy === `oauth-${account.id}`}
+														disabled={busy !== null}
+														onClick={() => void startOAuthFlow(oauthProvider, { accountId: account.id })}
+													>
+														<Link2 className="size-3.5" aria-hidden />
+														<span>
+															{account.status === 'pending_verification'
+																? t('mail.settings.connect-oauth')
+																: t('mail.settings.reconnect-oauth')}
+														</span>
+													</Button>
+												) : null}
+												{isPollableProvider(account.provider) ? (
+													<Button
+														size="sm"
+														tone="outline"
+														type="button"
+														loading={busy === `sync-${account.id}`}
+														disabled={busy !== null || !canSync}
+														onClick={() => void handleSyncAccount(account.id)}
+													>
+														<RefreshCw className="size-3.5" aria-hidden />
+														<span>{t('mail.settings.sync-now')}</span>
+													</Button>
+												) : null}
+												{account.provider === 'inbound_parse' ? (
+													<Button
+														size="sm"
+														tone="outline"
+														type="button"
+														disabled={busy === `verify-${account.id}`}
+														onClick={() => {
+															setBusy(`verify-${account.id}`)
+															void api
+																.verifyMailAccountDomain(account.id)
+																.then((res) => {
+																	setAccounts((prev) =>
+																		prev.map((a) =>
+																			a.id === account.id
+																				? { ...a, status: res.verified ? 'active' : a.status }
+																				: a
+																		)
 																	)
-																)
-															})
-															.finally(() => setBusy(null))
-													}}
-												>
-													<ShieldCheck className="size-3.5" aria-hidden />
-													<span>{t('mail.settings.verify-domain')}</span>
-												</Button>
-											) : null}
-										</div>
-									</div>
-
-									{account.inboundUrl ? (
-										<div className="space-y-1">
-											<p className="font-medium text-muted-foreground">{t('mail.settings.inbound-url')}</p>
-											<CopyableSecretField
-												value={account.inboundUrl}
-												label={t('mail.settings.inbound-url')}
-											/>
-										</div>
-									) : null}
-
-									{account.domainRecords && account.domainRecords.length > 0 ? (
-										<div className="space-y-1.5">
-											<p className="font-medium text-muted-foreground">{t('mail.settings.domain-records')}</p>
-											<div className="overflow-x-auto rounded-md border border-border bg-background">
-												<table className="w-full border-collapse text-left text-xs">
-													<thead>
-														<tr className="border-b border-border bg-surface-2/60">
-															<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
-																{t('settings.mail.dns-type')}
-															</th>
-															<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
-																{t('settings.mail.dns-host')}
-															</th>
-															<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
-																{t('settings.mail.dns-value')}
-															</th>
-														</tr>
-													</thead>
-													<tbody className="divide-y divide-border/70 font-mono">
-														{account.domainRecords.map((r) => (
-															<tr key={`${r['kind']}-${r['host']}`}>
-																<td className="px-2.5 py-1.5 text-foreground">{String(r['kind'])}</td>
-																<td className="px-2.5 py-1.5 text-muted-foreground">{String(r['host'])}</td>
-																<td className="px-2.5 py-1.5 break-all text-foreground">
-																	{String(r['value'])}
-																</td>
-															</tr>
-														))}
-													</tbody>
-												</table>
+																})
+																.finally(() => setBusy(null))
+														}}
+													>
+														<ShieldCheck className="size-3.5" aria-hidden />
+														<span>{t('mail.settings.verify-domain')}</span>
+													</Button>
+												) : null}
 											</div>
 										</div>
-									) : null}
-								</li>
-							))}
+
+										{account.statusDetail ? (
+											<div
+												role="status"
+												className={
+													account.status === 'error'
+														? 'flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive'
+														: 'flex items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-muted-foreground'
+												}
+											>
+												<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+												<span>{account.statusDetail}</span>
+											</div>
+										) : null}
+
+										{account.inboundUrl ? (
+											<div className="space-y-1">
+												<p className="font-medium text-muted-foreground">{t('mail.settings.inbound-url')}</p>
+												<CopyableSecretField
+													value={account.inboundUrl}
+													label={t('mail.settings.inbound-url')}
+												/>
+											</div>
+										) : null}
+
+										{account.domainRecords && account.domainRecords.length > 0 ? (
+											<div className="space-y-1.5">
+												<p className="font-medium text-muted-foreground">
+													{t('mail.settings.domain-records')}
+												</p>
+												<div className="overflow-x-auto rounded-md border border-border bg-background">
+													<table className="w-full border-collapse text-left text-xs">
+														<thead>
+															<tr className="border-b border-border bg-surface-2/60">
+																<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
+																	{t('settings.mail.dns-type')}
+																</th>
+																<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
+																	{t('settings.mail.dns-host')}
+																</th>
+																<th scope="col" className="px-2.5 py-1.5 font-medium text-muted-foreground">
+																	{t('settings.mail.dns-value')}
+																</th>
+															</tr>
+														</thead>
+														<tbody className="divide-y divide-border/70 font-mono">
+															{account.domainRecords.map((r) => (
+																<tr key={`${r['kind']}-${r['host']}`}>
+																	<td className="px-2.5 py-1.5 text-foreground">{String(r['kind'])}</td>
+																	<td className="px-2.5 py-1.5 text-muted-foreground">{String(r['host'])}</td>
+																	<td className="px-2.5 py-1.5 break-all text-foreground">
+																		{String(r['value'])}
+																	</td>
+																</tr>
+															))}
+														</tbody>
+													</table>
+												</div>
+											</div>
+										) : null}
+									</li>
+								)
+							})}
 						</ul>
 					)}
 
@@ -254,7 +404,9 @@ export function MailSettingsPanel() {
 						<h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
 							{t('mail.settings.add-account')}
 						</h3>
-						<div className="grid gap-3 sm:grid-cols-3">
+						<div
+							className={selectedOAuthProvider ? 'grid gap-3 sm:grid-cols-2' : 'grid gap-3 sm:grid-cols-3'}
+						>
 							<div className="space-y-1.5">
 								<label htmlFor="mail-account-provider" className="text-xs font-medium text-foreground">
 									{t('mail.settings.provider')}
@@ -272,17 +424,19 @@ export function MailSettingsPanel() {
 									</SelectContent>
 								</Select>
 							</div>
-							<div className="space-y-1.5">
-								<label htmlFor="mail-account-address" className="text-xs font-medium text-foreground">
-									{t('mail.settings.address')}
-								</label>
-								<Input
-									id="mail-account-address"
-									placeholder="support@company.com"
-									value={form.address}
-									onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-								/>
-							</div>
+							{!selectedOAuthProvider ? (
+								<div className="space-y-1.5">
+									<label htmlFor="mail-account-address" className="text-xs font-medium text-foreground">
+										{t('mail.settings.address')}
+									</label>
+									<Input
+										id="mail-account-address"
+										placeholder="support@company.com"
+										value={form.address}
+										onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+									/>
+								</div>
+							) : null}
 							<div className="space-y-1.5">
 								<label htmlFor="mail-account-display" className="text-xs font-medium text-foreground">
 									{t('mail.settings.display-name')}
@@ -295,14 +449,38 @@ export function MailSettingsPanel() {
 								/>
 							</div>
 						</div>
+
+						{selectedOAuthProvider ? (
+							<div className="rounded-md border border-border bg-surface-2/50 px-3 py-2 text-xs text-muted-foreground">
+								{oauthProviders[selectedOAuthProvider]
+									? t('mail.settings.oauth-hint', {
+											provider: OAUTH_ENV_META[selectedOAuthProvider].label,
+											redirectUri
+										})
+									: t('mail.settings.oauth-not-configured', {
+											provider: OAUTH_ENV_META[selectedOAuthProvider].label,
+											clientIdKey: OAUTH_ENV_META[selectedOAuthProvider].clientIdKey,
+											secretKey: OAUTH_ENV_META[selectedOAuthProvider].secretKey,
+											redirectUri
+										})}
+							</div>
+						) : null}
+
 						<div className="flex justify-end">
 							<Button
 								size="sm"
 								type="submit"
 								loading={busy === 'create-account'}
-								disabled={busy === 'create-account' || form.address.trim().length < 3}
+								disabled={busy !== null || (!selectedOAuthProvider && form.address.trim().length < 3)}
 							>
-								{t('mail.settings.add-account')}
+								{selectedOAuthProvider ? <Link2 className="size-3.5" aria-hidden /> : null}
+								<span>
+									{selectedOAuthProvider === 'gmail'
+										? t('mail.settings.connect-gmail')
+										: selectedOAuthProvider === 'graph'
+											? t('mail.settings.connect-graph')
+											: t('mail.settings.add-account')}
+								</span>
 							</Button>
 						</div>
 					</form>

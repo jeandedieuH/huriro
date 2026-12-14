@@ -147,7 +147,9 @@ export function createApp(deps: AppDeps) {
 		gmailClientSecret: deps.mail?.gmailClientSecret,
 		msClientId: deps.mail?.msClientId,
 		msClientSecret: deps.mail?.msClientSecret,
-		smtpRelay: deps.mail?.smtpRelay
+		smtpRelay: deps.mail?.smtpRelay,
+		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
+		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})
 	}
 	const billingCfg: BillingModuleConfig = {
 		mode,

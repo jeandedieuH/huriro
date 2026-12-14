@@ -72,6 +72,7 @@ import type {
 	CheckoutSessionDto,
 	CollabTicketResponse,
 	CompleteDraftReviewBody,
+	CompleteMailOAuthBody,
 	ContactBody,
 	ContactDto,
 	ContactOrganizationBody,
@@ -160,6 +161,8 @@ import type {
 	MailMacroBody,
 	MailMacroDto,
 	MailNoteDto,
+	MailOAuthProvider,
+	MailOAuthProvidersDto,
 	MailOutboundResultDto,
 	MailRouteResultDto,
 	MailRoutingConfigBody,
@@ -168,6 +171,7 @@ import type {
 	MailSlaPolicyBody,
 	MailSlaPolicyDto,
 	MailSplitResultDto,
+	MailSyncResponseDto,
 	MailTagBody,
 	MailTagDto,
 	MailTemplateBody,
@@ -201,6 +205,8 @@ import type {
 	SetDocVerificationBody,
 	SplitConversationBody,
 	SsoProviderDto,
+	StartMailOAuthBody,
+	StartMailOAuthResponseDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
@@ -595,7 +601,10 @@ export interface TaskApiBridge {
 	verifyMailAccountDomain(
 		id: string
 	): Promise<{ readonly verified: boolean; readonly missingRecords: readonly string[] }>
-	syncMailAccount(id: string): Promise<void>
+	syncMailAccount(id: string): Promise<MailSyncResponseDto>
+	getMailOAuthProviders(): Promise<MailOAuthProvidersDto>
+	startMailOAuth(provider: MailOAuthProvider, body: StartMailOAuthBody): Promise<StartMailOAuthResponseDto>
+	completeMailOAuth(body: CompleteMailOAuthBody): Promise<MailAccountDto>
 	listMailIdentities(accountId?: string): Promise<MailIdentityDto[]>
 	createMailIdentity(body: CreateMailIdentityBody): Promise<MailIdentityDto>
 	listMailInboxes(): Promise<MailInboxDto[]>

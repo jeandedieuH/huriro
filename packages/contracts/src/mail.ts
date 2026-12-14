@@ -684,3 +684,38 @@ export interface MailSplitTabDto {
 	readonly assignee?: 'all' | 'me' | 'unassigned' | undefined
 	readonly tagId?: string | null | undefined
 }
+
+export const MailOAuthProvider = Type.Union([Type.Literal('gmail'), Type.Literal('graph')])
+export type MailOAuthProvider = Static<typeof MailOAuthProvider>
+
+export const MailOAuthProvidersDto = Type.Object({
+	gmail: Type.Boolean(),
+	graph: Type.Boolean()
+})
+export type MailOAuthProvidersDto = Static<typeof MailOAuthProvidersDto>
+
+export const StartMailOAuthBody = Type.Object({
+	redirectUri: Type.String({ minLength: 1, maxLength: 2048 }),
+	accountId: Type.Optional(Type.String({ format: 'uuid' })),
+	displayName: Type.Optional(Type.String({ maxLength: 200 })),
+	defaultInboxId: Type.Optional(Type.String({ format: 'uuid' }))
+})
+export type StartMailOAuthBody = Static<typeof StartMailOAuthBody>
+
+export const StartMailOAuthResponseDto = Type.Object({
+	provider: MailOAuthProvider,
+	authorizationUrl: Type.String()
+})
+export type StartMailOAuthResponseDto = Static<typeof StartMailOAuthResponseDto>
+
+export const CompleteMailOAuthBody = Type.Object({
+	code: Type.String({ minLength: 1, maxLength: 4096 }),
+	state: Type.String({ minLength: 1, maxLength: 4096 })
+})
+export type CompleteMailOAuthBody = Static<typeof CompleteMailOAuthBody>
+
+export const MailSyncResponseDto = Type.Object({
+	queued: Type.Boolean(),
+	alreadyQueued: Type.Optional(Type.Boolean())
+})
+export type MailSyncResponseDto = Static<typeof MailSyncResponseDto>

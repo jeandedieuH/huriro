@@ -1,7 +1,9 @@
 /** Mail route schemas — params live here; bodies come from @huriro/contracts. */
+import { MailOAuthProvider } from '@huriro/contracts'
 import { Type } from 'typebox'
 
 export const MailIdParam = Type.Object({ id: Type.String({ format: 'uuid' }) })
+export const MailOAuthProviderParam = Type.Object({ provider: MailOAuthProvider })
 export const MailDraftParam = Type.Object({ draftId: Type.String({ format: 'uuid' }) })
 export const MailLinkTaskParam = Type.Object({
 	id: Type.String({ format: 'uuid' }),

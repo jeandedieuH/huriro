@@ -36753,6 +36753,189 @@
 				"operationId": "postApiV1MailWebhookByToken"
 			}
 		},
+		"/api/v1/mail/oauth/providers": {
+			"get": {
+				"operationId": "getApiV1MailOauthProviders"
+			}
+		},
+		"/api/v1/mail/oauth/{provider}/start": {
+			"post": {
+				"parameters": [
+					{
+						"name": "provider",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"gmail",
+								"graph"
+							]
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"redirectUri"
+								],
+								"properties": {
+									"redirectUri": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2048
+									},
+									"accountId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"displayName": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"defaultInboxId": {
+										"type": "string",
+										"format": "uuid"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"redirectUri"
+								],
+								"properties": {
+									"redirectUri": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2048
+									},
+									"accountId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"displayName": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"defaultInboxId": {
+										"type": "string",
+										"format": "uuid"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"redirectUri"
+								],
+								"properties": {
+									"redirectUri": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 2048
+									},
+									"accountId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"displayName": {
+										"type": "string",
+										"maxLength": 200
+									},
+									"defaultInboxId": {
+										"type": "string",
+										"format": "uuid"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1MailOauthByProviderStart"
+			}
+		},
+		"/api/v1/mail/oauth/complete": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									},
+									"state": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									},
+									"state": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									},
+									"state": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 4096
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1MailOauthComplete"
+			}
+		},
 		"/api/v1/mail/accounts": {
 			"get": {
 				"operationId": "getApiV1MailAccounts"

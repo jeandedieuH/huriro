@@ -1,7 +1,7 @@
 import { activateI18n } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
@@ -45,6 +45,11 @@ async function renderMailSettings() {
 describe('MailWorkspace & Mail v2 parity', () => {
 	beforeEach(() => {
 		useMailStore.getState().reset()
+	})
+
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		vi.restoreAllMocks()
 	})
 
 	it('supports tags, snippets, draft review gate, undo-send, contact context, compose, forward, split, and bulk triage with zero axe violations', async () => {
@@ -215,5 +220,86 @@ describe('MailWorkspace & Mail v2 parity', () => {
 		}
 		// This is a deliberately broad end-to-end workflow; 15s is flaky when the
 		// full web suite runs all files in parallel on a busy developer machine.
+	}, 30_000)
+
+	it('renders MailSettingsPanel OAuth connect flows, statusDetail alerts, and sync gating cleanly', async () => {
+		const assignMock = vi.fn()
+		vi.stubGlobal('location', { ...window.location, assign: assignMock })
+
+		const boot = await createPreviewWorkspace()
+		const startMailOAuthMock = vi.fn(async () => ({
+			provider: 'gmail' as const,
+			authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=m_oauth.test'
+		}))
+		const customBoot = {
+			...boot,
+			api: {
+				...boot.api,
+				async listMailAccounts() {
+					return [
+						{
+							id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e99',
+							workspaceId: boot.workspaceId,
+							provider: 'gmail' as const,
+							address: 'support@acme.com',
+							displayName: 'Support Gmail',
+							defaultInboxId: null,
+							status: 'error' as const,
+							statusDetail: 'OAuth token expired or revoked — reconnect this account.',
+							lastSyncedAt: null,
+							createdAt: '2026-12-14T15:00:00.000Z',
+							updatedAt: '2026-12-14T15:00:00.000Z',
+							version: 1,
+							inboundUrl: null
+						}
+					]
+				},
+				async getMailOAuthProviders() {
+					return { gmail: true, graph: false }
+				},
+				startMailOAuth: startMailOAuthMock
+			}
+		}
+
+		try {
+			const { container } = render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={customBoot}>
+						<SyncProvider engine={boot.engine}>
+							<MailSettingsPanel />
+						</SyncProvider>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+
+			// statusDetail renders clearly and Sync now stays disabled until reconnected.
+			expect(
+				await screen.findByText('OAuth token expired or revoked — reconnect this account.')
+			).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled()
+
+			// Clicking Reconnect triggers startMailOAuth and navigates to provider URL.
+			fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+			await waitFor(() => {
+				expect(startMailOAuthMock).toHaveBeenCalledWith('gmail', {
+					redirectUri: `${window.location.origin}/settings`,
+					accountId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e99'
+				})
+				expect(assignMock).toHaveBeenCalledWith(
+					'https://accounts.google.com/o/oauth2/v2/auth?state=m_oauth.test'
+				)
+			})
+
+			// Switching Add account provider to graph hides address input and shows env guidance.
+			fireEvent.click(screen.getByRole('combobox', { name: 'Provider' }))
+			fireEvent.click(await screen.findByRole('option', { name: 'graph' }))
+			expect(screen.queryByLabelText('Address')).not.toBeInTheDocument()
+			expect(screen.getByText(/MICROSOFT_CLIENT_ID/)).toBeInTheDocument()
+			expect(screen.getByRole('button', { name: 'Connect Microsoft 365' })).toBeInTheDocument()
+
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
 	}, 30_000)
 })
