@@ -6,6 +6,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './car
 import { Checkbox } from './checkbox'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './dialog'
 import { Input } from './input'
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectLabel,
+	SelectSeparator,
+	SelectTrigger,
+	SelectValue
+} from './select'
 import { Skeleton } from './skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs'
@@ -83,6 +93,35 @@ describe('@huriro/ui primitives', () => {
 			</Card>
 		)
 		expect(screen.getByText('acme')).toBeInTheDocument()
+		await expectNoViolations(container)
+	})
+
+	it('select renders trigger, grouped listbox items, and passes axe checks', async () => {
+		const { container } = render(
+			<Select defaultOpen defaultValue="pro">
+				<SelectTrigger aria-label="Workspace plan">
+					<SelectValue placeholder="Choose a plan" />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectGroup>
+						<SelectLabel>Plans</SelectLabel>
+						<SelectItem value="free">Free</SelectItem>
+						<SelectItem value="pro">Pro</SelectItem>
+					</SelectGroup>
+					<SelectSeparator />
+					<SelectGroup>
+						<SelectItem value="enterprise" disabled>
+							Enterprise
+						</SelectItem>
+					</SelectGroup>
+				</SelectContent>
+			</Select>
+		)
+
+		expect(screen.getByRole('combobox', { name: 'Workspace plan', hidden: true })).toBeInTheDocument()
+		expect(screen.getByRole('listbox')).toBeInTheDocument()
+		expect(screen.getByRole('option', { name: 'Pro' })).toHaveAttribute('data-state', 'checked')
+		expect(screen.getByRole('option', { name: 'Enterprise' })).toHaveAttribute('aria-disabled', 'true')
 		await expectNoViolations(container)
 	})
 })

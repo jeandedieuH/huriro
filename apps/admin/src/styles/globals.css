@@ -1,6 +1,8 @@
 /* Generated token layer (css vars) + tailwind theme mapping — shared with Huriro design system.
  * Explicit source('../') scopes Oxide scanning to src/ when .gitignore is absent (e.g., Docker). */
 @import 'tailwindcss' source('../');
+/* Scan shared @huriro/ui primitives so utility classes used only in packages/ui/src emit into admin CSS. */
+@source '../../../../packages/ui/src';
 @import '../../../../packages/design-tokens/dist/css/tokens.css';
 @import '../../../../packages/design-tokens/dist/tailwind/theme.css';
 
@@ -23,6 +25,85 @@
 	}
 }
 
+/* Origin-aware floating surface motion (Select, Popover) using compositor-only properties. */
 .huriro-popover {
 	transform-origin: var(--radix-select-content-transform-origin, var(--radix-popover-content-transform-origin, center));
+}
+
+.huriro-popover[data-side='bottom'] {
+	--popover-shift-x: 0px;
+	--popover-shift-y: -2px;
+}
+
+.huriro-popover[data-side='top'] {
+	--popover-shift-x: 0px;
+	--popover-shift-y: 2px;
+}
+
+.huriro-popover[data-side='right'] {
+	--popover-shift-x: -2px;
+	--popover-shift-y: 0px;
+}
+
+.huriro-popover[data-side='left'] {
+	--popover-shift-x: 2px;
+	--popover-shift-y: 0px;
+}
+
+@keyframes huriro-popover-in {
+	from {
+		opacity: 0;
+		transform: translate3d(var(--popover-shift-x, 0px), var(--popover-shift-y, -2px), 0) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+@keyframes huriro-popover-out {
+	from {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translate3d(var(--popover-shift-x, 0px), var(--popover-shift-y, -2px), 0) scale(0.96);
+	}
+}
+
+@keyframes huriro-popover-fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes huriro-popover-fade-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.huriro-popover[data-state='open'] {
+		animation: huriro-popover-in var(--motion-duration-base) cubic-bezier(0.23, 1, 0.32, 1) both;
+	}
+	.huriro-popover[data-state='closed'] {
+		animation: huriro-popover-out var(--motion-duration-fast) var(--motion-easing-exit) both;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.huriro-popover[data-state='open'] {
+		animation: huriro-popover-fade-in 80ms ease-out both;
+	}
+	.huriro-popover[data-state='closed'] {
+		animation: huriro-popover-fade-out 80ms ease-in both;
+	}
 }
