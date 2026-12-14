@@ -3,18 +3,35 @@ import { Skeleton } from '@huriro/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@huriro/ui/table'
 import {
 	type ColumnDef,
+	createSortedRowModel,
 	flexRender,
-	getCoreRowModel,
-	getSortedRowModel,
+	type RowData,
+	rowSortingFeature,
 	type SortingState,
-	useReactTable
+	sortFns,
+	tableFeatures,
+	useTable
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 
-export interface DataTableProps<TData> {
+/**
+ * Shared TanStack Table v9 feature set for `DataTable` instances.
+ */
+export const dataTableFeatures = tableFeatures({
+	rowSortingFeature,
+	sortedRowModel: createSortedRowModel(),
+	sortFns
+})
+
+/**
+ * Typed column definition bound to `dataTableFeatures`.
+ */
+export type AdminColumnDef<TData extends RowData> = ColumnDef<typeof dataTableFeatures, TData, unknown>
+
+export interface DataTableProps<TData extends RowData> {
 	readonly data: readonly TData[]
-	readonly columns: ColumnDef<TData, unknown>[]
+	readonly columns: AdminColumnDef<TData>[]
 	readonly isLoading?: boolean | undefined
 	readonly error?: string | null | undefined
 	readonly emptyMessage?: string | undefined
@@ -29,7 +46,7 @@ export interface DataTableProps<TData> {
  * Dense operational table powered by `@tanstack/react-table` with sorting,
  * pagination controls, skeleton rows, and row-click drawer trigger.
  */
-export function DataTable<TData>({
+export function DataTable<TData extends RowData>({
 	data,
 	columns,
 	isLoading,
@@ -43,13 +60,12 @@ export function DataTable<TData>({
 }: DataTableProps<TData>) {
 	const [sorting, setSorting] = useState<SortingState>([])
 
-	const table = useReactTable({
+	const table = useTable({
+		features: dataTableFeatures,
 		data: data as TData[],
 		columns,
 		state: { sorting },
-		onSortingChange: setSorting,
-		getCoreRowModel: getCoreRowModel(),
-		getSortedRowModel: getSortedRowModel()
+		onSortingChange: setSorting
 	})
 
 	if (error) {
@@ -127,7 +143,7 @@ export function DataTable<TData>({
 									onClick={onRowClick ? () => onRowClick(row.original) : undefined}
 									className={onRowClick ? 'cursor-pointer' : undefined}
 								>
-									{row.getVisibleCells().map((cell) => (
+									{row.getAllCells().map((cell) => (
 										<TableCell key={cell.id}>
 											{flexRender(cell.column.columnDef.cell, cell.getContext())}
 										</TableCell>

@@ -4,10 +4,9 @@ import { Button } from '@huriro/ui/button'
 import { Input } from '@huriro/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@huriro/ui/select'
 import { useQuery } from '@tanstack/react-query'
-import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { DataTable } from '@/components/data/data-table'
+import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { adminApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import { useAdminUiStore } from '@/stores/admin-ui-store'
@@ -32,7 +31,7 @@ export default function UsersPage() {
 			})
 	})
 
-	const columns = useMemo<ColumnDef<AdminUserListItemDto, unknown>[]>(
+	const columns = useMemo<AdminColumnDef<AdminUserListItemDto>[]>(
 		() => [
 			{
 				accessorKey: 'email',

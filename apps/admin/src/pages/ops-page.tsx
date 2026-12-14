@@ -4,10 +4,9 @@ import { Badge } from '@huriro/ui/badge'
 import { Button } from '@huriro/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@huriro/ui/card'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw, RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { DataTable } from '@/components/data/data-table'
+import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { AdminApiError, adminApi } from '@/lib/api'
 import { formatBytes, formatDateTime } from '@/lib/format'
@@ -61,7 +60,7 @@ export default function OpsPage() {
 		}
 	}
 
-	const dlqColumns = useMemo<ColumnDef<AdminDeadLetterDto, unknown>[]>(
+	const dlqColumns = useMemo<AdminColumnDef<AdminDeadLetterDto>[]>(
 		() => [
 			{
 				accessorKey: 'eventType',

@@ -7,10 +7,9 @@ import { Input } from '@huriro/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@huriro/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@huriro/ui/tabs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ColumnDef } from '@tanstack/react-table'
 import { Download, UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { DataTable } from '@/components/data/data-table'
+import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { AdminApiError, adminApi } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
@@ -89,7 +88,7 @@ export default function AuditPage() {
 		}
 	}
 
-	const auditColumns = useMemo<ColumnDef<AdminAuditLogDto, unknown>[]>(
+	const auditColumns = useMemo<AdminColumnDef<AdminAuditLogDto>[]>(
 		() => [
 			{
 				accessorKey: 'createdAt',
@@ -140,7 +139,7 @@ export default function AuditPage() {
 		[]
 	)
 
-	const teamColumns = useMemo<ColumnDef<AdminTeamMemberDto, unknown>[]>(
+	const teamColumns = useMemo<AdminColumnDef<AdminTeamMemberDto>[]>(
 		() => [
 			{
 				accessorKey: 'email',

@@ -1,10 +1,9 @@
-import type { ColumnDef } from '@tanstack/react-table'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MiniBarChart } from '@/components/charts/bar-chart'
 import { Sparkline } from '@/components/charts/sparkline'
-import { DataTable } from '@/components/data/data-table'
+import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { formatBytes, formatUsdCents } from '@/lib/format'
 import { expectNoViolations } from '@/lib/test-setup'
@@ -62,7 +61,7 @@ describe('apps/admin core UI & accessibility', () => {
 			readonly slug: string
 			readonly seats: number
 		}
-		const cols: ColumnDef<Row, unknown>[] = [
+		const cols: AdminColumnDef<Row>[] = [
 			{ accessorKey: 'slug', header: 'Slug' },
 			{ accessorKey: 'seats', header: 'Seats' }
 		]

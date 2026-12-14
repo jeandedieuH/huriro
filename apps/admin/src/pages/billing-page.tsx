@@ -10,10 +10,9 @@ import { Button } from '@huriro/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@huriro/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@huriro/ui/tabs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { DataTable } from '@/components/data/data-table'
+import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { AdminApiError, adminApi } from '@/lib/api'
 import { formatDateTime, formatNumber, formatUsdCents } from '@/lib/format'
@@ -106,7 +105,7 @@ export default function BillingPage() {
 		}
 	}
 
-	const intentColumns = useMemo<ColumnDef<AdminPaymentIntentDto, unknown>[]>(
+	const intentColumns = useMemo<AdminColumnDef<AdminPaymentIntentDto>[]>(
 		() => [
 			{
 				accessorKey: 'txRef',
@@ -190,7 +189,7 @@ export default function BillingPage() {
 		[role]
 	)
 
-	const webhookColumns = useMemo<ColumnDef<AdminPolarWebhookDto, unknown>[]>(
+	const webhookColumns = useMemo<AdminColumnDef<AdminPolarWebhookDto>[]>(
 		() => [
 			{
 				accessorKey: 'providerEventId',
@@ -236,7 +235,7 @@ export default function BillingPage() {
 		[role]
 	)
 
-	const ledgerColumns = useMemo<ColumnDef<AdminAiLedgerDto, unknown>[]>(
+	const ledgerColumns = useMemo<AdminColumnDef<AdminAiLedgerDto>[]>(
 		() => [
 			{
 				accessorKey: 'workspaceSlug',
@@ -286,7 +285,7 @@ export default function BillingPage() {
 		[]
 	)
 
-	const meetingColumns = useMemo<ColumnDef<AdminActiveMeetingDto, unknown>[]>(
+	const meetingColumns = useMemo<AdminColumnDef<AdminActiveMeetingDto>[]>(
 		() => [
 			{
 				accessorKey: 'workspaceSlug',
