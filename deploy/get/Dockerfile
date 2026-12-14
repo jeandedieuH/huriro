@@ -1,6 +1,6 @@
 # Static server for https://get.huriro.xyz — serves downloadable self-host
 # compose files, installer script, and PaaS blueprints straight from `deploy/`.
-FROM caddy:2.10.2-alpine
+FROM caddy:2.11.9-alpine
 ENV XDG_CONFIG_HOME=/tmp/caddy-config \
 	XDG_DATA_HOME=/tmp/caddy-data
 COPY deploy/get/Caddyfile /etc/caddy/Caddyfile
