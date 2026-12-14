@@ -11,7 +11,8 @@ docs/plan
 docs/adr
 docs/ops
 docs/guides
-apps/mobile
+apps/mobile/*
+!apps/mobile/package.json
 backups
 data
 secrets
