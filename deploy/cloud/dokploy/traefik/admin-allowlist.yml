@@ -1,0 +1,24 @@
+# Traefik dynamic configuration — IP allowlist for admin.huriro.xyz (ADR-0041 edge layer)
+#
+# Reference copy kept in git. The LIVE copy belongs on the Dokploy host at:
+#   /etc/dokploy/traefik/dynamic/admin-allowlist.yml
+# Create/edit it via Dokploy UI (Settings -> Traefik File System -> dynamic/) or over SSH.
+# Traefik's file provider hot-reloads this directory — edits apply in seconds, no restart.
+#
+# IMPORTANT: this only works when Traefik can see real client source IPs:
+#   - the `admin.huriro.xyz` DNS record must be DNS-only (grey cloud if using Cloudflare —
+#     an orange-cloud/proxied record makes every connection arrive from Cloudflare edge IPs)
+#   - Dokploy's standard Traefik install publishes ports in host mode, which preserves
+#     source IPs, so no extra entrypoint config is needed
+http:
+  middlewares:
+    admin-ip-allowlist:
+      ipAllowList:
+        sourceRange:
+          # Replace with the real staff/VPN exit IPs before deploying.
+          # Use /32 for a single IPv4 host, /128 for a single IPv6 host.
+          # Examples:
+          # - "203.0.113.10/32"      # office static IP
+          # - "198.51.100.24/32"     # home static IP or VPN exit node
+          # - "2001:db8::abcd/128"   # IPv6 — required too if the server has an AAAA record
+          - "192.0.2.1/32" # placeholder — replace before use

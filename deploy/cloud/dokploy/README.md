@@ -94,10 +94,21 @@ Create four **Application** services in the same Dokploy project, each using **B
   HURIRO_API_UPSTREAM=https://app.huriro.xyz
   ```
 - **Domain**: `admin.huriro.xyz` → Port `8080` → HTTPS On.
-- **Edge Protection (Mandatory per ADR-0041)**: Gate `admin.huriro.xyz` before public traffic using **one** of:
-  1. **Cloudflare Access (Zero Trust)**: Proxy `admin.huriro.xyz` through Cloudflare and attach an Access policy requiring your staff emails/IdP.
-  2. **Tailscale / Private DNS**: Bind `admin.huriro.xyz` only on your tailnet / VPN.
-  3. **Dokploy Traefik IP Allowlist**: Add a Traefik `ipAllowList` middleware file in `/etc/dokploy/traefik/dynamic/admin-allowlist.yml`.
+- **Edge Protection (Mandatory per ADR-0041)**: Gate `admin.huriro.xyz` before public traffic. Our implementation uses the **Dokploy Traefik IP allowlist** below; [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) (email OTP at the edge) or Tailscale/private DNS are valid alternatives if the team lacks static IPs.
+
+#### Traefik IP allowlist setup
+
+1. **DNS must be direct, not proxied.** `ipAllowList` matches the TCP connection's source IP, so the `admin.huriro.xyz` record must point straight at the Dokploy server (if the zone is on Cloudflare, the record must be **DNS-only / grey cloud** — a proxied record makes every connection arrive from Cloudflare edge IPs and the allowlist either blocks everyone or becomes meaningless). Dokploy's standard Traefik install publishes ports in host mode, so real client IPs reach Traefik with no extra config.
+2. **Collect staff exit IPs.** Each admin runs `curl -4 ifconfig.me` (and `curl -6 ifconfig.me` if the server has an AAAA record) from the network they'll work on. Static office IPs or a VPN exit-node IP are ideal — consumer ISPs rotate dynamic IPs, which means re-editing the list when yours changes.
+3. **Create the middleware file** on the Dokploy host at `/etc/dokploy/traefik/dynamic/admin-allowlist.yml`, using [traefik/admin-allowlist.yml](traefik/admin-allowlist.yml) from this repo as the template (replace the placeholder with the real IPs). Either SSH in, or use Dokploy UI → **Settings → Traefik File System** → `dynamic/` → add file. Traefik's file provider hot-reloads it — no restart.
+4. **Attach the middleware to the admin domain**:
+   - **Dokploy ≥ v0.29.0**: open the `admin` Application → **Domains** → edit the `admin.huriro.xyz` domain → add `admin-ip-allowlist` to the middlewares field → save. This is stored in Dokploy's database, so it survives redeploys.
+   - **Older versions**: upgrade Dokploy first. Hand-editing the app's generated router file (Advanced → Traefik File System) is not durable across redeploys on old versions.
+5. **Verify**:
+   - From an allowlisted network: `https://admin.huriro.xyz` loads the sign-in page.
+   - From a non-allowlisted network (e.g. phone hotspot): `curl -I https://admin.huriro.xyz` returns `403 Forbidden` and the SPA never loads. (A disallowed plain-HTTP request may first receive the redirect to HTTPS — that leaks nothing, since the HTTPS router is where the allowlist bites.)
+   - If allowlisted IPs *also* get 403, the source IP isn't what you expect — check the real client IP in Traefik's access log (`docker logs dokploy-traefik` or the log file if configured) before widening the ranges.
+6. **Maintenance**: adding/removing staff access = editing `sourceRange` in the same file (hot-reloaded, no restart). Keep the git copy in sync so the list is reviewable. Note this layer gates by network, not identity — the `platform_admins` table + MFA + step-up remain the identity enforcement, so a stale IP entry is an availability issue, not a privilege-escalation path.
 
 ### D. Self-Host Installer Assets (`get.huriro.xyz`)
 - **Dockerfile**: `deploy/get/Dockerfile`
