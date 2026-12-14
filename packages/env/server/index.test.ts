@@ -39,10 +39,23 @@ describe('createServerEnv', () => {
 		const env = createServerEnv({
 			...REQUIRED_SOURCE,
 			HURIRO_SETUP_TOKEN: token,
-			HURIRO_SETUP_TOKEN_HASH: hash
+			HURIRO_SETUP_TOKEN_HASH: hash,
+			HURIRO_ADMIN_BOOTSTRAP_TOKEN: token,
+			HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH: hash,
+			HURIRO_ADMIN_DEV_BYPASS_MFA: 'true'
 		})
 		expect(env.HURIRO_SETUP_TOKEN).toBe(token)
 		expect(env.HURIRO_SETUP_TOKEN_HASH).toBe(hash)
+		expect(env.HURIRO_ADMIN_BOOTSTRAP_TOKEN).toBe(token)
+		expect(env.HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH).toBe(hash)
+		expect(env.HURIRO_ADMIN_DEV_BYPASS_MFA).toBe(true)
+	})
+
+	test('rejects invalid admin bootstrap token and hash', () => {
+		expect(() => createServerEnv({ ...REQUIRED_SOURCE, HURIRO_ADMIN_BOOTSTRAP_TOKEN: 'too-short' })).toThrow()
+		expect(() =>
+			createServerEnv({ ...REQUIRED_SOURCE, HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH: 'not-sha256' })
+		).toThrow()
 	})
 
 	test('SKIP_ENV_VALIDATION bypasses the schema', () => {

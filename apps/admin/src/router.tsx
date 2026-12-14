@@ -1,7 +1,15 @@
 import { Skeleton } from '@huriro/ui/skeleton'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
-import { lazy, Suspense, useEffect } from 'react'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import {
+	createRootRoute,
+	createRoute,
+	createRouter,
+	Outlet,
+	RouterProvider,
+	useNavigate,
+	useRouterState
+} from '@tanstack/react-router'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AdminShell } from '@/components/layout/admin-shell'
 import { StepUpDialog } from '@/components/security/step-up-dialog'
 import { AdminApiError, adminApi } from '@/lib/api'
@@ -24,6 +32,7 @@ const BillingPage = lazy(() => import('@/pages/billing-page'))
 const FlagsPage = lazy(() => import('@/pages/flags-page'))
 const OpsPage = lazy(() => import('@/pages/ops-page'))
 const AuditPage = lazy(() => import('@/pages/audit-page'))
+const AcceptInvitePage = lazy(() => import('@/pages/accept-invite-page'))
 
 function PageFallback() {
 	return (
@@ -40,15 +49,68 @@ function RootLayout() {
 		document.documentElement.classList.toggle('dark', theme === 'dark')
 	}, [theme])
 
+	const pathname = useRouterState({ select: (s) => s.location.pathname })
+	const navigate = useNavigate()
+	const [pendingPassword, setPendingPassword] = useState<string | undefined>(undefined)
+
 	const postureQuery = useAdminPosture()
+	const isAcceptInviteRoute = pathname === '/accept-invite'
+
+	const unauthCode = postureQuery.error instanceof AdminApiError ? postureQuery.error.code : 'unauthorized'
+	const shouldCheckBootstrap =
+		!isAcceptInviteRoute &&
+		Boolean(postureQuery.error) &&
+		unauthCode !== 'admin_cloud_only' &&
+		unauthCode !== 'mfa_required' &&
+		unauthCode !== 'admin_forbidden' &&
+		unauthCode !== 'account_suspended'
+
+	const bootstrapQuery = useQuery({
+		queryKey: ['admin', 'bootstrap-status'],
+		queryFn: () => adminApi.getBootstrapStatus(),
+		enabled: shouldCheckBootstrap,
+		staleTime: 10_000,
+		retry: false
+	})
+
+	useEffect(() => {
+		if (postureQuery.data) {
+			setPendingPassword(undefined)
+		}
+	}, [postureQuery.data])
 
 	async function handleSignOut() {
+		setPendingPassword(undefined)
 		try {
 			await adminApi.signOut()
 		} finally {
 			await queryClient.invalidateQueries({ queryKey: ['admin'] })
 			void postureQuery.refetch()
 		}
+	}
+
+	if (isAcceptInviteRoute) {
+		return (
+			<Suspense
+				fallback={
+					<div className="flex min-h-dvh items-center justify-center bg-background p-6">
+						<div className="w-full max-w-md space-y-3">
+							<Skeleton className="h-7 w-44" />
+							<Skeleton className="h-44 w-full" />
+						</div>
+					</div>
+				}
+			>
+				<AcceptInvitePage
+					onAccepted={(pw) => {
+						if (pw) setPendingPassword(pw)
+						void queryClient.invalidateQueries({ queryKey: ['admin'] })
+						void navigate({ to: '/' })
+					}}
+					onBackToSignIn={() => void navigate({ to: '/' })}
+				/>
+			</Suspense>
+		)
 	}
 
 	if (postureQuery.isLoading) {
@@ -75,7 +137,12 @@ function RootLayout() {
 		return (
 			<SignInPage
 				blockedCode={blockedCode}
-				onAuthenticated={() => void postureQuery.refetch()}
+				bootstrapStatus={bootstrapQuery.data}
+				initialPassword={pendingPassword}
+				onAuthenticated={(pw) => {
+					if (pw) setPendingPassword(pw)
+					void postureQuery.refetch()
+				}}
 				onSignOut={blockedCode ? () => void handleSignOut() : undefined}
 			/>
 		)
@@ -137,6 +204,11 @@ const auditRoute = createRoute({
 	path: '/audit',
 	component: () => <AuditPage />
 })
+const acceptInviteRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/accept-invite',
+	component: () => null
+})
 
 const routeTree = rootRoute.addChildren([
 	overviewRoute,
@@ -145,7 +217,8 @@ const routeTree = rootRoute.addChildren([
 	billingRoute,
 	flagsRoute,
 	opsRoute,
-	auditRoute
+	auditRoute,
+	acceptInviteRoute
 ])
 
 export const router = createRouter({ routeTree })

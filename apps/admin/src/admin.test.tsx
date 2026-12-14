@@ -1,12 +1,14 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { BootstrapSetupCard } from '@/components/auth/bootstrap-setup-card'
 import { MiniBarChart } from '@/components/charts/bar-chart'
 import { Sparkline } from '@/components/charts/sparkline'
 import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { formatBytes, formatUsdCents } from '@/lib/format'
 import { expectNoViolations } from '@/lib/test-setup'
+import AcceptInvitePage from '@/pages/accept-invite-page'
 import { SignInPage } from '@/pages/sign-in-page'
 
 describe('apps/admin core UI & accessibility', () => {
@@ -17,11 +19,57 @@ describe('apps/admin core UI & accessibility', () => {
 		expect(formatBytes(1_073_741_824)).toBe('1.0 GB')
 	})
 
-	it('SignInPage renders HURIRO CLOUD ADMIN badge and blocked MFA notice with zero axe violations', async () => {
-		const { container } = render(<SignInPage blockedCode="mfa_required" onAuthenticated={() => {}} />)
+	it('SignInPage renders HURIRO CLOUD ADMIN badge and inline TOTP MFA enrollment with zero axe violations', async () => {
+		const { container } = render(
+			<SignInPage blockedCode="mfa_required" initialPassword="secret-password" onAuthenticated={() => {}} />
+		)
 		expect(screen.getByText('HURIRO CLOUD ADMIN')).toBeInTheDocument()
-		expect(screen.getByText(/has not enrolled TOTP MFA/i)).toBeInTheDocument()
+		await waitFor(() => {
+			expect(screen.getByText('Two-Factor Authentication Required')).toBeInTheDocument()
+		})
+		expect(screen.getByRole('button', { name: /Generate Authenticator QR/i })).toBeEnabled()
 		await expectNoViolations(container)
+	})
+
+	it('BootstrapSetupCard validates matching passwords and renders with zero axe violations', async () => {
+		const user = userEvent.setup()
+		const { container } = render(
+			<BootstrapSetupCard hasBootstrapToken onCompleted={() => {}} onSwitchToSignIn={() => {}} />
+		)
+		await user.type(screen.getByLabelText(/One-Time Bootstrap Token/i), 'bootstrap-token-1234567890')
+		await user.type(screen.getByLabelText(/Full Name/i), 'Platform Lead')
+		await user.type(screen.getByLabelText(/Staff Email/i), 'ops@huriro.xyz')
+		await user.type(screen.getByLabelText(/^Password/i), 'StrongPass123!')
+		await user.type(screen.getByLabelText(/Confirm Password/i), 'DifferentPass!')
+		await user.click(screen.getByRole('button', { name: /Create Super Admin/i }))
+		expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match')
+		await expectNoViolations(container)
+	})
+
+	it('AcceptInvitePage renders invite preview and form with zero axe violations', async () => {
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					email: 'staff@huriro.xyz',
+					role: 'support',
+					expiresAt: '2026-12-20T12:00:00.000Z',
+					userExists: false
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			)
+		)
+		try {
+			const { container } = render(
+				<AcceptInvitePage token="invite-token-1234567890" onAccepted={() => {}} onBackToSignIn={() => {}} />
+			)
+			await waitFor(() => {
+				expect(screen.getByText('staff@huriro.xyz')).toBeInTheDocument()
+			})
+			expect(screen.getByLabelText(/Full Name/i)).toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			fetchSpy.mockRestore()
+		}
 	})
 
 	it('ConfirmActionDialog enforces 8+ char audit reason and typed confirmation phrase', async () => {

@@ -10,6 +10,8 @@ import type {
 	AdminDeadLetterDto,
 	AdminFeatureFlagDto,
 	AdminInstanceSettingDto,
+	AdminInviteDto,
+	AdminInvitePreviewDto,
 	AdminOverviewDto,
 	AdminPaymentAuditDto,
 	AdminPaymentIntentDto,
@@ -701,4 +703,159 @@ export function runAdminTx<T>(
 	fn: (tx: Queryable) => Promise<T>
 ): Promise<T> {
 	return withPlatformAdmin(sql, { adminUserId, requestId }, fn)
+}
+
+export async function getAdminBootstrapStatus(sql: Sql): Promise<{
+	readonly needsBootstrap: boolean
+	readonly activeAdminCount: number
+	readonly hasBootstrapToken: boolean
+}> {
+	return withSystem(sql, async (tx) => {
+		const [row] = await tx<
+			{
+				needsBootstrap: boolean
+				activeAdminCount: number
+				hasBootstrapToken: boolean
+			}[]
+		>`
+			SELECT
+				needs_bootstrap AS "needsBootstrap",
+				active_admin_count AS "activeAdminCount",
+				has_bootstrap_token AS "hasBootstrapToken"
+			FROM admin_bootstrap_status()
+		`
+		return row ?? { needsBootstrap: false, activeAdminCount: 0, hasBootstrapToken: false }
+	})
+}
+
+export async function verifyAdminBootstrapToken(
+	sql: Sql,
+	tokenHash: string
+): Promise<'valid' | 'invalid' | 'already_bootstrapped'> {
+	return withSystem(sql, async (tx) => {
+		const [row] = await tx<{ data: { status: 'valid' | 'invalid' | 'already_bootstrapped' } }[]>`
+			SELECT admin_verify_bootstrap_token(${tokenHash}) AS data
+		`
+		return row?.data?.status ?? 'invalid'
+	})
+}
+
+export async function completeAdminBootstrap(
+	sql: Sql,
+	userId: string | null,
+	tokenHash: string,
+	email?: string
+): Promise<string> {
+	return withSystem(sql, async (tx) => {
+		const [row] = await tx<{ userId: string }[]>`
+			SELECT admin_complete_bootstrap(${userId}::uuid, ${tokenHash}, ${email ?? null}) AS "userId"
+		`
+		if (!row?.userId) throw new Error('Failed to complete admin bootstrap')
+		return row.userId
+	})
+}
+
+export async function createAdminInviteTx(
+	tx: Queryable,
+	args: {
+		readonly email: string
+		readonly role: PlatformAdminRole
+		readonly tokenHash: string
+		readonly expiresAt: string
+		readonly reason: string
+	}
+): Promise<{
+	readonly id: string
+	readonly email: string
+	readonly role: PlatformAdminRole
+	readonly expiresAt: string
+	readonly createdAt: string
+}> {
+	const [row] = await tx<
+		{
+			data: {
+				id: string
+				email: string
+				role: PlatformAdminRole
+				expiresAt: string
+				createdAt: string
+			}
+		}[]
+	>`
+		SELECT admin_create_invite(
+			${args.email},
+			${args.role},
+			${args.tokenHash},
+			${args.expiresAt}::timestamptz,
+			${args.reason}
+		) AS data
+	`
+	return row!.data
+}
+
+export async function listAdminInvitesTx(tx: Queryable): Promise<AdminInviteDto[]> {
+	return tx<AdminInviteDto[]>`
+		SELECT
+			id,
+			email,
+			role,
+			invited_by AS "invitedBy",
+			invited_by_email AS "invitedByEmail",
+			reason,
+			expires_at::text AS "expiresAt",
+			accepted_at::text AS "acceptedAt",
+			revoked_at::text AS "revokedAt",
+			created_at::text AS "createdAt"
+		FROM admin_list_invites()
+	`
+}
+
+export async function revokeAdminInviteTx(
+	tx: Queryable,
+	inviteId: string
+): Promise<{ readonly id: string; readonly email: string; readonly role: PlatformAdminRole } | null> {
+	const [row] = await tx<
+		{
+			data: { id: string; email: string; role: PlatformAdminRole } | null
+		}[]
+	>`
+		SELECT admin_revoke_invite(${inviteId}::uuid) AS data
+	`
+	return row?.data ?? null
+}
+
+export async function peekAdminInvite(
+	sql: Sql,
+	tokenHash: string
+): Promise<(AdminInvitePreviewDto & { readonly id: string }) | null> {
+	return withSystem(sql, async (tx) => {
+		const [row] = await tx<(AdminInvitePreviewDto & { id: string })[]>`
+			SELECT
+				id,
+				email,
+				role,
+				expires_at::text AS "expiresAt",
+				user_exists AS "userExists"
+			FROM admin_peek_invite(${tokenHash})
+		`
+		return row ?? null
+	})
+}
+
+export async function acceptAdminInvite(
+	sql: Sql,
+	tokenHash: string,
+	userId: string | null,
+	userEmail: string
+): Promise<{ readonly userId: string; readonly email: string; readonly role: PlatformAdminRole } | null> {
+	return withSystem(sql, async (tx) => {
+		const [row] = await tx<
+			{
+				data: { userId: string; email: string; role: PlatformAdminRole } | null
+			}[]
+		>`
+			SELECT admin_accept_invite(${tokenHash}, ${userId}::uuid, ${userEmail}) AS data
+		`
+		return row?.data ?? null
+	})
 }

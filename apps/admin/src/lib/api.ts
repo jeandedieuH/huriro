@@ -3,14 +3,20 @@
  * Automatically triggers the interactive MFA/password step-up dialog on 403 `mfa_step_up_required`.
  */
 import type {
+	AdminAcceptInviteResultDto,
 	AdminActiveMeetingDto,
 	AdminAiLedgerDto,
 	AdminAuditLogDto,
+	AdminBootstrapResultDto,
+	AdminBootstrapStatusDto,
+	AdminCreateInviteResultDto,
 	AdminDeadLetterDetailDto,
 	AdminDeadLetterDto,
 	AdminDependencyHealthDto,
 	AdminFeatureFlagDto,
 	AdminInstanceSettingDto,
+	AdminInviteDto,
+	AdminInvitePreviewDto,
 	AdminOverviewDto,
 	AdminPagedResponse,
 	AdminPaymentAuditDto,
@@ -120,24 +126,51 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
 }
 
 export const adminApi = {
-	// Auth & Step-Up
+	// Auth, Bootstrap, Invites & Step-Up
 	getMe: () => adminFetch<AdminPostureDto>('/api/v1/admin/me'),
+	getBootstrapStatus: () => rawRequest<AdminBootstrapStatusDto>('/api/v1/admin/bootstrap/status'),
+	completeBootstrap: (body: { token: string; email: string; displayName: string; password: string }) =>
+		rawRequest<AdminBootstrapResultDto>('/api/v1/admin/bootstrap', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
 	stepUp: (body: { method: 'password' | 'totp'; secret: string }) =>
 		rawRequest<AdminStepUpResponseDto>('/api/v1/admin/auth/step-up', {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
 	signInEmail: (body: { email: string; password: string }) =>
-		rawRequest<{ user?: { id: string; email: string } }>('/api/auth/sign-in/email', {
-			method: 'POST',
-			body: JSON.stringify(body)
-		}),
+		rawRequest<{ user?: { id: string; email: string }; twoFactorRedirect?: boolean }>(
+			'/api/auth/sign-in/email',
+			{
+				method: 'POST',
+				body: JSON.stringify(body)
+			}
+		),
+	enableTwoFactor: (body: { password: string; issuer?: string }) =>
+		rawRequest<{ method: 'totp' | 'otp'; totpURI?: string; backupCodes?: string[] }>(
+			'/api/auth/two-factor/enable',
+			{
+				method: 'POST',
+				body: JSON.stringify({ ...body, method: 'totp' })
+			}
+		),
 	verifyTotpSignIn: (code: string) =>
 		rawRequest<{ status: boolean }>('/api/auth/two-factor/verify-totp', {
 			method: 'POST',
 			body: JSON.stringify({ code, trustDevice: false })
 		}),
 	signOut: () => rawRequest<unknown>('/api/auth/sign-out', { method: 'POST', body: '{}' }),
+	previewInvite: (token: string) =>
+		rawRequest<AdminInvitePreviewDto>('/api/v1/admin/invites/preview', {
+			method: 'POST',
+			body: JSON.stringify({ token })
+		}),
+	acceptInvite: (body: { token: string; displayName?: string; password: string }) =>
+		rawRequest<AdminAcceptInviteResultDto>('/api/v1/admin/invites/accept', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
 
 	// Overview
 	getOverview: () => adminFetch<AdminOverviewDto>('/api/v1/admin/overview'),
@@ -303,6 +336,19 @@ export const adminApi = {
 	listTeam: () => adminFetch<{ data: AdminTeamMemberDto[] }>('/api/v1/admin/team'),
 	addTeamMember: (body: { email: string; role: PlatformAdminRole; reason: string }) =>
 		adminFetch('/api/v1/admin/team', { method: 'POST', body: JSON.stringify(body) }),
+	listTeamInvites: () => adminFetch<{ data: AdminInviteDto[] }>('/api/v1/admin/team/invites'),
+	createTeamInvite: (body: {
+		email: string
+		role: PlatformAdminRole
+		expiresInHours?: number
+		reason: string
+	}) =>
+		adminFetch<AdminCreateInviteResultDto>('/api/v1/admin/team/invites', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	revokeTeamInvite: (id: string, body: { reason: string }) =>
+		adminFetch(`/api/v1/admin/team/invites/${id}`, { method: 'DELETE', body: JSON.stringify(body) }),
 	updateTeamMember: (userId: string, body: { role: PlatformAdminRole; reason: string }) =>
 		adminFetch(`/api/v1/admin/team/${userId}`, { method: 'PATCH', body: JSON.stringify(body) }),
 	revokeTeamMember: (userId: string, body: { reason: string }) =>

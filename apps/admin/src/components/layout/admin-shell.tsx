@@ -173,6 +173,11 @@ export function AdminShell({ posture, onSignOut, children }: AdminShellProps) {
 							<ShieldAlert className="size-3" aria-hidden />
 							{adminEnv.VITE_ADMIN_ENV_LABEL}
 						</Badge>
+						{posture.mfaBypassedInDev ? (
+							<Badge tone="warning" className="font-mono text-[10px]">
+								DEV: MFA Bypassed
+							</Badge>
+						) : null}
 						<Separator orientation="vertical" className="h-4" />
 						<span className="hidden text-xs text-muted-foreground sm:inline">
 							Metadata-only · Zero customer content access

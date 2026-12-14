@@ -132,6 +132,30 @@ export const serverSchemas = {
 		.string()
 		.optional()
 		.describe('Path to file containing HURIRO_SETUP_TOKEN_HASH (Docker secret)'),
+	HURIRO_ADMIN_BOOTSTRAP_TOKEN: z
+		.string()
+		.min(32)
+		.optional()
+		.describe(
+			'Optional operator-supplied one-time Cloud admin bootstrap token (≥32 chars; hashed on boot, never logged; or use _FILE)'
+		),
+	HURIRO_ADMIN_BOOTSTRAP_TOKEN_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_ADMIN_BOOTSTRAP_TOKEN (Docker secret)'),
+	HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/i, 'must be a 64-character sha256 hex digest')
+		.optional()
+		.describe('Optional sha256 hex digest of the Cloud admin bootstrap token (never logged; or use _FILE)'),
+	HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH (Docker secret)'),
+	HURIRO_ADMIN_DEV_BYPASS_MFA: z
+		.stringbool()
+		.default(false)
+		.describe('Allow bypassing mandatory MFA on /api/v1/admin/* strictly when HURIRO_ENV=development'),
 
 	// ---- storage ----
 	BLOB_STORE: z.enum(['fs', 's3']).default('fs').describe('fs (local volume) | s3'),

@@ -9,7 +9,7 @@ import { problem } from '@huriro/contracts'
 import { pendingMigrations, type Sql, withSystem } from '@huriro/db'
 import { Elysia } from 'elysia'
 import type { EmailPipeline } from '../email'
-import { adminModule } from '../modules/admin'
+import { adminModule, adminPublicModule } from '../modules/admin'
 import { agentsModule } from '../modules/agents'
 import { mcpEndpoint } from '../modules/agents/mcp'
 import { aiModule } from '../modules/ai'
@@ -64,6 +64,9 @@ export interface AppDeps {
 	readonly sql: Sql
 	readonly migrationsDir: string
 	readonly mode: 'selfhost' | 'cloud'
+	readonly env?: 'development' | 'production' | 'test' | undefined
+	readonly adminDevBypassMfa?: boolean | undefined
+	readonly adminOrigin?: string | undefined
 	readonly auth: Auth | null
 	readonly pubsub?: RealtimePubSub
 	readonly presence?: PresenceRegistry
@@ -582,19 +585,43 @@ export function createApp(deps: AppDeps) {
 				.use(billingModule(sql, auth, billingCfg))
 				.use(
 					mode === 'cloud'
-						? adminModule({
-								sql,
-								auth,
-								mode,
-								billing: billingCfg,
-								meetings: meetingsCfg,
-								blobStorage,
-								email: deps.email,
-								aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
-								valkeyConfigured: deps.valkeyConfigured,
-								publicBaseUrl: deps.allowedOrigins?.[0],
-								onMaintenanceChanged: invalidateMaintenanceCache
-							})
+						? new Elysia({ name: 'huriro.adminGroup' })
+								.use(
+									adminPublicModule({
+										sql,
+										auth,
+										mode,
+										env: deps.env,
+										devBypassMfa: deps.adminDevBypassMfa,
+										adminOrigin: deps.adminOrigin,
+										billing: billingCfg,
+										meetings: meetingsCfg,
+										blobStorage,
+										email: deps.email,
+										aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
+										valkeyConfigured: deps.valkeyConfigured,
+										publicBaseUrl: deps.allowedOrigins?.[0],
+										onMaintenanceChanged: invalidateMaintenanceCache
+									})
+								)
+								.use(
+									adminModule({
+										sql,
+										auth,
+										mode,
+										env: deps.env,
+										devBypassMfa: deps.adminDevBypassMfa,
+										adminOrigin: deps.adminOrigin,
+										billing: billingCfg,
+										meetings: meetingsCfg,
+										blobStorage,
+										email: deps.email,
+										aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
+										valkeyConfigured: deps.valkeyConfigured,
+										publicBaseUrl: deps.allowedOrigins?.[0],
+										onMaintenanceChanged: invalidateMaintenanceCache
+									})
+								)
 						: new Elysia({ name: 'huriro.adminDisabled' })
 				)
 		)

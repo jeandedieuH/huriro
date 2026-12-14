@@ -172,3 +172,32 @@ export const AdminUpdateTeamBody = Type.Object({
 	]),
 	reason: Type.String({ minLength: 8, maxLength: 1000 })
 })
+
+export const AdminBootstrapBody = Type.Object({
+	token: Type.String({ minLength: 16, maxLength: 256 }),
+	email: Type.String({ format: 'email', maxLength: 320 }),
+	displayName: Type.String({ minLength: 1, maxLength: 120 }),
+	password: Type.String({ minLength: 8, maxLength: 256 })
+})
+
+export const AdminCreateInviteBody = Type.Object({
+	email: Type.String({ format: 'email', maxLength: 320 }),
+	role: Type.Union([
+		Type.Literal('super_admin'),
+		Type.Literal('billing_ops'),
+		Type.Literal('support'),
+		Type.Literal('auditor')
+	]),
+	expiresInHours: Type.Optional(Type.Integer({ minimum: 1, maximum: 168 })),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminInvitePreviewBody = Type.Object({
+	token: Type.String({ minLength: 16, maxLength: 256 })
+})
+
+export const AdminAcceptInviteBody = Type.Object({
+	token: Type.String({ minLength: 16, maxLength: 256 }),
+	displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+	password: Type.String({ minLength: 8, maxLength: 256 })
+})

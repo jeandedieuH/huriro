@@ -16,6 +16,7 @@ import { doctor } from './cli/doctor'
 import { genenv } from './cli/genenv'
 import { init } from './cli/init'
 import {
+	adminBootstrapTokenCmd,
 	backup,
 	billingCmd,
 	createAdmin,
@@ -31,6 +32,7 @@ import { waitForDatabase } from './cli/wait-for-db'
 import { createEmailPipelineFromConfig } from './email'
 import { loadEnv } from './env'
 import { resolveStaticDir, startUnifiedServer } from './http-server'
+import { ensureAdminBootstrapToken } from './modules/admin'
 import { FilesystemBlobStorage, S3BlobStorage } from './modules/files'
 import { createAuth, ensureAgentOAuthSeed } from './modules/identity'
 import { ensureBootstrapSetupToken } from './modules/tenancy'
@@ -57,7 +59,8 @@ const USAGE = `huriro <command>
   provision-db                           create/update least-privilege Postgres roles
   migrate                                apply pending migrations (advisory-locked)
   setup-token                            generate/rotate one-time setup token (before setup)
-  create-admin --email E [--name N] [--role R]  grant instance/platform admin
+  admin-bootstrap-token                  generate/rotate one-time Cloud admin bootstrap token
+  create-admin --email E [--name N] [--role R] [--password P]  grant instance/platform admin
   backup [--out DIR] [--verify]          pg_dump to file; --verify restores into scratch db
   restore <file> --yes                   pg_restore over DATABASE_ADMIN_URL's db
   genenv [--check]                       emit .env.example from the env schema
@@ -84,6 +87,8 @@ async function main() {
 			return migrateCmd(args)
 		case 'setup-token':
 			return setupTokenCmd()
+		case 'admin-bootstrap-token':
+			return adminBootstrapTokenCmd()
 		case 'create-admin':
 			return createAdmin(args)
 		case 'backup':
@@ -185,6 +190,41 @@ async function serve(args: string[]) {
 				{ setupUrl: `${env.HURIRO_URL}/setup` },
 				'first-run setup pending with no setup token configured — set HURIRO_SETUP_TOKEN(_FILE) or HURIRO_SETUP_TOKEN_HASH(_FILE), or run `huriro setup-token` interactively to issue a one-time token'
 			)
+		}
+
+		if (env.HURIRO_MODE === 'cloud') {
+			const adminBootstrap = await ensureAdminBootstrapToken(admin, {
+				suppliedToken: env.adminBootstrapToken,
+				suppliedTokenHash: env.adminBootstrapTokenHash,
+				allowAutoGenerate
+			})
+			const adminConsoleUrl = (env.HURIRO_ADMIN_ORIGIN ?? 'http://localhost:3300').replace(/\/+$/, '')
+			if (adminBootstrap.status === 'generated') {
+				console.log(
+					[
+						'',
+						`Cloud admin bootstrap is pending. Open ${adminConsoleUrl}`,
+						'ONE-TIME ADMIN BOOTSTRAP TOKEN (shown once; only its sha256 is stored):',
+						`  ${adminBootstrap.token}`,
+						''
+					].join('\n')
+				)
+			} else if (adminBootstrap.status === 'provisioned') {
+				log.info(
+					{ adminConsoleUrl },
+					'cloud admin bootstrap pending — token provisioned from environment/secret file (not logged)'
+				)
+			} else if (adminBootstrap.status === 'existing') {
+				log.info(
+					{ adminConsoleUrl },
+					'cloud admin bootstrap pending — use the configured bootstrap token (or run `huriro admin-bootstrap-token` to rotate)'
+				)
+			} else if (adminBootstrap.status === 'missing') {
+				log.warn(
+					{ adminConsoleUrl },
+					'cloud admin bootstrap pending with no token configured — set HURIRO_ADMIN_BOOTSTRAP_TOKEN(_FILE) or run `huriro admin-bootstrap-token`'
+				)
+			}
 		}
 	}
 
@@ -387,6 +427,9 @@ async function serve(args: string[]) {
 			sql: app,
 			migrationsDir,
 			mode: env.HURIRO_MODE,
+			env: env.HURIRO_ENV,
+			adminDevBypassMfa: env.HURIRO_ENV === 'development' && env.HURIRO_ADMIN_DEV_BYPASS_MFA,
+			adminOrigin: env.HURIRO_ADMIN_ORIGIN,
 			auth,
 			pubsub,
 			presence: presenceBinding.registry,
@@ -421,7 +464,10 @@ async function serve(args: string[]) {
 			mail: mailConfig,
 			allowedOrigins: [
 				new URL(env.HURIRO_URL).origin,
-				...(env.HURIRO_ADMIN_ORIGIN ? [new URL(env.HURIRO_ADMIN_ORIGIN).origin] : [])
+				...(env.HURIRO_ADMIN_ORIGIN ? [new URL(env.HURIRO_ADMIN_ORIGIN).origin] : []),
+				...(env.HURIRO_MODE === 'cloud' && env.HURIRO_ENV === 'development' && !env.HURIRO_ADMIN_ORIGIN
+					? ['http://localhost:3300', 'http://127.0.0.1:3300']
+					: [])
 			],
 			...(collab ? { collabBridge: collab.bridge } : {})
 		})

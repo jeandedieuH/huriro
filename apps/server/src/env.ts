@@ -42,6 +42,8 @@ export interface Config extends Env {
 	readonly secretKey: string | undefined
 	readonly setupToken: string | undefined
 	readonly setupTokenHash: string | undefined
+	readonly adminBootstrapToken: string | undefined
+	readonly adminBootstrapTokenHash: string | undefined
 	readonly betterAuthSecret: string | undefined
 	readonly googleClientSecret: string | undefined
 	readonly githubClientSecret: string | undefined
@@ -97,6 +99,12 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const rawSetupTokenHash =
 		env.HURIRO_SETUP_TOKEN_HASH ?? (await readSecretFile(env.HURIRO_SETUP_TOKEN_HASH_FILE))
 	const setupTokenHash = rawSetupTokenHash?.toLowerCase()
+	const adminBootstrapToken =
+		env.HURIRO_ADMIN_BOOTSTRAP_TOKEN ?? (await readSecretFile(env.HURIRO_ADMIN_BOOTSTRAP_TOKEN_FILE))
+	const rawAdminBootstrapTokenHash =
+		env.HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH ??
+		(await readSecretFile(env.HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH_FILE))
+	const adminBootstrapTokenHash = rawAdminBootstrapTokenHash?.toLowerCase()
 	// Bracket access avoids a false positive from secret scanners on the public env-var name.
 	const s3SecretKey = env['S3_SECRET_KEY'] ?? (await readSecretFile(env.S3_SECRET_KEY_FILE))
 
@@ -182,6 +190,30 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 			problems.push('HURIRO_SETUP_TOKEN and HURIRO_SETUP_TOKEN_HASH do not match')
 		}
 	}
+	if (adminBootstrapToken && adminBootstrapToken.length < 32) {
+		problems.push(
+			'HURIRO_ADMIN_BOOTSTRAP_TOKEN (or HURIRO_ADMIN_BOOTSTRAP_TOKEN_FILE) must be at least 32 characters'
+		)
+	}
+	if (rawAdminBootstrapTokenHash && !/^[0-9a-f]{64}$/i.test(rawAdminBootstrapTokenHash)) {
+		problems.push(
+			'HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH (or HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH_FILE) must be a 64-character sha256 hex digest'
+		)
+	}
+	if (
+		adminBootstrapToken &&
+		adminBootstrapTokenHash &&
+		adminBootstrapToken.length >= 32 &&
+		/^[0-9a-f]{64}$/.test(adminBootstrapTokenHash)
+	) {
+		const computedHash = createHash('sha256').update(adminBootstrapToken).digest('hex')
+		if (computedHash !== adminBootstrapTokenHash) {
+			problems.push('HURIRO_ADMIN_BOOTSTRAP_TOKEN and HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH do not match')
+		}
+	}
+	if (env.HURIRO_ADMIN_DEV_BYPASS_MFA && env.HURIRO_ENV !== 'development') {
+		problems.push('HURIRO_ADMIN_DEV_BYPASS_MFA is only permitted when HURIRO_ENV=development')
+	}
 	if (env.BLOB_STORE === 's3' && (!env.S3_ENDPOINT || !env.S3_BUCKET || !env.S3_ACCESS_KEY || !s3SecretKey)) {
 		problems.push(
 			'S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY (or S3_SECRET_KEY_FILE) are required when BLOB_STORE=s3'
@@ -240,6 +272,8 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		secretKey,
 		setupToken,
 		setupTokenHash,
+		adminBootstrapToken,
+		adminBootstrapTokenHash,
 		betterAuthSecret,
 		googleClientSecret,
 		githubClientSecret,

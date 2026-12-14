@@ -6,9 +6,11 @@
 
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { createAppPool, migrate, migrationsDir, type Sql } from '@huriro/db'
+import { createAppPool, migrate, migrationsDir, type Sql, uuid7 } from '@huriro/db'
+import { hashPassword } from 'better-auth/crypto'
 import postgres from 'postgres'
 import { loadEnv } from '../env'
+import { AdminBootstrapError, rotateAdminBootstrapToken } from '../modules/admin'
 import { reconcileFlutterwaveTxRefManual } from '../modules/billing'
 import { rotateBootstrapSetupToken, SetupError } from '../modules/tenancy'
 import { replayDeadLetterEvents } from '../worker/index'
@@ -54,28 +56,61 @@ export async function createAdmin(args: string[]): Promise<void> {
 	const email = flag(args, '--email')
 	const name = flag(args, '--name') ?? 'Instance Admin'
 	const role = flag(args, '--role') ?? 'super_admin'
+	const password = flag(args, '--password') ?? process.env['HURIRO_ADMIN_PASSWORD']
 	const allowedRoles = ['super_admin', 'billing_ops', 'support', 'auditor']
 	if (!email || !allowedRoles.includes(role)) {
 		console.error(
-			'usage: huriro create-admin --email <email> [--name <name>] [--role super_admin|billing_ops|support|auditor]'
+			'usage: huriro create-admin --email <email> [--name <name>] [--role super_admin|billing_ops|support|auditor] [--password <pw>]'
 		)
+		process.exit(1)
+	}
+	if (password !== undefined && password.length < 8) {
+		console.error('error: --password (or HURIRO_ADMIN_PASSWORD) must be at least 8 characters')
 		process.exit(1)
 	}
 	const env = await loadEnv()
 	const sql = postgres(env.databaseAdminUrl, { max: 1 })
 	try {
 		const [row] = await sql<{ id: string }[]>`
-			INSERT INTO users (email, display_name) VALUES (${email.toLowerCase()}, ${name})
-			ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name
+			INSERT INTO users (email, display_name, email_verified)
+			VALUES (${email.toLowerCase()}, ${name}, ${password !== undefined})
+			ON CONFLICT (email) DO UPDATE
+			SET display_name = EXCLUDED.display_name,
+				email_verified = CASE WHEN ${password !== undefined} THEN true ELSE users.email_verified END
 			RETURNING id
 		`
+		const userId = row!.id
+
+		if (password !== undefined) {
+			const passwordHash = await hashPassword(password)
+			await sql`
+				INSERT INTO auth.account (id, user_id, account_id, provider_id, password)
+				VALUES (${uuid7()}, ${userId}, ${userId}, 'credential', ${passwordHash})
+				ON CONFLICT (provider_id, account_id) DO UPDATE
+				SET password = EXCLUDED.password,
+					updated_at = now()
+			`
+		} else {
+			const [cred] = await sql<{ cnt: number }[]>`
+				SELECT (
+					(SELECT count(*)::int FROM auth.account WHERE user_id = ${userId}) +
+					(SELECT count(*)::int FROM auth.passkey WHERE user_id = ${userId})
+				) AS cnt
+			`
+			if ((cred?.cnt ?? 0) === 0) {
+				console.warn(
+					'warning: this user has no password or passkey credential yet — re-run with --password <pw> (or HURIRO_ADMIN_PASSWORD) or register via apps/platform before signing into apps/admin'
+				)
+			}
+		}
+
 		await sql`
-			INSERT INTO instance_settings (key, value) VALUES ('instance_admin_user_id', to_jsonb(${row!.id}::text))
+			INSERT INTO instance_settings (key, value) VALUES ('instance_admin_user_id', to_jsonb(${userId}::text))
 			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 		`
 		await sql`
 			INSERT INTO platform_admins (user_id, role, granted_reason, revoked_at, revoked_by)
-			VALUES (${row!.id}, ${role}, 'bootstrapped via huriro create-admin CLI', NULL, NULL)
+			VALUES (${userId}, ${role}, 'bootstrapped via huriro create-admin CLI', NULL, NULL)
 			ON CONFLICT (user_id) DO UPDATE
 			SET role = EXCLUDED.role,
 				granted_reason = EXCLUDED.granted_reason,
@@ -83,7 +118,40 @@ export async function createAdmin(args: string[]): Promise<void> {
 				revoked_by = NULL,
 				updated_at = now()
 		`
-		console.log(`instance admin (${role}): ${row!.id} <${email}>`)
+		await sql`
+			UPDATE huriro_bootstrap
+			SET value = '"consumed"'::jsonb
+			WHERE key = 'admin_bootstrap_token_hash'
+		`
+		console.log(
+			`instance admin (${role}): ${userId} <${email}>${password !== undefined ? ' (password set)' : ''}`
+		)
+	} finally {
+		await sql.end()
+	}
+}
+
+export async function adminBootstrapTokenCmd(): Promise<void> {
+	const env = await loadEnv()
+	const sql = postgres(env.databaseAdminUrl, { max: 1 })
+	try {
+		const { token } = await rotateAdminBootstrapToken(sql)
+		const adminUrl = (env.HURIRO_ADMIN_ORIGIN ?? 'http://localhost:3300').replace(/\/+$/, '')
+		console.log(
+			[
+				'Huriro Cloud Admin first-run bootstrap URL:',
+				`  ${adminUrl}`,
+				'',
+				'ONE-TIME ADMIN BOOTSTRAP TOKEN (shown once; only its sha256 is stored):',
+				`  ${token}`
+			].join('\n')
+		)
+	} catch (err) {
+		if (err instanceof AdminBootstrapError && err.code === 'already_configured') {
+			console.error(err.message)
+			process.exit(1)
+		}
+		throw err
 	} finally {
 		await sql.end()
 	}

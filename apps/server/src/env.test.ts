@@ -193,4 +193,41 @@ describe('loadEnv PaaS DB provisioning and S3 secrets', () => {
 			})
 		).rejects.toThrow('HURIRO_SETUP_TOKEN and HURIRO_SETUP_TOKEN_HASH do not match')
 	})
+
+	it('resolves admin bootstrap token files and rejects HURIRO_ADMIN_DEV_BYPASS_MFA outside development', async () => {
+		tempDir = await mkdtemp(join(tmpdir(), 'huriro-env-admin-bootstrap-'))
+		const token = 'operator-admin-bootstrap-token-32-chars'
+		const hash = createHash('sha256').update(token).digest('hex')
+		const tokenPath = join(tempDir, 'admin_bootstrap_token')
+		const hashPath = join(tempDir, 'admin_bootstrap_token_hash')
+		await writeFile(tokenPath, `${token}\n`, 'utf8')
+		await writeFile(hashPath, `${hash.toUpperCase()}\n`, 'utf8')
+
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+			HURIRO_ADMIN_BOOTSTRAP_TOKEN_FILE: tokenPath,
+			HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH_FILE: hashPath
+		})
+		expect(cfg.adminBootstrapToken).toBe(token)
+		expect(cfg.adminBootstrapTokenHash).toBe(hash)
+
+		resetEnvCache()
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+				HURIRO_ADMIN_DEV_BYPASS_MFA: 'true'
+			})
+		).rejects.toThrow('HURIRO_ADMIN_DEV_BYPASS_MFA is only permitted when HURIRO_ENV=development')
+
+		resetEnvCache()
+		const devCfg = await loadEnv({
+			HURIRO_ENV: 'development',
+			HURIRO_URL: 'http://localhost:3000',
+			DATABASE_URL: 'postgres://huriro_app:pw@localhost:5432/huriro',
+			HURIRO_ADMIN_DEV_BYPASS_MFA: 'true'
+		})
+		expect(devCfg.HURIRO_ADMIN_DEV_BYPASS_MFA).toBe(true)
+	})
 })

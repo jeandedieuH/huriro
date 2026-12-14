@@ -41,6 +41,7 @@
 		"verify": "turbo lint typecheck test build gen:check && bun run check:boundaries && bun run check:licenses && bun run check:bundles && bun run check:shared-code",
 		"migrate": "bun --cwd apps/server src/index.ts migrate",
 		"setup-token": "bun --cwd apps/server src/index.ts setup-token",
+		"admin-bootstrap-token": "bun --cwd apps/server src/index.ts admin-bootstrap-token",
 		"doctor": "bun --cwd apps/server src/index.ts doctor"
 	},
 	"devDependencies": {

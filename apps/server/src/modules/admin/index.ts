@@ -10,10 +10,13 @@ import { HttpError } from '../../api/error'
 import { requireSession } from '../identity'
 import { getSelfPosture } from './repo'
 import {
+	AdminAcceptInviteBody,
 	AdminAddTeamBody,
 	AdminAiLedgerQuery,
 	AdminAuditQuery,
 	AdminBillingIntentsQuery,
+	AdminBootstrapBody,
+	AdminCreateInviteBody,
 	AdminEventIdParam,
 	AdminExtendGraceBody,
 	AdminFlagKeyParam,
@@ -21,6 +24,7 @@ import {
 	AdminFlagOverrideParams,
 	AdminGrantCreditsBody,
 	AdminGrantMinutesBody,
+	AdminInvitePreviewBody,
 	AdminMeetingParams,
 	AdminPaginationQuery,
 	AdminPlanOverrideBody,
@@ -41,8 +45,12 @@ import {
 import {
 	type AdminModuleDeps,
 	type AdminRequestContext,
+	acceptAdminInviteService,
 	banAdminUser,
+	completeAdminBootstrapService,
+	createAdminInvite,
 	extendWorkspaceGrace,
+	getAdminBootstrapStatusService,
 	getAdminDeadLetter,
 	getAdminDependenciesHealth,
 	getAdminIntentAudit,
@@ -55,6 +63,7 @@ import {
 	listAdminAiLedger,
 	listAdminDeadLetters,
 	listAdminFlags,
+	listAdminInvites,
 	listAdminPaymentIntents,
 	listAdminPolarWebhooks,
 	listAdminSettings,
@@ -64,12 +73,14 @@ import {
 	listAdminWorkspaces,
 	overrideWorkspacePlan,
 	performAdminStepUp,
+	previewAdminInvite,
 	queryAdminAudit,
 	reconcileAdminIntent,
 	removeAdminFlagOverride,
 	replayAdminDeadLetters,
 	replayAdminPolarWebhook,
 	resetAdminUserMfa,
+	revokeAdminInvite,
 	revokeAdminTeamMember,
 	revokeAdminUserSessions,
 	setAdminFlagOverride,
@@ -84,6 +95,14 @@ import {
 	upsertAdminTeamMember
 } from './service'
 
+export {
+	AdminBootstrapError,
+	type AdminBootstrapTokenEnsureResult,
+	type EnsureAdminBootstrapTokenOptions,
+	ensureAdminBootstrapToken,
+	hashAdminBootstrapToken,
+	rotateAdminBootstrapToken
+} from './bootstrap'
 export type { AdminModuleDeps }
 
 function escapeCsvCell(value: unknown): string {
@@ -92,6 +111,29 @@ function escapeCsvCell(value: unknown): string {
 		return `"${raw.replaceAll('"', '""')}"`
 	}
 	return raw
+}
+
+/**
+ * Unauthenticated Cloud admin onboarding endpoints (bootstrap status/completion
+ * and staff invite preview/acceptance). Mounted ONLY when `HURIRO_MODE=cloud`.
+ */
+export function adminPublicModule(deps: AdminModuleDeps) {
+	return new Elysia({ name: 'huriro.adminPublic' })
+		.onBeforeHandle(() => {
+			if (deps.mode !== 'cloud') {
+				throw new HttpError(404, 'admin_cloud_only', 'Admin backoffice is only enabled in Huriro Cloud')
+			}
+		})
+		.get('/admin/bootstrap/status', { detail: { hide: true } }, () => getAdminBootstrapStatusService(deps))
+		.post('/admin/bootstrap', { body: AdminBootstrapBody, detail: { hide: true } }, ({ body }) =>
+			completeAdminBootstrapService(deps, body)
+		)
+		.post('/admin/invites/preview', { body: AdminInvitePreviewBody, detail: { hide: true } }, ({ body }) =>
+			previewAdminInvite(deps, body.token)
+		)
+		.post('/admin/invites/accept', { body: AdminAcceptInviteBody, detail: { hide: true } }, ({ body }) =>
+			acceptAdminInviteService(deps, body)
+		)
 }
 
 export function adminModule(deps: AdminModuleDeps) {
@@ -113,7 +155,9 @@ export function adminModule(deps: AdminModuleDeps) {
 				if (posture.bannedAt) {
 					throw new HttpError(403, 'account_suspended', 'Account has been suspended')
 				}
-				if (!posture.mfaEnabled && posture.passkeyCount === 0) {
+				const hasMfa = posture.mfaEnabled || posture.passkeyCount > 0
+				const allowDevMfaBypass = deps.env === 'development' && deps.devBypassMfa === true
+				if (!hasMfa && !allowDevMfaBypass) {
 					throw new HttpError(
 						403,
 						'mfa_required',
@@ -128,7 +172,8 @@ export function adminModule(deps: AdminModuleDeps) {
 						role: posture.role,
 						stepUpExpiresAt: posture.stepUpExpiresAt,
 						requestId,
-						posture
+						posture,
+						mfaBypassedInDev: !hasMfa && allowDevMfaBypass
 					}
 				}
 			})
@@ -347,6 +392,19 @@ export function adminModule(deps: AdminModuleDeps) {
 			.get('/admin/team', { detail: { hide: true } }, ({ adminCtx }) => listAdminTeam(deps, adminCtx))
 			.post('/admin/team', { body: AdminAddTeamBody, detail: { hide: true } }, ({ body, adminCtx }) =>
 				upsertAdminTeamMember(deps, adminCtx, body)
+			)
+			.get('/admin/team/invites', { detail: { hide: true } }, ({ adminCtx }) =>
+				listAdminInvites(deps, adminCtx)
+			)
+			.post(
+				'/admin/team/invites',
+				{ body: AdminCreateInviteBody, detail: { hide: true } },
+				({ body, adminCtx }) => createAdminInvite(deps, adminCtx, body)
+			)
+			.delete(
+				'/admin/team/invites/:id',
+				{ params: AdminUuidParam, body: AdminReasonOnlyBody, detail: { hide: true } },
+				({ params, body, adminCtx }) => revokeAdminInvite(deps, adminCtx, params.id, body)
 			)
 			.patch(
 				'/admin/team/:userId',

@@ -143,4 +143,14 @@ describe('createAuth', () => {
 		expect(sent[3]?.subject).toContain('email address change')
 		expect(sent[3]?.html).toContain('ada.new@example.com')
 	})
+
+	test('allows local admin dev origins in cloud development mode when HURIRO_ADMIN_ORIGIN is unset', () => {
+		const auth = createAuth({
+			...fakeConfig,
+			HURIRO_MODE: 'cloud',
+			HURIRO_ENV: 'development'
+		})
+		expect(auth.options.trustedOrigins).toContain('http://localhost:3300')
+		expect(auth.options.trustedOrigins).toContain('http://127.0.0.1:3300')
+	})
 })

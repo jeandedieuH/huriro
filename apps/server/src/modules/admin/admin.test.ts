@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import type { Sql } from '@huriro/db'
 import type { PlatformAdminRole } from '@huriro/domain'
 import { createApp } from '../../api/app'
@@ -317,5 +318,395 @@ describe('cloud admin backoffice gates & RBAC', () => {
 		)
 		expect(adminBypass.status).toBe(200)
 		expect(audited).toContain('admin.setting.update')
+	})
+
+	test('HURIRO_ADMIN_DEV_BYPASS_MFA works only in development and rejects production', async () => {
+		const user: StubAdminUser = {
+			userId: ADMIN_ID,
+			email: 'dev-ops@huriro.xyz',
+			sessionId: 'sess_1',
+			isAdmin: true,
+			role: 'super_admin',
+			mfaEnabled: false,
+			passkeyCount: 0,
+			stepUpExpiresAt: null
+		}
+
+		const devApp = createApp({
+			sql: createAdminTestSql(user),
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'development',
+			adminDevBypassMfa: true,
+			auth: createFakeAuth(user)
+		})
+		const devRes = await devApp.handle(new Request('http://t/api/v1/admin/me'))
+		expect(devRes.status).toBe(200)
+		const devBody = (await devRes.json()) as { mfaBypassedInDev?: boolean }
+		expect(devBody.mfaBypassedInDev).toBe(true)
+
+		const prodApp = createApp({
+			sql: createAdminTestSql(user),
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'production',
+			adminDevBypassMfa: true,
+			auth: createFakeAuth(user)
+		})
+		const prodRes = await prodApp.handle(new Request('http://t/api/v1/admin/me'))
+		expect(prodRes.status).toBe(403)
+		expect(((await prodRes.json()) as { code?: string }).code).toBe('mfa_required')
+	})
+
+	test('bootstrap status/completion and invite lifecycle enforce tokens, modes, and RBAC', async () => {
+		const bootstrapToken = 'bootstrap-secret-token-value-123456'
+		const bootstrapHash = createHash('sha256').update(bootstrapToken).digest('hex')
+		let activeAdminCount = 0
+		const invites = new Map<
+			string,
+			{
+				id: string
+				email: string
+				role: PlatformAdminRole
+				tokenHash: string
+				expiresAt: string
+				acceptedAt: string | null
+				revokedAt: string | null
+				createdAt: string
+			}
+		>()
+		const audited: string[] = []
+
+		const sqlFn = async (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
+			const q = strings.join(' ? ').replace(/\s+/g, ' ').trim()
+			if (q.startsWith('SELECT set_config')) return []
+			if (q.includes('is_user_banned(')) return [{ banned: false }]
+			if (q.includes('FROM admin_get_self_posture(')) {
+				return [
+					{
+						userId: ADMIN_ID,
+						email: 'ops@huriro.xyz',
+						displayName: 'Admin Tester',
+						isAdmin: true,
+						role: 'super_admin',
+						mfaEnabled: true,
+						passkeyCount: 0,
+						bannedAt: null,
+						stepUpExpiresAt: new Date(Date.now() + 600_000).toISOString()
+					}
+				]
+			}
+			if (q.includes('FROM admin_bootstrap_status()')) {
+				return [
+					{
+						needsBootstrap: activeAdminCount === 0,
+						activeAdminCount,
+						hasBootstrapToken: activeAdminCount === 0
+					}
+				]
+			}
+			if (q.includes('admin_verify_bootstrap_token(')) {
+				if (activeAdminCount > 0) return [{ data: { status: 'already_bootstrapped' } }]
+				return [{ data: { status: values[0] === bootstrapHash ? 'valid' : 'invalid' } }]
+			}
+			if (q.includes('admin_complete_bootstrap(')) {
+				if (activeAdminCount > 0) throw new Error('admin_already_bootstrapped')
+				if (values[1] !== bootstrapHash) throw new Error('invalid_bootstrap_token')
+				activeAdminCount = 1
+				return [{ userId: String(values[0] ?? ADMIN_ID) }]
+			}
+			if (q.includes('admin_create_invite(')) {
+				const id = '01950000-0000-7000-8000-000000000777'
+				const rec = {
+					id,
+					email: String(values[0]),
+					role: values[1] as PlatformAdminRole,
+					tokenHash: String(values[2]),
+					expiresAt: String(values[3]),
+					acceptedAt: null,
+					revokedAt: null,
+					createdAt: new Date().toISOString()
+				}
+				invites.set(id, rec)
+				return [
+					{
+						data: {
+							id: rec.id,
+							email: rec.email,
+							role: rec.role,
+							expiresAt: rec.expiresAt,
+							createdAt: rec.createdAt
+						}
+					}
+				]
+			}
+			if (q.includes('FROM admin_list_invites()')) {
+				return [...invites.values()].map((i) => ({
+					id: i.id,
+					email: i.email,
+					role: i.role,
+					invitedBy: ADMIN_ID,
+					invitedByEmail: 'ops@huriro.xyz',
+					reason: 'Onboarding SRE',
+					expiresAt: i.expiresAt,
+					acceptedAt: i.acceptedAt,
+					revokedAt: i.revokedAt,
+					createdAt: i.createdAt
+				}))
+			}
+			if (q.includes('admin_revoke_invite(')) {
+				const inv = invites.get(String(values[0]))
+				if (!inv || inv.acceptedAt || inv.revokedAt) return [{ data: null }]
+				inv.revokedAt = new Date().toISOString()
+				return [{ data: { id: inv.id, email: inv.email, role: inv.role } }]
+			}
+			if (q.includes('FROM admin_peek_invite(')) {
+				const inv = [...invites.values()].find(
+					(i) => i.tokenHash === String(values[0]) && !i.acceptedAt && !i.revokedAt
+				)
+				if (!inv) return []
+				return [
+					{
+						id: inv.id,
+						email: inv.email,
+						role: inv.role,
+						expiresAt: inv.expiresAt,
+						userExists: false
+					}
+				]
+			}
+			if (q.includes('admin_accept_invite(')) {
+				const inv = [...invites.values()].find(
+					(i) => i.tokenHash === String(values[0]) && !i.acceptedAt && !i.revokedAt
+				)
+				if (!inv) return [{ data: null }]
+				inv.acceptedAt = new Date().toISOString()
+				const resolvedId = values[1] ? String(values[1]) : '01950000-0000-7000-8000-000000000222'
+				return [{ data: { userId: resolvedId, email: inv.email, role: inv.role } }]
+			}
+			if (q.includes('admin_write_audit_log(')) {
+				audited.push(String(values[1] ?? ''))
+				return [{ id: crypto.randomUUID() }]
+			}
+			return []
+		}
+		const txObj = Object.assign(sqlFn, { json: (v: unknown) => v })
+		const customSql = Object.assign(txObj, {
+			begin: async <T>(fn: (tx: typeof txObj) => Promise<T>): Promise<T> => fn(txObj)
+		}) as unknown as Sql
+
+		const authStub = {
+			options: { baseURL: 'https://app.huriro.xyz', socialProviders: {} },
+			handler: async () => new Response('Not Found', { status: 404 }),
+			api: {
+				getSession: async () => ({
+					user: { id: ADMIN_ID, email: 'ops@huriro.xyz', name: 'Admin Tester', bannedAt: null },
+					session: { id: 'sess_1' }
+				}),
+				signInEmail: async () => {
+					throw new Error('not registered yet')
+				},
+				signUpEmail: async ({ body }: { body: { email: string } }) => ({
+					user: {
+						id: body.email === 'first@huriro.xyz' ? ADMIN_ID : TARGET_ID,
+						email: body.email
+					}
+				})
+			}
+		} as unknown as Auth
+
+		// Selfhost returns 404 for bootstrap endpoints too.
+		const selfhostApp = createApp({
+			sql: customSql,
+			migrationsDir: '.',
+			mode: 'selfhost',
+			auth: authStub
+		})
+		expect((await selfhostApp.handle(new Request('http://t/api/v1/admin/bootstrap/status'))).status).toBe(404)
+
+		const app = createApp({
+			sql: customSql,
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'development',
+			adminOrigin: 'https://admin.huriro.xyz',
+			auth: authStub
+		})
+
+		const statusRes = await app.handle(new Request('http://t/api/v1/admin/bootstrap/status'))
+		expect(statusRes.status).toBe(200)
+		expect(await statusRes.json()).toEqual({
+			needsBootstrap: true,
+			hasBootstrapToken: true,
+			devBypassMfa: false
+		})
+
+		const badBootstrap = await app.handle(
+			new Request('http://t/api/v1/admin/bootstrap', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					token: 'wrong-bootstrap-token-12345',
+					email: 'first@huriro.xyz',
+					displayName: 'First Admin',
+					password: 'Password123!'
+				})
+			})
+		)
+		expect(badBootstrap.status).toBe(403)
+		expect(((await badBootstrap.json()) as { code?: string }).code).toBe('invalid_bootstrap_token')
+
+		const okBootstrap = await app.handle(
+			new Request('http://t/api/v1/admin/bootstrap', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					token: bootstrapToken,
+					email: 'first@huriro.xyz',
+					displayName: 'First Admin',
+					password: 'Password123!'
+				})
+			})
+		)
+		expect(okBootstrap.status).toBe(200)
+		expect(await okBootstrap.json()).toEqual({
+			userId: ADMIN_ID,
+			email: 'first@huriro.xyz',
+			role: 'super_admin'
+		})
+
+		const secondBootstrap = await app.handle(
+			new Request('http://t/api/v1/admin/bootstrap', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					token: bootstrapToken,
+					email: 'second@huriro.xyz',
+					displayName: 'Second Admin',
+					password: 'Password123!'
+				})
+			})
+		)
+		expect(secondBootstrap.status).toBe(409)
+		expect(((await secondBootstrap.json()) as { code?: string }).code).toBe('admin_already_bootstrapped')
+
+		// Create invite -> preview -> accept
+		const createInvRes = await app.handle(
+			new Request('http://t/api/v1/admin/team/invites', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					email: 'sre@huriro.xyz',
+					role: 'support',
+					expiresInHours: 48,
+					reason: 'Onboarding new SRE staff member'
+				})
+			})
+		)
+		expect(createInvRes.status).toBe(200)
+		const createdInvite = (await createInvRes.json()) as { invitePath: string; inviteUrl: string }
+		expect(createdInvite.inviteUrl).toStartWith('https://admin.huriro.xyz/accept-invite?token=')
+		const inviteToken = new URL(createdInvite.inviteUrl).searchParams.get('token')!
+		expect(audited).toContain('admin.team.invite_created')
+
+		const listInvRes = await app.handle(new Request('http://t/api/v1/admin/team/invites'))
+		expect(listInvRes.status).toBe(200)
+		expect(((await listInvRes.json()) as { data: unknown[] }).data).toHaveLength(1)
+
+		const previewRes = await app.handle(
+			new Request('http://t/api/v1/admin/invites/preview', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ token: inviteToken })
+			})
+		)
+		expect(previewRes.status).toBe(200)
+		expect(await previewRes.json()).toMatchObject({
+			email: 'sre@huriro.xyz',
+			role: 'support',
+			userExists: false
+		})
+
+		const acceptRes = await app.handle(
+			new Request('http://t/api/v1/admin/invites/accept', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					token: inviteToken,
+					displayName: 'SRE Member',
+					password: 'StrongPassword123!'
+				})
+			})
+		)
+		expect(acceptRes.status).toBe(200)
+		expect(await acceptRes.json()).toEqual({
+			userId: TARGET_ID,
+			email: 'sre@huriro.xyz',
+			role: 'support'
+		})
+
+		// Reusing an already accepted invite returns 404.
+		const reuseRes = await app.handle(
+			new Request('http://t/api/v1/admin/invites/preview', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ token: inviteToken })
+			})
+		)
+		expect(reuseRes.status).toBe(404)
+
+		// Existing 2FA-enabled user (signInEmail returns { twoFactorRedirect: true }) accepts invite cleanly.
+		const twoFactorAuthStub = {
+			options: { baseURL: 'https://app.huriro.xyz', socialProviders: {} },
+			handler: async () => new Response('Not Found', { status: 404 }),
+			api: {
+				getSession: async () => ({
+					user: { id: ADMIN_ID, email: 'ops@huriro.xyz', name: 'Admin Tester', bannedAt: null },
+					session: { id: 'sess_1' }
+				}),
+				signInEmail: async () => ({ twoFactorRedirect: true }),
+				signUpEmail: async () => {
+					throw new Error('should not call signUpEmail for existing 2FA user')
+				}
+			}
+		} as unknown as Auth
+		const mfaApp = createApp({
+			sql: customSql,
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'development',
+			adminOrigin: 'https://admin.huriro.xyz',
+			auth: twoFactorAuthStub
+		})
+		const mfaInvRes = await mfaApp.handle(
+			new Request('http://t/api/v1/admin/team/invites', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					email: 'mfa.existing@huriro.xyz',
+					role: 'billing_ops',
+					reason: 'Existing 2FA user joining billing ops'
+				})
+			})
+		)
+		expect(mfaInvRes.status).toBe(200)
+		const mfaInviteUrl = ((await mfaInvRes.json()) as { inviteUrl: string }).inviteUrl
+		const mfaToken = new URL(mfaInviteUrl).searchParams.get('token')!
+		const mfaAcceptRes = await mfaApp.handle(
+			new Request('http://t/api/v1/admin/invites/accept', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					token: mfaToken,
+					password: 'ExistingStrongPassword123!'
+				})
+			})
+		)
+		expect(mfaAcceptRes.status).toBe(200)
+		expect(await mfaAcceptRes.json()).toEqual({
+			userId: '01950000-0000-7000-8000-000000000222',
+			email: 'mfa.existing@huriro.xyz',
+			role: 'billing_ops'
+		})
 	})
 })

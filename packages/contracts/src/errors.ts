@@ -109,7 +109,9 @@ export const ERROR_CODES = [
 	'account_suspended',
 	'mfa_step_up_required',
 	'admin_forbidden',
-	'admin_cloud_only'
+	'admin_cloud_only',
+	'admin_already_bootstrapped',
+	'invalid_bootstrap_token'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

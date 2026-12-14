@@ -56,3 +56,24 @@ Requests originating from mobile clients (`x-huriro-client: huriro-mobile*` or `
 
 - **Workspace Export** (`POST /api/v1/governance/exports`): Owner-only asynchronous snapshot downloadable as JSON with `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`.
 - **Self-Service Identity Erasure** (`POST /api/v1/governance/erase-me`): Requires exact email confirmation (`confirmEmail`). Executes `erase_user_identity(user_id)` inside a transaction to anonymize `public.users`, suspend workspace memberships, revoke OAuth/passkey/session rows, revoke push tokens, and broadcast realtime disconnect signals.
+
+## 5. Huriro Cloud Admin Console (`apps/admin`)
+
+When `HURIRO_MODE=cloud`, internal operations staff sign in through `apps/admin` (dev port `:3300`, or configured via `HURIRO_ADMIN_ORIGIN`). Self-registration is disabled for security; onboarding follows one of these paths:
+
+1. **First-Admin Bootstrap (when zero `platform_admins` exist):**
+   - Start the server (`bun --cwd apps/server src/index.ts serve --role=all`) — in local dev TTY it prints a one-time Cloud Admin Bootstrap Token, or run `bun run admin-bootstrap-token` (or supply `HURIRO_ADMIN_BOOTSTRAP_TOKEN(_FILE)` / `HURIRO_ADMIN_BOOTSTRAP_TOKEN_HASH(_FILE)`).
+   - Open `apps/admin` to see the **Create First Super Admin** form, paste the bootstrap token, set name/email/password, and submit.
+   - Or create the initial super admin directly from the CLI with a password:
+
+     ```bash
+     bun apps/server/src/index.ts create-admin --email ops@huriro.xyz --name "Platform Lead" --password "your-strong-password"
+     ```
+
+2. **Inviting Additional Staff (`super_admin` only):**
+   - Open **Audit & Team → Platform Admin Team**, use **Invite New Staff Admin** to generate a single-use `/accept-invite?token=...` link, and share it with the teammate.
+   - The teammate opens the link to set their password (or verify an existing Huriro account) and accept the assigned role.
+
+3. **Inline TOTP MFA Enrollment & Local Dev Bypass:**
+   - Every `/api/v1/admin/*` route requires TOTP MFA or a passkey. On first sign-in without MFA, `apps/admin` renders an inline QR code & backup-code setup flow right on the login card.
+   - In local development (`HURIRO_ENV=development`), you may optionally set `HURIRO_ADMIN_DEV_BYPASS_MFA=true` to bypass the MFA gate while developing (`apps/admin` displays a `DEV: MFA Bypassed` badge in the top bar; rejected outside `development`).

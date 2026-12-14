@@ -37,13 +37,19 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 	const db = drizzlePg(authSql)
 
 	const baseUrl = config.HURIRO_URL
+	const baseOrigin = new URL(baseUrl).origin
 	const adminOrigin = config.HURIRO_ADMIN_ORIGIN ? new URL(config.HURIRO_ADMIN_ORIGIN).origin : undefined
+	const devAdminOrigins =
+		config.HURIRO_MODE === 'cloud' && config.HURIRO_ENV === 'development' && !adminOrigin
+			? ['http://localhost:3300', 'http://127.0.0.1:3300']
+			: []
+	const extraAdminOrigins = [
+		...(adminOrigin && adminOrigin !== baseOrigin ? [adminOrigin] : []),
+		...devAdminOrigins.filter((o) => o !== baseOrigin)
+	]
 	const rpID = config.PASSKEY_RP_ID ?? new URL(baseUrl).hostname
 	const configuredOrigins = (config.PASSKEY_ORIGIN ?? baseUrl).split(',').map((o) => o.trim())
-	const origin =
-		adminOrigin && !configuredOrigins.includes(adminOrigin)
-			? [...configuredOrigins, adminOrigin]
-			: configuredOrigins
+	const origin = [...new Set([...configuredOrigins, ...extraAdminOrigins])]
 
 	const socialProviders: {
 		google?: { clientId: string; clientSecret: string }
@@ -240,7 +246,7 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 		// Apple posts form_post callbacks from https://appleid.apple.com — allow that origin only when enabled.
 		trustedOrigins: [
 			baseUrl,
-			...(adminOrigin && adminOrigin !== new URL(baseUrl).origin ? [adminOrigin] : []),
+			...extraAdminOrigins,
 			...(socialProviders.apple ? ['https://appleid.apple.com'] : [])
 		],
 		logger: { level: 'warn' }

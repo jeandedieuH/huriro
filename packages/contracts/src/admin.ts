@@ -20,9 +20,24 @@ export const AdminPostureResponse = Type.Object({
 	permissions: Type.Array(Type.String()),
 	mfaEnabled: Type.Boolean(),
 	passkeyCount: Type.Integer(),
-	stepUpExpiresAt: Type.Union([Type.String(), Type.Null()])
+	stepUpExpiresAt: Type.Union([Type.String(), Type.Null()]),
+	mfaBypassedInDev: Type.Optional(Type.Boolean())
 })
 export type AdminPostureDto = Static<typeof AdminPostureResponse>
+
+export const AdminBootstrapStatusResponse = Type.Object({
+	needsBootstrap: Type.Boolean(),
+	hasBootstrapToken: Type.Boolean(),
+	devBypassMfa: Type.Boolean()
+})
+export type AdminBootstrapStatusDto = Static<typeof AdminBootstrapStatusResponse>
+
+export const AdminBootstrapResponse = Type.Object({
+	userId: Type.String(),
+	email: Type.String(),
+	role: Type.Literal('super_admin')
+})
+export type AdminBootstrapResultDto = Static<typeof AdminBootstrapResponse>
 
 export const AdminStepUpBody = Type.Object({
 	method: Type.Union([Type.Literal('password'), Type.Literal('totp')]),
@@ -416,6 +431,46 @@ export const AdminTeamMember = Type.Object({
 	revokedAt: Type.Union([Type.String(), Type.Null()])
 })
 export type AdminTeamMemberDto = Static<typeof AdminTeamMember>
+
+export const AdminInviteItem = Type.Object({
+	id: Type.String(),
+	email: Type.String(),
+	role: AdminRoleSchema,
+	invitedBy: Type.Union([Type.String(), Type.Null()]),
+	invitedByEmail: Type.Union([Type.String(), Type.Null()]),
+	reason: Type.String(),
+	expiresAt: Type.String(),
+	acceptedAt: Type.Union([Type.String(), Type.Null()]),
+	revokedAt: Type.Union([Type.String(), Type.Null()]),
+	createdAt: Type.String()
+})
+export type AdminInviteDto = Static<typeof AdminInviteItem>
+
+export const AdminCreateInviteResponse = Type.Object({
+	id: Type.String(),
+	email: Type.String(),
+	role: AdminRoleSchema,
+	expiresAt: Type.String(),
+	createdAt: Type.String(),
+	invitePath: Type.String(),
+	inviteUrl: Type.String()
+})
+export type AdminCreateInviteResultDto = Static<typeof AdminCreateInviteResponse>
+
+export const AdminInvitePreviewResponse = Type.Object({
+	email: Type.String(),
+	role: AdminRoleSchema,
+	expiresAt: Type.String(),
+	userExists: Type.Boolean()
+})
+export type AdminInvitePreviewDto = Static<typeof AdminInvitePreviewResponse>
+
+export const AdminAcceptInviteResponse = Type.Object({
+	userId: Type.String(),
+	email: Type.String(),
+	role: AdminRoleSchema
+})
+export type AdminAcceptInviteResultDto = Static<typeof AdminAcceptInviteResponse>
 
 export function adminPaged<T extends ReturnType<typeof Type.Object>>(itemSchema: T) {
 	return Type.Object({

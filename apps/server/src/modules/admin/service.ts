@@ -3,7 +3,16 @@
  * Enforces RBAC, Tier-1 step-up, reason validation, and immutable audit logging
  * across all metadata-only operations.
  */
-import type { AdminDependencyHealthDto, AdminPostureDto } from '@huriro/contracts'
+import { randomBytes } from 'node:crypto'
+import type {
+	AdminAcceptInviteResultDto,
+	AdminBootstrapResultDto,
+	AdminBootstrapStatusDto,
+	AdminCreateInviteResultDto,
+	AdminDependencyHealthDto,
+	AdminInvitePreviewDto,
+	AdminPostureDto
+} from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import {
 	canPlatformAdmin,
@@ -24,11 +33,16 @@ import {
 import type { BlobStorage } from '../files'
 import type { Auth } from '../identity'
 import { type MeetingsModuleConfig, terminateCloudStreamCall } from '../meetings'
+import { hashAdminBootstrapToken } from './bootstrap'
 import {
+	acceptAdminInvite,
+	completeAdminBootstrap,
+	createAdminInviteTx,
 	deleteFlagOverrideTx,
 	extendGracePeriodTx,
 	fetchOverviewKpisTx,
 	forceEndMeetingTx,
+	getAdminBootstrapStatus,
 	getDeadLetterTx,
 	getPaymentIntentAuditTx,
 	getPolarWebhookTx,
@@ -37,6 +51,7 @@ import {
 	grantAiCreditsTx,
 	grantMeetingMinutesTx,
 	listActiveCloudMeetingsTx,
+	listAdminInvitesTx,
 	listAiLedgerTx,
 	listDeadLettersTx,
 	listFeatureFlagsTx,
@@ -47,10 +62,12 @@ import {
 	listStuckJobsTx,
 	listUsersTx,
 	listWorkspacesTx,
+	peekAdminInvite,
 	queryAuditLogTx,
 	recordStepUpTx,
 	replayDeadLettersTx,
 	resetUserMfaTx,
+	revokeAdminInviteTx,
 	revokePlatformAdminTx,
 	revokeUserSessionsTx,
 	runAdminTx,
@@ -63,6 +80,7 @@ import {
 	upsertFeatureFlagTx,
 	upsertInstanceSettingTx,
 	upsertPlatformAdminTx,
+	verifyAdminBootstrapToken,
 	writeAdminAuditTx
 } from './repo'
 
@@ -74,12 +92,16 @@ export interface AdminRequestContext {
 	readonly stepUpExpiresAt: string | null
 	readonly requestId: string
 	readonly posture: SelfPostureRow
+	readonly mfaBypassedInDev: boolean
 }
 
 export interface AdminModuleDeps {
 	readonly sql: Sql
 	readonly auth: Auth | null
 	readonly mode: 'selfhost' | 'cloud'
+	readonly env?: 'development' | 'production' | 'test' | undefined
+	readonly devBypassMfa?: boolean | undefined
+	readonly adminOrigin?: string | undefined
 	readonly billing: BillingModuleConfig
 	readonly meetings: MeetingsModuleConfig
 	readonly blobStorage?: BlobStorage | undefined
@@ -127,7 +149,8 @@ export function toAdminPostureDto(ctx: AdminRequestContext): AdminPostureDto {
 		permissions: [...listPermissionsForRole(ctx.role)],
 		mfaEnabled: ctx.posture.mfaEnabled,
 		passkeyCount: ctx.posture.passkeyCount,
-		stepUpExpiresAt: ctx.stepUpExpiresAt
+		stepUpExpiresAt: ctx.stepUpExpiresAt,
+		...(ctx.mfaBypassedInDev ? { mfaBypassedInDev: true } : {})
 	}
 }
 
@@ -1116,4 +1139,244 @@ export async function revokeAdminTeamMember(
 			throw err
 		}
 	})
+}
+
+export async function getAdminBootstrapStatusService(
+	deps: AdminModuleDeps
+): Promise<AdminBootstrapStatusDto> {
+	const status = await getAdminBootstrapStatus(deps.sql)
+	return {
+		needsBootstrap: status.needsBootstrap,
+		hasBootstrapToken: status.hasBootstrapToken,
+		devBypassMfa: deps.env === 'development' && deps.devBypassMfa === true
+	}
+}
+
+async function resolveOrCreateAuthUser(
+	auth: Auth,
+	args: {
+		readonly email: string
+		readonly password: string
+		readonly displayName?: string | undefined
+		readonly requireDisplayNameOnCreate: boolean
+	}
+): Promise<string | null> {
+	const email = args.email.trim().toLowerCase()
+	try {
+		const signedIn = (await auth.api.signInEmail({
+			body: { email, password: args.password }
+		})) as { user?: { id: string }; twoFactorRedirect?: boolean } | null
+		if (signedIn?.user?.id) {
+			return signedIn.user.id
+		}
+		if (signedIn?.twoFactorRedirect) {
+			// Password was verified for an existing 2FA-enabled user; caller resolves
+			// userId inside PostgreSQL by verified email before completing onboarding.
+			return null
+		}
+	} catch {
+		// Fall through to signUpEmail when no credential exists yet; if the email
+		// already exists with a different password, signUpEmail also fails below.
+	}
+
+	const name = args.displayName?.trim()
+	if (args.requireDisplayNameOnCreate && !name) {
+		throw new HttpError(422, 'validation_failed', 'Display name is required for new staff accounts')
+	}
+
+	try {
+		const created = await auth.api.signUpEmail({
+			body: { email, password: args.password, name: name || email.split('@')[0] || 'Admin Staff' }
+		})
+		if (!created?.user?.id) {
+			throw new HttpError(409, 'conflict', 'Could not create or verify credential for this email')
+		}
+		return created.user.id
+	} catch (err) {
+		if (err instanceof HttpError) throw err
+		throw new HttpError(
+			401,
+			'unauthorized',
+			'Invalid password for existing user account or email already registered with another password'
+		)
+	}
+}
+
+export async function completeAdminBootstrapService(
+	deps: AdminModuleDeps,
+	body: {
+		readonly token: string
+		readonly email: string
+		readonly displayName: string
+		readonly password: string
+	}
+): Promise<AdminBootstrapResultDto> {
+	if (!deps.auth) {
+		throw new HttpError(501, 'not_implemented', 'Auth not configured')
+	}
+	const tokenHash = hashAdminBootstrapToken(body.token.trim())
+	const check = await verifyAdminBootstrapToken(deps.sql, tokenHash)
+	if (check === 'already_bootstrapped') {
+		throw new HttpError(409, 'admin_already_bootstrapped', 'A platform admin account already exists')
+	}
+	if (check !== 'valid') {
+		throw new HttpError(403, 'invalid_bootstrap_token', 'Invalid or expired Cloud admin bootstrap token')
+	}
+
+	const email = body.email.trim().toLowerCase()
+	const resolvedUserId = await resolveOrCreateAuthUser(deps.auth, {
+		email,
+		password: body.password,
+		displayName: body.displayName,
+		requireDisplayNameOnCreate: true
+	})
+
+	let userId: string
+	try {
+		userId = await completeAdminBootstrap(deps.sql, resolvedUserId, tokenHash, email)
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : ''
+		if (msg.includes('admin_already_bootstrapped')) {
+			throw new HttpError(409, 'admin_already_bootstrapped', 'A platform admin account already exists')
+		}
+		if (msg.includes('invalid_bootstrap_token')) {
+			throw new HttpError(403, 'invalid_bootstrap_token', 'Invalid or expired Cloud admin bootstrap token')
+		}
+		throw err
+	}
+
+	return { userId, email, role: 'super_admin' }
+}
+
+export async function listAdminInvites(deps: AdminModuleDeps, ctx: AdminRequestContext) {
+	assertAdminPerm(ctx, 'team.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listAdminInvitesTx(tx))
+	return { data: rows }
+}
+
+export async function createAdminInvite(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: {
+		readonly email: string
+		readonly role: PlatformAdminRole
+		readonly expiresInHours?: number | undefined
+		readonly reason: string
+	}
+): Promise<AdminCreateInviteResultDto> {
+	const reason = assertTier1Guard(ctx, 'team.write', body.reason)
+	const hours = Math.min(Math.max(body.expiresInHours ?? 72, 1), 168)
+	const expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString()
+	const token = randomBytes(32).toString('base64url')
+	const tokenHash = hashAdminBootstrapToken(token)
+	const invitePath = `/accept-invite?token=${encodeURIComponent(token)}`
+	const baseOrigin = (deps.adminOrigin ?? deps.publicBaseUrl ?? '').replace(/\/+$/, '')
+	const inviteUrl = baseOrigin ? `${baseOrigin}${invitePath}` : invitePath
+
+	const created = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const row = await createAdminInviteTx(tx, {
+			email: body.email.trim().toLowerCase(),
+			role: body.role,
+			tokenHash,
+			expiresAt,
+			reason
+		})
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.team.invite_created',
+			targetType: 'platform_admin_invite',
+			targetId: row.id,
+			metadata: {
+				adminRole: ctx.role,
+				email: row.email,
+				role: row.role,
+				expiresAt: row.expiresAt,
+				reason,
+				requestId: ctx.requestId
+			}
+		})
+		return row
+	})
+
+	return {
+		...created,
+		invitePath,
+		inviteUrl
+	}
+}
+
+export async function revokeAdminInvite(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	inviteId: string,
+	body: { readonly reason: string }
+) {
+	const reason = assertTier1Guard(ctx, 'team.write', body.reason)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await revokeAdminInviteTx(tx, inviteId)
+		if (!res) throw new HttpError(404, 'not_found', 'Pending admin invite not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.team.invite_revoked',
+			targetType: 'platform_admin_invite',
+			targetId: inviteId,
+			metadata: {
+				adminRole: ctx.role,
+				email: res.email,
+				role: res.role,
+				reason,
+				requestId: ctx.requestId
+			}
+		})
+		return res
+	})
+}
+
+export async function previewAdminInvite(
+	deps: AdminModuleDeps,
+	token: string
+): Promise<AdminInvitePreviewDto> {
+	const tokenHash = hashAdminBootstrapToken(token.trim())
+	const invite = await peekAdminInvite(deps.sql, tokenHash)
+	if (!invite) {
+		throw new HttpError(404, 'not_found', 'Admin invite link is invalid, expired, or already used')
+	}
+	return {
+		email: invite.email,
+		role: invite.role,
+		expiresAt: invite.expiresAt,
+		userExists: invite.userExists
+	}
+}
+
+export async function acceptAdminInviteService(
+	deps: AdminModuleDeps,
+	body: {
+		readonly token: string
+		readonly displayName?: string | undefined
+		readonly password: string
+	}
+): Promise<AdminAcceptInviteResultDto> {
+	if (!deps.auth) {
+		throw new HttpError(501, 'not_implemented', 'Auth not configured')
+	}
+	const tokenHash = hashAdminBootstrapToken(body.token.trim())
+	const invite = await peekAdminInvite(deps.sql, tokenHash)
+	if (!invite) {
+		throw new HttpError(404, 'not_found', 'Admin invite link is invalid, expired, or already used')
+	}
+
+	const userId = await resolveOrCreateAuthUser(deps.auth, {
+		email: invite.email,
+		password: body.password,
+		displayName: body.displayName,
+		requireDisplayNameOnCreate: !invite.userExists
+	})
+
+	const accepted = await acceptAdminInvite(deps.sql, tokenHash, userId, invite.email)
+	if (!accepted) {
+		throw new HttpError(404, 'not_found', 'Admin invite link is invalid, expired, or already used')
+	}
+
+	return accepted
 }

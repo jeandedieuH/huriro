@@ -1,5 +1,6 @@
-// Cloud platform admin RBAC & step-up tables — owned by the `admin` module (ADR-0041).
+// Cloud platform admin RBAC, invite, & step-up tables — owned by the `admin` module (ADR-0041).
 // System tables revoked from huriro_app; accessed strictly via admin_* SECURITY DEFINER functions.
+import { sql } from 'drizzle-orm'
 import { pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { users } from './identity'
 
@@ -28,3 +29,18 @@ export const platformAdminStepUps = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t.userId, t.sessionId] })]
 )
+
+export const platformAdminInvites = pgTable('platform_admin_invites', {
+	id: uuid('id').primaryKey().default(sql`uuidv7()`),
+	email: text('email').notNull(),
+	role: text('role', { enum: ['super_admin', 'billing_ops', 'support', 'auditor'] }).notNull(),
+	tokenHash: text('token_hash').notNull().unique(),
+	invitedBy: uuid('invited_by').references(() => users.id, { onDelete: 'set null' }),
+	reason: text('reason').notNull().default(''),
+	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+	acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+	acceptedBy: uuid('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+	revokedAt: timestamp('revoked_at', { withTimezone: true }),
+	revokedBy: uuid('revoked_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+})

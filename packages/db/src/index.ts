@@ -24,7 +24,7 @@ export {
 	migrationsDir,
 	pendingMigrations
 } from './migrate'
-export { platformAdminStepUps, platformAdmins } from './schema/admin'
+export { platformAdminInvites, platformAdminStepUps, platformAdmins } from './schema/admin'
 export { agentPrincipals } from './schema/agents'
 export {
 	aiAssistantMessages,
