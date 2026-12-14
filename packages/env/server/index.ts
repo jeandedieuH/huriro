@@ -112,6 +112,26 @@ export const serverSchemas = {
 
 	HURIRO_SECRET_KEY: z.string().min(32).optional().describe('Root key; per-purpose keys derived via HKDF'),
 	HURIRO_SECRET_KEY_FILE: z.string().optional(),
+	HURIRO_SETUP_TOKEN: z
+		.string()
+		.min(32)
+		.optional()
+		.describe(
+			'Optional operator-supplied one-time first-run setup token (≥32 chars; hashed on boot, never logged; or use _FILE)'
+		),
+	HURIRO_SETUP_TOKEN_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_SETUP_TOKEN (Docker secret)'),
+	HURIRO_SETUP_TOKEN_HASH: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/i, 'must be a 64-character sha256 hex digest')
+		.optional()
+		.describe('Optional sha256 hex digest of the one-time setup token (never logged; or use _FILE)'),
+	HURIRO_SETUP_TOKEN_HASH_FILE: z
+		.string()
+		.optional()
+		.describe('Path to file containing HURIRO_SETUP_TOKEN_HASH (Docker secret)'),
 
 	// ---- storage ----
 	BLOB_STORE: z.enum(['fs', 's3']).default('fs').describe('fs (local volume) | s3'),

@@ -24,6 +24,8 @@ services:
       PASSKEY_RP_ID: ${PASSKEY_RP_ID:-huriro.xyz}
       PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-https://app.huriro.xyz,https://admin.huriro.xyz}
       HURIRO_SECRET_KEY: ${HURIRO_SECRET_KEY:?HURIRO_SECRET_KEY is required}
+      HURIRO_SETUP_TOKEN: ${HURIRO_SETUP_TOKEN:-}
+      HURIRO_SETUP_TOKEN_HASH: ${HURIRO_SETUP_TOKEN_HASH:-}
       DATABASE_ADMIN_URL: postgres://huriro:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/huriro
       VALKEY_URL: redis://valkey:6379
       BLOB_STORE: ${BLOB_STORE:-s3}

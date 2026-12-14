@@ -106,19 +106,46 @@ describe('tenancy setup & bootstrap tokens', () => {
 		expect(state.bootstrapTokenHash).toBe('existing-hash-value')
 	})
 
-	test('ensureBootstrapSetupToken generates and stores hash when missing or empty', async () => {
-		for (const initialHash of [undefined, '']) {
+	test('ensureBootstrapSetupToken returns missing by default and only auto-generates when allowed', async () => {
+		for (const initialHash of [undefined, '', 'consumed']) {
 			const { sql, state } = createMockSql({
 				setupCompleted: false,
 				bootstrapTokenHash: initialHash
 			})
-			const res = await ensureBootstrapSetupToken(sql)
-			expect(res.status).toBe('generated')
-			if (res.status === 'generated') {
-				expect(res.token.length).toBeGreaterThanOrEqual(32)
-				expect(state.bootstrapTokenHash).toBe(hashSetupToken(res.token))
+			const missing = await ensureBootstrapSetupToken(sql)
+			expect(missing).toEqual({ status: 'missing' })
+			expect(state.bootstrapTokenHash).toBe(initialHash)
+
+			const generated = await ensureBootstrapSetupToken(sql, { allowAutoGenerate: true })
+			expect(generated.status).toBe('generated')
+			if (generated.status === 'generated') {
+				expect(generated.token.length).toBeGreaterThanOrEqual(32)
+				expect(state.bootstrapTokenHash).toBe(hashSetupToken(generated.token))
 			}
 		}
+	})
+
+	test('ensureBootstrapSetupToken provisions operator-supplied token or hash without exposing plaintext', async () => {
+		const rawToken = 'operator-supplied-setup-token-at-least-32-chars'
+		const expectedHash = hashSetupToken(rawToken)
+		const { sql, state } = createMockSql({ setupCompleted: false })
+
+		const first = await ensureBootstrapSetupToken(sql, { suppliedToken: rawToken })
+		expect(first).toEqual({ status: 'provisioned' })
+		expect(state.bootstrapTokenHash).toBe(expectedHash)
+
+		const second = await ensureBootstrapSetupToken(sql, { suppliedToken: rawToken })
+		expect(second).toEqual({ status: 'existing' })
+
+		const newHash = 'a'.repeat(64)
+		const rotated = await ensureBootstrapSetupToken(sql, { suppliedTokenHash: newHash.toUpperCase() })
+		expect(rotated).toEqual({ status: 'provisioned' })
+		expect(state.bootstrapTokenHash).toBe(newHash)
+
+		const done = createMockSql({ setupCompleted: true })
+		const configured = await ensureBootstrapSetupToken(done.sql, { suppliedToken: rawToken })
+		expect(configured).toEqual({ status: 'configured' })
+		expect(done.state.bootstrapTokenHash).toBeUndefined()
 	})
 
 	test('rotateBootstrapSetupToken rejects when already configured and rotates when pending', async () => {

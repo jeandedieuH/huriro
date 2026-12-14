@@ -17,7 +17,13 @@ export {
 } from './context'
 export { isAcceptableClientId, isUuid, isUuidV7, uuid7, uuid7TimestampMs } from './ids'
 export type { AppliedMigration } from './migrate'
-export { listMigrationFiles, migrate, migrationsDir, pendingMigrations } from './migrate'
+export {
+	findTopLevelTransactionControl,
+	listMigrationFiles,
+	migrate,
+	migrationsDir,
+	pendingMigrations
+} from './migrate'
 export { platformAdminStepUps, platformAdmins } from './schema/admin'
 export { agentPrincipals } from './schema/agents'
 export {

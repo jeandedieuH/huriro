@@ -1,5 +1,6 @@
-/* Generated token layer (css vars) + tailwind theme mapping — shadcn contract. */
-@import 'tailwindcss';
+/* Generated token layer (css vars) + tailwind theme mapping — shadcn contract.
+ * Explicit source('../') scopes Oxide scanning to src/ across client + SSR builds. */
+@import 'tailwindcss' source('../');
 @import '../../../../packages/design-tokens/dist/css/tokens.css';
 @import '../../../../packages/design-tokens/dist/tailwind/theme.css';
 /* Additive marketing layer (display scale, hairline, glow, agent accent, showcase motion). */

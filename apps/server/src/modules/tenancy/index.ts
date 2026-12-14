@@ -58,6 +58,7 @@ import {
 import {
 	type BootstrapTokenEnsureResult,
 	completeSetup,
+	type EnsureBootstrapSetupTokenOptions,
 	ensureBootstrapSetupToken,
 	hashSetupToken,
 	rotateBootstrapSetupToken,
@@ -71,6 +72,7 @@ export type { WorkspaceScope } from './workspace'
 export { workspaceDerive } from './workspace'
 export {
 	type BootstrapTokenEnsureResult,
+	type EnsureBootstrapSetupTokenOptions,
 	ensureBootstrapSetupToken,
 	grantAcl,
 	hashSetupToken,

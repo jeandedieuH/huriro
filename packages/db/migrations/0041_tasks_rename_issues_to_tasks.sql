@@ -19,8 +19,6 @@
 -- UPDATE statements before re-adding the old CHECK constraint value lists.
 -- Only safe if no rows use the new values yet.
 
-BEGIN;
-
 -- ---------- 1. Tables ----------
 ALTER TABLE issues RENAME TO tasks;
 ALTER TABLE issue_counters RENAME TO task_counters;
@@ -315,5 +313,3 @@ BEGIN
 	END LOOP;
 END
 $$;
-
-COMMIT;

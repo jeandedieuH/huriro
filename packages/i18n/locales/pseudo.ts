@@ -367,7 +367,7 @@ export const pseudo = {
 	'auth.workspace-slug': '⟪Wóórkspààcéé slúúg⟫ ~~~~~',
 	'auth.setup-token': '⟪Séétúúp tóókéén⟫ ~~~~',
 	'auth.setup-token.hint':
-		'⟪Óónéé-tííméé tóókéén prííntééd óón fíírst bóóóót, býý `húúrííróó ííníít`, óór býý `húúrííróó séétúúp-tóókéén`⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Óónéé-tííméé tóókéén fróóm `húúrííróó ííníít`, `HÚúRÍíRÓó_SÉéTÚúP_TÓóKÉéN`, óór `húúrííróó séétúúp-tóókéén`⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'auth.slug.hint': '⟪Lóówéércààséé lééttéérs, núúmbéérs àànd dààshéés⟫ ~~~~~~~~~~~~~',
 	'auth.sign-in.submit': '⟪Síígn íín⟫ ~~',
 	'auth.setup.submit': '⟪Crééààtéé wóórkspààcéé⟫ ~~~~~~',

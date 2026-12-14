@@ -3,7 +3,7 @@ WORKDIR /app
 
 # The root tsconfig.json is a solution file with project references outside this
 # partial build context; omit it so Vite uses each app/package tsconfig instead.
-COPY package.json bun.lock bunfig.toml ./
+COPY .gitignore package.json bun.lock bunfig.toml ./
 COPY packages/agent-tools/package.json packages/agent-tools/
 COPY packages/cli/package.json packages/cli/
 COPY packages/config/package.json packages/config/
@@ -52,7 +52,8 @@ ENV VITE_SITE_URL=$VITE_SITE_URL \
 	VITE_OPENPANEL_API_URL=$VITE_OPENPANEL_API_URL \
 	VITE_OPENPANEL_CLIENT_ID=$VITE_OPENPANEL_CLIENT_ID
 
-RUN bun run --cwd apps/marketing build
+RUN bun run --cwd apps/marketing build \
+	&& bun -e 'import { existsSync, readFileSync } from "node:fs"; const html = readFileSync("apps/marketing/.output/public/index.html", "utf8"); const refs = [...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]; if (!refs.some((r) => r.endsWith(".css"))) throw new Error("No CSS asset in index.html"); for (const r of refs) { if (!existsSync("apps/marketing/.output/public" + r)) throw new Error("Missing built asset: " + r); }'
 
 FROM caddy:2.11.9-alpine
 ENV XDG_CONFIG_HOME=/tmp/caddy-config \

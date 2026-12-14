@@ -6,7 +6,7 @@ FROM oven/bun:1.4.5-slim AS manifests
 WORKDIR /app
 # The root tsconfig.json is a solution file with project references outside this
 # partial build context; omit it so Vite uses each app/package tsconfig instead.
-COPY package.json bun.lock bunfig.toml ./
+COPY .gitignore package.json bun.lock bunfig.toml ./
 COPY packages/agent-tools/package.json packages/agent-tools/
 COPY packages/cli/package.json packages/cli/
 COPY packages/config/package.json packages/config/
@@ -34,7 +34,8 @@ COPY packages ./packages
 # dist/ is excluded from the Docker context; rebuild the token artifacts from source.
 RUN bun run --cwd packages/design-tokens gen
 COPY apps/platform ./apps/platform
-RUN bun run --cwd apps/platform build
+RUN bun run --cwd apps/platform build \
+	&& bun -e 'import { existsSync, readFileSync } from "node:fs"; const html = readFileSync("apps/platform/.output/public/index.html", "utf8"); const refs = [...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]; if (!refs.some((r) => r.endsWith(".css"))) throw new Error("No CSS asset in index.html"); for (const r of refs) { if (!existsSync("apps/platform/.output/public" + r)) throw new Error("Missing built asset: " + r); }'
 
 FROM manifests AS prod-deps
 RUN bun install --frozen-lockfile --production

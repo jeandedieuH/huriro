@@ -46,7 +46,7 @@ Forward all HTTP and WebSocket (`Upgrade` / `Connection: upgrade` for `/ws` and 
 
 ## First-run setup
 
-Retrieve your one-time setup token from `huriro init` output (or `docker compose logs huriro`), open `https://workspace.example.com/setup`, and create the initial administrator account and workspace. Setup closes permanently after completion.
+Retrieve your one-time setup token from `huriro init` output, supply `HURIRO_SETUP_TOKEN(_FILE)` / `HURIRO_SETUP_TOKEN_HASH(_FILE)` before boot, or issue one interactively with `docker compose exec -it huriro bun src/index.ts setup-token` (tokens are never printed to container logs). Open `https://workspace.example.com/setup`, and create the initial administrator account and workspace. Setup closes permanently after completion.
 
 ## Verify
 

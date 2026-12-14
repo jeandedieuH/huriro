@@ -35,7 +35,7 @@ Point these A/CNAME records at your Dokploy server (or Cloudflare proxy):
 4. Under **Domains** in Dokploy:
    - Attach **`app.huriro.xyz`** → Service: `huriro` → Container Port: `3001` → HTTPS: On (Let's Encrypt).
 5. Click **Deploy**.
-   - On first boot, `huriro` auto-provisions `huriro_app` (`NOBYPASSRLS`) and `huriro_auth` roles, runs advisory-locked migrations, and prints the one-time setup token in container logs.
+   - On first boot, `huriro` auto-provisions `huriro_app` (`NOBYPASSRLS`) and `huriro_auth` roles, runs advisory-locked migrations, and hashes `HURIRO_SETUP_TOKEN` (if supplied) without ever printing plaintext tokens into container logs.
    - Verify: `curl -fsS https://app.huriro.xyz/readyz`
 6. **Configure auto-deploy on `main` (zero race conditions)**:
    - **Recommended — Dokploy API (keeps Git Auto Deploy OFF on Cloud Core)**:
@@ -108,15 +108,19 @@ Create four **Application** services in the same Dokploy project, each using **B
 
 ## 4. First-Run Setup & Admin Bootstrap
 
-1. Open `https://app.huriro.xyz/setup` and paste the one-time setup token from the `huriro` container logs.
-2. Promote your staff account to `super_admin` and ensure MFA/passkey is enabled on that user (ADR-0041 requires active MFA/passkey on every `/api/v1/admin/*` call):
+1. Either set `HURIRO_SETUP_TOKEN` (≥32 random chars, e.g. `openssl rand -base64 32`) or `HURIRO_SETUP_TOKEN_HASH` before deploy, **or** issue a one-time token interactively (never written to container logs):
+   ```bash
+   docker compose exec -it huriro bun src/index.ts setup-token
+   ```
+2. Open `https://app.huriro.xyz/setup` and paste the one-time setup token (remove `HURIRO_SETUP_TOKEN` from Environment after setup completes).
+3. Promote your staff account to `super_admin` and ensure MFA/passkey is enabled on that user (ADR-0041 requires active MFA/passkey on every `/api/v1/admin/*` call):
    ```bash
    docker compose exec huriro bun src/index.ts create-admin \
      --email you@huriro.xyz \
      --name "Your Name" \
      --role super_admin
    ```
-3. Sign in at `https://admin.huriro.xyz`.
+4. Sign in at `https://admin.huriro.xyz`.
 
 ---
 

@@ -12,9 +12,42 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
 const ROOT = join(import.meta.dir, '..')
-const PUBLIC_ASSETS_DIR = join(ROOT, 'apps/platform/.output/public/assets')
+const PLATFORM_PUBLIC_DIR = join(ROOT, 'apps/platform/.output/public')
+const PUBLIC_ASSETS_DIR = join(PLATFORM_PUBLIC_DIR, 'assets')
 const SERVER_OUT_DIR = join(ROOT, 'apps/platform/.output/server')
 const MAX_ENTRY_GZIP_BYTES = 204_800
+
+/**
+ * Verifies every `/assets/...` stylesheet and script referenced by the built
+ * `index.html` actually exists on disk, catching SSR-vs-client hash drift.
+ */
+function checkHtmlAssetIntegrity(publicDir: string, label: string): boolean {
+	const indexPath = join(publicDir, 'index.html')
+	if (!existsSync(indexPath)) {
+		console.error(`${label} asset check: missing ${indexPath}`)
+		return false
+	}
+	const html = readFileSync(indexPath, 'utf8')
+	const refs = [
+		...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1] ?? ''))
+	].filter(Boolean)
+	let ok = true
+	if (!refs.some((ref) => ref.endsWith('.css'))) {
+		console.error(`${label} asset check: no CSS stylesheet referenced in index.html`)
+		ok = false
+	}
+	for (const ref of refs) {
+		const assetPath = join(publicDir, ref.slice(1))
+		if (!existsSync(assetPath)) {
+			console.error(`${label} asset check: index.html references missing asset ${ref}`)
+			ok = false
+		}
+	}
+	if (ok) {
+		console.log(`  ok: ${label} index.html asset parity verified (${refs.length} asset(s))`)
+	}
+	return ok
+}
 
 if (!existsSync(PUBLIC_ASSETS_DIR)) {
 	console.error(`bundle check: missing ${PUBLIC_ASSETS_DIR} (run apps/platform build first)`)
@@ -227,6 +260,10 @@ console.log(
 	`  ok: lazy feature chunks katex=${lazyKatexChunks.length}, mermaid=${lazyMermaidChunks.length}, graph=${lazyGraphChunks.length}, whiteboard=${lazyWhiteboardChunks.length}`
 )
 
+if (!checkHtmlAssetIntegrity(PLATFORM_PUBLIC_DIR, 'platform')) {
+	failed = true
+}
+
 if (failed) process.exit(1)
 console.log('bundle check: passed')
 
@@ -259,7 +296,7 @@ function checkMarketingBundles(): boolean {
 		if (match[1]) initialFiles.add(match[1])
 	}
 
-	let ok = true
+	let ok = checkHtmlAssetIntegrity(MK_PUBLIC, 'marketing')
 	let initialGzip = 0
 	for (const file of initialFiles) {
 		const path = join(assetsDir, file)
@@ -346,7 +383,7 @@ function checkDocsBundles(): boolean {
 		if (match[1]) initialFiles.add(match[1])
 	}
 
-	let ok = true
+	let ok = checkHtmlAssetIntegrity(DOCS_PUBLIC, 'docs')
 	let initialGzip = 0
 	for (const file of initialFiles) {
 		const path = join(assetsDir, file)
@@ -435,7 +472,7 @@ function checkAdminBundles(): boolean {
 		if (match[1]) initialFiles.add(match[1])
 	}
 
-	let ok = true
+	let ok = checkHtmlAssetIntegrity(ADMIN_DIST, 'admin')
 	let initialGzip = 0
 	for (const file of initialFiles) {
 		const path = join(assetsDir, file)

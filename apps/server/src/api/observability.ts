@@ -40,6 +40,8 @@ export const log = pino({
 			'req.headers.cookie',
 			'*.password',
 			'*.token',
+			'*.setupToken',
+			'*.setup_token',
 			'*.secret',
 			'*.webhookSecret',
 			'*.signingSecret',

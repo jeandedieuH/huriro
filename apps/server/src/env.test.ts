@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -138,5 +139,58 @@ describe('loadEnv PaaS DB provisioning and S3 secrets', () => {
 				DATABASE_ADMIN_URL: 'not-a-url'
 			})
 		).rejects.toThrow('Invalid environment variables')
+	})
+
+	it('resolves HURIRO_SETUP_TOKEN_FILE and HURIRO_SETUP_TOKEN_HASH_FILE and checks consistency', async () => {
+		tempDir = await mkdtemp(join(tmpdir(), 'huriro-env-setup-'))
+		const token = 'operator-setup-token-from-secret-file-32'
+		const hash = createHash('sha256').update(token).digest('hex')
+		const tokenPath = join(tempDir, 'setup_token')
+		const hashPath = join(tempDir, 'setup_token_hash')
+		await writeFile(tokenPath, `${token}\n`, 'utf8')
+		await writeFile(hashPath, `${hash.toUpperCase()}\n`, 'utf8')
+
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+			HURIRO_SETUP_TOKEN_FILE: tokenPath,
+			HURIRO_SETUP_TOKEN_HASH_FILE: hashPath
+		})
+		expect(cfg.setupToken).toBe(token)
+		expect(cfg.setupTokenHash).toBe(hash)
+
+		resetEnvCache()
+		const shortTokenPath = join(tempDir, 'short_setup_token')
+		await writeFile(shortTokenPath, 'too-short\n', 'utf8')
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+				HURIRO_SETUP_TOKEN_FILE: shortTokenPath
+			})
+		).rejects.toThrow('HURIRO_SETUP_TOKEN (or HURIRO_SETUP_TOKEN_FILE) must be at least 32 characters')
+
+		resetEnvCache()
+		const badHashPath = join(tempDir, 'bad_setup_token_hash')
+		await writeFile(badHashPath, 'not-a-hex-digest\n', 'utf8')
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+				HURIRO_SETUP_TOKEN_HASH_FILE: badHashPath
+			})
+		).rejects.toThrow('64-character sha256 hex digest')
+
+		resetEnvCache()
+		const mismatchHashPath = join(tempDir, 'mismatch_setup_token_hash')
+		await writeFile(mismatchHashPath, `${'a'.repeat(64)}\n`, 'utf8')
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'postgres://postgres:pw@postgres:5432/huriro',
+				HURIRO_SETUP_TOKEN_FILE: tokenPath,
+				HURIRO_SETUP_TOKEN_HASH_FILE: mismatchHashPath
+			})
+		).rejects.toThrow('HURIRO_SETUP_TOKEN and HURIRO_SETUP_TOKEN_HASH do not match')
 	})
 })

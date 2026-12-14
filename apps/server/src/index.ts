@@ -151,7 +151,15 @@ async function serve(args: string[]) {
 	if (applied.length > 0) log.info({ applied: applied.map((m) => m.name) }, 'migrations applied')
 
 	if (role === 'api' || role === 'all') {
-		const bootstrap = await ensureBootstrapSetupToken(admin)
+		// Never print plaintext setup tokens into non-TTY/production container logs;
+		// operators supply HURIRO_SETUP_TOKEN(_FILE) / HURIRO_SETUP_TOKEN_HASH(_FILE)
+		// or run `huriro setup-token` in an interactive shell.
+		const allowAutoGenerate = env.HURIRO_ENV !== 'production' && Boolean(process.stdout.isTTY)
+		const bootstrap = await ensureBootstrapSetupToken(admin, {
+			suppliedToken: env.setupToken,
+			suppliedTokenHash: env.setupTokenHash,
+			allowAutoGenerate
+		})
 		if (bootstrap.status === 'generated') {
 			console.log(
 				[
@@ -162,10 +170,20 @@ async function serve(args: string[]) {
 					''
 				].join('\n')
 			)
+		} else if (bootstrap.status === 'provisioned') {
+			log.info(
+				{ setupUrl: `${env.HURIRO_URL}/setup` },
+				'first-run setup pending — setup token provisioned from environment/secret file (not logged)'
+			)
 		} else if (bootstrap.status === 'existing') {
 			log.info(
 				{ setupUrl: `${env.HURIRO_URL}/setup` },
-				'first-run setup pending — use the setup token printed by huriro init or initial boot (or run `huriro setup-token` to rotate)'
+				'first-run setup pending — use the configured setup token (or run `huriro setup-token` in an interactive shell to rotate)'
+			)
+		} else if (bootstrap.status === 'missing') {
+			log.warn(
+				{ setupUrl: `${env.HURIRO_URL}/setup` },
+				'first-run setup pending with no setup token configured — set HURIRO_SETUP_TOKEN(_FILE) or HURIRO_SETUP_TOKEN_HASH(_FILE), or run `huriro setup-token` interactively to issue a one-time token'
 			)
 		}
 	}

@@ -5,7 +5,10 @@
  *   - Migration checksum tampering detection
  */
 import { describe, expect, it } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { migrate, migrationsDir } from '@huriro/db'
 import { getTestDb } from '@huriro/test-utils'
 import { createApp } from '../api/app'
@@ -111,5 +114,34 @@ describe('M6 Probes, Chaos Failover, & Migration Integrity', () => {
 		}) as unknown as Parameters<typeof migrate>[0]
 
 		await expect(migrate(fakeSql, migrationsDir)).rejects.toThrow(/modified after being applied/i)
+	})
+
+	it('rolls back partial state cleanly when a Postgres migration fails mid-run', async () => {
+		const db = await getTestDb()
+		if (!db) return
+
+		const dir = mkdtempSync(join(tmpdir(), 'huriro-pg-rollback-'))
+		try {
+			writeFileSync(
+				join(dir, '9999_rollback_probe.sql'),
+				'CREATE TABLE _huriro_rollback_probe (id int);\nINSERT INTO _huriro_rollback_probe VALUES (1);\nSELECT 1 / 0;\n',
+				'utf8'
+			)
+
+			await expect(migrate(db.owner, dir)).rejects.toThrow()
+
+			const [tableCheck] = await db.owner<{ exists: boolean }[]>`
+				SELECT to_regclass('public._huriro_rollback_probe') IS NOT NULL AS exists
+			`
+			expect(tableCheck?.exists).toBe(false)
+
+			const [recorded] = await db.owner<{ version: number }[]>`
+				SELECT version FROM schema_migrations WHERE version = 9999
+			`
+			expect(recorded).toBeUndefined()
+		} finally {
+			await db.owner`DROP TABLE IF EXISTS _huriro_rollback_probe`.catch(() => {})
+			rmSync(dir, { recursive: true, force: true })
+		}
 	})
 })

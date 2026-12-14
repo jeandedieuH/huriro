@@ -5,7 +5,7 @@
  * the cross-field rules a schema can't express. `.env['example']` is GENERATED
  * by `cli/genenv['ts']` — update @huriro/env, never the file.
  */
-import { hkdfSync } from 'node:crypto'
+import { createHash, hkdfSync } from 'node:crypto'
 import { createServerEnv, normalizePostgresUrl, type ServerEnv } from '@huriro/env/server'
 
 export type Env = ServerEnv
@@ -40,6 +40,8 @@ export interface Config extends Env {
 	readonly provisionedAppDbPassword: string | undefined
 	readonly provisionedAuthDbPassword: string | undefined
 	readonly secretKey: string | undefined
+	readonly setupToken: string | undefined
+	readonly setupTokenHash: string | undefined
 	readonly betterAuthSecret: string | undefined
 	readonly googleClientSecret: string | undefined
 	readonly githubClientSecret: string | undefined
@@ -91,6 +93,10 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const explicitAuthPw =
 		env.HURIRO_AUTH_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_AUTH_DB_PASSWORD_FILE))
 	const secretKey = env.HURIRO_SECRET_KEY ?? (await readSecretFile(env.HURIRO_SECRET_KEY_FILE))
+	const setupToken = env.HURIRO_SETUP_TOKEN ?? (await readSecretFile(env.HURIRO_SETUP_TOKEN_FILE))
+	const rawSetupTokenHash =
+		env.HURIRO_SETUP_TOKEN_HASH ?? (await readSecretFile(env.HURIRO_SETUP_TOKEN_HASH_FILE))
+	const setupTokenHash = rawSetupTokenHash?.toLowerCase()
 	// Bracket access avoids a false positive from secret scanners on the public env-var name.
 	const s3SecretKey = env['S3_SECRET_KEY'] ?? (await readSecretFile(env.S3_SECRET_KEY_FILE))
 
@@ -162,6 +168,20 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	if (env.HURIRO_ENV === 'production' && !secretKey) {
 		problems.push('HURIRO_SECRET_KEY or HURIRO_SECRET_KEY_FILE is required in production')
 	}
+	if (setupToken && setupToken.length < 32) {
+		problems.push('HURIRO_SETUP_TOKEN (or HURIRO_SETUP_TOKEN_FILE) must be at least 32 characters')
+	}
+	if (rawSetupTokenHash && !/^[0-9a-f]{64}$/i.test(rawSetupTokenHash)) {
+		problems.push(
+			'HURIRO_SETUP_TOKEN_HASH (or HURIRO_SETUP_TOKEN_HASH_FILE) must be a 64-character sha256 hex digest'
+		)
+	}
+	if (setupToken && setupTokenHash && setupToken.length >= 32 && /^[0-9a-f]{64}$/.test(setupTokenHash)) {
+		const computedHash = createHash('sha256').update(setupToken).digest('hex')
+		if (computedHash !== setupTokenHash) {
+			problems.push('HURIRO_SETUP_TOKEN and HURIRO_SETUP_TOKEN_HASH do not match')
+		}
+	}
 	if (env.BLOB_STORE === 's3' && (!env.S3_ENDPOINT || !env.S3_BUCKET || !env.S3_ACCESS_KEY || !s3SecretKey)) {
 		problems.push(
 			'S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY (or S3_SECRET_KEY_FILE) are required when BLOB_STORE=s3'
@@ -218,6 +238,8 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 		provisionedAppDbPassword,
 		provisionedAuthDbPassword,
 		secretKey,
+		setupToken,
+		setupTokenHash,
 		betterAuthSecret,
 		googleClientSecret,
 		githubClientSecret,

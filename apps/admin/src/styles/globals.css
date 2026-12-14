@@ -1,5 +1,6 @@
-/* Generated token layer (css vars) + tailwind theme mapping — shared with Huriro design system. */
-@import 'tailwindcss';
+/* Generated token layer (css vars) + tailwind theme mapping — shared with Huriro design system.
+ * Explicit source('../') scopes Oxide scanning to src/ when .gitignore is absent (e.g., Docker). */
+@import 'tailwindcss' source('../');
 @import '../../../../packages/design-tokens/dist/css/tokens.css';
 @import '../../../../packages/design-tokens/dist/tailwind/theme.css';
 

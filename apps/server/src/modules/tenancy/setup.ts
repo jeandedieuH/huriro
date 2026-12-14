@@ -8,7 +8,7 @@
  * policy only admits `id = app.workspace_id`. The tenant context then carries
  * every subsequent tenant-scoped write in the same transaction (FORCE RLS).
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { type Queryable, type Sql, withSystem } from '@huriro/db'
 import type { Auth } from '../identity'
 import { TENANCY_EVENTS } from './events'
@@ -36,28 +36,52 @@ export async function setupStatus(sql: Sql): Promise<{ configured: boolean }> {
 	return { configured: configured === true }
 }
 
+export interface EnsureBootstrapSetupTokenOptions {
+	/** Operator-supplied plaintext setup token (≥32 chars; hashed before storing, never logged). */
+	readonly suppliedToken?: string | undefined
+	/** Operator-supplied 64-char sha256 hex digest of the setup token. */
+	readonly suppliedTokenHash?: string | undefined
+	/**
+	 * Allow auto-generating and returning a plaintext token when none is provisioned.
+	 * Must only be true for interactive local development TTYs — never in production
+	 * or non-TTY container log streams.
+	 */
+	readonly allowAutoGenerate?: boolean | undefined
+}
+
 export type BootstrapTokenEnsureResult =
 	| { readonly status: 'configured' }
 	| { readonly status: 'existing' }
+	| { readonly status: 'provisioned' }
+	| { readonly status: 'missing' }
 	| { readonly status: 'generated'; readonly token: string }
 
-async function issueAndStoreSetupToken(tx: Queryable): Promise<string> {
-	const token = randomBytes(32).toString('base64url')
-	const hash = hashSetupToken(token)
+async function storeSetupTokenHash(tx: Queryable, hash: string): Promise<void> {
 	await tx`
 		INSERT INTO huriro_bootstrap (key, value)
 		VALUES (${TOKEN_KEY}, to_jsonb(${hash}::text))
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
 	`
+}
+
+async function issueAndStoreSetupToken(tx: Queryable): Promise<string> {
+	const token = randomBytes(32).toString('base64url')
+	const hash = hashSetupToken(token)
+	await storeSetupTokenHash(tx, hash)
 	return token
 }
 
 /**
  * Ensure `huriro_bootstrap.setup_token_hash` exists whenever first-run setup is
  * still pending. Preserves tokens provisioned by `huriro init` / Docker initdb,
- * and auto-generates one on local dev or bare-DB first boot when missing/empty.
+ * accepts operator-supplied tokens/hashes from env/secret files without logging
+ * them, and only auto-generates a plaintext token when explicitly allowed
+ * (interactive local dev TTY).
  */
-export async function ensureBootstrapSetupToken(adminSql: Sql): Promise<BootstrapTokenEnsureResult> {
+export async function ensureBootstrapSetupToken(
+	adminSql: Sql,
+	options: EnsureBootstrapSetupTokenOptions = {}
+): Promise<BootstrapTokenEnsureResult> {
 	return adminSql.begin(async (tx) => {
 		await tx`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`
 
@@ -65,15 +89,36 @@ export async function ensureBootstrapSetupToken(adminSql: Sql): Promise<Bootstra
 			return { status: 'configured' }
 		}
 
+		const suppliedHash =
+			options.suppliedTokenHash?.toLowerCase() ??
+			(options.suppliedToken ? hashSetupToken(options.suppliedToken) : undefined)
+
 		const [existing] = await tx<{ value: unknown }[]>`
 			SELECT value FROM huriro_bootstrap WHERE key = ${TOKEN_KEY}
 		`
-		if (typeof existing?.value === 'string' && existing.value.length > 0) {
+		const existingHash =
+			typeof existing?.value === 'string' && existing.value.length > 0 && existing.value !== 'consumed'
+				? existing.value
+				: undefined
+
+		if (suppliedHash) {
+			if (existingHash === suppliedHash) {
+				return { status: 'existing' }
+			}
+			await storeSetupTokenHash(tx, suppliedHash)
+			return { status: 'provisioned' }
+		}
+
+		if (existingHash) {
 			return { status: 'existing' }
 		}
 
-		const token = await issueAndStoreSetupToken(tx)
-		return { status: 'generated', token }
+		if (options.allowAutoGenerate === true) {
+			const token = await issueAndStoreSetupToken(tx)
+			return { status: 'generated', token }
+		}
+
+		return { status: 'missing' }
 	})
 }
 
@@ -173,7 +218,12 @@ export async function completeSetup(
 		const [b] = await tx<{ value: unknown }[]>`SELECT value FROM huriro_bootstrap WHERE key = ${TOKEN_KEY}`
 		const storedHash = b?.value
 		const presented = hashSetupToken(args.token)
-		if (typeof storedHash !== 'string' || storedHash !== presented) {
+		const hashesMatch =
+			typeof storedHash === 'string' &&
+			storedHash !== 'consumed' &&
+			storedHash.length === presented.length &&
+			timingSafeEqual(Buffer.from(storedHash, 'utf8'), Buffer.from(presented, 'utf8'))
+		if (!hashesMatch) {
 			throw new SetupError('invalid_token', 'Setup token is invalid')
 		}
 

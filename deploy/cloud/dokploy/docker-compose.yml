@@ -35,6 +35,8 @@ services:
       PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-https://app.huriro.xyz,https://admin.huriro.xyz}
       HURIRO_SECRET_KEY: ${HURIRO_SECRET_KEY:?HURIRO_SECRET_KEY is required}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      HURIRO_SETUP_TOKEN: ${HURIRO_SETUP_TOKEN:-}
+      HURIRO_SETUP_TOKEN_HASH: ${HURIRO_SETUP_TOKEN_HASH:-}
       # Huriro auto-provisions huriro_app (NOBYPASSRLS) and huriro_auth on boot
       # from DATABASE_ADMIN_URL + HURIRO_SECRET_KEY.
       DATABASE_ADMIN_URL: postgres://huriro:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/huriro

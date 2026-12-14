@@ -361,8 +361,7 @@ export const en = {
 	'auth.workspace-name': 'Workspace name',
 	'auth.workspace-slug': 'Workspace slug',
 	'auth.setup-token': 'Setup token',
-	'auth.setup-token.hint':
-		'One-time token printed on first boot, by `huriro init`, or by `huriro setup-token`',
+	'auth.setup-token.hint': 'One-time token from `huriro init`, `HURIRO_SETUP_TOKEN`, or `huriro setup-token`',
 	'auth.slug.hint': 'Lowercase letters, numbers and dashes',
 	'auth.sign-in.submit': 'Sign in',
 	'auth.setup.submit': 'Create workspace',

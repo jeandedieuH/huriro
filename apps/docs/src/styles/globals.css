@@ -1,4 +1,5 @@
-@import 'tailwindcss';
+/* Explicit source('../') scopes Oxide scanning to src/ across client + SSR builds. */
+@import 'tailwindcss' source('../');
 @import 'fumadocs-ui/css/shadcn.css';
 @import 'fumadocs-ui/css/preset.css';
 @import 'fumadocs-openapi/css/preset.css';

@@ -3,7 +3,7 @@ WORKDIR /app
 
 # The root tsconfig.json is a solution file with project references outside this
 # partial build context; omit it so Vite uses each app/package tsconfig instead.
-COPY package.json bun.lock bunfig.toml ./
+COPY .gitignore package.json bun.lock bunfig.toml ./
 COPY packages/agent-tools/package.json packages/agent-tools/
 COPY packages/cli/package.json packages/cli/
 COPY packages/config/package.json packages/config/

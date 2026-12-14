@@ -23,6 +23,152 @@ export interface AppliedMigration {
 
 const FILE_RE = /^(\d{4})_[a-z0-9_]+\.sql$/
 
+/**
+ * One-off checksum compatibility for migrations that had non-semantic
+ * wrapper cleanup after being released. 0041 originally contained redundant
+ * top-level `BEGIN;`/`COMMIT;` statements inside the runner's transaction
+ * wrapper (emitting PG 25001/25P01 warnings). Existing DBs that already
+ * applied the pre-fix file carry this exact sha256.
+ */
+const HISTORICAL_CHECKSUM_ALIASES: ReadonlyMap<number, ReadonlySet<string>> = new Map([
+	[41, new Set(['de08964e1b961335c6b639486c2d5ca011127f24539a65ad4627e91504da0095'])]
+])
+
+const TOP_LEVEL_TX_RE =
+	/^(BEGIN|START\s+TRANSACTION|COMMIT|END(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$|ROLLBACK(?!\s+TO\b)|ABORT)\b/i
+
+/**
+ * Strip PostgreSQL comments, quoted identifiers/strings, and `$tag$...$tag$`
+ * dollar-quoted blocks so only top-level SQL statements remain.
+ */
+function stripNonTopLevelSql(sql: string): string {
+	let out = ''
+	let i = 0
+	const n = sql.length
+
+	while (i < n) {
+		const ch = sql[i] ?? ''
+		const next = sql[i + 1]
+
+		// Line comment: -- ... \n
+		if (ch === '-' && next === '-') {
+			while (i < n && sql[i] !== '\n') i += 1
+			out += ' '
+			continue
+		}
+
+		// Nested block comment: /* ... */
+		if (ch === '/' && next === '*') {
+			let depth = 1
+			i += 2
+			while (i < n && depth > 0) {
+				if (sql[i] === '/' && sql[i + 1] === '*') {
+					depth += 1
+					i += 2
+				} else if (sql[i] === '*' && sql[i + 1] === '/') {
+					depth -= 1
+					i += 2
+				} else {
+					i += 1
+				}
+			}
+			out += ' '
+			continue
+		}
+
+		// Escape string literal: E'...' or e'...'
+		if ((ch === 'E' || ch === 'e') && next === "'") {
+			i += 2
+			while (i < n) {
+				if (sql[i] === '\\') {
+					i += 2
+					continue
+				}
+				if (sql[i] === "'" && sql[i + 1] === "'") {
+					i += 2
+					continue
+				}
+				if (sql[i] === "'") {
+					i += 1
+					break
+				}
+				i += 1
+			}
+			out += " '' "
+			continue
+		}
+
+		// Standard single-quoted string literal
+		if (ch === "'") {
+			i += 1
+			while (i < n) {
+				if (sql[i] === "'" && sql[i + 1] === "'") {
+					i += 2
+					continue
+				}
+				if (sql[i] === "'") {
+					i += 1
+					break
+				}
+				i += 1
+			}
+			out += " '' "
+			continue
+		}
+
+		// Double-quoted identifier
+		if (ch === '"') {
+			i += 1
+			while (i < n) {
+				if (sql[i] === '"' && sql[i + 1] === '"') {
+					i += 2
+					continue
+				}
+				if (sql[i] === '"') {
+					i += 1
+					break
+				}
+				i += 1
+			}
+			out += ' "" '
+			continue
+		}
+
+		// Dollar-quoted block (DO $$ ... $$, functions, etc.)
+		if (ch === '$') {
+			const match = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i))
+			if (match) {
+				const tag = match[0]
+				const end = sql.indexOf(tag, i + tag.length)
+				i = end === -1 ? n : end + tag.length
+				out += ' $$ '
+				continue
+			}
+		}
+
+		out += ch
+		i += 1
+	}
+
+	return out
+}
+
+/**
+ * Return the first top-level transaction-control statement (`BEGIN`, `COMMIT`,
+ * `START TRANSACTION`, `ROLLBACK`, `END`, `ABORT`) outside PL/pgSQL dollar-quoted
+ * bodies, comments, and string literals, or `null` if clean.
+ */
+export function findTopLevelTransactionControl(sql: string): string | null {
+	const stripped = stripNonTopLevelSql(sql)
+	for (const segment of stripped.split(';')) {
+		const stmt = segment.replace(/\s+/g, ' ').trim()
+		if (stmt && TOP_LEVEL_TX_RE.test(stmt)) {
+			return stmt.slice(0, 60)
+		}
+	}
+	return null
+}
+
 /** Canonical migrations dir — resolved from this file so callers work from any cwd. */
 export const migrationsDir = join(import.meta.dir, '..', 'migrations')
 
@@ -77,11 +223,14 @@ export async function migrate(sql: Sql, dir: string): Promise<AppliedMigration[]
 		for (const file of files) {
 			const recorded = appliedByVersion.get(file.version)
 			const body = readFileSync(file.path, 'utf8')
+			const fileChecksum = checksum(body)
 			if (recorded) {
-				if (recorded.checksum !== checksum(body)) {
+				const isKnownHistorical =
+					HISTORICAL_CHECKSUM_ALIASES.get(file.version)?.has(recorded.checksum) ?? false
+				if (recorded.checksum !== fileChecksum && !isKnownHistorical) {
 					throw new Error(
 						`Migration ${file.name} was modified after being applied ` +
-							`(recorded ${recorded.checksum.slice(0, 12)}…, file ${checksum(body).slice(0, 12)}…). ` +
+							`(recorded ${recorded.checksum.slice(0, 12)}…, file ${fileChecksum.slice(0, 12)}…). ` +
 							'Migrations are immutable — write a new one.'
 					)
 				}
@@ -95,14 +244,21 @@ export async function migrate(sql: Sql, dir: string): Promise<AppliedMigration[]
 				await sql.unsafe(body)
 				await sql`
 					INSERT INTO schema_migrations (version, name, checksum)
-					VALUES (${file.version}, ${file.name}, ${checksum(body)})
+					VALUES (${file.version}, ${file.name}, ${fileChecksum})
 				`
 			} else {
+				const txControl = findTopLevelTransactionControl(body)
+				if (txControl) {
+					throw new Error(
+						`Migration ${file.name} contains top-level transaction control ("${txControl}") without a \`-- no-transaction\` marker. ` +
+							'Remove explicit BEGIN/COMMIT so the migration runner owns the transaction boundary, or add `-- no-transaction` if required.'
+					)
+				}
 				await sql.begin(async (tx) => {
 					await tx.unsafe(body)
 					await tx`
 						INSERT INTO schema_migrations (version, name, checksum)
-						VALUES (${file.version}, ${file.name}, ${checksum(body)})
+						VALUES (${file.version}, ${file.name}, ${fileChecksum})
 					`
 				})
 			}

@@ -29,6 +29,20 @@ describe('createServerEnv', () => {
 	test('rejects malformed URLs and short secrets', () => {
 		expect(() => createServerEnv({ DATABASE_URL: 'not a url' })).toThrow()
 		expect(() => createServerEnv({ ...REQUIRED_SOURCE, HURIRO_SECRET_KEY: 'too-short' })).toThrow()
+		expect(() => createServerEnv({ ...REQUIRED_SOURCE, HURIRO_SETUP_TOKEN: 'too-short' })).toThrow()
+		expect(() => createServerEnv({ ...REQUIRED_SOURCE, HURIRO_SETUP_TOKEN_HASH: 'not-sha256' })).toThrow()
+	})
+
+	test('accepts valid HURIRO_SETUP_TOKEN and HURIRO_SETUP_TOKEN_HASH', () => {
+		const token = 'operator-supplied-setup-token-32-chars'
+		const hash = '0'.repeat(64)
+		const env = createServerEnv({
+			...REQUIRED_SOURCE,
+			HURIRO_SETUP_TOKEN: token,
+			HURIRO_SETUP_TOKEN_HASH: hash
+		})
+		expect(env.HURIRO_SETUP_TOKEN).toBe(token)
+		expect(env.HURIRO_SETUP_TOKEN_HASH).toBe(hash)
 	})
 
 	test('SKIP_ENV_VALIDATION bypasses the schema', () => {
