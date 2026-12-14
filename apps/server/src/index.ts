@@ -27,6 +27,7 @@ import {
 	setupTokenCmd
 } from './cli/ops'
 import { provisionDatabaseRoles, provisionDbCmd } from './cli/provision-db'
+import { waitForDatabase } from './cli/wait-for-db'
 import { createEmailPipelineFromConfig } from './email'
 import { loadEnv } from './env'
 import { resolveStaticDir, startUnifiedServer } from './http-server'
@@ -130,8 +131,16 @@ async function serve(args: string[]) {
 	log.info({ role, env: env.HURIRO_ENV, mode: env.HURIRO_MODE }, 'huriro starting')
 
 	// Migrations & role provisioning run under advisory locks (§19.2) — every
-	// replica converges safely.
+	// replica converges safely. Wait for Postgres first since Swarm / PaaS
+	// orchestrators start dependencies concurrently without health gating.
 	const admin = createOwnerPool(env.databaseAdminUrl, { max: 2 })
+	await waitForDatabase(admin, {
+		onRetry: (attempt, err) =>
+			log.warn(
+				{ attempt, err: err instanceof Error ? err.message : String(err) },
+				'waiting for postgres to accept connections'
+			)
+	})
 	if (env.autoProvisionRoles && env.provisionedAppDbPassword && env.provisionedAuthDbPassword) {
 		await provisionDatabaseRoles(admin, {
 			appPassword: env.provisionedAppDbPassword,

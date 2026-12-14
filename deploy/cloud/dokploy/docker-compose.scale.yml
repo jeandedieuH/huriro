@@ -1,6 +1,6 @@
 # Optional split-role scale-out overlay for Huriro Cloud on Dokploy (§19.7).
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile valkey up -d
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
 #
 # Traefik routing when using this overlay:
 #   - app.huriro.xyz (`/ws*`, `/collab*`) -> huriro-realtime:3005
@@ -44,8 +44,8 @@ services:
       STREAM_WEBHOOK_SECRET: ${STREAM_WEBHOOK_SECRET:-}
       VERCEL_AI_GATEWAY_API_KEY: ${VERCEL_AI_GATEWAY_API_KEY:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      - postgres
+      - valkey
     healthcheck:
       test: ["CMD", "bun", "src/index.ts", "health"]
       interval: 15s
@@ -83,8 +83,8 @@ services:
       STREAM_API_SECRET: ${STREAM_API_SECRET:-}
       VERCEL_AI_GATEWAY_API_KEY: ${VERCEL_AI_GATEWAY_API_KEY:-}
     depends_on:
-      postgres:
-        condition: service_healthy
+      - postgres
+      - valkey
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
@@ -103,8 +103,8 @@ services:
       DATABASE_ADMIN_URL: postgres://huriro:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/huriro
       VALKEY_URL: redis://valkey:6379
     depends_on:
-      postgres:
-        condition: service_healthy
+      - postgres
+      - valkey
     healthcheck:
       test: ["CMD-SHELL", "bun -e 'const r = await fetch(\"http://127.0.0.1:3005/healthz\"); process.exit(r.ok ? 0 : 1)'"]
       interval: 15s
@@ -115,3 +115,13 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     tmpfs: [/tmp]
+
+  valkey:
+    image: valkey/valkey:8.1.4-alpine
+    restart: unless-stopped
+    networks: [data]
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /data]

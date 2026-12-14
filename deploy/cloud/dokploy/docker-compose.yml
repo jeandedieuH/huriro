@@ -1,4 +1,5 @@
 # Huriro Cloud Core stack for Dokploy (Stage 0: unified `huriro` + `huriro-postgres`).
+# For split-role scaling with Valkey, overlay `docker-compose.scale.yml`.
 # Static/edge apps (`marketing`, `docs`, `admin`, `get`) run as separate Dokploy
 # Applications so content updates never restart the Cloud backend.
 #
@@ -103,8 +104,7 @@ services:
     volumes:
       - huriro_files:/var/lib/huriro/files
     depends_on:
-      postgres:
-        condition: service_healthy
+      - postgres
     healthcheck:
       test: ["CMD", "bun", "src/index.ts", "health"]
       interval: 15s
@@ -143,14 +143,3 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     tmpfs: [/tmp, /var/run/postgresql]
-
-  valkey:
-    image: valkey/valkey:8.1.4-alpine
-    profiles: [valkey]
-    restart: unless-stopped
-    networks: [data]
-    command: ["valkey-server", "--save", "", "--appendonly", "no"]
-    read_only: true
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    tmpfs: [/tmp, /data]
