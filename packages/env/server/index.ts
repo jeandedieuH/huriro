@@ -638,18 +638,54 @@ export const serverSchemas = {
 		.describe('Path to file containing MICROSOFT_CALENDAR_CLIENT_SECRET (Docker secret)')
 }
 
+const DB_URL_KEYS = ['DATABASE_URL', 'DATABASE_ADMIN_URL', 'DATABASE_AUTH_URL'] as const
+
+const RAW_PG_URL_PATTERN = /^(postgres(?:ql)?:\/\/)([^:@/\s]+):(.+)@([^@/?#\s]+(?::\d+)?)(\/[^\s]*)?$/
+
+/**
+ * Percent-encode raw passwords in `postgres://` / `postgresql://` URLs when
+ * `POSTGRES_PASSWORD` contains URL-reserved characters (e.g. `/`, `@`, `?`, `#`
+ * from `openssl rand -base64 32`). Already-valid URLs are returned untouched.
+ */
+export function normalizePostgresUrl(raw: string): string {
+	try {
+		new URL(raw)
+		return raw
+	} catch {
+		const match = RAW_PG_URL_PATTERN.exec(raw)
+		if (!match) return raw
+		const [, scheme, user, password, hostPort, pathAndQuery = ''] = match
+		if (!scheme || !user || password === undefined || !hostPort) return raw
+		const candidate = `${scheme}${user}:${encodeURIComponent(password)}@${hostPort}${pathAndQuery}`
+		try {
+			new URL(candidate)
+			return candidate
+		} catch {
+			return raw
+		}
+	}
+}
+
 /**
  * Validate `runtimeEnv` against the server contract. Throws listing every bad
  * variable — that's the desired fail-fast boot (§7.5).
  */
 export function createServerEnv(runtimeEnv: Record<string, string | undefined> = process.env) {
+	const normalizedEnv: Record<string, string | undefined> = { ...runtimeEnv }
+	for (const key of DB_URL_KEYS) {
+		const val = normalizedEnv[key]
+		if (typeof val === 'string' && val.length > 0) {
+			normalizedEnv[key] = normalizePostgresUrl(val)
+		}
+	}
+
 	return createEnv({
 		server: serverSchemas,
-		runtimeEnv,
+		runtimeEnv: normalizedEnv,
 		// `.env` files carry `KEY=` blanks for unset optionals — treat as unset.
 		emptyStringAsUndefined: true,
 		// Escape hatch for image builds where runtime env doesn't exist yet.
-		skipValidation: !!runtimeEnv['SKIP_ENV_VALIDATION']
+		skipValidation: !!normalizedEnv['SKIP_ENV_VALIDATION']
 	})
 }
 

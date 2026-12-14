@@ -98,4 +98,45 @@ describe('loadEnv PaaS DB provisioning and S3 secrets', () => {
 			})
 		).rejects.toThrow('S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY')
 	})
+
+	it('normalizes DATABASE_ADMIN_URL when password contains URL-reserved characters', async () => {
+		const rawPassword = 'ab/cd+ef=g@h?i#j'
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: `postgres://huriro:${rawPassword}@postgres:5432/huriro`
+		})
+
+		const adminUrl = new URL(cfg.databaseAdminUrl)
+		expect(decodeURIComponent(adminUrl.password)).toBe(rawPassword)
+		expect(adminUrl.hostname).toBe('postgres')
+		expect(adminUrl.pathname).toBe('/huriro')
+
+		const appUrl = new URL(cfg.databaseUrl)
+		expect(appUrl.username).toBe('huriro_app')
+		expect(appUrl.hostname).toBe('postgres')
+
+		const authUrl = new URL(cfg.databaseAuthUrl)
+		expect(authUrl.username).toBe('huriro_auth')
+		expect(authUrl.hostname).toBe('postgres')
+	})
+
+	it('does not double-encode an already percent-encoded DATABASE_ADMIN_URL password', async () => {
+		const encodedUrl = 'postgres://huriro:ab%2Fcd%2Bef%3Dg%40h@postgres:5432/huriro'
+		const cfg = await loadEnv({
+			...BASE_ENV,
+			DATABASE_ADMIN_URL: encodedUrl
+		})
+
+		expect(cfg.databaseAdminUrl).toBe(encodedUrl)
+		expect(decodeURIComponent(new URL(cfg.databaseAdminUrl).password)).toBe('ab/cd+ef=g@h')
+	})
+
+	it('rejects genuinely malformed DATABASE_ADMIN_URL', async () => {
+		await expect(
+			loadEnv({
+				...BASE_ENV,
+				DATABASE_ADMIN_URL: 'not-a-url'
+			})
+		).rejects.toThrow('Invalid environment variables')
+	})
 })

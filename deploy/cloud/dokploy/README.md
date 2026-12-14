@@ -29,7 +29,7 @@ Point these A/CNAME records at your Dokploy server (or Cloudflare proxy):
 2. Choose **GitHub / Git** pointing to `jeandedieuH/huriro` (`main` branch) and set Compose Path to:
    `deploy/cloud/dokploy/docker-compose.yml`
 3. Copy values from `deploy/cloud/dokploy/.env.example` into Dokploy's **Environment** tab:
-   - Generate `POSTGRES_PASSWORD` and `HURIRO_SECRET_KEY` (`openssl rand -base64 32`).
+   - Generate `POSTGRES_PASSWORD` with `openssl rand -hex 24` (URL-safe) and `HURIRO_SECRET_KEY` with `openssl rand -base64 32`.
    - Configure `S3_*` (Cloudflare R2 / S3 bucket) or set `BLOB_STORE=fs` to store files on the `huriro_files` volume.
    - Configure `EMAILIT_API_KEY`, `POLAR_*`, `FLUTTERWAVE_*`, `STREAM_*`, `VERCEL_AI_GATEWAY_API_KEY`, and OAuth credentials as needed.
 4. Under **Domains** in Dokploy:
@@ -37,10 +37,15 @@ Point these A/CNAME records at your Dokploy server (or Cloudflare proxy):
 5. Click **Deploy**.
    - On first boot, `huriro` auto-provisions `huriro_app` (`NOBYPASSRLS`) and `huriro_auth` roles, runs advisory-locked migrations, and prints the one-time setup token in container logs.
    - Verify: `curl -fsS https://app.huriro.xyz/readyz`
-6. **Configure auto-deploy on `main` (recommended, zero race conditions)**:
-   - Keep Dokploy's **Auto Deploy** turned **off** on the Cloud Core Compose stack (otherwise Dokploy would pull `:edge` before GitHub Actions finishes building it).
-   - Copy the Compose stack's **Webhook URL** from Dokploy (**Settings / Deployments → Webhook URL**) into your GitHub repository secret **`DOKPLOY_CLOUD_WEBHOOK_URL`**.
-   - On every push to `main`, [release-images.yml](../../../.github/workflows/release-images.yml) builds and pushes multi-arch `:edge` images first, then triggers `DOKPLOY_CLOUD_WEBHOOK_URL` to roll out the updated stack.
+6. **Configure auto-deploy on `main` (zero race conditions)**:
+   - **Recommended — Dokploy API (keeps Git Auto Deploy OFF on Cloud Core)**:
+     - Keep **Auto Deploy** turned **off** on the Cloud Core Compose stack so GitHub App pushes don't race GHCR image builds.
+     - Generate an API key in Dokploy (**Profile / Settings → API/CLI**), copy your Dokploy base URL (e.g. `https://dokploy.example.com`), and grab the Compose stack's `composeId` from the Dokploy URL (`/dashboard/project/.../services/compose/<composeId>`).
+     - Add these three GitHub repository secrets: `DOKPLOY_URL`, `DOKPLOY_API_KEY`, and `DOKPLOY_CLOUD_COMPOSE_ID`.
+     - On every push to `main`, [release-images.yml](../../../.github/workflows/release-images.yml) builds and pushes `:edge` first, then calls `POST /api/compose.deploy` cleanly.
+   - **Alternative — Compose Webhook URL (`DOKPLOY_CLOUD_WEBHOOK_URL`)**:
+     - Dokploy's `/api/deploy/compose/<refreshToken>` endpoint rejects requests with HTTP `400` (`Automatic deployments are disabled for this compose`) if **Auto Deploy** is off, and requires GitHub push headers/payload (`X-GitHub-Event: push` + `ref`).
+     - Only use `DOKPLOY_CLOUD_WEBHOOK_URL` if your Compose stack uses a plain Git URL (without a GitHub App webhook) and has **Auto Deploy** turned **on**.
    - *(Keep Dokploy **Auto Deploy** turned **on** for the 4 separate Dockerfile apps below, since Dokploy builds those directly from Git.)*
 
 ---

@@ -77,12 +77,49 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Call Dokploy Cloud deploy webhook
+      - name: Trigger Dokploy Cloud deployment
         env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_CLOUD_COMPOSE_ID: ${{ secrets.DOKPLOY_CLOUD_COMPOSE_ID }}
           DOKPLOY_CLOUD_WEBHOOK_URL: ${{ secrets.DOKPLOY_CLOUD_WEBHOOK_URL }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          if [ -z "${DOKPLOY_CLOUD_WEBHOOK_URL}" ]; then
-            echo "DOKPLOY_CLOUD_WEBHOOK_URL secret is not set; skipping Dokploy trigger."
-            exit 0
+          if [ -n "${DOKPLOY_URL}" ] && [ -n "${DOKPLOY_API_KEY}" ] && [ -n "${DOKPLOY_CLOUD_COMPOSE_ID}" ]; then
+            payload="$(jq -n --arg composeId "${DOKPLOY_CLOUD_COMPOSE_ID}" '{ composeId: $composeId }')"
+            status="$(curl -sS -o /tmp/dokploy-resp.txt -w '%{http_code}' -X POST \
+              "${DOKPLOY_URL%/}/api/compose.deploy" \
+              -H 'accept: application/json' \
+              -H 'Content-Type: application/json' \
+              -H "x-api-key: ${DOKPLOY_API_KEY}" \
+              -d "${payload}")"
+            if [ "${status}" -lt 200 ] || [ "${status}" -ge 300 ]; then
+              echo "Dokploy API deploy failed (HTTP ${status}):"
+              cat /tmp/dokploy-resp.txt
+              exit 1
+            fi
+            echo "Dokploy Compose API deploy triggered (HTTP ${status})."
+            cat /tmp/dokploy-resp.txt
+          elif [ -n "${DOKPLOY_CLOUD_WEBHOOK_URL}" ]; then
+            payload="$(jq -n \
+              --arg ref "${GITHUB_REF}" \
+              --arg sha "${GITHUB_SHA}" \
+              --arg message "${COMMIT_MSG}" \
+              --arg repo "${GITHUB_REPOSITORY}" \
+              --arg actor "${GITHUB_ACTOR}" \
+              '{ ref: $ref, head_commit: { id: $sha, message: $message }, repository: { full_name: $repo }, pusher: { name: $actor } }')"
+            status="$(curl -sS -o /tmp/dokploy-resp.txt -w '%{http_code}' -X POST \
+              "${DOKPLOY_CLOUD_WEBHOOK_URL}" \
+              -H 'Content-Type: application/json' \
+              -H 'X-GitHub-Event: push' \
+              -d "${payload}")"
+            if [ "${status}" -lt 200 ] || [ "${status}" -ge 300 ]; then
+              echo "Dokploy webhook deploy failed (HTTP ${status}):"
+              cat /tmp/dokploy-resp.txt
+              exit 1
+            fi
+            echo "Dokploy Compose webhook deploy triggered (HTTP ${status})."
+            cat /tmp/dokploy-resp.txt
+          else
+            echo "No Dokploy deploy secrets configured (DOKPLOY_URL+DOKPLOY_API_KEY+DOKPLOY_CLOUD_COMPOSE_ID or DOKPLOY_CLOUD_WEBHOOK_URL); skipping."
           fi
-          curl -fsS -X POST "${DOKPLOY_CLOUD_WEBHOOK_URL}"

@@ -6,7 +6,7 @@
  * by `cli/genenv['ts']` — update @huriro/env, never the file.
  */
 import { hkdfSync } from 'node:crypto'
-import { createServerEnv, type ServerEnv } from '@huriro/env/server'
+import { createServerEnv, normalizePostgresUrl, type ServerEnv } from '@huriro/env/server'
 
 export type Env = ServerEnv
 
@@ -79,9 +79,14 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const env = createServerEnv(source)
 	const problems: string[] = []
 
-	const rawDatabaseUrl = env.DATABASE_URL ?? (await readSecretFile(env.DATABASE_URL_FILE))
-	const rawDatabaseAdminUrl = env.DATABASE_ADMIN_URL ?? (await readSecretFile(env.DATABASE_ADMIN_URL_FILE))
-	const rawDatabaseAuthUrl = env.DATABASE_AUTH_URL ?? (await readSecretFile(env.DATABASE_AUTH_URL_FILE))
+	const readDbSecretFile = async (path: string | undefined): Promise<string | undefined> => {
+		const value = await readSecretFile(path)
+		return value ? normalizePostgresUrl(value) : undefined
+	}
+
+	const rawDatabaseUrl = env.DATABASE_URL ?? (await readDbSecretFile(env.DATABASE_URL_FILE))
+	const rawDatabaseAdminUrl = env.DATABASE_ADMIN_URL ?? (await readDbSecretFile(env.DATABASE_ADMIN_URL_FILE))
+	const rawDatabaseAuthUrl = env.DATABASE_AUTH_URL ?? (await readDbSecretFile(env.DATABASE_AUTH_URL_FILE))
 	const explicitAppPw = env.HURIRO_APP_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_APP_DB_PASSWORD_FILE))
 	const explicitAuthPw =
 		env.HURIRO_AUTH_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_AUTH_DB_PASSWORD_FILE))
