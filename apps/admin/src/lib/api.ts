@@ -181,6 +181,7 @@ export const adminApi = {
 		plan?: string
 		status?: string
 		suspended?: string
+		limitsExempt?: string
 		limit?: number
 		offset?: number
 	}) =>
@@ -207,6 +208,14 @@ export const adminApi = {
 		}
 	) =>
 		adminFetch(`/api/v1/admin/workspaces/${id}/plan-override`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	setWorkspaceLimitsExemption: (
+		id: string,
+		body: { exempt: boolean; expiresAt?: string | null; reason: string }
+	) =>
+		adminFetch(`/api/v1/admin/workspaces/${id}/limits-exemption`, {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),

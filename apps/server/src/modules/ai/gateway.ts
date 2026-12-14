@@ -375,7 +375,11 @@ async function runCloudChat(
 			model,
 			modelTier: preset.tier
 		})
-		return { kind: 'reserved' as const, reservedCredits: reserved.reservedCredits }
+		return {
+			kind: 'reserved' as const,
+			reservedCredits: reserved.reservedCredits,
+			limitsExempt: reserved.limitsExempt
+		}
 	})
 
 	if (phase1.kind === 'cached') {
@@ -501,7 +505,8 @@ async function runCloudChat(
 			modelTier: preset.tier,
 			tokensIn,
 			tokensOut,
-			cachedTokens
+			cachedTokens,
+			limitsExempt: phase1.limitsExempt
 		})
 		await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
 		await insertAiRun(tx, workspaceId, {

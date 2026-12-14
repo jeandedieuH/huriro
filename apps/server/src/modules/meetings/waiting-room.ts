@@ -124,11 +124,14 @@ async function mintGuestJoinToken(
 		throw new HttpError(503, 'internal', 'Meeting media provider is not configured')
 	}
 	let maxDurationSeconds: number | null = null
+	let skipCloudCaps = false
 	if (args.cfg.mode === 'cloud') {
 		const ent = await getAddonEntitlementRow(tx, args.workspaceId)
+		skipCloudCaps = ent.limitsExempt
 		const evalResult = evaluateMeetingQuota({
 			mode: 'cloud',
 			byokConfigured: false,
+			limitsExempt: ent.limitsExempt,
 			workspacePlan: ent.workspacePlan,
 			workspacePlanStatus: ent.workspacePlanStatus,
 			addonTier: ent.addonTier,
@@ -145,18 +148,20 @@ async function mintGuestJoinToken(
 				'Meeting quota or add-on unavailable for external guest admission'
 			)
 		}
-		const [cntRow] = await tx<{ cnt: number }[]>`
-			SELECT COUNT(*)::int AS cnt
-			FROM meeting_participants
-			WHERE workspace_id = ${args.workspaceId}
-				AND meeting_id = ${meeting.id}
-				AND joined_at IS NOT NULL
-				AND left_at IS NULL
-		`
-		maxDurationSeconds = computeSafeMaxDurationSeconds(
-			evalResult.remainingMinutes,
-			Math.max(1, (cntRow?.cnt ?? 1) + 1)
-		)
+		if (!skipCloudCaps) {
+			const [cntRow] = await tx<{ cnt: number }[]>`
+				SELECT COUNT(*)::int AS cnt
+				FROM meeting_participants
+				WHERE workspace_id = ${args.workspaceId}
+					AND meeting_id = ${meeting.id}
+					AND joined_at IS NOT NULL
+					AND left_at IS NULL
+			`
+			maxDurationSeconds = computeSafeMaxDurationSeconds(
+				evalResult.remainingMinutes,
+				Math.max(1, (cntRow?.cnt ?? 1) + 1)
+			)
+		}
 	}
 	const callIdParts = meeting.externalCallCid.split(':')
 	const callType = (callIdParts[0] === 'huriro_voice' ? 'huriro_voice' : 'huriro_video') as
@@ -171,7 +176,7 @@ async function mintGuestJoinToken(
 		meetingId: meeting.id,
 		tier: meeting.tier,
 		createdByUserId: meeting.hostUserId ?? `guest_${args.guestRequestId}`,
-		...(args.cfg.mode === 'cloud'
+		...(args.cfg.mode === 'cloud' && !skipCloudCaps
 			? {
 					maxParticipants: args.cfg.cloudMaxParticipants ?? 25,
 					...(maxDurationSeconds !== null ? { maxDurationSeconds } : {})

@@ -13,6 +13,7 @@ export type AddonStatus = 'inactive' | 'active' | 'past_due' | 'canceled'
 export interface MeetingQuotaInput {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly byokConfigured: boolean
+	readonly limitsExempt?: boolean | undefined
 	readonly workspacePlan: 'free' | 'pro' | 'enterprise'
 	readonly workspacePlanStatus: string
 	readonly addonTier: AddonTier
@@ -47,6 +48,19 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 			allowed: input.byokConfigured,
 			reason: input.byokConfigured ? 'ok' : 'byok_unconfigured',
 			effectiveTierLimit: 'byok',
+			totalPoolMinutes: 0,
+			remainingMinutes: 0,
+			usageRatio: 0,
+			warn80Pct: false,
+			capped100Pct: false
+		}
+	}
+
+	if (input.limitsExempt) {
+		return {
+			allowed: true,
+			reason: 'ok',
+			effectiveTierLimit: 'video',
 			totalPoolMinutes: 0,
 			remainingMinutes: 0,
 			usageRatio: 0,

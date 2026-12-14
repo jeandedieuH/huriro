@@ -106,6 +106,7 @@ export const ERROR_CODES = [
 	'payment_replay_detected',
 	// Cloud admin backoffice (ADR-0041)
 	'workspace_suspended',
+	'workspace_limits_exempt',
 	'account_suspended',
 	'mfa_step_up_required',
 	'admin_forbidden',

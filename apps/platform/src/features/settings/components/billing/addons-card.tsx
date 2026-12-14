@@ -19,6 +19,7 @@ export interface AddonsCardProps {
 export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMomoDialog }: AddonsCardProps) {
 	const addon = summary.addon
 	const aiAddon = summary.aiAddon
+	const isExempt = Boolean(summary.entitlements.limitsExempt)
 
 	const meetingOffers: readonly {
 		readonly item: BillingCheckoutItem
@@ -85,67 +86,83 @@ export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMom
 					title="Meetings & Huddles Add-On (GetStream)"
 					description="Available to both Free and Pro workspaces. Hard-capped participant-minute pools with managed Huriro calling."
 					badge={
-						<Badge tone={addon?.status === 'active' ? 'success' : 'secondary'}>
-							{addon?.addonTier && addon.addonTier !== 'none'
-								? `${addon.addonTier} (${addon.status})`
-								: 'Inactive'}
-						</Badge>
+						isExempt ? (
+							<Badge tone="success">Unlimited</Badge>
+						) : (
+							<Badge tone={addon?.status === 'active' ? 'success' : 'secondary'}>
+								{addon?.addonTier && addon.addonTier !== 'none'
+									? `${addon.addonTier} (${addon.status})`
+									: 'Inactive'}
+							</Badge>
+						)
 					}
 				/>
 				<SettingsCardBody className="space-y-4">
-					{addon ? (
+					{isExempt ? (
 						<div className="rounded-lg border border-border bg-surface-2/40 p-3 text-xs">
 							<p className="font-medium text-foreground tnum">
-								Participant-minutes used: {addon.periodMinutesUsed.toLocaleString()} /{' '}
-								{(addon.monthlyIncludedMinutes + addon.topupMinutesBalance).toLocaleString()}
-							</p>
-							<p className="mt-1 text-muted-foreground tnum">
-								Remaining: {addon.remainingMinutes.toLocaleString()} mins (Top-up:{' '}
-								{addon.topupMinutesBalance.toLocaleString()}){addon.warn80Pct ? ' · 80%+ usage warning' : ''}
-								{addon.capped100Pct ? ' · 100% hard cap reached' : ''}
+								Unlimited calling (Voice &amp; Video enabled) · Participant-minutes used:{' '}
+								{(addon?.periodMinutesUsed ?? 0).toLocaleString()}
 							</p>
 						</div>
-					) : null}
+					) : (
+						<>
+							{addon ? (
+								<div className="rounded-lg border border-border bg-surface-2/40 p-3 text-xs">
+									<p className="font-medium text-foreground tnum">
+										Participant-minutes used: {addon.periodMinutesUsed.toLocaleString()} /{' '}
+										{(addon.monthlyIncludedMinutes + addon.topupMinutesBalance).toLocaleString()}
+									</p>
+									<p className="mt-1 text-muted-foreground tnum">
+										Remaining: {addon.remainingMinutes.toLocaleString()} mins (Top-up:{' '}
+										{addon.topupMinutesBalance.toLocaleString()})
+										{addon.warn80Pct ? ' · 80%+ usage warning' : ''}
+										{addon.capped100Pct ? ' · 100% hard cap reached' : ''}
+									</p>
+								</div>
+							) : null}
 
-					<div className="grid gap-3 md:grid-cols-3">
-						{meetingOffers.map((offer) => (
-							<div
-								key={offer.item}
-								className="flex flex-col justify-between gap-3 rounded-xl border border-border p-3"
-							>
-								<div>
-									<p className="text-xs font-semibold text-foreground">{offer.title}</p>
-									<p className="mt-1 text-[11px] text-muted-foreground">{offer.detail}</p>
-								</div>
-								<div className="flex flex-wrap gap-1.5">
-									{summary.providers.polar ? (
-										<Button
-											type="button"
-											size="sm"
-											tone="outline"
-											disabled={busy}
-											onClick={() => onPolarCheckout(offer.item)}
-										>
-											<CreditCard className="mr-1 size-3" aria-hidden />
-											Card
-										</Button>
-									) : null}
-									{summary.providers.flutterwave ? (
-										<Button
-											type="button"
-											size="sm"
-											tone="outline"
-											disabled={busy}
-											onClick={() => onOpenMomoDialog(offer.item)}
-										>
-											<Smartphone className="mr-1 size-3" aria-hidden />
-											MoMo
-										</Button>
-									) : null}
-								</div>
+							<div className="grid gap-3 md:grid-cols-3">
+								{meetingOffers.map((offer) => (
+									<div
+										key={offer.item}
+										className="flex flex-col justify-between gap-3 rounded-xl border border-border p-3"
+									>
+										<div>
+											<p className="text-xs font-semibold text-foreground">{offer.title}</p>
+											<p className="mt-1 text-[11px] text-muted-foreground">{offer.detail}</p>
+										</div>
+										<div className="flex flex-wrap gap-1.5">
+											{summary.providers.polar ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													disabled={busy}
+													onClick={() => onPolarCheckout(offer.item)}
+												>
+													<CreditCard className="mr-1 size-3" aria-hidden />
+													Card
+												</Button>
+											) : null}
+											{summary.providers.flutterwave ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													disabled={busy}
+													onClick={() => onOpenMomoDialog(offer.item)}
+												>
+													<Smartphone className="mr-1 size-3" aria-hidden />
+													MoMo
+												</Button>
+											) : null}
+										</div>
+									</div>
+								))}
 							</div>
-						))}
-					</div>
+						</>
+					)}
 				</SettingsCardBody>
 			</SettingsCard>
 
@@ -156,67 +173,84 @@ export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMom
 					title="Cloud AI Add-On (Smart Credits via Vercel AI Gateway)"
 					description="Available to both Free and Pro workspaces. Cache hits and workspace embeddings are free; 1 credit = $0.001 Retail."
 					badge={
-						<Badge tone={aiAddon?.status === 'active' ? 'success' : 'secondary'}>
-							{aiAddon?.tier && aiAddon.tier !== 'none' ? `${aiAddon.tier} (${aiAddon.status})` : 'Inactive'}
-						</Badge>
+						isExempt ? (
+							<Badge tone="success">Unlimited</Badge>
+						) : (
+							<Badge tone={aiAddon?.status === 'active' ? 'success' : 'secondary'}>
+								{aiAddon?.tier && aiAddon.tier !== 'none'
+									? `${aiAddon.tier} (${aiAddon.status})`
+									: 'Inactive'}
+							</Badge>
+						)
 					}
 				/>
 				<SettingsCardBody className="space-y-4">
-					{aiAddon ? (
+					{isExempt ? (
 						<div className="rounded-lg border border-border bg-surface-2/40 p-3 text-xs">
-							<p className="font-medium text-foreground tnum">
-								Credits remaining: {aiAddon.remainingCredits.toLocaleString()} (Monthly used:{' '}
-								{aiAddon.periodCreditsUsed.toLocaleString()} /{' '}
-								{aiAddon.monthlyIncludedCredits.toLocaleString()}, Top-up:{' '}
-								{aiAddon.topupCreditsBalance.toLocaleString()})
-							</p>
-							<p className="mt-1 text-muted-foreground">
-								Default tier: <strong>{aiAddon.defaultModelTier}</strong>
-								{aiAddon.warn80Pct ? ' · 80%+ monthly threshold warning' : ''}
-								{aiAddon.capped100Pct ? ' · Pool exhausted' : ''}
+							<p className="font-medium text-foreground">
+								Unlimited Smart Credits · Default tier:{' '}
+								<strong>{aiAddon?.defaultModelTier ?? 'balanced'}</strong>
 							</p>
 						</div>
-					) : null}
+					) : (
+						<>
+							{aiAddon ? (
+								<div className="rounded-lg border border-border bg-surface-2/40 p-3 text-xs">
+									<p className="font-medium text-foreground tnum">
+										Credits remaining: {aiAddon.remainingCredits.toLocaleString()} (Monthly used:{' '}
+										{aiAddon.periodCreditsUsed.toLocaleString()} /{' '}
+										{aiAddon.monthlyIncludedCredits.toLocaleString()}, Top-up:{' '}
+										{aiAddon.topupCreditsBalance.toLocaleString()})
+									</p>
+									<p className="mt-1 text-muted-foreground">
+										Default tier: <strong>{aiAddon.defaultModelTier}</strong>
+										{aiAddon.warn80Pct ? ' · 80%+ monthly threshold warning' : ''}
+										{aiAddon.capped100Pct ? ' · Pool exhausted' : ''}
+									</p>
+								</div>
+							) : null}
 
-					<div className="grid gap-3 md:grid-cols-3">
-						{aiOffers.map((offer) => (
-							<div
-								key={offer.item}
-								className="flex flex-col justify-between gap-3 rounded-xl border border-border p-3"
-							>
-								<div>
-									<p className="text-xs font-semibold text-foreground">{offer.title}</p>
-									<p className="mt-1 text-[11px] text-muted-foreground">{offer.detail}</p>
-								</div>
-								<div className="flex flex-wrap gap-1.5">
-									{summary.providers.polar ? (
-										<Button
-											type="button"
-											size="sm"
-											tone="outline"
-											disabled={busy}
-											onClick={() => onPolarCheckout(offer.item)}
-										>
-											<CreditCard className="mr-1 size-3" aria-hidden />
-											Card
-										</Button>
-									) : null}
-									{summary.providers.flutterwave ? (
-										<Button
-											type="button"
-											size="sm"
-											tone="outline"
-											disabled={busy}
-											onClick={() => onOpenMomoDialog(offer.item)}
-										>
-											<Smartphone className="mr-1 size-3" aria-hidden />
-											MoMo
-										</Button>
-									) : null}
-								</div>
+							<div className="grid gap-3 md:grid-cols-3">
+								{aiOffers.map((offer) => (
+									<div
+										key={offer.item}
+										className="flex flex-col justify-between gap-3 rounded-xl border border-border p-3"
+									>
+										<div>
+											<p className="text-xs font-semibold text-foreground">{offer.title}</p>
+											<p className="mt-1 text-[11px] text-muted-foreground">{offer.detail}</p>
+										</div>
+										<div className="flex flex-wrap gap-1.5">
+											{summary.providers.polar ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													disabled={busy}
+													onClick={() => onPolarCheckout(offer.item)}
+												>
+													<CreditCard className="mr-1 size-3" aria-hidden />
+													Card
+												</Button>
+											) : null}
+											{summary.providers.flutterwave ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													disabled={busy}
+													onClick={() => onOpenMomoDialog(offer.item)}
+												>
+													<Smartphone className="mr-1 size-3" aria-hidden />
+													MoMo
+												</Button>
+											) : null}
+										</div>
+									</div>
+								))}
 							</div>
-						))}
-					</div>
+						</>
+					)}
 				</SettingsCardBody>
 			</SettingsCard>
 		</div>

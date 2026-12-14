@@ -46,6 +46,7 @@ export const MeetingQuotaDto = Type.Object({
 	periodMinutesUsed: Type.Integer({ minimum: 0 }),
 	topupMinutesBalance: Type.Integer({ minimum: 0 }),
 	remainingMinutes: Type.Integer({ minimum: 0 }),
+	limitsExempt: Type.Optional(Type.Boolean()),
 	warn80Pct: Type.Boolean(),
 	capped100Pct: Type.Boolean(),
 	canStartVoice: Type.Boolean(),

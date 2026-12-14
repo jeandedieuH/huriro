@@ -31,6 +31,7 @@ import {
 	AdminPolarWebhooksQuery,
 	AdminReasonOnlyBody,
 	AdminReplayDeadLettersBody,
+	AdminSetLimitsExemptionBody,
 	AdminSettingKeyParam,
 	AdminStepUpRequestBody,
 	AdminSuspendWorkspaceBody,
@@ -84,6 +85,7 @@ import {
 	revokeAdminTeamMember,
 	revokeAdminUserSessions,
 	setAdminFlagOverride,
+	setAdminWorkspaceLimitsExemption,
 	softDeleteAdminWorkspace,
 	suspendAdminWorkspace,
 	terminateAdminMeeting,
@@ -219,6 +221,11 @@ export function adminModule(deps: AdminModuleDeps) {
 				'/admin/workspaces/:id/plan-override',
 				{ params: AdminUuidParam, body: AdminPlanOverrideBody, detail: { hide: true } },
 				({ params, body, adminCtx }) => overrideWorkspacePlan(deps, adminCtx, params.id, body)
+			)
+			.post(
+				'/admin/workspaces/:id/limits-exemption',
+				{ params: AdminUuidParam, body: AdminSetLimitsExemptionBody, detail: { hide: true } },
+				({ params, body, adminCtx }) => setAdminWorkspaceLimitsExemption(deps, adminCtx, params.id, body)
 			)
 			.post(
 				'/admin/workspaces/:id/extend-grace',

@@ -70,6 +70,7 @@ export const AiCreditsSummaryDto = Type.Object({
 	topupCreditsBalance: Type.Number({ minimum: 0 }),
 	remainingCredits: Type.Number({ minimum: 0 }),
 	defaultModelTier: AiModelTier,
+	limitsExempt: Type.Optional(Type.Boolean()),
 	warn80Pct: Type.Boolean(),
 	capped100Pct: Type.Boolean(),
 	currentPeriodStart: Type.Union([Type.String(), Type.Null()]),

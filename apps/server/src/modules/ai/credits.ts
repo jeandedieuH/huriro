@@ -23,6 +23,7 @@ import {
 	type CloudAiTier,
 	evaluateAiCreditQuota
 } from '@huriro/domain'
+import { isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { requirePerm } from './policy'
 
@@ -102,7 +103,13 @@ async function readMemberPeriodSpend(
 		SELECT GREATEST(
 			0,
 			COALESCE(
-				-SUM(credits_delta) FILTER (
+				SUM(
+					CASE
+						WHEN entry_type = 'settle' AND metadata->>'limitsExempt' = 'true'
+							THEN COALESCE((metadata->>'equivalentCredits')::bigint, 0)
+						ELSE -credits_delta
+					END
+				) FILTER (
 					WHERE entry_type IN ('reserve', 'settle', 'refund')
 						AND created_at >= ${since}::timestamptz
 				),
@@ -140,6 +147,7 @@ function throwCreditQuotaError(
 }
 
 export async function hasActiveCloudAiAccess(tx: Queryable, workspaceId: string): Promise<boolean> {
+	if (await isWorkspaceLimitsExempt(tx, workspaceId)) return true
 	const [row] = await tx<
 		{ tier: string; status: string; topup: number; included: number; used: number; reserved: number }[]
 	>`
@@ -181,6 +189,7 @@ export async function setWorkspaceDefaultModelTier(
 
 export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): Promise<AiCreditsSummaryDto> {
 	await ensureAiSubscriptionRow(tx, workspaceId)
+	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
 	const [row] = await tx<AiSubRow[]>`
 		SELECT
 			id,
@@ -214,7 +223,13 @@ export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): P
 				0,
 				COALESCE(
 					(
-						SELECT -SUM(l.credits_delta)
+						SELECT SUM(
+							CASE
+								WHEN l.entry_type = 'settle' AND l.metadata->>'limitsExempt' = 'true'
+									THEN COALESCE((l.metadata->>'equivalentCredits')::bigint, 0)
+								ELSE -l.credits_delta
+							END
+						)
 						FROM ai_credit_ledger l
 						WHERE l.workspace_id = c.workspace_id
 							AND l.user_id = c.user_id
@@ -248,6 +263,7 @@ export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): P
 	const evalRes = evaluateAiCreditQuota({
 		mode: 'cloud',
 		byokConfigured: false,
+		limitsExempt,
 		aiTier: row.tier,
 		aiStatus: row.status,
 		monthlyIncludedCredits: row.monthlyIncludedCredits,
@@ -265,6 +281,7 @@ export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): P
 		topupCreditsBalance: row.topupCreditsBalance,
 		remainingCredits: evalRes.totalRemainingCredits,
 		defaultModelTier: asModelTier(row.defaultModelTier),
+		limitsExempt,
 		warn80Pct: evalRes.warn80Pct,
 		capped100Pct: evalRes.capped100Pct,
 		currentPeriodStart: row.currentPeriodStart,
@@ -348,7 +365,8 @@ export async function reserveAiCredits(
 		readonly model: string
 		readonly modelTier: AiModelTier
 	}
-): Promise<{ readonly reservedCredits: number }> {
+): Promise<{ readonly reservedCredits: number; readonly limitsExempt: boolean }> {
+	const limitsExempt = await isWorkspaceLimitsExempt(tx, args.workspaceId)
 	const sub = await lockAiSubscription(tx, args.workspaceId)
 	const memberCap = await readMemberCap(tx, args.workspaceId, args.userId)
 	const memberSpend =
@@ -359,6 +377,7 @@ export async function reserveAiCredits(
 	const preCheck = evaluateAiCreditQuota({
 		mode: 'cloud',
 		byokConfigured: false,
+		limitsExempt,
 		aiTier: sub.tier,
 		aiStatus: sub.status,
 		monthlyIncludedCredits: sub.monthlyIncludedCredits,
@@ -371,6 +390,10 @@ export async function reserveAiCredits(
 	})
 	if (!preCheck.allowed) {
 		throwCreditQuotaError(preCheck.reason)
+	}
+
+	if (limitsExempt) {
+		return { reservedCredits: 0, limitsExempt: true }
 	}
 
 	let reserveAmount = Math.min(Math.max(1, Math.round(args.estimatedCredits)), preCheck.totalRemainingCredits)
@@ -398,7 +421,7 @@ export async function reserveAiCredits(
 		)
 	`
 
-	return { reservedCredits: reserveAmount }
+	return { reservedCredits: reserveAmount, limitsExempt: false }
 }
 
 export async function settleAiCredits(
@@ -417,13 +440,51 @@ export async function settleAiCredits(
 		readonly tokensIn: number
 		readonly tokensOut: number
 		readonly cachedTokens?: number
+		readonly limitsExempt?: boolean | undefined
 	}
 ): Promise<{ readonly settledCredits: number }> {
+	const actual = Math.max(0, Math.round(args.actualCredits))
+	const isExempt =
+		args.limitsExempt ?? (args.reservedCredits === 0 && (await isWorkspaceLimitsExempt(tx, args.workspaceId)))
+	if (isExempt) {
+		// Record provider cost and token telemetry without deducting workspace credit balances.
+		await tx`
+			INSERT INTO ai_credit_ledger (
+				workspace_id, user_id, ai_run_id, entry_type, credits_delta,
+				provider_cost_usd_micros, cost_multiplier, gateway_generation_id,
+				model, tokens_in, tokens_out, cached_tokens, metadata
+			)
+			VALUES (
+				${args.workspaceId},
+				${args.userId},
+				${args.aiRunId},
+				'settle',
+				0,
+				${Math.round(args.providerCostUsdMicros)},
+				${args.costMultiplier.toFixed(3)},
+				${args.gatewayGenerationId ?? null},
+				${args.model},
+				${args.tokensIn},
+				${args.tokensOut},
+				${args.cachedTokens ?? 0},
+				${tx.json({
+					limitsExempt: true,
+					equivalentCredits: actual,
+					reservedCredits: 0,
+					actualCredits: 0,
+					fromMonthly: 0,
+					fromTopup: 0,
+					modelTier: args.modelTier
+				} as never)}
+			)
+		`
+		return { settledCredits: 0 }
+	}
+
 	const sub = await lockAiSubscription(tx, args.workspaceId)
 	const hasActiveMonthly = sub.status === 'active' && sub.tier !== 'none'
 	const monthlyLeft = hasActiveMonthly ? Math.max(0, sub.monthlyIncludedCredits - sub.periodCreditsUsed) : 0
 	const topupLeft = Math.max(0, sub.topupCreditsBalance)
-	const actual = Math.max(0, Math.round(args.actualCredits))
 	const fromMonthly = Math.min(monthlyLeft, actual)
 	const remainder = Math.max(0, actual - fromMonthly)
 	const fromTopup = Math.min(topupLeft, remainder)
@@ -546,6 +607,7 @@ export async function checkAndTrackCloudEmbeddingCap(
 	monthlyCharCap: number
 ): Promise<void> {
 	if (charCount <= 0 || monthlyCharCap <= 0) return
+	if (await isWorkspaceLimitsExempt(tx, workspaceId)) return
 	const monthKey = new Date().toISOString().slice(0, 7)
 	const [row] = await tx<{ embedMonth: string | null; embedChars: number }[]>`
 		SELECT

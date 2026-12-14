@@ -129,18 +129,26 @@ export function MeetingsSettingsPanel() {
 							<div className="flex items-center gap-2 text-foreground">
 								<Video className="size-4 text-primary" aria-hidden />
 								<span>
-									Active add-on: <strong>{quota?.addonTier ?? 'none'}</strong> (
-									{quota?.addonStatus ?? 'inactive'})
+									{quota?.limitsExempt ? (
+										<strong>Unlimited (Voice &amp; Video enabled)</strong>
+									) : (
+										<>
+											Active add-on: <strong>{quota?.addonTier ?? 'none'}</strong> (
+											{quota?.addonStatus ?? 'inactive'})
+										</>
+									)}
 								</span>
 							</div>
 							<p className="text-muted-foreground tnum">
-								Usage this period: {(quota?.periodMinutesUsed ?? 0).toLocaleString()} /{' '}
-								{((quota?.monthlyIncludedMinutes ?? 0) + (quota?.topupMinutesBalance ?? 0)).toLocaleString()}{' '}
-								participant-minutes. Remaining: {(quota?.remainingMinutes ?? 0).toLocaleString()} mins.
+								{quota?.limitsExempt
+									? `Usage this period: ${(quota.periodMinutesUsed ?? 0).toLocaleString()} participant-minutes (Unlimited).`
+									: `Usage this period: ${(quota?.periodMinutesUsed ?? 0).toLocaleString()} / ${((quota?.monthlyIncludedMinutes ?? 0) + (quota?.topupMinutesBalance ?? 0)).toLocaleString()} participant-minutes. Remaining: ${(quota?.remainingMinutes ?? 0).toLocaleString()} mins.`}
 							</p>
-							<Button type="button" size="sm" onClick={() => setSettingsSection('billing')}>
-								Manage Calling Add-Ons & Top-Ups in Billing
-							</Button>
+							{!quota?.limitsExempt ? (
+								<Button type="button" size="sm" onClick={() => setSettingsSection('billing')}>
+									Manage Calling Add-Ons & Top-Ups in Billing
+								</Button>
+							) : null}
 						</div>
 					) : (
 						<form onSubmit={(e) => void handleSaveByok(e)} className="space-y-3">

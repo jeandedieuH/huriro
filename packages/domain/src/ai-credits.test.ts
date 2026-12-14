@@ -58,4 +58,37 @@ describe('ai-credits domain rules', () => {
 		expect(estimateReserveCredits('fast', 500, 1.5)).toBeGreaterThanOrEqual(5)
 		expect(estimateReserveCredits('deep', 100_000, 1.5)).toBeLessThanOrEqual(500)
 	})
+
+	test('cloud limitsExempt bypasses workspace AI add-on & pool exhaustion while enforcing member caps', () => {
+		expect(
+			evaluateAiCreditQuota({
+				mode: 'cloud',
+				byokConfigured: false,
+				limitsExempt: true,
+				aiTier: 'none',
+				aiStatus: 'inactive',
+				monthlyIncludedCredits: 0,
+				periodCreditsUsed: 0,
+				reservedCredits: 0,
+				topupCreditsBalance: 0
+			})
+		).toMatchObject({ allowed: true, reason: 'ok', warn80Pct: false, capped100Pct: false })
+
+		expect(
+			evaluateAiCreditQuota({
+				mode: 'cloud',
+				byokConfigured: false,
+				limitsExempt: true,
+				aiTier: 'none',
+				aiStatus: 'inactive',
+				monthlyIncludedCredits: 0,
+				periodCreditsUsed: 0,
+				reservedCredits: 0,
+				topupCreditsBalance: 0,
+				memberMonthlyCap: 100,
+				memberPeriodCreditsUsed: 95,
+				requiredCredits: 10
+			})
+		).toMatchObject({ allowed: false, reason: 'member_cap_exceeded' })
+	})
 })

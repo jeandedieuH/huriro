@@ -50,6 +50,7 @@ export const AdminWorkspacesQuery = Type.Object({
 	plan: Type.Optional(Type.String({ maxLength: 32 })),
 	status: Type.Optional(Type.String({ maxLength: 32 })),
 	suspended: Type.Optional(Type.Union([Type.Literal('true'), Type.Literal('false')])),
+	limitsExempt: Type.Optional(Type.Union([Type.Literal('true'), Type.Literal('false')])),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
 	offset: Type.Optional(Type.Integer({ minimum: 0 }))
 })
@@ -70,6 +71,12 @@ export const AdminPlanOverrideBody = Type.Object({
 	storageLimitBytesOverride: Type.Optional(
 		Type.Union([Type.Integer({ minimum: 104_857_600, maximum: 109_951_162_777_600 }), Type.Null()])
 	),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminSetLimitsExemptionBody = Type.Object({
+	exempt: Type.Boolean(),
+	expiresAt: Type.Optional(Type.Union([Type.String({ format: 'date-time' }), Type.Null()])),
 	reason: Type.String({ minLength: 8, maxLength: 1000 })
 })
 

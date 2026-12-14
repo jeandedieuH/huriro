@@ -71,6 +71,7 @@ export function estimateReserveCredits(
 export interface AiCreditQuotaInput {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly byokConfigured: boolean
+	readonly limitsExempt?: boolean | undefined
 	readonly aiTier: CloudAiTier
 	readonly aiStatus: CloudAiStatus
 	readonly monthlyIncludedCredits: number
@@ -119,6 +120,38 @@ export function evaluateAiCreditQuota(input: AiCreditQuotaInput): AiCreditQuotaE
 		: 0
 	const rawPoolRemaining = monthlyRemainingCredits + topupRemainingCredits
 	const totalRemainingCredits = Math.max(0, rawPoolRemaining - Math.max(0, input.reservedCredits))
+	const needed = Math.max(1, input.requiredCredits ?? 1)
+
+	// Super-admin exempt workspaces bypass workspace AI add-on / credit balance checks
+	// while keeping workspace-admin-configured per-member monthly caps active.
+	if (input.limitsExempt) {
+		if (
+			input.memberMonthlyCap !== null &&
+			input.memberMonthlyCap !== undefined &&
+			(input.memberPeriodCreditsUsed ?? 0) + needed > input.memberMonthlyCap
+		) {
+			return {
+				allowed: false,
+				reason: 'member_cap_exceeded',
+				monthlyRemainingCredits,
+				topupRemainingCredits,
+				totalRemainingCredits,
+				usageRatio: 0,
+				warn80Pct: false,
+				capped100Pct: false
+			}
+		}
+		return {
+			allowed: true,
+			reason: 'ok',
+			monthlyRemainingCredits,
+			topupRemainingCredits,
+			totalRemainingCredits,
+			usageRatio: 0,
+			warn80Pct: false,
+			capped100Pct: false
+		}
+	}
 
 	const totalGranted =
 		(hasActiveSubscription ? Math.max(0, input.monthlyIncludedCredits) : 0) + topupRemainingCredits
@@ -143,7 +176,6 @@ export function evaluateAiCreditQuota(input: AiCreditQuotaInput): AiCreditQuotaE
 		}
 	}
 
-	const needed = Math.max(1, input.requiredCredits ?? 1)
 	if (totalRemainingCredits < needed) {
 		return {
 			allowed: false,

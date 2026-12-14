@@ -23,7 +23,7 @@ import {
 	listFlutterwaveCountries
 } from '@huriro/domain'
 import { withIdempotency } from '../../api/context'
-import { getWorkspaceEntitlements } from '../../api/entitlements'
+import { getWorkspaceEntitlements, isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { BILLING_DEFAULTS, type BillingModuleConfig, PLAN_LIMITS, resolveCheckoutItemSpec } from './catalog'
 import { BILLING_EVENTS } from './events'
@@ -161,6 +161,7 @@ export async function getWorkspaceBillingSummary(
 	const quotaEval = evaluateMeetingQuota({
 		mode: 'cloud',
 		byokConfigured: false,
+		limitsExempt: entitlements.limitsExempt,
 		workspacePlan: subscription.plan,
 		workspacePlanStatus: subscription.status,
 		addonTier: addonRow?.addonTier ?? 'none',
@@ -202,6 +203,7 @@ export async function getWorkspaceBillingSummary(
 	const aiQuotaEval = evaluateAiCreditQuota({
 		mode: 'cloud',
 		byokConfigured: false,
+		limitsExempt: entitlements.limitsExempt,
 		aiTier: aiRow?.tier ?? 'none',
 		aiStatus: aiRow?.status ?? 'inactive',
 		monthlyIncludedCredits: aiRow?.monthlyIncludedCredits ?? 0,
@@ -246,6 +248,7 @@ export async function getWorkspaceBillingSummary(
 		aiAddon,
 		entitlements: {
 			effectivePlan: entitlements.effectivePlan,
+			limitsExempt: entitlements.limitsExempt,
 			isSoftFrozen: entitlements.isSoftFrozen,
 			inGracePeriod: entitlements.inGracePeriod,
 			seatLimit: entitlements.seatLimit,
@@ -343,6 +346,18 @@ export async function createBillingCheckout(
 	assertCloudMode(cfg)
 	assertWebOnlyBillingClient(requestMeta)
 	authorizeBillingManage(actor)
+
+	const isExempt = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		isWorkspaceLimitsExempt(tx, actor.workspaceId)
+	)
+	if (isExempt) {
+		throw new HttpError(
+			409,
+			'workspace_limits_exempt',
+			'This workspace is exempt from plan and add-on limitations',
+			'No checkout is required while limit exemption is active.'
+		)
+	}
 
 	const spec = resolveCheckoutItemSpec(body.item, cfg)
 	const existing = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>

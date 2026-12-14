@@ -100,7 +100,7 @@ export default function OverviewPage() {
 								/>
 								<p className="tnum text-xs text-muted-foreground">
 									Free {d.workspaces.freeWorkspaces} · Pro {d.workspaces.proWorkspaces} · Ent{' '}
-									{d.workspaces.enterpriseWorkspaces}
+									{d.workspaces.enterpriseWorkspaces} · Exempt {d.workspaces.limitsExemptWorkspaces}
 								</p>
 							</CardContent>
 						</Card>

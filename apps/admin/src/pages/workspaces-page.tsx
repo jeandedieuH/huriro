@@ -16,16 +16,18 @@ export default function WorkspacesPage() {
 	const [search, setSearch] = useState('')
 	const [plan, setPlan] = useState('all')
 	const [suspended, setSuspended] = useState('all')
+	const [limitsExempt, setLimitsExempt] = useState('all')
 	const [offset, setOffset] = useState(0)
 	const limit = 50
 
 	const wsQuery = useQuery({
-		queryKey: ['admin', 'workspaces', search, plan, suspended, offset],
+		queryKey: ['admin', 'workspaces', search, plan, suspended, limitsExempt, offset],
 		queryFn: () =>
 			adminApi.listWorkspaces({
 				...(search.trim() ? { q: search.trim() } : {}),
 				...(plan !== 'all' ? { plan } : {}),
 				...(suspended !== 'all' ? { suspended } : {}),
+				...(limitsExempt !== 'all' ? { limitsExempt } : {}),
 				limit,
 				offset
 			})
@@ -47,11 +49,16 @@ export default function WorkspacesPage() {
 				accessorKey: 'plan',
 				header: 'Plan',
 				cell: ({ row }) => (
-					<div className="flex items-center gap-1.5">
+					<div className="flex flex-wrap items-center gap-1.5">
 						<Badge tone="secondary">{row.original.plan}</Badge>
 						<Badge tone={row.original.provider === 'manual' ? 'warning' : 'outline'} className="text-[10px]">
 							{row.original.provider}
 						</Badge>
+						{row.original.limitsExempt ? (
+							<Badge tone="success" className="text-[10px]">
+								Exempt
+							</Badge>
+						) : null}
 					</div>
 				)
 			},
@@ -73,7 +80,7 @@ export default function WorkspacesPage() {
 				header: 'Seats',
 				cell: ({ row }) => (
 					<span className="tnum">
-						{row.original.seatCount} / {row.original.seatLimit}
+						{row.original.seatCount} / {row.original.limitsExempt ? 'Unlimited' : row.original.seatLimit}
 					</span>
 				)
 			},
@@ -82,7 +89,8 @@ export default function WorkspacesPage() {
 				header: 'Storage',
 				cell: ({ row }) => (
 					<span className="tnum text-xs">
-						{formatBytes(row.original.storageBytes)} / {formatBytes(row.original.storageLimitBytes)}
+						{formatBytes(row.original.storageBytes)} /{' '}
+						{row.original.limitsExempt ? 'Unlimited' : formatBytes(row.original.storageLimitBytes)}
 					</span>
 				)
 			},
@@ -154,6 +162,22 @@ export default function WorkspacesPage() {
 						<SelectItem value="all">All states</SelectItem>
 						<SelectItem value="false">Active only</SelectItem>
 						<SelectItem value="true">Suspended only</SelectItem>
+					</SelectContent>
+				</Select>
+				<Select
+					value={limitsExempt}
+					onValueChange={(v) => {
+						setLimitsExempt(v)
+						setOffset(0)
+					}}
+				>
+					<SelectTrigger className="w-44" aria-label="Filter by limit exemption">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="all">All limits</SelectItem>
+						<SelectItem value="true">Limit-exempt only</SelectItem>
+						<SelectItem value="false">Standard limits</SelectItem>
 					</SelectContent>
 				</Select>
 			</div>

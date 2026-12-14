@@ -6,6 +6,7 @@
 import type { MeetingDto, MeetingGuestRequestDto, MeetingParticipantDto } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import type { AddonStatus, AddonTier } from '@huriro/domain'
+import { isWorkspaceLimitsExempt } from '../../api/entitlements'
 
 export interface MeetingRow extends MeetingDto {
 	readonly passcodeHash: string | null
@@ -14,6 +15,7 @@ export interface MeetingRow extends MeetingDto {
 export interface AddonEntitlementRow {
 	readonly workspacePlan: 'free' | 'pro' | 'enterprise'
 	readonly workspacePlanStatus: string
+	readonly limitsExempt: boolean
 	readonly addonTier: AddonTier
 	readonly addonStatus: AddonStatus
 	readonly monthlyIncludedMinutes: number
@@ -28,6 +30,7 @@ export async function getAddonEntitlementRow(
 	tx: Queryable,
 	workspaceId: string
 ): Promise<AddonEntitlementRow> {
+	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
 	const [sub] = await tx<{ plan: 'free' | 'pro' | 'enterprise'; status: string }[]>`
 		SELECT plan, status
 		FROM billing_subscriptions
@@ -60,6 +63,7 @@ export async function getAddonEntitlementRow(
 	return {
 		workspacePlan: sub?.plan ?? 'free',
 		workspacePlanStatus: sub?.status ?? 'active',
+		limitsExempt,
 		addonTier: addon?.addonTier ?? 'none',
 		addonStatus: addon?.addonStatus ?? 'inactive',
 		monthlyIncludedMinutes: addon?.monthlyIncludedMinutes ?? 0,

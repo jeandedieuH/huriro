@@ -6,6 +6,7 @@
  * - Idempotent via `stream_webhook_events` + `meeting_usage_ledger` unique index.
  */
 import { isUuid, type Sql, withSystem, withWorkspace } from '@huriro/db'
+import { isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { type MeetingsModuleConfig, resolveStreamCredentials } from './byok'
 import { MEETINGS_EVENTS } from './events'
@@ -197,6 +198,24 @@ async function accrueCloudAddonMinutes(
 	meetingId: string,
 	minutesBilled: number
 ): Promise<void> {
+	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
+	if (limitsExempt) {
+		// Record period_minutes_used for ops telemetry without draining top-up balance or firing quota caps.
+		await tx`
+			INSERT INTO billing_addon_subscriptions (workspace_id)
+			VALUES (${workspaceId})
+			ON CONFLICT (workspace_id) DO NOTHING
+		`
+		await tx`
+			UPDATE billing_addon_subscriptions
+			SET
+				period_minutes_used = period_minutes_used + ${minutesBilled},
+				version = version + 1
+			WHERE workspace_id = ${workspaceId}
+		`
+		return
+	}
+
 	const [addon] = await tx<
 		{
 			id: string

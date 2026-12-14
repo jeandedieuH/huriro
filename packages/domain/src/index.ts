@@ -120,6 +120,7 @@ export type {
 } from './entitlements'
 export {
 	CLOUD_ENTERPRISE_LIMITS,
+	CLOUD_EXEMPT_ENTITLEMENTS,
 	CLOUD_FREE_LIMITS,
 	CLOUD_PRO_LIMITS,
 	checkFeatureEnabled,

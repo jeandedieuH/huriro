@@ -11,6 +11,7 @@ export const PLATFORM_ADMIN_PERMISSIONS = [
 	'workspaces.read',
 	'workspaces.suspend',
 	'workspaces.delete',
+	'workspaces.exempt_limits',
 	'billing.read',
 	'billing.reconcile',
 	'billing.override',
@@ -41,6 +42,7 @@ export type PlatformAdminPermission = (typeof PLATFORM_ADMIN_PERMISSIONS)[number
 export const TIER1_ADMIN_PERMISSIONS: ReadonlySet<PlatformAdminPermission> = new Set([
 	'workspaces.suspend',
 	'workspaces.delete',
+	'workspaces.exempt_limits',
 	'billing.override',
 	'billing.grant_credits',
 	'billing.grant_minutes',

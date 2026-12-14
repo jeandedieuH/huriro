@@ -23,6 +23,7 @@ interface WorkspaceDrawerProps {
 type ConfirmKind =
 	| { readonly kind: 'suspend'; readonly suspended: boolean }
 	| { readonly kind: 'delete'; readonly deleted: boolean }
+	| { readonly kind: 'limits-exemption'; readonly exempt: boolean }
 	| { readonly kind: 'plan' }
 	| { readonly kind: 'grace' }
 	| { readonly kind: 'credits' }
@@ -42,6 +43,7 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 	const [seatOverride, setSeatOverride] = useState('')
 	const [storageGbOverride, setStorageGbOverride] = useState('')
 	const [expiresDate, setExpiresDate] = useState('')
+	const [exemptExpiresDate, setExemptExpiresDate] = useState('')
 	const [graceDate, setGraceDate] = useState('')
 	const [creditsDelta, setCreditsDelta] = useState('5000')
 	const [minutesDelta, setMinutesDelta] = useState('1000')
@@ -74,6 +76,16 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 					} else {
 						await adminApi.restoreWorkspace(workspaceId, { reason })
 					}
+					break
+				case 'limits-exemption':
+					await adminApi.setWorkspaceLimitsExemption(workspaceId, {
+						exempt: confirmAction.exempt,
+						expiresAt:
+							confirmAction.exempt && exemptExpiresDate
+								? new Date(`${exemptExpiresDate}T23:59:59Z`).toISOString()
+								: null,
+						reason
+					})
 					break
 				case 'plan':
 					await adminApi.overrideWorkspacePlan(workspaceId, {
@@ -151,6 +163,14 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 								<Badge tone={ws.subscription?.provider === 'manual' ? 'warning' : 'outline'}>
 									{ws.subscription?.provider ?? 'polar'} · {ws.subscription?.status ?? 'active'}
 								</Badge>
+								{ws.limitsExempt ? (
+									<Badge tone="success">
+										Limits Exempt
+										{ws.limitsExemptExpiresAt
+											? ` (until ${formatDateTime(ws.limitsExemptExpiresAt)})`
+											: ' (Permanent)'}
+									</Badge>
+								) : null}
 								{ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : null}
 								{ws.deletedAt ? <Badge tone="danger">Soft-Deleted</Badge> : null}
 								{ws.activeRetentionHoldsCount > 0 ? (
@@ -162,37 +182,43 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 								<div>
 									<p className="text-muted-foreground">Seats Occupied</p>
 									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.seatCount} / {seatLimit} (+{ws.pendingInvitesCount} pending)
+										{ws.seatCount} / {ws.limitsExempt ? 'Unlimited' : seatLimit} (+{ws.pendingInvitesCount}{' '}
+										pending)
 									</p>
 								</div>
 								<div>
 									<p className="text-muted-foreground">Storage Used</p>
 									<p className="tnum mt-0.5 text-sm font-semibold">
-										{formatBytes(ws.storageBytes)} / {formatBytes(storageLimit)}
+										{formatBytes(ws.storageBytes)} /{' '}
+										{ws.limitsExempt ? 'Unlimited' : formatBytes(storageLimit)}
 									</p>
 								</div>
 								<div>
 									<p className="text-muted-foreground">AI Credits Balance</p>
 									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.aiAddon
-											? `${formatNumber(
-													Math.max(0, ws.aiAddon.monthlyIncludedCredits - ws.aiAddon.periodCreditsUsed) +
-														ws.aiAddon.topupCreditsBalance
-												)} (${ws.aiAddon.tier})`
-											: 'None'}
+										{ws.limitsExempt
+											? 'Unlimited'
+											: ws.aiAddon
+												? `${formatNumber(
+														Math.max(0, ws.aiAddon.monthlyIncludedCredits - ws.aiAddon.periodCreditsUsed) +
+															ws.aiAddon.topupCreditsBalance
+													)} (${ws.aiAddon.tier})`
+												: 'None'}
 									</p>
 								</div>
 								<div>
 									<p className="text-muted-foreground">Meetings Minutes</p>
 									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.meetingsAddon
-											? `${formatNumber(
-													Math.max(
-														0,
-														ws.meetingsAddon.monthlyIncludedMinutes - ws.meetingsAddon.periodMinutesUsed
-													) + ws.meetingsAddon.topupMinutesBalance
-												)} (${ws.meetingsAddon.addonTier})`
-											: 'None'}
+										{ws.limitsExempt
+											? 'Unlimited'
+											: ws.meetingsAddon
+												? `${formatNumber(
+														Math.max(
+															0,
+															ws.meetingsAddon.monthlyIncludedMinutes - ws.meetingsAddon.periodMinutesUsed
+														) + ws.meetingsAddon.topupMinutesBalance
+													)} (${ws.meetingsAddon.addonTier})`
+												: 'None'}
 									</p>
 								</div>
 							</div>
@@ -225,6 +251,68 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 									))}
 								</div>
 							</div>
+
+							{ws.limitsExempt || canPlatformAdmin(role, 'workspaces.exempt_limits') ? (
+								<>
+									<Separator />
+									<div className="space-y-3 rounded-lg border border-border p-3">
+										<div className="flex items-center justify-between gap-2">
+											<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+												Limit Exemption (Super-Admin)
+											</h4>
+											{ws.limitsExempt ? <Badge tone="success">Active</Badge> : null}
+										</div>
+										{ws.limitsExempt ? (
+											<div className="space-y-1 text-xs text-muted-foreground">
+												<p>
+													Granted: {ws.limitsExemptAt ? formatDateTime(ws.limitsExemptAt) : 'Active'} ·
+													Expiry:{' '}
+													{ws.limitsExemptExpiresAt ? formatDateTime(ws.limitsExemptExpiresAt) : 'Permanent'}
+												</p>
+												{ws.limitsExemptReason ? <p>Reason: {ws.limitsExemptReason}</p> : null}
+											</div>
+										) : (
+											<p className="text-xs text-muted-foreground">
+												Exempts this workspace from plan entitlements, Cloud AI Smart Credits, and Cloud
+												Meetings limits while preserving rate limits and safety guardrails.
+											</p>
+										)}
+										{canPlatformAdmin(role, 'workspaces.exempt_limits') ? (
+											<div className="space-y-2">
+												<div className="flex flex-wrap items-center gap-2">
+													<Input
+														type="date"
+														aria-label="Limit exemption expiry date"
+														value={exemptExpiresDate}
+														onChange={(e) => setExemptExpiresDate(e.target.value)}
+														className="max-w-xs"
+													/>
+													<span className="text-xs text-muted-foreground">
+														Optional expiry (blank = permanent)
+													</span>
+												</div>
+												<div className="flex flex-wrap gap-2">
+													<Button
+														size="sm"
+														onClick={() => setConfirmAction({ kind: 'limits-exemption', exempt: true })}
+													>
+														{ws.limitsExempt ? 'Update Exemption Expiry' : 'Grant Limit Exemption'}
+													</Button>
+													{ws.limitsExempt ? (
+														<Button
+															size="sm"
+															tone="destructive"
+															onClick={() => setConfirmAction({ kind: 'limits-exemption', exempt: false })}
+														>
+															Revoke Limit Exemption
+														</Button>
+													) : null}
+												</div>
+											</div>
+										) : null}
+									</div>
+								</>
+							) : null}
 
 							{canPlatformAdmin(role, 'billing.override') ? (
 								<>
@@ -408,22 +496,34 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 							? confirmAction.deleted
 								? `Soft-delete ${ws?.slug ?? 'workspace'}`
 								: `Restore ${ws?.slug ?? 'workspace'}`
-							: confirmAction?.kind === 'plan'
-								? `Override plan to ${plan.toUpperCase()}`
-								: confirmAction?.kind === 'grace'
-									? 'Extend billing grace period'
-									: confirmAction?.kind === 'credits'
-										? `Adjust AI credits (${creditsDelta})`
-										: `Adjust meeting minutes (${minutesDelta})`
+							: confirmAction?.kind === 'limits-exemption'
+								? confirmAction.exempt
+									? `Exempt ${ws?.slug ?? 'workspace'} from limits`
+									: `Revoke limit exemption for ${ws?.slug ?? 'workspace'}`
+								: confirmAction?.kind === 'plan'
+									? `Override plan to ${plan.toUpperCase()}`
+									: confirmAction?.kind === 'grace'
+										? 'Extend billing grace period'
+										: confirmAction?.kind === 'credits'
+											? `Adjust AI credits (${creditsDelta})`
+											: `Adjust meeting minutes (${minutesDelta})`
 				}
 				description="Every workspace state change is logged immutably to the Cloud audit trail."
 				confirmLabel="Execute"
 				isTier1={confirmAction?.kind !== 'grace'}
 				tone={
-					confirmAction?.kind === 'suspend' || confirmAction?.kind === 'delete' ? 'destructive' : 'default'
+					confirmAction?.kind === 'suspend' ||
+					confirmAction?.kind === 'delete' ||
+					(confirmAction?.kind === 'limits-exemption' && !confirmAction.exempt)
+						? 'destructive'
+						: 'default'
 				}
 				confirmPhrase={
-					confirmAction?.kind === 'suspend' || confirmAction?.kind === 'delete' ? ws?.slug : undefined
+					confirmAction?.kind === 'suspend' ||
+					confirmAction?.kind === 'delete' ||
+					confirmAction?.kind === 'limits-exemption'
+						? ws?.slug
+						: undefined
 				}
 				pending={pending}
 				error={actionError}

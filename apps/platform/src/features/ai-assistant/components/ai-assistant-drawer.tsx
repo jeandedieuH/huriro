@@ -149,8 +149,19 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 							</Button>
 						))}
 					</div>
-					<Badge tone={assistant.credits.warn80Pct ? 'warning' : 'secondary'} className="tnum text-[11px]">
-						{assistant.credits.remainingCredits.toLocaleString()} credits
+					<Badge
+						tone={
+							assistant.credits.limitsExempt
+								? 'success'
+								: assistant.credits.warn80Pct
+									? 'warning'
+									: 'secondary'
+						}
+						className="tnum text-[11px]"
+					>
+						{assistant.credits.limitsExempt
+							? 'Unlimited AI'
+							: `${assistant.credits.remainingCredits.toLocaleString()} credits`}
 					</Badge>
 				</div>
 			) : null}

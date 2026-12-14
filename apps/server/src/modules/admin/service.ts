@@ -75,6 +75,7 @@ import {
 	setFlagOverrideTx,
 	setUserBanTx,
 	setWorkspaceDeletedTx,
+	setWorkspaceLimitsExemptionTx,
 	setWorkspacePlanOverrideTx,
 	setWorkspaceSuspensionTx,
 	upsertFeatureFlagTx,
@@ -210,6 +211,7 @@ export async function listAdminWorkspaces(
 		readonly plan?: string | undefined
 		readonly status?: string | undefined
 		readonly suspended?: 'true' | 'false' | undefined
+		readonly limitsExempt?: 'true' | 'false' | undefined
 		readonly limit?: number | undefined
 		readonly offset?: number | undefined
 	}
@@ -218,12 +220,15 @@ export async function listAdminWorkspaces(
 	const limit = query.limit ?? 50
 	const offset = query.offset ?? 0
 	const suspended = query.suspended === 'true' ? true : query.suspended === 'false' ? false : undefined
+	const limitsExempt =
+		query.limitsExempt === 'true' ? true : query.limitsExempt === 'false' ? false : undefined
 	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
 		listWorkspacesTx(tx, {
 			...(query.q ? { query: query.q } : {}),
 			...(query.plan ? { plan: query.plan } : {}),
 			...(query.status ? { status: query.status } : {}),
 			...(suspended !== undefined ? { suspended } : {}),
+			...(limitsExempt !== undefined ? { limitsExempt } : {}),
 			limit,
 			offset
 		})
@@ -291,6 +296,42 @@ export async function softDeleteAdminWorkspace(
 			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
 		})
 		return { workspaceId, deleted, ...diff }
+	})
+}
+
+export async function setAdminWorkspaceLimitsExemption(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	workspaceId: string,
+	body: {
+		readonly exempt: boolean
+		readonly expiresAt?: string | null | undefined
+		readonly reason: string
+	}
+) {
+	const reason = assertTier1Guard(ctx, 'workspaces.exempt_limits', body.reason)
+	if (body.exempt && body.expiresAt) {
+		const expMs = Date.parse(body.expiresAt)
+		if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+			throw new HttpError(422, 'validation_failed', 'Expiry date must be in the future')
+		}
+	}
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const diff = await setWorkspaceLimitsExemptionTx(tx, {
+			workspaceId,
+			exempt: body.exempt,
+			expiresAt: body.exempt ? (body.expiresAt ?? null) : null,
+			reason
+		})
+		if (!diff) throw new HttpError(404, 'not_found', 'Workspace not found')
+		await writeAdminAuditTx(tx, {
+			workspaceId,
+			action: body.exempt ? 'admin.workspace.limits_exempt' : 'admin.workspace.limits_exempt_revoke',
+			targetType: 'workspace',
+			targetId: workspaceId,
+			metadata: { adminRole: ctx.role, reason, ...diff, requestId: ctx.requestId }
+		})
+		return { workspaceId, exempt: body.exempt, ...diff }
 	})
 }
 

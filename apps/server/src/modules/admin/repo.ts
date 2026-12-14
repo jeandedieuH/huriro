@@ -127,6 +127,7 @@ export async function listWorkspacesTx(
 		readonly plan?: string
 		readonly status?: string
 		readonly suspended?: boolean
+		readonly limitsExempt?: boolean
 		readonly limit: number
 		readonly offset: number
 	}
@@ -144,6 +145,8 @@ export async function listWorkspacesTx(
 			suspended_reason AS "suspendedReason",
 			deleted_at::text AS "deletedAt",
 			manual_override_expires_at::text AS "manualOverrideExpiresAt",
+			limits_exempt AS "limitsExempt",
+			limits_exempt_expires_at::text AS "limitsExemptExpiresAt",
 			created_at::text AS "createdAt",
 			total_count::text AS "totalCount"
 		FROM admin_list_workspaces(
@@ -151,6 +154,7 @@ export async function listWorkspacesTx(
 			${args.plan ?? null},
 			${args.status ?? null},
 			${args.suspended ?? null},
+			${args.limitsExempt ?? null},
 			${args.limit},
 			${args.offset}
 		)
@@ -185,6 +189,26 @@ export async function setWorkspaceSuspensionTx(
 			${suspended},
 			${reason},
 			${allowExportWhenSuspended}
+		) AS data
+	`
+	return row?.data ?? null
+}
+
+export async function setWorkspaceLimitsExemptionTx(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly exempt: boolean
+		readonly expiresAt: string | null
+		readonly reason: string
+	}
+): Promise<{ before: unknown; after: unknown } | null> {
+	const [row] = await tx<{ data: { before: unknown; after: unknown } | null }[]>`
+		SELECT admin_set_workspace_limits_exemption(
+			${args.workspaceId}::uuid,
+			${args.exempt},
+			${args.expiresAt}::timestamptz,
+			${args.reason}
 		) AS data
 	`
 	return row?.data ?? null

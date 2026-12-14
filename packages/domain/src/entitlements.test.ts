@@ -85,4 +85,33 @@ describe('workspace entitlements', () => {
 		expect(comp.seatLimit).toBe(250)
 		expect(comp.storageLimitBytes).toBe(500_000_000_000)
 	})
+
+	test('cloud limitsExempt unlocks all commercial caps and features while preserving 25 MiB file ceiling', () => {
+		const exempt = resolveWorkspaceEntitlements({
+			mode: 'cloud',
+			plan: 'free',
+			status: 'canceled',
+			limitsExempt: true
+		})
+		expect(exempt.limitsExempt).toBe(true)
+		expect(exempt.effectivePlan).toBe('enterprise')
+		expect(exempt.isSoftFrozen).toBe(false)
+		expect(exempt.seatLimit).toBeNull()
+		expect(exempt.storageLimitBytes).toBeNull()
+		expect(exempt.maxFileBytes).toBe(26_214_400)
+		expect(exempt.mailInboxesLimit).toBeNull()
+		expect(exempt.automationRulesLimit).toBeNull()
+		expect(exempt.automationRunsPerMonth).toBeNull()
+		expect(exempt.webhooksLimit).toBeNull()
+		expect(exempt.apiKeysLimit).toBeNull()
+		expect(exempt.agentPrincipalsLimit).toBeNull()
+		expect(exempt.ssoScim).toBe(true)
+		expect(exempt.legalHolds).toBe(true)
+		expect(checkSeatLimit(exempt, 50_000, 1).allowed).toBe(true)
+		expect(checkStorageAndFileLimit(exempt, 100_000_000_000_000, 20_000_000).allowed).toBe(true)
+		expect(checkStorageAndFileLimit(exempt, 0, 30_000_000)).toMatchObject({
+			allowed: false,
+			code: 'file_size_limit_exceeded'
+		})
+	})
 })

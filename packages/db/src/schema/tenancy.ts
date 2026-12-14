@@ -27,6 +27,11 @@ export const workspaces = pgTable('workspaces', {
 	suspendedReason: text('suspended_reason'),
 	suspendedBy: uuid('suspended_by').references(() => users.id, { onDelete: 'set null' }),
 	allowExportWhenSuspended: boolean('allow_export_when_suspended').notNull().default(false),
+	limitsExempt: boolean('limits_exempt').notNull().default(false),
+	limitsExemptAt: timestamp('limits_exempt_at', { withTimezone: true }),
+	limitsExemptExpiresAt: timestamp('limits_exempt_expires_at', { withTimezone: true }),
+	limitsExemptReason: text('limits_exempt_reason'),
+	limitsExemptBy: uuid('limits_exempt_by').references(() => users.id, { onDelete: 'set null' }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	deletedAt: timestamp('deleted_at', { withTimezone: true })
 })

@@ -1,3 +1,5 @@
+import type { PlatformAdminRole } from '@huriro/domain'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -5,6 +7,7 @@ import { BootstrapSetupCard } from '@/components/auth/bootstrap-setup-card'
 import { MiniBarChart } from '@/components/charts/bar-chart'
 import { Sparkline } from '@/components/charts/sparkline'
 import { type AdminColumnDef, DataTable } from '@/components/data/data-table'
+import { WorkspaceDrawer } from '@/components/drawers/workspace-drawer'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
 import { formatBytes, formatUsdCents } from '@/lib/format'
 import { expectNoViolations } from '@/lib/test-setup'
@@ -130,5 +133,72 @@ describe('apps/admin core UI & accessibility', () => {
 		)
 		expect(screen.getByText('acme')).toBeInTheDocument()
 		await expectNoViolations(container)
+	})
+
+	it('WorkspaceDrawer exposes Limit Exemption controls only to super_admin with slug confirmation', async () => {
+		const wsDetail = {
+			id: '01950000-0000-7000-8000-000000000099',
+			slug: 'acme-corp',
+			name: 'Acme Corp',
+			plan: 'free',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			deletedAt: null,
+			suspendedAt: null,
+			suspendedReason: null,
+			suspendedBy: null,
+			allowExportWhenSuspended: false,
+			limitsExempt: false,
+			limitsExemptAt: null,
+			limitsExemptExpiresAt: null,
+			limitsExemptReason: null,
+			limitsExemptBy: null,
+			seatCount: 3,
+			pendingInvitesCount: 0,
+			storageBytes: 1024,
+			activeRetentionHoldsCount: 0,
+			subscription: null,
+			meetingsAddon: null,
+			aiAddon: null,
+			owners: []
+		}
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+			async () =>
+				new Response(JSON.stringify(wsDetail), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+		)
+		try {
+			const billingRole: PlatformAdminRole = 'billing_ops'
+			const superRole: PlatformAdminRole = 'super_admin'
+			const billingClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+			const billingView = render(
+				<QueryClientProvider client={billingClient}>
+					<WorkspaceDrawer workspaceId={wsDetail.id} role={billingRole} onClose={() => {}} />
+				</QueryClientProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByText('Acme Corp')).toBeInTheDocument()
+			})
+			expect(screen.queryByRole('button', { name: /Grant Limit Exemption/i })).not.toBeInTheDocument()
+			billingView.unmount()
+
+			const superClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+			const user = userEvent.setup()
+			const { container } = render(
+				<QueryClientProvider client={superClient}>
+					<WorkspaceDrawer workspaceId={wsDetail.id} role={superRole} onClose={() => {}} />
+				</QueryClientProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByRole('button', { name: /Grant Limit Exemption/i })).toBeInTheDocument()
+			})
+			await user.click(screen.getByRole('button', { name: /Grant Limit Exemption/i }))
+			expect(screen.getByText(/Exempt acme-corp from limits/i)).toBeInTheDocument()
+			expect(screen.getByLabelText(/Type/i)).toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			fetchSpy.mockRestore()
+		}
 	})
 })

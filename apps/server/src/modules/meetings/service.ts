@@ -80,6 +80,7 @@ async function checkQuotaForTier(
 	const evalResult = evaluateMeetingQuota({
 		mode: cfg.mode,
 		byokConfigured: Boolean(creds),
+		limitsExempt: ent.limitsExempt,
 		workspacePlan: ent.workspacePlan,
 		workspacePlanStatus: ent.workspacePlanStatus,
 		addonTier: ent.addonTier,
@@ -97,12 +98,13 @@ async function computeCloudCallLimits(
 	workspaceId: string,
 	meetingId: string,
 	remainingMinutes: number,
+	limitsExempt: boolean,
 	cfg: MeetingsModuleConfig
 ): Promise<{
 	readonly maxParticipants?: number | undefined
 	readonly maxDurationSeconds?: number | undefined
 }> {
-	if (cfg.mode !== 'cloud') return {}
+	if (cfg.mode !== 'cloud' || limitsExempt) return {}
 	const [row] = await tx<{ cnt: number }[]>`
 		SELECT COUNT(*)::int AS cnt
 		FROM meeting_participants
@@ -171,6 +173,7 @@ export async function getMeetingsQuotaSummary(
 		periodMinutesUsed: ent.periodMinutesUsed,
 		topupMinutesBalance: ent.topupMinutesBalance,
 		remainingMinutes: voiceEval.remainingMinutes,
+		limitsExempt: ent.limitsExempt,
 		warn80Pct: voiceEval.warn80Pct,
 		capped100Pct: voiceEval.capped100Pct,
 		canStartVoice: voiceEval.allowed,
@@ -220,7 +223,7 @@ export async function createMeeting(
 	authorizeMeetingsCreate(actor)
 	const kind = body.kind ?? (body.scheduledStartAt ? 'scheduled' : 'instant')
 	const tier: MeetingTier = body.tier ?? 'video'
-	const { creds, evalResult } = await checkQuotaForTier(tx, actor, tier, cfg)
+	const { creds, ent, evalResult } = await checkQuotaForTier(tx, actor, tier, cfg)
 	if (!evalResult.allowed || !creds) {
 		throwQuotaHttpError(evalResult.reason)
 	}
@@ -318,6 +321,7 @@ export async function createMeeting(
 			actor.workspaceId,
 			meetingId,
 			evalResult.remainingMinutes,
+			ent.limitsExempt,
 			cfg
 		)
 		await provider.ensureCall({
@@ -484,7 +488,7 @@ export async function joinMeeting(
 		await assertChannelMembership(tx, actor, meeting.channelId)
 	}
 
-	const { creds, evalResult } = await checkQuotaForTier(tx, actor, meeting.tier, cfg)
+	const { creds, ent, evalResult } = await checkQuotaForTier(tx, actor, meeting.tier, cfg)
 	if (!evalResult.allowed || !creds) {
 		throwQuotaHttpError(evalResult.reason)
 	}
@@ -520,6 +524,7 @@ export async function joinMeeting(
 		actor.workspaceId,
 		meeting.id,
 		evalResult.remainingMinutes,
+		ent.limitsExempt,
 		cfg
 	)
 	await provider.ensureCall({
@@ -789,7 +794,7 @@ export async function startChannelHuddleInMeetings(
 	if (existing) return existing
 
 	const tier: MeetingTier = args.tier ?? 'voice'
-	const { creds, evalResult } = await checkQuotaForTier(tx, actor, tier, args.cfg)
+	const { creds, ent, evalResult } = await checkQuotaForTier(tx, actor, tier, args.cfg)
 	if (!evalResult.allowed || !creds) {
 		throwQuotaHttpError(evalResult.reason)
 	}
@@ -823,6 +828,7 @@ export async function startChannelHuddleInMeetings(
 		actor.workspaceId,
 		huddleId,
 		evalResult.remainingMinutes,
+		ent.limitsExempt,
 		args.cfg
 	)
 	await provider.ensureCall({
@@ -939,9 +945,11 @@ export async function runIdleMeetingsSweepOnce(
 				const meeting = await getMeetingRow(tx, item.workspaceId, item.meetingId)
 				if (!meeting || meeting.status !== 'active') return
 				const ent = await getAddonEntitlementRow(tx, item.workspaceId)
+				if (ent.limitsExempt) return
 				const evalResult = evaluateMeetingQuota({
 					mode: 'cloud',
 					byokConfigured: false,
+					limitsExempt: ent.limitsExempt,
 					workspacePlan: ent.workspacePlan,
 					workspacePlanStatus: ent.workspacePlanStatus,
 					addonTier: ent.addonTier,

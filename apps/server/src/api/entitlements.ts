@@ -21,8 +21,24 @@ interface SubscriptionEntitlementRow {
 }
 
 /**
+ * Returns true when a workspace has an active (non-expired) super-admin limit exemption.
+ */
+export async function isWorkspaceLimitsExempt(tx: Queryable, workspaceId: string): Promise<boolean> {
+	const [row] = await tx<{ exempt: boolean }[]>`
+		SELECT (
+			limits_exempt = true
+			AND (limits_exempt_expires_at IS NULL OR limits_exempt_expires_at > now())
+		) AS exempt
+		FROM workspaces
+		WHERE id = ${workspaceId}
+		LIMIT 1
+	`
+	return Boolean(row?.exempt)
+}
+
+/**
  * Resolves effective workspace entitlements from `mode` and `billing_subscriptions`.
- * Always returns uncapped entitlements in `selfhost` mode.
+ * Always returns uncapped entitlements in `selfhost` mode or when a workspace has an active limit exemption.
  */
 export async function getWorkspaceEntitlements(
 	tx: Queryable,
@@ -31,6 +47,15 @@ export async function getWorkspaceEntitlements(
 ): Promise<WorkspaceEntitlements> {
 	if (mode !== 'cloud') {
 		return SELFHOST_ENTITLEMENTS
+	}
+
+	if (await isWorkspaceLimitsExempt(tx, workspaceId)) {
+		return resolveWorkspaceEntitlements({
+			mode: 'cloud',
+			plan: 'enterprise',
+			status: 'active',
+			limitsExempt: true
+		})
 	}
 
 	const [row] = await tx<SubscriptionEntitlementRow[]>`

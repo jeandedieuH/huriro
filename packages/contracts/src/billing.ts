@@ -75,6 +75,7 @@ export type BillingLocalQuoteDto = Static<typeof BillingLocalQuoteDto>
 
 export const BillingEntitlementsDto = Type.Object({
 	effectivePlan: Type.Union([BillingPlan, Type.Literal('selfhost')]),
+	limitsExempt: Type.Optional(Type.Boolean()),
 	isSoftFrozen: Type.Boolean(),
 	inGracePeriod: Type.Boolean(),
 	seatLimit: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),

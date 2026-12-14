@@ -4571,6 +4571,7 @@ export function createPreviewApiBridge(
 				topupCreditsBalance: 2500,
 				remainingCredits: 11250,
 				defaultModelTier: previewAiDefaultTier,
+				limitsExempt: false,
 				warn80Pct: false,
 				capped100Pct: false,
 				currentPeriodStart: now,
@@ -5521,6 +5522,7 @@ export function createPreviewApiBridge(
 				},
 				entitlements: {
 					effectivePlan: 'free',
+					limitsExempt: false,
 					isSoftFrozen: false,
 					inGracePeriod: false,
 					seatLimit: 5,
@@ -6712,6 +6714,7 @@ export function createPreviewApiBridge(
 				periodMinutesUsed: 0,
 				topupMinutesBalance: 0,
 				remainingMinutes: 0,
+				limitsExempt: false,
 				warn80Pct: false,
 				capped100Pct: false,
 				canStartVoice: true,

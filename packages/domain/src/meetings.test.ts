@@ -140,6 +140,30 @@ describe('evaluateMeetingQuota', () => {
 		expect(exhausted.reason).toBe('quota_exhausted')
 		expect(exhausted.capped100Pct).toBe(true)
 	})
+
+	test('cloud limitsExempt allows voice and video calls without add-on or minute balance', () => {
+		expect(
+			evaluateMeetingQuota({
+				mode: 'cloud',
+				byokConfigured: false,
+				limitsExempt: true,
+				workspacePlan: 'free',
+				workspacePlanStatus: 'canceled',
+				addonTier: 'none',
+				addonStatus: 'inactive',
+				monthlyIncludedMinutes: 0,
+				periodMinutesUsed: 5000,
+				topupMinutesBalance: 0,
+				requestedTier: 'video'
+			})
+		).toMatchObject({
+			allowed: true,
+			reason: 'ok',
+			effectiveTierLimit: 'video',
+			warn80Pct: false,
+			capped100Pct: false
+		})
+	})
 })
 
 describe('resolveMediaTierEntitlement & waiting room', () => {

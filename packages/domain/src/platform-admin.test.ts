@@ -26,6 +26,7 @@ describe('platform-admin RBAC matrix', () => {
 
 		expect(canPlatformAdmin('billing_ops', 'users.ban')).toBe(false)
 		expect(canPlatformAdmin('billing_ops', 'workspaces.suspend')).toBe(false)
+		expect(canPlatformAdmin('billing_ops', 'workspaces.exempt_limits')).toBe(false)
 		expect(canPlatformAdmin('billing_ops', 'flags.write')).toBe(false)
 		expect(canPlatformAdmin('billing_ops', 'team.write')).toBe(false)
 	})
@@ -39,6 +40,7 @@ describe('platform-admin RBAC matrix', () => {
 		expect(canPlatformAdmin('support', 'billing.extend_grace')).toBe(true)
 
 		expect(canPlatformAdmin('support', 'workspaces.delete')).toBe(false)
+		expect(canPlatformAdmin('support', 'workspaces.exempt_limits')).toBe(false)
 		expect(canPlatformAdmin('support', 'billing.override')).toBe(false)
 		expect(canPlatformAdmin('support', 'billing.grant_credits')).toBe(false)
 		expect(canPlatformAdmin('support', 'flags.write')).toBe(false)
@@ -55,6 +57,7 @@ describe('platform-admin RBAC matrix', () => {
 		for (const writePerm of [
 			'workspaces.suspend',
 			'workspaces.delete',
+			'workspaces.exempt_limits',
 			'billing.reconcile',
 			'billing.override',
 			'users.ban',
@@ -70,6 +73,7 @@ describe('platform-admin RBAC matrix', () => {
 
 	test('Tier-1 actions require step-up and valid reason length >= 8', () => {
 		expect(requiresStepUp('workspaces.suspend')).toBe(true)
+		expect(requiresStepUp('workspaces.exempt_limits')).toBe(true)
 		expect(requiresStepUp('users.ban')).toBe(true)
 		expect(requiresStepUp('billing.override')).toBe(true)
 		expect(requiresStepUp('settings.write')).toBe(true)

@@ -205,9 +205,16 @@ export function AiAssistantSheet({
 							))}
 						</View>
 						<StatusBadge
-							label={`${credits.remainingCredits.toLocaleString()} credits`}
-							tone={credits.warn80Pct ? 'warning' : 'ai'}
-							icon={<Sparkles size={11} color={credits.warn80Pct ? colors.warning : colors.ai} />}
+							label={
+								credits.limitsExempt ? 'Unlimited AI' : `${credits.remainingCredits.toLocaleString()} credits`
+							}
+							tone={!credits.limitsExempt && credits.warn80Pct ? 'warning' : 'ai'}
+							icon={
+								<Sparkles
+									size={11}
+									color={!credits.limitsExempt && credits.warn80Pct ? colors.warning : colors.ai}
+								/>
+							}
 						/>
 					</View>
 				) : null}

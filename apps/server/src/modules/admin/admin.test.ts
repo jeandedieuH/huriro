@@ -43,6 +43,31 @@ function createAdminTestSql(user: StubAdminUser, onAudit?: (action: string) => v
 		if (q.includes('admin_upsert_instance_setting(')) {
 			return [{ data: { before: false, after: true } }]
 		}
+		if (q.includes('admin_set_workspace_limits_exemption(')) {
+			const exempt = Boolean(values[1])
+			const expiresAt = values[2] ? String(values[2]) : null
+			const reason = String(values[3] ?? '')
+			return [
+				{
+					data: {
+						before: {
+							limitsExempt: false,
+							limitsExemptAt: null,
+							limitsExemptExpiresAt: null,
+							limitsExemptReason: null,
+							limitsExemptBy: null
+						},
+						after: {
+							limitsExempt: exempt,
+							limitsExemptAt: exempt ? new Date().toISOString() : null,
+							limitsExemptExpiresAt: exempt ? expiresAt : null,
+							limitsExemptReason: exempt ? reason : null,
+							limitsExemptBy: exempt ? user.userId : null
+						}
+					}
+				}
+			]
+		}
 		if (q.includes('admin_overview_kpis()')) {
 			return [
 				{
@@ -54,7 +79,8 @@ function createAdminTestSql(user: StubAdminUser, onAudit?: (action: string) => v
 							enterpriseWorkspaces: 1,
 							suspendedWorkspaces: 0,
 							deletedWorkspaces: 0,
-							newWorkspaces7d: 2
+							newWorkspaces7d: 2,
+							limitsExemptWorkspaces: 0
 						},
 						billing: {
 							baseMrrCents: 2000,
@@ -708,5 +734,149 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			email: 'mfa.existing@huriro.xyz',
 			role: 'billing_ops'
 		})
+	})
+
+	test('workspace limits-exemption is strictly super_admin only, requires Tier-1 step-up, validates expiry/reason, and logs audit', async () => {
+		const audited: string[] = []
+		const url = `http://t/api/v1/admin/workspaces/${TARGET_ID}/limits-exemption`
+
+		// Non-super_admin roles are forbidden even with fresh step-up.
+		for (const role of ['billing_ops', 'support', 'auditor'] as const) {
+			const staff: StubAdminUser = {
+				userId: ADMIN_ID,
+				email: `${role}@huriro.xyz`,
+				sessionId: 'sess_1',
+				isAdmin: true,
+				role,
+				mfaEnabled: true,
+				passkeyCount: 0,
+				stepUpExpiresAt: new Date(Date.now() + 600_000).toISOString()
+			}
+			const app = createApp({
+				sql: createAdminTestSql(staff),
+				migrationsDir: '.',
+				mode: 'cloud',
+				env: 'production',
+				adminOrigin: 'https://admin.huriro.xyz',
+				auth: createFakeAuth(staff)
+			})
+			const res = await app.handle(
+				new Request(url, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ exempt: true, reason: 'Enterprise pilot agreement' })
+				})
+			)
+			expect(res.status).toBe(403)
+			expect(((await res.json()) as { code?: string }).code).toBe('admin_forbidden')
+		}
+
+		// super_admin without fresh step-up receives 403 mfa_step_up_required.
+		const noStepUp: StubAdminUser = {
+			userId: ADMIN_ID,
+			email: 'founder@huriro.xyz',
+			sessionId: 'sess_1',
+			isAdmin: true,
+			role: 'super_admin',
+			mfaEnabled: true,
+			passkeyCount: 0,
+			stepUpExpiresAt: null
+		}
+		const noStepUpApp = createApp({
+			sql: createAdminTestSql(noStepUp),
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'production',
+			adminOrigin: 'https://admin.huriro.xyz',
+			auth: createFakeAuth(noStepUp)
+		})
+		const noStepRes = await noStepUpApp.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ exempt: true, reason: 'Enterprise pilot agreement' })
+			})
+		)
+		expect(noStepRes.status).toBe(403)
+		expect(((await noStepRes.json()) as { code?: string }).code).toBe('mfa_step_up_required')
+
+		// super_admin with fresh step-up: validates reason/expiry, grants permanent & timed exemptions, and revokes.
+		const superAdmin: StubAdminUser = {
+			...noStepUp,
+			stepUpExpiresAt: new Date(Date.now() + 600_000).toISOString()
+		}
+		const app = createApp({
+			sql: createAdminTestSql(superAdmin, (action) => audited.push(action)),
+			migrationsDir: '.',
+			mode: 'cloud',
+			env: 'production',
+			adminOrigin: 'https://admin.huriro.xyz',
+			auth: createFakeAuth(superAdmin)
+		})
+
+		const shortReasonRes = await app.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ exempt: true, reason: 'short' })
+			})
+		)
+		expect(shortReasonRes.status).toBe(422)
+
+		const pastExpiryRes = await app.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					exempt: true,
+					expiresAt: '2020-01-01T00:00:00.000Z',
+					reason: 'Testing expired date validation'
+				})
+			})
+		)
+		expect(pastExpiryRes.status).toBe(422)
+
+		const grantRes = await app.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					exempt: true,
+					expiresAt: null,
+					reason: 'Strategic design partner permanent exemption'
+				})
+			})
+		)
+		expect(grantRes.status).toBe(200)
+		expect(await grantRes.json()).toMatchObject({ workspaceId: TARGET_ID, exempt: true })
+		expect(audited).toContain('admin.workspace.limits_exempt')
+
+		const futureExpiry = new Date(Date.now() + 7 * 86_400_000).toISOString()
+		const timedRes = await app.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					exempt: true,
+					expiresAt: futureExpiry,
+					reason: '7-day migration exemption window'
+				})
+			})
+		)
+		expect(timedRes.status).toBe(200)
+
+		const revokeRes = await app.handle(
+			new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					exempt: false,
+					reason: 'Pilot period concluded cleanly'
+				})
+			})
+		)
+		expect(revokeRes.status).toBe(200)
+		expect(await revokeRes.json()).toMatchObject({ workspaceId: TARGET_ID, exempt: false })
+		expect(audited).toContain('admin.workspace.limits_exempt_revoke')
 	})
 })

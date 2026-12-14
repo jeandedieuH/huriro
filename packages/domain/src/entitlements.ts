@@ -10,6 +10,7 @@ export type BillingStatusKind = 'active' | 'trialing' | 'past_due' | 'canceled' 
 export interface WorkspaceEntitlements {
 	readonly mode: DeploymentMode
 	readonly effectivePlan: BillingPlanKind | 'selfhost'
+	readonly limitsExempt: boolean
 	readonly isSoftFrozen: boolean
 	readonly inGracePeriod: boolean
 	readonly seatLimit: number | null
@@ -36,6 +37,7 @@ export interface EntitlementResolutionInput {
 	readonly mode: DeploymentMode
 	readonly plan: BillingPlanKind
 	readonly status: BillingStatusKind
+	readonly limitsExempt?: boolean | undefined
 	readonly gracePeriodActive?: boolean
 	readonly manualSeatLimitOverride?: number | null | undefined
 	readonly manualStorageLimitBytesOverride?: number | null | undefined
@@ -67,6 +69,7 @@ export type EntitlementCheckResult =
 export const CLOUD_FREE_LIMITS: WorkspaceEntitlements = {
 	mode: 'cloud',
 	effectivePlan: 'free',
+	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
 	seatLimit: 5,
@@ -92,6 +95,7 @@ export const CLOUD_FREE_LIMITS: WorkspaceEntitlements = {
 export const CLOUD_PRO_LIMITS: WorkspaceEntitlements = {
 	mode: 'cloud',
 	effectivePlan: 'pro',
+	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
 	seatLimit: 100,
@@ -117,6 +121,7 @@ export const CLOUD_PRO_LIMITS: WorkspaceEntitlements = {
 export const CLOUD_ENTERPRISE_LIMITS: WorkspaceEntitlements = {
 	mode: 'cloud',
 	effectivePlan: 'enterprise',
+	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
 	seatLimit: 10_000,
@@ -139,9 +144,36 @@ export const CLOUD_ENTERPRISE_LIMITS: WorkspaceEntitlements = {
 	passwordPublicShares: true
 }
 
+export const CLOUD_EXEMPT_ENTITLEMENTS: WorkspaceEntitlements = {
+	mode: 'cloud',
+	effectivePlan: 'enterprise',
+	limitsExempt: true,
+	isSoftFrozen: false,
+	inGracePeriod: false,
+	seatLimit: null,
+	storageLimitBytes: null,
+	maxFileBytes: 26_214_400, // 25 MiB transport ceiling stays enforced
+	mailInboxesLimit: null,
+	mailAccountsLimit: null,
+	mailSlasAndMacros: true,
+	automationRulesLimit: null,
+	automationRunsPerMonth: null,
+	webhooksLimit: null,
+	apiKeysLimit: null,
+	agentPrincipalsLimit: null,
+	docHistoryDays: null,
+	auditLogDays: null,
+	auditExport: true,
+	ssoScim: true,
+	customRoles: true,
+	legalHolds: true,
+	passwordPublicShares: true
+}
+
 export const SELFHOST_ENTITLEMENTS: WorkspaceEntitlements = {
 	mode: 'selfhost',
 	effectivePlan: 'selfhost',
+	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
 	seatLimit: null,
@@ -168,6 +200,9 @@ export const SELFHOST_ENTITLEMENTS: WorkspaceEntitlements = {
 export function resolveWorkspaceEntitlements(input: EntitlementResolutionInput): WorkspaceEntitlements {
 	if (input.mode === 'selfhost') {
 		return SELFHOST_ENTITLEMENTS
+	}
+	if (input.limitsExempt) {
+		return CLOUD_EXEMPT_ENTITLEMENTS
 	}
 
 	const inGrace = input.status === 'past_due' && Boolean(input.gracePeriodActive)

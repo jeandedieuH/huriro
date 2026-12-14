@@ -356,9 +356,11 @@ export function AiSettingsPanel() {
 						title={t('settings.ai.cloud.credits-title')}
 						description="Huriro Cloud routes AI requests through Vercel AI Gateway with atomic Smart Credit billing. Exact prompt cache hits and background workspace embeddings cost 0 credits."
 						action={
-							<Button type="button" size="sm" tone="outline" onClick={() => setSettingsSection('billing')}>
-								Manage AI Add-On in Billing
-							</Button>
+							!credits?.limitsExempt ? (
+								<Button type="button" size="sm" tone="outline" onClick={() => setSettingsSection('billing')}>
+									Manage AI Add-On in Billing
+								</Button>
+							) : undefined
 						}
 					/>
 					<SettingsCardBody className="space-y-4">
@@ -368,26 +370,26 @@ export function AiSettingsPanel() {
 									<div className="rounded-lg border border-border bg-surface-2/40 p-3">
 										<p className="text-muted-foreground">Active AI tier</p>
 										<p className="mt-1 text-sm font-semibold text-foreground uppercase">
-											{credits.tier} ({credits.status})
+											{credits.limitsExempt ? 'Unlimited' : `${credits.tier} (${credits.status})`}
 										</p>
 									</div>
 									<div className="rounded-lg border border-border bg-surface-2/40 p-3">
 										<p className="text-muted-foreground">Remaining Smart Credits</p>
 										<p className="mt-1 text-sm font-semibold text-foreground tnum">
-											{credits.remainingCredits.toLocaleString()}
+											{credits.limitsExempt ? 'Unlimited' : credits.remainingCredits.toLocaleString()}
 										</p>
 									</div>
 									<div className="rounded-lg border border-border bg-surface-2/40 p-3">
 										<p className="text-muted-foreground">Monthly pool used / Top-up</p>
 										<p className="mt-1 text-sm font-semibold text-foreground tnum">
-											{credits.periodCreditsUsed.toLocaleString()} /{' '}
-											{credits.monthlyIncludedCredits.toLocaleString()} · +
-											{credits.topupCreditsBalance.toLocaleString()} top-up
+											{credits.limitsExempt
+												? 'Unlimited'
+												: `${credits.periodCreditsUsed.toLocaleString()} / ${credits.monthlyIncludedCredits.toLocaleString()} · +${credits.topupCreditsBalance.toLocaleString()} top-up`}
 										</p>
 									</div>
 								</div>
 
-								{credits.warn80Pct || credits.capped100Pct ? (
+								{!credits.limitsExempt && (credits.warn80Pct || credits.capped100Pct) ? (
 									<SettingsNotice tone={credits.capped100Pct ? 'danger' : 'warning'}>
 										{credits.capped100Pct
 											? 'Monthly and top-up AI credit pool exhausted. Purchase a prepaid AI top-up pack or upgrade in Billing.'

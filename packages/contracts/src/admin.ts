@@ -70,7 +70,8 @@ export const AdminOverviewResponse = Type.Object({
 		enterpriseWorkspaces: Type.Integer(),
 		suspendedWorkspaces: Type.Integer(),
 		deletedWorkspaces: Type.Integer(),
-		newWorkspaces7d: Type.Integer()
+		newWorkspaces7d: Type.Integer(),
+		limitsExemptWorkspaces: Type.Integer()
 	}),
 	billing: Type.Object({
 		baseMrrCents: Type.Number(),
@@ -122,6 +123,8 @@ export const AdminWorkspaceListItem = Type.Object({
 	suspendedReason: Type.Union([Type.String(), Type.Null()]),
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
 	manualOverrideExpiresAt: Type.Union([Type.String(), Type.Null()]),
+	limitsExempt: Type.Boolean(),
+	limitsExemptExpiresAt: Type.Union([Type.String(), Type.Null()]),
 	createdAt: Type.String()
 })
 export type AdminWorkspaceListItemDto = Static<typeof AdminWorkspaceListItem>
@@ -137,6 +140,11 @@ export const AdminWorkspaceDetailResponse = Type.Object({
 	suspendedReason: Type.Union([Type.String(), Type.Null()]),
 	suspendedBy: Type.Union([Type.String(), Type.Null()]),
 	allowExportWhenSuspended: Type.Boolean(),
+	limitsExempt: Type.Boolean(),
+	limitsExemptAt: Type.Union([Type.String(), Type.Null()]),
+	limitsExemptExpiresAt: Type.Union([Type.String(), Type.Null()]),
+	limitsExemptReason: Type.Union([Type.String(), Type.Null()]),
+	limitsExemptBy: Type.Union([Type.String(), Type.Null()]),
 	seatCount: Type.Integer(),
 	pendingInvitesCount: Type.Integer(),
 	storageBytes: Type.Number(),

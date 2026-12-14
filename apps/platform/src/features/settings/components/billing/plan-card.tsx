@@ -41,12 +41,14 @@ export function PlanCard({
 	onOpenPortal
 }: PlanCardProps) {
 	const { subscription: sub, entitlements: ent, usage, quote, providers } = summary
+	const isExempt = Boolean(ent.limitsExempt)
 	const seatLimit = ent.seatLimit ?? sub.seatLimit
 	const occupiedSeats = usage.occupiedSeats ?? usage.activeSeats
-	const seatRatio = seatLimit > 0 ? Math.min(100, Math.round((occupiedSeats / seatLimit) * 100)) : 0
+	const seatRatio =
+		!isExempt && seatLimit > 0 ? Math.min(100, Math.round((occupiedSeats / seatLimit) * 100)) : 0
 	const storageLimit = ent.storageLimitBytes ?? sub.storageLimitBytes
 	const storageRatio =
-		storageLimit && storageLimit > 0
+		!isExempt && storageLimit && storageLimit > 0
 			? Math.min(100, Math.round((usage.storageBytes / storageLimit) * 100))
 			: 0
 
@@ -65,97 +67,119 @@ export function PlanCard({
 				description={t('settings.billing.desc')}
 				action={
 					<div className="flex items-center gap-1.5">
-						<Badge tone="default">{sub.plan.toUpperCase()}</Badge>
-						<Badge tone={sub.status === 'active' ? 'success' : 'danger'}>{sub.status}</Badge>
+						{isExempt ? (
+							<Badge tone="success">Unlimited</Badge>
+						) : (
+							<>
+								<Badge tone="default">{sub.plan.toUpperCase()}</Badge>
+								<Badge tone={sub.status === 'active' ? 'success' : 'danger'}>{sub.status}</Badge>
+							</>
+						)}
 					</div>
 				}
 			/>
 			<SettingsCardBody className="space-y-4">
 				<div className="grid gap-3 sm:grid-cols-3">
 					<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
-						<p className="text-[11px] font-medium text-muted-foreground">{t('settings.billing.price-usd')}</p>
-						<p className="mt-1 text-base font-semibold text-foreground tnum">{proPriceDisplay}</p>
-						<p className="mt-0.5 text-[11px] text-muted-foreground">Free tier: 5 seats · 1 GB · 10 MB/file</p>
+						<p className="text-[11px] font-medium text-muted-foreground">
+							{isExempt ? 'Plan tier' : t('settings.billing.price-usd')}
+						</p>
+						<p className="mt-1 text-base font-semibold text-foreground tnum">
+							{isExempt ? 'Unlimited Plan' : proPriceDisplay}
+						</p>
+						<p className="mt-0.5 text-[11px] text-muted-foreground">
+							{isExempt ? 'All features & quotas unlocked' : 'Free tier: 5 seats · 1 GB · 10 MB/file'}
+						</p>
 					</div>
 
 					<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
 						<p className="text-[11px] font-medium text-muted-foreground">{t('settings.billing.seats')}</p>
 						<p className="mt-1 text-base font-semibold text-foreground tnum">
-							{occupiedSeats} / {seatLimit}
+							{occupiedSeats} / {isExempt ? 'Unlimited' : seatLimit}
 							{usage.pendingInvites > 0 ? ` (${usage.pendingInvites} invited)` : ''}
 						</p>
-						<div
-							role="progressbar"
-							aria-label={t('settings.billing.seats')}
-							aria-valuenow={occupiedSeats}
-							aria-valuemin={0}
-							aria-valuemax={seatLimit}
-							className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
-						>
-							<div className="h-full rounded-full bg-primary" style={{ width: `${seatRatio}%` }} />
-						</div>
+						{!isExempt ? (
+							<div
+								role="progressbar"
+								aria-label={t('settings.billing.seats')}
+								aria-valuenow={occupiedSeats}
+								aria-valuemin={0}
+								aria-valuemax={seatLimit}
+								className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+							>
+								<div className="h-full rounded-full bg-primary" style={{ width: `${seatRatio}%` }} />
+							</div>
+						) : null}
 					</div>
 
 					<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
 						<p className="text-[11px] font-medium text-muted-foreground">{t('settings.billing.storage')}</p>
 						<p className="mt-1 text-base font-semibold text-foreground tnum">
-							{formatBytesGiB(usage.storageBytes)} / {formatBytesGiB(storageLimit ?? 0)}
+							{formatBytesGiB(usage.storageBytes)} /{' '}
+							{isExempt ? 'Unlimited' : formatBytesGiB(storageLimit ?? 0)}
 						</p>
-						<div
-							role="progressbar"
-							aria-label={t('settings.billing.storage')}
-							aria-valuenow={storageRatio}
-							aria-valuemin={0}
-							aria-valuemax={100}
-							className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
-						>
-							<div className="h-full rounded-full bg-primary" style={{ width: `${storageRatio}%` }} />
+						{!isExempt ? (
+							<div
+								role="progressbar"
+								aria-label={t('settings.billing.storage')}
+								aria-valuenow={storageRatio}
+								aria-valuemin={0}
+								aria-valuemax={100}
+								className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+							>
+								<div className="h-full rounded-full bg-primary" style={{ width: `${storageRatio}%` }} />
+							</div>
+						) : null}
+					</div>
+				</div>
+
+				{!isExempt ? (
+					<>
+						<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface-2/30 p-3">
+							<div className="flex items-center gap-2">
+								<span className="text-xs font-medium text-foreground">Billing cadence:</span>
+								<Button
+									type="button"
+									size="sm"
+									tone={interval === 'monthly' ? 'default' : 'outline'}
+									aria-pressed={interval === 'monthly'}
+									onClick={() => onIntervalChange('monthly')}
+								>
+									Monthly ($10)
+								</Button>
+								<Button
+									type="button"
+									size="sm"
+									tone={interval === 'annual' ? 'default' : 'outline'}
+									aria-pressed={interval === 'annual'}
+									onClick={() => onIntervalChange('annual')}
+								>
+									Annual ($100 · 2 months free)
+								</Button>
+							</div>
+							<div className="text-[11px] text-muted-foreground">
+								Pro unlocks 100 seats, 100 GB storage, 25 MB files, SSO/SCIM, Legal Holds & unlimited
+								automations.
+							</div>
 						</div>
-					</div>
-				</div>
 
-				<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface-2/30 p-3">
-					<div className="flex items-center gap-2">
-						<span className="text-xs font-medium text-foreground">Billing cadence:</span>
-						<Button
-							type="button"
-							size="sm"
-							tone={interval === 'monthly' ? 'default' : 'outline'}
-							aria-pressed={interval === 'monthly'}
-							onClick={() => onIntervalChange('monthly')}
-						>
-							Monthly ($10)
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							tone={interval === 'annual' ? 'default' : 'outline'}
-							aria-pressed={interval === 'annual'}
-							onClick={() => onIntervalChange('annual')}
-						>
-							Annual ($100 · 2 months free)
-						</Button>
-					</div>
-					<div className="text-[11px] text-muted-foreground">
-						Pro unlocks 100 seats, 100 GB storage, 25 MB files, SSO/SCIM, Legal Holds & unlimited automations.
-					</div>
-				</div>
-
-				<div className="space-y-1.5">
-					<label htmlFor="billing-receipt-email" className="text-xs font-medium text-foreground">
-						{t('settings.billing.receipt-email')}
-					</label>
-					<Input
-						id="billing-receipt-email"
-						type="email"
-						value={billingEmail}
-						onChange={(e) => onBillingEmailChange(e.target.value)}
-						placeholder="billing@company.com"
-					/>
-				</div>
+						<div className="space-y-1.5">
+							<label htmlFor="billing-receipt-email" className="text-xs font-medium text-foreground">
+								{t('settings.billing.receipt-email')}
+							</label>
+							<Input
+								id="billing-receipt-email"
+								type="email"
+								value={billingEmail}
+								onChange={(e) => onBillingEmailChange(e.target.value)}
+								placeholder="billing@company.com"
+							/>
+						</div>
+					</>
+				) : null}
 
 				<div className="flex flex-wrap gap-2">
-					{providers.polar ? (
+					{!isExempt && providers.polar ? (
 						<Button
 							type="button"
 							size="sm"
@@ -168,7 +192,7 @@ export function PlanCard({
 						</Button>
 					) : null}
 
-					{providers.flutterwave ? (
+					{!isExempt && providers.flutterwave ? (
 						<Button
 							type="button"
 							size="sm"
