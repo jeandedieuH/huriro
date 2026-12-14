@@ -71,8 +71,8 @@ ingress:
           pathType: Prefix
   tls: []
 
-# Optional bundled PostgreSQL 18 + pgvector + pgBackRest StatefulSet.
-# Set postgres.enabled=false if using an external managed Postgres 18+pgvector database.
+# Optional bundled PostgreSQL 19 + pgvector + pgBackRest StatefulSet.
+# Set postgres.enabled=false if using an external managed Postgres 19+pgvector database.
 postgres:
   enabled: true
   image:

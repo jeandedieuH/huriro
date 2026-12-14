@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 M6 integration tests:
+ * Real PostgreSQL 19 M6 integration tests:
  *   - Mobile push token CRUD + Expo hint dispatch + DeviceNotRegistered auto-revoke + RLS
  *   - Cloud Billing (mode='cloud'): Polar ($10 USD) + Flutterwave African Mobile Money (zero-webhook pull verification)
  *   - Live/cache/fallback USD->local currency conversion, Cloud Free tier 5-seat cap, anti-replay & web-only billing guard (`403 web_only_billing`)
@@ -39,7 +39,7 @@ function signPolarWebhook(rawBody: string, webhookId: string): Headers {
 
 const publicDnsResolver = async () => [{ address: '93.184.216.34', family: 4 as const }]
 
-describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG18)', () => {
+describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG19)', () => {
 	beforeAll(async () => {
 		db = await getTestDb()
 		if (db) fx = await seedM1Fixture(db.owner)

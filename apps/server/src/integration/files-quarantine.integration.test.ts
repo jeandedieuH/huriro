@@ -61,7 +61,7 @@ async function uploadDraft(
 	return fileId
 }
 
-describe('files quarantine terminal failures (PostgreSQL 18)', () => {
+describe('files quarantine terminal failures (PostgreSQL 19)', () => {
 	test('1. missing quarantine object -> scan_status=failed, audited, outbox event publishes', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

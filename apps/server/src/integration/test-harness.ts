@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration test harness (Gate G1).
+ * Real PostgreSQL 19 integration test harness (Gate G1).
  *
  * Uses `getTestDb()` from `@huriro/test-utils` (`DATABASE_URL` or `HURIRO_TESTCONTAINERS=1`),
  * runs every HTTP request as `huriro_app` through `createApp()`, and supports seeded

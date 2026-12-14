@@ -13,7 +13,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('M11 mail parity (PostgreSQL 18)', () => {
+describe('M11 mail parity (PostgreSQL 19)', () => {
 	test('proactive draft review gates send; tags/templates/macros/inbox settings work', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

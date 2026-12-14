@@ -23,7 +23,7 @@ function req(
 	return apiRequest(app, { workspaceId: fixture.workspaceId, userId: fixture.ownerId, ...opts })
 }
 
-describe('M7 tasks: triage, filters, bulk (PostgreSQL 18)', () => {
+describe('M7 tasks: triage, filters, bulk (PostgreSQL 19)', () => {
 	test('triage lifecycle: pending → snooze/wake/accept/decline/merge + deny paths', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

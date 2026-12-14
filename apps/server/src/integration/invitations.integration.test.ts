@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration tests for the invitation create/resend/accept
+ * Real PostgreSQL 19 integration tests for the invitation create/resend/accept
  * cycle (§12.3). Pins the uq_invitations_pending upsert contract: re-inviting a
  * pending address renews in place (token rotation) instead of 500ing, expired
  * invites never block re-invites, seated members get a problem+json 409, and
@@ -21,7 +21,7 @@ function invitePath() {
 	return '/api/v1/invitations'
 }
 
-describe('invitations integration (PostgreSQL 18 + FORCE RLS)', () => {
+describe('invitations integration (PostgreSQL 19 + FORCE RLS)', () => {
 	test('re-inviting a pending address renews in place: same row, rotated token, resent=true — never a 500', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

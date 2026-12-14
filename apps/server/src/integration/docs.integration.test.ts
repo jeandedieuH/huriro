@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 + FORCE RLS integration tests for M2 Docs (Gate G2):
+ * Real PostgreSQL 19 + FORCE RLS integration tests for M2 Docs (Gate G2):
  *   - Page tree CRUD, move + fractional rebalance (>64 chars), cycle & depth-20 guards
  *   - Built-in templates, favorites, split, Markdown import/export, append API
  *   - Full deny-path & tenant isolation matrix (outsider, suspended, guest, private ACL, admin bypass audit, cross-tenant)
@@ -23,7 +23,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('M2 docs integration (PostgreSQL 18 + FORCE RLS)', () => {
+describe('M2 docs integration (PostgreSQL 19 + FORCE RLS)', () => {
 	test('tree CRUD, templates, favorites, split, append, Markdown export/import, rebalance >64 chars, cycle & depth-20 guards', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
@@ -39,7 +39,7 @@ describe('M2 docs integration (PostgreSQL 18 + FORCE RLS)', () => {
 				body: {
 					title: 'Architecture Handbook',
 					visibility: 'workspace',
-					markdown: '# Overview\n\nTarget latency budget is 50ms p95.\n\n## Storage\n\nPostgres 18.'
+					markdown: '# Overview\n\nTarget latency budget is 50ms p95.\n\n## Storage\n\nPostgres 19.'
 				}
 			})
 			expect(rootRes.status).toBe(201)
@@ -98,7 +98,7 @@ describe('M2 docs integration (PostgreSQL 18 + FORCE RLS)', () => {
 				path: `/api/v1/docs/${rootId}/split`,
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId,
-				body: { title: 'Extracted Storage Spec', markdown: '## PG18 Details\n\nFORCE RLS enabled.' }
+				body: { title: 'Extracted Storage Spec', markdown: '## PG19 Details\n\nFORCE RLS enabled.' }
 			})
 			expect(splitRes.status).toBe(201)
 			const splitId = String(splitRes.json['id'])

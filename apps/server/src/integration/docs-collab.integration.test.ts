@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 + Hocuspocus `/collab` WebSocket integration tests (Gate G2):
+ * Real PostgreSQL 19 + Hocuspocus `/collab` WebSocket integration tests (Gate G2):
  *   - Ticket security: `?ticket=`/`?token=` rejected (HTTP 400), single-use ticket replay rejected
  *   - `readOnly` ACL enforcement + mid-session `4003` close on visibility tighten / revoke
  *   - 10 concurrent `@hocuspocus/provider` editors converge with zero divergence
@@ -203,7 +203,7 @@ async function spawnCrashWorker(args: {
 	throw new Error('Crash worker failed to signal ready in time')
 }
 
-describe('M2 collaborative editing & Gate G2 integration (PostgreSQL 18 + Hocuspocus)', () => {
+describe('M2 collaborative editing & Gate G2 integration (PostgreSQL 19 + Hocuspocus)', () => {
 	test('rejects query-string tickets, prevents single-use ticket replay, enforces readOnly, and closes 4003 on revocation', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

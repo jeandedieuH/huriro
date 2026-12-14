@@ -95,7 +95,7 @@ services:
     build:
       context: ../postgres
       dockerfile: Dockerfile
-    image: huriro/postgres:18-local
+    image: huriro/postgres:19-local
     restart: unless-stopped
     networks: [data]
     environment:
@@ -108,7 +108,7 @@ services:
       HURIRO_SETUP_TOKEN_HASH_FILE: /run/secrets/setup_token_hash
     secrets: [pg_password, app_db_password, maint_db_password, auth_db_password, setup_token_hash]
     volumes:
-      # PG18+: mount the parent dir — data lands in <mount>/18/docker so
+      # PG18+/PG19+: mount the parent dir — data lands in <mount>/19/docker so
       # pg_upgrade --link works across major versions (docker-library/postgres#1259).
       - pgdata:/var/lib/postgresql
     healthcheck:

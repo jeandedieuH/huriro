@@ -88,7 +88,7 @@ async function outboxState(owner: TestDb['owner'], workspaceId: string): Promise
 	return row
 }
 
-describe('outbox dead letters (PostgreSQL 18)', () => {
+describe('outbox dead letters (PostgreSQL 19)', () => {
 	test('1. permanently-failing event is dead-lettered after the attempt budget, then left alone', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

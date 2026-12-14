@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration tests for M1 Search (FTS + trigram + SQL ACL filtering),
+ * Real PostgreSQL 19 integration tests for M1 Search (FTS + trigram + SQL ACL filtering),
  * Outbox -> Notifications fan-out & triage, and Linear/GitHub Importers (dry-run, execute,
  * idempotency, redirect mapping, coarse grant, zero token persistence).
  */
@@ -14,7 +14,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('M1 search, notifications, and imports integration (PostgreSQL 18)', () => {
+describe('M1 search, notifications, and imports integration (PostgreSQL 19)', () => {
 	test('outbox drains search index + SQL ACL excludes private project hits from unauthorized members', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

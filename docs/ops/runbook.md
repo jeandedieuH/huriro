@@ -65,7 +65,7 @@ once object storage lands in M3.
 - `GET /health` & `GET /healthz` — liveness probe; compose healthchecks consume it.
 - `GET /ready` & `GET /readyz` — readiness probe (PostgreSQL connectivity + zero pending migrations).
 - `HURIRO_READ_ONLY=true` — pauses all API mutations with HTTP `503 read_only_mode` (`Retry-After: 60`) while keeping reads online during maintenance.
-- `bun run dr:drill` (`--live` with PG18) — automated migration + RLS + restore rehearsal (< 15 min RTO).
+- `bun run dr:drill` (`--live` with PG19) — automated migration + RLS + restore rehearsal (< 15 min RTO).
 - `bun run chaos:smoke` — RESP2 Valkey failover & rate-limiter resilience verification.
 - Structured logs on stdout (`docker compose logs -f huriro`) — no PII/secrets.
 - External heartbeat: point your uptime monitor at `/healthz`; if using a

@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration tests for M1 Sync & Realtime Signal Plane:
+ * Real PostgreSQL 19 integration tests for M1 Sync & Realtime Signal Plane:
  * - 20 concurrent writes -> contiguous gap-free change_log cursors
  * - Two-client WS cursor signal -> HTTP delta pull < 1,000 ms
  * - Private project ACL grant (scoped snapshot), revoke (change-feed row, no socket close), & scope move
@@ -19,7 +19,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
+describe('M1 sync & realtime integration (PostgreSQL 19 + FORCE RLS)', () => {
 	test('20 concurrent writes allocate contiguous, gap-free change_log cursors', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
@@ -42,7 +42,7 @@ describe('M1 sync & realtime integration (PostgreSQL 18 + FORCE RLS)', () => {
 			})
 			const startCursor = Number(beforePull.json['nextCursor'])
 
-			// Fire 20 parallel task writes concurrently against PG18
+			// Fire 20 parallel task writes concurrently against PG19
 			const writes = await Promise.all(
 				Array.from({ length: 20 }, (_, i) =>
 					apiRequest(app, {

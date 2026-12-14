@@ -14,7 +14,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('W3 whiteboard integration (PostgreSQL 18 + FORCE RLS)', () => {
+describe('W3 whiteboard integration (PostgreSQL 19 + FORCE RLS)', () => {
 	test('cards collapse denied metadata, entity links reconcile, conversion denies private projects, search and channel boards enforce ACLs', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

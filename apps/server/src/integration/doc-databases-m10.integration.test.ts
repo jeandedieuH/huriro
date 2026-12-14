@@ -143,7 +143,7 @@ async function seedTypedRows(app: App, fixture: Fixture) {
 	return { detail, dbid, titleProp, number, done, when, tags, owner, notes, rows }
 }
 
-describe('M10 document databases integration (PostgreSQL 18)', () => {
+describe('M10 document databases integration (PostgreSQL 19)', () => {
 	afterAll(async () => {
 		if (db) {
 			await db.stop()

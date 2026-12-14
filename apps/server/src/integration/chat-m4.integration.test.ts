@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 + FORCE RLS integration suite for Milestone M4 (Gate G4):
+ * Real PostgreSQL 19 + FORCE RLS integration suite for Milestone M4 (Gate G4):
  *  1. Public/private channels, ACL grant/revoke, audited admin bypass, DM participant-only 403 (NO admin bypass)
  *  2. 500-message concurrent burst -> monotonic channel_seq 1..500, zero change_log rows, unread math + mark-read
  *  3. Thread triggers (reply_count / last_reply_at), reactions, edit/delete rev deltas, clientId dedupe
@@ -105,7 +105,7 @@ function generateTestVapidKeys() {
 	}
 }
 
-describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub sync (PostgreSQL 18)', () => {
+describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub sync (PostgreSQL 19)', () => {
 	const sharedBlobStorage: BlobStorage = new MemoryBlobStorage()
 	test('1. public/private channel ACLs, admin bypass audit, and strict participant-only DM 403', async () => {
 		if (!db) return

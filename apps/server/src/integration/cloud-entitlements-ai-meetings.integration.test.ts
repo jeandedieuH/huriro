@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration tests for:
+ * Real PostgreSQL 19 integration tests for:
  *   - Cloud BYOK removal (`404 ai_byok_disabled_cloud`, `404 meetings_byok_disabled_cloud`)
  *   - Standalone Meetings add-on purchasable on Free plan (`addon_voice_monthly`)
  *   - Cloud AI Smart Credits (`402 ai_addon_required`, Reserve -> Settle, 0-credit cache hit,
@@ -23,7 +23,7 @@ let fx: M1SeededFixture
 
 const publicDnsResolver = async () => [{ address: '93.184.216.34', family: 4 as const }]
 
-describe('Cloud Entitlements, Meetings Add-on, Cloud AI Credits & 5-Provider BYOK (PG18)', () => {
+describe('Cloud Entitlements, Meetings Add-on, Cloud AI Credits & 5-Provider BYOK (PG19)', () => {
 	beforeAll(async () => {
 		db = await getTestDb()
 		if (db) fx = await seedM1Fixture(db.owner)

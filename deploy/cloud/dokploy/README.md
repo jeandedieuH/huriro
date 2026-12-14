@@ -2,7 +2,7 @@
 
 This directory deploys the full Huriro Cloud stack on Dokploy using a split architecture:
 
-1. **Cloud Core (Compose stack)** — `huriro` (`--role=all`, `HURIRO_MODE=cloud`, serving API, worker, realtime `/ws` + `/collab`, and `apps/platform` UI on port `3001`) + `postgres` (`huriro-postgres` 18 + `pgvector` + `pgBackRest`).
+1. **Cloud Core (Compose stack)** — `huriro` (`--role=all`, `HURIRO_MODE=cloud`, serving API, worker, realtime `/ws` + `/collab`, and `apps/platform` UI on port `3001`) + `postgres` (`huriro-postgres` 19 + `pgvector` + `pgBackRest`).
 2. **Four independent Dokploy Applications** — `marketing` (`huriro.xyz`), `docs` (`docs.huriro.xyz`), `admin` (`admin.huriro.xyz`), and `get` (`get.huriro.xyz`). Keeping these as standalone Applications means marketing/docs/admin edits never restart the Cloud core.
 
 > **Security baseline (§19.3):** Never expose Dokploy's panel port (`3000`) publicly — access it via Tailscale, Cloudflare Tunnel, or VPN only, enable 2FA on Dokploy, and keep host firewall rules Docker-aware.

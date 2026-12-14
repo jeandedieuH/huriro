@@ -111,7 +111,7 @@ async function connectEditor(opts: {
 	}
 }
 
-describe('M11 collaborative mail drafts (PostgreSQL 18 + Hocuspocus)', () => {
+describe('M11 collaborative mail drafts (PostgreSQL 19 + Hocuspocus)', () => {
 	test('two clients co-edit one draft, converge, and persistence fences back to the draft row', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

@@ -4,7 +4,7 @@ Huriro is designed for multi-tenant isolation, least-privilege execution, and au
 
 ## 1. Tenant Isolation & Database Security
 
-- **PostgreSQL 18 `FORCE ROW LEVEL SECURITY`**: Every tenant-scoped table carries `workspace_id`, composite foreign keys targeting `(workspace_id, id)`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and strict policies scoped to `current_setting('app.workspace_id', true)::uuid`.
+- **PostgreSQL 19 `FORCE ROW LEVEL SECURITY`**: Every tenant-scoped table carries `workspace_id`, composite foreign keys targeting `(workspace_id, id)`, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and strict policies scoped to `current_setting('app.workspace_id', true)::uuid`.
 - **Privilege Separation**: Application traffic executes under `huriro_app` (`NOBYPASSRLS`) exclusively inside `withWorkspace()` or explicitly scoped `withSystem()` blocks. DDL migrations and operator tools run separately under the schema owner role.
 - **Automated RLS Verification**: `packages/test-utils/src/rls.ts` classifies every database table and verifies two-tenant isolation and deny paths on every CI run.
 

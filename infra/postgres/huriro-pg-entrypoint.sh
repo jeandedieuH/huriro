@@ -1,5 +1,5 @@
 #!/bin/sh
-# Huriro PostgreSQL 18 entrypoint (§19.2, §19.3, §19.5):
+# Huriro PostgreSQL 19 entrypoint (§19.2, §19.3, §19.5):
 #   - Always enables wal_level=logical for CDC/zero-downtime upgrades.
 #   - When PGBACKREST_S3_BUCKET is set, generates /tmp/pgbackrest.conf (compatible
 #     with read_only: true rootfs) and turns on continuous WAL archiving.
@@ -14,7 +14,7 @@ read_secret() {
 	fi
 }
 
-PG_MAJOR="${PG_MAJOR:-18}"
+PG_MAJOR="${PG_MAJOR:-19}"
 PG_DATA_DIR="${PGDATA:-/var/lib/postgresql/${PG_MAJOR}/docker}"
 
 if [ "${1:-}" = "postgres" ]; then

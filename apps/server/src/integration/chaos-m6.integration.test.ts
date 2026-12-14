@@ -1,6 +1,6 @@
 /**
  * M6 Resilience, Probes, & Migration Safety integration tests:
- *   - /healthz (200) and /readyz (200 on PG18; 503 on failing DB stub without leaking secrets)
+ *   - /healthz (200) and /readyz (200 on PG19; 503 on failing DB stub without leaking secrets)
  *   - ResilientPubSub failover on abrupt RESP2 mock Valkey TCP drop
  *   - Migration checksum tampering detection
  */

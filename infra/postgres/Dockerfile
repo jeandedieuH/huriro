@@ -1,13 +1,13 @@
-# Postgres for Huriro: 18.x + pgvector + pgBackRest (§19.3).
+# Postgres for Huriro: 19.x + pgvector + pgBackRest (§19.3).
 # The initdb script provisions huriro_app/huriro_maint/huriro_auth roles on
 # first boot; passwords come either from Docker secrets or boot-time
 # provisioning via `huriro`.
 #
 # Major-pinned floating tag; production deployment files pin digests (§19.2).
-FROM postgres:18-bookworm
+FROM postgres:19-bookworm
 
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends postgresql-18-pgvector pgbackrest \
+	&& apt-get install -y --no-install-recommends postgresql-19-pgvector pgbackrest \
 	&& rm -rf /var/lib/apt/lists/*
 
 COPY 10-huriro-provision.sh /docker-entrypoint-initdb.d/10-huriro-provision.sh

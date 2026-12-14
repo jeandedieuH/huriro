@@ -13,7 +13,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('Shared user availability (PostgreSQL 18)', () => {
+describe('Shared user availability (PostgreSQL 19)', () => {
 	test('updates typed status/working hours and exposes them through /availability/me', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

@@ -33,7 +33,7 @@ async function createDoc(
 	}) as never
 }
 
-describe('Docs hardening batch (PostgreSQL 18 + FORCE RLS)', () => {
+describe('Docs hardening batch (PostgreSQL 19 + FORCE RLS)', () => {
 	test('PUT /docs/:id/content replaces markdown content and validates input', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

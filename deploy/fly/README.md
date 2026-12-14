@@ -2,7 +2,7 @@
 
 Huriro runs on Fly.io as two private/public apps over Fly's 6PN network:
 
-1. **`huriro-postgres` (private)** — PostgreSQL 18 + `pgvector` + `pgBackRest`, reachable only at `<db-app>.internal:5432`.
+1. **`huriro-postgres` (private)** — PostgreSQL 19 + `pgvector` + `pgBackRest`, reachable only at `<db-app>.internal:5432`.
 2. **`huriro` (public HTTPS)** — single-port `3001` serving the UI, REST API, background worker, and `/ws` + `/collab` WebSockets.
 
 ## Quick Start

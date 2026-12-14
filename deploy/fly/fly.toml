@@ -1,6 +1,6 @@
 # Huriro App on Fly.io (`fly.toml`)
 # Uses single-port multiplexing (HTTP + /ws + /collab + SPA UI on port 3001).
-# Pair with `postgres.fly.toml` (private 6PN Postgres 18 + pgvector) and either
+# Pair with `postgres.fly.toml` (private 6PN Postgres 19 + pgvector) and either
 # a Fly volume (`huriro_files`) or Tigris S3 (`BLOB_STORE=s3`).
 
 app = "huriro-workspace"

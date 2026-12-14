@@ -19,7 +19,7 @@
    - If data corruption or unauthorized writes are suspected, enable `HURIRO_READ_ONLY=true` immediately (`503 read_only_mode` on all writes while keeping reads up).
    - If a specific session or token is compromised, trigger session/API-key revocation or self-erasure; publish revocation signals across realtime nodes.
 3. **Inspect dependencies**:
-   - **PostgreSQL 18**: Confirm connection pools (`huriro_app`, max connections) and pending migrations (`migrationsPending: 0` in `/readyz`).
+   - **PostgreSQL 19**: Confirm connection pools (`huriro_app`, max connections) and pending migrations (`migrationsPending: 0` in `/readyz`).
    - **Valkey**: If Valkey drops, `ResilientPubSub` fails over to `PostgresNotifyPubSub` / `InProcessPubSub`. Restore Valkey service to re-enable cross-node horizontal realtime fan-out without restarting API pods.
 4. **Post-Incident**:
    - Verify outbox backlog drains (`huriro_outbox_pending -> 0`).

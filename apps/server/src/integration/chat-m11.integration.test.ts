@@ -49,7 +49,7 @@ async function send(
 	return res.json as Record<string, unknown>
 }
 
-describe('M11 chat Slack parity (PostgreSQL 18)', () => {
+describe('M11 chat Slack parity (PostgreSQL 19)', () => {
 	test('1. broadcast replies allocate both thread_seq and channel_seq with exact feed ordering', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

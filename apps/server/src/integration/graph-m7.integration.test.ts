@@ -84,7 +84,7 @@ async function createDoc(
 	return String(doc.json['id'])
 }
 
-describe('M7 graph integration (PostgreSQL 18)', () => {
+describe('M7 graph integration (PostgreSQL 19)', () => {
 	test('creates idempotently, traverses bidirectionally, peeks task/mail/doc, and deletes links', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 + FORCE RLS + Hocuspocus integration tests for M9 Docs
+ * Real PostgreSQL 19 + FORCE RLS + Hocuspocus integration tests for M9 Docs
  * Notion Authoring, Teamspaces, Synced Blocks, Suggestion Mode, Verification,
  * Backlinks, Knowledge Graph, Publish to Web & Rich Exports (Gate G9).
  */
@@ -104,7 +104,7 @@ async function connectCollabEditor(opts: {
 	}
 }
 
-describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 18)', () => {
+describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 19)', () => {
 	test('teamspaces open/closed/private ACL enforcement and multi-tenant isolation', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

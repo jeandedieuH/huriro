@@ -3,7 +3,7 @@
  *
  * Resolution order:
  *   1. `DATABASE_URL` (CI postgres service, or `docker compose --profile dev up`)
- *   2. Testcontainers `postgres:18-alpine` when `HURIRO_TESTCONTAINERS` is set
+ *   2. Testcontainers `pgvector/pgvector:0.8.7-pg19` when `HURIRO_TESTCONTAINERS` is set
  *   3. null → the caller skips (unit runs never require Docker)
  *
  * The harness migrates the DB once per process and hands out two pools:
@@ -79,7 +79,7 @@ export async function getTestDb(): Promise<TestDb | null> {
 		if (process.env['HURIRO_TESTCONTAINERS']) {
 			// Migrations require pgvector (halfvec, §11) which stock postgres images don't ship —
 			// default to the pgvector build and allow the local infra image as an override.
-			const image = process.env['HURIRO_TEST_PG_IMAGE'] ?? 'pgvector/pgvector:0.8.7-pg18'
+			const image = process.env['HURIRO_TEST_PG_IMAGE'] ?? 'pgvector/pgvector:0.8.7-pg19'
 			const container = await new PostgreSqlContainer(image)
 				.withDatabase('huriro_test')
 				.withUsername('postgres')

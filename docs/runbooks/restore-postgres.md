@@ -1,8 +1,8 @@
-# Runbook: PostgreSQL 18 Backup & Restore
+# Runbook: PostgreSQL 19 Backup & Restore
 
 ## Preconditions
 
-- Access to `DATABASE_ADMIN_URL` (migration owner credentials) and `pg_dump` / `pg_restore` / `psql` binaries (PostgreSQL 18).
+- Access to `DATABASE_ADMIN_URL` (migration owner credentials) and `pg_dump` / `pg_restore` / `psql` binaries (PostgreSQL 19).
 - For production restores, enable read-only mode (`HURIRO_READ_ONLY=true`) before cutting over traffic.
 
 ## 1. Automated Verification Drill

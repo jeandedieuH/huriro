@@ -37,7 +37,7 @@ async function fetchChanges(app: App, fixture: Fixture, userId: string): Promise
 	return (res.json['changes'] as ChangeRow[]) ?? []
 }
 
-describe('ADR-0037 hint permission filtering (PostgreSQL 18)', () => {
+describe('ADR-0037 hint permission filtering (PostgreSQL 19)', () => {
 	test('private channel hints reach members, never non-members; removed member gets the user-scoped hint', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

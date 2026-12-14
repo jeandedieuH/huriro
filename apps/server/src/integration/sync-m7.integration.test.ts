@@ -79,7 +79,7 @@ async function completedStatusId(app: App, fixture: Fixture, projectId: string):
 	return done.id
 }
 
-describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 18)', () => {
+describe('M7 sync engine v2: two-tier hydration + scope protocol (PostgreSQL 19)', () => {
 	test('core snapshot excludes closed>30d but includes open, triage, and recently closed tasks', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

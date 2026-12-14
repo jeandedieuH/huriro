@@ -88,7 +88,7 @@ async function runsForRule(app: App, fixture: Fixture, ruleId: string): Promise<
 	return res.json['data'] as Record<string, unknown>[]
 }
 
-describe('M7 workflow automation engine (PostgreSQL 18)', () => {
+describe('M7 workflow automation engine (PostgreSQL 19)', () => {
 	test('event match executes, conditions skip/pass, failures abort remaining steps, and permissions hold', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

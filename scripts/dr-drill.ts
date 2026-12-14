@@ -4,7 +4,7 @@
  *
  * Modes:
  *   bun scripts/dr-drill.ts             -- dry-run checks (CI safe, no DB needed)
- *   bun scripts/dr-drill.ts --live      -- live PostgreSQL 18 restore rehearsal (< 15 min RTO)
+ *   bun scripts/dr-drill.ts --live      -- live PostgreSQL 19 restore rehearsal (< 15 min RTO)
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'

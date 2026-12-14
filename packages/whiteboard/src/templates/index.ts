@@ -357,7 +357,7 @@ export const BUILTIN_BOARD_TEMPLATES: readonly BoardTemplateDef[] = [
 				y: 110,
 				w: 150,
 				h: 90,
-				text: 'PostgreSQL 18'
+				text: 'PostgreSQL 19'
 			},
 			{
 				ref: 'cache',

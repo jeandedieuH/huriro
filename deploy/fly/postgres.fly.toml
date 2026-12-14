@@ -1,4 +1,4 @@
-# Private PostgreSQL 18 + pgvector + pgBackRest for Huriro on Fly.io
+# Private PostgreSQL 19 + pgvector + pgBackRest for Huriro on Fly.io
 # No public `[http_service]` — reachable strictly over Fly's private 6PN network
 # at `<postgres-app>.internal:5432`.
 
@@ -11,7 +11,7 @@ primary_region = "iad"
 [env]
   POSTGRES_DB = "huriro"
   POSTGRES_USER = "huriro"
-  PGDATA = "/var/lib/postgresql/18/docker"
+  PGDATA = "/var/lib/postgresql/19/docker"
 
 [mounts]
   source = "pgdata"

@@ -45,7 +45,7 @@ jobs:
     services:
       postgres:
         # pgvector build — migrations use halfvec, which stock postgres images don't ship.
-        image: pgvector/pgvector:0.8.7-pg18
+        image: pgvector/pgvector:0.8.7-pg19
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -64,7 +64,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: migrations + RLS coverage + two-tenant isolation
         run: bun test packages/test-utils
-      - name: server integration suite (PG18)
+      - name: server integration suite (PG19)
         run: bun test --cwd apps/server --timeout 30000
 
   secrets:

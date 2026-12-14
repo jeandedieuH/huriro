@@ -191,7 +191,7 @@ async function injectUniqueConversation(fx: MailFixture, suffix: string): Promis
 	return String(convo?.['id'])
 }
 
-describe('M11 mail extended parity (PostgreSQL 18)', () => {
+describe('M11 mail extended parity (PostgreSQL 19)', () => {
 	test('forward creates an outbound draft; split forks the thread at a message', async () => {
 		if (!db) return
 		const fx = await setupMail(db)

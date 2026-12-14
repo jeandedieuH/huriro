@@ -1,6 +1,6 @@
 # Render Blueprint for Huriro
 # Deploys the unified Huriro service (UI + API + Worker + Realtime on port 3001)
-# alongside a private PostgreSQL 18 + pgvector service.
+# alongside a private PostgreSQL 19 + pgvector service.
 
 services:
   - type: web

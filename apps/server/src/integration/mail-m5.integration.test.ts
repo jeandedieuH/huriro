@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 + FORCE RLS integration suite for Milestone M5 (Gate G5):
+ * Real PostgreSQL 19 + FORCE RLS integration suite for Milestone M5 (Gate G5):
  *  1. G5 end-to-end: inbound webhook MIME → parse/thread → assign → teammate
  *     reply via due-draft sweep → convert to task, with notification fan-out
  *  2. Undo-send: queued draft is not sent inside the window; undo restores it
@@ -83,7 +83,7 @@ async function postRawMime(
 	)
 }
 
-describe('M5 shared inbox (PostgreSQL 18)', () => {
+describe('M5 shared inbox (PostgreSQL 19)', () => {
 	test('1. G5: inbound → assign → teammate reply → convert to task end to end', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

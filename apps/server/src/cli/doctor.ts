@@ -51,15 +51,14 @@ export async function doctor(args: string[]): Promise<void> {
 	// --- connectivity + version ---
 	try {
 		const [row] = await sql!<{ v: string }[]>`SELECT version() AS v`
-		const m = row?.v.match(/PostgreSQL (\d+)\.(\d+)/)
+		const m = row?.v.match(/PostgreSQL (\d+)/)
 		const major = m ? Number(m[1]) : 0
-		const minor = m ? Number(m[2]) : 0
-		const ok = major > 18 || (major === 18 && minor >= 7)
+		const ok = major >= 19
 		checks.push({
 			name: 'postgres',
 			ok,
 			detail: row?.v.split(',')[0] ?? 'unknown',
-			hint: ok ? undefined : 'PostgreSQL ≥ 18.7 required (uuidv7, RLS) — see infra/postgres image'
+			hint: ok ? undefined : 'PostgreSQL ≥ 19 required (uuidv7, RLS) — see infra/postgres image'
 		})
 	} catch (err) {
 		checks.push({

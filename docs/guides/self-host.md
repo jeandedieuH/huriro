@@ -2,7 +2,7 @@
 
 Deploy and operate a single-node or multi-replica Huriro workspace instance under your own domain.
 
-Huriro ships as one unified container image (`ghcr.io/jeandedieuh/huriro`) that bundles the web UI (`apps/platform` static SPA), REST/MCP API, background worker, and realtime WebSocket/Hocuspocus server (`--role=all` serves everything on port `3001`), paired with `ghcr.io/jeandedieuh/huriro-postgres` (PostgreSQL 18 + `pgvector` + `pgBackRest`).
+Huriro ships as one unified container image (`ghcr.io/jeandedieuh/huriro`) that bundles the web UI (`apps/platform` static SPA), REST/MCP API, background worker, and realtime WebSocket/Hocuspocus server (`--role=all` serves everything on port `3001`), paired with `ghcr.io/jeandedieuh/huriro-postgres` (PostgreSQL 19 + `pgvector` + `pgBackRest`).
 
 ## Deployment Options
 
@@ -15,7 +15,7 @@ Ready-to-run templates live under [`deploy/`](../../deploy):
 | **Dokploy (Self-Host)** | [`deploy/dokploy/`](../../deploy/dokploy/README.md) | Dokploy `template.toml` + `docker-compose.yml` with Traefik & auto-generated secrets |
 | **Coolify** | [`deploy/coolify/`](../../deploy/coolify/README.md) | 1-click Compose with `SERVICE_FQDN_HURIRO_3001` & `SERVICE_PASSWORD_*` magic vars |
 | **Fly.io** | [`deploy/fly/`](../../deploy/fly/README.md) | `fly.toml` + private 6PN `huriro-postgres` + Fly Volume or Tigris S3 |
-| **Railway** | [`deploy/railway/`](../../deploy/railway/README.md) | `railway.json` + GHCR Postgres 18/`pgvector` service |
+| **Railway** | [`deploy/railway/`](../../deploy/railway/README.md) | `railway.json` + GHCR Postgres 19/`pgvector` service |
 | **Render** | [`deploy/render/`](../../deploy/render/README.md) | `render.yaml` Blueprint |
 | **Kubernetes (Helm)** | [`deploy/helm/huriro/`](../../deploy/helm/huriro/README.md) | Single-process (`all`) or split-role (`api`/`worker`/`realtime`) + Ingress |
 

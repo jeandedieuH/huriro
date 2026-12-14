@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL 18 integration tests for M1 Tasks CRUD, fractional rebalancing,
+ * Real PostgreSQL 19 integration tests for M1 Tasks CRUD, fractional rebalancing,
  * idempotency, optimistic concurrency (409), and the permission/ACL/tenant deny matrix.
  */
 import { beforeAll, describe, expect, test } from 'bun:test'
@@ -13,7 +13,7 @@ beforeAll(async () => {
 	db = await getTestDb()
 })
 
-describe('M1 tasks integration (PostgreSQL 18 + FORCE RLS)', () => {
+describe('M1 tasks integration (PostgreSQL 19 + FORCE RLS)', () => {
 	test('project CRUD, atomic task numbering, sub-tasks, relations, comments, views, and rebalance >64 chars', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)

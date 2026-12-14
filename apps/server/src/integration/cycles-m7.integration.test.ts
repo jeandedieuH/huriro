@@ -132,7 +132,7 @@ async function workspaceCounts(sql: TestDb['owner'], workspaceId: string) {
 	}
 }
 
-describe('M7 cycles engine: nightly maintenance (PostgreSQL 18)', () => {
+describe('M7 cycles engine: nightly maintenance (PostgreSQL 19)', () => {
 	test('activation, pre-creation, snapshot content + same-day idempotency', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
