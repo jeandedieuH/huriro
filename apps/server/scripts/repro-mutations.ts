@@ -34,7 +34,7 @@ const app = createApp({
 	mode: 'selfhost',
 	auth,
 	pubsub,
-	rootSecret: 'huriro-integration-test-root-secret-32chars'
+	rootSecret: 'huriro-integration-test-root-secret-fixture'
 } as never)
 
 function clientUuidV7(): string {

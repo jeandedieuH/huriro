@@ -114,7 +114,7 @@ describe('Enterprise SSO & SCIM 2.0 (§8.5)', () => {
 	})
 
 	test('SSO HMAC state round-trips, rejects tampering and expiry', () => {
-		const secret = 'test-root-secret-at-least-32-chars-long'
+		const secret = 'test-root-secret-at-least-thirty-two-chars-long'
 		const token = signSsoState(secret, {
 			workspaceId: '00000000-0000-7000-8000-000000000001',
 			providerId: '00000000-0000-7000-8000-000000000002',

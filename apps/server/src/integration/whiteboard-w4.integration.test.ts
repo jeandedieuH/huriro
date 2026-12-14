@@ -719,7 +719,7 @@ describe('W4 whiteboard collab shutdown persistence and lease eviction', () => {
 	test('evicts fenced/leaseLost room and recovers cleanly once the competing lease expires', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
-		const secret = 'w4-fenced-eviction-secret'
+		const secret = 'fenced-eviction-test-secret'
 		const collabA = createCollabRuntime({
 			sql: db.app,
 			ticketSecret: secret,

@@ -95,7 +95,7 @@ export function createIntegrationServer(
 	// collab runtime — matching how `serve --role=all` wires them in src/index.ts.
 	const pubsub = opts?.pubsub ?? new InProcessPubSub()
 	const blobStorage = opts?.blobStorage ?? new MemoryBlobStorage()
-	const rootSecret = opts?.rootSecret ?? 'huriro-integration-test-root-secret-32chars'
+	const rootSecret = opts?.rootSecret ?? 'huriro-integration-test-root-secret-fixture'
 	const app = createApp({
 		sql: db.app,
 		migrationsDir: migrationsDir(),

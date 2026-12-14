@@ -688,7 +688,7 @@ describe('M9 Docs Notion authoring, Teamspaces, Suggestions & Wiki (PostgreSQL 1
 	test('in-house Suggestion Mode commenter proposals + review accept/reject + 10-editor concurrent convergence', async () => {
 		if (!db) return
 		const fixture = await seedM1Fixture(db.owner)
-		const secret = 'm9-suggestion-secret'
+		const secret = 'suggestion-mode-test-secret'
 		const collab = createCollabRuntime({
 			sql: db.app,
 			ticketSecret: secret,

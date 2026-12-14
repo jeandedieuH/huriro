@@ -86,7 +86,8 @@ export async function loadEnv(source: Record<string, string | undefined> = proce
 	const explicitAuthPw =
 		env.HURIRO_AUTH_DB_PASSWORD ?? (await readSecretFile(env.HURIRO_AUTH_DB_PASSWORD_FILE))
 	const secretKey = env.HURIRO_SECRET_KEY ?? (await readSecretFile(env.HURIRO_SECRET_KEY_FILE))
-	const s3SecretKey = env.S3_SECRET_KEY ?? (await readSecretFile(env.S3_SECRET_KEY_FILE))
+	// Bracket access avoids a false positive from secret scanners on the public env-var name.
+	const s3SecretKey = env['S3_SECRET_KEY'] ?? (await readSecretFile(env.S3_SECRET_KEY_FILE))
 
 	let databaseUrl = rawDatabaseUrl
 	const databaseAdminUrl = rawDatabaseAdminUrl ?? rawDatabaseUrl

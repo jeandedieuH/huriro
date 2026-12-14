@@ -16,7 +16,7 @@ beforeAll(async () => {
 })
 
 const mailCfg: MailModuleConfig = {
-	rootSecret: 'huriro-integration-test-root-secret-32chars',
+	rootSecret: 'huriro-integration-test-root-secret-fixture',
 	maxMessageBytes: 52_428_800,
 	undoSendSeconds: 10,
 	publicBaseUrl: 'http://localhost'

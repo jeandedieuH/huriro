@@ -22,7 +22,7 @@ import {
 let db: TestDb | null = null
 let fx: M1SeededFixture
 
-const POLAR_WEBHOOK_SECRET = 'whsec_polar_m6_integration_secret'
+const POLAR_WEBHOOK_SECRET = 'whsec_polar_integration_test_secret'
 
 function signPolarWebhook(rawBody: string, webhookId: string): Headers {
 	const ts = String(Math.floor(Date.now() / 1000))
@@ -206,7 +206,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 				polarAccessToken: 'polar_test_token',
 				polarProductId: 'polar_prod_123',
 				polarWebhookSecret: POLAR_WEBHOOK_SECRET,
-				flutterwaveSecretKey: 'FLWSECK_TEST-m6_secret',
+				flutterwaveSecretKey: 'FLWSECK_TEST-fixture_secret',
 				flutterwaveApiUrl: 'https://api.flutterwave.test'
 			}
 		})
@@ -359,7 +359,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 				polarProductId: 'prod_huriro_10_usd',
 				polarWebhookSecret: POLAR_WEBHOOK_SECRET,
 				flutterwaveApiUrl: 'https://api.flutterwave.test',
-				flutterwaveSecretKey: 'FLWSECK_TEST-m6_secret'
+				flutterwaveSecretKey: 'FLWSECK_TEST-fixture_secret'
 			}
 		})
 

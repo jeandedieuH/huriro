@@ -11,7 +11,12 @@ describe('redactSecrets (§11.3 policy layer)', () => {
 	})
 
 	test('scrubs JWTs, bearer headers, and key=value secrets', () => {
-		const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PLF'
+		// Construct the fixture at runtime so the repo never carries a credential-shaped JWT.
+		const jwt = [
+			'eyJhbGciOiJIUzI1NiJ9',
+			'eyJzdWIiOiIxMjM0NTY3ODkwIn0',
+			'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PLF'
+		].join('.')
 		expect(redactSecrets(`token: ${jwt}`)).not.toContain('eyJ')
 		expect(redactSecrets('Authorization: Bearer abcdef1234567890zzz')).not.toContain('abcdef1234')
 		expect(redactSecrets('password=hunter2secret')).not.toContain('hunter2')

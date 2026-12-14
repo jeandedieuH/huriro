@@ -212,7 +212,11 @@ describe('agent bearer audience separation (M3 stage 1)', () => {
 
 			// --- cookie sessions cannot act as agent bearer --------------------
 			const signup = (await auth.api.signUpEmail({
-				body: { email: `sess-${Date.now()}@example.test`, password: 'huriro-test-pw-123', name: 'Sess' }
+				body: {
+					email: `sess-${Date.now()}@example.test`,
+					password: 'huriro-test-password-fixture',
+					name: 'Sess'
+				}
 			})) as { token?: string | null }
 			expect(signup.token).toBeTruthy()
 			const sessionAsBearer = await verifyAgentBearer(auth, bearerRequest(signup.token as string), {

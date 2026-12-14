@@ -556,7 +556,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			workspaceName: 'Acme Eng',
 			inviterName: 'Grace',
 			role: 'member',
-			inviteToken: 'tok_invite_12345'
+			inviteToken: 'tok_invite_fixture'
 		})
 		await pipeline.sendInvitationAccepted({
 			to: 'grace@example.com',
@@ -650,7 +650,7 @@ describe('React Email composition & EmailPipeline templates', () => {
 			expect(msg.html).toContain(HURIRO_BRAND_ICON_URL)
 			expect(msg.text.trim().length).toBeGreaterThan(20)
 		}
-		expect(messages[4]?.html).toContain('invite=tok_invite_12345')
+		expect(messages[4]?.html).toContain('invite=tok_invite_fixture')
 		expect(messages[10]?.html).toContain('13,850 RWF')
 	})
 
