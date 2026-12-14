@@ -1,6 +1,6 @@
 {
 	"name": "huriro",
-	"version": "0.0.0",
+	"version": "1.0.0",
 	"private": true,
 	"description": "Huriro — a secure, scalable, modular workspace platform (server + apps: AGPL-3.0, SDK/CLI: MIT)",
 	"type": "module",
