@@ -11,7 +11,7 @@ services:
     profiles: [disabled]
 
   huriro-api:
-    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
     restart: unless-stopped
     command: ["serve", "--role=api"]
     networks: [dokploy-network, data]
@@ -58,7 +58,7 @@ services:
     tmpfs: [/tmp]
 
   huriro-worker:
-    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
     restart: unless-stopped
     command: ["serve", "--role=worker"]
     networks: [data]
@@ -91,7 +91,7 @@ services:
     tmpfs: [/tmp]
 
   huriro-realtime:
-    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
     restart: unless-stopped
     command: ["serve", "--role=realtime"]
     networks: [dokploy-network, data]

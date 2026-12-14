@@ -37,6 +37,11 @@ Point these A/CNAME records at your Dokploy server (or Cloudflare proxy):
 5. Click **Deploy**.
    - On first boot, `huriro` auto-provisions `huriro_app` (`NOBYPASSRLS`) and `huriro_auth` roles, runs advisory-locked migrations, and prints the one-time setup token in container logs.
    - Verify: `curl -fsS https://app.huriro.xyz/readyz`
+6. **Configure auto-deploy on `main` (recommended, zero race conditions)**:
+   - Keep Dokploy's **Auto Deploy** turned **off** on the Cloud Core Compose stack (otherwise Dokploy would pull `:edge` before GitHub Actions finishes building it).
+   - Copy the Compose stack's **Webhook URL** from Dokploy (**Settings / Deployments → Webhook URL**) into your GitHub repository secret **`DOKPLOY_CLOUD_WEBHOOK_URL`**.
+   - On every push to `main`, [release-images.yml](../../../.github/workflows/release-images.yml) builds and pushes multi-arch `:edge` images first, then triggers `DOKPLOY_CLOUD_WEBHOOK_URL` to roll out the updated stack.
+   - *(Keep Dokploy **Auto Deploy** turned **on** for the 4 separate Dockerfile apps below, since Dokploy builds those directly from Git.)*
 
 ---
 

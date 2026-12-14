@@ -18,7 +18,9 @@ volumes:
 
 services:
   huriro:
-    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-latest}
+    # Defaults to `edge` (built on every push to `main` and deployed via webhook).
+    # Pin a semver tag or `latest` if you prefer release-only Cloud deploys.
+    image: ghcr.io/jeandedieuh/huriro:${HURIRO_IMAGE_TAG:-edge}
     restart: unless-stopped
     command: ["serve", "--role=all"]
     networks: [dokploy-network, data]
@@ -115,7 +117,7 @@ services:
     tmpfs: [/tmp]
 
   postgres:
-    image: ghcr.io/jeandedieuh/huriro-postgres:${HURIRO_PG_TAG:-latest}
+    image: ghcr.io/jeandedieuh/huriro-postgres:${HURIRO_PG_TAG:-edge}
     restart: unless-stopped
     networks: [data]
     environment:

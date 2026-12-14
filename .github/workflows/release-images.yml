@@ -70,3 +70,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  deploy-cloud:
+    name: Trigger Dokploy Cloud Deploy
+    needs: [images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Dokploy Cloud deploy webhook
+        env:
+          DOKPLOY_CLOUD_WEBHOOK_URL: ${{ secrets.DOKPLOY_CLOUD_WEBHOOK_URL }}
+        run: |
+          if [ -z "${DOKPLOY_CLOUD_WEBHOOK_URL}" ]; then
+            echo "DOKPLOY_CLOUD_WEBHOOK_URL secret is not set; skipping Dokploy trigger."
+            exit 0
+          fi
+          curl -fsS -X POST "${DOKPLOY_CLOUD_WEBHOOK_URL}"
