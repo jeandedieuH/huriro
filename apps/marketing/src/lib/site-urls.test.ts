@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { docs, getCompose, repo, signIn, signUp } from './site-urls'
+import { docs, getCompose, privacyEmail, privacyEmailAddress, repo, signIn, signUp } from './site-urls'
 
 describe('site-urls (§10: the only place CTA urls are built)', () => {
 	it('sign-up points at the platform with utm attribution', () => {
@@ -25,5 +25,10 @@ describe('site-urls (§10: the only place CTA urls are built)', () => {
 		expect(docs('/self-host')).toBe('https://docs.huriro.xyz/self-host')
 		expect(repo()).toContain('github.com')
 		expect(getCompose()).toBe('https://get.huriro.xyz')
+	})
+
+	it('privacy email helpers resolve to the configured legal contact', () => {
+		expect(privacyEmailAddress()).toBe('support@prestigetech.dev')
+		expect(privacyEmail()).toBe('mailto:support@prestigetech.dev')
 	})
 })

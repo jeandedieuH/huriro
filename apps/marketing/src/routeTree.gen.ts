@@ -13,6 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as R404RouteImport } from './routes/404'
 import { Route as FeaturesRouteImport } from './routes/features'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as LegalPrivacyRouteImport } from './routes/legal/privacy'
+import { Route as LegalTermsRouteImport } from './routes/legal/terms'
+import { Route as LegalTrademarkRouteImport } from './routes/legal/trademark'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +37,39 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LegalPrivacyRoute = LegalPrivacyRouteImport.update({
+  id: '/legal/privacy',
+  path: '/legal/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalTermsRoute = LegalTermsRouteImport.update({
+  id: '/legal/terms',
+  path: '/legal/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalTrademarkRoute = LegalTrademarkRouteImport.update({
+  id: '/legal/trademark',
+  path: '/legal/trademark',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/404': typeof R404Route
   '/features': typeof FeaturesRoute
   '/pricing': typeof PricingRoute
+  '/legal/privacy': typeof LegalPrivacyRoute
+  '/legal/terms': typeof LegalTermsRoute
+  '/legal/trademark': typeof LegalTrademarkRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/404': typeof R404Route
   '/features': typeof FeaturesRoute
   '/pricing': typeof PricingRoute
+  '/legal/privacy': typeof LegalPrivacyRoute
+  '/legal/terms': typeof LegalTermsRoute
+  '/legal/trademark': typeof LegalTrademarkRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +77,38 @@ export interface FileRoutesById {
   '/404': typeof R404Route
   '/features': typeof FeaturesRoute
   '/pricing': typeof PricingRoute
+  '/legal/privacy': typeof LegalPrivacyRoute
+  '/legal/terms': typeof LegalTermsRoute
+  '/legal/trademark': typeof LegalTrademarkRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/404' | '/features' | '/pricing'
+  fullPaths:
+    | '/'
+    | '/404'
+    | '/features'
+    | '/pricing'
+    | '/legal/privacy'
+    | '/legal/terms'
+    | '/legal/trademark'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/404' | '/features' | '/pricing'
-  id: '__root__' | '/' | '/404' | '/features' | '/pricing'
+  to:
+    | '/'
+    | '/404'
+    | '/features'
+    | '/pricing'
+    | '/legal/privacy'
+    | '/legal/terms'
+    | '/legal/trademark'
+  id:
+    | '__root__'
+    | '/'
+    | '/404'
+    | '/features'
+    | '/pricing'
+    | '/legal/privacy'
+    | '/legal/terms'
+    | '/legal/trademark'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +116,9 @@ export interface RootRouteChildren {
   R404Route: typeof R404Route
   FeaturesRoute: typeof FeaturesRoute
   PricingRoute: typeof PricingRoute
+  LegalPrivacyRoute: typeof LegalPrivacyRoute
+  LegalTermsRoute: typeof LegalTermsRoute
+  LegalTrademarkRoute: typeof LegalTrademarkRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +151,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/legal/privacy': {
+      id: '/legal/privacy'
+      path: '/legal/privacy'
+      fullPath: '/legal/privacy'
+      preLoaderRoute: typeof LegalPrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/terms': {
+      id: '/legal/terms'
+      path: '/legal/terms'
+      fullPath: '/legal/terms'
+      preLoaderRoute: typeof LegalTermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal/trademark': {
+      id: '/legal/trademark'
+      path: '/legal/trademark'
+      fullPath: '/legal/trademark'
+      preLoaderRoute: typeof LegalTrademarkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +180,9 @@ const rootRouteChildren: RootRouteChildren = {
   R404Route: R404Route,
   FeaturesRoute: FeaturesRoute,
   PricingRoute: PricingRoute,
+  LegalPrivacyRoute: LegalPrivacyRoute,
+  LegalTermsRoute: LegalTermsRoute,
+  LegalTrademarkRoute: LegalTrademarkRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

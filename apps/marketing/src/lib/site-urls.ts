@@ -17,6 +17,7 @@ type UtmMedium =
 	| 'mega-menu'
 	| 'final-cta'
 	| 'not-found'
+	| 'legal'
 
 function withUtm(base: string, medium: UtmMedium, extra?: Record<string, string>): string {
 	const url = new URL(base)
@@ -51,4 +52,14 @@ export function getCompose(): string {
 /** Contact email — the only place the mailto link is built. */
 export function contactEmail(): string {
 	return `mailto:${env.VITE_CONTACT_EMAIL}`
+}
+
+/** Privacy and legal contact mailto link. */
+export function privacyEmail(): string {
+	return `mailto:${env.VITE_PRIVACY_EMAIL}`
+}
+
+/** Plain privacy and legal contact email address for display. */
+export function privacyEmailAddress(): string {
+	return env.VITE_PRIVACY_EMAIL
 }

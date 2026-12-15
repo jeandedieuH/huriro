@@ -584,7 +584,307 @@ export const marketingEn = {
 	'features.works.task-to-doc': 'Link a task to the spec that describes it',
 	'features.works.chat-to-task': 'Turn a message into a task without leaving chat',
 	'features.works.doc-to-thread': 'Discuss a doc section in a linked thread',
-	'features.persona.note': 'Highlighted for'
+	'features.persona.note': 'Highlighted for',
+	// command palette legal group
+	'palette.group.legal': 'Legal',
+	'palette.legal.privacy': 'Privacy Policy',
+	'palette.legal.terms': 'Terms of Service',
+	'palette.legal.trademark': 'Trademark Policy',
+	// shared legal shell
+	'legal.meta.effective': 'Effective',
+	'legal.meta.version': 'Version',
+	'legal.meta.operator': 'Operated by',
+	'legal.meta.print': 'Print / Save PDF',
+	'legal.nav.privacy': 'Privacy',
+	'legal.nav.terms': 'Terms',
+	'legal.nav.trademark': 'Trademark',
+	'legal.toc.aria': 'On this page',
+	'legal.toc.mobile.aria': 'Section links',
+	'legal.toc.heading': 'Contents',
+	'legal.section.copy': 'Copy link to section',
+	'legal.section.copied': 'Link copied',
+	'legal.footer.eyebrow': 'Privacy & Legal Contact',
+	'legal.footer.title': 'Questions, DPA requests, or rights inquiries',
+	'legal.footer.body':
+		'Huriro is operated by Prestige Tech Ltd in Rwanda under the laws of the Republic of Rwanda. Reach our privacy and legal team directly — no ticket wall.',
+	'legal.footer.selfhost': 'Self-host guide',
+	'legal.footer.source': 'View source on GitHub',
+	// privacy policy (/legal/privacy)
+	'legal.privacy.eyebrow': 'Legal · Privacy',
+	'legal.privacy.title': 'Privacy, written in plain English.',
+	'legal.privacy.lede':
+		'Huriro separates our public marketing site, self-hosted software, and Huriro Cloud so you always know what crosses a wire and who controls it.',
+	'legal.privacy.card1.title': 'Marketing & Docs',
+	'legal.privacy.card1.badge': '0 cookies',
+	'legal.privacy.card1.body':
+		'huriro.xyz and docs.huriro.xyz are static sites with self-hosted fonts, no third-party embeds, and optional cookieless OpenPanel counts.',
+	'legal.privacy.card2.title': 'Self-Hosted Edition',
+	'legal.privacy.card2.badge': 'Zero phone-home',
+	'legal.privacy.card2.body':
+		'Running HURIRO_MODE=selfhost sends nothing to Prestige Tech Ltd. Cloud admin routes are disabled and you choose your own DB and AI keys.',
+	'legal.privacy.card3.title': 'Huriro Cloud',
+	'legal.privacy.card3.badge': 'Europe region',
+	'legal.privacy.card3.body':
+		'app.huriro.xyz is operated by Prestige Tech Ltd (Rwanda) on Hetzner compute and Cloudflare R2 storage in Europe, isolated by PostgreSQL RLS.',
+	// privacy TOC & sections
+	'legal.privacy.toc.roles': 'Roles & scope',
+	'legal.privacy.toc.data': 'Data classification',
+	'legal.privacy.toc.isolation': 'Isolation & encryption',
+	'legal.privacy.toc.ai': 'AI & agent privacy',
+	'legal.privacy.toc.subprocessors': 'Sub-processors',
+	'legal.privacy.toc.retention': 'Retention & logs',
+	'legal.privacy.toc.cookies': 'Cookies & storage',
+	'legal.privacy.toc.rights': 'Your rights',
+	'legal.privacy.toc.transfers': 'Transfers & changes',
+	// §1 roles
+	'legal.privacy.roles.title': 'Who we are and our roles',
+	'legal.privacy.roles.p1':
+		'Huriro is developed and operated by Prestige Tech Ltd, a company registered in the Republic of Rwanda. For account registration, authentication, and Cloud billing, Prestige Tech Ltd acts as the Data Controller.',
+	'legal.privacy.roles.p2':
+		'For workspace content you and your team store in Huriro Cloud (tasks, docs, chat, shared inbox mail, files, and whiteboards), your workspace organization is the Data Controller and Prestige Tech Ltd acts strictly as Data Processor on your documented instructions.',
+	'legal.privacy.roles.p3':
+		'If you self-host Huriro on your own infrastructure, Prestige Tech Ltd neither accesses nor processes your workspace data; your organization is solely responsible as controller.',
+	// §2 data classification
+	'legal.privacy.data.title': 'Data classification and what we collect',
+	'legal.privacy.data.p1':
+		'Every table and artifact in Huriro belongs to one of four classification tiers with enforced handling rules:',
+	'legal.privacy.data.col.tier': 'Tier',
+	'legal.privacy.data.col.examples': 'Examples',
+	'legal.privacy.data.col.handling': 'Handling',
+	'legal.privacy.data.row1.tier': 'Restricted',
+	'legal.privacy.data.row1.examples': 'Mail bodies & attachments, OAuth tokens, API keys, auth secrets',
+	'legal.privacy.data.row1.handling':
+		'Encrypted at rest (envelope encryption for tokens), never logged, access-logged',
+	'legal.privacy.data.row2.tier': 'Confidential',
+	'legal.privacy.data.row2.examples': 'Docs, tasks, chat messages, whiteboards, uploaded files',
+	'legal.privacy.data.row2.handling':
+		'Tenant-isolated via PostgreSQL RLS, encrypted at rest, egress-controlled',
+	'legal.privacy.data.row3.tier': 'Internal',
+	'legal.privacy.data.row3.examples': 'Workspace metadata, seat counts, credit & minute usage',
+	'legal.privacy.data.row3.handling': 'Aggregated or pseudonymized where possible; scoped to billing and ops',
+	'legal.privacy.data.row4.tier': 'Public',
+	'legal.privacy.data.row4.examples': 'Marketing site, docs site, public repository',
+	'legal.privacy.data.row4.handling': 'Static public tier with zero tenant linkage',
+	'legal.privacy.data.never.title': 'Never logged',
+	'legal.privacy.data.never.body':
+		'Application logs never record passwords, OAuth tokens, API keys, mail bodies, document contents, file attachments, or full AI prompts.',
+	// §3 isolation & encryption
+	'legal.privacy.isolation.title': 'Tenant isolation, ops boundaries, and encryption',
+	'legal.privacy.isolation.p1':
+		'Every tenant table carries a workspace_id with composite foreign keys and PostgreSQL ENABLE + FORCE Row-Level Security. All application queries run as huriro_app (NOBYPASSRLS) inside scoped workspace transactions.',
+	'legal.privacy.isolation.p2':
+		'Huriro Cloud internal operations are strictly metadata-only: staff cannot read workspace docs, tasks, chat, mail, files, or whiteboards, and there is zero user impersonation. Tier-1 admin actions require MFA or passkey sign-in, step-up verification, a written reason, and an immutable audit entry.',
+	'legal.privacy.isolation.p3':
+		'Traffic is encrypted in transit via TLS 1.2+ and stored at rest using AES-256 with envelope encryption for third-party provider and OAuth tokens.',
+	'legal.privacy.isolation.e2ee.title': 'Why not end-to-end encryption (yet)',
+	'legal.privacy.isolation.e2ee.body':
+		'Server-side full-text search, collaborative CRDT document merges, semantic search, and reliable offline mobile sync require the server to index and merge state. Our schema keeps opaque byte seams on doc_state and file objects for a future confidential-docs tier.',
+	// §4 AI & agents
+	'legal.privacy.ai.title': 'AI and agent privacy',
+	'legal.privacy.ai.badge': 'Zero training',
+	'legal.privacy.ai.p1':
+		'Prestige Tech Ltd never trains AI models on customer content, contractually or technically. Workspace AI is off by default and gated by workspace role permissions.',
+	'legal.privacy.ai.p2':
+		'By default, ai_runs stores cryptographic prompt and response hashes plus token metadata—never raw text unless a workspace admin explicitly enables prompt tracing. Deleting a document removes its vector chunks, and semantic cache keys include content hashes so deleted text cannot resurface.',
+	'legal.privacy.ai.p3':
+		'In Huriro Cloud, AI runs through Vercel AI Gateway on zero-retention endpoints using Smart Credits (no Cloud BYOK). Self-hosted deployments connect directly to admin-chosen providers (OpenRouter, Gemini, Claude, OpenAI, or local Ollama). Every agent tool call is attributed and logged in the workspace audit trail.',
+	// §5 subprocessors
+	'legal.privacy.subprocessors.title': 'Sub-processors and infrastructure',
+	'legal.privacy.subprocessors.p1':
+		'Huriro Cloud relies on the sub-processors below. We maintain data processing agreements with each vendor and give at least 30 days notice before adding or replacing a core sub-processor.',
+	'legal.privacy.sub.col.vendor': 'Provider',
+	'legal.privacy.sub.col.purpose': 'Purpose',
+	'legal.privacy.sub.col.scope': 'Data scope',
+	'legal.privacy.sub.col.region': 'Region',
+	'legal.privacy.sub.hetzner.vendor': 'Hetzner Online GmbH',
+	'legal.privacy.sub.hetzner.purpose': 'Cloud compute & managed PostgreSQL',
+	'legal.privacy.sub.hetzner.scope': 'Huriro Cloud workspace & account data',
+	'legal.privacy.sub.hetzner.region': 'Europe (EU)',
+	'legal.privacy.sub.r2.vendor': 'Cloudflare, Inc.',
+	'legal.privacy.sub.r2.purpose': 'CDN, static site hosting, and R2 object storage',
+	'legal.privacy.sub.r2.scope': 'Files, attachments, exports, edge requests',
+	'legal.privacy.sub.r2.region': 'Europe (R2) / Global edge',
+	'legal.privacy.sub.emailit.vendor': 'Emailit',
+	'legal.privacy.sub.emailit.purpose': 'Transactional email delivery',
+	'legal.privacy.sub.emailit.scope': 'Auth, notification & billing emails (Cloud)',
+	'legal.privacy.sub.emailit.region': 'Europe / Global',
+	'legal.privacy.sub.polar.vendor': 'Polar',
+	'legal.privacy.sub.polar.purpose': 'Global card & digital wallet billing',
+	'legal.privacy.sub.polar.scope': 'Billing contact, invoices, plan status (Cloud)',
+	'legal.privacy.sub.polar.region': 'US / EU',
+	'legal.privacy.sub.flw.vendor': 'Flutterwave',
+	'legal.privacy.sub.flw.purpose': 'Africa Mobile Money billing (pull-verified, no webhooks)',
+	'legal.privacy.sub.flw.scope': 'Payment intent refs & MoMo network status',
+	'legal.privacy.sub.flw.region': 'Africa / Global',
+	'legal.privacy.sub.stream.vendor': 'GetStream',
+	'legal.privacy.sub.stream.purpose': 'Voice huddles & video meetings',
+	'legal.privacy.sub.stream.scope': 'Call media & metadata (opt-in Meetings add-on)',
+	'legal.privacy.sub.stream.region': 'EU / Global',
+	'legal.privacy.sub.vercel.vendor': 'Vercel AI Gateway',
+	'legal.privacy.sub.vercel.purpose': 'Model routing for Cloud AI Smart Credits',
+	'legal.privacy.sub.vercel.scope': 'Zero-retention prompts/outputs (opt-in AI)',
+	'legal.privacy.sub.vercel.region': 'Global / EU',
+	// §6 retention & logs
+	'legal.privacy.retention.title': 'Retention, logging, and backups',
+	'legal.privacy.retention.p1':
+		'Workspaces control retention windows for operational data. Automated purge jobs are idempotent and pause on any scope covered by an active Legal Hold.',
+	'legal.privacy.ret.col.category': 'Category',
+	'legal.privacy.ret.col.window': 'Default window',
+	'legal.privacy.ret.col.notes': 'Details',
+	'legal.privacy.ret.mail.cat': 'Shared inbox mail',
+	'legal.privacy.ret.mail.win': '24 months',
+	'legal.privacy.ret.mail.notes': 'Configurable per workspace; paused under Legal Hold',
+	'legal.privacy.ret.chat.cat': 'Chat messages',
+	'legal.privacy.ret.chat.win': '36 months',
+	'legal.privacy.ret.chat.notes': 'Configurable per workspace; paused under Legal Hold',
+	'legal.privacy.ret.audit.cat': 'Workspace audit log',
+	'legal.privacy.ret.audit.win': '24 months',
+	'legal.privacy.ret.audit.notes': 'Append-only record of workspace & agent writes',
+	'legal.privacy.ret.applog.cat': 'Application logs',
+	'legal.privacy.ret.applog.win': '30d hot / 12 mo cold',
+	'legal.privacy.ret.applog.notes': 'Rotating-salt IP hashes; emails redacted or hashed',
+	'legal.privacy.ret.backups.cat': 'Encrypted backups',
+	'legal.privacy.ret.backups.win': '30 days',
+	'legal.privacy.ret.backups.notes': 'Encrypted off-site snapshots; expire on schedule after erasure',
+	// §7 cookies & local storage
+	'legal.privacy.cookies.title': 'Cookies and local storage',
+	'legal.privacy.cookies.p1':
+		'We do not run ad trackers or cross-site behavioral cookies. Mobile and web mail views also hide remote images by default until you trust a sender.',
+	'legal.privacy.cookies.col.surface': 'Surface',
+	'legal.privacy.cookies.col.cookies': 'Cookies',
+	'legal.privacy.cookies.col.local': 'Local storage & offline data',
+	'legal.privacy.cookies.row1.surface': 'huriro.xyz & docs.huriro.xyz',
+	'legal.privacy.cookies.row1.cookies': 'None (0 cookies)',
+	'legal.privacy.cookies.row1.local': 'Theme preference in localStorage; optional cookieless OpenPanel',
+	'legal.privacy.cookies.row2.surface': 'app.huriro.xyz (Huriro Cloud)',
+	'legal.privacy.cookies.row2.cookies': 'Strictly necessary HttpOnly auth session cookie',
+	'legal.privacy.cookies.row2.local': 'IndexedDB local sync replica cleared on sign-out',
+	'legal.privacy.cookies.row3.surface': 'Huriro Mobile (iOS & Android)',
+	'legal.privacy.cookies.row3.cookies': 'None (token in device secure store)',
+	'legal.privacy.cookies.row3.local': 'SQLite offline replica cleared on sign-out',
+	// §8 rights
+	'legal.privacy.rights.title': 'Your rights and self-service controls',
+	'legal.privacy.rights.p1':
+		'Under Rwanda Law N° 058/2021 on the Protection of Personal Data and Privacy, the GDPR, and equivalent laws, you have rights of access, rectification, portability, restriction, objection, and erasure.',
+	'legal.privacy.rights.p2':
+		'Huriro provides self-service tools in Workspace Settings → Privacy & Governance: workspace owners can export workspace or scoped data (JSON, original files, and EML) via signed download, and users can erase their account directly (removing PII, anonymizing authorship as Deleted user, revoking tokens, and purging derived indexes and AI caches).',
+	'legal.privacy.rights.p3':
+		'For DPA execution, access requests, or manual assistance, email support@prestigetech.dev. We verify requester identity and respond within 30 days.',
+	// §9 transfers & changes
+	'legal.privacy.transfers.title': 'International transfers, breaches, and policy updates',
+	'legal.privacy.transfers.p1':
+		'Huriro Cloud stores primary workspace data and backups in Europe (Hetzner and Cloudflare R2), while Prestige Tech Ltd operates from Rwanda. Where data crosses borders, we rely on contractual data protection safeguards and strict technical isolation.',
+	'legal.privacy.transfers.p2':
+		'In the event of a confirmed personal data breach affecting Huriro Cloud, Prestige Tech Ltd maintains a 72-hour notification path to affected workspace owners and competent authorities.',
+	'legal.privacy.transfers.p3':
+		'This policy is governed by the laws of the Republic of Rwanda. Material changes are posted here with an updated version and advance notice.',
+	'legal.privacy.changelog.v1.title': 'Version 1.0 — 2026-12-15',
+	'legal.privacy.changelog.v1.body':
+		'Initial published Privacy Policy for Prestige Tech Ltd covering huriro.xyz, Self-Hosted deployments, and Huriro Cloud (Europe Hetzner + Cloudflare R2, Emailit, Polar, Flutterwave, GetStream, Vercel AI Gateway).',
+	// terms of service (/legal/terms)
+	'legal.terms.eyebrow': 'Legal · Terms',
+	'legal.terms.title': 'Clear terms for Huriro Cloud.',
+	'legal.terms.lede':
+		'These Terms govern your use of Huriro Cloud operated by Prestige Tech Ltd. Self-hosted deployments remain governed by our open-source licenses.',
+	'legal.terms.card1.title': 'Open-Source Self-Host',
+	'legal.terms.card1.badge': 'AGPL-3.0 / MIT',
+	'legal.terms.card1.body':
+		'Self-hosted Huriro code is licensed under AGPL-3.0 (apps and server) and MIT (SDKs, CLI, MCP schemas, tokens) with zero feature gating.',
+	'legal.terms.card2.title': 'Flat Cloud Pricing',
+	'legal.terms.card2.badge': 'Free or $10/ws',
+	'legal.terms.card2.body':
+		'Start on Cloud Free or upgrade to Pro ($10/workspace/month or $100/year) with optional standalone Meetings and AI Smart Credits add-ons.',
+	'legal.terms.card3.title': 'Data Ownership',
+	'legal.terms.card3.badge': 'Non-destructive',
+	'legal.terms.card3.body':
+		'You own your workspace data and can export anytime. Lapsed Cloud subscriptions enter a read-only Soft Freeze without deleting content.',
+	'legal.terms.toc.scope': 'Scope & entity',
+	'legal.terms.toc.accounts': 'Accounts & authority',
+	'legal.terms.toc.plans': 'Plans & billing',
+	'legal.terms.toc.use': 'Acceptable use',
+	'legal.terms.toc.content': 'Content & licenses',
+	'legal.terms.toc.availability': 'Suspension & termination',
+	'legal.terms.toc.liability': 'Disclaimers & liability',
+	'legal.terms.toc.law': 'Governing law',
+	'legal.terms.scope.title': 'Scope and contracting entity',
+	'legal.terms.scope.p1':
+		'By creating an account or workspace on Huriro Cloud (app.huriro.xyz), you enter into a binding agreement with Prestige Tech Ltd, registered in the Republic of Rwanda. If you accept on behalf of an organization, you represent that you have authority to bind that organization.',
+	'legal.terms.scope.p2':
+		'These Terms do not restrict rights granted under the GNU AGPL-3.0 or MIT licenses when you run Huriro on your own infrastructure.',
+	'legal.terms.accounts.title': 'Accounts, security, and workspace authority',
+	'legal.terms.accounts.p1':
+		'You are responsible for safeguarding your credentials, passkeys, API keys, and OAuth tokens, and for all activity performed under your account or workspace-configured agents.',
+	'legal.terms.accounts.p2':
+		'Workspace owners control membership, roles, retention policies, exports, and billing. Prestige Tech Ltd follows owner instructions for workspace administration.',
+	'legal.terms.plans.title': 'Plans, add-ons, and Cloud billing',
+	'legal.terms.plans.p1':
+		'Huriro Cloud offers a Free tier (capped at 5 seats and 1 GB storage) and a Pro plan ($10/workspace/month or $100/year). Optional standalone add-ons include Voice Huddles, Meetings & Video (GetStream), and Cloud AI Smart Credits (Vercel AI Gateway), subject to published usage quotas.',
+	'legal.terms.plans.p2':
+		'Payments are processed on the web only via Polar (cards and digital wallets) or Flutterwave (Africa Mobile Money prepaid passes). Mobile apps never process in-app purchases or billing changes.',
+	'legal.terms.plans.p3':
+		'If a prepaid pass or subscription expires, a 5-day grace period applies, after which the workspace enters Soft Freeze: existing data stays intact and exportable while new invites, uploads, and excess automations pause until renewed or reduced within Free limits.',
+	'legal.terms.use.title': 'Acceptable use',
+	'legal.terms.use.p1':
+		'You may not use Huriro Cloud to send unsolicited bulk email, probe or attack networks via SSRF, distribute malware, bypass quota or security boundaries, or violate applicable law. Automated agents and webhooks configured by your workspace are subject to the same rules.',
+	'legal.terms.content.title': 'Your content and open-source licenses',
+	'legal.terms.content.p1':
+		'You retain all ownership rights to your workspace content. You grant Prestige Tech Ltd only the limited technical license needed to host, back up, index, transmit, and display that content to authorized workspace members.',
+	'legal.terms.content.p2':
+		'The Huriro codebase remains open source: AGPL-3.0-only for apps and server packages, and MIT for client SDKs, CLI, MCP schemas, and design tokens.',
+	'legal.terms.availability.title': 'Service changes, suspension, and termination',
+	'legal.terms.availability.p1':
+		'We may update features, quotas, or infrastructure to keep Huriro Cloud secure and reliable. We may suspend a workspace for non-payment, abuse, or legal compliance; except where prohibited by law or active security risk, we preserve export access before deletion.',
+	'legal.terms.availability.p2':
+		'You may export your workspace and delete your account at any time in Workspace Settings → Privacy & Governance.',
+	'legal.terms.liability.title': 'Warranties and limitation of liability',
+	'legal.terms.liability.p1':
+		'Huriro Cloud is provided on an “as is” and “as available” basis to the fullest extent permitted by law. Neither party is liable for indirect, incidental, special, or consequential damages.',
+	'legal.terms.liability.p2':
+		'To the maximum extent permitted by applicable law, Prestige Tech Ltd’s aggregate liability arising out of these Terms or Huriro Cloud will not exceed the total fees paid by you to Prestige Tech Ltd in the twelve (12) months preceding the claim.',
+	'legal.terms.law.title': 'Governing law and disputes',
+	'legal.terms.law.p1':
+		'These Terms are governed by and construed in accordance with the laws of the Republic of Rwanda, without regard to conflict-of-law principles. Any dispute not resolved amicably within 30 days of written notice to support@prestigetech.dev shall be submitted to the competent courts in Kigali, Rwanda.',
+	// trademark policy (/legal/trademark)
+	'legal.trademark.eyebrow': 'Legal · Trademark',
+	'legal.trademark.title': 'Open code. Protected name.',
+	'legal.trademark.lede':
+		'Anyone can run, study, and modify Huriro under its open-source licenses. This policy explains how to use the Huriro name and four-tile mark without implying endorsement.',
+	'legal.trademark.card1.title': 'Protected Marks',
+	'legal.trademark.card1.badge': 'Prestige Tech Ltd',
+	'legal.trademark.card1.body':
+		'The Huriro name, the four-tile geometric mark, and brand assets are trademarks of Prestige Tech Ltd.',
+	'legal.trademark.card2.title': 'Community Friendly',
+	'legal.trademark.card2.badge': 'Permitted',
+	'legal.trademark.card2.body':
+		'Use the name to reference Huriro accurately, redistribute unmodified code, or describe compatible integrations and plugins.',
+	'legal.trademark.card3.title': 'No Implied Endorsement',
+	'legal.trademark.card3.badge': 'Forks & hosting',
+	'legal.trademark.card3.body':
+		'Modified distributions and commercial hosted offerings must use their own brand name and logo.',
+	'legal.trademark.toc.marks': 'Our marks',
+	'legal.trademark.toc.boundary': 'License boundary',
+	'legal.trademark.toc.permitted': 'Permitted uses',
+	'legal.trademark.toc.restricted': 'Restricted uses',
+	'legal.trademark.toc.attribution': 'Attribution',
+	'legal.trademark.toc.contact': 'Permissions & contact',
+	'legal.trademark.marks.title': 'Trademarks covered by this policy',
+	'legal.trademark.marks.p1':
+		'This policy applies to the wordmark “Huriro”, the four-tile rounded parallelogram logo mark, and associated visual brand assets owned by Prestige Tech Ltd (Rwanda).',
+	'legal.trademark.boundary.title': 'Open-source licenses vs. trademark rights',
+	'legal.trademark.boundary.p1':
+		'Huriro’s source code is licensed under AGPL-3.0-only (apps and server) and MIT (SDKs, CLI, MCP schemas, and design tokens), with DCO contributor sign-off. Those copyright licenses do not grant trademark rights or permission to market a separate service under the Huriro brand.',
+	'legal.trademark.permitted.title': 'Permitted uses without written permission',
+	'legal.trademark.permitted.p1':
+		'You may use the Huriro name in plain text to truthfully describe Huriro, link to huriro.xyz, run unmodified self-hosted instances internally, write tutorials or news coverage, or state factual compatibility such as “MCP integration for Huriro” or “Built for Huriro”.',
+	'legal.trademark.restricted.title': 'Uses that require written permission (or are prohibited)',
+	'legal.trademark.restricted.p1':
+		'Without prior written consent from Prestige Tech Ltd, you may not offer a hosted SaaS product, modified fork, or commercial service under a name or domain containing “Huriro”, alter the four-tile logo mark, or present third-party extensions as official Huriro products.',
+	'legal.trademark.attribution.title': 'Attribution and presentation',
+	'legal.trademark.attribution.p1':
+		'When referencing Huriro, keep the wordmark intact without hyphenation or distortion, use official unedited logo files where permitted, and clearly distinguish your organization from Prestige Tech Ltd.',
+	'legal.trademark.contact.title': 'Requests and governing law',
+	'legal.trademark.contact.p1':
+		'For brand permission requests or to report confusing misuse, contact support@prestigetech.dev. This policy is governed by the laws of the Republic of Rwanda.'
 } as const
 
 export type MarketingMessageId = keyof typeof marketingEn

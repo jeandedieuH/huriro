@@ -12,6 +12,7 @@ import {
 import { useNavigate } from '@tanstack/react-router'
 import {
 	AppWindow,
+	Award,
 	BookOpen,
 	Copy,
 	FileText,
@@ -21,6 +22,8 @@ import {
 	MessageSquare,
 	Moon,
 	Rocket,
+	Scale,
+	ShieldCheck,
 	Terminal
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
@@ -168,6 +171,21 @@ export function SiteCommandPalette() {
 							{mt(labelId)}
 						</CommandItem>
 					))}
+				</CommandGroup>
+				<CommandSeparator />
+				<CommandGroup heading={mt('palette.group.legal')}>
+					<CommandItem onSelect={() => go('/legal/privacy')}>
+						<ShieldCheck aria-hidden />
+						{mt('palette.legal.privacy')}
+					</CommandItem>
+					<CommandItem onSelect={() => go('/legal/terms')}>
+						<Scale aria-hidden />
+						{mt('palette.legal.terms')}
+					</CommandItem>
+					<CommandItem onSelect={() => go('/legal/trademark')}>
+						<Award aria-hidden />
+						{mt('palette.legal.trademark')}
+					</CommandItem>
 				</CommandGroup>
 			</CommandList>
 			{showFirstUse ? (

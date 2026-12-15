@@ -7,8 +7,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@huriro/ui/sheet'
 import { Skeleton } from '@huriro/ui/skeleton'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog'
+import { DatePicker, type DatePreset } from '@/components/ui/date-picker'
+import {
+	addDays,
+	addMonths,
+	formatIsoDate,
+	getTodayIso,
+	parseIsoDate
+} from '@/components/ui/date-picker-utils'
 import { AdminApiError, adminApi } from '@/lib/api'
 import { formatBytes, formatDateTime, formatNumber } from '@/lib/format'
 import { useAdminUiStore } from '@/stores/admin-ui-store'
@@ -46,6 +54,26 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 	const [graceDate, setGraceDate] = useState('')
 	const [creditsDelta, setCreditsDelta] = useState('5000')
 	const [minutesDelta, setMinutesDelta] = useState('1000')
+
+	const todayIso = getTodayIso()
+	const expiryPresets = useMemo<readonly DatePreset[]>(() => {
+		const base = parseIsoDate(todayIso) ?? new Date()
+		return [
+			{ label: '+7d', value: formatIsoDate(addDays(base, 7)) },
+			{ label: '+30d', value: formatIsoDate(addDays(base, 30)) },
+			{ label: '+90d', value: formatIsoDate(addDays(base, 90)) },
+			{ label: '+1y', value: formatIsoDate(addMonths(base, 12)) }
+		]
+	}, [todayIso])
+
+	const gracePresets = useMemo<readonly DatePreset[]>(() => {
+		const base = parseIsoDate(todayIso) ?? new Date()
+		return [
+			{ label: '+7d', value: formatIsoDate(addDays(base, 7)) },
+			{ label: '+14d', value: formatIsoDate(addDays(base, 14)) },
+			{ label: '+30d', value: formatIsoDate(addDays(base, 30)) }
+		]
+	}, [todayIso])
 
 	const detailQuery = useQuery({
 		queryKey: ['admin', 'workspace', workspaceId],
@@ -159,18 +187,24 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 						) : ws ? (
 							<div className="space-y-5 text-sm">
 								<div className="flex flex-wrap gap-2">
-									<Badge tone="secondary">{ws.plan.toUpperCase()}</Badge>
-									<Badge tone={ws.subscription?.provider === 'manual' ? 'warning' : 'outline'}>
-										{ws.subscription?.provider ?? 'polar'} · {ws.subscription?.status ?? 'active'}
-									</Badge>
 									{ws.limitsExempt ? (
-										<Badge tone="success">
-											Limits Exempt
-											{ws.limitsExemptExpiresAt
-												? ` (until ${formatDateTime(ws.limitsExemptExpiresAt)})`
-												: ' (Permanent)'}
-										</Badge>
-									) : null}
+										<>
+											<Badge tone="success">
+												Unlimited
+												{ws.limitsExemptExpiresAt
+													? ` (until ${formatDateTime(ws.limitsExemptExpiresAt)})`
+													: ' (Permanent)'}
+											</Badge>
+											<Badge tone="outline">Base: {ws.plan}</Badge>
+										</>
+									) : (
+										<>
+											<Badge tone="secondary">{ws.plan.toUpperCase()}</Badge>
+											<Badge tone={ws.subscription?.provider === 'manual' ? 'warning' : 'outline'}>
+												{ws.subscription?.provider ?? 'polar'} · {ws.subscription?.status ?? 'active'}
+											</Badge>
+										</>
+									)}
 									{ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : null}
 									{ws.deletedAt ? <Badge tone="danger">Soft-Deleted</Badge> : null}
 									{ws.activeRetentionHoldsCount > 0 ? (
@@ -278,11 +312,13 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 										{canPlatformAdmin(role, 'workspaces.exempt_limits') ? (
 											<div className="space-y-2">
 												<div className="flex flex-wrap items-center gap-2">
-													<Input
-														type="date"
-														aria-label="Limit exemption expiry date"
+													<DatePicker
+														ariaLabel="Limit exemption expiry date"
 														value={exemptExpiresDate}
-														onChange={(e) => setExemptExpiresDate(e.target.value)}
+														onChange={setExemptExpiresDate}
+														placeholder="Permanent (no expiry)"
+														minDate={todayIso}
+														presets={expiryPresets}
 														className="max-w-xs"
 													/>
 													<span className="text-xs text-muted-foreground">
@@ -327,11 +363,13 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 													<SelectItem value="enterprise">Enterprise</SelectItem>
 												</SelectContent>
 											</Select>
-											<Input
-												type="date"
-												aria-label="Override expiry date"
+											<DatePicker
+												ariaLabel="Override expiry date"
 												value={expiresDate}
-												onChange={(e) => setExpiresDate(e.target.value)}
+												onChange={setExpiresDate}
+												placeholder="No expiry"
+												minDate={todayIso}
+												presets={expiryPresets}
 											/>
 											<Input
 												type="number"
@@ -357,12 +395,15 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 										<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 											Extend Grace Period
 										</h4>
-										<div className="flex gap-2">
-											<Input
-												type="date"
-												aria-label="Grace period end date"
+										<div className="flex items-center gap-2">
+											<DatePicker
+												ariaLabel="Grace period end date"
 												value={graceDate}
-												onChange={(e) => setGraceDate(e.target.value)}
+												onChange={setGraceDate}
+												placeholder="Select grace end date"
+												minDate={todayIso}
+												presets={gracePresets}
+												className="flex-1"
 											/>
 											<Button
 												size="sm"

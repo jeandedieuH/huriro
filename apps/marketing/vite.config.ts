@@ -22,11 +22,9 @@ export default defineConfig({
 			prerender: {
 				enabled: true,
 				crawlLinks: true,
-				// footer/mega-menu placeholder links (legal, about, changelog…) intentionally
+				// footer/mega-menu placeholder links (about, changelog…) intentionally
 				// 404 until those pages are written — don't crawl them into the build
-				filter: ({ path }) =>
-					!path.startsWith('/legal') &&
-					!['/about', '/contact', '/brand', '/changelog', '/roadmap'].includes(path)
+				filter: ({ path }) => !['/about', '/contact', '/brand', '/changelog', '/roadmap'].includes(path)
 			},
 			pages: [{ path: '/404', sitemap: { exclude: true } }],
 			sitemap: { enabled: true, host: 'https://huriro.xyz' }

@@ -32,8 +32,8 @@ export interface FooterColumn {
 	readonly links: readonly NavLink[]
 }
 
-// Legal targets are placeholders — the pages are written separately and block
-// launch (plan §1.2); until then they intentionally 404.
+// Company and product-history targets remain placeholders until those pages
+// are written; legal pages (/legal/*) are live and prerendered.
 export const footerColumns: readonly FooterColumn[] = [
 	{
 		titleId: 'footer.product',
@@ -66,9 +66,9 @@ export const footerColumns: readonly FooterColumn[] = [
 	{
 		titleId: 'footer.legal',
 		links: [
-			{ id: 'footer.privacy', href: '/legal/privacy' }, // placeholder — legal pages written separately (§1.2)
-			{ id: 'footer.terms', href: '/legal/terms' }, // placeholder
-			{ id: 'footer.trademark', href: '/legal/trademark' }, // placeholder
+			{ id: 'footer.privacy', href: '/legal/privacy' },
+			{ id: 'footer.terms', href: '/legal/terms' },
+			{ id: 'footer.trademark', href: '/legal/trademark' },
 			{ id: 'footer.license', href: `${repo()}/blob/main/LICENSE`, external: true }
 		]
 	}

@@ -101,7 +101,7 @@ export function AdminCommandPalette() {
 									<Building2 className="size-4 text-muted-foreground" aria-hidden />
 									<span className="font-medium">{ws.name}</span>
 									<span className="ml-auto font-mono text-xs text-muted-foreground">
-										{ws.slug} · {ws.plan}
+										{ws.slug} · {ws.limitsExempt ? 'unlimited' : ws.plan}
 									</span>
 								</CommandItem>
 							))}

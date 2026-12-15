@@ -3,7 +3,10 @@ import { docs, getCompose, repo, signIn, signUp } from '@/lib/site-urls'
 import { getAllClaims } from './claims'
 import { FEATURE_SECTIONS, FEATURE_STATUS } from './features'
 import { PRICING_FAQ } from './pricing'
+import { PRIVACY_TOC, SUBPROCESSOR_ROWS } from './privacy'
 import { STACK_TOOLS } from './stack-pricing'
+import { TERMS_TOC } from './terms'
+import { TRADEMARK_TOC } from './trademark'
 
 /**
  * Content invariants (§10): machine-checkable guarantees about the marketing
@@ -79,5 +82,24 @@ describe('content invariants', () => {
 	it('FAQ ids are unique', () => {
 		const ids = PRICING_FAQ.map((entry) => entry.id)
 		expect(new Set(ids).size).toBe(ids.length)
+	})
+
+	it('legal TOC section ids are unique per page and core subprocessors are registered', () => {
+		for (const toc of [PRIVACY_TOC, TERMS_TOC, TRADEMARK_TOC]) {
+			const ids = toc.map((item) => item.id)
+			expect(new Set(ids).size).toBe(ids.length)
+		}
+		const subKeys = new Set(SUBPROCESSOR_ROWS.map((row) => row.key))
+		for (const required of [
+			'hetzner',
+			'cloudflare-r2',
+			'emailit',
+			'polar',
+			'flutterwave',
+			'getstream',
+			'vercel-ai-gateway'
+		]) {
+			expect(subKeys.has(required)).toBe(true)
+		}
 	})
 })

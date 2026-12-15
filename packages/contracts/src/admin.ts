@@ -247,6 +247,7 @@ export const AdminUserDetailResponse = Type.Object({
 			workspaceSlug: Type.String(),
 			workspaceName: Type.String(),
 			workspacePlan: Type.String(),
+			workspaceLimitsExempt: Type.Optional(Type.Boolean()),
 			roleKey: Type.String(),
 			status: Type.String(),
 			joinedAt: Type.String()

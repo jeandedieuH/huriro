@@ -329,3 +329,19 @@
 		}
 	}
 }
+
+/* Legal pages print cleanly without navigation chrome or sticky offsets. */
+@media print {
+	header,
+	footer,
+	.legal-print-hide {
+		display: none !important;
+	}
+	body {
+		background: white;
+		color: black;
+	}
+	[class*='sticky'] {
+		position: static !important;
+	}
+}

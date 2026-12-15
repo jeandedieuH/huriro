@@ -134,9 +134,15 @@ export function UserDrawer({ userId, role, onClose }: UserDrawerProps) {
 														<p className="font-mono text-muted-foreground">{m.workspaceSlug}</p>
 													</div>
 													<div className="flex items-center gap-1.5">
-														<Badge tone="secondary" className="text-[10px]">
-															{m.workspacePlan}
-														</Badge>
+														{m.workspaceLimitsExempt ? (
+															<Badge tone="success" className="text-[10px]">
+																Unlimited
+															</Badge>
+														) : (
+															<Badge tone="secondary" className="text-[10px]">
+																{m.workspacePlan}
+															</Badge>
+														)}
 														<Badge tone="outline" className="text-[10px]">
 															{m.roleKey}
 														</Badge>

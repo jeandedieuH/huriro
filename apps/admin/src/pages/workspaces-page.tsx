@@ -50,15 +50,24 @@ export default function WorkspacesPage() {
 				header: 'Plan',
 				cell: ({ row }) => (
 					<div className="flex flex-wrap items-center gap-1.5">
-						<Badge tone="secondary">{row.original.plan}</Badge>
-						<Badge tone={row.original.provider === 'manual' ? 'warning' : 'outline'} className="text-[10px]">
-							{row.original.provider}
-						</Badge>
 						{row.original.limitsExempt ? (
-							<Badge tone="success" className="text-[10px]">
-								Exempt
-							</Badge>
-						) : null}
+							<>
+								<Badge tone="success">Unlimited</Badge>
+								<Badge tone="outline" className="text-[10px]">
+									base: {row.original.plan}
+								</Badge>
+							</>
+						) : (
+							<>
+								<Badge tone="secondary">{row.original.plan}</Badge>
+								<Badge
+									tone={row.original.provider === 'manual' ? 'warning' : 'outline'}
+									className="text-[10px]"
+								>
+									{row.original.provider}
+								</Badge>
+							</>
+						)}
 					</div>
 				)
 			},

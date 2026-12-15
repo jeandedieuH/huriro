@@ -28,6 +28,10 @@ export const marketingSchemas = {
 		.email()
 		.default('support@huriro.xyz')
 		.describe('Cloud support contact address (email + phone support channel)'),
+	VITE_PRIVACY_EMAIL: z
+		.email()
+		.default('support@prestigetech.dev')
+		.describe('Privacy, data protection, and legal contact email address'),
 	VITE_OPENPANEL_SCRIPT_URL: z
 		.url()
 		.optional()

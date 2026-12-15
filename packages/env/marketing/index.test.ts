@@ -10,6 +10,7 @@ describe('createMarketingEnv', () => {
 		expect(env.VITE_GET_URL).toBe('https://get.huriro.xyz')
 		expect(env.VITE_REPO_URL).toBe('https://github.com/jeandedieuH/huriro')
 		expect(env.VITE_CONTACT_EMAIL).toBe('support@huriro.xyz')
+		expect(env.VITE_PRIVACY_EMAIL).toBe('support@prestigetech.dev')
 	})
 
 	test('OpenPanel vars are optional and empty strings collapse to undefined', () => {
@@ -22,6 +23,7 @@ describe('createMarketingEnv', () => {
 	test('rejects malformed urls and emails', () => {
 		expect(() => createMarketingEnv({ VITE_SITE_URL: 'not a url' })).toThrow()
 		expect(() => createMarketingEnv({ VITE_CONTACT_EMAIL: 'nope' })).toThrow()
+		expect(() => createMarketingEnv({ VITE_PRIVACY_EMAIL: 'nope' })).toThrow()
 	})
 
 	test('every schema carries a description', () => {
