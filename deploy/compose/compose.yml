@@ -103,12 +103,14 @@ services:
       HURIRO_MAINT_DB_PASSWORD_FILE: /run/secrets/maint_db_password
       HURIRO_AUTH_DB_PASSWORD_FILE: /run/secrets/auth_db_password
       HURIRO_SETUP_TOKEN_HASH_FILE: /run/secrets/setup_token_hash
-      PGBACKREST_S3_BUCKET: ${PGBACKREST_S3_BUCKET:-}
-      PGBACKREST_S3_ENDPOINT: ${PGBACKREST_S3_ENDPOINT:-}
-      PGBACKREST_S3_REGION: ${PGBACKREST_S3_REGION:-auto}
-      PGBACKREST_S3_KEY: ${PGBACKREST_S3_KEY:-}
-      PGBACKREST_S3_KEY_SECRET: ${PGBACKREST_S3_KEY_SECRET:-}
-      PGBACKREST_CIPHER_PASS: ${PGBACKREST_CIPHER_PASS:-}
+      # Passed as HURIRO_PGBACKREST_* inside the container so pgBackRest's own
+      # PGBACKREST_* env parser never rejects wrapper vars or empty strings.
+      HURIRO_PGBACKREST_S3_BUCKET: ${PGBACKREST_S3_BUCKET:-}
+      HURIRO_PGBACKREST_S3_ENDPOINT: ${PGBACKREST_S3_ENDPOINT:-}
+      HURIRO_PGBACKREST_S3_REGION: ${PGBACKREST_S3_REGION:-auto}
+      HURIRO_PGBACKREST_S3_KEY: ${PGBACKREST_S3_KEY:-}
+      HURIRO_PGBACKREST_S3_KEY_SECRET: ${PGBACKREST_S3_KEY_SECRET:-}
+      HURIRO_PGBACKREST_CIPHER_PASS: ${PGBACKREST_CIPHER_PASS:-}
     secrets: [pg_password, app_db_password, maint_db_password, auth_db_password, setup_token_hash]
     volumes:
       - pgdata:/var/lib/postgresql

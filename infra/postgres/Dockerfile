@@ -8,7 +8,9 @@ FROM postgres:19-bookworm
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends postgresql-19-pgvector pgbackrest \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /etc/pgbackrest \
+	&& ln -sf /var/run/postgresql/pgbackrest/pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
 
 COPY 10-huriro-provision.sh /docker-entrypoint-initdb.d/10-huriro-provision.sh
 COPY huriro-pg-entrypoint.sh /usr/local/bin/huriro-pg-entrypoint.sh
