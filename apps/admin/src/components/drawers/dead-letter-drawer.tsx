@@ -60,43 +60,45 @@ export function DeadLetterDrawer({
 		<>
 			<Sheet open={Boolean(deadLetterId)} onOpenChange={(open) => !open && onClose()}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-					<SheetHeader>
+					<SheetHeader className="border-b border-border px-6 py-4 pr-12">
 						<SheetTitle>Dead-Letter Event</SheetTitle>
 						<SheetDescription className="font-mono text-xs">{deadLetterId}</SheetDescription>
 					</SheetHeader>
 
-					{detailQuery.isLoading ? (
-						<Skeleton className="mt-4 h-40 w-full" />
-					) : row ? (
-						<div className="mt-4 space-y-4 text-xs">
-							<div className="flex flex-wrap gap-2">
-								<Badge tone="secondary">{row.eventType}</Badge>
-								<Badge tone="danger">{row.attempts} attempts</Badge>
+					<div className="px-6 py-5 pb-8">
+						{detailQuery.isLoading ? (
+							<Skeleton className="h-40 w-full" />
+						) : row ? (
+							<div className="space-y-4 text-xs">
+								<div className="flex flex-wrap gap-2">
+									<Badge tone="secondary">{row.eventType}</Badge>
+									<Badge tone="danger">{row.attempts} attempts</Badge>
+								</div>
+								<div className="space-y-1 rounded-md border border-border p-3">
+									<p>
+										<span className="text-muted-foreground">Workspace:</span>{' '}
+										<span className="font-mono">{row.workspaceId ?? 'instance'}</span>
+									</p>
+									<p>
+										<span className="text-muted-foreground">Dead-lettered:</span>{' '}
+										{formatDateTime(row.deadLetteredAt)}
+									</p>
+									<p className="text-destructive">{row.lastError ?? 'No error text recorded'}</p>
+								</div>
+								<div>
+									<p className="mb-1.5 font-semibold text-muted-foreground uppercase">Outbox Payload</p>
+									<pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[11px]">
+										{JSON.stringify(row.payload, null, 2)}
+									</pre>
+								</div>
+								{canPlatformAdmin(role, 'ops.replay_dead_letters') ? (
+									<Button size="sm" onClick={() => setConfirmOpen(true)}>
+										Replay This Event
+									</Button>
+								) : null}
 							</div>
-							<div className="space-y-1 rounded-md border border-border p-3">
-								<p>
-									<span className="text-muted-foreground">Workspace:</span>{' '}
-									<span className="font-mono">{row.workspaceId ?? 'instance'}</span>
-								</p>
-								<p>
-									<span className="text-muted-foreground">Dead-lettered:</span>{' '}
-									{formatDateTime(row.deadLetteredAt)}
-								</p>
-								<p className="text-destructive">{row.lastError ?? 'No error text recorded'}</p>
-							</div>
-							<div>
-								<p className="mb-1.5 font-semibold text-muted-foreground uppercase">Outbox Payload</p>
-								<pre className="max-h-72 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-[11px]">
-									{JSON.stringify(row.payload, null, 2)}
-								</pre>
-							</div>
-							{canPlatformAdmin(role, 'ops.replay_dead_letters') ? (
-								<Button size="sm" onClick={() => setConfirmOpen(true)}>
-									Replay This Event
-								</Button>
-							) : null}
-						</div>
-					) : null}
+						) : null}
+					</div>
 				</SheetContent>
 			</Sheet>
 

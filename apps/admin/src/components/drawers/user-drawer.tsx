@@ -77,115 +77,117 @@ export function UserDrawer({ userId, role, onClose }: UserDrawerProps) {
 		<>
 			<Sheet open={Boolean(userId)} onOpenChange={(open) => !open && onClose()}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-					<SheetHeader>
+					<SheetHeader className="border-b border-border px-6 py-4 pr-12">
 						<SheetTitle>{u ? u.displayName : 'User Identity Inspector'}</SheetTitle>
 						<SheetDescription className="font-mono text-xs">
 							{u ? `${u.email} · ${u.id}` : 'Loading user metadata...'}
 						</SheetDescription>
 					</SheetHeader>
 
-					{detailQuery.isLoading ? (
-						<div className="mt-4 space-y-3">
-							<Skeleton className="h-20 w-full" />
-							<Skeleton className="h-32 w-full" />
-						</div>
-					) : detailQuery.error ? (
-						<p role="alert" className="mt-4 text-sm text-destructive">
-							{(detailQuery.error as Error).message}
-						</p>
-					) : u ? (
-						<div className="mt-5 space-y-5 text-sm">
-							<div className="flex flex-wrap gap-2">
-								<Badge tone={u.emailVerified ? 'success' : 'secondary'}>
-									{u.emailVerified ? 'Email Verified' : 'Unverified'}
-								</Badge>
-								<Badge tone={u.mfaEnabled ? 'success' : 'secondary'}>
-									{u.mfaEnabled ? 'TOTP Enabled' : 'No TOTP'}
-								</Badge>
-								<Badge tone="outline">{u.passkeyCount} Passkey(s)</Badge>
-								<Badge tone="outline">{u.activeSessionCount} Active Session(s)</Badge>
-								{u.platformAdminRole ? <Badge tone="warning">Staff: {u.platformAdminRole}</Badge> : null}
-								{u.bannedAt ? <Badge tone="danger">Banned</Badge> : null}
+					<div className="px-6 py-5 pb-8">
+						{detailQuery.isLoading ? (
+							<div className="space-y-3">
+								<Skeleton className="h-20 w-full" />
+								<Skeleton className="h-32 w-full" />
 							</div>
-
-							{u.bannedAt ? (
-								<div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs">
-									<p className="font-semibold text-destructive">Banned {formatDateTime(u.bannedAt)}</p>
-									<p className="mt-1 text-muted-foreground">{u.banReason}</p>
-								</div>
-							) : null}
-
-							<div>
-								<h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-									Workspace Memberships ({u.memberships.length})
-								</h4>
-								{u.memberships.length === 0 ? (
-									<p className="text-xs text-muted-foreground">No workspace memberships.</p>
-								) : (
-									<div className="space-y-1.5">
-										{u.memberships.map((m) => (
-											<div
-												key={m.workspaceId}
-												className="flex items-center justify-between rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-											>
-												<div>
-													<p className="font-medium">{m.workspaceName}</p>
-													<p className="font-mono text-muted-foreground">{m.workspaceSlug}</p>
-												</div>
-												<div className="flex items-center gap-1.5">
-													<Badge tone="secondary" className="text-[10px]">
-														{m.workspacePlan}
-													</Badge>
-													<Badge tone="outline" className="text-[10px]">
-														{m.roleKey}
-													</Badge>
-												</div>
-											</div>
-										))}
-									</div>
-								)}
-							</div>
-
-							<Separator />
-
-							<div className="space-y-2">
-								<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-									Identity &amp; Security Actions
-								</h4>
+						) : detailQuery.error ? (
+							<p role="alert" className="text-sm text-destructive">
+								{(detailQuery.error as Error).message}
+							</p>
+						) : u ? (
+							<div className="space-y-5 text-sm">
 								<div className="flex flex-wrap gap-2">
-									{canPlatformAdmin(role, 'users.revoke_sessions') ? (
-										<Button size="sm" tone="outline" onClick={() => setAction('revoke_sessions')}>
-											Revoke All Sessions &amp; Tokens
-										</Button>
-									) : null}
-									{canPlatformAdmin(role, 'users.reset_password') ? (
-										<Button size="sm" tone="outline" onClick={() => setAction('reset_password')}>
-											Send Password Reset Email
-										</Button>
-									) : null}
-									{canPlatformAdmin(role, 'users.reset_mfa') ? (
-										<Button
-											size="sm"
-											tone="secondary"
-											disabled={!u.mfaEnabled}
-											onClick={() => setAction('reset_mfa')}
-										>
-											Reset TOTP MFA
-										</Button>
-									) : null}
-									{canPlatformAdmin(role, 'users.ban') ? (
-										<Button
-											size="sm"
-											tone={u.bannedAt ? 'outline' : 'destructive'}
-											onClick={() => setAction(u.bannedAt ? 'unban' : 'ban')}
-										>
-											{u.bannedAt ? 'Unban User' : 'Ban User'}
-										</Button>
-									) : null}
+									<Badge tone={u.emailVerified ? 'success' : 'secondary'}>
+										{u.emailVerified ? 'Email Verified' : 'Unverified'}
+									</Badge>
+									<Badge tone={u.mfaEnabled ? 'success' : 'secondary'}>
+										{u.mfaEnabled ? 'TOTP Enabled' : 'No TOTP'}
+									</Badge>
+									<Badge tone="outline">{u.passkeyCount} Passkey(s)</Badge>
+									<Badge tone="outline">{u.activeSessionCount} Active Session(s)</Badge>
+									{u.platformAdminRole ? <Badge tone="warning">Staff: {u.platformAdminRole}</Badge> : null}
+									{u.bannedAt ? <Badge tone="danger">Banned</Badge> : null}
+								</div>
+
+								{u.bannedAt ? (
+									<div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs">
+										<p className="font-semibold text-destructive">Banned {formatDateTime(u.bannedAt)}</p>
+										<p className="mt-1 text-muted-foreground">{u.banReason}</p>
+									</div>
+								) : null}
+
+								<div>
+									<h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+										Workspace Memberships ({u.memberships.length})
+									</h4>
+									{u.memberships.length === 0 ? (
+										<p className="text-xs text-muted-foreground">No workspace memberships.</p>
+									) : (
+										<div className="space-y-1.5">
+											{u.memberships.map((m) => (
+												<div
+													key={m.workspaceId}
+													className="flex items-center justify-between rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+												>
+													<div>
+														<p className="font-medium">{m.workspaceName}</p>
+														<p className="font-mono text-muted-foreground">{m.workspaceSlug}</p>
+													</div>
+													<div className="flex items-center gap-1.5">
+														<Badge tone="secondary" className="text-[10px]">
+															{m.workspacePlan}
+														</Badge>
+														<Badge tone="outline" className="text-[10px]">
+															{m.roleKey}
+														</Badge>
+													</div>
+												</div>
+											))}
+										</div>
+									)}
+								</div>
+
+								<Separator />
+
+								<div className="space-y-2">
+									<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+										Identity &amp; Security Actions
+									</h4>
+									<div className="flex flex-wrap gap-2">
+										{canPlatformAdmin(role, 'users.revoke_sessions') ? (
+											<Button size="sm" tone="outline" onClick={() => setAction('revoke_sessions')}>
+												Revoke All Sessions &amp; Tokens
+											</Button>
+										) : null}
+										{canPlatformAdmin(role, 'users.reset_password') ? (
+											<Button size="sm" tone="outline" onClick={() => setAction('reset_password')}>
+												Send Password Reset Email
+											</Button>
+										) : null}
+										{canPlatformAdmin(role, 'users.reset_mfa') ? (
+											<Button
+												size="sm"
+												tone="secondary"
+												disabled={!u.mfaEnabled}
+												onClick={() => setAction('reset_mfa')}
+											>
+												Reset TOTP MFA
+											</Button>
+										) : null}
+										{canPlatformAdmin(role, 'users.ban') ? (
+											<Button
+												size="sm"
+												tone={u.bannedAt ? 'outline' : 'destructive'}
+												onClick={() => setAction(u.bannedAt ? 'unban' : 'ban')}
+											>
+												{u.bannedAt ? 'Unban User' : 'Ban User'}
+											</Button>
+										) : null}
+									</div>
 								</div>
 							</div>
-						</div>
-					) : null}
+						) : null}
+					</div>
 				</SheetContent>
 			</Sheet>
 

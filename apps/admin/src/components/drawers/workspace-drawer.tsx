@@ -4,7 +4,6 @@ import { Button } from '@huriro/ui/button'
 import { Checkbox } from '@huriro/ui/checkbox'
 import { Input } from '@huriro/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@huriro/ui/select'
-import { Separator } from '@huriro/ui/separator'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@huriro/ui/sheet'
 import { Skeleton } from '@huriro/ui/skeleton'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -140,122 +139,121 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 		<>
 			<Sheet open={Boolean(workspaceId)} onOpenChange={(open) => !open && onClose()}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-					<SheetHeader>
+					<SheetHeader className="border-b border-border px-6 py-4 pr-12">
 						<SheetTitle>{ws ? ws.name : 'Workspace Inspector'}</SheetTitle>
 						<SheetDescription className="font-mono text-xs">
 							{ws ? `${ws.slug} · ${ws.id}` : 'Loading tenant metadata...'}
 						</SheetDescription>
 					</SheetHeader>
 
-					{detailQuery.isLoading ? (
-						<div className="mt-4 space-y-3">
-							<Skeleton className="h-20 w-full" />
-							<Skeleton className="h-32 w-full" />
-						</div>
-					) : detailQuery.error ? (
-						<p role="alert" className="mt-4 text-sm text-destructive">
-							{(detailQuery.error as Error).message}
-						</p>
-					) : ws ? (
-						<div className="mt-5 space-y-5 text-sm">
-							<div className="flex flex-wrap gap-2">
-								<Badge tone="secondary">{ws.plan.toUpperCase()}</Badge>
-								<Badge tone={ws.subscription?.provider === 'manual' ? 'warning' : 'outline'}>
-									{ws.subscription?.provider ?? 'polar'} · {ws.subscription?.status ?? 'active'}
-								</Badge>
-								{ws.limitsExempt ? (
-									<Badge tone="success">
-										Limits Exempt
-										{ws.limitsExemptExpiresAt
-											? ` (until ${formatDateTime(ws.limitsExemptExpiresAt)})`
-											: ' (Permanent)'}
+					<div className="px-6 py-5 pb-8">
+						{detailQuery.isLoading ? (
+							<div className="space-y-3">
+								<Skeleton className="h-20 w-full" />
+								<Skeleton className="h-32 w-full" />
+							</div>
+						) : detailQuery.error ? (
+							<p role="alert" className="text-sm text-destructive">
+								{(detailQuery.error as Error).message}
+							</p>
+						) : ws ? (
+							<div className="space-y-5 text-sm">
+								<div className="flex flex-wrap gap-2">
+									<Badge tone="secondary">{ws.plan.toUpperCase()}</Badge>
+									<Badge tone={ws.subscription?.provider === 'manual' ? 'warning' : 'outline'}>
+										{ws.subscription?.provider ?? 'polar'} · {ws.subscription?.status ?? 'active'}
 									</Badge>
-								) : null}
-								{ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : null}
-								{ws.deletedAt ? <Badge tone="danger">Soft-Deleted</Badge> : null}
-								{ws.activeRetentionHoldsCount > 0 ? (
-									<Badge tone="warning">{ws.activeRetentionHoldsCount} Legal Hold(s)</Badge>
-								) : null}
-							</div>
+									{ws.limitsExempt ? (
+										<Badge tone="success">
+											Limits Exempt
+											{ws.limitsExemptExpiresAt
+												? ` (until ${formatDateTime(ws.limitsExemptExpiresAt)})`
+												: ' (Permanent)'}
+										</Badge>
+									) : null}
+									{ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : null}
+									{ws.deletedAt ? <Badge tone="danger">Soft-Deleted</Badge> : null}
+									{ws.activeRetentionHoldsCount > 0 ? (
+										<Badge tone="warning">{ws.activeRetentionHoldsCount} Legal Hold(s)</Badge>
+									) : null}
+								</div>
 
-							<div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/20 p-3 text-xs">
-								<div>
-									<p className="text-muted-foreground">Seats Occupied</p>
-									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.seatCount} / {ws.limitsExempt ? 'Unlimited' : seatLimit} (+{ws.pendingInvitesCount}{' '}
-										pending)
-									</p>
+								<div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/20 p-4 text-xs">
+									<div>
+										<p className="text-muted-foreground">Seats Occupied</p>
+										<p className="tnum mt-0.5 text-sm font-semibold">
+											{ws.seatCount} / {ws.limitsExempt ? 'Unlimited' : seatLimit} (+{ws.pendingInvitesCount}{' '}
+											pending)
+										</p>
+									</div>
+									<div>
+										<p className="text-muted-foreground">Storage Used</p>
+										<p className="tnum mt-0.5 text-sm font-semibold">
+											{formatBytes(ws.storageBytes)} /{' '}
+											{ws.limitsExempt ? 'Unlimited' : formatBytes(storageLimit)}
+										</p>
+									</div>
+									<div>
+										<p className="text-muted-foreground">AI Credits Balance</p>
+										<p className="tnum mt-0.5 text-sm font-semibold">
+											{ws.limitsExempt
+												? 'Unlimited'
+												: ws.aiAddon
+													? `${formatNumber(
+															Math.max(0, ws.aiAddon.monthlyIncludedCredits - ws.aiAddon.periodCreditsUsed) +
+																ws.aiAddon.topupCreditsBalance
+														)} (${ws.aiAddon.tier})`
+													: 'None'}
+										</p>
+									</div>
+									<div>
+										<p className="text-muted-foreground">Meetings Minutes</p>
+										<p className="tnum mt-0.5 text-sm font-semibold">
+											{ws.limitsExempt
+												? 'Unlimited'
+												: ws.meetingsAddon
+													? `${formatNumber(
+															Math.max(
+																0,
+																ws.meetingsAddon.monthlyIncludedMinutes - ws.meetingsAddon.periodMinutesUsed
+															) + ws.meetingsAddon.topupMinutesBalance
+														)} (${ws.meetingsAddon.addonTier})`
+													: 'None'}
+										</p>
+									</div>
 								</div>
-								<div>
-									<p className="text-muted-foreground">Storage Used</p>
-									<p className="tnum mt-0.5 text-sm font-semibold">
-										{formatBytes(ws.storageBytes)} /{' '}
-										{ws.limitsExempt ? 'Unlimited' : formatBytes(storageLimit)}
-									</p>
-								</div>
-								<div>
-									<p className="text-muted-foreground">AI Credits Balance</p>
-									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.limitsExempt
-											? 'Unlimited'
-											: ws.aiAddon
-												? `${formatNumber(
-														Math.max(0, ws.aiAddon.monthlyIncludedCredits - ws.aiAddon.periodCreditsUsed) +
-															ws.aiAddon.topupCreditsBalance
-													)} (${ws.aiAddon.tier})`
-												: 'None'}
-									</p>
-								</div>
-								<div>
-									<p className="text-muted-foreground">Meetings Minutes</p>
-									<p className="tnum mt-0.5 text-sm font-semibold">
-										{ws.limitsExempt
-											? 'Unlimited'
-											: ws.meetingsAddon
-												? `${formatNumber(
-														Math.max(
-															0,
-															ws.meetingsAddon.monthlyIncludedMinutes - ws.meetingsAddon.periodMinutesUsed
-														) + ws.meetingsAddon.topupMinutesBalance
-													)} (${ws.meetingsAddon.addonTier})`
-												: 'None'}
-									</p>
-								</div>
-							</div>
 
-							<div>
-								<h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-									Owners &amp; Workspace Admins ({ws.owners.length})
-								</h4>
-								<div className="space-y-1.5">
-									{ws.owners.map((o) => (
-										<div
-											key={o.userId}
-											className="flex items-center justify-between rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-										>
-											<div>
-												<p className="font-medium">{o.displayName}</p>
-												<p className="text-muted-foreground">{o.email}</p>
-											</div>
-											<div className="flex items-center gap-1.5">
-												<Badge tone="outline" className="text-[10px]">
-													{o.roleKey}
-												</Badge>
-												{o.mfaEnabled ? (
-													<Badge tone="success" className="text-[10px]">
-														MFA
+								<div>
+									<h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+										Owners &amp; Workspace Admins ({ws.owners.length})
+									</h4>
+									<div className="space-y-1.5">
+										{ws.owners.map((o) => (
+											<div
+												key={o.userId}
+												className="flex items-center justify-between rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+											>
+												<div>
+													<p className="font-medium">{o.displayName}</p>
+													<p className="text-muted-foreground">{o.email}</p>
+												</div>
+												<div className="flex items-center gap-1.5">
+													<Badge tone="outline" className="text-[10px]">
+														{o.roleKey}
 													</Badge>
-												) : null}
+													{o.mfaEnabled ? (
+														<Badge tone="success" className="text-[10px]">
+															MFA
+														</Badge>
+													) : null}
+												</div>
 											</div>
-										</div>
-									))}
+										))}
+									</div>
 								</div>
-							</div>
 
-							{ws.limitsExempt || canPlatformAdmin(role, 'workspaces.exempt_limits') ? (
-								<>
-									<Separator />
-									<div className="space-y-3 rounded-lg border border-border p-3">
+								{ws.limitsExempt || canPlatformAdmin(role, 'workspaces.exempt_limits') ? (
+									<div className="space-y-3 rounded-lg border border-border p-4">
 										<div className="flex items-center justify-between gap-2">
 											<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 												Limit Exemption (Super-Admin)
@@ -311,13 +309,10 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 											</div>
 										) : null}
 									</div>
-								</>
-							) : null}
+								) : null}
 
-							{canPlatformAdmin(role, 'billing.override') ? (
-								<>
-									<Separator />
-									<div className="space-y-3">
+								{canPlatformAdmin(role, 'billing.override') ? (
+									<div className="space-y-3 rounded-lg border border-border p-4">
 										<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 											Manual Plan Comp / Quota Override
 										</h4>
@@ -355,79 +350,77 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 											Apply Plan Override
 										</Button>
 									</div>
-								</>
-							) : null}
+								) : null}
 
-							{canPlatformAdmin(role, 'billing.extend_grace') ? (
-								<div className="space-y-2 rounded-lg border border-border p-3">
-									<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-										Extend Grace Period
-									</h4>
-									<div className="flex gap-2">
-										<Input
-											type="date"
-											aria-label="Grace period end date"
-											value={graceDate}
-											onChange={(e) => setGraceDate(e.target.value)}
-										/>
-										<Button
-											size="sm"
-											tone="outline"
-											disabled={!graceDate}
-											onClick={() => setConfirmAction({ kind: 'grace' })}
-										>
-											Extend
-										</Button>
+								{canPlatformAdmin(role, 'billing.extend_grace') ? (
+									<div className="space-y-2 rounded-lg border border-border p-4">
+										<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+											Extend Grace Period
+										</h4>
+										<div className="flex gap-2">
+											<Input
+												type="date"
+												aria-label="Grace period end date"
+												value={graceDate}
+												onChange={(e) => setGraceDate(e.target.value)}
+											/>
+											<Button
+												size="sm"
+												tone="outline"
+												disabled={!graceDate}
+												onClick={() => setConfirmAction({ kind: 'grace' })}
+											>
+												Extend
+											</Button>
+										</div>
 									</div>
-								</div>
-							) : null}
+								) : null}
 
-							{canPlatformAdmin(role, 'billing.grant_credits') ||
-							canPlatformAdmin(role, 'billing.grant_minutes') ? (
-								<div className="grid gap-3 sm:grid-cols-2">
-									{canPlatformAdmin(role, 'billing.grant_credits') ? (
-										<div className="space-y-2 rounded-lg border border-border p-3">
-											<p className="text-xs font-semibold">AI Credits Adjustment</p>
-											<Input
-												type="number"
-												aria-label="AI credits delta"
-												value={creditsDelta}
-												onChange={(e) => setCreditsDelta(e.target.value)}
-											/>
-											<Button
-												size="sm"
-												tone="secondary"
-												onClick={() => setConfirmAction({ kind: 'credits' })}
-											>
-												Grant Credits
-											</Button>
-										</div>
-									) : null}
-									{canPlatformAdmin(role, 'billing.grant_minutes') ? (
-										<div className="space-y-2 rounded-lg border border-border p-3">
-											<p className="text-xs font-semibold">Meeting Minutes Adjustment</p>
-											<Input
-												type="number"
-												aria-label="Meeting minutes delta"
-												value={minutesDelta}
-												onChange={(e) => setMinutesDelta(e.target.value)}
-											/>
-											<Button
-												size="sm"
-												tone="secondary"
-												onClick={() => setConfirmAction({ kind: 'minutes' })}
-											>
-												Grant Minutes
-											</Button>
-										</div>
-									) : null}
-								</div>
-							) : null}
+								{canPlatformAdmin(role, 'billing.grant_credits') ||
+								canPlatformAdmin(role, 'billing.grant_minutes') ? (
+									<div className="grid gap-3 sm:grid-cols-2">
+										{canPlatformAdmin(role, 'billing.grant_credits') ? (
+											<div className="space-y-2 rounded-lg border border-border p-4">
+												<p className="text-xs font-semibold">AI Credits Adjustment</p>
+												<Input
+													type="number"
+													aria-label="AI credits delta"
+													value={creditsDelta}
+													onChange={(e) => setCreditsDelta(e.target.value)}
+												/>
+												<Button
+													size="sm"
+													tone="secondary"
+													onClick={() => setConfirmAction({ kind: 'credits' })}
+												>
+													Grant Credits
+												</Button>
+											</div>
+										) : null}
+										{canPlatformAdmin(role, 'billing.grant_minutes') ? (
+											<div className="space-y-2 rounded-lg border border-border p-4">
+												<p className="text-xs font-semibold">Meeting Minutes Adjustment</p>
+												<Input
+													type="number"
+													aria-label="Meeting minutes delta"
+													value={minutesDelta}
+													onChange={(e) => setMinutesDelta(e.target.value)}
+												/>
+												<Button
+													size="sm"
+													tone="secondary"
+													onClick={() => setConfirmAction({ kind: 'minutes' })}
+												>
+													Grant Minutes
+												</Button>
+											</div>
+										) : null}
+									</div>
+								) : null}
 
-							{canPlatformAdmin(role, 'workspaces.suspend') || canPlatformAdmin(role, 'workspaces.delete') ? (
-								<>
-									<Separator />
-									<div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+								{canPlatformAdmin(role, 'workspaces.suspend') ||
+								canPlatformAdmin(role, 'workspaces.delete') ? (
+									<div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
 										<h4 className="text-xs font-semibold tracking-wide text-destructive uppercase">
 											Danger Zone
 										</h4>
@@ -472,10 +465,10 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 											</div>
 										) : null}
 									</div>
-								</>
-							) : null}
-						</div>
-					) : null}
+								) : null}
+							</div>
+						) : null}
+					</div>
 				</SheetContent>
 			</Sheet>
 

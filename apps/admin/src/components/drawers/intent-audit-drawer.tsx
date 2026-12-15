@@ -24,12 +24,12 @@ export function IntentAuditDrawer({
 	return (
 		<Sheet open={Boolean(intentId)} onOpenChange={(open) => !open && onClose()}>
 			<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
-				<SheetHeader>
+				<SheetHeader className="border-b border-border px-6 py-4 pr-12">
 					<SheetTitle>Payment Intent Audit Trail</SheetTitle>
 					<SheetDescription className="font-mono text-xs">{intentId}</SheetDescription>
 				</SheetHeader>
 
-				<div className="mt-4 space-y-3">
+				<div className="space-y-3 px-6 py-5 pb-8">
 					{auditQuery.isLoading ? (
 						<Skeleton className="h-32 w-full" />
 					) : auditQuery.data?.data.length ? (
