@@ -20,6 +20,7 @@ import type {
 	AiProviderDto,
 	AiSettingsResponse,
 	AvailabilityWindowDto,
+	BatchTaskUpdateResponse,
 	BillingLocalQuoteDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
@@ -84,6 +85,8 @@ import type {
 	ImportDocDatabaseRowsResultDto,
 	ImportDryRunPreviewDto,
 	ImportJobDto,
+	IntakeConfigDto,
+	IntakeRequestDto,
 	KnowledgeGraphResponse,
 	LabelDto,
 	ListMessagesResponse,
@@ -113,11 +116,15 @@ import type {
 	MeetingJoinTokenDto,
 	MeetingProviderConfigDto,
 	MeetingQuotaDto,
+	MoveTaskPreviewDto,
 	NotificationPreferencesDto,
 	PeekCardDto,
 	ProjectAccessDto,
+	ProjectAnalyticsDto,
 	ProjectDto,
 	ProjectLabelLinkDto,
+	ProjectModuleDetailDto,
+	ProjectModuleDto,
 	ProjectOverviewDto,
 	ProjectPageLinkDto,
 	ProjectPageSummaryDto,
@@ -132,10 +139,17 @@ import type {
 	SendTestEmailResponse,
 	SsoProviderDto,
 	StartMailOAuthResponseDto,
+	SubmitIntakeRequestResponse,
+	TaskActivityPage,
+	TaskAttachmentDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
+	TaskLinkDto,
+	TaskModulesResultDto,
+	TaskPageSummaryDto,
 	TaskRelationDto,
+	TaskSubscriptionDto,
 	TaskTrashPage,
 	TeamspaceDto,
 	TeamspaceMemberDto,
@@ -293,12 +307,193 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 			)
 			return data.comments
 		},
-		async createComment(taskId, bodyText) {
+		async createComment(taskId, bodyText, parentCommentId) {
 			return apiFetch<TaskCommentDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/comments`, {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
-				body: JSON.stringify({ body: bodyText, bodyText })
+				body: JSON.stringify({
+					body: bodyText,
+					bodyText,
+					...(parentCommentId ? { parentCommentId } : {})
+				})
 			})
+		},
+		async updateComment(taskId, commentId, body) {
+			return apiFetch<TaskCommentDto>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+				{ method: 'PATCH', body: JSON.stringify(body) }
+			)
+		},
+		async deleteComment(taskId, commentId) {
+			await apiFetch(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+				{
+					method: 'DELETE'
+				}
+			)
+		},
+		async addCommentReaction(taskId, commentId, emoji) {
+			return apiFetch<TaskCommentDto>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}/reactions`,
+				{ method: 'POST', body: JSON.stringify({ emoji }) }
+			)
+		},
+		async removeCommentReaction(taskId, commentId, emoji) {
+			return apiFetch<TaskCommentDto>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}/reactions/${encodeURIComponent(emoji)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async listModules(projectId, archived = 'active') {
+			const res = await apiFetch<{ data: ProjectModuleDto[] }>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/modules?archived=${archived}`
+			)
+			return res.data
+		},
+		async createModule(projectId, body) {
+			return apiFetch<ProjectModuleDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/modules`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async getModuleDetail(projectId, moduleId) {
+			return apiFetch<ProjectModuleDetailDto>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}`
+			)
+		},
+		async updateModule(projectId, moduleId, body) {
+			return apiFetch<ProjectModuleDto>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}`,
+				{ method: 'PATCH', body: JSON.stringify(body) }
+			)
+		},
+		async setTaskModules(taskId, body) {
+			return apiFetch<TaskModulesResultDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/modules`, {
+				method: 'PUT',
+				body: JSON.stringify(body)
+			})
+		},
+		async listTaskActivity(taskId, cursor, limit) {
+			const params = new URLSearchParams()
+			if (cursor) params.set('cursor', cursor)
+			if (limit) params.set('limit', String(limit))
+			const qs = params.toString()
+			return apiFetch<TaskActivityPage>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/activity${qs ? `?${qs}` : ''}`
+			)
+		},
+		async listTaskAttachments(taskId) {
+			const res = await apiFetch<{ data: TaskAttachmentDto[] }>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments`
+			)
+			return res.data
+		},
+		async linkTaskAttachment(taskId, fileId) {
+			return apiFetch<TaskAttachmentDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments`, {
+				method: 'POST',
+				body: JSON.stringify({ fileId })
+			})
+		},
+		async unlinkTaskAttachment(taskId, fileId) {
+			await apiFetch(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(fileId)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async listTaskLinks(taskId) {
+			const res = await apiFetch<{ data: TaskLinkDto[] }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/links`)
+			return res.data
+		},
+		async createTaskLink(taskId, body) {
+			return apiFetch<TaskLinkDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/links`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteTaskLink(taskId, linkId) {
+			await apiFetch(`/api/v1/tasks/${encodeURIComponent(taskId)}/links/${encodeURIComponent(linkId)}`, {
+				method: 'DELETE'
+			})
+		},
+		async listTaskPages(taskId) {
+			const res = await apiFetch<{ data: TaskPageSummaryDto[] }>(
+				`/api/v1/tasks/${encodeURIComponent(taskId)}/pages`
+			)
+			return res.data
+		},
+		async linkTaskPage(taskId, pageId) {
+			return apiFetch<TaskPageSummaryDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/pages`, {
+				method: 'POST',
+				body: JSON.stringify({ pageId })
+			})
+		},
+		async unlinkTaskPage(taskId, pageId) {
+			await apiFetch(`/api/v1/tasks/${encodeURIComponent(taskId)}/pages/${encodeURIComponent(pageId)}`, {
+				method: 'DELETE'
+			})
+		},
+		async getTaskSubscription(taskId) {
+			return apiFetch<TaskSubscriptionDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/subscription`)
+		},
+		async updateTaskSubscription(taskId, body) {
+			return apiFetch<TaskSubscriptionDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/subscription`, {
+				method: 'PUT',
+				body: JSON.stringify(body)
+			})
+		},
+		async duplicateTask(taskId, body, idempotencyKey) {
+			return apiFetch<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/duplicate`, {
+				method: 'POST',
+				headers: { 'idempotency-key': idempotencyKey ?? generateUuidV7() },
+				body: JSON.stringify(body)
+			})
+		},
+		async previewTaskMove(taskId, body) {
+			return apiFetch<MoveTaskPreviewDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/move-preview`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async batchUpdateTasks(body) {
+			return apiFetch<BatchTaskUpdateResponse>('/api/v1/tasks/batch', {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async getProjectIntakeConfig(projectId) {
+			return apiFetch<IntakeConfigDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/intake/config`)
+		},
+		async updateProjectIntakeConfig(projectId, body) {
+			return apiFetch<IntakeConfigDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/intake/config`, {
+				method: 'PUT',
+				body: JSON.stringify(body)
+			})
+		},
+		async listIntakeRequests(projectId, state = 'pending') {
+			const path = projectId
+				? `/api/v1/projects/${encodeURIComponent(projectId)}/intake?state=${state}`
+				: `/api/v1/intake?state=${state}`
+			return apiFetch<IntakeRequestDto[]>(path)
+		},
+		async submitIntakeRequest(projectId, body) {
+			return apiFetch<SubmitIntakeRequestResponse>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/intake/requests`,
+				{
+					method: 'POST',
+					headers: { 'idempotency-key': generateUuidV7() },
+					body: JSON.stringify(body)
+				}
+			)
+		},
+		async getProjectAnalytics(projectId, query) {
+			const params = new URLSearchParams()
+			if (query?.from) params.set('from', query.from)
+			if (query?.to) params.set('to', query.to)
+			if (query?.cycleId) params.set('cycleId', query.cycleId)
+			const qs = params.toString()
+			return apiFetch<ProjectAnalyticsDto>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/analytics${qs ? `?${qs}` : ''}`
+			)
 		},
 		async listRelations(taskId) {
 			const data = await apiFetch<{ relations: TaskRelationDto[] }>(

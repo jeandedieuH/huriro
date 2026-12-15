@@ -10,6 +10,7 @@ import {
 	Plus,
 	Search,
 	Settings2,
+	Table2,
 	UserCheck
 } from 'lucide-react'
 import { useState } from 'react'
@@ -164,6 +165,21 @@ export function FilterBar({
 				>
 					<CalendarDays className="size-3.5" aria-hidden />
 					<span>{t('tasks.view.calendar')}</span>
+				</button>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tasksLayout === 'table'}
+					onClick={() => setTasksLayout('table')}
+					className={cn(
+						'inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors',
+						tasksLayout === 'table'
+							? 'bg-background text-foreground shadow-(--shadow-1)'
+							: 'text-muted-foreground'
+					)}
+				>
+					<Table2 className="size-3.5" aria-hidden />
+					<span>{t('tasks.view.table')}</span>
 				</button>
 			</div>
 

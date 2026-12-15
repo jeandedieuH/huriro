@@ -47,5 +47,25 @@ export const TASKS_EVENTS = {
 	ProjectPageUpdated: 'tasks.project_page.updated.v1',
 	ProjectPageUnlinked: 'tasks.project_page.unlinked.v1',
 	StatusRetired: 'tasks.status.retired.v1',
-	LabelDeleted: 'tasks.label.deleted.v1'
+	LabelDeleted: 'tasks.label.deleted.v1',
+	// Phase 3
+	ModuleCreated: 'tasks.project_module.created.v1',
+	ModuleUpdated: 'tasks.project_module.updated.v1',
+	TaskModulesChanged: 'tasks.task.modules_changed.v1',
+	TaskDuplicated: 'tasks.task.duplicated.v1',
+	TaskMovedCrossProject: 'tasks.task.moved_cross_project.v1',
+	TaskActivityRecorded: 'tasks.task_activity.recorded.v1',
+	TaskFileLinked: 'tasks.task_file.linked.v1',
+	TaskFileUnlinked: 'tasks.task_file.unlinked.v1',
+	TaskLinkAdded: 'tasks.task_link.created.v1',
+	TaskLinkDeleted: 'tasks.task_link.deleted.v1',
+	TaskPageLinked: 'tasks.task_page.linked.v1',
+	TaskPageUnlinked: 'tasks.task_page.unlinked.v1',
+	TaskCommentDeleted: 'tasks.task_comment.deleted.v1',
+	TaskCommentReactionAdded: 'tasks.task_comment.reaction_added.v1',
+	TaskCommentReactionRemoved: 'tasks.task_comment.reaction_removed.v1',
+	TaskSubscriptionUpdated: 'tasks.task_subscription.updated.v1',
+	IntakeSubmitted: 'tasks.intake.submitted.v1',
+	IntakeConfigUpdated: 'tasks.intake.config_updated.v1',
+	IntakeInfoRequested: 'tasks.intake.info_requested.v1'
 } as const

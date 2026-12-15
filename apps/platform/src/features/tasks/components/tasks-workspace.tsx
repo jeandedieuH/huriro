@@ -44,6 +44,7 @@ const TaskTimelineView = lazy(() =>
 const TaskCalendarView = lazy(() =>
 	import('./task-calendar-view').then((m) => ({ default: m.TaskCalendarView }))
 )
+const TaskTableView = lazy(() => import('./task-table-view').then((m) => ({ default: m.TaskTableView })))
 
 /**
  * In-app selections (notifications, search, home) target entity ids directly,
@@ -635,7 +636,10 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							name,
 							projectId: activeProjectId ?? src?.projectId ?? null,
 							layout:
-								tasksLayout === 'board' || tasksLayout === 'timeline' || tasksLayout === 'calendar'
+								tasksLayout === 'board' ||
+								tasksLayout === 'timeline' ||
+								tasksLayout === 'calendar' ||
+								tasksLayout === 'table'
 									? tasksLayout
 									: 'list',
 							filters: {
@@ -675,7 +679,16 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								subGroupBy: tasksDisplay.subGroupBy === 'none' ? null : tasksDisplay.subGroupBy,
 								sortBy: tasksDisplay.sortBy,
 								sortDirection: tasksDisplay.sortDirection,
-								showSubTasks: tasksDisplay.showSubTasks
+								showSubTasks: tasksDisplay.showSubTasks,
+								...(tasksDisplay.columnOrder && tasksDisplay.columnOrder.length > 0
+									? { columnOrder: [...tasksDisplay.columnOrder] }
+									: {}),
+								...(tasksDisplay.hiddenColumns && tasksDisplay.hiddenColumns.length > 0
+									? { hiddenColumns: [...tasksDisplay.hiddenColumns] }
+									: {}),
+								...(tasksDisplay.columnWidths && Object.keys(tasksDisplay.columnWidths).length > 0
+									? { columnWidths: { ...tasksDisplay.columnWidths } }
+									: {})
 							},
 							...(src && Object.keys(src.sort).length > 0 ? { sort: src.sort } : {}),
 							isShared: false
@@ -819,6 +832,20 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								tasks={filteredTasks}
 								milestones={scopedMilestones}
 								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
+							/>
+						</Suspense>
+					) : null}
+
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'table' ? (
+						<Suspense
+							fallback={<div className="p-6 text-sm text-muted-foreground">{t('tasks.table.title')}…</div>}
+						>
+							<TaskTableView
+								tasks={filteredTasks}
+								statuses={scopedStatuses}
+								labels={labels}
+								members={members}
+								pendingEntityIds={pendingEntityIds}
 							/>
 						</Suspense>
 					) : null}

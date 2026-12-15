@@ -14,30 +14,42 @@ import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
+	AnalyticsQuery,
+	BatchTaskUpdateBody,
 	BulkRestoreBody,
 	BulkTasksBody,
 	CommentPatchParam,
+	CommentReactionParam,
 	CreateCycleBody,
 	CreateInitiativeBody,
 	CreateLabelBody,
 	CreateProjectBody,
 	CreateProjectMilestoneBody,
+	CreateProjectModuleBody,
 	CreateProjectUpdateBody,
 	CreateSavedViewBody,
 	CreateStatusBody,
 	CreateTaskBody,
 	CreateTaskCommentBody,
+	CreateTaskLinkBody,
 	CreateTaskRelationBody,
 	CycleCompleteBody,
 	CycleIdParam,
 	CyclePreviewQuery,
+	DuplicateTaskBody,
 	IdParam,
 	InitiativeIdParam,
+	IntakeStateQuery,
 	LinkProjectPageBody,
+	LinkTaskAttachmentBody,
+	LinkTaskPageBody,
 	ListCyclesQuery,
+	ListModulesQuery,
 	ListTasksQuery,
 	MilestoneParam,
+	ModuleParam,
 	MoveTaskBody,
+	MoveTaskPreviewBody,
 	PageLinkParam,
 	ProjectIdParam,
 	QueryTasksBody,
@@ -46,22 +58,32 @@ import {
 	RetireStatusBody,
 	SetProjectLabelsBody,
 	SetTaskLabelsBody,
+	SetTaskModulesBody,
+	SubmitIntakeRequestBody,
+	TaskActivityQuery,
+	TaskCommentReactionBody,
+	TaskFileParam,
 	TaskGetParam,
 	TaskIdParam,
 	TaskKeyParam,
+	TaskLinkParam,
+	TaskPageParam,
 	TaskTrashQuery,
 	TriageActionBody,
 	TriageQueueQuery,
 	UpdateCycleBody,
 	UpdateInitiativeBody,
+	UpdateIntakeConfigBody,
 	UpdateLabelBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
+	UpdateProjectModuleBody,
 	UpdateProjectPageLinkBody,
 	UpdateSavedViewBody,
 	UpdateStatusBody,
 	UpdateTaskBody,
-	UpdateTaskCommentBody
+	UpdateTaskCommentBody,
+	UpdateTaskSubscriptionBody
 } from './schema'
 import {
 	createCycle,
@@ -103,15 +125,49 @@ import {
 	updateTask,
 	updateTaskComment
 } from './service'
+import { getProjectAnalytics } from './service-analytics'
 import { bulkRestoreTasks, bulkUpdateTasks } from './service-bulk'
+import {
+	addCommentReaction,
+	batchUpdateTasks,
+	createTaskLink,
+	deleteTaskLink,
+	duplicateTask,
+	getTaskSubscription,
+	linkTaskAttachment,
+	linkTaskPage,
+	listTaskActivity,
+	listTaskAttachments,
+	listTaskLinks,
+	listTaskPages,
+	previewTaskMove,
+	removeCommentReaction,
+	unlinkTaskAttachment,
+	unlinkTaskPage,
+	updateTaskSubscription
+} from './service-collaboration'
 import { completeCycleManually, previewCycleCompletion } from './service-cycle-complete'
 import { createInitiative, deleteInitiative, listInitiatives, updateInitiative } from './service-initiatives'
+import {
+	getProjectIntakeConfig,
+	listIntakeRequests,
+	listWorkspaceIntakeRequests,
+	submitIntakeRequest,
+	updateProjectIntakeConfig
+} from './service-intake'
 import {
 	createProjectMilestone,
 	deleteProjectMilestone,
 	listProjectMilestones,
 	updateProjectMilestone
 } from './service-milestones'
+import {
+	createProjectModule,
+	getProjectModuleDetail,
+	listProjectModules,
+	setTaskModules,
+	updateProjectModule
+} from './service-modules'
 import {
 	deleteWorkspaceLabel,
 	getProjectAccess,
@@ -135,48 +191,68 @@ import { getTriageSuggestions, listTriageQueue, runTriageWakeOnce, triageTask } 
 export { runCycleMaintenanceOnce } from './cycle-maintenance'
 export { TASKS_EVENTS } from './events'
 export {
+	addCommentReaction,
+	batchUpdateTasks,
 	bulkRestoreTasks,
 	bulkUpdateTasks,
 	completeCycleManually,
 	createInitiative,
 	createProject,
 	createProjectMilestone,
+	createProjectModule,
 	createProjectUpdate,
 	createSavedView,
 	createTask,
 	createTaskComment,
+	createTaskLink,
 	deleteInitiative,
 	deleteProjectMilestone,
 	deleteTask,
 	deleteTaskComment,
 	deleteWorkspaceLabel,
+	duplicateTask,
 	ensureLabelForImport,
 	ensureProjectForImport,
 	getProjectAccess,
+	getProjectAnalytics,
+	getProjectIntakeConfig,
+	getProjectModuleDetail,
 	getProjectOverview,
 	getTaskByIdentifier,
 	getTaskByIdForRedirect,
 	getTaskDetail,
 	getTaskHistoryPage,
+	getTaskSubscription,
 	getTasksSnapshotData,
 	getTriageSuggestions,
 	linkProjectPage,
+	linkTaskAttachment,
+	linkTaskPage,
 	listAccessibleProjectIds,
 	listAccessibleProjects,
 	listArchivedProjects,
 	listCycleSnapshots,
 	listCycles,
+	listIntakeRequests,
 	listProjectLabels,
 	listProjectMilestones,
+	listProjectModules,
 	listProjectPages,
 	listProjectStatuses,
 	listReadableProjectIds,
+	listTaskActivity,
+	listTaskAttachments,
+	listTaskLinks,
+	listTaskPages,
 	listTasks,
 	listTaskTrash,
 	listTriageQueue,
+	listWorkspaceIntakeRequests,
 	moveTask,
 	previewCycleCompletion,
+	previewTaskMove,
 	queryTasks,
+	removeCommentReaction,
 	requireTaskAccess,
 	restoreTask,
 	retireProjectStatus,
@@ -184,15 +260,22 @@ export {
 	setProjectFavorite,
 	setProjectLabelAvailability,
 	setSavedViewFavorite,
+	setTaskModules,
+	submitIntakeRequest,
 	triageTask,
 	unlinkProjectPage,
+	unlinkTaskAttachment,
+	unlinkTaskPage,
 	updateInitiative,
 	updateProject,
+	updateProjectIntakeConfig,
 	updateProjectMilestone,
+	updateProjectModule,
 	updateProjectPageLink,
 	updateSavedView,
 	updateTask,
-	updateTaskComment
+	updateTaskComment,
+	updateTaskSubscription
 }
 
 async function resolveRedirectFromImportMapping(
@@ -746,6 +829,253 @@ export function tasksModule(
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
 				}
+			)
+			// ---- T3.1 Modules ----
+			.get(
+				'/projects/:projectId/modules',
+				{ params: ProjectIdParam, query: ListModulesQuery },
+				({ params, query, inWorkspace }) =>
+					inWorkspace(async (tx, actor) => ({
+						data: await listProjectModules(tx, actor, params.projectId, query.archived ?? 'active')
+					}))
+			)
+			.post(
+				'/projects/:projectId/modules',
+				{ params: ProjectIdParam, body: CreateProjectModuleBody },
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) =>
+						createProjectModule(tx, actor, params.projectId, body)
+					)
+					set.status = 201
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.get('/projects/:projectId/modules/:moduleId', { params: ModuleParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getProjectModuleDetail(tx, actor, params.projectId, params.moduleId))
+			)
+			.patch(
+				'/projects/:projectId/modules/:moduleId',
+				{ params: ModuleParam, body: UpdateProjectModuleBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						updateProjectModule(tx, actor, params.projectId, params.moduleId, body)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.put(
+				'/tasks/:id/modules',
+				{ params: IdParam, body: SetTaskModulesBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) => setTaskModules(tx, actor, params.id, body))
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			// ---- T3.3 Activity, collaboration, duplicate & move preview ----
+			.get(
+				'/tasks/:id/activity',
+				{ params: IdParam, query: TaskActivityQuery },
+				({ params, query, inWorkspace }) =>
+					inWorkspace((tx, actor) => listTaskActivity(tx, actor, params.id, query))
+			)
+			.get('/tasks/:taskId/attachments', { params: TaskIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listTaskAttachments(tx, actor, params.taskId) }))
+			)
+			.post(
+				'/tasks/:taskId/attachments',
+				{ params: TaskIdParam, body: LinkTaskAttachmentBody },
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) => linkTaskAttachment(tx, actor, params.taskId, body))
+					set.status = 201
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/tasks/:taskId/attachments/:fileId',
+				{ params: TaskFileParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						unlinkTaskAttachment(tx, actor, params.taskId, params.fileId)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { deleted: true }
+				}
+			)
+			.get('/tasks/:taskId/links', { params: TaskIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listTaskLinks(tx, actor, params.taskId) }))
+			)
+			.post(
+				'/tasks/:taskId/links',
+				{ params: TaskIdParam, body: CreateTaskLinkBody },
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) => createTaskLink(tx, actor, params.taskId, body))
+					set.status = 201
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/tasks/:taskId/links/:linkId',
+				{ params: TaskLinkParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						deleteTaskLink(tx, actor, params.taskId, params.linkId)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { deleted: true }
+				}
+			)
+			.get('/tasks/:taskId/pages', { params: TaskIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listTaskPages(tx, actor, params.taskId) }))
+			)
+			.post(
+				'/tasks/:taskId/pages',
+				{ params: TaskIdParam, body: LinkTaskPageBody },
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) => linkTaskPage(tx, actor, params.taskId, body))
+					set.status = 201
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/tasks/:taskId/pages/:pageId',
+				{ params: TaskPageParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						unlinkTaskPage(tx, actor, params.taskId, params.pageId)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { deleted: true }
+				}
+			)
+			.get('/tasks/:id/subscription', { params: IdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getTaskSubscription(tx, actor, params.id))
+			)
+			.put(
+				'/tasks/:id/subscription',
+				{ params: IdParam, body: UpdateTaskSubscriptionBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => updateTaskSubscription(tx, actor, params.id, body))
+			)
+			.post(
+				'/tasks/:id/duplicate',
+				{ params: IdParam, body: DuplicateTaskBody },
+				async ({ params, body, headers, workspaceCtx, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: `POST /api/v1/tasks/${params.id}/duplicate`,
+							requestBody: { actorId: actor.principalId, taskId: params.id, ...body },
+							successStatus: 201,
+							execute: () => duplicateTask(tx, actor, params.id, body)
+						})
+					)
+					set.status = res.status
+					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					return res.body.data
+				}
+			)
+			.post(
+				'/tasks/:id/move-preview',
+				{ params: IdParam, body: MoveTaskPreviewBody },
+				({ params, body, inWorkspace }) =>
+					inWorkspace((tx, actor) => previewTaskMove(tx, actor, params.id, body))
+			)
+			.post('/tasks/batch', { body: BatchTaskUpdateBody }, async ({ body, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace((tx, actor) => batchUpdateTasks(tx, actor, body))
+				if (result.cursor > 0 && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				return result
+			})
+			.post(
+				'/tasks/:taskId/comments/:commentId/reactions',
+				{ params: CommentPatchParam, body: TaskCommentReactionBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						addCommentReaction(tx, actor, params.taskId, params.commentId, body.emoji)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/tasks/:taskId/comments/:commentId/reactions/:emoji',
+				{ params: CommentReactionParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						removeCommentReaction(tx, actor, params.taskId, params.commentId, params.emoji)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/tasks/:taskId/comments/:commentId',
+				{ params: CommentPatchParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						deleteTaskComment(tx, actor, params.taskId, params.commentId)
+					)
+					if (result.cursor > 0 && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { deleted: result.deleted }
+				}
+			)
+			// ---- T3.4 Intake ----
+			.get('/intake', { query: IntakeStateQuery }, ({ query, inWorkspace }) =>
+				inWorkspace((tx, actor) => listWorkspaceIntakeRequests(tx, actor, query.state ?? 'pending'))
+			)
+			.get(
+				'/projects/:projectId/intake',
+				{ params: ProjectIdParam, query: IntakeStateQuery },
+				({ params, query, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						listIntakeRequests(tx, actor, params.projectId, query.state ?? 'pending')
+					)
+			)
+			.get('/projects/:projectId/intake/config', { params: ProjectIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getProjectIntakeConfig(tx, actor, params.projectId))
+			)
+			.put(
+				'/projects/:projectId/intake/config',
+				{ params: ProjectIdParam, body: UpdateIntakeConfigBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						updateProjectIntakeConfig(tx, actor, params.projectId, body)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.post(
+				'/projects/:projectId/intake/requests',
+				{ params: ProjectIdParam, body: SubmitIntakeRequestBody },
+				async ({ params, body, headers, workspaceCtx, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: `POST /api/v1/projects/${params.projectId}/intake/requests`,
+							requestBody: { actorId: actor.principalId, ...body },
+							successStatus: 201,
+							execute: () => submitIntakeRequest(tx, actor, params.projectId, body)
+						})
+					)
+					set.status = res.status
+					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					return res.body.data
+				}
+			)
+			// ---- T3.5 Analytics ----
+			.get(
+				'/projects/:id/analytics',
+				{ params: IdParam, query: AnalyticsQuery },
+				({ params, query, inWorkspace }) =>
+					inWorkspace((tx, actor) => getProjectAnalytics(tx, actor, params.id, query))
 			)
 			// ---- Saved views ----
 			.get('/views', ({ inWorkspace }) =>

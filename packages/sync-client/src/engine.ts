@@ -1824,6 +1824,7 @@ export class HuriroSyncEngine {
 			triageDeclinedReason: null,
 			sourceKind,
 			labelIds: input.labelIds ?? [],
+			moduleIds: [],
 			createdAt: nowIso,
 			updatedAt: nowIso,
 			deletedAt: null,
@@ -1883,8 +1884,16 @@ export class HuriroSyncEngine {
 
 		// Normalize assigneeType whenever assigneeId changes so both optimistic state
 		// and replayed/restarted outbox mutations clear assigneeType consistently.
+		const movesProject = Boolean(patch.projectId && patch.projectId !== current.projectId)
 		const wirePatch: Omit<UpdateTaskBody, 'version'> = {
 			...patch,
+			...(movesProject
+				? {
+						cycleId: patch.cycleId === undefined ? null : patch.cycleId,
+						milestoneId: patch.milestoneId === undefined ? null : patch.milestoneId,
+						parentId: patch.parentId === undefined ? null : patch.parentId
+					}
+				: {}),
 			...(patch.assigneeId !== undefined
 				? { assigneeType: patch.assigneeId === null ? null : (patch.assigneeType ?? 'user') }
 				: {})
@@ -1893,6 +1902,7 @@ export class HuriroSyncEngine {
 		const optimistic: TaskDto = {
 			...current,
 			...wirePatch,
+			...(movesProject ? { moduleIds: [] } : {}),
 			projectKey: wirePatch.projectId
 				? (this.collections.projects.get(wirePatch.projectId)?.key ?? current.projectKey)
 				: current.projectKey,

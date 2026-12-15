@@ -15,6 +15,7 @@ import { type ActorContext, type CyclePolicy, isDraftCycle, nextCycleWindow } fr
 import { appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { resolveResourceAcl } from '../tenancy'
+import { recordCycleMembershipDelta, recordTaskActivity } from './activity'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject } from './policy'
 import {
@@ -31,6 +32,7 @@ import {
 	rolloverCycleTasks,
 	transitionCycleStatus
 } from './repo'
+import { getTaskModuleMap } from './repo-collaboration'
 import { throwStaleVersion } from './service'
 
 function policyOf(project: {
@@ -269,11 +271,11 @@ export async function completeCycleManually(
 			}
 		})
 		if (rolledCount > 0) {
-			const labelMap = await getLabelMapForTasks(
-				tx,
-				actor.workspaceId,
-				rolledTasks.map((r) => String(r['id']))
-			)
+			const rolledIds = rolledTasks.map((r) => String(r['id']))
+			const [labelMap, moduleMap] = await Promise.all([
+				getLabelMapForTasks(tx, actor.workspaceId, rolledIds),
+				getTaskModuleMap(tx, actor.workspaceId, rolledIds)
+			])
 			for (const r of rolledTasks) {
 				const id = String(r['id'])
 				changes.push({
@@ -284,9 +286,28 @@ export async function completeCycleManually(
 					payload: {
 						...r,
 						identifier: `${String(r['projectKey'])}-${String(r['number'])}`,
-						labelIds: labelMap.get(id) ?? []
+						labelIds: labelMap.get(id) ?? [],
+						moduleIds: moduleMap.get(id) ?? []
 					},
 					actorId: actor.principalId
+				})
+				const targetCycleId = mode === 'next_cycle' ? (targetCycle?.id ?? null) : null
+				await recordCycleMembershipDelta(tx, {
+					workspaceId: actor.workspaceId,
+					projectId: locked.projectId,
+					taskId: id,
+					previousCycleId: locked.id,
+					nextCycleId: targetCycleId,
+					source: 'manual',
+					actorId: actor.principalId
+				})
+				await recordTaskActivity(tx, {
+					workspaceId: actor.workspaceId,
+					projectId: locked.projectId,
+					taskId: id,
+					actor,
+					kind: 'cycle_rolled_over',
+					changes: { cycleId: { from: locked.id, to: targetCycleId } }
 				})
 			}
 		}

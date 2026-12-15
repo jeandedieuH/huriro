@@ -25,10 +25,12 @@ const SECTION_LABELS: Record<ProjectSection, string> = {
 	tasks: 'projects.nav.tasks',
 	views: 'projects.nav.views',
 	cycles: 'projects.nav.cycles',
+	modules: 'projects.nav.modules',
 	pages: 'projects.nav.pages',
 	milestones: 'projects.nav.milestones',
 	updates: 'projects.nav.updates',
 	intake: 'projects.nav.intake',
+	analytics: 'projects.nav.analytics',
 	settings: 'projects.nav.settings'
 }
 
@@ -228,11 +230,13 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 
 	const tabs: ProjectSection[] = ['overview', 'tasks']
 	if (features.views) tabs.push('views')
+	if (features.modules) tabs.push('modules')
 	if (features.pages) tabs.push('pages')
 	if (features.cycles) tabs.push('cycles')
 	if (features.milestones) tabs.push('milestones')
 	if (features.updates) tabs.push('updates')
 	if (features.intake) tabs.push('intake')
+	tabs.push('analytics')
 	if (canManage) tabs.push('settings')
 
 	const leadName = memberDisplayName(members, project.leadUserId, t('projects.member-unavailable'))
@@ -339,6 +343,13 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 						/>
 					</div>
 				) : activeSection === 'intake' && !features.intake ? (
+					<div className="p-6">
+						<EmptyState
+							title={t('projects.feature-disabled.title')}
+							hint={t('projects.feature-disabled.hint')}
+						/>
+					</div>
+				) : activeSection === 'modules' && !features.modules ? (
 					<div className="p-6">
 						<EmptyState
 							title={t('projects.feature-disabled.title')}

@@ -1,26 +1,43 @@
 import type {
 	CycleDto,
+	DuplicateTaskBody,
 	LabelDto,
+	MoveTaskPreviewDto,
 	ProjectMilestoneDto,
 	ProjectStatusDto,
 	RelationKind,
+	TaskActivityDto,
+	TaskAttachmentDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
+	TaskLinkDto,
+	TaskPageSummaryDto,
 	TaskRelationDto,
+	TaskSubscriptionDto,
 	UpdateTaskBody
 } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
-import { useSyncInvalidation } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import {
 	AlertTriangle,
+	Bell,
+	BellOff,
+	BookOpen,
+	Copy,
 	ExternalLink,
+	FileText,
 	GitBranch,
 	Link2,
 	MessageSquare,
+	Minimize2,
+	Move,
+	Paperclip,
+	Pencil,
 	Plus,
 	RefreshCw,
+	Reply,
 	Trash2,
 	X
 } from 'lucide-react'
@@ -41,6 +58,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { AvailabilityWarningBanner } from '@/features/availability/components/availability-warning-banner'
+import { navigateToDoc } from '@/lib/navigation'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useOptionalWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -91,6 +109,9 @@ export interface TaskDetailPanelProps {
 	readonly onUpdateTask: (taskId: string, patch: Omit<UpdateTaskBody, 'version'>) => Promise<void>
 	readonly onCreateSubTask: (parentId: string, title: string) => Promise<void>
 	readonly onDeleteTask: (taskId: string) => Promise<void>
+	/** Shared model supports side panel, focused overlay and full-page presentations. */
+	readonly presentation?: 'panel' | 'modal' | 'page' | undefined
+	readonly onClose?: (() => void) | undefined
 }
 
 // Server responses and change-feed refetches can overlap — keyed dedupe
@@ -112,13 +133,88 @@ export function TaskDetailPanel({
 	api,
 	onUpdateTask,
 	onCreateSubTask,
-	onDeleteTask
+	onDeleteTask,
+	presentation = 'panel',
+	onClose
 }: TaskDetailPanelProps) {
 	const setDetailPanelOpen = useUiStore((s) => s.setDetailPanelOpen)
 	const boot = useOptionalWorkspace()
 	const workspaceId = boot?.workspaceId ?? task.workspaceId
 	const selectTask = useUiStore((s) => s.selectTask)
 	const pushToast = useUiStore((s) => s.pushToast)
+	const engine = useSyncEngine()
+	const projectModules = useCollectionItems(engine.collections.projectModules).filter(
+		(module) => module.projectId === task.projectId && module.archivedAt === null
+	)
+	const docPages = useCollectionItems(engine.collections.docPages).filter((page) => page.archivedAt === null)
+	const [expanded, setExpanded] = useState(presentation !== 'panel')
+	const [modulesError, setModulesError] = useState(false)
+	const [parentError, setParentError] = useState(false)
+	const [duplicateOpen, setDuplicateOpen] = useState(false)
+	const [duplicateTitle, setDuplicateTitle] = useState('')
+	const [duplicateInclude, setDuplicateInclude] = useState({
+		description: true,
+		priority: true,
+		assignee: false,
+		dates: false,
+		estimate: true,
+		labels: true,
+		parent: false,
+		cycle: true,
+		milestone: true,
+		modules: true
+	})
+	const [duplicating, setDuplicating] = useState(false)
+	const [moveOpen, setMoveOpen] = useState(false)
+	const [moveTargetId, setMoveTargetId] = useState('')
+	const [movePreview, setMovePreview] = useState<MoveTaskPreviewDto | null>(null)
+	const [moveError, setMoveError] = useState(false)
+	const [moving, setMoving] = useState(false)
+	const [attachments, setAttachments] = useState<TaskAttachmentDto[]>([])
+	const [attachmentsError, setAttachmentsError] = useState(false)
+	const [uploading, setUploading] = useState(false)
+	const [taskLinks, setTaskLinks] = useState<TaskLinkDto[]>([])
+	const [linksError, setLinksError] = useState(false)
+	const [linkTitle, setLinkTitle] = useState('')
+	const [linkUrl, setLinkUrl] = useState('')
+	const [taskPages, setTaskPages] = useState<TaskPageSummaryDto[]>([])
+	const [pagesError, setPagesError] = useState(false)
+	const [pagePickId, setPagePickId] = useState('')
+	const [activity, setActivity] = useState<TaskActivityDto[]>([])
+	const [activityCursor, setActivityCursor] = useState<string | null>(null)
+	const [activityError, setActivityError] = useState(false)
+	const [activityTab, setActivityTab] = useState<'all' | 'comments' | 'activity'>('all')
+	const [subscription, setSubscription] = useState<TaskSubscriptionDto | null>(null)
+	const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
+	const [editCommentDraft, setEditCommentDraft] = useState('')
+	const [replyToId, setReplyToId] = useState<string | null>(null)
+	const [commentActionError, setCommentActionError] = useState<string | null>(null)
+	const [addingModuleId, setAddingModuleId] = useState<string | null>(null)
+	const projects = useCollectionItems(engine.collections.projects).filter(
+		(project) => project.archivedAt === null && project.id !== task.projectId
+	)
+	const currentMemberRole = members.find((member) => member.userId === boot?.currentUserId)?.role
+	const canAssignAgents = currentMemberRole !== undefined && currentMemberRole !== 'guest'
+	const [agents, setAgents] = useState<readonly { readonly id: string; readonly name: string }[]>([])
+	useEffect(() => {
+		if (!canAssignAgents) return
+		let cancelled = false
+		void api
+			.listAgents()
+			.then((rows) => {
+				if (!cancelled) {
+					setAgents(
+						rows
+							.filter((agent) => agent.status === 'active')
+							.map((agent) => ({ id: agent.id, name: agent.name }))
+					)
+				}
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [api, canAssignAgents])
 
 	const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 	const [titleDraft, setTitleDraft] = useState(task.title)
@@ -218,6 +314,274 @@ export function TaskDetailPanel({
 		() => void loadRelations()
 	)
 
+	const loadAttachments = useCallback(() => {
+		return api
+			.listTaskAttachments(task.id)
+			.then((rows) => {
+				setAttachments(rows)
+				setAttachmentsError(false)
+			})
+			.catch(() => setAttachmentsError(true))
+	}, [api, task.id])
+
+	const loadLinks = useCallback(() => {
+		return api
+			.listTaskLinks(task.id)
+			.then((rows) => {
+				setTaskLinks(rows)
+				setLinksError(false)
+			})
+			.catch(() => setLinksError(true))
+	}, [api, task.id])
+
+	const loadPages = useCallback(() => {
+		return api
+			.listTaskPages(task.id)
+			.then((rows) => {
+				setTaskPages(rows)
+				setPagesError(false)
+			})
+			.catch(() => setPagesError(true))
+	}, [api, task.id])
+
+	const loadActivity = useCallback(
+		(cursor?: string, append = false) => {
+			return api
+				.listTaskActivity(task.id, cursor, 50)
+				.then((page) => {
+					setActivity((prev) => (append ? [...prev, ...page.data] : page.data))
+					setActivityCursor(page.nextCursor)
+					setActivityError(false)
+				})
+				.catch(() => setActivityError(true))
+		},
+		[api, task.id]
+	)
+
+	useEffect(() => {
+		let cancelled = false
+		void api.getTaskSubscription(task.id).then(
+			(sub) => {
+				if (!cancelled) setSubscription(sub)
+			},
+			() => {}
+		)
+		void loadAttachments()
+		void loadLinks()
+		void loadPages()
+		void loadActivity()
+		return () => {
+			cancelled = true
+		}
+	}, [api, loadActivity, loadAttachments, loadLinks, loadPages, task.id])
+
+	// Refetch activity on any task change/invalidating hint while this detail is open.
+	useSyncInvalidation(
+		(change) => change.entity === 'task_activity' || change.entity === 'task',
+		() => {
+			void loadActivity()
+		}
+	)
+
+	async function toggleModule(moduleId: string) {
+		if (addingModuleId) return
+		const current = task.moduleIds ?? []
+		const next = current.includes(moduleId) ? current.filter((id) => id !== moduleId) : [...current, moduleId]
+		setAddingModuleId(moduleId)
+		setModulesError(false)
+		try {
+			await api.setTaskModules(task.id, { moduleIds: next, version: task.version })
+			await engine.syncNow().catch(() => {})
+		} catch {
+			setModulesError(true)
+		} finally {
+			setAddingModuleId(null)
+		}
+	}
+
+	async function changeParent(value: string) {
+		setParentError(false)
+		try {
+			await onUpdateTask(task.id, { parentId: value === 'none' ? null : value })
+		} catch {
+			setParentError(true)
+		}
+	}
+
+	async function submitDuplicate() {
+		if (duplicating) return
+		setDuplicating(true)
+		try {
+			const body: DuplicateTaskBody = {
+				...(duplicateTitle.trim() ? { title: duplicateTitle.trim() } : {}),
+				include: duplicateInclude
+			}
+			const created = await api.duplicateTask(task.id, body)
+			await engine.syncNow().catch(() => {})
+			setDuplicateOpen(false)
+			setDuplicateTitle('')
+			selectTask(created.id, true)
+			pushToast({
+				tone: 'success',
+				title: t('tasks.detail.duplicated-toast', { identifier: created.identifier })
+			})
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		} finally {
+			setDuplicating(false)
+		}
+	}
+
+	async function loadMovePreview(projectId: string) {
+		setMoveTargetId(projectId)
+		setMovePreview(null)
+		setMoveError(false)
+		if (!projectId) return
+		try {
+			const preview = await api.previewTaskMove(task.id, { projectId })
+			setMovePreview(preview)
+		} catch {
+			setMoveError(true)
+		}
+	}
+
+	async function confirmMove() {
+		if (!movePreview || moving) return
+		setMoving(true)
+		try {
+			await onUpdateTask(task.id, {
+				projectId: movePreview.targetProjectId,
+				statusId: movePreview.targetStatusId,
+				cycleId: null,
+				milestoneId: null,
+				parentId: null
+			})
+			await engine.syncNow().catch(() => {})
+			setMoveOpen(false)
+			setMovePreview(null)
+			setMoveTargetId('')
+			pushToast({ tone: 'success', title: t('tasks.detail.move-done') })
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		} finally {
+			setMoving(false)
+		}
+	}
+
+	async function handleUploadAttachment(file: File | undefined) {
+		if (!file || uploading) return
+		setUploading(true)
+		try {
+			const uploaded = await api.uploadFile(file)
+			await api.linkTaskAttachment(task.id, uploaded.id)
+			await loadAttachments()
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		} finally {
+			setUploading(false)
+		}
+	}
+
+	async function createLink() {
+		if (!linkUrl.trim()) return
+		try {
+			await api.createTaskLink(task.id, {
+				url: linkUrl.trim(),
+				...(linkTitle.trim() ? { title: linkTitle.trim() } : {})
+			})
+			setLinkTitle('')
+			setLinkUrl('')
+			await loadLinks()
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}
+
+	async function toggleReaction(comment: TaskCommentDto, emoji: string) {
+		setCommentActionError(null)
+		const existing = (comment.reactions ?? []).find((r) => r.emoji === emoji)
+		const mine = existing?.userIds.includes(boot?.currentUserId ?? '') ?? false
+		try {
+			const updated = mine
+				? await api.removeCommentReaction(task.id, comment.id, emoji)
+				: await api.addCommentReaction(task.id, comment.id, emoji)
+			setComments((prev) => dedupeComments(prev.map((c) => (c.id === comment.id ? updated : c))))
+		} catch {
+			setCommentActionError(t('tasks.detail.reaction-failed'))
+		}
+	}
+
+	async function saveCommentEdit(comment: TaskCommentDto) {
+		const trimmed = editCommentDraft.trim()
+		if (!trimmed) return
+		setCommentActionError(null)
+		try {
+			const updated = await api.updateComment(task.id, comment.id, {
+				body: trimmed,
+				bodyText: trimmed,
+				version: comment.version
+			})
+			setComments((prev) => dedupeComments(prev.map((c) => (c.id === comment.id ? updated : c))))
+			setEditingCommentId(null)
+			setEditCommentDraft('')
+		} catch {
+			setCommentActionError(t('tasks.detail.comment-edit-failed'))
+		}
+	}
+
+	async function removeComment(comment: TaskCommentDto) {
+		setCommentActionError(null)
+		try {
+			await api.deleteComment(task.id, comment.id)
+			setComments((prev) => prev.filter((c) => c.id !== comment.id))
+		} catch {
+			setCommentActionError(t('tasks.detail.comment-delete-failed'))
+		}
+	}
+
+	async function submitCommentDraft() {
+		const trimmed = commentBody.trim()
+		if (!trimmed || commentSubmitting) return
+		setCommentSubmitting(true)
+		setCommentSubmitError(false)
+		try {
+			const created = await api.createComment(task.id, trimmed, replyToId)
+			setComments((prev) => dedupeComments([...prev, created]))
+			setCommentBody('')
+			setReplyToId(null)
+		} catch {
+			setCommentSubmitError(true)
+		} finally {
+			setCommentSubmitting(false)
+		}
+	}
+
+	async function toggleSubscription() {
+		if (!subscription) return
+		try {
+			const next = await api.updateTaskSubscription(task.id, {
+				subscribed: !subscription.subscribed,
+				muted: false
+			})
+			setSubscription(next)
+		} catch {
+			pushToast({ tone: 'danger', title: t('tasks.detail.subscription-failed') })
+		}
+	}
+
+	async function toggleMute() {
+		if (!subscription || !subscription.subscribed) return
+		try {
+			const next = await api.updateTaskSubscription(task.id, {
+				subscribed: true,
+				muted: !subscription.muted
+			})
+			setSubscription(next)
+		} catch {
+			pushToast({ tone: 'danger', title: t('tasks.detail.subscription-failed') })
+		}
+	}
+
 	async function handleRetryGithubPush(linkId: string) {
 		setRetryingLinkId(linkId)
 		try {
@@ -233,11 +597,166 @@ export function TaskDetailPanel({
 	const projectMilestones = milestones.filter((m) => m.projectId === task.projectId)
 	const subTasks = allTasks.filter((i) => i.parentId === task.id)
 	const relateCandidates = allTasks.filter((i) => i.id !== task.id)
+	const parentTask = task.parentId ? allTasks.find((i) => i.id === task.parentId) : undefined
+	const descendantIds = (() => {
+		const set = new Set<string>()
+		let frontier = [task.id]
+		while (frontier.length > 0) {
+			const next: string[] = []
+			for (const candidate of allTasks) {
+				if (candidate.parentId && frontier.includes(candidate.parentId) && !set.has(candidate.id)) {
+					set.add(candidate.id)
+					next.push(candidate.id)
+				}
+			}
+			frontier = next
+		}
+		return set
+	})()
+	const parentCandidates = allTasks.filter(
+		(candidate) =>
+			candidate.projectId === task.projectId &&
+			candidate.id !== task.id &&
+			!descendantIds.has(candidate.id) &&
+			candidate.deletedAt === null
+	)
+	const rootComments = comments.filter((c) => !c.parentCommentId)
+	const repliesByParent = new Map<string, TaskCommentDto[]>()
+	for (const comment of comments) {
+		if (!comment.parentCommentId) continue
+		const list = repliesByParent.get(comment.parentCommentId) ?? []
+		list.push(comment)
+		repliesByParent.set(comment.parentCommentId, list)
+	}
+	const orphanComments = comments.filter(
+		(c) => c.parentCommentId && !comments.some((parent) => parent.id === c.parentCommentId)
+	)
+	const linkedModuleIds = task.moduleIds ?? []
+	const isExpanded = expanded || presentation !== 'panel'
+	const currentUserId = boot?.currentUserId ?? ''
+
+	const renderComment = (comment: TaskCommentDto, depth: number): React.ReactNode => {
+		const author = members.find((m) => m.userId === comment.authorId)
+		const edited = comment.updatedAt !== comment.createdAt
+		const reactions = comment.reactions ?? []
+		const replies = repliesByParent.get(comment.id) ?? []
+		return (
+			<div
+				key={comment.id}
+				className="space-y-1 rounded-md border border-border bg-muted/40 p-2.5 text-xs"
+				style={depth > 0 ? { marginLeft: `${depth * 1.25}rem` } : undefined}
+			>
+				<div className="flex items-center justify-between gap-2 text-muted-foreground">
+					<span className="font-medium">
+						{author?.displayName ?? author?.email ?? comment.authorId.slice(0, 8)}
+					</span>
+					<time dateTime={comment.createdAt}>
+						{new Date(comment.createdAt).toLocaleString()}
+						{edited ? ` (${t('tasks.detail.comment-edited')})` : ''}
+					</time>
+				</div>
+				{editingCommentId === comment.id ? (
+					<div className="space-y-1">
+						<Textarea
+							value={editCommentDraft}
+							onChange={(event) => setEditCommentDraft(event.target.value)}
+							rows={2}
+							aria-label={t('tasks.detail.edit-comment')}
+						/>
+						<div className="flex justify-end gap-1">
+							<Button
+								type="button"
+								size="sm"
+								tone="ghost"
+								onClick={() => {
+									setEditingCommentId(null)
+									setEditCommentDraft('')
+								}}
+							>
+								{t('common.cancel')}
+							</Button>
+							<Button type="button" size="sm" onClick={() => void saveCommentEdit(comment)}>
+								{t('common.save')}
+							</Button>
+						</div>
+					</div>
+				) : (
+					<p className="whitespace-pre-wrap text-foreground">{comment.bodyText}</p>
+				)}
+				<div className="flex flex-wrap items-center gap-1">
+					{['👍', '🎉', '❤️'].map((emoji) => {
+						const reaction = reactions.find((r) => r.emoji === emoji)
+						const count = reaction?.userIds.length ?? 0
+						const mine = reaction?.userIds.includes(currentUserId) ?? false
+						return (
+							<button
+								key={emoji}
+								type="button"
+								aria-label={t('tasks.detail.react', { emoji })}
+								aria-pressed={mine}
+								onClick={() => void toggleReaction(comment, emoji)}
+								className={`rounded border px-1.5 py-0.5 text-[11px] ${
+									mine ? 'border-primary/40 bg-primary/10' : 'border-border'
+								}`}
+							>
+								{emoji}
+								{count > 0 ? ` ${count}` : ''}
+							</button>
+						)
+					})}
+					<Button
+						type="button"
+						size="sm"
+						tone="ghost"
+						className="h-6 gap-1 px-1.5 text-[11px]"
+						onClick={() => setReplyToId(replyToId === comment.id ? null : comment.id)}
+					>
+						<Reply className="size-3" aria-hidden />
+						{t('tasks.detail.reply')}
+					</Button>
+					{comment.authorId === currentUserId ? (
+						<>
+							<Button
+								type="button"
+								size="sm"
+								tone="ghost"
+								className="h-6 gap-1 px-1.5 text-[11px]"
+								onClick={() => {
+									setEditingCommentId(comment.id)
+									setEditCommentDraft(comment.bodyText)
+								}}
+							>
+								<Pencil className="size-3" aria-hidden />
+								{t('tasks.detail.edit-comment')}
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								tone="ghost"
+								className="h-6 gap-1 px-1.5 text-[11px] text-destructive"
+								onClick={() => void removeComment(comment)}
+							>
+								<Trash2 className="size-3" aria-hidden />
+								{t('tasks.detail.delete-comment')}
+							</Button>
+						</>
+					) : null}
+				</div>
+				{replies.map((reply) => renderComment(reply, depth + 1))}
+			</div>
+		)
+	}
 
 	return (
 		<aside
 			aria-label={t('tasks.detail.title')}
-			className="flex h-full w-96 shrink-0 flex-col border-l border-border bg-card text-card-foreground"
+			className={
+				presentation === 'page'
+					? 'mx-auto flex h-full w-full max-w-5xl flex-col border-x border-border bg-card text-card-foreground'
+					: isExpanded
+						? 'fixed inset-0 z-50 mx-auto flex h-full w-full max-w-4xl flex-col border border-border bg-card text-card-foreground shadow-(--shadow-2)'
+						: 'flex h-full w-96 shrink-0 flex-col border-l border-border bg-card text-card-foreground'
+			}
 		>
 			<header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
 				<div className="flex flex-wrap items-center gap-1.5">
@@ -253,7 +772,37 @@ export function TaskDetailPanel({
 						<Badge tone="outline">{t(SOURCE_KIND_KEYS[task.sourceKind])}</Badge>
 					) : null}
 				</div>
-				<div className="flex items-center gap-1">
+				<div className="flex items-center gap-0.5">
+					<Button
+						size="icon"
+						tone="ghost"
+						aria-label={
+							subscription?.subscribed ? t('tasks.detail.unsubscribe') : t('tasks.detail.subscribe')
+						}
+						aria-pressed={subscription?.subscribed ?? false}
+						onClick={() => void toggleSubscription()}
+					>
+						{subscription?.subscribed ? (
+							<Bell className="size-4" aria-hidden />
+						) : (
+							<BellOff className="size-4" aria-hidden />
+						)}
+					</Button>
+					{subscription?.subscribed ? (
+						<Button
+							size="icon"
+							tone="ghost"
+							aria-label={subscription.muted ? t('tasks.detail.unmute') : t('tasks.detail.mute')}
+							aria-pressed={subscription.muted}
+							onClick={() => void toggleMute()}
+						>
+							{subscription.muted ? (
+								<BellOff className="size-4 text-muted-foreground" aria-hidden />
+							) : (
+								<Bell className="size-4 text-muted-foreground" aria-hidden />
+							)}
+						</Button>
+					) : null}
 					<Button
 						size="icon"
 						tone="ghost"
@@ -271,6 +820,39 @@ export function TaskDetailPanel({
 					<Button
 						size="icon"
 						tone="ghost"
+						aria-label={t('tasks.detail.duplicate')}
+						onClick={() => setDuplicateOpen(true)}
+					>
+						<Copy className="size-4" aria-hidden />
+					</Button>
+					<Button
+						size="icon"
+						tone="ghost"
+						aria-label={t('tasks.detail.move')}
+						onClick={() => {
+							setMoveOpen(true)
+							setMoveTargetId('')
+							setMovePreview(null)
+							setMoveError(false)
+						}}
+					>
+						<Move className="size-4" aria-hidden />
+					</Button>
+					<Button
+						size="icon"
+						tone="ghost"
+						aria-label={isExpanded ? t('tasks.detail.collapse') : t('tasks.detail.expand')}
+						onClick={() => setExpanded((v) => !v)}
+					>
+						{isExpanded ? (
+							<Minimize2 className="size-4" aria-hidden />
+						) : (
+							<ExternalLink className="size-4" aria-hidden />
+						)}
+					</Button>
+					<Button
+						size="icon"
+						tone="ghost"
 						aria-label={t('tasks.detail.delete')}
 						onClick={() => setConfirmDeleteOpen(true)}
 					>
@@ -280,7 +862,11 @@ export function TaskDetailPanel({
 						size="icon"
 						tone="ghost"
 						aria-label={t('common.close')}
-						onClick={() => setDetailPanelOpen(false)}
+						onClick={() => {
+							if (onClose) onClose()
+							else if (expanded && presentation === 'panel') setExpanded(false)
+							else setDetailPanelOpen(false)
+						}}
 					>
 						<X className="size-4" aria-hidden />
 					</Button>
@@ -350,13 +936,19 @@ export function TaskDetailPanel({
 					<div className="col-span-2 space-y-1">
 						<span className="font-medium text-muted-foreground">{t('tasks.detail.assignee')}</span>
 						<Select
-							value={task.assigneeId ?? 'unassigned'}
+							value={
+								task.assigneeType === 'agent' && task.assigneeId
+									? `agent:${task.assigneeId}`
+									: (task.assigneeId ?? 'unassigned')
+							}
 							onValueChange={(value) =>
 								void onUpdateTask(
 									task.id,
 									value === 'unassigned'
 										? { assigneeId: null, assigneeType: null }
-										: { assigneeId: value, assigneeType: 'user' }
+										: value.startsWith('agent:')
+											? { assigneeId: value.slice('agent:'.length), assigneeType: 'agent' }
+											: { assigneeId: value, assigneeType: 'user' }
 								)
 							}
 						>
@@ -370,8 +962,18 @@ export function TaskDetailPanel({
 										{m.displayName}
 									</SelectItem>
 								))}
+								{canAssignAgents
+									? agents.map((agent) => (
+											<SelectItem key={`agent-${agent.id}`} value={`agent:${agent.id}`}>
+												{t('tasks.detail.agent-option', { name: agent.name })}
+											</SelectItem>
+										))
+									: null}
 							</SelectContent>
 						</Select>
+						{task.assigneeType === 'agent' ? (
+							<p className="text-xs text-muted-foreground">{t('tasks.detail.agent-review-note')}</p>
+						) : null}
 						<AvailabilityWarningBanner
 							userId={task.assigneeId}
 							displayName={members.find((m) => m.userId === task.assigneeId)?.displayName}
@@ -485,6 +1087,78 @@ export function TaskDetailPanel({
 					</div>
 				</div>
 
+				{/* Hierarchy: parent navigation + reparent/detach */}
+				<div className="space-y-1.5">
+					<span className="block text-xs font-medium text-muted-foreground">{t('tasks.detail.parent')}</span>
+					<div className="flex items-center gap-1.5">
+						{parentTask ? (
+							<button
+								type="button"
+								onClick={() => selectTask(parentTask.id, true)}
+								className="truncate rounded border border-border px-2 py-1 text-xs hover:bg-accent"
+							>
+								<span className="font-mono text-muted-foreground">{parentTask.identifier}</span>{' '}
+								{parentTask.title}
+							</button>
+						) : (
+							<span className="text-xs text-muted-foreground">{t('tasks.detail.no-parent')}</span>
+						)}
+						<Select value={task.parentId ?? 'none'} onValueChange={(value) => void changeParent(value)}>
+							<SelectTrigger aria-label={t('tasks.detail.reparent')} className="h-7 flex-1 text-xs">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="none">{t('tasks.detail.detach-parent')}</SelectItem>
+								{parentCandidates.map((candidate) => (
+									<SelectItem key={candidate.id} value={candidate.id}>
+										{candidate.identifier} · {candidate.title}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					{parentError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{t('tasks.detail.reparent-failed')}
+						</p>
+					) : null}
+				</div>
+
+				{/* Modules (T3.1) */}
+				{projectModules.length > 0 || linkedModuleIds.length > 0 ? (
+					<div className="space-y-1.5">
+						<p className="text-xs font-medium text-muted-foreground">{t('tasks.detail.modules')}</p>
+						<div className="flex flex-wrap gap-1.5">
+							{projectModules.map((module) => {
+								const active = linkedModuleIds.includes(module.id)
+								return (
+									<button
+										key={module.id}
+										type="button"
+										disabled={addingModuleId !== null}
+										aria-pressed={active}
+										onClick={() => void toggleModule(module.id)}
+									>
+										<Badge tone={active ? 'info' : 'outline'}>{module.name}</Badge>
+									</button>
+								)
+							})}
+							{linkedModuleIds
+								.filter((id) => !projectModules.some((m) => m.id === id))
+								.map((id) => (
+									<Badge key={id} tone="secondary">
+										{id.slice(0, 8)}
+									</Badge>
+								))}
+						</div>
+						{modulesError ? (
+							<p role="alert" className="text-xs text-destructive">
+								{t('tasks.detail.modules-failed')}
+							</p>
+						) : null}
+					</div>
+				) : null}
+
 				{/* Labels */}
 				{labels.length > 0 ? (
 					<div className="space-y-1.5">
@@ -534,6 +1208,219 @@ export function TaskDetailPanel({
 							}}
 						/>
 					</Suspense>
+				</div>
+
+				{/* Attachments (Files) */}
+				<div className="space-y-2">
+					<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+						<Paperclip className="size-3.5" aria-hidden />
+						<span>
+							{t('tasks.detail.attachments')} ({attachments.length})
+						</span>
+					</h3>
+					{attachmentsError ? (
+						<div
+							role="alert"
+							className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+						>
+							<span>{t('tasks.detail.attachments-load-failed')}</span>
+							<Button
+								size="sm"
+								tone="outline"
+								type="button"
+								className="h-6 px-2 text-xs"
+								onClick={() => void loadAttachments()}
+							>
+								{t('tasks.detail.retry')}
+							</Button>
+						</div>
+					) : null}
+					{attachments.map((attachment) => (
+						<div
+							key={attachment.id}
+							className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs"
+						>
+							<a
+								href={`/api/v1/files/${encodeURIComponent(attachment.file.id)}/download`}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="flex min-w-0 items-center gap-1 hover:underline"
+							>
+								<FileText className="size-3 shrink-0" aria-hidden />
+								<span className="truncate">{attachment.file.filename}</span>
+								{attachment.file.scanStatus === 'pending' ? (
+									<Badge tone="warning">{t('tasks.detail.scanning')}</Badge>
+								) : null}
+							</a>
+							<Button
+								size="icon"
+								tone="ghost"
+								type="button"
+								className="size-6"
+								aria-label={t('tasks.detail.remove-attachment', { name: attachment.file.filename })}
+								onClick={() => {
+									void api.unlinkTaskAttachment(task.id, attachment.fileId).then(() => loadAttachments())
+								}}
+							>
+								<X className="size-3" aria-hidden />
+							</Button>
+						</div>
+					))}
+					<label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-primary hover:underline">
+						<input
+							type="file"
+							className="sr-only"
+							disabled={uploading}
+							aria-label={t('tasks.detail.add-attachment')}
+							onChange={(event) => {
+								void handleUploadAttachment(event.target.files?.[0])
+								event.target.value = ''
+							}}
+						/>
+						<Paperclip className="size-3" aria-hidden />
+						{uploading ? t('tasks.detail.uploading') : t('tasks.detail.add-attachment')}
+					</label>
+				</div>
+
+				{/* Titled URLs */}
+				<div className="space-y-2">
+					<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+						<Link2 className="size-3.5" aria-hidden />
+						<span>
+							{t('tasks.detail.links')} ({taskLinks.length})
+						</span>
+					</h3>
+					{linksError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{t('tasks.detail.links-load-failed')}
+						</p>
+					) : null}
+					{taskLinks.map((link) => (
+						<div
+							key={link.id}
+							className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs"
+						>
+							<a
+								href={link.url}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="min-w-0 flex-1 truncate hover:underline"
+							>
+								{link.title || link.url}
+							</a>
+							<Button
+								size="icon"
+								tone="ghost"
+								type="button"
+								className="size-6"
+								aria-label={t('tasks.detail.remove-link')}
+								onClick={() => void api.deleteTaskLink(task.id, link.id).then(() => loadLinks())}
+							>
+								<X className="size-3" aria-hidden />
+							</Button>
+						</div>
+					))}
+					<div className="flex gap-1.5">
+						<Input
+							value={linkTitle}
+							onChange={(event) => setLinkTitle(event.target.value)}
+							placeholder={t('tasks.detail.link-title')}
+							aria-label={t('tasks.detail.link-title')}
+							className="h-8 w-28 text-xs"
+						/>
+						<Input
+							value={linkUrl}
+							onChange={(event) => setLinkUrl(event.target.value)}
+							placeholder={t('tasks.detail.link-url')}
+							aria-label={t('tasks.detail.link-url')}
+							className="h-8 flex-1 text-xs"
+						/>
+						<Button
+							size="icon"
+							tone="outline"
+							type="button"
+							className="size-8"
+							disabled={!linkUrl.trim()}
+							aria-label={t('tasks.detail.add-link')}
+							onClick={() => void createLink()}
+						>
+							<Plus className="size-3.5" aria-hidden />
+						</Button>
+					</div>
+				</div>
+
+				{/* Linked Docs pages */}
+				<div className="space-y-2">
+					<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+						<BookOpen className="size-3.5" aria-hidden />
+						<span>
+							{t('tasks.detail.pages')} ({taskPages.length})
+						</span>
+					</h3>
+					{pagesError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{t('tasks.detail.pages-load-failed')}
+						</p>
+					) : null}
+					{taskPages.map((page) => (
+						<div
+							key={page.pageId}
+							className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs"
+						>
+							<button
+								type="button"
+								className="min-w-0 flex-1 truncate text-left hover:underline"
+								onClick={() => navigateToDoc(page.slug)}
+							>
+								{page.icon ? `${page.icon} ` : ''}
+								{page.title}
+							</button>
+							<Button
+								size="icon"
+								tone="ghost"
+								type="button"
+								className="size-6"
+								aria-label={t('tasks.detail.remove-page')}
+								onClick={() => void api.unlinkTaskPage(task.id, page.pageId).then(() => loadPages())}
+							>
+								<X className="size-3" aria-hidden />
+							</Button>
+						</div>
+					))}
+					<div className="flex gap-1.5">
+						<Select value={pagePickId} onValueChange={setPagePickId}>
+							<SelectTrigger aria-label={t('tasks.detail.pick-page')} className="h-8 flex-1 text-xs">
+								<SelectValue placeholder={t('tasks.detail.pick-page')} />
+							</SelectTrigger>
+							<SelectContent>
+								{docPages
+									.filter((page) => !taskPages.some((linked) => linked.pageId === page.id))
+									.slice(0, 100)
+									.map((page) => (
+										<SelectItem key={page.id} value={page.id}>
+											{page.title}
+										</SelectItem>
+									))}
+							</SelectContent>
+						</Select>
+						<Button
+							size="icon"
+							tone="outline"
+							type="button"
+							className="size-8"
+							disabled={!pagePickId}
+							aria-label={t('tasks.detail.link-page')}
+							onClick={() => {
+								if (!pagePickId) return
+								void api.linkTaskPage(task.id, pagePickId).then(() => {
+									setPagePickId('')
+									return loadPages()
+								})
+							}}
+						>
+							<Plus className="size-3.5" aria-hidden />
+						</Button>
+					</div>
 				</div>
 
 				<Separator />
@@ -756,95 +1643,280 @@ export function TaskDetailPanel({
 
 				<Separator />
 
-				{/* Comments */}
-				<div className="space-y-2">
-					<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-						<MessageSquare className="size-3.5" aria-hidden />
-						<span>
-							{t('tasks.detail.comments')} ({comments.length})
-						</span>
-					</h3>
-					{commentsError ? (
-						<div
-							role="alert"
-							className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+				<div
+					className="flex gap-1 border-b border-border"
+					role="tablist"
+					aria-label={t('tasks.detail.tabs-label')}
+				>
+					{(
+						[
+							['all', 'tasks.detail.tab-all'],
+							['comments', 'tasks.detail.comments'],
+							['activity', 'tasks.detail.tab-activity']
+						] as const
+					).map(([value, label]) => (
+						<button
+							key={value}
+							type="button"
+							role="tab"
+							aria-selected={activityTab === value}
+							onClick={() => setActivityTab(value)}
+							className={`rounded-t px-2.5 py-1 text-xs ${
+								activityTab === value
+									? 'border-b-2 border-primary font-medium text-foreground'
+									: 'text-muted-foreground'
+							}`}
 						>
-							<span>{t('tasks.detail.comments-load-failed')}</span>
-							<Button
-								size="sm"
-								tone="outline"
-								type="button"
-								className="h-6 px-2 text-xs"
-								onClick={() => void loadComments()}
+							{t(label)}
+						</button>
+					))}
+				</div>
+
+				{activityTab !== 'activity' ? (
+					<div className="space-y-2">
+						<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+							<MessageSquare className="size-3.5" aria-hidden />
+							<span>
+								{t('tasks.detail.comments')} ({comments.length})
+							</span>
+						</h3>
+						{commentsError ? (
+							<div
+								role="alert"
+								className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
 							>
-								{t('tasks.detail.retry')}
-							</Button>
-						</div>
-					) : comments.length === 0 ? (
-						<p className="text-xs text-muted-foreground">{t('tasks.detail.no-comments')}</p>
-					) : (
-						comments.map((c) => {
-							const author = members.find((m) => m.userId === c.authorId)
-							const edited = c.updatedAt !== c.createdAt
-							return (
-								<div key={c.id} className="rounded-md border border-border bg-muted/40 p-2.5 text-xs">
-									<div className="mb-1 flex items-center justify-between gap-2 text-muted-foreground">
-										<span className="font-medium">
-											{author?.displayName ?? author?.email ?? c.authorId.slice(0, 8)}
-										</span>
-										<time dateTime={c.createdAt}>
-											{new Date(c.createdAt).toLocaleString()}
-											{edited ? ` (${t('tasks.detail.comment-edited')})` : ''}
-										</time>
-									</div>
-									<p className="text-foreground">{c.bodyText}</p>
-								</div>
-							)
-						})
-					)}
-					<form
-						onSubmit={(ev) => {
-							ev.preventDefault()
-							// concurrent-submit guard; on failure the draft stays in
-							// the box and the error is visible — no silent loss.
-							const trimmed = commentBody.trim()
-							if (!trimmed || commentSubmitting) return
-							setCommentSubmitting(true)
-							setCommentSubmitError(false)
-							void api
-								.createComment(task.id, trimmed)
-								.then((created) => {
-									setComments((prev) => dedupeComments([...prev, created]))
-									setCommentBody('')
-								})
-								.catch(() => setCommentSubmitError(true))
-								.finally(() => setCommentSubmitting(false))
-						}}
-						className="space-y-2"
-					>
-						<Textarea
-							value={commentBody}
-							onChange={(ev) => setCommentBody(ev.target.value)}
-							placeholder={t('tasks.detail.comment-placeholder')}
-							rows={2}
-						/>
-						{commentSubmitError ? (
+								<span>{t('tasks.detail.comments-load-failed')}</span>
+								<Button
+									size="sm"
+									tone="outline"
+									type="button"
+									className="h-6 px-2 text-xs"
+									onClick={() => void loadComments()}
+								>
+									{t('tasks.detail.retry')}
+								</Button>
+							</div>
+						) : comments.length === 0 ? (
+							<p className="text-xs text-muted-foreground">{t('tasks.detail.no-comments')}</p>
+						) : (
+							<div className="space-y-1.5">
+								{rootComments.map((comment) => renderComment(comment, 0))}
+								{orphanComments.map((comment) => renderComment(comment, 0))}
+							</div>
+						)}
+						{commentActionError ? (
 							<p role="alert" className="text-xs text-destructive">
-								{t('tasks.detail.comment-failed')}
+								{commentActionError}
 							</p>
 						) : null}
-						<div className="flex justify-end">
-							<Button
-								size="sm"
-								type="submit"
-								disabled={!commentBody.trim() || commentSubmitting}
-								loading={commentSubmitting}
+						<form
+							onSubmit={(ev) => {
+								ev.preventDefault()
+								void submitCommentDraft()
+							}}
+							className="space-y-2"
+						>
+							{replyToId ? (
+								<div className="flex items-center justify-between rounded bg-accent px-2 py-1 text-xs text-muted-foreground">
+									<span>{t('tasks.detail.replying')}</span>
+									<button type="button" className="underline" onClick={() => setReplyToId(null)}>
+										{t('common.cancel')}
+									</button>
+								</div>
+							) : null}
+							<Textarea
+								value={commentBody}
+								onChange={(ev) => setCommentBody(ev.target.value)}
+								placeholder={t('tasks.detail.comment-placeholder')}
+								rows={2}
+							/>
+							{commentSubmitError ? (
+								<div
+									role="alert"
+									className="flex items-center justify-between gap-2 text-xs text-destructive"
+								>
+									<span>{t('tasks.detail.comment-failed')}</span>
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										className="h-6 px-2 text-xs"
+										onClick={() => void submitCommentDraft()}
+									>
+										{t('tasks.detail.retry')}
+									</Button>
+								</div>
+							) : null}
+							<div className="flex justify-end">
+								<Button
+									size="sm"
+									type="submit"
+									disabled={!commentBody.trim() || commentSubmitting}
+									loading={commentSubmitting}
+								>
+									{t('tasks.detail.add-comment')}
+								</Button>
+							</div>
+						</form>
+					</div>
+				) : null}
+
+				{activityTab !== 'comments' ? (
+					<div className="space-y-2">
+						<h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+							<span>
+								{t('tasks.detail.tab-activity')} ({activity.length})
+							</span>
+						</h3>
+						{activityError ? (
+							<div
+								role="alert"
+								className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
 							>
-								{t('tasks.detail.add-comment')}
+								<span>{t('tasks.detail.activity-load-failed')}</span>
+								<Button
+									size="sm"
+									tone="outline"
+									type="button"
+									className="h-6 px-2 text-xs"
+									onClick={() => void loadActivity()}
+								>
+									{t('tasks.detail.retry')}
+								</Button>
+							</div>
+						) : activity.length === 0 ? (
+							<p className="text-xs text-muted-foreground">{t('tasks.detail.no-activity')}</p>
+						) : (
+							<ul className="space-y-1">
+								{activity.map((row) => {
+									const actor = members.find((m) => m.userId === row.actorId)
+									return (
+										<li key={row.id} className="rounded border border-border px-2 py-1 text-xs">
+											<div className="flex items-center justify-between gap-2 text-muted-foreground">
+												<span className="font-medium text-foreground">
+													{actor?.displayName ?? row.actorType}
+												</span>
+												<time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString()}</time>
+											</div>
+											<div className="mt-0.5">
+												{t(`tasks.activity.kind.${row.kind}` as never) || row.kind}
+												<span className="ml-1 text-muted-foreground">({row.source})</span>
+											</div>
+										</li>
+									)
+								})}
+							</ul>
+						)}
+						{activityCursor ? (
+							<Button
+								type="button"
+								size="sm"
+								tone="outline"
+								onClick={() => void loadActivity(activityCursor, true)}
+							>
+								{t('tasks.detail.load-more')}
 							</Button>
+						) : null}
+					</div>
+				) : null}
+
+				{/* Duplicate dialog */}
+				<Dialog open={duplicateOpen} onOpenChange={setDuplicateOpen}>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>{t('tasks.detail.duplicate-title')}</DialogTitle>
+							<DialogDescription>{t('tasks.detail.duplicate-hint')}</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-2">
+							<Input
+								value={duplicateTitle}
+								onChange={(event) => setDuplicateTitle(event.target.value)}
+								placeholder={`${task.title} (copy)`}
+								aria-label={t('tasks.detail.duplicate-title-label')}
+							/>
+							<div className="grid grid-cols-2 gap-1.5">
+								{(Object.keys(duplicateInclude) as (keyof typeof duplicateInclude)[]).map((field) => (
+									<label key={field} className="flex items-center gap-1.5 text-xs">
+										<input
+											type="checkbox"
+											checked={duplicateInclude[field]}
+											onChange={(event) =>
+												setDuplicateInclude((prev) => ({ ...prev, [field]: event.target.checked }))
+											}
+										/>
+										{t(`tasks.detail.duplicate-field.${field}` as never)}
+									</label>
+								))}
+							</div>
 						</div>
-					</form>
-				</div>
+						<DialogFooter>
+							<Button type="button" tone="outline" onClick={() => setDuplicateOpen(false)}>
+								{t('common.cancel')}
+							</Button>
+							<Button type="button" loading={duplicating} onClick={() => void submitDuplicate()}>
+								{t('tasks.detail.duplicate-confirm')}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
+				{/* Move with preview dialog */}
+				<Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>{t('tasks.detail.move-title')}</DialogTitle>
+							<DialogDescription>{t('tasks.detail.move-hint')}</DialogDescription>
+						</DialogHeader>
+						<div className="space-y-2">
+							<Select value={moveTargetId} onValueChange={(v) => void loadMovePreview(v)}>
+								<SelectTrigger aria-label={t('tasks.detail.move-target')}>
+									<SelectValue placeholder={t('tasks.detail.move-target')} />
+								</SelectTrigger>
+								<SelectContent>
+									{projects.map((project) => (
+										<SelectItem key={project.id} value={project.id}>
+											{project.key} · {project.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							{moveError ? (
+								<p role="alert" className="text-xs text-destructive">
+									{t('tasks.detail.move-preview-failed')}
+								</p>
+							) : null}
+							{movePreview ? (
+								<div className="space-y-1 rounded border border-border p-2 text-xs">
+									<p className="font-medium">
+										{t('tasks.detail.move-target-status', { status: movePreview.targetStatusName })}
+									</p>
+									{movePreview.warnings.length > 0 ? (
+										<ul className="list-inside list-disc text-warning">
+											{movePreview.warnings.map((warning) => (
+												<li key={warning}>{warning}</li>
+											))}
+										</ul>
+									) : (
+										<p className="text-muted-foreground">{t('tasks.detail.move-no-clears')}</p>
+									)}
+								</div>
+							) : null}
+						</div>
+						<DialogFooter>
+							<Button type="button" tone="outline" onClick={() => setMoveOpen(false)}>
+								{t('common.cancel')}
+							</Button>
+							<Button
+								type="button"
+								disabled={!movePreview}
+								loading={moving}
+								onClick={() => void confirmMove()}
+							>
+								{t('tasks.detail.move-confirm')}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 
 				<Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
 					<DialogContent>

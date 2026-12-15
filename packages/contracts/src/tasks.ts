@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { FileDto } from './files'
 import { Page } from './pagination'
 
 export const ProjectVisibility = Type.Union([Type.Literal('workspace'), Type.Literal('private')])
@@ -132,7 +133,8 @@ const FilterField = Type.Union([
 	Type.Literal('updated_at'),
 	Type.Literal('closed_at'),
 	Type.Literal('triage_status'),
-	Type.Literal('source_kind')
+	Type.Literal('source_kind'),
+	Type.Literal('module_id')
 ])
 
 const FilterScalar = Type.Union([Type.String(), Type.Number(), Type.Boolean()])
@@ -180,9 +182,45 @@ export const ViewDisplayOptions = Type.Object({
 	sortBy: Type.Optional(Type.String({ maxLength: 64 })),
 	sortDirection: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')])),
 	visibleProperties: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 64 })),
-	showSubTasks: Type.Optional(Type.Boolean())
+	showSubTasks: Type.Optional(Type.Boolean()),
+	/** T3.2 spreadsheet layout: ordered column ids (display order). */
+	columnOrder: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 64 })),
+	/** T3.2 spreadsheet layout: hidden column ids. */
+	hiddenColumns: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 64 })),
+	/** T3.2 spreadsheet layout: column widths in pixels. */
+	columnWidths: Type.Optional(Type.Record(Type.String(), Type.Number({ minimum: 48, maximum: 800 })))
 })
 export type ViewDisplayOptions = Static<typeof ViewDisplayOptions>
+
+export const IntakeSubmitterRole = Type.Union([
+	Type.Literal('owner'),
+	Type.Literal('admin'),
+	Type.Literal('member'),
+	Type.Literal('guest')
+])
+export type IntakeSubmitterRole = Static<typeof IntakeSubmitterRole>
+
+export const IntakeConfigDto = Type.Object({
+	allowedSubmitterRoles: Type.Array(IntakeSubmitterRole),
+	reviewerUserIds: Type.Array(Type.String({ format: 'uuid' })),
+	defaultStatusId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	defaultAssigneeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	defaultLabelIds: Type.Array(Type.String({ format: 'uuid' }))
+})
+export type IntakeConfigDto = Static<typeof IntakeConfigDto>
+
+export const UpdateIntakeConfigBody = Type.Object({
+	allowedSubmitterRoles: Type.Optional(Type.Array(IntakeSubmitterRole, { maxItems: 4 })),
+	reviewerUserIds: Type.Optional(
+		Type.Array(Type.String({ format: 'uuid' }), { maxItems: 100, uniqueItems: true })
+	),
+	defaultStatusId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	defaultAssigneeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	defaultLabelIds: Type.Optional(
+		Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50, uniqueItems: true })
+	)
+})
+export type UpdateIntakeConfigBody = Static<typeof UpdateIntakeConfigBody>
 
 export const ProjectDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
@@ -208,6 +246,7 @@ export const ProjectDto = Type.Object({
 	labelsRestricted: Type.Boolean(),
 	features: ProjectFeatures,
 	featuresVersion: Type.Integer(),
+	intakeConfig: Type.Optional(IntakeConfigDto),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
@@ -539,6 +578,8 @@ export const TaskDto = Type.Object({
 	sourceKind: SourceKind,
 	closedAt: Type.Union([Type.String(), Type.Null()]),
 	labelIds: Type.Array(Type.String({ format: 'uuid' })),
+	/** T3.1: modules this task belongs to (same project). Optional for old payloads. */
+	moduleIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
@@ -623,6 +664,12 @@ export const CreateTaskRelationBody = Type.Object({
 })
 export type CreateTaskRelationBody = Static<typeof CreateTaskRelationBody>
 
+export const TaskCommentReaction = Type.Object({
+	emoji: Type.String({ minLength: 1, maxLength: 32 }),
+	userIds: Type.Array(Type.String({ format: 'uuid' }))
+})
+export type TaskCommentReaction = Static<typeof TaskCommentReaction>
+
 export const TaskCommentDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	workspaceId: Type.String({ format: 'uuid' }),
@@ -631,6 +678,9 @@ export const TaskCommentDto = Type.Object({
 	authorId: Type.String({ format: 'uuid' }),
 	body: Type.Union([Type.Unknown(), Type.Null()]),
 	bodyText: Type.String(),
+	/** T3.3: threaded reply parent (same task). Optional for old payloads. */
+	parentCommentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	reactions: Type.Optional(Type.Array(TaskCommentReaction)),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
@@ -641,8 +691,14 @@ export type TaskCommentDto = Static<typeof TaskCommentDto>
 export const CreateTaskCommentBody = Type.Object({
 	id: Type.Optional(Type.String({ format: 'uuid' })),
 	body: Type.Optional(Type.Union([Type.Unknown(), Type.Null()])),
-	bodyText: Type.String({ minLength: 1, maxLength: 20000 })
+	bodyText: Type.String({ minLength: 1, maxLength: 20000 }),
+	parentCommentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()]))
 })
+
+export const TaskCommentReactionBody = Type.Object({
+	emoji: Type.String({ minLength: 1, maxLength: 32 })
+})
+export type TaskCommentReactionBody = Static<typeof TaskCommentReactionBody>
 export type CreateTaskCommentBody = Static<typeof CreateTaskCommentBody>
 
 export const UpdateTaskCommentBody = Type.Object({
@@ -759,6 +815,8 @@ export const BulkTaskPatch = Type.Object(
 		projectId: Type.Optional(Type.String({ format: 'uuid' })),
 		addLabelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 20 })),
 		removeLabelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 20 })),
+		addModuleIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 })),
+		removeModuleIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 })),
 		delete: Type.Optional(Type.Literal(true))
 	},
 	{ minProperties: 1 }
@@ -783,6 +841,7 @@ export const BulkBeforeFields = Type.Object({
 	assigneeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	cycleId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	labelIds: Type.Array(Type.String({ format: 'uuid' })),
+	moduleIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	deleted: Type.Boolean()
 })
 export type BulkBeforeFields = Static<typeof BulkBeforeFields>
@@ -823,6 +882,9 @@ export const TriageActionBody = Type.Union([
 		assigneeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 		priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
 		labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 20 })),
+		moduleIds: Type.Optional(
+			Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50, uniqueItems: true })
+		),
 		version: Type.Integer({ minimum: 1 })
 	}),
 	Type.Object({
@@ -838,6 +900,12 @@ export const TriageActionBody = Type.Union([
 	Type.Object({
 		action: Type.Literal('merge'),
 		duplicateOfTaskId: Type.String({ format: 'uuid' }),
+		version: Type.Integer({ minimum: 1 })
+	}),
+	Type.Object({
+		action: Type.Literal('request_info'),
+		note: Type.String({ minLength: 1, maxLength: 2000 }),
+		snoozeUntil: Type.Optional(Type.String({ format: 'date-time' })),
 		version: Type.Integer({ minimum: 1 })
 	})
 ])
@@ -1063,3 +1131,457 @@ export const ProjectOverviewDto = Type.Object({
 	pages: Type.Array(ProjectPageSummaryDto)
 })
 export type ProjectOverviewDto = Static<typeof ProjectOverviewDto>
+
+// ============================================================================
+// Phase 3 — Core project management (T3.1–T3.5)
+// ============================================================================
+
+// ---------- T3.1 Modules ----------
+
+export const ModuleStatus = Type.Union([
+	Type.Literal('backlog'),
+	Type.Literal('planned'),
+	Type.Literal('in_progress'),
+	Type.Literal('paused'),
+	Type.Literal('completed'),
+	Type.Literal('cancelled')
+])
+export type ModuleStatus = Static<typeof ModuleStatus>
+
+export const ProjectModuleLink = Type.Object({
+	title: Type.String({ minLength: 1, maxLength: 200 }),
+	url: Type.String({ minLength: 1, maxLength: 2048 })
+})
+export type ProjectModuleLink = Static<typeof ProjectModuleLink>
+
+export const ProjectModuleDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	projectId: Type.String({ format: 'uuid' }),
+	name: Type.String(),
+	description: Type.String(),
+	status: ModuleStatus,
+	leadUserId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	memberIds: Type.Array(Type.String({ format: 'uuid' })),
+	startDate: Type.Union([Type.String(), Type.Null()]),
+	endDate: Type.Union([Type.String(), Type.Null()]),
+	archivedAt: Type.Union([Type.String(), Type.Null()]),
+	links: Type.Array(ProjectModuleLink),
+	position: Type.String(),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String(),
+	updatedAt: Type.String(),
+	version: Type.Integer()
+})
+export type ProjectModuleDto = Static<typeof ProjectModuleDto>
+
+export const CreateProjectModuleBody = Type.Object({
+	id: Type.Optional(Type.String({ format: 'uuid' })),
+	name: Type.String({ minLength: 1, maxLength: 160 }),
+	description: Type.Optional(Type.String({ maxLength: 10000 })),
+	status: Type.Optional(ModuleStatus),
+	leadUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	memberIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 200, uniqueItems: true })),
+	startDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	endDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	links: Type.Optional(Type.Array(ProjectModuleLink, { maxItems: 50 })),
+	position: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
+})
+export type CreateProjectModuleBody = Static<typeof CreateProjectModuleBody>
+
+export const UpdateProjectModuleBody = Type.Object({
+	name: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
+	description: Type.Optional(Type.String({ maxLength: 10000 })),
+	status: Type.Optional(ModuleStatus),
+	leadUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	memberIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 200, uniqueItems: true })),
+	startDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	endDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	links: Type.Optional(Type.Array(ProjectModuleLink, { maxItems: 50 })),
+	archived: Type.Optional(Type.Boolean()),
+	position: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	version: Type.Integer({ minimum: 1 })
+})
+export type UpdateProjectModuleBody = Static<typeof UpdateProjectModuleBody>
+
+export const ListProjectModulesQuery = Type.Object({
+	archived: Type.Optional(Type.Union([Type.Literal('active'), Type.Literal('archived'), Type.Literal('all')]))
+})
+export type ListProjectModulesQuery = Static<typeof ListProjectModulesQuery>
+
+export const ModuleProgressDto = Type.Object({
+	total: Type.Integer({ minimum: 0 }),
+	open: Type.Integer({ minimum: 0 }),
+	completed: Type.Integer({ minimum: 0 }),
+	cancelled: Type.Integer({ minimum: 0 }),
+	denominator: Type.Integer({ minimum: 0 }),
+	percentCompleted: Type.Union([Type.Number(), Type.Null()]),
+	estimatePercent: Type.Union([Type.Number(), Type.Null()]),
+	totalEstimate: Type.Number(),
+	completedEstimate: Type.Number(),
+	unestimated: Type.Integer({ minimum: 0 }),
+	hasEstimate: Type.Boolean()
+})
+export type ModuleProgressDto = Static<typeof ModuleProgressDto>
+
+export const ModuleStatusCount = Type.Object({
+	statusId: Type.String({ format: 'uuid' }),
+	statusName: Type.String(),
+	category: StatusCategory,
+	count: Type.Integer({ minimum: 0 })
+})
+export type ModuleStatusCount = Static<typeof ModuleStatusCount>
+
+export const ModuleAssigneeCount = Type.Object({
+	assigneeType: Type.Union([AssigneeType, Type.Null()]),
+	assigneeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	count: Type.Integer({ minimum: 0 })
+})
+export type ModuleAssigneeCount = Static<typeof ModuleAssigneeCount>
+
+export const ModuleLabelCount = Type.Object({
+	labelId: Type.String({ format: 'uuid' }),
+	count: Type.Integer({ minimum: 0 })
+})
+export type ModuleLabelCount = Static<typeof ModuleLabelCount>
+
+export const ModulePriorityCount = Type.Object({
+	priority: Type.Integer({ minimum: 0, maximum: 4 }),
+	count: Type.Integer({ minimum: 0 })
+})
+export type ModulePriorityCount = Static<typeof ModulePriorityCount>
+
+export const ModuleDrilldownsDto = Type.Object({
+	byStatus: Type.Array(ModuleStatusCount),
+	byAssignee: Type.Array(ModuleAssigneeCount),
+	byLabel: Type.Array(ModuleLabelCount),
+	byPriority: Type.Array(ModulePriorityCount)
+})
+export type ModuleDrilldownsDto = Static<typeof ModuleDrilldownsDto>
+
+export const ProjectModuleDetailDto = Type.Object({
+	module: ProjectModuleDto,
+	progress: ModuleProgressDto,
+	drilldowns: ModuleDrilldownsDto,
+	tasks: Type.Array(TaskDto),
+	pages: Type.Array(ProjectPageSummaryDto),
+	recentActivity: Type.Array(Type.Record(Type.String(), Type.Unknown()))
+})
+export type ProjectModuleDetailDto = Static<typeof ProjectModuleDetailDto>
+
+export const SetTaskModulesBody = Type.Object({
+	moduleIds: Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50, uniqueItems: true }),
+	version: Type.Integer({ minimum: 1 })
+})
+export type SetTaskModulesBody = Static<typeof SetTaskModulesBody>
+
+export const TaskModulesResultDto = Type.Object({
+	task: TaskDto,
+	moduleIds: Type.Array(Type.String({ format: 'uuid' }))
+})
+export type TaskModulesResultDto = Static<typeof TaskModulesResultDto>
+
+// ---------- T3.3 Activity ----------
+
+export const TaskActivitySource = Type.Union([
+	Type.Literal('manual'),
+	Type.Literal('bulk'),
+	Type.Literal('worker'),
+	Type.Literal('automation'),
+	Type.Literal('import'),
+	Type.Literal('agent'),
+	Type.Literal('api')
+])
+export type TaskActivitySource = Static<typeof TaskActivitySource>
+
+export const TaskActivityActorType = Type.Union([
+	Type.Literal('user'),
+	Type.Literal('agent'),
+	Type.Literal('system')
+])
+export type TaskActivityActorType = Static<typeof TaskActivityActorType>
+
+export const TaskActivityDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
+	projectId: Type.String({ format: 'uuid' }),
+	actorType: TaskActivityActorType,
+	actorId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	source: TaskActivitySource,
+	kind: Type.String({ minLength: 1, maxLength: 80 }),
+	entityType: Type.Union([Type.String({ maxLength: 80 }), Type.Null()]),
+	entityId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	changes: Type.Record(Type.String(), Type.Unknown()),
+	createdAt: Type.String()
+})
+export type TaskActivityDto = Static<typeof TaskActivityDto>
+
+export const TaskActivityPage = Page(TaskActivityDto)
+export type TaskActivityPage = Static<typeof TaskActivityPage>
+
+// ---------- T3.3 Collaboration: files, links, pages, subscriptions ----------
+
+export const TaskAttachmentDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
+	fileId: Type.String({ format: 'uuid' }),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String(),
+	file: FileDto
+})
+export type TaskAttachmentDto = Static<typeof TaskAttachmentDto>
+
+export const LinkTaskAttachmentBody = Type.Object({
+	fileId: Type.String({ format: 'uuid' })
+})
+export type LinkTaskAttachmentBody = Static<typeof LinkTaskAttachmentBody>
+
+export const TaskLinkDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	taskId: Type.String({ format: 'uuid' }),
+	url: Type.String(),
+	title: Type.String(),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String()
+})
+export type TaskLinkDto = Static<typeof TaskLinkDto>
+
+export const CreateTaskLinkBody = Type.Object({
+	url: Type.String({ minLength: 1, maxLength: 2048 }),
+	title: Type.Optional(Type.String({ maxLength: 200 }))
+})
+export type CreateTaskLinkBody = Static<typeof CreateTaskLinkBody>
+
+export const TaskPageSummaryDto = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	title: Type.String(),
+	slug: Type.String(),
+	icon: Type.Union([Type.String(), Type.Null()])
+})
+export type TaskPageSummaryDto = Static<typeof TaskPageSummaryDto>
+
+export const LinkTaskPageBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' })
+})
+export type LinkTaskPageBody = Static<typeof LinkTaskPageBody>
+
+export const TaskSubscriptionDto = Type.Object({
+	taskId: Type.String({ format: 'uuid' }),
+	userId: Type.String({ format: 'uuid' }),
+	subscribed: Type.Boolean(),
+	muted: Type.Boolean()
+})
+export type TaskSubscriptionDto = Static<typeof TaskSubscriptionDto>
+
+export const UpdateTaskSubscriptionBody = Type.Object({
+	subscribed: Type.Boolean(),
+	muted: Type.Optional(Type.Boolean())
+})
+export type UpdateTaskSubscriptionBody = Static<typeof UpdateTaskSubscriptionBody>
+
+// ---------- T3.3 Duplicate + cross-project move preview ----------
+
+export const DuplicateTaskInclude = Type.Object({
+	description: Type.Optional(Type.Boolean()),
+	priority: Type.Optional(Type.Boolean()),
+	assignee: Type.Optional(Type.Boolean()),
+	dates: Type.Optional(Type.Boolean()),
+	estimate: Type.Optional(Type.Boolean()),
+	labels: Type.Optional(Type.Boolean()),
+	parent: Type.Optional(Type.Boolean()),
+	cycle: Type.Optional(Type.Boolean()),
+	milestone: Type.Optional(Type.Boolean()),
+	modules: Type.Optional(Type.Boolean())
+})
+export type DuplicateTaskInclude = Static<typeof DuplicateTaskInclude>
+
+export const DuplicateTaskBody = Type.Object({
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+	include: Type.Optional(DuplicateTaskInclude)
+})
+export type DuplicateTaskBody = Static<typeof DuplicateTaskBody>
+
+export const MoveTaskPreviewBody = Type.Object({
+	projectId: Type.String({ format: 'uuid' }),
+	statusId: Type.Optional(Type.String({ format: 'uuid' }))
+})
+export type MoveTaskPreviewBody = Static<typeof MoveTaskPreviewBody>
+
+export const MoveTaskPreviewDto = Type.Object({
+	taskId: Type.String({ format: 'uuid' }),
+	fromProjectId: Type.String({ format: 'uuid' }),
+	targetProjectId: Type.String({ format: 'uuid' }),
+	targetProjectKey: Type.String(),
+	targetProjectName: Type.String(),
+	targetStatusId: Type.String({ format: 'uuid' }),
+	targetStatusName: Type.String(),
+	clears: Type.Object({
+		cycleId: Type.Boolean(),
+		milestoneId: Type.Boolean(),
+		parentId: Type.Boolean(),
+		moduleIds: Type.Array(Type.String({ format: 'uuid' })),
+		labelIds: Type.Array(Type.String({ format: 'uuid' })),
+		statusRemapped: Type.Boolean()
+	}),
+	warnings: Type.Array(Type.String())
+})
+export type MoveTaskPreviewDto = Static<typeof MoveTaskPreviewDto>
+
+// ---------- T3.2 Spreadsheet batch + paste ----------
+
+export const TaskTablePatch = Type.Object({
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+	statusId: Type.Optional(Type.String({ format: 'uuid' })),
+	priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
+	assigneeType: Type.Optional(Type.Union([AssigneeType, Type.Null()])),
+	assigneeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	startDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	dueDate: Type.Optional(Type.Union([DateString, Type.Null()])),
+	estimate: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 9999 }), Type.Null()])),
+	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 }))
+})
+export type TaskTablePatch = Static<typeof TaskTablePatch>
+
+export const BatchTaskUpdateBody = Type.Object({
+	updates: Type.Array(
+		Type.Object({
+			taskId: Type.String({ format: 'uuid' }),
+			version: Type.Integer({ minimum: 1 }),
+			patch: TaskTablePatch
+		}),
+		{ minItems: 1, maxItems: 200 }
+	)
+})
+export type BatchTaskUpdateBody = Static<typeof BatchTaskUpdateBody>
+
+export const BatchTaskUpdateResponse = Type.Object({
+	data: Type.Array(TaskDto),
+	cursor: Type.Integer()
+})
+export type BatchTaskUpdateResponse = Static<typeof BatchTaskUpdateResponse>
+
+// ---------- T3.4 Intake ----------
+
+export const IntakeRequestState = Type.Union([
+	Type.Literal('pending'),
+	Type.Literal('snoozed'),
+	Type.Literal('resolved')
+])
+export type IntakeRequestState = Static<typeof IntakeRequestState>
+
+export const IntakeRequestOutcome = Type.Object({
+	state: Type.Union([
+		Type.Literal('pending'),
+		Type.Literal('snoozed'),
+		Type.Literal('declined'),
+		Type.Literal('merged'),
+		Type.Literal('accepted')
+	]),
+	reason: Type.Union([Type.String(), Type.Null()]),
+	mergedIntoTaskId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	mergedIntoIdentifier: Type.Union([Type.String(), Type.Null()]),
+	infoRequestedAt: Type.Union([Type.String(), Type.Null()]),
+	infoRequestNote: Type.Union([Type.String(), Type.Null()]),
+	resolvedAt: Type.Union([Type.String(), Type.Null()])
+})
+export type IntakeRequestOutcome = Static<typeof IntakeRequestOutcome>
+
+export const IntakeRequestDto = Type.Object({
+	task: TaskDto,
+	requestOwnerId: Type.String({ format: 'uuid' }),
+	context: Type.String(),
+	comments: Type.Array(TaskCommentDto),
+	outcome: IntakeRequestOutcome
+})
+export type IntakeRequestDto = Static<typeof IntakeRequestDto>
+
+export const SubmitIntakeRequestBody = Type.Object({
+	title: Type.String({ minLength: 1, maxLength: 500 }),
+	descriptionText: Type.Optional(Type.String({ maxLength: 20000 })),
+	sourceKind: Type.Optional(
+		Type.Union([Type.Literal('form'), Type.Literal('chat'), Type.Literal('mail'), Type.Literal('api')])
+	)
+})
+export type SubmitIntakeRequestBody = Static<typeof SubmitIntakeRequestBody>
+
+export const SubmitIntakeRequestResponse = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	state: Type.Literal('pending')
+})
+export type SubmitIntakeRequestResponse = Static<typeof SubmitIntakeRequestResponse>
+
+// ---------- T3.5 Analytics ----------
+
+export const ProjectAnalyticsQuery = Type.Object({
+	from: Type.Optional(DateString),
+	to: Type.Optional(DateString),
+	cycleId: Type.Optional(Type.String({ format: 'uuid' }))
+})
+export type ProjectAnalyticsQuery = Static<typeof ProjectAnalyticsQuery>
+
+export const AnalyticsTrendPoint = Type.Object({
+	date: Type.String(),
+	created: Type.Integer({ minimum: 0 }),
+	completed: Type.Integer({ minimum: 0 }),
+	completedEstimate: Type.Number(),
+	scopeAdded: Type.Integer({ minimum: 0 }),
+	scopeRemoved: Type.Integer({ minimum: 0 })
+})
+export type AnalyticsTrendPoint = Static<typeof AnalyticsTrendPoint>
+
+export const AnalyticsWorkloadRow = Type.Object({
+	assigneeType: Type.Union([AssigneeType, Type.Null()]),
+	assigneeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	total: Type.Integer({ minimum: 0 }),
+	open: Type.Integer({ minimum: 0 }),
+	completed: Type.Integer({ minimum: 0 }),
+	unestimated: Type.Integer({ minimum: 0 }),
+	totalEstimate: Type.Number(),
+	openEstimate: Type.Number()
+})
+export type AnalyticsWorkloadRow = Static<typeof AnalyticsWorkloadRow>
+
+export const AnalyticsCycleScopeRow = Type.Object({
+	cycleId: Type.String({ format: 'uuid' }),
+	cycleName: Type.String(),
+	added: Type.Integer({ minimum: 0 }),
+	removed: Type.Integer({ minimum: 0 })
+})
+export type AnalyticsCycleScopeRow = Static<typeof AnalyticsCycleScopeRow>
+
+export const ProjectAnalyticsScope = Type.Object({
+	total: Type.Integer({ minimum: 0 }),
+	open: Type.Integer({ minimum: 0 }),
+	completed: Type.Integer({ minimum: 0 }),
+	cancelled: Type.Integer({ minimum: 0 }),
+	denominator: Type.Integer({ minimum: 0 }),
+	percentCompleted: Type.Union([Type.Number(), Type.Null()]),
+	overdue: Type.Integer({ minimum: 0 }),
+	blocked: Type.Integer({ minimum: 0 }),
+	unestimated: Type.Integer({ minimum: 0 }),
+	totalEstimate: Type.Number(),
+	completedEstimate: Type.Number(),
+	estimatePercent: Type.Union([Type.Number(), Type.Null()]),
+	hasEstimate: Type.Boolean()
+})
+export type ProjectAnalyticsScope = Static<typeof ProjectAnalyticsScope>
+
+export const ProjectAnalyticsDto = Type.Object({
+	projectId: Type.String({ format: 'uuid' }),
+	asOf: Type.String(),
+	from: Type.String(),
+	to: Type.String(),
+	timezone: Type.String(),
+	today: Type.String(),
+	empty: Type.Boolean(),
+	scope: ProjectAnalyticsScope,
+	workload: Type.Array(AnalyticsWorkloadRow),
+	deliveryTrend: Type.Array(AnalyticsTrendPoint),
+	cycleScope: Type.Array(AnalyticsCycleScopeRow),
+	historyBoundary: Type.Union([Type.String(), Type.Null()]),
+	cached: Type.Boolean()
+})
+export type ProjectAnalyticsDto = Static<typeof ProjectAnalyticsDto>

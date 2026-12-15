@@ -16,6 +16,11 @@ export const SyncEntityType = Type.Union([
 	Type.Literal('saved_view_favorite'),
 	Type.Literal('project_label_link'),
 	Type.Literal('project_page_link'),
+	// Tasks & Projects v2 T3: project modules (members embedded in the DTO) and
+	// user-facing task activity. Activity rows are invalidation hints; clients
+	// page the full stream through GET /tasks/:id/activity.
+	Type.Literal('project_module'),
+	Type.Literal('task_activity'),
 	Type.Literal('notification'),
 	Type.Literal('doc_page'),
 	Type.Literal('doc_comment'),
@@ -129,6 +134,7 @@ export const SyncSnapshotResponse = Type.Object({
 	savedViewFavorites: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	projectLabelLinks: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	projectPageLinks: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+	projectModules: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
 	notifications: Type.Array(Type.Record(Type.String(), Type.Unknown())),
 	docPages: Type.Array(Type.Record(Type.String(), Type.Unknown())),
 	teamspaces: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),

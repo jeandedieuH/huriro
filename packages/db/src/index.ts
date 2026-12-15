@@ -168,19 +168,29 @@ export {
 } from './schema/system'
 export {
 	cycleDailySnapshots,
+	cycleMembershipHistory,
 	cycles,
 	initiativeProjects,
 	initiatives,
 	labels,
 	projectMilestones,
+	projectModuleMembers,
+	projectModules,
 	projectStatuses,
 	projects,
 	projectUpdates,
 	savedViews,
+	taskActivity,
+	taskCommentReactions,
 	taskComments,
 	taskCounters,
+	taskFileLinks,
 	taskLabels,
+	taskLinks,
+	taskModules,
+	taskPageLinks,
 	taskRelations,
+	taskSubscribers,
 	tasks
 } from './schema/tasks'
 export { aclEntries, invitations, memberships, rolePermissions, roles, workspaces } from './schema/tenancy'

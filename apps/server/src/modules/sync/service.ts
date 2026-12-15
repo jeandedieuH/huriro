@@ -902,7 +902,8 @@ export async function getSyncSnapshot(
 		projectFavorites: [],
 		savedViewFavorites: [],
 		projectLabelLinks: [],
-		projectPageLinks: []
+		projectPageLinks: [],
+		projectModules: []
 	}
 	const [tasksSnap, docsSnap, teamspacesSnap, notifSnap, availabilitySnap] = await Promise.all([
 		scopeDocPageId ? Promise.resolve(emptyTasks) : getTasksSnapshotData(tx, actor, scopeProjectId),
@@ -929,6 +930,7 @@ export async function getSyncSnapshot(
 		savedViewFavorites: tasksSnap.savedViewFavorites as unknown as Record<string, unknown>[],
 		projectLabelLinks: tasksSnap.projectLabelLinks as unknown as Record<string, unknown>[],
 		projectPageLinks: tasksSnap.projectPageLinks as unknown as Record<string, unknown>[],
+		projectModules: tasksSnap.projectModules as unknown as Record<string, unknown>[],
 		notifications: notifSnap as unknown as Record<string, unknown>[],
 		docPages: docsSnap.docPages as unknown as Record<string, unknown>[],
 		teamspaces: teamspacesSnap as unknown as Record<string, unknown>[],

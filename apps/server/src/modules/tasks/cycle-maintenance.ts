@@ -40,6 +40,7 @@ import {
 	transitionCycleStatus,
 	upsertCycleSnapshotRow
 } from './repo'
+import { getTaskModuleMap, insertCycleMembershipHistoryRows, insertTaskActivityRow } from './repo-collaboration'
 
 export interface CycleMaintenanceResult {
 	readonly projectsProcessed: number
@@ -250,11 +251,11 @@ async function maintainProjectCycles(
 			}
 		})
 		if (rolled.length > 0) {
-			const labelMap = await getLabelMapForTasks(
-				tx,
-				workspaceId,
-				rolled.map((r) => r.id)
-			)
+			const rolledIds = rolled.map((r) => r.id)
+			const [labelMap, moduleMap] = await Promise.all([
+				getLabelMapForTasks(tx, workspaceId, rolledIds),
+				getTaskModuleMap(tx, workspaceId, rolledIds)
+			])
 			for (const r of rolled) {
 				changes.push({
 					entityType: 'task',
@@ -264,9 +265,41 @@ async function maintainProjectCycles(
 					payload: {
 						...r,
 						identifier: `${r.projectKey}-${r.number}`,
-						labelIds: labelMap.get(r.id) ?? []
+						labelIds: labelMap.get(r.id) ?? [],
+						moduleIds: moduleMap.get(r.id) ?? []
 					} as unknown as Record<string, unknown>,
 					actorId: null
+				})
+				// T3.5 immutable cycle membership history + worker activity.
+				await insertCycleMembershipHistoryRows(tx, {
+					workspaceId,
+					projectId,
+					cycleId: completedRow.id,
+					taskId: r.id,
+					action: 'removed',
+					source: 'worker',
+					actorId: null
+				})
+				if (targetCycleId) {
+					await insertCycleMembershipHistoryRows(tx, {
+						workspaceId,
+						projectId,
+						cycleId: targetCycleId,
+						taskId: r.id,
+						action: 'added',
+						source: 'worker',
+						actorId: null
+					})
+				}
+				await insertTaskActivityRow(tx, {
+					workspaceId,
+					projectId,
+					taskId: r.id,
+					actorType: 'system',
+					actorId: null,
+					source: 'worker',
+					kind: 'cycle_rolled_over',
+					changes: { cycleId: { from: completedRow.id, to: targetCycleId } }
 				})
 			}
 		}

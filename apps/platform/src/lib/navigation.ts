@@ -78,10 +78,12 @@ export type ProjectSection =
 	| 'tasks'
 	| 'views'
 	| 'cycles'
+	| 'modules'
 	| 'pages'
 	| 'milestones'
 	| 'updates'
 	| 'intake'
+	| 'analytics'
 	| 'settings'
 
 const PROJECT_SECTION_SEGMENT: Record<ProjectSection, string> = {
@@ -89,10 +91,12 @@ const PROJECT_SECTION_SEGMENT: Record<ProjectSection, string> = {
 	tasks: 'tasks',
 	views: 'views',
 	cycles: 'cycles',
+	modules: 'modules',
 	pages: 'pages',
 	milestones: 'milestones',
 	updates: 'updates',
 	intake: 'intake',
+	analytics: 'analytics',
 	settings: 'settings'
 }
 

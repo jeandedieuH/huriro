@@ -151,18 +151,45 @@ function taskCol(tx: Queryable, source: string): Fragment {
 
 const FALSE_FRAG = (tx: Queryable): Fragment => tx`FALSE`
 
-const anyLabel = (tx: Queryable): Fragment => tx`EXISTS (
-	SELECT 1 FROM task_labels il
-	WHERE il.workspace_id = i.workspace_id AND il.task_id = i.id
-)`
+/** Whitelisted multi-valued relation tables keyed by predicate `field`. */
+function multiSource(
+	field: string
+): { readonly table: 'task_labels' | 'task_modules'; readonly column: 'label_id' | 'module_id' } | null {
+	if (field === 'label_id') return { table: 'task_labels', column: 'label_id' }
+	if (field === 'module_id') return { table: 'task_modules', column: 'module_id' }
+	return null
+}
 
-function labelExists(tx: Queryable, ids: readonly string[]): Fragment {
-	return tx`EXISTS (
-		SELECT 1 FROM task_labels il
-		WHERE il.workspace_id = i.workspace_id
-			AND il.task_id = i.id
-			AND il.label_id = ANY(${[...ids]}::uuid[])
-	)`
+function anyMulti(tx: Queryable, field: string): Fragment {
+	const src = multiSource(field)
+	if (!src) return tx`FALSE`
+	return src.table === 'task_labels'
+		? tx`EXISTS (
+			SELECT 1 FROM task_labels il
+			WHERE il.workspace_id = i.workspace_id AND il.task_id = i.id
+		)`
+		: tx`EXISTS (
+			SELECT 1 FROM task_modules im
+			WHERE im.workspace_id = i.workspace_id AND im.task_id = i.id
+		)`
+}
+
+function multiExists(tx: Queryable, field: string, ids: readonly string[]): Fragment {
+	const src = multiSource(field)
+	if (!src || ids.length === 0) return tx`FALSE`
+	return src.table === 'task_labels'
+		? tx`EXISTS (
+			SELECT 1 FROM task_labels il
+			WHERE il.workspace_id = i.workspace_id
+				AND il.task_id = i.id
+				AND il.label_id = ANY(${[...ids]}::uuid[])
+		)`
+		: tx`EXISTS (
+			SELECT 1 FROM task_modules im
+			WHERE im.workspace_id = i.workspace_id
+				AND im.task_id = i.id
+				AND im.module_id = ANY(${[...ids]}::uuid[])
+		)`
 }
 
 function predSql(tx: Queryable, pred: FilterPredicate, now: Date): { where: Fragment; statusJoin: boolean } {
@@ -172,25 +199,25 @@ function predSql(tx: Queryable, pred: FilterPredicate, now: Date): { where: Frag
 	const { op, value: raw } = pred
 
 	if (def.multi) {
-		// label_id — set-membership semantics on task_labels.
-		if (op === 'is_null') return { where: tx`NOT ${anyLabel(tx)}`, statusJoin }
-		if (op === 'is_not_null') return { where: anyLabel(tx), statusJoin }
+		// label_id / module_id — set-membership semantics on the relation table.
+		if (op === 'is_null') return { where: tx`NOT ${anyMulti(tx, pred.field)}`, statusJoin }
+		if (op === 'is_not_null') return { where: anyMulti(tx, pred.field), statusJoin }
 		if (raw === null) {
-			if (op === 'eq') return { where: tx`NOT ${anyLabel(tx)}`, statusJoin }
-			if (op === 'neq') return { where: anyLabel(tx), statusJoin }
+			if (op === 'eq') return { where: tx`NOT ${anyMulti(tx, pred.field)}`, statusJoin }
+			if (op === 'neq') return { where: anyMulti(tx, pred.field), statusJoin }
 			return { where: FALSE_FRAG(tx), statusJoin }
 		}
 		if (op === 'in' || op === 'nin') {
 			if (!Array.isArray(raw)) return { where: FALSE_FRAG(tx), statusJoin }
 			const ids = raw.map((v) => normOperand(v, def.type, now))
 			if (ids.some((v) => v === undefined)) return { where: FALSE_FRAG(tx), statusJoin }
-			const exists = labelExists(tx, ids as string[])
+			const exists = multiExists(tx, pred.field, ids as string[])
 			return { where: op === 'in' ? exists : tx`NOT ${exists}`, statusJoin }
 		}
 		const w = normOperand(raw, def.type, now)
 		if (w === undefined || typeof w !== 'string') return { where: FALSE_FRAG(tx), statusJoin }
-		if (op === 'eq') return { where: labelExists(tx, [w]), statusJoin }
-		if (op === 'neq') return { where: tx`NOT ${labelExists(tx, [w])}`, statusJoin }
+		if (op === 'eq') return { where: multiExists(tx, pred.field, [w]), statusJoin }
+		if (op === 'neq') return { where: tx`NOT ${multiExists(tx, pred.field, [w])}`, statusJoin }
 		return { where: FALSE_FRAG(tx), statusJoin }
 	}
 

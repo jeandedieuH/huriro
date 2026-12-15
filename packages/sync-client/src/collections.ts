@@ -15,6 +15,7 @@ import type {
 	ProjectFavoriteDto,
 	ProjectLabelLinkDto,
 	ProjectMilestoneDto,
+	ProjectModuleDto,
 	ProjectPageLinkDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
@@ -165,7 +166,7 @@ function makeManagedCollection<T extends { readonly id: string }>(
 // advanced cursor beside rows the GC silently removed. Bumping the schema makes
 // bootstrap render those rows locally but reset the cursor to 0, so one
 // authoritative full snapshot heals the replica.
-export const REPLICA_SCHEMA_VERSION = 6
+export const REPLICA_SCHEMA_VERSION = 7
 
 /** Tier-2 retention window — must mirror the server's 30d core-snapshot cutoff (§8.1). */
 export const TIER2_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -201,6 +202,7 @@ export interface PersistedReplicaState {
 	readonly savedViewFavorites?: SavedViewFavoriteDto[] | undefined
 	readonly projectLabelLinks?: ProjectLabelLinkDto[] | undefined
 	readonly projectPageLinks?: ProjectPageLinkDto[] | undefined
+	readonly projectModules?: ProjectModuleDto[] | undefined
 	readonly notifications: NotificationDto[]
 	readonly docPages?: DocPageDto[] | undefined
 	readonly teamspaces?: TeamspaceDto[] | undefined
@@ -233,6 +235,9 @@ export class HuriroSyncCollections {
 	readonly savedViewFavoritesManaged = makeManagedCollection<SavedViewFavoriteDto>('saved_view_favorites')
 	readonly projectLabelLinksManaged = makeManagedCollection<ProjectLabelLinkDto>('project_label_links')
 	readonly projectPageLinksManaged = makeManagedCollection<ProjectPageLinkDto>('project_page_links')
+	readonly projectModulesManaged = makeManagedCollection<ProjectModuleDto>('project_modules', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
 	readonly notificationsManaged = makeManagedCollection<NotificationDto>('notifications')
 	readonly docPagesManaged = makeManagedCollection<DocPageDto>('doc_pages')
 	readonly teamspacesManaged = makeManagedCollection<TeamspaceDto>('teamspaces')
@@ -263,6 +268,7 @@ export class HuriroSyncCollections {
 			this.savedViewFavoritesManaged,
 			this.projectLabelLinksManaged,
 			this.projectPageLinksManaged,
+			this.projectModulesManaged,
 			this.notificationsManaged,
 			this.docPagesManaged,
 			this.teamspacesManaged,
@@ -326,6 +332,9 @@ export class HuriroSyncCollections {
 	get projectPageLinks(): Collection<ProjectPageLinkDto, string> {
 		return this.projectPageLinksManaged.collection
 	}
+	get projectModules(): Collection<ProjectModuleDto, string> {
+		return this.projectModulesManaged.collection
+	}
 	get notifications(): Collection<NotificationDto, string> {
 		return this.notificationsManaged.collection
 	}
@@ -366,6 +375,7 @@ export class HuriroSyncCollections {
 		this.savedViewFavoritesManaged.markReady()
 		this.projectLabelLinksManaged.markReady()
 		this.projectPageLinksManaged.markReady()
+		this.projectModulesManaged.markReady()
 		this.notificationsManaged.markReady()
 		this.docPagesManaged.markReady()
 		this.teamspacesManaged.markReady()
@@ -408,6 +418,7 @@ export class HuriroSyncCollections {
 			(snap.projectLabelLinks ?? []) as unknown as ProjectLabelLinkDto[]
 		)
 		this.projectPageLinksManaged.replaceAll((snap.projectPageLinks ?? []) as unknown as ProjectPageLinkDto[])
+		this.projectModulesManaged.replaceAll((snap.projectModules ?? []) as unknown as ProjectModuleDto[])
 		this.notificationsManaged.replaceAll(snap.notifications as unknown as NotificationDto[])
 		this.docPagesManaged.replaceAll((snap.docPages ?? []) as unknown as DocPageDto[])
 		this.teamspacesManaged.replaceAll((snap.teamspaces ?? []) as unknown as TeamspaceDto[])
@@ -433,6 +444,7 @@ export class HuriroSyncCollections {
 			(snap.projectLabelLinks ?? []) as unknown as ProjectLabelLinkDto[]
 		)
 		this.projectPageLinksManaged.upsertMany((snap.projectPageLinks ?? []) as unknown as ProjectPageLinkDto[])
+		this.projectModulesManaged.upsertMany((snap.projectModules ?? []) as unknown as ProjectModuleDto[])
 		this.docPagesManaged.upsertMany((snap.docPages ?? []) as unknown as DocPageDto[])
 		this.teamspacesManaged.upsertMany((snap.teamspaces ?? []) as unknown as TeamspaceDto[])
 	}
@@ -584,6 +596,12 @@ export class HuriroSyncCollections {
 				.filter((l) => l.projectId === projectId)
 				.map((l) => l.id)
 		)
+		this.projectModulesManaged.deleteMany(
+			this.projectModulesManaged
+				.values()
+				.filter((m) => m.projectId === projectId)
+				.map((m) => m.id)
+		)
 	}
 
 	applyChanges(changes: readonly SyncChangeDto[]): {
@@ -623,6 +641,8 @@ export class HuriroSyncCollections {
 		const projectLabelLinkDeletes: string[] = []
 		const projectPageLinkUpserts: ProjectPageLinkDto[] = []
 		const projectPageLinkDeletes: string[] = []
+		const projectModuleUpserts: ProjectModuleDto[] = []
+		const projectModuleDeletes: string[] = []
 		const notifUpserts: NotificationDto[] = []
 		const notifDeletes: string[] = []
 		const docPageUpserts: DocPageDto[] = []
@@ -715,6 +735,10 @@ export class HuriroSyncCollections {
 					if (isDel) projectPageLinkDeletes.push(c.id)
 					else projectPageLinkUpserts.push(c.data as unknown as ProjectPageLinkDto)
 					break
+				case 'project_module':
+					if (isDel) projectModuleDeletes.push(c.id)
+					else projectModuleUpserts.push(c.data as unknown as ProjectModuleDto)
+					break
 				case 'notification':
 					if (isDel) notifDeletes.push(c.id)
 					else notifUpserts.push(c.data as unknown as NotificationDto)
@@ -789,6 +813,8 @@ export class HuriroSyncCollections {
 		this.projectLabelLinksManaged.deleteMany(projectLabelLinkDeletes)
 		this.projectPageLinksManaged.upsertMany(projectPageLinkUpserts)
 		this.projectPageLinksManaged.deleteMany(projectPageLinkDeletes)
+		this.projectModulesManaged.upsertMany(projectModuleUpserts)
+		this.projectModulesManaged.deleteMany(projectModuleDeletes)
 		this.notificationsManaged.upsertMany(notifUpserts)
 		this.notificationsManaged.deleteMany(notifDeletes)
 		this.docPagesManaged.upsertMany(docPageUpserts)
@@ -838,6 +864,7 @@ export class HuriroSyncCollections {
 			savedViewFavorites: this.savedViewFavoritesManaged.values(),
 			projectLabelLinks: this.projectLabelLinksManaged.values(),
 			projectPageLinks: this.projectPageLinksManaged.values(),
+			projectModules: this.projectModulesManaged.values(),
 			notifications: this.notificationsManaged.values(),
 			docPages: this.docPagesManaged.values(),
 			teamspaces: this.teamspacesManaged.values(),
@@ -869,6 +896,7 @@ export class HuriroSyncCollections {
 		this.savedViewFavoritesManaged.replaceAll([])
 		this.projectLabelLinksManaged.replaceAll([])
 		this.projectPageLinksManaged.replaceAll([])
+		this.projectModulesManaged.replaceAll([])
 		this.notificationsManaged.replaceAll([])
 		this.docPagesManaged.replaceAll([])
 		this.teamspacesManaged.replaceAll([])

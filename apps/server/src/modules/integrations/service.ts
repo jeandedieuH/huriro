@@ -440,7 +440,7 @@ export async function processPendingGithubWebhooksOnce(
 									...(targetStatus ? { statusId: targetStatus.id } : {}),
 									version: detail.task.version
 								},
-								{ origin: 'github_sync' }
+								{ origin: 'github_sync', source: 'import' }
 							)
 							await updateTaskGithubLinkSyncState(tx, {
 								workspaceId: route.workspaceId,
@@ -472,7 +472,7 @@ export async function processPendingGithubWebhooksOnce(
 									descriptionText: body,
 									...(targetStatus ? { statusId: targetStatus.id } : {})
 								},
-								{ origin: 'github_sync' }
+								{ origin: 'github_sync', source: 'import' }
 							)
 							await insertTaskGithubLinkRow(tx, {
 								workspaceId: route.workspaceId,

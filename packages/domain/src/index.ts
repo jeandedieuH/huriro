@@ -276,6 +276,52 @@ export type {
 } from './policy'
 export { ACL_RESOURCE_TYPES, aclSatisfies, attributionOf, can, needsAcl, requiredAclLevel } from './policy'
 export type {
+	AnalyticsAggregate,
+	AnalyticsRelationLike,
+	AnalyticsSnapshotInput,
+	AnalyticsTaskLike,
+	CycleScopeEventLike,
+	IntakeConfig,
+	IntakeSubmitterRole,
+	ModuleDrilldowns,
+	ModuleProgress,
+	ModuleProgressTaskLike,
+	MoveClearPlan,
+	MovePreviewTargetLike,
+	MovePreviewTaskLike,
+	ParentTaskLike,
+	ReparentCheck,
+	TablePasteError,
+	TablePasteMemberLike,
+	TablePastePlan,
+	TablePasteStatusLike,
+	TablePasteTaskLike,
+	TablePasteUpdate,
+	TaskTableColumn,
+	TaskTableEditableColumn
+} from './project-core'
+export {
+	addIsoDays,
+	canSubmitIntake,
+	computeAnalyticsAggregate,
+	computeCrossProjectClears,
+	computeModuleDrilldowns,
+	computeModuleProgress,
+	computeMoveClearPlan,
+	DEFAULT_INTAKE_CONFIG,
+	enumerateIsoDays,
+	isAnalyticsEligibleTask,
+	isModuleStatus,
+	isValidIsoCalendarDate,
+	MODULE_STATUSES,
+	normalizeIntakeConfig,
+	parseTablePaste,
+	planTaskTablePaste,
+	TASK_TABLE_ALL_COLUMNS,
+	TASK_TABLE_EDITABLE_COLUMNS,
+	validateTaskReparent
+} from './project-core'
+export type {
 	BlockedRelationLike,
 	EstimatePreset as ProjectEstimatePreset,
 	ProgressInput,

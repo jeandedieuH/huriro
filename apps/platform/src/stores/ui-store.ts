@@ -34,7 +34,7 @@ export type SettingsSection =
 	| 'mail'
 	| 'meetings'
 	| 'appearance'
-export type TasksLayout = 'list' | 'board' | 'my-work' | 'timeline' | 'calendar'
+export type TasksLayout = 'list' | 'board' | 'my-work' | 'timeline' | 'calendar' | 'table'
 /** Project overview drill-down; every value uses the same predicate as the overview count. */
 export type TaskDrilldown = 'overdue' | 'blocked' | 'open' | 'completed' | 'cancelled' | 'unestimated'
 export type DocSidePanel = 'comments' | 'suggestions' | 'versions' | 'toc' | null
@@ -67,6 +67,9 @@ export interface TasksDisplayOptions {
 	readonly sortBy: 'manual' | 'priority' | 'due_date' | 'updated_at' | 'created_at' | 'estimate'
 	readonly sortDirection: 'asc' | 'desc'
 	readonly showSubTasks: boolean
+	readonly columnOrder?: readonly string[]
+	readonly hiddenColumns?: readonly string[]
+	readonly columnWidths?: Readonly<Record<string, number>>
 }
 
 export const DEFAULT_DISPLAY_OPTIONS: TasksDisplayOptions = {
@@ -74,7 +77,10 @@ export const DEFAULT_DISPLAY_OPTIONS: TasksDisplayOptions = {
 	subGroupBy: 'none',
 	sortBy: 'manual',
 	sortDirection: 'asc',
-	showSubTasks: true
+	showSubTasks: true,
+	columnOrder: [],
+	hiddenColumns: [],
+	columnWidths: {}
 }
 
 const DEFAULT_FILTERS: TaskFilters = {

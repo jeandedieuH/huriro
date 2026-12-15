@@ -17,8 +17,9 @@ import {
 } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { type KeyboardEvent, useMemo, useState } from 'react'
+import { type KeyboardEvent, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { useUiStore } from '@/stores/ui-store'
 import { InitiativeDialog, MilestoneDialog, ProjectUpdateDialog } from './planning-dialogs'
 
 export interface TaskTimelineViewProps {
@@ -63,7 +64,16 @@ export function TaskTimelineView({
 	onPatchTask
 }: TaskTimelineViewProps) {
 	const engine = useSyncEngine()
+	const selectTask = useUiStore((s) => s.selectTask)
 	const projectUpdates = useCollectionItems(engine.collections.projectUpdates)
+	const dragRef = useRef<{
+		task: TaskDto
+		mode: 'move' | 'start' | 'end'
+		startX: number
+		width: number
+		moved: boolean
+		deltaDays: number
+	} | null>(null)
 	const [zoom, setZoom] = useState<TimelineZoom>('month')
 	const [anchorDate, setAnchorDate] = useState(() => initialAnchorDate ?? todayIsoFromDate(new Date()))
 	const [initiativeEditor, setInitiativeEditor] = useState<{
@@ -151,6 +161,50 @@ export function TaskTimelineView({
 			const [year, month, day] = current.split('-').map(Number)
 			return todayIsoFromDate(new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, (day ?? 1) + days)))
 		})
+	}
+
+	function beginDrag(task: TaskDto, mode: 'move' | 'start' | 'end', event: React.PointerEvent<HTMLElement>) {
+		const span = taskSpan(task)
+		if (!span) return
+		const laneWidth = event.currentTarget.parentElement?.clientWidth ?? 600
+		event.preventDefault()
+		event.stopPropagation()
+		dragRef.current = {
+			task,
+			mode,
+			startX: event.clientX,
+			width: Math.max(1, laneWidth),
+			moved: false,
+			deltaDays: 0
+		}
+		const onMove = (moveEvent: PointerEvent) => {
+			const active = dragRef.current
+			if (!active) return
+			const dx = moveEvent.clientX - active.startX
+			if (Math.abs(dx) > 3) active.moved = true
+			active.deltaDays = Math.round((dx / active.width) * range.days)
+		}
+		const onUp = () => {
+			window.removeEventListener('pointermove', onMove)
+			window.removeEventListener('pointerup', onUp)
+			const active = dragRef.current
+			dragRef.current = null
+			if (!active) return
+			if (!active.moved) {
+				selectTask(active.task.id, true)
+				return
+			}
+			if (active.deltaDays === 0) return
+			const currentSpan = taskSpan(active.task)
+			if (!currentSpan) return
+			const patch =
+				active.mode === 'move'
+					? shiftDateSpan(currentSpan, active.deltaDays)
+					: resizeDateSpan(currentSpan, active.mode, active.deltaDays)
+			void onPatchTask(active.task.id, { ...patch, version: active.task.version })
+		}
+		window.addEventListener('pointermove', onMove)
+		window.addEventListener('pointerup', onUp)
 	}
 
 	async function handleDateKey(task: TaskDto, event: KeyboardEvent<HTMLButtonElement>) {
@@ -313,9 +367,13 @@ export function TaskTimelineView({
 										const status = statusesById.get(task.statusId)
 										return (
 											<div key={task.id} className="flex h-9 min-w-0 flex-col justify-center text-sm">
-												<div className="truncate font-medium">
+												<button
+													type="button"
+													className="truncate text-left font-medium hover:underline"
+													onClick={() => selectTask(task.id, true)}
+												>
 													{task.identifier} · {task.title}
-												</div>
+												</button>
 												<div className="truncate text-xs text-muted-foreground">
 													{projectsById.get(task.projectId)?.name} · {status?.name}
 													{(relationCountByTask.get(task.id) ?? 0) > 0
@@ -393,18 +451,48 @@ export function TaskTimelineView({
 															/>
 														)
 													})}
-													<button
-														type="button"
-														onKeyDown={(event) => void handleDateKey(task, event)}
-														className="absolute top-1.5 h-6 rounded-md border border-primary/30 bg-primary/85 px-2 text-left text-xs font-medium text-primary-foreground shadow-(--shadow-1) focus-visible:outline-2 focus-visible:outline-ring"
+													{span.startDate > span.dueDate ? (
+														<span
+															role="note"
+															className="absolute top-0 right-0 text-[10px] font-medium text-destructive"
+														>
+															{t('tasks.timeline.invalid-range')}
+														</span>
+													) : null}
+													<div
+														className={cn(
+															'absolute top-1.5 h-6 rounded-md border shadow-(--shadow-1)',
+															span.startDate > span.dueDate
+																? 'border-destructive bg-destructive/20'
+																: 'border-primary/30 bg-primary/85'
+														)}
 														style={{
 															left: `${geometry.leftPercent}%`,
 															width: `max(${geometry.widthPercent}%, 3rem)`
 														}}
-														title={`${span.startDate} — ${span.dueDate}`}
 													>
-														<span className="truncate">{task.identifier}</span>
-													</button>
+														<button
+															type="button"
+															onPointerDown={(event) => beginDrag(task, 'move', event)}
+															onKeyDown={(event) => void handleDateKey(task, event)}
+															className="h-full w-full truncate px-2 text-left text-xs font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring"
+															title={`${span.startDate} — ${span.dueDate}`}
+														>
+															<span className="truncate">{task.identifier}</span>
+														</button>
+														<span
+															aria-hidden="true"
+															title={t('tasks.timeline.resize-start', { identifier: task.identifier })}
+															className="absolute top-0 left-0 h-full w-1.5 cursor-ew-resize bg-background/40"
+															onPointerDown={(event) => beginDrag(task, 'start', event)}
+														/>
+														<span
+															aria-hidden="true"
+															title={t('tasks.timeline.resize-end', { identifier: task.identifier })}
+															className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize bg-background/40"
+															onPointerDown={(event) => beginDrag(task, 'end', event)}
+														/>
+													</div>
 												</div>
 											)
 										})}

@@ -14,9 +14,10 @@ import {
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
-import { appendChanges } from '../../api/changelog'
+import { appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { resolveResourceAcl } from '../tenancy'
+import { recordCycleMembershipDelta } from './activity'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject } from './policy'
 import {
@@ -33,6 +34,12 @@ import {
 	restoreTaskRows,
 	updateTasksSetColumns
 } from './repo'
+import {
+	getProjectModuleRow,
+	getTaskModuleMap,
+	insertTaskActivityRowsBatch,
+	replaceTaskModulesRows
+} from './repo-collaboration'
 import { listProjectLabelLinks } from './repo-project-beta'
 import { isClosedCategory as closedCat, deleteTask, updateTask } from './service'
 import type { RestoreEntityLinkFn } from './service-recovery'
@@ -59,7 +66,7 @@ function beforeFields(row: {
 	assigneeType: 'user' | 'agent' | null
 	assigneeId: string | null
 	cycleId: string | null
-}): Omit<BulkBeforeDto['fields'], 'labelIds' | 'deleted'> {
+}): Omit<BulkBeforeDto['fields'], 'labelIds' | 'moduleIds' | 'deleted'> {
 	return {
 		statusId: row.statusId,
 		priority: row.priority,
@@ -180,11 +187,48 @@ export async function bulkUpdateTasks(
 		}
 	}
 
+	// Module bulk edit (T3.1): adds/removes must name modules in the tasks'
+	// single shared project, and archived modules reject new links.
+	const addModuleIds = [...new Set(patch.addModuleIds ?? [])]
+	const removeModuleIds = [...new Set(patch.removeModuleIds ?? [])]
+	if (addModuleIds.length > 0 || removeModuleIds.length > 0) {
+		if (projectIds.length !== 1) {
+			throw new HttpError(
+				422,
+				'validation_failed',
+				'A bulk module change requires all tasks to share one project'
+			)
+		}
+		for (const mid of addModuleIds) {
+			const module = await getProjectModuleRow(tx, actor.workspaceId, mid)
+			if (!module || module.projectId !== projectIds[0]) {
+				throw new HttpError(422, 'validation_failed', 'Module does not belong to the tasks project')
+			}
+			if (module.archivedAt !== null) {
+				throw new HttpError(422, 'validation_failed', 'Archived modules cannot accept new task links')
+			}
+		}
+		for (const mid of removeModuleIds) {
+			const module = await getProjectModuleRow(tx, actor.workspaceId, mid)
+			if (!module || module.projectId !== projectIds[0]) {
+				throw new HttpError(422, 'validation_failed', 'Module does not belong to the tasks project')
+			}
+		}
+	}
+
 	const preLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)
+	const preModules = await getTaskModuleMap(tx, actor.workspaceId, taskIds)
 	const beforeById = new Map(
 		locked.map((r) => [
 			r.id,
-			{ fields: { ...beforeFields(r), labelIds: preLabels.get(r.id) ?? [], deleted: false } }
+			{
+				fields: {
+					...beforeFields(r),
+					labelIds: preLabels.get(r.id) ?? [],
+					moduleIds: preModules.get(r.id) ?? [],
+					deleted: false
+				}
+			}
 		])
 	)
 
@@ -233,6 +277,32 @@ export async function bulkUpdateTasks(
 	}
 	await addTaskLabelsToMany(tx, actor.workspaceId, taskIds, patch.addLabelIds ?? [])
 	await removeTaskLabelsFromMany(tx, actor.workspaceId, taskIds, patch.removeLabelIds ?? [])
+	if (addModuleIds.length > 0 || removeModuleIds.length > 0) {
+		for (const r of locked) {
+			const current = preModules.get(r.id) ?? []
+			const next = [...new Set([...current, ...addModuleIds])].filter((id) => !removeModuleIds.includes(id))
+			await replaceTaskModulesRows(tx, {
+				workspaceId: actor.workspaceId,
+				projectId: r.projectId,
+				taskId: r.id,
+				moduleIds: next
+			})
+		}
+	}
+	// Cycle membership history for every changed task (bulk source).
+	if (patch.cycleId !== undefined) {
+		for (const r of locked) {
+			await recordCycleMembershipDelta(tx, {
+				workspaceId: actor.workspaceId,
+				projectId: r.projectId,
+				taskId: r.id,
+				previousCycleId: r.cycleId,
+				nextCycleId: patch.cycleId,
+				source: 'bulk',
+				actorId: actor.principalId
+			})
+		}
+	}
 
 	// Slow path: delete goes through the per-task service (events + change_log).
 	if (patch.delete === true) {
@@ -248,6 +318,15 @@ export async function bulkUpdateTasks(
 		includeDeleted: true
 	})
 	const finalLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)
+	// Status/priority-only bulk patches do not touch modules; reuse the
+	// pre-update map instead of paying a second ANY-array round trip on the
+	// hot 200-task path.
+	const modulesDirty =
+		addModuleIds.length > 0 ||
+		removeModuleIds.length > 0 ||
+		patch.delete === true ||
+		patch.projectId !== undefined
+	const finalModules = modulesDirty ? await getTaskModuleMap(tx, actor.workspaceId, taskIds) : preModules
 	const data = finalRows.map((r) => ({
 		id: r.id,
 		workspaceId: r.workspaceId,
@@ -278,7 +357,8 @@ export async function bulkUpdateTasks(
 		updatedAt: r.updatedAt,
 		deletedAt: r.deletedAt,
 		version: r.version,
-		labelIds: finalLabels.get(r.id) ?? []
+		labelIds: finalLabels.get(r.id) ?? [],
+		moduleIds: finalModules.get(r.id) ?? []
 	})) as TaskDto[]
 
 	const before: BulkBeforeDto[] = finalRows.map((r) => ({
@@ -349,20 +429,60 @@ export async function bulkUpdateTasks(
 	}
 	await emitTasksEvents(tx, actor.workspaceId, events)
 
-	const cursor = await appendChanges(
-		tx,
-		actor.workspaceId,
-		data
-			.filter((i) => i.deletedAt === null)
-			.map((i) => ({
-				entityType: 'task' as const,
-				entityId: i.id,
-				action: 'upsert' as const,
-				scope: [`project:${i.projectId}`],
-				payload: i as unknown as Record<string, unknown>,
-				actorId: actor.principalId
-			}))
-	)
+	const taskChanges: ChangeLogEntry[] = data
+		.filter((i) => i.deletedAt === null)
+		.map((i) => ({
+			entityType: 'task' as const,
+			entityId: i.id,
+			action: 'upsert' as const,
+			scope: [`project:${i.projectId}`],
+			payload: i as unknown as Record<string, unknown>,
+			actorId: actor.principalId
+		}))
+	const activityRows: {
+		readonly workspaceId: string
+		readonly projectId: string
+		readonly taskId: string
+		readonly actorType: 'user' | 'agent'
+		readonly actorId: string | null
+		readonly source: 'bulk'
+		readonly kind: 'updated'
+		readonly entityType: null
+		readonly entityId: null
+		readonly changes: Record<string, unknown>
+	}[] = []
+	for (const r of nonDeleted) {
+		const prev = beforeMap.get(r.id)!
+		const prevFields = beforeById.get(r.id)!.fields
+		const diff: Record<string, unknown> = {}
+		if (r.statusId !== prev.statusId) diff['statusId'] = { from: prev.statusId, to: r.statusId }
+		if (r.priority !== prev.priority) diff['priority'] = { from: prev.priority, to: r.priority }
+		if (r.assigneeId !== prev.assigneeId) diff['assigneeId'] = { from: prev.assigneeId, to: r.assigneeId }
+		if (r.cycleId !== prev.cycleId) diff['cycleId'] = { from: prev.cycleId, to: r.cycleId }
+		const nextLabels = finalLabels.get(r.id) ?? []
+		if (JSON.stringify(nextLabels) !== JSON.stringify(prevFields.labelIds)) {
+			diff['labelIds'] = { from: prevFields.labelIds, to: nextLabels }
+		}
+		const nextModules = finalModules.get(r.id) ?? []
+		if (JSON.stringify(nextModules) !== JSON.stringify(prevFields.moduleIds ?? [])) {
+			diff['moduleIds'] = { from: prevFields.moduleIds ?? [], to: nextModules }
+		}
+		activityRows.push({
+			workspaceId: actor.workspaceId,
+			projectId: r.projectId,
+			taskId: r.id,
+			actorType: actor.kind === 'agent' ? 'agent' : 'user',
+			actorId: actor.principalId,
+			source: 'bulk',
+			kind: 'updated',
+			entityType: null,
+			entityId: null,
+			changes: diff
+		})
+	}
+	// One set-based insert keeps the 200-task bulk path inside its p95 budget.
+	await insertTaskActivityRowsBatch(tx, activityRows)
+	const cursor = await appendChanges(tx, actor.workspaceId, taskChanges)
 
 	return { data, before, cursor, undoWindowMs: BULK_UNDO_WINDOW_MS }
 }
@@ -454,12 +574,25 @@ export async function bulkRestoreTasks(
 		actor.workspaceId,
 		body.items.flatMap((it) => it.fields.labelIds.map((lid) => ({ taskId: it.taskId, labelId: lid })))
 	)
+	for (const item of body.items) {
+		if (item.fields.moduleIds === undefined) continue
+		const row = byId.get(item.taskId)
+		if (!row) continue
+		await replaceTaskModulesRows(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: row.projectId,
+			taskId: item.taskId,
+			moduleIds: item.fields.moduleIds
+		})
+	}
 
 	const labelMap = await getLabelMapForTasks(tx, actor.workspaceId, ids)
+	const moduleMap = await getTaskModuleMap(tx, actor.workspaceId, ids)
 	const data = rows.map((r) => ({
 		...r,
 		identifier: `${r.projectKey}-${r.number}`,
-		labelIds: labelMap.get(r.id) ?? []
+		labelIds: labelMap.get(r.id) ?? [],
+		moduleIds: moduleMap.get(r.id) ?? []
 	})) as unknown as TaskDto[]
 
 	const beforeMap = new Map(locked.map((r) => [r.id, r]))

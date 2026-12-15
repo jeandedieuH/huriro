@@ -1,17 +1,30 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
+import { Skeleton } from '@/components/ui/skeleton'
 
-// Canonical key link target (§3.6): `/projects/:key/tasks/:identifier` is the
-// readable form — resolution happens once inside `/tasks?task=…`.
+const TaskFullPage = lazy(() =>
+	import('@/features/tasks/components/task-full-page').then((m) => ({ default: m.TaskFullPage }))
+)
+
+type TaskPageSearch = {
+	readonly workspace?: string
+}
+
 export const Route = createFileRoute('/projects/$key/tasks_/$identifier')({
-	beforeLoad: ({ params, location }) => {
-		const workspace = new URLSearchParams(location.search).get('workspace')
-		throw redirect({
-			to: '/tasks',
-			search: {
-				task: params.identifier,
-				...(workspace ? { workspace } : {})
-			},
-			replace: true
-		})
-	}
+	validateSearch: (search: Record<string, unknown>): TaskPageSearch => ({
+		...(typeof search['workspace'] === 'string' && search['workspace'].length > 0
+			? { workspace: search['workspace'] }
+			: {})
+	}),
+	component: ProjectTaskFullPageRoute
 })
+
+function ProjectTaskFullPageRoute() {
+	const { identifier } = Route.useParams()
+	const { workspace } = Route.useSearch()
+	return (
+		<Suspense fallback={<Skeleton className="m-6 h-72 w-full" />}>
+			<TaskFullPage taskRef={identifier} workspaceHint={workspace ?? null} />
+		</Suspense>
+	)
+}

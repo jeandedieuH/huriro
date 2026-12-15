@@ -30,6 +30,8 @@ import type {
 	AiSettingsResponse,
 	ApplyMailMacroBody,
 	AvailabilityWindowDto,
+	BatchTaskUpdateBody,
+	BatchTaskUpdateResponse,
 	BillingLocalQuoteDto,
 	BillingPortalDto,
 	BillingSummaryResponse,
@@ -100,12 +102,14 @@ import type {
 	CreateMeetingBody,
 	CreateOutboundConversationBody,
 	CreatePollBody,
+	CreateProjectModuleBody,
 	CreateRetentionHoldBody,
 	CreateScimTokenBody,
 	CreateScimTokenResponse,
 	CreateStatusBody,
 	CreateSyncedBlockBody,
 	CreateTaskGithubLinkBody,
+	CreateTaskLinkBody,
 	CreateTeamspaceBody,
 	CreateUserGroupBody,
 	CreateWebhookBody,
@@ -135,6 +139,7 @@ import type {
 	DocVerificationDto,
 	DocVersionDetailDto,
 	DocVersionDto,
+	DuplicateTaskBody,
 	EmailPipelineStatusDto,
 	EnsureChannelCanvasBody,
 	EntityLinkDto,
@@ -152,6 +157,9 @@ import type {
 	ImportDryRunPreviewDto,
 	ImportExecuteBody,
 	ImportJobDto,
+	IntakeConfigDto,
+	IntakeRequestDto,
+	IntakeRequestState,
 	KnowledgeGraphResponse,
 	LabelDto,
 	LinkConversationBody,
@@ -194,12 +202,18 @@ import type {
 	MeetingProviderConfigDto,
 	MeetingQuotaDto,
 	MeetingStatus,
+	MoveTaskPreviewBody,
+	MoveTaskPreviewDto,
 	NotificationPreferencesDto,
 	PatchSsoProviderBody,
 	PeekCardDto,
 	ProjectAccessDto,
+	ProjectAnalyticsDto,
+	ProjectAnalyticsQuery,
 	ProjectDto,
 	ProjectLabelLinkDto,
+	ProjectModuleDetailDto,
+	ProjectModuleDto,
 	ProjectOverviewDto,
 	ProjectPageLinkDto,
 	ProjectPageSummaryDto,
@@ -226,10 +240,18 @@ import type {
 	SsoProviderDto,
 	StartMailOAuthBody,
 	StartMailOAuthResponseDto,
+	SubmitIntakeRequestBody,
+	SubmitIntakeRequestResponse,
+	TaskActivityPage,
+	TaskAttachmentDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
+	TaskLinkDto,
+	TaskModulesResultDto,
+	TaskPageSummaryDto,
 	TaskRelationDto,
+	TaskSubscriptionDto,
 	TaskTrashPage,
 	TeamspaceDto,
 	TeamspaceMemberDto,
@@ -246,6 +268,7 @@ import type {
 	UpdateDocCommentBody,
 	UpdateDocPageBody,
 	UpdateGithubInstallationBody,
+	UpdateIntakeConfigBody,
 	UpdateLabelBody,
 	UpdateMailAccountBody,
 	UpdateMeetingBody,
@@ -253,9 +276,12 @@ import type {
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
 	UpdateProjectBody,
+	UpdateProjectModuleBody,
 	UpdateSavedViewBody,
 	UpdateStatusBody,
 	UpdateSyncedBlockBody,
+	UpdateTaskCommentBody,
+	UpdateTaskSubscriptionBody,
 	UpdateTeamspaceBody,
 	UpdateUserStatusBody,
 	UpdateWebhookBody,
@@ -348,7 +374,40 @@ export interface ListApprovalsResult {
 export interface TaskApiBridge {
 	listMembers(): Promise<WorkspaceMemberSummary[]>
 	listComments(taskId: string): Promise<TaskCommentDto[]>
-	createComment(taskId: string, bodyText: string): Promise<TaskCommentDto>
+	createComment(taskId: string, bodyText: string, parentCommentId?: string | null): Promise<TaskCommentDto>
+	updateComment(taskId: string, commentId: string, body: UpdateTaskCommentBody): Promise<TaskCommentDto>
+	deleteComment(taskId: string, commentId: string): Promise<void>
+	addCommentReaction(taskId: string, commentId: string, emoji: string): Promise<TaskCommentDto>
+	removeCommentReaction(taskId: string, commentId: string, emoji: string): Promise<TaskCommentDto>
+	// T3 core project management
+	listModules(projectId: string, archived?: 'active' | 'archived' | 'all'): Promise<ProjectModuleDto[]>
+	createModule(projectId: string, body: CreateProjectModuleBody): Promise<ProjectModuleDto>
+	getModuleDetail(projectId: string, moduleId: string): Promise<ProjectModuleDetailDto>
+	updateModule(projectId: string, moduleId: string, body: UpdateProjectModuleBody): Promise<ProjectModuleDto>
+	setTaskModules(
+		taskId: string,
+		body: { readonly moduleIds: readonly string[]; readonly version: number }
+	): Promise<TaskModulesResultDto>
+	listTaskActivity(taskId: string, cursor?: string, limit?: number): Promise<TaskActivityPage>
+	listTaskAttachments(taskId: string): Promise<TaskAttachmentDto[]>
+	linkTaskAttachment(taskId: string, fileId: string): Promise<TaskAttachmentDto>
+	unlinkTaskAttachment(taskId: string, fileId: string): Promise<void>
+	listTaskLinks(taskId: string): Promise<TaskLinkDto[]>
+	createTaskLink(taskId: string, body: CreateTaskLinkBody): Promise<TaskLinkDto>
+	deleteTaskLink(taskId: string, linkId: string): Promise<void>
+	listTaskPages(taskId: string): Promise<TaskPageSummaryDto[]>
+	linkTaskPage(taskId: string, pageId: string): Promise<TaskPageSummaryDto>
+	unlinkTaskPage(taskId: string, pageId: string): Promise<void>
+	getTaskSubscription(taskId: string): Promise<TaskSubscriptionDto>
+	updateTaskSubscription(taskId: string, body: UpdateTaskSubscriptionBody): Promise<TaskSubscriptionDto>
+	duplicateTask(taskId: string, body: DuplicateTaskBody, idempotencyKey?: string): Promise<TaskDto>
+	previewTaskMove(taskId: string, body: MoveTaskPreviewBody): Promise<MoveTaskPreviewDto>
+	batchUpdateTasks(body: BatchTaskUpdateBody): Promise<BatchTaskUpdateResponse>
+	getProjectIntakeConfig(projectId: string): Promise<IntakeConfigDto>
+	updateProjectIntakeConfig(projectId: string, body: UpdateIntakeConfigBody): Promise<IntakeConfigDto>
+	listIntakeRequests(projectId: string | null, state?: IntakeRequestState): Promise<IntakeRequestDto[]>
+	submitIntakeRequest(projectId: string, body: SubmitIntakeRequestBody): Promise<SubmitIntakeRequestResponse>
+	getProjectAnalytics(projectId: string, query?: ProjectAnalyticsQuery): Promise<ProjectAnalyticsDto>
 	listRelations(taskId: string): Promise<TaskRelationDto[]>
 	createRelation(taskId: string, targetTaskId: string, kind: RelationKind): Promise<TaskRelationDto>
 	searchTasks(query: string): Promise<SearchHitDto[]>

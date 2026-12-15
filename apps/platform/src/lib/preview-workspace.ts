@@ -49,6 +49,8 @@ import type {
 	GithubInstallationDto,
 	ImportDocDatabaseRowsResultDto,
 	InitiativeDto,
+	IntakeConfigDto,
+	IntakeRequestDto,
 	KnowledgeGraphResponse,
 	LabelDto,
 	MailAccountDto,
@@ -68,11 +70,15 @@ import type {
 	MeetingDto,
 	MeetingGuestRequestDto,
 	MeetingProviderConfigDto,
+	MoveTaskPreviewDto,
 	NotificationDto,
 	NotificationPreferencesDto,
+	ProjectAnalyticsDto,
 	ProjectDto,
 	ProjectLabelLinkDto,
 	ProjectMilestoneDto,
+	ProjectModuleDetailDto,
+	ProjectModuleDto,
 	ProjectOverviewDto,
 	ProjectPageLinkDto,
 	ProjectPageSummaryDto,
@@ -85,10 +91,15 @@ import type {
 	SearchHitDto,
 	SendTestEmailResponse,
 	SsoProviderDto,
+	TaskActivityDto,
+	TaskAttachmentDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskGithubLinkDto,
+	TaskLinkDto,
+	TaskPageSummaryDto,
 	TaskRelationDto,
+	TaskSubscriptionDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	UpdateAvailabilityWindowBody,
@@ -104,13 +115,20 @@ import type {
 } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts'
 import {
+	computeAnalyticsAggregate,
 	computeBlockedTaskIds,
 	computeDmKey,
+	computeModuleDrilldowns,
+	computeModuleProgress,
+	computeMoveClearPlan,
 	computeProgress,
+	DEFAULT_INTAKE_CONFIG,
 	extractRichLinks,
 	generateKeyBetween,
 	isTaskOverdue,
 	isValidIanaTimezone,
+	isValidIsoCalendarDate,
+	normalizeIntakeConfig,
 	normalizeWorkingHours,
 	parseSearchQuery,
 	resolveEffectiveAvailability,
@@ -250,7 +268,7 @@ export function createPreviewSeedSnapshot() {
 				views: true,
 				pages: true,
 				cycles: false,
-				modules: false,
+				modules: true,
 				milestones: false,
 				intake: false,
 				updates: false
@@ -289,7 +307,7 @@ export function createPreviewSeedSnapshot() {
 				views: true,
 				pages: true,
 				cycles: false,
-				modules: false,
+				modules: true,
 				milestones: false,
 				intake: false,
 				updates: false
@@ -412,6 +430,7 @@ export function createPreviewSeedSnapshot() {
 			sourceKind: 'manual' as const,
 			closedAt: null,
 			labelIds: ['0190a0b1-0000-7000-8000-000000000301'],
+			moduleIds: ['0190a0b1-0000-7000-8000-000000000801'],
 			createdAt: now,
 			updatedAt: now,
 			deletedAt: null,
@@ -445,6 +464,7 @@ export function createPreviewSeedSnapshot() {
 			sourceKind: 'manual' as const,
 			closedAt: null,
 			labelIds: [],
+			moduleIds: ['0190a0b1-0000-7000-8000-000000000801'],
 			createdAt: now,
 			updatedAt: now,
 			deletedAt: null,
@@ -514,6 +534,47 @@ export function createPreviewSeedSnapshot() {
 			createdAt: now,
 			updatedAt: now,
 			deletedAt: null,
+			version: 1
+		}
+	]
+
+	const projectModules: ProjectModuleDto[] = [
+		{
+			id: '0190a0b1-0000-7000-8000-000000000801',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Offline onboarding',
+			description: 'Make the first offline session effortless.',
+			status: 'in_progress',
+			leadUserId: PREVIEW_USER_ID,
+			memberIds: [PREVIEW_USER_ID],
+			startDate: '2026-11-18',
+			endDate: '2026-12-10',
+			archivedAt: null,
+			links: [{ title: 'Spec', url: 'https://example.com/offline-onboarding' }],
+			position: 'F',
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		},
+		{
+			id: '0190a0b1-0000-7000-8000-000000000802',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Beta polish',
+			description: 'Stabilize preview and shipped workflows.',
+			status: 'planned',
+			leadUserId: null,
+			memberIds: [],
+			startDate: null,
+			endDate: null,
+			archivedAt: null,
+			links: [],
+			position: 'V',
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
 			version: 1
 		}
 	]
@@ -806,6 +867,7 @@ export function createPreviewSeedSnapshot() {
 				version: 1
 			}
 		],
+		projectModules,
 		notifications,
 		docPages,
 		teamspaces,
@@ -873,6 +935,28 @@ export function createPreviewApiBridge(
 	}[] = []
 	const commentsByTask = new Map<string, TaskCommentDto[]>()
 	const relationsByTask = new Map<string, TaskRelationDto[]>()
+	const taskActivityByTask = new Map<string, TaskActivityDto[]>()
+	const taskAttachmentsByTask = new Map<string, TaskAttachmentDto[]>()
+	const taskLinksByTask = new Map<string, TaskLinkDto[]>()
+	const taskPagesByTask = new Map<string, TaskPageSummaryDto[]>()
+	const taskSubscriptions = new Map<string, TaskSubscriptionDto>()
+	function pushPreviewActivity(task: TaskDto, kind: string, changes: Record<string, unknown>): void {
+		const row: TaskActivityDto = {
+			id: generateUuidV7(),
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: task.projectId,
+			taskId: task.id,
+			actorType: 'user',
+			actorId: PREVIEW_USER_ID,
+			source: 'manual',
+			kind,
+			entityType: null,
+			entityId: null,
+			changes,
+			createdAt: new Date().toISOString()
+		}
+		taskActivityByTask.set(task.id, [row, ...(taskActivityByTask.get(task.id) ?? [])])
+	}
 	const docStatesByPage = new Map<
 		string,
 		{ state: Uint8Array; stateVector: Uint8Array; plainText: string; headings: DocPageDetailDto['headings'] }
@@ -2024,7 +2108,8 @@ export function createPreviewApiBridge(
 		async listComments(taskId) {
 			return commentsByTask.get(taskId) ?? []
 		},
-		async createComment(taskId, bodyText) {
+		async createComment(taskId, bodyText, parentCommentId) {
+			const nowIso = new Date().toISOString()
 			const next: TaskCommentDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
@@ -2033,13 +2118,74 @@ export function createPreviewApiBridge(
 				authorId: PREVIEW_USER_ID,
 				body: bodyText,
 				bodyText,
-				createdAt: new Date().toISOString(),
-				updatedAt: new Date().toISOString(),
+				parentCommentId: parentCommentId ?? null,
+				reactions: [],
+				createdAt: nowIso,
+				updatedAt: nowIso,
 				deletedAt: null,
 				version: 1
 			}
 			commentsByTask.set(taskId, [...(commentsByTask.get(taskId) ?? []), next])
 			return next
+		},
+		async updateComment(taskId, commentId, body) {
+			const list = commentsByTask.get(taskId) ?? []
+			const current = list.find((c) => c.id === commentId)
+			if (!current) throw new Error('Comment not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: TaskCommentDto = {
+				...current,
+				body: body.body ?? current.body,
+				bodyText: body.bodyText,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			commentsByTask.set(
+				taskId,
+				list.map((c) => (c.id === commentId ? updated : c))
+			)
+			return updated
+		},
+		async deleteComment(taskId, commentId) {
+			const list = commentsByTask.get(taskId) ?? []
+			commentsByTask.set(
+				taskId,
+				list.filter((c) => c.id !== commentId)
+			)
+		},
+		async addCommentReaction(taskId, commentId, emoji) {
+			const list = commentsByTask.get(taskId) ?? []
+			const current = list.find((c) => c.id === commentId)
+			if (!current) throw new Error('Comment not found')
+			const existing = current.reactions ?? []
+			const reaction = existing.find((r) => r.emoji === emoji)
+			const nextReactions = reaction
+				? existing.map((r) =>
+						r.emoji === emoji ? { emoji, userIds: [...new Set([...r.userIds, PREVIEW_USER_ID])] } : r
+					)
+				: [...existing, { emoji, userIds: [PREVIEW_USER_ID] }]
+			const updated: TaskCommentDto = { ...current, reactions: nextReactions }
+			commentsByTask.set(
+				taskId,
+				list.map((c) => (c.id === commentId ? updated : c))
+			)
+			return updated
+		},
+		async removeCommentReaction(taskId, commentId, emoji) {
+			const list = commentsByTask.get(taskId) ?? []
+			const current = list.find((c) => c.id === commentId)
+			if (!current) throw new Error('Comment not found')
+			const nextReactions = (current.reactions ?? [])
+				.map((r) =>
+					r.emoji === emoji ? { emoji, userIds: r.userIds.filter((id) => id !== PREVIEW_USER_ID) } : r
+				)
+				.filter((r) => r.userIds.length > 0)
+			const updated: TaskCommentDto = { ...current, reactions: nextReactions }
+			commentsByTask.set(
+				taskId,
+				list.map((c) => (c.id === commentId ? updated : c))
+			)
+			return updated
 		},
 		async listRelations(taskId) {
 			return relationsByTask.get(taskId) ?? []
@@ -2056,6 +2202,605 @@ export function createPreviewApiBridge(
 			}
 			relationsByTask.set(taskId, [...(relationsByTask.get(taskId) ?? []), next])
 			return next
+		},
+		async listModules(projectId, archived = 'active') {
+			return engine.collections.projectModules.toArray
+				.filter(
+					(m) =>
+						m.projectId === projectId &&
+						(archived === 'all' || (archived === 'active' ? m.archivedAt === null : m.archivedAt !== null))
+				)
+				.sort((a, b) => a.position.localeCompare(b.position))
+		},
+		async createModule(projectId, body) {
+			const existing = engine.collections.projectModules.toArray
+				.filter((m) => m.projectId === projectId)
+				.sort((a, b) => a.position.localeCompare(b.position))
+			const nowIso = new Date().toISOString()
+			const created: ProjectModuleDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				status: body.status ?? 'backlog',
+				leadUserId: body.leadUserId ?? null,
+				memberIds: [...(body.memberIds ?? [])],
+				startDate: body.startDate ?? null,
+				endDate: body.endDate ?? null,
+				archivedAt: null,
+				links: [...(body.links ?? [])],
+				position: body.position ?? generateKeyBetween(existing.at(-1)?.position ?? null, null),
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.projectModulesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async getModuleDetail(projectId, moduleId) {
+			const module = engine.collections.projectModules.get(moduleId)
+			if (!module || module.projectId !== projectId) throw new Error('Module not found')
+			const statuses = engine.collections.projectStatuses.toArray
+			const statusById = new Map(statuses.map((s) => [s.id, s]))
+			const tasks = engine.collections.tasks.toArray.filter(
+				(t) =>
+					t.deletedAt === null &&
+					(t.triageStatus === 'none' || t.triageStatus === 'accepted') &&
+					(t.moduleIds ?? []).includes(moduleId)
+			)
+			const progress = computeModuleProgress(tasks, (id) => statusById.get(id)?.category)
+			const drill = computeModuleDrilldowns(tasks)
+			const pages = engine.collections.projectPageLinks.toArray
+				.filter((l) => l.projectId === projectId)
+				.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.position.localeCompare(b.position))
+				.flatMap((l) => {
+					const doc = engine.collections.docPages.get(l.pageId)
+					return doc && doc.archivedAt === null
+						? [
+								{
+									pageId: doc.id,
+									title: doc.title,
+									slug: doc.slug,
+									icon: doc.icon,
+									pinned: l.pinned,
+									position: l.position
+								}
+							]
+						: []
+				})
+			const recentActivity = tasks
+				.flatMap((t) => taskActivityByTask.get(t.id) ?? [])
+				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+				.slice(0, 20)
+			const detail: ProjectModuleDetailDto = {
+				module,
+				progress: {
+					total: progress.total,
+					open: progress.open,
+					completed: progress.completed,
+					cancelled: progress.cancelled,
+					denominator: progress.denominator,
+					percentCompleted: progress.percentCompleted,
+					estimatePercent: progress.estimatePercent,
+					totalEstimate: progress.totalEstimate,
+					completedEstimate: progress.completedEstimate,
+					unestimated: progress.unestimated,
+					hasEstimate: progress.hasEstimate
+				},
+				drilldowns: {
+					byStatus: drill.byStatus.map((row) => ({
+						statusId: row.statusId,
+						statusName: statusById.get(row.statusId)?.name ?? 'Unknown',
+						category: statusById.get(row.statusId)?.category ?? 'unstarted',
+						count: row.count
+					})),
+					byAssignee: drill.byAssignee.map((r) => ({ ...r })),
+					byLabel: drill.byLabel.map((r) => ({ ...r })),
+					byPriority: drill.byPriority.map((r) => ({ ...r }))
+				},
+				tasks,
+				pages,
+				recentActivity: recentActivity as unknown as Record<string, unknown>[]
+			}
+			return detail
+		},
+		async updateModule(projectId, moduleId, body) {
+			const current = engine.collections.projectModules.get(moduleId)
+			if (!current || current.projectId !== projectId) throw new Error('Module not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: ProjectModuleDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				status: body.status ?? current.status,
+				leadUserId: body.leadUserId === undefined ? current.leadUserId : body.leadUserId,
+				memberIds: body.memberIds ? [...new Set(body.memberIds)] : current.memberIds,
+				startDate: body.startDate === undefined ? current.startDate : body.startDate,
+				endDate: body.endDate === undefined ? current.endDate : body.endDate,
+				links: body.links ?? current.links,
+				archivedAt:
+					body.archived === undefined
+						? current.archivedAt
+						: body.archived
+							? (current.archivedAt ?? new Date().toISOString())
+							: null,
+				position: body.position ?? current.position,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.projectModulesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async setTaskModules(taskId, body) {
+			const current = engine.collections.tasks.get(taskId)
+			if (!current) throw new Error('Task not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const moduleIds = [...new Set(body.moduleIds)]
+			const before = current.moduleIds ?? []
+			for (const moduleId of moduleIds) {
+				const mod = engine.collections.projectModules.get(moduleId)
+				if (!mod || mod.projectId !== current.projectId) {
+					throw new Error('Module must belong to the same project')
+				}
+				if (mod.archivedAt !== null && !before.includes(moduleId)) {
+					throw new Error('Archived modules cannot accept new task links')
+				}
+			}
+			const updated: TaskDto = {
+				...current,
+				moduleIds,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.tasksManaged.upsertMany([updated])
+			pushPreviewActivity(updated, 'modules_changed', { moduleIds: { from: before, to: moduleIds } })
+			void engine.persistReplica()
+			return { task: updated, moduleIds }
+		},
+		async listTaskActivity(taskId, cursor, limit = 50) {
+			const rows = taskActivityByTask.get(taskId) ?? []
+			const start = cursor ? Number(cursor) || 0 : 0
+			const page = rows.slice(start, start + limit)
+			return {
+				data: page,
+				nextCursor: start + page.length < rows.length ? String(start + page.length) : null,
+				hasMore: start + page.length < rows.length
+			}
+		},
+		async listTaskAttachments(taskId) {
+			return taskAttachmentsByTask.get(taskId) ?? []
+		},
+		async linkTaskAttachment(taskId, fileId) {
+			const file = previewFiles.get(fileId)
+			if (!file) throw new Error('File not found')
+			const existing = (taskAttachmentsByTask.get(taskId) ?? []).find((a) => a.fileId === fileId)
+			if (existing) return existing
+			const link: TaskAttachmentDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				taskId,
+				fileId,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: new Date().toISOString(),
+				file
+			}
+			taskAttachmentsByTask.set(taskId, [...(taskAttachmentsByTask.get(taskId) ?? []), link])
+			const task = engine.collections.tasks.get(taskId)
+			if (task) pushPreviewActivity(task, 'attachment_linked', { fileId, filename: file.filename })
+			return link
+		},
+		async unlinkTaskAttachment(taskId, fileId) {
+			taskAttachmentsByTask.set(
+				taskId,
+				(taskAttachmentsByTask.get(taskId) ?? []).filter((a) => a.fileId !== fileId)
+			)
+		},
+		async listTaskLinks(taskId) {
+			return taskLinksByTask.get(taskId) ?? []
+		},
+		async createTaskLink(taskId, body) {
+			let url: URL
+			try {
+				url = new URL(body.url)
+			} catch {
+				throw new Error('Invalid URL')
+			}
+			if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Invalid URL protocol')
+			const link: TaskLinkDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				taskId,
+				url: url.toString(),
+				title: body.title?.trim() || url.hostname,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: new Date().toISOString()
+			}
+			taskLinksByTask.set(taskId, [...(taskLinksByTask.get(taskId) ?? []), link])
+			const task = engine.collections.tasks.get(taskId)
+			if (task) pushPreviewActivity(task, 'link_added', { url: link.url, title: link.title })
+			return link
+		},
+		async deleteTaskLink(taskId, linkId) {
+			taskLinksByTask.set(
+				taskId,
+				(taskLinksByTask.get(taskId) ?? []).filter((l) => l.id !== linkId)
+			)
+		},
+		async listTaskPages(taskId) {
+			return taskPagesByTask.get(taskId) ?? []
+		},
+		async linkTaskPage(taskId, pageId) {
+			const doc = engine.collections.docPages.get(pageId)
+			if (!doc || doc.archivedAt !== null) throw new Error('Document page not found')
+			const summary: TaskPageSummaryDto = {
+				pageId: doc.id,
+				title: doc.title,
+				slug: doc.slug,
+				icon: doc.icon
+			}
+			const existing = taskPagesByTask.get(taskId) ?? []
+			if (!existing.some((p) => p.pageId === pageId)) {
+				taskPagesByTask.set(taskId, [...existing, summary])
+			}
+			return summary
+		},
+		async unlinkTaskPage(taskId, pageId) {
+			taskPagesByTask.set(
+				taskId,
+				(taskPagesByTask.get(taskId) ?? []).filter((p) => p.pageId !== pageId)
+			)
+		},
+		async getTaskSubscription(taskId) {
+			const existing = taskSubscriptions.get(taskId)
+			if (existing) return existing
+			const task = engine.collections.tasks.get(taskId)
+			return {
+				taskId,
+				userId: PREVIEW_USER_ID,
+				subscribed: task ? task.creatorId === PREVIEW_USER_ID || task.assigneeId === PREVIEW_USER_ID : false,
+				muted: false
+			}
+		},
+		async updateTaskSubscription(taskId, body) {
+			const next: TaskSubscriptionDto = {
+				taskId,
+				userId: PREVIEW_USER_ID,
+				subscribed: body.subscribed,
+				muted: body.subscribed ? (body.muted ?? false) : false
+			}
+			taskSubscriptions.set(taskId, next)
+			return next
+		},
+		async duplicateTask(taskId, body) {
+			const source = engine.collections.tasks.get(taskId)
+			if (!source) throw new Error('Task not found')
+			const include = body.include ?? {}
+			const project = engine.collections.projects.get(source.projectId)
+			const siblings = engine.collections.tasks.toArray.filter((t) => t.projectId === source.projectId)
+			const number = Math.max(0, ...siblings.map((t) => t.number)) + 1
+			const nowIso = new Date().toISOString()
+			const duplicate: TaskDto = {
+				...source,
+				id: generateUuidV7(),
+				number,
+				identifier: `${project?.key ?? source.projectKey}-${number}`,
+				title: body.title?.trim() ?? `${source.title} (copy)`.slice(0, 500),
+				description: include.description === false ? null : source.description,
+				descriptionText: include.description === false ? '' : source.descriptionText,
+				priority: include.priority === false ? 0 : source.priority,
+				assigneeId: include.assignee === false ? null : source.assigneeId,
+				assigneeType: include.assignee === false ? null : source.assigneeType,
+				startDate: include.dates ? source.startDate : null,
+				dueDate: include.dates ? source.dueDate : null,
+				estimate: include.estimate === false ? null : source.estimate,
+				labelIds: include.labels === false ? [] : [...source.labelIds],
+				parentId: include.parent ? source.parentId : null,
+				cycleId: include.cycle === false ? null : source.cycleId,
+				milestoneId: include.milestone === false ? null : (source.milestoneId ?? null),
+				moduleIds: include.modules === false ? [] : [...(source.moduleIds ?? [])],
+				triageStatus: 'none',
+				triageSnoozedUntil: null,
+				triageDeclinedReason: null,
+				closedAt: null,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				deletedAt: null,
+				version: 1
+			}
+			engine.collections.tasksManaged.upsertMany([duplicate])
+			pushPreviewActivity(duplicate, 'duplicated', {
+				sourceTaskId: source.id,
+				sourceIdentifier: source.identifier
+			})
+			void engine.persistReplica()
+			return duplicate
+		},
+		async previewTaskMove(taskId, body) {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) throw new Error('Task not found')
+			const target = engine.collections.projects.get(body.projectId)
+			if (!target) throw new Error('Target project not found')
+			const statuses = engine.collections.projectStatuses.toArray.filter((s) => s.projectId === target.id)
+			const plan = computeMoveClearPlan(
+				{ ...task, milestoneId: task.milestoneId ?? null, moduleIds: task.moduleIds ?? [] },
+				{
+					projectId: target.id,
+					statuses: statuses.map((s) => ({
+						id: s.id,
+						name: s.name,
+						category: s.category,
+						isDefault: s.isDefault
+					})),
+					cycleIds: engine.collections.cycles.toArray
+						.filter((c) => c.projectId === target.id)
+						.map((c) => c.id),
+					milestoneIds: engine.collections.projectMilestones.toArray
+						.filter((m) => m.projectId === target.id)
+						.map((m) => m.id),
+					moduleIds: engine.collections.projectModules.toArray
+						.filter((m) => m.projectId === target.id)
+						.map((m) => m.id),
+					labelsRestricted: target.labelsRestricted,
+					linkedLabelIds: engine.collections.projectLabelLinks.toArray
+						.filter((l) => l.projectId === target.id)
+						.map((l) => l.labelId)
+				},
+				body.statusId
+			)
+			const preview: MoveTaskPreviewDto = {
+				taskId,
+				fromProjectId: task.projectId,
+				targetProjectId: target.id,
+				targetProjectKey: target.key,
+				targetProjectName: target.name,
+				targetStatusId: plan.targetStatusId,
+				targetStatusName: plan.targetStatusName,
+				clears: {
+					cycleId: plan.clears.cycleId,
+					milestoneId: plan.clears.milestoneId,
+					parentId: plan.clears.parentId,
+					moduleIds: [...plan.clears.moduleIds],
+					labelIds: [...plan.clears.labelIds],
+					statusRemapped: plan.clears.statusRemapped
+				},
+				warnings: [...plan.warnings]
+			}
+			return preview
+		},
+		async batchUpdateTasks(body) {
+			const loaded = body.updates.map((item) => {
+				const current = engine.collections.tasks.get(item.taskId)
+				if (!current) throw new Error(`Task ${item.taskId} not found`)
+				if (current.version !== item.version) throw new Error('stale_version')
+				return { current, patch: item.patch }
+			})
+			const nowIso = new Date().toISOString()
+			const data = loaded.map(({ current, patch }) => {
+				const nextStatusId = patch.statusId ?? current.statusId
+				const status = engine.collections.projectStatuses.get(nextStatusId)
+				const closed = status?.category === 'completed' || status?.category === 'cancelled'
+				const updated: TaskDto = {
+					...current,
+					title: patch.title?.trim() ?? current.title,
+					statusId: nextStatusId,
+					priority: patch.priority ?? current.priority,
+					assigneeId: patch.assigneeId === undefined ? current.assigneeId : patch.assigneeId,
+					assigneeType:
+						patch.assigneeId === undefined
+							? current.assigneeType
+							: patch.assigneeId === null
+								? null
+								: (patch.assigneeType ?? 'user'),
+					startDate: patch.startDate === undefined ? current.startDate : patch.startDate,
+					dueDate: patch.dueDate === undefined ? current.dueDate : patch.dueDate,
+					estimate: patch.estimate === undefined ? current.estimate : patch.estimate,
+					labelIds: patch.labelIds ?? current.labelIds,
+					closedAt: closed ? (current.closedAt ?? nowIso) : null,
+					updatedAt: nowIso,
+					version: current.version + 1
+				}
+				return updated
+			})
+			engine.collections.tasksManaged.upsertMany(data)
+			for (const task of data) pushPreviewActivity(task, 'updated', { fields: ['table'] })
+			void engine.persistReplica()
+			return { data, cursor: 0 }
+		},
+		async getProjectIntakeConfig(projectId) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			return normalizeIntakeConfig(project.intakeConfig ?? DEFAULT_INTAKE_CONFIG) as IntakeConfigDto
+		},
+		async updateProjectIntakeConfig(projectId, body) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const next = normalizeIntakeConfig({
+				...normalizeIntakeConfig(project.intakeConfig ?? DEFAULT_INTAKE_CONFIG),
+				...body
+			}) as IntakeConfigDto
+			engine.collections.projectsManaged.upsertMany([
+				{
+					...project,
+					intakeConfig: next,
+					updatedAt: new Date().toISOString(),
+					version: project.version + 1
+				}
+			])
+			void engine.persistReplica()
+			return next
+		},
+		async listIntakeRequests(projectId, state = 'pending') {
+			const tasks = engine.collections.tasks.toArray.filter((task) => {
+				if (projectId && task.projectId !== projectId) return false
+				if (task.deletedAt !== null) return false
+				if (state === 'pending') return task.triageStatus === 'pending'
+				if (state === 'snoozed') return task.triageStatus === 'snoozed'
+				return (
+					task.triageStatus === 'accepted' ||
+					task.triageStatus === 'declined' ||
+					task.triageStatus === 'merged'
+				)
+			})
+			return tasks.map((task) => {
+				const comments = commentsByTask.get(task.id) ?? []
+				const duplicate =
+					task.triageStatus === 'merged'
+						? (relationsByTask.get(task.id) ?? []).find((r) => r.kind === 'duplicates')
+						: undefined
+				const duplicateTask = duplicate ? engine.collections.tasks.get(duplicate.targetTaskId) : undefined
+				const info = (taskActivityByTask.get(task.id) ?? []).find((a) => a.kind === 'intake.info_requested')
+				const outcomeState =
+					task.triageStatus === 'snoozed'
+						? ('snoozed' as const)
+						: task.triageStatus === 'declined'
+							? ('declined' as const)
+							: task.triageStatus === 'merged'
+								? ('merged' as const)
+								: task.triageStatus === 'accepted'
+									? ('accepted' as const)
+									: ('pending' as const)
+				const resolved =
+					outcomeState === 'accepted' || outcomeState === 'declined' || outcomeState === 'merged'
+				return {
+					task,
+					requestOwnerId: task.creatorId,
+					context: task.descriptionText,
+					comments,
+					outcome: {
+						state: outcomeState,
+						reason: task.triageDeclinedReason,
+						mergedIntoTaskId: duplicate?.targetTaskId ?? null,
+						mergedIntoIdentifier: duplicateTask?.identifier ?? null,
+						infoRequestedAt: info?.createdAt ?? null,
+						infoRequestNote:
+							typeof info?.changes['note'] === 'string' ? (info.changes['note'] as string) : null,
+						resolvedAt: resolved ? (task.closedAt ?? task.updatedAt) : null
+					}
+				} satisfies IntakeRequestDto
+			})
+		},
+		async submitIntakeRequest(projectId, body) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			if (project.archivedAt !== null) throw new Error('Project is archived')
+			const config = normalizeIntakeConfig(project.intakeConfig ?? DEFAULT_INTAKE_CONFIG)
+			const statuses = engine.collections.projectStatuses.toArray
+				.filter((s) => s.projectId === projectId)
+				.sort((a, b) => a.position.localeCompare(b.position))
+			const status =
+				(config.defaultStatusId ? statuses.find((s) => s.id === config.defaultStatusId) : undefined) ??
+				statuses.find((s) => s.isDefault) ??
+				statuses[0]
+			if (!status) throw new Error('Project has no workflow state')
+			const siblings = engine.collections.tasks.toArray.filter((t) => t.projectId === projectId)
+			const number = Math.max(0, ...siblings.map((t) => t.number)) + 1
+			const nowIso = new Date().toISOString()
+			const created: TaskDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				projectKey: project.key,
+				number,
+				identifier: `${project.key}-${number}`,
+				parentId: null,
+				cycleId: null,
+				milestoneId: null,
+				title: body.title.trim(),
+				description: null,
+				descriptionText: body.descriptionText ?? '',
+				statusId: status.id,
+				priority: 0,
+				assigneeType: config.defaultAssigneeId ? 'user' : null,
+				assigneeId: config.defaultAssigneeId,
+				creatorId: PREVIEW_USER_ID,
+				position: generateKeyBetween(siblings.at(-1)?.position ?? null, null),
+				startDate: null,
+				dueDate: null,
+				estimate: null,
+				triageStatus: 'pending',
+				triageSnoozedUntil: null,
+				triageDeclinedReason: null,
+				sourceKind: body.sourceKind ?? 'form',
+				closedAt: null,
+				labelIds: [...config.defaultLabelIds],
+				moduleIds: [],
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				deletedAt: null,
+				version: 1
+			}
+			engine.collections.tasksManaged.upsertMany([created])
+			pushPreviewActivity(created, 'intake.submitted', {
+				sourceKind: created.sourceKind,
+				title: created.title
+			})
+			void engine.persistReplica()
+			return { id: created.id, state: 'pending' as const }
+		},
+		async getProjectAnalytics(projectId, query) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const today = new Date().toLocaleDateString('en-CA')
+			const to = query?.to ?? today
+			const fromDate = new Date(`${to}T00:00:00Z`)
+			fromDate.setUTCDate(fromDate.getUTCDate() - 29)
+			const from = query?.from ?? fromDate.toISOString().slice(0, 10)
+			if (!isValidIsoCalendarDate(from) || !isValidIsoCalendarDate(to)) {
+				throw new Error('Analytics dates must be YYYY-MM-DD')
+			}
+			const statuses = engine.collections.projectStatuses.toArray
+			const categoryByStatus = new Map(statuses.map((s) => [s.id, s.category]))
+			const allTasks = engine.collections.tasks.toArray.filter((t) => t.projectId === projectId)
+			const tasksForAnalytics = query?.cycleId
+				? allTasks.map((t) => ({ ...t, cycleId: t.cycleId }))
+				: allTasks
+			const aggregate = computeAnalyticsAggregate({
+				tasks: tasksForAnalytics,
+				categoryOfStatus: (id) => categoryByStatus.get(id),
+				relations: engine.collections.taskRelations.toArray,
+				today,
+				from,
+				to,
+				cycleId: query?.cycleId ?? null,
+				cycleScopeEvents: []
+			})
+			const result: ProjectAnalyticsDto = {
+				projectId,
+				asOf: new Date().toISOString(),
+				from,
+				to,
+				timezone: project.timezone ?? 'UTC',
+				today,
+				empty: aggregate.empty,
+				scope: {
+					total: aggregate.scope.total,
+					open: aggregate.scope.open,
+					completed: aggregate.scope.completed,
+					cancelled: aggregate.scope.cancelled,
+					denominator: aggregate.scope.denominator,
+					percentCompleted: aggregate.scope.percentCompleted,
+					overdue: aggregate.scope.overdue,
+					blocked: aggregate.scope.blocked,
+					unestimated: aggregate.scope.unestimated,
+					totalEstimate: aggregate.scope.totalEstimate,
+					completedEstimate: aggregate.scope.completedEstimate,
+					estimatePercent: aggregate.scope.estimatePercent,
+					hasEstimate: aggregate.scope.hasEstimate
+				},
+				workload: aggregate.workload.map((r) => ({ ...r })),
+				deliveryTrend: aggregate.deliveryTrend.map((r) => ({ ...r })),
+				cycleScope: aggregate.cycleScope.map((r) => ({
+					...r,
+					cycleName: engine.collections.cycles.get(r.cycleId)?.name ?? r.cycleId.slice(0, 8)
+				})),
+				historyBoundary: null,
+				cached: false
+			}
+			return result
 		},
 		async searchTasks(raw) {
 			const parsed = parseSearchQuery(raw)
@@ -6056,7 +6801,17 @@ export function createPreviewApiBridge(
 					updatedAt: now,
 					version: current.version + 1
 				}
-			} else {
+			} else if (body.action === 'request_info') {
+				updated = {
+					...current,
+					triageStatus: body.snoozeUntil ? 'snoozed' : 'pending',
+					triageSnoozedUntil: body.snoozeUntil ?? null,
+					triageDeclinedReason: null,
+					updatedAt: now,
+					version: current.version + 1
+				}
+				pushPreviewActivity(updated, 'intake.info_requested', { note: body.note })
+			} else if (body.action === 'merge') {
 				if (body.duplicateOfTaskId !== taskId) {
 					engine.collections.taskRelationsManaged.upsertMany([
 						{
@@ -6080,6 +6835,8 @@ export function createPreviewApiBridge(
 					updatedAt: now,
 					version: current.version + 1
 				}
+			} else {
+				throw new Error('Unsupported triage action')
 			}
 			engine.collections.tasksManaged.upsertMany([updated])
 			void engine.persistReplica()

@@ -47,10 +47,13 @@ export function applySavedViewToUi(view: SavedViewDto, opts?: ViewSelectOptions)
 	const state = useUiStore.getState()
 	state.setTasksPreset('all')
 	state.setActiveProjectId(opts?.projectIdOverride !== undefined ? opts.projectIdOverride : view.projectId)
-	// `table` has no renderer in this phase: labeled fallback to list without
-	// touching the stored membership or options.
 	const restoredLayout =
-		view.layout === 'board' || view.layout === 'timeline' || view.layout === 'calendar' ? view.layout : 'list'
+		view.layout === 'board' ||
+		view.layout === 'timeline' ||
+		view.layout === 'calendar' ||
+		view.layout === 'table'
+			? view.layout
+			: 'list'
 	state.setTasksLayout(opts?.layoutOverride ?? restoredLayout)
 	// Compound expr restores first — the setter clears activeViewId as a side
 	// effect, and the flat-filter patch below re-establishes it.
@@ -61,7 +64,10 @@ export function applySavedViewToUi(view: SavedViewDto, opts?: ViewSelectOptions)
 		subGroupBy: coerceSubGroupBy(display.subGroupBy),
 		sortBy: coerceSortBy(display.sortBy),
 		sortDirection: display.sortDirection === 'desc' ? 'desc' : 'asc',
-		showSubTasks: display.showSubTasks ?? true
+		showSubTasks: display.showSubTasks ?? true,
+		columnOrder: display.columnOrder ?? [],
+		hiddenColumns: display.hiddenColumns ?? [],
+		columnWidths: display.columnWidths ?? {}
 	})
 	const priorityRaw = view.filters.priorities?.[0]
 	const statusRaw = view.filters.statusIds?.[0]

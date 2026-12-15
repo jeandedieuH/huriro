@@ -90,6 +90,7 @@ export const FILTER_FIELDS = {
 		source: 'tasks.assignee_type'
 	},
 	label_id: { type: 'uuid', multi: true, ops: ['eq', 'neq', 'in', 'nin'], source: 'task_labels.label_id' },
+	module_id: { type: 'uuid', multi: true, ops: ['eq', 'neq', 'in', 'nin'], source: 'task_modules.module_id' },
 	cycle_id: {
 		type: 'uuid',
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
@@ -167,6 +168,8 @@ export interface FilterableTask {
 	readonly assigneeId: string | null
 	readonly assigneeType: string | null
 	readonly labelIds: readonly string[]
+	/** T3.1 module memberships; optional so pre-v2 payloads remain filterable. */
+	readonly moduleIds?: readonly string[]
 	readonly cycleId: string | null
 	readonly parentId: string | null
 	readonly title: string
@@ -426,6 +429,8 @@ function fieldValue(task: FilterableTask, field: FilterField, ctx: FilterContext
 			return task.assigneeType
 		case 'label_id':
 			return task.labelIds
+		case 'module_id':
+			return task.moduleIds ?? []
 		case 'cycle_id':
 			return task.cycleId
 		case 'project_id':
@@ -740,6 +745,7 @@ export function legacyFiltersToExpr(legacy: Readonly<Record<string, unknown>>): 
 	pushIn('priorities', 'priority', true)
 	pushIn('assigneeIds', 'assignee_id', false)
 	pushIn('labelIds', 'label_id', false)
+	pushIn('moduleIds', 'module_id', false)
 
 	const cycleId = legacy['cycleId']
 	if (typeof cycleId === 'string') args.push({ kind: 'pred', field: 'cycle_id', op: 'eq', value: cycleId })

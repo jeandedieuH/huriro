@@ -8,9 +8,10 @@
 import type { TaskDto, TriageActionBody, TriageSuggestionsDto } from '@huriro/contracts'
 import { type Queryable, type Sql, withSystem, withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
-import { appendChange, appendChanges } from '../../api/changelog'
+import { appendChanges } from '../../api/changelog'
 import { HttpError } from '../../api/error'
 import { resolveResourceAcl } from '../tenancy'
+import { buildTaskDiff, recordTaskActivity } from './activity'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject } from './policy'
 import {
@@ -29,6 +30,13 @@ import {
 	updateTaskRow,
 	wakeSnoozedTasks
 } from './repo'
+import {
+	autoSubscribeTaskUserRow,
+	getProjectModuleRow,
+	listActiveTaskSubscriberIds,
+	listTaskModuleIds,
+	replaceTaskModulesRows
+} from './repo-collaboration'
 import { isClosedCategory as closedCat, listAccessibleProjects, requireProjectRead } from './service'
 
 // ---------- Triage queue (§3.1) ----------
@@ -122,8 +130,35 @@ export async function triageTask(
 			if (!def) throw new HttpError(422, 'validation_failed', 'Project has no default status')
 			nextStatusId = def.id
 		}
+		if (body.moduleIds !== undefined) {
+			const existingModules = await listTaskModuleIds(tx, actor.workspaceId, taskId)
+			const existingSet = new Set(existingModules)
+			for (const moduleId of [...new Set(body.moduleIds)]) {
+				const module = await getProjectModuleRow(tx, actor.workspaceId, moduleId)
+				if (!module || module.projectId !== project.id) {
+					throw new HttpError(422, 'validation_failed', 'Module must belong to this project')
+				}
+				if (module.archivedAt !== null && !existingSet.has(moduleId)) {
+					throw new HttpError(422, 'validation_failed', 'Archived modules cannot accept new task links')
+				}
+			}
+			eventPayload['moduleIds'] = body.moduleIds
+		}
 		nextTriage = 'accepted'
 		triageEvent = TASKS_EVENTS.TaskTriageAccepted
+	} else if (body.action === 'request_info') {
+		let until: string | null = null
+		if (body.snoozeUntil) {
+			const parsed = new Date(body.snoozeUntil)
+			if (!Number.isFinite(parsed.getTime())) {
+				throw new HttpError(422, 'validation_failed', 'Invalid snoozeUntil timestamp')
+			}
+			until = parsed.toISOString()
+		}
+		snoozedUntil = until
+		nextTriage = until ? 'snoozed' : 'pending'
+		triageEvent = TASKS_EVENTS.IntakeInfoRequested
+		eventPayload['note'] = body.note
 	} else if (body.action === 'snooze') {
 		const until = new Date(body.until)
 		if (!Number.isFinite(until.getTime())) {
@@ -174,6 +209,16 @@ export async function triageTask(
 
 	if (nextLabelIds !== current.labelIds) {
 		await replaceTaskLabelsRows(tx, actor.workspaceId, taskId, nextLabelIds)
+	}
+	let nextModuleIds: string[] | undefined
+	if (body.action === 'accept' && body.moduleIds !== undefined) {
+		nextModuleIds = [...new Set(body.moduleIds)]
+		await replaceTaskModulesRows(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: project.id,
+			taskId,
+			moduleIds: nextModuleIds
+		})
 	}
 
 	const updated = await updateTaskRow(tx, {
@@ -229,6 +274,7 @@ export async function triageTask(
 		}
 	]
 	if (updated.statusId !== current.statusId) {
+		const subscriberIds = await listActiveTaskSubscriberIds(tx, actor.workspaceId, taskId)
 		events.push({
 			aggregate: 'task',
 			aggregateId: taskId,
@@ -241,6 +287,7 @@ export async function triageTask(
 				statusId: updated.statusId,
 				assigneeUserId: updated.assigneeType === 'user' ? updated.assigneeId : null,
 				creatorId: updated.creatorId,
+				subscriberIds,
 				actorType: actor.kind,
 				actorId: actor.principalId
 			}
@@ -262,16 +309,62 @@ export async function triageTask(
 			}
 		})
 	}
+	if (updated.assigneeType === 'user' && updated.assigneeId) {
+		await autoSubscribeTaskUserRow(tx, actor.workspaceId, updated.id, updated.assigneeId)
+	}
+	if (nextModuleIds !== undefined) {
+		updated.moduleIds = nextModuleIds
+	}
 	await emitTasksEvents(tx, actor.workspaceId, events)
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'task',
-		entityId: taskId,
-		action: 'upsert',
-		scope: [`project:${project.id}`],
-		payload: updated as unknown as Record<string, unknown>,
-		actorId: actor.principalId
+	const activityKind =
+		body.action === 'accept'
+			? 'triage_accepted'
+			: body.action === 'snooze'
+				? 'triage_snoozed'
+				: body.action === 'decline'
+					? 'triage_declined'
+					: body.action === 'merge'
+						? 'triage_merged'
+						: 'intake.info_requested'
+	await recordTaskActivity(tx, {
+		workspaceId: actor.workspaceId,
+		projectId: project.id,
+		taskId,
+		actor,
+		kind: activityKind,
+		changes: {
+			triageStatus: { from: current.triageStatus, to: updated.triageStatus },
+			...buildTaskDiff(
+				{
+					statusId: current.statusId,
+					priority: current.priority,
+					assigneeId: current.assigneeId,
+					labelIds: current.labelIds,
+					moduleIds: current.moduleIds ?? []
+				},
+				{
+					statusId: updated.statusId,
+					priority: updated.priority,
+					assigneeId: updated.assigneeId,
+					labelIds: updated.labelIds,
+					moduleIds: updated.moduleIds ?? nextModuleIds ?? []
+				},
+				['statusId', 'priority', 'assigneeId', 'labelIds', 'moduleIds']
+			),
+			...eventPayload
+		}
 	})
+	const cursor = await appendChanges(tx, actor.workspaceId, [
+		{
+			entityType: 'task',
+			entityId: taskId,
+			action: 'upsert',
+			scope: [`project:${project.id}`],
+			payload: updated as unknown as Record<string, unknown>,
+			actorId: actor.principalId
+		}
+	])
 	return { data: updated, cursor }
 }
 

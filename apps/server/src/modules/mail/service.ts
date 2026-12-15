@@ -1695,6 +1695,23 @@ export async function convertToTask(
 	body: ConvertToTaskBody
 ): Promise<{ taskId: string; identifier: string }> {
 	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
+	// Idempotent source event replay: a conversation already converted to a mail
+	// task returns that task instead of creating a duplicate intake request.
+	const [existingConverted] = await tx<{ taskId: string; identifier: string }[]>`
+		SELECT t.task_id AS "taskId", (p.key || '-' || i.number) AS identifier
+		FROM mail_conversation_tasks t
+		JOIN tasks i ON i.workspace_id = t.workspace_id AND i.id = t.task_id
+		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
+		WHERE t.workspace_id = ${actor.workspaceId}
+			AND t.conversation_id = ${conversationId}
+			AND i.source_kind = 'mail'
+			AND i.deleted_at IS NULL
+		ORDER BY t.created_at ASC
+		LIMIT 1
+	`
+	if (existingConverted) {
+		return { taskId: existingConverted.taskId, identifier: existingConverted.identifier }
+	}
 	const messages = await repo.listConversationMessages(tx, actor.workspaceId, conversationId)
 	const firstInbound = messages.find((m) => m.direction === 'inbound')
 	const descriptionText = [

@@ -5,6 +5,7 @@
 import type {
 	CycleDailySnapshotDto,
 	CycleDto,
+	IntakeConfigDto,
 	LabelDto,
 	ProjectDto,
 	ProjectStatusDto,
@@ -14,7 +15,8 @@ import type {
 	TaskRelationDto
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
-import { defaultProjectFeatures, normalizeProjectFeatures } from '@huriro/domain'
+import { defaultProjectFeatures, normalizeIntakeConfig, normalizeProjectFeatures } from '@huriro/domain'
+import { getTaskModuleMap, listReactionsForComments } from './repo-collaboration'
 
 const PROJECT_COLS = `
 	id,
@@ -32,13 +34,17 @@ const PROJECT_COLS = `
 	lead_user_id AS "leadUserId", icon, cover, timezone, goal,
 	estimate_preset AS "estimatePreset", labels_restricted AS "labelsRestricted",
 	features, features_version AS "featuresVersion",
+	intake_config AS "intakeConfig",
 	created_by AS "createdBy",
 	created_at::text AS "createdAt",
 	updated_at::text AS "updatedAt",
 	version
 `
 
-type RawProjectRow = Omit<ProjectDto, 'features'> & { readonly features: unknown }
+type RawProjectRow = Omit<ProjectDto, 'features' | 'intakeConfig'> & {
+	readonly features: unknown
+	readonly intakeConfig?: unknown
+}
 
 /** Normalize the stored features object (and legacy rows with `{}`) into the full DTO shape. */
 export function toProjectDto(row: RawProjectRow): ProjectDto {
@@ -47,7 +53,11 @@ export function toProjectDto(row: RawProjectRow): ProjectDto {
 		triageEnabled: row.triageEnabled,
 		cycleEnabled: row.cycleEnabled
 	})
-	return { ...row, features: normalizeProjectFeatures(row.features, fallback) }
+	return {
+		...row,
+		features: normalizeProjectFeatures(row.features, fallback),
+		intakeConfig: normalizeIntakeConfig(row.intakeConfig) as IntakeConfigDto
+	}
 }
 
 export async function listVisibleProjects(
@@ -625,11 +635,12 @@ interface RawTaskRow {
 	readonly version: number
 }
 
-function toTaskDto(row: RawTaskRow, labelIds: string[]): TaskDto {
+function toTaskDto(row: RawTaskRow, labelIds: string[], moduleIds: string[] = []): TaskDto {
 	return {
 		...row,
 		identifier: `${row.projectKey}-${row.number}`,
-		labelIds
+		labelIds,
+		moduleIds
 	}
 }
 
@@ -713,8 +724,11 @@ export async function getTaskById(
 			${includeDeleted ? tx`` : tx`AND i.deleted_at IS NULL`}
 	`
 	if (!row) return null
-	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [])
+	const [labelsMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, workspaceId, [row.id]),
+		getTaskModuleMap(tx, workspaceId, [row.id])
+	])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
 }
 
 export async function getTaskByKey(
@@ -762,8 +776,11 @@ export async function getTaskByKey(
 			AND i.deleted_at IS NULL
 	`
 	if (!row) return null
-	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [])
+	const [labelsMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, workspaceId, [row.id]),
+		getTaskModuleMap(tx, workspaceId, [row.id])
+	])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
 }
 
 export async function listTasksFiltered(
@@ -847,13 +864,13 @@ export async function listTasksFiltered(
 
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForTasks(
-		tx,
-		args.workspaceId,
-		sliced.map((r) => r.id)
-	)
+	const ids = sliced.map((r) => r.id)
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, args.workspaceId, ids),
+		getTaskModuleMap(tx, args.workspaceId, ids)
+	])
 	return {
-		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [])),
+		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? [])),
 		hasMore
 	}
 }
@@ -923,12 +940,12 @@ export async function listCoreSnapshotTasks(
 			AND (i.closed_at IS NULL OR i.closed_at >= now() - interval '30 days')
 		ORDER BY i.project_id ASC, i.position COLLATE "C" ASC, i.id ASC
 	`
-	const labelMap = await getLabelMapForTasks(
-		tx,
-		args.workspaceId,
-		rows.map((r) => r.id)
-	)
-	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? []))
+	const ids = rows.map((r) => r.id)
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, args.workspaceId, ids),
+		getTaskModuleMap(tx, args.workspaceId, ids)
+	])
+	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
 }
 
 /**
@@ -975,13 +992,13 @@ export async function listTaskHistoryPage(
 	`
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForTasks(
-		tx,
-		args.workspaceId,
-		sliced.map((r) => r.id)
-	)
+	const ids = sliced.map((r) => r.id)
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, args.workspaceId, ids),
+		getTaskModuleMap(tx, args.workspaceId, ids)
+	])
 	return {
-		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [])),
+		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? [])),
 		hasMore
 	}
 }
@@ -1120,7 +1137,7 @@ export async function insertTaskRow(
 	if (args.labelIds.length > 0) {
 		await replaceTaskLabelsRows(tx, args.workspaceId, row.id, args.labelIds)
 	}
-	return toTaskDto(row, [...args.labelIds])
+	return toTaskDto(row, [...args.labelIds], [])
 }
 
 export async function replaceTaskLabelsRows(
@@ -1224,7 +1241,8 @@ export async function updateTaskRow(
 			deleted_at::text AS "deletedAt", version
 	`
 	if (!row) return null
-	return toTaskDto(row, [...args.labelIds])
+	const moduleMap = await getTaskModuleMap(tx, args.workspaceId, [row.id])
+	return toTaskDto(row, [...args.labelIds], moduleMap.get(row.id) ?? [])
 }
 
 export async function updateTaskPositionOnly(
@@ -1256,8 +1274,11 @@ export async function updateTaskPositionOnly(
 			i.deleted_at::text AS "deletedAt", i.version
 	`
 	if (!row) return null
-	const labelMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
-	return toTaskDto(row, labelMap.get(row.id) ?? [])
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, workspaceId, [row.id]),
+		getTaskModuleMap(tx, workspaceId, [row.id])
+	])
+	return toTaskDto(row, labelMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
 }
 
 export async function softDeleteTaskRow(
@@ -1338,8 +1359,11 @@ export async function getTaskByPreviousIdentifier(
 		LIMIT 1
 	`
 	if (!row) return null
-	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [])
+	const [labelsMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, workspaceId, [row.id]),
+		getTaskModuleMap(tx, workspaceId, [row.id])
+	])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
 }
 
 export interface TaskTrashRow {
@@ -1486,22 +1510,40 @@ export async function deleteTaskRelationRow(
 	return row ?? null
 }
 
+const COMMENT_COLS = `
+	id, workspace_id AS "workspaceId", task_id AS "taskId",
+	author_type AS "authorType", author_id AS "authorId",
+	body, body_text AS "bodyText",
+	parent_comment_id AS "parentCommentId",
+	created_at::text AS "createdAt", updated_at::text AS "updatedAt",
+	deleted_at::text AS "deletedAt", version
+`
+
 export async function listTaskComments(
 	tx: Queryable,
 	workspaceId: string,
 	taskId: string
 ): Promise<TaskCommentDto[]> {
-	return tx<TaskCommentDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", task_id AS "taskId",
-			author_type AS "authorType", author_id AS "authorId",
-			body, body_text AS "bodyText",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-			deleted_at::text AS "deletedAt", version
+	const rows = await tx<TaskCommentDto[]>`
+		SELECT ${tx.unsafe(COMMENT_COLS)}
 		FROM task_comments
 		WHERE workspace_id = ${workspaceId} AND task_id = ${taskId} AND deleted_at IS NULL
 		ORDER BY created_at ASC, id ASC
 	`
+	const reactions = await listReactionsForComments(
+		tx,
+		workspaceId,
+		rows.map((r) => r.id)
+	)
+	return rows.map((row) => ({ ...row, reactions: reactions.get(row.id) ?? [] }))
+}
+
+export async function listTaskCommentsWithReactions(
+	tx: Queryable,
+	workspaceId: string,
+	taskId: string
+): Promise<TaskCommentDto[]> {
+	return listTaskComments(tx, workspaceId, taskId)
 }
 
 export async function getTaskCommentById(
@@ -1510,16 +1552,13 @@ export async function getTaskCommentById(
 	commentId: string
 ): Promise<TaskCommentDto | null> {
 	const [row] = await tx<TaskCommentDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", task_id AS "taskId",
-			author_type AS "authorType", author_id AS "authorId",
-			body, body_text AS "bodyText",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-			deleted_at::text AS "deletedAt", version
+		SELECT ${tx.unsafe(COMMENT_COLS)}
 		FROM task_comments
 		WHERE workspace_id = ${workspaceId} AND id = ${commentId} AND deleted_at IS NULL
 	`
-	return row ?? null
+	if (!row) return null
+	const reactions = await listReactionsForComments(tx, workspaceId, [row.id])
+	return { ...row, reactions: reactions.get(row.id) ?? [] }
 }
 
 export async function insertTaskCommentRow(
@@ -1532,33 +1571,25 @@ export async function insertTaskCommentRow(
 		readonly authorId: string
 		readonly body: unknown | null
 		readonly bodyText: string
+		readonly parentCommentId?: string | null | undefined
 	}
 ): Promise<TaskCommentDto> {
 	const bodyJson = args.body === null ? null : tx.json(args.body as never)
+	const parent = args.parentCommentId ?? null
 	const rows = args.id
 		? await tx<TaskCommentDto[]>`
-			INSERT INTO task_comments (id, workspace_id, task_id, author_type, author_id, body, body_text)
-			VALUES (${args.id}, ${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
-			RETURNING
-				id, workspace_id AS "workspaceId", task_id AS "taskId",
-				author_type AS "authorType", author_id AS "authorId",
-				body, body_text AS "bodyText",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-				deleted_at::text AS "deletedAt", version
+			INSERT INTO task_comments (id, workspace_id, task_id, author_type, author_id, body, body_text, parent_comment_id)
+			VALUES (${args.id}, ${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText}, ${parent}::uuid)
+			RETURNING ${tx.unsafe(COMMENT_COLS)}
 		`
 		: await tx<TaskCommentDto[]>`
-			INSERT INTO task_comments (workspace_id, task_id, author_type, author_id, body, body_text)
-			VALUES (${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText})
-			RETURNING
-				id, workspace_id AS "workspaceId", task_id AS "taskId",
-				author_type AS "authorType", author_id AS "authorId",
-				body, body_text AS "bodyText",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-				deleted_at::text AS "deletedAt", version
+			INSERT INTO task_comments (workspace_id, task_id, author_type, author_id, body, body_text, parent_comment_id)
+			VALUES (${args.workspaceId}, ${args.taskId}, ${args.authorType}, ${args.authorId}, ${bodyJson}, ${args.bodyText}, ${parent}::uuid)
+			RETURNING ${tx.unsafe(COMMENT_COLS)}
 		`
 	const row = rows[0]
 	if (!row) throw new Error('Failed to insert task_comment')
-	return row
+	return { ...row, reactions: [] }
 }
 
 export async function updateTaskCommentRow(
@@ -1579,14 +1610,11 @@ export async function updateTaskCommentRow(
 			AND id = ${args.commentId}
 			AND version = ${args.expectedVersion}
 			AND deleted_at IS NULL
-		RETURNING
-			id, workspace_id AS "workspaceId", task_id AS "taskId",
-			author_type AS "authorType", author_id AS "authorId",
-			body, body_text AS "bodyText",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-			deleted_at::text AS "deletedAt", version
+		RETURNING ${tx.unsafe(COMMENT_COLS)}
 	`
-	return row ?? null
+	if (!row) return null
+	const reactions = await listReactionsForComments(tx, args.workspaceId, [row.id])
+	return { ...row, reactions: reactions.get(row.id) ?? [] }
 }
 
 export async function softDeleteTaskCommentRow(
@@ -1596,12 +1624,7 @@ export async function softDeleteTaskCommentRow(
 	const rows = await tx<TaskCommentDto[]>`
 		UPDATE task_comments SET deleted_at = now()
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.commentId} AND deleted_at IS NULL
-		RETURNING
-			id, workspace_id AS "workspaceId", task_id AS "taskId",
-			author_type AS "authorType", author_id AS "authorId",
-			body, body_text AS "bodyText",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt",
-			deleted_at::text AS "deletedAt", version
+		RETURNING ${tx.unsafe(COMMENT_COLS)}
 	`
 	return rows[0] ?? null
 }
@@ -1927,14 +1950,14 @@ export async function queryTasksExpr(
 	`
 	const hasMore = rows.length > args.limit
 	const sliced = hasMore ? rows.slice(0, args.limit) : rows
-	const labelMap = await getLabelMapForTasks(
-		tx,
-		args.workspaceId,
-		sliced.map((r) => r.id)
-	)
+	const ids = sliced.map((r) => r.id)
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, args.workspaceId, ids),
+		getTaskModuleMap(tx, args.workspaceId, ids)
+	])
 	return {
 		items: sliced.map((r) => ({
-			...toTaskDto(r, labelMap.get(r.id) ?? []),
+			...toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []),
 			// sortKey is stashed on the DTO so the service can build the cursor.
 			sortKey: r.sortKey
 		})),
@@ -1998,12 +2021,12 @@ export async function listTriageQueueRows(
 		ORDER BY i.created_at ASC, i.id ASC
 		LIMIT ${args.limit}
 	`
-	const labelMap = await getLabelMapForTasks(
-		tx,
-		args.workspaceId,
-		rows.map((r) => r.id)
-	)
-	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? []))
+	const ids = rows.map((r) => r.id)
+	const [labelMap, moduleMap] = await Promise.all([
+		getLabelMapForTasks(tx, args.workspaceId, ids),
+		getTaskModuleMap(tx, args.workspaceId, ids)
+	])
+	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
 }
 
 /**

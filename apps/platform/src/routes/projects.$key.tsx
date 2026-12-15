@@ -16,10 +16,12 @@ const SECTION_BY_SEGMENT: Record<string, ProjectSectionId> = {
 	tasks: 'tasks',
 	views: 'views',
 	cycles: 'cycles',
+	modules: 'modules',
 	pages: 'pages',
 	milestones: 'milestones',
 	updates: 'updates',
 	intake: 'intake',
+	analytics: 'analytics',
 	settings: 'settings'
 }
 

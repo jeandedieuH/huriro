@@ -51,6 +51,7 @@ interface SeedRefs {
 	projectIds: string[]
 	statusIds: string[]
 	labelIds: string[]
+	moduleIds: string[]
 	tasks: FilterableTask[]
 	statusCategoryOf: Map<string, string>
 }
@@ -120,6 +121,24 @@ async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 		labelIds.push(l.id)
 	}
 
+	// T3.1 same-project modules + task_modules memberships for module_id filters.
+	const modulesByProject = new Map<string, string[]>()
+	const moduleIds: string[] = []
+	for (const pid of projectIds) {
+		const ids: string[] = []
+		for (let i = 0; i < 3; i++) {
+			const [m] = await sql.owner<{ id: string }[]>`
+				INSERT INTO project_modules (workspace_id, project_id, name, description, status, position, created_by)
+				VALUES (${ws.id}, ${pid}, ${`mod-${i}`}, '', 'backlog', ${`m${i}`}, ${user.id})
+				RETURNING id
+			`
+			if (!m) throw new Error('module seed failed')
+			ids.push(m.id)
+			moduleIds.push(m.id)
+		}
+		modulesByProject.set(pid, ids)
+	}
+
 	const triageStatuses = ['none', 'pending', 'accepted', 'snoozed', 'declined', 'merged'] as const
 	const sourceKinds = ['manual', 'mail', 'chat', 'form', 'github', 'gitlab', 'api', 'agent'] as const
 	const titles = [
@@ -158,6 +177,12 @@ async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 		const nLabels = rng() < 0.4 ? 0 : 1 + Math.floor(rng() * 3)
 		const labels: string[] = []
 		for (let k = 0; k < nLabels; k++) labels.push(pick(rng, labelIds))
+		const projectModules = modulesByProject.get(projectId) ?? []
+		const membership: string[] = []
+		if (rng() < 0.55) {
+			const nModules = 1 + Math.floor(rng() * 2)
+			for (let k = 0; k < nModules; k++) membership.push(pick(rng, projectModules))
+		}
 
 		const [row] = await sql.owner<{ id: string }[]>`
 			INSERT INTO tasks (
@@ -189,6 +214,13 @@ async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 				ON CONFLICT DO NOTHING
 			`
 		}
+		for (const mid of new Set(membership)) {
+			await sql.owner`
+				INSERT INTO task_modules (workspace_id, project_id, task_id, module_id)
+				VALUES (${ws.id}, ${projectId}, ${row.id}, ${mid})
+				ON CONFLICT DO NOTHING
+			`
+		}
 		tasks.push({
 			id: row.id,
 			projectId,
@@ -197,6 +229,7 @@ async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 			assigneeId,
 			assigneeType: assigneeType as 'user' | 'agent' | null,
 			labelIds: [...new Set(labels)],
+			moduleIds: [...new Set(membership)],
 			cycleId: null,
 			parentId: null,
 			title,
@@ -210,7 +243,16 @@ async function seedTasks(sql: TestDb, rng: () => number): Promise<SeedRefs> {
 			sourceKind: source
 		})
 	}
-	return { workspaceId: ws.id, userId: user.id, projectIds, statusIds, labelIds, tasks, statusCategoryOf }
+	return {
+		workspaceId: ws.id,
+		userId: user.id,
+		projectIds,
+		statusIds,
+		labelIds,
+		moduleIds,
+		tasks,
+		statusCategoryOf
+	}
 }
 
 // ---------- Expression generator ----------
@@ -229,6 +271,8 @@ function scalarFor(rng: () => number, field: FilterField, refs: SeedRefs): strin
 			return pick(rng, ['user', 'agent'])
 		case 'label_id':
 			return pick(rng, refs.labelIds)
+		case 'module_id':
+			return rng() < 0.15 ? randomUUID() : pick(rng, refs.moduleIds)
 		case 'cycle_id':
 		case 'parent_id':
 			return randomUUID()

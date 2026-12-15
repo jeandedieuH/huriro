@@ -39,9 +39,11 @@ import { Route as DocsDatabasesIndexRouteImport } from './routes/docs.databases.
 import { Route as DocsDatabasesDatabaseIdRouteImport } from './routes/docs.databases.$databaseId'
 import { Route as PWorkspaceSlugPublicSlugRouteImport } from './routes/p.$workspaceSlug.$publicSlug'
 import { Route as ProjectsKeyIndexRouteImport } from './routes/projects.$key.index'
+import { Route as ProjectsKeyAnalyticsRouteImport } from './routes/projects.$key.analytics'
 import { Route as ProjectsKeyCyclesRouteImport } from './routes/projects.$key.cycles'
 import { Route as ProjectsKeyIntakeRouteImport } from './routes/projects.$key.intake'
 import { Route as ProjectsKeyMilestonesRouteImport } from './routes/projects.$key.milestones'
+import { Route as ProjectsKeyModulesRouteImport } from './routes/projects.$key.modules'
 import { Route as ProjectsKeyPagesRouteImport } from './routes/projects.$key.pages'
 import { Route as ProjectsKeySettingsRouteImport } from './routes/projects.$key.settings'
 import { Route as ProjectsKeyTasksRouteImport } from './routes/projects.$key.tasks'
@@ -203,6 +205,11 @@ const ProjectsKeyIndexRoute = ProjectsKeyIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ProjectsKeyRoute,
 } as any)
+const ProjectsKeyAnalyticsRoute = ProjectsKeyAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
 const ProjectsKeyCyclesRoute = ProjectsKeyCyclesRouteImport.update({
   id: '/cycles',
   path: '/cycles',
@@ -216,6 +223,11 @@ const ProjectsKeyIntakeRoute = ProjectsKeyIntakeRouteImport.update({
 const ProjectsKeyMilestonesRoute = ProjectsKeyMilestonesRouteImport.update({
   id: '/milestones',
   path: '/milestones',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyModulesRoute = ProjectsKeyModulesRouteImport.update({
+  id: '/modules',
+  path: '/modules',
   getParentRoute: () => ProjectsKeyRoute,
 } as any)
 const ProjectsKeyPagesRoute = ProjectsKeyPagesRouteImport.update({
@@ -294,9 +306,11 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/analytics': typeof ProjectsKeyAnalyticsRoute
   '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
   '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
   '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/modules': typeof ProjectsKeyModulesRoute
   '/projects/$key/pages': typeof ProjectsKeyPagesRoute
   '/projects/$key/settings': typeof ProjectsKeySettingsRoute
   '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
@@ -336,9 +350,11 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/analytics': typeof ProjectsKeyAnalyticsRoute
   '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
   '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
   '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/modules': typeof ProjectsKeyModulesRoute
   '/projects/$key/pages': typeof ProjectsKeyPagesRoute
   '/projects/$key/settings': typeof ProjectsKeySettingsRoute
   '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
@@ -381,9 +397,11 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/analytics': typeof ProjectsKeyAnalyticsRoute
   '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
   '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
   '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/modules': typeof ProjectsKeyModulesRoute
   '/projects/$key/pages': typeof ProjectsKeyPagesRoute
   '/projects/$key/settings': typeof ProjectsKeySettingsRoute
   '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
@@ -427,9 +445,11 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/analytics'
     | '/projects/$key/cycles'
     | '/projects/$key/intake'
     | '/projects/$key/milestones'
+    | '/projects/$key/modules'
     | '/projects/$key/pages'
     | '/projects/$key/settings'
     | '/projects/$key/tasks'
@@ -469,9 +489,11 @@ export interface FileRouteTypes {
     | '/projects'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/analytics'
     | '/projects/$key/cycles'
     | '/projects/$key/intake'
     | '/projects/$key/milestones'
+    | '/projects/$key/modules'
     | '/projects/$key/pages'
     | '/projects/$key/settings'
     | '/projects/$key/tasks'
@@ -513,9 +535,11 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/analytics'
     | '/projects/$key/cycles'
     | '/projects/$key/intake'
     | '/projects/$key/milestones'
+    | '/projects/$key/modules'
     | '/projects/$key/pages'
     | '/projects/$key/settings'
     | '/projects/$key/tasks'
@@ -772,6 +796,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsKeyIndexRouteImport
       parentRoute: typeof ProjectsKeyRoute
     }
+    '/projects/$key/analytics': {
+      id: '/projects/$key/analytics'
+      path: '/analytics'
+      fullPath: '/projects/$key/analytics'
+      preLoaderRoute: typeof ProjectsKeyAnalyticsRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
     '/projects/$key/cycles': {
       id: '/projects/$key/cycles'
       path: '/cycles'
@@ -791,6 +822,13 @@ declare module '@tanstack/react-router' {
       path: '/milestones'
       fullPath: '/projects/$key/milestones'
       preLoaderRoute: typeof ProjectsKeyMilestonesRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/modules': {
+      id: '/projects/$key/modules'
+      path: '/modules'
+      fullPath: '/projects/$key/modules'
+      preLoaderRoute: typeof ProjectsKeyModulesRouteImport
       parentRoute: typeof ProjectsKeyRoute
     }
     '/projects/$key/pages': {
@@ -876,9 +914,11 @@ const DocsRouteChildren: DocsRouteChildren = {
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
 interface ProjectsKeyRouteChildren {
+  ProjectsKeyAnalyticsRoute: typeof ProjectsKeyAnalyticsRoute
   ProjectsKeyCyclesRoute: typeof ProjectsKeyCyclesRoute
   ProjectsKeyIntakeRoute: typeof ProjectsKeyIntakeRoute
   ProjectsKeyMilestonesRoute: typeof ProjectsKeyMilestonesRoute
+  ProjectsKeyModulesRoute: typeof ProjectsKeyModulesRoute
   ProjectsKeyPagesRoute: typeof ProjectsKeyPagesRoute
   ProjectsKeySettingsRoute: typeof ProjectsKeySettingsRoute
   ProjectsKeyTasksRoute: typeof ProjectsKeyTasksRoute
@@ -889,9 +929,11 @@ interface ProjectsKeyRouteChildren {
 }
 
 const ProjectsKeyRouteChildren: ProjectsKeyRouteChildren = {
+  ProjectsKeyAnalyticsRoute: ProjectsKeyAnalyticsRoute,
   ProjectsKeyCyclesRoute: ProjectsKeyCyclesRoute,
   ProjectsKeyIntakeRoute: ProjectsKeyIntakeRoute,
   ProjectsKeyMilestonesRoute: ProjectsKeyMilestonesRoute,
+  ProjectsKeyModulesRoute: ProjectsKeyModulesRoute,
   ProjectsKeyPagesRoute: ProjectsKeyPagesRoute,
   ProjectsKeySettingsRoute: ProjectsKeySettingsRoute,
   ProjectsKeyTasksRoute: ProjectsKeyTasksRoute,

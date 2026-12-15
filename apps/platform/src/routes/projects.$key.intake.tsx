@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ProjectSection } from '@/features/tasks/project/project-route-utils'
 
 const ProjectIntakePage = lazy(() =>
-	import('@/features/tasks/project/project-planning-pages').then((m) => ({
+	import('@/features/tasks/project/project-intake').then((m) => ({
 		default: m.ProjectIntakePage
 	}))
 )

@@ -1213,7 +1213,7 @@ export async function executeImport(
 					...(assigneeId ? { assigneeType: 'user' as const, assigneeId } : {}),
 					labelIds
 				},
-				{ skipChangeLog: true } // Coarse sync grant emitted once below (§9.2).
+				{ skipChangeLog: true, source: 'import' } // Coarse sync grant emitted once below (§9.2).
 			)
 			localTaskId = created.data.id
 			existingTasks.set(task.remoteId, localTaskId)

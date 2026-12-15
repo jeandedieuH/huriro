@@ -186,17 +186,22 @@ async function executeAction(
 ): Promise<Record<string, unknown>> {
 	switch (action.kind) {
 		case 'task.create': {
-			const result = await createTask(tx, actor, {
-				projectId: action.projectId,
-				title: action.title,
-				...(action.descriptionText !== undefined ? { descriptionText: action.descriptionText } : {}),
-				...(action.priority !== undefined ? { priority: action.priority } : {}),
-				...(action.statusId !== undefined ? { statusId: action.statusId } : {}),
-				...(action.assigneeUserId !== undefined
-					? { assigneeId: action.assigneeUserId, assigneeType: 'user' as const }
-					: {}),
-				...(action.labelIds !== undefined ? { labelIds: action.labelIds } : {})
-			})
+			const result = await createTask(
+				tx,
+				actor,
+				{
+					projectId: action.projectId,
+					title: action.title,
+					...(action.descriptionText !== undefined ? { descriptionText: action.descriptionText } : {}),
+					...(action.priority !== undefined ? { priority: action.priority } : {}),
+					...(action.statusId !== undefined ? { statusId: action.statusId } : {}),
+					...(action.assigneeUserId !== undefined
+						? { assigneeId: action.assigneeUserId, assigneeType: 'user' as const }
+						: {}),
+					...(action.labelIds !== undefined ? { labelIds: action.labelIds } : {})
+				},
+				{ source: 'automation' }
+			)
 			return { taskId: result.data.id, identifier: result.data.identifier }
 		}
 		case 'task.update': {
@@ -213,18 +218,24 @@ async function executeAction(
 				action.assigneeUserId !== undefined && action.respectOooDelegate !== false
 					? await resolveDelegatedAssignee(tx, actor, action.assigneeUserId)
 					: action.assigneeUserId
-			const result = await updateTask(tx, actor, action.taskId, {
-				version: detail.task.version,
-				...(action.statusId !== undefined ? { statusId: action.statusId } : {}),
-				...(action.priority !== undefined ? { priority: action.priority } : {}),
-				...(action.assigneeUserId !== undefined
-					? {
-							assigneeId: delegatedAssignee,
-							assigneeType: delegatedAssignee ? ('user' as const) : null
-						}
-					: {}),
-				...(action.cycleId !== undefined ? { cycleId: action.cycleId } : {})
-			})
+			const result = await updateTask(
+				tx,
+				actor,
+				action.taskId,
+				{
+					version: detail.task.version,
+					...(action.statusId !== undefined ? { statusId: action.statusId } : {}),
+					...(action.priority !== undefined ? { priority: action.priority } : {}),
+					...(action.assigneeUserId !== undefined
+						? {
+								assigneeId: delegatedAssignee,
+								assigneeType: delegatedAssignee ? ('user' as const) : null
+							}
+						: {}),
+					...(action.cycleId !== undefined ? { cycleId: action.cycleId } : {})
+				},
+				{ source: 'automation' }
+			)
 			return { taskId: result.data.id, version: result.data.version }
 		}
 		case 'task.add_labels':
@@ -233,10 +244,16 @@ async function executeAction(
 			const current = new Set(detail.task.labelIds)
 			if (action.kind === 'task.add_labels') for (const id of action.labelIds) current.add(id)
 			else for (const id of action.labelIds) current.delete(id)
-			const result = await updateTask(tx, actor, action.taskId, {
-				version: detail.task.version,
-				labelIds: [...current]
-			})
+			const result = await updateTask(
+				tx,
+				actor,
+				action.taskId,
+				{
+					version: detail.task.version,
+					labelIds: [...current]
+				},
+				{ source: 'automation' }
+			)
 			return { taskId: result.data.id, labelIds: result.data.labelIds }
 		}
 		case 'chat.post_message': {

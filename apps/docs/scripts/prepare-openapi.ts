@@ -25,7 +25,17 @@ const SURFACES = {
 	work: {
 		title: 'Work management',
 		description: 'Tasks, projects, cycles, initiatives, labels, statuses, views, and mutation workflows.',
-		segments: ['tasks', 'projects', 'cycles', 'initiatives', 'labels', 'statuses', 'views', 'mutations']
+		segments: [
+			'tasks',
+			'projects',
+			'cycles',
+			'initiatives',
+			'labels',
+			'statuses',
+			'views',
+			'mutations',
+			'intake'
+		]
 	},
 	workspace: {
 		title: 'Workspace and people',

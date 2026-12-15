@@ -22,11 +22,13 @@ import type {
 	ProjectFavoriteDto,
 	ProjectLabelLinkDto,
 	ProjectMilestoneDto,
+	ProjectModuleDto,
 	ProjectPageLinkDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
 	SavedViewDto,
 	SavedViewFavoriteDto,
+	TaskActivitySource,
 	TaskCommentDto,
 	TaskDto,
 	TaskRelationDto,
@@ -51,12 +53,14 @@ import {
 	needsRebalance,
 	normalizeProjectFeatures,
 	rebalanceKeys,
-	validateFilter
+	validateFilter,
+	validateTaskReparent
 } from '@huriro/domain'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { deleteEntityLinksFor } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { grantAcl, resolveResourceAcl } from '../tenancy'
+import { buildTaskDiff, recordCycleMembershipDelta, recordTaskActivity } from './activity'
 import { TASKS_EVENTS } from './events'
 import { authorizeProject, authorizeWorkspaceTaskAction, isAdminProjectBypass } from './policy'
 import {
@@ -112,6 +116,13 @@ import {
 	updateTaskPositionOnly,
 	updateTaskRow
 } from './repo'
+import {
+	autoSubscribeTaskUserRow,
+	deleteAllTaskModulesForTask,
+	listActiveTaskSubscriberIds,
+	listProjectModuleRows,
+	listTaskHierarchy
+} from './repo-collaboration'
 import {
 	getProjectMilestoneRow,
 	listInitiativeProjectEdges,
@@ -1236,7 +1247,11 @@ export async function createTask(
 	tx: Queryable,
 	actor: ActorContext,
 	input: CreateTaskBody,
-	opts?: { readonly skipChangeLog?: boolean; readonly origin?: 'github_sync' }
+	opts?: {
+		readonly skipChangeLog?: boolean
+		readonly origin?: 'github_sync'
+		readonly source?: TaskActivitySource
+	}
 ): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'task id')
 	const project = await getProjectById(tx, actor.workspaceId, input.projectId)
@@ -1325,6 +1340,10 @@ export async function createTask(
 		triageStatus
 	})
 
+	await autoSubscribeTaskUserRow(tx, actor.workspaceId, created.id, actor.userId)
+	if (created.assigneeType === 'user' && created.assigneeId) {
+		await autoSubscribeTaskUserRow(tx, actor.workspaceId, created.id, created.assigneeId)
+	}
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
 		aggregate: 'task',
@@ -1388,16 +1407,52 @@ export async function createTask(
 		metadata: { identifier: created.identifier, projectId: project.id }
 	})
 
+	if (created.cycleId) {
+		await recordCycleMembershipDelta(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: project.id,
+			taskId: created.id,
+			previousCycleId: null,
+			nextCycleId: created.cycleId,
+			source: opts?.source ?? (actor.kind === 'agent' ? 'agent' : 'manual'),
+			actorId: actor.principalId
+		})
+	}
+	await recordTaskActivity(tx, {
+		workspaceId: actor.workspaceId,
+		projectId: project.id,
+		taskId: created.id,
+		actor,
+		source: opts?.source,
+		kind: 'created',
+		changes: {
+			title: { from: null, to: created.title },
+			projectId: project.id,
+			statusId: created.statusId,
+			priority: created.priority,
+			assigneeId: created.assigneeId,
+			estimate: created.estimate,
+			startDate: created.startDate,
+			dueDate: created.dueDate,
+			labelIds: created.labelIds,
+			cycleId: created.cycleId,
+			milestoneId: created.milestoneId ?? null,
+			parentId: created.parentId
+		}
+	})
+
 	const cursor = opts?.skipChangeLog
 		? 0
-		: await appendChange(tx, actor.workspaceId, {
-				entityType: 'task',
-				entityId: created.id,
-				action: 'upsert',
-				scope: [`project:${project.id}`],
-				payload: created as unknown as Record<string, unknown>,
-				actorId: actor.principalId
-			})
+		: await appendChanges(tx, actor.workspaceId, [
+				{
+					entityType: 'task',
+					entityId: created.id,
+					action: 'upsert',
+					scope: [`project:${project.id}`],
+					payload: created as unknown as Record<string, unknown>,
+					actorId: actor.principalId
+				}
+			])
 
 	return { data: created, cursor }
 }
@@ -1407,7 +1462,7 @@ export async function updateTask(
 	actor: ActorContext,
 	taskId: string,
 	input: UpdateTaskBody,
-	opts?: { readonly origin?: 'github_sync' }
+	opts?: { readonly origin?: 'github_sync'; readonly source?: TaskActivitySource }
 ): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
 	const current = await getTaskById(tx, actor.workspaceId, taskId)
 	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
@@ -1475,6 +1530,30 @@ export async function updateTask(
 		}
 	}
 
+	// Parent hierarchy: cross-project moves detach; explicit reparent rejects
+	// self-parent, cross-project parents and ancestry cycles (T3.3).
+	const nextParentId =
+		input.parentId !== undefined
+			? input.parentId
+			: targetProject.id === current.projectId
+				? current.parentId
+				: null
+	if (nextParentId !== null) {
+		const hierarchy = await listTaskHierarchy(
+			tx,
+			actor.workspaceId,
+			targetProject.id === current.projectId ? [current.projectId] : [current.projectId, targetProject.id]
+		)
+		const check = validateTaskReparent(
+			new Map(hierarchy.map((row) => [row.id, row])),
+			{ id: current.id, projectId: targetProject.id },
+			nextParentId
+		)
+		if (!check.ok) {
+			throw new HttpError(422, 'validation_failed', check.message)
+		}
+	}
+
 	let nextStatusId = input.statusId ?? current.statusId
 	let nextClosedAt = current.closedAt
 	if (scopeMovedFromProjectId && input.statusId === undefined) {
@@ -1508,6 +1587,12 @@ export async function updateTask(
 		description: current.description,
 		descriptionText: current.descriptionText
 	})
+	let clearedModuleIds: string[] = []
+	if (scopeMovedFromProjectId) {
+		// Modules, cycles, milestones and parents belong to one project: a move
+		// clears invalid references in the same tx instead of leaving dangling ids.
+		clearedModuleIds = await deleteAllTaskModulesForTask(tx, actor.workspaceId, current.id)
+	}
 	const updated = await updateTaskRow(tx, {
 		workspaceId: actor.workspaceId,
 		taskId: current.id,
@@ -1515,7 +1600,7 @@ export async function updateTask(
 		projectId: targetProject.id !== current.projectId ? targetProject.id : undefined,
 		number: nextNumber,
 		projectKey: targetProject.key,
-		parentId: input.parentId === undefined ? current.parentId : input.parentId,
+		parentId: nextParentId,
 		cycleId: nextCycleId ?? null,
 		milestoneId: nextMilestoneId ?? null,
 		title: input.title !== undefined ? input.title.trim() : current.title,
@@ -1550,6 +1635,9 @@ export async function updateTask(
 			(latest ?? current) as unknown as Record<string, unknown>,
 			changedFields
 		)
+	}
+	if (scopeMovedFromProjectId && clearedModuleIds.length > 0) {
+		updated.moduleIds = []
 	}
 
 	await emitTasksEvent(tx, {
@@ -1605,6 +1693,7 @@ export async function updateTask(
 	}
 
 	if (updated.statusId !== current.statusId) {
+		const subscriberIds = await listActiveTaskSubscriberIds(tx, actor.workspaceId, updated.id)
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
 			aggregate: 'task',
@@ -1618,6 +1707,7 @@ export async function updateTask(
 				statusId: updated.statusId,
 				assigneeUserId: updated.assigneeType === 'user' ? updated.assigneeId : null,
 				creatorId: updated.creatorId,
+				subscriberIds,
 				actorType: actor.kind,
 				actorId: actor.principalId,
 				...(opts?.origin ? { origin: opts.origin } : {})
@@ -1625,17 +1715,113 @@ export async function updateTask(
 		})
 	}
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'task',
-		entityId: updated.id,
-		action: 'upsert',
-		scope: [`project:${targetProject.id}`],
-		payload: {
-			...(updated as unknown as Record<string, unknown>),
-			...(scopeMovedFromProjectId ? { scopeMovedFromProjectId } : {})
+	if (scopeMovedFromProjectId) {
+		await recordCycleMembershipDelta(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: current.projectId,
+			taskId: current.id,
+			previousCycleId: current.cycleId,
+			nextCycleId: null,
+			source: 'manual',
+			actorId: actor.principalId
+		})
+		if (nextCycleId) {
+			await recordCycleMembershipDelta(tx, {
+				workspaceId: actor.workspaceId,
+				projectId: targetProject.id,
+				taskId: current.id,
+				previousCycleId: null,
+				nextCycleId,
+				source: 'manual',
+				actorId: actor.principalId
+			})
+		}
+	} else {
+		await recordCycleMembershipDelta(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: targetProject.id,
+			taskId: current.id,
+			previousCycleId: current.cycleId,
+			nextCycleId,
+			source: opts?.source ?? (actor.kind === 'agent' ? 'agent' : 'manual'),
+			actorId: actor.principalId
+		})
+	}
+	if (updated.assigneeType === 'user' && updated.assigneeId) {
+		await autoSubscribeTaskUserRow(tx, actor.workspaceId, updated.id, updated.assigneeId)
+	}
+	const diff = buildTaskDiff(
+		{
+			title: current.title,
+			statusId: current.statusId,
+			priority: current.priority,
+			assigneeType: current.assigneeType,
+			assigneeId: current.assigneeId,
+			estimate: current.estimate,
+			startDate: current.startDate,
+			dueDate: current.dueDate,
+			labelIds: current.labelIds,
+			parentId: current.parentId,
+			cycleId: current.cycleId,
+			milestoneId: current.milestoneId ?? null,
+			moduleIds: current.moduleIds ?? []
 		},
-		actorId: actor.principalId
+		{
+			title: updated.title,
+			statusId: updated.statusId,
+			priority: updated.priority,
+			assigneeType: updated.assigneeType,
+			assigneeId: updated.assigneeId,
+			estimate: updated.estimate,
+			startDate: updated.startDate,
+			dueDate: updated.dueDate,
+			labelIds: updated.labelIds,
+			parentId: updated.parentId,
+			cycleId: updated.cycleId,
+			milestoneId: updated.milestoneId ?? null,
+			moduleIds: updated.moduleIds ?? []
+		},
+		[
+			'title',
+			'statusId',
+			'priority',
+			'assigneeType',
+			'assigneeId',
+			'estimate',
+			'startDate',
+			'dueDate',
+			'labelIds',
+			'parentId',
+			'cycleId',
+			'milestoneId',
+			'moduleIds'
+		]
+	)
+	if (scopeMovedFromProjectId) {
+		diff['projectId'] = { from: current.projectId, to: targetProject.id }
+	}
+	await recordTaskActivity(tx, {
+		workspaceId: actor.workspaceId,
+		projectId: targetProject.id,
+		taskId: updated.id,
+		actor,
+		source: opts?.source ?? (opts?.origin === 'github_sync' ? 'api' : undefined),
+		kind: scopeMovedFromProjectId ? 'moved_project' : 'updated',
+		changes: diff
 	})
+	const cursor = await appendChanges(tx, actor.workspaceId, [
+		{
+			entityType: 'task',
+			entityId: updated.id,
+			action: 'upsert',
+			scope: [`project:${targetProject.id}`],
+			payload: {
+				...(updated as unknown as Record<string, unknown>),
+				...(scopeMovedFromProjectId ? { scopeMovedFromProjectId } : {})
+			},
+			actorId: actor.principalId
+		}
+	])
 
 	return { data: updated, cursor }
 }
@@ -1797,6 +1983,7 @@ export async function moveTask(
 	})
 
 	if (updated.statusId !== current.statusId) {
+		const subscriberIds = await listActiveTaskSubscriberIds(tx, actor.workspaceId, updated.id)
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
 			aggregate: 'task',
@@ -1810,12 +1997,26 @@ export async function moveTask(
 				statusId: updated.statusId,
 				assigneeUserId: updated.assigneeType === 'user' ? updated.assigneeId : null,
 				creatorId: updated.creatorId,
+				subscriberIds,
 				actorType: actor.kind,
 				actorId: actor.principalId
 			}
 		})
 	}
 
+	await recordTaskActivity(tx, {
+		workspaceId: actor.workspaceId,
+		projectId: project.id,
+		taskId: updated.id,
+		actor,
+		kind: updated.statusId !== current.statusId ? 'status_changed' : 'moved',
+		changes: {
+			...(updated.statusId !== current.statusId
+				? { statusId: { from: current.statusId, to: updated.statusId } }
+				: {}),
+			position: { from: current.position, to: updated.position }
+		}
+	})
 	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 	return { data: updated, rebalanced, cursor }
 }
@@ -1893,14 +2094,24 @@ export async function deleteTask(
 		actorId: actor.principalId
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'task',
-		entityId: taskId,
-		action: 'delete',
-		scope: [`project:${project.id}`],
-		payload: null,
-		actorId: actor.principalId
+	await recordTaskActivity(tx, {
+		workspaceId: actor.workspaceId,
+		projectId: project.id,
+		taskId,
+		actor,
+		kind: 'deleted',
+		changes: { identifier: current.identifier, title: current.title }
 	})
+	const cursor = await appendChanges(tx, actor.workspaceId, [
+		{
+			entityType: 'task',
+			entityId: taskId,
+			action: 'delete',
+			scope: [`project:${project.id}`],
+			payload: null,
+			actorId: actor.principalId
+		}
+	])
 	return { id: taskId, cursor }
 }
 
@@ -2014,6 +2225,13 @@ export async function createTaskComment(
 	})
 	await authorizeProject(tx, actor, 'task.write', project, acl)
 
+	if (input.parentCommentId) {
+		const parent = await getTaskCommentById(tx, actor.workspaceId, input.parentCommentId)
+		if (!parent || parent.taskId !== taskId) {
+			throw new HttpError(422, 'validation_failed', 'Reply parent must belong to the same task')
+		}
+	}
+
 	const created = await insertTaskCommentRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
@@ -2021,8 +2239,11 @@ export async function createTaskComment(
 		authorType: actor.kind,
 		authorId: actor.principalId,
 		body: input.body ?? null,
-		bodyText: input.bodyText
+		bodyText: input.bodyText,
+		parentCommentId: input.parentCommentId ?? null
 	})
+	await autoSubscribeTaskUserRow(tx, actor.workspaceId, taskId, actor.userId)
+	const subscriberIds = await listActiveTaskSubscriberIds(tx, actor.workspaceId, taskId)
 
 	const mentionedHandles = extractMentions(input.bodyText)
 	await emitTasksEvent(tx, {
@@ -2040,6 +2261,7 @@ export async function createTaskComment(
 			assigneeUserId: task.assigneeType === 'user' ? task.assigneeId : null,
 			creatorId: task.creatorId,
 			mentionedHandles,
+			subscriberIds,
 			actorType: actor.kind,
 			actorId: actor.principalId,
 			...(opts?.origin ? { origin: opts.origin } : {})
@@ -2173,7 +2395,13 @@ export async function deleteTaskComment(
 		commentId
 	})
 	if (!deleted) return { deleted: false, cursor: 0 }
-
+	await emitTasksEvent(tx, {
+		workspaceId: actor.workspaceId,
+		aggregate: 'task_comment',
+		aggregateId: deleted.id,
+		eventType: TASKS_EVENTS.TaskCommentDeleted,
+		payload: { commentId: deleted.id, taskId, projectId: project.id, actorId: actor.principalId }
+	})
 	const cursor = await appendChange(tx, actor.workspaceId, {
 		entityType: 'task_comment',
 		entityId: deleted.id,
@@ -2388,6 +2616,7 @@ export async function getTasksSnapshotData(
 	readonly savedViewFavorites: SavedViewFavoriteDto[]
 	readonly projectLabelLinks: ProjectLabelLinkDto[]
 	readonly projectPageLinks: ProjectPageLinkDto[]
+	readonly projectModules: ProjectModuleDto[]
 }> {
 	if (actor.membership !== 'active') {
 		return {
@@ -2404,7 +2633,8 @@ export async function getTasksSnapshotData(
 			projectFavorites: [],
 			savedViewFavorites: [],
 			projectLabelLinks: [],
-			projectPageLinks: []
+			projectPageLinks: [],
+			projectModules: []
 		}
 	}
 
@@ -2426,7 +2656,8 @@ export async function getTasksSnapshotData(
 		projectFavorites,
 		savedViewFavorites,
 		projectLabelLinks,
-		projectPageLinks
+		projectPageLinks,
+		projectModules
 	] = await Promise.all([
 		listVisibleStatuses(tx, actor.workspaceId, projectIds),
 		actor.roleKey === 'guest' && projectIds.length === 0
@@ -2450,7 +2681,10 @@ export async function getTasksSnapshotData(
 		listProjectFavoritesForProjects(tx, actor.workspaceId, actor.userId, projectIds),
 		listSavedViewFavoritesForUser(tx, actor.workspaceId, actor.userId),
 		listProjectLabelLinks(tx, actor.workspaceId, projectIds),
-		listProjectPageLinks(tx, actor.workspaceId, projectIds)
+		listProjectPageLinks(tx, actor.workspaceId, projectIds),
+		Promise.all(projectIds.map((pid) => listProjectModuleRows(tx, actor.workspaceId, pid, 'all'))).then(
+			(lists) => lists.flat()
+		)
 	])
 
 	const visibleProjectIds = new Set(projectIds)
@@ -2481,7 +2715,8 @@ export async function getTasksSnapshotData(
 		projectFavorites,
 		savedViewFavorites: savedViewFavorites.filter((f) => visibleViewIds.has(f.viewId)),
 		projectLabelLinks,
-		projectPageLinks
+		projectPageLinks,
+		projectModules
 	}
 }
 

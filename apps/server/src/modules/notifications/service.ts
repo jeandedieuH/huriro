@@ -184,6 +184,11 @@ export async function processNotificationOutboxEvent(
 			const watchers = new Set<string>()
 			if (typeof p['assigneeUserId'] === 'string') watchers.add(p['assigneeUserId'])
 			if (typeof p['creatorId'] === 'string') watchers.add(p['creatorId'])
+			if (Array.isArray(p['subscriberIds'])) {
+				for (const sid of p['subscriberIds']) {
+					if (typeof sid === 'string') watchers.add(sid)
+				}
+			}
 			for (const uid of watchers) {
 				if (uid === actorId || mentionedSet.has(uid)) continue
 				createdNotifications.push(
@@ -208,6 +213,11 @@ export async function processNotificationOutboxEvent(
 			const recipients = new Set<string>()
 			if (typeof p['assigneeUserId'] === 'string') recipients.add(p['assigneeUserId'])
 			if (typeof p['creatorId'] === 'string') recipients.add(p['creatorId'])
+			if (Array.isArray(p['subscriberIds'])) {
+				for (const sid of p['subscriberIds']) {
+					if (typeof sid === 'string') recipients.add(sid)
+				}
+			}
 			for (const uid of recipients) {
 				if (uid === actorId) continue
 				createdNotifications.push(
