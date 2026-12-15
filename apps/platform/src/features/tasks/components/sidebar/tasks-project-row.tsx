@@ -1,7 +1,18 @@
 import type { ProjectDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useSyncEngine } from '@huriro/sync-client'
-import { Archive, Copy, Globe, Inbox, Lock, Pencil, Plus, Settings2 } from 'lucide-react'
+import {
+	Archive,
+	ChevronDown,
+	ChevronRight,
+	Copy,
+	Globe,
+	Inbox,
+	Lock,
+	Pencil,
+	Plus,
+	Settings2
+} from 'lucide-react'
 import { useRef, useState } from 'react'
 import { SidebarActionRow, SidebarMenuAction } from '@/components/app-shell/sidebar/sidebar-action-row'
 import { SidebarInlineRename } from '@/components/app-shell/sidebar/sidebar-inline-rename'
@@ -16,6 +27,8 @@ export interface TasksProjectRowProps {
 	readonly active: boolean
 	readonly openCount: number
 	readonly collapsed: boolean
+	readonly expanded?: boolean | undefined
+	readonly onToggleExpanded?: (() => void) | undefined
 	readonly onSelect: () => void
 }
 
@@ -28,6 +41,8 @@ export function TasksProjectRow({
 	active,
 	openCount,
 	collapsed,
+	expanded = false,
+	onToggleExpanded,
 	onSelect
 }: TasksProjectRowProps) {
 	const engine = useSyncEngine()
@@ -157,6 +172,19 @@ export function TasksProjectRow({
 			}
 			menuContent={
 				<>
+					{onToggleExpanded ? (
+						<SidebarMenuAction
+							icon={
+								expanded ? (
+									<ChevronDown className={MENU_ICON_CLASS} aria-hidden />
+								) : (
+									<ChevronRight className={MENU_ICON_CLASS} aria-hidden />
+								)
+							}
+							label={expanded ? t('projects.sidebar.hide-sections') : t('projects.sidebar.show-sections')}
+							onSelect={onToggleExpanded}
+						/>
+					) : null}
 					<SidebarMenuAction
 						icon={<Plus className={MENU_ICON_CLASS} aria-hidden />}
 						label={t('tasks.new-task')}

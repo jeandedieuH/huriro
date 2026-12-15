@@ -33,6 +33,7 @@ import {
 	restoreTaskRows,
 	updateTasksSetColumns
 } from './repo'
+import { listProjectLabelLinks } from './repo-project-beta'
 import { isClosedCategory as closedCat, deleteTask, updateTask } from './service'
 import type { RestoreEntityLinkFn } from './service-recovery'
 
@@ -160,6 +161,23 @@ export async function bulkUpdateTasks(
 	for (const lid of [...(patch.addLabelIds ?? []), ...(patch.removeLabelIds ?? [])]) {
 		const label = await getLabelById(tx, actor.workspaceId, lid)
 		if (!label) throw new HttpError(422, 'validation_failed', `Unknown label ${lid}`)
+	}
+	// Project label availability (T2.3): added labels must be permitted in every
+	// project the selected tasks belong to; removing a label is always allowed.
+	if ((patch.addLabelIds ?? []).length > 0) {
+		const added = patch.addLabelIds ?? []
+		for (const pid of projectIds) {
+			const proj = await getProjectById(tx, actor.workspaceId, pid)
+			if (!proj?.labelsRestricted) continue
+			const linked = new Set(
+				(await listProjectLabelLinks(tx, actor.workspaceId, [pid])).map((l) => l.labelId)
+			)
+			for (const lid of added) {
+				if (!linked.has(lid)) {
+					throw new HttpError(422, 'validation_failed', 'Label is not available in this project')
+				}
+			}
+		}
 	}
 
 	const preLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)

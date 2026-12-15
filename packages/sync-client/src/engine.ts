@@ -50,7 +50,7 @@ import type {
 	WorkingHoursScheduleInput,
 	WsDocPresencePage
 } from '@huriro/contracts'
-import { generateKeyBetween } from '@huriro/domain'
+import { defaultProjectFeatures, generateKeyBetween, normalizeProjectFeatures } from '@huriro/domain'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
 import {
 	HuriroSyncCollections,
@@ -164,6 +164,44 @@ function hasPersistedReplicaShape(state: PersistedReplicaState): boolean {
 		(state.docPages === undefined || Array.isArray(state.docPages)) &&
 		(state.teamspaces === undefined || Array.isArray(state.teamspaces))
 	)
+}
+
+function applyProjectPatchOptimistic(
+	existing: ProjectDto,
+	patch: Omit<UpdateProjectBody, 'version'>,
+	nowIso: string
+): ProjectDto {
+	const {
+		archived,
+		features: featuresPatch,
+		triageEnabled: triagePatch,
+		cycleEnabled: cyclePatch,
+		...restPatch
+	} = patch
+	const featuresTouched = featuresPatch !== undefined || triagePatch !== undefined || cyclePatch !== undefined
+	const nextFeatures = normalizeProjectFeatures(
+		{
+			...existing.features,
+			...(featuresPatch ?? {}),
+			...(triagePatch !== undefined ? { intake: triagePatch } : {}),
+			...(cyclePatch !== undefined ? { cycles: cyclePatch } : {})
+		},
+		existing.features
+	)
+	return {
+		...existing,
+		...restPatch,
+		...(archived !== undefined ? { archivedAt: archived ? (existing.archivedAt ?? nowIso) : null } : {}),
+		...(featuresTouched
+			? {
+					features: nextFeatures,
+					featuresVersion: existing.featuresVersion + 1,
+					triageEnabled: nextFeatures.intake,
+					cycleEnabled: nextFeatures.cycles
+				}
+			: {}),
+		updatedAt: nowIso
+	}
 }
 
 export class HttpSyncTransport implements SyncTransport {
@@ -798,6 +836,24 @@ export class HuriroSyncEngine {
 			if (envelope.entity === 'project') {
 				if (envelope.op === 'create') {
 					const nowIso = envelope.queuedAt ?? new Date().toISOString()
+					const featureDefaults = defaultProjectFeatures({
+						existing: false,
+						triageEnabled: envelope.patch['triageEnabled'] === true,
+						cycleEnabled: envelope.patch['cycleEnabled'] === true
+					})
+					const features = normalizeProjectFeatures(
+						{
+							...featureDefaults,
+							...((envelope.patch['features'] as Partial<ProjectDto['features']> | undefined) ?? {}),
+							...(envelope.patch['triageEnabled'] !== undefined
+								? { intake: Boolean(envelope.patch['triageEnabled']) }
+								: {}),
+							...(envelope.patch['cycleEnabled'] !== undefined
+								? { cycles: Boolean(envelope.patch['cycleEnabled']) }
+								: {})
+						},
+						featureDefaults
+					)
 					const synthetic: ProjectDto = {
 						id: envelope.entityId,
 						workspaceId: this.workspaceId,
@@ -807,14 +863,24 @@ export class HuriroSyncEngine {
 						visibility: (envelope.patch['visibility'] as 'workspace' | 'private') ?? 'workspace',
 						position: String(envelope.patch['position'] ?? 'V'),
 						archivedAt: null,
-						triageEnabled: Boolean(envelope.patch['triageEnabled'] ?? false),
-						cycleEnabled: Boolean(envelope.patch['cycleEnabled'] ?? false),
+						triageEnabled: features.intake,
+						cycleEnabled: features.cycles,
 						cycleDurationDays: Number(envelope.patch['cycleDurationDays'] ?? 14),
 						cycleCooldownDays: Number(envelope.patch['cycleCooldownDays'] ?? 0),
 						cycleAutoRolloverMode:
 							(envelope.patch['cycleAutoRolloverMode'] as ProjectDto['cycleAutoRolloverMode']) ??
 							'next_cycle',
 						cycleStartWeekday: Number(envelope.patch['cycleStartWeekday'] ?? 1),
+						leadUserId: (envelope.patch['leadUserId'] as string | null | undefined) ?? null,
+						icon: (envelope.patch['icon'] as string | null | undefined) ?? null,
+						cover: (envelope.patch['cover'] as string | null | undefined) ?? null,
+						timezone: (envelope.patch['timezone'] as string | null | undefined) ?? null,
+						goal: String(envelope.patch['goal'] ?? ''),
+						estimatePreset:
+							(envelope.patch['estimatePreset'] as ProjectDto['estimatePreset'] | undefined) ?? 'numeric',
+						labelsRestricted: false,
+						features,
+						featuresVersion: 1,
 						createdBy: this.currentUserId,
 						createdAt: nowIso,
 						updatedAt: nowIso,
@@ -825,16 +891,12 @@ export class HuriroSyncEngine {
 					const existing = this.collections.projects.get(envelope.entityId)
 					if (existing) {
 						const nowIso = envelope.queuedAt ?? new Date().toISOString()
-						const { archived, ...restPatch } = envelope.patch as Omit<UpdateProjectBody, 'version'>
 						this.collections.projectsManaged.upsertMany([
-							{
-								...existing,
-								...restPatch,
-								...(archived !== undefined
-									? { archivedAt: archived ? (existing.archivedAt ?? nowIso) : null }
-									: {}),
-								updatedAt: new Date().toISOString()
-							}
+							applyProjectPatchOptimistic(
+								existing,
+								envelope.patch as Omit<UpdateProjectBody, 'version'>,
+								nowIso
+							)
 						])
 					}
 				}
@@ -1675,17 +1737,13 @@ export class HuriroSyncEngine {
 				this.collections.projectsManaged.upsertMany([conflict.serverValues as unknown as ProjectDto])
 			} else {
 				const serverProject = conflict.serverValues as unknown as ProjectDto
-				const { archived, ...restPatch } = rebased.patch as Omit<UpdateProjectBody, 'version'>
 				const nowIso = rebased.queuedAt ?? new Date().toISOString()
 				this.collections.projectsManaged.upsertMany([
-					{
-						...serverProject,
-						...restPatch,
-						...(archived !== undefined
-							? { archivedAt: archived ? (serverProject.archivedAt ?? nowIso) : null }
-							: {}),
-						updatedAt: nowIso
-					}
+					applyProjectPatchOptimistic(
+						serverProject,
+						rebased.patch as Omit<UpdateProjectBody, 'version'>,
+						nowIso
+					)
 				])
 			}
 		} else if (conflict.entity === 'user_availability') {
@@ -2209,6 +2267,20 @@ export class HuriroSyncEngine {
 				.at(-1)?.position ?? null
 		const position = input.position ?? generateKeyBetween(tail, null)
 		const nowIso = new Date().toISOString()
+		const featureDefaults = defaultProjectFeatures({
+			existing: false,
+			triageEnabled: input.triageEnabled === true,
+			cycleEnabled: input.cycleEnabled === true
+		})
+		const features = normalizeProjectFeatures(
+			{
+				...featureDefaults,
+				...(input.features ?? {}),
+				...(input.triageEnabled !== undefined ? { intake: input.triageEnabled } : {}),
+				...(input.cycleEnabled !== undefined ? { cycles: input.cycleEnabled } : {})
+			},
+			featureDefaults
+		)
 		const optimistic: ProjectDto = {
 			id,
 			workspaceId: this.workspaceId,
@@ -2218,12 +2290,21 @@ export class HuriroSyncEngine {
 			visibility: input.visibility ?? 'workspace',
 			position,
 			archivedAt: null,
-			triageEnabled: input.triageEnabled ?? false,
-			cycleEnabled: input.cycleEnabled ?? false,
+			triageEnabled: features.intake,
+			cycleEnabled: features.cycles,
 			cycleDurationDays: input.cycleDurationDays ?? 14,
 			cycleCooldownDays: input.cycleCooldownDays ?? 0,
 			cycleAutoRolloverMode: input.cycleAutoRolloverMode ?? 'next_cycle',
 			cycleStartWeekday: input.cycleStartWeekday ?? 1,
+			leadUserId: input.leadUserId ?? null,
+			icon: input.icon ?? null,
+			cover: input.cover ?? null,
+			timezone: input.timezone ?? null,
+			goal: input.goal ?? '',
+			estimatePreset: input.estimatePreset ?? 'numeric',
+			labelsRestricted: false,
+			features,
+			featuresVersion: 1,
 			createdBy: this.currentUserId,
 			createdAt: nowIso,
 			updatedAt: nowIso,
@@ -2249,7 +2330,14 @@ export class HuriroSyncEngine {
 					...(input.cycleAutoRolloverMode !== undefined
 						? { cycleAutoRolloverMode: input.cycleAutoRolloverMode }
 						: {}),
-					...(input.cycleStartWeekday !== undefined ? { cycleStartWeekday: input.cycleStartWeekday } : {})
+					...(input.cycleStartWeekday !== undefined ? { cycleStartWeekday: input.cycleStartWeekday } : {}),
+					...(input.leadUserId !== undefined ? { leadUserId: input.leadUserId } : {}),
+					...(input.icon !== undefined ? { icon: input.icon } : {}),
+					...(input.cover !== undefined ? { cover: input.cover } : {}),
+					...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+					...(input.goal !== undefined ? { goal: input.goal } : {}),
+					...(input.estimatePreset !== undefined ? { estimatePreset: input.estimatePreset } : {}),
+					...(input.features !== undefined ? { features: input.features } : {})
 				},
 				queuedAt: nowIso
 			},
@@ -2267,11 +2355,36 @@ export class HuriroSyncEngine {
 		const current = this.collections.projects.get(projectId)
 		if (!current) throw new Error(`Project "${projectId}" not found in local replica`)
 		const nowIso = new Date().toISOString()
-		const { archived, ...restPatch } = patch
+		const {
+			archived,
+			features: featuresPatch,
+			triageEnabled: triagePatch,
+			cycleEnabled: cyclePatch,
+			...restPatch
+		} = patch
+		const featuresTouched =
+			featuresPatch !== undefined || triagePatch !== undefined || cyclePatch !== undefined
+		const nextFeatures = normalizeProjectFeatures(
+			{
+				...current.features,
+				...(featuresPatch ?? {}),
+				...(triagePatch !== undefined ? { intake: triagePatch } : {}),
+				...(cyclePatch !== undefined ? { cycles: cyclePatch } : {})
+			},
+			current.features
+		)
 		const optimistic: ProjectDto = {
 			...current,
 			...restPatch,
 			...(archived !== undefined ? { archivedAt: archived ? (current.archivedAt ?? nowIso) : null } : {}),
+			...(featuresTouched
+				? {
+						features: nextFeatures,
+						featuresVersion: current.featuresVersion + 1,
+						triageEnabled: nextFeatures.intake,
+						cycleEnabled: nextFeatures.cycles
+					}
+				: {}),
 			updatedAt: nowIso
 		}
 		const persistOutbox = this.outbox.enqueueImmediate({

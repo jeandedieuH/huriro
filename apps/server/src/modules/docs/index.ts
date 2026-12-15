@@ -356,6 +356,7 @@ export function docsModule(
 	integrations?: {
 		readonly resolveBoardCards?: BoardCardBatchResolver | undefined
 		readonly mode?: DeploymentMode | undefined
+		readonly tasksSeam?: import('./service-whiteboards').DocsTaskSeam | undefined
 	}
 ) {
 	const mode = integrations?.mode ?? 'selfhost'
@@ -626,7 +627,10 @@ export function docsModule(
 							requestBody: { pageId: params.id, ...body },
 							successStatus: 200,
 							execute: async () => ({
-								data: await convertStickiesToTasks(tx, actor, params.id, body, { collabBridge })
+								data: await convertStickiesToTasks(tx, actor, params.id, body, {
+									collabBridge,
+									tasksSeam: integrations?.tasksSeam
+								})
 							})
 						})
 					)
@@ -639,7 +643,10 @@ export function docsModule(
 				{ params: PageIdParam, body: UndoStickyConversionBody },
 				async ({ params, body, inWorkspace }) => ({
 					data: await inWorkspace((tx, actor) =>
-						undoConvertStickiesToTasks(tx, actor, params.id, body.undoToken, { collabBridge })
+						undoConvertStickiesToTasks(tx, actor, params.id, body.undoToken, {
+							collabBridge,
+							tasksSeam: integrations?.tasksSeam
+						})
 					)
 				})
 			)

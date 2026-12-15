@@ -19,6 +19,7 @@ import {
 	type CycleWindow,
 	isCycleDueToActivate,
 	isCycleDueToComplete,
+	isDraftCycle,
 	nextCycleWindow,
 	windowsToPreCreate
 } from '@huriro/domain'
@@ -150,12 +151,17 @@ async function maintainProjectCycles(
 
 	const events: OutboxEvent[] = []
 	const changes: ChangeLogEntry[] = []
-	const cycles = await listProjectCyclesAscending(tx, workspaceId, projectId)
+	// Undated drafts stay completely outside the scheduled engine (T2.6): they
+	// are never activated, completed, counted as chain windows, or snapshotted.
+	const cycles = (await listProjectCyclesAscending(tx, workspaceId, projectId)).filter(
+		(c) => !isDraftCycle(c)
+	)
 
 	// ---- a) COMPLETE + ROLLOVER expired active cycles (before activation so a
 	// due successor activates the same night its predecessor closes).
 	for (const c of [...cycles]) {
-		if (!isCycleDueToComplete(c, today)) continue
+		if (c.endsAt === null) continue
+		if (!isCycleDueToComplete({ status: c.status, endsAt: c.endsAt }, today)) continue
 		const completedRow = await transitionCycleStatus(tx, {
 			workspaceId,
 			cycleId: c.id,
@@ -194,7 +200,10 @@ async function maintainProjectCycles(
 
 		let targetCycleId: string | null = null
 		if (mode === 'next_cycle') {
-			const existing = cycles.find((o) => o.status === 'planned' && o.startsAt > completedRow.endsAt)
+			const completedEndsAt = completedRow.endsAt ?? today
+			const existing = cycles.find(
+				(o) => o.status === 'planned' && o.startsAt !== null && o.startsAt > completedEndsAt
+			)
 			if (existing) {
 				targetCycleId = existing.id
 			} else {
@@ -203,13 +212,15 @@ async function maintainProjectCycles(
 				// when the chain is already satisfied by non-planned windows fall
 				// back to the window directly after the LATEST existing end,
 				// which can never collide with an existing cycle.
-				const windows = cycles.map((o) => ({ startsAt: o.startsAt, endsAt: o.endsAt }))
+				const windows = cycles
+					.filter((o) => o.startsAt !== null && o.endsAt !== null)
+					.map((o) => ({ startsAt: o.startsAt as string, endsAt: o.endsAt as string }))
 				const chain = windowsToPreCreate(windows, policy, today, 2)
 				const latestEnd = windows.reduce<string | null>(
 					(acc, w) => (acc === null || w.endsAt > acc ? w.endsAt : acc),
 					null
 				)
-				const window = chain[0] ?? nextCycleWindow(latestEnd ?? completedRow.endsAt, policy, today)
+				const window = chain[0] ?? nextCycleWindow(latestEnd ?? completedEndsAt, policy, today)
 				const base = await countProjectCycles(tx, workspaceId, projectId)
 				const created = await insertPlannedCycle(
 					tx,
@@ -264,7 +275,10 @@ async function maintainProjectCycles(
 	// ---- b) ACTIVATE: earliest due planned cycle, only when nothing is active.
 	const hasActive = cycles.some((c) => c.status === 'active')
 	if (!hasActive) {
-		const due = cycles.find((c) => isCycleDueToActivate(c, today, false))
+		const due = cycles.find(
+			(c) =>
+				c.startsAt !== null && isCycleDueToActivate({ status: c.status, startsAt: c.startsAt }, today, false)
+		)
 		if (due) {
 			const activated = await transitionCycleStatus(tx, {
 				workspaceId,
@@ -302,7 +316,9 @@ async function maintainProjectCycles(
 	}
 
 	// ---- c) PRE-CREATE: top up so minAhead future cycles are planned (§3.3).
-	const windowsNow = cycles.map((o) => ({ startsAt: o.startsAt, endsAt: o.endsAt }))
+	const windowsNow = cycles
+		.filter((o) => o.startsAt !== null && o.endsAt !== null)
+		.map((o) => ({ startsAt: o.startsAt as string, endsAt: o.endsAt as string }))
 	const toCreate = windowsToPreCreate(windowsNow, policy, today, 2)
 	if (toCreate.length > 0) {
 		const base = await countProjectCycles(tx, workspaceId, projectId)

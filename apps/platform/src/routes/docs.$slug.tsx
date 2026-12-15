@@ -7,12 +7,24 @@ const DocsWorkspace = lazy(() =>
 	import('@/features/docs/components/docs-workspace').then((m) => ({ default: m.DocsWorkspace }))
 )
 
+type DocsSearch = {
+	readonly from?: string
+	readonly workspace?: string
+}
+
 export const Route = createFileRoute('/docs/$slug')({
+	validateSearch: (search: Record<string, unknown>): DocsSearch => ({
+		...(typeof search['from'] === 'string' && search['from'].length > 0 ? { from: search['from'] } : {}),
+		...(typeof search['workspace'] === 'string' && search['workspace'].length > 0
+			? { workspace: search['workspace'] }
+			: {})
+	}),
 	component: DocsSlugRoute
 })
 
 function DocsSlugRoute() {
 	const { slug } = Route.useParams()
+	const { from, workspace } = Route.useSearch()
 	const { api, currentUserId, isPreview, workspaceId, workspaces } = useWorkspace()
 	const workspaceSlug = workspaces.find((w) => w.id === workspaceId)?.slug
 	const navigate = useNavigate()
@@ -24,7 +36,14 @@ function DocsSlugRoute() {
 				isPreview={isPreview}
 				workspaceSlug={workspaceSlug}
 				activeSlug={slug}
-				onSelectSlug={(nextSlug) => void navigate({ to: '/docs/$slug', params: { slug: nextSlug } })}
+				returnContext={from ? { projectKey: from, ...(workspace ? { workspaceSlug: workspace } : {}) } : null}
+				onSelectSlug={(nextSlug) =>
+					void navigate({
+						to: '/docs/$slug',
+						params: { slug: nextSlug },
+						search: from ? { from, ...(workspace ? { workspace } : {}) } : {}
+					})
+				}
 			/>
 		</Suspense>
 	)

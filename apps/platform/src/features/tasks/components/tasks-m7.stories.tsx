@@ -25,6 +25,7 @@ const PREVIEW_CYCLE: CycleDto = {
 	name: 'Cycle 7',
 	description: '',
 	status: 'active',
+	isDraft: false,
 	startsAt: '2026-11-16',
 	endsAt: '2026-11-29',
 	createdAt: '2026-11-16T09:00:00Z',

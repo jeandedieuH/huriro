@@ -654,6 +654,8 @@ describe('M7/M8 task & project dialog wiring', () => {
 			const cp = within(createProjDialog)
 			fireEvent.change(cp.getByLabelText('Project key'), { target: { value: 'OPS' } })
 			fireEvent.change(cp.getByLabelText('Project name'), { target: { value: 'Operations' } })
+			// Wizard step 1 -> step 2 (planning tools + workflow).
+			fireEvent.click(cp.getByRole('button', { name: 'Next: tools' }))
 			fireEvent.click(cp.getByLabelText('Enable cycles'))
 			await expectNoViolations(baseElement)
 			fireEvent.click(cp.getByRole('button', { name: 'Create project' }))

@@ -454,13 +454,64 @@ export function tenancyModule(
 			.delete('/acl/:id', { params: AclIdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
 				let revokedResourceType: AclResourceType | null = null
 				const result = await inWorkspace(async (tx, actor) => {
-					const [target] = await tx<{ resourceType: AclResourceType; resourceId: string }[]>`
-							SELECT resource_type AS "resourceType", resource_id AS "resourceId"
+					const [target] = await tx<
+						{
+							resourceType: AclResourceType
+							resourceId: string
+							permission: 'read' | 'comment' | 'write' | 'manage'
+						}[]
+					>`
+							SELECT resource_type AS "resourceType", resource_id AS "resourceId", permission
 							FROM acl_entries
 							WHERE workspace_id = ${workspaceCtx.workspaceId} AND id = ${params.id}
 						`
 					if (!target) throw new HttpError(404, 'not_found', 'ACL entry not found')
 					revokedResourceType = target.resourceType
+					// T2.2: never leave a private project without a valid manager. A
+					// workspace admin's audited bypass is not a substitute for an explicit
+					// manager grant — removing the last one requires granting another first.
+					if (target.resourceType === 'project' && target.permission === 'manage') {
+						const [project] = await tx<{ visibility: string }[]>`
+							SELECT visibility FROM projects
+							WHERE workspace_id = ${workspaceCtx.workspaceId} AND id = ${target.resourceId}
+						`
+						if (project?.visibility === 'private') {
+							const [others] = await tx<{ n: number }[]>`
+								SELECT count(*)::int AS n
+								FROM acl_entries a
+								WHERE a.workspace_id = ${workspaceCtx.workspaceId}
+									AND a.resource_type = 'project'
+									AND a.resource_id = ${target.resourceId}
+									AND a.permission = 'manage'
+									AND a.id <> ${params.id}
+									AND (
+										a.principal_type = 'workspace'
+										OR (
+											a.principal_type = 'user' AND EXISTS (
+												SELECT 1 FROM memberships m
+												WHERE m.workspace_id = ${workspaceCtx.workspaceId}
+													AND m.user_id = a.principal_id AND m.status = 'active'
+											)
+										)
+										OR (
+											a.principal_type = 'role' AND EXISTS (
+												SELECT 1 FROM memberships m
+												JOIN roles r ON r.id = m.role_id
+												WHERE m.workspace_id = ${workspaceCtx.workspaceId}
+													AND m.status = 'active' AND r.id = a.principal_id
+											)
+										)
+									)
+							`
+							if ((others?.n ?? 0) === 0) {
+								throw new HttpError(
+									409,
+									'conflict',
+									'A project must keep at least one manager. Grant another manager before removing this one.'
+								)
+							}
+						}
+					}
 
 					await authorizeResourceAclManagement(
 						tx,

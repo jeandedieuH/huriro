@@ -22,6 +22,25 @@ function makeProject(id: string, key: string, name: string): ProjectDto {
 		cycleCooldownDays: 0,
 		cycleAutoRolloverMode: 'next_cycle',
 		cycleStartWeekday: 1,
+		leadUserId: null,
+		icon: null,
+		cover: null,
+		timezone: null,
+		goal: '',
+		estimatePreset: 'numeric',
+		labelsRestricted: false,
+		features: {
+			overview: true,
+			tasks: true,
+			views: true,
+			pages: true,
+			cycles: false,
+			modules: false,
+			milestones: false,
+			intake: false,
+			updates: false
+		},
+		featuresVersion: 1,
 		createdBy: USER_ID,
 		createdAt: '2026-11-22T00:00:00Z',
 		updatedAt: '2026-11-22T00:00:00Z',
@@ -273,7 +292,7 @@ describe('sync durability regressions', () => {
 			expect(engine.getStatus().cursor).toBe(server.cursor)
 			const persisted = await readPersisted(storage)
 			expect(persisted.schemaVersion).toBe(REPLICA_SCHEMA_VERSION)
-			expect(REPLICA_SCHEMA_VERSION).toBe(5)
+			expect(REPLICA_SCHEMA_VERSION).toBe(6)
 		} finally {
 			engine.dispose()
 		}

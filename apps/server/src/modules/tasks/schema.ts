@@ -14,10 +14,14 @@ export {
 	CreateTaskBody,
 	CreateTaskCommentBody,
 	CreateTaskRelationBody,
+	CycleCompleteBody,
+	LinkProjectPageBody,
 	ListTasksQuery,
 	MoveTaskBody,
 	QueryTasksBody,
 	RestoreTaskBody,
+	RetireStatusBody,
+	SetProjectLabelsBody,
 	SetTaskLabelsBody,
 	TriageActionBody,
 	TriageQueueQuery,
@@ -26,6 +30,7 @@ export {
 	UpdateLabelBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
+	UpdateProjectPageLinkBody,
 	UpdateSavedViewBody,
 	UpdateStatusBody,
 	UpdateTaskBody,
@@ -83,4 +88,15 @@ export const MilestoneParam = Type.Object({
 export const TaskTrashQuery = Type.Object({
 	cursor: Type.Optional(Type.String()),
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 }))
+})
+
+export const PageLinkParam = Type.Object({
+	projectId: Type.String({ format: 'uuid' }),
+	pageId: Type.String({ format: 'uuid' })
+})
+
+export const CyclePreviewQuery = Type.Object({
+	rolloverMode: Type.Optional(
+		Type.Union([Type.Literal('next_cycle'), Type.Literal('backlog'), Type.Literal('none')])
+	)
 })

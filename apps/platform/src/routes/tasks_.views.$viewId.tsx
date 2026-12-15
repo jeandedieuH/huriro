@@ -1,14 +1,12 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
-// Canonical key link target (§3.6): `/projects/:key/tasks/:identifier` is the
-// readable form — resolution happens once inside `/tasks?task=…`.
-export const Route = createFileRoute('/projects/$key/tasks/$identifier')({
+export const Route = createFileRoute('/tasks_/views/$viewId')({
 	beforeLoad: ({ params, location }) => {
 		const workspace = new URLSearchParams(location.search).get('workspace')
 		throw redirect({
 			to: '/tasks',
 			search: {
-				task: params.identifier,
+				view: params.viewId,
 				...(workspace ? { workspace } : {})
 			},
 			replace: true

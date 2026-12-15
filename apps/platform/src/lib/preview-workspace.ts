@@ -29,6 +29,8 @@ import type {
 	ContactDto,
 	ContactOrganizationDto,
 	CreateAvailabilityWindowBody,
+	CycleCompletionPreviewDto,
+	CycleCompletionResultDto,
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocCommentDto,
@@ -48,6 +50,7 @@ import type {
 	ImportDocDatabaseRowsResultDto,
 	InitiativeDto,
 	KnowledgeGraphResponse,
+	LabelDto,
 	MailAccountDto,
 	MailConversationDto,
 	MailConversationEventDto,
@@ -68,10 +71,16 @@ import type {
 	NotificationDto,
 	NotificationPreferencesDto,
 	ProjectDto,
+	ProjectLabelLinkDto,
 	ProjectMilestoneDto,
+	ProjectOverviewDto,
+	ProjectPageLinkDto,
+	ProjectPageSummaryDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
 	RetentionHoldDto,
+	RetireStatusResponse,
+	SavedViewDto,
 	ScimTokenDto,
 	SearchHitDto,
 	SendTestEmailResponse,
@@ -95,8 +104,12 @@ import type {
 } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts'
 import {
+	computeBlockedTaskIds,
 	computeDmKey,
+	computeProgress,
 	extractRichLinks,
+	generateKeyBetween,
+	isTaskOverdue,
 	isValidIanaTimezone,
 	normalizeWorkingHours,
 	parseSearchQuery,
@@ -224,6 +237,25 @@ export function createPreviewSeedSnapshot() {
 			cycleCooldownDays: 0,
 			cycleAutoRolloverMode: 'next_cycle',
 			cycleStartWeekday: 1,
+			leadUserId: null,
+			icon: null,
+			cover: null,
+			timezone: null,
+			goal: '',
+			estimatePreset: 'numeric',
+			labelsRestricted: false,
+			features: {
+				overview: true,
+				tasks: true,
+				views: true,
+				pages: true,
+				cycles: false,
+				modules: false,
+				milestones: false,
+				intake: false,
+				updates: false
+			},
+			featuresVersion: 1,
 			createdBy: PREVIEW_USER_ID,
 			createdAt: now,
 			updatedAt: now,
@@ -244,6 +276,25 @@ export function createPreviewSeedSnapshot() {
 			cycleCooldownDays: 0,
 			cycleAutoRolloverMode: 'next_cycle',
 			cycleStartWeekday: 1,
+			leadUserId: null,
+			icon: null,
+			cover: null,
+			timezone: null,
+			goal: '',
+			estimatePreset: 'numeric',
+			labelsRestricted: false,
+			features: {
+				overview: true,
+				tasks: true,
+				views: true,
+				pages: true,
+				cycles: false,
+				modules: false,
+				milestones: false,
+				intake: false,
+				updates: false
+			},
+			featuresVersion: 1,
 			createdBy: PREVIEW_USER_ID,
 			createdAt: now,
 			updatedAt: now,
@@ -6106,6 +6157,8 @@ export function createPreviewApiBridge(
 		},
 		async createCycle(body) {
 			const now = new Date().toISOString()
+			const startsAt = body.startsAt ?? null
+			const endsAt = body.endsAt ?? null
 			const created: CycleDto = {
 				id: generateUuidV7(),
 				workspaceId: PREVIEW_WORKSPACE_ID,
@@ -6113,8 +6166,9 @@ export function createPreviewApiBridge(
 				name: body.name.trim(),
 				description: body.description ?? '',
 				status: body.status ?? 'planned',
-				startsAt: body.startsAt,
-				endsAt: body.endsAt,
+				startsAt,
+				endsAt,
+				isDraft: body.isDraft ?? (startsAt === null || endsAt === null),
 				createdAt: now,
 				updatedAt: now,
 				version: 1
@@ -6125,6 +6179,605 @@ export function createPreviewApiBridge(
 		},
 		async listCycleSnapshots() {
 			return previewCycleSnapshots
+		},
+		async listArchivedProjects() {
+			return engine.collections.projects.toArray.filter((p) => p.archivedAt !== null)
+		},
+		async patchProject(projectId, body) {
+			// Preview mode has no server: apply the optimistic patch locally.
+			await engine.updateProject(projectId, body as Omit<typeof body, 'version'>)
+			const updated = engine.collections.projects.get(projectId)
+			if (!updated) throw new Error('Project not found')
+			// Avoid leaving an offline mutation queued in the preview replica.
+			for (const item of engine.getPendingMutationIds()) void engine.discardPendingMutation(item)
+			return engine.collections.projects.get(projectId) ?? updated
+		},
+		async setProjectFavorite(projectId, favorite) {
+			const existing = engine.collections.projectFavorites.toArray.find(
+				(f) => f.projectId === projectId && f.userId === PREVIEW_USER_ID
+			)
+			if (favorite) {
+				if (existing) return { favorited: true }
+				engine.collections.projectFavoritesManaged.upsertMany([
+					{
+						id: generateUuidV7(),
+						workspaceId: PREVIEW_WORKSPACE_ID,
+						projectId,
+						userId: PREVIEW_USER_ID,
+						createdAt: new Date().toISOString()
+					}
+				])
+			} else if (existing) {
+				engine.collections.projectFavoritesManaged.deleteMany([existing.id])
+			}
+			void engine.persistReplica()
+			return { favorited: favorite }
+		},
+		async setSavedViewFavorite(viewId, favorite) {
+			const existing = engine.collections.savedViewFavorites.toArray.find(
+				(f) => f.viewId === viewId && f.userId === PREVIEW_USER_ID
+			)
+			if (favorite) {
+				if (existing) return { favorited: true }
+				engine.collections.savedViewFavoritesManaged.upsertMany([
+					{
+						id: generateUuidV7(),
+						workspaceId: PREVIEW_WORKSPACE_ID,
+						viewId,
+						userId: PREVIEW_USER_ID,
+						createdAt: new Date().toISOString()
+					}
+				])
+			} else if (existing) {
+				engine.collections.savedViewFavoritesManaged.deleteMany([existing.id])
+			}
+			void engine.persistReplica()
+			return { favorited: favorite }
+		},
+		async getProjectAccess(projectId) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const acl = project.visibility === 'private' ? 'manage' : null
+			return {
+				projectId,
+				canRead: true,
+				canWrite: true,
+				canManage: project.visibility !== 'private' || acl === 'manage',
+				via: (acl ? 'acl' : 'role') as 'acl' | 'role',
+				acl: acl as 'manage' | null
+			}
+		},
+		async getProjectOverview(projectId) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const statuses = engine.collections.projectStatuses.toArray
+			const statusById = new Map(statuses.map((s) => [s.id, s]))
+			const tasks = engine.collections.tasks.toArray.filter(
+				(t) =>
+					t.projectId === projectId &&
+					t.deletedAt === null &&
+					!['pending', 'snoozed', 'declined', 'merged'].includes(t.triageStatus)
+			)
+			const categoryByStatusId = new Map(statuses.map((s) => [s.id, s.category]))
+			const today = new Date().toLocaleDateString('en-CA')
+			const completed = tasks.filter((t) => statusById.get(t.statusId)?.category === 'completed').length
+			const cancelled = tasks.filter((t) => statusById.get(t.statusId)?.category === 'cancelled').length
+			const openTasks = tasks.filter((t) => {
+				const c = statusById.get(t.statusId)?.category
+				return c !== 'completed' && c !== 'cancelled'
+			})
+			const openIds = new Set(openTasks.map((t) => t.id))
+			const blockedIds = computeBlockedTaskIds(
+				tasks,
+				categoryByStatusId,
+				engine.collections.taskRelations.toArray
+			)
+			const blocked = [...blockedIds].filter((id) => openIds.has(id)).length
+			const overdue = tasks.filter((t) => isTaskOverdue(t, today)).length
+			const totalEstimate = tasks
+				.filter((t) => statusById.get(t.statusId)?.category !== 'cancelled')
+				.reduce((sum, t) => sum + (t.estimate ?? 0), 0)
+			const completedEstimate = tasks
+				.filter((t) => statusById.get(t.statusId)?.category === 'completed')
+				.reduce((sum, t) => sum + (t.estimate ?? 0), 0)
+			const unestimated = tasks.filter(
+				(t) => statusById.get(t.statusId)?.category !== 'cancelled' && t.estimate === null
+			).length
+			const progress = computeProgress({
+				total: tasks.length,
+				completed,
+				cancelled,
+				totalEstimate,
+				completedEstimate,
+				unestimated
+			})
+			const updates = engine.collections.projectUpdates.toArray
+				.filter((u) => u.projectId === projectId)
+				.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+			const activeCycle =
+				engine.collections.cycles.toArray.find((c) => c.projectId === projectId && c.status === 'active') ??
+				null
+			const docPages = engine.collections.docPages.toArray
+			const docByPage = new Map(docPages.map((p) => [p.id, p]))
+			const pages = engine.collections.projectPageLinks.toArray
+				.filter((l) => l.projectId === projectId)
+				.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.position.localeCompare(b.position))
+				.flatMap((l) => {
+					const doc = docByPage.get(l.pageId)
+					if (!doc || doc.archivedAt !== null) return []
+					return [
+						{
+							pageId: l.pageId,
+							title: doc.title,
+							slug: doc.slug,
+							icon: doc.icon,
+							pinned: l.pinned,
+							position: l.position
+						}
+					]
+				})
+			const zeroScope = tasks.length === 0
+			const overview: ProjectOverviewDto = {
+				projectId,
+				asOf: new Date().toISOString(),
+				today,
+				zeroScope,
+				counts: {
+					total: tasks.length,
+					open: openTasks.length,
+					completed,
+					cancelled,
+					overdue,
+					blocked,
+					unestimated
+				},
+				progress: {
+					denominator: progress.denominator,
+					open: progress.open,
+					percentCompleted: progress.percentCompleted,
+					estimatePercent: progress.estimatePercent,
+					totalEstimate,
+					completedEstimate,
+					hasEstimate: progress.hasEstimate
+				},
+				health: zeroScope ? null : (updates[0]?.health ?? null),
+				leadUserId: project.leadUserId,
+				activeCycle,
+				milestones: engine.collections.projectMilestones.toArray.filter((m) => m.projectId === projectId),
+				latestUpdates: updates.slice(0, 3),
+				pages
+			}
+			return overview
+		},
+		async listProjectLabels(projectId) {
+			return engine.collections.projectLabelLinks.toArray.filter((l) => l.projectId === projectId)
+		},
+		async setProjectLabels(projectId, body) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const existing = engine.collections.projectLabelLinks.toArray.filter((l) => l.projectId === projectId)
+			const wanted = new Set(body.labelIds)
+			const removed = existing.filter((l) => !wanted.has(l.labelId)).map((l) => l.id)
+			const kept = new Set(existing.map((l) => l.labelId))
+			const added: ProjectLabelLinkDto[] = body.labelIds
+				.filter((labelId) => !kept.has(labelId))
+				.map((labelId) => ({
+					id: generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					projectId,
+					labelId,
+					createdAt: new Date().toISOString()
+				}))
+			if (removed.length > 0) engine.collections.projectLabelLinksManaged.deleteMany(removed)
+			if (added.length > 0) engine.collections.projectLabelLinksManaged.upsertMany(added)
+			if (project.labelsRestricted !== body.restricted) {
+				engine.collections.projectsManaged.upsertMany([
+					{
+						...project,
+						labelsRestricted: body.restricted,
+						version: project.version + 1,
+						updatedAt: new Date().toISOString()
+					}
+				])
+			}
+			void engine.persistReplica()
+			return {
+				data: engine.collections.projectLabelLinks.toArray.filter((l) => l.projectId === projectId)
+			}
+		},
+		async listProjectPages(projectId) {
+			const docByPage = new Map(
+				engine.collections.docPages.toArray.filter((p) => p.archivedAt === null).map((p) => [p.id, p])
+			)
+			return engine.collections.projectPageLinks.toArray
+				.filter((l) => l.projectId === projectId)
+				.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.position.localeCompare(b.position))
+				.flatMap((l) => {
+					const doc = docByPage.get(l.pageId)
+					if (!doc) return []
+					const summary: ProjectPageSummaryDto = {
+						pageId: l.pageId,
+						title: doc.title,
+						slug: doc.slug,
+						icon: doc.icon,
+						pinned: l.pinned,
+						position: l.position
+					}
+					return [summary]
+				})
+		},
+		async linkProjectPage(projectId, pageId, pinned) {
+			const doc = engine.collections.docPages.get(pageId)
+			if (!doc || doc.archivedAt !== null) throw new Error('Document page not found')
+			const existing = engine.collections.projectPageLinks.toArray.find(
+				(l) => l.projectId === projectId && l.pageId === pageId
+			)
+			const now = new Date().toISOString()
+			let link: ProjectPageLinkDto
+			if (existing) {
+				link = {
+					...existing,
+					pinned: pinned ?? existing.pinned
+				}
+				engine.collections.projectPageLinksManaged.upsertMany([link])
+			} else {
+				const tail =
+					engine.collections.projectPageLinks.toArray
+						.filter((l) => l.projectId === projectId)
+						.sort((a, b) => a.position.localeCompare(b.position))
+						.at(-1)?.position ?? null
+				link = {
+					id: generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					projectId,
+					pageId,
+					pinned: pinned ?? false,
+					position: generateKeyBetween(tail, null),
+					createdBy: PREVIEW_USER_ID,
+					createdAt: now
+				}
+				engine.collections.projectPageLinksManaged.upsertMany([link])
+			}
+			void engine.persistReplica()
+			return link
+		},
+		async updateProjectPageLink(projectId, pageId, body) {
+			const existing = engine.collections.projectPageLinks.toArray.find(
+				(l) => l.projectId === projectId && l.pageId === pageId
+			)
+			if (!existing) throw new Error('Project page link not found')
+			const updated: ProjectPageLinkDto = {
+				...existing,
+				pinned: body.pinned ?? existing.pinned,
+				position: body.position ?? existing.position
+			}
+			engine.collections.projectPageLinksManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async unlinkProjectPage(projectId, pageId) {
+			const existing = engine.collections.projectPageLinks.toArray.find(
+				(l) => l.projectId === projectId && l.pageId === pageId
+			)
+			if (!existing) throw new Error('Project page link not found')
+			engine.collections.projectPageLinksManaged.deleteMany([existing.id])
+			void engine.persistReplica()
+		},
+		async createProjectStatus(projectId, body) {
+			const existing = engine.collections.projectStatuses.toArray
+				.filter((s) => s.projectId === projectId)
+				.sort((a, b) => a.position.localeCompare(b.position))
+			const makeDefault = body.isDefault === true || existing.length === 0
+			if (makeDefault) {
+				engine.collections.statusesManaged.upsertMany(
+					existing.filter((s) => s.isDefault).map((s) => ({ ...s, isDefault: false, version: s.version + 1 }))
+				)
+			}
+			const now = new Date().toISOString()
+			const created: ProjectStatusDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				category: body.category,
+				color: body.color ?? 'neutral',
+				position: body.position ?? generateKeyBetween(existing.at(-1)?.position ?? null, null),
+				isDefault: makeDefault,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+			engine.collections.statusesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateProjectStatus(statusId, body) {
+			const current = engine.collections.projectStatuses.get(statusId)
+			if (!current) throw new Error('Status not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const makeDefault = body.isDefault === true && !current.isDefault
+			if (makeDefault) {
+				engine.collections.statusesManaged.upsertMany(
+					engine.collections.projectStatuses.toArray
+						.filter((s) => s.projectId === current.projectId && s.isDefault && s.id !== statusId)
+						.map((s) => ({ ...s, isDefault: false, version: s.version + 1 }))
+				)
+			}
+			const updated: ProjectStatusDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				category: body.category ?? current.category,
+				color: body.color ?? current.color,
+				position: body.position ?? current.position,
+				isDefault: body.isDefault ?? current.isDefault,
+				version: current.version + 1,
+				updatedAt: new Date().toISOString()
+			}
+			engine.collections.statusesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async retireProjectStatus(statusId, body) {
+			const current = engine.collections.projectStatuses.get(statusId)
+			if (!current) throw new Error('Status not found')
+			const tasksUsing = engine.collections.tasks.toArray.filter((t) => t.statusId === statusId)
+			const target = body.remapToStatusId
+				? (engine.collections.projectStatuses.get(body.remapToStatusId) ?? null)
+				: null
+			if (tasksUsing.length > 0 && !target) {
+				throw new Error('Remap in-use tasks to another state before retiring this status')
+			}
+			if (target) {
+				const closed = target.category === 'completed' || target.category === 'cancelled'
+				engine.collections.tasksManaged.upsertMany(
+					tasksUsing.map((t) => ({
+						...t,
+						statusId: target.id,
+						closedAt: closed ? (t.closedAt ?? new Date().toISOString()) : null,
+						version: t.version + 1
+					}))
+				)
+			}
+			const remaining = engine.collections.projectStatuses.toArray
+				.filter((s) => s.projectId === current.projectId && s.id !== statusId)
+				.sort((a, b) => a.position.localeCompare(b.position))
+			engine.collections.statusesManaged.deleteMany([statusId])
+			if (current.isDefault && remaining[0]) {
+				engine.collections.statusesManaged.upsertMany([
+					{ ...remaining[0], isDefault: true, version: remaining[0].version + 1 }
+				])
+			}
+			void engine.persistReplica()
+			const result: RetireStatusResponse = {
+				retiredStatusId: statusId,
+				remappedTaskCount: target ? tasksUsing.length : 0,
+				targetStatusId: target?.id ?? null
+			}
+			return result
+		},
+		async createLabel(body) {
+			const now = new Date().toISOString()
+			const created: LabelDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				name: body.name.trim(),
+				color: body.color ?? 'neutral',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+			engine.collections.labelsManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateLabel(labelId, body) {
+			const current = engine.collections.labels.get(labelId)
+			if (!current) throw new Error('Label not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: LabelDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				color: body.color ?? current.color,
+				version: current.version + 1,
+				updatedAt: new Date().toISOString()
+			}
+			engine.collections.labelsManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async deleteLabel(labelId) {
+			engine.collections.labelsManaged.deleteMany([labelId])
+			engine.collections.projectLabelLinksManaged.deleteMany(
+				engine.collections.projectLabelLinks.toArray.filter((l) => l.labelId === labelId).map((l) => l.id)
+			)
+			engine.collections.tasksManaged.upsertMany(
+				engine.collections.tasks.toArray
+					.filter((t) => t.labelIds.includes(labelId))
+					.map((t) => ({
+						...t,
+						labelIds: t.labelIds.filter((id) => id !== labelId),
+						version: t.version + 1
+					}))
+			)
+			void engine.persistReplica()
+		},
+		async updateSavedView(viewId, body) {
+			const current = engine.collections.savedViews.get(viewId)
+			if (!current) throw new Error('Saved view not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: SavedViewDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				layout: body.layout ?? current.layout,
+				filters: body.filters ?? current.filters,
+				filterExpr: body.filterExpr === undefined ? current.filterExpr : body.filterExpr,
+				displayOptions: body.displayOptions ?? current.displayOptions,
+				sort: body.sort ?? current.sort,
+				isShared: body.isShared ?? current.isShared,
+				version: current.version + 1,
+				updatedAt: new Date().toISOString()
+			}
+			engine.collections.viewsManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async deleteSavedView(viewId) {
+			engine.collections.viewsManaged.deleteMany([viewId])
+			engine.collections.savedViewFavoritesManaged.deleteMany(
+				engine.collections.savedViewFavorites.toArray.filter((f) => f.viewId === viewId).map((f) => f.id)
+			)
+			void engine.persistReplica()
+		},
+		async updateCycle(cycleId, body) {
+			const current = engine.collections.cycles.get(cycleId)
+			if (!current) throw new Error('Cycle not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const startsAt = body.startsAt === undefined ? current.startsAt : body.startsAt
+			const endsAt = body.endsAt === undefined ? current.endsAt : body.endsAt
+			const hasDates = startsAt !== null && endsAt !== null
+			const nextIsDraft = body.isDraft ?? (hasDates ? current.isDraft : true)
+			const updated: CycleDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				status: body.status ?? current.status,
+				startsAt,
+				endsAt,
+				isDraft: nextIsDraft,
+				version: current.version + 1,
+				updatedAt: new Date().toISOString()
+			}
+			engine.collections.cyclesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async previewCycleCompletion(cycleId, rolloverMode) {
+			const cycle = engine.collections.cycles.get(cycleId)
+			if (!cycle) throw new Error('Cycle not found')
+			const project = engine.collections.projects.get(cycle.projectId)
+			if (!project) throw new Error('Project not found')
+			const mode = rolloverMode ?? project.cycleAutoRolloverMode
+			const statusById = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s]))
+			const unfinished = engine.collections.tasks.toArray
+				.filter((t) => {
+					if (t.cycleId !== cycleId || t.deletedAt !== null) return false
+					const category = statusById.get(t.statusId)?.category
+					return category !== 'completed' && category !== 'cancelled'
+				})
+				.map((t) => ({
+					id: t.id,
+					identifier: t.identifier,
+					title: t.title,
+					estimate: t.estimate,
+					statusCategory: statusById.get(t.statusId)?.category ?? ('backlog' as const)
+				}))
+			let targetCycle: CycleDto | null = null
+			if (mode === 'next_cycle' && cycle.endsAt) {
+				targetCycle =
+					engine.collections.cycles.toArray.find(
+						(c) =>
+							c.projectId === cycle.projectId &&
+							c.status === 'planned' &&
+							!c.isDraft &&
+							c.startsAt !== null &&
+							c.id !== cycle.id &&
+							c.startsAt > (cycle.endsAt ?? '')
+					) ?? null
+			}
+			const preview: CycleCompletionPreviewDto = {
+				cycleId,
+				rolloverMode: mode,
+				unfinishedCount: unfinished.length,
+				unfinishedEstimate: unfinished.reduce((sum, t) => sum + (t.estimate ?? 0), 0),
+				targetCycleId: targetCycle?.id ?? null,
+				targetCycleName: targetCycle?.name ?? null,
+				willCreateNextCycle: mode === 'next_cycle' && !targetCycle,
+				tasks: unfinished
+			}
+			return preview
+		},
+		async completeCycle(cycleId, body) {
+			const cycle = engine.collections.cycles.get(cycleId)
+			if (!cycle) throw new Error('Cycle not found')
+			if (cycle.version !== body.version) throw new Error('stale_version')
+			if (cycle.status !== 'active') throw new Error('Only an active cycle can be completed')
+			const project = engine.collections.projects.get(cycle.projectId)
+			if (!project) throw new Error('Project not found')
+			const mode = body.rolloverMode ?? project.cycleAutoRolloverMode
+			const now = new Date().toISOString()
+			let target: CycleDto | null = null
+			if (mode === 'next_cycle' && cycle.endsAt) {
+				target =
+					engine.collections.cycles.toArray.find(
+						(c) =>
+							c.projectId === cycle.projectId &&
+							c.status === 'planned' &&
+							!c.isDraft &&
+							c.startsAt !== null &&
+							c.id !== cycle.id &&
+							c.startsAt > (cycle.endsAt ?? '')
+					) ?? null
+				if (!target) {
+					const projectCycles = engine.collections.cycles.toArray.filter(
+						(c) => c.projectId === cycle.projectId
+					)
+					const latestEnd = projectCycles.reduce<string | null>(
+						(acc, c) => (c.endsAt && (acc === null || c.endsAt > acc) ? c.endsAt : acc),
+						null
+					)
+					const startBase = (latestEnd ?? cycle.endsAt) as string
+					const startDate = new Date(`${startBase}T00:00:00Z`)
+					startDate.setUTCDate(startDate.getUTCDate() + 1 + project.cycleCooldownDays)
+					const startsAt = startDate.toISOString().slice(0, 10)
+					const endDate = new Date(`${startsAt}T00:00:00Z`)
+					endDate.setUTCDate(endDate.getUTCDate() + project.cycleDurationDays - 1)
+					target = {
+						id: generateUuidV7(),
+						workspaceId: PREVIEW_WORKSPACE_ID,
+						projectId: cycle.projectId,
+						name: `Cycle ${projectCycles.length + 1}`,
+						description: '',
+						status: 'planned',
+						startsAt,
+						endsAt: endDate.toISOString().slice(0, 10),
+						isDraft: false,
+						createdAt: now,
+						updatedAt: now,
+						version: 1
+					}
+					engine.collections.cyclesManaged.upsertMany([target])
+				}
+			}
+			const completed: CycleDto = {
+				...cycle,
+				status: 'completed',
+				isDraft: false,
+				version: cycle.version + 1,
+				updatedAt: now
+			}
+			const statusById = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s]))
+			let rolled = 0
+			if (mode !== 'none') {
+				const targetCycleId = mode === 'next_cycle' ? (target?.id ?? null) : null
+				const moved = engine.collections.tasks.toArray
+					.filter((t) => {
+						if (t.cycleId !== cycleId || t.deletedAt !== null) return false
+						const category = statusById.get(t.statusId)?.category
+						return category !== 'completed' && category !== 'cancelled'
+					})
+					.map((t) => ({ ...t, cycleId: targetCycleId, version: t.version + 1 }))
+				rolled = moved.length
+				if (moved.length > 0) engine.collections.tasksManaged.upsertMany(moved)
+			}
+			engine.collections.cyclesManaged.upsertMany([completed])
+			void engine.persistReplica()
+			const result: CycleCompletionResultDto = {
+				cycle: completed,
+				rolledOverCount: rolled,
+				targetCycleId: mode === 'next_cycle' ? (target?.id ?? null) : null,
+				targetCycleName: mode === 'next_cycle' ? (target?.name ?? null) : null
+			}
+			return result
 		},
 		async listEntityLinks(type, id) {
 			return previewEntityLinks.filter(

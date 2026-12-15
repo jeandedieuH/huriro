@@ -37,5 +37,15 @@ export const TASKS_EVENTS = {
 	ProjectMilestoneCreated: 'tasks.project_milestone.created.v1',
 	ProjectMilestoneUpdated: 'tasks.project_milestone.updated.v1',
 	ProjectMilestoneDeleted: 'tasks.project_milestone.deleted.v1',
-	ProjectUpdateCreated: 'tasks.project_update.created.v1'
+	ProjectUpdateCreated: 'tasks.project_update.created.v1',
+	ProjectFavoriteSet: 'tasks.project_favorite.set.v1',
+	ProjectFavoriteCleared: 'tasks.project_favorite.cleared.v1',
+	SavedViewFavoriteSet: 'tasks.saved_view_favorite.set.v1',
+	SavedViewFavoriteCleared: 'tasks.saved_view_favorite.cleared.v1',
+	ProjectLabelsUpdated: 'tasks.project_labels.updated.v1',
+	ProjectPageLinked: 'tasks.project_page.linked.v1',
+	ProjectPageUpdated: 'tasks.project_page.updated.v1',
+	ProjectPageUnlinked: 'tasks.project_page.unlinked.v1',
+	StatusRetired: 'tasks.status.retired.v1',
+	LabelDeleted: 'tasks.label.deleted.v1'
 } as const

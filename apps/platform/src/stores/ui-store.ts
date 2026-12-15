@@ -35,6 +35,8 @@ export type SettingsSection =
 	| 'meetings'
 	| 'appearance'
 export type TasksLayout = 'list' | 'board' | 'my-work' | 'timeline' | 'calendar'
+/** Project overview drill-down; every value uses the same predicate as the overview count. */
+export type TaskDrilldown = 'overdue' | 'blocked' | 'open' | 'completed' | 'cancelled' | 'unestimated'
 export type DocSidePanel = 'comments' | 'suggestions' | 'versions' | 'toc' | null
 export type DisplayDensity = 'compact' | 'comfortable'
 export type ThemeMode = 'light' | 'dark'
@@ -152,6 +154,8 @@ export interface UiState {
 	tasksDisplay: TasksDisplayOptions
 	/** Compound filter expr currently applied in the workspace — null = legacy flat filters. */
 	filterExpr: FilterExpr | null
+	/** Active overview drill-down filter (T2.4) — cleared when scope/filters reset. */
+	taskDrilldown: TaskDrilldown | null
 
 	// Modals & overlays
 	commandPaletteOpen: boolean
@@ -209,6 +213,7 @@ export interface UiState {
 	resetFilters: () => void
 	setTasksDisplay: (patch: Partial<TasksDisplayOptions>) => void
 	setFilterExpr: (expr: FilterExpr | null) => void
+	setTaskDrilldown: (drilldown: TaskDrilldown | null) => void
 	setCommandPaletteOpen: (open: boolean) => void
 	setAiAssistantOpen: (open: boolean) => void
 	setShortcutsDialogOpen: (open: boolean) => void
@@ -269,6 +274,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	filters: DEFAULT_FILTERS,
 	tasksDisplay: DEFAULT_DISPLAY_OPTIONS,
 	filterExpr: null,
+	taskDrilldown: null,
 
 	commandPaletteOpen: false,
 	aiAssistantOpen: false,
@@ -323,10 +329,17 @@ export const useUiStore = create<UiState>((set, get) => ({
 		set({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT })
 	},
 	setActiveProjectId: (activeProjectId) =>
-		set({ activeProjectId, selectedTaskId: null, focusedTaskId: null, selectedTaskIds: [] }),
+		set({
+			activeProjectId,
+			taskDrilldown: null,
+			selectedTaskId: null,
+			focusedTaskId: null,
+			selectedTaskIds: []
+		}),
 	setTasksPreset: (tasksPreset) =>
 		set((s) => ({
 			tasksPreset,
+			taskDrilldown: null,
 			filters: { ...s.filters, activeViewId: null },
 			selectedTaskId: null,
 			focusedTaskId: null,
@@ -387,7 +400,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 	clearMultiSelect: () => set({ selectedTaskIds: [] }),
 	setDetailPanelOpen: (detailPanelOpen) => set({ detailPanelOpen }),
 	setFilterPatch: (patch) => set((s) => ({ filters: { ...s.filters, ...patch }, selectedTaskIds: [] })),
-	resetFilters: () => set({ filters: DEFAULT_FILTERS, filterExpr: null, selectedTaskIds: [] }),
+	resetFilters: () =>
+		set({ filters: DEFAULT_FILTERS, filterExpr: null, taskDrilldown: null, selectedTaskIds: [] }),
+	setTaskDrilldown: (taskDrilldown) => set({ taskDrilldown, selectedTaskIds: [] }),
 	setTasksDisplay: (patch) =>
 		set((s) => ({ tasksDisplay: { ...s.tasksDisplay, ...patch }, selectedTaskIds: [] })),
 	setFilterExpr: (filterExpr) =>

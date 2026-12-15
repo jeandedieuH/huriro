@@ -1,5 +1,5 @@
 import type { ProjectStatusDto, UpdateTaskBody } from '@huriro/contracts'
-import { generateNKeysBetween } from '@huriro/domain'
+import { computeBlockedTaskIds, generateNKeysBetween, isClosedCategory, isTaskOverdue } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import {
 	boardColumns,
@@ -180,6 +180,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const filters = useUiStore((s) => s.filters)
 	const filterExpr = useUiStore((s) => s.filterExpr)
 	const tasksDisplay = useUiStore((s) => s.tasksDisplay)
+	const taskDrilldown = useUiStore((s) => s.taskDrilldown)
+	const setTaskDrilldown = useUiStore((s) => s.setTaskDrilldown)
 	const setActiveProjectId = useUiStore((s) => s.setActiveProjectId)
 	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
 	const detailPanelOpen = useUiStore((s) => s.detailPanelOpen)
@@ -306,7 +308,40 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 				.filter((task) => !activeProjectId || task.projectId === activeProjectId)
 				.sort((a, b) => comparePos(a.position, b.position))
 		}
-		const base = viewEvaluation.tasks
+		// Overview drill-down (T2.4): every predicate here is the same rule the
+		// server overview count uses, scoped to visible work in the current view.
+		let base = viewEvaluation.tasks as readonly (typeof tasks)[number][]
+		if (taskDrilldown !== null) {
+			const categoryByStatusId = new Map(statuses.map((s) => [s.id, s.category]))
+			const todayYmd = localDateYmd(new Date())
+			if (taskDrilldown === 'overdue') {
+				base = base.filter((task) => isTaskOverdue(task, todayYmd))
+			} else if (taskDrilldown === 'blocked') {
+				const blockedIds = computeBlockedTaskIds(
+					tasks,
+					categoryByStatusId,
+					relations.map((r) => ({
+						sourceTaskId: r.sourceTaskId,
+						targetTaskId: r.targetTaskId,
+						kind: r.kind
+					}))
+				)
+				base = base.filter((task) => blockedIds.has(task.id))
+			} else if (taskDrilldown === 'open') {
+				base = base.filter((task) => {
+					const category = categoryByStatusId.get(task.statusId)
+					return category !== undefined && !isClosedCategory(category)
+				})
+			} else if (taskDrilldown === 'completed') {
+				base = base.filter((task) => categoryByStatusId.get(task.statusId) === 'completed')
+			} else if (taskDrilldown === 'cancelled') {
+				base = base.filter((task) => categoryByStatusId.get(task.statusId) === 'cancelled')
+			} else if (taskDrilldown === 'unestimated') {
+				base = base.filter(
+					(task) => categoryByStatusId.get(task.statusId) !== 'cancelled' && task.estimate === null
+				)
+			}
+		}
 		if (tasksPreset === 'all' || tasksPreset === 'triage') return [...base]
 
 		// Personal presets layer on top of the evaluated membership. Date-only
@@ -338,7 +373,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			}
 			return true
 		})
-	}, [activeProjectId, currentUserId, tasks, tasksPreset, viewEvaluation])
+	}, [activeProjectId, currentUserId, relations, statuses, taskDrilldown, tasks, tasksPreset, viewEvaluation])
 
 	const pendingEntityIds = engine.getPendingMutationIds()
 	const hasActiveFilters =
@@ -663,6 +698,25 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					</div>
 				) : null}
 
+				{taskDrilldown ? (
+					<div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-1.5 text-xs">
+						<span className="text-muted-foreground">
+							{t('projects.overview.drilldown-active', {
+								filter: t(`projects.overview.counts.${taskDrilldown}` as never)
+							})}
+						</span>
+						<Button
+							type="button"
+							size="sm"
+							tone="ghost"
+							className="h-6 px-2 text-xs"
+							onClick={() => setTaskDrilldown(null)}
+						>
+							{t('projects.overview.drilldown-clear')}
+						</Button>
+					</div>
+				) : null}
+
 				{activeCycle ? <CycleStrip cycle={activeCycle} cycleTasks={cycleTasks} /> : null}
 
 				{activeProject?.cycleEnabled && !activeCycle && tasksPreset !== 'triage' ? (
@@ -870,6 +924,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			/>
 
 			<CreateProjectDialog
+				members={members}
 				onSubmit={async (input) => {
 					const created = await engine.createProject(input)
 					if (

@@ -65,9 +65,96 @@ export function sanitizeRedirectPath(raw: string | undefined): string {
 export function destinationFromPathname(pathname: string): AppDestination {
 	const seg = pathname.split('/')[1]
 	if (seg === 'inbox' || seg === 'mail') return 'inbox'
+	if (seg === 'projects') return 'tasks'
 	if (seg === 'tasks' || seg === 'docs' || seg === 'chat' || seg === 'meetings' || seg === 'settings')
 		return seg
 	return 'home'
+}
+
+// ---------- App path + project navigation bridges (T2) ----------
+
+export type ProjectSection =
+	| 'overview'
+	| 'tasks'
+	| 'views'
+	| 'cycles'
+	| 'pages'
+	| 'milestones'
+	| 'updates'
+	| 'intake'
+	| 'settings'
+
+const PROJECT_SECTION_SEGMENT: Record<ProjectSection, string> = {
+	overview: '',
+	tasks: 'tasks',
+	views: 'views',
+	cycles: 'cycles',
+	pages: 'pages',
+	milestones: 'milestones',
+	updates: 'updates',
+	intake: 'intake',
+	settings: 'settings'
+}
+
+/** Canonical project URL; `workspaceSlug` is included when keys can collide across workspaces. */
+export function projectPath(
+	key: string,
+	section: ProjectSection = 'overview',
+	workspaceSlug?: string | null
+): string {
+	const base = `/projects/${encodeURIComponent(key.toUpperCase())}`
+	const seg = PROJECT_SECTION_SEGMENT[section]
+	const path = seg ? `${base}/${seg}` : base
+	return workspaceSlug ? `${path}?workspace=${encodeURIComponent(workspaceSlug)}` : path
+}
+
+type AppPathNavigateFn = (href: string) => void
+type ProjectNavigateFn = (
+	key: string,
+	section?: ProjectSection,
+	opts?: { readonly workspaceSlug?: string | null; readonly search?: Readonly<Record<string, string>> }
+) => void
+let appPathNavigateFn: AppPathNavigateFn | null = null
+let projectNavigateFn: ProjectNavigateFn | null = null
+
+export function registerAppPathNavigator(fn: AppPathNavigateFn | null) {
+	appPathNavigateFn = fn
+}
+
+export function navigateToAppPath(href: string) {
+	appPathNavigateFn?.(href)
+}
+
+export function registerProjectNavigator(fn: ProjectNavigateFn | null) {
+	projectNavigateFn = fn
+}
+
+export function projectHref(
+	key: string,
+	section: ProjectSection = 'overview',
+	opts?: { readonly workspaceSlug?: string | null; readonly search?: Readonly<Record<string, string>> }
+): string {
+	const base = projectPath(key, section, opts?.workspaceSlug)
+	const extra = opts?.search
+		? Object.entries(opts.search)
+				.filter(([, v]) => v.length > 0)
+				.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+				.join('&')
+		: ''
+	return extra ? `${base}${base.includes('?') ? '&' : '?'}${extra}` : base
+}
+
+export function navigateToProject(
+	key: string,
+	section: ProjectSection = 'overview',
+	opts?: { readonly workspaceSlug?: string | null; readonly search?: Readonly<Record<string, string>> }
+) {
+	if (projectNavigateFn) {
+		// Delegate to the registered router so SPA state stays intact.
+		projectNavigateFn(key, section, opts)
+		return
+	}
+	appPathNavigateFn?.(projectHref(key, section, opts))
 }
 
 type NavigateFn = (dest: AppDestination) => void

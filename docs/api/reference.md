@@ -125,6 +125,8 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/chat/user-groups`
 - `/api/v1/chat/user-groups/{id}/members`
 - `/api/v1/cycles`
+- `/api/v1/cycles/{cycleId}/complete`
+- `/api/v1/cycles/{cycleId}/completion-preview`
 - `/api/v1/cycles/{cycleId}/snapshots`
 - `/api/v1/cycles/{id}`
 - `/api/v1/docs`
@@ -312,10 +314,17 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/notifications/{id}/archive`
 - `/api/v1/notifications/{id}/read`
 - `/api/v1/projects`
+- `/api/v1/projects/archived`
 - `/api/v1/projects/{id}`
+- `/api/v1/projects/{id}/access`
+- `/api/v1/projects/{id}/favorite`
+- `/api/v1/projects/{id}/overview`
 - `/api/v1/projects/{id}/triage`
+- `/api/v1/projects/{projectId}/labels`
 - `/api/v1/projects/{projectId}/milestones`
 - `/api/v1/projects/{projectId}/milestones/{milestoneId}`
+- `/api/v1/projects/{projectId}/pages`
+- `/api/v1/projects/{projectId}/pages/{pageId}`
 - `/api/v1/projects/{projectId}/statuses`
 - `/api/v1/projects/{projectId}/updates`
 - `/api/v1/public/docs/{workspaceSlug}/{publicSlug}`
@@ -336,6 +345,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/setup`
 - `/api/v1/setup/status`
 - `/api/v1/statuses/{id}`
+- `/api/v1/statuses/{id}/retire`
 - `/api/v1/sync/changes`
 - `/api/v1/sync/scope-snapshot`
 - `/api/v1/sync/snapshot`
@@ -362,6 +372,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/teamspaces/{id}/members/{userId}`
 - `/api/v1/views`
 - `/api/v1/views/{id}`
+- `/api/v1/views/{id}/favorite`
 - `/api/v1/webhooks`
 - `/api/v1/webhooks/deliveries/{deliveryId}/replay`
 - `/api/v1/webhooks/stream`

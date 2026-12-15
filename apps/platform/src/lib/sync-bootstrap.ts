@@ -61,6 +61,8 @@ import type {
 	CreateMeetingBoardBody,
 	CreateScimTokenResponse,
 	CreateWebhookResponse,
+	CycleCompletionPreviewDto,
+	CycleCompletionResultDto,
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocCommentDto,
@@ -83,6 +85,7 @@ import type {
 	ImportDryRunPreviewDto,
 	ImportJobDto,
 	KnowledgeGraphResponse,
+	LabelDto,
 	ListMessagesResponse,
 	MailAccountDto,
 	MailBulkTriageResultDto,
@@ -112,9 +115,18 @@ import type {
 	MeetingQuotaDto,
 	NotificationPreferencesDto,
 	PeekCardDto,
+	ProjectAccessDto,
+	ProjectDto,
+	ProjectLabelLinkDto,
+	ProjectOverviewDto,
+	ProjectPageLinkDto,
+	ProjectPageSummaryDto,
+	ProjectStatusDto,
 	RenderedMailTemplateDto,
 	RestoredTaskDto,
 	RetentionHoldDto,
+	RetireStatusResponse,
+	SavedViewDto,
 	ScimTokenDto,
 	SearchResponse,
 	SendTestEmailResponse,
@@ -1798,6 +1810,127 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 				`/api/v1/cycles/${encodeURIComponent(cycleId)}/snapshots`
 			)
 			return res.data
+		},
+		async listArchivedProjects() {
+			const res = await apiFetch<{ data: ProjectDto[] }>('/api/v1/projects/archived')
+			return res.data
+		},
+		async patchProject(projectId, body) {
+			return apiFetch<ProjectDto>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async setProjectFavorite(projectId, favorite) {
+			return apiFetch<{ readonly favorited: boolean }>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/favorite`,
+				{ method: favorite ? 'POST' : 'DELETE' }
+			)
+		},
+		async setSavedViewFavorite(viewId, favorite) {
+			return apiFetch<{ readonly favorited: boolean }>(
+				`/api/v1/views/${encodeURIComponent(viewId)}/favorite`,
+				{ method: favorite ? 'POST' : 'DELETE' }
+			)
+		},
+		async getProjectOverview(projectId) {
+			return apiFetch<ProjectOverviewDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/overview`)
+		},
+		async getProjectAccess(projectId) {
+			return apiFetch<ProjectAccessDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/access`)
+		},
+		async listProjectLabels(projectId) {
+			const res = await apiFetch<{ data: ProjectLabelLinkDto[] }>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/labels`
+			)
+			return res.data
+		},
+		async setProjectLabels(projectId, body) {
+			return apiFetch<{ readonly data: ProjectLabelLinkDto[] }>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/labels`,
+				{ method: 'PUT', body: JSON.stringify(body) }
+			)
+		},
+		async listProjectPages(projectId) {
+			const res = await apiFetch<{ data: ProjectPageSummaryDto[] }>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/pages`
+			)
+			return res.data
+		},
+		async linkProjectPage(projectId, pageId, pinned) {
+			return apiFetch<ProjectPageLinkDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/pages`, {
+				method: 'POST',
+				body: JSON.stringify({ pageId, ...(pinned !== undefined ? { pinned } : {}) })
+			})
+		},
+		async updateProjectPageLink(projectId, pageId, body) {
+			return apiFetch<ProjectPageLinkDto>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(pageId)}`,
+				{ method: 'PATCH', body: JSON.stringify(body) }
+			)
+		},
+		async unlinkProjectPage(projectId, pageId) {
+			await apiFetch<unknown>(
+				`/api/v1/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(pageId)}`,
+				{ method: 'DELETE' }
+			)
+		},
+		async createProjectStatus(projectId, body) {
+			return apiFetch<ProjectStatusDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/statuses`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async updateProjectStatus(statusId, body) {
+			return apiFetch<ProjectStatusDto>(`/api/v1/statuses/${encodeURIComponent(statusId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async retireProjectStatus(statusId, body) {
+			return apiFetch<RetireStatusResponse>(`/api/v1/statuses/${encodeURIComponent(statusId)}/retire`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
+		},
+		async createLabel(body) {
+			return apiFetch<LabelDto>('/api/v1/labels', { method: 'POST', body: JSON.stringify(body) })
+		},
+		async updateLabel(labelId, body) {
+			return apiFetch<LabelDto>(`/api/v1/labels/${encodeURIComponent(labelId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteLabel(labelId) {
+			await apiFetch<unknown>(`/api/v1/labels/${encodeURIComponent(labelId)}`, { method: 'DELETE' })
+		},
+		async updateSavedView(viewId, body) {
+			return apiFetch<SavedViewDto>(`/api/v1/views/${encodeURIComponent(viewId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async deleteSavedView(viewId) {
+			await apiFetch<unknown>(`/api/v1/views/${encodeURIComponent(viewId)}`, { method: 'DELETE' })
+		},
+		async updateCycle(cycleId, body) {
+			return apiFetch<CycleDto>(`/api/v1/cycles/${encodeURIComponent(cycleId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async previewCycleCompletion(cycleId, rolloverMode) {
+			const qs = rolloverMode ? `?rolloverMode=${encodeURIComponent(rolloverMode)}` : ''
+			return apiFetch<CycleCompletionPreviewDto>(
+				`/api/v1/cycles/${encodeURIComponent(cycleId)}/completion-preview${qs}`
+			)
+		},
+		async completeCycle(cycleId, body) {
+			return apiFetch<CycleCompletionResultDto>(`/api/v1/cycles/${encodeURIComponent(cycleId)}/complete`, {
+				method: 'POST',
+				body: JSON.stringify(body)
+			})
 		},
 		async listEntityLinks(type, id) {
 			const res = await apiFetch<{ data: EntityLinkDto[] }>(

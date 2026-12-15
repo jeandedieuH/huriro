@@ -47,7 +47,7 @@ import {
 import { notificationsModule, type VapidConfig } from '../modules/notifications'
 import { searchModule } from '../modules/search'
 import { syncModule } from '../modules/sync'
-import { tasksModule } from '../modules/tasks'
+import { createTask, deleteTask, tasksModule } from '../modules/tasks'
 import { setupStatus, tenancyModule, workspaceDerive } from '../modules/tenancy'
 import { webhooksModule } from '../modules/webhooks'
 import type { PresenceRegistry } from '../realtime/presence-registry'
@@ -508,7 +508,8 @@ export function createApp(deps: AppDeps) {
 						},
 						{
 							resolveBoardCards: resolveEntityCards,
-							mode
+							mode,
+							tasksSeam: { createTask, deleteTask }
 						}
 					)
 				)

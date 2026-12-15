@@ -708,7 +708,10 @@ const HANDLERS: Record<string, ToolHandler> = {
 			data: { data: enriched },
 			markdown: `# Project Cycles (${enriched.length})\n\n${
 				enriched
-					.map((c) => `- **${c.name}** (${c.status}): ${c.startsAt.slice(0, 10)} → ${c.endsAt.slice(0, 10)}`)
+					.map(
+						(c) =>
+							`- **${c.name}** (${c.status}): ${c.startsAt ? c.startsAt.slice(0, 10) : 'unscheduled'} → ${c.endsAt ? c.endsAt.slice(0, 10) : 'unscheduled'}`
+					)
 					.join('\n') || '_No cycles_'
 			}\n`
 		}

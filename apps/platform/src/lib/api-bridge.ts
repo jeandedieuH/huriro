@@ -91,6 +91,7 @@ import type {
 	CreateDocCommentBody,
 	CreateEntityLinkBody,
 	CreateGithubInstallationBody,
+	CreateLabelBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
 	CreateMailInboxBody,
@@ -102,6 +103,7 @@ import type {
 	CreateRetentionHoldBody,
 	CreateScimTokenBody,
 	CreateScimTokenResponse,
+	CreateStatusBody,
 	CreateSyncedBlockBody,
 	CreateTaskGithubLinkBody,
 	CreateTeamspaceBody,
@@ -112,6 +114,10 @@ import type {
 	CreateWhiteboardBody,
 	CreateWorkspaceEmojiBody,
 	CreateWorkspaceExportBody,
+	CycleAutoRolloverMode,
+	CycleCompleteBody,
+	CycleCompletionPreviewDto,
+	CycleCompletionResultDto,
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocAppendBody,
@@ -147,6 +153,7 @@ import type {
 	ImportExecuteBody,
 	ImportJobDto,
 	KnowledgeGraphResponse,
+	LabelDto,
 	LinkConversationBody,
 	ListMessagesResponse,
 	MailAccountDto,
@@ -190,6 +197,13 @@ import type {
 	NotificationPreferencesDto,
 	PatchSsoProviderBody,
 	PeekCardDto,
+	ProjectAccessDto,
+	ProjectDto,
+	ProjectLabelLinkDto,
+	ProjectOverviewDto,
+	ProjectPageLinkDto,
+	ProjectPageSummaryDto,
+	ProjectStatusDto,
 	ProposeDocSuggestionBody,
 	QueryTasksBody,
 	RelationKind,
@@ -198,12 +212,16 @@ import type {
 	RequestDraftReviewBody,
 	RestoredTaskDto,
 	RetentionHoldDto,
+	RetireStatusBody,
+	RetireStatusResponse,
+	SavedViewDto,
 	ScimTokenDto,
 	SearchHitDto,
 	SendMailDraftBody,
 	SendMessageBody,
 	SendTestEmailResponse,
 	SetDocVerificationBody,
+	SetProjectLabelsBody,
 	SplitConversationBody,
 	SsoProviderDto,
 	StartMailOAuthBody,
@@ -224,14 +242,19 @@ import type {
 	UpdateChatSavedItemBody,
 	UpdateChatSidebarSectionBody,
 	UpdateConversationBody,
+	UpdateCycleBody,
 	UpdateDocCommentBody,
 	UpdateDocPageBody,
 	UpdateGithubInstallationBody,
+	UpdateLabelBody,
 	UpdateMailAccountBody,
 	UpdateMeetingBody,
 	UpdateMessageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
+	UpdateProjectBody,
+	UpdateSavedViewBody,
+	UpdateStatusBody,
 	UpdateSyncedBlockBody,
 	UpdateTeamspaceBody,
 	UpdateUserStatusBody,
@@ -723,6 +746,40 @@ export interface TaskApiBridge {
 		readonly hasMore: boolean
 	}>
 	createCycle(body: CreateCycleBody): Promise<CycleDto>
+	// T2 project-first beta
+	listArchivedProjects(): Promise<ProjectDto[]>
+	patchProject(projectId: string, body: UpdateProjectBody): Promise<ProjectDto>
+	setProjectFavorite(projectId: string, favorite: boolean): Promise<{ readonly favorited: boolean }>
+	setSavedViewFavorite(viewId: string, favorite: boolean): Promise<{ readonly favorited: boolean }>
+	getProjectOverview(projectId: string): Promise<ProjectOverviewDto>
+	getProjectAccess(projectId: string): Promise<ProjectAccessDto>
+	listProjectLabels(projectId: string): Promise<ProjectLabelLinkDto[]>
+	setProjectLabels(
+		projectId: string,
+		body: SetProjectLabelsBody
+	): Promise<{ readonly data: ProjectLabelLinkDto[] }>
+	listProjectPages(projectId: string): Promise<ProjectPageSummaryDto[]>
+	linkProjectPage(projectId: string, pageId: string, pinned?: boolean): Promise<ProjectPageLinkDto>
+	updateProjectPageLink(
+		projectId: string,
+		pageId: string,
+		body: { readonly pinned?: boolean; readonly position?: string }
+	): Promise<ProjectPageLinkDto>
+	unlinkProjectPage(projectId: string, pageId: string): Promise<void>
+	createProjectStatus(projectId: string, body: CreateStatusBody): Promise<ProjectStatusDto>
+	updateProjectStatus(statusId: string, body: UpdateStatusBody): Promise<ProjectStatusDto>
+	retireProjectStatus(statusId: string, body: RetireStatusBody): Promise<RetireStatusResponse>
+	createLabel(body: CreateLabelBody): Promise<LabelDto>
+	updateLabel(labelId: string, body: UpdateLabelBody): Promise<LabelDto>
+	deleteLabel(labelId: string): Promise<void>
+	updateSavedView(viewId: string, body: UpdateSavedViewBody): Promise<SavedViewDto>
+	deleteSavedView(viewId: string): Promise<void>
+	updateCycle(cycleId: string, body: UpdateCycleBody): Promise<CycleDto>
+	previewCycleCompletion(
+		cycleId: string,
+		rolloverMode?: CycleAutoRolloverMode
+	): Promise<CycleCompletionPreviewDto>
+	completeCycle(cycleId: string, body: CycleCompleteBody): Promise<CycleCompletionResultDto>
 	listCycleSnapshots(cycleId: string): Promise<CycleDailySnapshotDto[]>
 	listEntityLinks(type: EntityType, id: string): Promise<EntityLinkDto[]>
 	createEntityLink(body: CreateEntityLinkBody): Promise<EntityLinkDto>

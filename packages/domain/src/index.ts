@@ -275,6 +275,35 @@ export type {
 	ResourceRef
 } from './policy'
 export { ACL_RESOURCE_TYPES, aclSatisfies, attributionOf, can, needsAcl, requiredAclLevel } from './policy'
+export type {
+	BlockedRelationLike,
+	EstimatePreset as ProjectEstimatePreset,
+	ProgressInput,
+	ProgressSummary,
+	ProjectFeatureDefaultsInput,
+	ProjectFeatureKey,
+	ProjectFeaturePatch,
+	ProjectFeatures,
+	TaskStatusCategory
+} from './project-rules'
+export {
+	availableProjectLabelIds,
+	CORE_PROJECT_FEATURE_KEYS,
+	canKeepOrSetEstimate,
+	canScheduleCycle,
+	computeBlockedTaskIds,
+	computeProgress,
+	defaultProjectFeatures,
+	ESTIMATE_POINTS,
+	ESTIMATE_PRESETS,
+	isClosedCategory,
+	isDraftCycle,
+	isEstimatePreset,
+	isTaskOverdue,
+	isValidEstimateForPreset,
+	normalizeProjectFeatures,
+	PROJECT_FEATURE_KEYS
+} from './project-rules'
 export type { ParsedSearchQuery, SearchMode } from './search-query'
 export { parseSearchQuery } from './search-query'
 export type { TimelineBarGeometry, TimelineRange, TimelineZoom } from './timeline'

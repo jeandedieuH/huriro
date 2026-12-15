@@ -79,3 +79,38 @@ Canonical task links are stable and workspace-aware:
 Links survive renames and cross-project moves: the old key keeps resolving to
 the same task. Opening a link for another workspace offers a workspace switch
 instead of guessing. Legacy `/tasks/:ref` style links still redirect.
+
+## Projects (web)
+
+The web app now treats a project as a destination, not just a filter:
+
+- **Directory and archive**: `/projects` lists active projects with search,
+  favorites per user, grid/list views and a two-step create wizard. Archiving
+  makes a project read-only and moves it to `/projects/archived`; restore keeps
+  every task. Archive is not Trash.
+- **Overview**: `/projects/:key` shows goal, lead, progress (cancelled work is
+  excluded from the denominator), estimate progress, clickable counts for open,
+  completed, cancelled, overdue, blocked and unestimated work, active cycle,
+  milestones, linked briefs and latest updates. Empty projects show an
+  onboarding action instead of a misleading health badge.
+- **Settings**: managers can edit general details, people and explicit access
+  grants, feature toggles, estimate scales, workflow states (retire with
+  remap), workspace/project labels, cycle configuration, intake and archive.
+  Workspace invitations remain in the same Members section. The last valid
+  manager of a private project cannot be removed accidentally.
+- **Views**: `/tasks/views` manages workspace-level views; project views live
+  under `/projects/:key/views`. Views are private by default. Team views can be
+  opened, favorited and duplicated by others, while the owner (or an admin)
+  controls edits and unsharing.
+- **Cycles**: `/projects/:key/cycles` supports undated drafts (never activated
+  or snapshotted), explicit scheduling, one active cycle per project, backlog
+  membership, workload, burnup and a rollover preview before manual completion.
+  Burnup scope deltas are labeled as net approximations.
+- **Pages**: `/projects/:key/pages` links existing Docs you can already read,
+  creates a new brief, pins/unlinks without deleting the document, and embeds
+  a live task view. Linking never grants document access; losing either
+  permission removes the association for that reader.
+
+Project directory, overview, settings and planning pages are web-only in this
+release; the mobile companion continues to cover daily task execution and
+deep-links into tasks.

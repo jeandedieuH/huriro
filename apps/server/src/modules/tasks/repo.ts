@@ -14,6 +14,7 @@ import type {
 	TaskRelationDto
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
+import { defaultProjectFeatures, normalizeProjectFeatures } from '@huriro/domain'
 
 const PROJECT_COLS = `
 	id,
@@ -24,15 +25,30 @@ const PROJECT_COLS = `
 	visibility,
 	position,
 	archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday",
+	cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
+	cycle_cooldown_days AS "cycleCooldownDays",
+	cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
+	cycle_start_weekday AS "cycleStartWeekday",
+	lead_user_id AS "leadUserId", icon, cover, timezone, goal,
+	estimate_preset AS "estimatePreset", labels_restricted AS "labelsRestricted",
+	features, features_version AS "featuresVersion",
 	created_by AS "createdBy",
 	created_at::text AS "createdAt",
 	updated_at::text AS "updatedAt",
 	version
 `
+
+type RawProjectRow = Omit<ProjectDto, 'features'> & { readonly features: unknown }
+
+/** Normalize the stored features object (and legacy rows with `{}`) into the full DTO shape. */
+export function toProjectDto(row: RawProjectRow): ProjectDto {
+	const fallback = defaultProjectFeatures({
+		existing: true,
+		triageEnabled: row.triageEnabled,
+		cycleEnabled: row.cycleEnabled
+	})
+	return { ...row, features: normalizeProjectFeatures(row.features, fallback) }
+}
 
 export async function listVisibleProjects(
 	tx: Queryable,
@@ -43,53 +59,93 @@ export async function listVisibleProjects(
 		readonly bypassAcl: boolean
 	}
 ): Promise<ProjectDto[]> {
-	if (args.bypassAcl) {
-		return tx<ProjectDto[]>`
-			SELECT
-				id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-				archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+	const rows = args.bypassAcl
+		? await tx<RawProjectRow[]>`
+			SELECT ${tx.unsafe(PROJECT_COLS)}
 			FROM projects
 			WHERE workspace_id = ${args.workspaceId} AND archived_at IS NULL
 			ORDER BY position COLLATE "C" ASC, id ASC
 		`
+		: args.isGuest
+			? await tx<RawProjectRow[]>`
+				SELECT ${tx.unsafe(PROJECT_COLS)}
+				FROM projects
+				WHERE workspace_id = ${args.workspaceId}
+					AND archived_at IS NULL
+					AND can_read(workspace_id, 'project', id, ${args.userId}, 'read')
+				ORDER BY position COLLATE "C" ASC, id ASC
+			`
+			: await tx<RawProjectRow[]>`
+				SELECT ${tx.unsafe(PROJECT_COLS)}
+				FROM projects
+				WHERE workspace_id = ${args.workspaceId}
+					AND archived_at IS NULL
+					AND (visibility = 'workspace' OR can_read(workspace_id, 'project', id, ${args.userId}, 'read'))
+				ORDER BY position COLLATE "C" ASC, id ASC
+			`
+	return rows.map(toProjectDto)
+}
+
+/** Every project id the actor may read, INCLUDING archived ones (project change-feed delivery). */
+export async function listReadableProjectIdsIncludingArchived(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly userId: string
+		readonly isGuest: boolean
+		readonly bypassAcl: boolean
+	}
+): Promise<string[]> {
+	if (args.bypassAcl) {
+		const rows = await tx<{ id: string }[]>`
+			SELECT id FROM projects WHERE workspace_id = ${args.workspaceId}
+		`
+		return rows.map((r) => r.id)
 	}
 	if (args.isGuest) {
-		return tx<ProjectDto[]>`
-			SELECT
-				id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-				archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		const rows = await tx<{ id: string }[]>`
+			SELECT id FROM projects
+			WHERE workspace_id = ${args.workspaceId}
+				AND can_read(workspace_id, 'project', id, ${args.userId}, 'read')
+		`
+		return rows.map((r) => r.id)
+	}
+	const rows = await tx<{ id: string }[]>`
+		SELECT id FROM projects
+		WHERE workspace_id = ${args.workspaceId}
+			AND (visibility = 'workspace' OR can_read(workspace_id, 'project', id, ${args.userId}, 'read'))
+	`
+	return rows.map((r) => r.id)
+}
+
+export async function listArchivedProjects(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly userId: string
+		readonly isGuest: boolean
+		readonly bypassAcl: boolean
+	}
+): Promise<ProjectDto[]> {
+	const rows =
+		args.isGuest && !args.bypassAcl
+			? await tx<RawProjectRow[]>`
+			SELECT ${tx.unsafe(PROJECT_COLS)}
 			FROM projects
 			WHERE workspace_id = ${args.workspaceId}
-				AND archived_at IS NULL
+				AND archived_at IS NOT NULL
 				AND can_read(workspace_id, 'project', id, ${args.userId}, 'read')
-			ORDER BY position COLLATE "C" ASC, id ASC
+			ORDER BY archived_at DESC, id ASC
 		`
-	}
-	return tx<ProjectDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-			archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
-		FROM projects
-		WHERE workspace_id = ${args.workspaceId}
-			AND archived_at IS NULL
-			AND (visibility = 'workspace' OR can_read(workspace_id, 'project', id, ${args.userId}, 'read'))
-		ORDER BY position COLLATE "C" ASC, id ASC
-	`
+			: await tx<RawProjectRow[]>`
+			SELECT ${tx.unsafe(PROJECT_COLS)}
+			FROM projects
+			WHERE workspace_id = ${args.workspaceId}
+				AND archived_at IS NOT NULL
+				AND (visibility = 'workspace' OR can_read(workspace_id, 'project', id, ${args.userId}, 'read'))
+			ORDER BY archived_at DESC, id ASC
+		`
+	return rows.map(toProjectDto)
 }
 
 export async function getProjectById(
@@ -97,19 +153,12 @@ export async function getProjectById(
 	workspaceId: string,
 	projectId: string
 ): Promise<ProjectDto | null> {
-	const [row] = await tx<ProjectDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-			archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+	const [row] = await tx<RawProjectRow[]>`
+		SELECT ${tx.unsafe(PROJECT_COLS)}
 		FROM projects
 		WHERE workspace_id = ${workspaceId} AND id = ${projectId}
 	`
-	return row ?? null
+	return row ? toProjectDto(row) : null
 }
 
 export async function getProjectByKey(
@@ -117,19 +166,12 @@ export async function getProjectByKey(
 	workspaceId: string,
 	key: string
 ): Promise<ProjectDto | null> {
-	const [row] = await tx<ProjectDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-			archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+	const [row] = await tx<RawProjectRow[]>`
+		SELECT ${tx.unsafe(PROJECT_COLS)}
 		FROM projects
 		WHERE workspace_id = ${workspaceId} AND key = ${key}
 	`
-	return row ?? null
+	return row ? toProjectDto(row) : null
 }
 
 export async function getLastProjectPosition(tx: Queryable, workspaceId: string): Promise<string | null> {
@@ -159,48 +201,49 @@ export async function insertProject(
 		readonly cycleCooldownDays?: number | undefined
 		readonly cycleAutoRolloverMode?: string | undefined
 		readonly cycleStartWeekday?: number | undefined
+		readonly leadUserId?: string | null | undefined
+		readonly icon?: string | null | undefined
+		readonly cover?: string | null | undefined
+		readonly timezone?: string | null | undefined
+		readonly goal?: string | undefined
+		readonly estimatePreset?: 'none' | 'numeric' | 'points' | undefined
+		readonly features?: Record<string, unknown> | undefined
 	}
 ): Promise<ProjectDto> {
+	const features = args.features ?? {}
 	const rows = args.id
-		? await tx<ProjectDto[]>`
+		? await tx<RawProjectRow[]>`
 			INSERT INTO projects (id, workspace_id, key, name, description, visibility, position, created_by,
 				triage_enabled, cycle_enabled, cycle_duration_days, cycle_cooldown_days,
-				cycle_auto_rollover_mode, cycle_start_weekday)
+				cycle_auto_rollover_mode, cycle_start_weekday,
+				lead_user_id, icon, cover, timezone, goal, estimate_preset, features)
 			VALUES (${args.id}, ${args.workspaceId}, ${args.key}, ${args.name}, ${args.description}, ${args.visibility}, ${args.position}, ${args.createdBy},
 				${args.triageEnabled ?? false}, ${args.cycleEnabled ?? false}, ${args.cycleDurationDays ?? 14},
-				${args.cycleCooldownDays ?? 0}, ${args.cycleAutoRolloverMode ?? 'next_cycle'}, ${args.cycleStartWeekday ?? 1})
-			RETURNING
-				id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-				archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+				${args.cycleCooldownDays ?? 0}, ${args.cycleAutoRolloverMode ?? 'next_cycle'}, ${args.cycleStartWeekday ?? 1},
+				${args.leadUserId ?? null}, ${args.icon ?? null}, ${args.cover ?? null}, ${args.timezone ?? null},
+				${args.goal ?? ''}, ${args.estimatePreset ?? 'numeric'}, ${tx.json(features as never)})
+			RETURNING ${tx.unsafe(PROJECT_COLS)}
 		`
-		: await tx<ProjectDto[]>`
+		: await tx<RawProjectRow[]>`
 			INSERT INTO projects (workspace_id, key, name, description, visibility, position, created_by,
 				triage_enabled, cycle_enabled, cycle_duration_days, cycle_cooldown_days,
-				cycle_auto_rollover_mode, cycle_start_weekday)
+				cycle_auto_rollover_mode, cycle_start_weekday,
+				lead_user_id, icon, cover, timezone, goal, estimate_preset, features)
 			VALUES (${args.workspaceId}, ${args.key}, ${args.name}, ${args.description}, ${args.visibility}, ${args.position}, ${args.createdBy},
 				${args.triageEnabled ?? false}, ${args.cycleEnabled ?? false}, ${args.cycleDurationDays ?? 14},
-				${args.cycleCooldownDays ?? 0}, ${args.cycleAutoRolloverMode ?? 'next_cycle'}, ${args.cycleStartWeekday ?? 1})
-			RETURNING
-				id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-				archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-				created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+				${args.cycleCooldownDays ?? 0}, ${args.cycleAutoRolloverMode ?? 'next_cycle'}, ${args.cycleStartWeekday ?? 1},
+				${args.leadUserId ?? null}, ${args.icon ?? null}, ${args.cover ?? null}, ${args.timezone ?? null},
+				${args.goal ?? ''}, ${args.estimatePreset ?? 'numeric'}, ${tx.json(features as never)})
+			RETURNING ${tx.unsafe(PROJECT_COLS)}
 		`
 	const row = rows[0]
 	if (!row) throw new Error('Failed to insert project')
+	const dto = toProjectDto(row)
 	await tx`
 		INSERT INTO task_counters (workspace_id, project_id, next_number)
-		VALUES (${args.workspaceId}, ${row.id}, 1)
+		VALUES (${args.workspaceId}, ${dto.id}, 1)
 	`
-	return row
+	return dto
 }
 
 export async function updateProjectRow(
@@ -219,9 +262,19 @@ export async function updateProjectRow(
 		readonly cycleCooldownDays?: number | undefined
 		readonly cycleAutoRolloverMode?: string | undefined
 		readonly cycleStartWeekday?: number | undefined
+		readonly leadUserId?: string | null | undefined
+		readonly icon?: string | null | undefined
+		readonly cover?: string | null | undefined
+		readonly timezone?: string | null | undefined
+		readonly goal?: string | undefined
+		readonly estimatePreset?: 'none' | 'numeric' | 'points' | undefined
+		readonly labelsRestricted?: boolean | undefined
+		readonly features?: Record<string, unknown> | undefined
+		readonly featuresChanged?: boolean | undefined
 	}
 ): Promise<ProjectDto | null> {
-	const [row] = await tx<ProjectDto[]>`
+	const featuresJson = args.features === undefined ? null : tx.json(args.features as never)
+	const [row] = await tx<RawProjectRow[]>`
 		UPDATE projects
 		SET name = ${args.name},
 			description = ${args.description},
@@ -233,20 +286,22 @@ export async function updateProjectRow(
 			cycle_cooldown_days = COALESCE(${args.cycleCooldownDays ?? null}::int, cycle_cooldown_days),
 			cycle_auto_rollover_mode = COALESCE(${args.cycleAutoRolloverMode ?? null}::text, cycle_auto_rollover_mode),
 			cycle_start_weekday = COALESCE(${args.cycleStartWeekday ?? null}::smallint, cycle_start_weekday),
+			lead_user_id = CASE WHEN ${args.leadUserId === undefined} THEN lead_user_id ELSE ${args.leadUserId ?? null}::uuid END,
+			icon = CASE WHEN ${args.icon === undefined} THEN icon ELSE ${args.icon ?? null}::text END,
+			cover = CASE WHEN ${args.cover === undefined} THEN cover ELSE ${args.cover ?? null}::text END,
+			timezone = CASE WHEN ${args.timezone === undefined} THEN timezone ELSE ${args.timezone ?? null}::text END,
+			goal = COALESCE(${args.goal ?? null}::text, goal),
+			estimate_preset = COALESCE(${args.estimatePreset ?? null}::text, estimate_preset),
+			labels_restricted = COALESCE(${args.labelsRestricted ?? null}::boolean, labels_restricted),
+			features = COALESCE(${featuresJson}::jsonb, features),
+			features_version = CASE WHEN ${args.featuresChanged === true} THEN features_version + 1 ELSE features_version END,
 			version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
 			AND id = ${args.projectId}
 			AND version = ${args.expectedVersion}
-		RETURNING
-			id, workspace_id AS "workspaceId", key, name, description, visibility, position,
-			archived_at::text AS "archivedAt", triage_enabled AS "triageEnabled",
-			cycle_enabled AS "cycleEnabled", cycle_duration_days AS "cycleDurationDays",
-			cycle_cooldown_days AS "cycleCooldownDays",
-			cycle_auto_rollover_mode AS "cycleAutoRolloverMode",
-			cycle_start_weekday AS "cycleStartWeekday", created_by AS "createdBy",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		RETURNING ${tx.unsafe(PROJECT_COLS)}
 	`
-	return row ?? null
+	return row ? toProjectDto(row) : null
 }
 
 // ---------- Statuses ----------
@@ -330,12 +385,6 @@ export async function insertStatusRow(
 		readonly isDefault: boolean
 	}
 ): Promise<ProjectStatusDto> {
-	if (args.isDefault) {
-		await tx`
-			UPDATE project_statuses SET is_default = false
-			WHERE workspace_id = ${args.workspaceId} AND project_id = ${args.projectId} AND is_default = true
-		`
-	}
 	const [row] = await tx<ProjectStatusDto[]>`
 		INSERT INTO project_statuses (workspace_id, project_id, name, category, color, position, is_default)
 		VALUES (${args.workspaceId}, ${args.projectId}, ${args.name}, ${args.category}, ${args.color}, ${args.position}, ${args.isDefault})
@@ -362,15 +411,6 @@ export async function updateStatusRow(
 		readonly isDefault: boolean
 	}
 ): Promise<ProjectStatusDto | null> {
-	if (args.isDefault) {
-		await tx`
-			UPDATE project_statuses SET is_default = false
-			WHERE workspace_id = ${args.workspaceId}
-				AND project_id = ${args.projectId}
-				AND id <> ${args.statusId}
-				AND is_default = true
-		`
-	}
 	const [row] = await tx<ProjectStatusDto[]>`
 		UPDATE project_statuses
 		SET name = ${args.name},
@@ -450,7 +490,27 @@ export async function updateLabelRow(
 	return row ?? null
 }
 
+export async function deleteLabelRow(
+	tx: Queryable,
+	workspaceId: string,
+	labelId: string
+): Promise<LabelDto | null> {
+	const [row] = await tx<LabelDto[]>`
+		DELETE FROM labels WHERE workspace_id = ${workspaceId} AND id = ${labelId}
+		RETURNING id, workspace_id AS "workspaceId", name, color,
+			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+	`
+	return row ?? null
+}
+
 // ---------- Cycles ----------
+
+const CYCLE_COLS = `
+	id, workspace_id AS "workspaceId", project_id AS "projectId",
+	name, description, status,
+	starts_at::text AS "startsAt", ends_at::text AS "endsAt", is_draft AS "isDraft",
+	created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+`
 
 export async function listCyclesForProjects(
 	tx: Queryable,
@@ -459,14 +519,10 @@ export async function listCyclesForProjects(
 ): Promise<CycleDto[]> {
 	if (projectIds.length === 0) return []
 	return tx<CycleDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		SELECT ${tx.unsafe(CYCLE_COLS)}
 		FROM cycles
 		WHERE workspace_id = ${workspaceId} AND project_id = ANY(${[...projectIds]}::uuid[])
-		ORDER BY starts_at DESC, id ASC
+		ORDER BY starts_at DESC NULLS LAST, created_at DESC, id ASC
 	`
 }
 
@@ -476,11 +532,7 @@ export async function getCycleById(
 	cycleId: string
 ): Promise<CycleDto | null> {
 	const [row] = await tx<CycleDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		SELECT ${tx.unsafe(CYCLE_COLS)}
 		FROM cycles
 		WHERE workspace_id = ${workspaceId} AND id = ${cycleId}
 	`
@@ -495,18 +547,16 @@ export async function insertCycleRow(
 		readonly name: string
 		readonly description: string
 		readonly status: CycleDto['status']
-		readonly startsAt: string
-		readonly endsAt: string
+		readonly startsAt: string | null
+		readonly endsAt: string | null
+		readonly isDraft?: boolean | undefined
 	}
 ): Promise<CycleDto> {
 	const [row] = await tx<CycleDto[]>`
-		INSERT INTO cycles (workspace_id, project_id, name, description, status, starts_at, ends_at)
-		VALUES (${args.workspaceId}, ${args.projectId}, ${args.name}, ${args.description}, ${args.status}, ${args.startsAt}::date, ${args.endsAt}::date)
-		RETURNING
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		INSERT INTO cycles (workspace_id, project_id, name, description, status, starts_at, ends_at, is_draft)
+		VALUES (${args.workspaceId}, ${args.projectId}, ${args.name}, ${args.description}, ${args.status},
+			${args.startsAt}::date, ${args.endsAt}::date, ${args.isDraft ?? false})
+		RETURNING ${tx.unsafe(CYCLE_COLS)}
 	`
 	if (!row) throw new Error('Failed to insert cycle')
 	return row
@@ -521,8 +571,9 @@ export async function updateCycleRow(
 		readonly name: string
 		readonly description: string
 		readonly status: CycleDto['status']
-		readonly startsAt: string
-		readonly endsAt: string
+		readonly startsAt: string | null
+		readonly endsAt: string | null
+		readonly isDraft: boolean
 	}
 ): Promise<CycleDto | null> {
 	const [row] = await tx<CycleDto[]>`
@@ -532,13 +583,10 @@ export async function updateCycleRow(
 			status = ${args.status},
 			starts_at = ${args.startsAt}::date,
 			ends_at = ${args.endsAt}::date,
+			is_draft = ${args.isDraft},
 			version = version + 1
 		WHERE workspace_id = ${args.workspaceId} AND id = ${args.cycleId} AND version = ${args.expectedVersion}
-		RETURNING
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		RETURNING ${tx.unsafe(CYCLE_COLS)}
 	`
 	return row ?? null
 }
@@ -2436,14 +2484,77 @@ export async function listProjectCyclesAscending(
 	projectId: string
 ): Promise<CycleDto[]> {
 	return tx<CycleDto[]>`
-		SELECT
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+		SELECT ${tx.unsafe(CYCLE_COLS)}
 		FROM cycles
 		WHERE workspace_id = ${workspaceId} AND project_id = ${projectId}
-		ORDER BY starts_at ASC, id ASC
+		ORDER BY starts_at ASC NULLS LAST, id ASC
+	`
+}
+
+/** Guarded release of a scheduled cycle: flips planned/draft -> active only when a date window exists. */
+export async function activateCycleRow(
+	tx: Queryable,
+	args: { readonly workspaceId: string; readonly cycleId: string; readonly expectedVersion: number }
+): Promise<CycleDto | null> {
+	const [row] = await tx<CycleDto[]>`
+		UPDATE cycles
+		SET status = 'active', is_draft = false, version = version + 1
+		WHERE workspace_id = ${args.workspaceId} AND id = ${args.cycleId}
+			AND version = ${args.expectedVersion}
+			AND status = 'planned'
+			AND starts_at IS NOT NULL AND ends_at IS NOT NULL
+			AND NOT EXISTS (
+				SELECT 1 FROM cycles other
+				WHERE other.workspace_id = ${args.workspaceId}
+					AND other.project_id = cycles.project_id
+					AND other.status = 'active'
+					AND other.id <> cycles.id
+			)
+		RETURNING ${tx.unsafe(CYCLE_COLS)}
+	`
+	return row ?? null
+}
+
+/** Lock one cycle row for the manual completion race against the nightly worker. */
+export async function lockCycleForCompletion(
+	tx: Queryable,
+	workspaceId: string,
+	cycleId: string
+): Promise<CycleDto | null> {
+	const [row] = await tx<CycleDto[]>`
+		SELECT ${tx.unsafe(CYCLE_COLS)}
+		FROM cycles
+		WHERE workspace_id = ${workspaceId} AND id = ${cycleId}
+		FOR UPDATE
+	`
+	return row ?? null
+}
+
+/** Unfinished (non-deleted, not completed/cancelled) tasks of a cycle with their status category. */
+export async function listCycleUnfinishedTasks(
+	tx: Queryable,
+	workspaceId: string,
+	projectId: string,
+	cycleId: string
+): Promise<
+	{
+		readonly id: string
+		readonly number: number
+		readonly title: string
+		readonly estimate: number | null
+		readonly statusCategory: ProjectStatusDto['category']
+	}[]
+> {
+	return tx`
+		SELECT t.id, t.number, t.title, t.estimate::float8 AS estimate, s.category AS "statusCategory"
+		FROM tasks t
+		JOIN project_statuses s ON s.workspace_id = t.workspace_id AND s.id = t.status_id
+		WHERE t.workspace_id = ${workspaceId}
+			AND t.project_id = ${projectId}
+			AND t.cycle_id = ${cycleId}
+			AND t.deleted_at IS NULL
+			AND s.category NOT IN ('completed', 'cancelled')
+		ORDER BY t.position COLLATE "C" ASC, t.id ASC
 	`
 }
 
@@ -2462,15 +2573,12 @@ export async function transitionCycleStatus(
 ): Promise<CycleDto | null> {
 	const [row] = await tx<CycleDto[]>`
 		UPDATE cycles
-		SET status = ${args.toStatus}, version = version + 1
+		SET status = ${args.toStatus}, is_draft = false, version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
 			AND id = ${args.cycleId}
 			AND status = ${args.fromStatus}
-		RETURNING
-			id, workspace_id AS "workspaceId", project_id AS "projectId",
-			name, description, status,
-			starts_at::text AS "startsAt", ends_at::text AS "endsAt",
-			created_at::text AS "createdAt", updated_at::text AS "updatedAt", version
+			AND starts_at IS NOT NULL AND ends_at IS NOT NULL
+		RETURNING ${tx.unsafe(CYCLE_COLS)}
 	`
 	return row ?? null
 }

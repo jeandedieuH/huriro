@@ -289,3 +289,29 @@ Implemented in the working tree (uncommitted). Verification evidence per package
 - Mobile triage accept/snooze/decline strings are hardcoded English, matching that file's existing convention.
 - Cold deep-link resolution requires connectivity; offline cold records show the explicit unavailable state rather than guessing.
 - The bulk undo window (`BULK_UNDO_WINDOW_MS`) is the only expiry; trash rows themselves never expire.
+
+## Phase 2 implementation evidence (T2.1–T2.7)
+
+Implemented in the working tree. Verification evidence per package:
+
+| Package | State | Evidence |
+| --- | --- | --- |
+| T2.1 Directory and shell | Done | `/projects`, `/projects/archived`, `/projects/:key` shell + expandable sidebar sub-sections; favorites (`project_favorites`) and archive/restore via `GET /projects/archived` + PATCH; two-step create wizard with icon, cover, goal, lead, visibility and feature choices; 1 project component test file (7 tests) covering directory/wizard/favorite/archive restore |
+| T2.2 People and settings | Done | `/projects/:key/settings` sections General, Members, Features, Estimates, States, Labels, Cycles, Intake, Archive; server `GET /projects/:id/access` supplies effective capabilities (no role-only client gating); explicit/inherited/admin-bypass access display, grant/change/revoke, workspace invitation flow; deprecated-lead/unavailable-member handling; private-project last-manager guard in `DELETE /acl/:id` (integration test) |
+| T2.3 Workflows and features | Done | Status create/edit/reorder/default (single default), in-use retirement with remap (`POST /statuses/:id/retire`), workspace label CRUD + project label availability (`PUT /projects/:id/labels`), estimate presets none/numeric/points validated server-side while preserving old estimates; migration `0048` backfills feature preferences and mirrors legacy triage/cycle switches; domain unit tests + PostgreSQL integration tests |
+| T2.4 Overview and updates | Done | `GET /projects/:id/overview` server aggregate (cancelled excluded from denominator, project-timezone overdue, blocked by open dependency, older completions included, zero-scope flag); same domain predicates drive task drill-down filters (`?filter=`); overview page with clickable counts, progress/estimate progress, active cycle, milestones, briefs, latest updates with as-of counts; update posting via existing sync mutation |
+| T2.5 Views | Done | Repaired private-by-default scope (`user:<id>` for private, project/workspace for shared) and unshare tombstones in change-feed filtering; separate workspace (`/tasks/views`) and project (`/projects/:key/views`) managers with create/rename/edit/share/duplicate/favorite/copy link/delete; shared views are read-only for consumers; per-user favorites collection; integration + component tests |
+| T2.6 Cycle center | Done | `/projects/:key/cycles` with active/drafts/planned/completed sections, create/edit, draft scheduling (dates optional only for drafts), one-active-cycle enforcement, membership/backlog add-remove, workload, burnup (net scope deltas labeled honestly), `GET /cycles/:id/completion-preview` and `POST /cycles/:id/complete` with row lock + guarded status flip so manual completion and the nightly worker cannot roll twice; integration + component tests |
+| T2.7 Pages | Done | `project_page_links` (unique project/page pairs, scoped order/pin) + `GET/POST/PATCH/DELETE /projects/:id/pages`; linking requires independent `doc.read` via Docs ACL, preview hides links to unreadable docs, doc revocation purges cached associations client-side; create/link/pin/unlink without deleting the source; Docs `?from=` return context; embedded live task view on project Pages; integration + component tests |
+| Cross-cutting | Done | Migration `0048` (new tables/columns, RLS ENABLE+FORCE, grants, rollback note), Drizzle schema + RLS classification entries, TypeBox contracts + snapshot/changes fields, sync-client collections (`project_favorites`, `saved_view_favorites`, `project_label_links`, `project_page_links`, replica schema v6), regenerated OpenAPI/reference + pseudo locale, 388 domain+sync-client tests, 64 platform tasks tests, 5 PostgreSQL 19 Testcontainers integration tests (107 expects), `bun run verify` green |
+
+### Known limitations (honest gaps)
+
+- Project directory, overview, settings, views manager, cycle center and pages are web-only; mobile keeps task execution/deep links and has no project management surface yet.
+- Project overview counts are server-computed; drill-downs evaluate the same predicates over the local replica, so a stale/partial replica can show a different row set than the count banner until sync settles.
+- Manual cycle completion only accepts active cycles; activating a planned cycle is explicit in the cycle editor (or by the nightly engine), and planned cycles have no delete affordance yet.
+- Project page links replicate for offline listing, while document bodies/titles still depend on Docs access; a locked-out document is hidden rather than showing a "restricted" placeholder.
+- Burnup `scopeAddedCount`/`scopeRemovedCount` remain net total-task deltas (approximation) until exact cycle membership history lands in T3.
+- Feature toggles mirror legacy `triage_enabled`/`cycle_enabled`; `modules` ships as an opt-in key in the model but no Modules surface exists until T3.1.
+- Project settings/pages/views/cycles surfaces hide write affordances for read-only viewers based on `GET /projects/:id/access`; the legacy task workspace mutation controls (create/move/bulk) still rely on server authorization rather than capability-gated UI.
+- Project overview drill-downs and project views operate over the replica; `project_page_links` replicate for offline listing while document titles/bodies depend on Docs access.

@@ -3,6 +3,7 @@ import { t } from '@huriro/i18n'
 import { localDateYmd, useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import {
 	AlertTriangle,
+	Archive,
 	CalendarDays,
 	CalendarRange,
 	Clock,
@@ -11,6 +12,7 @@ import {
 	ListChecks,
 	ListTodo,
 	Plus,
+	Settings2,
 	Trash2
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -20,41 +22,12 @@ import { SidebarFilterInput } from '@/components/app-shell/sidebar/sidebar-filte
 import { useSidebarCollapsed } from '@/components/app-shell/sidebar/sidebar-primitives'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { navigateToAppPath, navigateToProject, type ProjectSection } from '@/lib/navigation'
 import { useOptionalWorkspace } from '@/lib/workspace'
-import { type TasksDisplayOptions, type TasksPreset, useUiStore } from '@/stores/ui-store'
+import { type TasksPreset, useUiStore } from '@/stores/ui-store'
+import { applySavedViewToUi } from '../view-state'
 import { TasksProjectRow } from './sidebar/tasks-project-row'
 import { TasksViewRow } from './sidebar/tasks-view-row'
-
-function coerceGroupBy(value: string | undefined): TasksDisplayOptions['groupBy'] {
-	switch (value) {
-		case 'status_category':
-		case 'priority':
-		case 'assignee_id':
-		case 'project_id':
-		case 'cycle_id':
-		case 'due_date':
-			return value
-		default:
-			return 'none'
-	}
-}
-
-function coerceSubGroupBy(value: string | null | undefined): TasksDisplayOptions['subGroupBy'] {
-	return value === 'priority' || value === 'assignee_id' ? value : 'none'
-}
-
-function coerceSortBy(value: string | undefined): TasksDisplayOptions['sortBy'] {
-	switch (value) {
-		case 'priority':
-		case 'due_date':
-		case 'updated_at':
-		case 'created_at':
-		case 'estimate':
-			return value
-		default:
-			return 'manual'
-	}
-}
 
 export interface TasksSidebarNavProps {
 	readonly collapsed?: boolean | undefined
@@ -84,26 +57,27 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 	const isCollapsed = collapsed ?? ctxCollapsed
 	const workspace = useOptionalWorkspace()
 	const currentUserId = workspace?.currentUserId ?? null
+	const workspaceSlug = workspace
+		? (workspace.workspaces.find((w) => w.id === workspace.workspaceId)?.slug ?? null)
+		: null
 	const engine = useSyncEngine()
 	const projects = useCollectionItems(engine.collections.projects)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const tasks = useCollectionItems(engine.collections.tasks)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
+	const viewFavorites = useCollectionItems(engine.collections.savedViewFavorites)
 
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const tasksPreset = useUiStore((s) => s.tasksPreset)
 	const activeViewId = useUiStore((s) => s.filters.activeViewId)
 	const setActiveProjectId = useUiStore((s) => s.setActiveProjectId)
 	const setTasksPreset = useUiStore((s) => s.setTasksPreset)
-	const setTasksLayout = useUiStore((s) => s.setTasksLayout)
-	const setFilterPatch = useUiStore((s) => s.setFilterPatch)
-	const setFilterExpr = useUiStore((s) => s.setFilterExpr)
-	const setTasksDisplay = useUiStore((s) => s.setTasksDisplay)
 	const setCreateProjectOpen = useUiStore((s) => s.setCreateProjectOpen)
 	const resetFilters = useUiStore((s) => s.resetFilters)
 
 	const [filter, setFilter] = useState('')
 	const needle = filter.trim().toLowerCase()
+	const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(new Set())
 
 	const activeProjects = useMemo(() => projects.filter((p) => p.archivedAt === null), [projects])
 	const statusesById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
@@ -160,49 +134,48 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 		)
 	}, [activeProjects, needle])
 
+	// T2.5: the sidebar's Views section is the WORKSPACE section — project views
+	// live under their project's Views page, never mixed into this list.
+	const workspaceViews = useMemo(() => savedViews.filter((view) => view.projectId === null), [savedViews])
 	const filteredViews = useMemo(() => {
-		if (!needle) return savedViews
-		return savedViews.filter((v) => v.name.toLowerCase().includes(needle))
-	}, [needle, savedViews])
+		if (!needle) return workspaceViews
+		return workspaceViews.filter((v) => v.name.toLowerCase().includes(needle))
+	}, [needle, workspaceViews])
+
+	const favoriteViewIds = useMemo(
+		() =>
+			new Set(
+				viewFavorites.filter((f) => currentUserId !== null && f.userId === currentUserId).map((f) => f.viewId)
+			),
+		[currentUserId, viewFavorites]
+	)
 
 	function handleSelectView(view: SavedViewDto, layoutOverride?: 'list' | 'board') {
-		setTasksPreset('all')
-		setActiveProjectId(view.projectId)
-		// restore the saved layout — calendar/timeline round-trip instead
-		// of forcing list. `table` has no renderer yet: labeled fallback to
-		// list without touching the stored membership or options.
-		const restoredLayout =
-			view.layout === 'board' || view.layout === 'timeline' || view.layout === 'calendar'
-				? view.layout
-				: 'list'
-		setTasksLayout(layoutOverride ?? restoredLayout)
-		// Compound expr restores first — the setter clears activeViewId as a side
-		// effect, and the flat-filter patch below re-establishes it.
-		setFilterExpr(view.filterExpr ?? null)
-		const opts = view.displayOptions ?? {}
-		setTasksDisplay({
-			groupBy: coerceGroupBy(opts.groupBy),
-			subGroupBy: coerceSubGroupBy(opts.subGroupBy),
-			sortBy: coerceSortBy(opts.sortBy),
-			sortDirection: opts.sortDirection === 'desc' ? 'desc' : 'asc',
-			showSubTasks: opts.showSubTasks ?? true
-		})
-		const priorityRaw = view.filters.priorities?.[0]
-		const statusRaw = view.filters.statusIds?.[0]
-		setFilterPatch({
-			activeViewId: view.id,
-			priority: typeof priorityRaw === 'number' ? priorityRaw : 'all',
-			statusId: typeof statusRaw === 'string' ? statusRaw : 'all',
-			assigneeId: view.filters.mine
-				? 'me'
-				: view.filters.unassigned
-					? 'unassigned'
-					: (view.filters.assigneeIds?.[0] ?? 'all'),
-			query: view.filters.search ?? ''
+		applySavedViewToUi(view, layoutOverride ? { layoutOverride } : undefined)
+	}
+
+	function projectSections(project: (typeof activeProjects)[number]): ProjectSection[] {
+		const sections: ProjectSection[] = ['overview', 'tasks']
+		if (project.features.views) sections.push('views')
+		if (project.features.pages) sections.push('pages')
+		if (project.features.cycles) sections.push('cycles')
+		if (project.features.milestones) sections.push('milestones')
+		if (project.features.updates) sections.push('updates')
+		if (project.features.intake) sections.push('intake')
+		sections.push('settings')
+		return sections
+	}
+
+	const toggleExpanded = (projectId: string) => {
+		setExpandedProjects((prev) => {
+			const next = new Set(prev)
+			if (next.has(projectId)) next.delete(projectId)
+			else next.add(projectId)
+			return next
 		})
 	}
 
-	const showFilter = !isCollapsed && (activeProjects.length > 0 || savedViews.length > 0)
+	const showFilter = !isCollapsed && (activeProjects.length > 0 || workspaceViews.length > 0)
 	const emptyFilter = needle.length > 0 && filteredProjects.length === 0 && filteredViews.length === 0
 
 	return (
@@ -238,8 +211,8 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 								<SidebarActionRow
 									icon={<ListChecks className="size-4" />}
 									label={t('tasks.all-tasks')}
-									active={tasksPreset === 'all' && activeViewId === null}
-									isCurrentPage={tasksPreset === 'all' && activeViewId === null}
+									active={tasksPreset === 'all' && activeViewId === null && activeProjectId === null}
+									isCurrentPage={tasksPreset === 'all' && activeViewId === null && activeProjectId === null}
 									badgeCount={totalOpenCount}
 									badgeTone="muted"
 									collapsed={isCollapsed}
@@ -247,6 +220,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 										setTasksPreset('all')
 										setActiveProjectId(null)
 										resetFilters()
+										navigateToAppPath('/tasks')
 									}}
 								/>
 
@@ -269,8 +243,12 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 													key={preset.id}
 													icon={<Icon className="size-4" />}
 													label={t(preset.labelId)}
-													active={tasksPreset === preset.id && activeViewId === null}
-													isCurrentPage={tasksPreset === preset.id && activeViewId === null}
+													active={
+														tasksPreset === preset.id && activeViewId === null && activeProjectId === null
+													}
+													isCurrentPage={
+														tasksPreset === preset.id && activeViewId === null && activeProjectId === null
+													}
 													badgeCount={count}
 													badgeTone={badgeTone}
 													collapsed={isCollapsed}
@@ -287,23 +265,53 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 							</>
 						) : null}
 
-						{filteredViews.length > 0 ? (
-							<SidebarCollapsibleSection
-								title={t('tasks.sidebar.views')}
-								count={filteredViews.length}
-								railCollapsed={isCollapsed}
-							>
-								{filteredViews.map((view) => (
-									<TasksViewRow
-										key={view.id}
-										view={view}
-										active={activeViewId === view.id}
-										collapsed={isCollapsed}
-										onSelect={handleSelectView}
-									/>
-								))}
-							</SidebarCollapsibleSection>
-						) : null}
+						<SidebarCollapsibleSection
+							title={t('tasks.sidebar.views')}
+							count={filteredViews.length}
+							railCollapsed={isCollapsed}
+							action={
+								!isCollapsed ? (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<button
+												type="button"
+												aria-label={t('projects.views.manage-aria')}
+												onClick={() => navigateToAppPath('/tasks/views')}
+												className="flex size-5 items-center justify-center rounded-md text-sidebar-muted-foreground/80 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-primary/60"
+											>
+												<Settings2 className="size-3.5" aria-hidden />
+											</button>
+										</TooltipTrigger>
+										<TooltipContent side="top">{t('projects.views.manage-aria')}</TooltipContent>
+									</Tooltip>
+								) : null
+							}
+						>
+							{filteredViews.map((view) => (
+								<TasksViewRow
+									key={view.id}
+									view={view}
+									active={activeViewId === view.id}
+									collapsed={isCollapsed}
+									favorite={favoriteViewIds.has(view.id)}
+									onSelect={handleSelectView}
+								/>
+							))}
+							{workspaceViews.length === 0 && !needle && !isCollapsed ? (
+								<div className="px-2 py-1.5">
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										className="h-7 w-full justify-start gap-1 px-2 text-xs"
+										onClick={() => navigateToAppPath('/tasks/views')}
+									>
+										<Plus className="size-3" aria-hidden />
+										{t('projects.views.new')}
+									</Button>
+								</div>
+							) : null}
+						</SidebarCollapsibleSection>
 
 						<SidebarCollapsibleSection
 							title={t('tasks.projects')}
@@ -328,16 +336,22 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 							}
 						>
 							{!needle ? (
-								<SidebarActionRow
-									icon={<FolderKanban className="size-4" />}
-									label={t('tasks.sidebar.all-projects')}
-									active={activeProjectId === null}
-									collapsed={isCollapsed}
-									onClick={() => {
-										setActiveProjectId(null)
-										resetFilters()
-									}}
-								/>
+								<>
+									<SidebarActionRow
+										icon={<FolderKanban className="size-4" />}
+										label={t('projects.directory.sidebar-label')}
+										active={false}
+										collapsed={isCollapsed}
+										onClick={() => navigateToAppPath('/projects')}
+									/>
+									<SidebarActionRow
+										icon={<Archive className="size-4" />}
+										label={t('projects.archive.title')}
+										active={false}
+										collapsed={isCollapsed}
+										onClick={() => navigateToAppPath('/projects/archived')}
+									/>
+								</>
 							) : null}
 
 							{filteredProjects.length === 0 && !needle && !isCollapsed ? (
@@ -355,20 +369,44 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 									</Button>
 								</div>
 							) : (
-								filteredProjects.map((project, idx) => (
-									<TasksProjectRow
-										key={project.id}
-										project={project}
-										index={idx}
-										active={activeProjectId === project.id}
-										openCount={openCountByProject.get(project.id) ?? 0}
-										collapsed={isCollapsed}
-										onSelect={() => {
-											setActiveProjectId(project.id)
-											resetFilters()
-										}}
-									/>
-								))
+								filteredProjects.map((project, idx) => {
+									const expanded = expandedProjects.has(project.id) || activeProjectId === project.id
+									return (
+										<div key={project.id} className="space-y-0.5">
+											<TasksProjectRow
+												project={project}
+												index={idx}
+												active={activeProjectId === project.id}
+												openCount={openCountByProject.get(project.id) ?? 0}
+												collapsed={isCollapsed}
+												expanded={expanded}
+												onToggleExpanded={() => toggleExpanded(project.id)}
+												onSelect={() => {
+													setActiveProjectId(project.id)
+													resetFilters()
+													navigateToProject(project.key, 'overview', { workspaceSlug })
+												}}
+											/>
+											{expanded && !isCollapsed ? (
+												<section
+													aria-label={t('projects.sidebar.sections-label', { name: project.name })}
+													className="ml-5 flex flex-col gap-0.5 border-l border-sidebar-border/60 pl-2"
+												>
+													{projectSections(project).map((section) => (
+														<button
+															key={section}
+															type="button"
+															onClick={() => navigateToProject(project.key, section, { workspaceSlug })}
+															className="rounded-md px-2 py-0.5 text-left text-xs text-sidebar-muted-foreground outline-none transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-primary/60"
+														>
+															{t(`projects.nav.${section}` as never)}
+														</button>
+													))}
+												</section>
+											) : null}
+										</div>
+									)
+								})
 							)}
 						</SidebarCollapsibleSection>
 					</>

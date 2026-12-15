@@ -28,17 +28,23 @@ import {
 	CreateTaskBody,
 	CreateTaskCommentBody,
 	CreateTaskRelationBody,
+	CycleCompleteBody,
 	CycleIdParam,
+	CyclePreviewQuery,
 	IdParam,
 	InitiativeIdParam,
+	LinkProjectPageBody,
 	ListCyclesQuery,
 	ListTasksQuery,
 	MilestoneParam,
 	MoveTaskBody,
+	PageLinkParam,
 	ProjectIdParam,
 	QueryTasksBody,
 	RelationDeleteParam,
 	RestoreTaskBody,
+	RetireStatusBody,
+	SetProjectLabelsBody,
 	SetTaskLabelsBody,
 	TaskGetParam,
 	TaskIdParam,
@@ -51,6 +57,7 @@ import {
 	UpdateLabelBody,
 	UpdateProjectBody,
 	UpdateProjectMilestoneBody,
+	UpdateProjectPageLinkBody,
 	UpdateSavedViewBody,
 	UpdateStatusBody,
 	UpdateTaskBody,
@@ -81,6 +88,7 @@ import {
 	listCycleSnapshots,
 	listCycles,
 	listProjectStatuses,
+	listReadableProjectIds,
 	listSavedViews,
 	listTasks,
 	listWorkspaceLabels,
@@ -96,6 +104,7 @@ import {
 	updateTaskComment
 } from './service'
 import { bulkRestoreTasks, bulkUpdateTasks } from './service-bulk'
+import { completeCycleManually, previewCycleCompletion } from './service-cycle-complete'
 import { createInitiative, deleteInitiative, listInitiatives, updateInitiative } from './service-initiatives'
 import {
 	createProjectMilestone,
@@ -103,6 +112,21 @@ import {
 	listProjectMilestones,
 	updateProjectMilestone
 } from './service-milestones'
+import {
+	deleteWorkspaceLabel,
+	getProjectAccess,
+	getProjectOverview,
+	linkProjectPage,
+	listArchivedProjects,
+	listProjectLabels,
+	listProjectPages,
+	retireProjectStatus,
+	setProjectFavorite,
+	setProjectLabelAvailability,
+	setSavedViewFavorite,
+	unlinkProjectPage,
+	updateProjectPageLink
+} from './service-project-beta'
 import { createProjectUpdate, listProjectUpdates } from './service-project-updates'
 import { queryTasks } from './service-query'
 import { listTaskTrash, type RestoreEntityLinkFn, restoreTask } from './service-recovery'
@@ -113,6 +137,7 @@ export { TASKS_EVENTS } from './events'
 export {
 	bulkRestoreTasks,
 	bulkUpdateTasks,
+	completeCycleManually,
 	createInitiative,
 	createProject,
 	createProjectMilestone,
@@ -124,32 +149,47 @@ export {
 	deleteProjectMilestone,
 	deleteTask,
 	deleteTaskComment,
+	deleteWorkspaceLabel,
 	ensureLabelForImport,
 	ensureProjectForImport,
+	getProjectAccess,
+	getProjectOverview,
 	getTaskByIdentifier,
 	getTaskByIdForRedirect,
 	getTaskDetail,
 	getTaskHistoryPage,
 	getTasksSnapshotData,
 	getTriageSuggestions,
+	linkProjectPage,
 	listAccessibleProjectIds,
 	listAccessibleProjects,
+	listArchivedProjects,
 	listCycleSnapshots,
 	listCycles,
+	listProjectLabels,
 	listProjectMilestones,
+	listProjectPages,
 	listProjectStatuses,
+	listReadableProjectIds,
 	listTasks,
 	listTaskTrash,
 	listTriageQueue,
 	moveTask,
+	previewCycleCompletion,
 	queryTasks,
 	requireTaskAccess,
 	restoreTask,
+	retireProjectStatus,
 	runTriageWakeOnce,
+	setProjectFavorite,
+	setProjectLabelAvailability,
+	setSavedViewFavorite,
 	triageTask,
+	unlinkProjectPage,
 	updateInitiative,
 	updateProject,
 	updateProjectMilestone,
+	updateProjectPageLink,
 	updateSavedView,
 	updateTask,
 	updateTaskComment
@@ -184,6 +224,9 @@ export function tasksModule(
 			.get('/projects', ({ inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({ data: await listAccessibleProjects(tx, actor) }))
 			)
+			.get('/projects/archived', ({ inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listArchivedProjects(tx, actor) }))
+			)
 			.post(
 				'/projects',
 				{ body: CreateProjectBody },
@@ -210,6 +253,77 @@ export function tasksModule(
 					const result = await inWorkspace((tx, actor) => updateProject(tx, actor, params.id, body))
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return result.data
+				}
+			)
+			.get('/projects/:id/overview', { params: IdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getProjectOverview(tx, actor, params.id))
+			)
+			.get('/projects/:id/access', { params: IdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => getProjectAccess(tx, actor, params.id))
+			)
+			.post('/projects/:id/favorite', { params: IdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace((tx, actor) => setProjectFavorite(tx, actor, params.id, true))
+				if (result.cursor !== null && pubsub)
+					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				return { favorited: result.favorited }
+			})
+			.delete(
+				'/projects/:id/favorite',
+				{ params: IdParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) => setProjectFavorite(tx, actor, params.id, false))
+					if (result.cursor !== null && pubsub)
+						await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { favorited: result.favorited }
+				}
+			)
+			.get('/projects/:projectId/labels', { params: ProjectIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listProjectLabels(tx, actor, params.projectId) }))
+			)
+			.put(
+				'/projects/:projectId/labels',
+				{ params: ProjectIdParam, body: SetProjectLabelsBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						setProjectLabelAvailability(tx, actor, params.projectId, body)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { data: result.data }
+				}
+			)
+			.get('/projects/:projectId/pages', { params: ProjectIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => ({ data: await listProjectPages(tx, actor, params.projectId) }))
+			)
+			.post(
+				'/projects/:projectId/pages',
+				{ params: ProjectIdParam, body: LinkProjectPageBody },
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) => linkProjectPage(tx, actor, params.projectId, body))
+					set.status = 201
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.patch(
+				'/projects/:projectId/pages/:pageId',
+				{ params: PageLinkParam, body: UpdateProjectPageLinkBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						updateProjectPageLink(tx, actor, params.projectId, params.pageId, body)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
+			.delete(
+				'/projects/:projectId/pages/:pageId',
+				{ params: PageLinkParam },
+				async ({ params, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						unlinkProjectPage(tx, actor, params.projectId, params.pageId)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { deleted: true }
 				}
 			)
 			.get(
@@ -333,6 +447,15 @@ export function tasksModule(
 					return result.data
 				}
 			)
+			.post(
+				'/statuses/:id/retire',
+				{ params: IdParam, body: RetireStatusBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) => retireProjectStatus(tx, actor, params.id, body))
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
+			)
 			// ---- Labels ----
 			.get('/labels', ({ inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({ data: await listWorkspaceLabels(tx, actor) }))
@@ -352,6 +475,11 @@ export function tasksModule(
 					return result.data
 				}
 			)
+			.delete('/labels/:id', { params: IdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace((tx, actor) => deleteWorkspaceLabel(tx, actor, params.id))
+				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				return { deleted: true }
+			})
 			// ---- Cycles ----
 			.get('/cycles', { query: ListCyclesQuery }, ({ query, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({
@@ -378,6 +506,27 @@ export function tasksModule(
 				inWorkspace(async (tx, actor) => ({
 					data: await listCycleSnapshots(tx, actor, params.cycleId)
 				}))
+			)
+			.get(
+				'/cycles/:cycleId/completion-preview',
+				{ params: CycleIdParam, query: CyclePreviewQuery },
+				({ params, query, inWorkspace }) =>
+					inWorkspace((tx, actor) =>
+						previewCycleCompletion(tx, actor, params.cycleId, {
+							rolloverMode: query.rolloverMode
+						})
+					)
+			)
+			.post(
+				'/cycles/:cycleId/complete',
+				{ params: CycleIdParam, body: CycleCompleteBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
+						completeCycleManually(tx, actor, params.cycleId, body)
+					)
+					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return result.data
+				}
 			)
 			// ---- Tasks ----
 			.get('/tasks', { query: ListTasksQuery }, ({ query, inWorkspace }) =>
@@ -621,6 +770,18 @@ export function tasksModule(
 				const result = await inWorkspace((tx, actor) => deleteSavedView(tx, actor, params.id))
 				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				return { deleted: true, id: params.id }
+			})
+			.post('/views/:id/favorite', { params: IdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace((tx, actor) => setSavedViewFavorite(tx, actor, params.id, true))
+				if (result.cursor !== null && pubsub)
+					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				return { favorited: result.favorited }
+			})
+			.delete('/views/:id/favorite', { params: IdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
+				const result = await inWorkspace((tx, actor) => setSavedViewFavorite(tx, actor, params.id, false))
+				if (result.cursor !== null && pubsub)
+					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+				return { favorited: result.favorited }
 			})
 	)
 }

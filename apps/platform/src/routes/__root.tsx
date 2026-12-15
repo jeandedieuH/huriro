@@ -51,10 +51,13 @@ import {
 	isAuthPathname,
 	isPublicDocPathname,
 	isPublicMeetingPathname,
+	projectHref,
 	registerAppNavigator,
+	registerAppPathNavigator,
 	registerChatNavigator,
 	registerDocNavigator,
 	registerMailNavigator,
+	registerProjectNavigator,
 	registerSettingsSectionNavigator,
 	registerTaskNavigator,
 	sanitizeRedirectPath
@@ -183,6 +186,10 @@ function RootComponent() {
 	// Bridge store-mediated navigation (sidebar, palette, G-chords, docs, chat, mail) to the router.
 	useEffect(() => {
 		registerAppNavigator((dest) => void navigate({ to: DESTINATION_PATHS[dest] }))
+		registerAppPathNavigator((href) => void navigate({ href }))
+		registerProjectNavigator((key, section, opts) => {
+			void navigate({ href: projectHref(key, section, opts) })
+		})
 		registerDocNavigator((slug, hash) => {
 			void navigate({
 				to: '/docs/$slug',
@@ -229,6 +236,8 @@ function RootComponent() {
 		})
 		return () => {
 			registerAppNavigator(null)
+			registerAppPathNavigator(null)
+			registerProjectNavigator(null)
 			registerDocNavigator(null)
 			registerChatNavigator(null)
 			registerMailNavigator(null)

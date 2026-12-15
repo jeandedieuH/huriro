@@ -83,6 +83,7 @@ import {
 	getTaskHistoryPage,
 	getTasksSnapshotData,
 	listAccessibleProjectIds,
+	listReadableProjectIds,
 	moveTask,
 	updateInitiative,
 	updateProject,
@@ -323,8 +324,27 @@ function filterRowForActor(
 	accessibleDocPages: ReadonlySet<string>,
 	accessibleArchivedDocPages: ReadonlySet<string>,
 	accessibleTeamspaces: ReadonlySet<string>,
-	hintAccess: HintAccessSets = {}
+	hintAccess: HintAccessSets = {},
+	readableProjects: ReadonlySet<string> = accessibleProjects
 ): SyncChangeDto | null {
+	// Project rows (including archived projects, which snapshots omit) reach
+	// every reader who can still read them — archive/restore propagation.
+	if (
+		row.entityType === 'project' &&
+		row.action !== 'revoke' &&
+		row.action !== 'grant' &&
+		readableProjects.has(row.entityId)
+	) {
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: row.action,
+			scope: row.scope,
+			data: row.action === 'delete' ? null : row.payload,
+			changedAt: row.changedAt
+		}
+	}
 	// ADR-0037 hint rows: mail metadata is delivered only to actors who can read
 	// the owning inbox. Rows WITHOUT a `mail_inbox:` scope fail closed — legacy
 	// writers never set one, which is why these rows used to be dropped here.
@@ -410,18 +430,52 @@ function filterRowForActor(
 		}
 	}
 
-	if (row.entityType === 'saved_view') {
-		const userScope = row.scope.find((s) => s.startsWith('user:'))
-		if (userScope && userScope !== `user:${actor.principalId}`) return null
-		const projectId = extractProjectIdFromScope(row.scope)
-		if (projectId && !accessibleProjects.has(projectId)) return null
+	if (row.entityType === 'project_favorite' || row.entityType === 'saved_view_favorite') {
+		// Per-user rows: only the owner's own feed carries them.
+		if (!row.scope.includes(`user:${actor.userId}`)) return null
 		return {
 			cursor: row.cursor,
 			entity: row.entityType,
 			id: row.entityId,
 			action: row.action,
 			scope: row.scope,
-			data: row.payload,
+			data: row.action === 'delete' ? null : row.payload,
+			changedAt: row.changedAt
+		}
+	}
+
+	if (row.entityType === 'saved_view') {
+		const userScope = row.scope.find((s) => s.startsWith('user:'))
+		if (userScope && userScope !== `user:${actor.principalId}`) return null
+		const projectId = extractProjectIdFromScope(row.scope)
+		if (projectId && !accessibleProjects.has(projectId)) return null
+		if (row.action !== 'delete' && row.payload) {
+			const isShared = row.payload['isShared'] !== false
+			const ownerUserId = typeof row.payload['ownerUserId'] === 'string' ? row.payload['ownerUserId'] : null
+			if (isShared) {
+				// Workspace-level shared views without a project are not for guests.
+				if (actor.roleKey === 'guest' && !projectId) return null
+			} else if (ownerUserId !== actor.principalId) {
+				// Viewer no longer has the private/shared view: emit a tombstone so
+				// peers who could consume it before purge their local replica (T2.5).
+				return {
+					cursor: row.cursor,
+					entity: row.entityType,
+					id: row.entityId,
+					action: 'delete',
+					scope: row.scope,
+					data: null,
+					changedAt: row.changedAt
+				}
+			}
+		}
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: row.action,
+			scope: row.scope,
+			data: row.action === 'delete' ? null : row.payload,
 			changedAt: row.changedAt
 		}
 	}
@@ -726,6 +780,13 @@ export async function getSyncChanges(
 	const accessibleTeamspaces = new Set(
 		accessibleTeamspaceRows.filter((ts) => ts.archivedAt === null).map((ts) => ts.id)
 	)
+	// Archived project rows need read access even though they are excluded from
+	// the active snapshot sets; compute lazily only when the page carries project rows.
+	const readableProjects = rows.some(
+		(r) => r.entityType === 'project' && r.action !== 'revoke' && r.action !== 'grant'
+	)
+		? new Set(await listReadableProjectIds(tx, actor))
+		: accessibleProjects
 
 	// ADR-0037: compute hint access sets lazily — only when the page actually
 	// contains rows of that entity type. Mail/chat metadata are low-volume, so
@@ -774,7 +835,8 @@ export async function getSyncChanges(
 			accessibleDocPages,
 			accessibleArchivedDocPages,
 			accessibleTeamspaces,
-			hintAccess
+			hintAccess,
+			readableProjects
 		)
 		if (mapped) {
 			filtered.push({ ...mapped, actorId: row.actorId })
@@ -836,7 +898,11 @@ export async function getSyncSnapshot(
 		initiatives: [],
 		projectMilestones: [],
 		projectUpdates: [],
-		savedViews: []
+		savedViews: [],
+		projectFavorites: [],
+		savedViewFavorites: [],
+		projectLabelLinks: [],
+		projectPageLinks: []
 	}
 	const [tasksSnap, docsSnap, teamspacesSnap, notifSnap, availabilitySnap] = await Promise.all([
 		scopeDocPageId ? Promise.resolve(emptyTasks) : getTasksSnapshotData(tx, actor, scopeProjectId),
@@ -859,6 +925,10 @@ export async function getSyncSnapshot(
 		projectMilestones: tasksSnap.projectMilestones as unknown as Record<string, unknown>[],
 		projectUpdates: tasksSnap.projectUpdates as unknown as Record<string, unknown>[],
 		savedViews: tasksSnap.savedViews as unknown as Record<string, unknown>[],
+		projectFavorites: tasksSnap.projectFavorites as unknown as Record<string, unknown>[],
+		savedViewFavorites: tasksSnap.savedViewFavorites as unknown as Record<string, unknown>[],
+		projectLabelLinks: tasksSnap.projectLabelLinks as unknown as Record<string, unknown>[],
+		projectPageLinks: tasksSnap.projectPageLinks as unknown as Record<string, unknown>[],
 		notifications: notifSnap as unknown as Record<string, unknown>[],
 		docPages: docsSnap.docPages as unknown as Record<string, unknown>[],
 		teamspaces: teamspacesSnap as unknown as Record<string, unknown>[],

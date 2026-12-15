@@ -61,7 +61,7 @@ export function ProjectSettingsDialog({
 			project
 				? cycles
 						.filter((c) => c.projectId === project.id)
-						.sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+						.sort((a, b) => (b.startsAt ?? '').localeCompare(a.startsAt ?? ''))
 				: [],
 		[cycles, project]
 	)
@@ -84,7 +84,7 @@ export function ProjectSettingsDialog({
 
 		const projCycles = cycles.filter((c) => c.projectId === project.id)
 		const latestEnd = projCycles.reduce<string | null>(
-			(acc, c) => (acc === null || c.endsAt > acc ? c.endsAt : acc),
+			(acc, c) => (c.endsAt !== null && (acc === null || c.endsAt > acc) ? c.endsAt : acc),
 			null
 		)
 		const today = todayIsoFromDate(new Date())

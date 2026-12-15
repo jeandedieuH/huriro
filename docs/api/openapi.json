@@ -2654,6 +2654,78 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 6
+									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
 									}
 								}
 							}
@@ -2723,6 +2795,78 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 6
+									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
 									}
 								}
 							}
@@ -2792,6 +2936,78 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 6
+									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
 									}
 								}
 							}
@@ -2799,6 +3015,11 @@
 					}
 				},
 				"operationId": "postApiV1Projects"
+			}
+		},
+		"/api/v1/projects/archived": {
+			"get": {
+				"operationId": "getApiV1ProjectsArchived"
 			}
 		},
 		"/api/v1/projects/{id}": {
@@ -2872,6 +3093,81 @@
 										"minimum": 0,
 										"maximum": 6
 									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"labelsRestricted": {
+										"type": "boolean"
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
+									},
 									"version": {
 										"type": "integer",
 										"minimum": 1
@@ -2933,6 +3229,81 @@
 										"type": "integer",
 										"minimum": 0,
 										"maximum": 6
+									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"labelsRestricted": {
+										"type": "boolean"
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
 									},
 									"version": {
 										"type": "integer",
@@ -2996,6 +3367,81 @@
 										"minimum": 0,
 										"maximum": 6
 									},
+									"leadUserId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"icon": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 32
+									},
+									"cover": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 512
+									},
+									"timezone": {
+										"type": [
+											"string",
+											"null"
+										],
+										"maxLength": 64
+									},
+									"goal": {
+										"type": "string",
+										"maxLength": 2000
+									},
+									"estimatePreset": {
+										"type": "string",
+										"enum": [
+											"none",
+											"numeric",
+											"points"
+										]
+									},
+									"labelsRestricted": {
+										"type": "boolean"
+									},
+									"features": {
+										"type": "object",
+										"properties": {
+											"overview": {
+												"type": "boolean"
+											},
+											"tasks": {
+												"type": "boolean"
+											},
+											"views": {
+												"type": "boolean"
+											},
+											"pages": {
+												"type": "boolean"
+											},
+											"cycles": {
+												"type": "boolean"
+											},
+											"modules": {
+												"type": "boolean"
+											},
+											"milestones": {
+												"type": "boolean"
+											},
+											"intake": {
+												"type": "boolean"
+											},
+											"updates": {
+												"type": "boolean"
+											}
+										}
+									},
 									"version": {
 										"type": "integer",
 										"minimum": 1
@@ -3006,6 +3452,356 @@
 					}
 				},
 				"operationId": "patchApiV1ProjectsById"
+			}
+		},
+		"/api/v1/projects/{id}/overview": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1ProjectsByIdOverview"
+			}
+		},
+		"/api/v1/projects/{id}/access": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1ProjectsByIdAccess"
+			}
+		},
+		"/api/v1/projects/{id}/favorite": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "postApiV1ProjectsByIdFavorite"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1ProjectsByIdFavorite"
+			}
+		},
+		"/api/v1/projects/{projectId}/labels": {
+			"get": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1ProjectsByProjectIdLabels"
+			},
+			"put": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"labelIds",
+									"restricted"
+								],
+								"properties": {
+									"labelIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"maxItems": 200,
+										"uniqueItems": true
+									},
+									"restricted": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"labelIds",
+									"restricted"
+								],
+								"properties": {
+									"labelIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"maxItems": 200,
+										"uniqueItems": true
+									},
+									"restricted": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"labelIds",
+									"restricted"
+								],
+								"properties": {
+									"labelIds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"maxItems": 200,
+										"uniqueItems": true
+									},
+									"restricted": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "putApiV1ProjectsByProjectIdLabels"
+			}
+		},
+		"/api/v1/projects/{projectId}/pages": {
+			"get": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1ProjectsByProjectIdPages"
+			},
+			"post": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"pinned": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"pinned": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"pageId"
+								],
+								"properties": {
+									"pageId": {
+										"type": "string",
+										"format": "uuid"
+									},
+									"pinned": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1ProjectsByProjectIdPages"
+			}
+		},
+		"/api/v1/projects/{projectId}/pages/{pageId}": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "pageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"pinned": {
+										"type": "boolean"
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"pinned": {
+										"type": "boolean"
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"pinned": {
+										"type": "boolean"
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 128
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "patchApiV1ProjectsByProjectIdPagesByPageId"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "projectId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "pageId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1ProjectsByProjectIdPagesByPageId"
 			}
 		},
 		"/api/v1/projects/{id}/triage": {
@@ -4311,6 +5107,90 @@
 				"operationId": "patchApiV1StatusesById"
 			}
 		},
+		"/api/v1/statuses/{id}/retire": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"remapToStatusId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"remapToStatusId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"remapToStatusId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1StatusesByIdRetire"
+			}
+		},
 		"/api/v1/labels": {
 			"get": {
 				"operationId": "getApiV1Labels"
@@ -4475,6 +5355,20 @@
 					}
 				},
 				"operationId": "patchApiV1LabelsById"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1LabelsById"
 			}
 		},
 		"/api/v1/cycles": {
@@ -4501,9 +5395,7 @@
 								"type": "object",
 								"required": [
 									"projectId",
-									"name",
-									"startsAt",
-									"endsAt"
+									"name"
 								],
 								"properties": {
 									"projectId": {
@@ -4526,6 +5418,9 @@
 											"active",
 											"completed"
 										]
+									},
+									"isDraft": {
+										"type": "boolean"
 									},
 									"startsAt": {
 										"type": "string",
@@ -4543,9 +5438,7 @@
 								"type": "object",
 								"required": [
 									"projectId",
-									"name",
-									"startsAt",
-									"endsAt"
+									"name"
 								],
 								"properties": {
 									"projectId": {
@@ -4568,6 +5461,9 @@
 											"active",
 											"completed"
 										]
+									},
+									"isDraft": {
+										"type": "boolean"
 									},
 									"startsAt": {
 										"type": "string",
@@ -4585,9 +5481,7 @@
 								"type": "object",
 								"required": [
 									"projectId",
-									"name",
-									"startsAt",
-									"endsAt"
+									"name"
 								],
 								"properties": {
 									"projectId": {
@@ -4610,6 +5504,9 @@
 											"active",
 											"completed"
 										]
+									},
+									"isDraft": {
+										"type": "boolean"
 									},
 									"startsAt": {
 										"type": "string",
@@ -4667,12 +5564,21 @@
 											"completed"
 										]
 									},
+									"isDraft": {
+										"type": "boolean"
+									},
 									"startsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"endsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"version": {
@@ -4706,12 +5612,21 @@
 											"completed"
 										]
 									},
+									"isDraft": {
+										"type": "boolean"
+									},
 									"startsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"endsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"version": {
@@ -4745,12 +5660,21 @@
 											"completed"
 										]
 									},
+									"isDraft": {
+										"type": "boolean"
+									},
 									"startsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"endsAt": {
-										"type": "string",
+										"type": [
+											"string",
+											"null"
+										],
 										"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
 									},
 									"version": {
@@ -4779,6 +5703,122 @@
 					}
 				],
 				"operationId": "getApiV1CyclesByCycleIdSnapshots"
+			}
+		},
+		"/api/v1/cycles/{cycleId}/completion-preview": {
+			"get": {
+				"parameters": [
+					{
+						"name": "cycleId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "rolloverMode",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"next_cycle",
+								"backlog",
+								"none"
+							]
+						}
+					}
+				],
+				"operationId": "getApiV1CyclesByCycleIdCompletion-preview"
+			}
+		},
+		"/api/v1/cycles/{cycleId}/complete": {
+			"post": {
+				"parameters": [
+					{
+						"name": "cycleId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"rolloverMode": {
+										"type": "string",
+										"enum": [
+											"next_cycle",
+											"backlog",
+											"none"
+										]
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"rolloverMode": {
+										"type": "string",
+										"enum": [
+											"next_cycle",
+											"backlog",
+											"none"
+										]
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"rolloverMode": {
+										"type": "string",
+										"enum": [
+											"next_cycle",
+											"backlog",
+											"none"
+										]
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1CyclesByCycleIdComplete"
 			}
 		},
 		"/api/v1/tasks": {
@@ -8279,6 +9319,36 @@
 					}
 				],
 				"operationId": "deleteApiV1ViewsById"
+			}
+		},
+		"/api/v1/views/{id}/favorite": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "postApiV1ViewsByIdFavorite"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1ViewsByIdFavorite"
 			}
 		},
 		"/api/v1/automations/rules": {

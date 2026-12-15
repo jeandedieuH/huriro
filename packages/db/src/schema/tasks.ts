@@ -45,6 +45,17 @@ export const projects = pgTable(
 			.notNull()
 			.default('next_cycle'),
 		cycleStartWeekday: smallint('cycle_start_weekday').notNull().default(1),
+		leadUserId: uuid('lead_user_id').references(() => users.id, { onDelete: 'set null' }),
+		icon: text('icon'),
+		cover: text('cover'),
+		timezone: text('timezone'),
+		goal: text('goal').notNull().default(''),
+		estimatePreset: text('estimate_preset', { enum: ['none', 'numeric', 'points'] })
+			.notNull()
+			.default('numeric'),
+		labelsRestricted: boolean('labels_restricted').notNull().default(false),
+		features: jsonb('features').notNull().default({}),
+		featuresVersion: integer('features_version').notNull().default(1),
 		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -118,8 +129,9 @@ export const cycles = pgTable(
 		status: text('status', { enum: ['planned', 'active', 'completed'] })
 			.notNull()
 			.default('planned'),
-		startsAt: date('starts_at').notNull(),
-		endsAt: date('ends_at').notNull(),
+		startsAt: date('starts_at'),
+		endsAt: date('ends_at'),
+		isDraft: boolean('is_draft').notNull().default(false),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 		version: integer('version').notNull().default(1)
@@ -453,6 +465,103 @@ export const taskComments = pgTable(
 			columns: [t.workspaceId, t.taskId],
 			foreignColumns: [tasks.workspaceId, tasks.id],
 			name: 'fk_task_comments_task'
+		}).onDelete('cascade')
+	]
+)
+
+// 0048: per-user favorites, project label availability and linked project pages.
+export const projectFavorites = pgTable(
+	'project_favorites',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_project_favorites_ws_project_user').on(t.workspaceId, t.projectId, t.userId),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_favorites_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const savedViewFavorites = pgTable(
+	'saved_view_favorites',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		viewId: uuid('view_id').notNull(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_saved_view_favorites_ws_view_user').on(t.workspaceId, t.viewId, t.userId),
+		foreignKey({
+			columns: [t.workspaceId, t.viewId],
+			foreignColumns: [savedViews.workspaceId, savedViews.id],
+			name: 'fk_saved_view_favorites_view'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectLabelLinks = pgTable(
+	'project_label_links',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		labelId: uuid('label_id').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_project_label_links_ws_project_label').on(t.workspaceId, t.projectId, t.labelId),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_label_links_project'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.labelId],
+			foreignColumns: [labels.workspaceId, labels.id],
+			name: 'fk_project_label_links_label'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectPageLinks = pgTable(
+	'project_page_links',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		pageId: uuid('page_id').notNull(),
+		pinned: boolean('pinned').notNull().default(false),
+		position: text('position').notNull(),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_project_page_links_ws_project_page').on(t.workspaceId, t.projectId, t.pageId),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_page_links_project'
 		}).onDelete('cascade')
 	]
 )

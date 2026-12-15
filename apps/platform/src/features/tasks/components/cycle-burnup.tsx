@@ -29,6 +29,8 @@ export function CycleBurnupChart({ cycle }: { readonly cycle: CycleDto }) {
 
 	const model = useMemo(() => {
 		if (!snapshots || snapshots.length === 0) return null
+		// Undated drafts have no burnup timeline to draw.
+		if (!cycle.startsAt || !cycle.endsAt) return null
 		const startMs = Date.parse(cycle.startsAt)
 		const endMs = Date.parse(cycle.endsAt)
 		const span = Math.max(endMs - startMs, 1)

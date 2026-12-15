@@ -29,13 +29,28 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
 import { Route as MeetCodeRouteImport } from './routes/meet.$code'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
+import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsKeyRouteImport } from './routes/projects.$key'
+import { Route as ProjectsArchivedRouteImport } from './routes/projects.archived'
 import { Route as TaskRefRouteImport } from './routes/task.$ref'
+import { Route as TasksIntakeRouteImport } from './routes/tasks_.intake'
+import { Route as TasksTrashRouteImport } from './routes/tasks_.trash'
 import { Route as DocsDatabasesIndexRouteImport } from './routes/docs.databases.index'
 import { Route as DocsDatabasesDatabaseIdRouteImport } from './routes/docs.databases.$databaseId'
 import { Route as PWorkspaceSlugPublicSlugRouteImport } from './routes/p.$workspaceSlug.$publicSlug'
+import { Route as ProjectsKeyIndexRouteImport } from './routes/projects.$key.index'
+import { Route as ProjectsKeyCyclesRouteImport } from './routes/projects.$key.cycles'
+import { Route as ProjectsKeyIntakeRouteImport } from './routes/projects.$key.intake'
+import { Route as ProjectsKeyMilestonesRouteImport } from './routes/projects.$key.milestones'
+import { Route as ProjectsKeyPagesRouteImport } from './routes/projects.$key.pages'
+import { Route as ProjectsKeySettingsRouteImport } from './routes/projects.$key.settings'
+import { Route as ProjectsKeyTasksRouteImport } from './routes/projects.$key.tasks'
+import { Route as ProjectsKeyUpdatesRouteImport } from './routes/projects.$key.updates'
+import { Route as ProjectsKeyViewsRouteImport } from './routes/projects.$key.views'
 import { Route as TasksTasksRefRouteImport } from './routes/tasks_.tasks.$ref'
-import { Route as ProjectsKeyTasksIdentifierRouteImport } from './routes/projects.$key.tasks.$identifier'
+import { Route as TasksViewsIndexRouteImport } from './routes/tasks_.views.index'
+import { Route as TasksViewsViewIdRouteImport } from './routes/tasks_.views.$viewId'
+import { Route as ProjectsKeyTasksIdentifierRouteImport } from './routes/projects.$key.tasks_.$identifier'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -137,14 +152,34 @@ const OauthConsentRoute = OauthConsentRouteImport.update({
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsKeyRoute = ProjectsKeyRouteImport.update({
   id: '/projects/$key',
   path: '/projects/$key',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsArchivedRoute = ProjectsArchivedRouteImport.update({
+  id: '/projects/archived',
+  path: '/projects/archived',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TaskRefRoute = TaskRefRouteImport.update({
   id: '/task/$ref',
   path: '/task/$ref',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TasksIntakeRoute = TasksIntakeRouteImport.update({
+  id: '/tasks_/intake',
+  path: '/tasks/intake',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TasksTrashRoute = TasksTrashRouteImport.update({
+  id: '/tasks_/trash',
+  path: '/tasks/trash',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsDatabasesIndexRoute = DocsDatabasesIndexRouteImport.update({
@@ -163,14 +198,69 @@ const PWorkspaceSlugPublicSlugRoute =
     path: '/p/$workspaceSlug/$publicSlug',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ProjectsKeyIndexRoute = ProjectsKeyIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyCyclesRoute = ProjectsKeyCyclesRouteImport.update({
+  id: '/cycles',
+  path: '/cycles',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyIntakeRoute = ProjectsKeyIntakeRouteImport.update({
+  id: '/intake',
+  path: '/intake',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyMilestonesRoute = ProjectsKeyMilestonesRouteImport.update({
+  id: '/milestones',
+  path: '/milestones',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyPagesRoute = ProjectsKeyPagesRouteImport.update({
+  id: '/pages',
+  path: '/pages',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeySettingsRoute = ProjectsKeySettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyTasksRoute = ProjectsKeyTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyUpdatesRoute = ProjectsKeyUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
+const ProjectsKeyViewsRoute = ProjectsKeyViewsRouteImport.update({
+  id: '/views',
+  path: '/views',
+  getParentRoute: () => ProjectsKeyRoute,
+} as any)
 const TasksTasksRefRoute = TasksTasksRefRouteImport.update({
   id: '/tasks_/tasks/$ref',
   path: '/tasks/tasks/$ref',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TasksViewsIndexRoute = TasksViewsIndexRouteImport.update({
+  id: '/tasks_/views/',
+  path: '/tasks/views/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TasksViewsViewIdRoute = TasksViewsViewIdRouteImport.update({
+  id: '/tasks_/views/$viewId',
+  path: '/tasks/views/$viewId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsKeyTasksIdentifierRoute =
   ProjectsKeyTasksIdentifierRouteImport.update({
-    id: '/tasks/$identifier',
+    id: '/tasks_/$identifier',
     path: '/tasks/$identifier',
     getParentRoute: () => ProjectsKeyRoute,
   } as any)
@@ -196,12 +286,27 @@ export interface FileRoutesByFullPath {
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/projects/archived': typeof ProjectsArchivedRoute
   '/task/$ref': typeof TaskRefRoute
+  '/tasks/intake': typeof TasksIntakeRoute
+  '/tasks/trash': typeof TasksTrashRoute
   '/docs/': typeof DocsIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
+  '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
+  '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/pages': typeof ProjectsKeyPagesRoute
+  '/projects/$key/settings': typeof ProjectsKeySettingsRoute
+  '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
+  '/projects/$key/updates': typeof ProjectsKeyUpdatesRoute
+  '/projects/$key/views': typeof ProjectsKeyViewsRoute
   '/tasks/tasks/$ref': typeof TasksTasksRefRoute
+  '/tasks/views/$viewId': typeof TasksViewsViewIdRoute
   '/docs/databases/': typeof DocsDatabasesIndexRoute
+  '/projects/$key/': typeof ProjectsKeyIndexRoute
+  '/tasks/views/': typeof TasksViewsIndexRoute
   '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRoutesByTo {
@@ -223,13 +328,27 @@ export interface FileRoutesByTo {
   '/docs/$slug': typeof DocsSlugRoute
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
-  '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/projects/archived': typeof ProjectsArchivedRoute
   '/task/$ref': typeof TaskRefRoute
+  '/tasks/intake': typeof TasksIntakeRoute
+  '/tasks/trash': typeof TasksTrashRoute
   '/docs': typeof DocsIndexRoute
+  '/projects': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
+  '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
+  '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/pages': typeof ProjectsKeyPagesRoute
+  '/projects/$key/settings': typeof ProjectsKeySettingsRoute
+  '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
+  '/projects/$key/updates': typeof ProjectsKeyUpdatesRoute
+  '/projects/$key/views': typeof ProjectsKeyViewsRoute
   '/tasks/tasks/$ref': typeof TasksTasksRefRoute
+  '/tasks/views/$viewId': typeof TasksViewsViewIdRoute
   '/docs/databases': typeof DocsDatabasesIndexRoute
+  '/projects/$key': typeof ProjectsKeyIndexRoute
+  '/tasks/views': typeof TasksViewsIndexRoute
   '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRoutesById {
@@ -254,13 +373,28 @@ export interface FileRoutesById {
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/projects/archived': typeof ProjectsArchivedRoute
   '/task/$ref': typeof TaskRefRoute
+  '/tasks_/intake': typeof TasksIntakeRoute
+  '/tasks_/trash': typeof TasksTrashRoute
   '/docs/': typeof DocsIndexRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/projects/$key/cycles': typeof ProjectsKeyCyclesRoute
+  '/projects/$key/intake': typeof ProjectsKeyIntakeRoute
+  '/projects/$key/milestones': typeof ProjectsKeyMilestonesRoute
+  '/projects/$key/pages': typeof ProjectsKeyPagesRoute
+  '/projects/$key/settings': typeof ProjectsKeySettingsRoute
+  '/projects/$key/tasks': typeof ProjectsKeyTasksRoute
+  '/projects/$key/updates': typeof ProjectsKeyUpdatesRoute
+  '/projects/$key/views': typeof ProjectsKeyViewsRoute
   '/tasks_/tasks/$ref': typeof TasksTasksRefRoute
+  '/tasks_/views/$viewId': typeof TasksViewsViewIdRoute
   '/docs/databases/': typeof DocsDatabasesIndexRoute
-  '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
+  '/projects/$key/': typeof ProjectsKeyIndexRoute
+  '/tasks_/views/': typeof TasksViewsIndexRoute
+  '/projects/$key/tasks_/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -285,12 +419,27 @@ export interface FileRouteTypes {
     | '/meet/$code'
     | '/oauth/consent'
     | '/projects/$key'
+    | '/projects/archived'
     | '/task/$ref'
+    | '/tasks/intake'
+    | '/tasks/trash'
     | '/docs/'
+    | '/projects/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/cycles'
+    | '/projects/$key/intake'
+    | '/projects/$key/milestones'
+    | '/projects/$key/pages'
+    | '/projects/$key/settings'
+    | '/projects/$key/tasks'
+    | '/projects/$key/updates'
+    | '/projects/$key/views'
     | '/tasks/tasks/$ref'
+    | '/tasks/views/$viewId'
     | '/docs/databases/'
+    | '/projects/$key/'
+    | '/tasks/views/'
     | '/projects/$key/tasks/$identifier'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -312,13 +461,27 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/meet/$code'
     | '/oauth/consent'
-    | '/projects/$key'
+    | '/projects/archived'
     | '/task/$ref'
+    | '/tasks/intake'
+    | '/tasks/trash'
     | '/docs'
+    | '/projects'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/cycles'
+    | '/projects/$key/intake'
+    | '/projects/$key/milestones'
+    | '/projects/$key/pages'
+    | '/projects/$key/settings'
+    | '/projects/$key/tasks'
+    | '/projects/$key/updates'
+    | '/projects/$key/views'
     | '/tasks/tasks/$ref'
+    | '/tasks/views/$viewId'
     | '/docs/databases'
+    | '/projects/$key'
+    | '/tasks/views'
     | '/projects/$key/tasks/$identifier'
   id:
     | '__root__'
@@ -342,13 +505,28 @@ export interface FileRouteTypes {
     | '/meet/$code'
     | '/oauth/consent'
     | '/projects/$key'
+    | '/projects/archived'
     | '/task/$ref'
+    | '/tasks_/intake'
+    | '/tasks_/trash'
     | '/docs/'
+    | '/projects/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/projects/$key/cycles'
+    | '/projects/$key/intake'
+    | '/projects/$key/milestones'
+    | '/projects/$key/pages'
+    | '/projects/$key/settings'
+    | '/projects/$key/tasks'
+    | '/projects/$key/updates'
+    | '/projects/$key/views'
     | '/tasks_/tasks/$ref'
+    | '/tasks_/views/$viewId'
     | '/docs/databases/'
-    | '/projects/$key/tasks/$identifier'
+    | '/projects/$key/'
+    | '/tasks_/views/'
+    | '/projects/$key/tasks_/$identifier'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -371,9 +549,15 @@ export interface RootRouteChildren {
   MeetCodeRoute: typeof MeetCodeRoute
   OauthConsentRoute: typeof OauthConsentRoute
   ProjectsKeyRoute: typeof ProjectsKeyRouteWithChildren
+  ProjectsArchivedRoute: typeof ProjectsArchivedRoute
   TaskRefRoute: typeof TaskRefRoute
+  TasksIntakeRoute: typeof TasksIntakeRoute
+  TasksTrashRoute: typeof TasksTrashRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
   PWorkspaceSlugPublicSlugRoute: typeof PWorkspaceSlugPublicSlugRoute
   TasksTasksRefRoute: typeof TasksTasksRefRoute
+  TasksViewsViewIdRoute: typeof TasksViewsViewIdRoute
+  TasksViewsIndexRoute: typeof TasksViewsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -518,6 +702,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$key': {
       id: '/projects/$key'
       path: '/projects/$key'
@@ -525,11 +716,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/archived': {
+      id: '/projects/archived'
+      path: '/projects/archived'
+      fullPath: '/projects/archived'
+      preLoaderRoute: typeof ProjectsArchivedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/task/$ref': {
       id: '/task/$ref'
       path: '/task/$ref'
       fullPath: '/task/$ref'
       preLoaderRoute: typeof TaskRefRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tasks_/intake': {
+      id: '/tasks_/intake'
+      path: '/tasks/intake'
+      fullPath: '/tasks/intake'
+      preLoaderRoute: typeof TasksIntakeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tasks_/trash': {
+      id: '/tasks_/trash'
+      path: '/tasks/trash'
+      fullPath: '/tasks/trash'
+      preLoaderRoute: typeof TasksTrashRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs/databases/': {
@@ -553,6 +765,69 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PWorkspaceSlugPublicSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$key/': {
+      id: '/projects/$key/'
+      path: '/'
+      fullPath: '/projects/$key/'
+      preLoaderRoute: typeof ProjectsKeyIndexRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/cycles': {
+      id: '/projects/$key/cycles'
+      path: '/cycles'
+      fullPath: '/projects/$key/cycles'
+      preLoaderRoute: typeof ProjectsKeyCyclesRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/intake': {
+      id: '/projects/$key/intake'
+      path: '/intake'
+      fullPath: '/projects/$key/intake'
+      preLoaderRoute: typeof ProjectsKeyIntakeRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/milestones': {
+      id: '/projects/$key/milestones'
+      path: '/milestones'
+      fullPath: '/projects/$key/milestones'
+      preLoaderRoute: typeof ProjectsKeyMilestonesRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/pages': {
+      id: '/projects/$key/pages'
+      path: '/pages'
+      fullPath: '/projects/$key/pages'
+      preLoaderRoute: typeof ProjectsKeyPagesRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/settings': {
+      id: '/projects/$key/settings'
+      path: '/settings'
+      fullPath: '/projects/$key/settings'
+      preLoaderRoute: typeof ProjectsKeySettingsRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/tasks': {
+      id: '/projects/$key/tasks'
+      path: '/tasks'
+      fullPath: '/projects/$key/tasks'
+      preLoaderRoute: typeof ProjectsKeyTasksRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/updates': {
+      id: '/projects/$key/updates'
+      path: '/updates'
+      fullPath: '/projects/$key/updates'
+      preLoaderRoute: typeof ProjectsKeyUpdatesRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
+    '/projects/$key/views': {
+      id: '/projects/$key/views'
+      path: '/views'
+      fullPath: '/projects/$key/views'
+      preLoaderRoute: typeof ProjectsKeyViewsRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
     '/tasks_/tasks/$ref': {
       id: '/tasks_/tasks/$ref'
       path: '/tasks/tasks/$ref'
@@ -560,8 +835,22 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksTasksRefRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/projects/$key/tasks/$identifier': {
-      id: '/projects/$key/tasks/$identifier'
+    '/tasks_/views/': {
+      id: '/tasks_/views/'
+      path: '/tasks/views'
+      fullPath: '/tasks/views/'
+      preLoaderRoute: typeof TasksViewsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tasks_/views/$viewId': {
+      id: '/tasks_/views/$viewId'
+      path: '/tasks/views/$viewId'
+      fullPath: '/tasks/views/$viewId'
+      preLoaderRoute: typeof TasksViewsViewIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$key/tasks_/$identifier': {
+      id: '/projects/$key/tasks_/$identifier'
       path: '/tasks/$identifier'
       fullPath: '/projects/$key/tasks/$identifier'
       preLoaderRoute: typeof ProjectsKeyTasksIdentifierRouteImport
@@ -587,10 +876,28 @@ const DocsRouteChildren: DocsRouteChildren = {
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
 interface ProjectsKeyRouteChildren {
+  ProjectsKeyCyclesRoute: typeof ProjectsKeyCyclesRoute
+  ProjectsKeyIntakeRoute: typeof ProjectsKeyIntakeRoute
+  ProjectsKeyMilestonesRoute: typeof ProjectsKeyMilestonesRoute
+  ProjectsKeyPagesRoute: typeof ProjectsKeyPagesRoute
+  ProjectsKeySettingsRoute: typeof ProjectsKeySettingsRoute
+  ProjectsKeyTasksRoute: typeof ProjectsKeyTasksRoute
+  ProjectsKeyUpdatesRoute: typeof ProjectsKeyUpdatesRoute
+  ProjectsKeyViewsRoute: typeof ProjectsKeyViewsRoute
+  ProjectsKeyIndexRoute: typeof ProjectsKeyIndexRoute
   ProjectsKeyTasksIdentifierRoute: typeof ProjectsKeyTasksIdentifierRoute
 }
 
 const ProjectsKeyRouteChildren: ProjectsKeyRouteChildren = {
+  ProjectsKeyCyclesRoute: ProjectsKeyCyclesRoute,
+  ProjectsKeyIntakeRoute: ProjectsKeyIntakeRoute,
+  ProjectsKeyMilestonesRoute: ProjectsKeyMilestonesRoute,
+  ProjectsKeyPagesRoute: ProjectsKeyPagesRoute,
+  ProjectsKeySettingsRoute: ProjectsKeySettingsRoute,
+  ProjectsKeyTasksRoute: ProjectsKeyTasksRoute,
+  ProjectsKeyUpdatesRoute: ProjectsKeyUpdatesRoute,
+  ProjectsKeyViewsRoute: ProjectsKeyViewsRoute,
+  ProjectsKeyIndexRoute: ProjectsKeyIndexRoute,
   ProjectsKeyTasksIdentifierRoute: ProjectsKeyTasksIdentifierRoute,
 }
 
@@ -618,9 +925,15 @@ const rootRouteChildren: RootRouteChildren = {
   MeetCodeRoute: MeetCodeRoute,
   OauthConsentRoute: OauthConsentRoute,
   ProjectsKeyRoute: ProjectsKeyRouteWithChildren,
+  ProjectsArchivedRoute: ProjectsArchivedRoute,
   TaskRefRoute: TaskRefRoute,
+  TasksIntakeRoute: TasksIntakeRoute,
+  TasksTrashRoute: TasksTrashRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
   PWorkspaceSlugPublicSlugRoute: PWorkspaceSlugPublicSlugRoute,
   TasksTasksRefRoute: TasksTasksRefRoute,
+  TasksViewsViewIdRoute: TasksViewsViewIdRoute,
+  TasksViewsIndexRoute: TasksViewsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

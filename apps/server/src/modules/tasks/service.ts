@@ -19,10 +19,14 @@ import type {
 	ListTasksQuery,
 	MoveTaskBody,
 	ProjectDto,
+	ProjectFavoriteDto,
+	ProjectLabelLinkDto,
 	ProjectMilestoneDto,
+	ProjectPageLinkDto,
 	ProjectStatusDto,
 	ProjectUpdateDto,
 	SavedViewDto,
+	SavedViewFavoriteDto,
 	TaskCommentDto,
 	TaskDto,
 	TaskRelationDto,
@@ -38,10 +42,14 @@ import { decodeCursor, encodeCursor } from '@huriro/contracts'
 import { isAcceptableClientId, type Queryable } from '@huriro/db'
 import {
 	type ActorContext,
+	canKeepOrSetEstimate,
+	defaultProjectFeatures,
 	type FilterExpr,
 	generateKeyBetween,
 	generateNKeysBetween,
+	isValidIanaTimezone,
 	needsRebalance,
+	normalizeProjectFeatures,
 	rebalanceKeys,
 	validateFilter
 } from '@huriro/domain'
@@ -83,6 +91,7 @@ import {
 	listCycleSnapshotRows,
 	listCyclesForProjects,
 	listLabels,
+	listReadableProjectIdsIncludingArchived,
 	listSavedViewsForUser,
 	listStatusesForProject,
 	listTaskComments,
@@ -111,6 +120,15 @@ import {
 	listProjectUpdateRows,
 	listTaskRelationsForProjects
 } from './repo-planning'
+import {
+	clearDefaultStatus,
+	hasActiveCycle,
+	isActiveWorkspaceMember,
+	listProjectFavoritesForProjects,
+	listProjectLabelLinks,
+	listProjectPageLinks,
+	listSavedViewFavoritesForUser
+} from './repo-project-beta'
 import { resolveTaskDescriptionWrite } from './richtext'
 
 const DEFAULT_STATUS_TEMPLATES = [
@@ -185,6 +203,71 @@ export function isClosedCategory(category: ProjectStatusDto['category']): boolea
 	return category === 'completed' || category === 'cancelled'
 }
 
+// ---------- Project-first beta validation helpers ----------
+
+async function assertValidLeadUser(
+	tx: Queryable,
+	workspaceId: string,
+	leadUserId: string | null | undefined
+): Promise<void> {
+	if (leadUserId === null || leadUserId === undefined) return
+	if (!(await isActiveWorkspaceMember(tx, workspaceId, leadUserId))) {
+		throw new HttpError(422, 'validation_failed', 'Lead must be an active workspace member')
+	}
+}
+
+async function assertEstimateAllowed(
+	preset: ProjectDto['estimatePreset'],
+	nextValue: number | null | undefined,
+	currentValue: number | null
+): Promise<void> {
+	if (nextValue === undefined) return
+	if (!canKeepOrSetEstimate(preset, nextValue, currentValue)) {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			preset === 'points'
+				? 'Estimate must be one of the project point values'
+				: 'Estimate is not allowed by the project estimate preset'
+		)
+	}
+}
+
+/**
+ * Project label availability (T2.3): restricted projects accept only linked
+ * labels for NEW assignments; labels already on the task stay valid so legacy
+ * rows are never rewritten silently.
+ */
+async function assertLabelsAvailableForProject(
+	tx: Queryable,
+	project: ProjectDto,
+	nextLabelIds: readonly string[],
+	currentLabelIds: readonly string[]
+): Promise<void> {
+	if (!project.labelsRestricted) return
+	const linked = new Set(
+		(await listProjectLabelLinks(tx, project.workspaceId, [project.id])).map((l) => l.labelId)
+	)
+	const current = new Set(currentLabelIds)
+	for (const labelId of nextLabelIds) {
+		if (current.has(labelId)) continue
+		if (!linked.has(labelId)) {
+			throw new HttpError(422, 'validation_failed', 'Label is not available in this project')
+		}
+	}
+}
+
+/** Single-scope rule for saved views: private views are visible to their owner only. */
+function savedViewScope(view: {
+	readonly projectId: string | null
+	readonly ownerUserId: string | null
+	readonly isShared: boolean
+	readonly ownerFallback: string
+}): string[] {
+	if (!view.isShared) return [`user:${view.ownerUserId ?? view.ownerFallback}`]
+	return view.projectId ? [`project:${view.projectId}`] : []
+}
+
 export async function listAccessibleProjects(tx: Queryable, actor: ActorContext): Promise<ProjectDto[]> {
 	if (actor.membership !== 'active') return []
 	return listVisibleProjects(tx, {
@@ -198,6 +281,21 @@ export async function listAccessibleProjects(tx: Queryable, actor: ActorContext)
 export async function listAccessibleProjectIds(tx: Queryable, actor: ActorContext): Promise<Set<string>> {
 	const visible = await listAccessibleProjects(tx, actor)
 	return new Set(visible.map((p) => p.id))
+}
+
+/**
+ * Cross-module seam for the sync change feed: project rows for archived
+ * projects must still reach readers who can access them (archive/restore
+ * propagation, T2.1) even though snapshots exclude archived projects.
+ */
+export async function listReadableProjectIds(tx: Queryable, actor: ActorContext): Promise<string[]> {
+	if (actor.membership !== 'active') return []
+	return listReadableProjectIdsIncludingArchived(tx, {
+		workspaceId: actor.workspaceId,
+		userId: actor.userId,
+		isGuest: actor.roleKey === 'guest',
+		bypassAcl: isAdminProjectBypass(actor)
+	})
 }
 
 export async function requireProjectRead(
@@ -296,6 +394,29 @@ export async function createProject(
 	const position = input.position ?? generateKeyBetween(lastPos, null)
 	const visibility = input.visibility ?? 'workspace'
 
+	await assertValidLeadUser(tx, actor.workspaceId, input.leadUserId)
+	if (input.timezone !== undefined && input.timezone !== null && !isValidIanaTimezone(input.timezone)) {
+		throw new HttpError(422, 'validation_failed', 'Invalid IANA timezone')
+	}
+
+	// Feature defaults: new projects enable Overview/Tasks/Views/Pages; Cycles,
+	// Modules, Milestones, Intake and Updates are opt-in. Explicit legacy flags
+	// and the new features object are merged into one source of truth.
+	const requestedFeatures = defaultProjectFeatures({
+		existing: false,
+		triageEnabled: input.triageEnabled === true,
+		cycleEnabled: input.cycleEnabled === true
+	})
+	const mergedFeatures = normalizeProjectFeatures(
+		{
+			...requestedFeatures,
+			...(input.features ?? {}),
+			...(input.triageEnabled !== undefined ? { intake: input.triageEnabled } : {}),
+			...(input.cycleEnabled !== undefined ? { cycles: input.cycleEnabled } : {})
+		},
+		requestedFeatures
+	)
+
 	const project = await insertProject(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
@@ -305,12 +426,19 @@ export async function createProject(
 		visibility,
 		position,
 		createdBy: actor.userId,
-		triageEnabled: input.triageEnabled,
-		cycleEnabled: input.cycleEnabled,
+		triageEnabled: mergedFeatures.intake,
+		cycleEnabled: mergedFeatures.cycles,
 		cycleDurationDays: input.cycleDurationDays,
 		cycleCooldownDays: input.cycleCooldownDays,
 		cycleAutoRolloverMode: input.cycleAutoRolloverMode,
-		cycleStartWeekday: input.cycleStartWeekday
+		cycleStartWeekday: input.cycleStartWeekday,
+		leadUserId: input.leadUserId ?? null,
+		icon: input.icon ?? null,
+		cover: input.cover ?? null,
+		timezone: input.timezone ?? null,
+		goal: input.goal ?? '',
+		estimatePreset: input.estimatePreset ?? 'numeric',
+		features: mergedFeatures
 	})
 
 	const statusKeys = generateNKeysBetween(null, null, DEFAULT_STATUS_TEMPLATES.length)
@@ -352,6 +480,8 @@ export async function createProject(
 			name: project.name,
 			description: project.description,
 			visibility: project.visibility,
+			leadUserId: project.leadUserId,
+			features: project.features,
 			actorId: actor.principalId
 		}
 	})
@@ -413,7 +543,10 @@ export async function updateProject(
 		input.cycleDurationDays !== undefined ||
 		input.cycleCooldownDays !== undefined ||
 		input.cycleAutoRolloverMode !== undefined ||
-		input.cycleStartWeekday !== undefined
+		input.cycleStartWeekday !== undefined ||
+		input.features !== undefined ||
+		input.estimatePreset !== undefined ||
+		input.labelsRestricted !== undefined
 	await authorizeProject(
 		tx,
 		actor,
@@ -433,6 +566,11 @@ export async function updateProject(
 		)
 	}
 
+	await assertValidLeadUser(tx, actor.workspaceId, input.leadUserId)
+	if (input.timezone !== undefined && input.timezone !== null && !isValidIanaTimezone(input.timezone)) {
+		throw new HttpError(422, 'validation_failed', 'Invalid IANA timezone')
+	}
+
 	const nextVisibility = input.visibility ?? current.visibility
 	const nextArchivedAt =
 		input.archived === undefined
@@ -440,6 +578,18 @@ export async function updateProject(
 			: input.archived
 				? (current.archivedAt ?? new Date().toISOString())
 				: null
+
+	// Features and the legacy triage/cycle switches stay mirrored: whichever
+	// side the caller updated wins, and both storages agree afterwards.
+	const rawFeatures = {
+		...current.features,
+		...(input.features ?? {}),
+		...(input.triageEnabled !== undefined ? { intake: input.triageEnabled } : {}),
+		...(input.cycleEnabled !== undefined ? { cycles: input.cycleEnabled } : {})
+	}
+	const nextFeatures = normalizeProjectFeatures(rawFeatures, current.features)
+	const featuresChanged =
+		JSON.stringify(nextFeatures) !== JSON.stringify(current.features) || input.features !== undefined
 
 	const updated = await updateProjectRow(tx, {
 		workspaceId: actor.workspaceId,
@@ -449,12 +599,21 @@ export async function updateProject(
 		description: input.description ?? current.description,
 		visibility: nextVisibility,
 		archivedAt: nextArchivedAt,
-		triageEnabled: input.triageEnabled,
-		cycleEnabled: input.cycleEnabled,
+		triageEnabled: nextFeatures.intake,
+		cycleEnabled: nextFeatures.cycles,
 		cycleDurationDays: input.cycleDurationDays,
 		cycleCooldownDays: input.cycleCooldownDays,
 		cycleAutoRolloverMode: input.cycleAutoRolloverMode,
-		cycleStartWeekday: input.cycleStartWeekday
+		cycleStartWeekday: input.cycleStartWeekday,
+		leadUserId: input.leadUserId === undefined ? undefined : input.leadUserId,
+		icon: input.icon === undefined ? undefined : input.icon,
+		cover: input.cover === undefined ? undefined : input.cover,
+		timezone: input.timezone === undefined ? undefined : input.timezone,
+		goal: input.goal,
+		estimatePreset: input.estimatePreset,
+		labelsRestricted: input.labelsRestricted,
+		features: nextFeatures,
+		featuresChanged
 	})
 	if (!updated) {
 		const latest = await getProjectById(tx, actor.workspaceId, projectId)
@@ -490,6 +649,9 @@ export async function updateProject(
 			name: updated.name,
 			description: updated.description,
 			visibility: updated.visibility,
+			leadUserId: updated.leadUserId,
+			features: updated.features,
+			featuresVersion: updated.featuresVersion,
 			actorId: actor.principalId
 		}
 	})
@@ -586,6 +748,8 @@ export async function createProjectStatus(
 	const lastPos = existing.at(-1)?.position ?? null
 	const position = input.position ?? generateKeyBetween(lastPos, null)
 
+	const makeDefault = input.isDefault === true || existing.length === 0
+	const demoted = makeDefault ? await clearDefaultStatus(tx, actor.workspaceId, projectId) : []
 	const created = await insertStatusRow(tx, {
 		workspaceId: actor.workspaceId,
 		projectId,
@@ -593,7 +757,7 @@ export async function createProjectStatus(
 		category: input.category,
 		color: input.color ?? 'neutral',
 		position,
-		isDefault: input.isDefault ?? false
+		isDefault: makeDefault
 	})
 
 	await emitTasksEvent(tx, {
@@ -604,14 +768,27 @@ export async function createProjectStatus(
 		payload: { statusId: created.id, projectId, name: created.name }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'project_status',
-		entityId: created.id,
-		action: 'upsert',
-		scope: [`project:${projectId}`],
-		payload: created as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const changes: ChangeLogEntry[] = [
+		...demoted.map(
+			(s): ChangeLogEntry => ({
+				entityType: 'project_status',
+				entityId: s.id,
+				action: 'upsert',
+				scope: [`project:${projectId}`],
+				payload: s as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
+		),
+		{
+			entityType: 'project_status',
+			entityId: created.id,
+			action: 'upsert',
+			scope: [`project:${projectId}`],
+			payload: created as unknown as Record<string, unknown>,
+			actorId: actor.principalId
+		}
+	]
+	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 	return { data: created, cursor }
 }
 
@@ -638,6 +815,13 @@ export async function updateProjectStatus(
 		throwStaleVersion('Status', current.version, input.version, current as unknown as Record<string, unknown>)
 	}
 
+	if (current.isDefault && input.isDefault === false) {
+		throw new HttpError(409, 'conflict', 'Set another default status before clearing this default')
+	}
+
+	const makingDefault = input.isDefault === true && !current.isDefault
+	const demoted = makingDefault ? await clearDefaultStatus(tx, actor.workspaceId, project.id, statusId) : []
+
 	const updated = await updateStatusRow(tx, {
 		workspaceId: actor.workspaceId,
 		statusId,
@@ -647,7 +831,7 @@ export async function updateProjectStatus(
 		category: input.category ?? current.category,
 		color: input.color ?? current.color,
 		position: input.position ?? current.position,
-		isDefault: input.isDefault ?? current.isDefault
+		isDefault: makingDefault ? true : (input.isDefault ?? current.isDefault)
 	})
 	if (!updated) {
 		throwStaleVersion(
@@ -666,14 +850,27 @@ export async function updateProjectStatus(
 		payload: { statusId: updated.id, projectId: project.id, name: updated.name }
 	})
 
-	const cursor = await appendChange(tx, actor.workspaceId, {
-		entityType: 'project_status',
-		entityId: updated.id,
-		action: 'upsert',
-		scope: [`project:${project.id}`],
-		payload: updated as unknown as Record<string, unknown>,
-		actorId: actor.principalId
-	})
+	const changes: ChangeLogEntry[] = [
+		...demoted.map(
+			(s): ChangeLogEntry => ({
+				entityType: 'project_status',
+				entityId: s.id,
+				action: 'upsert',
+				scope: [`project:${project.id}`],
+				payload: s as unknown as Record<string, unknown>,
+				actorId: actor.principalId
+			})
+		),
+		{
+			entityType: 'project_status',
+			entityId: updated.id,
+			action: 'upsert',
+			scope: [`project:${project.id}`],
+			payload: updated as unknown as Record<string, unknown>,
+			actorId: actor.principalId
+		}
+	]
+	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 	return { data: updated, cursor }
 }
 
@@ -792,18 +989,30 @@ export async function createCycle(
 	})
 	await authorizeProject(tx, actor, 'project.write', project, acl)
 
-	if (input.endsAt < input.startsAt) {
+	const startsAt = input.startsAt ?? null
+	const endsAt = input.endsAt ?? null
+	if (startsAt !== null && endsAt !== null && endsAt < startsAt) {
 		throw new HttpError(422, 'validation_failed', 'Cycle end date must be on or after start date')
 	}
-
+	const isDraft = input.isDraft === true || startsAt === null || endsAt === null
+	if (isDraft && input.status === 'active') {
+		throw new HttpError(422, 'validation_failed', 'An active cycle requires valid start and end dates')
+	}
+	if (!isDraft && (startsAt === null || endsAt === null)) {
+		throw new HttpError(422, 'validation_failed', 'Cycle dates are required unless saving a draft')
+	}
+	if (input.status === 'active' && (await hasActiveCycle(tx, actor.workspaceId, project.id))) {
+		throw new HttpError(409, 'conflict', 'This project already has an active cycle')
+	}
 	const created = await insertCycleRow(tx, {
 		workspaceId: actor.workspaceId,
 		projectId: project.id,
 		name: input.name.trim(),
 		description: input.description ?? '',
 		status: input.status ?? 'planned',
-		startsAt: input.startsAt,
-		endsAt: input.endsAt
+		startsAt,
+		endsAt,
+		isDraft
 	})
 	await emitTasksEvent(tx, {
 		workspaceId: actor.workspaceId,
@@ -844,10 +1053,34 @@ export async function updateCycle(
 	if (current.version !== input.version) {
 		throwStaleVersion('Cycle', current.version, input.version, current as unknown as Record<string, unknown>)
 	}
-	const startsAt = input.startsAt ?? current.startsAt
-	const endsAt = input.endsAt ?? current.endsAt
-	if (endsAt < startsAt) {
+	const startsAt = input.startsAt === undefined ? current.startsAt : input.startsAt
+	const endsAt = input.endsAt === undefined ? current.endsAt : input.endsAt
+	if (startsAt !== null && endsAt !== null && endsAt < startsAt) {
 		throw new HttpError(422, 'validation_failed', 'Cycle end date must be on or after start date')
+	}
+	const hasDates = startsAt !== null && endsAt !== null
+	const nextStatus = input.status ?? current.status
+	// Draft state is explicit; clearing dates or leaving them absent makes the
+	// cycle undated again. Scheduling is only possible with a valid window.
+	let nextIsDraft = input.isDraft ?? current.isDraft
+	if (!hasDates) nextIsDraft = true
+	if (input.isDraft === false && !hasDates) {
+		throw new HttpError(422, 'validation_failed', 'Schedule the cycle with valid start and end dates first')
+	}
+	if (nextIsDraft && nextStatus === 'active') {
+		throw new HttpError(422, 'validation_failed', 'An active cycle requires valid start and end dates')
+	}
+	if (nextStatus === 'completed' && current.status !== 'completed') {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			'Complete a cycle through the completion flow so unfinished work is rolled over'
+		)
+	}
+	if (nextStatus === 'active' && current.status !== 'active') {
+		if (await hasActiveCycle(tx, actor.workspaceId, project.id, cycleId)) {
+			throw new HttpError(409, 'conflict', 'This project already has an active cycle')
+		}
 	}
 
 	const updated = await updateCycleRow(tx, {
@@ -856,9 +1089,10 @@ export async function updateCycle(
 		expectedVersion: input.version,
 		name: input.name?.trim() ?? current.name,
 		description: input.description ?? current.description,
-		status: input.status ?? current.status,
+		status: nextStatus,
 		startsAt,
-		endsAt
+		endsAt,
+		isDraft: nextIsDraft
 	})
 	if (!updated) {
 		throwStaleVersion(
@@ -1042,6 +1276,9 @@ export async function createTask(
 			throw new HttpError(422, 'validation_failed', 'Milestone must exist in the same project')
 		}
 	}
+
+	await assertEstimateAllowed(project.estimatePreset, input.estimate, null)
+	await assertLabelsAvailableForProject(tx, project, input.labelIds ?? [], [])
 
 	const assigneeType = input.assigneeId ? (input.assigneeType ?? 'user') : null
 	const assigneeId = input.assigneeId ?? null
@@ -1259,8 +1496,11 @@ export async function updateTask(
 	const nextAssigneeType =
 		nextAssigneeId === null ? null : (input.assigneeType ?? current.assigneeType ?? 'user')
 
+	await assertEstimateAllowed(targetProject.estimatePreset, input.estimate, current.estimate)
+
 	const nextLabelIds = input.labelIds ?? current.labelIds
 	if (input.labelIds !== undefined) {
+		await assertLabelsAvailableForProject(tx, targetProject, input.labelIds, current.labelIds)
 		await replaceTaskLabelsRows(tx, actor.workspaceId, current.id, input.labelIds)
 	}
 
@@ -1999,11 +2239,12 @@ export async function createSavedView(
 		payload: { viewId: created.id, name: created.name }
 	})
 
-	const scope = created.projectId
-		? [`project:${created.projectId}`]
-		: created.isShared
-			? []
-			: [`user:${actor.principalId}`]
+	const scope = savedViewScope({
+		projectId: created.projectId,
+		ownerUserId: created.ownerUserId,
+		isShared: created.isShared,
+		ownerFallback: actor.principalId
+	})
 	const cursor = await appendChange(tx, actor.workspaceId, {
 		entityType: 'saved_view',
 		entityId: created.id,
@@ -2060,12 +2301,32 @@ export async function updateSavedView(
 		)
 	}
 
-	const scope = updated.projectId
-		? [`project:${updated.projectId}`]
-		: updated.isShared
-			? []
-			: [`user:${updated.ownerUserId ?? actor.principalId}`]
-	const cursor = await appendChange(tx, actor.workspaceId, {
+	const scope = savedViewScope({
+		projectId: updated.projectId,
+		ownerUserId: updated.ownerUserId,
+		isShared: updated.isShared,
+		ownerFallback: actor.principalId
+	})
+	const changes: ChangeLogEntry[] = []
+	// Unsharing (team -> private): emit a tombstone on the old audience scope
+	// so peers who could consume the shared view purge it from their replica.
+	if (current.isShared && !updated.isShared) {
+		const oldScope = savedViewScope({
+			projectId: current.projectId,
+			ownerUserId: current.ownerUserId,
+			isShared: true,
+			ownerFallback: actor.principalId
+		})
+		changes.push({
+			entityType: 'saved_view',
+			entityId: updated.id,
+			action: 'delete',
+			scope: oldScope,
+			payload: null,
+			actorId: actor.principalId
+		})
+	}
+	changes.push({
 		entityType: 'saved_view',
 		entityId: updated.id,
 		action: 'upsert',
@@ -2073,6 +2334,7 @@ export async function updateSavedView(
 		payload: updated as unknown as Record<string, unknown>,
 		actorId: actor.principalId
 	})
+	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 	return { data: updated, cursor }
 }
 
@@ -2088,11 +2350,12 @@ export async function deleteSavedView(
 		throw new HttpError(403, 'insufficient_role', 'Cannot delete another user view')
 	}
 	await deleteSavedViewRow(tx, actor.workspaceId, viewId)
-	const scope = current.projectId
-		? [`project:${current.projectId}`]
-		: current.isShared
-			? []
-			: [`user:${current.ownerUserId ?? actor.principalId}`]
+	const scope = savedViewScope({
+		projectId: current.projectId,
+		ownerUserId: current.ownerUserId,
+		isShared: current.isShared,
+		ownerFallback: actor.principalId
+	})
 	const cursor = await appendChange(tx, actor.workspaceId, {
 		entityType: 'saved_view',
 		entityId: viewId,
@@ -2121,6 +2384,10 @@ export async function getTasksSnapshotData(
 	readonly projectMilestones: ProjectMilestoneDto[]
 	readonly projectUpdates: ProjectUpdateDto[]
 	readonly savedViews: SavedViewDto[]
+	readonly projectFavorites: ProjectFavoriteDto[]
+	readonly savedViewFavorites: SavedViewFavoriteDto[]
+	readonly projectLabelLinks: ProjectLabelLinkDto[]
+	readonly projectPageLinks: ProjectPageLinkDto[]
 }> {
 	if (actor.membership !== 'active') {
 		return {
@@ -2133,7 +2400,11 @@ export async function getTasksSnapshotData(
 			initiatives: [],
 			projectMilestones: [],
 			projectUpdates: [],
-			savedViews: []
+			savedViews: [],
+			projectFavorites: [],
+			savedViewFavorites: [],
+			projectLabelLinks: [],
+			projectPageLinks: []
 		}
 	}
 
@@ -2151,7 +2422,11 @@ export async function getTasksSnapshotData(
 		initiativeEdges,
 		projectMilestones,
 		projectUpdates,
-		savedViews
+		savedViews,
+		projectFavorites,
+		savedViewFavorites,
+		projectLabelLinks,
+		projectPageLinks
 	] = await Promise.all([
 		listVisibleStatuses(tx, actor.workspaceId, projectIds),
 		actor.roleKey === 'guest' && projectIds.length === 0
@@ -2171,7 +2446,11 @@ export async function getTasksSnapshotData(
 		listInitiativeProjectEdges(tx, actor.workspaceId),
 		listProjectMilestoneRows(tx, actor.workspaceId, projectIds),
 		listProjectUpdateRows(tx, actor.workspaceId, projectIds),
-		listSavedViewsForUser(tx, actor.workspaceId, actor.principalId, projectIds)
+		listSavedViewsForUser(tx, actor.workspaceId, actor.principalId, projectIds),
+		listProjectFavoritesForProjects(tx, actor.workspaceId, actor.userId, projectIds),
+		listSavedViewFavoritesForUser(tx, actor.workspaceId, actor.userId),
+		listProjectLabelLinks(tx, actor.workspaceId, projectIds),
+		listProjectPageLinks(tx, actor.workspaceId, projectIds)
 	])
 
 	const visibleProjectIds = new Set(projectIds)
@@ -2184,6 +2463,10 @@ export async function getTasksSnapshotData(
 		}))
 		.filter((initiative) => actor.roleKey !== 'guest' || initiative.projectIds.length > 0)
 
+	// Saved-view favorites must only reference views the reader can actually
+	// see (a deleted or unshared view's favorite row is filtered locally, but
+	// keep the snapshot tight as well).
+	const visibleViewIds = new Set(savedViews.map((v) => v.id))
 	return {
 		projects: scopedProjects,
 		projectStatuses,
@@ -2194,7 +2477,11 @@ export async function getTasksSnapshotData(
 		initiatives,
 		projectMilestones,
 		projectUpdates,
-		savedViews
+		savedViews,
+		projectFavorites,
+		savedViewFavorites: savedViewFavorites.filter((f) => visibleViewIds.has(f.viewId)),
+		projectLabelLinks,
+		projectPageLinks
 	}
 }
 

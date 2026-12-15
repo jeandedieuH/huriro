@@ -68,6 +68,31 @@ export const CycleAutoRolloverMode = Type.Union([
 ])
 export type CycleAutoRolloverMode = Static<typeof CycleAutoRolloverMode>
 
+// ---------- Project-first beta (T2.1–T2.7) ----------
+
+export const ProjectEstimatePreset = Type.Union([
+	Type.Literal('none'),
+	Type.Literal('numeric'),
+	Type.Literal('points')
+])
+export type ProjectEstimatePreset = Static<typeof ProjectEstimatePreset>
+
+export const ProjectFeatures = Type.Object({
+	overview: Type.Boolean(),
+	tasks: Type.Boolean(),
+	views: Type.Boolean(),
+	pages: Type.Boolean(),
+	cycles: Type.Boolean(),
+	modules: Type.Boolean(),
+	milestones: Type.Boolean(),
+	intake: Type.Boolean(),
+	updates: Type.Boolean()
+})
+export type ProjectFeatures = Static<typeof ProjectFeatures>
+
+export const ProjectFeaturesPatch = Type.Partial(ProjectFeatures)
+export type ProjectFeaturesPatch = Static<typeof ProjectFeaturesPatch>
+
 /**
  * Compound filter AST (§3.4) — structural mirror of the domain FilterExpr in
  * packages/domain/src/filter-ast.ts (the authority; the server re-validates
@@ -174,6 +199,15 @@ export const ProjectDto = Type.Object({
 	cycleCooldownDays: Type.Integer({ minimum: 0, maximum: 30 }),
 	cycleAutoRolloverMode: CycleAutoRolloverMode,
 	cycleStartWeekday: Type.Integer({ minimum: 0, maximum: 6 }),
+	leadUserId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	icon: Type.Union([Type.String(), Type.Null()]),
+	cover: Type.Union([Type.String(), Type.Null()]),
+	timezone: Type.Union([Type.String(), Type.Null()]),
+	goal: Type.String(),
+	estimatePreset: ProjectEstimatePreset,
+	labelsRestricted: Type.Boolean(),
+	features: ProjectFeatures,
+	featuresVersion: Type.Integer(),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
@@ -193,7 +227,14 @@ export const CreateProjectBody = Type.Object({
 	cycleDurationDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
 	cycleCooldownDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 30 })),
 	cycleAutoRolloverMode: Type.Optional(CycleAutoRolloverMode),
-	cycleStartWeekday: Type.Optional(Type.Integer({ minimum: 0, maximum: 6 }))
+	cycleStartWeekday: Type.Optional(Type.Integer({ minimum: 0, maximum: 6 })),
+	leadUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	icon: Type.Optional(Type.Union([Type.String({ maxLength: 32 }), Type.Null()])),
+	cover: Type.Optional(Type.Union([Type.String({ maxLength: 512 }), Type.Null()])),
+	timezone: Type.Optional(Type.Union([Type.String({ maxLength: 64 }), Type.Null()])),
+	goal: Type.Optional(Type.String({ maxLength: 2000 })),
+	estimatePreset: Type.Optional(ProjectEstimatePreset),
+	features: Type.Optional(ProjectFeaturesPatch)
 })
 export type CreateProjectBody = Static<typeof CreateProjectBody>
 
@@ -208,6 +249,14 @@ export const UpdateProjectBody = Type.Object({
 	cycleCooldownDays: Type.Optional(Type.Integer({ minimum: 0, maximum: 30 })),
 	cycleAutoRolloverMode: Type.Optional(CycleAutoRolloverMode),
 	cycleStartWeekday: Type.Optional(Type.Integer({ minimum: 0, maximum: 6 })),
+	leadUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	icon: Type.Optional(Type.Union([Type.String({ maxLength: 32 }), Type.Null()])),
+	cover: Type.Optional(Type.Union([Type.String({ maxLength: 512 }), Type.Null()])),
+	timezone: Type.Optional(Type.Union([Type.String({ maxLength: 64 }), Type.Null()])),
+	goal: Type.Optional(Type.String({ maxLength: 2000 })),
+	estimatePreset: Type.Optional(ProjectEstimatePreset),
+	labelsRestricted: Type.Optional(Type.Boolean()),
+	features: Type.Optional(ProjectFeaturesPatch),
 	version: Type.Integer({ minimum: 1 })
 })
 export type UpdateProjectBody = Static<typeof UpdateProjectBody>
@@ -277,8 +326,10 @@ export const CycleDto = Type.Object({
 	name: Type.String(),
 	description: Type.String(),
 	status: CycleStatus,
-	startsAt: Type.String(),
-	endsAt: Type.String(),
+	/** Null for undated drafts (T2.6) — a draft is never scheduled until both dates are valid. */
+	startsAt: Type.Union([Type.String(), Type.Null()]),
+	endsAt: Type.Union([Type.String(), Type.Null()]),
+	isDraft: Type.Boolean(),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	version: Type.Integer()
@@ -290,8 +341,9 @@ export const CreateCycleBody = Type.Object({
 	name: Type.String({ minLength: 1, maxLength: 100 }),
 	description: Type.Optional(Type.String({ maxLength: 1000 })),
 	status: Type.Optional(CycleStatus),
-	startsAt: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
-	endsAt: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })
+	isDraft: Type.Optional(Type.Boolean()),
+	startsAt: Type.Optional(Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
+	endsAt: Type.Optional(Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }))
 })
 export type CreateCycleBody = Static<typeof CreateCycleBody>
 
@@ -299,8 +351,9 @@ export const UpdateCycleBody = Type.Object({
 	name: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
 	description: Type.Optional(Type.String({ maxLength: 1000 })),
 	status: Type.Optional(CycleStatus),
-	startsAt: Type.Optional(Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
-	endsAt: Type.Optional(Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
+	isDraft: Type.Optional(Type.Boolean()),
+	startsAt: Type.Optional(Type.Union([Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), Type.Null()])),
+	endsAt: Type.Optional(Type.Union([Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), Type.Null()])),
 	version: Type.Integer({ minimum: 1 })
 })
 export type UpdateCycleBody = Static<typeof UpdateCycleBody>
@@ -839,3 +892,174 @@ export const RestoredTaskDto = Type.Object({
 	parentDetached: Type.Boolean()
 })
 export type RestoredTaskDto = Static<typeof RestoredTaskDto>
+
+// ---------- Project-first beta: favorites, labels, pages, statuses, cycles, overview ----------
+
+export const ProjectFavoriteDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	projectId: Type.String({ format: 'uuid' }),
+	userId: Type.String({ format: 'uuid' }),
+	createdAt: Type.String()
+})
+export type ProjectFavoriteDto = Static<typeof ProjectFavoriteDto>
+
+export const SavedViewFavoriteDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	viewId: Type.String({ format: 'uuid' }),
+	userId: Type.String({ format: 'uuid' }),
+	createdAt: Type.String()
+})
+export type SavedViewFavoriteDto = Static<typeof SavedViewFavoriteDto>
+
+export const ProjectLabelLinkDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	projectId: Type.String({ format: 'uuid' }),
+	labelId: Type.String({ format: 'uuid' }),
+	createdAt: Type.String()
+})
+export type ProjectLabelLinkDto = Static<typeof ProjectLabelLinkDto>
+
+export const SetProjectLabelsBody = Type.Object({
+	labelIds: Type.Array(Type.String({ format: 'uuid' }), { maxItems: 200, uniqueItems: true }),
+	restricted: Type.Boolean()
+})
+export type SetProjectLabelsBody = Static<typeof SetProjectLabelsBody>
+
+export const ProjectPageLinkDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	workspaceId: Type.String({ format: 'uuid' }),
+	projectId: Type.String({ format: 'uuid' }),
+	pageId: Type.String({ format: 'uuid' }),
+	pinned: Type.Boolean(),
+	position: Type.String(),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdAt: Type.String()
+})
+export type ProjectPageLinkDto = Static<typeof ProjectPageLinkDto>
+
+export const ProjectPageSummaryDto = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	title: Type.String(),
+	slug: Type.String(),
+	icon: Type.Union([Type.String(), Type.Null()]),
+	pinned: Type.Boolean(),
+	position: Type.String()
+})
+export type ProjectPageSummaryDto = Static<typeof ProjectPageSummaryDto>
+
+export const LinkProjectPageBody = Type.Object({
+	pageId: Type.String({ format: 'uuid' }),
+	pinned: Type.Optional(Type.Boolean())
+})
+export type LinkProjectPageBody = Static<typeof LinkProjectPageBody>
+
+export const UpdateProjectPageLinkBody = Type.Object({
+	pinned: Type.Optional(Type.Boolean()),
+	position: Type.Optional(Type.String({ minLength: 1, maxLength: 128 }))
+})
+export type UpdateProjectPageLinkBody = Static<typeof UpdateProjectPageLinkBody>
+
+export const RetireStatusBody = Type.Object({
+	remapToStatusId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	version: Type.Integer({ minimum: 1 })
+})
+export type RetireStatusBody = Static<typeof RetireStatusBody>
+
+export const RetireStatusResponse = Type.Object({
+	retiredStatusId: Type.String({ format: 'uuid' }),
+	remappedTaskCount: Type.Integer({ minimum: 0 }),
+	targetStatusId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()])
+})
+export type RetireStatusResponse = Static<typeof RetireStatusResponse>
+
+export const CycleCompletionTaskDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	identifier: Type.String(),
+	title: Type.String(),
+	estimate: Type.Union([Type.Number(), Type.Null()]),
+	statusCategory: StatusCategory
+})
+export type CycleCompletionTaskDto = Static<typeof CycleCompletionTaskDto>
+
+export const CycleCompletionPreviewDto = Type.Object({
+	cycleId: Type.String({ format: 'uuid' }),
+	rolloverMode: CycleAutoRolloverMode,
+	unfinishedCount: Type.Integer({ minimum: 0 }),
+	unfinishedEstimate: Type.Number(),
+	targetCycleId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	targetCycleName: Type.Union([Type.String(), Type.Null()]),
+	willCreateNextCycle: Type.Boolean(),
+	tasks: Type.Array(CycleCompletionTaskDto)
+})
+export type CycleCompletionPreviewDto = Static<typeof CycleCompletionPreviewDto>
+
+export const CycleCompleteBody = Type.Object({
+	version: Type.Integer({ minimum: 1 }),
+	rolloverMode: Type.Optional(CycleAutoRolloverMode)
+})
+export type CycleCompleteBody = Static<typeof CycleCompleteBody>
+
+export const CycleCompletionResultDto = Type.Object({
+	cycle: CycleDto,
+	rolledOverCount: Type.Integer({ minimum: 0 }),
+	targetCycleId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	targetCycleName: Type.Union([Type.String(), Type.Null()])
+})
+export type CycleCompletionResultDto = Static<typeof CycleCompletionResultDto>
+
+export const ProjectOverviewCounts = Type.Object({
+	total: Type.Integer({ minimum: 0 }),
+	open: Type.Integer({ minimum: 0 }),
+	completed: Type.Integer({ minimum: 0 }),
+	cancelled: Type.Integer({ minimum: 0 }),
+	overdue: Type.Integer({ minimum: 0 }),
+	blocked: Type.Integer({ minimum: 0 }),
+	unestimated: Type.Integer({ minimum: 0 })
+})
+export type ProjectOverviewCounts = Static<typeof ProjectOverviewCounts>
+
+export const ProjectOverviewProgress = Type.Object({
+	denominator: Type.Integer({ minimum: 0 }),
+	open: Type.Integer({ minimum: 0 }),
+	percentCompleted: Type.Union([Type.Number(), Type.Null()]),
+	estimatePercent: Type.Union([Type.Number(), Type.Null()]),
+	totalEstimate: Type.Number(),
+	completedEstimate: Type.Number(),
+	hasEstimate: Type.Boolean()
+})
+export type ProjectOverviewProgress = Static<typeof ProjectOverviewProgress>
+
+export const ProjectAccessDto = Type.Object({
+	projectId: Type.String({ format: 'uuid' }),
+	canRead: Type.Boolean(),
+	canWrite: Type.Boolean(),
+	canManage: Type.Boolean(),
+	via: Type.Union([Type.Literal('role'), Type.Literal('acl'), Type.Literal('none')]),
+	acl: Type.Union([
+		Type.Literal('read'),
+		Type.Literal('comment'),
+		Type.Literal('write'),
+		Type.Literal('manage'),
+		Type.Null()
+	])
+})
+export type ProjectAccessDto = Static<typeof ProjectAccessDto>
+
+export const ProjectOverviewDto = Type.Object({
+	projectId: Type.String({ format: 'uuid' }),
+	asOf: Type.String(),
+	today: Type.String(),
+	zeroScope: Type.Boolean(),
+	counts: ProjectOverviewCounts,
+	progress: ProjectOverviewProgress,
+	health: Type.Union([PlanningHealth, Type.Null()]),
+	leadUserId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	activeCycle: Type.Union([CycleDto, Type.Null()]),
+	milestones: Type.Array(ProjectMilestoneDto),
+	latestUpdates: Type.Array(ProjectUpdateDto),
+	pages: Type.Array(ProjectPageSummaryDto)
+})
+export type ProjectOverviewDto = Static<typeof ProjectOverviewDto>

@@ -133,6 +133,7 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 			name: 'Cycle 14',
 			description: '',
 			status: 'active',
+			isDraft: false,
 			startsAt: '2026-12-01',
 			endsAt: '2026-12-14',
 			createdAt: '2026-12-01T00:00:00Z',

@@ -31,6 +31,7 @@ export function CycleStrip({ cycle, cycleTasks }: CycleStripProps) {
 	}, [cycleTasks])
 
 	const endsLabel = useMemo(() => {
+		if (!cycle.endsAt) return null
 		const endMs = Date.parse(cycle.endsAt)
 		if (Number.isNaN(endMs)) return null
 		return t('tasks.cycle.ends', { date: new Date(endMs).toLocaleDateString() })

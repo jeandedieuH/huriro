@@ -11,6 +11,7 @@ import type {
 	BoardOp,
 	ConvertBoardStickiesBody,
 	ConvertBoardStickiesResponse,
+	CreateTaskBody,
 	CreateWhiteboardBody,
 	DocPageDto
 } from '@huriro/contracts'
@@ -44,7 +45,6 @@ import { appendChange } from '../../api/changelog'
 import { insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
-import { createTask, deleteTask } from '../tasks'
 import type { CollabDirectBridge } from './collab-ticket'
 import { DOCS_EVENTS } from './events'
 import { assertPageUnlocked, requireDocPageAccess } from './page-access'
@@ -276,12 +276,31 @@ function decodeStickyUndoToken(token: string): {
 }
 
 /** Convert stickies into tasks and replace them with live task cards in one transaction. */
+/**
+ * Task module seam injected by app composition (no static docs → tasks import,
+ * keeping the module graph acyclic while tasks → docs remains a seam).
+ */
+export interface DocsTaskSeam {
+	createTask(
+		tx: Queryable,
+		actor: ActorContext,
+		input: CreateTaskBody
+	): Promise<{
+		readonly data: { readonly id: string; readonly identifier: string; readonly title: string }
+		readonly cursor: number
+	}>
+	deleteTask(tx: Queryable, actor: ActorContext, taskId: string, expectedVersion?: number): Promise<unknown>
+}
+
 export async function convertStickiesToTasks(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
 	input: ConvertBoardStickiesBody,
-	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+	opts?: {
+		readonly collabBridge?: CollabDirectBridge | undefined
+		readonly tasksSeam?: DocsTaskSeam | undefined
+	}
 ): Promise<ConvertBoardStickiesResponse> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	if (page.pageKind !== 'whiteboard') {
@@ -330,7 +349,10 @@ export async function convertStickiesToTasks(
 			}
 			const text = getElementPlainText(ydoc, elementId).trim()
 			const title = (text.split('\n')[0] ?? '').trim() || 'Untitled sticky'
-			const created = await createTask(tx, actor, {
+			if (!opts?.tasksSeam) {
+				throw new HttpError(501, 'not_implemented', 'Task conversion is not configured')
+			}
+			const created = await opts.tasksSeam.createTask(tx, actor, {
 				projectId: input.projectId,
 				title: title.slice(0, 200),
 				descriptionText: text,
@@ -472,7 +494,10 @@ export async function undoConvertStickiesToTasks(
 	actor: ActorContext,
 	pageId: string,
 	undoToken: string,
-	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+	opts?: {
+		readonly collabBridge?: CollabDirectBridge | undefined
+		readonly tasksSeam?: DocsTaskSeam | undefined
+	}
 ): Promise<{ readonly restored: number; readonly archivedTaskIds: readonly string[] }> {
 	const payload = decodeStickyUndoToken(undoToken)
 	if (!payload || payload.pageId !== pageId || payload.expiresAt < Date.now()) {
@@ -483,7 +508,10 @@ export async function undoConvertStickiesToTasks(
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 
 	for (const taskId of payload.taskIds) {
-		await deleteTask(tx, actor, taskId)
+		if (!opts?.tasksSeam) {
+			throw new HttpError(501, 'not_implemented', 'Task conversion undo is not configured')
+		}
+		await opts.tasksSeam.deleteTask(tx, actor, taskId)
 	}
 
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)

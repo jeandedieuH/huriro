@@ -20,7 +20,7 @@ import { ErrorState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { WhiteboardScreen } from '@/features/whiteboard'
-import { navigateToDestination, navigateToDoc } from '@/lib/navigation'
+import { navigateToDestination, navigateToDoc, navigateToProject } from '@/lib/navigation'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { type DocSidePanel, useUiStore } from '@/stores/ui-store'
 import { CommentThreadPanel } from './comment-thread-panel'
@@ -49,6 +49,8 @@ export interface DocsWorkspaceProps {
 	readonly isPreview: boolean
 	readonly activeSlug: string | null
 	readonly workspaceSlug?: string | undefined
+	/** Return context when opened from a project Pages surface (T2.7). */
+	readonly returnContext?: { readonly projectKey: string; readonly workspaceSlug?: string } | null
 	readonly onSelectSlug?: (slug: string) => void
 }
 
@@ -68,6 +70,7 @@ export function DocsWorkspace({
 	isPreview,
 	activeSlug,
 	workspaceSlug,
+	returnContext,
 	onSelectSlug
 }: DocsWorkspaceProps) {
 	const engine = useSyncEngine()
@@ -478,6 +481,21 @@ export function DocsWorkspace({
 	return (
 		<div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background">
 			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+				{returnContext ? (
+					<div className="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-1.5 text-xs">
+						<button
+							type="button"
+							onClick={() =>
+								navigateToProject(returnContext.projectKey, 'pages', {
+									workspaceSlug: returnContext.workspaceSlug ?? workspaceSlug ?? null
+								})
+							}
+							className="font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+						>
+							← {t('projects.pages.return-to', { key: returnContext.projectKey })}
+						</button>
+					</div>
+				) : null}
 				{!activeSlug ? (
 					<div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10">
 						<EmptyState
