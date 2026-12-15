@@ -1,6 +1,6 @@
 import type { SavedViewDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { localDateYmd, useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import {
 	AlertTriangle,
 	CalendarDays,
@@ -117,9 +117,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 
 	const { totalOpenCount, triagePendingCount, myTasksCount, overdueCount, openCountByProject } =
 		useMemo(() => {
-			const todayStart = new Date()
-			todayStart.setHours(0, 0, 0, 0)
-			const startOfTodayMs = todayStart.getTime()
+			const todayYmd = localDateYmd(new Date())
 
 			let totalOpen = 0
 			let triagePending = 0
@@ -141,8 +139,8 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 				byProject.set(task.projectId, (byProject.get(task.projectId) ?? 0) + 1)
 				if (currentUserId && task.assigneeId === currentUserId) myTasks += 1
 				if (task.dueDate) {
-					const dueMs = Date.parse(task.dueDate)
-					if (!Number.isNaN(dueMs) && dueMs < startOfTodayMs) overdue += 1
+					const dueYmd = task.dueDate.slice(0, 10)
+					if (dueYmd < todayYmd) overdue += 1
 				}
 			}
 
@@ -170,7 +168,14 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 	function handleSelectView(view: SavedViewDto, layoutOverride?: 'list' | 'board') {
 		setTasksPreset('all')
 		setActiveProjectId(view.projectId)
-		setTasksLayout(layoutOverride ?? (view.layout === 'board' ? 'board' : 'list'))
+		// restore the saved layout — calendar/timeline round-trip instead
+		// of forcing list. `table` has no renderer yet: labeled fallback to
+		// list without touching the stored membership or options.
+		const restoredLayout =
+			view.layout === 'board' || view.layout === 'timeline' || view.layout === 'calendar'
+				? view.layout
+				: 'list'
+		setTasksLayout(layoutOverride ?? restoredLayout)
 		// Compound expr restores first — the setter clears activeViewId as a side
 		// effect, and the flat-filter patch below re-establishes it.
 		setFilterExpr(view.filterExpr ?? null)
@@ -188,7 +193,11 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 			activeViewId: view.id,
 			priority: typeof priorityRaw === 'number' ? priorityRaw : 'all',
 			statusId: typeof statusRaw === 'string' ? statusRaw : 'all',
-			assigneeId: view.filters.mine ? 'me' : (view.filters.assigneeIds?.[0] ?? 'all'),
+			assigneeId: view.filters.mine
+				? 'me'
+				: view.filters.unassigned
+					? 'unassigned'
+					: (view.filters.assigneeIds?.[0] ?? 'all'),
 			query: view.filters.search ?? ''
 		})
 	}
@@ -236,6 +245,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 									collapsed={isCollapsed}
 									onClick={() => {
 										setTasksPreset('all')
+										setActiveProjectId(null)
 										resetFilters()
 									}}
 								/>
@@ -266,6 +276,7 @@ export function TasksSidebarNav({ collapsed }: TasksSidebarNavProps) {
 													collapsed={isCollapsed}
 													onClick={() => {
 														setTasksPreset(preset.id)
+														setActiveProjectId(null)
 														resetFilters()
 													}}
 												/>

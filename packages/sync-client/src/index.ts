@@ -41,9 +41,11 @@ export {
 	TIER2_RETENTION_MS
 } from './collections'
 export {
+	deepLinkWorkspaceId,
 	type HuriroDeepLinkTarget,
 	type PushNotificationHintPayload,
 	parseHuriroDeepLink,
+	parseTaskDeepLink,
 	resolvePushHintTarget
 } from './deep-links'
 export {
@@ -194,6 +196,27 @@ export {
 	type SqliteDatabaseLike,
 	SqliteReplicaStorage
 } from './storage'
+export {
+	addDaysToYmd,
+	boardColumns,
+	type CategoryTargetResolution,
+	categoryOfColumnId,
+	type EvaluateTaskViewInput,
+	type EvaluateTaskViewResult,
+	evaluateTaskView,
+	filterExprToWire,
+	isCommittedTask,
+	isSyntheticColumnId,
+	isValidMoveTarget,
+	localDateYmd,
+	resolveCategoryTarget,
+	STATUS_CATEGORY_ORDER,
+	statusChoices,
+	type TaskBoardColumn,
+	triageEnabledProjectIds,
+	triageQueueTasks,
+	unassignedPredicate
+} from './task-scope'
 export {
 	createSharedWorkspaceExtrasApi,
 	type ExtrasJsonRequester,

@@ -68,6 +68,7 @@ import {
 	getStatusById,
 	getTaskById,
 	getTaskByKey,
+	getTaskByPreviousIdentifier,
 	getTaskCommentById,
 	insertCycleRow,
 	insertLabelRow,
@@ -987,7 +988,11 @@ export async function getTaskByIdentifier(
 	if (!m) throw new HttpError(404, 'not_found', `Unknown task identifier "${identifier}"`)
 	const projectKey = (m[1] ?? '').toUpperCase()
 	const number = Number.parseInt(m[2] ?? '', 10)
-	const task = await getTaskByKey(tx, actor.workspaceId, projectKey, number)
+	const direct = await getTaskByKey(tx, actor.workspaceId, projectKey, number)
+	// Alias fallback only after the current-key miss — never ambiguous, since
+	// immutable keys are unique per project+number and aliases are append-only.
+	const task =
+		direct ?? (await getTaskByPreviousIdentifier(tx, actor.workspaceId, identifier.trim().toUpperCase()))
 	if (!task) throw new HttpError(404, 'not_found', `Task ${identifier} not found`)
 	await requireProjectRead(tx, actor, task.projectId)
 	return task
@@ -1285,7 +1290,10 @@ export async function updateTask(
 		dueDate: input.dueDate === undefined ? current.dueDate : input.dueDate,
 		estimate: input.estimate === undefined ? current.estimate : input.estimate,
 		closedAt: nextClosedAt,
-		labelIds: nextLabelIds
+		labelIds: nextLabelIds,
+		// Key alias (§3.6): only a cross-project move mints one — the immutable
+		// pre-move identifier keeps resolving to this task forever after.
+		previousIdentifier: scopeMovedFromProjectId ? current.identifier : undefined
 	})
 	if (!updated) {
 		const latest = await getTaskById(tx, actor.workspaceId, taskId)

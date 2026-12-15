@@ -1,16 +1,23 @@
-import type { ProjectStatusDto } from '@huriro/contracts'
-import { evaluateFilter, type FilterExpr, generateNKeysBetween } from '@huriro/domain'
+import type { ProjectStatusDto, UpdateTaskBody } from '@huriro/contracts'
+import { generateNKeysBetween } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import {
+	boardColumns,
+	categoryOfColumnId,
+	evaluateTaskView,
+	filterExprToWire,
 	generateUuidV7,
-	isTier2Task,
+	isValidMoveTarget,
+	localDateYmd,
+	resolveCategoryTarget,
 	useCollectionItems,
 	useSyncEngine,
 	useSyncStatus
 } from '@huriro/sync-client'
 import { CalendarRange, Plus } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useKeyboardShortcuts } from '@/features/keyboard/use-keyboard-shortcuts'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
@@ -26,6 +33,7 @@ import { ProjectSettingsDialog } from './project-settings-dialog'
 import { TaskBoardView } from './task-board-view'
 import { TaskDetailPanel } from './task-detail-panel'
 import { TaskListView } from './task-list-view'
+import { TaskTrash } from './task-trash'
 import { TriageInbox } from './triage-inbox'
 
 // M8 planning canvases are deliberately lazy: the interactive shell and list/board
@@ -37,6 +45,82 @@ const TaskCalendarView = lazy(() =>
 	import('./task-calendar-view').then((m) => ({ default: m.TaskCalendarView }))
 )
 
+/**
+ * In-app selections (notifications, search, home) target entity ids directly,
+ * bypassing the URL deep-link resolver. When the row sits outside the tier-1
+ * replica — closed into history, or still hydrating — the panel would fail
+ * SILENTLY without this branch. Resolve through the same confirmed bridge:
+ * live rows are upserted into the managed collection so the ordinary
+ * selectedTask derivation takes over; anything else surfaces an explicit
+ * unavailable state with retry. Self-correcting: if the row arrives through
+ * ordinary sync while resolving, this branch unmounts on its own.
+ */
+function MissingTaskPanel({ taskId }: { readonly taskId: string }) {
+	const { api } = useWorkspace()
+	const engine = useSyncEngine()
+	const selectTask = useUiStore((s) => s.selectTask)
+	const [unavailable, setUnavailable] = useState(false)
+	const generation = useRef(0)
+
+	// Generation-guarded resolution: retry and unmount both invalidate any
+	// in-flight response, so a stale answer can never resurrect the panel.
+	const attemptResolve = useCallback(() => {
+		const gen = ++generation.current
+		setUnavailable(false)
+		api
+			.resolveTask(taskId)
+			.then((task) => {
+				if (generation.current !== gen) return
+				if (task && task.deletedAt === null) {
+					// Guarded upsert — only live rows; the collection update opens
+					// the real detail panel through the normal derivation.
+					engine.collections.tasksManaged.upsertMany([task])
+				} else {
+					setUnavailable(true)
+				}
+			})
+			.catch(() => {
+				if (generation.current === gen) setUnavailable(true)
+			})
+	}, [api, engine, taskId])
+
+	useEffect(() => {
+		attemptResolve()
+		return () => {
+			generation.current += 1
+		}
+	}, [attemptResolve])
+
+	return (
+		<aside
+			aria-label={t('tasks.detail.title')}
+			className="flex h-full w-96 shrink-0 flex-col border-l border-border bg-card text-card-foreground"
+		>
+			{unavailable ? (
+				<EmptyState
+					className="m-4"
+					title={t('tasks.deep-link.unavailable-title')}
+					hint={t('tasks.deep-link.unavailable-hint')}
+					action={
+						<div className="flex items-center gap-2">
+							<Button type="button" size="sm" tone="outline" onClick={attemptResolve}>
+								{t('error.retry')}
+							</Button>
+							<Button type="button" size="sm" tone="ghost" onClick={() => selectTask(null)}>
+								{t('common.close')}
+							</Button>
+						</div>
+					}
+				/>
+			) : (
+				<div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+					{t('tasks.deep-link.loading')}
+				</div>
+			)}
+		</aside>
+	)
+}
+
 export interface TasksWorkspaceProps {
 	readonly api: TaskApiBridge
 	readonly currentUserId: string
@@ -44,12 +128,6 @@ export interface TasksWorkspaceProps {
 
 function comparePos(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0
-}
-
-function filterExprReferencesField(expr: FilterExpr, field: string): boolean {
-	if (expr.kind === 'pred') return expr.field === field
-	if (expr.kind === 'not') return filterExprReferencesField(expr.arg, field)
-	return expr.args.some((arg) => filterExprReferencesField(arg, field))
 }
 
 const DEFAULT_PREVIEW_STATUS_TEMPLATES = [
@@ -107,6 +185,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const detailPanelOpen = useUiStore((s) => s.detailPanelOpen)
 	const selectTask = useUiStore((s) => s.selectTask)
 	const pushToast = useUiStore((s) => s.pushToast)
+	const resetFilters = useUiStore((s) => s.resetFilters)
 
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
 	const [boardAnnouncement, setBoardAnnouncement] = useState('')
@@ -133,110 +212,133 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const canManageActiveProject = isPreview || canManageInitiatives
 	const canWriteProjects = currentMemberRole !== undefined && currentMemberRole !== 'guest'
 
-	const visibleStatuses = useMemo(() => {
-		if (activeProjectId) {
-			return statuses
-				.filter((s) => s.projectId === activeProjectId)
-				.sort((a, b) => comparePos(a.position, b.position))
-		}
-		const firstProjectId = projects[0]?.id
-		return firstProjectId
-			? statuses
-					.filter((s) => s.projectId === firstProjectId)
-					.sort((a, b) => comparePos(a.position, b.position))
-			: statuses
-	}, [activeProjectId, projects, statuses])
+	// scope rule: project scope uses the exact project workflow; workspace
+	// scope uses the statuses of every active (unarchived) project — never the
+	// first project's ids, which silently foreign-keyed cross-project boards.
+	const activeProjects = useMemo(() => projects.filter((p) => p.archivedAt === null), [projects])
+
+	const scopedStatuses = useMemo(() => {
+		const pool = activeProjectId ? [activeProjectId] : activeProjects.map((p) => p.id)
+		const participating = new Set(pool)
+		return statuses
+			.filter((s) => participating.has(s.projectId))
+			.sort((a, b) => comparePos(a.position, b.position))
+	}, [activeProjectId, activeProjects, statuses])
+
+	// Board column projection: exact workflow in project scope, one column per
+	// status category in workspace scope (synthetic display ids only).
+	const columns = useMemo(
+		() => boardColumns(scopedStatuses, activeProjectId),
+		[scopedStatuses, activeProjectId]
+	)
+
+	// calendar/timeline milestones belong to the chosen project, or — in
+	// workspace scope — only to projects actually present in the rendered set,
+	// so unrelated project checkpoints never leak into the calendar.
+	const scopedMilestones = useMemo(() => {
+		if (activeProjectId) return milestones.filter((m) => m.projectId === activeProjectId)
+		const participating = new Set(activeProjects.map((p) => p.id))
+		return milestones.filter((m) => participating.has(m.projectId))
+	}, [activeProjectId, activeProjects, milestones])
+
+	// One membership definition across web, native and Docs: the shared
+	// evaluator consumes the active view as stored — arrays, labels, cycle and
+	// the AST included — or a synthesized definition from the filter bar.
+	// Missing/invalid views fail closed instead of truncating to flat controls.
+	const activeView = useMemo(
+		() => (filters.activeViewId ? (savedViews.find((v) => v.id === filters.activeViewId) ?? null) : null),
+		[filters.activeViewId, savedViews]
+	)
+
+	const viewEvaluation = useMemo(() => {
+		if (filters.activeViewId && !activeView)
+			return { tasks: [] as readonly (typeof tasks)[number][], invalid: true }
+		// Archived projects never contribute rows, even when a view or the
+		// filter bar does not constrain the project.
+		const activeProjectIds = new Set(activeProjects.map((proj) => proj.id))
+		const activeTasks = tasks.filter((task) => activeProjectIds.has(task.projectId))
+		const definition =
+			activeView ??
+			({
+				projectId: activeProjectId,
+				filters: {
+					...(filters.statusId !== 'all' ? { statusIds: [filters.statusId] } : {}),
+					...(filters.priority !== 'all' ? { priorities: [filters.priority] } : {}),
+					...(filters.assigneeId === 'me' ? { mine: true } : {}),
+					...(filters.assigneeId === 'unassigned' ? { unassigned: true } : {}),
+					...(filters.assigneeId !== 'all' &&
+					filters.assigneeId !== 'me' &&
+					filters.assigneeId !== 'unassigned'
+						? { assigneeIds: [filters.assigneeId] }
+						: {}),
+					...(filters.query.trim().length > 0 ? { search: filters.query.trim() } : {})
+				},
+				filterExpr: filterExpr ? filterExprToWire(filterExpr) : null,
+				displayOptions: { sortBy: tasksDisplay.sortBy, sortDirection: tasksDisplay.sortDirection },
+				sort: {}
+			} as const)
+		return evaluateTaskView({
+			tasks: activeTasks,
+			statuses,
+			view: definition,
+			currentUserId,
+			now: new Date()
+		})
+	}, [
+		activeProjectId,
+		activeProjects,
+		activeView,
+		currentUserId,
+		filterExpr,
+		filters,
+		statuses,
+		tasks,
+		tasksDisplay
+	])
+
+	const viewInvalid = viewEvaluation.invalid
 
 	const filteredTasks = useMemo(() => {
-		const q = filters.query.trim().toLowerCase()
-		const nowMs = Date.now()
-		const todayStart = new Date(nowMs)
-		todayStart.setHours(0, 0, 0, 0)
-		const startOfTodayMs = todayStart.getTime()
-		const weekEndMs = nowMs + 7 * 86_400_000
-		const soonEndMs = startOfTodayMs + 3 * 86_400_000
+		// Trash is a recovery listing, not a view: deleted rows keyed by position.
+		if (tasksPreset === 'trash') {
+			return tasks
+				.filter((task) => task.deletedAt !== null)
+				.filter((task) => !activeProjectId || task.projectId === activeProjectId)
+				.sort((a, b) => comparePos(a.position, b.position))
+		}
+		const base = viewEvaluation.tasks
+		if (tasksPreset === 'all' || tasksPreset === 'triage') return [...base]
 
-		const statusCategoryOf = (statusId: string) => statusesById.get(statusId)?.category
-		const exprCtx = { now: new Date(), statusCategoryOf }
-		const includesTriageFilter =
-			filterExpr !== null && filterExprReferencesField(filterExpr as FilterExpr, 'triage_status')
+		// Personal presets layer on top of the evaluated membership. Date-only
+		// deadlines compare as local calendar dates, never UTC-parsed instants.
+		const todayYmd = localDateYmd(new Date())
+		const addDays = (days: number) => {
+			const d = new Date()
+			d.setDate(d.getDate() + days)
+			return localDateYmd(d)
+		}
+		const weekEndYmd = addDays(7)
+		const soonEndYmd = addDays(3)
+		const dueYmdOf = (task: (typeof base)[number]) => task.dueDate?.slice(0, 10) ?? null
 
-		return tasks
-			.filter((task) => {
-				if (filterExpr) {
-					// M7 compound filter — the AST is the wire format AND the local
-					// query language; labelIds come from the replica row shape.
-					try {
-						if (!evaluateFilter(filterExpr as FilterExpr, task as never, exprCtx)) return false
-					} catch {
-						// A malformed expr must never blank the list — fail open.
-					}
-				}
-				if (tasksPreset === 'trash') {
-					if (task.deletedAt === null) return false
-				} else if (task.deletedAt !== null) {
-					return false
-				}
-
-				// Triage requests live exclusively in TriageInbox until accepted,
-				// unless the user explicitly queries `triage_status` or inspects Trash.
-				if (
-					tasksPreset !== 'trash' &&
-					!includesTriageFilter &&
-					(task.triageStatus === 'pending' || task.triageStatus === 'snoozed')
-				) {
-					return false
-				}
-
-				// Tier-2 history rows (closed/deleted > 30d, §8.1) never belong in the
-				// working list: they only reach the replica through the lazy
-				// `task_hist` scope and render in the closed-history section instead.
-				// Trash keeps them — age does not undelete a row.
-				if (tasksPreset !== 'trash' && isTier2Task(task, nowMs)) return false
-
-				if (tasksPreset === 'my-tasks' && task.assigneeId !== currentUserId) return false
-				if (tasksPreset === 'this-week' || tasksPreset === 'my-week') {
-					if (task.closedAt !== null || !task.dueDate) return false
-					const dueMs = Date.parse(task.dueDate)
-					if (Number.isNaN(dueMs) || dueMs > weekEndMs) return false
-					if (tasksPreset === 'my-week' && task.assigneeId !== currentUserId) return false
-				}
-				if (tasksPreset === 'overdue') {
-					if (task.closedAt !== null || !task.dueDate) return false
-					const dueMs = Date.parse(task.dueDate)
-					if (Number.isNaN(dueMs) || dueMs >= startOfTodayMs) return false
-				}
-				if (tasksPreset === 'due-soon') {
-					if (task.closedAt !== null || !task.dueDate) return false
-					const dueMs = Date.parse(task.dueDate)
-					if (Number.isNaN(dueMs) || dueMs < startOfTodayMs || dueMs > soonEndMs) return false
-				}
-
-				if (activeProjectId && task.projectId !== activeProjectId) return false
-				if (filterExpr) return true
-				if (filters.statusId !== 'all' && task.statusId !== filters.statusId) return false
-				if (filters.priority !== 'all' && task.priority !== filters.priority) return false
-				if (filters.assigneeId === 'me' && task.assigneeId !== currentUserId) return false
-				if (filters.assigneeId === 'unassigned' && task.assigneeId !== null) return false
-				if (
-					filters.assigneeId !== 'all' &&
-					filters.assigneeId !== 'me' &&
-					filters.assigneeId !== 'unassigned' &&
-					task.assigneeId !== filters.assigneeId
-				) {
-					return false
-				}
-				if (q.length > 0) {
-					const matches =
-						task.title.toLowerCase().includes(q) ||
-						task.identifier.toLowerCase().includes(q) ||
-						task.descriptionText.toLowerCase().includes(q)
-					if (!matches) return false
-				}
-				return true
-			})
-			.sort((a, b) => comparePos(a.position, b.position))
-	}, [activeProjectId, currentUserId, filterExpr, filters, tasks, statusesById, tasksPreset])
+		return base.filter((task) => {
+			if (tasksPreset === 'my-tasks') return task.assigneeId === currentUserId
+			if (tasksPreset === 'this-week' || tasksPreset === 'my-week') {
+				const dueYmd = dueYmdOf(task)
+				if (task.closedAt !== null || dueYmd === null || dueYmd > weekEndYmd) return false
+				return tasksPreset === 'my-week' ? task.assigneeId === currentUserId : true
+			}
+			if (tasksPreset === 'overdue') {
+				const dueYmd = dueYmdOf(task)
+				return task.closedAt === null && dueYmd !== null && dueYmd < todayYmd
+			}
+			if (tasksPreset === 'due-soon') {
+				const dueYmd = dueYmdOf(task)
+				return task.closedAt === null && dueYmd !== null && dueYmd >= todayYmd && dueYmd <= soonEndYmd
+			}
+			return true
+		})
+	}, [activeProjectId, currentUserId, tasks, tasksPreset, viewEvaluation])
 
 	const pendingEntityIds = engine.getPendingMutationIds()
 	const hasActiveFilters =
@@ -246,16 +348,101 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		filters.priority !== 'all' ||
 		filters.assigneeId !== 'all'
 
-	const handleMoveTask = useCallback(
-		async (taskId: string, target: { statusId: string; afterTaskId?: string; beforeTaskId?: string }) => {
+	// ambiguous category drop: the chooser prompt state. The pending move
+	// executes only after the user picks a concrete state — cancelling drops
+	// the move entirely (no partial writes).
+	const [ambiguousMove, setAmbiguousMove] = useState<{
+		readonly taskId: string
+		readonly target: { statusId: string; afterTaskId?: string; beforeTaskId?: string }
+		readonly choices: readonly ProjectStatusDto[]
+		readonly lanePatch?: Omit<UpdateTaskBody, 'version'>
+	} | null>(null)
+
+	const executeMoveTask = useCallback(
+		async (
+			taskId: string,
+			target: { statusId: string; afterTaskId?: string; beforeTaskId?: string },
+			lanePatch?: Omit<UpdateTaskBody, 'version'>
+		) => {
 			const task = engine.collections.tasks.get(taskId)
 			const targetStatus = statusesById.get(target.statusId)
 			await engine.moveTask(taskId, target)
+			// Swimlane dimension writes only AFTER the column move resolved — a
+			// rejected or cancelled move never leaves a half-applied patch.
+			if (lanePatch) await engine.updateTask(taskId, lanePatch)
 			if (task && targetStatus) {
 				setBoardAnnouncement(`${task.identifier} moved to ${targetStatus.name}`)
 			}
 		},
 		[engine, statusesById]
+	)
+
+	const handleMoveTask = useCallback(
+		async (
+			taskId: string,
+			target: { statusId: string; afterTaskId?: string; beforeTaskId?: string },
+			lanePatch?: Omit<UpdateTaskBody, 'version'>
+		) => {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) return
+
+			// Resolve synthetic category columns inside the task's OWN project and
+			// reject foreign/unknown targets before any optimistic write .
+			let statusId = target.statusId
+			const category = categoryOfColumnId(statusId)
+			if (category !== null) {
+				const resolution = resolveCategoryTarget(statuses, task.projectId, category)
+				if (resolution.kind === 'unavailable') {
+					pushToast({
+						title: t('tasks.board.move-unavailable', { category: t(`tasks.category.${category}` as never) }),
+						tone: 'danger'
+					})
+					return
+				}
+				if (resolution.kind === 'ambiguous') {
+					setAmbiguousMove({
+						taskId,
+						target,
+						choices: resolution.choices,
+						...(lanePatch ? { lanePatch } : {})
+					})
+					return
+				}
+				statusId = resolution.status.id
+			} else if (!isValidMoveTarget(statuses, task, statusId)) {
+				pushToast({ title: t('tasks.board.move-invalid'), tone: 'danger' })
+				return
+			}
+
+			// Positional anchors are only meaningful inside the same project AND
+			// the same target column — a cross-project column tail must never
+			// become an ordering anchor.
+			const cleaned: { statusId: string; afterTaskId?: string; beforeTaskId?: string } = { statusId }
+			for (const key of ['afterTaskId', 'beforeTaskId'] as const) {
+				const anchorId = target[key]
+				if (!anchorId) continue
+				const anchor = engine.collections.tasks.get(anchorId)
+				if (anchor && anchor.projectId === task.projectId && anchor.statusId === statusId) {
+					cleaned[key] = anchorId
+				}
+			}
+			await executeMoveTask(taskId, cleaned, lanePatch)
+		},
+		[engine, statuses, executeMoveTask, pushToast]
+	)
+
+	// Drop guard for the board: concrete targets must belong to the task's
+	// project; category columns must resolve to at least one state. Ambiguous
+	// categories stay droppable — they prompt instead of failing.
+	const canDropInColumn = useCallback(
+		(task: { readonly projectId: string }, columnId: string): boolean => {
+			const category = categoryOfColumnId(columnId)
+			if (category !== null) {
+				return resolveCategoryTarget(statuses, task.projectId, category).kind !== 'unavailable'
+			}
+			return isValidMoveTarget(statuses, task, columnId)
+		},
+		[statuses]
 	)
 
 	const handleMoveColumn = useCallback(
@@ -284,7 +471,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		(taskId: string, direction: -1 | 1) => {
 			const task = engine.collections.tasks.get(taskId)
 			if (!task) return
-			const col = tasks
+			const col = filteredTasks
 				.filter((i) => i.projectId === task.projectId && i.statusId === task.statusId)
 				.sort((a, b) => comparePos(a.position, b.position))
 			const idx = col.findIndex((i) => i.id === taskId)
@@ -299,19 +486,45 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 				setBoardAnnouncement(`${task.identifier} reordered in column`)
 			})
 		},
-		[engine, tasks]
+		[engine, filteredTasks]
 	)
 
 	const orderedTaskIds = useMemo(() => filteredTasks.map((i) => i.id), [filteredTasks])
+
+	// Keyboard scope truth is the rendered DOM inside the scroll container —
+	// collected fresh at key-event time. Layouts without row identity (triage,
+	// trash, calendar, timeline) expose no ids, so no hidden shortcut can act.
+	const listContainerRef = useRef<HTMLDivElement>(null)
+	const keyboardScopeInactive =
+		tasksPreset === 'triage' ||
+		tasksPreset === 'trash' ||
+		tasksLayout === 'calendar' ||
+		tasksLayout === 'timeline'
+	const getOrderedTaskIds = useCallback(() => {
+		if (keyboardScopeInactive) return []
+		const root = listContainerRef.current
+		if (!root) return orderedTaskIds
+		const seen = new Set<string>()
+		const ids: string[] = []
+		for (const el of root.querySelectorAll('[data-task-id]')) {
+			const id = el.getAttribute('data-task-id')
+			if (id && !seen.has(id)) {
+				seen.add(id)
+				ids.push(id)
+			}
+		}
+		return ids
+	}, [keyboardScopeInactive, orderedTaskIds])
 
 	useKeyboardShortcuts(
 		useMemo(
 			() => ({
 				orderedTaskIds,
+				getOrderedTaskIds,
 				onMoveColumn: handleMoveColumn,
 				onReorderWithinColumn: handleReorderWithinColumn
 			}),
-			[handleMoveColumn, handleReorderWithinColumn, orderedTaskIds]
+			[handleMoveColumn, handleReorderWithinColumn, orderedTaskIds, getOrderedTaskIds]
 		)
 	)
 
@@ -328,13 +541,14 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		return activeProject?.name ?? t('tasks.sidebar.all-projects')
 	}, [activeProject, activeProjectId])
 
-	const triageProjectId = useMemo(() => {
-		if (activeProjectId) {
-			const proj = projects.find((p) => p.id === activeProjectId)
-			if (proj?.triageEnabled) return proj.id
-		}
-		return projects.find((p) => p.triageEnabled)?.id ?? null
-	}, [activeProjectId, projects])
+	// The scoped project passes through raw — when it lacks triage the inbox
+	// renders its disabled state instead of falling back to the global queue.
+	const triageProjectId = useMemo(() => activeProjectId, [activeProjectId])
+
+	const hasTriageEnabledProject = useMemo(
+		() => projects.some((p) => p.archivedAt === null && p.triageEnabled),
+		[projects]
+	)
 
 	// Active cycle for the header strip (§3.3): only when a cycle-enabled
 	// project is selected — cross-project presets have no single cycle to show.
@@ -371,42 +585,83 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		<div className="flex h-full min-h-0">
 			<div className="flex min-w-0 flex-1 flex-col">
 				<FilterBar
-					statuses={visibleStatuses}
+					statuses={scopedStatuses}
 					members={members}
 					projectLabel={projectLabel}
 					viewLabel={viewLabel}
 					onOpenProjectSettings={canOpenProjectSettings ? () => setProjectSettingsOpen(true) : undefined}
 					onSaveView={async (name) => {
-						// Saved views v2 (§3.4): persist the compound filter AST and the
-						// display options alongside the legacy flat filters — a non-null
-						// filterExpr wins over `filters` when the view loads again.
+						// Fields the flat filter bar cannot represent — multi-value
+						// arrays, labels, cycle, visible columns, legacy sort metadata —
+						// carry over from the source view instead of truncating on re-save.
+						const src = activeView
+						const srcFilters = src?.filters ?? {}
 						await engine.createSavedView({
 							name,
-							projectId: activeProjectId,
+							projectId: activeProjectId ?? src?.projectId ?? null,
 							layout:
 								tasksLayout === 'board' || tasksLayout === 'timeline' || tasksLayout === 'calendar'
 									? tasksLayout
 									: 'list',
 							filters: {
-								...(filters.statusId !== 'all' ? { statusIds: [filters.statusId] } : {}),
-								...(filters.priority !== 'all' ? { priorities: [filters.priority] } : {}),
+								...(srcFilters.labelIds?.length ? { labelIds: srcFilters.labelIds } : {}),
+								...(srcFilters.cycleId !== undefined ? { cycleId: srcFilters.cycleId } : {}),
+								...(filters.statusId !== 'all'
+									? { statusIds: [filters.statusId] }
+									: srcFilters.statusIds?.length
+										? { statusIds: srcFilters.statusIds }
+										: {}),
+								...(filters.priority !== 'all'
+									? { priorities: [filters.priority] }
+									: srcFilters.priorities?.length
+										? { priorities: srcFilters.priorities }
+										: {}),
 								...(filters.assigneeId === 'me' ? { mine: true } : {}),
-								...(filters.query.trim().length > 0 ? { search: filters.query.trim() } : {})
+								...(filters.assigneeId === 'unassigned' ? { unassigned: true } : {}),
+								...(filters.assigneeId !== 'all' &&
+								filters.assigneeId !== 'me' &&
+								filters.assigneeId !== 'unassigned'
+									? { assigneeIds: [filters.assigneeId] }
+									: srcFilters.assigneeIds?.length
+										? { assigneeIds: srcFilters.assigneeIds }
+										: {}),
+								...(filters.query.trim().length > 0
+									? { search: filters.query.trim() }
+									: srcFilters.search
+										? { search: srcFilters.search }
+										: {})
 							},
-							// The ui-store expr is `unknown` by design (user-authored JSON);
-							// the builder produces exactly the wire AST shape.
-							filterExpr: filterExpr === null ? null : (filterExpr as never),
+							filterExpr: filterExpr ? filterExprToWire(filterExpr) : null,
 							displayOptions: {
+								...(src?.displayOptions.visibleProperties?.length
+									? { visibleProperties: src.displayOptions.visibleProperties }
+									: {}),
 								groupBy: tasksDisplay.groupBy,
 								subGroupBy: tasksDisplay.subGroupBy === 'none' ? null : tasksDisplay.subGroupBy,
 								sortBy: tasksDisplay.sortBy,
 								sortDirection: tasksDisplay.sortDirection,
 								showSubTasks: tasksDisplay.showSubTasks
 							},
+							...(src && Object.keys(src.sort).length > 0 ? { sort: src.sort } : {}),
 							isShared: false
 						})
 					}}
 				/>
+
+				{viewInvalid ? (
+					<div className="flex items-center justify-between gap-3 border-b border-border bg-destructive/10 px-4 py-2 text-xs">
+						<span className="text-muted-foreground">{t('tasks.filters.invalid-banner')}</span>
+						<Button
+							type="button"
+							size="sm"
+							tone="outline"
+							className="h-7 px-2 text-xs"
+							onClick={() => resetFilters()}
+						>
+							{t('tasks.filters.invalid-reset')}
+						</Button>
+					</div>
+				) : null}
 
 				{activeCycle ? <CycleStrip cycle={activeCycle} cycleTasks={cycleTasks} /> : null}
 
@@ -431,15 +686,15 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					</div>
 				) : null}
 
-				<div className="min-h-0 flex-1 overflow-y-auto">
-					{tasksPreset === 'triage' && triageProjectId ? (
-						<TriageInbox key={triageProjectId} projectId={triageProjectId} />
+				<div ref={listContainerRef} className="min-h-0 flex-1 overflow-y-auto">
+					{tasksPreset === 'triage' && hasTriageEnabledProject ? (
+						<TriageInbox key={triageProjectId ?? 'global'} projectId={triageProjectId} />
 					) : null}
 
 					{/* Defense-in-depth behind the sidebar nav gating: the preset can
 					    outlive the last triage-enabled project (disabled in another tab,
 					    or a stale deep link) — never render a blank pane. */}
-					{tasksPreset === 'triage' && !triageProjectId ? (
+					{tasksPreset === 'triage' && !hasTriageEnabledProject ? (
 						<EmptyState
 							className="m-6"
 							title={t('tasks.triage.no-project.title')}
@@ -447,7 +702,9 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 						/>
 					) : null}
 
-					{tasksPreset !== 'triage' && tasksLayout === 'list' ? (
+					{tasksPreset === 'trash' ? <TaskTrash /> : null}
+
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'list' ? (
 						<>
 							<TaskListView
 								tasks={filteredTasks}
@@ -456,7 +713,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								pendingEntityIds={pendingEntityIds}
 								hasActiveFilters={hasActiveFilters}
 							/>
-							{activeProjectId && tasksPreset !== 'trash' ? (
+							{activeProjectId ? (
 								<ClosedHistorySection
 									projectId={activeProjectId}
 									tasks={tasks}
@@ -468,49 +725,51 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 						</>
 					) : null}
 
-					{tasksPreset !== 'triage' && tasksLayout === 'board' ? (
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'board' ? (
 						<TaskBoardView
-							statuses={visibleStatuses}
+							statuses={scopedStatuses}
 							tasks={filteredTasks}
 							members={members}
 							pendingEntityIds={pendingEntityIds}
 							announcement={boardAnnouncement}
+							columns={columns}
+							canDropInColumn={canDropInColumn}
 							onMoveTask={handleMoveTask}
-							onPatchTask={async (id, patch) => engine.updateTask(id, patch)}
 						/>
 					) : null}
 
-					{tasksPreset !== 'triage' && tasksLayout === 'timeline' ? (
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'timeline' ? (
 						<Suspense
 							fallback={<div className="p-6 text-sm text-muted-foreground">{t('tasks.timeline.title')}…</div>}
 						>
 							<TaskTimelineView
 								tasks={filteredTasks}
-								projects={projects}
+								projects={activeProjects}
 								initiatives={initiatives}
-								milestones={milestones}
+								milestones={scopedMilestones}
 								relations={relations}
 								statusesById={statusesById}
 								canManageInitiatives={canManageInitiatives}
 								canWriteProjects={canWriteProjects}
+								preferredProjectId={activeProjectId}
 								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>
 					) : null}
 
-					{tasksPreset !== 'triage' && tasksLayout === 'calendar' ? (
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'calendar' ? (
 						<Suspense
 							fallback={<div className="p-6 text-sm text-muted-foreground">{t('tasks.calendar.title')}…</div>}
 						>
 							<TaskCalendarView
 								tasks={filteredTasks}
-								milestones={milestones}
+								milestones={scopedMilestones}
 								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>
 					) : null}
 
-					{tasksPreset !== 'triage' && tasksLayout === 'my-work' ? (
+					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'my-work' ? (
 						<div className="space-y-6 p-4">
 							<section aria-label={t('tasks.my-work.assigned')} className="space-y-2">
 								<h2 className="text-sm font-semibold">
@@ -571,19 +830,25 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 						await engine.deleteTask(id)
 						selectTask(null, false)
 						if (target) {
+							// Offline deletes queue locally — never claim completion the
+							// server has not confirmed.
 							pushToast({
-								title: `Deleted ${target.identifier}`,
+								title: navigator.onLine
+									? t('tasks.delete.toast-done', { identifier: target.identifier })
+									: t('tasks.delete.toast-queued', { identifier: target.identifier }),
 								description: target.title
 							})
 						}
 					}}
 				/>
+			) : detailPanelOpen && selectedTaskId ? (
+				<MissingTaskPanel taskId={selectedTaskId} />
 			) : null}
 
-			<BulkActionBar statuses={statuses} labels={labels} cycles={cycles} />
+			<BulkActionBar statuses={statuses} labels={labels} cycles={cycles} visibleTaskIds={getOrderedTaskIds} />
 
 			<CreateTaskDialog
-				projects={projects}
+				projects={activeProjects}
 				statuses={statuses}
 				members={members}
 				labels={labels}
@@ -632,6 +897,40 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					setActiveProjectId(created.id)
 				}}
 			/>
+
+			{/* a category-level drop with several matching states in the
+			    task's project prompts for the exact target — never guessed. */}
+			<Dialog open={ambiguousMove !== null} onOpenChange={(open) => !open && setAmbiguousMove(null)}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>{t('tasks.board.choose-state.title')}</DialogTitle>
+						<DialogDescription>{t('tasks.board.choose-state.hint')}</DialogDescription>
+					</DialogHeader>
+					<div className="flex flex-col gap-1">
+						{ambiguousMove?.choices.map((choice) => (
+							<Button
+								key={choice.id}
+								type="button"
+								tone="outline"
+								className="justify-start"
+								onClick={() => {
+									const pending = ambiguousMove
+									setAmbiguousMove(null)
+									if (pending) {
+										void handleMoveTask(
+											pending.taskId,
+											{ ...pending.target, statusId: choice.id },
+											pending.lanePatch
+										)
+									}
+								}}
+							>
+								{choice.name}
+							</Button>
+						))}
+					</div>
+				</DialogContent>
+			</Dialog>
 
 			<ProjectSettingsDialog
 				open={projectSettingsOpen}

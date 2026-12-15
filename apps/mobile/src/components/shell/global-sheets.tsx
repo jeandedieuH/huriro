@@ -74,15 +74,22 @@ function QuickCaptureSheet({
 
 	const [taskTitle, setTaskTitle] = useState('')
 	const [saving, setSaving] = useState(false)
+	// quick capture targets an ACTIVE project — explicit choice when
+	// several exist, never the first project's blind fallback.
+	const activeProjects = projects.filter((proj) => proj.archivedAt === null)
+	const [quickProjectId, setQuickProjectId] = useState<string | null>(null)
+	const quickProject =
+		activeProjects.length === 1
+			? activeProjects[0]
+			: activeProjects.find((proj) => proj.id === quickProjectId)
 
 	async function handleCreateQuickTask() {
 		const title = taskTitle.trim()
-		const project = projects[0]
-		if (!title || !project || saving) return
+		if (!title || !quickProject || saving) return
 		setSaving(true)
 		try {
 			const created = await engine.createTask({
-				projectId: project.id,
+				projectId: quickProject.id,
 				title,
 				priority: 2
 			})
@@ -181,8 +188,31 @@ function QuickCaptureSheet({
 					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 				>
 					<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-						Capture task to {projects[0]?.name ?? 'default project'}
+						Capture task to {quickProject?.name ?? 'a project'}
 					</Text>
+					{activeProjects.length > 1 ? (
+						<View className="flex-row flex-wrap gap-1.5">
+							{activeProjects.map((proj) => {
+								const active = quickProjectId === proj.id
+								return (
+									<Pressable
+										key={proj.id}
+										accessibilityRole="button"
+										onPress={() => setQuickProjectId(proj.id)}
+										className="rounded-full px-3 py-1.5 border"
+										style={{
+											backgroundColor: active ? `${colors.accent}14` : colors.surface,
+											borderColor: active ? colors.accent : colors.border
+										}}
+									>
+										<Text className="text-xs font-medium" style={{ color: colors.foreground }}>
+											{proj.name}
+										</Text>
+									</Pressable>
+								)
+							})}
+						</View>
+					) : null}
 					<View className="flex-row items-center gap-2">
 						<TextInput
 							value={taskTitle}
@@ -202,11 +232,11 @@ function QuickCaptureSheet({
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel="Create task"
-							disabled={!taskTitle.trim() || !projects[0] || saving}
+							disabled={!taskTitle.trim() || !quickProject || saving}
 							onPress={() => void handleCreateQuickTask()}
 							className="h-11 px-4 rounded-xl items-center justify-center"
 							style={{
-								backgroundColor: taskTitle.trim() && projects[0] ? colors.accent : colors.border
+								backgroundColor: taskTitle.trim() && quickProject ? colors.accent : colors.border
 							}}
 						>
 							<Plus size={18} color={colors.accentForeground} />

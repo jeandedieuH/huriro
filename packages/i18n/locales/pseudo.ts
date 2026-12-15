@@ -92,6 +92,13 @@ export const pseudo = {
 	'tasks.view.list': '⟪Lííst⟫ ~',
 	'tasks.view.board': '⟪Bóóààrd⟫ ~~',
 	'tasks.board.lane-cell': '⟪{làànéé} — {stààtúús}⟫ ~~~~~~',
+	'tasks.board.move-unavailable':
+		'⟪Nóó {cààtéégóórýý} stààtéé ééxíísts íín thíís tààsk’s próójééct⟫ ~~~~~~~~~~~~~~~~~',
+	'tasks.board.move-invalid':
+		'⟪Thààt cóólúúmn íís nóót àà vààlííd tààrgéét fóór thíís tààsk⟫ ~~~~~~~~~~~~~~~~',
+	'tasks.board.choose-state.title': '⟪Chóóóóséé àà stààtéé⟫ ~~~~~',
+	'tasks.board.choose-state.hint':
+		'⟪Séévéérààl stààtéés íín thíís próójééct mààtch théé tààrgéét cóólúúmn — pííck óónéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'tasks.view.my-work': '⟪Mýý wóórk⟫ ~~',
 	'tasks.new-task': '⟪Crééààtéé tààsk⟫ ~~~~',
 	'tasks.new-project': '⟪Nééw próójééct⟫ ~~~~',
@@ -223,9 +230,20 @@ export const pseudo = {
 	'tasks.detail.relation-duplicate-of': '⟪Dúúplíícààtéé óóf⟫ ~~~~',
 	'tasks.detail.comments': '⟪Cóómméénts⟫ ~~~',
 	'tasks.detail.no-comments': '⟪Nóó cóómméénts ýýéét⟫ ~~~~~',
+	'tasks.detail.cycle-update-failed': '⟪Cýýcléé úúpdààtéé fààíílééd⟫ ~~~~~~~',
+	'tasks.detail.relation-failed':
+		'⟪Ààddííng théé réélààtííóón fààíílééd — ýýóóúúr séélééctííóón íís prééséérvééd.⟫ ~~~~~~~~~~~~~~~~~~~~',
+	'tasks.detail.relations-load-failed': '⟪Réélààtííóóns cóóúúld nóót béé lóóààdééd.⟫ ~~~~~~~~~~~',
+	'tasks.detail.comments-load-failed': '⟪Cóómméénts cóóúúld nóót béé lóóààdééd.⟫ ~~~~~~~~~~',
+	'tasks.detail.comment-failed':
+		'⟪Póóstííng théé cóómméént fààíílééd — ýýóóúúr drààft íís prééséérvééd.⟫ ~~~~~~~~~~~~~~~~~~~',
+	'tasks.detail.retry': '⟪Réétrýý⟫ ~~',
+	'tasks.detail.comment-edited': '⟪éédíítééd⟫ ~~',
 	'tasks.detail.comment-placeholder': '⟪Wríítéé àà cóómméént (úúséé @ tóó mééntííóón)…⟫ ~~~~~~~~~~~~',
 	'tasks.detail.add-comment': '⟪Ààdd cóómméént⟫ ~~~~',
 	'tasks.detail.delete': '⟪Dééléétéé tààsk⟫ ~~~~',
+	'tasks.detail.copy-link': '⟪Cóópýý líínk⟫ ~~~',
+	'tasks.detail.link-copied': '⟪Líínk cóópííééd⟫ ~~~~',
 	'tasks.create.title-label': '⟪Tíítléé⟫ ~~',
 	'tasks.create.title-placeholder': '⟪Shóórt súúmmààrýý óóf théé tààsk⟫ ~~~~~~~~~',
 	'tasks.create.project-label': '⟪Próójééct⟫ ~~',
@@ -1216,11 +1234,55 @@ export const pseudo = {
 	'mobile.tabs.docs': '⟪Dóócs⟫ ~',
 	'mobile.tabs.settings': '⟪Sééttííngs⟫ ~~~',
 	'mobile.tasks.filter-placeholder': '⟪Fííltéér tààsks óór íídééntíífííéérs…⟫ ~~~~~~~~~~',
+	'mobile.tasks.bulk-single-project.title': '⟪Séélééct óónéé próójééct⟫ ~~~~~~',
+	'mobile.tasks.bulk-single-project.hint':
+		'⟪Stààtúús chààngéés ààpplýý tóó óónéé próójééct ààt àà tííméé — nààrróów ýýóóúúr séélééctííóón tóó tààsks fróóm àà sííngléé próójééct.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mobile.tasks.pick-project.title': '⟪Chóóóóséé àà próójééct⟫ ~~~~~~',
+	'chat.message.pick-project.title': '⟪Chóóóóséé àà próójééct fóór thíís tààsk⟫ ~~~~~~~~~~~',
+	'tasks.trash.loading': '⟪Lóóààdííng trààsh…⟫ ~~~~~',
+	'tasks.trash.load-error': '⟪Trààsh cóóúúld nóót béé lóóààdééd.⟫ ~~~~~~~~~',
+	'tasks.trash.empty-title': '⟪Trààsh íís éémptýý⟫ ~~~~~',
+	'tasks.trash.empty-hint':
+		'⟪Dééléétééd tààsks wííll ààppééààr hééréé àànd cààn béé rééstóórééd.⟫ ~~~~~~~~~~~~~~~~~~',
+	'tasks.trash.retention-hint':
+		'⟪Dééléétééd tààsks stààýý rééstóórààbléé — thééréé íís nóó schéédúúlééd ééxpíírààtííóón.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.trash.deleted-at': '⟪Dééléétééd {dààtéé}⟫ ~~~~~',
+	'tasks.trash.restore': '⟪Rééstóóréé⟫ ~~',
+	'tasks.trash.restoring': '⟪Rééstóórííng…⟫ ~~~~',
+	'tasks.trash.restored': '⟪Rééstóórééd {íídééntíífííéér}⟫ ~~~~~~~',
+	'tasks.trash.restore-conflict':
+		'⟪Chààngééd sííncéé líístííng — théé pààgéé wààs rééfrééshééd.⟫ ~~~~~~~~~~~~~~~~',
+	'tasks.trash.restore-error': '⟪Rééstóóréé fààíílééd. Trýý ààgààíín.⟫ ~~~~~~~~~',
+	'tasks.trash.restored-links-incomplete':
+		'⟪Tààsk rééstóórééd — sóóméé líínks cóóúúld nóót béé réébúúíílt.⟫ ~~~~~~~~~~~~~~~~~',
+	'tasks.trash.restored-parent-detached':
+		'⟪Tààsk rééstóórééd — ííts pààréént nóó lóóngéér ééxíísts, sóó íít wààs déétààchééd.⟫ ~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.trash.load-more': '⟪Lóóààd móóréé⟫ ~~~',
+	'tasks.detail.delete-confirm-title': '⟪Dééléétéé thíís tààsk?⟫ ~~~~~~',
+	'tasks.detail.delete-confirm-hint':
+		'⟪{íídééntíífííéér} móóvéés tóó théé trààsh. Ýýóóúú cààn rééstóóréé íít lààtéér — thééréé íís nóó schéédúúlééd ééxpíírààtííóón.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.delete.toast-done': '⟪Dééléétééd {íídééntíífííéér}⟫ ~~~~~~~',
+	'tasks.delete.toast-queued':
+		'⟪Dééléétéé óóf {íídééntíífííéér} qúúééúúééd — sýýncs whéén bààck óónlíínéé⟫ ~~~~~~~~~~~~~~~~~~~',
+	'tasks.deep-link.mismatch-title': '⟪Thíís tààsk béélóóngs tóó àànóóthéér wóórkspààcéé⟫ ~~~~~~~~~~~~~',
+	'tasks.deep-link.mismatch-hint':
+		'⟪Swíítch wóórkspààcéés tóó óópéén íít, óór ààsk fóór àà líínk tóó sóómééthííng íín thíís wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.deep-link.switch-workspace': '⟪Swíítch tóó {nààméé}⟫ ~~~~~~',
+	'tasks.deep-link.unavailable-title': '⟪Tààsk úúnààvààíílààbléé⟫ ~~~~~~',
+	'tasks.deep-link.unavailable-hint':
+		'⟪Thíís tààsk dóóéés nóót ééxííst, wààs dééléétééd, óór ýýóóúú dóó nóót hààvéé ààccééss tóó íít.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.deep-link.loading': '⟪Óópéénííng tààsk…⟫ ~~~~~',
 	'mobile.tasks.quick-title-placeholder': '⟪Qúúííck tààsk tíítléé…⟫ ~~~~~~',
 	'mobile.tasks.add': '⟪Ààdd tààsk⟫ ~~~',
 	'mobile.tasks.empty-title': '⟪Nóó mààtchííng tààsks⟫ ~~~~~~',
 	'mobile.tasks.empty-description':
 		'⟪Crééààtéé óónéé ààbóóvéé — óófflíínéé tààsks qúúééúúéé sààféélýý íín SQLíítéé úúntííl réécóónnééctééd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mobile.tasks.view-missing-title': '⟪Sààvééd vííééw úúnààvààíílààbléé⟫ ~~~~~~~~',
+	'mobile.tasks.view-missing-description':
+		'⟪Thíís vííééw nóó lóóngéér ééxíísts óór hààs nóót sýýncééd ýýéét.⟫ ~~~~~~~~~~~~~~~~~',
+	'mobile.tasks.view-invalid-title': '⟪Vííééw fííltéér íínvààlííd⟫ ~~~~~~~',
+	'mobile.tasks.view-invalid-description':
+		'⟪Thíís vííééw hààs àà fííltéér thíís ààpp càànnóót rúún — éédíít íít óón théé wééb.⟫ ~~~~~~~~~~~~~~~~~~~~~~',
 	'mobile.tasks.detail-fallback': '⟪Tààsk⟫ ~',
 	'mobile.tasks.unavailable-title': '⟪Tààsk úúnààvààíílààbléé óófflíínéé⟫ ~~~~~~~~',
 	'mobile.tasks.unavailable-description':
@@ -1357,6 +1419,21 @@ export const pseudo = {
 	'tasks.triage.no-project.title': '⟪Nóó próójééct hààs trííààgéé éénààblééd⟫ ~~~~~~~~~~',
 	'tasks.triage.no-project.hint':
 		'⟪Éénààbléé trííààgéé óón àà próójééct tóó cóóllééct àànd réévííééw ííncóómííng rééqúúéésts hééréé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.triage.loading.title': '⟪Lóóààdííng trííààgéé qúúééúúéé⟫ ~~~~~~~',
+	'tasks.triage.loading.hint': '⟪Sýýncííng ííncóómííng rééqúúéésts…⟫ ~~~~~~~~~',
+	'tasks.triage.error.title': '⟪Trííààgéé qúúééúúéé úúnààvààíílààbléé⟫ ~~~~~~~~',
+	'tasks.triage.error.hint':
+		'⟪Théé qúúééúúéé cóóúúld nóót béé sýýncééd. Ýýóóúúr cààchééd tààsks ààréé sààféé.⟫ ~~~~~~~~~~~~~~~~~~~~',
+	'tasks.triage.error.retry': '⟪Réétrýý sýýnc⟫ ~~~~',
+	'tasks.triage.stale-banner':
+		'⟪Ýýóóúú ààréé óófflíínéé — thíís qúúééúúéé mààýý béé stààléé.⟫ ~~~~~~~~~~~~~~~',
+	'tasks.triage.action-error-banner':
+		'⟪Théé lààst trííààgéé ààctííóón fààíílééd. Théé qúúééúúéé wààs nóót chààngééd.⟫ ~~~~~~~~~~~~~~~~~~~~',
+	'tasks.triage.scope-label': '⟪Trííààgéé próójééct scóópéé⟫ ~~~~~~~',
+	'tasks.triage.scope-all': '⟪Ààll trííààgéé próójéécts⟫ ~~~~~~~',
+	'tasks.triage.scope-disabled.title': '⟪Trííààgéé íís nóót éénààblééd fóór thíís próójééct⟫ ~~~~~~~~~~~~~',
+	'tasks.triage.scope-disabled.hint':
+		'⟪Éénààbléé trííààgéé íín théé próójééct sééttííngs óór pííck àànóóthéér próójééct ààbóóvéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
 	'tasks.task.select': '⟪Séélééct {íídééntíífííéér} {tíítléé}⟫ ~~~~~~~~~',
 	'tasks.source.manual': '⟪Màànúúààl⟫ ~~',
 	'tasks.source.mail': '⟪Mààííl⟫ ~',
@@ -1367,6 +1444,11 @@ export const pseudo = {
 	'tasks.source.api': '⟪ÀàPÍí⟫ ~',
 	'tasks.source.agent': '⟪Ààgéént⟫ ~~',
 	'tasks.bulk.selected': '⟪{cóóúúnt} séélééctééd⟫ ~~~~~~',
+	'tasks.filters.invalid-banner':
+		'⟪Théé sààvééd fííltéér ééxprééssííóón íís íínvààlííd — nóó tààsks ààréé shóówn. Rééséét tóó réépààíír.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'tasks.filters.invalid-reset': '⟪Rééséét fííltéérs⟫ ~~~~~',
+	'tasks.bulk.single-project-only':
+		'⟪Stààtúús àànd cýýcléé chààngéés ààpplýý tóó óónéé próójééct ààt àà tííméé — séélééct tààsks fróóm àà sííngléé próójééct.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'tasks.bulk.status': '⟪Stààtúús⟫ ~~',
 	'tasks.bulk.priority': '⟪Prííóóríítýý⟫ ~~~',
 	'tasks.bulk.assign': '⟪Ààssíígn⟫ ~~',
@@ -2011,6 +2093,10 @@ export const pseudo = {
 	'databases.linked.database': '⟪Dààtààbààséé⟫ ~~~',
 	'databases.linked.task-saved-view': '⟪Tààsk sààvééd vííééw⟫ ~~~~~',
 	'databases.linked.task-view-empty': '⟪Nóó tààsks mààtch thíís sààvééd vííééw.⟫ ~~~~~~~~~~~',
+	'databases.linked.task-view-invalid':
+		'⟪Thíís sààvééd vííééw’s fííltéér íís íínvààlííd — réépààíír íít íín théé tààsks wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'databases.linked.task-view-preview-limit':
+		'⟪Shóówííng {shóówn} óóf {tóótààl} tààsks — óópéén théé vííééw fóór ààll.⟫ ~~~~~~~~~~~~~~~~~~~~',
 	'databases.linked.task-view-missing': '⟪Sààvééd vííééw nóót fóóúúnd.⟫ ~~~~~~~',
 	'databases.linked.task-view-placeholder': '⟪Séélééct àà sààvééd vííééw…⟫ ~~~~~~~',
 	'databases.linked.select': '⟪Séélééct dààtààbààséé⟫ ~~~~~',

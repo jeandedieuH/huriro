@@ -21,6 +21,7 @@ export const ERROR_CODES = [
 	'idempotency_conflict',
 	'idempotency_in_flight',
 	'bulk_restore_conflict',
+	'task_not_deleted',
 	// tenancy & authz
 	'workspace_required',
 	'not_workspace_member',

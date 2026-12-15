@@ -5935,6 +5935,94 @@
 				"operationId": "putApiV1TasksByIdLabels"
 			}
 		},
+		"/api/v1/tasks/trash": {
+			"get": {
+				"parameters": [
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 200
+						}
+					}
+				],
+				"operationId": "getApiV1TasksTrash"
+			}
+		},
+		"/api/v1/tasks/{id}/restore": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"version"
+								],
+								"properties": {
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1TasksByIdRestore"
+			}
+		},
 		"/api/v1/tasks/query": {
 			"post": {
 				"requestBody": {
@@ -7376,6 +7464,9 @@
 											"mine": {
 												"type": "boolean"
 											},
+											"unassigned": {
+												"type": "boolean"
+											},
 											"search": {
 												"type": "string"
 											}
@@ -7521,6 +7612,9 @@
 											"mine": {
 												"type": "boolean"
 											},
+											"unassigned": {
+												"type": "boolean"
+											},
 											"search": {
 												"type": "string"
 											}
@@ -7664,6 +7758,9 @@
 												"format": "uuid"
 											},
 											"mine": {
+												"type": "boolean"
+											},
+											"unassigned": {
 												"type": "boolean"
 											},
 											"search": {
@@ -7821,6 +7918,9 @@
 											"mine": {
 												"type": "boolean"
 											},
+											"unassigned": {
+												"type": "boolean"
+											},
 											"search": {
 												"type": "string"
 											}
@@ -7954,6 +8054,9 @@
 											"mine": {
 												"type": "boolean"
 											},
+											"unassigned": {
+												"type": "boolean"
+											},
 											"search": {
 												"type": "string"
 											}
@@ -8085,6 +8188,9 @@
 												"format": "uuid"
 											},
 											"mine": {
+												"type": "boolean"
+											},
+											"unassigned": {
 												"type": "boolean"
 											},
 											"search": {

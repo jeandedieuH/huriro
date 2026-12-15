@@ -10,6 +10,7 @@ import type {
 	TaskRelationDto,
 	UpdateTaskBody
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
 import { useSyncInvalidation } from '@huriro/sync-client'
 import {
@@ -23,16 +24,25 @@ import {
 	Trash2,
 	X
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DatePicker } from '@/components/ui/date-picker'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { AvailabilityWarningBanner } from '@/features/availability/components/availability-warning-banner'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
+import { useOptionalWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { EntityLinksSection, EntityPeek } from './entity-links'
 
@@ -83,6 +93,14 @@ export interface TaskDetailPanelProps {
 	readonly onDeleteTask: (taskId: string) => Promise<void>
 }
 
+// Server responses and change-feed refetches can overlap — keyed dedupe
+// keeps the newest copy of each comment instead of rendering duplicates.
+function dedupeComments(list: readonly TaskCommentDto[]): TaskCommentDto[] {
+	const byId = new Map<string, TaskCommentDto>()
+	for (const c of list) byId.set(c.id, c)
+	return [...byId.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+}
+
 export function TaskDetailPanel({
 	task,
 	allTasks,
@@ -97,8 +115,12 @@ export function TaskDetailPanel({
 	onDeleteTask
 }: TaskDetailPanelProps) {
 	const setDetailPanelOpen = useUiStore((s) => s.setDetailPanelOpen)
+	const boot = useOptionalWorkspace()
+	const workspaceId = boot?.workspaceId ?? task.workspaceId
 	const selectTask = useUiStore((s) => s.selectTask)
+	const pushToast = useUiStore((s) => s.pushToast)
 
+	const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 	const [titleDraft, setTitleDraft] = useState(task.title)
 	const [estimateDraft, setEstimateDraft] = useState(
 		task.estimate !== null && task.estimate !== undefined ? String(task.estimate) : ''
@@ -111,6 +133,14 @@ export function TaskDetailPanel({
 	const [retryingLinkId, setRetryingLinkId] = useState<string | null>(null)
 	const [relTargetId, setRelTargetId] = useState('')
 	const [relKind, setRelKind] = useState<RelationKind>('relates_to')
+	// comments and relations fail SEPARATELY — a degraded comments API
+	// must never hide relations or vice versa, and both surfaces retry.
+	const [commentsError, setCommentsError] = useState(false)
+	const [relationsError, setRelationsError] = useState(false)
+	const [commentSubmitting, setCommentSubmitting] = useState(false)
+	const [commentSubmitError, setCommentSubmitError] = useState(false)
+	const [relationSubmitting, setRelationSubmitting] = useState(false)
+	const [relationSubmitError, setRelationSubmitError] = useState(false)
 
 	useEffect(() => {
 		setTitleDraft(task.title)
@@ -120,21 +150,53 @@ export function TaskDetailPanel({
 		setEstimateDraft(task.estimate !== null && task.estimate !== undefined ? String(task.estimate) : '')
 	}, [task.estimate])
 
+	const loadComments = useCallback(() => {
+		return api
+			.listComments(task.id)
+			.then((c) => {
+				setComments(dedupeComments(c))
+				setCommentsError(false)
+			})
+			.catch(() => setCommentsError(true))
+	}, [api, task.id])
+
+	const loadRelations = useCallback(() => {
+		return api
+			.listRelations(task.id)
+			.then((r) => {
+				setRelations(r)
+				setRelationsError(false)
+			})
+			.catch(() => setRelationsError(true))
+	}, [api, task.id])
+
 	useEffect(() => {
 		let cancelled = false
-		void Promise.all([
-			api.listComments(task.id),
-			api.listRelations(task.id),
-			api.listTaskGithubLinks(task.id).catch(() => [] as TaskGithubLinkDto[])
-		])
-			.then(([c, r, g]) => {
+		void api.listComments(task.id).then(
+			(c) => {
 				if (cancelled) return
-				setComments(c)
+				setComments(dedupeComments(c))
+				setCommentsError(false)
+			},
+			() => {
+				if (!cancelled) setCommentsError(true)
+			}
+		)
+		void api.listRelations(task.id).then(
+			(r) => {
+				if (cancelled) return
 				setRelations(r)
-				setGithubLinks(g)
-			})
-			.catch(() => {
-				// Keep empty in offline/degraded mode
+				setRelationsError(false)
+			},
+			() => {
+				if (!cancelled) setRelationsError(true)
+			}
+		)
+		void api
+			.listTaskGithubLinks(task.id)
+			.catch(() => [] as TaskGithubLinkDto[])
+			.then((g) => {
+				if (!cancelled) setGithubLinks(g)
 			})
 		return () => {
 			cancelled = true
@@ -149,21 +211,11 @@ export function TaskDetailPanel({
 	useSyncInvalidation(
 		(change) =>
 			change.entity === 'task_comment' && (change.data as { taskId?: string } | null)?.taskId === task.id,
-		() => {
-			void api
-				.listComments(task.id)
-				.then(setComments)
-				.catch(() => {})
-		}
+		() => void loadComments()
 	)
 	useSyncInvalidation(
 		(change) => change.entity === 'entity_link',
-		() => {
-			void api
-				.listRelations(task.id)
-				.then(setRelations)
-				.catch(() => {})
-		}
+		() => void loadRelations()
 	)
 
 	async function handleRetryGithubPush(linkId: string) {
@@ -205,8 +257,22 @@ export function TaskDetailPanel({
 					<Button
 						size="icon"
 						tone="ghost"
+						aria-label={t('tasks.detail.copy-link')}
+						onClick={() => {
+							// Canonical form incl workspace hint (§3.6) — recipients in
+							// other workspaces get the mismatch guard, never a wrong hit.
+							const href = taskWebHref(workspaceId, task.identifier)
+							void navigator.clipboard.writeText(new URL(href, window.location.origin).toString())
+							pushToast({ title: t('tasks.detail.link-copied'), tone: 'success' })
+						}}
+					>
+						<Link2 className="size-4" aria-hidden />
+					</Button>
+					<Button
+						size="icon"
+						tone="ghost"
 						aria-label={t('tasks.detail.delete')}
-						onClick={() => void onDeleteTask(task.id)}
+						onClick={() => setConfirmDeleteOpen(true)}
 					>
 						<Trash2 className="size-4 text-destructive" aria-hidden />
 					</Button>
@@ -320,9 +386,12 @@ export function TaskDetailPanel({
 							<span className="font-medium text-muted-foreground">{t('tasks.create.cycle-label')}</span>
 							<Select
 								value={task.cycleId ?? 'none'}
-								onValueChange={(value) =>
-									void onUpdateTask(task.id, { cycleId: value === 'none' ? null : value })
-								}
+								onValueChange={(value) => {
+									// a rejected cycle write is visible — never silent.
+									void onUpdateTask(task.id, { cycleId: value === 'none' ? null : value }).catch(() => {
+										pushToast({ title: t('tasks.detail.cycle-update-failed'), tone: 'danger' })
+									})
+								}}
 							>
 								<SelectTrigger aria-label={t('tasks.create.cycle-label')} className="h-8 text-xs">
 									<SelectValue />
@@ -546,11 +615,19 @@ export function TaskDetailPanel({
 						<form
 							onSubmit={(ev) => {
 								ev.preventDefault()
-								if (!relTargetId) return
-								void api.createRelation(task.id, relTargetId, relKind).then((created) => {
-									setRelations((prev) => [...prev, created])
-									setRelTargetId('')
-								})
+								// concurrent-submit guard; failure is visible and the
+								// chosen target is preserved for retry.
+								if (!relTargetId || relationSubmitting) return
+								setRelationSubmitting(true)
+								setRelationSubmitError(false)
+								void api
+									.createRelation(task.id, relTargetId, relKind)
+									.then((created) => {
+										setRelations((prev) => [...prev.filter((r) => r.id !== created.id), created])
+										setRelTargetId('')
+									})
+									.catch(() => setRelationSubmitError(true))
+									.finally(() => setRelationSubmitting(false))
 							}}
 							className="flex gap-1.5"
 						>
@@ -581,12 +658,34 @@ export function TaskDetailPanel({
 								tone="outline"
 								type="submit"
 								className="size-8"
-								disabled={!relTargetId}
+								disabled={!relTargetId || relationSubmitting}
 								aria-label={t('tasks.detail.add-relation')}
 							>
 								<Plus className="size-3.5" aria-hidden />
 							</Button>
 						</form>
+					) : null}
+					{relationSubmitError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{t('tasks.detail.relation-failed')}
+						</p>
+					) : null}
+					{relationsError ? (
+						<div
+							role="alert"
+							className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+						>
+							<span>{t('tasks.detail.relations-load-failed')}</span>
+							<Button
+								size="sm"
+								tone="outline"
+								type="button"
+								className="h-6 px-2 text-xs"
+								onClick={() => void loadRelations()}
+							>
+								{t('tasks.detail.retry')}
+							</Button>
+						</div>
 					) : null}
 				</div>
 
@@ -665,24 +764,61 @@ export function TaskDetailPanel({
 							{t('tasks.detail.comments')} ({comments.length})
 						</span>
 					</h3>
-					{comments.length === 0 ? (
+					{commentsError ? (
+						<div
+							role="alert"
+							className="flex items-center justify-between gap-2 rounded bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+						>
+							<span>{t('tasks.detail.comments-load-failed')}</span>
+							<Button
+								size="sm"
+								tone="outline"
+								type="button"
+								className="h-6 px-2 text-xs"
+								onClick={() => void loadComments()}
+							>
+								{t('tasks.detail.retry')}
+							</Button>
+						</div>
+					) : comments.length === 0 ? (
 						<p className="text-xs text-muted-foreground">{t('tasks.detail.no-comments')}</p>
 					) : (
-						comments.map((c) => (
-							<div key={c.id} className="rounded-md border border-border bg-muted/40 p-2.5 text-xs">
-								<p className="text-foreground">{c.bodyText}</p>
-							</div>
-						))
+						comments.map((c) => {
+							const author = members.find((m) => m.userId === c.authorId)
+							const edited = c.updatedAt !== c.createdAt
+							return (
+								<div key={c.id} className="rounded-md border border-border bg-muted/40 p-2.5 text-xs">
+									<div className="mb-1 flex items-center justify-between gap-2 text-muted-foreground">
+										<span className="font-medium">
+											{author?.displayName ?? author?.email ?? c.authorId.slice(0, 8)}
+										</span>
+										<time dateTime={c.createdAt}>
+											{new Date(c.createdAt).toLocaleString()}
+											{edited ? ` (${t('tasks.detail.comment-edited')})` : ''}
+										</time>
+									</div>
+									<p className="text-foreground">{c.bodyText}</p>
+								</div>
+							)
+						})
 					)}
 					<form
 						onSubmit={(ev) => {
 							ev.preventDefault()
+							// concurrent-submit guard; on failure the draft stays in
+							// the box and the error is visible — no silent loss.
 							const trimmed = commentBody.trim()
-							if (!trimmed) return
-							void api.createComment(task.id, trimmed).then((created) => {
-								setComments((prev) => [...prev, created])
-								setCommentBody('')
-							})
+							if (!trimmed || commentSubmitting) return
+							setCommentSubmitting(true)
+							setCommentSubmitError(false)
+							void api
+								.createComment(task.id, trimmed)
+								.then((created) => {
+									setComments((prev) => dedupeComments([...prev, created]))
+									setCommentBody('')
+								})
+								.catch(() => setCommentSubmitError(true))
+								.finally(() => setCommentSubmitting(false))
 						}}
 						className="space-y-2"
 					>
@@ -692,13 +828,49 @@ export function TaskDetailPanel({
 							placeholder={t('tasks.detail.comment-placeholder')}
 							rows={2}
 						/>
+						{commentSubmitError ? (
+							<p role="alert" className="text-xs text-destructive">
+								{t('tasks.detail.comment-failed')}
+							</p>
+						) : null}
 						<div className="flex justify-end">
-							<Button size="sm" type="submit" disabled={!commentBody.trim()}>
+							<Button
+								size="sm"
+								type="submit"
+								disabled={!commentBody.trim() || commentSubmitting}
+								loading={commentSubmitting}
+							>
 								{t('tasks.detail.add-comment')}
 							</Button>
 						</div>
 					</form>
 				</div>
+
+				<Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>{t('tasks.detail.delete-confirm-title')}</DialogTitle>
+							<DialogDescription>
+								{t('tasks.detail.delete-confirm-hint', { identifier: task.identifier })}
+							</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<Button type="button" tone="outline" onClick={() => setConfirmDeleteOpen(false)}>
+								{t('common.cancel')}
+							</Button>
+							<Button
+								type="button"
+								tone="destructive"
+								onClick={() => {
+									setConfirmDeleteOpen(false)
+									void onDeleteTask(task.id)
+								}}
+							>
+								{t('tasks.detail.delete')}
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</aside>
 	)

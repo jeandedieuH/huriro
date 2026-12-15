@@ -786,7 +786,7 @@ export async function listTasksFiltered(
 			${args.parentId ? tx`AND i.parent_id = ${args.parentId}` : tx``}
 			${args.priority !== undefined ? tx`AND i.priority = ${args.priority}` : tx``}
 			${args.mineUserId ? tx`AND i.assignee_type = 'user' AND i.assignee_id = ${args.mineUserId}` : tx``}
-			${args.triageStatus === undefined ? tx`AND i.triage_status NOT IN ('pending', 'snoozed')` : tx`AND i.triage_status = ANY(${[...args.triageStatus]}::text[])`}
+			${args.triageStatus === undefined ? tx`AND i.triage_status NOT IN ('pending', 'snoozed', 'declined', 'merged')` : tx`AND i.triage_status = ANY(${[...args.triageStatus]}::text[])`}
 			${args.q ? tx`AND (i.title ILIKE ${`%${args.q}%`} OR i.description_text ILIKE ${`%${args.q}%`})` : tx``}
 			${
 				args.cursorPos
@@ -1122,6 +1122,9 @@ export async function updateTaskRow(
 		readonly triageStatus?: string
 		readonly triageSnoozedUntil?: string | null
 		readonly triageDeclinedReason?: string | null
+		// Key aliases (§3.6): set to the task's CURRENT identifier when the write
+		// moves it to another project — the old key stays resolvable forever.
+		readonly previousIdentifier?: string | undefined
 	}
 ): Promise<TaskDto | null> {
 	const descJson = args.description === null ? null : tx.json(args.description as never)
@@ -1149,6 +1152,11 @@ export async function updateTaskRow(
 				THEN ${args.triageSnoozedUntil ?? null}::timestamptz ELSE triage_snoozed_until END,
 			triage_declined_reason = CASE WHEN ${args.triageDeclinedReason !== undefined}
 				THEN ${args.triageDeclinedReason ?? null}::text ELSE triage_declined_reason END,
+			previous_identifiers = CASE
+				WHEN ${args.previousIdentifier ?? null}::text IS NOT NULL
+					AND NOT (previous_identifiers @> ARRAY[upper(${args.previousIdentifier ?? ''})]::text[])
+				THEN array_append(previous_identifiers, upper(${args.previousIdentifier ?? ''}))
+				ELSE previous_identifiers END,
 			version = version + 1
 		WHERE workspace_id = ${args.workspaceId}
 			AND id = ${args.taskId}
@@ -1212,7 +1220,21 @@ export async function softDeleteTaskRow(
 ): Promise<{ id: string; projectId: string } | null> {
 	const [row] = await tx<{ id: string; projectId: string }[]>`
 		UPDATE tasks
-		SET deleted_at = now(), version = version + 1
+		SET deleted_at = now(),
+			version = version + 1,
+			recovery_links = COALESCE((
+				SELECT jsonb_agg(jsonb_build_object(
+					'sourceType', source_type,
+					'sourceId', source_id,
+					'targetType', target_type,
+					'targetId', target_id,
+					'relationKind', relation_kind
+				))
+				FROM entity_links
+				WHERE workspace_id = ${workspaceId}
+					AND ((source_type = 'task' AND source_id = ${taskId})
+						OR (target_type = 'task' AND target_id = ${taskId}))
+			), '[]'::jsonb)
 		WHERE workspace_id = ${workspaceId}
 			AND id = ${taskId}
 			AND deleted_at IS NULL
@@ -1220,6 +1242,143 @@ export async function softDeleteTaskRow(
 		RETURNING id, project_id AS "projectId"
 	`
 	return row ?? null
+}
+
+export async function getTaskByPreviousIdentifier(
+	tx: Queryable,
+	workspaceId: string,
+	identifier: string
+): Promise<TaskDto | null> {
+	// Key aliases (§3.6): only consulted after a current-key miss — a task that
+	// moved projects keeps resolving under its old immutable key forever.
+	const [row] = await tx<RawTaskRow[]>`
+		SELECT
+			i.id,
+			i.workspace_id AS "workspaceId",
+			i.project_id AS "projectId",
+			p.key AS "projectKey",
+			i.number,
+			i.parent_id AS "parentId",
+			i.cycle_id AS "cycleId",
+			i.milestone_id AS "milestoneId",
+			i.title,
+			i.description,
+			i.description_text AS "descriptionText",
+			i.status_id AS "statusId",
+			i.priority,
+			i.assignee_type AS "assigneeType",
+			i.assignee_id AS "assigneeId",
+			i.creator_id AS "creatorId",
+			i.position,
+			i.start_date::text AS "startDate",
+			i.due_date::text AS "dueDate",
+			i.estimate::float8 AS estimate,
+			i.triage_status AS "triageStatus",
+			i.triage_snoozed_until::text AS "triageSnoozedUntil",
+			i.triage_declined_reason AS "triageDeclinedReason",
+			i.source_kind AS "sourceKind",
+			i.closed_at::text AS "closedAt",
+			i.created_at::text AS "createdAt",
+			i.updated_at::text AS "updatedAt",
+			i.deleted_at::text AS "deletedAt",
+			i.version
+		FROM tasks i
+		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
+		WHERE i.workspace_id = ${workspaceId}
+			AND i.previous_identifiers @> ARRAY[upper(${identifier})]::text[]
+			AND i.deleted_at IS NULL
+		LIMIT 1
+	`
+	if (!row) return null
+	const labelsMap = await getLabelMapForTasks(tx, workspaceId, [row.id])
+	return toTaskDto(row, labelsMap.get(row.id) ?? [])
+}
+
+export interface TaskTrashRow {
+	readonly id: string
+	readonly projectId: string
+	readonly identifier: string
+	readonly title: string
+	readonly version: number
+	readonly deletedAt: string
+}
+
+export async function listTaskTrashPage(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly visibleProjectIds: readonly string[]
+		readonly cursor?: { readonly deletedAt: string; readonly id: string } | undefined
+		readonly limit: number
+	}
+): Promise<{ readonly items: readonly TaskTrashRow[]; readonly hasMore: boolean }> {
+	if (args.visibleProjectIds.length === 0) return { items: [], hasMore: false }
+	// Keyset over (deleted_at DESC, id DESC). The cursor carries the exact
+	// postgres timestamp text — microseconds included — never a JS Date, whose
+	// millisecond truncation would skip rows sharing a millisecond.
+	const rows = await tx<TaskTrashRow[]>`
+		SELECT
+			i.id,
+			i.project_id AS "projectId",
+			(p.key || '-' || i.number) AS identifier,
+			i.title,
+			i.version,
+			i.deleted_at::text AS "deletedAt"
+		FROM tasks i
+		JOIN projects p ON p.workspace_id = i.workspace_id AND p.id = i.project_id
+		WHERE i.workspace_id = ${args.workspaceId}
+			AND i.project_id = ANY(${[...args.visibleProjectIds]}::uuid[])
+			AND i.deleted_at IS NOT NULL
+			${
+				args.cursor
+					? tx`AND (i.deleted_at, i.id) < (${args.cursor.deletedAt}::timestamptz, ${args.cursor.id}::uuid)`
+					: tx``
+			}
+		ORDER BY i.deleted_at DESC, i.id DESC
+		LIMIT ${args.limit + 1}
+	`
+	return { items: rows.slice(0, args.limit), hasMore: rows.length > args.limit }
+}
+
+export interface RecoveryLinkSnapshot {
+	readonly sourceType: string
+	readonly sourceId: string
+	readonly targetType: string
+	readonly targetId: string
+	readonly relationKind: string
+}
+
+export async function getTaskRecoveryLinks(
+	tx: Queryable,
+	workspaceId: string,
+	taskId: string
+): Promise<readonly RecoveryLinkSnapshot[]> {
+	const [row] = await tx<{ recovery_links: unknown }[]>`
+		SELECT recovery_links FROM tasks
+		WHERE workspace_id = ${workspaceId} AND id = ${taskId}
+	`
+	if (!row || !Array.isArray(row.recovery_links)) return []
+	return row.recovery_links as readonly RecoveryLinkSnapshot[]
+}
+
+export async function restoreTaskRow(
+	tx: Queryable,
+	workspaceId: string,
+	taskId: string,
+	expectedVersion: number
+): Promise<boolean> {
+	// Same id, same version discipline as every other write — the row keeps its
+	// identity so all foreign references survive the delete/restore round-trip.
+	const [row] = await tx<{ id: string }[]>`
+		UPDATE tasks
+		SET deleted_at = NULL, recovery_links = NULL, version = version + 1
+		WHERE workspace_id = ${workspaceId}
+			AND id = ${taskId}
+			AND deleted_at IS NOT NULL
+			AND version = ${expectedVersion}
+		RETURNING id
+	`
+	return row !== undefined
 }
 
 // ---------- Relations & Comments ----------

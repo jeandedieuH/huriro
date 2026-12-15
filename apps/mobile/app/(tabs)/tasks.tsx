@@ -1,10 +1,19 @@
-import type { TaskDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, usePendingMutations, useSyncEngine } from '@huriro/sync-client'
+import {
+	boardColumns,
+	categoryOfColumnId,
+	evaluateTaskView,
+	isSyntheticColumnId,
+	resolveCategoryTarget,
+	useCollectionItems,
+	usePendingMutations,
+	useSyncEngine
+} from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { Calendar, CheckSquare, ChevronDown, Kanban, List, Plus, Search } from 'lucide-react-native'
-import { useMemo, useState } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, Pressable, Text, TextInput, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { BulkActionBar } from '../../src/components/tasks/bulk-action-bar'
 import { PriorityPickerSheet, StatusPickerSheet } from '../../src/components/tasks/property-pickers'
@@ -18,7 +27,7 @@ import {
 } from '../../src/components/tasks/task-helpers'
 import { TaskRow } from '../../src/components/tasks/task-row'
 import { WeekCalendarView } from '../../src/components/tasks/week-calendar-view'
-import { EmptyStateView, FlashList, Pill } from '../../src/components/ui'
+import { EmptyStateView, FlashList, ModalSheet, Pill } from '../../src/components/ui'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useHuriroColors } from '../../src/lib/theme'
 
@@ -50,6 +59,23 @@ export default function TasksTabScreen() {
 	const [creating, setCreating] = useState(false)
 	const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
 	const [bulkPicker, setBulkPicker] = useState<'none' | 'status' | 'priority'>('none')
+	const [projectPickOpen, setProjectPickOpen] = useState(false)
+	const [addStatusPick, setAddStatusPick] = useState<{
+		projectId: string
+		choices: readonly ProjectStatusDto[]
+	} | null>(null)
+	const pendingAddStatusRef = useRef<string | undefined>(undefined)
+
+	// Hidden rows must never be mutated invisibly: changing the scope, layout
+	// or search drops the multi-selection.
+	useEffect(() => {
+		// scope/viewMode/search are intentional invalidation triggers — the
+		// effect body only clears selection, the deps cause the re-run.
+		void scope
+		void viewMode
+		void search
+		setSelectedIds(new Set())
+	}, [scope, viewMode, search])
 
 	const pendingIds = useMemo(
 		() => new Set(pendingMutations.map((m) => m.envelope.entityId)),
@@ -70,11 +96,19 @@ export default function TasksTabScreen() {
 	}, [allTasks, statusById])
 
 	const scopedTasks = useMemo(() => {
-		const base = filterTasksByScope(allTasks, statuses, scope, engine.currentUserId, initiatives)
+		const base = filterTasksByScope(
+			allTasks,
+			statuses,
+			scope,
+			engine.currentUserId,
+			initiatives,
+			savedViews,
+			projects
+		)
 		const q = search.trim().toLowerCase()
 		if (!q) return base
 		return base.filter((i) => i.title.toLowerCase().includes(q) || i.identifier.toLowerCase().includes(q))
-	}, [allTasks, engine.currentUserId, initiatives, scope, search, statuses])
+	}, [allTasks, engine.currentUserId, initiatives, projects, savedViews, scope, search, statuses])
 
 	const listRows = useMemo<ListRowItem[]>(() => {
 		if (scope.kind === 'my-work' && !search.trim()) {
@@ -91,24 +125,82 @@ export default function TasksTabScreen() {
 		return scopedTasks.map((task) => ({ kind: 'task', id: task.id, task }))
 	}, [engine.currentUserId, scope.kind, scopedTasks, search, statuses])
 
-	const scopeLabel = resolveScopeLabel(scope, { projects, cycles, initiatives, views: savedViews })
-	const activeStatuses = useMemo(() => {
-		if (scope.kind === 'project') return statuses.filter((s) => s.projectId === scope.id)
-		const firstProj = projects[0]?.id
-		return firstProj ? statuses.filter((s) => s.projectId === firstProj) : statuses
-	}, [projects, scope, statuses])
+	const viewProblem = useMemo(() => {
+		if (scope.kind !== 'view') return null
+		const view = savedViews.find((v) => v.id === scope.id)
+		if (!view) return 'missing' as const
+		const res = evaluateTaskView({
+			tasks: allTasks,
+			statuses,
+			view,
+			currentUserId: engine.currentUserId,
+			now: new Date()
+		})
+		return res.invalid ? ('invalid' as const) : null
+	}, [allTasks, engine.currentUserId, savedViews, scope, statuses])
 
-	async function handleAddTask(statusId?: string) {
+	const scopeLabel = resolveScopeLabel(scope, { projects, cycles, initiatives, views: savedViews })
+	const activeProjects = useMemo(() => projects.filter((p) => p.archivedAt === null), [projects])
+
+	// project scope uses the exact workflow; every other scope pools the
+	// statuses of all ACTIVE projects — never the first project's ids.
+	const scopedStatuses = useMemo(() => {
+		if (scope.kind === 'project') return statuses.filter((s) => s.projectId === scope.id)
+		const participating = new Set(activeProjects.map((p) => p.id))
+		return statuses.filter((s) => participating.has(s.projectId))
+	}, [activeProjects, scope, statuses])
+
+	const columns = useMemo(
+		() => boardColumns(scopedStatuses, scope.kind === 'project' ? scope.id : null),
+		[scopedStatuses, scope]
+	)
+
+	// the quick-add destination is the scoped project, the cycle's OWNING
+	// project, or the single active project. Anything ambiguous asks — there is
+	// no first-project fallback.
+	function resolveAddProjectId(): string | null {
+		if (scope.kind === 'project') return scope.id
+		if (scope.kind === 'cycle') return cycles.find((c) => c.id === scope.id)?.projectId ?? null
+		if (activeProjects.length === 1) return activeProjects[0]?.id ?? null
+		return null
+	}
+
+	async function handleAddTask(statusId?: string, forcedProjectId?: string) {
 		const title = draftTitle.trim()
-		const projectId = scope.kind === 'project' ? scope.id : projects[0]?.id
-		if (!title || !projectId || creating) return
+		if (!title || creating) return
+		const projectId = forcedProjectId ?? resolveAddProjectId()
+		if (!projectId) {
+			// Ambiguous destination: ask for the project instead of guessing.
+			if (activeProjects.length > 1) {
+				pendingAddStatusRef.current = statusId
+				setProjectPickOpen(true)
+			}
+			return
+		}
+		// Synthetic category column keys resolve inside the TARGET project —
+		// never written into the mutation themselves.
+		let concreteStatusId: string | undefined = statusId
+		if (statusId && isSyntheticColumnId(statusId)) {
+			const category = categoryOfColumnId(statusId)
+			const resolution = category ? resolveCategoryTarget(statuses, projectId, category) : null
+			if (resolution?.kind === 'single') concreteStatusId = resolution.status.id
+			else if (resolution?.kind === 'ambiguous') {
+				// Never guess among multiple states: ask the user explicitly.
+				setAddStatusPick({ projectId, choices: resolution.choices })
+				return
+			} else {
+				// No matching state in the target project — reject rather than
+				// silently writing to the project default.
+				return
+			}
+		}
 		setCreating(true)
 		try {
 			await engine.createTask({
 				projectId,
 				title,
 				priority: 2,
-				...(statusId ? { statusId } : {}),
+				...(concreteStatusId ? { statusId: concreteStatusId } : {}),
 				...(scope.kind === 'cycle' ? { cycleId: scope.id } : {}),
 				...(scope.kind === 'triage' ? { triage: true } : {})
 			})
@@ -140,8 +232,24 @@ export default function TasksTabScreen() {
 		}
 	}
 
+	function visibleSelectedIds(): string[] {
+		const visible = new Set(scopedTasks.map((i) => i.id))
+		return [...selectedIds].filter((id) => visible.has(id))
+	}
+
+	// status writes are single-project — mixed selections are rejected
+	// with an explanation instead of writing foreign states.
+	function selectionSingleProjectId(): string | null {
+		const projectsInSelection = new Set(
+			visibleSelectedIds()
+				.map((id) => scopedTasks.find((i) => i.id === id)?.projectId)
+				.filter((v): v is string => v !== undefined)
+		)
+		return projectsInSelection.size === 1 ? ([...projectsInSelection][0] ?? null) : null
+	}
+
 	async function applyBulkStatus(statusId: string) {
-		const ids = [...selectedIds]
+		const ids = visibleSelectedIds()
 		setSelectedIds(new Set())
 		for (const id of ids) {
 			await engine.updateTask(id, { statusId })
@@ -149,7 +257,7 @@ export default function TasksTabScreen() {
 	}
 
 	async function applyBulkPriority(priority: number) {
-		const ids = [...selectedIds]
+		const ids = visibleSelectedIds()
 		setSelectedIds(new Set())
 		for (const id of ids) {
 			await engine.updateTask(id, { priority })
@@ -157,7 +265,7 @@ export default function TasksTabScreen() {
 	}
 
 	async function applyBulkDelete() {
-		const ids = [...selectedIds]
+		const ids = visibleSelectedIds()
 		setSelectedIds(new Set())
 		for (const id of ids) {
 			await engine.deleteTask(id)
@@ -317,15 +425,30 @@ export default function TasksTabScreen() {
 						ListEmptyComponent={
 							<EmptyStateView
 								icon={<CheckSquare size={22} color={colors.muted} />}
-								title={t('mobile.tasks.empty-title')}
-								description={t('mobile.tasks.empty-description')}
+								title={
+									viewProblem ? t(`mobile.tasks.view-${viewProblem}-title`) : t('mobile.tasks.empty-title')
+								}
+								description={
+									viewProblem
+										? t(`mobile.tasks.view-${viewProblem}-description`)
+										: t('mobile.tasks.empty-description')
+								}
 							/>
 						}
 					/>
 
 					<BulkActionBar
 						selectedCount={selectedIds.size}
-						onStatusPress={() => setBulkPicker('status')}
+						onStatusPress={() => {
+							if (selectionSingleProjectId() === null) {
+								Alert.alert(
+									t('mobile.tasks.bulk-single-project.title'),
+									t('mobile.tasks.bulk-single-project.hint')
+								)
+								return
+							}
+							setBulkPicker('status')
+						}}
 						onPriorityPress={() => setBulkPicker('priority')}
 						onDeletePress={() => void applyBulkDelete()}
 						onClear={() => setSelectedIds(new Set())}
@@ -334,7 +457,8 @@ export default function TasksTabScreen() {
 			) : viewMode === 'board' ? (
 				<SnapBoardView
 					tasks={scopedTasks}
-					statuses={activeStatuses}
+					statuses={scopedStatuses}
+					columns={columns}
 					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 					onQuickAddInStatus={(statusId) => {
 						if (draftTitle.trim()) void handleAddTask(statusId)
@@ -358,13 +482,20 @@ export default function TasksTabScreen() {
 				views={savedViews}
 				tasks={allTasks}
 				statuses={statuses}
-				onSelect={setScope}
+				onSelect={(next) => {
+					setScope(next)
+					// Saved-view layouts restore when they name a mode native supports.
+					if (next.kind === 'view') {
+						const layout = savedViews.find((v) => v.id === next.id)?.layout
+						if (layout === 'board' || layout === 'list') setViewMode(layout)
+					}
+				}}
 				onClose={() => setScopeSheetOpen(false)}
 			/>
 
 			<StatusPickerSheet
 				visible={bulkPicker === 'status'}
-				statuses={activeStatuses}
+				statuses={scopedStatuses.filter((st) => st.projectId === selectionSingleProjectId())}
 				selectedStatusId={null}
 				onSelect={(statusId) => void applyBulkStatus(statusId)}
 				onClose={() => setBulkPicker('none')}
@@ -376,6 +507,44 @@ export default function TasksTabScreen() {
 				onSelect={(priority) => void applyBulkPriority(priority)}
 				onClose={() => setBulkPicker('none')}
 			/>
+
+			<StatusPickerSheet
+				visible={addStatusPick !== null}
+				statuses={addStatusPick?.choices ?? []}
+				selectedStatusId={null}
+				onSelect={(statusId) => {
+					const pending = addStatusPick
+					setAddStatusPick(null)
+					if (pending) void handleAddTask(statusId, pending.projectId)
+				}}
+				onClose={() => setAddStatusPick(null)}
+			/>
+
+			{/* Ambiguous quick-add destination: explicit project choice . */}
+			<ModalSheet
+				visible={projectPickOpen}
+				title={t('mobile.tasks.pick-project.title')}
+				onClose={() => setProjectPickOpen(false)}
+			>
+				<View className="gap-2">
+					{activeProjects.map((project) => (
+						<Pressable
+							key={project.id}
+							accessibilityRole="button"
+							onPress={() => {
+								setProjectPickOpen(false)
+								void handleAddTask(pendingAddStatusRef.current, project.id)
+							}}
+							className="rounded-2xl px-4 py-3.5 min-h-12 border justify-center"
+							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+						>
+							<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+								{project.name}
+							</Text>
+						</Pressable>
+					))}
+				</View>
+			</ModalSheet>
 		</Container>
 	)
 }

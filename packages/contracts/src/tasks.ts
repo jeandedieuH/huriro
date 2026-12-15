@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { Page } from './pagination'
 
 export const ProjectVisibility = Type.Union([Type.Literal('workspace'), Type.Literal('private')])
 export type ProjectVisibility = Static<typeof ProjectVisibility>
@@ -605,6 +606,8 @@ export const SavedViewFilters = Type.Object({
 	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	cycleId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	mine: Type.Optional(Type.Boolean()),
+	/** Null-assignee filter  — additive; older readers ignore it. */
+	unassigned: Type.Optional(Type.Boolean()),
 	search: Type.Optional(Type.String())
 })
 export type SavedViewFilters = Static<typeof SavedViewFilters>
@@ -809,3 +812,30 @@ export const TriageQueueQuery = Type.Object({
 	)
 })
 export type TriageQueueQuery = Static<typeof TriageQueueQuery>
+
+// ---------- Trash recovery (§3.5) ----------
+
+export const TrashedTaskDto = Type.Pick(TaskDto, [
+	'id',
+	'projectId',
+	'identifier',
+	'title',
+	'version',
+	'deletedAt'
+])
+export type TrashedTaskDto = Static<typeof TrashedTaskDto>
+
+export const TaskTrashPage = Page(TrashedTaskDto)
+export type TaskTrashPage = Static<typeof TaskTrashPage>
+
+export const RestoreTaskBody = Type.Object({
+	version: Type.Integer({ minimum: 1 })
+})
+export type RestoreTaskBody = Static<typeof RestoreTaskBody>
+
+export const RestoredTaskDto = Type.Object({
+	task: TaskDto,
+	linksIncomplete: Type.Boolean(),
+	parentDetached: Type.Boolean()
+})
+export type RestoredTaskDto = Static<typeof RestoredTaskDto>

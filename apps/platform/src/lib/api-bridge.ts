@@ -196,6 +196,7 @@ import type {
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
 	RequestDraftReviewBody,
+	RestoredTaskDto,
 	RetentionHoldDto,
 	ScimTokenDto,
 	SearchHitDto,
@@ -211,6 +212,7 @@ import type {
 	TaskDto,
 	TaskGithubLinkDto,
 	TaskRelationDto,
+	TaskTrashPage,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TestAiProviderBody,
@@ -710,6 +712,9 @@ export interface TaskApiBridge {
 	listTriageQueue(projectId: string, state?: 'pending' | 'snoozed' | 'resolved'): Promise<TaskDto[]>
 	triageTask(taskId: string, body: TriageActionBody): Promise<TaskDto>
 	getTriageSuggestions(taskId: string): Promise<TriageSuggestionsDto>
+	resolveTask(ref: string): Promise<TaskDto | null>
+	listTaskTrash(cursor?: string): Promise<TaskTrashPage>
+	restoreTask(taskId: string, version: number, idempotencyKey: string): Promise<RestoredTaskDto>
 	bulkUpdateTasks(body: BulkTasksBody): Promise<BulkTasksResponse>
 	bulkRestoreTasks(body: BulkRestoreBody): Promise<{ readonly restored: number }>
 	queryTasks(body: QueryTasksBody): Promise<{

@@ -8,6 +8,12 @@ import { type AppDestination, useUiStore } from '@/stores/ui-store'
 
 export interface KeyboardShortcutHandlers {
 	readonly orderedTaskIds: readonly string[]
+	/**
+	 * Fresh rendered-order lookup evaluated AT KEY-EVENT TIME (§3.4 keyboard
+	 * scope). When present it wins over the stored `orderedTaskIds` — the
+	 * rendered DOM is the truth, not a memo that can lag a layout switch.
+	 */
+	readonly getOrderedTaskIds?: () => readonly string[]
 	readonly onMoveColumn?: (taskId: string, direction: -1 | 1) => void
 	readonly onReorderWithinColumn?: (taskId: string, direction: -1 | 1) => void
 	readonly onClearInputOrModal?: () => void
@@ -41,6 +47,8 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 			const state = useUiStore.getState()
 			const mod = ev.metaKey || ev.ctrlKey
 			const key = ev.key.toLowerCase()
+			const freshOrderedIds = (): readonly string[] =>
+				handlers.getOrderedTaskIds?.() ?? handlers.orderedTaskIds
 
 			// Mod shortcuts always work even inside inputs (§17.6 / WCAG 2.1.4).
 			if (mod && key === 'k') {
@@ -74,16 +82,19 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 			// the other Mod chords it must NEVER hijack native text selection, so the
 			// editable-target guard applies here.
 			if (mod && key === 'a' && !isEditableElement(ev.target)) {
-				if (handlers.orderedTaskIds.length > 0) {
+				const ids = freshOrderedIds()
+				if (ids.length > 0) {
 					ev.preventDefault()
-					state.selectAllTasks(handlers.orderedTaskIds)
+					state.selectAllTasks([...ids])
 				}
 				return
 			}
 
 			if (mod && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && !isEditableElement(ev.target)) {
 				const targetId = state.focusedTaskId ?? state.selectedTaskId
-				if (targetId && handlers.onReorderWithinColumn) {
+				// Reorder is scoped to the rendered rows — a hidden target must
+				// never be moved by an invisible shortcut.
+				if (targetId && handlers.onReorderWithinColumn && freshOrderedIds().includes(targetId)) {
 					ev.preventDefault()
 					handlers.onReorderWithinColumn(targetId, ev.key === 'ArrowUp' ? -1 : 1)
 				}
@@ -186,7 +197,7 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 				return
 			}
 
-			const { orderedTaskIds } = handlers
+			const orderedTaskIds = freshOrderedIds()
 			if (orderedTaskIds.length === 0) return
 
 			if (key === 'j' || key === 'k') {
@@ -201,7 +212,9 @@ export function useKeyboardShortcuts(handlers: KeyboardShortcutHandlers): void {
 			}
 
 			const activeId = state.focusedTaskId ?? state.selectedTaskId
-			if (!activeId) return
+			// Every active-target shortcut is gated on rendered membership —
+			// triage, trash, collapsed lanes and stale focus must not act.
+			if (!activeId || !orderedTaskIds.includes(activeId)) return
 
 			if (ev.key === 'Enter') {
 				ev.preventDefault()

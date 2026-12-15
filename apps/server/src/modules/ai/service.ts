@@ -19,6 +19,7 @@ import type {
 	TestAiProviderBody,
 	TestAiProviderResponse
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
@@ -639,7 +640,8 @@ export async function semanticSearch(
 			title: r.title,
 			snippet: r.snippet,
 			score: 1 - r.distance,
-			deepLink: r.entityType === 'doc_page' ? `/docs/${r.entityId}` : `/tasks/tasks/${r.entityId}`
+			deepLink:
+				r.entityType === 'doc_page' ? `/docs/${r.entityId}` : taskWebHref(actor.workspaceId, r.entityId)
 		}))
 	}
 }

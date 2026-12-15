@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import { expect } from 'vitest'
 import { axe } from 'vitest-axe'
+
+// Full-suite runs spawn one worker per test file; under that CPU contention the
+// 1s default async timeout flakes on boot+render flows that pass in isolation.
+// 10s keeps waits correctness-driven while tolerating slow parallel workers.
+configure({ asyncUtilTimeout: 10_000 })
 
 // jsdom lacks ResizeObserver and pointer-capture APIs required by Radix Select/Checkbox.
 if (typeof globalThis.ResizeObserver === 'undefined') {

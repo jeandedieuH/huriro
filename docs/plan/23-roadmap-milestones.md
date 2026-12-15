@@ -1,5 +1,7 @@
 # 23. Roadmap, Milestones & Exit Criteria
 
+> **Tasks and Projects follow-up:** [Tasks and Projects v2](./tasks-and-projects-v2-plan.md) defines the project-first delivery order and feature release gates. It does not replace the platform milestones below.
+
 ## 23.1 Assumptions
 
 - **Team:** one full-time founder-engineer working with AI coding agents. Contracted help is budgeted at three points only: a design review at G0 and G4, and an external security review at G3 and before GA. If a second engineer joins, M4 (Chat) and M5 (Inbox) run in parallel and mobile starts at M4; the calendar compresses by ~30%. **Never compress the gates.**

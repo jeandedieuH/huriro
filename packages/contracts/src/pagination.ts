@@ -3,7 +3,7 @@
  * `{ data, nextCursor, hasMore }` out. Cursors are opaque strings —
  * clients must treat them as write-only.
  */
-import { type Static, Type } from 'typebox'
+import { type Static, type TSchema, Type } from 'typebox'
 
 export const PaginationQuery = Type.Object({
 	limit: Type.Optional(
@@ -13,7 +13,7 @@ export const PaginationQuery = Type.Object({
 })
 export type PaginationQuery = Static<typeof PaginationQuery>
 
-export function Page<T extends ReturnType<typeof Type.Any>>(item: T) {
+export function Page<T extends TSchema>(item: T) {
 	return Type.Object({
 		data: Type.Array(item),
 		nextCursor: Type.Union([Type.String(), Type.Null()]),

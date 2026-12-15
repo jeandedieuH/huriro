@@ -130,11 +130,24 @@ function RootNavigator() {
 		return () => sub.remove()
 	}, [biometricLockEnabled, biometricTimeout, runtime, unlockWithBiometrics])
 
+	// Warm-start dedupe: the same notification/link can deliver twice (resume +
+	// listener replay). Within 2s an identical href is treated as one intent.
+	const lastNavRef = useRef<{ href: string; at: number } | null>(null)
+
 	useEffect(() => {
 		const urlSub = Linking.addEventListener('url', ({ url }) => {
 			if (!runtime) return
 			const target = parseHuriroDeepLink(url)
 			if (!target) return
+			const now = Date.now()
+			if (
+				lastNavRef.current &&
+				lastNavRef.current.href === target.href &&
+				now - lastNavRef.current.at < 2000
+			) {
+				return
+			}
+			lastNavRef.current = { href: target.href, at: now }
 			if (target.kind === 'ai') {
 				openSheet('ai')
 				return

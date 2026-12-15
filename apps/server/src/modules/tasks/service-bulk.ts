@@ -26,6 +26,7 @@ import {
 	getLabelMapForTasks,
 	getProjectById,
 	getStatusById,
+	getTaskRecoveryLinks,
 	lockTasksByIds,
 	removeTaskLabelsFromMany,
 	replaceTaskLabelsForMany,
@@ -33,6 +34,7 @@ import {
 	updateTasksSetColumns
 } from './repo'
 import { isClosedCategory as closedCat, deleteTask, updateTask } from './service'
+import type { RestoreEntityLinkFn } from './service-recovery'
 
 // ---------- Bulk (§3.4) ----------
 
@@ -90,6 +92,19 @@ export async function bulkUpdateTasks(
 	}
 
 	// Authorize task.write per DISTINCT project; delete needs task.delete.
+	// Undo-window discipline (§3.5): rows deleted longer ago than the bulk
+	// undo window must go through the trash restore path — bulk undo is an
+	// immediate regret affordance, never a second trash implementation.
+	const nowMs = Date.now()
+	const expiredUndo = locked.filter(
+		(r) => r.deletedAt !== null && nowMs - new Date(r.deletedAt).getTime() > BULK_UNDO_WINDOW_MS
+	)
+	if (expiredUndo.length > 0) {
+		throw new HttpError(409, 'bulk_restore_conflict', 'Undo window expired for deleted tasks', undefined, {
+			staleTaskIds: expiredUndo.map((r) => r.id)
+		})
+	}
+
 	const projectIds = [...new Set(locked.map((r) => r.projectId))]
 	const writeAction = patch.delete === true ? 'task.delete' : 'task.write'
 	for (const pid of projectIds) {
@@ -337,7 +352,8 @@ export async function bulkUpdateTasks(
 export async function bulkRestoreTasks(
 	tx: Queryable,
 	actor: ActorContext,
-	body: BulkRestoreBody
+	body: BulkRestoreBody,
+	restoreEntityLink?: RestoreEntityLinkFn
 ): Promise<{ readonly data: TaskDto[]; readonly cursor: number }> {
 	if (actor.membership !== 'active') {
 		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership required')
@@ -396,6 +412,23 @@ export async function bulkRestoreTasks(
 	})
 	if (rows.length !== body.items.length) {
 		throw new HttpError(422, 'validation_failed', 'A restore status no longer exists in the target project')
+	}
+
+	// Graph edges that were snapshotted at soft-delete time rebuild through the
+	// same injected seam as single restore; skipped counterparts do not fail
+	// the undo but the snapshot column is cleared either way.
+	if (restoreEntityLink) {
+		for (const r of locked) {
+			if (r.deletedAt === null) continue
+			const snapshot = await getTaskRecoveryLinks(tx, actor.workspaceId, r.id)
+			for (const link of snapshot) {
+				await restoreEntityLink(tx, actor, link)
+			}
+			await tx`
+				UPDATE tasks SET recovery_links = NULL
+				WHERE workspace_id = ${actor.workspaceId} AND id = ${r.id}
+			`
+		}
 	}
 
 	await replaceTaskLabelsForMany(

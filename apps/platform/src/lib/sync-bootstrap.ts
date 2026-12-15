@@ -113,6 +113,7 @@ import type {
 	NotificationPreferencesDto,
 	PeekCardDto,
 	RenderedMailTemplateDto,
+	RestoredTaskDto,
 	RetentionHoldDto,
 	ScimTokenDto,
 	SearchResponse,
@@ -123,6 +124,7 @@ import type {
 	TaskDto,
 	TaskGithubLinkDto,
 	TaskRelationDto,
+	TaskTrashPage,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TestAiProviderResponse,
@@ -1739,6 +1741,30 @@ function createLiveApiBridge(workspaceId: string): TaskApiBridge {
 		},
 		async getTriageSuggestions(taskId) {
 			return apiFetch<TriageSuggestionsDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/triage-suggestions`)
+		},
+		async resolveTask(ref) {
+			const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)
+			try {
+				if (isUuid) {
+					const data = await apiFetch<{ task: TaskDto }>(`/api/v1/tasks/${encodeURIComponent(ref)}`)
+					return data.task
+				}
+				const data = await apiFetch<{ task: TaskDto }>(`/api/v1/tasks/by-key/${encodeURIComponent(ref)}`)
+				return data.task
+			} catch {
+				return null
+			}
+		},
+		async listTaskTrash(cursor) {
+			const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+			return apiFetch<TaskTrashPage>(`/api/v1/tasks/trash${suffix}`)
+		},
+		async restoreTask(taskId, version, idempotencyKey) {
+			return apiFetch<RestoredTaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restore`, {
+				method: 'POST',
+				headers: { 'idempotency-key': idempotencyKey },
+				body: JSON.stringify({ version })
+			})
 		},
 		async bulkUpdateTasks(body) {
 			return apiFetch<BulkTasksResponse>('/api/v1/tasks/bulk', {

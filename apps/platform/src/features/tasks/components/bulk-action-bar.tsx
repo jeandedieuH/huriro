@@ -25,11 +25,14 @@ import { useUiStore } from '@/stores/ui-store'
 export function BulkActionBar({
 	statuses,
 	labels,
-	cycles
+	cycles,
+	visibleTaskIds
 }: {
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly labels: readonly LabelDto[]
 	readonly cycles: readonly CycleDto[]
+	/** Rendered-row lookup — the bulk write is re-validated against what is on screen at SEND time. */
+	readonly visibleTaskIds?: () => readonly string[]
 }) {
 	const { api } = useWorkspace()
 	const engine = useSyncEngine()
@@ -42,9 +45,20 @@ export function BulkActionBar({
 	const runBulk = useCallback(
 		async (patch: BulkTaskPatch, undoable: boolean) => {
 			if (busy || selectedTaskIds.length === 0) return
+			// Revalidate at send time: rows hidden by a filter change or removed
+			// remotely since the click must never be mutated invisibly.
+			const visible = visibleTaskIds ? new Set(visibleTaskIds()) : null
+			const sendIds = selectedTaskIds.filter((id) => {
+				if (visible !== null && !visible.has(id)) return false
+				return engine.collections.tasks.get(id)?.deletedAt === null
+			})
+			if (sendIds.length === 0) {
+				clearMultiSelect()
+				return
+			}
 			setBusy(true)
 			try {
-				const res = await api.bulkUpdateTasks({ taskIds: [...selectedTaskIds], patch })
+				const res = await api.bulkUpdateTasks({ taskIds: sendIds, patch })
 				const count = res.data.length
 				const isDelete = patch.delete === true
 				clearMultiSelect()
@@ -83,8 +97,23 @@ export function BulkActionBar({
 				setBusy(false)
 			}
 		},
-		[api, busy, clearMultiSelect, engine, pushToast, selectedTaskIds]
+		[api, busy, clearMultiSelect, engine, pushToast, selectedTaskIds, visibleTaskIds]
 	)
+
+	// status and cycle writes are single-project operations server-side.
+	// For a mixed-project selection they are disabled with an explanation
+	// rather than silently misapplied; priority/labels stay valid everywhere.
+	const selectionProjectIds = new Set<string>()
+	let allRowsFound = true
+	for (const id of selectedTaskIds) {
+		const row = engine.collections.tasks.get(id)
+		if (row) selectionProjectIds.add(row.projectId)
+		else allRowsFound = false
+	}
+	const singleProjectId = selectionProjectIds.size === 1 ? [...selectionProjectIds][0] : null
+	const projectScopedEnabled = singleProjectId !== null && allRowsFound
+	const scopedStatuses = singleProjectId ? statuses.filter((st) => st.projectId === singleProjectId) : []
+	const scopedCycles = singleProjectId ? cycles.filter((c) => c.projectId === singleProjectId) : []
 
 	if (selectedTaskIds.length === 0) return null
 
@@ -99,12 +128,17 @@ export function BulkActionBar({
 			</span>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button size="sm" tone="ghost" disabled={busy}>
+					<Button
+						size="sm"
+						tone="ghost"
+						disabled={busy || !projectScopedEnabled}
+						title={projectScopedEnabled ? undefined : t('tasks.bulk.single-project-only')}
+					>
 						{t('tasks.bulk.status')} <ChevronDown className="size-3" aria-hidden />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent>
-					{statuses.map((s) => (
+					{scopedStatuses.map((s) => (
 						<DropdownMenuItem key={s.id} onSelect={() => void runBulk({ statusId: s.id }, true)}>
 							{s.name}
 						</DropdownMenuItem>
@@ -153,7 +187,7 @@ export function BulkActionBar({
 					))}
 				</DropdownMenuContent>
 			</DropdownMenu>
-			{cycles.length > 0 ? (
+			{projectScopedEnabled && scopedCycles.length > 0 ? (
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
 						<Button size="sm" tone="ghost" disabled={busy}>
@@ -164,7 +198,7 @@ export function BulkActionBar({
 						<DropdownMenuItem onSelect={() => void runBulk({ cycleId: null }, true)}>
 							{t('tasks.bulk.no-cycle')}
 						</DropdownMenuItem>
-						{cycles.map((c) => (
+						{scopedCycles.map((c) => (
 							<DropdownMenuItem key={c.id} onSelect={() => void runBulk({ cycleId: c.id }, true)}>
 								{c.name}
 							</DropdownMenuItem>

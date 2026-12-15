@@ -93,6 +93,7 @@ import type {
 	WorkspaceEmojiDto,
 	WorkspaceExportDto
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import {
 	computeDmKey,
 	extractRichLinks,
@@ -1862,7 +1863,7 @@ export function createPreviewApiBridge(
 						entityId: hit.id,
 						title: hit.title,
 						subtitle: hit.priority > 0 ? `P${hit.priority}` : null,
-						deepLink: `/tasks/tasks/${hit.identifier}`
+						deepLink: taskWebHref(engine.workspaceId, hit.identifier)
 					})
 				}
 			} else if (tok.kind === 'doc_page') {
@@ -2038,7 +2039,7 @@ export function createPreviewApiBridge(
 								title: task.title,
 								snippet: task.descriptionText.slice(0, 120),
 								score: targetIdentifier === task.identifier ? 1 : 0.8,
-								deepLink: `/tasks/tasks/${task.identifier}`,
+								deepLink: taskWebHref(engine.workspaceId, task.identifier),
 								updatedAt: task.updatedAt
 							}))
 
@@ -6032,6 +6033,64 @@ export function createPreviewApiBridge(
 			engine.collections.tasksManaged.upsertMany([updated])
 			void engine.persistReplica()
 			return updated
+		},
+		async resolveTask(ref) {
+			const task = engine.collections.tasks.toArray.find(
+				(i) => i.id === ref || i.identifier.toUpperCase() === ref.toUpperCase()
+			)
+			return task ?? null
+		},
+		async listTaskTrash(cursor) {
+			// Preview replica is the source of truth, same keyset order as the server.
+			const deleted = engine.collections.tasks.toArray
+				.filter((task) => task.deletedAt !== null)
+				.sort((a, b) => {
+					const cmp = (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')
+					return cmp !== 0 ? cmp : b.id.localeCompare(a.id)
+				})
+			const start = cursor
+				? (() => {
+						try {
+							const decoded = JSON.parse(atob(cursor)) as { deletedAt: string; id: string }
+							const idx = deleted.findIndex(
+								(task) => task.deletedAt === decoded.deletedAt && task.id === decoded.id
+							)
+							return idx >= 0 ? idx + 1 : 0
+						} catch {
+							return 0
+						}
+					})()
+				: 0
+			const page = deleted.slice(start, start + 50)
+			const last = page.at(-1)
+			const hasMore = start + page.length < deleted.length
+			return {
+				data: page.map((task) => ({
+					id: task.id,
+					projectId: task.projectId,
+					identifier: task.identifier,
+					title: task.title,
+					version: task.version,
+					deletedAt: task.deletedAt
+				})),
+				nextCursor: hasMore && last ? btoa(JSON.stringify({ deletedAt: last.deletedAt, id: last.id })) : null,
+				hasMore
+			}
+		},
+		async restoreTask(taskId, version, idempotencyKey) {
+			void idempotencyKey
+			const current = engine.collections.tasks.get(taskId)
+			if (!current || current.deletedAt === null) throw new Error('Task not found in trash')
+			if (current.version !== version) throw new Error('stale_version')
+			const restored = {
+				...current,
+				deletedAt: null,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.tasksManaged.upsertMany([restored])
+			void engine.persistReplica()
+			return { task: restored, linksIncomplete: false, parentDetached: false }
 		},
 		async getTriageSuggestions() {
 			return { duplicates: [], suggestedPriority: null, suggestedLabelIds: [], suggestedAssigneeId: null }

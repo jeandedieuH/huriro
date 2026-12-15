@@ -1,6 +1,12 @@
 import type { TaskDto } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import {
+	triageEnabledProjectIds,
+	triageQueueTasks,
+	useCollectionItems,
+	useSyncEngine,
+	useSyncStatus
+} from '@huriro/sync-client'
 import { Check, Clock, GitMerge, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -20,75 +26,66 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 
 /**
- * Triage inbox (§3.1): pending/snoozed inbound requests for triage-enabled
- * projects, oldest first. Queue data comes from `GET /projects/:id/triage`
- * (server-computed ordering + snooze visibility) rather than the replica —
- * triage state is deliberately *not* part of the synced working set.
+ * Triage inbox (§3.1): pending/snoozed inbound requests, oldest first.
+ * The queue is derived from the replica — the synced working set already
+ * carries every pending/snoozed row, so the consolidated workspace queue and
+ * the per-project queue are the SAME selector, and the badge can never
+ * disagree with the rows. `projectId` null means the consolidated queue
+ * across all triage-enabled, unarchived projects.
+ *
+ * States: initial sync (loading), cached/stale while offline, sync failure
+ * with retry, empty, and — via the caller — disabled. An unavailable API
+ * never reports inbox zero.
  *
  * Keyboard: j/k move, A accept, H snooze(1d), D decline, M merge — scoped to
  * this view and guarded against editable targets.
  */
-export function TriageInbox({ projectId }: { readonly projectId: string }) {
+export function TriageInbox({ projectId }: { readonly projectId: string | null }) {
 	const { api } = useWorkspace()
 	const engine = useSyncEngine()
 	const tasks = useCollectionItems(engine.collections.tasks)
+	const projects = useCollectionItems(engine.collections.projects)
+	const syncStatus = useSyncStatus()
 	const pushToast = useUiStore((s) => s.pushToast)
 	const selectTask = useUiStore((s) => s.selectTask)
-	const [queue, setQueue] = useState<readonly TaskDto[]>([])
-	const [snoozed, setSnoozed] = useState<readonly TaskDto[]>([])
-	const [loading, setLoading] = useState(true)
 	const [focusIdx, setFocusIdx] = useState(0)
 	const [declineTarget, setDeclineTarget] = useState<TaskDto | null>(null)
 	const [mergeTarget, setMergeTarget] = useState<TaskDto | null>(null)
+	const [actionError, setActionError] = useState(false)
 	const listRef = useRef<HTMLDivElement>(null)
 
-	const refresh = useCallback(async () => {
-		try {
-			const [pending, snz] = await Promise.all([
-				api.listTriageQueue(projectId, 'pending'),
-				api.listTriageQueue(projectId, 'snoozed')
-			])
-			setQueue(pending)
-			setSnoozed(snz)
-		} catch {
-			// Offline / preview — the queue degrades to empty rather than erroring.
-		} finally {
-			setLoading(false)
-		}
-	}, [api, projectId])
+	// The shared intake selector -- the same definition feeds these rows, the
+	// sidebar badge and the native scope, so they cannot disagree.
+	const triageProjectIds = useMemo(() => triageEnabledProjectIds(projects), [projects])
 
-	// Refresh whenever replica triage rows change (e.g. a new task sent to
-	// triage from the dialog or updated elsewhere) so the inbox stays live.
-	const replicaTriageKey = useMemo(
-		() =>
-			tasks
-				.filter(
-					(i) =>
-						i.projectId === projectId &&
-						i.deletedAt === null &&
-						(i.triageStatus === 'pending' || i.triageStatus === 'snoozed')
-				)
-				.map((i) => `${i.id}:${i.version}:${i.triageStatus}:${i.triageSnoozedUntil ?? ''}`)
-				.sort()
-				.join('|'),
-		[tasks, projectId]
-	)
-
-	const prevProjectIdRef = useRef<string | null>(null)
-
+	// Explicit project picker: the workspace scope initializes it, the user can
+	// narrow or broaden inside the inbox. A scoped project without triage never
+	// falls back to the global queue -- it renders as disabled instead.
+	const [pickedProjectId, setPickedProjectId] = useState<string>(projectId ?? 'all')
 	useEffect(() => {
-		if (prevProjectIdRef.current !== projectId) {
-			prevProjectIdRef.current = projectId
-			setLoading(true)
-		}
-		void replicaTriageKey
-		void refresh()
-	}, [projectId, refresh, replicaTriageKey])
+		setPickedProjectId(projectId ?? 'all')
+	}, [projectId])
+	const scopedProjectId = pickedProjectId === 'all' ? null : pickedProjectId
+	const scopeProject = scopedProjectId ? projects.find((p) => p.id === scopedProjectId) : undefined
+	const scopeDisabled =
+		scopeProject !== undefined && (scopeProject.archivedAt !== null || !scopeProject.triageEnabled)
+
+	const { pending: queue, snoozed } = useMemo(() => {
+		if (scopeDisabled) return { pending: [] as readonly TaskDto[], snoozed: [] as readonly TaskDto[] }
+		return triageQueueTasks(tasks, triageProjectIds, scopedProjectId)
+	}, [tasks, triageProjectIds, scopedProjectId, scopeDisabled])
+
+	const refresh = useCallback(async () => {
+		await engine.syncNow()
+	}, [engine])
+
+	const [acting, setActing] = useState(false)
 
 	const act = useCallback(
 		async (
@@ -96,22 +93,32 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 			body: Parameters<typeof api.triageTask>[1],
 			toastId: MessageId,
 			toastTarget?: string
-		) => {
+		): Promise<boolean> => {
+			// Confirmed-first: feedback and the local write happen only after the
+			// server commit -- nothing pre-mutates offline.
+			if (acting) return false
+			setActing(true)
 			try {
-				await api.triageTask(task.id, body)
+				const updated = await api.triageTask(task.id, body)
+				engine.collections.tasksManaged.upsertMany([updated])
 				pushToast({
 					title: t(toastId, {
 						identifier: task.identifier,
 						...(toastTarget ? { target: toastTarget } : {})
 					})
 				})
-				void refresh()
+				setActionError(false)
 				void engine.syncNow()
+				return true
 			} catch {
+				setActionError(true)
 				pushToast({ title: t('tasks.triage.failed'), tone: 'danger' })
+				return false
+			} finally {
+				setActing(false)
 			}
 		},
-		[api, engine, pushToast, refresh]
+		[api, engine, pushToast, acting]
 	)
 
 	const accept = useCallback(
@@ -140,6 +147,9 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 				return
 			if (!useUiStore.getState().shortcutsEnabled) return
 			if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+			// Paused while an action is in flight or a dialog/detail owns focus.
+			if (acting || declineTarget !== null || mergeTarget !== null) return
+			if (useUiStore.getState().detailPanelOpen) return
 			const current = queue[focusIdx]
 			switch (ev.key) {
 				case 'j':
@@ -169,24 +179,92 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 		}
 		window.addEventListener('keydown', handler)
 		return () => window.removeEventListener('keydown', handler)
-	}, [accept, focusIdx, queue, selectTask, snooze])
+	}, [accept, acting, declineTarget, focusIdx, mergeTarget, queue, selectTask, snooze])
 
-	const sortedQueue = useMemo(() => queue, [queue])
+	const initialSyncing = syncStatus.syncing && queue.length === 0 && snoozed.length === 0
 
-	if (!loading && sortedQueue.length === 0 && snoozed.length === 0) {
+	if (initialSyncing) {
+		return (
+			<EmptyState
+				className="m-6"
+				title={t('tasks.triage.loading.title')}
+				hint={t('tasks.triage.loading.hint')}
+			/>
+		)
+	}
+
+	// An empty queue that is offline OR carries a sync error is a stale/error
+	// state with retry -- never the empty-inbox celebration, which would lie.
+	if (queue.length === 0 && snoozed.length === 0 && (!syncStatus.online || syncStatus.lastError !== null)) {
+		return (
+			<EmptyState
+				className="m-6"
+				title={t('tasks.triage.error.title')}
+				hint={t('tasks.triage.error.hint')}
+				action={
+					<Button type="button" size="sm" tone="outline" onClick={() => void refresh()}>
+						{t('tasks.triage.error.retry')}
+					</Button>
+				}
+			/>
+		)
+	}
+
+	if (queue.length === 0 && snoozed.length === 0) {
 		return (
 			<EmptyState className="m-6" title={t('tasks.triage.empty.title')} hint={t('tasks.triage.empty.hint')} />
 		)
 	}
 
+	const picker = (
+		<Select value={pickedProjectId} onValueChange={(v) => setPickedProjectId(v)}>
+			<SelectTrigger aria-label={t('tasks.triage.scope-label')} className="h-8 w-56 text-xs">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value="all">{t('tasks.triage.scope-all')}</SelectItem>
+				{projects
+					.filter((proj) => proj.archivedAt === null && proj.triageEnabled)
+					.map((proj) => (
+						<SelectItem key={proj.id} value={proj.id}>
+							{proj.name}
+						</SelectItem>
+					))}
+			</SelectContent>
+		</Select>
+	)
+
+	if (scopeDisabled) {
+		return (
+			<div className="mx-auto max-w-3xl space-y-4 p-4">
+				{picker}
+				<EmptyState
+					title={t('tasks.triage.scope-disabled.title')}
+					hint={t('tasks.triage.scope-disabled.hint')}
+				/>
+			</div>
+		)
+	}
+
 	return (
 		<div ref={listRef} className="mx-auto max-w-3xl space-y-6 p-4">
+			{picker}
+			{!syncStatus.online ? (
+				<p className="rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+					{t('tasks.triage.stale-banner')}
+				</p>
+			) : null}
+			{actionError ? (
+				<p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-muted-foreground">
+					{t('tasks.triage.action-error-banner')}
+				</p>
+			) : null}
 			<section aria-label={t('tasks.triage.pending-section')} className="space-y-2">
 				<h2 className="text-sm font-semibold">
-					{t('tasks.triage.pending-section')} ({sortedQueue.length})
+					{t('tasks.triage.pending-section')} ({queue.length})
 				</h2>
 				<ul className="divide-y divide-border rounded-lg border border-border">
-					{sortedQueue.map((task, idx) => (
+					{queue.map((task, idx) => (
 						<TriageRow
 							key={task.id}
 							task={task}
@@ -235,29 +313,31 @@ export function TriageInbox({ projectId }: { readonly projectId: string }) {
 				task={declineTarget}
 				onClose={() => setDeclineTarget(null)}
 				onConfirm={(reason) => {
-					if (declineTarget) {
-						void act(
-							declineTarget,
-							{ action: 'decline', reason, version: declineTarget.version },
-							'tasks.triage.declined'
-						)
-					}
-					setDeclineTarget(null)
+					if (!declineTarget) return
+					// Closes only after the server confirms -- a failed decline keeps
+					// the typed reason editable for retry.
+					void act(
+						declineTarget,
+						{ action: 'decline', reason, version: declineTarget.version },
+						'tasks.triage.declined'
+					).then((ok) => {
+						if (ok) setDeclineTarget(null)
+					})
 				}}
 			/>
 			<MergeDialog
 				task={mergeTarget}
 				onClose={() => setMergeTarget(null)}
 				onConfirm={(targetId, targetIdentifier) => {
-					if (mergeTarget) {
-						void act(
-							mergeTarget,
-							{ action: 'merge', duplicateOfTaskId: targetId, version: mergeTarget.version },
-							'tasks.triage.merged',
-							targetIdentifier
-						)
-					}
-					setMergeTarget(null)
+					if (!mergeTarget) return
+					void act(
+						mergeTarget,
+						{ action: 'merge', duplicateOfTaskId: targetId, version: mergeTarget.version },
+						'tasks.triage.merged',
+						targetIdentifier
+					).then((ok) => {
+						if (ok) setMergeTarget(null)
+					})
 				}}
 			/>
 		</div>

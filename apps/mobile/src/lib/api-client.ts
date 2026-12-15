@@ -365,6 +365,22 @@ export class HuriroMobileApiClient {
 		})
 	}
 
+	// Cold deep-link resolution (§3.6): uuid refs hit the id route, readable
+	// keys the by-key route. Null on 404/403 — never a thrown leak.
+	async resolveTaskRef(ref: string): Promise<TaskDto | null> {
+		const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)
+		try {
+			if (isUuid) {
+				const data = await this.request<{ task: TaskDto }>(`/api/v1/tasks/${encodeURIComponent(ref)}`)
+				return data.task
+			}
+			const data = await this.request<{ task: TaskDto }>(`/api/v1/tasks/by-key/${encodeURIComponent(ref)}`)
+			return data.task
+		} catch {
+			return null
+		}
+	}
+
 	async triageTask(taskId: string, body: TriageActionBody): Promise<TaskDto> {
 		return this.request<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/triage`, {
 			method: 'POST',

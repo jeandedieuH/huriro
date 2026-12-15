@@ -31,6 +31,8 @@ export interface TaskTimelineViewProps {
 	readonly canManageInitiatives: boolean
 	readonly canWriteProjects: boolean
 	readonly initialAnchorDate?: string | undefined
+	/** Preferred project for new milestones/updates — the scoped project, never a blind first-project fallback . */
+	readonly preferredProjectId?: string | null | undefined
 	readonly onPatchTask: (id: string, patch: UpdateTaskBody) => Promise<unknown>
 }
 
@@ -57,6 +59,7 @@ export function TaskTimelineView({
 	canManageInitiatives,
 	canWriteProjects,
 	initialAnchorDate,
+	preferredProjectId,
 	onPatchTask
 }: TaskTimelineViewProps) {
 	const engine = useSyncEngine()
@@ -427,7 +430,7 @@ export function TaskTimelineView({
 				open={milestoneEditor.open}
 				milestone={milestoneEditor.milestone}
 				projects={projects}
-				initialProjectId={projects[0]?.id ?? null}
+				initialProjectId={preferredProjectId ?? projects[0]?.id ?? null}
 				onOpenChange={(open) => setMilestoneEditor((current) => ({ ...current, open }))}
 				onSubmit={async (projectId, input, milestoneId) => {
 					if (milestoneId) await engine.updateProjectMilestone(projectId, milestoneId, input)
@@ -439,7 +442,7 @@ export function TaskTimelineView({
 				open={updateEditorOpen}
 				projects={projects}
 				updates={projectUpdates}
-				initialProjectId={projects[0]?.id ?? null}
+				initialProjectId={preferredProjectId ?? projects[0]?.id ?? null}
 				onOpenChange={setUpdateEditorOpen}
 				onSubmit={async (projectId, input) => {
 					await engine.createProjectUpdate(projectId, input)

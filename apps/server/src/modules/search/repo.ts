@@ -1,4 +1,5 @@
 import type { SearchEntityType, SearchHitDto } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import type { ParsedSearchQuery } from '@huriro/domain'
 
@@ -410,7 +411,7 @@ export async function executeSearchQuery(
 		if (r.entityType === 'project') {
 			deepLink = `/tasks/projects/${r.entityId}`
 		} else if (r.entityType === 'task') {
-			deepLink = `/tasks/tasks/${r.identifier ?? r.entityId}`
+			deepLink = taskWebHref(args.workspaceId, r.identifier ?? r.entityId)
 		} else if (r.entityType === 'doc_page') {
 			const slug =
 				typeof r.metadata?.['slug'] === 'string' ? r.metadata['slug'] : (r.identifier ?? r.entityId)
@@ -428,7 +429,9 @@ export async function executeSearchQuery(
 				typeof r.metadata?.['conversationId'] === 'string' ? r.metadata['conversationId'] : r.containerId
 			deepLink = conversationId ? `/mail?conversation=${conversationId}` : '/mail'
 		} else {
-			deepLink = `/tasks/tasks/${r.entityId}`
+			// Comments and task-ish leftovers link the CONTAINER task — never the
+			// comment row id, which is not a resolvable task ref.
+			deepLink = taskWebHref(args.workspaceId, r.containerId ?? r.entityId)
 		}
 
 		return {

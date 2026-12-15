@@ -344,9 +344,11 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/tasks/bulk/restore`
 - `/api/v1/tasks/by-key/{identifier}`
 - `/api/v1/tasks/query`
+- `/api/v1/tasks/trash`
 - `/api/v1/tasks/{id}`
 - `/api/v1/tasks/{id}/labels`
 - `/api/v1/tasks/{id}/move`
+- `/api/v1/tasks/{id}/restore`
 - `/api/v1/tasks/{id}/triage`
 - `/api/v1/tasks/{id}/triage-suggestions`
 - `/api/v1/tasks/{taskId}/comments`

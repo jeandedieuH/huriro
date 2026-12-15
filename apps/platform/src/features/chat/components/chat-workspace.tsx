@@ -18,6 +18,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -304,14 +305,18 @@ export function ChatWorkspace({
 
 	const activeThread = activeThreadParentId ? threadsByParent[activeThreadParentId] : undefined
 
-	const createTaskFromText = useCallback(
-		async (titleText: string, descriptionText: string) => {
-			const projectId =
-				useUiStore.getState().activeProjectId ?? engine.collections.projects.toArray[0]?.id ?? null
-			if (!projectId) {
-				pushToast({ title: t('chat.message.create-task'), tone: 'warning' })
-				return null
-			}
+	// Task creation target: the scoped active project, or the only available
+	// one. With several candidates there is no silent fallback — the user picks.
+	const taskProjects = useMemo(
+		() => engine.collections.projects.toArray.filter((proj) => proj.archivedAt === null),
+		[engine]
+	)
+	const [pendingTaskDraft, setPendingTaskDraft] = useState<{ title: string; description: string } | null>(
+		null
+	)
+
+	const createTaskInProject = useCallback(
+		async (projectId: string, titleText: string, descriptionText: string) => {
 			const created = await engine.createTask({
 				projectId,
 				title: titleText.trim().slice(0, 140) || 'Follow-up task',
@@ -325,6 +330,26 @@ export function ChatWorkspace({
 			return created
 		},
 		[engine, pushToast]
+	)
+
+	const createTaskFromText = useCallback(
+		async (titleText: string, descriptionText: string, explicitProjectId?: string) => {
+			const activeId = useUiStore.getState().activeProjectId
+			const projectId =
+				explicitProjectId ??
+				(activeId && taskProjects.some((proj) => proj.id === activeId) ? activeId : null) ??
+				(taskProjects.length === 1 ? (taskProjects[0]?.id ?? null) : null)
+			if (!projectId) {
+				if (taskProjects.length > 1) {
+					setPendingTaskDraft({ title: titleText, description: descriptionText })
+					return null
+				}
+				pushToast({ title: t('chat.message.create-task'), tone: 'warning' })
+				return null
+			}
+			return createTaskInProject(projectId, titleText, descriptionText)
+		},
+		[createTaskInProject, pushToast, taskProjects]
 	)
 
 	const handleCreateTaskFromMessage = useCallback(
@@ -451,6 +476,34 @@ export function ChatWorkspace({
 						))
 					)}
 				</div>
+				<Dialog
+					open={pendingTaskDraft !== null}
+					onOpenChange={(open) => {
+						if (!open) setPendingTaskDraft(null)
+					}}
+				>
+					<DialogContent className="max-w-sm">
+						<DialogTitle>{t('chat.message.pick-project.title')}</DialogTitle>
+						<div className="flex flex-col gap-1">
+							{taskProjects.map((proj) => (
+								<Button
+									key={proj.id}
+									type="button"
+									tone="ghost"
+									className="justify-start"
+									onClick={() => {
+										const draft = pendingTaskDraft
+										setPendingTaskDraft(null)
+										if (draft) void createTaskInProject(proj.id, draft.title, draft.description)
+									}}
+								>
+									{proj.name}
+								</Button>
+							))}
+						</div>
+					</DialogContent>
+				</Dialog>
+
 				<CreateChannelDialog api={api} />
 				<CreateDmDialog api={api} currentUserId={currentUserId} />
 			</div>

@@ -29,9 +29,13 @@ import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
 import { Route as MeetCodeRouteImport } from './routes/meet.$code'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
+import { Route as ProjectsKeyRouteImport } from './routes/projects.$key'
+import { Route as TaskRefRouteImport } from './routes/task.$ref'
 import { Route as DocsDatabasesIndexRouteImport } from './routes/docs.databases.index'
 import { Route as DocsDatabasesDatabaseIdRouteImport } from './routes/docs.databases.$databaseId'
 import { Route as PWorkspaceSlugPublicSlugRouteImport } from './routes/p.$workspaceSlug.$publicSlug'
+import { Route as TasksTasksRefRouteImport } from './routes/tasks_.tasks.$ref'
+import { Route as ProjectsKeyTasksIdentifierRouteImport } from './routes/projects.$key.tasks.$identifier'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -133,6 +137,16 @@ const OauthConsentRoute = OauthConsentRouteImport.update({
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsKeyRoute = ProjectsKeyRouteImport.update({
+  id: '/projects/$key',
+  path: '/projects/$key',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TaskRefRoute = TaskRefRouteImport.update({
+  id: '/task/$ref',
+  path: '/task/$ref',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsDatabasesIndexRoute = DocsDatabasesIndexRouteImport.update({
   id: '/databases/',
   path: '/databases/',
@@ -148,6 +162,17 @@ const PWorkspaceSlugPublicSlugRoute =
     id: '/p/$workspaceSlug/$publicSlug',
     path: '/p/$workspaceSlug/$publicSlug',
     getParentRoute: () => rootRouteImport,
+  } as any)
+const TasksTasksRefRoute = TasksTasksRefRouteImport.update({
+  id: '/tasks_/tasks/$ref',
+  path: '/tasks/tasks/$ref',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsKeyTasksIdentifierRoute =
+  ProjectsKeyTasksIdentifierRouteImport.update({
+    id: '/tasks/$identifier',
+    path: '/tasks/$identifier',
+    getParentRoute: () => ProjectsKeyRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -170,10 +195,14 @@ export interface FileRoutesByFullPath {
   '/docs/$slug': typeof DocsSlugRoute
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/task/$ref': typeof TaskRefRoute
   '/docs/': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/tasks/tasks/$ref': typeof TasksTasksRefRoute
   '/docs/databases/': typeof DocsDatabasesIndexRoute
+  '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -194,10 +223,14 @@ export interface FileRoutesByTo {
   '/docs/$slug': typeof DocsSlugRoute
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/task/$ref': typeof TaskRefRoute
   '/docs': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/tasks/tasks/$ref': typeof TasksTasksRefRoute
   '/docs/databases': typeof DocsDatabasesIndexRoute
+  '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -220,10 +253,14 @@ export interface FileRoutesById {
   '/docs/$slug': typeof DocsSlugRoute
   '/meet/$code': typeof MeetCodeRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/projects/$key': typeof ProjectsKeyRouteWithChildren
+  '/task/$ref': typeof TaskRefRoute
   '/docs/': typeof DocsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
   '/p/$workspaceSlug/$publicSlug': typeof PWorkspaceSlugPublicSlugRoute
+  '/tasks_/tasks/$ref': typeof TasksTasksRefRoute
   '/docs/databases/': typeof DocsDatabasesIndexRoute
+  '/projects/$key/tasks/$identifier': typeof ProjectsKeyTasksIdentifierRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -247,10 +284,14 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/meet/$code'
     | '/oauth/consent'
+    | '/projects/$key'
+    | '/task/$ref'
     | '/docs/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/tasks/tasks/$ref'
     | '/docs/databases/'
+    | '/projects/$key/tasks/$identifier'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -271,10 +312,14 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/meet/$code'
     | '/oauth/consent'
+    | '/projects/$key'
+    | '/task/$ref'
     | '/docs'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/tasks/tasks/$ref'
     | '/docs/databases'
+    | '/projects/$key/tasks/$identifier'
   id:
     | '__root__'
     | '/'
@@ -296,10 +341,14 @@ export interface FileRouteTypes {
     | '/docs/$slug'
     | '/meet/$code'
     | '/oauth/consent'
+    | '/projects/$key'
+    | '/task/$ref'
     | '/docs/'
     | '/docs/databases/$databaseId'
     | '/p/$workspaceSlug/$publicSlug'
+    | '/tasks_/tasks/$ref'
     | '/docs/databases/'
+    | '/projects/$key/tasks/$identifier'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -321,7 +370,10 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   MeetCodeRoute: typeof MeetCodeRoute
   OauthConsentRoute: typeof OauthConsentRoute
+  ProjectsKeyRoute: typeof ProjectsKeyRouteWithChildren
+  TaskRefRoute: typeof TaskRefRoute
   PWorkspaceSlugPublicSlugRoute: typeof PWorkspaceSlugPublicSlugRoute
+  TasksTasksRefRoute: typeof TasksTasksRefRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -466,6 +518,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$key': {
+      id: '/projects/$key'
+      path: '/projects/$key'
+      fullPath: '/projects/$key'
+      preLoaderRoute: typeof ProjectsKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/task/$ref': {
+      id: '/task/$ref'
+      path: '/task/$ref'
+      fullPath: '/task/$ref'
+      preLoaderRoute: typeof TaskRefRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs/databases/': {
       id: '/docs/databases/'
       path: '/databases'
@@ -487,6 +553,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PWorkspaceSlugPublicSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tasks_/tasks/$ref': {
+      id: '/tasks_/tasks/$ref'
+      path: '/tasks/tasks/$ref'
+      fullPath: '/tasks/tasks/$ref'
+      preLoaderRoute: typeof TasksTasksRefRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$key/tasks/$identifier': {
+      id: '/projects/$key/tasks/$identifier'
+      path: '/tasks/$identifier'
+      fullPath: '/projects/$key/tasks/$identifier'
+      preLoaderRoute: typeof ProjectsKeyTasksIdentifierRouteImport
+      parentRoute: typeof ProjectsKeyRoute
+    }
   }
 }
 
@@ -505,6 +585,18 @@ const DocsRouteChildren: DocsRouteChildren = {
 }
 
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
+
+interface ProjectsKeyRouteChildren {
+  ProjectsKeyTasksIdentifierRoute: typeof ProjectsKeyTasksIdentifierRoute
+}
+
+const ProjectsKeyRouteChildren: ProjectsKeyRouteChildren = {
+  ProjectsKeyTasksIdentifierRoute: ProjectsKeyTasksIdentifierRoute,
+}
+
+const ProjectsKeyRouteWithChildren = ProjectsKeyRoute._addFileChildren(
+  ProjectsKeyRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -525,7 +617,10 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   MeetCodeRoute: MeetCodeRoute,
   OauthConsentRoute: OauthConsentRoute,
+  ProjectsKeyRoute: ProjectsKeyRouteWithChildren,
+  TaskRefRoute: TaskRefRoute,
   PWorkspaceSlugPublicSlugRoute: PWorkspaceSlugPublicSlugRoute,
+  TasksTasksRefRoute: TasksTasksRefRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,5 +1,6 @@
-import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto, UpdateTaskBody } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { isSyntheticColumnId, type TaskBoardColumn } from '@huriro/sync-client'
 import { ArrowRightLeft, Clock } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -23,18 +24,19 @@ export interface TaskBoardViewProps {
 	readonly members: readonly WorkspaceMemberSummary[]
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly announcement: string
+	/**
+	 * Column projection . When omitted, one column per `statuses` entry —
+	 * the exact single-project workflow. Workspace boards pass category columns
+	 * whose synthetic `category:*` ids are never valid mutation targets; the
+	 * caller's `onMoveTask` resolves them inside the dragged task's project.
+	 */
+	readonly columns?: readonly TaskBoardColumn[]
+	/** Guard evaluated before any drop side effect — invalid drops fire neither the move nor the lane patch. */
+	readonly canDropInColumn?: (task: TaskDto, columnId: string) => boolean
 	readonly onMoveTask: (
 		taskId: string,
-		target: { statusId: string; afterTaskId?: string; beforeTaskId?: string }
-	) => Promise<void>
-	/** Lane-dimension patch for swimlane drops (§3.4) — same contract as the detail panel update. */
-	readonly onPatchTask: (
-		taskId: string,
-		patch: {
-			priority?: number
-			assigneeId?: string | null
-			assigneeType?: 'user' | 'agent' | null
-		}
+		target: { statusId: string; afterTaskId?: string; beforeTaskId?: string },
+		lanePatch?: Omit<UpdateTaskBody, 'version'>
 	) => Promise<void>
 }
 
@@ -115,24 +117,44 @@ function buildLanes(
  *   the status dimension and rows split horizontally per lane value; dropping
  *   into a lane patches that dimension too.
  */
+/** Display-ready column: the projection entry plus a concrete status when one backs it. */
+interface BoardColumnModel {
+	readonly key: string
+	readonly column: TaskBoardColumn
+	/** Concrete status for exact workflows; undefined for synthetic category columns. */
+	readonly status: ProjectStatusDto | undefined
+	readonly label: string
+}
+
 export function TaskBoardView({
 	statuses,
 	tasks,
 	members,
 	pendingEntityIds,
 	announcement,
-	onMoveTask,
-	onPatchTask
+	columns,
+	canDropInColumn,
+	onMoveTask
 }: TaskBoardViewProps) {
 	const subGroupBy = useUiStore((s) => s.tasksDisplay.subGroupBy)
 
 	const [draggedId, setDraggedId] = useState<string | null>(null)
 	const [dragOverKey, setDragOverKey] = useState<string | null>(null)
 
-	const sortedStatuses = useMemo(
-		() => [...statuses].sort((a, b) => comparePos(a.position, b.position)),
-		[statuses]
-	)
+	const statusesById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
+
+	const columnModels = useMemo<readonly BoardColumnModel[]>(() => {
+		const projection: readonly TaskBoardColumn[] =
+			columns ??
+			[...statuses]
+				.sort((a, b) => comparePos(a.position, b.position))
+				.map((s) => ({ id: s.id, category: s.category, position: s.position, statuses: [s] }))
+		return projection.map((column) => {
+			const status = isSyntheticColumnId(column.id) ? undefined : statusesById.get(column.id)
+			const label = status ? status.name : t(`tasks.category.${column.category}` as never)
+			return { key: column.id, column, status, label }
+		})
+	}, [columns, statuses, statusesById])
 
 	const lanes = useMemo<readonly BoardLane[] | null>(() => {
 		if (subGroupBy === 'none') return null
@@ -140,49 +162,70 @@ export function TaskBoardView({
 	}, [tasks, members, subGroupBy])
 
 	const columnTasks = useMemo(() => {
-		const byStatus = new Map<string, TaskDto[]>()
-		for (const status of sortedStatuses) {
-			byStatus.set(
-				status.id,
-				tasks.filter((task) => task.statusId === status.id).sort((a, b) => comparePos(a.position, b.position))
+		const byColumn = new Map<string, TaskDto[]>()
+		for (const model of columnModels) {
+			const synthetic = isSyntheticColumnId(model.key)
+			byColumn.set(
+				model.key,
+				tasks
+					.filter((task) => {
+						if (!synthetic) return task.statusId === model.key
+						// Workspace category projection: group by the category of the
+						// task's ACTUAL status — never by foreign project status ids.
+						return statusesById.get(task.statusId)?.category === model.column.category
+					})
+					.sort((a, b) => comparePos(a.position, b.position))
 			)
 		}
-		return byStatus
-	}, [tasks, sortedStatuses])
+		return byColumn
+	}, [tasks, columnModels, statusesById])
+
+	// A drop is valid when the guard accepts it (or no guard exists). Guarding
+	// here means a cancelled/invalid drop fires NEITHER the move nor the lane
+	// patch — the two writes must never diverge.
+	function isDropValid(task: TaskDto, columnId: string): boolean {
+		return canDropInColumn ? canDropInColumn(task, columnId) : true
+	}
 
 	// Shared drop logic for flat columns and lane cells: positional anchors are
 	// column-wide in both cases (lanes are a visual regrouping, positions stay
 	// one fractional-index ordering per status column).
-	function dropIntoStatus(statusId: string, cellTasks: readonly TaskDto[], beforeTaskId?: string) {
+	function dropIntoStatus(
+		columnId: string,
+		cellTasks: readonly TaskDto[],
+		beforeTaskId?: string,
+		lanePatch?: Omit<UpdateTaskBody, 'version'>
+	) {
 		const droppedId = draggedId
 		setDraggedId(null)
 		setDragOverKey(null)
 		if (!droppedId) return
 		if (beforeTaskId !== undefined && droppedId === beforeTaskId) return
-		const target: { statusId: string; afterTaskId?: string; beforeTaskId?: string } = { statusId }
+		const droppedTask = tasks.find((i) => i.id === droppedId)
+		if (!droppedTask || !isDropValid(droppedTask, columnId)) return
+		const target: { statusId: string; afterTaskId?: string; beforeTaskId?: string } = { statusId: columnId }
 		if (beforeTaskId !== undefined) {
 			target.beforeTaskId = beforeTaskId
 		} else {
 			const tail = cellTasks.filter((i) => i.id !== droppedId).at(-1)
 			if (tail) target.afterTaskId = tail.id
 		}
-		void onMoveTask(droppedId, target)
+		void onMoveTask(droppedId, target, lanePatch)
 	}
 
 	function dropIntoLane(
-		statusId: string,
+		columnId: string,
 		lane: BoardLane,
 		cellTasks: readonly TaskDto[],
 		beforeTaskId?: string
 	) {
 		const droppedId = draggedId
-		dropIntoStatus(statusId, cellTasks, beforeTaskId)
-		if (!droppedId) return
-		const task = tasks.find((i) => i.id === droppedId)
-		// Lane patch only when the drop actually crosses a lane boundary.
-		if (task && !lane.test(task)) {
-			void onPatchTask(droppedId, lane.patch)
-		}
+		const task = droppedId ? tasks.find((i) => i.id === droppedId) : undefined
+		// The lane patch travels WITH the move — validity, ambiguity prompts and
+		// cancellation are decided by the move pipeline, so the lane dimension
+		// can never be written for a drop whose column move did not happen.
+		const lanePatch = task !== undefined && !lane.test(task) ? lane.patch : undefined
+		dropIntoStatus(columnId, cellTasks, beforeTaskId, lanePatch)
 	}
 
 	return (
@@ -193,24 +236,24 @@ export function TaskBoardView({
 
 			{lanes === null ? (
 				<div className="flex flex-1 gap-4 overflow-x-auto p-4">
-					{sortedStatuses.map((status) => {
-						const colTasks = columnTasks.get(status.id) ?? []
+					{columnModels.map((model) => {
+						const colTasks = columnTasks.get(model.key) ?? []
 						return (
 							<BoardColumn
-								key={status.id}
-								status={status}
+								key={model.key}
+								model={model}
 								columnTasks={colTasks}
-								sortedStatuses={sortedStatuses}
+								statuses={statuses}
 								allTasks={tasks}
 								pendingEntityIds={pendingEntityIds}
-								dragOver={dragOverKey === status.id}
-								onDragOverCell={() => setDragOverKey(status.id)}
+								dragOver={dragOverKey === model.key}
+								onDragOverCell={() => setDragOverKey(model.key)}
 								onDragLeaveCell={() => {
-									if (dragOverKey === status.id) setDragOverKey(null)
+									if (dragOverKey === model.key) setDragOverKey(null)
 								}}
 								onDragStartCard={setDraggedId}
-								onDropCard={(beforeTaskId) => dropIntoStatus(status.id, colTasks, beforeTaskId)}
-								onDropColumn={() => dropIntoStatus(status.id, colTasks)}
+								onDropCard={(beforeTaskId) => dropIntoStatus(model.key, colTasks, beforeTaskId)}
+								onDropColumn={() => dropIntoStatus(model.key, colTasks)}
 								onMoveTask={onMoveTask}
 							/>
 						)
@@ -222,12 +265,12 @@ export function TaskBoardView({
 						{/* Column headers render once at the top; fixed column widths keep
 						    every lane row aligned underneath. */}
 						<div className="sticky top-0 z-10 flex gap-4 bg-background/95 pb-1 backdrop-blur">
-							{sortedStatuses.map((status) => (
-								<div key={status.id} className="flex w-72 shrink-0 items-center gap-2 px-1 py-1">
-									<StatusIcon category={status.category} />
-									<span className="text-sm font-semibold">{status.name}</span>
+							{columnModels.map((model) => (
+								<div key={model.key} className="flex w-72 shrink-0 items-center gap-2 px-1 py-1">
+									<StatusIcon category={model.column.category} />
+									<span className="text-sm font-semibold">{model.label}</span>
 									<span className="font-mono text-xs text-muted-foreground tnum">
-										{(columnTasks.get(status.id) ?? []).length}
+										{(columnTasks.get(model.key) ?? []).length}
 									</span>
 								</div>
 							))}
@@ -241,15 +284,15 @@ export function TaskBoardView({
 										{lane.label} <span className="tnum">({laneTaskCount})</span>
 									</h3>
 									<div className="flex gap-4">
-										{sortedStatuses.map((status) => {
-											const cellKey = `${lane.key}:${status.id}`
-											const cellTasks = (columnTasks.get(status.id) ?? []).filter(lane.test)
+										{columnModels.map((model) => {
+											const cellKey = `${lane.key}:${model.key}`
+											const cellTasks = (columnTasks.get(model.key) ?? []).filter(lane.test)
 											return (
 												// Labeled <section> (region role) like the flat BoardColumn —
 												// a plain div with drag handlers is a static-element interaction.
 												<section
-													key={status.id}
-													aria-label={t('tasks.board.lane-cell', { lane: lane.label, status: status.name })}
+													key={model.key}
+													aria-label={t('tasks.board.lane-cell', { lane: lane.label, status: model.label })}
 													onDragOver={(ev) => {
 														ev.preventDefault()
 														setDragOverKey(cellKey)
@@ -259,7 +302,7 @@ export function TaskBoardView({
 													}}
 													onDrop={(ev) => {
 														ev.preventDefault()
-														dropIntoLane(status.id, lane, cellTasks)
+														dropIntoLane(model.key, lane, cellTasks)
 													}}
 													className={cn(
 														'flex min-h-16 w-72 shrink-0 flex-col gap-2 rounded-lg border border-border bg-surface-2/40 p-2',
@@ -270,11 +313,11 @@ export function TaskBoardView({
 														<BoardCard
 															key={task.id}
 															task={task}
-															sortedStatuses={sortedStatuses}
+															statuses={statuses}
 															allTasks={tasks}
 															isPending={pendingEntityIds.has(task.id)}
 															onDragStart={setDraggedId}
-															onDropCard={(beforeId) => dropIntoLane(status.id, lane, cellTasks, beforeId)}
+															onDropCard={(beforeId) => dropIntoLane(model.key, lane, cellTasks, beforeId)}
 															onMoveTask={onMoveTask}
 														/>
 													))}
@@ -293,9 +336,9 @@ export function TaskBoardView({
 }
 
 interface BoardColumnProps {
-	readonly status: ProjectStatusDto
+	readonly model: BoardColumnModel
 	readonly columnTasks: readonly TaskDto[]
-	readonly sortedStatuses: readonly ProjectStatusDto[]
+	readonly statuses: readonly ProjectStatusDto[]
 	readonly allTasks: readonly TaskDto[]
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly dragOver: boolean
@@ -308,9 +351,9 @@ interface BoardColumnProps {
 }
 
 function BoardColumn({
-	status,
+	model,
 	columnTasks,
-	sortedStatuses,
+	statuses,
 	allTasks,
 	pendingEntityIds,
 	dragOver,
@@ -323,7 +366,7 @@ function BoardColumn({
 }: BoardColumnProps) {
 	return (
 		<section
-			aria-label={status.name}
+			aria-label={model.label}
 			onDragOver={(ev) => {
 				ev.preventDefault()
 				onDragOverCell()
@@ -340,8 +383,8 @@ function BoardColumn({
 		>
 			<header className="flex items-center justify-between border-b border-border px-3 py-2">
 				<div className="flex items-center gap-2">
-					<StatusIcon category={status.category} />
-					<h3 className="text-sm font-semibold">{status.name}</h3>
+					<StatusIcon category={model.column.category} />
+					<h3 className="text-sm font-semibold">{model.label}</h3>
 				</div>
 				<span className="font-mono text-xs text-muted-foreground tnum">{columnTasks.length}</span>
 			</header>
@@ -351,7 +394,7 @@ function BoardColumn({
 					<BoardCard
 						key={task.id}
 						task={task}
-						sortedStatuses={sortedStatuses}
+						statuses={statuses}
 						allTasks={allTasks}
 						isPending={pendingEntityIds.has(task.id)}
 						onDragStart={onDragStartCard}
@@ -366,7 +409,7 @@ function BoardColumn({
 
 interface BoardCardProps {
 	readonly task: TaskDto
-	readonly sortedStatuses: readonly ProjectStatusDto[]
+	readonly statuses: readonly ProjectStatusDto[]
 	readonly allTasks: readonly TaskDto[]
 	readonly isPending: boolean
 	readonly onDragStart: (id: string) => void
@@ -376,7 +419,7 @@ interface BoardCardProps {
 
 function BoardCard({
 	task,
-	sortedStatuses,
+	statuses,
 	allTasks,
 	isPending,
 	onDragStart,
@@ -390,6 +433,12 @@ function BoardCard({
 	const setFocusedTaskId = useUiStore((s) => s.setFocusedTaskId)
 	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
 	const rangeSelectTask = useUiStore((s) => s.rangeSelectTask)
+
+	// Exact per-task move targets: the task's own project workflow, never a
+	// cross-project column list or synthetic category entry .
+	const menuStatuses = statuses
+		.filter((s) => s.projectId === task.projectId)
+		.sort((a, b) => comparePos(a.position, b.position))
 
 	const isFocused = focusedTaskId === task.id
 	const isSelected = selectedTaskId === task.id
@@ -474,7 +523,7 @@ function BoardCard({
 						<DropdownMenuContent align="end">
 							<DropdownMenuLabel>{t('tasks.move-to')}</DropdownMenuLabel>
 							<DropdownMenuSeparator />
-							{sortedStatuses.map((targetStatus) => (
+							{menuStatuses.map((targetStatus) => (
 								<DropdownMenuItem
 									key={targetStatus.id}
 									disabled={targetStatus.id === task.statusId}

@@ -26,7 +26,7 @@ import { docDatabasesModule } from '../modules/doc-databases'
 import { type CollabDirectBridge, docsModule, docsPublicModule } from '../modules/docs'
 import { type BlobStorage, filesModule, MemoryBlobStorage } from '../modules/files'
 import { governanceModule } from '../modules/governance'
-import { graphModule, resolveEntityCards } from '../modules/graph'
+import { graphModule, resolveEntityCards, restoreEntityLink } from '../modules/graph'
 import {
 	type Auth,
 	identityModule,
@@ -492,7 +492,7 @@ export function createApp(deps: AppDeps) {
 				.use(scimAdminModule(workspaceDerive(sql, auth), mode))
 				.use(scimProvisioningModule(sql, mode))
 				.use(tenancyModule(sql, mode, auth, pubsub, { email: deps.email }))
-				.use(tasksModule(sql, auth, pubsub))
+				.use(tasksModule(sql, auth, pubsub, restoreEntityLink))
 				.use(automationsModule(sql, auth, mode))
 				.use(availabilityModule(sql, auth, pubsub, { presence: deps.presence }))
 				.use(

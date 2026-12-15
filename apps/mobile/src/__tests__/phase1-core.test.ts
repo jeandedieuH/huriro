@@ -157,13 +157,27 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 			}
 		]
 
-		expect(filterTasksByScope(tasks, STATUSES, { kind: 'triage' }, USER_1).map((i) => i.id)).toEqual(['i3'])
+		// Triage membership is the enabled+unarchived project set — a scope
+		// without intake-enabled projects is empty, never a silent everything.
+		const triageProject = {
+			id: PROJ_1,
+			archivedAt: null,
+			triageEnabled: true
+		}
+		expect(
+			filterTasksByScope(tasks, STATUSES, { kind: 'triage' }, USER_1, [], [], [triageProject]).map(
+				(i) => i.id
+			)
+		).toEqual(['i3'])
+		expect(filterTasksByScope(tasks, STATUSES, { kind: 'triage' }, USER_1)).toEqual([])
 		expect(
 			filterTasksByScope(tasks, STATUSES, { kind: 'cycle', id: CYCLE_1 }, USER_1).map((i) => i.id)
 		).toEqual(['i1', 'i2'])
+		// Pending intake is not active work: it never counts toward an
+		// initiative until accepted (server list semantics, aligned in T1.1).
 		expect(
 			filterTasksByScope(tasks, STATUSES, { kind: 'initiative', id: 'init-1' }, USER_1, initiatives)
-		).toHaveLength(3)
+		).toHaveLength(2)
 
 		const groups = groupMyWorkTasks(tasks, STATUSES, USER_1, '2026-12-01')
 		expect(groups.map((g) => g.key)).toEqual(['in_progress', 'triage', 'assigned'])

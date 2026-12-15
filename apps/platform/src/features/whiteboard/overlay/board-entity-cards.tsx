@@ -1,4 +1,5 @@
 import type { BoardCardDto } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import type { BoardElement } from '@huriro/whiteboard'
@@ -122,7 +123,7 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 						visible: true,
 						title: task.title,
 						subtitle: task.identifier,
-						deepLink: `/tasks/tasks/${task.identifier}`,
+						deepLink: taskWebHref(engine.workspaceId, task.identifier),
 						updatedAt: task.updatedAt
 					}
 				}
@@ -155,7 +156,7 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			}
 		}
 		return map
-	}, [docs, tasks, refs, serverCards])
+	}, [docs, tasks, refs, serverCards, engine.workspaceId])
 
 	if (cards.length === 0) return null
 

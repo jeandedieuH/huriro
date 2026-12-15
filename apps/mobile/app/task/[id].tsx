@@ -1,3 +1,4 @@
+import type { TriageActionBody } from '@huriro/contracts'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -14,7 +15,7 @@ import {
 	XCircle
 } from 'lucide-react-native'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Container } from '../../src/components/app/container'
 import {
@@ -37,7 +38,7 @@ type ActivePicker = 'none' | 'status' | 'priority' | 'assignee' | 'cycle' | 'lab
 export default function TaskDetailScreen() {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
-	const { id } = useLocalSearchParams<{ id: string }>()
+	const { id, workspace: workspaceHint } = useLocalSearchParams<{ id: string; workspace?: string }>()
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const { runtime } = useMobileRuntime()
@@ -51,6 +52,38 @@ export default function TaskDetailScreen() {
 	const labels = useCollectionItems(engine.collections.labels)
 
 	const task = useMemo(() => tasks.find((i) => i.id === id || i.identifier === id) ?? null, [id, tasks])
+
+	// Deep-link workspace guard (§3.6): a link carrying another workspace's hint
+	// refuses before ANY lookup — never a cross-tenant read or confusing miss.
+	const workspaceMismatch =
+		typeof workspaceHint === 'string' && workspaceHint.length > 0 && workspaceHint !== engine.workspaceId
+
+	// Cold records: a locally unknown ref resolves once through the api client
+	// and is upserted only when still permitted (null means 404/403/offline).
+	const [coldState, setColdState] = useState<'idle' | 'loading' | 'unavailable'>('idle')
+	useEffect(() => {
+		if (task || workspaceMismatch || coldState !== 'idle') return
+		if (!runtime || runtime.isPreview || !id) return
+		let cancelled = false
+		setColdState('loading')
+		void runtime.api
+			.resolveTaskRef(id)
+			.then((resolved) => {
+				if (cancelled) return
+				if (resolved && resolved.deletedAt === null) {
+					engine.collections.tasksManaged.upsertMany([resolved])
+					setColdState('idle')
+				} else {
+					setColdState('unavailable')
+				}
+			})
+			.catch(() => {
+				if (!cancelled) setColdState('unavailable')
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [task, workspaceMismatch, coldState, runtime, id, engine])
 	const projectStatuses = useMemo(
 		() => (task ? statuses.filter((s) => s.projectId === task.projectId) : []),
 		[task, statuses]
@@ -63,6 +96,8 @@ export default function TaskDetailScreen() {
 	const subTasks = useMemo(() => (task ? tasks.filter((i) => i.parentId === task.id) : []), [task, tasks])
 
 	const [picker, setPicker] = useState<ActivePicker>('none')
+	const [triageBusy, setTriageBusy] = useState(false)
+	const [triageError, setTriageError] = useState<string | null>(null)
 	const [editingText, setEditingText] = useState(false)
 	const [draftTitle, setDraftTitle] = useState('')
 	const [draftDescription, setDraftDescription] = useState('')
@@ -78,11 +113,22 @@ export default function TaskDetailScreen() {
 	}, [task, setActiveContextLabel])
 
 	if (!task) {
+		const state = workspaceMismatch
+			? {
+					title: 'Wrong workspace',
+					description: 'This link belongs to another workspace. Switch workspaces to open it.'
+				}
+			: coldState === 'loading'
+				? { title: 'Loading task…', description: 'Resolving this task from the server.' }
+				: {
+						title: 'Task unavailable',
+						description: 'This task does not exist, was deleted, or you do not have access to it.'
+					}
 		return (
 			<Container edges={['top', 'bottom']}>
 				<EmptyStateView
-					title="Task not found"
-					description="This task may have been deleted or not yet synced."
+					title={state.title}
+					description={state.description}
 					actionLabel="Go back"
 					onAction={() => router.back()}
 				/>
@@ -124,60 +170,77 @@ export default function TaskDetailScreen() {
 		void hapticLight()
 	}
 
+	// triage writes are CONFIRMED-first — the server response is the
+	// state change, failures are visible, and nothing reports success offline.
+	// Preview mode may simulate locally; real runtime never pre-mutates.
+
+	async function runTriageAction(
+		body: TriageActionBody,
+		previewApply: () => void,
+		successHaptic: () => void
+	) {
+		if (!task || triageBusy) return
+		if (!runtime) return
+		setTriageBusy(true)
+		setTriageError(null)
+		try {
+			if (runtime && !runtime.isPreview) {
+				const updated = await runtime.api.triageTask(task.id, body)
+				engine.collections.tasksManaged.upsertMany([updated])
+			} else {
+				previewApply()
+			}
+			successHaptic()
+		} catch {
+			// Visible failure — the task row is untouched, no false success.
+			setTriageError('Triage update failed. Check your connection and try again.')
+		} finally {
+			setTriageBusy(false)
+		}
+	}
+
 	async function handleAcceptTriage() {
 		if (!task) return
 		const nextStatus =
-			projectStatuses.find((s) => s.category === 'unstarted') ??
-			projectStatuses.find((s) => s.id !== task.statusId)
+			projectStatuses.find((st) => st.category === 'unstarted') ??
+			projectStatuses.find((st) => st.id !== task.statusId)
 		const targetStatusId = nextStatus?.id ?? task.statusId
-		engine.collections.tasksManaged.upsertMany([
-			{ ...task, triageStatus: 'accepted', statusId: targetStatusId }
-		])
-		if (runtime && !runtime.isPreview) {
-			await runtime.api
-				.triageTask(task.id, {
-					action: 'accept',
-					statusId: targetStatusId,
-					version: task.version
-				})
-				.catch(() => {})
-		}
-		void hapticSuccess()
+		await runTriageAction(
+			{ action: 'accept', statusId: targetStatusId, version: task.version },
+			() => {
+				engine.collections.tasksManaged.upsertMany([
+					{ ...task, triageStatus: 'accepted', statusId: targetStatusId }
+				])
+			},
+			() => void hapticSuccess()
+		)
 	}
 
 	async function handleSnoozeTriage() {
 		if (!task) return
 		const tomorrow = new Date(Date.now() + 86_400_000).toISOString()
-		engine.collections.tasksManaged.upsertMany([
-			{ ...task, triageStatus: 'snoozed', triageSnoozedUntil: tomorrow }
-		])
-		if (runtime && !runtime.isPreview) {
-			await runtime.api
-				.triageTask(task.id, {
-					action: 'snooze',
-					until: tomorrow,
-					version: task.version
-				})
-				.catch(() => {})
-		}
-		void hapticSelection()
+		await runTriageAction(
+			{ action: 'snooze', until: tomorrow, version: task.version },
+			() => {
+				engine.collections.tasksManaged.upsertMany([
+					{ ...task, triageStatus: 'snoozed', triageSnoozedUntil: tomorrow }
+				])
+			},
+			() => void hapticSelection()
+		)
 	}
 
 	async function handleDeclineTriage() {
 		if (!task) return
-		engine.collections.tasksManaged.upsertMany([
-			{ ...task, triageStatus: 'declined', triageDeclinedReason: 'Declined on mobile' }
-		])
-		if (runtime && !runtime.isPreview) {
-			await runtime.api
-				.triageTask(task.id, {
-					action: 'decline',
-					reason: 'Declined on mobile',
-					version: task.version
-				})
-				.catch(() => {})
-		}
-		void hapticWarning()
+		await runTriageAction(
+			{ action: 'decline', reason: 'Declined on mobile', version: task.version },
+			() => {
+				engine.collections.tasksManaged.upsertMany([
+					{ ...task, triageStatus: 'declined', triageDeclinedReason: 'Declined on mobile' }
+				])
+			},
+			() => void hapticWarning()
+		)
 	}
 
 	return (
@@ -228,7 +291,18 @@ export default function TaskDetailScreen() {
 							hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 							onPress={() => {
 								void hapticWarning()
-								void engine.deleteTask(task.id).then(() => router.back())
+								Alert.alert(
+									'Delete task',
+									`${task.identifier} moves to the trash — restorable, no scheduled expiration.`,
+									[
+										{ text: 'Cancel', style: 'cancel' },
+										{
+											text: 'Delete',
+											style: 'destructive',
+											onPress: () => void engine.deleteTask(task.id).then(() => router.back())
+										}
+									]
+								)
 							}}
 							className="h-10 w-10 rounded-full items-center justify-center"
 							style={{ backgroundColor: colors.surfaceSecondary }}
@@ -241,42 +315,52 @@ export default function TaskDetailScreen() {
 			footer={
 				isTriage ? (
 					<View
-						className="flex-row items-center gap-2 px-4 py-3 border-t"
+						className="gap-2 px-4 py-3 border-t"
 						style={{ backgroundColor: colors.surface, borderTopColor: colors.border }}
 					>
-						<Pressable
-							accessibilityRole="button"
-							onPress={() => void handleAcceptTriage()}
-							className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11"
-							style={{ backgroundColor: colors.accent }}
-						>
-							<CheckCircle2 size={15} color={colors.accentForeground} />
-							<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
-								Accept
+						{triageError ? (
+							<Text className="text-xs" style={{ color: colors.danger }}>
+								{triageError}
 							</Text>
-						</Pressable>
-						<Pressable
-							accessibilityRole="button"
-							onPress={() => void handleSnoozeTriage()}
-							className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11 border"
-							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-						>
-							<Clock size={15} color={colors.warning} />
-							<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-								Snooze
-							</Text>
-						</Pressable>
-						<Pressable
-							accessibilityRole="button"
-							onPress={() => void handleDeclineTriage()}
-							className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11 border"
-							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-						>
-							<XCircle size={15} color={colors.danger} />
-							<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-								Decline
-							</Text>
-						</Pressable>
+						) : null}
+						<View className="flex-row items-center gap-2">
+							<Pressable
+								accessibilityRole="button"
+								disabled={triageBusy}
+								onPress={() => void handleAcceptTriage()}
+								className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11"
+								style={{ backgroundColor: colors.accent }}
+							>
+								<CheckCircle2 size={15} color={colors.accentForeground} />
+								<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
+									Accept
+								</Text>
+							</Pressable>
+							<Pressable
+								accessibilityRole="button"
+								disabled={triageBusy}
+								onPress={() => void handleSnoozeTriage()}
+								className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11 border"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<Clock size={15} color={colors.warning} />
+								<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+									Snooze
+								</Text>
+							</Pressable>
+							<Pressable
+								accessibilityRole="button"
+								disabled={triageBusy}
+								onPress={() => void handleDeclineTriage()}
+								className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11 border"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<XCircle size={15} color={colors.danger} />
+								<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+									Decline
+								</Text>
+							</Pressable>
+						</View>
 					</View>
 				) : undefined
 			}

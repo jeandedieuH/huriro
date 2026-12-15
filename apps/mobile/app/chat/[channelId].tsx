@@ -1,4 +1,5 @@
 import type { ChatMessageDto, ChatPinnedMessageDto, WorkspaceEmojiDto } from '@huriro/contracts'
+import { t } from '@huriro/i18n'
 import {
 	buildVoiceNoteMessagePayload,
 	generateUuidV7,
@@ -252,13 +253,14 @@ export function ChatRoomView({
 		)
 	}
 
-	async function handleCreateTaskFromMessage(message: ChatMessageDto) {
-		const projects = engine.collections.projects.toArray
-		const project = projects[0]
-		if (!project) return
+	// message → task targets the single active project silently, or asks
+	// when several exist — never the first project's blind fallback.
+	const [taskProjectPick, setTaskProjectPick] = useState<ChatMessageDto | null>(null)
+
+	async function createTaskInProject(message: ChatMessageDto, projectId: string) {
 		const title = message.bodyText.slice(0, 120)
 		const created = await engine.createTask({
-			projectId: project.id,
+			projectId,
 			title,
 			descriptionText: `Created from #${channelName}:\n\n${message.bodyText}`,
 			priority: 2
@@ -266,6 +268,19 @@ export function ChatRoomView({
 		setActionTarget(null)
 		void hapticSuccess()
 		router.push(`/task/${created.id}` as never)
+	}
+
+	async function handleCreateTaskFromMessage(message: ChatMessageDto) {
+		const activeProjects = engine.collections.projects.toArray.filter((proj) => proj.archivedAt === null)
+		if (activeProjects.length === 0) return
+		if (activeProjects.length > 1) {
+			setActionTarget(null)
+			setTaskProjectPick(message)
+			return
+		}
+		const only = activeProjects[0]
+		if (!only) return
+		await createTaskInProject(message, only.id)
 	}
 
 	async function handleSaveMessage(message: ChatMessageDto) {
@@ -586,6 +601,34 @@ export function ChatRoomView({
 						</Pressable>
 					</View>
 				) : null}
+			</ModalSheet>
+
+			<ModalSheet
+				visible={taskProjectPick !== null}
+				title={t('mobile.tasks.pick-project.title')}
+				onClose={() => setTaskProjectPick(null)}
+			>
+				<View className="gap-2">
+					{engine.collections.projects.toArray
+						.filter((proj) => proj.archivedAt === null)
+						.map((proj) => (
+							<Pressable
+								key={proj.id}
+								accessibilityRole="button"
+								onPress={() => {
+									const message = taskProjectPick
+									setTaskProjectPick(null)
+									if (message) void createTaskInProject(message, proj.id)
+								}}
+								className="rounded-2xl px-4 py-3.5 min-h-12 border justify-center"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+									{proj.name}
+								</Text>
+							</Pressable>
+						))}
+				</View>
 			</ModalSheet>
 
 			<ModalSheet visible={pinsOpen} title={`Pinned in #${channelName}`} onClose={() => setPinsOpen(false)}>

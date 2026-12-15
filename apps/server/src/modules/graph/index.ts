@@ -27,6 +27,40 @@ import {
 
 export { listEntityLinksFor, resolveEntityCards } from './service'
 
+/**
+ * Recovery seam (§3.5): tasks restore rebuilds soft-deleted graph edges through
+ * this injected wrapper — never through a graph import inside tasks. Only
+ * EXPECTED failures skip (forbidden, missing/404, unsupported/422); everything
+ * else propagates so a broken graph write can never be silently swallowed.
+ */
+export async function restoreEntityLink(
+	tx: Parameters<typeof createEntityLink>[0],
+	actor: Parameters<typeof createEntityLink>[1],
+	input: {
+		readonly sourceType: string
+		readonly sourceId: string
+		readonly targetType: string
+		readonly targetId: string
+		readonly relationKind: string
+	}
+): Promise<'restored' | 'skipped'> {
+	try {
+		await createEntityLink(tx, actor, {
+			sourceType: input.sourceType as never,
+			sourceId: input.sourceId,
+			targetType: input.targetType as never,
+			targetId: input.targetId,
+			relationKind: input.relationKind as never
+		})
+		return 'restored'
+	} catch (err) {
+		if (err instanceof HttpError && (err.status === 403 || err.status === 404 || err.status === 422)) {
+			return 'skipped'
+		}
+		throw err
+	}
+}
+
 export function graphModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub) {
 	return new Elysia({ name: 'huriro.graph' })
 		.derive(workspaceDerive(sql, auth))

@@ -247,9 +247,17 @@ export function MailWorkspace({
 			} else if (lower === 'l') {
 				e.preventDefault()
 				dispatchShortcut('tag')
-			} else if (e.shiftKey && lower === 'i' && projects[0]) {
+			} else if (e.shiftKey && lower === 'i' && projects.length > 0) {
 				e.preventDefault()
-				void api.convertMailToTask(activeConversationId, { projectId: projects[0].id }).then(() => {
+				// Never blind-convert into the first project: use the scoped active
+				// project or the single available one; ambiguous means no write.
+				const activeProjectId = useUiStore.getState().activeProjectId
+				const targetProjectId =
+					(activeProjectId && projects.some((proj) => proj.id === activeProjectId)
+						? activeProjectId
+						: null) ?? (projects.length === 1 ? (projects[0]?.id ?? null) : null)
+				if (!targetProjectId) return
+				void api.convertMailToTask(activeConversationId, { projectId: targetProjectId }).then(() => {
 					void refreshTimeline(api)
 				})
 			}

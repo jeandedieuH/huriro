@@ -341,6 +341,10 @@ export const tasks = pgTable(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		// 0047: write-only recovery snapshot (never API-exposed) + immutable key
+		// aliases from before cross-project moves.
+		recoveryLinks: jsonb('recovery_links'),
+		previousIdentifiers: text('previous_identifiers').array().notNull().default(sql`ARRAY[]::text[]`),
 		version: integer('version').notNull().default(1)
 	},
 	(t) => [

@@ -32,3 +32,50 @@ When scope changes, update the task body or linked document rather than relying 
 Assign bounded, well-specified tasks to agents and keep a human accountable for review. Use status reports and comments as the audit trail. Bulk or destructive operations should require explicit approval, and ambiguous work should be decomposed before assignment.
 
 See [agents in a workspace](/guides/agents) before connecting an autonomous workflow.
+
+## What the clients support today
+
+Honest capability matrix — anything not listed here is not shipped:
+
+| Action | Web | Mobile | Offline-capable |
+| --- | --- | --- | --- |
+| Create, edit, comment on tasks | Yes | Yes | Yes — queued and reconciled on reconnect |
+| Move on board / change status, priority, labels, assignee | Yes | Yes | Yes |
+| Triage (accept, snooze, decline, merge) | Yes | Yes | No — actions confirm against the server |
+| Bulk actions (status, priority, labels, delete) | Yes | Limited | No — destructive bulk actions confirm first |
+| Cycles, milestones, timeline | Yes | Read-focused | No |
+| Saved views and filters | Yes | Yes | Yes (replica-evaluated) |
+| Trash restore | Yes | Via web handoff | No — restore is a server decision |
+
+Offline mode covers creation and editing of tasks. Anything that must be
+authorized against live state — triage decisions, restores, bulk operations —
+confirms with the server before the UI reports success.
+
+## Assigning work to agents
+
+Agent assignment is an API concern, not a picker entry: set
+`assigneeType: 'agent'` with the agent's principal id as `assigneeId` on create
+or update. Humans stay accountable for review; destructive and bulk operations
+by agents require explicit approval. The in-app assignee pickers list people —
+they deliberately do not offer agents.
+
+## Trash and recovery
+
+Deleting a task is a soft delete: it disappears from lists and boards but stays
+recoverable from **Trash** in the tasks sidebar. There is no scheduled purge —
+nothing expires silently. Restore re-attaches graph links that were captured at
+delete time; when a linked counterpart no longer exists, the restore reports
+the gap instead of pretending completeness.
+
+## Linking to tasks
+
+Canonical task links are stable and workspace-aware:
+
+```
+/projects/ENG/tasks/ENG-123?workspace=<workspaceId>   (readable keys)
+/tasks?task=<uuid>&workspace=<workspaceId>            (opaque ids)
+```
+
+Links survive renames and cross-project moves: the old key keeps resolving to
+the same task. Opening a link for another workspace offers a workspace switch
+instead of guessing. Legacy `/tasks/:ref` style links still redirect.

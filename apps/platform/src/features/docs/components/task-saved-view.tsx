@@ -1,7 +1,6 @@
 import type { SavedViewDto, TaskDto } from '@huriro/contracts'
-import { evaluateFilter, type FilterExpr } from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { useCollectionItems } from '@huriro/sync-client'
+import { evaluateTaskView, useCollectionItems } from '@huriro/sync-client'
 import { CircleDot } from 'lucide-react'
 import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -40,38 +39,16 @@ export function TaskSavedViewEmbed({ savedViewId, compact = false }: TaskSavedVi
 	const view = savedViews.find((item) => item.id === savedViewId)
 	const statusById = useMemo(() => new Map(statuses.map((status) => [status.id, status])), [statuses])
 
-	const visibleTasks = useMemo(() => {
-		if (!view) return []
-		const statusCategoryOf = (statusId: string) => statusById.get(statusId)?.category
-		const ctx = { now: new Date(), statusCategoryOf }
-		return tasks
-			.filter((task) => {
-				if (task.deletedAt !== null) return false
-				if (view.projectId && task.projectId !== view.projectId) return false
-				if (view.filterExpr) {
-					try {
-						return evaluateFilter(view.filterExpr as FilterExpr, task as never, ctx)
-					} catch {
-						return true
-					}
-				}
-				const filters = view.filters
-				if (filters.statusIds?.length && !filters.statusIds.includes(task.statusId)) return false
-				if (filters.priorities?.length && !filters.priorities.includes(task.priority)) return false
-				if (
-					filters.assigneeIds?.length &&
-					(!task.assigneeId || !filters.assigneeIds.includes(task.assigneeId))
-				)
-					return false
-				if (filters.labelIds?.length && !filters.labelIds.some((id) => task.labelIds.includes(id)))
-					return false
-				if (filters.cycleId !== undefined && task.cycleId !== filters.cycleId) return false
-				if (filters.mine && task.assigneeId !== currentUserId) return false
-				if (filters.search && !task.title.toLowerCase().includes(filters.search.toLowerCase())) return false
-				return true
-			})
-			.sort((a, b) => compareTasks(a, b, view))
-	}, [currentUserId, tasks, statusById, view])
+	const evaluated = useMemo(() => {
+		if (!view) return { tasks: [] as TaskDto[], invalid: false }
+		// the shared evaluator is the single membership definition —
+		// web workspace, native and Docs embeds cannot disagree, and an
+		// invalid stored expression fails closed with a repair signal.
+		const result = evaluateTaskView({ tasks, statuses, view, currentUserId, now: new Date() })
+		return { tasks: [...result.tasks].sort((a, b) => compareTasks(a, b, view)), invalid: result.invalid }
+	}, [currentUserId, tasks, statuses, view])
+	const visibleTasks = evaluated.tasks
+	const viewInvalid = evaluated.invalid
 
 	if (!view) {
 		return (
@@ -90,7 +67,9 @@ export function TaskSavedViewEmbed({ savedViewId, compact = false }: TaskSavedVi
 				</div>
 				<Badge tone="secondary">{visibleTasks.length}</Badge>
 			</header>
-			{visibleTasks.length === 0 ? (
+			{viewInvalid ? (
+				<p className="p-4 text-muted-foreground text-sm">{t('databases.linked.task-view-invalid')}</p>
+			) : visibleTasks.length === 0 ? (
 				<p className="p-4 text-muted-foreground text-sm">{t('databases.linked.task-view-empty')}</p>
 			) : (
 				<ul className="divide-y divide-border/60">
@@ -111,6 +90,14 @@ export function TaskSavedViewEmbed({ savedViewId, compact = false }: TaskSavedVi
 					})}
 				</ul>
 			)}
+			{!viewInvalid && visibleTasks.length > (compact ? 8 : 25) ? (
+				<p className="border-border/70 border-t px-3 py-1.5 text-muted-foreground text-xs">
+					{t('databases.linked.task-view-preview-limit', {
+						shown: compact ? 8 : 25,
+						total: visibleTasks.length
+					})}
+				</p>
+			) : null}
 		</section>
 	)
 }

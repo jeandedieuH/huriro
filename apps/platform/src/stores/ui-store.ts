@@ -1,4 +1,5 @@
 import type { ImportSource } from '@huriro/contracts'
+import type { FilterExpr } from '@huriro/domain'
 import { create } from 'zustand'
 import type { ToastItem, ToastTone } from '@/components/ui/toast'
 import { navigateToDestination, navigateToSettingsSection } from '@/lib/navigation'
@@ -150,7 +151,7 @@ export interface UiState {
 	filters: TaskFilters
 	tasksDisplay: TasksDisplayOptions
 	/** Compound filter expr currently applied in the workspace — null = legacy flat filters. */
-	filterExpr: unknown | null
+	filterExpr: FilterExpr | null
 
 	// Modals & overlays
 	commandPaletteOpen: boolean
@@ -207,7 +208,7 @@ export interface UiState {
 	setFilterPatch: (patch: Partial<TaskFilters>) => void
 	resetFilters: () => void
 	setTasksDisplay: (patch: Partial<TasksDisplayOptions>) => void
-	setFilterExpr: (expr: unknown | null) => void
+	setFilterExpr: (expr: FilterExpr | null) => void
 	setCommandPaletteOpen: (open: boolean) => void
 	setAiAssistantOpen: (open: boolean) => void
 	setShortcutsDialogOpen: (open: boolean) => void
@@ -339,7 +340,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 			navigateToSettingsSection(settingsSection)
 		}
 	},
-	setTasksLayout: (tasksLayout) => set({ tasksLayout }),
+	setTasksLayout: (tasksLayout) => set({ tasksLayout, selectedTaskIds: [] }),
 	setDensity: (density) => set({ density }),
 	toggleTheme: () =>
 		set((s) => {
@@ -385,10 +386,12 @@ export const useUiStore = create<UiState>((set, get) => ({
 	selectAllTasks: (ids) => set({ selectedTaskIds: [...ids] }),
 	clearMultiSelect: () => set({ selectedTaskIds: [] }),
 	setDetailPanelOpen: (detailPanelOpen) => set({ detailPanelOpen }),
-	setFilterPatch: (patch) => set((s) => ({ filters: { ...s.filters, ...patch } })),
-	resetFilters: () => set({ filters: DEFAULT_FILTERS, filterExpr: null }),
-	setTasksDisplay: (patch) => set((s) => ({ tasksDisplay: { ...s.tasksDisplay, ...patch } })),
-	setFilterExpr: (filterExpr) => set({ filterExpr, filters: { ...get().filters, activeViewId: null } }),
+	setFilterPatch: (patch) => set((s) => ({ filters: { ...s.filters, ...patch }, selectedTaskIds: [] })),
+	resetFilters: () => set({ filters: DEFAULT_FILTERS, filterExpr: null, selectedTaskIds: [] }),
+	setTasksDisplay: (patch) =>
+		set((s) => ({ tasksDisplay: { ...s.tasksDisplay, ...patch }, selectedTaskIds: [] })),
+	setFilterExpr: (filterExpr) =>
+		set({ filterExpr, filters: { ...get().filters, activeViewId: null }, selectedTaskIds: [] }),
 	setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 	setAiAssistantOpen: (aiAssistantOpen) => set({ aiAssistantOpen }),
 	setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),

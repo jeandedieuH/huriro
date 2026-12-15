@@ -54,19 +54,48 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 		const scheme = parsed.protocol.toLowerCase()
 		if (scheme === 'huriro:') {
 			const hostPart = parsed.hostname ? `/${parsed.hostname}` : ''
-			routePath = `${hostPart}${parsed.pathname}`
+			routePath = `${hostPart}${parsed.pathname}${parsed.search}`
 		} else if (scheme === 'https:' || scheme === 'http:') {
-			routePath = parsed.pathname
+			routePath = `${parsed.pathname}${parsed.search}`
 		} else {
 			return null
 		}
 	}
 
-	const parts = routePath
+	const [pathOnly, queryString] = routePath.split('?')
+	const query = new URLSearchParams(queryString ?? '')
+	const parts = (pathOnly ?? '')
 		.split('/')
 		.map((p) => p.trim())
 		.filter(Boolean)
 	if (parts.length === 0) return null
+
+	// The workspace hint rides into the native href so the detail screen can
+	// refuse cross-workspace lookups before touching the replica or network.
+	const wsSuffix = (() => {
+		const ws = query.get('workspace')
+		return ws ? `?workspace=${encodeURIComponent(ws)}` : ''
+	})()
+
+	// Canonical flat fallback `/tasks?task=<ref>` (§3.6).
+	const flatTask = query.get('task')
+	if (parts.length === 1 && parts[0] === 'tasks' && flatTask && isValidSegment(flatTask)) {
+		return { kind: 'task', id: flatTask, href: `/task/${flatTask}${wsSuffix}` }
+	}
+
+	// Canonical readable form `/projects/:key/tasks/:ref` (§3.6).
+	if (parts.length >= 4 && parts[0] === 'projects' && parts[2] === 'tasks') {
+		const ref = parts[3]
+		if (ref && isValidSegment(ref)) return { kind: 'task', id: ref, href: `/task/${ref}${wsSuffix}` }
+		return null
+	}
+	// Legacy producer shape `/tasks/tasks/:ref` — the middle segment eats the
+	// first `/tasks` match below, so it must be handled here.
+	if (parts.length === 3 && parts[0] === 'tasks' && parts[1] === 'tasks') {
+		const ref = parts[2]
+		if (ref && isValidSegment(ref)) return { kind: 'task', id: ref, href: `/task/${ref}${wsSuffix}` }
+		return null
+	}
 
 	const section = parts[0]
 	if (parts.length === 1) {
@@ -154,3 +183,91 @@ export function resolvePushHintTarget(
 	}
 	return null
 }
+
+// ---------- Task deep links (§3.6, Tasks & Projects v2) ----------
+
+/**
+ * Task deep-link parser: the mirror image of contracts' `taskWebHref`.
+ * Accepts the canonical shapes — absolute or relative, custom-scheme included:
+ *
+ *   /projects/:key/tasks/:ref?workspace=…      (canonical key link)
+ *   /tasks?task=:ref&workspace=…               (canonical flat fallback)
+ *   /task/:ref, /tasks/:ref, /tasks/tasks/:ref (legacy producers)
+ *
+ * Malformed shapes parse to null — callers never guess.
+ */
+import { isTaskKey, type TaskDeepLink } from '@huriro/contracts'
+
+const TASK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const TASK_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/
+
+function classifyTaskRef(ref: string): TaskDeepLink['kind'] | null {
+	if (TASK_KEY_RE.test(ref)) return 'key'
+	if (TASK_UUID_RE.test(ref)) return 'id'
+	return null
+}
+
+export function parseTaskDeepLink(raw: string): TaskDeepLink | null {
+	let url: URL
+	try {
+		url = new URL(raw, 'https://huriro.local')
+	} catch {
+		return null
+	}
+	// Custom schemes carry the first segment in the HOST (`huriro://tasks?…`),
+	// not the path — fold it back in.
+	const rawPath =
+		url.protocol !== 'http:' &&
+		url.protocol !== 'https:' &&
+		url.hostname &&
+		(url.pathname === '/' || url.pathname === '')
+			? `/${url.hostname}`
+			: url.pathname
+	const path = rawPath.replace(/\/+$/, '') || '/'
+	const segments = path.split('/').filter(Boolean)
+	const workspaceId = url.searchParams.get('workspace')
+
+	let ref: string | null = null
+	let canonicalPath: TaskDeepLink['canonicalPath'] | null = null
+
+	if (segments[0] === 'projects' && segments.length >= 4 && segments[2] === 'tasks') {
+		const key = segments[1] ?? ''
+		const candidate = decodeURIComponent(segments[3] ?? '')
+		// Canonical key links must agree: the path project key is part of the ref.
+		if (!TASK_KEY_RE.test(candidate) || !candidate.toUpperCase().startsWith(`${key.toUpperCase()}-`))
+			return null
+		ref = candidate
+		canonicalPath = 'project'
+	} else if (segments.length === 1 && segments[0] === 'tasks') {
+		const candidate = url.searchParams.get('task')
+		if (!candidate) return null
+		ref = candidate
+		canonicalPath = 'flat'
+	} else if (
+		(segments[0] === 'task' && segments.length === 2) ||
+		(segments[0] === 'tasks' && segments.length === 2) ||
+		(segments[0] === 'tasks' && segments[1] === 'tasks' && segments.length === 3)
+	) {
+		ref = decodeURIComponent(segments.at(-1) ?? '')
+		canonicalPath = 'flat'
+	} else {
+		return null
+	}
+
+	if (!ref) return null
+	const kind = classifyTaskRef(ref)
+	if (kind === null) return null
+	return {
+		workspaceId: workspaceId && workspaceId.length > 0 ? workspaceId : null,
+		ref,
+		kind,
+		canonicalPath
+	}
+}
+
+/** Workspace-hint accessor for native push/switch decisions. */
+export function deepLinkWorkspaceId(raw: string): string | null {
+	return parseTaskDeepLink(raw)?.workspaceId ?? null
+}
+
+export { isTaskKey }

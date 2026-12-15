@@ -421,27 +421,27 @@ export const marketingPseudo = {
 	'features.tasks.eyebrow': '⟪Tààsks⟫ ~~',
 	'features.tasks.title': '⟪Plààn àànd shííp wííthóóúút lééààvííng théé kééýýbóóààrd⟫ ~~~~~~~~~~~~~~~',
 	'features.tasks.lede':
-		'⟪Tààsks, cýýcléés, àànd àà bóóààrd thààt néévéér wààííts óón théé néétwóórk. Éévéérýý ààctííóón íís óónéé shóórtcúút ààwààýý.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Tààsks, cýýcléés, àànd trííààgéé thààt néévéér wààíít óón théé néétwóórk. Crééààtéé, móóvéé, àànd réécóóvéér wóórk — óónlíínéé óór óóff.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.h1.title': '⟪Bóóààrd vííééw⟫ ~~~~',
 	'features.tasks.h1.body':
 		'⟪Drààg cààrds béétwéééén cóólúúmns — théé móóvéé làànds lóócààllýý íín àà frààméé, théén sýýncs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.h2.title': '⟪Tààsk íídééntíítýý⟫ ~~~~~',
 	'features.tasks.h2.body':
 		'⟪ÉéNG-143 stýýléé ííds, prííóóríítýý, lààbééls, àànd ààssíígnéééés óón éévéérýý cààrd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
-	'features.tasks.h3.title': '⟪Cóóllíísííóón-fréééé préésééncéé⟫ ~~~~~~~~',
+	'features.tasks.h3.title': '⟪Íínlíínéé cóómméénts⟫ ~~~~~',
 	'features.tasks.h3.body':
-		'⟪Séééé whóó íís lóóóókííng ààt théé sààméé tààsk bééfóóréé ýýóóúú stààrt týýpííng.⟫ ~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Dííscúúss wóórk whééréé íít hààppééns — cóómméénts wííth ààúúthóórs àànd tíímééstààmps óón éévéérýý tààsk.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.cap1.title': '⟪Kééýýbóóààrd-fíírst⟫ ~~~~~',
 	'features.tasks.cap1.line': '⟪Crééààtéé, móóvéé, àànd ààssíígn wííthóóúút théé móóúúséé.⟫ ~~~~~~~~~~~~~~~',
 	'features.tasks.cap2.title': '⟪Óófflíínéé wríítéés⟫ ~~~~~',
 	'features.tasks.cap2.line':
-		'⟪Qúúééúúéé chààngéés óófflíínéé; thééýý réécóóncííléé whéén ýýóóúú réécóónnééct.⟫ ~~~~~~~~~~~~~~~~~~~~',
+		'⟪Crééààtéé àànd éédíít tààsks óófflíínéé; thééýý sýýnc whéén ýýóóúú réécóónnééct.⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'features.tasks.cap3.title': '⟪Cýýcléés àànd trííààgéé⟫ ~~~~~~',
 	'features.tasks.cap3.line':
 		'⟪Plààn íín cýýcléés, trííààgéé íín óónéé íínbóóx-zééróó pààss.⟫ ~~~~~~~~~~~~~~~~',
 	'features.tasks.cap4.title': '⟪Cúústóóm vííééws⟫ ~~~~',
 	'features.tasks.cap4.line':
-		'⟪Fííltéér àànd sààvéé vííééws péér tééààm óór péér péérsóón.⟫ ~~~~~~~~~~~~~~~~',
+		'⟪Fííltéér àànd sààvéé ýýóóúúr péérsóónààl vííééws ééxààctlýý hóów ýýóóúú wóórk.⟫ ~~~~~~~~~~~~~~~~~~~~',
 	'features.docs.eyebrow': '⟪Dóócs⟫ ~',
 	'features.docs.title': '⟪Spéécs ýýóóúúr tééààm ààctúúààllýý kééééps úúp tóó dààtéé⟫ ~~~~~~~~~~~~~~',
 	'features.docs.lede':
@@ -601,7 +601,8 @@ export const marketingPseudo = {
 	'features.mobile.cap1.title': '⟪ííÓóS & Ààndróóííd ààpps⟫ ~~~~~~',
 	'features.mobile.cap1.line': '⟪Nààtíívéé ààpps búúíílt wííth Ééxpóó.⟫ ~~~~~~~~~~',
 	'features.mobile.cap2.title': '⟪Óófflíínéé + púúsh⟫ ~~~~~',
-	'features.mobile.cap2.line': '⟪Wríítéés qúúééúúéé óófflíínéé; púúsh fóór whààt mààttéérs.⟫ ~~~~~~~~~~~~~~~',
+	'features.mobile.cap2.line':
+		'⟪Crééààtéé àànd éédíít óófflíínéé; púúsh fóór whààt mààttéérs.⟫ ~~~~~~~~~~~~~~~~',
 	'features.mobile.cap3.title': '⟪PWÀà⟫ ~',
 	'features.mobile.cap3.line': '⟪Íínstààll théé wééb ààpp óón àànýý déévíícéé.⟫ ~~~~~~~~~~~~',
 	'features.mobile.cap4.title': '⟪Nààtíívéé déésktóóp ààpp⟫ ~~~~~~',

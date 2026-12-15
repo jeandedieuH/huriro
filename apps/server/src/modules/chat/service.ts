@@ -26,6 +26,7 @@ import type {
 	UpdateChannelMuteBody,
 	UpdateMessageBody
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import { isAcceptableClientId, type Queryable } from '@huriro/db'
 import {
 	type ActorContext,
@@ -165,7 +166,7 @@ async function resolveRichLinksForViewer(
 							entityId: task.id,
 							title: task.title,
 							subtitle: task.priority > 0 ? `P${task.priority}` : null,
-							deepLink: `/tasks/tasks/${task.identifier}`
+							deepLink: taskWebHref(actor.workspaceId, task.identifier)
 						})
 					} catch {
 						// Forbidden/missing tasks never leak title or existence metadata.

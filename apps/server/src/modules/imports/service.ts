@@ -8,6 +8,7 @@ import type {
 	ImportRedirectResponse,
 	MiroImportPayload
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { appendChange, appendChanges } from '../../api/changelog'
@@ -1379,6 +1380,6 @@ export async function resolveImportRedirect(
 		localType: mapping.localType,
 		localId: mapping.localId,
 		identifier,
-		deepLink: identifier ? `/tasks/tasks/${identifier}` : `/tasks/tasks/${mapping.localId}`
+		deepLink: taskWebHref(actor.workspaceId, identifier ?? mapping.localId)
 	}
 }

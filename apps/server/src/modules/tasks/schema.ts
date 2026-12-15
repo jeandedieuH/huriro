@@ -17,6 +17,7 @@ export {
 	ListTasksQuery,
 	MoveTaskBody,
 	QueryTasksBody,
+	RestoreTaskBody,
 	SetTaskLabelsBody,
 	TriageActionBody,
 	TriageQueueQuery,
@@ -77,4 +78,9 @@ export const InitiativeIdParam = Type.Object({
 export const MilestoneParam = Type.Object({
 	projectId: Type.String({ format: 'uuid' }),
 	milestoneId: Type.String({ format: 'uuid' })
+})
+
+export const TaskTrashQuery = Type.Object({
+	cursor: Type.Optional(Type.String()),
+	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 }))
 })

@@ -26,6 +26,7 @@ import {
 	type ResolvedAvailability,
 	resolveEffectiveAvailability
 } from '@huriro/domain'
+import { evaluateTaskView, isCommittedTask, triageEnabledProjectIds, triageQueueTasks } from './task-scope'
 
 // ---------------------------------------------------------------------------
 // Availability Helpers
@@ -477,29 +478,40 @@ export function resolveScopeLabel(
 
 export function filterTasksByScope(
 	tasks: readonly TaskDto[],
-	_statuses: readonly ProjectStatusDto[],
+	statuses: readonly ProjectStatusDto[],
 	scope: TaskScope,
 	currentUserId: string,
-	initiatives: readonly InitiativeDto[] = []
+	initiatives: readonly InitiativeDto[] = [],
+	savedViews: readonly SavedViewDto[] = [],
+	projects: readonly Pick<ProjectDto, 'id' | 'archivedAt' | 'triageEnabled'>[] = []
 ): TaskDto[] {
+	// Committed-work baseline for every non-intake scope — aligned with the
+	// server's ordinary list semantics, so native never renders rows the web
+	// hides (deleted, pending/snoozed intake).
+	const committed = tasks.filter(isCommittedTask)
 	switch (scope.kind) {
 		case 'my-work':
-			return tasks.filter((i) => i.assigneeId === currentUserId || i.triageStatus === 'pending')
+			return committed.filter((i) => i.assigneeId === currentUserId)
 		case 'triage':
-			return tasks.filter((i) => i.triageStatus === 'pending')
+			return [...triageQueueTasks(tasks, triageEnabledProjectIds([...projects]), null).pending]
 		case 'all':
-			return [...tasks]
+			return [...committed]
 		case 'project':
-			return tasks.filter((i) => i.projectId === scope.id)
+			return committed.filter((i) => i.projectId === scope.id)
 		case 'cycle':
-			return tasks.filter((i) => i.cycleId === scope.id)
+			return committed.filter((i) => i.cycleId === scope.id)
 		case 'initiative': {
 			const init = initiatives.find((x) => x.id === scope.id)
 			const projSet = new Set(init?.projectIds ?? [])
-			return tasks.filter((i) => projSet.has(i.projectId))
+			return committed.filter((i) => projSet.has(i.projectId))
 		}
-		case 'view':
-			return [...tasks]
+		case 'view': {
+			// the shared evaluator is the one membership definition across
+			// web, native and Docs — a view scope is never a silent everything.
+			const view = savedViews.find((v) => v.id === scope.id)
+			if (!view) return []
+			return [...evaluateTaskView({ tasks, statuses, view, currentUserId, now: new Date() }).tasks]
+		}
 	}
 }
 

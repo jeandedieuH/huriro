@@ -132,3 +132,26 @@ export function navigateToMail(conversationId?: string) {
 export function navigateToSettingsSection(section: string) {
 	settingsSectionNavigateFn?.(section)
 }
+
+// ---------- Task deep links (§3.6) ----------
+
+type TaskNavigateFn = (ref: string, workspaceHint?: string | null) => void
+let taskNavigateFn: TaskNavigateFn | null = null
+
+export function registerTaskNavigator(fn: TaskNavigateFn | null) {
+	taskNavigateFn = fn
+}
+
+/**
+ * Cross-app task navigation: search, notifications, chat, mail, whiteboard
+ * cards and assistant citations all resolve through the registered router
+ * implementation. Unregistered (tests, non-React callers) falls back to the
+ * tasks destination — never a raw href navigation that loses SPA state.
+ */
+export function navigateToTask(ref: string, workspaceHint?: string | null) {
+	if (taskNavigateFn) {
+		taskNavigateFn(ref, workspaceHint)
+	} else {
+		navigateFn?.('tasks')
+	}
+}

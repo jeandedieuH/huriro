@@ -8,6 +8,7 @@ import type {
 	KnowledgeGraphResponse,
 	PeekCardDto
 } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import {
@@ -268,10 +269,10 @@ export async function peekEntity(
 	}
 }
 
-function entityDeepLink(type: EntityType, id: string, peek: PeekCardDto): string | null {
+function entityDeepLink(workspaceId: string, type: EntityType, id: string, peek: PeekCardDto): string | null {
 	if (type === 'task') {
 		const identifier = typeof peek.meta['identifier'] === 'string' ? peek.meta['identifier'] : id
-		return `/tasks/tasks/${identifier}`
+		return taskWebHref(workspaceId, identifier)
 	}
 	if (type === 'doc_page') {
 		const slug = typeof peek.meta['slug'] === 'string' ? peek.meta['slug'] : id
@@ -316,7 +317,7 @@ export async function resolveEntityCards(
 				title: peek.title,
 				subtitle: peek.subtitle ?? null,
 				...(peek.status ? { status: peek.status } : {}),
-				deepLink: entityDeepLink(type, ref.entityId, peek),
+				deepLink: entityDeepLink(actor.workspaceId, type, ref.entityId, peek),
 				updatedAt: peek.updatedAt
 			})
 		} catch (err) {

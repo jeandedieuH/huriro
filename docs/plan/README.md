@@ -49,3 +49,7 @@
 25. [Appendix A — Defects in the Original Sketch](./25-appendix-a-defects.md)
 26. [Appendix B — Sources](./26-appendix-b-sources.md)
 27. [Appendix C — Revision log (v1.0 → v1.1)](./27-appendix-c-revision-log.md)
+
+## Feature development plans
+
+- [Tasks and Projects v2](./tasks-and-projects-v2-plan.md) - project-first workflows, launch fixes, delivery phases and release checks.

@@ -1,5 +1,5 @@
 import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
-import { useSyncEngine } from '@huriro/sync-client'
+import { isSyntheticColumnId, type TaskBoardColumn, useSyncEngine } from '@huriro/sync-client'
 import { ArrowRightLeft, Check, Plus } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -11,15 +11,33 @@ import { getPriorityMeta } from './task-helpers'
 interface SnapBoardViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
+	/**
+	 * Column projection : exact workflow states in project scope, or
+	 * synthetic `category:*` columns in workspace scope. When omitted the
+	 * exact `statuses` workflow is used (legacy behavior).
+	 */
+	readonly columns?: readonly TaskBoardColumn[]
 	readonly onOpenTask: (task: TaskDto) => void
 	readonly onQuickAddInStatus?: (statusId: string) => void
+}
+
+interface SnapColumnModel {
+	readonly key: string
+	readonly label: string
+	readonly category: ProjectStatusDto['category']
 }
 
 /**
  * Horizontal snap-paging Kanban Board (~84% column width on phones so the next column peeks).
  * Exposes a 1-tap `Move…` button on every card to move columns without requiring drag (WCAG 2.5.7).
  */
-export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus }: SnapBoardViewProps) {
+export function SnapBoardView({
+	tasks,
+	statuses,
+	columns,
+	onOpenTask,
+	onQuickAddInStatus
+}: SnapBoardViewProps) {
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const { width } = useWindowDimensions()
@@ -30,6 +48,20 @@ export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus 
 	const sortedStatuses = [...statuses].sort((a, b) =>
 		a.position < b.position ? -1 : a.position > b.position ? 1 : 0
 	)
+	const statusById = new Map(statuses.map((s) => [s.id, s]))
+
+	// when the shared projection is supplied, workspace scope groups by
+	// the CATEGORY of each task's actual status — never by foreign project
+	// status ids. Synthetic column keys are display-only; quick-add resolution
+	// back to a concrete state happens in the parent.
+	const columnModels: readonly SnapColumnModel[] =
+		columns && columns.length > 0
+			? columns.map((c) => ({
+					key: c.id,
+					label: !isSyntheticColumnId(c.id) && c.statuses[0] ? c.statuses[0].name : c.category,
+					category: c.category
+				}))
+			: sortedStatuses.map((s) => ({ key: s.id, label: s.name, category: s.category }))
 
 	return (
 		<>
@@ -41,14 +73,17 @@ export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus 
 				snapToAlignment="start"
 				contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 96, gap: 12 }}
 			>
-				{sortedStatuses.map((status) => {
+				{columnModels.map((column) => {
+					const synthetic = isSyntheticColumnId(column.key)
 					const columnTasks = tasks
-						.filter((i) => i.statusId === status.id)
+						.filter((i) =>
+							synthetic ? statusById.get(i.statusId)?.category === column.category : i.statusId === column.key
+						)
 						.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))
 
 					return (
 						<View
-							key={status.id}
+							key={column.key}
 							className="rounded-3xl p-3 border"
 							style={{
 								width: columnWidth,
@@ -59,18 +94,18 @@ export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus 
 							<View className="flex-row items-center justify-between gap-2 pb-2.5 px-1">
 								<View className="flex-row items-center gap-2 flex-1">
 									<Text numberOfLines={1} className="text-sm font-bold" style={{ color: colors.foreground }}>
-										{status.name}
+										{column.label}
 									</Text>
 									<CountBadge count={columnTasks.length} tone="neutral" />
 								</View>
 								{onQuickAddInStatus ? (
 									<Pressable
 										accessibilityRole="button"
-										accessibilityLabel={`Add task to ${status.name}`}
+										accessibilityLabel={`Add task to ${column.label}`}
 										hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 										onPress={() => {
 											void hapticSelection()
-											onQuickAddInStatus(status.id)
+											onQuickAddInStatus(column.key)
 										}}
 										className="h-9 w-9 rounded-full items-center justify-center"
 										style={{ backgroundColor: colors.surface }}
@@ -84,7 +119,7 @@ export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus 
 								{columnTasks.length === 0 ? (
 									<View className="py-8 items-center">
 										<Text className="text-xs" style={{ color: colors.muted }}>
-											No tasks in {status.name}
+											No tasks in {column.label}
 										</Text>
 									</View>
 								) : (
@@ -158,6 +193,8 @@ export function SnapBoardView({ tasks, statuses, onOpenTask, onQuickAddInStatus 
 				})}
 			</ScrollView>
 
+			{/* Exact per-task move targets: the task's own project workflow only —
+			    cross-project or category-level ids are never offered . */}
 			<ModalSheet
 				visible={Boolean(moveTarget)}
 				title="Move to column"

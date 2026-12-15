@@ -46,10 +46,14 @@ export function FilterBuilderButton() {
 		return `row-${rowSeq.current}`
 	}
 
-	const activeCount = useMemo(
-		() => (filterExpr ? countFilterNodes(filterExpr as FilterExpr) - 1 : 0),
-		[filterExpr]
-	)
+	const activeCount = useMemo(() => {
+		// The stored expr is user-authored JSON: only count structurally valid
+		// trees — malformed input is the workspace's invalid-view state, not a
+		// badge crash (fail-closed).
+		if (!filterExpr) return 0
+		if (!validateFilter(filterExpr).ok) return 0
+		return countFilterNodes(filterExpr as FilterExpr) - 1
+	}, [filterExpr])
 	const validation = useMemo(() => (draft ? validateFilter(draft) : null), [draft])
 
 	const startEdit = () => {

@@ -56,6 +56,7 @@ import {
 	registerDocNavigator,
 	registerMailNavigator,
 	registerSettingsSectionNavigator,
+	registerTaskNavigator,
 	sanitizeRedirectPath
 } from '@/lib/navigation'
 import { buildSignedOAuthQuery, continueOAuth, isOAuthPagePathname } from '@/lib/oauth'
@@ -208,6 +209,15 @@ function RootComponent() {
 				...(conversationId ? { search: { conversation: conversationId } } : {})
 			})
 		})
+		registerTaskNavigator((ref, workspaceHint) => {
+			void navigate({
+				to: '/tasks',
+				search: {
+					task: ref,
+					...(workspaceHint ? { workspace: workspaceHint } : {})
+				}
+			})
+		})
 		registerSettingsSectionNavigator((section) => {
 			if (isSettingsSection(section)) {
 				void navigate({
@@ -223,6 +233,7 @@ function RootComponent() {
 			registerChatNavigator(null)
 			registerMailNavigator(null)
 			registerSettingsSectionNavigator(null)
+			registerTaskNavigator(null)
 		}
 	}, [navigate])
 

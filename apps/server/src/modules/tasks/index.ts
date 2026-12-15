@@ -38,10 +38,12 @@ import {
 	ProjectIdParam,
 	QueryTasksBody,
 	RelationDeleteParam,
+	RestoreTaskBody,
 	SetTaskLabelsBody,
 	TaskGetParam,
 	TaskIdParam,
 	TaskKeyParam,
+	TaskTrashQuery,
 	TriageActionBody,
 	TriageQueueQuery,
 	UpdateCycleBody,
@@ -103,6 +105,7 @@ import {
 } from './service-milestones'
 import { createProjectUpdate, listProjectUpdates } from './service-project-updates'
 import { queryTasks } from './service-query'
+import { listTaskTrash, type RestoreEntityLinkFn, restoreTask } from './service-recovery'
 import { getTriageSuggestions, listTriageQueue, runTriageWakeOnce, triageTask } from './service-triage'
 
 export { runCycleMaintenanceOnce } from './cycle-maintenance'
@@ -136,10 +139,12 @@ export {
 	listProjectMilestones,
 	listProjectStatuses,
 	listTasks,
+	listTaskTrash,
 	listTriageQueue,
 	moveTask,
 	queryTasks,
 	requireTaskAccess,
+	restoreTask,
 	runTriageWakeOnce,
 	triageTask,
 	updateInitiative,
@@ -166,7 +171,12 @@ async function resolveRedirectFromImportMapping(
 	return row ?? null
 }
 
-export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub) {
+export function tasksModule(
+	sql: Sql,
+	auth: Auth | null,
+	pubsub?: RealtimePubSub,
+	restoreEntityLink?: RestoreEntityLinkFn
+) {
 	return (
 		new Elysia({ name: 'huriro.tasks' })
 			.derive(workspaceDerive(sql, auth))
@@ -471,6 +481,26 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				return { deleted: true, id: result.id }
 			})
+			.get('/tasks/trash', { query: TaskTrashQuery }, ({ query, inWorkspace }) =>
+				inWorkspace((tx, actor) => listTaskTrash(tx, actor, query))
+			)
+			.post(
+				'/tasks/:id/restore',
+				{ params: IdParam, body: RestoreTaskBody },
+				async ({ params, body, headers, workspaceCtx, inWorkspace }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: 'POST /api/v1/tasks/:id/restore',
+							requestBody: { actorId: actor.principalId, taskId: params.id, version: body.version },
+							execute: () => restoreTask(tx, actor, params.id, body.version, restoreEntityLink)
+						})
+					)
+					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					return res.body.data
+				}
+			)
 			.post('/tasks/query', { body: QueryTasksBody }, ({ body, inWorkspace }) =>
 				inWorkspace((tx, actor) => queryTasks(tx, actor, body))
 			)
@@ -497,7 +527,7 @@ export function tasksModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 							key: headers['idempotency-key'],
 							endpoint: 'POST /api/v1/tasks/bulk/restore',
 							requestBody: body,
-							execute: () => bulkRestoreTasks(tx, actor, body)
+							execute: () => bulkRestoreTasks(tx, actor, body, restoreEntityLink)
 						})
 					)
 					if (!res.replayed && pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
