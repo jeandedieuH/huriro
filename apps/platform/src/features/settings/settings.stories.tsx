@@ -6,7 +6,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { AppShell } from '@/components/app-shell/app-shell'
 import { type BootstrappedWorkspace, createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { WorkspaceProvider } from '@/lib/workspace'
-import { type SettingsSection, useUiStore } from '@/stores/ui-store'
+import { type SettingsSection, SIDEBAR_WIDTH_DEFAULT, useUiStore } from '@/stores/ui-store'
 import { SettingsSidebarNav } from './components/settings-sidebar-nav'
 import { SettingsWorkspace } from './components/settings-workspace'
 
@@ -23,13 +23,13 @@ function PreviewSettingsStory({
 }) {
 	const [boot, setBoot] = useState<BootstrappedWorkspace | null>(null)
 	const [collapsed, setCollapsed] = useState(false)
+	const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_WIDTH_DEFAULT)
 
 	useEffect(() => {
 		let cancelled = false
 		let active: BootstrappedWorkspace | null = null
 		useUiStore.setState({
 			destination: 'settings',
-			sidebarLevel: 'feature',
 			settingsSection: initialSection,
 			theme
 		})
@@ -58,12 +58,14 @@ function PreviewSettingsStory({
 						userName={boot.userDisplayName}
 						isPreview={boot.isPreview}
 						activeNav="settings"
-						sidebarLevel="feature"
 						sidebarCollapsed={collapsed}
+						sidebarWidth={sidebarWidth}
 						theme={theme}
 						featureTitle="Settings"
-						featureSidebar={<SettingsSidebarNav collapsed={collapsed} />}
+						featureSidebar={<SettingsSidebarNav />}
 						onToggleSidebarCollapsed={() => setCollapsed((prev) => !prev)}
+						onSidebarWidthChange={setSidebarWidth}
+						onSidebarWidthReset={() => setSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
 					>
 						<div className="min-h-0 flex-1 overflow-y-auto">
 							<SettingsWorkspace />

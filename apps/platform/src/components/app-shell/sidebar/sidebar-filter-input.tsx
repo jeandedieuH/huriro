@@ -45,7 +45,7 @@ export function SidebarFilterInput({
 					}}
 					placeholder={placeholder}
 					aria-label={ariaLabel}
-					className="h-8 w-full rounded-lg border border-sidebar-border/70 bg-sidebar-icon-well/60 pr-7 pl-8 text-[13px] text-sidebar-foreground outline-none transition-colors placeholder:text-sidebar-muted-foreground/70 hover:bg-sidebar-icon-well focus-visible:border-sidebar-primary/60 focus-visible:bg-sidebar focus-visible:ring-2 focus-visible:ring-sidebar-primary/20"
+					className="h-8 w-full rounded-lg border border-sidebar-border/70 bg-sidebar-icon-well/65 pr-7 pl-8 text-[13px] text-sidebar-foreground outline-none transition-colors placeholder:text-sidebar-muted-foreground/70 hover:bg-sidebar-icon-well focus-visible:border-sidebar-primary/60 focus-visible:bg-background/95 focus-visible:ring-2 focus-visible:ring-sidebar-primary/20 dark:focus-visible:bg-sidebar-accent/80"
 				/>
 				{value ? (
 					<button

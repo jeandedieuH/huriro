@@ -82,12 +82,54 @@ const DEFAULT_FILTERS: TaskFilters = {
 	activeViewId: null
 }
 
+export const SIDEBAR_WIDTH_DEFAULT = 244
+export const SIDEBAR_WIDTH_MIN = 220
+export const SIDEBAR_WIDTH_MAX = 320
+
+const SIDEBAR_WIDTH_STORAGE_KEY = 'huriro.sidebar.width'
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'huriro.sidebar.collapsed'
+
+function clampSidebarWidth(width: number): number {
+	if (!Number.isFinite(width)) return SIDEBAR_WIDTH_DEFAULT
+	return Math.round(Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, width)))
+}
+
+function readPersistedSidebarWidth(): number {
+	if (typeof window === 'undefined') return SIDEBAR_WIDTH_DEFAULT
+	try {
+		const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+		if (!raw) return SIDEBAR_WIDTH_DEFAULT
+		return clampSidebarWidth(Number.parseFloat(raw))
+	} catch {
+		return SIDEBAR_WIDTH_DEFAULT
+	}
+}
+
+function readPersistedSidebarCollapsed(): boolean {
+	if (typeof window === 'undefined') return false
+	try {
+		return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true'
+	} catch {
+		return false
+	}
+}
+
+function writeStorageItem(key: string, value: string): void {
+	if (typeof window === 'undefined') return
+	try {
+		window.localStorage.setItem(key, value)
+	} catch {
+		// Ignore quota / private-mode storage errors.
+	}
+}
+
 export interface UiState {
 	// Primary navigation & workspace view — `destination` mirrors the current
 	// URL (router is the source of truth; __root syncs pathname → store)
 	destination: AppDestination
 	sidebarLevel: SidebarLevel
 	sidebarCollapsed: boolean
+	sidebarWidth: number
 	activeProjectId: string | null
 	tasksPreset: TasksPreset
 	inboxFilter: InboxFilter
@@ -142,6 +184,8 @@ export interface UiState {
 	setSidebarLevel: (level: SidebarLevel) => void
 	setSidebarCollapsed: (collapsed: boolean) => void
 	toggleSidebarCollapsed: () => void
+	setSidebarWidth: (width: number) => void
+	resetSidebarWidth: () => void
 	setActiveProjectId: (projectId: string | null) => void
 	setTasksPreset: (preset: TasksPreset) => void
 	setInboxFilter: (filter: InboxFilter) => void
@@ -204,7 +248,8 @@ let toastSeq = 0
 export const useUiStore = create<UiState>((set, get) => ({
 	destination: 'home',
 	sidebarLevel: 'root',
-	sidebarCollapsed: false,
+	sidebarCollapsed: readPersistedSidebarCollapsed(),
+	sidebarWidth: readPersistedSidebarWidth(),
 	activeProjectId: null,
 	tasksPreset: 'all',
 	inboxFilter: 'unread',
@@ -251,14 +296,31 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setDestination: (destination) => {
 		set({
 			destination,
-			sidebarLevel: destination === 'home' ? 'root' : 'feature',
+			sidebarLevel: destination === 'home' || destination === 'meetings' ? 'root' : 'feature',
 			...(destination === 'inbox' ? { inboxPane: 'notifications' as const } : {})
 		})
 		navigateToDestination(destination)
 	},
 	setSidebarLevel: (sidebarLevel) => set({ sidebarLevel }),
-	setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
-	toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+	setSidebarCollapsed: (sidebarCollapsed) => {
+		writeStorageItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(sidebarCollapsed))
+		set({ sidebarCollapsed })
+	},
+	toggleSidebarCollapsed: () =>
+		set((s) => {
+			const next = !s.sidebarCollapsed
+			writeStorageItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(next))
+			return { sidebarCollapsed: next }
+		}),
+	setSidebarWidth: (width) => {
+		const clamped = clampSidebarWidth(width)
+		writeStorageItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clamped))
+		set({ sidebarWidth: clamped })
+	},
+	resetSidebarWidth: () => {
+		writeStorageItem(SIDEBAR_WIDTH_STORAGE_KEY, String(SIDEBAR_WIDTH_DEFAULT))
+		set({ sidebarWidth: SIDEBAR_WIDTH_DEFAULT })
+	},
 	setActiveProjectId: (activeProjectId) =>
 		set({ activeProjectId, selectedTaskId: null, focusedTaskId: null, selectedTaskIds: [] }),
 	setTasksPreset: (tasksPreset) =>

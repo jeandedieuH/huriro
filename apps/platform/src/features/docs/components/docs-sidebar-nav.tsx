@@ -13,6 +13,7 @@ import {
 	Upload
 } from 'lucide-react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { SidebarActionRow } from '@/components/app-shell/sidebar/sidebar-action-row'
 import { SidebarNavItem, useSidebarCollapsed } from '@/components/app-shell/sidebar/sidebar-primitives'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -526,25 +527,25 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 
 				<DocsSidebarSection title={t('docs.sidebar.explore')}>
 					{whiteboardsEnabled && workspace ? (
-						<SidebarNavItem
+						<SidebarActionRow
 							icon={<PenTool className="size-4" />}
 							label={t('docs.new-whiteboard')}
 							onClick={handleCreateWhiteboard}
 						/>
 					) : null}
-					<SidebarNavItem
+					<SidebarActionRow
 						icon={<DatabaseIcon className="size-4" />}
 						label={t('databases.home.title')}
 						active={activeSlug === 'databases'}
 						isCurrentPage={activeSlug === 'databases'}
 						onClick={() => void navigate({ to: '/docs/databases' })}
 					/>
-					<SidebarNavItem
+					<SidebarActionRow
 						icon={<Network className="size-4" />}
 						label={t('docs.graph.open')}
 						onClick={() => setDocsGraphOpen(true)}
 					/>
-					<SidebarNavItem
+					<SidebarActionRow
 						icon={<Settings2 className="size-4" />}
 						label={t('docs.teamspaces.manage')}
 						onClick={() => setTeamspaceManagerOpen(true)}
@@ -626,7 +627,7 @@ export function DocsSidebarFooterUtility({ collapsed }: { readonly collapsed?: b
 	const isCollapsed = collapsed ?? ctxCollapsed
 	const setDocImportOpen = useUiStore((s) => s.setDocImportOpen)
 	return (
-		<SidebarNavItem
+		<SidebarActionRow
 			icon={<Upload className="size-4" />}
 			label={t('docs.sidebar.import')}
 			collapsed={isCollapsed}

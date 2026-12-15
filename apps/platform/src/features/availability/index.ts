@@ -5,7 +5,13 @@ export {
 	availabilityStateTone
 } from './availability-state'
 export { AvailabilityDot, type AvailabilityDotProps } from './components/availability-dot'
-export { AvailabilitySwitcher } from './components/availability-switcher'
+export {
+	AccountAvailabilitySection,
+	AvailabilityControls,
+	type AvailabilityControlsProps,
+	AvailabilitySwitcher,
+	MyAvailabilityDotBadge
+} from './components/availability-switcher'
 export {
 	AvailabilityWarningBanner,
 	type AvailabilityWarningBannerProps

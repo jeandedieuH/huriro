@@ -46,6 +46,12 @@ export const en = {
 	'shell.workspace-settings': 'Workspace settings',
 	'shell.theme.to-dark': 'Dark mode',
 	'shell.theme.to-light': 'Light mode',
+	'shell.ai-assistant': 'AI Assistant',
+	'shell.sidebar.resize': 'Resize navigation panel',
+	'shell.sidebar.panel-label': '{title} navigation',
+	'shell.theme.label': 'Appearance',
+	'shell.theme.light': 'Light',
+	'shell.theme.dark': 'Dark',
 	// home dashboard
 	'home.greeting.morning': 'Good morning, {name}',
 	'home.greeting.afternoon': 'Good afternoon, {name}',

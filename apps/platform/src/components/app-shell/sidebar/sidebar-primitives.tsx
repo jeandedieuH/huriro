@@ -51,7 +51,7 @@ export interface SidebarProjectDotProps {
 	readonly active?: boolean | undefined
 }
 
-/** Semantic chart-colored dot rendered inside a project's SidebarIconTile. */
+/** Semantic chart-colored dot rendered inside a project or inbox row. */
 export function SidebarProjectDot({ index, active }: SidebarProjectDotProps) {
 	const colorClass = PROJECT_DOT_CLASSES[index % PROJECT_DOT_CLASSES.length] ?? 'bg-chart-1'
 	return (
@@ -59,7 +59,8 @@ export function SidebarProjectDot({ index, active }: SidebarProjectDotProps) {
 			aria-hidden
 			className={cn(
 				'size-2.5 rounded-full transition-transform duration-(--motion-duration-fast)',
-				active ? 'bg-sidebar-primary-foreground' : colorClass
+				colorClass,
+				active && 'scale-110 ring-2 ring-sidebar-border/80'
 			)}
 		/>
 	)
@@ -147,8 +148,8 @@ export function SidebarNavItem({
 				disabled
 					? 'cursor-not-allowed text-sidebar-muted-foreground/50'
 					: active
-						? 'font-medium text-sidebar-foreground hover:bg-sidebar-accent/55'
-						: 'text-sidebar-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+						? 'bg-background/90 font-medium text-sidebar-foreground shadow-(--shadow-1) ring-1 ring-inset ring-sidebar-border/80 dark:bg-sidebar-accent dark:ring-white/[0.08]'
+						: 'text-sidebar-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground',
 				className
 			)}
 		>

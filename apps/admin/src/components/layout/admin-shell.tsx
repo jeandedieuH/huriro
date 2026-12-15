@@ -80,9 +80,7 @@ export function AdminShell({ posture, onSignOut, children }: AdminShellProps) {
 				<div className="flex h-12 items-center justify-between border-b border-border px-3">
 					{!sidebarCollapsed ? (
 						<div className="flex items-center gap-2 overflow-hidden">
-							<span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-destructive text-xs font-bold text-destructive-foreground">
-								H
-							</span>
+							<img src="/brand/icon.svg" alt="" aria-hidden="true" className="size-6 shrink-0" />
 							<span className="truncate text-sm font-semibold tracking-tight">Huriro Ops</span>
 						</div>
 					) : null}

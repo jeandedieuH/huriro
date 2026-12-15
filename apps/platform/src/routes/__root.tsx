@@ -559,15 +559,17 @@ function WorkspaceFrame() {
 	useNotificationArrivals()
 
 	const destination = useUiStore((s) => s.destination)
-	const sidebarLevel = useUiStore((s) => s.sidebarLevel)
 	const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
+	const sidebarWidth = useUiStore((s) => s.sidebarWidth)
 	const setDestination = useUiStore((s) => s.setDestination)
-	const setSidebarLevel = useUiStore((s) => s.setSidebarLevel)
 	const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed)
+	const setSidebarWidth = useUiStore((s) => s.setSidebarWidth)
+	const resetSidebarWidth = useUiStore((s) => s.resetSidebarWidth)
 	const theme = useUiStore((s) => s.theme)
 	const toggleTheme = useUiStore((s) => s.toggleTheme)
 	const commandPaletteOpen = useUiStore((s) => s.commandPaletteOpen)
 	const aiAssistantOpen = useUiStore((s) => s.aiAssistantOpen)
+	const setAiAssistantOpen = useUiStore((s) => s.setAiAssistantOpen)
 	const conflictDialogOpen = useUiStore((s) => s.conflictDialogOpen)
 	const shortcutsDialogOpen = useUiStore((s) => s.shortcutsDialogOpen)
 	const importDialogOpen = useUiStore((s) => s.importDialogOpen)
@@ -626,7 +628,9 @@ function WorkspaceFrame() {
 					featureHeaderAction: <ChatSidebarHeaderAction />
 				}
 			case 'meetings':
-				return {}
+				return {
+					featureTitle: t('nav.meetings')
+				}
 			case 'settings':
 				return {
 					featureTitle: t('nav.settings'),
@@ -643,25 +647,22 @@ function WorkspaceFrame() {
 
 			<AppShell
 				activeNav={destination}
-				sidebarLevel={sidebarLevel}
 				sidebarCollapsed={sidebarCollapsed}
+				sidebarWidth={sidebarWidth}
 				workspaceName={workspaceName}
 				inboxUnreadCount={unreadCount}
 				chatUnreadCount={chatUnreadCount}
 				isPreview={isPreview}
 				theme={theme}
 				userName={userDisplayName}
+				aiAssistantOpen={aiAssistantOpen}
 				{...featureSlot}
-				onSelectNav={(dest) => {
-					if (dest === destination && dest !== 'home') {
-						setSidebarLevel('feature')
-						return
-					}
-					setDestination(dest)
-				}}
-				onBackToRoot={() => setSidebarLevel('root')}
+				onSelectNav={(dest) => setDestination(dest)}
 				onToggleSidebarCollapsed={toggleSidebarCollapsed}
+				onSidebarWidthChange={setSidebarWidth}
+				onSidebarWidthReset={resetSidebarWidth}
 				onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+				onToggleAiAssistant={() => setAiAssistantOpen(!aiAssistantOpen)}
 				onToggleTheme={toggleTheme}
 				onOpenShortcuts={() => setShortcutsDialogOpen(true)}
 				onOpenSettings={() => setDestination('settings')}

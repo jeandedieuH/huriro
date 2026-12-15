@@ -125,10 +125,10 @@ export function SidebarActionRow({
 				disabled
 					? 'cursor-not-allowed text-sidebar-muted-foreground/50'
 					: active
-						? 'bg-sidebar-accent/95 font-medium text-sidebar-accent-foreground shadow-(--shadow-1)'
+						? 'bg-background/90 font-medium text-sidebar-foreground shadow-(--shadow-1) ring-1 ring-inset ring-sidebar-border/80 dark:bg-sidebar-accent dark:ring-white/[0.08]'
 						: emphasized
-							? 'font-semibold text-sidebar-foreground hover:bg-sidebar-accent/55'
-							: 'text-sidebar-muted-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-foreground',
+							? 'font-semibold text-sidebar-foreground hover:bg-sidebar-accent/70'
+							: 'text-sidebar-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground',
 				muted && !active && 'opacity-65',
 				className
 			)}
@@ -152,8 +152,8 @@ export function SidebarActionRow({
 				<span
 					aria-hidden
 					className={cn(
-						'flex size-5 shrink-0 items-center justify-center',
-						!active && !emphasized && 'opacity-85 group-hover/row:opacity-100'
+						'flex size-5 shrink-0 items-center justify-center transition-colors duration-(--motion-duration-fast)',
+						active ? 'text-sidebar-primary' : !emphasized && 'opacity-80 group-hover/row:opacity-100'
 					)}
 				>
 					{icon}
@@ -232,13 +232,6 @@ export function SidebarActionRow({
 						</DropdownMenu>
 					) : null}
 				</div>
-			) : null}
-
-			{active ? (
-				<span
-					aria-hidden
-					className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary"
-				/>
 			) : null}
 		</div>
 	)

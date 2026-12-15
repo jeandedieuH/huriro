@@ -29,6 +29,7 @@ const GO_DESTINATIONS: Record<string, AppDestination> = {
 	t: 'tasks',
 	d: 'docs',
 	c: 'chat',
+	m: 'meetings',
 	s: 'settings'
 }
 

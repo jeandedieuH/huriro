@@ -29,6 +29,7 @@
 	--color-success: var(--success);
 	--color-warning: var(--warning);
 	--color-info: var(--info);
+	--color-sidebar-rail: var(--sidebar-rail);
 	--color-sidebar: var(--sidebar);
 	--color-sidebar-foreground: var(--sidebar-foreground);
 	--color-sidebar-muted-foreground: var(--sidebar-muted-foreground);

@@ -1,18 +1,19 @@
 import { t } from '@huriro/i18n'
-import { Keyboard } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import type { AppDestination, SidebarLevel } from '@/stores/ui-store'
-import { SidebarFooter } from './sidebar-footer'
-import { SidebarHeader } from './sidebar-header'
-import { SidebarBackHeader, SidebarCollapsedContext, SidebarNavItem } from './sidebar-primitives'
-import { SidebarRootNav } from './sidebar-root-nav'
+import { type AppDestination, SIDEBAR_WIDTH_DEFAULT, type SidebarLevel } from '@/stores/ui-store'
+import { SidebarContextualPanel } from './sidebar-contextual-panel'
+import { SidebarCollapsedContext } from './sidebar-primitives'
+import { SidebarRail } from './sidebar-rail'
 
 export interface SidebarProps {
 	readonly active?: string
+	/** @deprecated Retained for backwards-compatible test/story callers; dual-pane rail replaces drill-down. */
 	readonly sidebarLevel?: SidebarLevel | undefined
 	readonly collapsed?: boolean | undefined
+	readonly width?: number | undefined
+	readonly isMobileDrawer?: boolean | undefined
 	readonly workspaceName?: string | undefined
 	readonly inboxUnreadCount?: number | undefined
 	readonly chatUnreadCount?: number | undefined
@@ -23,10 +24,15 @@ export interface SidebarProps {
 	readonly featureSidebar?: ReactNode | undefined
 	readonly featureHeaderAction?: ReactNode | undefined
 	readonly featureFooterUtility?: ReactNode | undefined
+	readonly aiAssistantOpen?: boolean | undefined
 	readonly onSelect?: ((dest: AppDestination) => void) | undefined
+	/** @deprecated Retained for backwards-compatible test/story callers. */
 	readonly onBackToRoot?: (() => void) | undefined
 	readonly onToggleCollapsed?: (() => void) | undefined
+	readonly onResizeWidth?: ((width: number) => void) | undefined
+	readonly onResetWidth?: (() => void) | undefined
 	readonly onOpenCommandPalette?: (() => void) | undefined
+	readonly onToggleAiAssistant?: (() => void) | undefined
 	readonly onToggleTheme?: (() => void) | undefined
 	readonly onOpenShortcuts?: (() => void) | undefined
 	readonly onOpenSettings?: (() => void) | undefined
@@ -34,10 +40,15 @@ export interface SidebarProps {
 	readonly className?: string | undefined
 }
 
+/**
+ * Dual-pane workspace sidebar: a fixed 56px primary icon rail paired with a
+ * collapsible/resizable contextual panel for the active module (auto-hidden on Home & Meetings).
+ */
 export function Sidebar({
 	active = 'home',
-	sidebarLevel = 'root',
 	collapsed = false,
+	width = SIDEBAR_WIDTH_DEFAULT,
+	isMobileDrawer = false,
 	workspaceName,
 	inboxUnreadCount = 0,
 	chatUnreadCount = 0,
@@ -48,80 +59,70 @@ export function Sidebar({
 	featureSidebar,
 	featureHeaderAction,
 	featureFooterUtility,
+	aiAssistantOpen = false,
 	onSelect,
-	onBackToRoot,
 	onToggleCollapsed,
+	onResizeWidth,
+	onResetWidth,
 	onOpenCommandPalette,
+	onToggleAiAssistant,
 	onToggleTheme,
 	onOpenShortcuts,
 	onOpenSettings,
 	onSignOut,
 	className
 }: SidebarProps) {
-	const showRoot = sidebarLevel === 'root' || active === 'home' || !featureSidebar
-	const rootUtility =
-		showRoot && onOpenShortcuts ? (
-			<SidebarNavItem
-				icon={<Keyboard className="size-4" />}
-				label={t('shell.shortcuts-button')}
-				trailingText="?"
-				collapsed={collapsed}
-				onClick={onOpenShortcuts}
-			/>
-		) : undefined
+	const hasContextualPanel = Boolean(featureSidebar) && active !== 'home' && active !== 'meetings'
+	const showContextualPanel = hasContextualPanel && (!collapsed || isMobileDrawer)
 
 	return (
-		<TooltipProvider delayDuration={300}>
-			<SidebarCollapsedContext.Provider value={collapsed}>
+		<TooltipProvider delayDuration={250}>
+			{/* Contextual panel always renders in full mode inside the dual-pane shell */}
+			<SidebarCollapsedContext.Provider value={false}>
 				<aside
 					aria-label={t('shell.sidebar.label')}
 					className={cn(
-						'flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-3 text-sidebar-foreground transition-[width] duration-(--motion-duration-fast) ease-(--motion-easing-standard)',
-						collapsed ? 'w-16 px-2' : 'w-60',
+						'flex h-full shrink-0 bg-sidebar text-sidebar-foreground',
+						isMobileDrawer && 'w-[min(88vw,340px)]',
 						className
 					)}
 				>
-					<SidebarHeader
-						collapsed={collapsed}
-						onGoHome={onSelect ? () => onSelect('home') : undefined}
-						onOpenCommandPalette={onOpenCommandPalette}
-					/>
-
-					<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5">
-						{showRoot ? (
-							<SidebarRootNav
-								active={active}
-								inboxUnreadCount={inboxUnreadCount}
-								chatUnreadCount={chatUnreadCount}
-								collapsed={collapsed}
-								onSelect={onSelect}
-							/>
-						) : (
-							<div className="motion-reduce:animate-none">
-								<SidebarBackHeader
-									title={featureTitle ?? active}
-									collapsed={collapsed}
-									rightAction={featureHeaderAction}
-									onBack={() => onBackToRoot?.()}
-								/>
-								{featureSidebar}
-							</div>
-						)}
-					</div>
-
-					<SidebarFooter
-						userName={userName}
-						workspaceName={workspaceName ?? t('app.name')}
+					<SidebarRail
+						active={active}
+						workspaceName={workspaceName}
+						inboxUnreadCount={inboxUnreadCount}
+						chatUnreadCount={chatUnreadCount}
 						isPreview={isPreview}
 						theme={theme}
+						userName={userName}
 						collapsed={collapsed}
-						utilitySlot={showRoot ? rootUtility : featureFooterUtility}
+						hasContextualPanel={hasContextualPanel}
+						isMobileDrawer={isMobileDrawer}
+						aiAssistantOpen={aiAssistantOpen}
+						onSelect={onSelect}
 						onToggleCollapsed={onToggleCollapsed}
+						onOpenCommandPalette={onOpenCommandPalette}
+						onToggleAiAssistant={onToggleAiAssistant}
 						onToggleTheme={onToggleTheme}
 						onOpenShortcuts={onOpenShortcuts}
-						onOpenSettings={onOpenSettings ?? (onSelect ? () => onSelect('settings') : undefined)}
+						onOpenSettings={onOpenSettings}
 						onSignOut={onSignOut}
 					/>
+
+					{showContextualPanel ? (
+						<SidebarContextualPanel
+							title={featureTitle ?? active}
+							width={width}
+							isMobileDrawer={isMobileDrawer}
+							headerAction={featureHeaderAction}
+							footerUtility={featureFooterUtility}
+							onToggleCollapsed={onToggleCollapsed}
+							onResize={onResizeWidth}
+							onResetWidth={onResetWidth}
+						>
+							{featureSidebar}
+						</SidebarContextualPanel>
+					) : null}
 				</aside>
 			</SidebarCollapsedContext.Provider>
 		</TooltipProvider>

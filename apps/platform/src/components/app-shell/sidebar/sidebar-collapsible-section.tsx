@@ -80,7 +80,7 @@ export function SidebarCollapsibleSection({
 							aria-hidden
 						/>
 						{icon}
-						<h2 className="truncate text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted-foreground/75 transition-colors group-hover/sec:text-sidebar-foreground">
+						<h2 className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-sidebar-muted-foreground/80 transition-colors group-hover/sec:text-sidebar-foreground">
 							{title}
 						</h2>
 						{countBadge}
@@ -88,7 +88,7 @@ export function SidebarCollapsibleSection({
 				) : (
 					<div className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5">
 						{icon}
-						<h2 className="truncate text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted-foreground/75">
+						<h2 className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-sidebar-muted-foreground/80">
 							{title}
 						</h2>
 						{countBadge}

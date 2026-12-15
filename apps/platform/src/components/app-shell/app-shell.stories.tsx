@@ -4,40 +4,32 @@ import { FolderKanban, Layers, ListChecks, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
 import { EmptyState } from '@/components/ui/empty-state'
-import type { AppDestination, SidebarLevel } from '@/stores/ui-store'
+import { type AppDestination, SIDEBAR_WIDTH_DEFAULT } from '@/stores/ui-store'
 import { AppShell } from './app-shell'
-import { SidebarNavItem, SidebarProjectDot, SidebarSection } from './sidebar/sidebar-primitives'
+import { SidebarActionRow } from './sidebar/sidebar-action-row'
+import { SidebarCollapsibleSection } from './sidebar/sidebar-collapsible-section'
+import { SidebarProjectDot } from './sidebar/sidebar-primitives'
 
 activateI18n('en')
 
-function SampleTasksFeatureSidebar({ collapsed = false }: { readonly collapsed?: boolean }) {
+function SampleTasksFeatureSidebar() {
 	return (
 		<nav aria-label="Tasks" className="space-y-0.5">
-			<SidebarNavItem
-				icon={<ListChecks className="size-4" />}
-				label="All tasks"
-				active
-				collapsed={collapsed}
-			/>
-			<SidebarNavItem icon={<Layers className="size-4" />} label="Views" collapsed={collapsed} />
-			<SidebarSection title="Projects" collapsed={collapsed}>
-				<SidebarNavItem
-					icon={<FolderKanban className="size-4" />}
-					label="All projects"
-					active
-					collapsed={collapsed}
-				/>
-				<SidebarNavItem icon={<SidebarProjectDot index={0} />} label="Engineering" collapsed={collapsed} />
-				<SidebarNavItem icon={<SidebarProjectDot index={1} />} label="Security" collapsed={collapsed} />
-			</SidebarSection>
+			<SidebarActionRow icon={<ListChecks className="size-4" />} label="All tasks" active />
+			<SidebarActionRow icon={<Layers className="size-4" />} label="Views" />
+			<SidebarCollapsibleSection title="Projects">
+				<SidebarActionRow icon={<FolderKanban className="size-4" />} label="All projects" active />
+				<SidebarActionRow icon={<SidebarProjectDot index={0} />} label="Engineering" />
+				<SidebarActionRow icon={<SidebarProjectDot index={1} />} label="Security" />
+			</SidebarCollapsibleSection>
 		</nav>
 	)
 }
 
 function InteractiveShellStory() {
 	const [activeNav, setActiveNav] = useState<AppDestination>('home')
-	const [sidebarLevel, setSidebarLevel] = useState<SidebarLevel>('root')
 	const [collapsed, setCollapsed] = useState(false)
+	const [width, setWidth] = useState(SIDEBAR_WIDTH_DEFAULT)
 
 	return (
 		<div className="dark">
@@ -45,25 +37,22 @@ function InteractiveShellStory() {
 				workspaceName="Orbit Development"
 				userName="Maya Chen"
 				activeNav={activeNav}
-				sidebarLevel={sidebarLevel}
 				sidebarCollapsed={collapsed}
+				sidebarWidth={width}
 				inboxUnreadCount={3}
 				chatUnreadCount={2}
 				featureTitle={activeNav === 'tasks' ? 'Tasks' : undefined}
-				featureSidebar={
-					activeNav === 'tasks' ? <SampleTasksFeatureSidebar collapsed={collapsed} /> : undefined
-				}
+				featureSidebar={activeNav === 'tasks' ? <SampleTasksFeatureSidebar /> : undefined}
 				featureFooterUtility={
 					activeNav === 'tasks' ? (
-						<SidebarNavItem icon={<Trash2 className="size-4" />} label="Trash" collapsed={collapsed} />
+						<SidebarActionRow icon={<Trash2 className="size-4" />} label="Trash" />
 					) : undefined
 				}
-				onSelectNav={(dest) => {
-					setActiveNav(dest)
-					setSidebarLevel(dest === 'home' ? 'root' : 'feature')
-				}}
-				onBackToRoot={() => setSidebarLevel('root')}
+				onSelectNav={(dest) => setActiveNav(dest)}
 				onToggleSidebarCollapsed={() => setCollapsed((prev) => !prev)}
+				onSidebarWidthChange={setWidth}
+				onSidebarWidthReset={() => setWidth(SIDEBAR_WIDTH_DEFAULT)}
+				onToggleAiAssistant={() => {}}
 				onOpenShortcuts={() => {}}
 			>
 				<EmptyState className="m-6" title={`Active view: ${activeNav}`} />
@@ -80,9 +69,9 @@ const meta: Meta<typeof AppShell> = {
 		workspaceName: 'Orbit Development',
 		userName: 'Maya Chen',
 		activeNav: 'home',
-		sidebarLevel: 'root',
 		inboxUnreadCount: 3,
 		chatUnreadCount: 2,
+		onToggleAiAssistant: () => {},
 		onOpenShortcuts: () => {},
 		children: <EmptyState className="m-6" />
 	}
@@ -90,9 +79,9 @@ const meta: Meta<typeof AppShell> = {
 export default meta
 type Story = StoryObj<typeof AppShell>
 
-export const RootLight: Story = {}
+export const HomeLight: Story = {}
 
-export const RootDark: Story = {
+export const HomeDark: Story = {
 	args: { theme: 'dark' },
 	decorators: [
 		(Story) => (
@@ -103,14 +92,13 @@ export const RootDark: Story = {
 	]
 }
 
-export const TasksDrillDownDark: Story = {
+export const TasksDark: Story = {
 	args: {
 		theme: 'dark',
 		activeNav: 'tasks',
-		sidebarLevel: 'feature',
 		featureTitle: 'Tasks',
 		featureSidebar: <SampleTasksFeatureSidebar />,
-		featureFooterUtility: <SidebarNavItem icon={<Trash2 className="size-4" />} label="Trash" />
+		featureFooterUtility: <SidebarActionRow icon={<Trash2 className="size-4" />} label="Trash" />
 	},
 	decorators: [
 		(Story) => (
@@ -121,12 +109,13 @@ export const TasksDrillDownDark: Story = {
 	]
 }
 
-export const CollapsedRailDark: Story = {
+export const CollapsedPanelDark: Story = {
 	args: {
 		theme: 'dark',
-		activeNav: 'home',
-		sidebarLevel: 'root',
-		sidebarCollapsed: true
+		activeNav: 'tasks',
+		sidebarCollapsed: true,
+		featureTitle: 'Tasks',
+		featureSidebar: <SampleTasksFeatureSidebar />
 	},
 	decorators: [
 		(Story) => (
@@ -141,11 +130,8 @@ export const InteractiveNavigation: Story = {
 	render: () => <InteractiveShellStory />,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement)
-		await userEvent.click(canvas.getByRole('button', { name: /Tasks/i }))
+		await userEvent.click(canvas.getByRole('button', { name: /^Tasks$/i }))
 		await expect(canvas.getByText('All projects')).toBeInTheDocument()
-
-		await userEvent.click(canvas.getByRole('button', { name: 'Back to main menu' }))
-		await expect(canvas.getByRole('button', { name: /Home/i })).toBeInTheDocument()
 
 		const collapseBtn = canvas.getByRole('button', { name: 'Collapse sidebar' })
 		await userEvent.click(collapseBtn)
@@ -153,5 +139,11 @@ export const InteractiveNavigation: Story = {
 			'aria-expanded',
 			'false'
 		)
+
+		await userEvent.click(canvas.getByRole('button', { name: 'Expand sidebar' }))
+		await expect(canvas.getByText('All projects')).toBeInTheDocument()
+
+		await userEvent.click(canvas.getByRole('button', { name: /^Home$/i }))
+		await expect(canvas.queryByText('All projects')).not.toBeInTheDocument()
 	}
 }
