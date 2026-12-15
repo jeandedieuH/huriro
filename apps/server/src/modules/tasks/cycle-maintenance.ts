@@ -40,7 +40,11 @@ import {
 	transitionCycleStatus,
 	upsertCycleSnapshotRow
 } from './repo'
-import { getTaskModuleMap, insertCycleMembershipHistoryRows, insertTaskActivityRow } from './repo-collaboration'
+import {
+	getTaskModuleMap,
+	insertCycleMembershipHistoryRows,
+	insertTaskActivityRow
+} from './repo-collaboration'
 
 export interface CycleMaintenanceResult {
 	readonly projectsProcessed: number
