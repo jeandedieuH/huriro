@@ -47,7 +47,7 @@ import {
 import { notificationsModule, type VapidConfig } from '../modules/notifications'
 import { searchModule } from '../modules/search'
 import { syncModule } from '../modules/sync'
-import { createTask, deleteTask, tasksModule } from '../modules/tasks'
+import { createTask, deleteTask, tasksModule, tasksPublicModule } from '../modules/tasks'
 import { setupStatus, tenancyModule, workspaceDerive } from '../modules/tenancy'
 import { webhooksModule } from '../modules/webhooks'
 import type { PresenceRegistry } from '../realtime/presence-registry'
@@ -423,6 +423,7 @@ export function createApp(deps: AppDeps) {
 				.use(streamWebhookPublicModule(sql, meetingsCfg))
 				.use(meetingsPublicModule(sql, meetingsCfg))
 				.use(docsPublicModule(sql))
+				.use(tasksPublicModule(sql))
 				// Global read-only maintenance guard, rate limiting, and CSRF gate (§12.6, §20.3).
 				.onBeforeHandle(async ({ request, set }) => {
 					const path = new URL(request.url).pathname
@@ -470,6 +471,8 @@ export function createApp(deps: AppDeps) {
 						path.startsWith('/api/v1/mail/inbound/') ||
 						path.startsWith('/api/v1/mail/webhook/') ||
 						path.startsWith('/api/v1/public/docs/') ||
+						path.startsWith('/api/v1/public/intake/') ||
+						path.startsWith('/api/v1/public/roadmaps/') ||
 						path.startsWith('/api/v1/public/meetings/') ||
 						path.startsWith('/api/v1/scim/v2/') ||
 						(path.startsWith('/api/v1/identity/sso/') && path.endsWith('/acs'))

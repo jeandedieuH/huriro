@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
+import { ProjectIntakeExternalSections } from './project-intake-external'
 import { useProjectAccessContext, useWorkspaceMembers } from './project-shared'
 
 const ROLES: readonly IntakeSubmitterRole[] = ['owner', 'admin', 'member', 'guest']
@@ -524,6 +525,8 @@ export function ProjectIntakePage({ project }: { readonly project: ProjectDto })
 					})}
 				</ul>
 			)}
+
+			<ProjectIntakeExternalSections project={project} canManage={canManage} />
 		</div>
 	)
 }

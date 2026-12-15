@@ -1,5 +1,5 @@
 import type { BoardCardDto } from '@huriro/contracts'
-import { taskWebHref } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts/task-links'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import type { BoardElement } from '@huriro/whiteboard'

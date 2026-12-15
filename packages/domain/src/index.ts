@@ -147,6 +147,7 @@ export type {
 } from './filter-ast'
 export {
 	compileFilter,
+	customPropertyIdOf,
 	evaluateFilter,
 	FILTER_FIELDS,
 	FILTER_TRUE,
@@ -352,6 +353,66 @@ export {
 } from './project-rules'
 export type { ParsedSearchQuery, SearchMode } from './search-query'
 export { parseSearchQuery } from './search-query'
+export type {
+	AvailabilityWindowForCapacity,
+	CapacityAllocationLike,
+	CapacityReport,
+	CapacityTaskLike,
+	CapacityUserInput,
+	CapacityUserSummary,
+	IntakeFormFieldDefinition,
+	IntakeFormFieldType,
+	IntakeFormSubmissionValidation,
+	IntakeSlaEvaluation,
+	PauseIntervalLike,
+	ProjectPropertyType,
+	PropertyDefinitionLike,
+	PropertyOptionDefinition,
+	PropertyValuesValidation,
+	PropertyValueValidation,
+	PublicRoadmapField,
+	PublicRoadmapProjectionInput,
+	PublicRoadmapTaskInput,
+	RecurrenceCatchUpMode,
+	RecurrenceExceptionLike,
+	RecurrenceFrequency,
+	RecurrenceRule,
+	RecurrenceSweepPlan,
+	ReleaseChangelog,
+	ReleaseChangelogEntryInput,
+	SlaPolicyLike,
+	TypeConversionIncompatibleField,
+	TypeConversionMissingField,
+	TypeConversionPreview,
+	TypeDefinitionLike,
+	WorklogLike
+} from './task-advanced'
+export {
+	addBusinessMinutesExcludingPauses,
+	buildReleaseChangelog,
+	businessMinutesExcludingPauses,
+	computeCapacityReport,
+	computeWorklogDurationSeconds,
+	evaluateIntakeSla,
+	INTAKE_FORM_FIELD_TYPES,
+	isProjectPropertyType,
+	localDateParts,
+	nextRecurrenceOccurrence,
+	normalizeRecurrenceRule,
+	normalizeRoadmapFieldAllowlist,
+	PROJECT_PROPERTY_TYPES,
+	PUBLIC_ROADMAP_FIELDS,
+	planRecurrenceSweep,
+	previewTypeConversion,
+	projectPublicRoadmap,
+	RECURRENCE_CATCH_UP_MODES,
+	RECURRENCE_FREQUENCIES,
+	validateIntakeFormSubmission,
+	validatePropertyValue,
+	validatePropertyValues,
+	worklogSeconds,
+	worklogSecondsInRange
+} from './task-advanced'
 export type { TimelineBarGeometry, TimelineRange, TimelineZoom } from './timeline'
 export {
 	addDaysIso,

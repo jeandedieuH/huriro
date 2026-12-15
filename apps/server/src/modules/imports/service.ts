@@ -1,4 +1,5 @@
 import type {
+	AsanaImportPayload,
 	BoardOp,
 	ExcalidrawImportPayload,
 	ImportDryRunBody,
@@ -6,7 +7,8 @@ import type {
 	ImportExecuteBody,
 	ImportJobDto,
 	ImportRedirectResponse,
-	MiroImportPayload
+	MiroImportPayload,
+	PlaneImportPayload
 } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
@@ -33,6 +35,7 @@ import {
 import { listWorkspaceMembers } from '../tenancy'
 import { IMPORTS_EVENTS } from './events'
 import { normalizeExcalidrawImport } from './excalidraw'
+import { dryRunExtendedImport, executeExtendedImport } from './extended-import'
 import { fetchGithubRepoPayload, normalizeGithubPayload } from './github'
 import { fetchJiraProjectPayload, normalizeJiraPayload } from './jira'
 import { fetchLinearTeamPayload, type NormalizedImportDataset, normalizeLinearPayload } from './linear'
@@ -184,6 +187,14 @@ export async function dryRunImport(
 	deps: ImportServiceDeps = {}
 ): Promise<ImportDryRunPreviewDto> {
 	authorizeImportRun(actor)
+
+	if (body.source === 'plane' || body.source === 'asana') {
+		const payload = body.source === 'plane' ? body.plane : body.asana
+		if (!payload) {
+			throw new HttpError(422, 'validation_failed', `Provide ${body.source} payload`)
+		}
+		return dryRunExtendedImport(tx, actor, body, body.source, payload)
+	}
 
 	if (body.source === 'excalidraw' || body.source === 'miro') {
 		await assertWhiteboardImportFlagEnabled(tx)
@@ -542,6 +553,24 @@ export async function executeImport(
 
 	const source = body.source ?? existingJob?.source
 	if (!source) throw new HttpError(422, 'validation_failed', 'Import source is required')
+
+	if (source === 'plane' || source === 'asana') {
+		const payload =
+			source === 'plane'
+				? (body.plane ?? (existingJob?.config['plane'] as PlaneImportPayload | undefined))
+				: (body.asana ?? (existingJob?.config['asana'] as AsanaImportPayload | undefined))
+		if (!payload) {
+			throw new HttpError(422, 'validation_failed', `Provide ${source} payload or a dry-run jobId`)
+		}
+		return executeExtendedImport(
+			tx,
+			actor,
+			body,
+			existingJob as (ImportJobDto & { readonly config: Record<string, unknown> }) | null,
+			source,
+			payload
+		)
+	}
 
 	if (source === 'excalidraw' || source === 'miro') {
 		await assertWhiteboardImportFlagEnabled(tx)

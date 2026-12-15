@@ -177,6 +177,8 @@ interface NormalizedRuleInput {
 	readonly triggerConfig: Record<string, unknown>
 	readonly conditionAst: unknown | null
 	readonly actions: Record<string, unknown>[]
+	readonly maxRetries: number
+	readonly retryDelaySeconds: number
 	readonly nextRunAt: string | null
 }
 
@@ -198,6 +200,8 @@ async function normalizeCreate(
 		triggerConfig: body.triggerConfig,
 		conditionAst,
 		actions: body.actions as unknown as Record<string, unknown>[],
+		maxRetries: body.maxRetries ?? 0,
+		retryDelaySeconds: body.retryDelaySeconds ?? 30,
 		nextRunAt: body.triggerKind === 'cron' ? nextCronRunAt(body.triggerConfig) : null
 	}
 }
@@ -212,7 +216,9 @@ function mergeUpdate(rule: AutomationRuleRow, body: UpdateAutomationRuleBody): C
 		triggerConfig: (body.triggerConfig ?? rule.triggerConfig) as CreateAutomationRuleBody['triggerConfig'],
 		condition:
 			body.condition === undefined ? (rule.conditionAst ?? undefined) : (body.condition ?? undefined),
-		actions: (body.actions ?? rule.actions) as AutomationAction[]
+		actions: (body.actions ?? rule.actions) as AutomationAction[],
+		maxRetries: body.maxRetries ?? rule.maxRetries ?? 0,
+		retryDelaySeconds: body.retryDelaySeconds ?? rule.retryDelaySeconds ?? 30
 	}
 }
 
@@ -228,6 +234,8 @@ export function automationRuleToDto(row: AutomationRuleRow): AutomationRuleDto {
 		triggerConfig: row.triggerConfig,
 		condition: row.conditionAst,
 		actions: row.actions as unknown as AutomationAction[],
+		maxRetries: row.maxRetries ?? 0,
+		retryDelaySeconds: row.retryDelaySeconds ?? 30,
 		nextRunAt: row.nextRunAt,
 		lastRunAt: row.lastRunAt,
 		createdBy: row.createdBy,

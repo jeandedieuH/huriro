@@ -72,6 +72,19 @@ export async function insertImportJobRow(
 	return row
 }
 
+export async function updateImportJobManifest(
+	tx: Queryable,
+	workspaceId: string,
+	jobId: string,
+	manifest: Record<string, unknown>
+): Promise<void> {
+	await tx`
+		UPDATE import_jobs
+		SET manifest = ${tx.json(manifest as never)}, version = version + 1
+		WHERE workspace_id = ${workspaceId} AND id = ${jobId}
+	`
+}
+
 export async function getImportJobById(
 	tx: Queryable,
 	workspaceId: string,
@@ -87,6 +100,7 @@ export async function getImportJobById(
 			config,
 			preview,
 			report,
+			manifest,
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt",
 			completed_at::text AS "completedAt",
@@ -110,6 +124,7 @@ export async function listImportJobsForWorkspace(
 			target_project_id AS "targetProjectId",
 			preview,
 			report,
+			manifest,
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt",
 			completed_at::text AS "completedAt",
@@ -146,6 +161,7 @@ export async function markImportJobCompleted(
 			target_project_id AS "targetProjectId",
 			preview,
 			report,
+			manifest,
 			created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt",
 			completed_at::text AS "completedAt",
@@ -171,7 +187,20 @@ export async function findMappedRemoteIds(
 	tx: Queryable,
 	workspaceId: string,
 	source: ImportSource,
-	remoteType: 'task' | 'comment' | 'doc_page' | 'channel' | 'message' | 'board' | 'item'
+	remoteType:
+		| 'project'
+		| 'task'
+		| 'comment'
+		| 'label'
+		| 'cycle'
+		| 'status'
+		| 'doc_page'
+		| 'channel'
+		| 'message'
+		| 'board'
+		| 'item'
+		| 'module'
+		| 'relation'
 ): Promise<Map<string, string>> {
 	const rows = await tx<{ remoteId: string; localId: string }[]>`
 		SELECT remote_id AS "remoteId", local_id AS "localId"
@@ -201,6 +230,8 @@ export async function insertImportMapping(
 			| 'message'
 			| 'board'
 			| 'item'
+			| 'module'
+			| 'relation'
 		readonly remoteId: string
 		readonly remoteIdentifier: string | null
 		readonly remoteUrl: string | null

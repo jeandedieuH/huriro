@@ -44,6 +44,16 @@ export function isPublicMeetingPathname(pathname: string): boolean {
 	return pathname === '/meet' || pathname.startsWith('/meet/')
 }
 
+/** Public intake form capability links (`/intake/:token`) render without workspace auth gates. */
+export function isPublicIntakePathname(pathname: string): boolean {
+	return pathname === '/intake' || pathname.startsWith('/intake/')
+}
+
+/** Public roadmap capability links (`/roadmap/:token`) render without workspace auth gates. */
+export function isPublicRoadmapPathname(pathname: string): boolean {
+	return pathname === '/roadmap' || pathname.startsWith('/roadmap/')
+}
+
 /** While signed in without a workspace, `/setup` stays reachable iff instance bootstrap is still pending, and `/verify-email` stays accessible. */
 export function isAllowedOnboardingPath(pathname: string, needsSetup: boolean): boolean {
 	return pathname === '/onboarding' || pathname === '/verify-email' || (needsSetup && pathname === '/setup')
@@ -84,6 +94,10 @@ export type ProjectSection =
 	| 'updates'
 	| 'intake'
 	| 'analytics'
+	| 'templates'
+	| 'releases'
+	| 'capacity'
+	| 'reports'
 	| 'settings'
 
 const PROJECT_SECTION_SEGMENT: Record<ProjectSection, string> = {
@@ -97,6 +111,10 @@ const PROJECT_SECTION_SEGMENT: Record<ProjectSection, string> = {
 	updates: 'updates',
 	intake: 'intake',
 	analytics: 'analytics',
+	templates: 'templates',
+	releases: 'releases',
+	capacity: 'capacity',
+	reports: 'reports',
 	settings: 'settings'
 }
 

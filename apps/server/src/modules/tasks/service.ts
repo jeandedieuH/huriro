@@ -54,6 +54,7 @@ import {
 	normalizeProjectFeatures,
 	rebalanceKeys,
 	validateFilter,
+	validatePropertyValues,
 	validateTaskReparent
 } from '@huriro/domain'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
@@ -116,6 +117,24 @@ import {
 	updateTaskPositionOnly,
 	updateTaskRow
 } from './repo'
+import {
+	clearTaskSecondaryAssignees,
+	deleteReleaseTaskLinksForTask,
+	deleteTaskPropertyValues,
+	ensureDefaultTaskTypeRow,
+	getIntakeRequestSlaRow,
+	listIntakeFormRows,
+	listProjectPropertyRows,
+	listProjectReleaseRows,
+	listProjectTaskTypeRows,
+	listTaskRecurrenceRows,
+	listTaskTemplateRows,
+	loadProjectTaskConfig,
+	markIntakeFirstResponseRow,
+	replaceTaskSecondaryAssigneesRows,
+	setTaskTypeId,
+	upsertTaskPropertyValues
+} from './repo-advanced'
 import {
 	autoSubscribeTaskUserRow,
 	deleteAllTaskModulesForTask,
@@ -468,6 +487,8 @@ export async function createProject(
 		statuses.push(st)
 	}
 
+	const defaultTaskType = await ensureDefaultTaskTypeRow(tx, actor.workspaceId, project.id, actor.userId)
+
 	if (visibility === 'private') {
 		await grantAcl(tx, {
 			workspaceId: actor.workspaceId,
@@ -526,7 +547,15 @@ export async function createProject(
 				payload: s as unknown as Record<string, unknown>,
 				actorId: actor.principalId
 			})
-		)
+		),
+		{
+			entityType: 'project_task_type',
+			entityId: defaultTaskType.id,
+			action: 'upsert',
+			scope,
+			payload: defaultTaskType as unknown as Record<string, unknown>,
+			actorId: actor.principalId
+		}
 	]
 	const cursor = await appendChanges(tx, actor.workspaceId, changes)
 
@@ -1300,6 +1329,44 @@ export async function createTask(
 	if (assigneeId === null && input.assigneeType) {
 		throw new HttpError(422, 'validation_failed', 'assigneeId is required when assigneeType is set')
 	}
+	if (
+		input.secondaryAssigneeIds &&
+		assigneeType === 'user' &&
+		assigneeId &&
+		input.secondaryAssigneeIds.includes(assigneeId)
+	) {
+		throw new HttpError(422, 'validation_failed', 'Primary assignee cannot also be a secondary assignee')
+	}
+
+	const config = await loadProjectTaskConfig(tx, actor.workspaceId, project.id)
+	const defaultType = await ensureDefaultTaskTypeRow(tx, actor.workspaceId, project.id, actor.userId)
+	const resolvedType = input.typeId
+		? config.types.find((t) => t.id === input.typeId)
+		: (config.types.find((t) => t.id === defaultType.id) ?? defaultType)
+	if (!resolvedType) throw new HttpError(404, 'not_found', 'Task type not found in this project')
+	if (resolvedType.archivedAt !== null) {
+		throw new HttpError(422, 'validation_failed', 'Task type is archived')
+	}
+	const allowedPropertyIds = new Set(resolvedType.propertyIds)
+	for (const propertyId of Object.keys(input.propertyValues ?? {})) {
+		if (!allowedPropertyIds.has(propertyId)) {
+			throw new HttpError(422, 'validation_failed', `Property ${propertyId} is not on this task type`)
+		}
+	}
+	const effectiveRequired = resolvedType.propertyIds.filter((propertyId) => {
+		const prop = config.properties.find((p) => p.id === propertyId && p.archivedAt === null)
+		return prop ? prop.required || resolvedType.requiredPropertyIds.includes(propertyId) : false
+	})
+	const propertyValidation = validatePropertyValues({
+		definitions: config.properties,
+		values: input.propertyValues ?? {},
+		requiredPropertyIds: effectiveRequired
+	})
+	if (!propertyValidation.ok) {
+		throw new HttpError(422, 'validation_failed', 'Property validation failed', undefined, {
+			errors: propertyValidation.errors
+		})
+	}
 
 	const lastPos = await getLastTaskPositionInColumn(tx, actor.workspaceId, project.id, status.id)
 	const position = input.position ?? generateKeyBetween(lastPos, null)
@@ -1313,7 +1380,7 @@ export async function createTask(
 		project.triageEnabled && (sourceKind !== 'manual' || input.triage === true) ? 'pending' : 'none'
 
 	const descriptionWrite = resolveTaskDescriptionWrite(input)
-	const created = await insertTaskRow(tx, {
+	let created = await insertTaskRow(tx, {
 		id: input.id,
 		workspaceId: actor.workspaceId,
 		projectId: project.id,
@@ -1322,6 +1389,7 @@ export async function createTask(
 		parentId: input.parentId ?? null,
 		cycleId: input.cycleId ?? null,
 		milestoneId: input.milestoneId ?? null,
+		typeId: resolvedType.id,
 		title: input.title.trim(),
 		description: descriptionWrite.description,
 		descriptionText: descriptionWrite.descriptionText,
@@ -1339,6 +1407,25 @@ export async function createTask(
 		sourceKind,
 		triageStatus
 	})
+	if (Object.keys(propertyValidation.normalized).length > 0) {
+		await upsertTaskPropertyValues(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: project.id,
+			taskId: created.id,
+			values: propertyValidation.normalized,
+			updatedBy: actor.userId
+		})
+	}
+	if (input.secondaryAssigneeIds) {
+		await replaceTaskSecondaryAssigneesRows(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: project.id,
+			taskId: created.id,
+			userIds: input.secondaryAssigneeIds,
+			createdBy: actor.userId
+		})
+	}
+	created = (await getTaskById(tx, actor.workspaceId, created.id)) ?? created
 
 	await autoSubscribeTaskUserRow(tx, actor.workspaceId, created.id, actor.userId)
 	if (created.assigneeType === 'user' && created.assigneeId) {
@@ -1377,8 +1464,26 @@ export async function createTask(
 			}
 		})
 	}
+	for (const secondaryUserId of created.secondaryAssigneeIds ?? []) {
+		await autoSubscribeTaskUserRow(tx, actor.workspaceId, created.id, secondaryUserId)
+		await emitTasksEvent(tx, {
+			workspaceId: actor.workspaceId,
+			aggregate: 'task',
+			aggregateId: created.id,
+			eventType: TASKS_EVENTS.TaskAssigned,
+			payload: {
+				taskId: created.id,
+				projectId: project.id,
+				identifier: created.identifier,
+				title: created.title,
+				assigneeUserId: secondaryUserId,
+				actorType: actor.kind,
+				actorId: actor.principalId
+			}
+		})
+	}
 	// §13.1a work hand-off: assigning to an agent principal emits
-	// agent.task.assigned — the literal keeps tasks free of an agents import.
+	// agent.task.assigned - the literal keeps tasks free of an agents import.
 	if (created.assigneeType === 'agent' && created.assigneeId) {
 		await emitTasksEvent(tx, {
 			workspaceId: actor.workspaceId,
@@ -1437,7 +1542,10 @@ export async function createTask(
 			labelIds: created.labelIds,
 			cycleId: created.cycleId,
 			milestoneId: created.milestoneId ?? null,
-			parentId: created.parentId
+			parentId: created.parentId,
+			typeId: created.typeId ?? resolvedType.id,
+			propertyValues: created.propertyValues ?? {},
+			secondaryAssigneeIds: created.secondaryAssigneeIds ?? []
 		}
 	})
 
@@ -1588,10 +1696,21 @@ export async function updateTask(
 		descriptionText: current.descriptionText
 	})
 	let clearedModuleIds: string[] = []
+	let movedSecondaryAssigneeIds: string[] = []
 	if (scopeMovedFromProjectId) {
-		// Modules, cycles, milestones and parents belong to one project: a move
-		// clears invalid references in the same tx instead of leaving dangling ids.
+		// Modules, cycles, milestones, parents, types, property values and
+		// releases belong to one project: a move clears or re-maps them in the
+		// same tx instead of leaving dangling ids.
 		clearedModuleIds = await deleteAllTaskModulesForTask(tx, actor.workspaceId, current.id)
+		await deleteReleaseTaskLinksForTask(tx, actor.workspaceId, current.id)
+		await deleteTaskPropertyValues(
+			tx,
+			actor.workspaceId,
+			current.id,
+			Object.keys(current.propertyValues ?? {})
+		)
+		await setTaskTypeId(tx, actor.workspaceId, current.id, null)
+		movedSecondaryAssigneeIds = await clearTaskSecondaryAssignees(tx, actor.workspaceId, current.id)
 	}
 	const updated = await updateTaskRow(tx, {
 		workspaceId: actor.workspaceId,
@@ -1638,6 +1757,46 @@ export async function updateTask(
 	}
 	if (scopeMovedFromProjectId && clearedModuleIds.length > 0) {
 		updated.moduleIds = []
+	}
+	if (
+		nextAssigneeType === 'user' &&
+		nextAssigneeId &&
+		(updated.secondaryAssigneeIds ?? []).includes(nextAssigneeId)
+	) {
+		await tx`
+			DELETE FROM task_assignees
+			WHERE workspace_id = ${actor.workspaceId} AND task_id = ${updated.id}
+				AND user_id = ${nextAssigneeId}
+		`
+		updated.secondaryAssigneeIds = (updated.secondaryAssigneeIds ?? []).filter((id) => id !== nextAssigneeId)
+	}
+	if (scopeMovedFromProjectId) {
+		const destDefaultType = await ensureDefaultTaskTypeRow(
+			tx,
+			actor.workspaceId,
+			targetProject.id,
+			actor.userId
+		)
+		await setTaskTypeId(tx, actor.workspaceId, updated.id, destDefaultType.id)
+		await tx`
+			UPDATE task_worklog_history SET project_id = ${targetProject.id}
+			WHERE workspace_id = ${actor.workspaceId} AND task_id = ${updated.id}
+		`
+		if (movedSecondaryAssigneeIds.length > 0) {
+			await replaceTaskSecondaryAssigneesRows(tx, {
+				workspaceId: actor.workspaceId,
+				projectId: targetProject.id,
+				taskId: updated.id,
+				userIds: movedSecondaryAssigneeIds,
+				createdBy: actor.userId
+			})
+		}
+		const refreshed = await getTaskById(tx, actor.workspaceId, updated.id)
+		if (refreshed) {
+			updated.typeId = refreshed.typeId ?? destDefaultType.id
+			updated.propertyValues = refreshed.propertyValues ?? {}
+			updated.secondaryAssigneeIds = refreshed.secondaryAssigneeIds ?? []
+		}
 	}
 
 	await emitTasksEvent(tx, {
@@ -2243,6 +2402,12 @@ export async function createTaskComment(
 		parentCommentId: input.parentCommentId ?? null
 	})
 	await autoSubscribeTaskUserRow(tx, actor.workspaceId, taskId, actor.userId)
+	if (actor.principalId !== task.creatorId) {
+		const slaRow = await getIntakeRequestSlaRow(tx, actor.workspaceId, taskId)
+		if (slaRow && slaRow.firstResponseAt === null) {
+			await markIntakeFirstResponseRow(tx, actor.workspaceId, taskId, new Date().toISOString())
+		}
+	}
 	const subscriberIds = await listActiveTaskSubscriberIds(tx, actor.workspaceId, taskId)
 
 	const mentionedHandles = extractMentions(input.bodyText)
@@ -2617,6 +2782,12 @@ export async function getTasksSnapshotData(
 	readonly projectLabelLinks: ProjectLabelLinkDto[]
 	readonly projectPageLinks: ProjectPageLinkDto[]
 	readonly projectModules: ProjectModuleDto[]
+	readonly projectTaskTypes: import('@huriro/contracts').ProjectTaskTypeDto[]
+	readonly projectProperties: import('@huriro/contracts').ProjectPropertyDto[]
+	readonly taskTemplates: import('@huriro/contracts').TaskTemplateDto[]
+	readonly taskRecurrences: import('@huriro/contracts').TaskRecurrenceDto[]
+	readonly projectReleases: import('@huriro/contracts').ProjectReleaseDto[]
+	readonly intakeForms: import('@huriro/contracts').IntakeFormDto[]
 }> {
 	if (actor.membership !== 'active') {
 		return {
@@ -2634,7 +2805,13 @@ export async function getTasksSnapshotData(
 			savedViewFavorites: [],
 			projectLabelLinks: [],
 			projectPageLinks: [],
-			projectModules: []
+			projectModules: [],
+			projectTaskTypes: [],
+			projectProperties: [],
+			taskTemplates: [],
+			taskRecurrences: [],
+			projectReleases: [],
+			intakeForms: []
 		}
 	}
 
@@ -2657,7 +2834,13 @@ export async function getTasksSnapshotData(
 		savedViewFavorites,
 		projectLabelLinks,
 		projectPageLinks,
-		projectModules
+		projectModules,
+		projectTaskTypes,
+		projectProperties,
+		taskTemplates,
+		taskRecurrences,
+		projectReleases,
+		intakeForms
 	] = await Promise.all([
 		listVisibleStatuses(tx, actor.workspaceId, projectIds),
 		actor.roleKey === 'guest' && projectIds.length === 0
@@ -2684,6 +2867,16 @@ export async function getTasksSnapshotData(
 		listProjectPageLinks(tx, actor.workspaceId, projectIds),
 		Promise.all(projectIds.map((pid) => listProjectModuleRows(tx, actor.workspaceId, pid, 'all'))).then(
 			(lists) => lists.flat()
+		),
+		listProjectTaskTypeRows(tx, actor.workspaceId, projectIds, true),
+		listProjectPropertyRows(tx, actor.workspaceId, projectIds, true),
+		listTaskTemplateRows(tx, actor.workspaceId, projectIds),
+		listTaskRecurrenceRows(tx, actor.workspaceId, projectIds),
+		Promise.all(projectIds.map((pid) => listProjectReleaseRows(tx, actor.workspaceId, pid))).then((lists) =>
+			lists.flat()
+		),
+		Promise.all(projectIds.map((pid) => listIntakeFormRows(tx, actor.workspaceId, pid))).then((lists) =>
+			lists.flat()
 		)
 	])
 
@@ -2716,7 +2909,13 @@ export async function getTasksSnapshotData(
 		savedViewFavorites: savedViewFavorites.filter((f) => visibleViewIds.has(f.viewId)),
 		projectLabelLinks,
 		projectPageLinks,
-		projectModules
+		projectModules,
+		projectTaskTypes,
+		projectProperties,
+		taskTemplates,
+		taskRecurrences,
+		projectReleases,
+		intakeForms
 	}
 }
 

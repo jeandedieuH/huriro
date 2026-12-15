@@ -9,6 +9,7 @@ import {
 	dryRunAutomationRuleInTx,
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
+	retryFailedAutomationRunsOnce,
 	runAutomationCronOnce,
 	simulateAutomationRun
 } from './executor'
@@ -46,6 +47,7 @@ export {
 	dryRunAutomationRuleInTx,
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
+	retryFailedAutomationRunsOnce,
 	runAutomationCronOnce,
 	simulateAutomationRun
 }
@@ -59,6 +61,9 @@ function runToDto(row: AutomationRunRow): AutomationRunDto {
 		status: row.status as AutomationRunDto['status'],
 		depth: row.depth,
 		dryRun: row.dryRun,
+		attempt: row.attempt ?? 1,
+		maxAttempts: row.maxAttempts ?? 1,
+		nextRetryAt: row.nextRetryAt ?? null,
 		triggerSnapshot: row.triggerSnapshot,
 		startedAt: row.startedAt,
 		finishedAt: row.finishedAt,

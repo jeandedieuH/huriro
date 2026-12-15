@@ -38,6 +38,12 @@ import {
 	replaceTaskModulesRows
 } from './repo-collaboration'
 import { isClosedCategory as closedCat, listAccessibleProjects, requireProjectRead } from './service'
+import {
+	pauseIntakeSlaOnSnooze,
+	recordIntakeSlaFirstResponse,
+	recordIntakeSlaResolved,
+	resumeIntakeSlaOnWake
+} from './service-intake-external'
 
 // ---------- Triage queue (§3.1) ----------
 
@@ -252,6 +258,23 @@ export async function triageTask(
 		})
 	}
 
+	if (current.triageStatus === 'snoozed' && nextTriage !== 'snoozed') {
+		await resumeIntakeSlaOnWake(tx, actor.workspaceId, taskId)
+	}
+	if (nextTriage === 'snoozed') {
+		await pauseIntakeSlaOnSnooze(tx, {
+			workspaceId: actor.workspaceId,
+			projectId: project.id,
+			taskId
+		})
+	}
+	if (actor.principalId !== current.creatorId) {
+		await recordIntakeSlaFirstResponse(tx, actor.workspaceId, taskId)
+	}
+	if (body.action === 'accept' || body.action === 'decline' || body.action === 'merge') {
+		await recordIntakeSlaResolved(tx, actor.workspaceId, taskId)
+	}
+
 	const events: {
 		aggregate: string
 		aggregateId: string
@@ -452,6 +475,9 @@ export async function runTriageWakeOnce(app: Sql, now?: Date): Promise<{ readonl
 		const rows = await withWorkspace(app, { workspaceId: ws.workspaceId }, async (tx) => {
 			const updated = await wakeSnoozedTasks(tx, ws.workspaceId, ts)
 			if (updated.length === 0) return updated
+			for (const row of updated) {
+				await resumeIntakeSlaOnWake(tx, ws.workspaceId, row.id)
+			}
 			await emitTasksEvents(
 				tx,
 				ws.workspaceId,

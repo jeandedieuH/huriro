@@ -180,6 +180,7 @@ import type {
 	CreateInvitationResponse,
 	ListApprovalsResult,
 	ResourceAclItemDto,
+	TaskAdvancedApiBridge,
 	TaskApiBridge,
 	WorkspaceInvitationSummary
 } from './api-bridge'
@@ -243,7 +244,7 @@ export function parseFeatureFlagsResponse(res: unknown): Record<string, boolean>
 	return map
 }
 
-function createLiveApiBridge(workspaceId: string): TaskApiBridge {
+function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof TaskAdvancedApiBridge> {
 	// `init` keeps a fetch-shaped surface (method/headers/body-string) so bridge
 	// call sites stay unchanged; transport is the shared axios client.
 	async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -2594,7 +2595,9 @@ export async function bootstrapWorkspace(opts?: {
 				}
 			}
 
-			const bridge = createLiveApiBridge(workspace.id)
+			const baseBridge = createLiveApiBridge(workspace.id)
+			const { attachAdvancedLiveApi } = await import('./tasks-advanced-bridge')
+			const bridge = attachAdvancedLiveApi(baseBridge, workspace.id)
 			if (userId === PREVIEW_USER_ID) {
 				const members = await bridge.listMembers().catch(() => [])
 				if (members[0]?.userId) userId = members[0].userId

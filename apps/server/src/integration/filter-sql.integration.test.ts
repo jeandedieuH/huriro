@@ -299,13 +299,17 @@ function scalarFor(rng: () => number, field: FilterField, refs: SeedRefs): strin
 			return pick(rng, ['none', 'pending', 'accepted', 'snoozed', 'declined', 'merged'])
 		case 'source_kind':
 			return pick(rng, ['manual', 'mail', 'chat', 'form', 'github', 'gitlab', 'api', 'agent'])
+		case 'type_id':
+			return randomUUID()
+		default:
+			return randomUUID()
 	}
 }
 
 function randomPred(rng: () => number, refs: SeedRefs): FilterExpr {
 	const fields = Object.keys(FILTER_FIELDS) as FilterField[]
 	const field = pick(rng, fields)
-	const def = FILTER_FIELDS[field]
+	const def = (FILTER_FIELDS as Record<string, import('@huriro/domain').FilterFieldDef>)[field]!
 	const ops = def.ops
 	const op = pick(rng, ops)
 

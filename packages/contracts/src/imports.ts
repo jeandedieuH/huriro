@@ -9,7 +9,9 @@ export const ImportSource = Type.Union([
 	Type.Literal('slack'),
 	Type.Literal('jira'),
 	Type.Literal('excalidraw'),
-	Type.Literal('miro')
+	Type.Literal('miro'),
+	Type.Literal('plane'),
+	Type.Literal('asana')
 ])
 export type ImportSource = Static<typeof ImportSource>
 
@@ -172,6 +174,218 @@ export const SlackImportPayload = Type.Object({
 })
 export type SlackImportPayload = Static<typeof SlackImportPayload>
 
+// ---------- T4.8 Plane & Asana importers ----------
+
+const ImportStateGroup = Type.Union([
+	Type.Literal('backlog'),
+	Type.Literal('unstarted'),
+	Type.Literal('started'),
+	Type.Literal('completed'),
+	Type.Literal('cancelled')
+])
+
+export const PlaneImportProject = Type.Object({
+	id: Type.String({ minLength: 1 }),
+	key: Type.String({ pattern: '^[A-Z][A-Z0-9]{1,9}$' }),
+	name: Type.String({ minLength: 1, maxLength: 160 }),
+	description: Type.Optional(Type.String({ maxLength: 20000 })),
+	states: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				group: ImportStateGroup,
+				color: Type.Optional(Type.String({ maxLength: 32 }))
+			})
+		)
+	),
+	labels: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				color: Type.Optional(Type.String({ maxLength: 32 }))
+			})
+		)
+	),
+	cycles: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				startDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+				endDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+				status: Type.Optional(
+					Type.Union([Type.Literal('planned'), Type.Literal('active'), Type.Literal('completed')])
+				)
+			})
+		)
+	),
+	modules: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				description: Type.Optional(Type.String()),
+				status: Type.Optional(Type.String()),
+				leadEmail: Type.Optional(Type.String()),
+				startDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+				endDate: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+			})
+		)
+	),
+	pages: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				title: Type.String({ minLength: 1 }),
+				markdown: Type.Optional(Type.String()),
+				parentPageId: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+			})
+		)
+	),
+	relations: Type.Optional(
+		Type.Array(
+			Type.Object({
+				id: Type.String({ minLength: 1 }),
+				sourceIssueId: Type.String({ minLength: 1 }),
+				targetIssueId: Type.String({ minLength: 1 }),
+				kind: Type.Union([Type.Literal('blocks'), Type.Literal('relates_to'), Type.Literal('duplicates')])
+			})
+		)
+	),
+	issues: Type.Array(
+		Type.Object({
+			id: Type.String({ minLength: 1 }),
+			identifier: Type.Optional(Type.String({ minLength: 1 })),
+			title: Type.String({ minLength: 1 }),
+			description: Type.Optional(Type.String()),
+			stateId: Type.Optional(Type.String()),
+			stateName: Type.Optional(Type.String()),
+			priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
+			assigneeEmail: Type.Optional(Type.String()),
+			assigneeEmails: Type.Optional(Type.Array(Type.String(), { maxItems: 20 })),
+			labelIds: Type.Optional(Type.Array(Type.String())),
+			labels: Type.Optional(Type.Array(Type.String())),
+			parentId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			cycleId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			moduleIds: Type.Optional(Type.Array(Type.String())),
+			startDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			dueDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			estimate: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+			url: Type.Optional(Type.String()),
+			comments: Type.Optional(
+				Type.Array(
+					Type.Object({
+						id: Type.String({ minLength: 1 }),
+						body: Type.String(),
+						authorEmail: Type.Optional(Type.String()),
+						createdAt: Type.Optional(Type.String())
+					})
+				)
+			)
+		})
+	)
+})
+
+export const PlaneImportPayload = Type.Object({
+	workspaceName: Type.Optional(Type.String({ maxLength: 160 })),
+	sourceFormat: Type.Optional(Type.String({ maxLength: 80 })),
+	projects: Type.Array(PlaneImportProject, { minItems: 1, maxItems: 50 })
+})
+export type PlaneImportPayload = Static<typeof PlaneImportPayload>
+
+export const AsanaImportProject = Type.Object({
+	gid: Type.String({ minLength: 1 }),
+	name: Type.String({ minLength: 1, maxLength: 160 }),
+	notes: Type.Optional(Type.String()),
+	sections: Type.Optional(
+		Type.Array(
+			Type.Object({
+				gid: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				category: Type.Optional(ImportStateGroup)
+			})
+		)
+	),
+	tags: Type.Optional(
+		Type.Array(
+			Type.Object({
+				gid: Type.String({ minLength: 1 }),
+				name: Type.String({ minLength: 1 }),
+				color: Type.Optional(Type.String({ maxLength: 32 }))
+			})
+		)
+	),
+	pages: Type.Optional(
+		Type.Array(
+			Type.Object({
+				gid: Type.String({ minLength: 1 }),
+				title: Type.String({ minLength: 1 }),
+				notes: Type.Optional(Type.String()),
+				parentGid: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+			})
+		)
+	),
+	tasks: Type.Array(
+		Type.Object({
+			gid: Type.String({ minLength: 1 }),
+			name: Type.String({ minLength: 1 }),
+			notes: Type.Optional(Type.String()),
+			completed: Type.Optional(Type.Boolean()),
+			completedAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			assigneeEmail: Type.Optional(Type.String()),
+			assigneeGids: Type.Optional(Type.Array(Type.String(), { maxItems: 20 })),
+			tagGids: Type.Optional(Type.Array(Type.String())),
+			tags: Type.Optional(Type.Array(Type.String())),
+			sectionGid: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			parentGid: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			startOn: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			dueOn: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+			estimate: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+			description: Type.Optional(Type.String()),
+			permalinkUrl: Type.Optional(Type.String()),
+			comments: Type.Optional(
+				Type.Array(
+					Type.Object({
+						gid: Type.String({ minLength: 1 }),
+						text: Type.String(),
+						authorEmail: Type.Optional(Type.String()),
+						createdAt: Type.Optional(Type.String())
+					})
+				)
+			)
+		})
+	),
+	dependencies: Type.Optional(
+		Type.Array(
+			Type.Object({
+				gid: Type.String({ minLength: 1 }),
+				blockingGid: Type.String({ minLength: 1 }),
+				blockedGid: Type.String({ minLength: 1 }),
+				kind: Type.Optional(
+					Type.Union([Type.Literal('blocks'), Type.Literal('relates_to'), Type.Literal('duplicates')])
+				)
+			})
+		)
+	)
+})
+
+export const AsanaImportPayload = Type.Object({
+	workspaceName: Type.Optional(Type.String({ maxLength: 160 })),
+	users: Type.Optional(
+		Type.Array(
+			Type.Object({
+				gid: Type.String({ minLength: 1 }),
+				name: Type.Optional(Type.String()),
+				email: Type.Optional(Type.String())
+			})
+		)
+	),
+	projects: Type.Array(AsanaImportProject, { minItems: 1, maxItems: 50 })
+})
+export type AsanaImportPayload = Static<typeof AsanaImportPayload>
+
 export const ImportDryRunBody = Type.Object({
 	source: ImportSource,
 	targetProjectId: Type.Optional(Type.String({ format: 'uuid' })),
@@ -184,6 +398,8 @@ export const ImportDryRunBody = Type.Object({
 	jira: Type.Optional(JiraImportPayload),
 	excalidraw: Type.Optional(ExcalidrawImportPayload),
 	miro: Type.Optional(MiroImportPayload),
+	plane: Type.Optional(PlaneImportPayload),
+	asana: Type.Optional(AsanaImportPayload),
 	/** Optional live API parameters — tokens are used transiently and never persisted (§4.2). */
 	apiToken: Type.Optional(Type.String()),
 	teamKey: Type.Optional(Type.String()),
@@ -213,6 +429,12 @@ export const ImportDryRunPreviewDto = Type.Object({
 		boards: Type.Optional(Type.Integer()),
 		elements: Type.Optional(Type.Integer()),
 		images: Type.Optional(Type.Integer()),
+		projects: Type.Optional(Type.Integer()),
+		states: Type.Optional(Type.Integer()),
+		cycles: Type.Optional(Type.Integer()),
+		modules: Type.Optional(Type.Integer()),
+		parents: Type.Optional(Type.Integer()),
+		relations: Type.Optional(Type.Integer()),
 		unsupported: Type.Optional(Type.Integer())
 	}),
 	userMappings: Type.Array(
@@ -221,7 +443,23 @@ export const ImportDryRunPreviewDto = Type.Object({
 			matchedUserId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()])
 		})
 	),
-	unmappedFields: Type.Array(Type.String())
+	unmappedFields: Type.Array(Type.String()),
+	conflicts: Type.Optional(
+		Type.Array(
+			Type.Object({
+				kind: Type.String(),
+				remoteId: Type.String(),
+				detail: Type.String()
+			})
+		)
+	),
+	limits: Type.Optional(
+		Type.Object({
+			maxTasksPerJob: Type.Integer(),
+			maxTotalItemsPerJob: Type.Integer(),
+			maxFileBytes: Type.Integer()
+		})
+	)
 })
 export type ImportDryRunPreviewDto = Static<typeof ImportDryRunPreviewDto>
 
@@ -238,6 +476,8 @@ export const ImportExecuteBody = Type.Object({
 	jira: Type.Optional(JiraImportPayload),
 	excalidraw: Type.Optional(ExcalidrawImportPayload),
 	miro: Type.Optional(MiroImportPayload),
+	plane: Type.Optional(PlaneImportPayload),
+	asana: Type.Optional(AsanaImportPayload),
 	apiToken: Type.Optional(Type.String()),
 	teamKey: Type.Optional(Type.String()),
 	repo: Type.Optional(Type.String()),
@@ -257,6 +497,7 @@ export const ImportJobDto = Type.Object({
 	targetProjectId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	preview: Type.Record(Type.String(), Type.Unknown()),
 	report: Type.Record(Type.String(), Type.Unknown()),
+	manifest: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	completedAt: Type.Union([Type.String(), Type.Null()]),

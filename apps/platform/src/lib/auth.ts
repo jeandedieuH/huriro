@@ -174,4 +174,4 @@ export async function resendVerificationEmail(input: {
  * Convert a workspace display name into a valid URL slug — re-exported from
  * `@huriro/contracts` so web/mobile share one derivation (§7.2 no duplicated shapes).
  */
-export { slugifyWorkspaceName } from '@huriro/contracts'
+export { slugifyWorkspaceName } from '@huriro/contracts/workspaces'

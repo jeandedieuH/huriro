@@ -30,7 +30,8 @@ function defaultValueForField(def: FilterFieldDef): FilterValue {
 
 /** Default predicate for a freshly added builder row — always validateFilter-clean. */
 export function createPredicate(field: FilterField = 'status_category'): FilterExpr {
-	const def = FILTER_FIELDS[field]
+	const def =
+		(FILTER_FIELDS as Record<string, FilterFieldDef | undefined>)[field] ?? FILTER_FIELDS.status_category
 	const op = def.ops[0] ?? 'eq'
 	if (!opNeedsValue(op)) return { kind: 'pred', field, op }
 	return { kind: 'pred', field, op, value: defaultValueForField(def) }
@@ -149,7 +150,8 @@ export function patchPredicate(
 ): FilterExpr {
 	if (node.kind !== 'pred') return node
 	const field = patch.field ?? node.field
-	const def = FILTER_FIELDS[field]
+	const def =
+		(FILTER_FIELDS as Record<string, FilterFieldDef | undefined>)[field] ?? FILTER_FIELDS.status_category
 	const fieldChanged = patch.field !== undefined && patch.field !== node.field
 	let op = patch.op ?? node.op
 	if (fieldChanged || !(def.ops as readonly FilterOp[]).includes(op)) op = def.ops[0] ?? 'eq'

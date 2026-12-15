@@ -102,6 +102,11 @@ export const FILTER_FIELDS = {
 		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
 		source: 'tasks.parent_id'
 	},
+	type_id: {
+		type: 'uuid',
+		ops: ['eq', 'neq', 'in', 'nin', 'is_null', 'is_not_null'],
+		source: 'tasks.type_id'
+	},
 	title: { type: 'text', ops: ['contains', 'eq', 'neq'], source: 'tasks.title' },
 	estimate: {
 		type: 'number',
@@ -139,7 +144,48 @@ export const FILTER_FIELDS = {
 	}
 } as const satisfies Record<string, FilterFieldDef>
 
-export type FilterField = keyof typeof FILTER_FIELDS
+/** Static registered fields plus project-defined property predicates `custom:<propertyId>`. */
+export type FilterField = string
+
+const CUSTOM_FIELD_RE =
+	/^custom:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/
+
+export function customPropertyIdOf(field: string): string | null {
+	const match = CUSTOM_FIELD_RE.exec(field)
+	return match?.[1]?.toLowerCase() ?? null
+}
+
+const ALL_OPS: readonly FilterOp[] = [
+	'eq',
+	'neq',
+	'in',
+	'nin',
+	'lt',
+	'lte',
+	'gt',
+	'gte',
+	'contains',
+	'is_null',
+	'is_not_null'
+]
+
+function customFieldDef(pred: Record<string, unknown>): FilterFieldDef {
+	const op = typeof pred['op'] === 'string' ? pred['op'] : 'eq'
+	const raw = pred['value']
+	const sample = Array.isArray(raw) ? raw.find((v) => v !== null) : raw
+	if (op === 'contains')
+		return { type: 'text', ops: ['contains', 'eq', 'neq'], source: 'task_property_values.value' }
+	if (typeof sample === 'number') {
+		return { type: 'number', ops: ALL_OPS, source: 'task_property_values.value' }
+	}
+	if (typeof sample === 'boolean') {
+		return { type: 'text', ops: ['eq', 'neq', 'in', 'nin'], source: 'task_property_values.value' }
+	}
+	if (typeof sample === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sample)) {
+		return { type: 'date', ops: ALL_OPS, source: 'task_property_values.value' }
+	}
+	return { type: 'text', ops: ALL_OPS, source: 'task_property_values.value' }
+}
 
 const FIELD_DEFS: Record<string, FilterFieldDef> = FILTER_FIELDS
 
@@ -181,6 +227,11 @@ export interface FilterableTask {
 	readonly closedAt: string | null
 	readonly triageStatus: string
 	readonly sourceKind: string
+	/** T4.1 task type + sparse property values for `type_id` / `custom:*` filters. */
+	readonly typeId?: string | null | undefined
+	readonly propertyValues?: Readonly<Record<string, unknown>> | undefined
+	/** T4.3 secondary assignees (primary stays assigneeId/assigneeType). */
+	readonly secondaryAssigneeIds?: readonly string[] | undefined
 }
 
 export interface FilterContext {
@@ -326,10 +377,13 @@ function validatePredicate(node: Record<string, unknown>, path: string, fail: Fa
 		fail(`${path}.field`, 'invalid_shape', 'field must be a string')
 		return
 	}
-	const def = FIELD_DEFS[field]
+	let def: FilterFieldDef | undefined = FIELD_DEFS[field]
 	if (!def) {
-		fail(`${path}.field`, 'unknown_field', `'${field}' is not a registered filter field`)
-		return
+		if (customPropertyIdOf(field) === null) {
+			fail(`${path}.field`, 'unknown_field', `'${field}' is not a registered filter field`)
+			return
+		}
+		def = customFieldDef(node)
 	}
 	const op = node['op']
 	if (!isFilterOp(op)) {
@@ -455,6 +509,13 @@ function fieldValue(task: FilterableTask, field: FilterField, ctx: FilterContext
 			return task.triageStatus
 		case 'source_kind':
 			return task.sourceKind
+		case 'type_id':
+			return task.typeId ?? null
+		default: {
+			const propertyId = customPropertyIdOf(field)
+			if (!propertyId) return null
+			return task.propertyValues?.[propertyId] ?? null
+		}
 	}
 }
 
@@ -646,9 +707,103 @@ type TaskTest = (task: FilterableTask) => boolean
 const FALSE_TEST: TaskTest = () => false
 
 function compilePredicate(pred: FilterPredicate, ctx: FilterContext): TaskTest {
-	const def = FIELD_DEFS[pred.field]
+	const isCustom = customPropertyIdOf(pred.field) !== null
+	const def = isCustom
+		? customFieldDef(pred as unknown as Record<string, unknown>)
+		: FIELD_DEFS[pred.field as keyof typeof FILTER_FIELDS]
 	// Defensive default: compile assumes validated input but never throws
 	if (!def?.ops.includes(pred.op)) return FALSE_TEST
+	if (isCustom) {
+		// Boolean custom fields are normalized from stored true/false and operands.
+		if (
+			def.type === 'text' &&
+			(typeof pred.value === 'boolean' ||
+				(Array.isArray(pred.value) && pred.value.some((v) => typeof v === 'boolean')))
+		) {
+			const boolDef: FilterFieldDef = { ...def, type: 'text' }
+			void boolDef
+		}
+		const raw = pred.value
+		const toComparable = (v: unknown): Comparable | null => {
+			if (v === null || v === undefined) return null
+			if (typeof v === 'boolean') return v ? 1 : 0
+			if (typeof v === 'number' && Number.isFinite(v)) return v
+			if (typeof v === 'string') {
+				if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v
+				return v.toLowerCase()
+			}
+			return null
+		}
+		const propertyId = customPropertyIdOf(pred.field)
+		if (!propertyId) return FALSE_TEST
+		const get = (task: FilterableTask): unknown => task.propertyValues?.[propertyId] ?? null
+		const isNull = (v: unknown): boolean =>
+			v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
+		const matchesScalar = (v: unknown, wanted: unknown, op: FilterOp): boolean => {
+			if (Array.isArray(v)) {
+				if (op === 'eq') return v.some((item) => toComparable(item) === wanted)
+				if (op === 'neq') return !v.some((item) => toComparable(item) === wanted)
+				if (op === 'in' || op === 'nin') {
+					const list = Array.isArray(raw) ? raw : [raw]
+					const any = v.some((item) => list.some((r) => toComparable(item) === toComparable(r)))
+					return op === 'in' ? any : !any
+				}
+				if (op === 'contains') {
+					const needle = String(raw ?? '').toLowerCase()
+					return v.some((item) => String(item).toLowerCase().includes(needle))
+				}
+				return false
+			}
+			const n = toComparable(v)
+			if (n === null) return false
+			const w = toComparable(wanted)
+			if (w === null) return false
+			if (typeof n === 'number' && typeof w === 'number') {
+				if (op === 'eq') return n === w
+				if (op === 'neq') return n !== w
+				if (op === 'lt') return n < w
+				if (op === 'lte') return n <= w
+				if (op === 'gt') return n > w
+				if (op === 'gte') return n >= w
+			}
+			if (op === 'eq') return n === w
+			if (op === 'neq') return n !== w
+			if (op === 'contains')
+				return String(v)
+					.toLowerCase()
+					.includes(String(raw ?? '').toLowerCase())
+			if (op === 'lt') return String(n) < String(w)
+			if (op === 'lte') return String(n) <= String(w)
+			if (op === 'gt') return String(n) > String(w)
+			if (op === 'gte') return String(n) >= String(w)
+			return false
+		}
+		return (task) => {
+			const v = get(task)
+			switch (pred.op) {
+				case 'is_null':
+					return isNull(v)
+				case 'is_not_null':
+					return !isNull(v)
+				case 'in':
+				case 'nin': {
+					const list = Array.isArray(pred.value) ? pred.value : []
+					const any = list.some((item) => matchesScalar(v, item, 'eq'))
+					return pred.op === 'in' ? any : isNull(v) || !any
+				}
+				case 'neq': {
+					if (pred.value === null) return !isNull(v)
+					if (isNull(v)) return true
+					return matchesScalar(v, pred.value, 'neq')
+				}
+				case 'eq':
+					if (pred.value === null) return isNull(v)
+					return matchesScalar(v, pred.value, 'eq')
+				default:
+					return matchesScalar(v, pred.value, pred.op)
+			}
+		}
+	}
 	const cmp = buildCompare(pred, def, ctx)
 	if (!cmp) return FALSE_TEST
 	if (pred.field === 'status_category') {

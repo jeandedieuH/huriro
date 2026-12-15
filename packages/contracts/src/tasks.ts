@@ -134,7 +134,10 @@ const FilterField = Type.Union([
 	Type.Literal('closed_at'),
 	Type.Literal('triage_status'),
 	Type.Literal('source_kind'),
-	Type.Literal('module_id')
+	Type.Literal('module_id'),
+	Type.Literal('type_id'),
+	// Project-defined property predicates `custom:<propertyId>` (validated server-side).
+	Type.String()
 ])
 
 const FilterScalar = Type.Union([Type.String(), Type.Number(), Type.Boolean()])
@@ -205,7 +208,9 @@ export const IntakeConfigDto = Type.Object({
 	reviewerUserIds: Type.Array(Type.String({ format: 'uuid' })),
 	defaultStatusId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	defaultAssigneeId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
-	defaultLabelIds: Type.Array(Type.String({ format: 'uuid' }))
+	defaultLabelIds: Type.Array(Type.String({ format: 'uuid' })),
+	/** T4.5: optional project-wide response target applied to internal intake. */
+	slaPolicyId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()]))
 })
 export type IntakeConfigDto = Static<typeof IntakeConfigDto>
 
@@ -218,7 +223,8 @@ export const UpdateIntakeConfigBody = Type.Object({
 	defaultAssigneeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	defaultLabelIds: Type.Optional(
 		Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50, uniqueItems: true })
-	)
+	),
+	slaPolicyId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()]))
 })
 export type UpdateIntakeConfigBody = Static<typeof UpdateIntakeConfigBody>
 
@@ -580,6 +586,11 @@ export const TaskDto = Type.Object({
 	labelIds: Type.Array(Type.String({ format: 'uuid' })),
 	/** T3.1: modules this task belongs to (same project). Optional for old payloads. */
 	moduleIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
+	/** T4.1: project-defined task type + sparse property values. */
+	typeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	propertyValues: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+	/** T4.3: secondary assignees (primary stays assigneeType/assigneeId). */
+	secondaryAssigneeIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	deletedAt: Type.Union([Type.String(), Type.Null()]),
@@ -605,6 +616,11 @@ export const CreateTaskBody = Type.Object({
 	dueDate: Type.Optional(Type.Union([Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), Type.Null()])),
 	estimate: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 9999 }), Type.Null()])),
 	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }))),
+	typeId: Type.Optional(Type.String({ format: 'uuid' })),
+	propertyValues: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+	secondaryAssigneeIds: Type.Optional(
+		Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50, uniqueItems: true })
+	),
 	sourceKind: Type.Optional(SourceKind),
 	/** Force the task into the project's triage queue (§3.1). */
 	triage: Type.Optional(Type.Boolean())
@@ -1441,7 +1457,9 @@ export const TaskTablePatch = Type.Object({
 	startDate: Type.Optional(Type.Union([DateString, Type.Null()])),
 	dueDate: Type.Optional(Type.Union([DateString, Type.Null()])),
 	estimate: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 9999 }), Type.Null()])),
-	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 }))
+	labelIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 50 })),
+	/** T4.1: sparse property values merged into the task (null clears a property). */
+	propertyValues: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
 })
 export type TaskTablePatch = Static<typeof TaskTablePatch>
 

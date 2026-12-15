@@ -11,6 +11,8 @@ export interface AutomationRuleRow {
 	readonly triggerConfig: Record<string, unknown>
 	readonly conditionAst: unknown | null
 	readonly actions: Record<string, unknown>[]
+	readonly maxRetries: number
+	readonly retryDelaySeconds: number
 	readonly nextRunAt: string | null
 	readonly lastRunAt: string | null
 	readonly createdBy: string | null
@@ -27,6 +29,9 @@ export interface AutomationRunRow {
 	readonly status: string
 	readonly depth: number
 	readonly dryRun: boolean
+	readonly attempt: number
+	readonly maxAttempts: number
+	readonly nextRetryAt: string | null
 	readonly triggerSnapshot: Record<string, unknown>
 	readonly startedAt: string
 	readonly finishedAt: string | null
@@ -62,6 +67,8 @@ export async function insertRule(
 		readonly triggerConfig: Record<string, unknown>
 		readonly conditionAst: unknown | null
 		readonly actions: Record<string, unknown>[]
+		readonly maxRetries: number
+		readonly retryDelaySeconds: number
 		readonly nextRunAt: string | null
 		readonly createdBy: string | null
 	}
@@ -69,17 +76,18 @@ export async function insertRule(
 	const [row] = await tx<AutomationRuleRow[]>`
 		INSERT INTO automation_rules (
 			workspace_id, name, description, enabled, principal_id, trigger_kind,
-			trigger_config, condition_ast, actions, next_run_at, created_by
+			trigger_config, condition_ast, actions, max_retries, retry_delay_seconds, next_run_at, created_by
 		)
 		VALUES (
 			${args.workspaceId}, ${args.name}, ${args.description}, ${args.enabled},
 			${args.principalId}, ${args.triggerKind}, ${tx.json(args.triggerConfig as never)},
 			${args.conditionAst === null ? null : tx.json(args.conditionAst as never)},
-			${tx.json(args.actions as never)}, ${args.nextRunAt}, ${args.createdBy}
+			${tx.json(args.actions as never)}, ${args.maxRetries}, ${args.retryDelaySeconds}, ${args.nextRunAt}, ${args.createdBy}
 		)
 		RETURNING id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -102,6 +110,8 @@ export async function updateRule(
 		readonly triggerConfig: Record<string, unknown>
 		readonly conditionAst: unknown | null
 		readonly actions: Record<string, unknown>[]
+		readonly maxRetries: number
+		readonly retryDelaySeconds: number
 		readonly nextRunAt: string | null
 	}
 ): Promise<AutomationRuleRow | undefined> {
@@ -111,12 +121,14 @@ export async function updateRule(
 			principal_id = ${args.principalId}, trigger_kind = ${args.triggerKind},
 			trigger_config = ${tx.json(args.triggerConfig as never)},
 			condition_ast = ${args.conditionAst === null ? null : tx.json(args.conditionAst as never)},
-			actions = ${tx.json(args.actions as never)}, next_run_at = ${args.nextRunAt},
+			actions = ${tx.json(args.actions as never)}, max_retries = ${args.maxRetries},
+			retry_delay_seconds = ${args.retryDelaySeconds}, next_run_at = ${args.nextRunAt},
 			version = version + 1
 		WHERE workspace_id = ${workspaceId} AND id = ${ruleId} AND version = ${version}
 		RETURNING id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -133,6 +145,7 @@ export async function getRule(
 		SELECT id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -151,6 +164,7 @@ export async function getRuleByName(
 		SELECT id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -169,6 +183,7 @@ export async function listRules(
 		SELECT id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -187,6 +202,7 @@ export async function listEnabledEventRules(
 		SELECT id, workspace_id AS "workspaceId", name, description, enabled,
 			principal_id AS "principalId", trigger_kind AS "triggerKind",
 			trigger_config AS "triggerConfig", condition_ast AS "conditionAst", actions,
+			max_retries AS "maxRetries", retry_delay_seconds AS "retryDelaySeconds",
 			next_run_at::text AS "nextRunAt", last_run_at::text AS "lastRunAt",
 			created_by AS "createdBy", created_at::text AS "createdAt",
 			updated_at::text AS "updatedAt", version
@@ -239,6 +255,7 @@ export async function insertRun(
 		readonly depth: number
 		readonly dryRun: boolean
 		readonly triggerSnapshot: Record<string, unknown>
+		readonly maxAttempts?: number | undefined
 		readonly startedAt?: string
 		readonly finishedAt?: string | null
 		readonly durationMs?: number | null
@@ -248,17 +265,18 @@ export async function insertRun(
 	const [row] = await tx<AutomationRunRow[]>`
 		INSERT INTO automation_runs (
 			workspace_id, rule_id, trigger_event_id, status, depth, dry_run,
-			trigger_snapshot, started_at, finished_at, duration_ms, error_detail
+			attempt, max_attempts, trigger_snapshot, started_at, finished_at, duration_ms, error_detail
 		)
 		VALUES (
 			${args.workspaceId}, ${args.ruleId}, ${args.triggerEventId}, ${args.status},
-			${args.depth}, ${args.dryRun}, ${tx.json(args.triggerSnapshot as never)},
+			${args.depth}, ${args.dryRun}, 1, ${args.maxAttempts ?? 1}, ${tx.json(args.triggerSnapshot as never)},
 			${args.startedAt ?? new Date().toISOString()}, ${args.finishedAt ?? null},
 			${args.durationMs ?? null}, ${args.errorDetail ?? null}
 		)
 		ON CONFLICT DO NOTHING
 		RETURNING id, workspace_id AS "workspaceId", rule_id AS "ruleId",
 			trigger_event_id AS "triggerEventId", status, depth, dry_run AS "dryRun",
+			attempt, max_attempts AS "maxAttempts", next_retry_at::text AS "nextRetryAt",
 			trigger_snapshot AS "triggerSnapshot", started_at::text AS "startedAt",
 			finished_at::text AS "finishedAt", duration_ms AS "durationMs",
 			error_detail AS "errorDetail", created_at::text AS "createdAt"
@@ -275,9 +293,17 @@ export async function finishRun(
 	durationMs: number
 ): Promise<void> {
 	await tx`
-		UPDATE automation_runs
-		SET status = ${status}, finished_at = now(), duration_ms = ${durationMs}, error_detail = ${errorDetail}
-		WHERE workspace_id = ${workspaceId} AND id = ${runId}
+		UPDATE automation_runs r
+		SET status = ${status}, finished_at = now(), duration_ms = ${durationMs}, error_detail = ${errorDetail},
+			next_retry_at = CASE
+				WHEN ${status} = 'failed' AND r.attempt < r.max_attempts THEN
+					now() + make_interval(secs => COALESCE((
+						SELECT ru.retry_delay_seconds FROM automation_rules ru
+						WHERE ru.workspace_id = r.workspace_id AND ru.id = r.rule_id
+					), 30))
+				ELSE NULL
+			END
+		WHERE r.workspace_id = ${workspaceId} AND r.id = ${runId}
 	`
 }
 
@@ -289,6 +315,7 @@ export async function getRun(
 	const [row] = await tx<AutomationRunRow[]>`
 		SELECT id, workspace_id AS "workspaceId", rule_id AS "ruleId",
 			trigger_event_id AS "triggerEventId", status, depth, dry_run AS "dryRun",
+			attempt, max_attempts AS "maxAttempts", next_retry_at::text AS "nextRetryAt",
 			trigger_snapshot AS "triggerSnapshot", started_at::text AS "startedAt",
 			finished_at::text AS "finishedAt", duration_ms AS "durationMs",
 			error_detail AS "errorDetail", created_at::text AS "createdAt"
@@ -306,6 +333,7 @@ export async function listRuns(
 	return tx<AutomationRunRow[]>`
 		SELECT id, workspace_id AS "workspaceId", rule_id AS "ruleId",
 			trigger_event_id AS "triggerEventId", status, depth, dry_run AS "dryRun",
+			attempt, max_attempts AS "maxAttempts", next_retry_at::text AS "nextRetryAt",
 			trigger_snapshot AS "triggerSnapshot", started_at::text AS "startedAt",
 			finished_at::text AS "finishedAt", duration_ms AS "durationMs",
 			error_detail AS "errorDetail", created_at::text AS "createdAt"
@@ -340,6 +368,43 @@ export async function insertStep(
 			${args.status}, ${tx.json(args.input as never)},
 			${args.output === null ? null : tx.json(args.output as never)}, ${args.errorDetail}
 		)
+	`
+}
+
+export async function claimRetryableRun(
+	tx: Queryable,
+	workspaceId: string,
+	runId: string
+): Promise<AutomationRunRow | undefined> {
+	const [row] = await tx<AutomationRunRow[]>`
+		UPDATE automation_runs
+		SET status = 'running',
+			attempt = attempt + 1,
+			next_retry_at = NULL,
+			finished_at = NULL,
+			duration_ms = NULL,
+			error_detail = NULL,
+			started_at = now()
+		WHERE workspace_id = ${workspaceId} AND id = ${runId}
+			AND status = 'failed' AND attempt < max_attempts
+		RETURNING id, workspace_id AS "workspaceId", rule_id AS "ruleId",
+			trigger_event_id AS "triggerEventId", status, depth, dry_run AS "dryRun",
+			attempt, max_attempts AS "maxAttempts", next_retry_at::text AS "nextRetryAt",
+			trigger_snapshot AS "triggerSnapshot", started_at::text AS "startedAt",
+			finished_at::text AS "finishedAt", duration_ms AS "durationMs",
+			error_detail AS "errorDetail", created_at::text AS "createdAt"
+	`
+	return row
+}
+
+export async function listRetryableAutomationRunRefs(
+	tx: Queryable,
+	limit: number,
+	workspaceId?: string
+): Promise<{ readonly workspaceId: string; readonly runId: string }[]> {
+	return tx<{ workspaceId: string; runId: string }[]>`
+		SELECT workspace_id AS "workspaceId", run_id AS "runId"
+		FROM list_retryable_automation_runs(${limit}, ${workspaceId ?? null}::uuid)
 	`
 }
 

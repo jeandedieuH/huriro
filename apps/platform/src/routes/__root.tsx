@@ -50,7 +50,9 @@ import {
 	isAllowedOnboardingPath,
 	isAuthPathname,
 	isPublicDocPathname,
+	isPublicIntakePathname,
 	isPublicMeetingPathname,
+	isPublicRoadmapPathname,
 	projectHref,
 	registerAppNavigator,
 	registerAppPathNavigator,
@@ -166,7 +168,11 @@ function RootComponent() {
 	// OAuth pages carry server-signed query params (consent, device codes) that
 	// must survive the auth-gate bounce to /sign-in and back.
 	const locationSearch = useRouterState({ select: (s) => s.location.searchStr })
-	const isPublicDoc = isPublicDocPathname(pathname) || isPublicMeetingPathname(pathname)
+	const isPublicDoc =
+		isPublicDocPathname(pathname) ||
+		isPublicMeetingPathname(pathname) ||
+		isPublicIntakePathname(pathname) ||
+		isPublicRoadmapPathname(pathname)
 	useEffect(() => {
 		if (isAuthPathname(pathname) || isPublicDoc) return
 		const dest = destinationFromPathname(pathname)

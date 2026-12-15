@@ -13,6 +13,7 @@ import { markdownResponse, renderTask, splitMdParam } from '../../api/markdown'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
+import { tasksAdvancedModule } from './advanced-routes'
 import {
 	AnalyticsQuery,
 	BatchTaskUpdateBody,
@@ -188,8 +189,17 @@ import { queryTasks } from './service-query'
 import { listTaskTrash, type RestoreEntityLinkFn, restoreTask } from './service-recovery'
 import { getTriageSuggestions, listTriageQueue, runTriageWakeOnce, triageTask } from './service-triage'
 
+export { tasksPublicModule } from './advanced-routes'
 export { runCycleMaintenanceOnce } from './cycle-maintenance'
 export { TASKS_EVENTS } from './events'
+export { ensureCycleForImport, ensureModuleForImport, ensureStatusForImport } from './import-helpers'
+export { createTaskRelation } from './service'
+export { setTaskAssignees } from './service-assignees'
+export { addTaskToRelease, setReleaseTasks } from './service-releases'
+export { runSavedReport } from './service-reports'
+export { runTaskRecurrenceOnce } from './service-templates'
+export { setTaskProperties, setTaskType } from './service-types'
+export { createTaskWorklog, startTaskTimer, stopTaskTimer, updateTaskWorklog } from './service-worklogs'
 export {
 	addCommentReaction,
 	batchUpdateTasks,
@@ -1113,5 +1123,6 @@ export function tasksModule(
 					await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				return { favorited: result.favorited }
 			})
+			.use(tasksAdvancedModule(sql, auth, pubsub))
 	)
 }

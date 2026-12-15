@@ -63,8 +63,13 @@ async function requireIntakeManage(
 	return project
 }
 
-export function projectIntakeConfig(project: ProjectDto): IntakeConfigDto {
-	return normalizeIntakeConfig(project.intakeConfig) as IntakeConfigDto
+export function projectIntakeConfig(
+	project: ProjectDto
+): IntakeConfigDto & { readonly slaPolicyId: string | null } {
+	const config = normalizeIntakeConfig(project.intakeConfig)
+	return { ...config, slaPolicyId: config.slaPolicyId ?? null } as IntakeConfigDto & {
+		readonly slaPolicyId: string | null
+	}
 }
 
 export async function getProjectIntakeConfig(
@@ -92,7 +97,8 @@ export async function updateProjectIntakeConfig(
 		defaultStatusId: input.defaultStatusId === undefined ? current.defaultStatusId : input.defaultStatusId,
 		defaultAssigneeId:
 			input.defaultAssigneeId === undefined ? current.defaultAssigneeId : input.defaultAssigneeId,
-		defaultLabelIds: input.defaultLabelIds ?? current.defaultLabelIds
+		defaultLabelIds: input.defaultLabelIds ?? current.defaultLabelIds,
+		slaPolicyId: (input.slaPolicyId === undefined ? current.slaPolicyId : input.slaPolicyId) ?? null
 	}
 	// Dedupe + validate referenced principals/statuses/labels.
 	next.allowedSubmitterRoles = [...new Set(next.allowedSubmitterRoles)]
@@ -112,6 +118,15 @@ export async function updateProjectIntakeConfig(
 	for (const labelId of next.defaultLabelIds) {
 		const label = await getLabelById(tx, actor.workspaceId, labelId)
 		if (!label) throw new HttpError(422, 'validation_failed', `Unknown label ${labelId}`)
+	}
+	if (next.slaPolicyId) {
+		const [policy] = await tx<{ projectId: string | null }[]>`
+			SELECT project_id AS "projectId" FROM intake_sla_policies
+			WHERE workspace_id = ${actor.workspaceId} AND id = ${next.slaPolicyId}
+		`
+		if (!policy || (policy.projectId !== null && policy.projectId !== project.id)) {
+			throw new HttpError(422, 'validation_failed', 'SLA policy must belong to this workspace or project')
+		}
 	}
 	const updated = await updateProjectIntakeConfigRow(tx, {
 		workspaceId: actor.workspaceId,

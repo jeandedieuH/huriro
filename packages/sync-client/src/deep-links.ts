@@ -196,7 +196,8 @@ export function resolvePushHintTarget(
  *
  * Malformed shapes parse to null — callers never guess.
  */
-import { isTaskKey, type TaskDeepLink } from '@huriro/contracts'
+import type { TaskDeepLink } from '@huriro/contracts'
+import { isTaskKey } from '@huriro/contracts/task-links'
 
 const TASK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TASK_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/

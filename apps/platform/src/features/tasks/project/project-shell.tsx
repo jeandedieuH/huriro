@@ -31,6 +31,10 @@ const SECTION_LABELS: Record<ProjectSection, string> = {
 	updates: 'projects.nav.updates',
 	intake: 'projects.nav.intake',
 	analytics: 'projects.nav.analytics',
+	templates: 'projects.nav.templates',
+	releases: 'projects.nav.releases',
+	capacity: 'projects.nav.capacity',
+	reports: 'projects.nav.reports',
 	settings: 'projects.nav.settings'
 }
 
@@ -237,6 +241,7 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 	if (features.updates) tabs.push('updates')
 	if (features.intake) tabs.push('intake')
 	tabs.push('analytics')
+	tabs.push('templates', 'releases', 'capacity', 'reports')
 	if (canManage) tabs.push('settings')
 
 	const leadName = memberDisplayName(members, project.leadUserId, t('projects.member-unavailable'))

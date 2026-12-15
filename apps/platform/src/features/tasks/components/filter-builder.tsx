@@ -203,7 +203,9 @@ function PredicateRow({
 	readonly onPatch: (patch: { field?: FilterField; op?: FilterOp; value?: never }) => void
 	readonly onRemove: () => void
 }) {
-	const def = FILTER_FIELDS[field] as (typeof FILTER_FIELDS)[keyof typeof FILTER_FIELDS] & {
+	const def = ((
+		FILTER_FIELDS as Record<string, (typeof FILTER_FIELDS)[keyof typeof FILTER_FIELDS] | undefined>
+	)[field] ?? FILTER_FIELDS.status_category) as (typeof FILTER_FIELDS)[keyof typeof FILTER_FIELDS] & {
 		readonly values?: readonly (string | number)[]
 	}
 	const fields = Object.keys(FILTER_FIELDS) as FilterField[]

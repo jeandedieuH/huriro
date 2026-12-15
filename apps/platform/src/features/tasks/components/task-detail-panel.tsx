@@ -17,7 +17,7 @@ import type {
 	TaskSubscriptionDto,
 	UpdateTaskBody
 } from '@huriro/contracts'
-import { taskWebHref } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts/task-links'
 import { type MessageId, t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import {
@@ -66,6 +66,15 @@ import { EntityLinksSection, EntityPeek } from './entity-links'
 
 const LazyRichTextEditor = lazy(() =>
 	import('./rich-text-editor/rich-text-editor').then((module) => ({ default: module.RichTextEditor }))
+)
+const LazySecondaryAssigneesSection = lazy(() =>
+	import('./task-advanced-sections').then((module) => ({ default: module.SecondaryAssigneesSection }))
+)
+const LazyTaskTypePropertiesSection = lazy(() =>
+	import('./task-advanced-sections').then((module) => ({ default: module.TaskTypePropertiesSection }))
+)
+const LazyTaskWorklogsSection = lazy(() =>
+	import('./task-advanced-sections').then((module) => ({ default: module.TaskWorklogsSection }))
 )
 
 const TRIAGE_STATUS_KEYS: Record<TaskDto['triageStatus'], MessageId> = {
@@ -1085,7 +1094,14 @@ export function TaskDetailPanel({
 							className="h-8 text-xs"
 						/>
 					</div>
+					<Suspense fallback={<div className="h-8 rounded-md border border-input bg-muted/20" aria-hidden />}>
+						<LazySecondaryAssigneesSection task={task} members={members} api={api} />
+					</Suspense>
 				</div>
+
+				<Suspense fallback={<div className="h-8 rounded-md border border-input bg-muted/20" aria-hidden />}>
+					<LazyTaskTypePropertiesSection task={task} members={members} api={api} />
+				</Suspense>
 
 				{/* Hierarchy: parent navigation + reparent/detach */}
 				<div className="space-y-1.5">
@@ -1184,6 +1200,10 @@ export function TaskDetailPanel({
 						</div>
 					</div>
 				) : null}
+
+				<Suspense fallback={<div className="h-12 rounded-md border border-input bg-muted/20" aria-hidden />}>
+					<LazyTaskWorklogsSection task={task} api={api} />
+				</Suspense>
 
 				{/* Description */}
 				<div className="space-y-1.5">

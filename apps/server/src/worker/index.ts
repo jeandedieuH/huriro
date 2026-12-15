@@ -17,6 +17,7 @@ import { processEmbeddingOutboxEvent } from '../modules/ai'
 import {
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
+	retryFailedAutomationRunsOnce,
 	runAutomationCronOnce
 } from '../modules/automations'
 import { runAvailabilitySweepOnce } from '../modules/availability'
@@ -64,7 +65,7 @@ import {
 	type VapidConfig
 } from '../modules/notifications'
 import { processSearchOutboxEvent } from '../modules/search'
-import { runCycleMaintenanceOnce, runTriageWakeOnce } from '../modules/tasks'
+import { runCycleMaintenanceOnce, runTaskRecurrenceOnce, runTriageWakeOnce } from '../modules/tasks'
 import { enqueueWebhookDeliveriesForOutboxEvent, processDueWebhookDeliveriesOnce } from '../modules/webhooks'
 import type { RealtimePubSub } from '../realtime/pubsub'
 import { processEmailLifecycleOutboxEvent } from './email-lifecycle'
@@ -508,6 +509,24 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 		if (res.activated + res.completed + res.created + res.snapshotted > 0) {
 			log.info(res, 'cycle maintenance completed')
 		}
+	})
+
+	// T4.2 recurring tasks: idempotent occurrence generation with catch-up rule.
+	await boss.createQueue('tasks-recurrence-generate')
+	await boss.schedule('tasks-recurrence-generate', '* * * * *', {}, { tz: 'UTC' })
+	await boss.work('tasks-recurrence-generate', async () => {
+		const res = await runTaskRecurrenceOnce(deps.app)
+		if (res.generated > 0 || res.skipped > 0) {
+			log.info(res, 'task recurrence generation completed')
+		}
+	})
+
+	// T4.7 retry failed automation runs whose rule configured maxRetries.
+	await boss.createQueue('automations-retry')
+	await boss.schedule('automations-retry', '* * * * *', {}, { tz: 'UTC' })
+	await boss.work('automations-retry', async () => {
+		const res = await retryFailedAutomationRunsOnce(deps.app)
+		if (res.retried > 0) log.info(res, 'automation runs retried')
 	})
 
 	// Pending agent approvals past expires_at flip to 'expired' (§13.5).

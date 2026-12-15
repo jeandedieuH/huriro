@@ -28,7 +28,9 @@ import {
 	type ActorContext,
 	computeMoveClearPlan,
 	type MoveClearPlan,
-	normalizeIntakeConfig
+	normalizeIntakeConfig,
+	validatePropertyValue,
+	validatePropertyValues
 } from '@huriro/domain'
 import { appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import { HttpError } from '../../api/error'
@@ -50,6 +52,7 @@ import {
 	replaceTaskLabelsRows,
 	updateTaskRow
 } from './repo'
+import { loadProjectTaskConfig, upsertTaskPropertyValues } from './repo-advanced'
 import {
 	addTaskCommentReactionRow,
 	attachFilesToLinks,
@@ -740,6 +743,65 @@ export async function batchUpdateTasks(
 		if (p.labelIds !== undefined) {
 			await replaceTaskLabelsRows(tx, actor.workspaceId, item.taskId, p.labelIds)
 		}
+		if (p.propertyValues !== undefined) {
+			const config = await loadProjectTaskConfig(tx, actor.workspaceId, current.projectId)
+			const taskType =
+				config.types.find((t) => t.id === current.typeId && !t.archivedAt) ??
+				config.types.find((t) => t.isDefault) ??
+				null
+			if (!taskType) throw new HttpError(422, 'validation_failed', 'Project has no task type configured')
+			const allowed = new Set(taskType.propertyIds)
+			for (const propertyId of Object.keys(p.propertyValues)) {
+				if (!allowed.has(propertyId)) {
+					throw new HttpError(422, 'validation_failed', `Property ${propertyId} is not on this task type`)
+				}
+				const def = config.properties.find((x) => x.id === propertyId)
+				if (!def || def.archivedAt !== null) {
+					throw new HttpError(422, 'validation_failed', `Property ${propertyId} is unavailable`)
+				}
+				const unchanged =
+					JSON.stringify(current.propertyValues?.[propertyId]) ===
+					JSON.stringify(p.propertyValues[propertyId])
+				const check = validatePropertyValue(def, p.propertyValues[propertyId], {
+					allowRetiredOptions: unchanged
+				})
+				if (!check.ok) {
+					throw new HttpError(
+						422,
+						'validation_failed',
+						`Invalid value for "${def.name}": ${(check.errors ?? []).join('; ')}`
+					)
+				}
+			}
+			const merged = { ...(current.propertyValues ?? {}), ...p.propertyValues }
+			const requiredIds = taskType.propertyIds.filter((propertyId) => {
+				const prop = config.properties.find((x) => x.id === propertyId && x.archivedAt === null)
+				return prop ? prop.required || taskType.requiredPropertyIds.includes(propertyId) : false
+			})
+			const validation = validatePropertyValues({
+				definitions: config.properties,
+				values: merged,
+				requiredPropertyIds: requiredIds,
+				previousValues: current.propertyValues ?? {}
+			})
+			if (!validation.ok) {
+				throw new HttpError(422, 'validation_failed', 'Property validation failed', undefined, {
+					errors: validation.errors
+				})
+			}
+			const writes: Record<string, unknown> = {}
+			for (const [propertyId, raw] of Object.entries(p.propertyValues)) {
+				writes[propertyId] =
+					raw === null || raw === undefined ? null : (validation.normalized[propertyId] ?? null)
+			}
+			await upsertTaskPropertyValues(tx, {
+				workspaceId: actor.workspaceId,
+				projectId: current.projectId,
+				taskId: item.taskId,
+				values: writes,
+				updatedBy: actor.userId
+			})
+		}
 		const updated = await updateTaskRow(tx, {
 			workspaceId: actor.workspaceId,
 			taskId: item.taskId,
@@ -795,7 +857,8 @@ export async function batchUpdateTasks(
 					: {}),
 				...(p.estimate !== undefined && p.estimate !== current.estimate
 					? { estimate: { from: current.estimate, to: p.estimate } }
-					: {})
+					: {}),
+				...(p.propertyValues !== undefined ? { propertyValues: p.propertyValues } : {})
 			}
 		})
 		results.push(updated)

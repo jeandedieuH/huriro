@@ -292,7 +292,7 @@ describe('sync durability regressions', () => {
 			expect(engine.getStatus().cursor).toBe(server.cursor)
 			const persisted = await readPersisted(storage)
 			expect(persisted.schemaVersion).toBe(REPLICA_SCHEMA_VERSION)
-			expect(REPLICA_SCHEMA_VERSION).toBe(7)
+			expect(REPLICA_SCHEMA_VERSION).toBe(8)
 		} finally {
 			engine.dispose()
 		}

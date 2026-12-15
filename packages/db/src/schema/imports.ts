@@ -13,7 +13,18 @@ export const importJobs = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		source: text('source', {
-			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira', 'excalidraw', 'miro']
+			enum: [
+				'linear',
+				'github',
+				'notion',
+				'markdown',
+				'slack',
+				'jira',
+				'excalidraw',
+				'miro',
+				'plane',
+				'asana'
+			]
 		}).notNull(),
 		status: text('status', {
 			enum: ['dry_run', 'pending', 'running', 'completed', 'failed', 'cancelled']
@@ -25,6 +36,7 @@ export const importJobs = pgTable(
 		config: jsonb('config').notNull().default({}),
 		preview: jsonb('preview').notNull().default({}),
 		report: jsonb('report').notNull().default({}),
+		manifest: jsonb('manifest').notNull().default({}),
 		cursor: text('cursor'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -50,7 +62,18 @@ export const importMappings = pgTable(
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		importJobId: uuid('import_job_id').notNull(),
 		source: text('source', {
-			enum: ['linear', 'github', 'notion', 'markdown', 'slack', 'jira', 'excalidraw', 'miro']
+			enum: [
+				'linear',
+				'github',
+				'notion',
+				'markdown',
+				'slack',
+				'jira',
+				'excalidraw',
+				'miro',
+				'plane',
+				'asana'
+			]
 		}).notNull(),
 		remoteType: text('remote_type', {
 			enum: [
@@ -64,7 +87,9 @@ export const importMappings = pgTable(
 				'channel',
 				'message',
 				'board',
-				'item'
+				'item',
+				'module',
+				'relation'
 			]
 		}).notNull(),
 		remoteId: text('remote_id').notNull(),

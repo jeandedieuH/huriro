@@ -20,10 +20,12 @@
 
 import type { Queryable } from '@huriro/db'
 import {
+	customPropertyIdOf,
 	FILTER_FIELDS,
 	type FilterExpr,
 	type FilterFieldDef,
 	type FilterFieldType,
+	type FilterOp,
 	type FilterPredicate,
 	type FilterValue,
 	resolveRelative,
@@ -144,6 +146,8 @@ function taskCol(tx: Queryable, source: string): Fragment {
 			return tx`i.triage_status`
 		case 'tasks.source_kind':
 			return tx`i.source_kind`
+		case 'tasks.type_id':
+			return tx`i.type_id`
 		default:
 			return tx`FALSE`
 	}
@@ -192,8 +196,122 @@ function multiExists(tx: Queryable, field: string, ids: readonly string[]): Frag
 		)`
 }
 
+const SQL_CMP: Partial<Record<FilterOp, string>> = {
+	eq: '=',
+	neq: '<>',
+	lt: '<',
+	lte: '<=',
+	gt: '>',
+	gte: '>='
+}
+
+function numericCompareFrag(tx: Queryable, op: FilterOp, raw: number): Fragment | null {
+	const symbol = SQL_CMP[op]
+	if (!symbol) return null
+	return tx`(jsonb_typeof(v.value) = 'number' AND (v.value #>> '{}')::float8 ${tx.unsafe(symbol)} ${raw}::float8)`
+}
+
+function stringCompareFrag(tx: Queryable, op: FilterOp, raw: string): Fragment | null {
+	const symbol = SQL_CMP[op]
+	if (op === 'contains') {
+		const pattern = `%${escapeLike(raw)}%`
+		return tx`(
+			(jsonb_typeof(v.value) = 'array' AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(v.value) ce WHERE ce ILIKE ${pattern}
+			))
+			OR (jsonb_typeof(v.value) <> 'array' AND COALESCE((v.value #>> '{}') ILIKE ${pattern}, false))
+		)`
+	}
+	if (op === 'eq' || op === 'neq') {
+		return tx`(
+			(jsonb_typeof(v.value) = 'array' AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(v.value) ce
+				WHERE lower(ce) = lower(${raw})
+			))
+			OR (jsonb_typeof(v.value) <> 'array' AND lower(v.value #>> '{}') = lower(${raw}))
+		)`
+	}
+	if (!symbol) return null
+	return tx`(jsonb_typeof(v.value) <> 'array' AND (v.value #>> '{}') ${tx.unsafe(symbol)} ${raw})`
+}
+
+function customMatch(tx: Queryable, op: FilterOp, raw: FilterValue | undefined): Fragment | null {
+	if (raw === null || raw === undefined || typeof raw === 'object') return null
+	if (typeof raw === 'number') return numericCompareFrag(tx, op, raw)
+	if (typeof raw === 'boolean') {
+		if (op !== 'eq' && op !== 'neq') return null
+		if (op === 'eq') return tx`v.value = to_jsonb(${raw}::boolean)`
+		return tx`NOT (v.value = to_jsonb(${raw}::boolean))`
+	}
+	if (typeof raw === 'string') return stringCompareFrag(tx, op, raw)
+	return null
+}
+
+function customPredSql(
+	tx: Queryable,
+	pred: FilterPredicate,
+	propertyId: string,
+	now: Date
+): { where: Fragment; statusJoin: boolean } {
+	void now
+	const falseFrag: Fragment = tx`FALSE`
+	const base: Fragment = tx`
+		SELECT 1 FROM task_property_values v
+		WHERE v.workspace_id = i.workspace_id
+			AND v.task_id = i.id
+			AND v.property_id = ${propertyId}::uuid
+	`
+	const presentFrag: Fragment = tx`EXISTS (
+		SELECT 1 FROM task_property_values v
+		WHERE v.workspace_id = i.workspace_id
+			AND v.task_id = i.id
+			AND v.property_id = ${propertyId}::uuid
+			AND v.value IS NOT NULL
+			AND v.value <> 'null'::jsonb
+			AND NOT (jsonb_typeof(v.value) = 'array' AND jsonb_array_length(v.value) = 0)
+	)`
+	const op = pred.op
+	if (op === 'is_null') return { where: tx`NOT ${presentFrag}`, statusJoin: false }
+	if (op === 'is_not_null') return { where: presentFrag, statusJoin: false }
+	const raw = pred.value
+	if (raw === null) {
+		if (op === 'eq') return { where: tx`NOT ${presentFrag}`, statusJoin: false }
+		if (op === 'neq') return { where: presentFrag, statusJoin: false }
+		return { where: falseFrag, statusJoin: false }
+	}
+	if (op === 'in' || op === 'nin') {
+		if (!Array.isArray(raw)) return { where: falseFrag, statusJoin: false }
+		const existsParts: Fragment[] = []
+		for (const item of raw) {
+			const m = customMatch(tx, 'eq', item)
+			if (!m) continue
+			const part: Fragment = tx`EXISTS (${base} AND ${m})`
+			existsParts.push(part)
+		}
+		if (existsParts.length === 0) return { where: falseFrag, statusJoin: false }
+		const [first, ...rest] = existsParts
+		let anyExists: Fragment = first!
+		for (const part of rest) anyExists = tx`${anyExists} OR ${part}`
+		const combined: Fragment = op === 'in' ? tx`(${anyExists})` : tx`NOT (${anyExists})`
+		return { where: combined, statusJoin: false }
+	}
+	if (op === 'neq') {
+		const m = customMatch(tx, 'eq', raw)
+		if (!m) return { where: falseFrag, statusJoin: false }
+		const exists: Fragment = tx`EXISTS (${base} AND ${m})`
+		const negated: Fragment = tx`NOT ${exists}`
+		return { where: negated, statusJoin: false }
+	}
+	const m = customMatch(tx, op, raw)
+	if (!m) return { where: falseFrag, statusJoin: false }
+	const exists: Fragment = tx`EXISTS (${base} AND ${m})`
+	return { where: exists, statusJoin: false }
+}
+
 function predSql(tx: Queryable, pred: FilterPredicate, now: Date): { where: Fragment; statusJoin: boolean } {
-	const def: FilterFieldDef | undefined = FILTER_FIELDS[pred.field]
+	const customPropertyId = customPropertyIdOf(pred.field)
+	if (customPropertyId !== null) return customPredSql(tx, pred, customPropertyId, now)
+	const def: FilterFieldDef | undefined = FILTER_FIELDS[pred.field as keyof typeof FILTER_FIELDS]
 	if (!def || !def.ops.includes(pred.op)) return { where: FALSE_FRAG(tx), statusJoin: false }
 	const statusJoin = pred.field === 'status_category'
 	const { op, value: raw } = pred

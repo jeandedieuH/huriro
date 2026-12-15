@@ -34,7 +34,14 @@ const SURFACES = {
 			'statuses',
 			'views',
 			'mutations',
-			'intake'
+			'intake',
+			'project-templates',
+			'task-templates',
+			'task-recurrences',
+			'releases',
+			'roadmap-publications',
+			'reports',
+			'worklogs'
 		]
 	},
 	workspace: {

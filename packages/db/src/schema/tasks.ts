@@ -322,6 +322,8 @@ export const tasks = pgTable(
 		// M8: optional project milestone link (§3.2); composite FK below enforces
 		// same-project attachment at the database layer.
 		milestoneId: uuid('milestone_id'),
+		// T4.1: project-defined type (composite FK lives in migration 0050).
+		typeId: uuid('type_id'),
 		title: text('title').notNull(),
 		description: jsonb('description'),
 		descriptionText: text('description_text').notNull().default(''),
@@ -867,4 +869,645 @@ export const cycleMembershipHistory = pgTable(
 			name: 'fk_cycle_membership_history_task'
 		}).onDelete('cascade')
 	]
+)
+
+// ---------- Phase 4: types/properties, templates/recurrence, assignees, worklogs, intake, releases, reports ----------
+
+export const projectTaskTypes = pgTable(
+	'project_task_types',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		icon: text('icon'),
+		color: text('color').notNull().default('neutral'),
+		isDefault: boolean('is_default').notNull().default(false),
+		position: text('position').notNull(),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_project_task_types_ws_id').on(t.workspaceId, t.id),
+		unique('uq_project_task_types_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_task_types_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectProperties = pgTable(
+	'project_properties',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		type: text('type', {
+			enum: [
+				'text',
+				'number',
+				'date',
+				'checkbox',
+				'single_select',
+				'multi_select',
+				'person',
+				'url',
+				'currency'
+			]
+		}).notNull(),
+		options: jsonb('options').notNull().default([]),
+		required: boolean('required').notNull().default(false),
+		position: text('position').notNull(),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_project_properties_ws_id').on(t.workspaceId, t.id),
+		unique('uq_project_properties_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_properties_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectTypeProperties = pgTable(
+	'project_type_properties',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		typeId: uuid('type_id').notNull(),
+		propertyId: uuid('property_id').notNull(),
+		required: boolean('required').notNull().default(false),
+		position: text('position').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.typeId, t.propertyId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.typeId],
+			foreignColumns: [projectTaskTypes.workspaceId, projectTaskTypes.projectId, projectTaskTypes.id],
+			name: 'fk_project_type_properties_type'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.propertyId],
+			foreignColumns: [projectProperties.workspaceId, projectProperties.projectId, projectProperties.id],
+			name: 'fk_project_type_properties_property'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskPropertyValues = pgTable(
+	'task_property_values',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		propertyId: uuid('property_id').notNull(),
+		value: jsonb('value').notNull(),
+		updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.taskId, t.propertyId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_task_property_values_task'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.propertyId],
+			foreignColumns: [projectProperties.workspaceId, projectProperties.projectId, projectProperties.id],
+			name: 'fk_task_property_values_property'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectTemplates = pgTable(
+	'project_templates',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		definition: jsonb('definition').notNull().default({}),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [unique('uq_project_templates_ws_id').on(t.workspaceId, t.id)]
+)
+
+export const taskTemplates = pgTable(
+	'task_templates',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		definition: jsonb('definition').notNull().default({}),
+		archivedAt: timestamp('archived_at', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_task_templates_ws_id').on(t.workspaceId, t.id),
+		unique('uq_task_templates_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_task_templates_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskRecurrences = pgTable(
+	'task_recurrences',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		templateId: uuid('template_id'),
+		definition: jsonb('definition').notNull().default({}),
+		rule: jsonb('rule').notNull().default({}),
+		timezone: text('timezone').notNull().default('UTC'),
+		anchorDate: date('anchor_date').notNull(),
+		startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+		endsAt: timestamp('ends_at', { withTimezone: true }),
+		enabled: boolean('enabled').notNull().default(true),
+		catchUp: text('catch_up', { enum: ['latest', 'skip'] })
+			.notNull()
+			.default('latest'),
+		nextOccurrenceAt: timestamp('next_occurrence_at', { withTimezone: true }),
+		lastGeneratedAt: timestamp('last_generated_at', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_task_recurrences_ws_id').on(t.workspaceId, t.id),
+		unique('uq_task_recurrences_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_task_recurrences_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskRecurrenceOccurrences = pgTable(
+	'task_recurrence_occurrences',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		recurrenceId: uuid('recurrence_id').notNull(),
+		occurrenceAt: timestamp('occurrence_at', { withTimezone: true }).notNull(),
+		status: text('status', { enum: ['generated', 'skipped'] }).notNull(),
+		taskId: uuid('task_id'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_task_recurrence_occ_unique').on(t.workspaceId, t.recurrenceId, t.occurrenceAt),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.recurrenceId],
+			foreignColumns: [taskRecurrences.workspaceId, taskRecurrences.projectId, taskRecurrences.id],
+			name: 'fk_task_recurrence_occurrences_recurrence'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_task_recurrence_occurrences_task'
+		}).onDelete('set null')
+	]
+)
+
+export const taskRecurrenceExceptions = pgTable(
+	'task_recurrence_exceptions',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		recurrenceId: uuid('recurrence_id').notNull(),
+		occurrenceAt: timestamp('occurrence_at', { withTimezone: true }).notNull(),
+		action: text('action', { enum: ['skip', 'reschedule'] }).notNull(),
+		rescheduleTo: timestamp('reschedule_to', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_task_recurrence_exc_unique').on(t.workspaceId, t.recurrenceId, t.occurrenceAt),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.recurrenceId],
+			foreignColumns: [taskRecurrences.workspaceId, taskRecurrences.projectId, taskRecurrences.id],
+			name: 'fk_task_recurrence_exceptions_recurrence'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskAssignees = pgTable(
+	'task_assignees',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.taskId, t.userId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_task_assignees_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskWorklogs = pgTable(
+	'task_worklogs',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+		endedAt: timestamp('ended_at', { withTimezone: true }),
+		durationSeconds: integer('duration_seconds'),
+		note: text('note').notNull().default(''),
+		timezone: text('timezone').notNull().default('UTC'),
+		source: text('source', { enum: ['manual', 'timer'] })
+			.notNull()
+			.default('manual'),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_task_worklogs_ws_id').on(t.workspaceId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_task_worklogs_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const taskWorklogHistory = pgTable(
+	'task_worklog_history',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		worklogId: uuid('worklog_id').notNull(),
+		action: text('action', { enum: ['created', 'updated', 'deleted', 'started', 'stopped'] }).notNull(),
+		actorId: uuid('actor_id').references(() => users.id, { onDelete: 'set null' }),
+		before: jsonb('before'),
+		after: jsonb('after'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		foreignKey({
+			columns: [t.workspaceId, t.worklogId],
+			foreignColumns: [taskWorklogs.workspaceId, taskWorklogs.id],
+			name: 'fk_task_worklog_history_worklog'
+		}).onDelete('cascade')
+	]
+)
+
+export const capacityAllocations = pgTable(
+	'capacity_allocations',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id'),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		startDate: date('start_date').notNull(),
+		endDate: date('end_date').notNull(),
+		allocationPercent: numeric('allocation_percent', { precision: 5, scale: 2 }).notNull(),
+		note: text('note').notNull().default(''),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [unique('uq_capacity_allocations_ws_id').on(t.workspaceId, t.id)]
+)
+
+export const intakeSlaPolicies = pgTable(
+	'intake_sla_policies',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id'),
+		name: text('name').notNull(),
+		businessHours: jsonb('business_hours').notNull().default({}),
+		firstResponseMinutes: integer('first_response_minutes').notNull(),
+		resolutionMinutes: integer('resolution_minutes').notNull(),
+		pauseOnSnooze: boolean('pause_on_snooze').notNull().default(true),
+		escalationUserId: uuid('escalation_user_id').references(() => users.id, { onDelete: 'set null' }),
+		enabled: boolean('enabled').notNull().default(true),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [unique('uq_intake_sla_policies_ws_id').on(t.workspaceId, t.id)]
+)
+
+export const intakeForms = pgTable(
+	'intake_forms',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		fields: jsonb('fields').notNull().default([]),
+		token: text('token').notNull(),
+		enabled: boolean('enabled').notNull().default(true),
+		expiresAt: timestamp('expires_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		submissionLimit: integer('submission_limit'),
+		submissionsCount: integer('submissions_count').notNull().default(0),
+		defaultStatusId: uuid('default_status_id'),
+		defaultAssigneeId: uuid('default_assignee_id').references(() => users.id, { onDelete: 'set null' }),
+		defaultLabelIds: jsonb('default_label_ids').notNull().default([]),
+		reviewerUserIds: jsonb('reviewer_user_ids').notNull().default([]),
+		slaPolicyId: uuid('sla_policy_id'),
+		mailboxInboxId: uuid('mailbox_inbox_id'),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_intake_forms_ws_id').on(t.workspaceId, t.id),
+		unique('uq_intake_forms_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_intake_forms_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const intakeFormSubmissions = pgTable(
+	'intake_form_submissions',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		formId: uuid('form_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		submissionKey: text('submission_key'),
+		receiptToken: text('receipt_token').notNull(),
+		fields: jsonb('fields').notNull().default({}),
+		submitterEmail: text('submitter_email'),
+		submitterName: text('submitter_name'),
+		customerRequestKey: text('customer_request_key'),
+		sourceDetail: text('source_detail'),
+		submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		unique('uq_intake_form_submissions_ws_id').on(t.workspaceId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.formId],
+			foreignColumns: [intakeForms.workspaceId, intakeForms.projectId, intakeForms.id],
+			name: 'fk_intake_form_submissions_form'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.id],
+			name: 'fk_intake_form_submissions_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const intakeRequestSla = pgTable(
+	'intake_request_sla',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		policyId: uuid('policy_id'),
+		submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+		firstResponseAt: timestamp('first_response_at', { withTimezone: true }),
+		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+		escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.taskId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_intake_request_sla_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const intakeSlaPauses = pgTable(
+	'intake_sla_pauses',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+		endedAt: timestamp('ended_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_intake_sla_pauses_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const projectReleases = pgTable(
+	'project_releases',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		status: text('status', {
+			enum: ['planned', 'in_progress', 'frozen', 'released', 'cancelled']
+		})
+			.notNull()
+			.default('planned'),
+		ownerUserId: uuid('owner_user_id').references(() => users.id, { onDelete: 'set null' }),
+		startDate: date('start_date'),
+		releaseDate: date('release_date'),
+		frozenAt: timestamp('frozen_at', { withTimezone: true }),
+		releasedAt: timestamp('released_at', { withTimezone: true }),
+		changelog: text('changelog').notNull().default(''),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_project_releases_ws_id').on(t.workspaceId, t.id),
+		unique('uq_project_releases_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_project_releases_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const releaseTasks = pgTable(
+	'release_tasks',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		releaseId: uuid('release_id').notNull(),
+		taskId: uuid('task_id').notNull(),
+		addedBy: uuid('added_by').references(() => users.id, { onDelete: 'set null' }),
+		addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.releaseId, t.taskId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.releaseId],
+			foreignColumns: [projectReleases.workspaceId, projectReleases.projectId, projectReleases.id],
+			name: 'fk_release_tasks_release'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId, t.taskId],
+			foreignColumns: [tasks.workspaceId, tasks.projectId, tasks.id],
+			name: 'fk_release_tasks_task'
+		}).onDelete('cascade')
+	]
+)
+
+export const roadmapPublications = pgTable(
+	'roadmap_publications',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id').notNull(),
+		name: text('name').notNull(),
+		targetType: text('target_type', { enum: ['releases', 'view'] }).notNull(),
+		releaseId: uuid('release_id'),
+		viewId: uuid('view_id'),
+		token: text('token').notNull(),
+		status: text('status', { enum: ['draft', 'published', 'revoked'] })
+			.notNull()
+			.default('draft'),
+		fieldAllowlist: jsonb('field_allowlist').notNull().default([]),
+		snapshot: jsonb('snapshot'),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		publishedAt: timestamp('published_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [
+		unique('uq_roadmap_publications_ws_id').on(t.workspaceId, t.id),
+		unique('uq_roadmap_publications_ws_proj_id').on(t.workspaceId, t.projectId, t.id),
+		foreignKey({
+			columns: [t.workspaceId, t.projectId],
+			foreignColumns: [projects.workspaceId, projects.id],
+			name: 'fk_roadmap_publications_project'
+		}).onDelete('cascade')
+	]
+)
+
+export const savedReports = pgTable(
+	'saved_reports',
+	{
+		id: uuid('id').primaryKey().default(sql`uuidv7()`),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		projectId: uuid('project_id'),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		definition: jsonb('definition').notNull().default({}),
+		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		version: integer('version').notNull().default(1)
+	},
+	(t) => [unique('uq_saved_reports_ws_id').on(t.workspaceId, t.id)]
 )

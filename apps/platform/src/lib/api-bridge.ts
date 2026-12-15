@@ -29,6 +29,8 @@ import type {
 	AiSettingsPatch,
 	AiSettingsResponse,
 	ApplyMailMacroBody,
+	AutomationRuleDto,
+	AutomationRunDto,
 	AvailabilityWindowDto,
 	BatchTaskUpdateBody,
 	BatchTaskUpdateResponse,
@@ -49,6 +51,8 @@ import type {
 	CalendarConnectionDto,
 	CalendarConnectStartResponseDto,
 	CalendarProviderKind,
+	CapacityAllocationDto,
+	CapacityReportDto,
 	ChannelChangesResponse,
 	ChatBookmarkBody,
 	ChatCanvasDto,
@@ -83,9 +87,11 @@ import type {
 	ConvertBoardStickiesBody,
 	ConvertBoardStickiesResponse,
 	ConvertToTaskBody,
+	CreateAutomationRuleBody,
 	CreateAvailabilityWindowBody,
 	CreateBillingPortalBody,
 	CreateBoardVoteSessionBody,
+	CreateCapacityAllocationBody,
 	CreateChannelBody,
 	CreateCheckoutBody,
 	CreateCycleBody,
@@ -93,6 +99,8 @@ import type {
 	CreateDocCommentBody,
 	CreateEntityLinkBody,
 	CreateGithubInstallationBody,
+	CreateIntakeFormBody,
+	CreateIntakeSlaPolicyBody,
 	CreateLabelBody,
 	CreateMailAccountBody,
 	CreateMailIdentityBody,
@@ -103,13 +111,23 @@ import type {
 	CreateOutboundConversationBody,
 	CreatePollBody,
 	CreateProjectModuleBody,
+	CreateProjectPropertyBody,
+	CreateProjectReleaseBody,
+	CreateProjectTaskTypeBody,
+	CreateProjectTemplateBody,
 	CreateRetentionHoldBody,
+	CreateRoadmapPublicationBody,
+	CreateSavedReportBody,
 	CreateScimTokenBody,
 	CreateScimTokenResponse,
 	CreateStatusBody,
 	CreateSyncedBlockBody,
 	CreateTaskGithubLinkBody,
 	CreateTaskLinkBody,
+	CreateTaskRecurrenceBody,
+	CreateTaskRecurrenceExceptionBody,
+	CreateTaskTemplateBody,
+	CreateTaskWorklogBody,
 	CreateTeamspaceBody,
 	CreateUserGroupBody,
 	CreateWebhookBody,
@@ -157,9 +175,13 @@ import type {
 	ImportDryRunPreviewDto,
 	ImportExecuteBody,
 	ImportJobDto,
+	InstantiateTaskTemplateBody,
 	IntakeConfigDto,
+	IntakeFormDto,
 	IntakeRequestDto,
 	IntakeRequestState,
+	IntakeSlaPolicyDto,
+	IntakeSlaStatusDto,
 	KnowledgeGraphResponse,
 	LabelDto,
 	LinkConversationBody,
@@ -207,6 +229,7 @@ import type {
 	NotificationPreferencesDto,
 	PatchSsoProviderBody,
 	PeekCardDto,
+	PreviewTaskTypeBody,
 	ProjectAccessDto,
 	ProjectAnalyticsDto,
 	ProjectAnalyticsQuery,
@@ -217,10 +240,18 @@ import type {
 	ProjectOverviewDto,
 	ProjectPageLinkDto,
 	ProjectPageSummaryDto,
+	ProjectPropertyDto,
+	ProjectReleaseDto,
 	ProjectStatusDto,
+	ProjectTaskTypeDto,
+	ProjectTemplateDto,
+	ProjectTemplateInstantiateBody,
+	ProjectTemplateInstantiateResultDto,
+	ProjectTemplatePreviewDto,
 	ProposeDocSuggestionBody,
 	QueryTasksBody,
 	RelationKind,
+	ReleaseChangelogPreviewDto,
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
 	RequestDraftReviewBody,
@@ -228,6 +259,12 @@ import type {
 	RetentionHoldDto,
 	RetireStatusBody,
 	RetireStatusResponse,
+	RoadmapPublicationDto,
+	RoadmapPublicationPreviewBody,
+	RoadmapPublicationPreviewDto,
+	RunSavedReportBody,
+	SavedReportDto,
+	SavedReportRunDto,
 	SavedViewDto,
 	ScimTokenDto,
 	SearchHitDto,
@@ -236,13 +273,20 @@ import type {
 	SendTestEmailResponse,
 	SetDocVerificationBody,
 	SetProjectLabelsBody,
+	SetReleaseTasksBody,
+	SetTaskAssigneesBody,
+	SetTaskPropertiesBody,
+	SetTaskTypeBody,
 	SplitConversationBody,
 	SsoProviderDto,
 	StartMailOAuthBody,
 	StartMailOAuthResponseDto,
+	StartTaskTimerBody,
+	StopTaskTimerBody,
 	SubmitIntakeRequestBody,
 	SubmitIntakeRequestResponse,
 	TaskActivityPage,
+	TaskAssigneesResultDto,
 	TaskAttachmentDto,
 	TaskCommentDto,
 	TaskDto,
@@ -250,9 +294,18 @@ import type {
 	TaskLinkDto,
 	TaskModulesResultDto,
 	TaskPageSummaryDto,
+	TaskRecurrenceDto,
+	TaskRecurrenceExceptionDto,
+	TaskRecurrenceOccurrenceDto,
+	TaskRecurrenceRunResultDto,
 	TaskRelationDto,
 	TaskSubscriptionDto,
+	TaskTemplateDto,
+	TaskTemplateInstantiateResultDto,
+	TaskTemplatePreviewDto,
 	TaskTrashPage,
+	TaskTypeConversionPreviewDto,
+	TaskWorklogDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	TestAiProviderBody,
@@ -260,6 +313,7 @@ import type {
 	TriageActionBody,
 	TriageSuggestionsDto,
 	UpdateAvailabilityWindowBody,
+	UpdateCapacityAllocationBody,
 	UpdateChannelBody,
 	UpdateChatSavedItemBody,
 	UpdateChatSidebarSectionBody,
@@ -269,6 +323,8 @@ import type {
 	UpdateDocPageBody,
 	UpdateGithubInstallationBody,
 	UpdateIntakeConfigBody,
+	UpdateIntakeFormBody,
+	UpdateIntakeSlaPolicyBody,
 	UpdateLabelBody,
 	UpdateMailAccountBody,
 	UpdateMeetingBody,
@@ -277,11 +333,19 @@ import type {
 	UpdateNotificationPreferencesBody,
 	UpdateProjectBody,
 	UpdateProjectModuleBody,
+	UpdateProjectPropertyBody,
+	UpdateProjectReleaseBody,
+	UpdateProjectTaskTypeBody,
+	UpdateProjectTemplateBody,
+	UpdateSavedReportBody,
 	UpdateSavedViewBody,
 	UpdateStatusBody,
 	UpdateSyncedBlockBody,
 	UpdateTaskCommentBody,
+	UpdateTaskRecurrenceBody,
 	UpdateTaskSubscriptionBody,
+	UpdateTaskTemplateBody,
+	UpdateTaskWorklogBody,
 	UpdateTeamspaceBody,
 	UpdateUserStatusBody,
 	UpdateWebhookBody,
@@ -371,7 +435,120 @@ export interface ListApprovalsResult {
 	readonly hasMore: boolean
 }
 
-export interface TaskApiBridge {
+/** Phase 4 advanced releases bridge methods, loaded in a separate chunk for live API boots. */
+export interface TaskAdvancedApiBridge {
+	listProjectTaskTypes(projectId: string): Promise<ProjectTaskTypeDto[]>
+	createProjectTaskType(projectId: string, body: CreateProjectTaskTypeBody): Promise<ProjectTaskTypeDto>
+	updateProjectTaskType(
+		projectId: string,
+		typeId: string,
+		body: UpdateProjectTaskTypeBody
+	): Promise<ProjectTaskTypeDto>
+	listProjectProperties(projectId: string): Promise<ProjectPropertyDto[]>
+	createProjectProperty(projectId: string, body: CreateProjectPropertyBody): Promise<ProjectPropertyDto>
+	updateProjectProperty(
+		projectId: string,
+		propertyId: string,
+		body: UpdateProjectPropertyBody
+	): Promise<ProjectPropertyDto>
+	previewTaskTypeConversion(taskId: string, body: PreviewTaskTypeBody): Promise<TaskTypeConversionPreviewDto>
+	setTaskType(taskId: string, body: SetTaskTypeBody): Promise<TaskDto>
+	setTaskProperties(taskId: string, body: SetTaskPropertiesBody): Promise<TaskDto>
+	listProjectTemplates(): Promise<ProjectTemplateDto[]>
+	createProjectTemplate(body: CreateProjectTemplateBody): Promise<ProjectTemplateDto>
+	updateProjectTemplate(id: string, body: UpdateProjectTemplateBody): Promise<ProjectTemplateDto>
+	deleteProjectTemplate(id: string): Promise<void>
+	previewProjectTemplate(id: string, body: ProjectTemplateInstantiateBody): Promise<ProjectTemplatePreviewDto>
+	instantiateProjectTemplate(
+		id: string,
+		body: ProjectTemplateInstantiateBody,
+		idempotencyKey?: string
+	): Promise<ProjectTemplateInstantiateResultDto>
+	listTaskTemplates(projectId: string): Promise<TaskTemplateDto[]>
+	createTaskTemplate(projectId: string, body: CreateTaskTemplateBody): Promise<TaskTemplateDto>
+	updateTaskTemplate(id: string, body: UpdateTaskTemplateBody): Promise<TaskTemplateDto>
+	previewTaskTemplate(id: string, body?: InstantiateTaskTemplateBody): Promise<TaskTemplatePreviewDto>
+	instantiateTaskTemplate(
+		id: string,
+		body?: InstantiateTaskTemplateBody,
+		idempotencyKey?: string
+	): Promise<TaskTemplateInstantiateResultDto>
+	listTaskRecurrences(projectId: string): Promise<TaskRecurrenceDto[]>
+	createTaskRecurrence(projectId: string, body: CreateTaskRecurrenceBody): Promise<TaskRecurrenceDto>
+	updateTaskRecurrence(id: string, body: UpdateTaskRecurrenceBody): Promise<TaskRecurrenceDto>
+	listTaskRecurrenceOccurrences(id: string): Promise<TaskRecurrenceOccurrenceDto[]>
+	listTaskRecurrenceExceptions(id: string): Promise<TaskRecurrenceExceptionDto[]>
+	createTaskRecurrenceException(
+		id: string,
+		body: CreateTaskRecurrenceExceptionBody
+	): Promise<TaskRecurrenceExceptionDto>
+	deleteTaskRecurrenceException(id: string, occurrenceAt: string): Promise<void>
+	runTaskRecurrence(id: string): Promise<TaskRecurrenceRunResultDto>
+	setTaskAssignees(taskId: string, body: SetTaskAssigneesBody): Promise<TaskAssigneesResultDto>
+	listTaskWorklogs(taskId: string): Promise<TaskWorklogDto[]>
+	listTaskWorklogHistory(taskId: string): Promise<readonly Record<string, unknown>[]>
+	createTaskWorklog(taskId: string, body: CreateTaskWorklogBody): Promise<TaskWorklogDto>
+	startTaskTimer(taskId: string, body?: StartTaskTimerBody): Promise<TaskWorklogDto>
+	stopTaskTimer(taskId: string, body?: StopTaskTimerBody): Promise<TaskWorklogDto>
+	updateTaskWorklog(id: string, body: UpdateTaskWorklogBody): Promise<TaskWorklogDto>
+	deleteTaskWorklog(id: string): Promise<void>
+	getProjectCapacity(
+		projectId: string,
+		query?: {
+			readonly from?: string | undefined
+			readonly to?: string | undefined
+			readonly userId?: string | undefined
+		}
+	): Promise<CapacityReportDto>
+	listCapacityAllocations(projectId: string): Promise<CapacityAllocationDto[]>
+	createCapacityAllocation(
+		projectId: string,
+		body: CreateCapacityAllocationBody
+	): Promise<CapacityAllocationDto>
+	updateCapacityAllocation(
+		projectId: string,
+		allocationId: string,
+		body: UpdateCapacityAllocationBody
+	): Promise<CapacityAllocationDto>
+	deleteCapacityAllocation(projectId: string, allocationId: string): Promise<void>
+	listIntakeSlaPolicies(projectId: string): Promise<IntakeSlaPolicyDto[]>
+	createIntakeSlaPolicy(projectId: string, body: CreateIntakeSlaPolicyBody): Promise<IntakeSlaPolicyDto>
+	updateIntakeSlaPolicy(id: string, body: UpdateIntakeSlaPolicyBody): Promise<IntakeSlaPolicyDto>
+	listIntakeForms(projectId: string): Promise<IntakeFormDto[]>
+	createIntakeForm(projectId: string, body: CreateIntakeFormBody): Promise<IntakeFormDto>
+	updateIntakeForm(id: string, body: UpdateIntakeFormBody): Promise<IntakeFormDto>
+	getProjectIntakeSlaStatuses(projectId: string, state?: string): Promise<IntakeSlaStatusDto[]>
+	listProjectReleases(projectId: string): Promise<ProjectReleaseDto[]>
+	createProjectRelease(projectId: string, body: CreateProjectReleaseBody): Promise<ProjectReleaseDto>
+	updateProjectRelease(id: string, body: UpdateProjectReleaseBody): Promise<ProjectReleaseDto>
+	setReleaseTasks(id: string, body: SetReleaseTasksBody): Promise<ProjectReleaseDto>
+	getReleaseChangelogPreview(id: string): Promise<ReleaseChangelogPreviewDto>
+	listRoadmapPublications(projectId: string): Promise<RoadmapPublicationDto[]>
+	previewRoadmapPublication(
+		projectId: string,
+		body: RoadmapPublicationPreviewBody
+	): Promise<RoadmapPublicationPreviewDto>
+	createRoadmapPublication(
+		projectId: string,
+		body: CreateRoadmapPublicationBody
+	): Promise<RoadmapPublicationDto>
+	publishRoadmapPublication(id: string): Promise<RoadmapPublicationDto>
+	revokeRoadmapPublication(id: string): Promise<RoadmapPublicationDto>
+	listSavedReports(projectId?: string): Promise<SavedReportDto[]>
+	createSavedReport(body: CreateSavedReportBody): Promise<SavedReportDto>
+	updateSavedReport(id: string, body: UpdateSavedReportBody): Promise<SavedReportDto>
+	deleteSavedReport(id: string): Promise<void>
+	runSavedReport(id: string, body?: RunSavedReportBody): Promise<SavedReportRunDto>
+	exportSavedReportCsv(id: string): Promise<string>
+	listAutomationRules(): Promise<AutomationRuleDto[]>
+	createAutomationRule(body: CreateAutomationRuleBody): Promise<AutomationRuleDto>
+	listAutomationRuns(query?: {
+		readonly ruleId?: string | undefined
+		readonly limit?: number | undefined
+	}): Promise<AutomationRunDto[]>
+}
+
+export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	listMembers(): Promise<WorkspaceMemberSummary[]>
 	listComments(taskId: string): Promise<TaskCommentDto[]>
 	createComment(taskId: string, bodyText: string, parentCommentId?: string | null): Promise<TaskCommentDto>

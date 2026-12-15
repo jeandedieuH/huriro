@@ -8,7 +8,8 @@ import type {
 	TaskDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -28,6 +29,9 @@ import { useUiStore } from '@/stores/ui-store'
 
 const LazyRichTextEditor = lazy(() =>
 	import('./rich-text-editor/rich-text-editor').then((module) => ({ default: module.RichTextEditor }))
+)
+const LazyPropertyFields = lazy(() =>
+	import('./task-advanced-sections').then((module) => ({ default: module.PropertyFields }))
 )
 
 export interface CreateTaskDialogProps {
@@ -57,6 +61,9 @@ export function CreateTaskDialog({
 	const setOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const pushToast = useUiStore((s) => s.pushToast)
+	const engine = useSyncEngine()
+	const allTaskTypes = useCollectionItems(engine.collections.projectTaskTypes)
+	const allTaskProperties = useCollectionItems(engine.collections.projectProperties)
 
 	const defaultProjectId = activeProjectId ?? projects[0]?.id ?? ''
 	const [projectId, setProjectId] = useState(defaultProjectId)
@@ -73,6 +80,9 @@ export function CreateTaskDialog({
 	const [dueDate, setDueDate] = useState('')
 	const [estimate, setEstimate] = useState('')
 	const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([])
+	const [typeId, setTypeId] = useState('')
+	const [propertyValues, setPropertyValues] = useState<Record<string, unknown>>({})
+	const [secondaryAssigneeIds, setSecondaryAssigneeIds] = useState<string[]>([])
 	const [sendToTriage, setSendToTriage] = useState(false)
 	const [submitting, setSubmitting] = useState(false)
 
@@ -91,10 +101,38 @@ export function CreateTaskDialog({
 		setDueDate('')
 		setEstimate('')
 		setSelectedLabelIds([])
+		setTypeId('')
+		setPropertyValues({})
+		setSecondaryAssigneeIds([])
 		setSendToTriage(Boolean(defaultTriage && proj?.triageEnabled))
 	}, [open, activeProjectId, projects, statuses, defaultTriage])
 
 	const selectedProject = projects.find((p) => p.id === projectId)
+	const projectTaskTypes = useMemo(
+		() =>
+			allTaskTypes
+				.filter((type) => type.projectId === projectId && type.archivedAt === null)
+				.sort((a, b) => a.position.localeCompare(b.position)),
+		[allTaskTypes, projectId]
+	)
+	const projectTaskProperties = useMemo(
+		() => allTaskProperties.filter((property) => property.projectId === projectId),
+		[allTaskProperties, projectId]
+	)
+	const currentType =
+		projectTaskTypes.find((type) => type.id === typeId) ??
+		projectTaskTypes.find((type) => type.isDefault) ??
+		projectTaskTypes[0] ??
+		null
+	const typeProperties = useMemo(
+		() =>
+			currentType
+				? currentType.propertyIds
+						.map((id) => projectTaskProperties.find((property) => property.id === id))
+						.filter((property): property is NonNullable<typeof property> => Boolean(property))
+				: [],
+		[currentType, projectTaskProperties]
+	)
 	const projectStatuses = statuses.filter((s) => s.projectId === projectId)
 	const projectCycles = cycles.filter((c) => c.projectId === projectId)
 	const projectMilestones = milestones.filter((m) => m.projectId === projectId)
@@ -123,6 +161,9 @@ export function CreateTaskDialog({
 					? { estimate: parsedEstimate }
 					: {}),
 				...(selectedLabelIds.length > 0 ? { labelIds: selectedLabelIds } : {}),
+				...(currentType ? { typeId: currentType.id } : {}),
+				...(Object.keys(propertyValues).length > 0 ? { propertyValues } : {}),
+				...(secondaryAssigneeIds.length > 0 ? { secondaryAssigneeIds } : {}),
 				...(selectedProject?.triageEnabled && sendToTriage ? { triage: true } : {})
 			})
 			setTitle('')
@@ -177,6 +218,9 @@ export function CreateTaskDialog({
 									setCycleId('none')
 									setMilestoneId('none')
 									setParentId('none')
+									setTypeId('')
+									setPropertyValues({})
+									setSecondaryAssigneeIds([])
 									setSendToTriage(Boolean(defaultTriage && nextProj?.triageEnabled))
 								}}
 							>
@@ -226,10 +270,61 @@ export function CreateTaskDialog({
 						</div>
 					</div>
 
+					{projectTaskTypes.length > 0 ? (
+						<div className="grid grid-cols-2 gap-2">
+							<div className="space-y-1">
+								<span className="text-xs font-medium">{t('tasks.detail.type')}</span>
+								<Select
+									value={currentType?.id ?? 'none'}
+									onValueChange={(value) => {
+										setTypeId(value)
+										setPropertyValues({})
+									}}
+								>
+									<SelectTrigger aria-label={t('tasks.detail.type')} className="h-8 text-xs">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{projectTaskTypes.map((type) => (
+											<SelectItem key={type.id} value={type.id}>
+												{type.name}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						</div>
+					) : null}
+
+					{typeProperties.length > 0 ? (
+						<div className="space-y-1.5 rounded-md border border-border p-2.5">
+							<p className="text-xs font-medium text-muted-foreground">{t('tasks.create.type-fields')}</p>
+							<Suspense
+								fallback={<div className="h-8 rounded-md border border-input bg-muted/20" aria-hidden />}
+							>
+								<LazyPropertyFields
+									properties={typeProperties}
+									values={propertyValues}
+									members={members}
+									idPrefix="create-property"
+									onChange={(next) => setPropertyValues(next)}
+								/>
+							</Suspense>
+						</div>
+					) : null}
+
 					<div className="grid grid-cols-2 gap-2">
 						<div className="space-y-1">
 							<span className="text-xs font-medium">{t('tasks.create.assignee-label')}</span>
-							<Select value={assigneeId} onValueChange={setAssigneeId}>
+							<Select
+								value={assigneeId}
+								onValueChange={(value) => {
+									setAssigneeId(value)
+									if (value !== 'unassigned') {
+										setSecondaryAssigneeIds((prev) => prev.filter((id) => id !== value))
+									}
+								}}
+							>
 								<SelectTrigger aria-label={t('tasks.create.assignee-label')} className="h-8 text-xs">
 									<SelectValue />
 								</SelectTrigger>
@@ -331,6 +426,35 @@ export function CreateTaskDialog({
 							</div>
 						) : null}
 					</div>
+
+					{members.length > 1 ? (
+						<fieldset className="space-y-1.5">
+							<legend className="text-xs font-medium">{t('tasks.detail.secondary-assignees')}</legend>
+							<div className="flex flex-wrap gap-3">
+								{members
+									.filter((member) => member.userId !== assigneeId)
+									.map((member) => {
+										const checked = secondaryAssigneeIds.includes(member.userId)
+										return (
+											<span key={member.userId} className="flex items-center gap-1.5 text-xs">
+												<Checkbox
+													aria-label={member.displayName || member.email}
+													checked={checked}
+													onCheckedChange={(value) =>
+														setSecondaryAssigneeIds((prev) =>
+															value === true
+																? [...prev, member.userId]
+																: prev.filter((id) => id !== member.userId)
+														)
+													}
+												/>
+												<span>{member.displayName || member.email}</span>
+											</span>
+										)
+									})}
+							</div>
+						</fieldset>
+					) : null}
 
 					{labels.length > 0 ? (
 						<div className="space-y-1.5">

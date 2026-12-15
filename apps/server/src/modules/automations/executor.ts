@@ -8,10 +8,18 @@ import { resolveAutomationActor } from '../agents'
 import { getEffectiveAvailabilityForUser } from '../availability'
 import { sendMessage } from '../chat'
 import { createNote, routeNextConversationInInbox, updateConversation } from '../mail'
-import { createTask, getTaskDetail, updateTask } from '../tasks'
+import {
+	addTaskToRelease,
+	createTask,
+	getTaskDetail,
+	setTaskAssignees,
+	setTaskProperties,
+	updateTask
+} from '../tasks'
 import {
 	type AutomationRuleRow,
 	type AutomationRunRow,
+	claimRetryableRun,
 	countRunsSince,
 	finishRun,
 	getRule,
@@ -19,6 +27,7 @@ import {
 	insertRun,
 	insertStep,
 	listEnabledEventRules,
+	listRetryableAutomationRunRefs,
 	listSteps,
 	touchRuleLastRun,
 	workspaceAutomationSettings
@@ -140,6 +149,7 @@ export async function processAutomationOutboxEvent(
 			status: 'running',
 			depth,
 			dryRun: false,
+			maxAttempts: (rule.maxRetries ?? 0) + 1,
 			triggerSnapshot: terminalRunSnapshot(row)
 		})
 		if (inserted) {
@@ -255,6 +265,40 @@ async function executeAction(
 				{ source: 'automation' }
 			)
 			return { taskId: result.data.id, labelIds: result.data.labelIds }
+		}
+		case 'task.set_property': {
+			const detail = await getTaskDetail(tx, actor, action.taskId)
+			const result = await setTaskProperties(tx, actor, action.taskId, {
+				values: { [action.propertyId]: action.value },
+				version: detail.task.version
+			})
+			return {
+				taskId: result.data.id,
+				propertyId: action.propertyId,
+				version: result.data.version
+			}
+		}
+		case 'task.set_assignees': {
+			const detail = await getTaskDetail(tx, actor, action.taskId)
+			const result = await setTaskAssignees(tx, actor, action.taskId, {
+				version: detail.task.version,
+				...(action.primaryAssigneeUserId !== undefined
+					? {
+							primaryAssigneeId: action.primaryAssigneeUserId,
+							primaryAssigneeType: action.primaryAssigneeUserId ? ('user' as const) : null
+						}
+					: {}),
+				...(action.secondaryUserIds !== undefined ? { secondaryUserIds: action.secondaryUserIds } : {})
+			})
+			return {
+				taskId: result.data.task.id,
+				secondaryAssigneeIds: result.data.secondaryAssigneeIds,
+				version: result.data.task.version
+			}
+		}
+		case 'task.add_to_release': {
+			const release = await addTaskToRelease(tx, actor, action.releaseId, action.taskId)
+			return { releaseId: release.id, taskId: action.taskId, taskIds: release.taskIds }
 		}
 		case 'chat.post_message': {
 			const result = await sendMessage(tx, actor, action.channelId, { bodyText: action.bodyText })
@@ -458,6 +502,8 @@ async function executeRunInTx(
 				? (payload as Record<string, unknown>)['delegateUserId']
 				: undefined
 	}
+	const priorSteps = opts.dryRun ? [] : await listSteps(tx, workspaceId, runId)
+	const stepOffset = priorSteps.length > 0 ? Math.max(...priorSteps.map((s) => s.stepIndex)) + 1 : 0
 	const steps: StepRecord[] = []
 	let finalStatus: ExecutionResult['status'] = 'succeeded'
 	let finalError: string | null = null
@@ -468,7 +514,7 @@ async function executeRunInTx(
 		try {
 			const output = await executeActionWithSavepoint(tx, actor, input)
 			const record: StepRecord = {
-				stepIndex: index,
+				stepIndex: stepOffset + index,
 				actionKind: String(baseInput['kind'] ?? 'unknown'),
 				status: opts.dryRun ? 'simulated' : 'succeeded',
 				input: baseInput,
@@ -479,7 +525,7 @@ async function executeRunInTx(
 			await insertStep(tx, { workspaceId, runId, ...record })
 		} catch (error) {
 			const record: StepRecord = {
-				stepIndex: index,
+				stepIndex: stepOffset + index,
 				actionKind: String(baseInput['kind'] ?? 'unknown'),
 				status: 'failed',
 				input: baseInput,
@@ -498,7 +544,7 @@ async function executeRunInTx(
 		for (let index = failedIndex + 1; index < rule.actions.length; index++) {
 			const input = substituteTemplates(rule.actions[index], vars) as AutomationAction
 			const record: StepRecord = {
-				stepIndex: index,
+				stepIndex: stepOffset + index,
 				actionKind: input.kind,
 				status: 'skipped',
 				input: input as unknown as Record<string, unknown>,
@@ -533,6 +579,30 @@ export interface ExecuteAutomationRunsOptions {
 /** Execute due runs outside the outbox transaction; concurrency-safe via a
  * transaction-scoped advisory lock per run. Crashes roll back the whole run tx,
  * leaving status='running' for the 30s spillover job to retry. */
+/** Retry failed automation runs whose rule configured retries and whose delay elapsed. */
+export async function retryFailedAutomationRunsOnce(
+	app: Sql,
+	opts: { readonly limit?: number | undefined; readonly workspaceId?: string | undefined } = {}
+): Promise<{ readonly discovered: number; readonly retried: number }> {
+	const limit = Math.max(1, Math.min(opts.limit ?? 20, 100))
+	const refs = await withSystem(app, (tx) => listRetryableAutomationRunRefs(tx, limit, opts.workspaceId))
+	let retried = 0
+	for (const ref of refs) {
+		const outcome = await withWorkspace(app, { workspaceId: ref.workspaceId }, async (tx) => {
+			if (!(await tryRunLock(tx, ref.workspaceId, ref.runId))) return 'locked'
+			const claimed = await claimRetryableRun(tx, ref.workspaceId, ref.runId)
+			if (!claimed) return 'not-retryable'
+			await executeRunInTx(tx, ref.workspaceId, ref.runId, { dryRun: false })
+			return 'retried'
+		}).catch((error) => {
+			log.warn({ err: error }, 'automation run retry failed')
+			return 'error'
+		})
+		if (outcome === 'retried') retried++
+	}
+	return { discovered: refs.length, retried }
+}
+
 export async function executeDueAutomationRuns(
 	app: Sql,
 	opts: ExecuteAutomationRunsOptions = {}
@@ -637,6 +707,7 @@ export async function runAutomationCronOnce(
 				status,
 				depth: 0,
 				dryRun: false,
+				maxAttempts: (rule.maxRetries ?? 0) + 1,
 				triggerSnapshot: snapshot,
 				...(status === 'quota_exceeded'
 					? {
@@ -672,6 +743,9 @@ function runToDto(run: AutomationRunRow): AutomationRunDto {
 		status: run.status as AutomationRunDto['status'],
 		depth: run.depth,
 		dryRun: run.dryRun,
+		attempt: run.attempt ?? 1,
+		maxAttempts: run.maxAttempts ?? 1,
+		nextRetryAt: run.nextRetryAt ?? null,
 		triggerSnapshot: run.triggerSnapshot,
 		startedAt: run.startedAt,
 		finishedAt: run.finishedAt,

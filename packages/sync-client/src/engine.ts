@@ -1095,6 +1095,13 @@ export class HuriroSyncEngine {
 						triageDeclinedReason: null,
 						sourceKind,
 						labelIds: (envelope.patch['labelIds'] as string[]) ?? [],
+						...(envelope.patch['typeId'] !== undefined ? { typeId: envelope.patch['typeId'] as string } : {}),
+						...(envelope.patch['propertyValues'] !== undefined
+							? { propertyValues: envelope.patch['propertyValues'] as Record<string, unknown> }
+							: {}),
+						...(envelope.patch['secondaryAssigneeIds'] !== undefined
+							? { secondaryAssigneeIds: envelope.patch['secondaryAssigneeIds'] as string[] }
+							: {}),
 						createdAt: nowIso,
 						updatedAt: nowIso,
 						deletedAt: null,
@@ -1825,6 +1832,11 @@ export class HuriroSyncEngine {
 			sourceKind,
 			labelIds: input.labelIds ?? [],
 			moduleIds: [],
+			...(input.typeId !== undefined ? { typeId: input.typeId } : {}),
+			...(input.propertyValues !== undefined ? { propertyValues: input.propertyValues } : {}),
+			...(input.secondaryAssigneeIds !== undefined
+				? { secondaryAssigneeIds: input.secondaryAssigneeIds }
+				: {}),
 			createdAt: nowIso,
 			updatedAt: nowIso,
 			deletedAt: null,
@@ -1859,6 +1871,11 @@ export class HuriroSyncEngine {
 							}
 						: {}),
 					...(input.labelIds !== undefined ? { labelIds: input.labelIds } : {}),
+					...(input.typeId !== undefined ? { typeId: input.typeId } : {}),
+					...(input.propertyValues !== undefined ? { propertyValues: input.propertyValues } : {}),
+					...(input.secondaryAssigneeIds !== undefined
+						? { secondaryAssigneeIds: input.secondaryAssigneeIds }
+						: {}),
 					...(input.sourceKind !== undefined ? { sourceKind: input.sourceKind } : {}),
 					...(input.triage !== undefined ? { triage: input.triage } : {})
 				},

@@ -9,10 +9,13 @@ import type {
 	AiAssistantThreadDto,
 	AiMailAssistResponse,
 	AiProviderDto,
+	AutomationRuleDto,
+	AutomationRunDto,
 	AvailabilityWindowDto,
 	BoardAiProposalResponse,
 	BoardAiSummarizeResponse,
 	CalendarConnectionDto,
+	CapacityAllocationDto,
 	ChatCanvasDto,
 	ChatChannelBookmarkDto,
 	ChatChannelCanvasResponse,
@@ -48,9 +51,13 @@ import type {
 	FileDto,
 	GithubInstallationDto,
 	ImportDocDatabaseRowsResultDto,
+	ImportJobDto,
 	InitiativeDto,
 	IntakeConfigDto,
+	IntakeFormDto,
 	IntakeRequestDto,
+	IntakeSlaPolicyDto,
+	IntakeSlaStatusDto,
 	KnowledgeGraphResponse,
 	LabelDto,
 	MailAccountDto,
@@ -73,6 +80,7 @@ import type {
 	MoveTaskPreviewDto,
 	NotificationDto,
 	NotificationPreferencesDto,
+	PlaneImportPayload,
 	ProjectAnalyticsDto,
 	ProjectDto,
 	ProjectLabelLinkDto,
@@ -82,10 +90,18 @@ import type {
 	ProjectOverviewDto,
 	ProjectPageLinkDto,
 	ProjectPageSummaryDto,
+	ProjectPropertyDto,
+	ProjectReleaseDto,
 	ProjectStatusDto,
+	ProjectTaskTypeDto,
+	ProjectTemplateDto,
+	ProjectTemplateInstantiateResultDto,
 	ProjectUpdateDto,
 	RetentionHoldDto,
 	RetireStatusResponse,
+	RoadmapPublicationDto,
+	SavedReportDto,
+	SavedReportRunDto,
 	SavedViewDto,
 	ScimTokenDto,
 	SearchHitDto,
@@ -98,8 +114,14 @@ import type {
 	TaskGithubLinkDto,
 	TaskLinkDto,
 	TaskPageSummaryDto,
+	TaskRecurrenceDto,
+	TaskRecurrenceExceptionDto,
+	TaskRecurrenceOccurrenceDto,
 	TaskRelationDto,
 	TaskSubscriptionDto,
+	TaskTemplateDto,
+	TaskTemplateInstantiateResultDto,
+	TaskWorklogDto,
 	TeamspaceDto,
 	TeamspaceMemberDto,
 	UpdateAvailabilityWindowBody,
@@ -113,25 +135,36 @@ import type {
 	WorkspaceEmojiDto,
 	WorkspaceExportDto
 } from '@huriro/contracts'
-import { taskWebHref } from '@huriro/contracts'
+import { taskWebHref } from '@huriro/contracts/task-links'
 import {
+	buildReleaseChangelog,
 	computeAnalyticsAggregate,
 	computeBlockedTaskIds,
+	computeCapacityReport,
 	computeDmKey,
 	computeModuleDrilldowns,
 	computeModuleProgress,
 	computeMoveClearPlan,
 	computeProgress,
+	computeWorklogDurationSeconds,
 	DEFAULT_INTAKE_CONFIG,
+	evaluateIntakeSla,
 	extractRichLinks,
 	generateKeyBetween,
 	isTaskOverdue,
 	isValidIanaTimezone,
 	isValidIsoCalendarDate,
+	nextRecurrenceOccurrence,
 	normalizeIntakeConfig,
+	normalizeRecurrenceRule,
+	normalizeRoadmapFieldAllowlist,
 	normalizeWorkingHours,
 	parseSearchQuery,
+	planRecurrenceSweep,
+	previewTypeConversion,
+	projectPublicRoadmap,
 	resolveEffectiveAvailability,
+	validatePropertyValues,
 	validateWorkingHours
 } from '@huriro/domain'
 import {
@@ -238,6 +271,12 @@ export function createPreviewSeedSnapshot() {
 	const statusDoneId = '0190a0b1-0000-7000-8000-000000000104'
 	const secTodoId = '0190a0b1-0000-7000-8000-000000000105'
 	const secDoneId = '0190a0b1-0000-7000-8000-000000000106'
+	const engDefaultTypeId = '0190a0b1-0000-7000-8000-000000000901'
+	const engBugTypeId = '0190a0b1-0000-7000-8000-000000000902'
+	const secDefaultTypeId = '0190a0b1-0000-7000-8000-000000000903'
+	const severityPropertyId = '0190a0b1-0000-7000-8000-000000000911'
+	const stepsPropertyId = '0190a0b1-0000-7000-8000-000000000912'
+	const summaryPropertyId = '0190a0b1-0000-7000-8000-000000000913'
 
 	const projects: ProjectDto[] = [
 		{
@@ -761,6 +800,233 @@ export function createPreviewSeedSnapshot() {
 		}
 	]
 
+	const projectProperties: ProjectPropertyDto[] = [
+		{
+			id: severityPropertyId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Severity',
+			description: 'Triage impact level',
+			type: 'single_select',
+			options: [
+				{ id: 'low', name: 'Low', color: 'info' },
+				{ id: 'high', name: 'High', color: 'danger' }
+			],
+			required: false,
+			position: 'F',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		},
+		{
+			id: stepsPropertyId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Steps',
+			description: 'Reproduction steps count',
+			type: 'number',
+			options: [],
+			required: false,
+			position: 'V',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		},
+		{
+			id: summaryPropertyId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Summary',
+			description: 'Feature summary line',
+			type: 'text',
+			options: [],
+			required: false,
+			position: 'l',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
+	const projectTaskTypes: ProjectTaskTypeDto[] = [
+		{
+			id: engDefaultTypeId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Task',
+			description: 'Default work item',
+			icon: null,
+			color: 'neutral',
+			isDefault: true,
+			propertyIds: [summaryPropertyId],
+			requiredPropertyIds: [],
+			position: 'F',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		},
+		{
+			id: engBugTypeId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Bug',
+			description: 'Defect with severity and reproduction steps',
+			icon: '??',
+			color: 'danger',
+			isDefault: false,
+			propertyIds: [severityPropertyId, stepsPropertyId],
+			requiredPropertyIds: [severityPropertyId],
+			position: 'V',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		},
+		{
+			id: secDefaultTypeId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_SEC_ID,
+			name: 'Task',
+			description: 'Default work item',
+			icon: null,
+			color: 'neutral',
+			isDefault: true,
+			propertyIds: [],
+			requiredPropertyIds: [],
+			position: 'F',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
+	const taskTemplates: TaskTemplateDto[] = [
+		{
+			id: '0190a0b1-0000-7000-8000-000000000921',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Bug template',
+			description: 'Capture a bug with reproduction and expected outcome',
+			definition: {
+				title: 'Investigate bug',
+				descriptionText: 'Describe the unexpected behavior.',
+				priority: 2,
+				typeId: engBugTypeId,
+				propertyValues: { [severityPropertyId]: 'low', [stepsPropertyId]: 1 },
+				subtasks: [
+					{
+						title: 'Write failing regression test',
+						descriptionText: '',
+						priority: 1,
+						typeId: engDefaultTypeId,
+						propertyValues: {},
+						subtasks: []
+					}
+				]
+			},
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
+	const taskRecurrences: TaskRecurrenceDto[] = [
+		{
+			id: '0190a0b1-0000-7000-8000-000000000951',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Weekly standup notes',
+			templateId: null,
+			definition: {
+				title: 'Publish weekly standup notes',
+				descriptionText: 'Summarize shipped work and blockers.',
+				priority: 1,
+				typeId: engDefaultTypeId,
+				propertyValues: {},
+				subtasks: []
+			},
+			rule: { frequency: 'weekly', interval: 1, time: '09:00', weekdays: [1] },
+			timezone: 'UTC',
+			anchorDate: '2026-11-23',
+			startsAt: '2026-11-23T09:00:00.000Z',
+			endsAt: null,
+			enabled: true,
+			catchUp: 'latest',
+			nextOccurrenceAt: '2026-11-23T09:00:00.000Z',
+			lastGeneratedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
+	const projectReleases: ProjectReleaseDto[] = [
+		{
+			id: '0190a0b1-0000-7000-8000-000000000931',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'v1.0 Offline launch',
+			description: 'First offline-capable release',
+			status: 'in_progress',
+			ownerUserId: PREVIEW_USER_ID,
+			startDate: '2026-11-18',
+			releaseDate: '2026-12-15',
+			frozenAt: null,
+			releasedAt: null,
+			changelog: '',
+			taskIds: ['0190a0b1-0000-7000-8000-000000000201', '0190a0b1-0000-7000-8000-000000000203'],
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
+	const intakeForms: IntakeFormDto[] = [
+		{
+			id: '0190a0b1-0000-7000-8000-000000000941',
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId: PREVIEW_PROJECT_ENG_ID,
+			name: 'Support request',
+			description: 'Report an issue to the engineering team',
+			fields: [
+				{ id: 'title', label: 'Summary', type: 'text', required: true, maxLength: 200 },
+				{ id: 'email', label: 'Email', type: 'email', required: true },
+				{ id: 'details', label: 'Details', type: 'textarea' }
+			],
+			enabled: true,
+			expiresAt: null,
+			revokedAt: null,
+			submissionLimit: null,
+			submissionsCount: 0,
+			token: 'frm_preview_support_request',
+			defaultStatusId: null,
+			defaultAssigneeId: null,
+			defaultLabelIds: [],
+			reviewerUserIds: [],
+			slaPolicyId: null,
+			mailboxInboxId: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: now,
+			updatedAt: now,
+			version: 1
+		}
+	]
+
 	const userAvailability: UserAvailabilityDto[] = [
 		{
 			id: PREVIEW_USER_ID,
@@ -868,6 +1134,12 @@ export function createPreviewSeedSnapshot() {
 			}
 		],
 		projectModules,
+		projectTaskTypes,
+		projectProperties,
+		taskTemplates,
+		taskRecurrences,
+		projectReleases,
+		intakeForms,
 		notifications,
 		docPages,
 		teamspaces,
@@ -940,6 +1212,125 @@ export function createPreviewApiBridge(
 	const taskLinksByTask = new Map<string, TaskLinkDto[]>()
 	const taskPagesByTask = new Map<string, TaskPageSummaryDto[]>()
 	const taskSubscriptions = new Map<string, TaskSubscriptionDto>()
+	const previewProjectTemplates: ProjectTemplateDto[] = []
+	const previewWorklogsByTask = new Map<string, TaskWorklogDto[]>()
+	const previewWorklogHistoryByTask = new Map<string, Record<string, unknown>[]>()
+	let previewAllocations: CapacityAllocationDto[] = []
+	const previewSlaPolicies: IntakeSlaPolicyDto[] = []
+	const previewRoadmapPublications: RoadmapPublicationDto[] = []
+	const previewRoadmapSnapshots = new Map<string, Record<string, unknown>>()
+	const previewSavedReports: SavedReportDto[] = []
+	let previewAutomationRules: AutomationRuleDto[] = []
+	const previewAutomationRuns: AutomationRunDto[] = []
+	const previewRecurrenceOccurrences = new Map<string, TaskRecurrenceOccurrenceDto[]>()
+	const previewRecurrenceExceptions = new Map<string, TaskRecurrenceExceptionDto[]>()
+	const previewIdempotency = new Map<string, unknown>()
+
+	function pushWorklogHistory(
+		taskId: string,
+		worklogId: string,
+		action: string,
+		changes: Record<string, unknown>
+	) {
+		const rows = previewWorklogHistoryByTask.get(taskId) ?? []
+		rows.unshift({
+			id: generateUuidV7(),
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			taskId,
+			worklogId,
+			action,
+			changes,
+			actorId: PREVIEW_USER_ID,
+			createdAt: new Date().toISOString()
+		})
+		previewWorklogHistoryByTask.set(taskId, rows)
+	}
+
+	function normalizeTemplateNodeInput(raw: Record<string, unknown>): Record<string, unknown> {
+		const subtasks = Array.isArray(raw['subtasks'])
+			? (raw['subtasks'] as Record<string, unknown>[]).map((s) => normalizeTemplateNodeInput(s))
+			: []
+		return {
+			title: typeof raw['title'] === 'string' && raw['title'].trim() ? raw['title'].trim() : 'Untitled task',
+			descriptionText: typeof raw['descriptionText'] === 'string' ? raw['descriptionText'] : '',
+			priority: typeof raw['priority'] === 'number' ? raw['priority'] : 0,
+			typeId: typeof raw['typeId'] === 'string' ? raw['typeId'] : null,
+			propertyValues:
+				typeof raw['propertyValues'] === 'object' && raw['propertyValues'] !== null
+					? (raw['propertyValues'] as Record<string, unknown>)
+					: {},
+			subtasks
+		}
+	}
+
+	function ensureDefaultProjectType(projectId: string): ProjectTaskTypeDto {
+		const existing = engine.collections.projectTaskTypes.toArray.filter((t) => t.projectId === projectId)
+		const fallback = existing.find((t) => t.isDefault) ?? existing[0]
+		if (fallback) return fallback
+		const nowIso = new Date().toISOString()
+		const created: ProjectTaskTypeDto = {
+			id: generateUuidV7(),
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			projectId,
+			name: 'Task',
+			description: 'Default work item',
+			icon: null,
+			color: 'neutral',
+			isDefault: true,
+			propertyIds: [],
+			requiredPropertyIds: [],
+			position: 'F',
+			archivedAt: null,
+			createdBy: PREVIEW_USER_ID,
+			createdAt: nowIso,
+			updatedAt: nowIso,
+			version: 1
+		}
+		engine.collections.projectTaskTypesManaged.upsertMany([created])
+		return created
+	}
+
+	function previewTypeConfig(projectId: string) {
+		const types: ProjectTaskTypeDto[] = engine.collections.projectTaskTypes.toArray
+			.filter((t) => t.projectId === projectId)
+			.map((t) => ({ ...t }))
+		const properties: ProjectPropertyDto[] = engine.collections.projectProperties.toArray
+			.filter((p) => p.projectId === projectId)
+			.map((p) => ({ ...p }))
+		if (types.length === 0) types.push(ensureDefaultProjectType(projectId))
+		return { types, properties }
+	}
+
+	function validateTaskValues(
+		projectId: string,
+		typeId: string | null | undefined,
+		values: Record<string, unknown>,
+		previousValues: Record<string, unknown> = {}
+	) {
+		const config = previewTypeConfig(projectId)
+		const type =
+			(typeId ? config.types.find((t) => t.id === typeId) : undefined) ??
+			config.types.find((t) => t.isDefault) ??
+			config.types[0]!
+		const allowed = new Set(type.propertyIds)
+		const merged = { ...previousValues, ...values }
+		const required = type.propertyIds.filter((id) => {
+			const prop = config.properties.find((p) => p.id === id && p.archivedAt === null)
+			return Boolean(prop && (prop.required || type.requiredPropertyIds.includes(id)))
+		})
+		const validation = validatePropertyValues({
+			definitions: config.properties,
+			values: merged,
+			requiredPropertyIds: required,
+			previousValues
+		})
+		if (!validation.ok) throw new Error('Property validation failed')
+		for (const propertyId of Object.keys(merged)) {
+			if (!allowed.has(propertyId)) throw new Error('Property is not on this task type')
+		}
+		return validation.normalized
+	}
+
 	function pushPreviewActivity(task: TaskDto, kind: string, changes: Record<string, unknown>): void {
 		const row: TaskActivityDto = {
 			id: generateUuidV7(),
@@ -2802,6 +3193,1828 @@ export function createPreviewApiBridge(
 			}
 			return result
 		},
+		async listProjectTaskTypes(projectId) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			ensureDefaultProjectType(projectId)
+			return previewTypeConfig(projectId).types.sort((a, b) => a.position.localeCompare(b.position))
+		},
+		async createProjectTaskType(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const types = previewTypeConfig(projectId).types
+			if (body.isDefault) {
+				engine.collections.projectTaskTypesManaged.upsertMany(
+					types.map((t) => ({ ...t, isDefault: false, updatedAt: nowIso, version: t.version + 1 }))
+				)
+			}
+			const created: ProjectTaskTypeDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				icon: body.icon ?? null,
+				color: body.color ?? 'neutral',
+				isDefault: body.isDefault === true || types.length === 0,
+				propertyIds: (body.properties ?? []).map((p) => p.propertyId),
+				requiredPropertyIds: (body.properties ?? []).filter((p) => p.required).map((p) => p.propertyId),
+				position: body.position ?? generateKeyBetween(types.at(-1)?.position ?? null, null),
+				archivedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.projectTaskTypesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateProjectTaskType(projectId, typeId, body) {
+			const current = engine.collections.projectTaskTypes.get(typeId)
+			if (!current || current.projectId !== projectId) throw new Error('Task type not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const nowIso = new Date().toISOString()
+			if (body.isDefault) {
+				engine.collections.projectTaskTypesManaged.upsertMany(
+					engine.collections.projectTaskTypes.toArray
+						.filter((t) => t.projectId === projectId && t.id !== typeId)
+						.map((t) => ({ ...t, isDefault: false, updatedAt: nowIso, version: t.version + 1 }))
+				)
+			}
+			const updated: ProjectTaskTypeDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				icon: body.icon === undefined ? current.icon : body.icon,
+				color: body.color ?? current.color,
+				isDefault: body.isDefault ?? current.isDefault,
+				propertyIds: body.properties ? body.properties.map((p) => p.propertyId) : current.propertyIds,
+				requiredPropertyIds: body.properties
+					? body.properties.filter((p) => p.required).map((p) => p.propertyId)
+					: current.requiredPropertyIds,
+				position: body.position ?? current.position,
+				archivedAt:
+					body.archived === undefined
+						? current.archivedAt
+						: body.archived
+							? (current.archivedAt ?? nowIso)
+							: null,
+				updatedAt: nowIso,
+				version: current.version + 1
+			}
+			engine.collections.projectTaskTypesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async listProjectProperties(projectId) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			ensureDefaultProjectType(projectId)
+			return engine.collections.projectProperties.toArray
+				.filter((p) => p.projectId === projectId)
+				.sort((a, b) => a.position.localeCompare(b.position))
+		},
+		async createProjectProperty(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const existing = engine.collections.projectProperties.toArray.filter((p) => p.projectId === projectId)
+			const created: ProjectPropertyDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				type: body.type,
+				options:
+					body.type === 'single_select' || body.type === 'multi_select'
+						? (body.options ?? []).map((o) => ({
+								id: o.id,
+								name: o.name,
+								...(o.color ? { color: o.color } : {}),
+								...(o.retired ? { retired: true } : {})
+							}))
+						: [],
+				required: body.required === true,
+				position: body.position ?? generateKeyBetween(existing.at(-1)?.position ?? null, null),
+				archivedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.projectPropertiesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateProjectProperty(projectId, propertyId, body) {
+			const current = engine.collections.projectProperties.get(propertyId)
+			if (!current || current.projectId !== projectId) throw new Error('Property not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			let options = current.options
+			if (body.options !== undefined) {
+				const incoming = body.options.map((o) => ({
+					id: o.id,
+					name: o.name,
+					...(o.color ? { color: o.color } : {}),
+					...(o.retired ? { retired: true } : {})
+				}))
+				const existingById = new Map(current.options.map((o) => [o.id, o]))
+				const seen = new Set(incoming.map((o) => o.id))
+				options = incoming.map((o) => {
+					const prev = existingById.get(o.id)
+					return prev?.retired ? { ...o, retired: true } : o
+				})
+				for (const prev of current.options) {
+					if (!seen.has(prev.id)) options.push({ ...prev, retired: true })
+				}
+			}
+			const updated: ProjectPropertyDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				options,
+				required: body.required ?? current.required,
+				position: body.position ?? current.position,
+				archivedAt:
+					body.archived === undefined
+						? current.archivedAt
+						: body.archived
+							? (current.archivedAt ?? new Date().toISOString())
+							: null,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.projectPropertiesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async previewTaskTypeConversion(taskId, body) {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) throw new Error('Task not found')
+			const config = previewTypeConfig(task.projectId)
+			const fromType = config.types.find((t) => t.id === task.typeId) ?? null
+			const toType = config.types.find((t) => t.id === body.typeId)
+			if (!toType) throw new Error('Task type not found')
+			const preview = previewTypeConversion({
+				fromType,
+				toType,
+				properties: config.properties,
+				values: task.propertyValues ?? {},
+				incomingValues: body.propertyValues ?? {}
+			})
+			return {
+				taskId,
+				fromTypeId: preview.fromTypeId,
+				toTypeId: preview.toTypeId,
+				keepPropertyIds: [...preview.keepPropertyIds],
+				incompatibleFields: preview.incompatibleFields.map((f) => ({ ...f })),
+				missingRequiredFields: preview.missingRequiredFields.map((f) => ({ ...f })),
+				canConvertWithClear: preview.canConvertWithClear,
+				canConvertAsIs: preview.canConvertAsIs
+			}
+		},
+		async setTaskType(taskId, body) {
+			const current = engine.collections.tasks.get(taskId)
+			if (!current) throw new Error('Task not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const config = previewTypeConfig(current.projectId)
+			const fromType = config.types.find((t) => t.id === current.typeId) ?? null
+			const toType = config.types.find((t) => t.id === body.typeId)
+			if (!toType || toType.archivedAt !== null) throw new Error('Task type not found')
+			const existingValues = current.propertyValues ?? {}
+			const preview = previewTypeConversion({
+				fromType,
+				toType,
+				properties: config.properties,
+				values: existingValues,
+				incomingValues: body.propertyValues ?? {}
+			})
+			if (preview.incompatibleFields.length > 0 && !body.clearIncompatible) {
+				throw new Error('Incompatible properties must be cleared')
+			}
+			const combined: Record<string, unknown> = { ...existingValues, ...(body.propertyValues ?? {}) }
+			const values: Record<string, unknown> = {}
+			for (const [key, value] of Object.entries(combined)) {
+				if (preview.incompatibleFields.some((f) => f.propertyId === key)) continue
+				values[key] = value
+			}
+			const normalized = validateTaskValues(current.projectId, toType.id, values, existingValues)
+			const updated: TaskDto = {
+				...current,
+				typeId: toType.id,
+				propertyValues: normalized,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.tasksManaged.upsertMany([updated])
+			pushPreviewActivity(updated, 'type_changed', {
+				fromTypeId: current.typeId ?? null,
+				toTypeId: toType.id
+			})
+			void engine.persistReplica()
+			return updated
+		},
+		async setTaskProperties(taskId, body) {
+			const current = engine.collections.tasks.get(taskId)
+			if (!current) throw new Error('Task not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const config = previewTypeConfig(current.projectId)
+			const type =
+				config.types.find((t) => t.id === current.typeId) ??
+				config.types.find((t) => t.isDefault) ??
+				config.types[0]!
+			const merged: Record<string, unknown> = { ...(current.propertyValues ?? {}), ...body.values }
+			for (const [key, value] of Object.entries(body.values)) {
+				if (value === null) delete merged[key]
+			}
+			const normalized = validateTaskValues(current.projectId, type.id, merged, current.propertyValues ?? {})
+			const updated: TaskDto = {
+				...current,
+				typeId: current.typeId ?? type.id,
+				propertyValues: normalized,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.tasksManaged.upsertMany([updated])
+			pushPreviewActivity(updated, 'properties_changed', { values: body.values })
+			void engine.persistReplica()
+			return updated
+		},
+		async listProjectTemplates() {
+			return [...previewProjectTemplates].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+		},
+		async createProjectTemplate(body) {
+			const nowIso = new Date().toISOString()
+			let definition = body.definition ?? {}
+			if (body.sourceProjectId && !body.definition) {
+				const source = engine.collections.projects.get(body.sourceProjectId)
+				if (!source) throw new Error('Source project not found')
+				const include = body.include ?? {}
+				definition = {
+					version: 1,
+					features: source.features,
+					states:
+						include.states === false
+							? []
+							: engine.collections.projectStatuses.toArray
+									.filter((s) => s.projectId === source.id)
+									.map((s, i) => ({
+										key: `state-${i + 1}`,
+										name: s.name,
+										category: s.category,
+										color: s.color,
+										isDefault: s.isDefault
+									})),
+					views:
+						include.views === false
+							? []
+							: engine.collections.savedViews.toArray
+									.filter((v) => v.projectId === source.id)
+									.map((v, i) => ({ key: `view-${i + 1}`, name: v.name, layout: v.layout })),
+					pages: [],
+					modules:
+						include.modules === false
+							? []
+							: engine.collections.projectModules.toArray
+									.filter((m) => m.projectId === source.id && m.archivedAt === null)
+									.map((m, i) => ({ key: `module-${i + 1}`, name: m.name, status: m.status })),
+					labels:
+						include.labels === false
+							? []
+							: engine.collections.labels.toArray.map((l, i) => ({
+									key: `label-${i + 1}`,
+									name: l.name,
+									color: l.color
+								}))
+				}
+			}
+			const created: ProjectTemplateDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				definition,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewProjectTemplates.unshift(created)
+			return created
+		},
+		async updateProjectTemplate(id, body) {
+			const index = previewProjectTemplates.findIndex((t) => t.id === id)
+			if (index < 0) throw new Error('Template not found')
+			const current = previewProjectTemplates[index]!
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: ProjectTemplateDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				definition: body.definition ?? current.definition,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			previewProjectTemplates[index] = updated
+			return updated
+		},
+		async deleteProjectTemplate(id) {
+			const index = previewProjectTemplates.findIndex((t) => t.id === id)
+			if (index >= 0) previewProjectTemplates.splice(index, 1)
+		},
+		async previewProjectTemplate(id, body) {
+			const template = previewProjectTemplates.find((t) => t.id === id)
+			if (!template) throw new Error('Template not found')
+			const def = template.definition as Record<string, unknown>
+			const arr = (key: string) => (Array.isArray(def[key]) ? (def[key] as Record<string, unknown>[]) : [])
+			return {
+				templateId: template.id,
+				name: template.name,
+				projectName: body.name,
+				key: body.key,
+				features: engine.collections.projects.get(PREVIEW_PROJECT_ENG_ID)?.features ?? {
+					overview: true,
+					tasks: true,
+					views: true,
+					pages: true,
+					cycles: false,
+					modules: true,
+					milestones: false,
+					intake: false,
+					updates: false
+				},
+				states: arr('states').map((s) => ({
+					key: String(s['key'] ?? 'state'),
+					name: String(s['name'] ?? 'Todo'),
+					category:
+						(s['category'] as 'backlog' | 'unstarted' | 'started' | 'completed' | 'cancelled') ?? 'unstarted',
+					color: String(s['color'] ?? 'neutral'),
+					isDefault: s['isDefault'] === true
+				})),
+				views: arr('views').map((v) => ({
+					key: String(v['key'] ?? 'view'),
+					name: String(v['name'] ?? 'View'),
+					layout: (v['layout'] as 'list' | 'board' | 'timeline' | 'calendar' | 'table') ?? 'list'
+				})),
+				pages: arr('pages').map((p) => ({
+					key: String(p['key'] ?? 'page'),
+					title: String(p['title'] ?? 'Page')
+				})),
+				modules: arr('modules').map((m) => ({
+					key: String(m['key'] ?? 'module'),
+					name: String(m['name'] ?? 'Module'),
+					status: String(m['status'] ?? 'planned')
+				})),
+				labels: arr('labels').map((l) => ({
+					key: String(l['key'] ?? 'label'),
+					name: String(l['name'] ?? 'Label'),
+					color: String(l['color'] ?? 'neutral')
+				})),
+				excluded: [
+					'access grants',
+					'members and leads',
+					'credentials',
+					'cycles and milestones',
+					'issue history and comments'
+				]
+			}
+		},
+		async instantiateProjectTemplate(id, body, idempotencyKey) {
+			const cacheKey = idempotencyKey ? `project-template:${id}:${idempotencyKey}` : null
+			if (cacheKey && previewIdempotency.has(cacheKey)) {
+				return previewIdempotency.get(cacheKey) as ProjectTemplateInstantiateResultDto
+			}
+			const template = previewProjectTemplates.find((t) => t.id === id)
+			if (!template) throw new Error('Template not found')
+			const project = await engine.createProject({
+				key: body.key,
+				name: body.name,
+				...(body.description !== undefined ? { description: body.description } : {}),
+				visibility: 'workspace'
+			})
+			const def = template.definition as Record<string, unknown>
+			const arr = (key: string) => (Array.isArray(def[key]) ? (def[key] as Record<string, unknown>[]) : [])
+			const nowIso = new Date().toISOString()
+			const statuses: ProjectStatusDto[] = []
+			for (const raw of arr('states')) {
+				const status: ProjectStatusDto = {
+					id: generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					projectId: project.id,
+					name: String(raw['name'] ?? 'Todo'),
+					category: (raw['category'] as ProjectStatusDto['category']) ?? 'unstarted',
+					color: String(raw['color'] ?? 'neutral'),
+					position: generateKeyBetween(statuses.at(-1)?.position ?? null, null),
+					isDefault: raw['isDefault'] === true || statuses.length === 0,
+					createdAt: nowIso,
+					updatedAt: nowIso,
+					version: 1
+				}
+				statuses.push(status)
+			}
+			if (statuses.length > 0) engine.collections.statusesManaged.upsertMany(statuses)
+			const modules: ProjectModuleDto[] = []
+			for (const raw of arr('modules')) {
+				modules.push({
+					id: generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					projectId: project.id,
+					name: String(raw['name'] ?? 'Module'),
+					description: '',
+					status: (raw['status'] as ProjectModuleDto['status']) ?? 'planned',
+					leadUserId: null,
+					memberIds: [],
+					startDate: null,
+					endDate: null,
+					archivedAt: null,
+					links: [],
+					position: generateKeyBetween(modules.at(-1)?.position ?? null, null),
+					createdBy: PREVIEW_USER_ID,
+					createdAt: nowIso,
+					updatedAt: nowIso,
+					version: 1
+				})
+			}
+			if (modules.length > 0) engine.collections.projectModulesManaged.upsertMany(modules)
+			const views: SavedViewDto[] = []
+			for (const raw of arr('views')) {
+				views.push({
+					id: generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					projectId: project.id,
+					ownerUserId: PREVIEW_USER_ID,
+					name: String(raw['name'] ?? 'View'),
+					layout: (raw['layout'] as SavedViewDto['layout']) ?? 'list',
+					filters: {},
+					filterExpr: null,
+					displayOptions: {},
+					sort: {},
+					isShared: true,
+					position: generateKeyBetween(views.at(-1)?.position ?? null, null),
+					createdAt: nowIso,
+					updatedAt: nowIso,
+					version: 1
+				})
+			}
+			if (views.length > 0) engine.collections.viewsManaged.upsertMany(views)
+			for (const mutationId of engine.getPendingMutationIds()) {
+				await engine.discardPendingMutation(mutationId)
+			}
+			const result: ProjectTemplateInstantiateResultDto = {
+				project: engine.collections.projects.get(project.id) ?? project,
+				projectStatuses: statuses,
+				modules,
+				views,
+				pageIds: [],
+				labels: []
+			}
+			if (cacheKey) previewIdempotency.set(cacheKey, result)
+			return result
+		},
+		async listTaskTemplates(projectId) {
+			return engine.collections.taskTemplates.toArray
+				.filter((t) => t.projectId === projectId)
+				.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+		},
+		async createTaskTemplate(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			let definition: Record<string, unknown>
+			if (body.sourceTaskId) {
+				const source = engine.collections.tasks.get(body.sourceTaskId)
+				if (!source || source.projectId !== projectId) throw new Error('Source task not found')
+				const nodeOf = (task: TaskDto): Record<string, unknown> => ({
+					title: task.title,
+					descriptionText: task.descriptionText,
+					priority: task.priority,
+					typeId: task.typeId ?? null,
+					propertyValues: task.propertyValues ?? {},
+					subtasks: engine.collections.tasks.toArray
+						.filter((t) => t.parentId === task.id && t.deletedAt === null)
+						.map(nodeOf)
+				})
+				definition = nodeOf(source)
+			} else {
+				const raw = body.definition ?? {}
+				const subtasks = Array.isArray(raw['subtasks']) ? (raw['subtasks'] as Record<string, unknown>[]) : []
+				definition = {
+					title: typeof raw['title'] === 'string' && raw['title'] ? raw['title'] : body.name,
+					descriptionText: typeof raw['descriptionText'] === 'string' ? raw['descriptionText'] : '',
+					priority: typeof raw['priority'] === 'number' ? raw['priority'] : 0,
+					typeId: typeof raw['typeId'] === 'string' ? raw['typeId'] : null,
+					propertyValues:
+						typeof raw['propertyValues'] === 'object' && raw['propertyValues'] !== null
+							? (raw['propertyValues'] as Record<string, unknown>)
+							: {},
+					subtasks: subtasks.map((s) => ({
+						title: String(s['title'] ?? 'Subtask'),
+						descriptionText: String(s['descriptionText'] ?? ''),
+						priority: Number(s['priority'] ?? 0),
+						typeId: typeof s['typeId'] === 'string' ? s['typeId'] : null,
+						propertyValues:
+							typeof s['propertyValues'] === 'object' && s['propertyValues'] !== null
+								? (s['propertyValues'] as Record<string, unknown>)
+								: {},
+						subtasks: Array.isArray(s['subtasks']) ? s['subtasks'] : []
+					}))
+				}
+			}
+			const created: TaskTemplateDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				definition,
+				archivedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.taskTemplatesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateTaskTemplate(id, body) {
+			const current = engine.collections.taskTemplates.get(id)
+			if (!current) throw new Error('Template not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: TaskTemplateDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				definition: body.definition ?? current.definition,
+				archivedAt:
+					body.archived === undefined
+						? current.archivedAt
+						: body.archived
+							? (current.archivedAt ?? new Date().toISOString())
+							: null,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.taskTemplatesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async previewTaskTemplate(id, body = {}) {
+			const template = engine.collections.taskTemplates.get(id)
+			if (!template) throw new Error('Template not found')
+			const def = template.definition as Record<string, unknown>
+			const subtasks = Array.isArray(def['subtasks']) ? (def['subtasks'] as Record<string, unknown>[]) : []
+			return {
+				templateId: template.id,
+				projectId: body.projectId ?? template.projectId,
+				tasks: [
+					{
+						title: body.title ?? String(def['title'] ?? template.name),
+						descriptionText: String(def['descriptionText'] ?? ''),
+						priority: Number(def['priority'] ?? 0),
+						typeId: typeof def['typeId'] === 'string' ? def['typeId'] : null,
+						propertyValues:
+							typeof def['propertyValues'] === 'object' && def['propertyValues'] !== null
+								? (def['propertyValues'] as Record<string, unknown>)
+								: {},
+						subtasks
+					}
+				]
+			}
+		},
+		async instantiateTaskTemplate(id, body = {}, idempotencyKey) {
+			const cacheKey = idempotencyKey ? `task-template:${id}:${idempotencyKey}` : null
+			if (cacheKey && previewIdempotency.has(cacheKey)) {
+				return previewIdempotency.get(cacheKey) as TaskTemplateInstantiateResultDto
+			}
+			const template = engine.collections.taskTemplates.get(id)
+			if (!template) throw new Error('Template not found')
+			if (template.archivedAt !== null) throw new Error('Template is archived')
+			const projectId = body.projectId ?? template.projectId
+			const createdTasks: TaskDto[] = []
+			const instantiate = async (
+				node: Record<string, unknown>,
+				parentId: string | null,
+				overrideTitle?: string
+			) => {
+				const task = await engine.createTask({
+					projectId,
+					title: overrideTitle ?? String(node['title'] ?? template.name),
+					descriptionText: String(node['descriptionText'] ?? ''),
+					priority: Number(node['priority'] ?? 0),
+					...(typeof node['typeId'] === 'string' ? { typeId: node['typeId'] } : {}),
+					...(typeof node['propertyValues'] === 'object' && node['propertyValues'] !== null
+						? { propertyValues: node['propertyValues'] as Record<string, unknown> }
+						: {}),
+					...(parentId ? { parentId } : {})
+				})
+				createdTasks.push(task)
+				const subtasks = Array.isArray(node['subtasks'])
+					? (node['subtasks'] as Record<string, unknown>[])
+					: []
+				for (const sub of subtasks) await instantiate(sub, task.id)
+			}
+			const def = template.definition as Record<string, unknown>
+			await instantiate(def, body.parentId ?? null, body.title)
+			for (const mutationId of engine.getPendingMutationIds()) {
+				await engine.discardPendingMutation(mutationId)
+			}
+			const result: TaskTemplateInstantiateResultDto = { tasks: createdTasks }
+			if (cacheKey) previewIdempotency.set(cacheKey, result)
+			return result
+		},
+		async listTaskRecurrences(projectId) {
+			return engine.collections.taskRecurrences.toArray
+				.filter((r) => r.projectId === projectId)
+				.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+		},
+		async createTaskRecurrence(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const rule = normalizeRecurrenceRule({
+				frequency: body.rule.frequency,
+				interval: body.rule.interval,
+				time: body.rule.time,
+				...(body.rule.weekdays ? { weekdays: [...body.rule.weekdays] } : {}),
+				...(body.rule.dayOfMonth !== undefined ? { dayOfMonth: body.rule.dayOfMonth } : {})
+			})
+			const endsAtMs = body.endsAt ? Date.parse(body.endsAt) : null
+			const firstMs = nextRecurrenceOccurrence({
+				rule,
+				timeZone: body.timezone,
+				anchorYmd: body.anchorDate,
+				afterMs: Date.parse(`${body.anchorDate}T00:00:00.000Z`) - 2 * 86_400_000,
+				endsAtMs
+			})
+			const firstIso = firstMs !== null ? new Date(firstMs).toISOString() : null
+			const definition = body.templateId
+				? {}
+				: normalizeTemplateNodeInput(body.definition ?? { title: body.name })
+			const created: TaskRecurrenceDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				templateId: body.templateId ?? null,
+				definition,
+				rule: {
+					frequency: rule.frequency,
+					interval: rule.interval,
+					time: rule.time,
+					...(rule.weekdays ? { weekdays: [...rule.weekdays] } : {}),
+					...(rule.dayOfMonth !== undefined ? { dayOfMonth: rule.dayOfMonth } : {})
+				},
+				timezone: body.timezone,
+				anchorDate: body.anchorDate,
+				startsAt: firstIso ?? new Date(`${body.anchorDate}T00:00:00.000Z`).toISOString(),
+				endsAt: body.endsAt ? new Date(body.endsAt).toISOString() : null,
+				enabled: body.enabled ?? true,
+				catchUp: body.catchUp ?? 'latest',
+				nextOccurrenceAt: firstIso,
+				lastGeneratedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.taskRecurrencesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateTaskRecurrence(id, body) {
+			const current = engine.collections.taskRecurrences.get(id)
+			if (!current) throw new Error('Recurrence not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: TaskRecurrenceDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				templateId: body.templateId === undefined ? current.templateId : body.templateId,
+				definition: body.definition ?? current.definition,
+				rule: body.rule ? { ...current.rule, ...body.rule } : current.rule,
+				timezone: body.timezone ?? current.timezone,
+				anchorDate: body.anchorDate ?? current.anchorDate,
+				endsAt: body.endsAt === undefined ? current.endsAt : body.endsAt,
+				catchUp: body.catchUp ?? current.catchUp,
+				enabled: body.enabled ?? current.enabled,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.taskRecurrencesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async listTaskRecurrenceOccurrences(id) {
+			return [...(previewRecurrenceOccurrences.get(id) ?? [])]
+		},
+		async listTaskRecurrenceExceptions(id) {
+			return [...(previewRecurrenceExceptions.get(id) ?? [])]
+		},
+		async createTaskRecurrenceException(id, body) {
+			const recurrence = engine.collections.taskRecurrences.get(id)
+			if (!recurrence) throw new Error('Recurrence not found')
+			const created: TaskRecurrenceExceptionDto = {
+				id: generateUuidV7(),
+				recurrenceId: id,
+				occurrenceAt: body.occurrenceAt,
+				action: body.action,
+				rescheduleTo: body.rescheduleTo ?? null,
+				createdAt: new Date().toISOString()
+			}
+			const list = (previewRecurrenceExceptions.get(id) ?? []).filter(
+				(e) => e.occurrenceAt !== created.occurrenceAt
+			)
+			list.push(created)
+			previewRecurrenceExceptions.set(id, list)
+			const updated = engine.collections.taskRecurrences.get(id)!
+			engine.collections.taskRecurrencesManaged.upsertMany([
+				{ ...updated, updatedAt: new Date().toISOString(), version: updated.version + 1 }
+			])
+			void engine.persistReplica()
+			return created
+		},
+		async deleteTaskRecurrenceException(id, occurrenceAt) {
+			previewRecurrenceExceptions.set(
+				id,
+				(previewRecurrenceExceptions.get(id) ?? []).filter((e) => e.occurrenceAt !== occurrenceAt)
+			)
+		},
+		async runTaskRecurrence(id) {
+			const recurrence = engine.collections.taskRecurrences.get(id)
+			if (!recurrence) throw new Error('Recurrence not found')
+			const nowMs = Date.now()
+			const rule = normalizeRecurrenceRule(recurrence.rule)
+			const plan = planRecurrenceSweep({
+				rule,
+				timeZone: recurrence.timezone,
+				anchorYmd: recurrence.anchorDate,
+				nextOccurrenceAt: recurrence.nextOccurrenceAt,
+				nowMs,
+				enabled: recurrence.enabled,
+				catchUp: recurrence.catchUp,
+				...(recurrence.endsAt ? { endsAtMs: Date.parse(recurrence.endsAt) } : {}),
+				exceptions: previewRecurrenceExceptions.get(id) ?? []
+			})
+			const occurrences = previewRecurrenceOccurrences.get(id) ?? []
+			let generated = 0
+			let skipped = 0
+			const node = recurrence.templateId
+				? (engine.collections.taskTemplates.get(recurrence.templateId)?.definition ??
+					normalizeTemplateNodeInput(recurrence.definition))
+				: normalizeTemplateNodeInput(recurrence.definition)
+			for (const skippedMs of plan.skippedAt) {
+				const occurrenceAt = new Date(skippedMs).toISOString()
+				if (occurrences.some((o) => o.occurrenceAt === occurrenceAt)) continue
+				occurrences.push({
+					id: generateUuidV7(),
+					recurrenceId: id,
+					occurrenceAt,
+					status: 'skipped',
+					taskId: null,
+					createdAt: new Date().toISOString()
+				})
+				skipped += 1
+			}
+			for (const dueMs of plan.generateAt) {
+				const occurrenceAt = new Date(dueMs).toISOString()
+				if (occurrences.some((o) => o.occurrenceAt === occurrenceAt)) continue
+				const task = await engine.createTask({
+					projectId: recurrence.projectId,
+					title: String(node['title'] ?? recurrence.name),
+					descriptionText: String(node['descriptionText'] ?? ''),
+					priority: Number(node['priority'] ?? 0),
+					...(typeof node['typeId'] === 'string' ? { typeId: node['typeId'] } : {}),
+					...(typeof node['propertyValues'] === 'object' && node['propertyValues'] !== null
+						? { propertyValues: node['propertyValues'] as Record<string, unknown> }
+						: {})
+				})
+				for (const mutationId of engine.getPendingMutationIds()) {
+					await engine.discardPendingMutation(mutationId)
+				}
+				occurrences.push({
+					id: generateUuidV7(),
+					recurrenceId: id,
+					occurrenceAt,
+					status: 'generated',
+					taskId: task.id,
+					createdAt: new Date().toISOString()
+				})
+				generated += 1
+			}
+			previewRecurrenceOccurrences.set(id, occurrences)
+			const updated: TaskRecurrenceDto = {
+				...recurrence,
+				nextOccurrenceAt: plan.nextOccurrenceAt,
+				lastGeneratedAt: generated > 0 ? new Date(nowMs).toISOString() : recurrence.lastGeneratedAt,
+				updatedAt: new Date().toISOString(),
+				version: recurrence.version + 1
+			}
+			engine.collections.taskRecurrencesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return { recurrenceId: id, generated, skipped, nextOccurrenceAt: plan.nextOccurrenceAt }
+		},
+		async setTaskAssignees(taskId, body) {
+			const current = engine.collections.tasks.get(taskId)
+			if (!current) throw new Error('Task not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			let assigneeId = current.assigneeId
+			let assigneeType = current.assigneeType
+			if (body.primaryAssigneeId !== undefined || body.primaryAssigneeType !== undefined) {
+				assigneeId = body.primaryAssigneeId !== undefined ? body.primaryAssigneeId : current.assigneeId
+				if (assigneeId === null) assigneeType = null
+				else if (body.primaryAssigneeType !== undefined) assigneeType = body.primaryAssigneeType
+				else assigneeType = current.assigneeType ?? 'user'
+			}
+			const secondary = [
+				...new Set(
+					body.secondaryUserIds !== undefined ? body.secondaryUserIds : (current.secondaryAssigneeIds ?? [])
+				)
+			]
+			if (assigneeType === 'user' && assigneeId && secondary.includes(assigneeId)) {
+				throw new Error('Primary assignee cannot also be a secondary assignee')
+			}
+			const updated: TaskDto = {
+				...current,
+				assigneeId,
+				assigneeType,
+				secondaryAssigneeIds: secondary,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.tasksManaged.upsertMany([updated])
+			pushPreviewActivity(updated, 'assignees_changed', {
+				primary: { type: assigneeType, id: assigneeId },
+				secondaryAssigneeIds: secondary
+			})
+			void engine.persistReplica()
+			return { task: updated, secondaryAssigneeIds: secondary }
+		},
+		async listTaskWorklogs(taskId) {
+			return [...(previewWorklogsByTask.get(taskId) ?? [])].sort((a, b) =>
+				b.startedAt.localeCompare(a.startedAt)
+			)
+		},
+		async listTaskWorklogHistory(taskId) {
+			return [...(previewWorklogHistoryByTask.get(taskId) ?? [])]
+		},
+		async createTaskWorklog(taskId, body) {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) throw new Error('Task not found')
+			const duration = computeWorklogDurationSeconds(body.startedAt, body.endedAt)
+			if (duration === null) throw new Error('endedAt must be after startedAt')
+			const nowIso = new Date().toISOString()
+			const entry: TaskWorklogDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId: task.projectId,
+				taskId,
+				userId: PREVIEW_USER_ID,
+				startedAt: body.startedAt,
+				endedAt: body.endedAt,
+				durationSeconds: duration,
+				note: body.note ?? '',
+				timezone: body.timezone ?? 'UTC',
+				source: 'manual',
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewWorklogsByTask.set(taskId, [...(previewWorklogsByTask.get(taskId) ?? []), entry])
+			pushWorklogHistory(taskId, entry.id, 'created', { durationSeconds: duration })
+			return entry
+		},
+		async startTaskTimer(taskId, body = {}) {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) throw new Error('Task not found')
+			const existing = previewWorklogsByTask.get(taskId) ?? []
+			const active = existing.find((w) => w.userId === PREVIEW_USER_ID && w.endedAt === null)
+			if (active) {
+				const err = new Error('An active timer already exists') as Error & { status?: number }
+				err.status = 409
+				throw err
+			}
+			const nowIso = new Date().toISOString()
+			const entry: TaskWorklogDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId: task.projectId,
+				taskId,
+				userId: PREVIEW_USER_ID,
+				startedAt: nowIso,
+				endedAt: null,
+				durationSeconds: null,
+				note: body.note ?? '',
+				timezone: body.timezone ?? 'UTC',
+				source: 'timer',
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewWorklogsByTask.set(taskId, [...existing, entry])
+			pushWorklogHistory(taskId, entry.id, 'started', {})
+			return entry
+		},
+		async stopTaskTimer(taskId, body = {}) {
+			const task = engine.collections.tasks.get(taskId)
+			if (!task) throw new Error('Task not found')
+			const existing = previewWorklogsByTask.get(taskId) ?? []
+			const active = existing.find((w) => w.userId === PREVIEW_USER_ID && w.endedAt === null)
+			if (!active) {
+				const latest = existing
+					.filter((w) => w.source === 'timer' && w.userId === PREVIEW_USER_ID)
+					.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+				if (!latest) throw new Error('No active timer')
+				return latest
+			}
+			const endedAt = new Date().toISOString()
+			const updated: TaskWorklogDto = {
+				...active,
+				endedAt,
+				durationSeconds: Math.max(1, computeWorklogDurationSeconds(active.startedAt, endedAt) ?? 1),
+				note: body.note ?? active.note,
+				updatedAt: endedAt,
+				version: active.version + 1
+			}
+			previewWorklogsByTask.set(
+				taskId,
+				existing.map((w) => (w.id === active.id ? updated : w))
+			)
+			pushWorklogHistory(taskId, updated.id, 'stopped', { durationSeconds: updated.durationSeconds })
+			return updated
+		},
+		async updateTaskWorklog(id, body) {
+			for (const [taskId, entries] of previewWorklogsByTask) {
+				const current = entries.find((e) => e.id === id)
+				if (!current) continue
+				if (current.version !== body.version) throw new Error('stale_version')
+				const startedAt = body.startedAt ?? current.startedAt
+				const endedAt = body.endedAt === undefined ? current.endedAt : body.endedAt
+				const durationSeconds =
+					body.durationSeconds !== undefined
+						? body.durationSeconds
+						: endedAt
+							? computeWorklogDurationSeconds(startedAt, endedAt)
+							: current.durationSeconds
+				const updated: TaskWorklogDto = {
+					...current,
+					startedAt,
+					endedAt,
+					durationSeconds,
+					note: body.note ?? current.note,
+					timezone: body.timezone ?? current.timezone,
+					updatedAt: new Date().toISOString(),
+					version: current.version + 1
+				}
+				previewWorklogsByTask.set(
+					taskId,
+					entries.map((e) => (e.id === id ? updated : e))
+				)
+				pushWorklogHistory(taskId, id, 'updated', { durationSeconds })
+				return updated
+			}
+			throw new Error('Worklog not found')
+		},
+		async deleteTaskWorklog(id) {
+			for (const [taskId, entries] of previewWorklogsByTask) {
+				const existing = entries.find((e) => e.id === id)
+				if (!existing) continue
+				previewWorklogsByTask.set(
+					taskId,
+					entries.filter((e) => e.id !== id)
+				)
+				pushWorklogHistory(taskId, id, 'deleted', {})
+				return
+			}
+		},
+		async getProjectCapacity(projectId, query) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const today = new Date().toLocaleDateString('en-CA')
+			const to = query?.to ?? today
+			const fromDate = new Date(`${to}T00:00:00Z`)
+			fromDate.setUTCDate(fromDate.getUTCDate() - 6)
+			const from = query?.from ?? fromDate.toISOString().slice(0, 10)
+			const members = [...previewMembers]
+			const memberIds = query?.userId ? members.filter((m) => m.userId === query.userId) : members
+			const profiles = engine.collections.userAvailability.toArray
+			const statusCategories = new Map(
+				engine.collections.projectStatuses.toArray.map((s) => [s.id, s.category])
+			)
+			const projectTasks = engine.collections.tasks.toArray.filter(
+				(t) => t.projectId === projectId && t.deletedAt === null
+			)
+			const capacityTasks = projectTasks.map((t) => {
+				const category = statusCategories.get(t.statusId)
+				const open = category !== 'completed' && category !== 'cancelled'
+				const assignees = [
+					...(t.assigneeType === 'user' && t.assigneeId ? [t.assigneeId] : []),
+					...(t.secondaryAssigneeIds ?? [])
+				]
+				return { id: t.id, open, assigneeUserIds: [...new Set(assignees)], estimate: t.estimate }
+			})
+			const users = memberIds.map((member) => {
+				const profile = profiles.find((p) => p.userId === member.userId)
+				const worklogs = [...previewWorklogsByTask.values()]
+					.flat()
+					.filter((w) => w.userId === member.userId)
+					.map((w) => ({
+						id: w.id,
+						taskId: w.taskId,
+						userId: w.userId,
+						startedAt: w.startedAt,
+						endedAt: w.endedAt,
+						durationSeconds: w.durationSeconds
+					}))
+				return {
+					userId: member.userId,
+					workingHours: profile?.workingHours ?? {
+						enabled: true,
+						timezone: profile?.timezone ?? project.timezone ?? 'UTC',
+						days: {
+							mon: [{ start: '09:00', end: '17:00' }],
+							tue: [{ start: '09:00', end: '17:00' }],
+							wed: [{ start: '09:00', end: '17:00' }],
+							thu: [{ start: '09:00', end: '17:00' }],
+							fri: [{ start: '09:00', end: '17:00' }],
+							sat: [],
+							sun: []
+						}
+					},
+					timezone: profile?.timezone ?? project.timezone ?? 'UTC',
+					worklogs
+				}
+			})
+			const computed = computeCapacityReport({
+				fromYmd: from,
+				toYmd: to,
+				nowMs: Date.now(),
+				users,
+				allocations: previewAllocations.filter((a) => a.projectId === null || a.projectId === projectId),
+				tasks: capacityTasks
+			})
+			return {
+				projectId,
+				from,
+				to,
+				timezone: project.timezone ?? 'UTC',
+				asOf: new Date().toISOString(),
+				users: computed.users.map((u) => ({ ...u })),
+				totals: { ...computed.totals }
+			}
+		},
+		async listCapacityAllocations(projectId) {
+			return previewAllocations.filter((a) => a.projectId === null || a.projectId === projectId)
+		},
+		async createCapacityAllocation(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			if (body.startDate > body.endDate) throw new Error('endDate must be on or after startDate')
+			const nowIso = new Date().toISOString()
+			const created: CapacityAllocationDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId: body.projectId === undefined ? projectId : body.projectId,
+				userId: body.userId,
+				startDate: body.startDate,
+				endDate: body.endDate,
+				allocationPercent: body.allocationPercent,
+				note: body.note ?? '',
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewAllocations = [...previewAllocations, created]
+			return created
+		},
+		async updateCapacityAllocation(_projectId, allocationId, body) {
+			const current = previewAllocations.find((a) => a.id === allocationId)
+			if (!current) throw new Error('Allocation not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: CapacityAllocationDto = {
+				...current,
+				startDate: body.startDate ?? current.startDate,
+				endDate: body.endDate ?? current.endDate,
+				allocationPercent: body.allocationPercent ?? current.allocationPercent,
+				note: body.note ?? current.note,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			previewAllocations = previewAllocations.map((a) => (a.id === allocationId ? updated : a))
+			return updated
+		},
+		async deleteCapacityAllocation(_projectId, allocationId) {
+			previewAllocations = previewAllocations.filter((a) => a.id !== allocationId)
+		},
+		async listIntakeSlaPolicies(projectId) {
+			return previewSlaPolicies.filter((p) => p.projectId === null || p.projectId === projectId)
+		},
+		async createIntakeSlaPolicy(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const created: IntakeSlaPolicyDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId: body.projectId === undefined ? projectId : body.projectId,
+				name: body.name.trim(),
+				businessHours: body.businessHours,
+				firstResponseMinutes: body.firstResponseMinutes,
+				resolutionMinutes: body.resolutionMinutes,
+				pauseOnSnooze: body.pauseOnSnooze !== false,
+				escalationUserId: body.escalationUserId ?? null,
+				enabled: body.enabled !== false,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewSlaPolicies.push(created)
+			return created
+		},
+		async updateIntakeSlaPolicy(id, body) {
+			const index = previewSlaPolicies.findIndex((p) => p.id === id)
+			if (index < 0) throw new Error('SLA policy not found')
+			const current = previewSlaPolicies[index]!
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: IntakeSlaPolicyDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				businessHours: body.businessHours ?? current.businessHours,
+				firstResponseMinutes: body.firstResponseMinutes ?? current.firstResponseMinutes,
+				resolutionMinutes: body.resolutionMinutes ?? current.resolutionMinutes,
+				pauseOnSnooze: body.pauseOnSnooze ?? current.pauseOnSnooze,
+				escalationUserId:
+					body.escalationUserId === undefined ? current.escalationUserId : body.escalationUserId,
+				enabled: body.enabled ?? current.enabled,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			previewSlaPolicies[index] = updated
+			return updated
+		},
+		async listIntakeForms(projectId) {
+			return engine.collections.intakeForms.toArray.filter((f) => f.projectId === projectId)
+		},
+		async createIntakeForm(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			if (body.fields.length === 0) throw new Error('Intake form requires at least one field')
+			const nowIso = new Date().toISOString()
+			const created: IntakeFormDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				fields: body.fields.map((f) => ({
+					id: f.id,
+					label: f.label,
+					type: f.type,
+					...(f.required ? { required: true } : {}),
+					...(f.options ? { options: [...f.options] } : {}),
+					...(f.maxLength !== undefined ? { maxLength: f.maxLength } : {})
+				})),
+				enabled: body.enabled ?? true,
+				expiresAt: body.expiresAt ?? null,
+				revokedAt: null,
+				submissionLimit: body.submissionLimit ?? null,
+				submissionsCount: 0,
+				token: `frm_preview_${generateUuidV7().slice(-12)}`,
+				defaultStatusId: body.defaultStatusId ?? null,
+				defaultAssigneeId: body.defaultAssigneeId ?? null,
+				defaultLabelIds: body.defaultLabelIds ? [...body.defaultLabelIds] : [],
+				reviewerUserIds: body.reviewerUserIds ? [...body.reviewerUserIds] : [],
+				slaPolicyId: body.slaPolicyId ?? null,
+				mailboxInboxId: body.mailboxInboxId ?? null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.intakeFormsManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateIntakeForm(id, body) {
+			const current = engine.collections.intakeForms.get(id)
+			if (!current) throw new Error('Intake form not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const nowIso = new Date().toISOString()
+			const updated: IntakeFormDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				fields: body.fields ? [...body.fields] : current.fields,
+				enabled: body.enabled ?? current.enabled,
+				expiresAt: body.expiresAt === undefined ? current.expiresAt : body.expiresAt,
+				revokedAt: body.revoked ? (current.revokedAt ?? nowIso) : current.revokedAt,
+				submissionLimit: body.submissionLimit === undefined ? current.submissionLimit : body.submissionLimit,
+				defaultStatusId: body.defaultStatusId === undefined ? current.defaultStatusId : body.defaultStatusId,
+				defaultAssigneeId:
+					body.defaultAssigneeId === undefined ? current.defaultAssigneeId : body.defaultAssigneeId,
+				defaultLabelIds: body.defaultLabelIds ? [...body.defaultLabelIds] : current.defaultLabelIds,
+				reviewerUserIds: body.reviewerUserIds ? [...body.reviewerUserIds] : current.reviewerUserIds,
+				slaPolicyId: body.slaPolicyId === undefined ? current.slaPolicyId : body.slaPolicyId,
+				mailboxInboxId: body.mailboxInboxId === undefined ? current.mailboxInboxId : body.mailboxInboxId,
+				updatedAt: nowIso,
+				version: current.version + 1
+			}
+			engine.collections.intakeFormsManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async getProjectIntakeSlaStatuses(projectId, state) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const policies = previewSlaPolicies.filter((p) => p.projectId === null || p.projectId === projectId)
+			const tasks = engine.collections.tasks.toArray.filter(
+				(t) => t.projectId === projectId && t.deletedAt === null && t.triageStatus !== 'none'
+			)
+			const rows: IntakeSlaStatusDto[] = []
+			for (const task of tasks) {
+				const form = engine.collections.intakeForms.toArray.find(
+					(f) => f.slaPolicyId && f.projectId === projectId
+				)
+				const policy =
+					policies.find((p) => p.id === form?.slaPolicyId) ?? policies.find((p) => p.enabled) ?? null
+				const policyId = policy?.id ?? null
+				const submittedAt = task.createdAt
+				const firstResponseAt = task.triageStatus === 'accepted' ? task.updatedAt : null
+				const resolvedAt =
+					task.triageStatus === 'accepted' ||
+					task.triageStatus === 'declined' ||
+					task.triageStatus === 'merged'
+						? (task.closedAt ?? task.updatedAt)
+						: null
+				const pauses =
+					task.triageStatus === 'snoozed' && policy?.pauseOnSnooze !== false
+						? [{ startedAt: task.updatedAt, endedAt: task.triageSnoozedUntil ?? null }]
+						: []
+				const evaluation = policy
+					? evaluateIntakeSla({
+							submittedAt,
+							firstResponseAt,
+							resolvedAt,
+							policy: {
+								businessHours: policy.businessHours,
+								fallbackTimezone: project.timezone ?? 'UTC',
+								firstResponseMinutes: policy.firstResponseMinutes,
+								resolutionMinutes: policy.resolutionMinutes,
+								pauseOnSnooze: policy.pauseOnSnooze
+							},
+							pauses,
+							nowMs: Date.now()
+						})
+					: null
+				const rowState =
+					task.triageStatus === 'snoozed'
+						? ('paused' as const)
+						: resolvedAt
+							? ('resolved' as const)
+							: evaluation && (evaluation.firstResponseBreached || evaluation.resolutionBreached)
+								? ('breached' as const)
+								: ('open' as const)
+				if (state && state !== rowState) continue
+				rows.push({
+					taskId: task.id,
+					projectId,
+					identifier: task.identifier,
+					title: task.title,
+					triageStatus: task.triageStatus,
+					policyId,
+					policyName: policy?.name ?? null,
+					submittedAt,
+					firstResponseAt,
+					resolvedAt,
+					firstResponseDueAt: evaluation?.firstResponseDueAt ?? null,
+					resolutionDueAt: evaluation?.resolutionDueAt ?? null,
+					pausedSeconds: evaluation?.pausedSeconds ?? 0,
+					consumedFirstResponseMinutes: evaluation?.consumedFirstResponseMinutes ?? 0,
+					consumedResolutionMinutes: evaluation?.consumedResolutionMinutes ?? 0,
+					firstResponseMet: evaluation?.firstResponseMet ?? false,
+					resolutionMet: evaluation?.resolutionMet ?? false,
+					firstResponseBreached: evaluation?.firstResponseBreached ?? false,
+					resolutionBreached: evaluation?.resolutionBreached ?? false,
+					state: rowState
+				})
+			}
+			return rows
+		},
+		async listProjectReleases(projectId) {
+			return engine.collections.projectReleases.toArray
+				.filter((r) => r.projectId === projectId)
+				.sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''))
+		},
+		async createProjectRelease(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const status = body.status ?? 'planned'
+			const created: ProjectReleaseDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				status,
+				ownerUserId: body.ownerUserId ?? null,
+				startDate: body.startDate ?? null,
+				releaseDate: body.releaseDate ?? null,
+				frozenAt: status === 'frozen' ? nowIso : null,
+				releasedAt: status === 'released' ? nowIso : null,
+				changelog: '',
+				taskIds: [],
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			engine.collections.projectReleasesManaged.upsertMany([created])
+			void engine.persistReplica()
+			return created
+		},
+		async updateProjectRelease(id, body) {
+			const current = engine.collections.projectReleases.get(id)
+			if (!current) throw new Error('Release not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			const nowIso = new Date().toISOString()
+			const status = body.status ?? current.status
+			const updated: ProjectReleaseDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				status,
+				ownerUserId: body.ownerUserId === undefined ? current.ownerUserId : body.ownerUserId,
+				startDate: body.startDate === undefined ? current.startDate : body.startDate,
+				releaseDate: body.releaseDate === undefined ? current.releaseDate : body.releaseDate,
+				frozenAt:
+					status === 'frozen'
+						? (current.frozenAt ?? nowIso)
+						: status === 'released'
+							? current.frozenAt
+							: null,
+				releasedAt: status === 'released' ? (current.releasedAt ?? nowIso) : null,
+				updatedAt: nowIso,
+				version: current.version + 1
+			}
+			engine.collections.projectReleasesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async setReleaseTasks(id, body) {
+			const current = engine.collections.projectReleases.get(id)
+			if (!current) throw new Error('Release not found')
+			if (current.version !== body.version) throw new Error('stale_version')
+			if (current.status === 'frozen' || current.status === 'released' || current.status === 'cancelled') {
+				const err = new Error('Release is locked') as Error & { status?: number }
+				err.status = 409
+				throw err
+			}
+			const unique = [...new Set(body.taskIds)]
+			for (const taskId of unique) {
+				const task = engine.collections.tasks.get(taskId)
+				if (!task || task.projectId !== current.projectId) {
+					throw new Error('Release tasks must belong to this project')
+				}
+			}
+			const updated: ProjectReleaseDto = {
+				...current,
+				taskIds: unique,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			engine.collections.projectReleasesManaged.upsertMany([updated])
+			void engine.persistReplica()
+			return updated
+		},
+		async getReleaseChangelogPreview(id) {
+			const release = engine.collections.projectReleases.get(id)
+			if (!release) throw new Error('Release not found')
+			const statuses = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s.category]))
+			const types = new Map(
+				engine.collections.projectTaskTypes.toArray
+					.filter((t) => t.projectId === release.projectId)
+					.map((t) => [t.id, t.name])
+			)
+			const tasks = release.taskIds.flatMap((taskId) => {
+				const task = engine.collections.tasks.get(taskId)
+				return task && task.deletedAt === null ? [task as unknown as TaskDto] : []
+			})
+			const entries = tasks
+				.filter((t) => statuses.get(t.statusId) === 'completed')
+				.map((t) => ({
+					taskId: t.id,
+					identifier: t.identifier,
+					title: t.title,
+					typeName: t.typeId ? (types.get(t.typeId) ?? null) : null,
+					completedAt: t.closedAt
+				}))
+			const openCount = tasks.filter((t) => {
+				const cat = statuses.get(t.statusId)
+				return cat !== 'completed' && cat !== 'cancelled'
+			}).length
+			const changelog = buildReleaseChangelog(
+				entries.map((e) => ({ ...e, completedAt: e.completedAt })),
+				openCount
+			)
+			return {
+				releaseId: id,
+				entries,
+				excludedOpen: changelog.excludedOpen,
+				markdown: changelog.markdown,
+				generatedAt: new Date().toISOString()
+			}
+		},
+		async listRoadmapPublications(projectId) {
+			return previewRoadmapPublications.filter((p) => p.projectId === projectId)
+		},
+		async previewRoadmapPublication(projectId, body) {
+			const project = engine.collections.projects.get(projectId)
+			if (!project) throw new Error('Project not found')
+			const allowlist = normalizeRoadmapFieldAllowlist(body.fieldAllowlist)
+			const ignoredFields = body.fieldAllowlist.filter((f) => !(allowlist as readonly string[]).includes(f))
+			const statuses = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s.name]))
+			const categories = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s.category]))
+			const types = new Map(
+				engine.collections.projectTaskTypes.toArray
+					.filter((t) => t.projectId === projectId)
+					.map((t) => [t.id, t.name])
+			)
+			let scopeTasks: TaskDto[] = engine.collections.tasks.toArray
+				.filter((t) => t.projectId === projectId && t.deletedAt === null)
+				.map((t) => ({ ...t }))
+			let releases = engine.collections.projectReleases.toArray.filter((r) => r.projectId === projectId)
+			if (body.targetType === 'releases') {
+				const release = body.releaseId ? engine.collections.projectReleases.get(body.releaseId) : undefined
+				if (!release || release.projectId !== projectId) throw new Error('Release not found')
+				releases = [release]
+				scopeTasks = release.taskIds.flatMap((taskId) => {
+					const task = engine.collections.tasks.get(taskId)
+					return task && task.deletedAt === null ? [task as unknown as TaskDto] : []
+				})
+			} else if (body.targetType === 'view' && body.viewId) {
+				const view = engine.collections.savedViews.get(body.viewId)
+				if (!view || (view.projectId !== null && view.projectId !== projectId)) {
+					throw new Error('View not found')
+				}
+			}
+			const projection = projectPublicRoadmap({
+				projectName: project.name,
+				fieldAllowlist: allowlist,
+				releases: releases.map((r) => ({
+					id: r.id,
+					name: r.name,
+					status: r.status,
+					startDate: r.startDate,
+					releaseDate: r.releaseDate
+				})),
+				tasks: scopeTasks.map((t) => ({
+					id: t.id,
+					identifier: t.identifier,
+					title: t.title,
+					status: statuses.get(t.statusId) ?? null,
+					category: categories.get(t.statusId) ?? null,
+					type: t.typeId ? (types.get(t.typeId) ?? null) : null,
+					priority: t.priority,
+					estimate: t.estimate,
+					startDate: t.startDate,
+					dueDate: t.dueDate,
+					completedAt: t.closedAt,
+					releaseId: body.targetType === 'releases' && body.releaseId ? body.releaseId : null
+				}))
+			})
+			return {
+				projectId,
+				projectName: project.name,
+				targetType: body.targetType,
+				fieldAllowlist: allowlist,
+				projection,
+				ignoredFields
+			}
+		},
+		async createRoadmapPublication(projectId, body) {
+			if (!engine.collections.projects.get(projectId)) throw new Error('Project not found')
+			const nowIso = new Date().toISOString()
+			const created: RoadmapPublicationDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId,
+				name: body.name.trim(),
+				targetType: body.targetType,
+				releaseId: body.targetType === 'releases' ? (body.releaseId ?? null) : null,
+				viewId: body.targetType === 'view' ? (body.viewId ?? null) : null,
+				status: 'draft',
+				fieldAllowlist: normalizeRoadmapFieldAllowlist(body.fieldAllowlist),
+				token: `rmp_preview_${generateUuidV7().slice(-12)}`,
+				publishedAt: null,
+				revokedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewRoadmapPublications.push(created)
+			return created
+		},
+		async publishRoadmapPublication(id) {
+			const index = previewRoadmapPublications.findIndex((p) => p.id === id)
+			if (index < 0) throw new Error('Publication not found')
+			const current = previewRoadmapPublications[index]!
+			const preview = await (async () => {
+				const project = engine.collections.projects.get(current.projectId)
+				if (!project) throw new Error('Project not found')
+				const statuses = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s.name]))
+				const taskScope =
+					current.targetType === 'releases' && current.releaseId
+						? (engine.collections.projectReleases.get(current.releaseId)?.taskIds ?? [])
+						: engine.collections.tasks.toArray
+								.filter((t) => t.projectId === current.projectId && t.deletedAt === null)
+								.map((t) => t.id)
+				const tasks = taskScope.flatMap((taskId) => {
+					const task = engine.collections.tasks.get(taskId)
+					return task && task.deletedAt === null ? [task as unknown as TaskDto] : []
+				})
+				const projection = projectPublicRoadmap({
+					projectName: project.name,
+					fieldAllowlist: current.fieldAllowlist,
+					releases:
+						current.targetType === 'releases' && current.releaseId
+							? engine.collections.projectReleases.toArray
+									.filter((r) => r.id === current.releaseId)
+									.map((r) => ({
+										id: r.id,
+										name: r.name,
+										status: r.status,
+										startDate: r.startDate,
+										releaseDate: r.releaseDate
+									}))
+							: [],
+					tasks: tasks.map((t) => ({
+						id: t.id,
+						identifier: t.identifier,
+						title: t.title,
+						status: statuses.get(t.statusId) ?? null,
+						category: null,
+						type: null,
+						priority: t.priority,
+						estimate: t.estimate,
+						startDate: t.startDate,
+						dueDate: t.dueDate,
+						completedAt: t.closedAt
+					}))
+				})
+				return projection
+			})()
+			const nowIso = new Date().toISOString()
+			const updated: RoadmapPublicationDto = {
+				...current,
+				status: 'published',
+				publishedAt: nowIso,
+				updatedAt: nowIso,
+				version: current.version + 1
+			}
+			previewRoadmapPublications[index] = updated
+			previewRoadmapSnapshots.set(updated.token, preview)
+			return updated
+		},
+		async revokeRoadmapPublication(id) {
+			const index = previewRoadmapPublications.findIndex((p) => p.id === id)
+			if (index < 0) throw new Error('Publication not found')
+			const current = previewRoadmapPublications[index]!
+			const nowIso = new Date().toISOString()
+			const updated: RoadmapPublicationDto = {
+				...current,
+				status: 'revoked',
+				revokedAt: nowIso,
+				updatedAt: nowIso,
+				version: current.version + 1
+			}
+			previewRoadmapPublications[index] = updated
+			previewRoadmapSnapshots.delete(current.token)
+			return updated
+		},
+		async listSavedReports(projectId) {
+			const list = projectId
+				? previewSavedReports.filter((r) => r.projectId === null || r.projectId === projectId)
+				: previewSavedReports
+			return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+		},
+		async createSavedReport(body) {
+			const nowIso = new Date().toISOString()
+			const created: SavedReportDto = {
+				id: body.id ?? generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				projectId: body.projectId ?? null,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				definition: {
+					metrics: [...new Set(body.definition.metrics)],
+					rangeDays: body.definition.rangeDays,
+					compare: body.definition.compare ?? 'none'
+				},
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewSavedReports.push(created)
+			return created
+		},
+		async updateSavedReport(id, body) {
+			const index = previewSavedReports.findIndex((r) => r.id === id)
+			if (index < 0) throw new Error('Report not found')
+			const current = previewSavedReports[index]!
+			if (current.version !== body.version) throw new Error('stale_version')
+			const updated: SavedReportDto = {
+				...current,
+				name: body.name?.trim() ?? current.name,
+				description: body.description ?? current.description,
+				definition: body.definition ?? current.definition,
+				updatedAt: new Date().toISOString(),
+				version: current.version + 1
+			}
+			previewSavedReports[index] = updated
+			return updated
+		},
+		async deleteSavedReport(id) {
+			const index = previewSavedReports.findIndex((r) => r.id === id)
+			if (index >= 0) previewSavedReports.splice(index, 1)
+		},
+		async runSavedReport(id, body = {}) {
+			const report = previewSavedReports.find((r) => r.id === id)
+			if (!report) throw new Error('Report not found')
+			const projectId = report.projectId ?? PREVIEW_PROJECT_ENG_ID
+			const today = new Date().toLocaleDateString('en-CA')
+			const to = body.to ?? today
+			const rangeDays = report.definition.rangeDays
+			const fromBase = new Date(`${to}T00:00:00Z`)
+			fromBase.setUTCDate(fromBase.getUTCDate() - (rangeDays - 1))
+			const from = body.from ?? fromBase.toISOString().slice(0, 10)
+			const compare = body.compare ?? report.definition.compare ?? 'none'
+			let previousFrom: string | null = null
+			let previousTo: string | null = null
+			if (compare === 'previous_period') {
+				const prevEnd = new Date(`${from}T00:00:00Z`)
+				prevEnd.setUTCDate(prevEnd.getUTCDate() - 1)
+				previousTo = prevEnd.toISOString().slice(0, 10)
+				const prevStart = new Date(`${previousTo}T00:00:00Z`)
+				prevStart.setUTCDate(prevStart.getUTCDate() - (rangeDays - 1))
+				previousFrom = prevStart.toISOString().slice(0, 10)
+			}
+			const metricDefinitions: Record<string, string> = {
+				throughput: 'Tasks completed in range grouped by completion date.',
+				lead_time: 'Calendar days from creation to completion for tasks completed in range.',
+				cycle_time:
+					'Calendar days from first started transition to completion; pre-deployment transitions are unavailable.',
+				scope_trend: 'Created vs completed tasks in range.',
+				workload: 'Open tasks by assignee with estimate units, never hours.'
+			}
+			const statuses = new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s.category]))
+			const projectTasks = engine.collections.tasks.toArray.filter(
+				(t) => t.projectId === projectId && t.deletedAt === null
+			)
+			const completed = projectTasks.filter((t) => statuses.get(t.statusId) === 'completed')
+			const metrics: Record<string, unknown> = {}
+			const tables: SavedReportRunDto['tables'] = []
+			const tasksById = new Map(projectTasks.map((t) => [t.id, t]))
+			for (const metric of report.definition.metrics) {
+				if (metric === 'throughput') {
+					const completedTasks = completed.length
+					metrics['throughput'] = {
+						completedTasks,
+						completedEstimate: completed.reduce((s, t) => s + (t.estimate ?? 0), 0)
+					}
+					tables.push({
+						metric,
+						columns: ['date', 'completedTasks', 'completedEstimate'],
+						rows: [
+							{
+								date: to,
+								completedTasks,
+								completedEstimate: completed.reduce((s, t) => s + (t.estimate ?? 0), 0)
+							}
+						]
+					})
+				} else if (metric === 'lead_time' || metric === 'cycle_time') {
+					const days = completed
+						.map((t) => {
+							if (!t.closedAt) return null
+							const ms = Date.parse(t.closedAt) - Date.parse(t.createdAt)
+							return Number.isFinite(ms) && ms >= 0 ? Math.round((ms / 86_400_000) * 100) / 100 : null
+						})
+						.filter((v): v is number => v !== null)
+					const averageDays = days.length
+						? Math.round((days.reduce((s, v) => s + v, 0) / days.length) * 100) / 100
+						: null
+					metrics[metric] = { completedCount: days.length, averageDays, medianDays: averageDays }
+					tables.push({
+						metric,
+						columns: ['completedCount', 'averageDays', 'medianDays'],
+						rows: [{ completedCount: days.length, averageDays, medianDays: averageDays }]
+					})
+				} else if (metric === 'scope_trend') {
+					metrics['scope_trend'] = { createdTasks: projectTasks.length, completedTasks: completed.length }
+					tables.push({
+						metric,
+						columns: ['createdTasks', 'completedTasks'],
+						rows: [{ createdTasks: projectTasks.length, completedTasks: completed.length }]
+					})
+				} else if (metric === 'workload') {
+					const byUser = new Map<string, { openTaskCount: number; openEstimate: number }>()
+					for (const task of projectTasks) {
+						const cat = statuses.get(task.statusId)
+						if (cat === 'completed' || cat === 'cancelled') continue
+						const users = [
+							...(task.assigneeType === 'user' && task.assigneeId ? [task.assigneeId] : []),
+							...(task.secondaryAssigneeIds ?? [])
+						]
+						for (const userId of new Set(users)) {
+							const entry = byUser.get(userId) ?? { openTaskCount: 0, openEstimate: 0 }
+							entry.openTaskCount += 1
+							entry.openEstimate += task.estimate ?? 0
+							byUser.set(userId, entry)
+						}
+					}
+					const rows = [...byUser.entries()].map(([userId, entry]) => ({ userId, ...entry }))
+					metrics['workload'] = { rows }
+					tables.push({ metric, columns: ['userId', 'openTaskCount', 'openEstimate'], rows })
+				}
+			}
+			const previousMetrics =
+				compare === 'previous_period'
+					? Object.fromEntries(
+							report.definition.metrics.map((metric) => [
+								metric,
+								metric === 'throughput'
+									? { completedTasks: 0, completedEstimate: 0 }
+									: metric === 'lead_time' || metric === 'cycle_time'
+										? { completedCount: 0, averageDays: null, medianDays: null }
+										: metric === 'scope_trend'
+											? { createdTasks: 0, completedTasks: 0 }
+											: { rows: [] }
+							])
+						)
+					: null
+			void tasksById
+			return {
+				reportId: report.id,
+				name: report.name,
+				projectId: report.projectId,
+				definition: report.definition,
+				asOf: new Date().toISOString(),
+				from,
+				to,
+				previousFrom,
+				previousTo,
+				historyBoundary: null,
+				missingHistoryData: true,
+				metricDefinitions,
+				metrics,
+				previousMetrics,
+				tables
+			}
+		},
+		async exportSavedReportCsv(id) {
+			const run = await this.runSavedReport(id, {})
+			const lines: string[] = []
+			for (const table of run.tables) {
+				lines.push(`metric:${table.metric},${table.columns.join(',')}`)
+				for (const row of table.rows) {
+					lines.push([table.metric, ...table.columns.map((c) => String(row[c] ?? ''))].join(','))
+				}
+			}
+			return lines.join('\n')
+		},
+		async listAutomationRules() {
+			return [...previewAutomationRules]
+		},
+		async createAutomationRule(body) {
+			if (!body.name.trim()) throw new Error('Rule name is required')
+			if (body.actions.length === 0) throw new Error('At least one action is required')
+			const nowIso = new Date().toISOString()
+			const created: AutomationRuleDto = {
+				id: generateUuidV7(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				name: body.name.trim(),
+				description: body.description ?? '',
+				enabled: body.enabled !== false,
+				principalId: body.principalId ?? PREVIEW_USER_ID,
+				triggerKind: body.triggerKind,
+				triggerConfig: body.triggerConfig as Record<string, unknown>,
+				condition: body.condition ?? null,
+				actions: body.actions,
+				maxRetries: body.maxRetries ?? 0,
+				retryDelaySeconds: body.retryDelaySeconds ?? 60,
+				nextRunAt: null,
+				lastRunAt: null,
+				createdBy: PREVIEW_USER_ID,
+				createdAt: nowIso,
+				updatedAt: nowIso,
+				version: 1
+			}
+			previewAutomationRules = [created, ...previewAutomationRules]
+			return created
+		},
+		async listAutomationRuns(query) {
+			const limit = query?.limit ?? 50
+			return previewAutomationRuns
+				.filter((run) => !query?.ruleId || run.ruleId === query.ruleId)
+				.slice(0, limit)
+		},
 		async searchTasks(raw) {
 			const parsed = parseSearchQuery(raw)
 			const q = parsed.freeText.toLowerCase()
@@ -2932,6 +5145,74 @@ export function createPreviewApiBridge(
 					},
 					userMappings: [],
 					unmappedFields: []
+				}
+			}
+			if (body.source === 'plane' || body.source === 'asana') {
+				const dataset = body.source === 'plane' ? body.plane : body.asana
+				if (!dataset || !Array.isArray(dataset.projects)) {
+					throw new Error('Provide projects[] payload')
+				}
+				const jobId = generateUuidV7()
+				const projects = dataset.projects
+				let tasks = 0
+				let comments = 0
+				let states = 0
+				let cycles = 0
+				let modules = 0
+				let pages = 0
+				let relations = 0
+				let parents = 0
+				let labels = 0
+				if (body.source === 'plane') {
+					for (const project of body.plane?.projects ?? []) {
+						tasks += project.issues.length
+						comments += project.issues.reduce((sum, issue) => sum + (issue.comments?.length ?? 0), 0)
+						states += project.states?.length ?? 0
+						cycles += project.cycles?.length ?? 0
+						modules += project.modules?.length ?? 0
+						pages += project.pages?.length ?? 0
+						relations += project.relations?.length ?? 0
+						parents += project.issues.filter((issue) => issue.parentId).length
+						labels += project.labels?.length ?? 0
+					}
+				} else {
+					for (const project of body.asana?.projects ?? []) {
+						tasks += project.tasks.length
+						comments += project.tasks.reduce((sum, task) => sum + (task.comments?.length ?? 0), 0)
+						states += project.sections?.length ?? 0
+						pages += project.pages?.length ?? 0
+						relations += project.dependencies?.length ?? 0
+						parents += project.tasks.filter((task) => task.parentGid).length
+						labels += project.tags?.length ?? 0
+					}
+				}
+				const firstProject = projects[0]!
+				const projectKey =
+					body.source === 'plane' ? (firstProject as PlaneImportPayload['projects'][number]).key : 'ASN'
+				const projectName = firstProject.name
+				previewIdempotency.set(`import-job:${jobId}`, { source: body.source, payload: dataset })
+				return {
+					jobId,
+					source: body.source,
+					projectKey,
+					projectName,
+					counts: {
+						tasks,
+						comments,
+						labels,
+						skippedExisting: 0,
+						projects: projects.length,
+						states,
+						cycles,
+						modules,
+						pages,
+						parents,
+						relations
+					},
+					userMappings: [],
+					unmappedFields: [],
+					conflicts: [],
+					limits: { maxTasksPerJob: 10000, maxTotalItemsPerJob: 20000, maxFileBytes: 10_000_000 }
 				}
 			}
 			if (body.source === 'slack') {
@@ -3103,6 +5384,114 @@ export function createPreviewApiBridge(
 					completedAt: now,
 					version: 1
 				}
+			}
+			if (src === 'plane' || src === 'asana') {
+				const jobId = body.jobId
+				const cacheKey = jobId ? `import-result:${jobId}` : null
+				if (cacheKey && previewIdempotency.has(cacheKey)) {
+					return previewIdempotency.get(cacheKey) as ImportJobDto
+				}
+				const dataset = src === 'plane' ? body.plane : body.asana
+				if (!dataset || !Array.isArray(dataset.projects)) {
+					throw new Error('Provide projects[] payload')
+				}
+				const firstProject = dataset.projects[0]!
+				const projectKey =
+					src === 'plane' ? (firstProject as PlaneImportPayload['projects'][number]).key : 'ASN'
+				const project = await engine.createProject({
+					key: projectKey,
+					name: firstProject.name,
+					visibility: 'workspace'
+				})
+				const nowIso = new Date().toISOString()
+				if (!engine.collections.projectStatuses.toArray.some((s) => s.projectId === project.id)) {
+					engine.collections.statusesManaged.upsertMany([
+						{
+							id: generateUuidV7(),
+							workspaceId: PREVIEW_WORKSPACE_ID,
+							projectId: project.id,
+							name: 'Todo',
+							category: 'unstarted',
+							color: 'info',
+							position: 'F',
+							isDefault: true,
+							createdAt: nowIso,
+							updatedAt: nowIso,
+							version: 1
+						}
+					])
+				}
+				let importedTasks = 0
+				let importedComments = 0
+				let importedParents = 0
+				const seenIds = previewIdempotency.get(`import:${src}:${projectKey}`) as Set<string> | undefined
+				const importedIds = seenIds ?? new Set<string>()
+				if (src === 'plane') {
+					const planePayload = body.plane!
+					for (const planeProject of planePayload.projects) {
+						for (const issue of planeProject.issues) {
+							if (importedIds.has(`plane:${issue.id}`)) continue
+							await engine.createTask({
+								projectId: project.id,
+								title: issue.title,
+								descriptionText: issue.description ?? ''
+							})
+							importedIds.add(`plane:${issue.id}`)
+							importedTasks += 1
+							importedComments += issue.comments?.length ?? 0
+							if (issue.parentId) importedParents += 1
+						}
+					}
+				} else {
+					const asanaPayload = body.asana!
+					for (const asanaProject of asanaPayload.projects) {
+						for (const task of asanaProject.tasks) {
+							if (importedIds.has(`asana:${task.gid}`)) continue
+							await engine.createTask({
+								projectId: project.id,
+								title: task.name,
+								descriptionText: task.notes ?? ''
+							})
+							importedIds.add(`asana:${task.gid}`)
+							importedTasks += 1
+							importedComments += task.comments?.length ?? 0
+							if (task.parentGid) importedParents += 1
+						}
+					}
+				}
+				previewIdempotency.set(`import:${src}:${projectKey}`, importedIds)
+				for (const mutationId of engine.getPendingMutationIds()) {
+					await engine.discardPendingMutation(mutationId)
+				}
+				const result: ImportJobDto = {
+					id: jobId ?? generateUuidV7(),
+					workspaceId: PREVIEW_WORKSPACE_ID,
+					source: src,
+					status: 'completed',
+					targetProjectId: project.id,
+					preview: { projects: dataset.projects.length },
+					report: {
+						projectId: project.id,
+						projectKey: project.key,
+						projects: dataset.projects.length,
+						importedTasks,
+						skippedTasks:
+							dataset.projects.reduce(
+								(sum, p) => sum + ('issues' in p ? p.issues.length : 'tasks' in p ? p.tasks.length : 0),
+								0
+							) - importedTasks,
+						importedComments,
+						importedRelations: 0,
+						importedParents,
+						skippedExisting: 0
+					},
+					createdAt: now,
+					updatedAt: now,
+					completedAt: now,
+					version: 1
+				}
+				if (cacheKey) previewIdempotency.set(cacheKey, result)
+				return result
 			}
 			if (src === 'notion' || src === 'markdown') {
 				const items =

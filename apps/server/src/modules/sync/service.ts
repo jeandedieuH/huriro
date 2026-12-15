@@ -903,7 +903,13 @@ export async function getSyncSnapshot(
 		savedViewFavorites: [],
 		projectLabelLinks: [],
 		projectPageLinks: [],
-		projectModules: []
+		projectModules: [],
+		projectTaskTypes: [],
+		projectProperties: [],
+		taskTemplates: [],
+		taskRecurrences: [],
+		projectReleases: [],
+		intakeForms: []
 	}
 	const [tasksSnap, docsSnap, teamspacesSnap, notifSnap, availabilitySnap] = await Promise.all([
 		scopeDocPageId ? Promise.resolve(emptyTasks) : getTasksSnapshotData(tx, actor, scopeProjectId),
@@ -931,6 +937,12 @@ export async function getSyncSnapshot(
 		projectLabelLinks: tasksSnap.projectLabelLinks as unknown as Record<string, unknown>[],
 		projectPageLinks: tasksSnap.projectPageLinks as unknown as Record<string, unknown>[],
 		projectModules: tasksSnap.projectModules as unknown as Record<string, unknown>[],
+		projectTaskTypes: tasksSnap.projectTaskTypes as unknown as Record<string, unknown>[],
+		projectProperties: tasksSnap.projectProperties as unknown as Record<string, unknown>[],
+		taskTemplates: tasksSnap.taskTemplates as unknown as Record<string, unknown>[],
+		taskRecurrences: tasksSnap.taskRecurrences as unknown as Record<string, unknown>[],
+		projectReleases: tasksSnap.projectReleases as unknown as Record<string, unknown>[],
+		intakeForms: tasksSnap.intakeForms as unknown as Record<string, unknown>[],
 		notifications: notifSnap as unknown as Record<string, unknown>[],
 		docPages: docsSnap.docPages as unknown as Record<string, unknown>[],
 		teamspaces: teamspacesSnap as unknown as Record<string, unknown>[],

@@ -9,6 +9,7 @@ import type {
 	DocDatabaseViewDto,
 	DocPageDto,
 	InitiativeDto,
+	IntakeFormDto,
 	LabelDto,
 	NotificationDto,
 	ProjectDto,
@@ -17,14 +18,19 @@ import type {
 	ProjectMilestoneDto,
 	ProjectModuleDto,
 	ProjectPageLinkDto,
+	ProjectPropertyDto,
+	ProjectReleaseDto,
 	ProjectStatusDto,
+	ProjectTaskTypeDto,
 	ProjectUpdateDto,
 	SavedViewDto,
 	SavedViewFavoriteDto,
 	SyncChangeDto,
 	SyncSnapshotResponse,
 	TaskDto,
+	TaskRecurrenceDto,
 	TaskRelationDto,
+	TaskTemplateDto,
 	TeamspaceDto,
 	UserAvailabilityDto
 } from '@huriro/contracts'
@@ -166,7 +172,7 @@ function makeManagedCollection<T extends { readonly id: string }>(
 // advanced cursor beside rows the GC silently removed. Bumping the schema makes
 // bootstrap render those rows locally but reset the cursor to 0, so one
 // authoritative full snapshot heals the replica.
-export const REPLICA_SCHEMA_VERSION = 7
+export const REPLICA_SCHEMA_VERSION = 8
 
 /** Tier-2 retention window — must mirror the server's 30d core-snapshot cutoff (§8.1). */
 export const TIER2_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -203,6 +209,12 @@ export interface PersistedReplicaState {
 	readonly projectLabelLinks?: ProjectLabelLinkDto[] | undefined
 	readonly projectPageLinks?: ProjectPageLinkDto[] | undefined
 	readonly projectModules?: ProjectModuleDto[] | undefined
+	readonly projectTaskTypes?: ProjectTaskTypeDto[] | undefined
+	readonly projectProperties?: ProjectPropertyDto[] | undefined
+	readonly taskTemplates?: TaskTemplateDto[] | undefined
+	readonly taskRecurrences?: TaskRecurrenceDto[] | undefined
+	readonly projectReleases?: ProjectReleaseDto[] | undefined
+	readonly intakeForms?: IntakeFormDto[] | undefined
 	readonly notifications: NotificationDto[]
 	readonly docPages?: DocPageDto[] | undefined
 	readonly teamspaces?: TeamspaceDto[] | undefined
@@ -238,6 +250,24 @@ export class HuriroSyncCollections {
 	readonly projectModulesManaged = makeManagedCollection<ProjectModuleDto>('project_modules', {
 		guardWrite: (incoming, existing) => incoming.version >= existing.version
 	})
+	readonly projectTaskTypesManaged = makeManagedCollection<ProjectTaskTypeDto>('project_task_types', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
+	readonly projectPropertiesManaged = makeManagedCollection<ProjectPropertyDto>('project_properties', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
+	readonly taskTemplatesManaged = makeManagedCollection<TaskTemplateDto>('task_templates', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
+	readonly taskRecurrencesManaged = makeManagedCollection<TaskRecurrenceDto>('task_recurrences', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
+	readonly projectReleasesManaged = makeManagedCollection<ProjectReleaseDto>('project_releases', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
+	readonly intakeFormsManaged = makeManagedCollection<IntakeFormDto>('intake_forms', {
+		guardWrite: (incoming, existing) => incoming.version >= existing.version
+	})
 	readonly notificationsManaged = makeManagedCollection<NotificationDto>('notifications')
 	readonly docPagesManaged = makeManagedCollection<DocPageDto>('doc_pages')
 	readonly teamspacesManaged = makeManagedCollection<TeamspaceDto>('teamspaces')
@@ -269,6 +299,12 @@ export class HuriroSyncCollections {
 			this.projectLabelLinksManaged,
 			this.projectPageLinksManaged,
 			this.projectModulesManaged,
+			this.projectTaskTypesManaged,
+			this.projectPropertiesManaged,
+			this.taskTemplatesManaged,
+			this.taskRecurrencesManaged,
+			this.projectReleasesManaged,
+			this.intakeFormsManaged,
 			this.notificationsManaged,
 			this.docPagesManaged,
 			this.teamspacesManaged,
@@ -335,6 +371,24 @@ export class HuriroSyncCollections {
 	get projectModules(): Collection<ProjectModuleDto, string> {
 		return this.projectModulesManaged.collection
 	}
+	get projectTaskTypes(): Collection<ProjectTaskTypeDto, string> {
+		return this.projectTaskTypesManaged.collection
+	}
+	get projectProperties(): Collection<ProjectPropertyDto, string> {
+		return this.projectPropertiesManaged.collection
+	}
+	get taskTemplates(): Collection<TaskTemplateDto, string> {
+		return this.taskTemplatesManaged.collection
+	}
+	get taskRecurrences(): Collection<TaskRecurrenceDto, string> {
+		return this.taskRecurrencesManaged.collection
+	}
+	get projectReleases(): Collection<ProjectReleaseDto, string> {
+		return this.projectReleasesManaged.collection
+	}
+	get intakeForms(): Collection<IntakeFormDto, string> {
+		return this.intakeFormsManaged.collection
+	}
 	get notifications(): Collection<NotificationDto, string> {
 		return this.notificationsManaged.collection
 	}
@@ -376,6 +430,12 @@ export class HuriroSyncCollections {
 		this.projectLabelLinksManaged.markReady()
 		this.projectPageLinksManaged.markReady()
 		this.projectModulesManaged.markReady()
+		this.projectTaskTypesManaged.markReady()
+		this.projectPropertiesManaged.markReady()
+		this.taskTemplatesManaged.markReady()
+		this.taskRecurrencesManaged.markReady()
+		this.projectReleasesManaged.markReady()
+		this.intakeFormsManaged.markReady()
 		this.notificationsManaged.markReady()
 		this.docPagesManaged.markReady()
 		this.teamspacesManaged.markReady()
@@ -419,6 +479,14 @@ export class HuriroSyncCollections {
 		)
 		this.projectPageLinksManaged.replaceAll((snap.projectPageLinks ?? []) as unknown as ProjectPageLinkDto[])
 		this.projectModulesManaged.replaceAll((snap.projectModules ?? []) as unknown as ProjectModuleDto[])
+		this.projectTaskTypesManaged.replaceAll((snap.projectTaskTypes ?? []) as unknown as ProjectTaskTypeDto[])
+		this.projectPropertiesManaged.replaceAll(
+			(snap.projectProperties ?? []) as unknown as ProjectPropertyDto[]
+		)
+		this.taskTemplatesManaged.replaceAll((snap.taskTemplates ?? []) as unknown as TaskTemplateDto[])
+		this.taskRecurrencesManaged.replaceAll((snap.taskRecurrences ?? []) as unknown as TaskRecurrenceDto[])
+		this.projectReleasesManaged.replaceAll((snap.projectReleases ?? []) as unknown as ProjectReleaseDto[])
+		this.intakeFormsManaged.replaceAll((snap.intakeForms ?? []) as unknown as IntakeFormDto[])
 		this.notificationsManaged.replaceAll(snap.notifications as unknown as NotificationDto[])
 		this.docPagesManaged.replaceAll((snap.docPages ?? []) as unknown as DocPageDto[])
 		this.teamspacesManaged.replaceAll((snap.teamspaces ?? []) as unknown as TeamspaceDto[])
@@ -445,6 +513,14 @@ export class HuriroSyncCollections {
 		)
 		this.projectPageLinksManaged.upsertMany((snap.projectPageLinks ?? []) as unknown as ProjectPageLinkDto[])
 		this.projectModulesManaged.upsertMany((snap.projectModules ?? []) as unknown as ProjectModuleDto[])
+		this.projectTaskTypesManaged.upsertMany((snap.projectTaskTypes ?? []) as unknown as ProjectTaskTypeDto[])
+		this.projectPropertiesManaged.upsertMany(
+			(snap.projectProperties ?? []) as unknown as ProjectPropertyDto[]
+		)
+		this.taskTemplatesManaged.upsertMany((snap.taskTemplates ?? []) as unknown as TaskTemplateDto[])
+		this.taskRecurrencesManaged.upsertMany((snap.taskRecurrences ?? []) as unknown as TaskRecurrenceDto[])
+		this.projectReleasesManaged.upsertMany((snap.projectReleases ?? []) as unknown as ProjectReleaseDto[])
+		this.intakeFormsManaged.upsertMany((snap.intakeForms ?? []) as unknown as IntakeFormDto[])
 		this.docPagesManaged.upsertMany((snap.docPages ?? []) as unknown as DocPageDto[])
 		this.teamspacesManaged.upsertMany((snap.teamspaces ?? []) as unknown as TeamspaceDto[])
 	}
@@ -602,6 +678,42 @@ export class HuriroSyncCollections {
 				.filter((m) => m.projectId === projectId)
 				.map((m) => m.id)
 		)
+		this.projectTaskTypesManaged.deleteMany(
+			this.projectTaskTypesManaged
+				.values()
+				.filter((t) => t.projectId === projectId)
+				.map((t) => t.id)
+		)
+		this.projectPropertiesManaged.deleteMany(
+			this.projectPropertiesManaged
+				.values()
+				.filter((p) => p.projectId === projectId)
+				.map((p) => p.id)
+		)
+		this.taskTemplatesManaged.deleteMany(
+			this.taskTemplatesManaged
+				.values()
+				.filter((t) => t.projectId === projectId)
+				.map((t) => t.id)
+		)
+		this.taskRecurrencesManaged.deleteMany(
+			this.taskRecurrencesManaged
+				.values()
+				.filter((r) => r.projectId === projectId)
+				.map((r) => r.id)
+		)
+		this.projectReleasesManaged.deleteMany(
+			this.projectReleasesManaged
+				.values()
+				.filter((r) => r.projectId === projectId)
+				.map((r) => r.id)
+		)
+		this.intakeFormsManaged.deleteMany(
+			this.intakeFormsManaged
+				.values()
+				.filter((f) => f.projectId === projectId)
+				.map((f) => f.id)
+		)
 	}
 
 	applyChanges(changes: readonly SyncChangeDto[]): {
@@ -643,6 +755,18 @@ export class HuriroSyncCollections {
 		const projectPageLinkDeletes: string[] = []
 		const projectModuleUpserts: ProjectModuleDto[] = []
 		const projectModuleDeletes: string[] = []
+		const projectTaskTypeUpserts: ProjectTaskTypeDto[] = []
+		const projectTaskTypeDeletes: string[] = []
+		const projectPropertyUpserts: ProjectPropertyDto[] = []
+		const projectPropertyDeletes: string[] = []
+		const taskTemplateUpserts: TaskTemplateDto[] = []
+		const taskTemplateDeletes: string[] = []
+		const taskRecurrenceUpserts: TaskRecurrenceDto[] = []
+		const taskRecurrenceDeletes: string[] = []
+		const projectReleaseUpserts: ProjectReleaseDto[] = []
+		const projectReleaseDeletes: string[] = []
+		const intakeFormUpserts: IntakeFormDto[] = []
+		const intakeFormDeletes: string[] = []
 		const notifUpserts: NotificationDto[] = []
 		const notifDeletes: string[] = []
 		const docPageUpserts: DocPageDto[] = []
@@ -739,6 +863,30 @@ export class HuriroSyncCollections {
 					if (isDel) projectModuleDeletes.push(c.id)
 					else projectModuleUpserts.push(c.data as unknown as ProjectModuleDto)
 					break
+				case 'project_task_type':
+					if (isDel) projectTaskTypeDeletes.push(c.id)
+					else projectTaskTypeUpserts.push(c.data as unknown as ProjectTaskTypeDto)
+					break
+				case 'project_property':
+					if (isDel) projectPropertyDeletes.push(c.id)
+					else projectPropertyUpserts.push(c.data as unknown as ProjectPropertyDto)
+					break
+				case 'task_template':
+					if (isDel) taskTemplateDeletes.push(c.id)
+					else taskTemplateUpserts.push(c.data as unknown as TaskTemplateDto)
+					break
+				case 'task_recurrence':
+					if (isDel) taskRecurrenceDeletes.push(c.id)
+					else taskRecurrenceUpserts.push(c.data as unknown as TaskRecurrenceDto)
+					break
+				case 'project_release':
+					if (isDel) projectReleaseDeletes.push(c.id)
+					else projectReleaseUpserts.push(c.data as unknown as ProjectReleaseDto)
+					break
+				case 'intake_form':
+					if (isDel) intakeFormDeletes.push(c.id)
+					else intakeFormUpserts.push(c.data as unknown as IntakeFormDto)
+					break
 				case 'notification':
 					if (isDel) notifDeletes.push(c.id)
 					else notifUpserts.push(c.data as unknown as NotificationDto)
@@ -815,6 +963,18 @@ export class HuriroSyncCollections {
 		this.projectPageLinksManaged.deleteMany(projectPageLinkDeletes)
 		this.projectModulesManaged.upsertMany(projectModuleUpserts)
 		this.projectModulesManaged.deleteMany(projectModuleDeletes)
+		this.projectTaskTypesManaged.upsertMany(projectTaskTypeUpserts)
+		this.projectTaskTypesManaged.deleteMany(projectTaskTypeDeletes)
+		this.projectPropertiesManaged.upsertMany(projectPropertyUpserts)
+		this.projectPropertiesManaged.deleteMany(projectPropertyDeletes)
+		this.taskTemplatesManaged.upsertMany(taskTemplateUpserts)
+		this.taskTemplatesManaged.deleteMany(taskTemplateDeletes)
+		this.taskRecurrencesManaged.upsertMany(taskRecurrenceUpserts)
+		this.taskRecurrencesManaged.deleteMany(taskRecurrenceDeletes)
+		this.projectReleasesManaged.upsertMany(projectReleaseUpserts)
+		this.projectReleasesManaged.deleteMany(projectReleaseDeletes)
+		this.intakeFormsManaged.upsertMany(intakeFormUpserts)
+		this.intakeFormsManaged.deleteMany(intakeFormDeletes)
 		this.notificationsManaged.upsertMany(notifUpserts)
 		this.notificationsManaged.deleteMany(notifDeletes)
 		this.docPagesManaged.upsertMany(docPageUpserts)
@@ -865,6 +1025,12 @@ export class HuriroSyncCollections {
 			projectLabelLinks: this.projectLabelLinksManaged.values(),
 			projectPageLinks: this.projectPageLinksManaged.values(),
 			projectModules: this.projectModulesManaged.values(),
+			projectTaskTypes: this.projectTaskTypesManaged.values(),
+			projectProperties: this.projectPropertiesManaged.values(),
+			taskTemplates: this.taskTemplatesManaged.values(),
+			taskRecurrences: this.taskRecurrencesManaged.values(),
+			projectReleases: this.projectReleasesManaged.values(),
+			intakeForms: this.intakeFormsManaged.values(),
 			notifications: this.notificationsManaged.values(),
 			docPages: this.docPagesManaged.values(),
 			teamspaces: this.teamspacesManaged.values(),
@@ -897,6 +1063,12 @@ export class HuriroSyncCollections {
 		this.projectLabelLinksManaged.replaceAll([])
 		this.projectPageLinksManaged.replaceAll([])
 		this.projectModulesManaged.replaceAll([])
+		this.projectTaskTypesManaged.replaceAll([])
+		this.projectPropertiesManaged.replaceAll([])
+		this.taskTemplatesManaged.replaceAll([])
+		this.taskRecurrencesManaged.replaceAll([])
+		this.projectReleasesManaged.replaceAll([])
+		this.intakeFormsManaged.replaceAll([])
 		this.notificationsManaged.replaceAll([])
 		this.docPagesManaged.replaceAll([])
 		this.teamspacesManaged.replaceAll([])

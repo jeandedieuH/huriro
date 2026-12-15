@@ -323,6 +323,7 @@ export interface IntakeConfig {
 	readonly defaultStatusId: string | null
 	readonly defaultAssigneeId: string | null
 	readonly defaultLabelIds: readonly string[]
+	readonly slaPolicyId: string | null
 }
 
 export const DEFAULT_INTAKE_CONFIG: IntakeConfig = {
@@ -330,7 +331,8 @@ export const DEFAULT_INTAKE_CONFIG: IntakeConfig = {
 	reviewerUserIds: [],
 	defaultStatusId: null,
 	defaultAssigneeId: null,
-	defaultLabelIds: []
+	defaultLabelIds: [],
+	slaPolicyId: null
 }
 
 const INTAKE_ROLES: readonly IntakeSubmitterRole[] = ['owner', 'admin', 'member', 'guest']
@@ -357,7 +359,8 @@ export function normalizeIntakeConfig(raw: unknown): IntakeConfig {
 		reviewerUserIds: [...new Set(ids(record['reviewerUserIds']))],
 		defaultStatusId: typeof record['defaultStatusId'] === 'string' ? record['defaultStatusId'] : null,
 		defaultAssigneeId: typeof record['defaultAssigneeId'] === 'string' ? record['defaultAssigneeId'] : null,
-		defaultLabelIds: [...new Set(ids(record['defaultLabelIds']))]
+		defaultLabelIds: [...new Set(ids(record['defaultLabelIds']))],
+		slaPolicyId: typeof record['slaPolicyId'] === 'string' ? record['slaPolicyId'] : null
 	}
 }
 

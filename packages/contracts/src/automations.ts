@@ -43,6 +43,32 @@ export const AutomationActionSchema = Type.Union([
 		closed
 	),
 	Type.Object(
+		{
+			kind: Type.Literal('task.set_property'),
+			taskId: TemplateString,
+			propertyId: TemplateString,
+			value: Type.Unknown()
+		},
+		closed
+	),
+	Type.Object(
+		{
+			kind: Type.Literal('task.set_assignees'),
+			taskId: TemplateString,
+			primaryAssigneeUserId: Type.Optional(Type.Union([TemplateString, Type.Null()])),
+			secondaryUserIds: Type.Optional(Type.Array(TemplateString, { maxItems: 100 }))
+		},
+		closed
+	),
+	Type.Object(
+		{
+			kind: Type.Literal('task.add_to_release'),
+			taskId: TemplateString,
+			releaseId: TemplateString
+		},
+		closed
+	),
+	Type.Object(
 		{ kind: Type.Literal('chat.post_message'), channelId: TemplateString, bodyText: LongTemplateString },
 		closed
 	),
@@ -101,6 +127,8 @@ export const AutomationRuleDto = Type.Object({
 	triggerConfig: Type.Record(Type.String(), Type.Unknown()),
 	condition: Type.Union([ConditionAst, Type.Null()]),
 	actions: Type.Array(AutomationActionSchema),
+	maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
+	retryDelaySeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400 })),
 	nextRunAt: Type.Union([Type.String(), Type.Null()]),
 	lastRunAt: Type.Union([Type.String(), Type.Null()]),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
@@ -119,7 +147,9 @@ export const CreateAutomationRuleBody = Type.Object(
 		triggerKind: AutomationTriggerKind,
 		triggerConfig: AutomationTriggerConfig,
 		condition: Type.Optional(ConditionAst),
-		actions: Type.Array(AutomationActionSchema, { minItems: 1, maxItems: 10 })
+		actions: Type.Array(AutomationActionSchema, { minItems: 1, maxItems: 10 }),
+		maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
+		retryDelaySeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400 }))
 	},
 	closed
 )
@@ -135,6 +165,8 @@ export const UpdateAutomationRuleBody = Type.Object(
 		triggerConfig: Type.Optional(AutomationTriggerConfig),
 		condition: Type.Optional(Type.Union([ConditionAst, Type.Null()])),
 		actions: Type.Optional(Type.Array(AutomationActionSchema, { minItems: 1, maxItems: 10 })),
+		maxRetries: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
+		retryDelaySeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86_400 })),
 		version: Type.Integer({ minimum: 1 })
 	},
 	closed
@@ -180,6 +212,9 @@ export const AutomationRunDto = Type.Object({
 	status: AutomationRunStatus,
 	depth: Type.Integer({ minimum: 0 }),
 	dryRun: Type.Boolean(),
+	attempt: Type.Optional(Type.Integer({ minimum: 1 })),
+	maxAttempts: Type.Optional(Type.Integer({ minimum: 1 })),
+	nextRetryAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	triggerSnapshot: Type.Record(Type.String(), Type.Unknown()),
 	startedAt: Type.String(),
 	finishedAt: Type.Union([Type.String(), Type.Null()]),

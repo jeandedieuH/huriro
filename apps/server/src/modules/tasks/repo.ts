@@ -16,6 +16,7 @@ import type {
 } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
 import { defaultProjectFeatures, normalizeIntakeConfig, normalizeProjectFeatures } from '@huriro/domain'
+import { getTaskPropertyValueMap, getTaskSecondaryAssigneeMap } from './repo-advanced'
 import { getTaskModuleMap, listReactionsForComments } from './repo-collaboration'
 
 const PROJECT_COLS = `
@@ -612,6 +613,7 @@ interface RawTaskRow {
 	readonly parentId: string | null
 	readonly cycleId: string | null
 	readonly milestoneId: string | null
+	readonly typeId?: string | null | undefined
 	readonly title: string
 	readonly description: unknown | null
 	readonly descriptionText: string
@@ -635,13 +637,56 @@ interface RawTaskRow {
 	readonly version: number
 }
 
-function toTaskDto(row: RawTaskRow, labelIds: string[], moduleIds: string[] = []): TaskDto {
+function toTaskDto(
+	row: RawTaskRow,
+	labelIds: string[],
+	moduleIds: string[] = [],
+	propertyValues?: Record<string, unknown>,
+	secondaryAssigneeIds?: string[]
+): TaskDto {
 	return {
 		...row,
+		typeId: row.typeId ?? null,
 		identifier: `${row.projectKey}-${row.number}`,
 		labelIds,
-		moduleIds
+		moduleIds,
+		...(propertyValues !== undefined ? { propertyValues } : {}),
+		...(secondaryAssigneeIds !== undefined ? { secondaryAssigneeIds } : {})
 	}
+}
+
+/** Attach T4.1 sparse property values + T4.3 secondary assignees to task DTOs. */
+export async function hydrateTaskDtos(
+	tx: Queryable,
+	workspaceId: string,
+	tasks: readonly TaskDto[]
+): Promise<TaskDto[]> {
+	if (tasks.length === 0) return []
+	const ids = tasks.map((t) => t.id)
+	const [propertyMap, secondaryMap] = await Promise.all([
+		getTaskPropertyValueMap(tx, workspaceId, ids),
+		getTaskSecondaryAssigneeMap(tx, workspaceId, ids)
+	])
+	return tasks.map((task) => ({
+		...task,
+		typeId: task.typeId ?? null,
+		propertyValues: propertyMap.get(task.id) ?? {},
+		secondaryAssigneeIds: secondaryMap.get(task.id) ?? []
+	}))
+}
+
+async function toTaskDtoWithExtensions(
+	tx: Queryable,
+	workspaceId: string,
+	row: RawTaskRow,
+	labelIds: string[],
+	moduleIds: string[] = []
+): Promise<TaskDto> {
+	const [propertyMap, secondaryMap] = await Promise.all([
+		getTaskPropertyValueMap(tx, workspaceId, [row.id]),
+		getTaskSecondaryAssigneeMap(tx, workspaceId, [row.id])
+	])
+	return toTaskDto(row, labelIds, moduleIds, propertyMap.get(row.id) ?? {}, secondaryMap.get(row.id) ?? [])
 }
 
 export async function getLabelMapForTasks(
@@ -696,6 +741,7 @@ export async function getTaskById(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -728,7 +774,13 @@ export async function getTaskById(
 		getLabelMapForTasks(tx, workspaceId, [row.id]),
 		getTaskModuleMap(tx, workspaceId, [row.id])
 	])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
+	return toTaskDtoWithExtensions(
+		tx,
+		workspaceId,
+		row,
+		labelsMap.get(row.id) ?? [],
+		moduleMap.get(row.id) ?? []
+	)
 }
 
 export async function getTaskByKey(
@@ -747,6 +799,7 @@ export async function getTaskByKey(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -780,7 +833,13 @@ export async function getTaskByKey(
 		getLabelMapForTasks(tx, workspaceId, [row.id]),
 		getTaskModuleMap(tx, workspaceId, [row.id])
 	])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
+	return toTaskDtoWithExtensions(
+		tx,
+		workspaceId,
+		row,
+		labelsMap.get(row.id) ?? [],
+		moduleMap.get(row.id) ?? []
+	)
 }
 
 export async function listTasksFiltered(
@@ -819,6 +878,7 @@ export async function listTasksFiltered(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -850,7 +910,18 @@ export async function listTasksFiltered(
 			${args.cycleId ? tx`AND i.cycle_id = ${args.cycleId}` : tx``}
 			${args.parentId ? tx`AND i.parent_id = ${args.parentId}` : tx``}
 			${args.priority !== undefined ? tx`AND i.priority = ${args.priority}` : tx``}
-			${args.mineUserId ? tx`AND i.assignee_type = 'user' AND i.assignee_id = ${args.mineUserId}` : tx``}
+			${
+				args.mineUserId
+					? tx`AND (
+							(i.assignee_type = 'user' AND i.assignee_id = ${args.mineUserId})
+							OR EXISTS (
+								SELECT 1 FROM task_assignees ta
+								WHERE ta.workspace_id = i.workspace_id AND ta.task_id = i.id
+									AND ta.user_id = ${args.mineUserId}
+							)
+						)`
+					: tx``
+			}
 			${args.triageStatus === undefined ? tx`AND i.triage_status NOT IN ('pending', 'snoozed', 'declined', 'merged')` : tx`AND i.triage_status = ANY(${[...args.triageStatus]}::text[])`}
 			${args.q ? tx`AND (i.title ILIKE ${`%${args.q}%`} OR i.description_text ILIKE ${`%${args.q}%`})` : tx``}
 			${
@@ -870,7 +941,11 @@ export async function listTasksFiltered(
 		getTaskModuleMap(tx, args.workspaceId, ids)
 	])
 	return {
-		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? [])),
+		items: await hydrateTaskDtos(
+			tx,
+			args.workspaceId,
+			sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+		),
 		hasMore
 	}
 }
@@ -885,6 +960,7 @@ const ISSUE_COLS = `
 		i.parent_id AS "parentId",
 		i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 		i.title,
 		i.description,
 		i.description_text AS "descriptionText",
@@ -945,7 +1021,11 @@ export async function listCoreSnapshotTasks(
 		getLabelMapForTasks(tx, args.workspaceId, ids),
 		getTaskModuleMap(tx, args.workspaceId, ids)
 	])
-	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+	return hydrateTaskDtos(
+		tx,
+		args.workspaceId,
+		rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+	)
 }
 
 /**
@@ -998,7 +1078,11 @@ export async function listTaskHistoryPage(
 		getTaskModuleMap(tx, args.workspaceId, ids)
 	])
 	return {
-		items: sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? [])),
+		items: await hydrateTaskDtos(
+			tx,
+			args.workspaceId,
+			sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+		),
 		hasMore
 	}
 }
@@ -1066,13 +1150,14 @@ export async function insertTaskRow(
 		readonly triageSnoozedUntil?: string | null | undefined
 		readonly triageDeclinedReason?: string | null | undefined
 		readonly sourceKind?: string | undefined
+		readonly typeId?: string | null | undefined
 	}
 ): Promise<TaskDto> {
 	const descJson = args.description === null ? null : tx.json(args.description as never)
 	const rows = args.id
 		? await tx<RawTaskRow[]>`
 			INSERT INTO tasks (
-				id, workspace_id, project_id, number, parent_id, cycle_id, milestone_id, title,
+				id, workspace_id, project_id, number, parent_id, cycle_id, milestone_id, type_id, title,
 				description, description_text, status_id, priority,
 				assignee_type, assignee_id, creator_id, position,
 				start_date, due_date, estimate, closed_at,
@@ -1080,7 +1165,7 @@ export async function insertTaskRow(
 			)
 			VALUES (
 				${args.id}, ${args.workspaceId}, ${args.projectId}, ${args.number},
-				${args.parentId}, ${args.cycleId}, ${args.milestoneId}, ${args.title},
+				${args.parentId}, ${args.cycleId}, ${args.milestoneId}, ${args.typeId ?? null}, ${args.title},
 				${descJson}, ${args.descriptionText}, ${args.statusId}, ${args.priority},
 				${args.assigneeType}, ${args.assigneeId}, ${args.creatorId}, ${args.position},
 				${args.startDate}::date, ${args.dueDate}::date, ${args.estimate}, ${args.closedAt}::timestamptz,
@@ -1089,7 +1174,7 @@ export async function insertTaskRow(
 			)
 			RETURNING
 				id, workspace_id AS "workspaceId", project_id AS "projectId", ${args.projectKey}::text AS "projectKey",
-				number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", title, description,
+				number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", type_id AS "typeId", title, description,
 				description_text AS "descriptionText", status_id AS "statusId", priority,
 				assignee_type AS "assigneeType", assignee_id AS "assigneeId", creator_id AS "creatorId",
 				position, start_date::text AS "startDate", due_date::text AS "dueDate",
@@ -1102,7 +1187,7 @@ export async function insertTaskRow(
 		`
 		: await tx<RawTaskRow[]>`
 			INSERT INTO tasks (
-				workspace_id, project_id, number, parent_id, cycle_id, milestone_id, title,
+				workspace_id, project_id, number, parent_id, cycle_id, milestone_id, type_id, title,
 				description, description_text, status_id, priority,
 				assignee_type, assignee_id, creator_id, position,
 				start_date, due_date, estimate, closed_at,
@@ -1110,7 +1195,7 @@ export async function insertTaskRow(
 			)
 			VALUES (
 				${args.workspaceId}, ${args.projectId}, ${args.number},
-				${args.parentId}, ${args.cycleId}, ${args.milestoneId}, ${args.title},
+				${args.parentId}, ${args.cycleId}, ${args.milestoneId}, ${args.typeId ?? null}, ${args.title},
 				${descJson}, ${args.descriptionText}, ${args.statusId}, ${args.priority},
 				${args.assigneeType}, ${args.assigneeId}, ${args.creatorId}, ${args.position},
 				${args.startDate}::date, ${args.dueDate}::date, ${args.estimate}, ${args.closedAt}::timestamptz,
@@ -1119,7 +1204,7 @@ export async function insertTaskRow(
 			)
 			RETURNING
 				id, workspace_id AS "workspaceId", project_id AS "projectId", ${args.projectKey}::text AS "projectKey",
-				number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", title, description,
+				number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", type_id AS "typeId", title, description,
 				description_text AS "descriptionText", status_id AS "statusId", priority,
 				assignee_type AS "assigneeType", assignee_id AS "assigneeId", creator_id AS "creatorId",
 				position, start_date::text AS "startDate", due_date::text AS "dueDate",
@@ -1137,7 +1222,7 @@ export async function insertTaskRow(
 	if (args.labelIds.length > 0) {
 		await replaceTaskLabelsRows(tx, args.workspaceId, row.id, args.labelIds)
 	}
-	return toTaskDto(row, [...args.labelIds], [])
+	return toTaskDtoWithExtensions(tx, args.workspaceId, row, [...args.labelIds], [])
 }
 
 export async function replaceTaskLabelsRows(
@@ -1229,7 +1314,7 @@ export async function updateTaskRow(
 			AND deleted_at IS NULL
 		RETURNING
 			id, workspace_id AS "workspaceId", project_id AS "projectId", ${args.projectKey}::text AS "projectKey",
-			number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", title, description,
+			number, parent_id AS "parentId", cycle_id AS "cycleId", milestone_id AS "milestoneId", type_id AS "typeId", title, description,
 			description_text AS "descriptionText", status_id AS "statusId", priority,
 			assignee_type AS "assigneeType", assignee_id AS "assigneeId", creator_id AS "creatorId",
 			position, start_date::text AS "startDate", due_date::text AS "dueDate",
@@ -1242,7 +1327,7 @@ export async function updateTaskRow(
 	`
 	if (!row) return null
 	const moduleMap = await getTaskModuleMap(tx, args.workspaceId, [row.id])
-	return toTaskDto(row, [...args.labelIds], moduleMap.get(row.id) ?? [])
+	return toTaskDtoWithExtensions(tx, args.workspaceId, row, [...args.labelIds], moduleMap.get(row.id) ?? [])
 }
 
 export async function updateTaskPositionOnly(
@@ -1262,7 +1347,7 @@ export async function updateTaskPositionOnly(
 			AND i.deleted_at IS NULL
 		RETURNING
 			i.id, i.workspace_id AS "workspaceId", i.project_id AS "projectId", p.key AS "projectKey",
-			i.number, i.parent_id AS "parentId", i.cycle_id AS "cycleId", i.title, i.description,
+			i.number, i.parent_id AS "parentId", i.cycle_id AS "cycleId", i.milestone_id AS "milestoneId", i.type_id AS "typeId", i.title, i.description,
 			i.description_text AS "descriptionText", i.status_id AS "statusId", i.priority,
 			i.assignee_type AS "assigneeType", i.assignee_id AS "assigneeId", i.creator_id AS "creatorId",
 			i.position, i.start_date::text AS "startDate", i.due_date::text AS "dueDate",
@@ -1278,7 +1363,13 @@ export async function updateTaskPositionOnly(
 		getLabelMapForTasks(tx, workspaceId, [row.id]),
 		getTaskModuleMap(tx, workspaceId, [row.id])
 	])
-	return toTaskDto(row, labelMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
+	return toTaskDtoWithExtensions(
+		tx,
+		workspaceId,
+		row,
+		labelMap.get(row.id) ?? [],
+		moduleMap.get(row.id) ?? []
+	)
 }
 
 export async function softDeleteTaskRow(
@@ -1330,6 +1421,7 @@ export async function getTaskByPreviousIdentifier(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -1363,7 +1455,13 @@ export async function getTaskByPreviousIdentifier(
 		getLabelMapForTasks(tx, workspaceId, [row.id]),
 		getTaskModuleMap(tx, workspaceId, [row.id])
 	])
-	return toTaskDto(row, labelsMap.get(row.id) ?? [], moduleMap.get(row.id) ?? [])
+	return toTaskDtoWithExtensions(
+		tx,
+		workspaceId,
+		row,
+		labelsMap.get(row.id) ?? [],
+		moduleMap.get(row.id) ?? []
+	)
 }
 
 export interface TaskTrashRow {
@@ -1915,6 +2013,7 @@ export async function queryTasksExpr(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -1955,11 +2054,16 @@ export async function queryTasksExpr(
 		getLabelMapForTasks(tx, args.workspaceId, ids),
 		getTaskModuleMap(tx, args.workspaceId, ids)
 	])
+	const hydrated = await hydrateTaskDtos(
+		tx,
+		args.workspaceId,
+		sliced.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+	)
 	return {
-		items: sliced.map((r) => ({
-			...toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []),
+		items: hydrated.map((task, index) => ({
+			...task,
 			// sortKey is stashed on the DTO so the service can build the cursor.
-			sortKey: r.sortKey
+			sortKey: sliced[index]?.sortKey
 		})),
 		hasMore
 	}
@@ -1991,6 +2095,7 @@ export async function listTriageQueueRows(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2026,7 +2131,11 @@ export async function listTriageQueueRows(
 		getLabelMapForTasks(tx, args.workspaceId, ids),
 		getTaskModuleMap(tx, args.workspaceId, ids)
 	])
-	return rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+	return hydrateTaskDtos(
+		tx,
+		args.workspaceId,
+		rows.map((r) => toTaskDto(r, labelMap.get(r.id) ?? [], moduleMap.get(r.id) ?? []))
+	)
 }
 
 /**
@@ -2080,6 +2189,7 @@ export async function wakeSnoozedTasks(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2123,6 +2233,7 @@ export async function lockTasksByIds(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2201,6 +2312,7 @@ export async function updateTasksSetColumns(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2300,6 +2412,7 @@ export async function softDeleteTasksRows(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2373,6 +2486,7 @@ export async function restoreTaskRows(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",
@@ -2643,6 +2757,7 @@ export async function rolloverCycleTasks(
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",
 			i.milestone_id AS "milestoneId",
+		i.type_id AS "typeId",
 			i.title,
 			i.description,
 			i.description_text AS "descriptionText",

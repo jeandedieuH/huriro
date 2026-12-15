@@ -1,4 +1,5 @@
 import type {
+	AsanaImportPayload,
 	GithubImportPayload,
 	ImportDryRunBody,
 	ImportDryRunPreviewDto,
@@ -9,6 +10,7 @@ import type {
 	LinearImportPayload,
 	MarkdownImportPayload,
 	NotionImportPayload,
+	PlaneImportPayload,
 	SlackImportPayload
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
@@ -49,6 +51,55 @@ const SAMPLE_LINEAR_JSON = JSON.stringify(
 	2
 )
 
+const SAMPLE_PLANE_JSON = JSON.stringify(
+	{
+		workspaceName: 'Acme',
+		projects: [
+			{
+				id: 'proj-1',
+				key: 'PLN',
+				name: 'Plane Project',
+				states: [
+					{ id: 's-todo', name: 'Todo', group: 'unstarted' },
+					{ id: 's-done', name: 'Done', group: 'completed' }
+				],
+				issues: [
+					{
+						id: 'i-1',
+						identifier: 'PLN-1',
+						title: 'Import from Plane',
+						stateId: 's-todo'
+					}
+				]
+			}
+		]
+	},
+	null,
+	2
+)
+
+const SAMPLE_ASANA_JSON = JSON.stringify(
+	{
+		workspaceName: 'Acme',
+		projects: [
+			{
+				gid: 'ap-1',
+				name: 'Asana Project',
+				sections: [{ gid: 'sec-todo', name: 'Todo' }],
+				tasks: [
+					{
+						gid: 'at-1',
+						name: 'Import from Asana',
+						sectionGid: 'sec-todo'
+					}
+				]
+			}
+		]
+	},
+	null,
+	2
+)
+
 export function ImportDialog({ api, onImported }: ImportDialogProps) {
 	const open = useUiStore((s) => s.importDialogOpen)
 	const importDialogSource = useUiStore((s) => s.importDialogSource)
@@ -71,6 +122,8 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 		setDryRun(null)
 		setResult(null)
 		setError(null)
+		if (importDialogSource === 'plane') setPayloadText(SAMPLE_PLANE_JSON)
+		else if (importDialogSource === 'asana') setPayloadText(SAMPLE_ASANA_JSON)
 	}, [open, importDialogSource])
 
 	async function handleDocFileUpload(files: FileList | null) {
@@ -133,6 +186,23 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 				return { source: 'slack', slack: parsed }
 			} catch (err) {
 				setError(err instanceof Error ? err.message : 'Invalid Slack JSON payload')
+				return null
+			}
+		}
+		if (source === 'plane' || source === 'asana') {
+			try {
+				const parsed = JSON.parse(payloadText) as Record<string, unknown>
+				if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed['projects'])) {
+					setError(
+						t('imports.planeAsana.invalid-payload', { source: t(`imports.source.${source}` as never) })
+					)
+					return null
+				}
+				return source === 'plane'
+					? { source: 'plane', plane: parsed as unknown as PlaneImportPayload }
+					: { source: 'asana', asana: parsed as unknown as AsanaImportPayload }
+			} catch (err) {
+				setError(err instanceof Error ? err.message : t('imports.planeAsana.invalid-json'))
 				return null
 			}
 		}
@@ -231,7 +301,9 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 				...(body.jira ? { jira: body.jira } : {}),
 				...(body.slack ? { slack: body.slack } : {}),
 				...(body.notion ? { notion: body.notion } : {}),
-				...(body.markdown ? { markdown: body.markdown } : {})
+				...(body.markdown ? { markdown: body.markdown } : {}),
+				...(body.plane ? { plane: body.plane } : {}),
+				...(body.asana ? { asana: body.asana } : {})
 			}
 			const res = await api.importExecute(execBody)
 			setResult(res)
@@ -246,10 +318,17 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 						? t('imports.complete-docs', { pages: importedPages })
 						: source === 'slack'
 							? t('imports.complete-chat', { channels: importedChannels, messages: importedMessages })
-							: t('imports.complete', {
-									tasks: Number(res.report['importedTasks'] ?? 0),
-									comments: Number(res.report['importedComments'] ?? 0)
-								})
+							: source === 'plane' || source === 'asana'
+								? t('imports.planeAsana.complete', {
+										tasks: Number(res.report['importedTasks'] ?? 0),
+										comments: Number(res.report['importedComments'] ?? 0),
+										relations: Number(res.report['importedRelations'] ?? 0),
+										skipped: Number(res.report['skippedTasks'] ?? 0)
+									})
+								: t('imports.complete', {
+										tasks: Number(res.report['importedTasks'] ?? 0),
+										comments: Number(res.report['importedComments'] ?? 0)
+									})
 			})
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Import failed')
@@ -279,6 +358,8 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 									setDocFiles([])
 									setDryRun(null)
 									setResult(null)
+									if (v === 'plane') setPayloadText(SAMPLE_PLANE_JSON)
+									else if (v === 'asana') setPayloadText(SAMPLE_ASANA_JSON)
 								}}
 							>
 								<SelectTrigger aria-label={t('imports.source')}>
@@ -291,6 +372,8 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 									<SelectItem value="slack">{t('imports.source.slack')}</SelectItem>
 									<SelectItem value="notion">{t('imports.source.notion')}</SelectItem>
 									<SelectItem value="markdown">{t('imports.source.markdown')}</SelectItem>
+									<SelectItem value="plane">{t('imports.source.plane')}</SelectItem>
+									<SelectItem value="asana">{t('imports.source.asana')}</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
@@ -347,7 +430,7 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 					) : null}
 
 					{dryRun ? (
-						<div className="rounded-md border border-border bg-muted/40 p-3 text-xs">
+						<div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-3 text-xs">
 							<p className="font-medium">
 								{dryRun.source === 'slack'
 									? t('imports.preview-chat-summary', {
@@ -356,12 +439,47 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 											threads: dryRun.counts.threads ?? 0,
 											skipped: dryRun.counts.skippedExisting
 										})
-									: t('imports.preview-summary', {
-											tasks: dryRun.counts.tasks,
-											comments: dryRun.counts.comments,
-											skipped: dryRun.counts.skippedExisting
-										})}
+									: dryRun.source === 'plane' || dryRun.source === 'asana'
+										? t('imports.planeAsana.preview-summary', {
+												projects: dryRun.counts.projects ?? 0,
+												tasks: dryRun.counts.tasks,
+												comments: dryRun.counts.comments,
+												relations: dryRun.counts.relations ?? 0,
+												skipped: dryRun.counts.skippedExisting
+											})
+										: t('imports.preview-summary', {
+												tasks: dryRun.counts.tasks,
+												comments: dryRun.counts.comments,
+												skipped: dryRun.counts.skippedExisting
+											})}
 							</p>
+							{dryRun.limits ? (
+								<p className="text-muted-foreground">
+									{t('imports.planeAsana.limits', {
+										tasks: dryRun.limits.maxTasksPerJob,
+										items: dryRun.limits.maxTotalItemsPerJob,
+										bytes: dryRun.limits.maxFileBytes
+									})}
+								</p>
+							) : null}
+							{dryRun.unmappedFields.length > 0 ? (
+								<p className="text-warning">
+									{t('imports.planeAsana.unmapped', { fields: dryRun.unmappedFields.join(', ') })}
+								</p>
+							) : null}
+							{dryRun.conflicts && dryRun.conflicts.length > 0 ? (
+								<ul role="alert" className="list-inside list-disc text-warning">
+									{dryRun.conflicts.slice(0, 8).map((conflict) => (
+										<li key={`${conflict.kind}-${conflict.remoteId}`}>
+											{t('imports.planeAsana.conflict', {
+												kind: conflict.kind,
+												remoteId: conflict.remoteId,
+												detail: conflict.detail
+											})}
+										</li>
+									))}
+								</ul>
+							) : null}
 						</div>
 					) : null}
 
@@ -373,10 +491,17 @@ export function ImportDialog({ api, onImported }: ImportDialogProps) {
 											channels: Number(result.report['importedChannels'] ?? 0),
 											messages: Number(result.report['importedMessages'] ?? 0)
 										})
-									: t('imports.complete', {
-											tasks: Number(result.report['importedTasks'] ?? 0),
-											comments: Number(result.report['importedComments'] ?? 0)
-										})}
+									: result.source === 'plane' || result.source === 'asana'
+										? t('imports.planeAsana.complete', {
+												tasks: Number(result.report['importedTasks'] ?? 0),
+												comments: Number(result.report['importedComments'] ?? 0),
+												relations: Number(result.report['importedRelations'] ?? 0),
+												skipped: Number(result.report['skippedTasks'] ?? 0)
+											})
+										: t('imports.complete', {
+												tasks: Number(result.report['importedTasks'] ?? 0),
+												comments: Number(result.report['importedComments'] ?? 0)
+											})}
 							</p>
 						</div>
 					) : null}
