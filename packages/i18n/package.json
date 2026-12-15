@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/i18n",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"private": true,
 	"description": "Lingui catalogs + i18n setup + pseudo-locale (\u00c2\u00a717.8)",
 	"type": "module",

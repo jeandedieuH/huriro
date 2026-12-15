@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/admin",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"private": true,
 	"description": "Huriro Cloud internal operations console (HURIRO_MODE=cloud only, ADR-0041)",
 	"type": "module",
