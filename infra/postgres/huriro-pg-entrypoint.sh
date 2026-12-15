@@ -95,6 +95,18 @@ unset_pgbackrest_env() {
 		PGBACKREST_RETENTION_DIFF
 }
 
+PG_MAJOR="${PG_MAJOR:-19}"
+PG_DATA_DIR="${PGDATA:-/var/lib/postgresql/${PG_MAJOR}/docker}"
+PGBACKREST_DIR="/var/run/postgresql/pgbackrest"
+PGBACKREST_CONF="${PGBACKREST_DIR}/pgbackrest.conf"
+
+ensure_stanza_created() {
+	if [ -f "${PGBACKREST_CONF}" ] && [ -s "${PG_DATA_DIR}/PG_VERSION" ]; then
+		pgbackrest --config="${PGBACKREST_CONF}" --stanza=huriro --no-online --io-timeout=15 stanza-create \
+			|| echo "huriro-pg-entrypoint: warning: stanza-create failed; WAL archiving will retry once stanza is created" >&2
+	fi
+}
+
 run_with_offline_initdb() {
 	set +u
 	# shellcheck source=/dev/null
@@ -105,6 +117,12 @@ run_with_offline_initdb() {
 	docker_temp_server_start() {
 		_upstream_docker_temp_server_start "$@" -c archive_mode=off
 	}
+	eval "$(declare -f docker_temp_server_stop | sed '1s/docker_temp_server_stop/_upstream_docker_temp_server_stop/')"
+	docker_temp_server_stop() {
+		_upstream_docker_temp_server_stop "$@"
+		ensure_stanza_created
+	}
+	ensure_stanza_created
 	_main "$@"
 }
 
@@ -113,11 +131,6 @@ if [ "${_HURIRO_PG_READY:-}" = "1" ]; then
 	run_with_offline_initdb "$@"
 	exit $?
 fi
-
-PG_MAJOR="${PG_MAJOR:-19}"
-PG_DATA_DIR="${PGDATA:-/var/lib/postgresql/${PG_MAJOR}/docker}"
-PGBACKREST_DIR="/var/run/postgresql/pgbackrest"
-PGBACKREST_CONF="${PGBACKREST_DIR}/pgbackrest.conf"
 
 if [ "${1:-}" = "postgres" ]; then
 	for arg in "$@"; do

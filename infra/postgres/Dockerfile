@@ -7,7 +7,7 @@
 FROM postgres:19-bookworm
 
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends postgresql-19-pgvector pgbackrest \
+	&& apt-get install -y --no-install-recommends ca-certificates postgresql-19-pgvector pgbackrest \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& mkdir -p /etc/pgbackrest \
 	&& ln -sf /var/run/postgresql/pgbackrest/pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
