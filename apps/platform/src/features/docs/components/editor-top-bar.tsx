@@ -453,7 +453,7 @@ export function EditorTopBar({
 									type="button"
 									size="sm"
 									tone="ghost"
-									className="h-7 justify-start px-2 text-xs"
+									className="h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs leading-snug"
 									onClick={() => {
 										void onExportMarkdown()
 										setMoreOpen(false)
@@ -465,7 +465,7 @@ export function EditorTopBar({
 									type="button"
 									size="sm"
 									tone="ghost"
-									className="h-7 justify-start px-2 text-xs"
+									className="h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs leading-snug"
 									onClick={() => {
 										void onExportHtml(false)
 										setMoreOpen(false)
@@ -477,7 +477,7 @@ export function EditorTopBar({
 									type="button"
 									size="sm"
 									tone="ghost"
-									className="h-7 justify-start px-2 text-xs"
+									className="h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs leading-snug"
 									onClick={() => {
 										void onExportHtml(true)
 										setMoreOpen(false)
@@ -489,7 +489,7 @@ export function EditorTopBar({
 									type="button"
 									size="sm"
 									tone="ghost"
-									className="h-7 justify-start px-2 text-xs"
+									className="h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs leading-snug"
 									onClick={() => {
 										void onExportZip()
 										setMoreOpen(false)
