@@ -88,11 +88,55 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: init a throwaway instance
         run: bun apps/server/src/index.ts init --domain localhost --dir /tmp/huriro-smoke
+      # Docker Hub rejects/states anonymous pulls (401/429 from auth.docker.io).
+      # Authenticate when DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets exist;
+      # otherwise drop any stale runner credentials so pulls go out anonymously.
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Clear stale Docker Hub credentials
+        if: steps.dockerhub.outputs.enabled != 'true'
+        run: docker logout docker.io || true
       - name: build + up
         run: |
-          docker compose -f infra/compose/compose.yml build
+          for attempt in 1 2 3; do
+            if docker compose -f infra/compose/compose.yml build; then
+              break
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              echo "docker compose build failed after 3 attempts"
+              exit 1
+            fi
+            echo "docker compose build failed (attempt ${attempt}); retrying..."
+            sleep $((attempt * 15))
+          done
           cp -r "$GITHUB_WORKSPACE/infra" /tmp/huriro-smoke/infra
-          docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml up -d
+          for attempt in 1 2 3; do
+            if docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml up -d; then
+              break
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              echo "docker compose up failed after 3 attempts"
+              exit 1
+            fi
+            echo "docker compose up failed (attempt ${attempt}); retrying..."
+            sleep $((attempt * 15))
+          done
       - name: api becomes healthy
         run: |
           for i in $(seq 1 60); do
