@@ -10,7 +10,7 @@ import type {
 } from '@huriro/contracts'
 import type { EncodedAnchor } from '@huriro/editor'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
+import { generateUuidV7, useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { FilePlus2, FileText, PenTool, Star, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -27,6 +27,7 @@ import { CommentThreadPanel } from './comment-thread-panel'
 import { CreateDocDialog } from './create-doc-dialog'
 import { DocImportDialog } from './doc-import-dialog'
 import { DocShareDialog } from './doc-share-dialog'
+import { buildUniqueSlug } from './sidebar/docs-sidebar-tree'
 import { SuggestionReviewPanel } from './suggestion-review-panel'
 import { TocRail } from './toc-rail'
 import { VersionTimelinePanel } from './version-timeline-panel'
@@ -478,6 +479,41 @@ export function DocsWorkspace({
 		[docPages]
 	)
 
+	const handleAddChildPage = useCallback(async () => {
+		if (!detail) return
+		try {
+			const id = generateUuidV7()
+			const title = t('docs.sidebar.untitled')
+			const created = await engine.createDocPage({
+				id,
+				title,
+				slug: buildUniqueSlug(title, id),
+				parentId: detail.page.id
+			})
+			selectSlug(created.slug)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}, [detail, engine, pushToast, selectSlug])
+
+	const handleAddChildWhiteboard = useCallback(async () => {
+		if (!detail) return
+		try {
+			const id = generateUuidV7()
+			const title = t('whiteboard.untitled')
+			const created = await engine.createDocPage({
+				id,
+				title,
+				slug: buildUniqueSlug(title, id),
+				parentId: detail.page.id,
+				pageKind: 'whiteboard'
+			})
+			selectSlug(created.slug)
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}, [detail, engine, pushToast, selectSlug])
+
 	return (
 		<div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background">
 			<div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -549,7 +585,12 @@ export function DocsWorkspace({
 											className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-card/60 p-3 text-left transition-colors hover:border-border hover:bg-accent/50"
 										>
 											<span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background text-base">
-												{page.icon ?? <FileText className="size-4 text-muted-foreground" aria-hidden />}
+												{page.icon ??
+													(page.pageKind === 'whiteboard' ? (
+														<PenTool className="size-4 text-muted-foreground" aria-hidden />
+													) : (
+														<FileText className="size-4 text-muted-foreground" aria-hidden />
+													))}
 											</span>
 											<span className="min-w-0 flex-1">
 												<span className="flex items-center gap-1 text-xs font-medium text-foreground">
@@ -616,6 +657,11 @@ export function DocsWorkspace({
 								forceReadOnly={!whiteboardsEnabled}
 								userDisplayName={currentMemberName}
 								currentUserId={currentUserId}
+								pages={docPages}
+								whiteboardsEnabled={whiteboardsEnabled}
+								onSelectSlug={selectSlug}
+								onAddChildPage={() => void handleAddChildPage()}
+								onAddChildWhiteboard={() => void handleAddChildWhiteboard()}
 							/>
 						) : (
 							<EditorShell
@@ -629,6 +675,9 @@ export function DocsWorkspace({
 								userDisplayName={currentMemberName}
 								currentUserId={currentUserId}
 								pages={docPages}
+								whiteboardsEnabled={whiteboardsEnabled}
+								onAddChildPage={() => void handleAddChildPage()}
+								onAddChildWhiteboard={() => void handleAddChildWhiteboard()}
 								openCommentCount={openCommentCount}
 								openSuggestionCount={openSuggestionCount}
 								onSelectSlug={selectSlug}

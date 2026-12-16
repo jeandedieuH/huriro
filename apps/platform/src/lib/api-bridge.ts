@@ -157,6 +157,7 @@ import type {
 	DocVerificationDto,
 	DocVersionDetailDto,
 	DocVersionDto,
+	DuplicateDocPageBody,
 	DuplicateTaskBody,
 	EmailPipelineStatusDto,
 	EnsureChannelCanvasBody,
@@ -628,6 +629,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		opts?: { readonly dark?: boolean | undefined; readonly autoPrint?: boolean | undefined }
 	): Promise<string>
 	updateDocPage(pageId: string, body: UpdateDocPageBody): Promise<DocPageDto>
+	duplicateDocPage(pageId: string, body?: DuplicateDocPageBody): Promise<DocPageDto>
 	savePreviewDocState?(
 		pageId: string,
 		state: Uint8Array,

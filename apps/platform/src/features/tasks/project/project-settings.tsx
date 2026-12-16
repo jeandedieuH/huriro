@@ -1,5 +1,5 @@
 import type { LabelDto, ProjectDto, ProjectStatusDto, UpdateProjectBody } from '@huriro/contracts'
-import { generateKeyBetween, type ProjectFeatureKey } from '@huriro/domain'
+import { comparePositions, generateKeyBetween, type ProjectFeatureKey } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { Archive, ArrowDown, ArrowUp, ChevronDown, Globe, Plus, Smile } from 'lucide-react'
@@ -54,12 +54,18 @@ function colorPickerLabels(): ColorPickerLabels {
 			info: t('projects.color.info'),
 			success: t('projects.color.success'),
 			warning: t('projects.color.warning'),
-			danger: t('projects.color.danger')
+			danger: t('projects.color.danger'),
+			teal: t('projects.color.teal'),
+			violet: t('projects.color.violet'),
+			pink: t('projects.color.pink'),
+			orange: t('projects.color.orange')
 		}
 	}
 }
 
-function colorBadgeTone(color: string): 'outline' | 'default' | 'info' | 'success' | 'warning' | 'danger' {
+function colorBadgeTone(
+	color: string
+): 'outline' | 'default' | 'info' | 'success' | 'warning' | 'danger' | 'teal' | 'violet' | 'pink' | 'orange' {
 	switch (color) {
 		case 'primary':
 			return 'default'
@@ -71,6 +77,14 @@ function colorBadgeTone(color: string): 'outline' | 'default' | 'info' | 'succes
 			return 'warning'
 		case 'danger':
 			return 'danger'
+		case 'teal':
+			return 'teal'
+		case 'violet':
+			return 'violet'
+		case 'pink':
+			return 'pink'
+		case 'orange':
+			return 'orange'
 		default:
 			return 'outline'
 	}
@@ -991,7 +1005,9 @@ function StatesSection({ project, canWrite }: { readonly project: ProjectDto; re
 
 	const rows = useMemo(
 		() =>
-			statuses.filter((s) => s.projectId === project.id).sort((a, b) => a.position.localeCompare(b.position)),
+			statuses
+				.filter((s) => s.projectId === project.id)
+				.sort((a, b) => comparePositions(a.position, b.position)),
 		[statuses, project.id]
 	)
 	const countByStatus = useMemo(() => {

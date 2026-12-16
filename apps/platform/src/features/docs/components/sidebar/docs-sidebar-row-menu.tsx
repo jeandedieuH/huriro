@@ -11,6 +11,7 @@ import {
 	Lock,
 	MoreHorizontal,
 	Pencil,
+	PenTool,
 	Share2,
 	SmilePlus,
 	Star,
@@ -89,6 +90,13 @@ export function DocsSidebarRowMenu({
 					label={t('docs.sidebar.add-subpage')}
 					onSelect={() => void actions.createPage({ parentId: page.id })}
 				/>
+				{actions.canCreateWhiteboard ? (
+					<MenuAction
+						icon={<PenTool className={MENU_ICON_CLASS} aria-hidden />}
+						label={t('docs.sidebar.add-whiteboard')}
+						onSelect={() => void actions.createWhiteboard({ parentId: page.id })}
+					/>
+				) : null}
 				<MenuAction
 					icon={<Pencil className={MENU_ICON_CLASS} aria-hidden />}
 					label={t('docs.sidebar.rename')}

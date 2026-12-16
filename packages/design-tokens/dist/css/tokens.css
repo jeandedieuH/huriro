@@ -24,6 +24,10 @@
 	--success: oklch(0.60 0.15 150);
 	--warning: oklch(0.75 0.15 80);
 	--info: oklch(0.62 0.15 240);
+	--teal: oklch(0.62 0.14 185);
+	--violet: oklch(0.60 0.18 290);
+	--pink: oklch(0.65 0.18 350);
+	--orange: oklch(0.68 0.17 55);
 	--sidebar-rail: oklch(0.955 0.011 12.21);
 	--sidebar: oklch(0.972 0.008 12.21);
 	--sidebar-foreground: oklch(0.21 0.014 12.21);
@@ -108,6 +112,10 @@
 	--success: oklch(0.70 0.15 150);
 	--warning: oklch(0.78 0.14 80);
 	--info: oklch(0.72 0.13 240);
+	--teal: oklch(0.72 0.12 185);
+	--violet: oklch(0.72 0.14 290);
+	--pink: oklch(0.74 0.14 350);
+	--orange: oklch(0.76 0.14 55);
 	--sidebar-rail: oklch(0.118 0.018 12.21);
 	--sidebar: oklch(0.138 0.020 12.21);
 	--sidebar-foreground: oklch(0.95 0.006 12.21);

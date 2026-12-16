@@ -1,4 +1,4 @@
-import type { BoardBackgroundKind, DocCommentDto, DocPageDetailDto } from '@huriro/contracts'
+import type { BoardBackgroundKind, DocCommentDto, DocPageDetailDto, DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	acceptGhostProposal,
@@ -72,6 +72,11 @@ export interface BoardScreenProps {
 	readonly forceReadOnly?: boolean | undefined
 	readonly userDisplayName: string
 	readonly currentUserId: string
+	readonly pages?: readonly DocPageDto[] | undefined
+	readonly whiteboardsEnabled?: boolean | undefined
+	readonly onSelectSlug?: ((slug: string) => void) | undefined
+	readonly onAddChildPage?: (() => void) | undefined
+	readonly onAddChildWhiteboard?: (() => void) | undefined
 }
 
 function readImageDimensions(file: File): Promise<{ readonly w: number; readonly h: number }> {
@@ -108,7 +113,12 @@ export function BoardScreen({
 	isPreview,
 	forceReadOnly = false,
 	userDisplayName,
-	currentUserId
+	currentUserId,
+	pages = [],
+	whiteboardsEnabled = false,
+	onSelectSlug,
+	onAddChildPage,
+	onAddChildWhiteboard
 }: BoardScreenProps) {
 	const stageRef = useRef<HTMLDivElement>(null)
 	const rendererRef = useRef<BoardRenderer | null>(null)
@@ -287,6 +297,22 @@ export function BoardScreen({
 	)
 
 	const elementsById = useMemo(() => new Map(elements.map((el) => [el.id, el])), [elements])
+
+	const childPages = useMemo(
+		() =>
+			pages
+				.filter(
+					(page) =>
+						page.parentId === detail.page.id &&
+						page.archivedAt === null &&
+						!page.isTemplate &&
+						!page.canvasChannelId
+				)
+				.sort((a, b) =>
+					a.position < b.position ? -1 : a.position > b.position ? 1 : a.id.localeCompare(b.id)
+				),
+		[detail.page.id, pages]
+	)
 
 	const selectedElements = useMemo(
 		() => selectedIds.map((id) => elementsById.get(id)).filter((el): el is BoardElement => Boolean(el)),
@@ -816,6 +842,12 @@ export function BoardScreen({
 					onRedo={redo}
 					onUploadImage={(file) => void uploadAndInsertImage(file)}
 					onTriggerReaction={handleTriggerReaction}
+					subpages={childPages}
+					onSelectPage={onSelectSlug}
+					canAddSubpage={detail.canWrite && !detail.page.isLocked && !forceReadOnly}
+					whiteboardsEnabled={whiteboardsEnabled}
+					onAddSubpage={onAddChildPage}
+					onAddWhiteboard={onAddChildWhiteboard}
 				/>
 
 				<BoardFacilitationPanel

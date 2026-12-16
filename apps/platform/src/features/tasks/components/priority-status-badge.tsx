@@ -12,6 +12,7 @@ import {
 	XCircle
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 
 const PRIORITY_META: Record<
 	number,
@@ -24,15 +25,53 @@ const PRIORITY_META: Record<
 	4: { labelId: 'tasks.priority.4', tone: 'danger' }
 }
 
+/**
+ * Four ascending bars — filled to the priority level (0–4). Decorative: the
+ * adjacent priority label always carries the meaning (§17.10 — never encode by
+ * color or shape alone). `bg-current` inherits the badge tone's text color so
+ * both active and inactive bars stay legible in light and dark themes.
+ */
+export function PriorityBars({
+	priority,
+	className
+}: {
+	readonly priority: number
+	readonly className?: string
+}) {
+	const value = Number.isFinite(priority) ? Math.max(0, Math.min(4, Math.round(priority))) : 0
+	return (
+		<span className={cn('inline-flex items-end gap-0.5', className)} aria-hidden>
+			{([1, 2, 3, 4] as const).map((level) => (
+				<span
+					key={level}
+					className={cn(
+						'w-1 rounded-sm',
+						level === 1 ? 'h-1.5' : level === 2 ? 'h-2' : level === 3 ? 'h-2.5' : 'h-3',
+						level <= value ? 'bg-current' : 'bg-current/25'
+					)}
+				/>
+			))}
+		</span>
+	)
+}
+
 /** Icon + label always (§17.10 — never encode status or priority by color alone). */
-export function PriorityBadge({ priority }: { readonly priority: number }) {
+export function PriorityBadge({
+	priority,
+	showBars = false
+}: {
+	readonly priority: number
+	readonly showBars?: boolean
+}) {
 	const meta = PRIORITY_META[priority] ?? {
 		labelId: 'tasks.priority.0' as MessageId,
 		tone: 'outline' as const
 	}
 	return (
-		<Badge tone={meta.tone} className="shrink-0">
-			{priority === 4 ? (
+		<Badge tone={meta.tone} className="shrink-0 gap-1.5" data-priority={priority}>
+			{showBars ? (
+				<PriorityBars priority={priority} />
+			) : priority === 4 ? (
 				<AlertOctagon className="size-3" aria-hidden />
 			) : priority === 3 ? (
 				<ArrowUp className="size-3" aria-hidden />

@@ -7,7 +7,7 @@ import {
 	SyncProvider,
 	type SyncTransport
 } from '@huriro/sync-client'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
@@ -79,6 +79,52 @@ describe('DocsWorkspace', () => {
 			expect(leafPageButton.parentElement?.firstElementChild).toBe(leafPageButton)
 			expect(screen.getByText('Let us keep latency under 50ms p95.')).toBeInTheDocument()
 			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('lists direct child pages, including nested whiteboards, under the parent page', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			const handbook = boot.engine.collections.docPages.toArray.find(
+				(page) => page.title === 'Engineering Handbook'
+			)
+			if (!handbook) throw new Error('Missing Engineering Handbook seed page')
+			await boot.api.createWhiteboard({ title: 'Nested Roadmap Board', parentId: handbook.id })
+			const onSelectSlug = vi.fn()
+			const rendered = render(
+				<TooltipProvider>
+					<SyncProvider engine={boot.engine}>
+						<DocsWorkspace
+							api={boot.api}
+							currentUserId={boot.currentUserId}
+							isPreview={true}
+							activeSlug={handbook.slug}
+							onSelectSlug={onSelectSlug}
+						/>
+					</SyncProvider>
+				</TooltipProvider>
+			)
+
+			await waitFor(
+				() => {
+					expect(screen.getByDisplayValue('Engineering Handbook')).toBeInTheDocument()
+				},
+				{ timeout: 5000 }
+			)
+
+			const subpages = screen.getByRole('region', { name: 'Subpages' })
+			const childDoc = within(subpages).getByRole('button', {
+				name: 'RFC-008: CRDT Collaboration Architecture'
+			})
+			fireEvent.click(childDoc)
+			expect(onSelectSlug).toHaveBeenCalledWith('rfc-crdt-collab')
+
+			const childBoard = within(subpages).getByRole('button', { name: /Nested Roadmap Board/ })
+			expect(childBoard).toHaveTextContent('Whiteboard')
+			await expectNoViolations(rendered.container)
+			rendered.unmount()
 		} finally {
 			boot.engine.dispose()
 		}

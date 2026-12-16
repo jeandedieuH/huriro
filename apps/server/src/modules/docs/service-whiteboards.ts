@@ -111,7 +111,10 @@ export async function createWhiteboardPage(
 			...(input.position !== undefined ? { position: input.position } : {}),
 			pageKind: 'whiteboard'
 		},
-		opts
+		{
+			...opts,
+			...(input.background !== undefined ? { boardBackground: input.background } : {})
+		}
 	)
 }
 

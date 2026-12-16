@@ -40,6 +40,7 @@ import {
 	DocAppendBody,
 	DocButtonTriggerBody,
 	DocImportMarkdownBody,
+	DuplicateDocPageBody,
 	ExportDocQuery,
 	ListPagesQuery,
 	MoveDocPageBody,
@@ -79,6 +80,7 @@ import {
 	createNamedDocVersion,
 	deleteDocComment,
 	deleteDocPage,
+	duplicateDocPage,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
 	getDocPageDetail,
@@ -197,6 +199,7 @@ export {
 	createWhiteboardPage,
 	deleteDocPage,
 	discardBoardGhostProposal,
+	duplicateDocPage,
 	exportDocPageMarkdown,
 	getDocPageBySlugDetail,
 	getDocPageDetail,
@@ -820,6 +823,27 @@ export function docsModule(
 					const result = await inWorkspace((tx, actor) => moveDocPage(tx, actor, params.id, body))
 					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					return { page: result.data, rebalanced: result.rebalanced }
+				}
+			)
+			.post(
+				'/docs/:id/duplicate',
+				{ params: PageIdParam, body: DuplicateDocPageBody },
+				async ({ params, body, headers, workspaceCtx, inWorkspace, set }) => {
+					const res = await inWorkspace((tx, actor) =>
+						withIdempotency(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							key: headers['idempotency-key'],
+							endpoint: 'POST /api/v1/docs/:id/duplicate',
+							requestBody: { ...body, pageId: params.id },
+							successStatus: 201,
+							execute: () => duplicateDocPage(tx, actor, params.id, body)
+						})
+					)
+					set.status = res.status
+					if (!res.replayed && pubsub && res.body.cursor > 0) {
+						await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+					}
+					return res.body.data
 				}
 			)
 			.delete('/docs/:id', { params: PageIdParam }, async ({ params, workspaceCtx, inWorkspace }) => {

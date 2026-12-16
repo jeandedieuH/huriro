@@ -99,6 +99,55 @@ describe('Whiteboard W2 interactive panels & a11y', () => {
 		ydoc.destroy()
 	})
 
+	it('lists child pages from the board toolbar subpages popover', async () => {
+		const onSelectPage = vi.fn()
+		const onAddSubpage = vi.fn()
+		const onAddWhiteboard = vi.fn()
+		const subpages = [
+			{
+				id: 'child-board',
+				title: 'Child Board',
+				slug: 'child-board',
+				pageKind: 'whiteboard',
+				icon: null
+			}
+		] as never
+		render(
+			<TooltipProvider>
+				<div className="relative h-96 w-full">
+					<BoardToolbar
+						title="Sprint Board"
+						connStatus="connected"
+						isReadOnly={false}
+						canComment={true}
+						canUndo={true}
+						canRedo={false}
+						commentCount={0}
+						peers={[]}
+						onUndo={vi.fn()}
+						onRedo={vi.fn()}
+						onUploadImage={vi.fn()}
+						onTriggerReaction={vi.fn()}
+						subpages={subpages}
+						onSelectPage={onSelectPage}
+						canAddSubpage
+						whiteboardsEnabled
+						onAddSubpage={onAddSubpage}
+						onAddWhiteboard={onAddWhiteboard}
+					/>
+				</div>
+			</TooltipProvider>
+		)
+
+		fireEvent.click(screen.getByRole('button', { name: 'Subpages' }))
+		fireEvent.click(await screen.findByRole('button', { name: /Child Board/ }))
+		expect(onSelectPage).toHaveBeenCalledWith('child-board')
+
+		fireEvent.click(screen.getByRole('button', { name: 'Subpages' }))
+		fireEvent.click(await screen.findByRole('button', { name: 'New whiteboard' }))
+		expect(onAddWhiteboard).toHaveBeenCalledTimes(1)
+	})
+
 	it('renders selection bar, context menu, shape picker, and inspector controls with zero axe violations', async () => {
 		const ydoc = createEmptyBoardYDoc()
 		applyBoardTemplate(ydoc, 'flowchart')

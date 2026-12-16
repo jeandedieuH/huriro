@@ -37,7 +37,7 @@ import {
 	markDocVerificationNotified,
 	markDocVerificationStale,
 	upsertDocVerificationRow
-} from './repo-m9'
+} from './repo-wiki'
 
 const DEFAULT_VERIFICATION_TTL_DAYS = 90
 

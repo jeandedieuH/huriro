@@ -16,7 +16,10 @@ export interface CreatePageInput {
 export interface DocsSidebarActions {
 	/** API-backed actions (favorite, duplicate, share, publish, export) are hidden without a booted workspace. */
 	readonly hasApi: boolean
+	/** Master whiteboards flag; gates "Add whiteboard" entry points. */
+	readonly canCreateWhiteboard: boolean
 	readonly createPage: (input: CreatePageInput) => Promise<void>
+	readonly createWhiteboard: (input: CreatePageInput) => Promise<void>
 	readonly renamePage: (page: DocPageDto, title: string) => Promise<void>
 	readonly setPageIcon: (page: DocPageDto, icon: string | null) => Promise<void>
 	readonly toggleFavorite: (page: DocPageDto) => Promise<void>
@@ -39,6 +42,8 @@ export interface UseDocsSidebarActionsOptions {
 	readonly selectSlug: (slug: string) => void
 	/** Re-opens a collapsed branch so freshly created/moved children are visible. */
 	readonly expandNode: (pageId: string) => void
+	/** Whether the master whiteboards flag is enabled. */
+	readonly canCreateWhiteboard?: boolean | undefined
 }
 
 /**
@@ -51,7 +56,8 @@ export function useDocsSidebarActions({
 	childrenByParent,
 	activeSlug,
 	selectSlug,
-	expandNode
+	expandNode,
+	canCreateWhiteboard = false
 }: UseDocsSidebarActionsOptions): DocsSidebarActions {
 	const engine = useSyncEngine()
 	const workspace = useOptionalWorkspace()
@@ -73,6 +79,7 @@ export function useDocsSidebarActions({
 
 	return {
 		hasApi: api !== null,
+		canCreateWhiteboard,
 
 		createPage: ({ parentId, teamspaceId }) =>
 			guarded(async () => {
@@ -83,6 +90,22 @@ export function useDocsSidebarActions({
 					title,
 					slug: buildUniqueSlug(title, id),
 					parentId,
+					...(teamspaceId !== undefined ? { teamspaceId } : {})
+				})
+				if (parentId) expandNode(parentId)
+				selectSlug(created.slug)
+			}),
+
+		createWhiteboard: ({ parentId, teamspaceId }) =>
+			guarded(async () => {
+				const id = generateUuidV7()
+				const title = t('whiteboard.untitled')
+				const created = await engine.createDocPage({
+					id,
+					title,
+					slug: buildUniqueSlug(title, id),
+					parentId,
+					pageKind: 'whiteboard',
 					...(teamspaceId !== undefined ? { teamspaceId } : {})
 				})
 				if (parentId) expandNode(parentId)
@@ -111,8 +134,6 @@ export function useDocsSidebarActions({
 		duplicatePage: (page) =>
 			guarded(async () => {
 				if (!api) return
-				const { markdown } = await api.exportDocMarkdown(page.id)
-				const id = generateUuidV7()
 				const title = t('docs.sidebar.duplicate-title', { title: page.title }).slice(0, 200)
 				const visibility: DocVisibility = page.visibility
 
@@ -127,6 +148,24 @@ export function useDocsSidebarActions({
 					position = undefined
 				}
 
+				// Whiteboards copy their CRDT board state server-side; a Markdown round-trip would lose it.
+				if (page.pageKind === 'whiteboard' && api.duplicateDocPage) {
+					const created = await api.duplicateDocPage(page.id, {
+						title,
+						...(position ? { position } : {})
+					})
+					engine.collections.docPagesManaged.upsertMany([created])
+					pushToast({
+						tone: 'success',
+						title: t('docs.sidebar.duplicated-toast'),
+						description: created.title
+					})
+					selectSlug(created.slug)
+					return
+				}
+
+				const { markdown } = await api.exportDocMarkdown(page.id)
+				const id = generateUuidV7()
 				const created = await engine.createDocPage({
 					id,
 					title,

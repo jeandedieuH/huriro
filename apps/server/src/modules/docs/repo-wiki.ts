@@ -1,5 +1,5 @@
 /**
- * M9 Docs persistence layer: Teamspaces, Synced Blocks, Suggestions,
+ * Wiki persistence layer: Teamspaces, Synced Blocks, Suggestions,
  * Wiki Verification, and Public Shares. Explicit column lists everywhere.
  */
 import type {
@@ -1184,6 +1184,7 @@ export async function listDocDescendantsWithState(
 		readonly title: string
 		readonly slug: string
 		readonly icon: string | null
+		readonly pageKind: 'doc' | 'whiteboard'
 		readonly state: Buffer | null
 	}>
 > {
@@ -1206,6 +1207,7 @@ export async function listDocDescendantsWithState(
 			dp.title,
 			dp.slug,
 			dp.icon,
+			dp.page_kind AS "pageKind",
 			ds.state
 		FROM doc_pages dp
 		LEFT JOIN doc_state ds ON ds.workspace_id = dp.workspace_id AND ds.page_id = dp.id

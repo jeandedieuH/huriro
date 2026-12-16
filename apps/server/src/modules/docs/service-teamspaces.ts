@@ -36,7 +36,7 @@ import {
 	teamspaceSlugExists,
 	updateTeamspaceRow,
 	upsertTeamspaceMemberRow
-} from './repo-m9'
+} from './repo-wiki'
 
 function validateDefaultAclEntries(entries: readonly TeamspaceDefaultAclEntryDto[]): void {
 	for (const entry of entries) {

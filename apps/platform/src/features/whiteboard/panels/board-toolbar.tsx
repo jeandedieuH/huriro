@@ -1,4 +1,4 @@
-import type { BoardBackgroundKind, BoardConnectorRoute, BoardShapeKind } from '@huriro/contracts'
+import type { BoardBackgroundKind, BoardConnectorRoute, BoardShapeKind, DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { getShapeGeometry, STICKY_PALETTE_TOKENS } from '@huriro/whiteboard'
 import {
@@ -6,6 +6,8 @@ import {
 	ChevronUp,
 	Download,
 	Eraser,
+	Files,
+	FileText,
 	Frame,
 	Grid,
 	Hand,
@@ -66,6 +68,12 @@ export interface BoardToolbarProps {
 	readonly onRedo: () => void
 	readonly onUploadImage: (file: File) => void
 	readonly onTriggerReaction: (emoji: string) => void
+	readonly subpages?: readonly DocPageDto[] | undefined
+	readonly onSelectPage?: ((slug: string) => void) | undefined
+	readonly canAddSubpage?: boolean | undefined
+	readonly whiteboardsEnabled?: boolean | undefined
+	readonly onAddSubpage?: (() => void) | undefined
+	readonly onAddWhiteboard?: (() => void) | undefined
 }
 
 const REACTION_EMOJIS = ['👍', '🎉', '❤️', '🔥', '👀', '❓'] as const
@@ -173,10 +181,17 @@ export function BoardToolbar({
 	onUndo,
 	onRedo,
 	onUploadImage,
-	onTriggerReaction
+	onTriggerReaction,
+	subpages = [],
+	onSelectPage,
+	canAddSubpage = false,
+	whiteboardsEnabled = false,
+	onAddSubpage,
+	onAddWhiteboard
 }: BoardToolbarProps) {
 	const fileInputRef = useRef<HTMLInputElement>(null)
 	const [shapePopoverOpen, setShapePopoverOpen] = useState(false)
+	const [subpagesOpen, setSubpagesOpen] = useState(false)
 
 	const tool = useBoardStore((s) => s.tool)
 	const setTool = useBoardStore((s) => s.setTool)
@@ -240,6 +255,9 @@ export function BoardToolbar({
 			tool === 'highlighter' ||
 			tool === 'connector' ||
 			tool === 'shape')
+	const canAddChild =
+		canAddSubpage && (Boolean(onAddSubpage) || (whiteboardsEnabled && Boolean(onAddWhiteboard)))
+	const showSubpages = subpages.length > 0 || canAddChild
 
 	return (
 		<TooltipProvider delayDuration={350}>
@@ -255,6 +273,87 @@ export function BoardToolbar({
 						</Badge>
 					) : null}
 					<Separator orientation="vertical" className="mx-1 h-4" />
+					{showSubpages ? (
+						<Popover open={subpagesOpen} onOpenChange={setSubpagesOpen}>
+							<PopoverTrigger asChild>
+								<Button
+									type="button"
+									size="icon"
+									tone={subpagesOpen ? 'default' : 'ghost'}
+									aria-label={t('whiteboard.subpages.title')}
+									title={t('whiteboard.subpages.title')}
+									className="relative size-7"
+								>
+									<Files className="size-3.5" aria-hidden />
+									{subpages.length > 0 ? (
+										<span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-secondary px-0.5 text-[9px] font-semibold text-secondary-foreground">
+											{subpages.length > 99 ? '99+' : subpages.length}
+										</span>
+									) : null}
+								</Button>
+							</PopoverTrigger>
+							<PopoverContent side="bottom" align="start" className="w-64 p-1.5">
+								{subpages.length > 0 ? (
+									<ul className="space-y-0.5">
+										{subpages.map((page) => (
+											<li key={page.id}>
+												<button
+													type="button"
+													disabled={!onSelectPage}
+													onClick={() => {
+														onSelectPage?.(page.slug)
+														setSubpagesOpen(false)
+													}}
+													className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent disabled:opacity-60"
+												>
+													<span className="flex size-4 shrink-0 items-center justify-center">
+														{page.icon ? (
+															<span aria-hidden>{page.icon}</span>
+														) : page.pageKind === 'whiteboard' ? (
+															<PenTool className="size-3.5 text-muted-foreground" aria-hidden />
+														) : (
+															<FileText className="size-3.5 text-muted-foreground" aria-hidden />
+														)}
+													</span>
+													<span className="min-w-0 flex-1 truncate">{page.title}</span>
+												</button>
+											</li>
+										))}
+									</ul>
+								) : null}
+								{canAddSubpage && (onAddSubpage || (whiteboardsEnabled && onAddWhiteboard)) ? (
+									<div className={subpages.length > 0 ? 'mt-1 border-t border-border/70 pt-1' : ''}>
+										{onAddSubpage ? (
+											<button
+												type="button"
+												onClick={() => {
+													setSubpagesOpen(false)
+													onAddSubpage()
+												}}
+												className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+											>
+												<Plus className="size-3.5" aria-hidden />
+												<span>{t('docs.child-pages.add-page')}</span>
+											</button>
+										) : null}
+										{whiteboardsEnabled && onAddWhiteboard ? (
+											<button
+												type="button"
+												onClick={() => {
+													setSubpagesOpen(false)
+													onAddWhiteboard()
+												}}
+												className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+											>
+												<PenTool className="size-3.5" aria-hidden />
+												<span>{t('docs.child-pages.add-whiteboard')}</span>
+											</button>
+										) : null}
+									</div>
+								) : null}
+							</PopoverContent>
+						</Popover>
+					) : null}
 					<Button
 						type="button"
 						size="icon"

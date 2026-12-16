@@ -456,6 +456,14 @@ describe('@huriro/editor HTML export & XSS fuzz corpus (Gate G9)', () => {
 		})
 		expect(withUnsafeTitle).not.toContain('<script>')
 		expect(withUnsafeTitle).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+
+		// Whiteboard exports opt into trusted core-generated SVG; default sanitization still strips it.
+		const boardHtml =
+			'<div class="whiteboard-export"><svg xmlns="http://www.w3.org/2000/svg"><rect/></svg></div>'
+		expect(renderStandaloneHtmlDocument({ title: 'Board', html: boardHtml })).not.toContain('<svg')
+		expect(renderStandaloneHtmlDocument({ title: 'Board', html: boardHtml, trustedHtml: true })).toContain(
+			'<svg'
+		)
 	})
 
 	test('serializes ProseMirror doc with M9 blocks into sanitized HTML', () => {

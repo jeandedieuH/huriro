@@ -37,6 +37,7 @@ import type {
 	CycleDailySnapshotDto,
 	CycleDto,
 	DocCommentDto,
+	DocCoverGradient,
 	DocHeadingDto,
 	DocPageDetailDto,
 	DocPageDto,
@@ -5779,6 +5780,37 @@ export function createPreviewApiBridge(
 			}
 			await savePreviewPage(updated)
 			return updated
+		},
+		async duplicateDocPage(pageId, body) {
+			const page = findPreviewPage(pageId)
+			if (!page || page.archivedAt !== null) {
+				const err = new Error('Document not found') as Error & { status?: number }
+				err.status = 404
+				throw err
+			}
+			const created = await engine.createDocPage({
+				parentId: page.parentId,
+				teamspaceId: page.teamspaceId ?? null,
+				title: (body?.title ?? `${page.title} (copy)`).slice(0, 200),
+				visibility: page.visibility,
+				icon: page.icon,
+				pageKind: page.pageKind ?? 'doc',
+				coverGradient: (page.coverGradient ?? null) as DocCoverGradient | null,
+				fontStyle: page.fontStyle ?? 'sans',
+				fullWidth: page.fullWidth ?? false,
+				smallText: page.smallText ?? false,
+				...(body?.position ? { position: body.position } : {})
+			})
+			const sourceState = ensurePreviewDocState(page)
+			docStatesByPage.set(created.id, {
+				state: sourceState.state,
+				stateVector: sourceState.stateVector,
+				plainText: sourceState.plainText,
+				headings: [...sourceState.headings]
+			})
+			const next = { ...created, byteSize: sourceState.state.byteLength }
+			await savePreviewPage(next)
+			return next
 		},
 		savePreviewDocState(pageId, state, plainText, headings) {
 			const page = findPreviewPage(pageId)

@@ -27,6 +27,7 @@ import { BlockGutterMenu } from './block-gutter-menu'
 import { createBookmarkNodeViewExtension } from './bookmark-node-view'
 import { createButtonNodeViewExtension } from './button-node-view'
 import { CalloutNodeViewExtension } from './callout-node-view'
+import { ChildPagesSection } from './child-pages-section'
 import { CodeBlockNodeViewExtension } from './code-block-node-view'
 import { EditorTopBar } from './editor-top-bar'
 import { createEmbedNodeViewExtension } from './embed-node-view'
@@ -57,6 +58,9 @@ export interface EditorShellProps {
 	readonly hideTopBar?: boolean | undefined
 	readonly compact?: boolean | undefined
 	readonly hideBacklinks?: boolean | undefined
+	readonly whiteboardsEnabled?: boolean | undefined
+	readonly onAddChildPage?: (() => void) | undefined
+	readonly onAddChildWhiteboard?: (() => void) | undefined
 	readonly activePanelOverride?: DocSidePanel | undefined
 	readonly onTogglePanelOverride?: ((panel: Exclude<DocSidePanel, null>) => void) | undefined
 	readonly onConnStatusChange?: ((status: string) => void) | undefined
@@ -110,6 +114,9 @@ export function EditorShell({
 	hideTopBar = false,
 	compact = false,
 	hideBacklinks = false,
+	whiteboardsEnabled = false,
+	onAddChildPage,
+	onAddChildWhiteboard,
 	activePanelOverride,
 	onTogglePanelOverride,
 	onConnStatusChange,
@@ -384,7 +391,7 @@ export function EditorShell({
 					TocBlockNodeViewExtension,
 					createBookmarkNodeViewExtension(api),
 					createEmbedNodeViewExtension(api),
-					createWhiteboardEmbedNodeViewExtension(api),
+					createWhiteboardEmbedNodeViewExtension(api, detail.page.id),
 					createButtonNodeViewExtension({ api, pageId: detail.page.id }),
 					createLinkedViewNodeViewExtension({ pageId: detail.page.id }),
 					createSyncedBlockNodeViewExtension({
@@ -618,6 +625,18 @@ export function EditorShell({
 
 					{/* Bottom canvas hit target lets writers click below the last block to continue writing. */}
 					<div ref={bottomSpacerRef} className={cn('cursor-text', compact ? 'min-h-12' : 'min-h-24')} />
+
+					{!hideBacklinks ? (
+						<ChildPagesSection
+							pageId={detail.page.id}
+							pages={pages}
+							onSelectSlug={onSelectSlug}
+							canWrite={detail.canWrite && !detail.page.isLocked}
+							whiteboardsEnabled={whiteboardsEnabled}
+							onAddPage={onAddChildPage}
+							onAddWhiteboard={onAddChildWhiteboard}
+						/>
+					) : null}
 
 					{!hideBacklinks ? (
 						<BacklinksSection

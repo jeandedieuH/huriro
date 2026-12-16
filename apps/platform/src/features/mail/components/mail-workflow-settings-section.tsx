@@ -35,7 +35,11 @@ export interface MailWorkflowSettingsSectionProps {
  * Mail workflow administration section mounted inside MailSettingsPanel:
  * round-robin routing, split-inbox tabs, SLA policies + analytics chart, snippets, and macros.
  */
-export function MailWorkflowSettingsSection({ inboxes, onNotice, onError }: MailWorkflowSettingsSectionProps) {
+export function MailWorkflowSettingsSection({
+	inboxes,
+	onNotice,
+	onError
+}: MailWorkflowSettingsSectionProps) {
 	const { api } = useWorkspace()
 	const [selectedInboxId, setSelectedInboxId] = useState(inboxes[0]?.id ?? '')
 	const [routing, setRouting] = useState<MailRoutingConfigDto>({

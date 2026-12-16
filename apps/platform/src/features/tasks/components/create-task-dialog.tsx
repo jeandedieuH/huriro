@@ -7,6 +7,7 @@ import type {
 	ProjectStatusDto,
 	TaskDto
 } from '@huriro/contracts'
+import { comparePositions } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
@@ -133,7 +134,9 @@ export function CreateTaskDialog({
 				: [],
 		[currentType, projectTaskProperties]
 	)
-	const projectStatuses = statuses.filter((s) => s.projectId === projectId)
+	const projectStatuses = statuses
+		.filter((s) => s.projectId === projectId)
+		.sort((a, b) => comparePositions(a.position, b.position))
 	const projectCycles = cycles.filter((c) => c.projectId === projectId)
 	const projectMilestones = milestones.filter((m) => m.projectId === projectId)
 	const parentCandidates = tasks.filter((i) => i.projectId === projectId && i.deletedAt === null)

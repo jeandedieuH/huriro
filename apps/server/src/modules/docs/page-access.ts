@@ -18,7 +18,7 @@ import { log } from '../../api/observability'
 import { resolveResourceAcl } from '../tenancy'
 import { authorizeDocPage, canActorDocPage, isAdminDocBypass } from './policy'
 import { docSlugExists, getDocPageById } from './repo'
-import { getTeamspaceById, getTeamspaceMemberRole } from './repo-m9'
+import { getTeamspaceById, getTeamspaceMemberRole } from './repo-wiki'
 
 export function assertValidClientId(id: string | undefined, label: string): void {
 	if (id !== undefined && !isAcceptableClientId(id)) {

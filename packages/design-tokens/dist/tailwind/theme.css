@@ -29,6 +29,10 @@
 	--color-success: var(--success);
 	--color-warning: var(--warning);
 	--color-info: var(--info);
+	--color-teal: var(--teal);
+	--color-violet: var(--violet);
+	--color-pink: var(--pink);
+	--color-orange: var(--orange);
 	--color-sidebar-rail: var(--sidebar-rail);
 	--color-sidebar: var(--sidebar);
 	--color-sidebar-foreground: var(--sidebar-foreground);

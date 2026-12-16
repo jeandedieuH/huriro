@@ -174,6 +174,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 	const initiatives = useCollectionItems(engine.collections.initiatives)
 	const milestones = useCollectionItems(engine.collections.projectMilestones)
 	const relations = useCollectionItems(engine.collections.taskRelations)
+	const projectModules = useCollectionItems(engine.collections.projectModules)
+	const projectTaskTypes = useCollectionItems(engine.collections.projectTaskTypes)
 
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const tasksPreset = useUiStore((s) => s.tasksPreset)
@@ -301,6 +303,19 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 
 	const viewInvalid = viewEvaluation.invalid
 
+	const blockedTaskIds = useMemo(() => {
+		const categoryByStatusId = new Map(statuses.map((s) => [s.id, s.category]))
+		return computeBlockedTaskIds(
+			tasks,
+			categoryByStatusId,
+			relations.map((r) => ({
+				sourceTaskId: r.sourceTaskId,
+				targetTaskId: r.targetTaskId,
+				kind: r.kind
+			}))
+		)
+	}, [relations, statuses, tasks])
+
 	const filteredTasks = useMemo(() => {
 		// Trash is a recovery listing, not a view: deleted rows keyed by position.
 		if (tasksPreset === 'trash') {
@@ -318,16 +333,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			if (taskDrilldown === 'overdue') {
 				base = base.filter((task) => isTaskOverdue(task, todayYmd))
 			} else if (taskDrilldown === 'blocked') {
-				const blockedIds = computeBlockedTaskIds(
-					tasks,
-					categoryByStatusId,
-					relations.map((r) => ({
-						sourceTaskId: r.sourceTaskId,
-						targetTaskId: r.targetTaskId,
-						kind: r.kind
-					}))
-				)
-				base = base.filter((task) => blockedIds.has(task.id))
+				base = base.filter((task) => blockedTaskIds.has(task.id))
 			} else if (taskDrilldown === 'open') {
 				base = base.filter((task) => {
 					const category = categoryByStatusId.get(task.statusId)
@@ -374,7 +380,16 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			}
 			return true
 		})
-	}, [activeProjectId, currentUserId, relations, statuses, taskDrilldown, tasks, tasksPreset, viewEvaluation])
+	}, [
+		activeProjectId,
+		blockedTaskIds,
+		currentUserId,
+		statuses,
+		taskDrilldown,
+		tasks,
+		tasksPreset,
+		viewEvaluation
+	])
 
 	const pendingEntityIds = engine.getPendingMutationIds()
 	const hasActiveFilters =
@@ -797,6 +812,12 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							statuses={scopedStatuses}
 							tasks={filteredTasks}
 							members={members}
+							labels={labels}
+							taskTypes={projectTaskTypes}
+							cycles={cycles}
+							milestones={milestones}
+							modules={projectModules}
+							blockedTaskIds={blockedTaskIds}
 							pendingEntityIds={pendingEntityIds}
 							announcement={boardAnnouncement}
 							columns={columns}

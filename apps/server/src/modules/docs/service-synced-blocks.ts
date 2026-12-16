@@ -45,7 +45,7 @@ import {
 	saveFencedSyncedBlockState,
 	saveUnfencedSyncedBlockState,
 	updateSyncedBlockMetaRow
-} from './repo-m9'
+} from './repo-wiki'
 
 export function syncedBlockDocumentName(workspaceId: string, blockId: string): string {
 	return `synced_block:${workspaceId}:${blockId}`

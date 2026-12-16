@@ -14,7 +14,9 @@ import {
 	canDropPage,
 	collectExpandableIds,
 	filterPagesByQuery,
+	filterTreeForBoardsOnly,
 	flattenTreeForSelect,
+	listChildPages,
 	resolveDropZone
 } from './components/sidebar/docs-sidebar-tree'
 import { useDocPresenceStore } from './stores/doc-presence-store'
@@ -218,6 +220,43 @@ describe('DocsSidebarNav redesign', () => {
 				)
 				expect(child).toBeDefined()
 				expect(onSelectSlug).toHaveBeenCalledWith(child?.slug)
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('adds a whiteboard child from the actions menu', async () => {
+		const { boot, handbook, onSelectSlug } = await renderSidebar()
+		try {
+			await screen.findByRole('button', { name: t('docs.new-whiteboard') })
+			openActionsMenu(HANDBOOK_TITLE)
+			fireEvent.click(await screen.findByRole('menuitem', { name: 'Add whiteboard' }))
+
+			await waitFor(() => {
+				const board = boot.engine.collections.docPages.toArray.find(
+					(p) => p.parentId === handbook.id && p.pageKind === 'whiteboard'
+				)
+				expect(board).toBeDefined()
+				expect(board?.title).toBe('Untitled board')
+				expect(onSelectSlug).toHaveBeenCalledWith(board?.slug)
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('shows nested boards under their ancestor pages in the All boards filter', async () => {
+		const { boot, handbook } = await renderSidebar()
+		try {
+			await boot.api.createWhiteboard({ title: 'Nested Board', parentId: handbook.id })
+			expect(await screen.findByRole('button', { name: 'Nested Board' })).toBeInTheDocument()
+
+			fireEvent.click(screen.getByRole('button', { name: 'All boards' }))
+			await waitFor(() => {
+				expect(screen.getByRole('button', { name: 'Nested Board' })).toBeInTheDocument()
+				expect(screen.getByText(HANDBOOK_TITLE)).toBeInTheDocument()
+				expect(screen.queryByRole('button', { name: RFC_TITLE })).not.toBeInTheDocument()
 			})
 		} finally {
 			boot.engine.dispose()
@@ -513,5 +552,34 @@ describe('docs sidebar tree helpers', () => {
 		const rootB = page('b', null, 'b')
 		const index = buildChildrenIndex([rootA, childA1, rootB])
 		expect(collectExpandableIds(index)).toEqual(['a'])
+	})
+
+	it('lists direct live children sorted with whiteboards included', () => {
+		const root = page('p', null, 'p')
+		const docChild = page('d', 'p', 'p/d', 'Doc Child', null, 'a2')
+		const boardChild = {
+			...page('b', 'p', 'p/b', 'Board Child', null, 'a1'),
+			pageKind: 'whiteboard' as const
+		}
+		const archived = {
+			...page('x', 'p', 'p/x', 'Archived', null, 'a0'),
+			archivedAt: '2026-01-02T00:00:00Z'
+		}
+		const template = { ...page('t', 'p', 'p/t', 'Template', null, 'a0'), isTemplate: true }
+		const grandchild = page('g', 'd', 'p/d/g', 'Grandchild', null, 'a0')
+		expect(listChildPages([root, docChild, boardChild, archived, template, grandchild], root.id)).toEqual([
+			boardChild,
+			docChild
+		])
+	})
+
+	it('keeps ancestor pages when filtering the tree to boards only', () => {
+		const root = page('r', null, 'r')
+		const mid = page('m', 'r', 'r/m')
+		const board = { ...page('b', 'm', 'r/m/b'), pageKind: 'whiteboard' as const }
+		const siblingDoc = page('d', 'r', 'r/d')
+		const unrelated = page('u', null, 'u')
+		const filtered = filterTreeForBoardsOnly([root, mid, board, siblingDoc, unrelated])
+		expect(filtered.map((p) => p.id)).toEqual(['r', 'm', 'b'])
 	})
 })

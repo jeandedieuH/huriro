@@ -292,6 +292,8 @@ export function renderStandaloneHtmlDocument(opts: {
 	readonly smallText?: boolean | undefined
 	readonly allowSearchIndexing?: boolean | undefined
 	readonly printAuto?: boolean | undefined
+	/** Caller guarantees `html` is already safe (e.g. deterministic core SVG output). */
+	readonly trustedHtml?: boolean | undefined
 }): string {
 	const fontFamily =
 		opts.fontStyle === 'serif'
@@ -301,7 +303,7 @@ export function renderStandaloneHtmlDocument(opts: {
 				: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
 	const maxWidth = opts.fullWidth ? '1040px' : '760px'
 	const fontSize = opts.smallText ? '14px' : '16px'
-	const safeBody = sanitizeHtml(opts.html)
+	const safeBody = opts.trustedHtml ? opts.html : sanitizeHtml(opts.html)
 	const robotsMeta = opts.allowSearchIndexing
 		? '<meta name="robots" content="index, follow" />'
 		: '<meta name="robots" content="noindex, nofollow" />'
@@ -326,6 +328,7 @@ ${robotsMeta}
   th { background: #f4f4f5; }
   [data-columns="true"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin: 0.75rem 0; }
   [data-bookmark="true"] { border: 1px solid #d4d4d8; border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
+  .whiteboard-export svg { width: 100%; height: auto; display: block; }
   @media print { body { padding: 0; } main { max-width: 100%; } }
 </style>
 </head>

@@ -18,6 +18,7 @@ import type {
 	UpdateTaskBody
 } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts/task-links'
+import { comparePositions } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import {
@@ -601,7 +602,9 @@ export function TaskDetailPanel({
 		}
 	}
 
-	const projectStatuses = statuses.filter((s) => s.projectId === task.projectId)
+	const projectStatuses = statuses
+		.filter((s) => s.projectId === task.projectId)
+		.sort((a, b) => comparePositions(a.position, b.position))
 	const projectCycles = cycles.filter((c) => c.projectId === task.projectId)
 	const projectMilestones = milestones.filter((m) => m.projectId === task.projectId)
 	const subTasks = allTasks.filter((i) => i.parentId === task.id)

@@ -29,6 +29,39 @@ export function buildChildrenIndex(pages: readonly DocPageDto[]): Map<string | n
 	return map
 }
 
+/** Direct, visible children of a page (archived, templates and channel canvases excluded), position-sorted. */
+export function listChildPages(pages: readonly DocPageDto[], parentId: string): DocPageDto[] {
+	return pages
+		.filter(
+			(page) =>
+				page.parentId === parentId && page.archivedAt === null && !page.isTemplate && !page.canvasChannelId
+		)
+		.sort(compareByPosition)
+}
+
+/**
+ * Pages to render in the sidebar's "All boards" filter: every live whiteboard
+ * plus its ancestor pages (needed so nested boards remain reachable in the tree).
+ */
+export function filterTreeForBoardsOnly(pages: readonly DocPageDto[]): DocPageDto[] {
+	const byId = new Map(pages.map((page) => [page.id, page]))
+	const keep = new Set<string>()
+	for (const page of pages) {
+		if (page.pageKind !== 'whiteboard') continue
+		keep.add(page.id)
+		let cursor = page.parentId
+		const seen = new Set<string>([page.id])
+		while (cursor && !seen.has(cursor)) {
+			seen.add(cursor)
+			const ancestor = byId.get(cursor)
+			if (!ancestor) break
+			keep.add(ancestor.id)
+			cursor = ancestor.parentId
+		}
+	}
+	return pages.filter((page) => keep.has(page.id))
+}
+
 /** True when `candidate` is `page` itself or lives anywhere beneath it (materialised-path check). */
 export function isSelfOrDescendant(page: DocPageDto, candidate: DocPageDto): boolean {
 	return candidate.id === page.id || candidate.path.startsWith(`${page.path}/`)

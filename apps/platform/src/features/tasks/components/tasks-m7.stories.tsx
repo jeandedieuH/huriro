@@ -5,7 +5,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { type BootstrappedWorkspace, createPreviewWorkspace } from '@/lib/sync-bootstrap'
+import {
+	type BootstrappedWorkspace,
+	createPreviewWorkspace,
+	PREVIEW_PROJECT_ENG_ID
+} from '@/lib/sync-bootstrap'
 import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { BulkActionBar } from './bulk-action-bar'
@@ -14,6 +18,7 @@ import { CycleStrip } from './cycle-strip'
 import { DisplayMenu } from './display-menu'
 import { EntityLinksSection } from './entity-links'
 import { FilterBuilderButton } from './filter-builder'
+import { TasksWorkspace } from './tasks-workspace'
 import { TriageInbox } from './triage-inbox'
 
 activateI18n('en')
@@ -248,6 +253,31 @@ export const BulkBarWithSelection: Story = {
 		// The bar announces the selection count and exposes bulk actions.
 		const toolbar = await canvas.findByRole('toolbar', undefined, { timeout: 6000 })
 		await expect(toolbar.textContent).toContain('2')
+	}
+}
+
+// ─── Board cards ────────────────────────────────────────────────────────────
+
+export const BoardCardsRichMetadata: Story = {
+	render: () => (
+		<PreviewHarness
+			onBoot={() => {
+				useUiStore.setState({ tasksLayout: 'board', activeProjectId: PREVIEW_PROJECT_ENG_ID })
+			}}
+		>
+			{(boot) => <TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />}
+		</PreviewHarness>
+	),
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const identifier = await canvas.findByText('ENG-1', undefined, { timeout: 8000 })
+		const card = identifier.closest('article')
+		await expect(card).not.toBeNull()
+		if (!card) return
+		// Priority name + bars, task type chip and labels render on the card.
+		await expect(within(card).getByText('Urgent')).toBeInTheDocument()
+		await expect(card.querySelector('[data-priority="4"]')).not.toBeNull()
+		await expect(within(card).getByText('sync-engine')).toBeInTheDocument()
 	}
 }
 

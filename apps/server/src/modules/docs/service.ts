@@ -4,11 +4,13 @@
  *   → change_log cursor LAST in the same transaction.
  */
 import type {
+	BoardBackgroundKind,
 	CollabTicketResponse,
 	CreateDocCommentBody,
 	CreateDocPageBody,
 	DocAppendBody,
 	DocCommentDto,
+	DocCoverGradient,
 	DocExportMarkdownResponse,
 	DocImportMarkdownBody,
 	DocPageDetailDto,
@@ -19,6 +21,7 @@ import type {
 	DocVerificationDto,
 	DocVersionDetailDto,
 	DocVersionDto,
+	DuplicateDocPageBody,
 	MoveDocPageBody,
 	ResolveDocCommentBody,
 	SplitDocPageBody,
@@ -131,7 +134,7 @@ import {
 	updateDocPageRow,
 	updateDocPositionOnly
 } from './repo'
-import { getDocPublicShareByPageId, getDocVerificationRow, listDocSuggestionRows } from './repo-m9'
+import { getDocPublicShareByPageId, getDocVerificationRow, listDocSuggestionRows } from './repo-wiki'
 import { reconcileBoardEntityLinks } from './service-board-links'
 import { syncDocSuggestionsFromYDoc } from './service-suggestions'
 import { applyTeamspaceDefaultAcls, requireTeamspaceWriteAccess } from './service-teamspaces'
@@ -266,7 +269,7 @@ export async function getDocPageDetail(
 		listDocSuggestionRows(tx, actor.workspaceId, page.id)
 	])
 	if (!stateRow) {
-		const empty = createEmptyYDocState()
+		const empty = page.pageKind === 'whiteboard' ? createEmptyBoardState() : createEmptyYDocState()
 		return buildDetailDto({
 			page,
 			state: empty.state,
@@ -327,7 +330,7 @@ export async function getDocPageBySlugDetail(
 		listDocSuggestionRows(tx, actor.workspaceId, page.id)
 	])
 	if (!stateRow) {
-		const empty = createEmptyYDocState()
+		const empty = page.pageKind === 'whiteboard' ? createEmptyBoardState() : createEmptyYDocState()
 		return buildDetailDto({
 			page,
 			state: empty.state,
@@ -375,6 +378,7 @@ export async function createDocPage(
 		readonly skipChangeLog?: boolean
 		readonly canvasChannelId?: string | null
 		readonly bypassWorkspaceDocWriteAuth?: boolean
+		readonly boardBackground?: BoardBackgroundKind | undefined
 	}
 ): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'doc_page.id')
@@ -410,7 +414,7 @@ export async function createDocPage(
 	const pageKind: DocPageKind = input.pageKind === 'whiteboard' ? 'whiteboard' : 'doc'
 	let ydoc = new Y.Doc()
 	if (pageKind === 'whiteboard') {
-		ydoc = createEmptyBoardYDoc()
+		ydoc = createEmptyBoardYDoc(opts?.boardBackground ? { background: opts.boardBackground } : undefined)
 		if (input.templateId) {
 			const builtinBoardTpl = getBuiltinBoardTemplate(input.templateId)
 			if (builtinBoardTpl) {
@@ -967,6 +971,139 @@ export async function moveDocPage(
 	return { data: finalUpdated, rebalanced: didRebalance, cursor }
 }
 
+export async function duplicateDocPage(
+	tx: Queryable,
+	actor: ActorContext,
+	pageId: string,
+	input?: DuplicateDocPageBody
+): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	if (page.canvasChannelId) {
+		throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be duplicated')
+	}
+	const title = (input?.title?.trim() || `${page.title} (copy)`).slice(0, 200)
+	const sourceState = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const created = await createDocPage(tx, actor, {
+		parentId: page.parentId,
+		teamspaceId: page.teamspaceId ?? null,
+		title,
+		visibility: page.visibility,
+		icon: page.icon,
+		pageKind: page.pageKind ?? 'doc',
+		coverGradient: (page.coverGradient ?? null) as DocCoverGradient | null,
+		fontStyle: page.fontStyle ?? 'sans',
+		fullWidth: page.fullWidth ?? false,
+		smallText: page.smallText ?? false,
+		...(input?.position ? { position: input.position } : {})
+	})
+
+	if (sourceState) {
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, new Uint8Array(sourceState.state))
+			const nextState = Y.encodeStateAsUpdate(ydoc)
+			const nextVector = Y.encodeStateVector(ydoc)
+			if (page.pageKind === 'whiteboard') {
+				if (nextState.byteLength > BOARD_SIZE_MAX_BYTES) {
+					throw new HttpError(413, 'board_too_large', 'Whiteboard exceeds maximum size')
+				}
+				if (countBoardElements(ydoc) > BOARD_MAX_ELEMENTS) {
+					throw new HttpError(422, 'board_element_limit', 'Whiteboard exceeds maximum element limit')
+				}
+				const extracted = extractBoardText(ydoc)
+				await saveUnfencedDocState(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: created.data.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+				await reconcileBoardEntityLinks(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: created.data.id,
+					ydoc,
+					actorId: actor.principalId
+				})
+				await emitDocsEvent(tx, {
+					workspaceId: actor.workspaceId,
+					aggregate: 'doc_page',
+					aggregateId: created.data.id,
+					eventType: DOCS_EVENTS.StateSaved,
+					payload: {
+						pageId: created.data.id,
+						title: created.data.title,
+						slug: created.data.slug,
+						visibility: created.data.visibility,
+						pageKind: 'whiteboard',
+						plainText: extracted.plainText,
+						headings: extracted.headings,
+						blocks: extracted.blocks,
+						newMentionUserIds: [],
+						newMentionHandles: [],
+						actorId: actor.principalId
+					}
+				})
+			} else {
+				assertWithinMaxDocSize(nextState)
+				const extracted = extractDocumentContent(ydoc)
+				await saveUnfencedDocState(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: created.data.id,
+					state: nextState,
+					stateVector: nextVector,
+					byteSize: nextState.byteLength,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+				await reconcileDocBacklinks(tx, {
+					workspaceId: actor.workspaceId,
+					pageId: created.data.id,
+					referencedLinks: extracted.referencedLinks,
+					mentions: extracted.mentions,
+					actorId: actor.principalId
+				})
+				await emitDocsEvent(tx, {
+					workspaceId: actor.workspaceId,
+					aggregate: 'doc_page',
+					aggregateId: created.data.id,
+					eventType: DOCS_EVENTS.StateSaved,
+					payload: {
+						pageId: created.data.id,
+						title: created.data.title,
+						slug: created.data.slug,
+						visibility: created.data.visibility,
+						pageKind: created.data.pageKind ?? 'doc',
+						plainText: extracted.plainText,
+						headings: extracted.headings,
+						blocks: extracted.blocks,
+						newMentionUserIds: [],
+						newMentionHandles: [],
+						actorId: actor.principalId
+					}
+				})
+			}
+		} finally {
+			ydoc.destroy()
+		}
+	}
+
+	await auditDocsAction(tx, {
+		workspaceId: actor.workspaceId,
+		actorType: actor.kind === 'agent' ? 'agent' : 'user',
+		actorId: actor.principalId,
+		action: 'doc.page.duplicated',
+		targetType: 'doc_page',
+		targetId: created.data.id,
+		metadata: { sourcePageId: page.id, pageKind: page.pageKind ?? 'doc' }
+	})
+
+	const refreshed =
+		(await getDocPageById(tx, actor.workspaceId, created.data.id, actor.userId)) ?? created.data
+	return { data: refreshed, cursor: created.cursor }
+}
+
 export async function deleteDocPage(
 	tx: Queryable,
 	actor: ActorContext,
@@ -1082,6 +1219,9 @@ export async function splitDocPage(
 ): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	assertPageUnlocked(page)
+	if (page.pageKind === 'whiteboard') {
+		throw new HttpError(422, 'validation_failed', 'Whiteboard pages cannot be split')
+	}
 	if (page.canvasChannelId) {
 		throw new HttpError(422, 'validation_failed', 'Channel canvases cannot be split into the docs hierarchy')
 	}
@@ -1132,6 +1272,13 @@ export async function appendToDocPage(
 }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	assertPageUnlocked(page)
+	if (page.pageKind === 'whiteboard') {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			'Whiteboard pages use board operations, not document append'
+		)
+	}
 	let nodes: ProseMirrorNodeJson[]
 	if (input.nodes && input.nodes.length > 0) {
 		// Strip unsafe URLs (javascript: links, tracking iframes, ...) before
@@ -1281,6 +1428,13 @@ export async function replaceDocPageContent(
 }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	assertPageUnlocked(page)
+	if (page.pageKind === 'whiteboard') {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			'Whiteboard pages use board operations, not content replacement'
+		)
+	}
 
 	if (input.markdown === undefined && input.prosemirrorJson === undefined) {
 		throw new HttpError(422, 'validation_failed', 'Content replacement requires markdown or prosemirrorJson')

@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import type { TestDb } from '@huriro/test-utils'
+import { unzipSync } from 'fflate'
 import { drainOutboxOnce } from '../worker'
 import { apiRequest, createIntegrationServer, getTestDb, seedM1Fixture } from './test-harness'
 
@@ -326,5 +327,138 @@ describe('W3 whiteboard integration (PostgreSQL 19 + FORCE RLS)', () => {
 			userId: fixture.memberBId
 		})
 		expect([403, 404]).toContain(nonMemberPrivateBoard.status)
+	})
+
+	test('nested whiteboard child supports create, board content guard, duplicate, publish and rich export', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app } = createIntegrationServer(db)
+
+		const parentRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { title: 'Nested Parent', visibility: 'workspace', markdown: '# Parent\n\nParent body.' }
+		})
+		expect(parentRes.status).toBe(201)
+		const parentId = String(parentRes.json['id'])
+		const parentSlug = String(parentRes.json['slug'])
+
+		const boardRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/docs/whiteboards',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { title: 'Nested Board', parentId, background: 'grid' }
+		})
+		expect(boardRes.status).toBe(201)
+		expect(boardRes.json['parentId']).toBe(parentId)
+		expect(boardRes.json['pageKind']).toBe('whiteboard')
+		expect(boardRes.json['depth']).toBe(1)
+		const boardId = String(boardRes.json['id'])
+		const boardSlug = String(boardRes.json['slug'])
+
+		const ops = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/pages/${boardId}/board/ops`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: {
+				ops: [
+					{
+						op: 'create',
+						element: { id: 'nested-sticky', type: 'sticky', x: 10, y: 10, w: 200, h: 200 },
+						text: 'Nested board note'
+					}
+				]
+			}
+		})
+		expect(ops.status).toBe(200)
+
+		const appendRes = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${boardId}/append`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { markdown: 'must not corrupt a board' }
+		})
+		expect(appendRes.status).toBe(422)
+
+		const dupRes = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${boardId}/duplicate`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			headers: { 'idempotency-key': randomUUID() },
+			body: { title: 'Nested Board Copy' }
+		})
+		expect(dupRes.status).toBe(201)
+		expect(dupRes.json['pageKind']).toBe('whiteboard')
+		expect(dupRes.json['parentId']).toBe(parentId)
+		const dupId = String(dupRes.json['id'])
+		const dupDetail = await apiRequest(app, {
+			path: `/api/v1/docs/${dupId}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId
+		})
+		expect(dupDetail.status).toBe(200)
+		expect(String(dupDetail.json['plainText'])).toContain('Nested board note')
+
+		const mdRes = await apiRequest(app, {
+			path: `/api/v1/docs/${boardId}/export?format=markdown`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId
+		})
+		expect(mdRes.status).toBe(200)
+		expect(String(mdRes.json['markdown'])).toContain('Nested board note')
+
+		const htmlRes = await apiRequest(app, {
+			path: `/api/v1/docs/${boardId}/export?format=html`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId
+		})
+		expect(htmlRes.status).toBe(200)
+		expect(String(htmlRes.json['html'])).toContain('<svg')
+
+		const [wsRow] = await db.owner<{ slug: string }[]>`
+			SELECT slug::text AS slug FROM workspaces WHERE id = ${fixture.workspaceId}
+		`
+		await apiRequest(app, {
+			method: 'PUT',
+			path: `/api/v1/docs/${parentId}/public-share`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.ownerId,
+			body: { publicSlug: 'nested-parent', includeChildren: true, allowSearchIndexing: false }
+		})
+		if (!wsRow) throw new Error('Workspace row missing in test fixture')
+		const pubRes = await app.handle(
+			new Request(`http://localhost/api/v1/public/docs/${wsRow.slug}/nested-parent`)
+		)
+		expect(pubRes.status).toBe(200)
+		const pub = (await pubRes.json()) as {
+			children: Array<{ id: string; title: string; pageKind?: string; boardSvg?: string }>
+		}
+		const boardChild = pub.children.find((child) => child.id === boardId)
+		expect(boardChild?.pageKind).toBe('whiteboard')
+		expect(boardChild?.boardSvg).toContain('<svg')
+		const dupChild = pub.children.find((child) => child.id === dupId)
+		expect(dupChild?.pageKind).toBe('whiteboard')
+
+		const zipRes = await app.handle(
+			new Request(`http://localhost/api/v1/docs/${parentId}/export?format=zip&includeChildren=true`, {
+				headers: {
+					'x-huriro-client': 'huriro-test',
+					'x-workspace-id': fixture.workspaceId,
+					'x-test-user-id': fixture.ownerId
+				}
+			})
+		)
+		expect(zipRes.status).toBe(200)
+		const entries = Object.keys(unzipSync(new Uint8Array(await zipRes.arrayBuffer())))
+		expect(entries).toContain(`${parentSlug}/${boardSlug}.md`)
+		expect(entries).toContain(`${parentSlug}/${boardSlug}.svg`)
 	})
 })

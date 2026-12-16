@@ -229,6 +229,28 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 		}
 	})
 
+	it('states settings list follows canonical position order', async () => {
+		setup()
+		const boot = await createPreviewWorkspace()
+		try {
+			const eng = boot.engine.collections.projects.get(PREVIEW_PROJECT_ENG_ID)
+			if (!eng) throw new Error('Preview Engineering project missing')
+			const { container } = renderWithProviders(
+				boot,
+				<ProjectSettingsPage project={eng} initialSection="states" canManage canWrite />
+			)
+			expect(await screen.findByText('Backlog')).toBeInTheDocument()
+			const stateNames = [...container.querySelectorAll('ul > li')].map(
+				(li) =>
+					['Backlog', 'Todo', 'In Progress', 'Done'].find((name) => li.textContent?.includes(name)) ?? ''
+			)
+			expect(stateNames).toEqual(['Backlog', 'Todo', 'In Progress', 'Done'])
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('general settings pick an icon, timezone, and browser timezone', async () => {
 		setup()
 		const boot = await createPreviewWorkspace()

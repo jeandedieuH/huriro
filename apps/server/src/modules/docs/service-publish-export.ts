@@ -49,7 +49,7 @@ import {
 	publicShareSlugExists,
 	revokeDocPublicShareRow,
 	upsertDocPublicShareRow
-} from './repo-m9'
+} from './repo-wiki'
 
 export async function getDocPublicShare(
 	tx: Queryable,
@@ -288,17 +288,18 @@ async function renderWhiteboardToPublicArtifacts(
 				const srcEl = srcElementsMap.get(el.id)
 				if (!(srcEl instanceof Y.Map)) continue
 				const copy = new Y.Map<unknown>()
+				// Integrate the map before touching nested Y types (Yjs rejects unintegrated reads/writes).
+				dstEls.set(el.id, copy)
 				for (const [k, v] of srcEl.entries()) {
 					if (k === BOARD_TEXT_FIELD && v instanceof Y.XmlFragment) {
 						const frag = new Y.XmlFragment()
+						copy.set(BOARD_TEXT_FIELD, frag)
 						const plain = xmlFragmentToPlainText(v)
 						if (plain) setXmlFragmentPlainText(frag, plain)
-						copy.set(BOARD_TEXT_FIELD, frag)
 					} else {
 						copy.set(k, v)
 					}
 				}
-				dstEls.set(el.id, copy)
 			}
 		}, 'huriro:public-sanitize')
 
@@ -331,6 +332,25 @@ function renderYDocToPublicArtifacts(stateBytes: Uint8Array | Buffer | null) {
 		const markdown = ydocToMarkdown(ydoc)
 		const extracted = extractDocumentContent(ydoc)
 		return { html, markdown, headings: extracted.headings }
+	} finally {
+		ydoc.destroy()
+	}
+}
+
+/** Whole-board artifacts for rich exports (safe entity cards render as "Private item"). */
+function renderWhiteboardExportArtifacts(title: string, stateBytes: Uint8Array | Buffer | null) {
+	const ydoc = new Y.Doc()
+	try {
+		Y.applyUpdate(ydoc, stateBytes ? new Uint8Array(stateBytes) : createEmptyBoardState().state)
+		const markdown = boardToMarkdownOutline(ydoc, { title })
+		const svg = boardToSvg(ydoc)
+		const extracted = extractBoardText(ydoc)
+		return {
+			markdown,
+			html: `<div class="whiteboard-export">${svg}</div>`,
+			headings: extracted.headings,
+			svg
+		}
 	} finally {
 		ydoc.destroy()
 	}
@@ -410,16 +430,39 @@ export async function resolvePublicDoc(
 				publicOnly: true
 			})
 			for (const child of descendants) {
-				const childRendered = renderYDocToPublicArtifacts(child.state)
-				children.push({
-					id: child.id,
-					title: child.title,
-					slug: child.slug,
-					icon: child.icon,
-					html: childRendered.html,
-					markdown: childRendered.markdown,
-					headings: childRendered.headings
-				})
+				if (child.pageKind === 'whiteboard') {
+					const childRendered = await renderWhiteboardToPublicArtifacts(
+						tx,
+						lookup.workspaceId,
+						child.title,
+						child.state
+					)
+					children.push({
+						id: child.id,
+						title: child.title,
+						slug: child.slug,
+						icon: child.icon,
+						html: childRendered.html,
+						markdown: childRendered.markdown,
+						headings: childRendered.headings,
+						pageKind: 'whiteboard',
+						boardSvg: childRendered.boardSvg,
+						boardStateBase64: childRendered.boardStateBase64,
+						boardPublicCardLabels: childRendered.boardPublicCardLabels
+					})
+				} else {
+					const childRendered = renderYDocToPublicArtifacts(child.state)
+					children.push({
+						id: child.id,
+						title: child.title,
+						slug: child.slug,
+						icon: child.icon,
+						html: childRendered.html,
+						markdown: childRendered.markdown,
+						headings: childRendered.headings,
+						pageKind: 'doc'
+					})
+				}
 			}
 		}
 
@@ -509,7 +552,11 @@ export async function exportDocRich(
 ): Promise<RichDocExportResult> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
-	const rendered = renderYDocToPublicArtifacts(stateRow?.state ?? null)
+	const boardRendered =
+		page.pageKind === 'whiteboard'
+			? renderWhiteboardExportArtifacts(page.title, stateRow?.state ?? null)
+			: null
+	const rendered = boardRendered ?? renderYDocToPublicArtifacts(stateRow?.state ?? null)
 
 	if (format === 'markdown') {
 		return {
@@ -518,7 +565,7 @@ export async function exportDocRich(
 		}
 	}
 
-	const buildStandaloneHtml = (title: string, htmlBody: string, autoPrint: boolean) =>
+	const buildStandaloneHtml = (title: string, htmlBody: string, autoPrint: boolean, trustedHtml = false) =>
 		renderStandaloneHtmlDocument({
 			title,
 			html: htmlBody,
@@ -526,7 +573,8 @@ export async function exportDocRich(
 			fullWidth: page.fullWidth ?? false,
 			smallText: page.smallText ?? false,
 			allowSearchIndexing: false,
-			printAuto: autoPrint
+			printAuto: autoPrint,
+			trustedHtml
 		})
 
 	if (format === 'html' || format === 'pdf-html') {
@@ -536,7 +584,7 @@ export async function exportDocRich(
 				pageId: page.id,
 				slug: page.slug,
 				title: page.title,
-				html: buildStandaloneHtml(page.title, rendered.html, format === 'pdf-html')
+				html: buildStandaloneHtml(page.title, rendered.html, format === 'pdf-html', Boolean(boardRendered))
 			}
 		}
 	}
@@ -544,7 +592,10 @@ export async function exportDocRich(
 	// format === 'zip'
 	const files: Record<string, Uint8Array> = {}
 	files[`${page.slug}.md`] = strToU8(rendered.markdown)
-	files[`${page.slug}.html`] = strToU8(buildStandaloneHtml(page.title, rendered.html, false))
+	files[`${page.slug}.html`] = strToU8(
+		buildStandaloneHtml(page.title, rendered.html, false, Boolean(boardRendered))
+	)
+	if (boardRendered) files[`${page.slug}.svg`] = strToU8(boardRendered.svg)
 
 	if (includeChildren) {
 		// Never leak pages the actor cannot read into the exported archive (§12.2).
@@ -561,11 +612,20 @@ export async function exportDocRich(
 			(child) => accessibleIds.has(child.id)
 		)
 		for (const child of descendants) {
-			const childRendered = renderYDocToPublicArtifacts(child.state)
-			files[`${page.slug}/${child.slug}.md`] = strToU8(childRendered.markdown)
-			files[`${page.slug}/${child.slug}.html`] = strToU8(
-				buildStandaloneHtml(child.title, childRendered.html, false)
-			)
+			if (child.pageKind === 'whiteboard') {
+				const childRendered = renderWhiteboardExportArtifacts(child.title, child.state)
+				files[`${page.slug}/${child.slug}.md`] = strToU8(childRendered.markdown)
+				files[`${page.slug}/${child.slug}.html`] = strToU8(
+					buildStandaloneHtml(child.title, childRendered.html, false, true)
+				)
+				files[`${page.slug}/${child.slug}.svg`] = strToU8(childRendered.svg)
+			} else {
+				const childRendered = renderYDocToPublicArtifacts(child.state)
+				files[`${page.slug}/${child.slug}.md`] = strToU8(childRendered.markdown)
+				files[`${page.slug}/${child.slug}.html`] = strToU8(
+					buildStandaloneHtml(child.title, childRendered.html, false)
+				)
+			}
 		}
 	}
 

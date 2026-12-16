@@ -12,7 +12,11 @@ const LABELS: ColorPickerLabels = {
 		info: 'Blue',
 		success: 'Green',
 		warning: 'Amber',
-		danger: 'Red'
+		danger: 'Red',
+		teal: 'Teal',
+		violet: 'Violet',
+		pink: 'Pink',
+		orange: 'Orange'
 	}
 }
 
@@ -55,8 +59,8 @@ describe('ColorPicker', () => {
 	})
 
 	it('keeps unknown color tokens visible instead of dropping them', () => {
-		render(<ControlledColorPicker initialColor="violet" />)
-		expect(screen.getByRole('button', { name: 'Choose a color: violet' })).toHaveTextContent('violet')
+		render(<ControlledColorPicker initialColor="indigo" />)
+		expect(screen.getByRole('button', { name: 'Choose a color: indigo' })).toHaveTextContent('indigo')
 	})
 
 	it('does not open when disabled', () => {

@@ -1,9 +1,9 @@
 import { activateI18n } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
+import { createPreviewWorkspace, PREVIEW_PROJECT_ENG_ID } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -139,6 +139,83 @@ describe('TasksWorkspace', () => {
 			await waitFor(() => {
 				expect(screen.getByRole('button', { name: 'Urgent Triage' })).toBeInTheDocument()
 			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('board columns follow the canonical state position order shown in project settings', async () => {
+		useUiStore.setState({ tasksLayout: 'board', activeProjectId: PREVIEW_PROJECT_ENG_ID })
+		const { boot, container } = await renderTasksWorkspace()
+		try {
+			await waitFor(() => {
+				expect(screen.getByRole('region', { name: 'Backlog' })).toBeInTheDocument()
+			})
+			// Preview ENG positions are D (Backlog), F (Todo), V (In Progress), l (Done).
+			// Bytewise COLLATE "C" order keeps V before l; localeCompare would flip them.
+			const columnNames = screen
+				.getAllByRole('region')
+				.map((region) => region.getAttribute('aria-label'))
+				.filter((name): name is string => ['Backlog', 'Todo', 'In Progress', 'Done'].includes(name ?? ''))
+			expect(columnNames).toEqual(['Backlog', 'Todo', 'In Progress', 'Done'])
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('board cards show task type, priority bars, labels, dates, assignee, estimate, modules and blocked state', async () => {
+		useUiStore.setState({ tasksLayout: 'board', activeProjectId: PREVIEW_PROJECT_ENG_ID })
+		const boot = await createPreviewWorkspace()
+		try {
+			const eng1 = boot.engine.collections.tasks.toArray.find((task) => task.identifier === 'ENG-1')
+			const eng2 = boot.engine.collections.tasks.toArray.find((task) => task.identifier === 'ENG-2')
+			const bugType = boot.engine.collections.projectTaskTypes.toArray.find((type) => type.name === 'Bug')
+			expect(eng1).toBeDefined()
+			expect(eng2).toBeDefined()
+			expect(bugType).toBeDefined()
+			if (!eng1 || !eng2 || !bugType) return
+			act(() => {
+				boot.engine.collections.tasksManaged.upsertMany([{ ...eng1, typeId: bugType.id }])
+			})
+
+			const rendered = render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<SyncProvider engine={boot.engine}>
+							<div className="flex h-full">
+								<TasksSidebarNav />
+								<TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />
+							</div>
+						</SyncProvider>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByText('ENG-1')).toBeInTheDocument()
+			})
+			const card = rendered.container.querySelector(`[data-task-id="${eng1.id}"]`)
+			expect(card).not.toBeNull()
+			if (!card) return
+			const scope = within(card as HTMLElement)
+			expect(scope.getByText('Bug')).toBeInTheDocument()
+			expect(scope.getByText('Urgent')).toBeInTheDocument()
+			expect(card.querySelector('[data-priority="4"]')).not.toBeNull()
+			expect(scope.getByText('sync-engine')).toBeInTheDocument()
+			expect(scope.getByText('Offline onboarding')).toBeInTheDocument()
+			expect(scope.getByText('3 pts')).toBeInTheDocument()
+			expect(card.querySelector('time[datetime="2026-11-20"]')).not.toBeNull()
+			expect(card.querySelector('time[datetime="2026-11-23"]')).not.toBeNull()
+			await waitFor(() => {
+				expect(scope.getByText('Hagen (Owner)')).toBeInTheDocument()
+			})
+
+			const blockedCard = rendered.container.querySelector(`[data-task-id="${eng2.id}"]`)
+			expect(blockedCard).not.toBeNull()
+			if (blockedCard) {
+				expect(within(blockedCard as HTMLElement).getByText('Blocked')).toBeInTheDocument()
+			}
+			await expectNoViolations(rendered.container)
 		} finally {
 			boot.engine.dispose()
 		}

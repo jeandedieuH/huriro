@@ -12,12 +12,13 @@ import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 
 interface WhiteboardEmbedOptions {
 	readonly api?: TaskApiBridge | undefined
+	readonly parentPageId?: string | undefined
 }
 
 /** App-level renderer for the framework-free whiteboard embed atom. Metadata
  * is resolved per viewer; the document stores only the target page/frame ids. */
 function WhiteboardEmbedNodeView(props: NodeViewProps) {
-	const { api } = props.extension.options as WhiteboardEmbedOptions
+	const { api, parentPageId } = props.extension.options as WhiteboardEmbedOptions
 	const engine = useSyncEngine()
 	const pages = useCollectionItems(engine.collections.docPages)
 	const pageId = String(props.node.attrs['pageId'] ?? '')
@@ -58,7 +59,10 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 		if (!api?.createWhiteboard) return
 		setBusy(true)
 		try {
-			const page = await api.createWhiteboard({ title: newTitle.trim() || t('whiteboard.untitled') })
+			const page = await api.createWhiteboard({
+				title: newTitle.trim() || t('whiteboard.untitled'),
+				...(parentPageId ? { parentId: parentPageId } : {})
+			})
 			props.updateAttributes({ pageId: page.id })
 		} finally {
 			setBusy(false)
@@ -144,10 +148,10 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	)
 }
 
-export function createWhiteboardEmbedNodeViewExtension(api: TaskApiBridge) {
+export function createWhiteboardEmbedNodeViewExtension(api: TaskApiBridge, parentPageId?: string) {
 	return WhiteboardEmbedExtension.extend<WhiteboardEmbedOptions>({
 		addOptions() {
-			return { ...this.parent?.(), api }
+			return { ...this.parent?.(), api, parentPageId }
 		},
 		addNodeView() {
 			return ReactNodeViewRenderer(WhiteboardEmbedNodeView)

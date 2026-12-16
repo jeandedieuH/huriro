@@ -274,13 +274,30 @@ function PublicDocPageRoute() {
 									{child.icon ? `${child.icon} ` : ''}
 									{child.title}
 								</h2>
-								<div
-									data-font-style={docData.fontStyle}
-									data-small-text={docData.smallText ? 'true' : undefined}
-									className="huriro-editor text-sm leading-relaxed"
-									// biome-ignore lint/security/noDangerouslySetInnerHtml: server-sanitized by @huriro/editor sanitizeHtml()
-									dangerouslySetInnerHTML={{ __html: child.html }}
-								/>
+								{child.pageKind === 'whiteboard' ? (
+									<Suspense
+										fallback={
+											<div className="flex h-96 items-center justify-center rounded-xl border border-border bg-muted/20 text-sm text-muted-foreground">
+												Loading whiteboard…
+											</div>
+										}
+									>
+										<WhiteboardPublicViewer
+											title={child.title}
+											boardSvg={child.boardSvg}
+											boardStateBase64={child.boardStateBase64}
+											boardPublicCardLabels={child.boardPublicCardLabels}
+										/>
+									</Suspense>
+								) : (
+									<div
+										data-font-style={docData.fontStyle}
+										data-small-text={docData.smallText ? 'true' : undefined}
+										className="huriro-editor text-sm leading-relaxed"
+										// biome-ignore lint/security/noDangerouslySetInnerHtml: server-sanitized by @huriro/editor sanitizeHtml()
+										dangerouslySetInnerHTML={{ __html: child.html }}
+									/>
+								)}
 							</section>
 						))}
 					</div>

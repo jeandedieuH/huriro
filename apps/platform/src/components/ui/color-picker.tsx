@@ -4,17 +4,32 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
-export const COLOR_TOKENS = ['neutral', 'primary', 'info', 'success', 'warning', 'danger'] as const
+export const COLOR_TOKENS = [
+	'neutral',
+	'primary',
+	'danger',
+	'orange',
+	'warning',
+	'success',
+	'teal',
+	'info',
+	'violet',
+	'pink'
+] as const
 
 export type ColorToken = (typeof COLOR_TOKENS)[number]
 
 const COLOR_SWATCH_CLASS: Record<ColorToken, string> = {
 	neutral: 'bg-muted-foreground/60',
 	primary: 'bg-primary',
-	info: 'bg-(--info)',
-	success: 'bg-(--success)',
+	danger: 'bg-destructive',
+	orange: 'bg-(--orange)',
 	warning: 'bg-(--warning)',
-	danger: 'bg-destructive'
+	success: 'bg-(--success)',
+	teal: 'bg-(--teal)',
+	info: 'bg-(--info)',
+	violet: 'bg-(--violet)',
+	pink: 'bg-(--pink)'
 }
 
 export function isColorToken(value: string): value is ColorToken {
@@ -65,7 +80,7 @@ export function ColorPickerPanel({ value, onSelect, labels }: ColorPickerPanelPr
 					{selectedLabel}
 				</span>
 			</div>
-			<div className="grid grid-cols-6 gap-1.5">
+			<div className="grid grid-cols-5 justify-items-center gap-1.5">
 				{COLOR_TOKENS.map((token) => {
 					const selected = value === token
 					const optionLabel = labels.options[token] ?? token
@@ -147,7 +162,7 @@ export function ColorPicker({
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>{trigger ?? defaultTrigger}</PopoverTrigger>
-			<PopoverContent align="start" aria-label={labels.label} className={cn('w-64 p-3', contentClassName)}>
+			<PopoverContent align="start" aria-label={labels.label} className={cn('w-60 p-3', contentClassName)}>
 				<ColorPickerPanel
 					value={value}
 					labels={labels}

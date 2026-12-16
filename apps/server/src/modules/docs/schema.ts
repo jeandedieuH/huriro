@@ -20,6 +20,7 @@ export {
 	DocButtonTriggerBody,
 	DocExportFormat,
 	DocImportMarkdownBody,
+	DuplicateDocPageBody,
 	MoveDocPageBody,
 	ProposeDocSuggestionBody,
 	ResolveDocCommentBody,

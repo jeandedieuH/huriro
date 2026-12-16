@@ -340,6 +340,12 @@ export const MoveDocPageBody = Type.Object({
 })
 export type MoveDocPageBody = Static<typeof MoveDocPageBody>
 
+export const DuplicateDocPageBody = Type.Object({
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	position: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+})
+export type DuplicateDocPageBody = Static<typeof DuplicateDocPageBody>
+
 export const SplitDocPageBody = Type.Object({
 	headingBlockId: Type.Optional(Type.String({ minLength: 1 })),
 	title: Type.String({ minLength: 1, maxLength: 200 }),
@@ -508,7 +514,11 @@ export const PublicDocChildDto = Type.Object({
 	icon: Type.Union([Type.String(), Type.Null()]),
 	html: Type.String(),
 	markdown: Type.String(),
-	headings: Type.Array(DocHeadingDto)
+	headings: Type.Array(DocHeadingDto),
+	pageKind: Type.Optional(DocPageKind),
+	boardSvg: Type.Optional(Type.String()),
+	boardStateBase64: Type.Optional(Type.String()),
+	boardPublicCardLabels: Type.Optional(Type.Record(Type.String(), Type.String()))
 })
 export type PublicDocChildDto = Static<typeof PublicDocChildDto>
 

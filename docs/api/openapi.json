@@ -26726,6 +26726,78 @@
 				"operationId": "postApiV1DocsByIdMove"
 			}
 		},
+		"/api/v1/docs/{id}/duplicate": {
+			"post": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"position": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 64
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1DocsByIdDuplicate"
+			}
+		},
 		"/api/v1/docs/{id}/favorite": {
 			"post": {
 				"parameters": [

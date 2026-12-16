@@ -11,7 +11,11 @@ const LABELS: ColorPickerLabels = {
 		info: 'Blue',
 		success: 'Green',
 		warning: 'Amber',
-		danger: 'Red'
+		danger: 'Red',
+		teal: 'Teal',
+		violet: 'Violet',
+		pink: 'Pink',
+		orange: 'Orange'
 	}
 }
 

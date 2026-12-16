@@ -666,6 +666,13 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 				body: JSON.stringify(body)
 			})
 		},
+		async duplicateDocPage(pageId, body) {
+			return apiFetch<DocPageDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/duplicate`, {
+				method: 'POST',
+				headers: { 'idempotency-key': generateUuidV7() },
+				body: JSON.stringify(body ?? {})
+			})
+		},
 		async issueCollabTicket(pageId) {
 			return apiFetch<CollabTicketResponse>(`/api/v1/docs/${encodeURIComponent(pageId)}/collab-ticket`, {
 				method: 'POST',

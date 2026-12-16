@@ -35,6 +35,7 @@ import {
 	compareByPosition,
 	type DocsDropZone,
 	filterPagesByQuery,
+	filterTreeForBoardsOnly,
 	sortTeamspaces
 } from './sidebar/docs-sidebar-tree'
 import { useDocsSidebarActions } from './sidebar/use-docs-sidebar-actions'
@@ -75,7 +76,6 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	const [boardsOnly, setBoardsOnly] = useState(false)
 	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(false)
 	const workspace = useOptionalWorkspace()
-	const pushToast = useUiStore((s) => s.pushToast)
 
 	useEffect(() => {
 		let cancelled = false
@@ -106,11 +106,14 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		() => pages.filter((p) => p.archivedAt === null && !p.isTemplate && !p.canvasChannelId),
 		[pages]
 	)
+	const boardPages = useMemo(() => activePages.filter((p) => p.pageKind === 'whiteboard'), [activePages])
+	// Boards can live under any page, so the board-only tree keeps ancestor pages as context.
 	const visiblePages = useMemo(
-		() => (boardsOnly ? activePages.filter((p) => p.pageKind === 'whiteboard') : activePages),
+		() => (boardsOnly ? filterTreeForBoardsOnly(activePages) : activePages),
 		[activePages, boardsOnly]
 	)
-	const hasAnyBoards = useMemo(() => activePages.some((p) => p.pageKind === 'whiteboard'), [activePages])
+	const flatVisiblePages = boardsOnly ? boardPages : activePages
+	const hasAnyBoards = boardPages.length > 0
 	const pagesById = useMemo(() => new Map(activePages.map((p) => [p.id, p])), [activePages])
 	const activeTeamspaces = useMemo(
 		() => sortTeamspaces(teamspaces.filter((ts) => ts.archivedAt === null)),
@@ -118,8 +121,8 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	)
 	const childrenByParent = useMemo(() => buildChildrenIndex(visiblePages), [visiblePages])
 	const favorites = useMemo(
-		() => visiblePages.filter((p) => p.isFavorite).sort(compareByPosition),
-		[visiblePages]
+		() => flatVisiblePages.filter((p) => p.isFavorite).sort(compareByPosition),
+		[flatVisiblePages]
 	)
 	const rootPages = useMemo(() => childrenByParent.get(null) ?? [], [childrenByParent])
 	const unassignedRootPages = useMemo(() => {
@@ -132,8 +135,8 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 
 	const trimmedFilter = filter.trim()
 	const filterResults = useMemo(
-		() => (trimmedFilter ? filterPagesByQuery(visiblePages, trimmedFilter) : []),
-		[visiblePages, trimmedFilter]
+		() => (trimmedFilter ? filterPagesByQuery(flatVisiblePages, trimmedFilter) : []),
+		[flatVisiblePages, trimmedFilter]
 	)
 
 	// Reveal the active page: re-open its collapsed ancestors only when the active page itself changes,
@@ -180,23 +183,18 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 		setCollapsedNodes(allCollapsed ? new Set() : new Set(expandableIds))
 	}
 
-	function handleCreateWhiteboard() {
-		if (!workspace) return
-		void workspace.api
-			.createWhiteboard({ title: t('whiteboard.untitled') })
-			.then((created) => {
-				engine.collections.docPagesManaged.upsertMany([created])
-				selectSlug(created.slug)
-			})
-			.catch((err) => {
-				pushToast({
-					tone: 'danger',
-					title: err instanceof Error ? err.message : t('error.title')
-				})
-			})
-	}
+	const actions = useDocsSidebarActions({
+		activePages,
+		childrenByParent,
+		activeSlug,
+		selectSlug,
+		expandNode,
+		canCreateWhiteboard: whiteboardsEnabled
+	})
 
-	const actions = useDocsSidebarActions({ activePages, childrenByParent, activeSlug, selectSlug, expandNode })
+	function handleCreateWhiteboard() {
+		void actions.createWhiteboard({ parentId: null })
+	}
 
 	const dnd: DocsSidebarRowDnd = {
 		onDragStart: (page) => {
