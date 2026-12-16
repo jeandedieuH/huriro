@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ColorPicker, type ColorPickerLabels, ColorSwatch } from '@/components/ui/color-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -43,6 +44,47 @@ export type ProjectSettingsSection =
 	| 'cycles'
 	| 'intake'
 	| 'archive'
+
+function colorPickerLabels(): ColorPickerLabels {
+	return {
+		label: t('projects.color.label'),
+		options: {
+			neutral: t('projects.color.neutral'),
+			primary: t('projects.color.primary'),
+			info: t('projects.color.info'),
+			success: t('projects.color.success'),
+			warning: t('projects.color.warning'),
+			danger: t('projects.color.danger')
+		}
+	}
+}
+
+function colorBadgeTone(color: string): 'outline' | 'default' | 'info' | 'success' | 'warning' | 'danger' {
+	switch (color) {
+		case 'primary':
+			return 'default'
+		case 'info':
+			return 'info'
+		case 'success':
+			return 'success'
+		case 'warning':
+			return 'warning'
+		case 'danger':
+			return 'danger'
+		default:
+			return 'outline'
+	}
+}
+
+function ColorTokenBadge({ color }: { readonly color: string }) {
+	const labels = colorPickerLabels()
+	return (
+		<Badge tone={colorBadgeTone(color)}>
+			<ColorSwatch value={color} className="size-2" />
+			{labels.options[color] ?? color}
+		</Badge>
+	)
+}
 
 const SECTIONS: readonly ProjectSettingsSection[] = [
 	'general',
@@ -1002,6 +1044,7 @@ function StatesSection({ project, canWrite }: { readonly project: ProjectDto; re
 					<li key={status.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
 						<div className="min-w-32 flex-1">
 							<p className="flex items-center gap-2 text-sm font-medium">
+								<ColorSwatch value={status.color} className="size-2.5" />
 								{status.name}
 								{status.isDefault ? <Badge tone="secondary">{t('projects.states.default')}</Badge> : null}
 							</p>
@@ -1200,12 +1243,7 @@ function StatusEditorDialog({
 							<label htmlFor="status-color" className="text-xs font-medium">
 								{t('projects.states.color')}
 							</label>
-							<Input
-								id="status-color"
-								value={color}
-								onChange={(ev) => setColor(ev.target.value)}
-								maxLength={32}
-							/>
+							<ColorPicker id="status-color" value={color} onSelect={setColor} labels={colorPickerLabels()} />
 						</div>
 					</div>
 					<label htmlFor="status-default" className="flex items-center gap-2 text-sm">
@@ -1469,17 +1507,17 @@ function LabelsSection({ project, canWrite }: { readonly project: ProjectDto; re
 							disabled={!canWrite}
 						/>
 					</div>
-					<div className="w-28 space-y-1">
+					<div className="w-36 space-y-1">
 						<label htmlFor="label-new-color" className="text-xs font-medium">
 							{t('projects.labels.color')}
 						</label>
-						<Input
+						<ColorPicker
 							id="label-new-color"
 							value={newColor}
-							onChange={(ev) => setNewColor(ev.target.value)}
-							className="h-8 text-xs"
-							maxLength={32}
+							onSelect={setNewColor}
+							labels={colorPickerLabels()}
 							disabled={!canWrite}
+							className="h-8 text-xs"
 						/>
 					</div>
 					<Button type="submit" size="sm" disabled={!canWrite || !newName.trim()} loading={busy}>
@@ -1498,7 +1536,7 @@ function LabelsSection({ project, canWrite }: { readonly project: ProjectDto; re
 										{t('projects.labels.usage', { count: usage.get(label.id) ?? 0 })}
 									</span>
 								</span>
-								<Badge tone="outline">{label.color}</Badge>
+								<ColorTokenBadge color={label.color} />
 								{canWrite ? (
 									<>
 										<Button
@@ -1563,7 +1601,7 @@ function LabelsSection({ project, canWrite }: { readonly project: ProjectDto; re
 										}}
 									/>
 									<span className="flex-1">{label.name}</span>
-									<Badge tone="outline">{label.color}</Badge>
+									<ColorTokenBadge color={label.color} />
 								</li>
 							)
 						})}
@@ -1599,11 +1637,11 @@ function LabelsSection({ project, canWrite }: { readonly project: ProjectDto; re
 							<label htmlFor="label-edit-color" className="text-xs font-medium">
 								{t('projects.labels.color')}
 							</label>
-							<Input
+							<ColorPicker
 								id="label-edit-color"
 								value={editColor}
-								onChange={(ev) => setEditColor(ev.target.value)}
-								maxLength={32}
+								onSelect={setEditColor}
+								labels={colorPickerLabels()}
 							/>
 						</div>
 						<DialogFooter>
