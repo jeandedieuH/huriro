@@ -1,35 +1,11 @@
-import type {
-	CycleDto,
-	LabelDto,
-	ProjectMilestoneDto,
-	ProjectModuleDto,
-	ProjectStatusDto,
-	ProjectTaskTypeDto,
-	TaskDto,
-	UpdateTaskBody
-} from '@huriro/contracts'
-import { comparePositions, isTaskOverdue } from '@huriro/domain'
+import type { ProjectStatusDto, TaskDto, UpdateTaskBody } from '@huriro/contracts'
+import { comparePositions } from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { isSyntheticColumnId, localDateYmd, type TaskBoardColumn } from '@huriro/sync-client'
-import {
-	ArrowRightLeft,
-	Ban,
-	Bot,
-	CalendarClock,
-	CalendarDays,
-	Clock,
-	Flag,
-	Gauge,
-	Layers,
-	RefreshCw,
-	Users
-} from 'lucide-react'
+import { isSyntheticColumnId, type TaskBoardColumn } from '@huriro/sync-client'
+import { ArrowRightLeft, Clock } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ColorSwatch } from '@/components/ui/color-picker'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -42,17 +18,21 @@ import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 import { PriorityBadge, StatusIcon } from './priority-status-badge'
+import {
+	createTaskMetaLookups,
+	resolveTaskType,
+	TaskLabelChips,
+	TaskMetaItems,
+	type TaskMetaLookups,
+	TaskModuleChips,
+	TaskTypeChip
+} from './task-meta'
 
 export interface TaskBoardViewProps {
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly tasks: readonly TaskDto[]
 	readonly members: readonly WorkspaceMemberSummary[]
-	readonly labels?: readonly LabelDto[]
-	readonly taskTypes?: readonly ProjectTaskTypeDto[]
-	readonly cycles?: readonly CycleDto[]
-	readonly milestones?: readonly ProjectMilestoneDto[]
-	readonly modules?: readonly ProjectModuleDto[]
-	readonly blockedTaskIds?: ReadonlySet<string>
+	readonly lookups?: TaskMetaLookups | undefined
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly announcement: string
 	/**
@@ -69,38 +49,6 @@ export interface TaskBoardViewProps {
 		target: { statusId: string; afterTaskId?: string; beforeTaskId?: string },
 		lanePatch?: Omit<UpdateTaskBody, 'version'>
 	) => Promise<void>
-}
-
-const EMPTY_ID_SET: ReadonlySet<string> = new Set()
-
-/** Card lookup maps shared by every card on the board (built once per render). */
-interface BoardCardLookups {
-	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
-	readonly labelsById: ReadonlyMap<string, LabelDto>
-	readonly typesById: ReadonlyMap<string, ProjectTaskTypeDto>
-	readonly defaultTypeByProjectId: ReadonlyMap<string, ProjectTaskTypeDto>
-	readonly cyclesById: ReadonlyMap<string, CycleDto>
-	readonly milestonesById: ReadonlyMap<string, ProjectMilestoneDto>
-	readonly modulesById: ReadonlyMap<string, ProjectModuleDto>
-	readonly blockedTaskIds: ReadonlySet<string>
-	readonly todayYmd: string
-}
-
-/** Short card date (`Nov 20`, plus the year when it is not the current one). */
-function formatCardDate(ymd: string): string {
-	const [year, month, day] = ymd.slice(0, 10).split('-').map(Number)
-	if (!year || !month || !day) return ymd
-	const date = new Date(year, month - 1, day)
-	return new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		...(year !== new Date().getFullYear() ? { year: 'numeric' } : {})
-	}).format(date)
-}
-
-function initialsOf(name: string): string {
-	const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
-	return parts.map((part) => part[0]?.toUpperCase() ?? '').join('') || '?'
 }
 
 type SubGroupBy = TasksDisplayOptions['subGroupBy']
@@ -189,12 +137,7 @@ export function TaskBoardView({
 	statuses,
 	tasks,
 	members,
-	labels = [],
-	taskTypes = [],
-	cycles = [],
-	milestones = [],
-	modules = [],
-	blockedTaskIds = EMPTY_ID_SET,
+	lookups: providedLookups,
 	pendingEntityIds,
 	announcement,
 	columns,
@@ -207,35 +150,10 @@ export function TaskBoardView({
 	const [dragOverKey, setDragOverKey] = useState<string | null>(null)
 
 	const statusesById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
-	const membersById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members])
-	const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
-	const typesById = useMemo(() => new Map(taskTypes.map((type) => [type.id, type])), [taskTypes])
-	const defaultTypeByProjectId = useMemo(() => {
-		const map = new Map<string, ProjectTaskTypeDto>()
-		for (const type of taskTypes) {
-			if (type.archivedAt !== null || !type.isDefault) continue
-			if (!map.has(type.projectId)) map.set(type.projectId, type)
-		}
-		for (const type of taskTypes) {
-			if (type.archivedAt !== null) continue
-			if (!map.has(type.projectId)) map.set(type.projectId, type)
-		}
-		return map
-	}, [taskTypes])
-	const cyclesById = useMemo(() => new Map(cycles.map((c) => [c.id, c])), [cycles])
-	const milestonesById = useMemo(() => new Map(milestones.map((m) => [m.id, m])), [milestones])
-	const modulesById = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules])
-	const lookups: BoardCardLookups = {
-		membersById,
-		labelsById,
-		typesById,
-		defaultTypeByProjectId,
-		cyclesById,
-		milestonesById,
-		modulesById,
-		blockedTaskIds,
-		todayYmd: localDateYmd(new Date())
-	}
+	const lookups = useMemo<TaskMetaLookups>(
+		() => providedLookups ?? createTaskMetaLookups({ members }),
+		[providedLookups, members]
+	)
 
 	const columnModels = useMemo<readonly BoardColumnModel[]>(() => {
 		const projection: readonly TaskBoardColumn[] =
@@ -439,7 +357,7 @@ interface BoardColumnProps {
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly allTasks: readonly TaskDto[]
 	readonly pendingEntityIds: ReadonlySet<string>
-	readonly lookups: BoardCardLookups
+	readonly lookups: TaskMetaLookups
 	readonly draggedId: string | null
 	readonly dragOver: boolean
 	readonly onDragOverCell: () => void
@@ -525,7 +443,7 @@ interface BoardCardProps {
 	readonly allTasks: readonly TaskDto[]
 	readonly isPending: boolean
 	readonly isDragging: boolean
-	readonly lookups: BoardCardLookups
+	readonly lookups: TaskMetaLookups
 	readonly onDragStart: (id: string) => void
 	readonly onDropCard: (beforeTaskId: string) => void
 	readonly onMoveTask: TaskBoardViewProps['onMoveTask']
@@ -564,29 +482,7 @@ function BoardCard({
 	// board is scannable without scrubbing every card.
 	const revealCheckbox = isChecked || selectedTaskIds.length > 0
 
-	const labels = task.labelIds
-		.map((id) => lookups.labelsById.get(id))
-		.filter((label): label is LabelDto => label !== undefined)
-	const modules = (task.moduleIds ?? [])
-		.map((id) => lookups.modulesById.get(id))
-		.filter((module): module is ProjectModuleDto => module !== undefined)
-	const taskType =
-		(task.typeId ? lookups.typesById.get(task.typeId) : undefined) ??
-		lookups.defaultTypeByProjectId.get(task.projectId)
-	const assignee = task.assigneeId ? lookups.membersById.get(task.assigneeId) : undefined
-	const assigneeLabel =
-		task.assigneeType === 'agent'
-			? t('tasks.board.card.agent')
-			: assignee
-				? assignee.displayName || assignee.email
-				: task.assigneeId
-					? task.assigneeId.slice(0, 8)
-					: null
-	const secondaryCount = (task.secondaryAssigneeIds ?? []).length
-	const cycle = task.cycleId ? lookups.cyclesById.get(task.cycleId) : undefined
-	const milestone = task.milestoneId ? lookups.milestonesById.get(task.milestoneId) : undefined
-	const overdue = isTaskOverdue(task, lookups.todayYmd)
-	const isBlocked = lookups.blockedTaskIds.has(task.id)
+	const taskType = resolveTaskType(task, lookups)
 
 	return (
 		<article
@@ -647,19 +543,7 @@ function BoardCard({
 						)}
 					/>
 					<span className="font-mono text-xs text-muted-foreground tnum">{task.identifier}</span>
-					{taskType ? (
-						<span className="inline-flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-surface-2/70 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-							{taskType.icon ? (
-								<span aria-hidden className="leading-none">
-									{taskType.icon}
-								</span>
-							) : (
-								<ColorSwatch value={taskType.color} className="size-2 border-0 shadow-none" />
-							)}
-							<span className="truncate max-w-24">{taskType.name}</span>
-							<span className="sr-only"> ({t('tasks.detail.type')})</span>
-						</span>
-					) : null}
+					{taskType ? <TaskTypeChip taskType={taskType} /> : null}
 				</span>
 				<div className="flex shrink-0 items-center gap-1">
 					{isPending ? <Clock className="size-3 text-warning" aria-label={t('tasks.pending-sync')} /> : null}
@@ -709,104 +593,16 @@ function BoardCard({
 				{task.title}
 			</button>
 
-			{labels.length > 0 || modules.length > 0 ? (
+			{task.labelIds.length > 0 || (task.moduleIds?.length ?? 0) > 0 ? (
 				<div className="flex flex-wrap items-center gap-1">
-					{labels.map((label) => (
-						<span
-							key={label.id}
-							className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/70 bg-surface-2/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground/80"
-						>
-							<ColorSwatch value={label.color} className="size-2 border-0 shadow-none" />
-							<span className="max-w-40 truncate">{label.name}</span>
-						</span>
-					))}
-					{modules.map((module) => (
-						<span
-							key={module.id}
-							className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/60 px-1.5 py-0.5 text-[11px] text-muted-foreground"
-						>
-							<Layers className="size-2.5 shrink-0" aria-hidden />
-							<span className="sr-only">{t('tasks.detail.modules')}: </span>
-							<span className="max-w-40 truncate">{module.name}</span>
-						</span>
-					))}
+					<TaskLabelChips task={task} lookups={lookups} />
+					<TaskModuleChips task={task} lookups={lookups} />
 				</div>
 			) : null}
 
 			<div className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-border/60 pt-2">
 				<PriorityBadge priority={task.priority} showBars />
-				{assigneeLabel ? (
-					<span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-						<span className="sr-only">{t('tasks.detail.assignee')}: </span>
-						{task.assigneeType === 'agent' ? (
-							<span
-								aria-hidden
-								className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-							>
-								<Bot className="size-3" />
-							</span>
-						) : (
-							<Avatar className="size-5" aria-hidden>
-								<AvatarFallback className="text-[10px]">{initialsOf(assigneeLabel)}</AvatarFallback>
-							</Avatar>
-						)}
-						<span className="max-w-32 truncate">{assigneeLabel}</span>
-					</span>
-				) : null}
-				{secondaryCount > 0 ? (
-					<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-						<Users className="size-3 shrink-0" aria-hidden />
-						<span className="tnum">+{secondaryCount}</span>
-						<span className="sr-only">{t('tasks.board.card.more-assignees', { count: secondaryCount })}</span>
-					</span>
-				) : null}
-				{task.startDate ? (
-					<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-						<CalendarClock className="size-3 shrink-0" aria-hidden />
-						<span className="sr-only">{t('tasks.create.start-date')}: </span>
-						<time dateTime={task.startDate.slice(0, 10)}>{formatCardDate(task.startDate)}</time>
-					</span>
-				) : null}
-				{task.dueDate ? (
-					<span
-						className={cn(
-							'inline-flex items-center gap-1 text-xs',
-							overdue ? 'font-medium text-destructive' : 'text-muted-foreground'
-						)}
-					>
-						<CalendarDays className="size-3 shrink-0" aria-hidden />
-						<span className="sr-only">{t('tasks.create.due-date')}: </span>
-						<time dateTime={task.dueDate.slice(0, 10)}>{formatCardDate(task.dueDate)}</time>
-						{overdue ? <span>· {t('tasks.board.card.overdue')}</span> : null}
-					</span>
-				) : null}
-				{task.estimate !== null ? (
-					<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-						<Gauge className="size-3 shrink-0" aria-hidden />
-						<span className="sr-only">{t('tasks.create.estimate')}: </span>
-						<span className="tnum">{t('tasks.board.card.points', { count: Number(task.estimate) })}</span>
-					</span>
-				) : null}
-				{cycle ? (
-					<span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-						<RefreshCw className="size-3 shrink-0" aria-hidden />
-						<span className="sr-only">{t('tasks.create.cycle-label')}: </span>
-						<span className="max-w-32 truncate">{cycle.name}</span>
-					</span>
-				) : null}
-				{milestone ? (
-					<span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-						<Flag className="size-3 shrink-0" aria-hidden />
-						<span className="sr-only">{t('tasks.create.milestone-label')}: </span>
-						<span className="max-w-32 truncate">{milestone.name}</span>
-					</span>
-				) : null}
-				{isBlocked ? (
-					<Badge tone="danger" className="gap-1 px-1.5 py-0 text-[11px]">
-						<Ban className="size-3" aria-hidden />
-						{t('tasks.board.card.blocked')}
-					</Badge>
-				) : null}
+				<TaskMetaItems task={task} lookups={lookups} />
 			</div>
 		</article>
 	)

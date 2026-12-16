@@ -281,6 +281,48 @@ export const BoardCardsRichMetadata: Story = {
 	}
 }
 
+// ─── List & My work rows ────────────────────────────────────────────────────
+
+export const ListRowsRichMetadata: Story = {
+	render: () => (
+		<PreviewHarness
+			onBoot={() => {
+				useUiStore.setState({ tasksLayout: 'list', activeProjectId: PREVIEW_PROJECT_ENG_ID })
+			}}
+		>
+			{(boot) => <TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />}
+		</PreviewHarness>
+	),
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const identifier = await canvas.findByText('ENG-1', undefined, { timeout: 8000 })
+		const row = identifier.closest('li')
+		await expect(row).not.toBeNull()
+		if (!row) return
+		await expect(within(row).getByText('Urgent')).toBeInTheDocument()
+		await expect(row.querySelector('[data-priority="4"]')).not.toBeNull()
+		await expect(within(row).getByText('sync-engine')).toBeInTheDocument()
+	}
+}
+
+export const MyWorkRichPanels: Story = {
+	render: () => (
+		<PreviewHarness
+			onBoot={() => {
+				useUiStore.setState({ tasksLayout: 'my-work', activeProjectId: null })
+			}}
+		>
+			{(boot) => <TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />}
+		</PreviewHarness>
+	),
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const assigned = await canvas.findByRole('region', { name: 'Assigned to me' }, { timeout: 8000 })
+		await expect(within(assigned).getAllByText('ENG-1').length).toBeGreaterThan(0)
+		await expect(canvas.getByRole('region', { name: 'Created by me' })).toBeInTheDocument()
+	}
+}
+
 // ─── Entity links ───────────────────────────────────────────────────────────
 
 export const EntityLinksEmpty: Story = {

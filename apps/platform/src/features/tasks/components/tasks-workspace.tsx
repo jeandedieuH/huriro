@@ -14,7 +14,7 @@ import {
 	useSyncEngine,
 	useSyncStatus
 } from '@huriro/sync-client'
-import { CalendarRange, Plus } from 'lucide-react'
+import { CalendarRange, PenLine, Plus, UserCheck } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -33,6 +33,7 @@ import { ProjectSettingsDialog } from './project-settings-dialog'
 import { TaskBoardView } from './task-board-view'
 import { TaskDetailPanel } from './task-detail-panel'
 import { TaskListView } from './task-list-view'
+import { createTaskMetaLookups, type TaskMetaLookups } from './task-meta'
 import { TaskTrash } from './task-trash'
 import { TriageInbox } from './triage-inbox'
 
@@ -315,6 +316,20 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 			}))
 		)
 	}, [relations, statuses, tasks])
+
+	const taskLookups = useMemo<TaskMetaLookups>(
+		() =>
+			createTaskMetaLookups({
+				members,
+				labels,
+				taskTypes: projectTaskTypes,
+				cycles,
+				milestones,
+				modules: projectModules,
+				blockedTaskIds
+			}),
+		[blockedTaskIds, cycles, labels, members, milestones, projectModules, projectTaskTypes]
+	)
 
 	const filteredTasks = useMemo(() => {
 		// Trash is a recovery listing, not a view: deleted rows keyed by position.
@@ -792,6 +807,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 								tasks={filteredTasks}
 								statusesById={statusesById}
 								membersById={membersById}
+								lookups={taskLookups}
 								pendingEntityIds={pendingEntityIds}
 								hasActiveFilters={hasActiveFilters}
 							/>
@@ -801,6 +817,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 									tasks={tasks}
 									statusesById={statusesById}
 									membersById={membersById}
+									lookups={taskLookups}
 									pendingEntityIds={pendingEntityIds}
 								/>
 							) : null}
@@ -812,12 +829,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							statuses={scopedStatuses}
 							tasks={filteredTasks}
 							members={members}
-							labels={labels}
-							taskTypes={projectTaskTypes}
-							cycles={cycles}
-							milestones={milestones}
-							modules={projectModules}
-							blockedTaskIds={blockedTaskIds}
+							lookups={taskLookups}
 							pendingEntityIds={pendingEntityIds}
 							announcement={boardAnnouncement}
 							columns={columns}
@@ -872,34 +884,56 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					) : null}
 
 					{tasksPreset !== 'triage' && tasksPreset !== 'trash' && tasksLayout === 'my-work' ? (
-						<div className="space-y-6 p-4">
-							<section aria-label={t('tasks.my-work.assigned')} className="space-y-2">
-								<h2 className="text-sm font-semibold">
-									{t('tasks.my-work.assigned')} ({myAssigned.length})
-								</h2>
-								<div className="rounded-lg border border-border">
-									<TaskListView
-										tasks={myAssigned}
-										statusesById={statusesById}
-										membersById={membersById}
-										pendingEntityIds={pendingEntityIds}
-										hasActiveFilters={false}
-									/>
-								</div>
+						<div className="space-y-5 p-4">
+							<section
+								aria-label={t('tasks.my-work.assigned')}
+								className="overflow-hidden rounded-xl border border-border bg-card shadow-(--shadow-1)"
+							>
+								<header className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/50 px-4 py-2.5">
+									<h2 className="flex items-center gap-2 text-sm font-semibold">
+										<UserCheck className="size-4 text-muted-foreground" aria-hidden />
+										<span>{t('tasks.my-work.assigned')}</span>
+										<span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tnum">
+											{myAssigned.length}
+										</span>
+									</h2>
+								</header>
+								<TaskListView
+									tasks={myAssigned}
+									statusesById={statusesById}
+									membersById={membersById}
+									lookups={taskLookups}
+									pendingEntityIds={pendingEntityIds}
+									hasActiveFilters={false}
+									emptyTitleId="tasks.my-work.empty-assigned"
+									emptyHintId="tasks.my-work.empty-assigned-hint"
+									ariaLabel={t('tasks.my-work.assigned-list')}
+								/>
 							</section>
-							<section aria-label={t('tasks.my-work.created')} className="space-y-2">
-								<h2 className="text-sm font-semibold">
-									{t('tasks.my-work.created')} ({myCreated.length})
-								</h2>
-								<div className="rounded-lg border border-border">
-									<TaskListView
-										tasks={myCreated}
-										statusesById={statusesById}
-										membersById={membersById}
-										pendingEntityIds={pendingEntityIds}
-										hasActiveFilters={false}
-									/>
-								</div>
+							<section
+								aria-label={t('tasks.my-work.created')}
+								className="overflow-hidden rounded-xl border border-border bg-card shadow-(--shadow-1)"
+							>
+								<header className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/50 px-4 py-2.5">
+									<h2 className="flex items-center gap-2 text-sm font-semibold">
+										<PenLine className="size-4 text-muted-foreground" aria-hidden />
+										<span>{t('tasks.my-work.created')}</span>
+										<span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tnum">
+											{myCreated.length}
+										</span>
+									</h2>
+								</header>
+								<TaskListView
+									tasks={myCreated}
+									statusesById={statusesById}
+									membersById={membersById}
+									lookups={taskLookups}
+									pendingEntityIds={pendingEntityIds}
+									hasActiveFilters={false}
+									emptyTitleId="tasks.my-work.empty-created"
+									emptyHintId="tasks.my-work.empty-created-hint"
+									ariaLabel={t('tasks.my-work.created-list')}
+								/>
 							</section>
 						</div>
 					) : null}

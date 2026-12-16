@@ -220,4 +220,79 @@ describe('TasksWorkspace', () => {
 			boot.engine.dispose()
 		}
 	})
+
+	it('list rows show rich task metadata with zero axe violations', async () => {
+		useUiStore.setState({ tasksLayout: 'list', activeProjectId: PREVIEW_PROJECT_ENG_ID })
+		const boot = await createPreviewWorkspace()
+		try {
+			const eng1 = boot.engine.collections.tasks.toArray.find((task) => task.identifier === 'ENG-1')
+			const eng2 = boot.engine.collections.tasks.toArray.find((task) => task.identifier === 'ENG-2')
+			const bugType = boot.engine.collections.projectTaskTypes.toArray.find((type) => type.name === 'Bug')
+			if (!eng1 || !eng2 || !bugType) throw new Error('Preview fixture missing')
+			act(() => {
+				boot.engine.collections.tasksManaged.upsertMany([{ ...eng1, typeId: bugType.id }])
+			})
+
+			const rendered = render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<SyncProvider engine={boot.engine}>
+							<div className="flex h-full">
+								<TasksSidebarNav />
+								<TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />
+							</div>
+						</SyncProvider>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByText('ENG-1')).toBeInTheDocument()
+			})
+			const row = rendered.container.querySelector(`[data-task-id="${eng1.id}"]`)
+			expect(row).not.toBeNull()
+			if (!row) return
+			const scope = within(row as HTMLElement)
+			expect(scope.getByText('Bug')).toBeInTheDocument()
+			expect(scope.getByText('Urgent')).toBeInTheDocument()
+			expect(row.querySelector('[data-priority="4"]')).not.toBeNull()
+			expect(scope.getByText('sync-engine')).toBeInTheDocument()
+			expect(scope.getByText('Offline onboarding')).toBeInTheDocument()
+			expect(scope.getByText('3 pts')).toBeInTheDocument()
+			expect(row.querySelector('time[datetime="2026-11-20"]')).not.toBeNull()
+			expect(row.querySelector('time[datetime="2026-11-23"]')).not.toBeNull()
+			await waitFor(() => {
+				expect(scope.getByText('Hagen (Owner)')).toBeInTheDocument()
+			})
+			const blockedRow = rendered.container.querySelector(`[data-task-id="${eng2.id}"]`)
+			expect(blockedRow).not.toBeNull()
+			if (blockedRow) {
+				expect(within(blockedRow as HTMLElement).getByText('Blocked')).toBeInTheDocument()
+			}
+			await expectNoViolations(rendered.container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('my work view renders assigned and created panels with rich rows and zero axe violations', async () => {
+		useUiStore.setState({ tasksLayout: 'my-work', activeProjectId: null })
+		const boot = await createPreviewWorkspace()
+		try {
+			const { container } = await renderTasksWorkspace()
+			const assigned = await screen.findByRole('region', { name: 'Assigned to me' })
+			const created = screen.getByRole('region', { name: 'Created by me' })
+			await waitFor(() => {
+				expect(within(assigned).getByText('ENG-1')).toBeInTheDocument()
+				expect(within(created).getByText('ENG-2')).toBeInTheDocument()
+			})
+			// Both panels use the same rich list rows: priority bars + labels.
+			expect(within(assigned).getByText('sync-engine')).toBeInTheDocument()
+			expect(within(assigned).getAllByText('Urgent').length).toBeGreaterThan(0)
+			expect(assigned.querySelector('[data-priority="4"]')).not.toBeNull()
+			expect(within(created).getByText('High')).toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
 })

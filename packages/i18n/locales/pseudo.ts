@@ -155,6 +155,13 @@ export const pseudo = {
 	'tasks.trash.empty': '⟪Trààsh íís éémptýý⟫ ~~~~~',
 	'tasks.my-work.assigned': '⟪Ààssíígnééd tóó méé⟫ ~~~~~',
 	'tasks.my-work.created': '⟪Crééààtééd býý méé⟫ ~~~~~',
+	'tasks.my-work.empty-assigned': '⟪Nóóthííng ààssíígnééd tóó ýýóóúú ýýéét⟫ ~~~~~~~~~',
+	'tasks.my-work.empty-assigned-hint':
+		'⟪Tààsks ààssíígnééd tóó ýýóóúú wííll ààppééààr hééréé.⟫ ~~~~~~~~~~~~~~',
+	'tasks.my-work.empty-created': '⟪Nóó tààsks crééààtééd ýýéét⟫ ~~~~~~~',
+	'tasks.my-work.empty-created-hint': '⟪Tààsks ýýóóúú crééààtéé wííll ààppééààr hééréé.⟫ ~~~~~~~~~~~~',
+	'tasks.my-work.assigned-list': '⟪Tààsks ààssíígnééd tóó méé⟫ ~~~~~~~',
+	'tasks.my-work.created-list': '⟪Tààsks crééààtééd býý méé⟫ ~~~~~~~',
 	'tasks.view.timeline': '⟪Tííméélíínéé⟫ ~~~',
 	'tasks.view.calendar': '⟪Cààlééndààr⟫ ~~~',
 	'tasks.timeline.title': '⟪Tííméélíínéé⟫ ~~~',

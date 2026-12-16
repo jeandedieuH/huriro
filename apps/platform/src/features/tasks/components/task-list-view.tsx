@@ -1,6 +1,7 @@
 import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
-import { t } from '@huriro/i18n'
-import { Clock } from 'lucide-react'
+import { isTaskOverdue } from '@huriro/domain'
+import { type MessageId, t } from '@huriro/i18n'
+import { CalendarDays, Clock } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -10,13 +11,29 @@ import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 import { PriorityBadge, StatusBadge } from './priority-status-badge'
+import {
+	createTaskMetaLookups,
+	formatTaskDate,
+	resolveTaskAssigneeLabel,
+	resolveTaskType,
+	TaskLabelChips,
+	TaskMetaItems,
+	type TaskMetaLookups,
+	TaskModuleChips,
+	TaskTypeChip
+} from './task-meta'
 
 export interface TaskListViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
+	readonly lookups?: TaskMetaLookups | undefined
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly hasActiveFilters: boolean
+	readonly emptyTitleId?: MessageId
+	readonly emptyHintId?: MessageId
+	/** Distinct landmark name when multiple lists render on one screen (My work panels). */
+	readonly ariaLabel?: string
 }
 
 function comparePos(a: string, b: string): number {
@@ -27,14 +44,19 @@ export function TaskListView({
 	tasks,
 	statusesById,
 	membersById,
+	lookups,
 	pendingEntityIds,
-	hasActiveFilters
+	hasActiveFilters,
+	emptyTitleId,
+	emptyHintId,
+	ariaLabel
 }: TaskListViewProps) {
 	const tasksDisplay = useUiStore((s) => s.tasksDisplay)
 	const setCreateTaskOpen = useUiStore((s) => s.setCreateTaskOpen)
 	const resetFilters = useUiStore((s) => s.resetFilters)
 	// ADR-0037: ids of tasks changed remotely in the last ~2.5 s — rows flash.
 	const remoteChanged = useRemoteChangeHighlight('task')
+	const metaLookups = useMemo(() => lookups ?? createTaskMetaLookups({ membersById }), [lookups, membersById])
 
 	// Sort + tree-shape + group — display options are ephemeral ui-store state
 	// (§3.4). Sub-task nesting only applies to the flat (ungrouped) list:
@@ -128,8 +150,8 @@ export function TaskListView({
 		return (
 			<EmptyState
 				className="m-6"
-				title={hasActiveFilters ? t('tasks.filtered-empty.title') : t('tasks.empty.title')}
-				hint={t('tasks.empty.hint')}
+				title={hasActiveFilters ? t('tasks.filtered-empty.title') : t(emptyTitleId ?? 'tasks.empty.title')}
+				hint={t(emptyHintId ?? 'tasks.empty.hint')}
 				action={
 					hasActiveFilters ? (
 						<Button size="sm" tone="outline" onClick={resetFilters}>
@@ -148,10 +170,13 @@ export function TaskListView({
 	return (
 		<div>
 			{groups.map((group) => (
-				<section key={group.key} aria-label={group.label ?? t('tasks.title')}>
+				<section key={group.key} aria-label={group.label ?? ariaLabel ?? t('tasks.title')}>
 					{group.label !== null ? (
-						<h3 className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur">
-							{group.label} <span className="tnum">({group.rows.length})</span>
+						<h3 className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background/95 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur">
+							<span>{group.label}</span>
+							<span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tnum">
+								{group.rows.length}
+							</span>
 						</h3>
 					) : null}
 					<ul className="divide-y divide-border">
@@ -163,6 +188,7 @@ export function TaskListView({
 								rollup={(row as { rollup?: { done: number; total: number } }).rollup}
 								statusesById={statusesById}
 								membersById={membersById}
+								lookups={metaLookups}
 								isPending={pendingEntityIds.has(row.task.id)}
 								remoteChanged={remoteChanged.has(row.task.id)}
 							/>
@@ -219,6 +245,7 @@ export function TaskRow({
 	rollup,
 	statusesById,
 	membersById,
+	lookups,
 	isPending,
 	remoteChanged = false
 }: {
@@ -227,6 +254,7 @@ export function TaskRow({
 	readonly rollup?: { readonly done: number; readonly total: number } | undefined
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
+	readonly lookups?: TaskMetaLookups | undefined
 	readonly isPending: boolean
 	readonly remoteChanged?: boolean
 }) {
@@ -237,20 +265,36 @@ export function TaskRow({
 	const selectTask = useUiStore((s) => s.selectTask)
 	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
 	const rangeSelectTask = useUiStore((s) => s.rangeSelectTask)
+	const metaLookups = useMemo(() => lookups ?? createTaskMetaLookups({ membersById }), [lookups, membersById])
 
 	const isFocused = focusedTaskId === task.id
 	const isSelected = selectedTaskId === task.id
 	const isChecked = selectedTaskIds.includes(task.id)
+	const isCompact = density === 'compact'
 	const status = statusesById.get(task.statusId)
-	const assignee = task.assigneeId ? membersById.get(task.assigneeId) : undefined
+	const taskType = resolveTaskType(task, metaLookups)
+	const assigneeLabel = resolveTaskAssigneeLabel(task, metaLookups)
+	const overdue = isTaskOverdue(task, metaLookups.todayYmd)
+	const hasMeta =
+		Boolean(taskType) ||
+		task.labelIds.length > 0 ||
+		(task.moduleIds?.length ?? 0) > 0 ||
+		assigneeLabel !== null ||
+		(task.secondaryAssigneeIds?.length ?? 0) > 0 ||
+		Boolean(task.startDate) ||
+		Boolean(task.dueDate) ||
+		task.estimate !== null ||
+		Boolean(task.cycleId) ||
+		Boolean(task.milestoneId) ||
+		metaLookups.blockedTaskIds.has(task.id)
 
 	return (
 		<li
 			data-task-id={task.id}
 			data-focused={isFocused || undefined}
 			className={cn(
-				'flex items-center gap-3 px-4 transition-colors',
-				density === 'compact' ? 'py-1.5' : 'py-2.5',
+				'group flex gap-3 px-4 transition-colors',
+				isCompact ? 'items-center py-2' : 'items-start py-3',
 				isSelected
 					? 'bg-accent/70'
 					: isFocused
@@ -278,33 +322,65 @@ export function TaskRow({
 					}
 				}}
 				aria-label={t('tasks.task.select', { identifier: task.identifier, title: task.title })}
+				className={cn('shrink-0', isCompact ? 'self-center' : 'mt-0.5')}
 			/>
 			<button
 				type="button"
 				onClick={() => selectTask(task.id, true)}
-				className="flex min-w-0 flex-1 items-center gap-3 text-left"
+				className="flex min-w-0 flex-1 flex-col gap-1.5 text-left"
 			>
-				<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">{task.identifier}</span>
-				<StatusBadge status={status} />
-				<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
-				{rollup ? (
-					<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-muted-foreground tnum">
-						{t('tasks.display.subcount', { done: rollup.done, total: rollup.total })}
+				<span className="flex min-w-0 items-center gap-2">
+					<span className="w-20 shrink-0 font-mono text-xs text-muted-foreground tnum">
+						{task.identifier}
 					</span>
-				) : null}
-				{isPending ? (
+					<StatusBadge status={status} />
 					<span
-						className="inline-flex items-center gap-1 text-xs text-warning"
-						title={t('tasks.pending-sync')}
+						className="min-w-0 flex-1 truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary"
+						title={task.title}
 					>
-						<Clock className="size-3" aria-hidden />
-						<span>{t('tasks.pending-sync')}</span>
+						{task.title}
+					</span>
+					{rollup ? (
+						<span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] text-muted-foreground tnum">
+							{t('tasks.display.subcount', { done: rollup.done, total: rollup.total })}
+						</span>
+					) : null}
+					{isPending ? (
+						<span
+							className="inline-flex shrink-0 items-center gap-1 text-xs text-warning"
+							title={t('tasks.pending-sync')}
+						>
+							<Clock className="size-3" aria-hidden />
+							<span className="hidden sm:inline">{t('tasks.pending-sync')}</span>
+						</span>
+					) : null}
+					{isCompact && task.dueDate ? (
+						<span
+							className={cn(
+								'inline-flex shrink-0 items-center gap-1 text-xs',
+								overdue ? 'font-medium text-destructive' : 'text-muted-foreground'
+							)}
+						>
+							<CalendarDays className="size-3 shrink-0" aria-hidden />
+							<span className="sr-only">{t('tasks.create.due-date')}: </span>
+							<time dateTime={task.dueDate.slice(0, 10)}>{formatTaskDate(task.dueDate)}</time>
+						</span>
+					) : null}
+					<PriorityBadge priority={task.priority} showBars />
+					{isCompact && assigneeLabel ? (
+						<span className="hidden max-w-28 shrink-0 truncate text-xs text-muted-foreground md:inline">
+							{assigneeLabel}
+						</span>
+					) : null}
+				</span>
+				{!isCompact && hasMeta ? (
+					<span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+						{taskType ? <TaskTypeChip taskType={taskType} /> : null}
+						<TaskLabelChips task={task} lookups={metaLookups} />
+						<TaskModuleChips task={task} lookups={metaLookups} />
+						<TaskMetaItems task={task} lookups={metaLookups} />
 					</span>
 				) : null}
-				<PriorityBadge priority={task.priority} />
-				<span className="hidden w-28 truncate text-right text-xs text-muted-foreground sm:inline">
-					{assignee?.displayName ?? t('tasks.detail.unassigned')}
-				</span>
 			</button>
 		</li>
 	)

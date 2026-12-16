@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
 import { TaskRow } from './task-list-view'
+import type { TaskMetaLookups } from './task-meta'
 
 export interface ClosedHistorySectionProps {
 	readonly projectId: string
@@ -14,6 +15,7 @@ export interface ClosedHistorySectionProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
+	readonly lookups?: TaskMetaLookups | undefined
 	readonly pendingEntityIds: ReadonlySet<string>
 }
 
@@ -29,6 +31,7 @@ export function ClosedHistorySection({
 	tasks,
 	statusesById,
 	membersById,
+	lookups,
 	pendingEntityIds
 }: ClosedHistorySectionProps) {
 	const [expanded, setExpanded] = useState(false)
@@ -68,6 +71,7 @@ export function ClosedHistorySection({
 					rows={rows}
 					statusesById={statusesById}
 					membersById={membersById}
+					lookups={lookups}
 					pendingEntityIds={pendingEntityIds}
 					onRetry={() => setRetryNonce((n) => n + 1)}
 				/>
@@ -81,6 +85,7 @@ function ExpandedHistory({
 	rows,
 	statusesById,
 	membersById,
+	lookups,
 	pendingEntityIds,
 	onRetry
 }: {
@@ -88,6 +93,7 @@ function ExpandedHistory({
 	readonly rows: readonly TaskDto[]
 	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
+	readonly lookups?: TaskMetaLookups | undefined
 	readonly pendingEntityIds: ReadonlySet<string>
 	readonly onRetry: () => void
 }) {
@@ -142,6 +148,7 @@ function ExpandedHistory({
 					depth={0}
 					statusesById={statusesById}
 					membersById={membersById}
+					lookups={lookups}
 					isPending={pendingEntityIds.has(task.id)}
 				/>
 			))}
