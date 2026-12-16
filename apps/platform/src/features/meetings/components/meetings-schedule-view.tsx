@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -50,7 +51,7 @@ export function MeetingsScheduleView() {
 
 	async function handleCreateMeeting(ev: React.FormEvent) {
 		ev.preventDefault()
-		if (creating || !title.trim()) return
+		if (creating || !title.trim() || (kind === 'scheduled' && !scheduledStartAt)) return
 		setCreating(true)
 		try {
 			const startIso =
@@ -381,13 +382,7 @@ export function MeetingsScheduleView() {
 								<label htmlFor="meeting-start" className="text-xs font-medium text-foreground">
 									Start time
 								</label>
-								<Input
-									id="meeting-start"
-									type="datetime-local"
-									value={scheduledStartAt}
-									onChange={(e) => setScheduledStartAt(e.target.value)}
-									required
-								/>
+								<DateTimePicker id="meeting-start" value={scheduledStartAt} onChange={setScheduledStartAt} />
 							</div>
 						) : null}
 
@@ -437,7 +432,11 @@ export function MeetingsScheduleView() {
 							<Button type="button" tone="ghost" onClick={() => setDialogOpen(false)}>
 								Cancel
 							</Button>
-							<Button type="submit" loading={creating} disabled={creating}>
+							<Button
+								type="submit"
+								loading={creating}
+								disabled={creating || (kind === 'scheduled' && !scheduledStartAt)}
+							>
 								{kind === 'scheduled' ? t('meetings.schedule') : t('meetings.new')}
 							</Button>
 						</DialogFooter>

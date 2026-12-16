@@ -22,7 +22,7 @@ import {
 	SettingsSkeleton
 } from '@/features/settings/components/settings-primitives'
 import { useWorkspace } from '@/lib/workspace'
-import { MailV2SettingsSection } from './mail-v2-settings-section'
+import { MailWorkflowSettingsSection } from './mail-workflow-settings-section'
 
 const PROVIDERS = ['inbound_parse', 'imap', 'jmap', 'gmail', 'graph'] as const
 
@@ -533,15 +533,18 @@ export function MailSettingsPanel() {
 								<label htmlFor="mail-inbox-visibility" className="text-xs font-medium text-foreground">
 									{t('mail.inbox.visibility')}
 								</label>
-								<select
-									id="mail-inbox-visibility"
+								<Select
 									value={inboxVisibility}
-									onChange={(e) => setInboxVisibility(e.target.value as 'shared' | 'private')}
-									className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
+									onValueChange={(value) => setInboxVisibility(value as 'shared' | 'private')}
 								>
-									<option value="shared">{t('mail.inbox.visibility.shared')}</option>
-									<option value="private">{t('mail.inbox.visibility.private')}</option>
-								</select>
+									<SelectTrigger id="mail-inbox-visibility" aria-label={t('mail.inbox.visibility')}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="shared">{t('mail.inbox.visibility.shared')}</SelectItem>
+										<SelectItem value="private">{t('mail.inbox.visibility.private')}</SelectItem>
+									</SelectContent>
+								</Select>
 							</div>
 						</div>
 					</SettingsCardBody>
@@ -559,7 +562,7 @@ export function MailSettingsPanel() {
 				</form>
 			</SettingsCard>
 
-			<MailV2SettingsSection inboxes={inboxes} onNotice={setNotice} onError={setError} />
+			<MailWorkflowSettingsSection inboxes={inboxes} onNotice={setNotice} onError={setError} />
 		</div>
 	)
 }

@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
 	SettingsCard,
 	SettingsCardBody,
@@ -24,17 +25,17 @@ import { useWorkspace } from '@/lib/workspace'
 import { parseInboxSplitTabs } from '../store/mail-store'
 import { MailSlaAnalyticsCard } from './mail-sla-analytics-card'
 
-export interface MailV2SettingsSectionProps {
+export interface MailWorkflowSettingsSectionProps {
 	readonly inboxes: readonly MailInboxDto[]
 	readonly onNotice: (message: string) => void
 	readonly onError: (message: string) => void
 }
 
 /**
- * Mail v2 administration section mounted inside MailSettingsPanel:
+ * Mail workflow administration section mounted inside MailSettingsPanel:
  * round-robin routing, split-inbox tabs, SLA policies + analytics chart, snippets, and macros.
  */
-export function MailV2SettingsSection({ inboxes, onNotice, onError }: MailV2SettingsSectionProps) {
+export function MailWorkflowSettingsSection({ inboxes, onNotice, onError }: MailWorkflowSettingsSectionProps) {
 	const { api } = useWorkspace()
 	const [selectedInboxId, setSelectedInboxId] = useState(inboxes[0]?.id ?? '')
 	const [routing, setRouting] = useState<MailRoutingConfigDto>({
@@ -321,18 +322,18 @@ export function MailV2SettingsSection({ inboxes, onNotice, onError }: MailV2Sett
 					icon={<Route className="size-4" />}
 					action={
 						inboxes.length > 0 ? (
-							<select
-								aria-label={t('mail.compose.inbox')}
-								value={selectedInboxId}
-								onChange={(e) => setSelectedInboxId(e.target.value)}
-								className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-							>
-								{inboxes.map((inbox) => (
-									<option key={inbox.id} value={inbox.id}>
-										{inbox.name}
-									</option>
-								))}
-							</select>
+							<Select value={selectedInboxId} onValueChange={setSelectedInboxId}>
+								<SelectTrigger aria-label={t('mail.compose.inbox')} className="h-8 w-auto min-w-36 text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{inboxes.map((inbox) => (
+										<SelectItem key={inbox.id} value={inbox.id}>
+											{inbox.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						) : undefined
 					}
 				/>
@@ -469,27 +470,35 @@ export function MailV2SettingsSection({ inboxes, onNotice, onError }: MailV2Sett
 								value={newTabName}
 								onChange={(e) => setNewTabName(e.target.value)}
 							/>
-							<select
-								aria-label={t('mail.split-tabs.status-label')}
-								value={newTabStatus}
-								onChange={(e) => setNewTabStatus(e.target.value as '' | 'open' | 'pending' | 'closed')}
-								className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+							<Select
+								value={newTabStatus || 'any'}
+								onValueChange={(value) =>
+									setNewTabStatus(value === 'any' ? '' : (value as 'open' | 'pending' | 'closed'))
+								}
 							>
-								<option value="">{t('mail.split-tabs.any')}</option>
-								<option value="open">{t('mail.conv.status.open')}</option>
-								<option value="pending">{t('mail.conv.status.pending')}</option>
-								<option value="closed">{t('mail.conv.status.closed')}</option>
-							</select>
-							<select
-								aria-label={t('mail.split-tabs.assignee-label')}
+								<SelectTrigger aria-label={t('mail.split-tabs.status-label')} className="h-9 text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="any">{t('mail.split-tabs.any')}</SelectItem>
+									<SelectItem value="open">{t('mail.conv.status.open')}</SelectItem>
+									<SelectItem value="pending">{t('mail.conv.status.pending')}</SelectItem>
+									<SelectItem value="closed">{t('mail.conv.status.closed')}</SelectItem>
+								</SelectContent>
+							</Select>
+							<Select
 								value={newTabAssignee}
-								onChange={(e) => setNewTabAssignee(e.target.value as 'all' | 'me' | 'unassigned')}
-								className="h-9 rounded-md border border-border bg-background px-2 text-xs"
+								onValueChange={(value) => setNewTabAssignee(value as 'all' | 'me' | 'unassigned')}
 							>
-								<option value="all">{t('mail.split-tabs.any')}</option>
-								<option value="me">{t('mail.split-tabs.me')}</option>
-								<option value="unassigned">{t('mail.split-tabs.unassigned')}</option>
-							</select>
+								<SelectTrigger aria-label={t('mail.split-tabs.assignee-label')} className="h-9 text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">{t('mail.split-tabs.any')}</SelectItem>
+									<SelectItem value="me">{t('mail.split-tabs.me')}</SelectItem>
+									<SelectItem value="unassigned">{t('mail.split-tabs.unassigned')}</SelectItem>
+								</SelectContent>
+							</Select>
 						</div>
 					</SettingsCardBody>
 					<SettingsCardFooter className="justify-end">
@@ -745,16 +754,19 @@ export function MailV2SettingsSection({ inboxes, onNotice, onError }: MailV2Sett
 								value={macroName}
 								onChange={(e) => setMacroName(e.target.value)}
 							/>
-							<select
-								aria-label={t('mail.macros.status-step')}
+							<Select
 								value={macroStatus}
-								onChange={(e) => setMacroStatus(e.target.value as 'open' | 'pending' | 'closed')}
-								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs"
+								onValueChange={(value) => setMacroStatus(value as 'open' | 'pending' | 'closed')}
 							>
-								<option value="open">{t('mail.conv.status.open')}</option>
-								<option value="pending">{t('mail.conv.status.pending')}</option>
-								<option value="closed">{t('mail.conv.status.closed')}</option>
-							</select>
+								<SelectTrigger aria-label={t('mail.macros.status-step')} className="h-9 w-full text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="open">{t('mail.conv.status.open')}</SelectItem>
+									<SelectItem value="pending">{t('mail.conv.status.pending')}</SelectItem>
+									<SelectItem value="closed">{t('mail.conv.status.closed')}</SelectItem>
+								</SelectContent>
+							</Select>
 						</SettingsCardBody>
 						<SettingsCardFooter className="justify-end gap-2">
 							{editingMacroId ? (

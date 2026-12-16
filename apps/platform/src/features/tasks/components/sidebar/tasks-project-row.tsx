@@ -111,11 +111,19 @@ export function TasksProjectRow({
 		})
 	}
 
+	const sidebarIcon = project.icon?.trim() ? (
+		<span aria-hidden className="text-base leading-none">
+			{project.icon.trim()}
+		</span>
+	) : (
+		<SidebarProjectDot index={index} active={active} />
+	)
+
 	if (renaming && !collapsed) {
 		return (
 			<div className="flex items-center gap-1.5 rounded-lg px-1.5 py-0.5">
 				<span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-					<SidebarProjectDot index={index} active={active} />
+					{sidebarIcon}
 				</span>
 				<SidebarInlineRename
 					initialValue={project.name}
@@ -130,7 +138,7 @@ export function TasksProjectRow({
 
 	return (
 		<SidebarActionRow
-			icon={<SidebarProjectDot index={index} active={active} />}
+			icon={sidebarIcon}
 			label={project.name}
 			sublabel={project.key}
 			active={active}

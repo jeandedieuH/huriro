@@ -10,8 +10,10 @@ import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
@@ -755,7 +757,7 @@ function InlineEditor({
 		}
 	})()
 	const [value, setValue] = useState(initial)
-	const editorRef = useRef<HTMLInputElement | HTMLSelectElement>(null)
+	const editorRef = useRef<HTMLInputElement>(null)
 	useEffect(() => {
 		editorRef.current?.focus()
 	}, [])
@@ -766,40 +768,60 @@ function InlineEditor({
 				? PRIORITIES.map((p) => ({ value: String(p), label: t(`tasks.priority.${p}` as never) }))
 				: column === 'assignee'
 					? [
-							{ value: '', label: t('tasks.detail.unassigned') },
+							{ value: 'unassigned', label: t('tasks.detail.unassigned') },
 							...members.map((m) => ({ value: m.userId, label: m.displayName || m.email }))
 						]
 					: null
 	if (options) {
+		const selectValue = column === 'assignee' && value === '' ? 'unassigned' : value
 		return (
-			<select
-				ref={editorRef as React.RefObject<HTMLSelectElement>}
-				aria-label={t(COLUMN_META[column].label)}
-				className="w-full rounded border border-input bg-background px-1 py-0.5 text-xs"
-				value={value}
-				onChange={(event) => {
-					setValue(event.target.value)
-					onCommit(event.target.value)
-				}}
-				onKeyDown={(event) => {
-					if (event.key === 'Escape') onCancel()
+			<Select
+				value={selectValue}
+				onValueChange={(next) => {
+					const normalized = column === 'assignee' && next === 'unassigned' ? '' : next
+					setValue(normalized)
+					onCommit(normalized)
 				}}
 			>
-				{options.map((option) => (
-					<option key={option.value} value={option.value}>
-						{option.label}
-					</option>
-				))}
-			</select>
+				<SelectTrigger
+					autoFocus
+					aria-label={t(COLUMN_META[column].label)}
+					className="h-7 w-full px-2 text-xs"
+					onKeyDown={(event) => {
+						if (event.key === 'Escape') onCancel()
+					}}
+				>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		)
+	}
+	if (column === 'startDate' || column === 'dueDate') {
+		return (
+			<DatePicker
+				autoFocus
+				ariaLabel={t(COLUMN_META[column].label)}
+				value={value}
+				onChange={(next) => {
+					setValue(next)
+					onCommit(next)
+				}}
+				className="h-7 px-2 text-xs"
+			/>
 		)
 	}
 	return (
 		<input
-			ref={editorRef as React.RefObject<HTMLInputElement>}
+			ref={editorRef}
 			aria-label={t(COLUMN_META[column].label)}
-			type={
-				column === 'estimate' ? 'number' : column === 'startDate' || column === 'dueDate' ? 'date' : 'text'
-			}
+			type={column === 'estimate' ? 'number' : 'text'}
 			className="w-full rounded border border-input bg-background px-1 py-0.5 text-xs"
 			value={value}
 			onChange={(event) => setValue(event.target.value)}

@@ -4,6 +4,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -115,25 +116,13 @@ export function ProjectCapacityPage({ project }: { readonly project: ProjectDto 
 						<label htmlFor="capacity-from" className="text-xs font-medium">
 							{t('projects.capacity.from')}
 						</label>
-						<Input
-							id="capacity-from"
-							type="date"
-							value={from}
-							onChange={(ev) => setFrom(ev.target.value)}
-							className="h-8 text-xs"
-						/>
+						<DatePicker id="capacity-from" value={from} onChange={setFrom} className="w-36" />
 					</div>
 					<div className="space-y-1">
 						<label htmlFor="capacity-to" className="text-xs font-medium">
 							{t('projects.capacity.to')}
 						</label>
-						<Input
-							id="capacity-to"
-							type="date"
-							value={to}
-							onChange={(ev) => setTo(ev.target.value)}
-							className="h-8 text-xs"
-						/>
+						<DatePicker id="capacity-to" value={to} onChange={setTo} className="w-36" />
 					</div>
 					<Button type="button" size="sm" tone="outline" onClick={loadReport}>
 						{t('projects.capacity.refresh')}
@@ -318,23 +307,13 @@ export function ProjectCapacityPage({ project }: { readonly project: ProjectDto 
 								<label htmlFor="allocation-start" className="text-xs font-medium">
 									{t('projects.capacity.from')}
 								</label>
-								<Input
-									id="allocation-start"
-									type="date"
-									value={allocStart}
-									onChange={(ev) => setAllocStart(ev.target.value)}
-								/>
+								<DatePicker id="allocation-start" value={allocStart} onChange={setAllocStart} />
 							</div>
 							<div className="space-y-1">
 								<label htmlFor="allocation-end" className="text-xs font-medium">
 									{t('projects.capacity.to')}
 								</label>
-								<Input
-									id="allocation-end"
-									type="date"
-									value={allocEnd}
-									onChange={(ev) => setAllocEnd(ev.target.value)}
-								/>
+								<DatePicker id="allocation-end" value={allocEnd} onChange={setAllocEnd} />
 							</div>
 						</div>
 						<div className="space-y-1">

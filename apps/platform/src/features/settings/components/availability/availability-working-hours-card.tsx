@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { TimePicker } from '@/components/ui/time-picker'
 import { useUiStore } from '@/stores/ui-store'
 import {
 	SettingsCard,
@@ -395,20 +396,18 @@ export function AvailabilityWorkingHoursCard({ profile, onSave }: AvailabilityWo
 														key={interval.id}
 														className="flex items-center gap-1 rounded-md border border-border bg-muted/20 px-1.5 py-1"
 													>
-														<Input
-															type="time"
-															aria-label={`${dayLabel} start ${idx + 1}`}
+														<TimePicker
+															ariaLabel={`${dayLabel} start ${idx + 1}`}
 															value={interval.start}
 															className="h-7 w-28 border-0 bg-transparent px-1.5 text-xs shadow-none"
-															onChange={(e) => updateInterval(day, interval.id, 'start', e.target.value)}
+															onChange={(value) => updateInterval(day, interval.id, 'start', value)}
 														/>
 														<span className="text-xs text-muted-foreground">–</span>
-														<Input
-															type="time"
-															aria-label={`${dayLabel} end ${idx + 1}`}
+														<TimePicker
+															ariaLabel={`${dayLabel} end ${idx + 1}`}
 															value={interval.end}
 															className="h-7 w-28 border-0 bg-transparent px-1.5 text-xs shadow-none"
-															onChange={(e) => updateInterval(day, interval.id, 'end', e.target.value)}
+															onChange={(value) => updateInterval(day, interval.id, 'end', value)}
 														/>
 														<Button
 															type="button"

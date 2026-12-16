@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge, type BadgeProps } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -461,12 +462,7 @@ export function ProjectReleasesPage({ project }: { readonly project: ProjectDto 
 								<label htmlFor="release-date" className="text-xs font-medium">
 									{t('projects.releases.release-date')}
 								</label>
-								<Input
-									id="release-date"
-									type="date"
-									value={releaseDate}
-									onChange={(ev) => setReleaseDate(ev.target.value)}
-								/>
+								<DatePicker id="release-date" value={releaseDate} onChange={setReleaseDate} />
 							</div>
 							<div className="space-y-1">
 								<span className="text-xs font-medium">{t('projects.releases.status-label')}</span>

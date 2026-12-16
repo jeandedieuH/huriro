@@ -2,8 +2,9 @@ import { t } from '@huriro/i18n'
 import { BellRing, Clock } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 function formatLocalDatetimeInput(date: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0')
@@ -96,13 +97,7 @@ export function SendLaterPopover({ disabled = false, onSchedule }: SendLaterPopo
 					<label htmlFor="mail-send-later-custom" className="block text-[11px] text-muted-foreground">
 						{t('mail.send-later.custom')}
 					</label>
-					<Input
-						id="mail-send-later-custom"
-						type="datetime-local"
-						value={customValue}
-						onChange={(e) => setCustomValue(e.target.value)}
-						className="h-8 text-xs"
-					/>
+					<DateTimePicker id="mail-send-later-custom" value={customValue} onChange={setCustomValue} />
 					<Button size="sm" type="submit" disabled={busy || !customValue} className="w-full">
 						{t('mail.send-later.schedule')}
 					</Button>
@@ -171,15 +166,18 @@ export function FollowUpPopover({
 			<PopoverContent className="w-72 p-3" align="end">
 				<p className="mb-2 text-xs font-semibold text-foreground">{t('mail.followup.title')}</p>
 				<div className="mb-2 space-y-1">
-					<select
-						aria-label={t('mail.followup.title')}
+					<Select
 						value={condition}
-						onChange={(e) => setCondition(e.target.value as 'if_no_reply' | 'always')}
-						className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs"
+						onValueChange={(value) => setCondition(value as 'if_no_reply' | 'always')}
 					>
-						<option value="if_no_reply">{t('mail.followup.condition-no-reply')}</option>
-						<option value="always">{t('mail.followup.condition-always')}</option>
-					</select>
+						<SelectTrigger aria-label={t('mail.followup.title')} className="h-8 text-xs">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="if_no_reply">{t('mail.followup.condition-no-reply')}</SelectItem>
+							<SelectItem value="always">{t('mail.followup.condition-always')}</SelectItem>
+						</SelectContent>
+					</Select>
 				</div>
 				<div className="mb-3 flex flex-col gap-1">
 					<button
@@ -217,13 +215,7 @@ export function FollowUpPopover({
 					<label htmlFor="mail-followup-custom" className="block text-[11px] text-muted-foreground">
 						{t('mail.followup.custom')}
 					</label>
-					<Input
-						id="mail-followup-custom"
-						type="datetime-local"
-						value={customValue}
-						onChange={(e) => setCustomValue(e.target.value)}
-						className="h-8 text-xs"
-					/>
+					<DateTimePicker id="mail-followup-custom" value={customValue} onChange={setCustomValue} />
 					<div className="flex gap-1.5">
 						<Button size="sm" type="submit" disabled={busy || !customValue} className="flex-1">
 							{t('mail.followup.set')}

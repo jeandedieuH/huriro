@@ -31,6 +31,8 @@ export function formatDatePickerValue(date: Date): string {
 export interface DatePickerProps {
 	readonly id?: string | undefined
 	readonly name?: string | undefined
+	readonly ariaLabel?: string | undefined
+	readonly autoFocus?: boolean | undefined
 	readonly value: string
 	readonly onChange: (value: string) => void
 	readonly placeholder?: string | undefined
@@ -46,6 +48,8 @@ export interface DatePickerProps {
 export function DatePicker({
 	id,
 	name,
+	ariaLabel,
+	autoFocus,
 	value,
 	onChange,
 	placeholder,
@@ -91,6 +95,8 @@ export function DatePicker({
 					type="button"
 					tone="outline"
 					disabled={disabled}
+					autoFocus={autoFocus}
+					aria-label={ariaLabel}
 					aria-invalid={invalid || undefined}
 					className={cn(
 						'h-8 w-full justify-start gap-2 px-2.5 text-xs font-normal shadow-(--shadow-1)',

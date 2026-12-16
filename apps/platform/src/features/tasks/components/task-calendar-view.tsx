@@ -3,6 +3,7 @@ import { calendarMonthGrid, todayIsoFromDate } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { type KeyboardEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -189,16 +190,15 @@ export function TaskCalendarView({ tasks, milestones, onPatchTask }: TaskCalenda
 					<h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
 						{t('tasks.calendar.unscheduled', { count: unscheduled.length })}
 					</h3>
-					<label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+					<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
 						<span>{t('tasks.calendar.schedule-date')}</span>
-						<input
-							type="date"
+						<DatePicker
+							ariaLabel={t('tasks.calendar.schedule-date')}
 							value={unscheduledDate}
-							aria-label={t('tasks.calendar.schedule-date')}
-							onChange={(event) => setUnscheduledDate(event.target.value)}
-							className="rounded border border-border bg-background px-1.5 py-0.5 text-xs"
+							onChange={setUnscheduledDate}
+							className="h-7 w-36 px-2"
 						/>
-					</label>
+					</div>
 				</div>
 				{unscheduled.length === 0 ? (
 					<p className="text-xs text-muted-foreground">{t('tasks.calendar.no-unscheduled')}</p>

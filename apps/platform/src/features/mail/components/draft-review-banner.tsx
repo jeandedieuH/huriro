@@ -4,6 +4,7 @@ import { CheckCircle2, ShieldAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { WorkspaceMemberSummary } from '@/lib/api-bridge'
 
 export interface DraftReviewBannerProps {
@@ -100,18 +101,21 @@ export function DraftReviewBanner({
 				) : (
 					<>
 						{members.length > 0 ? (
-							<select
-								aria-label={t('mail.review.select-reviewer')}
-								value={reviewerId}
-								onChange={(e) => setReviewerId(e.target.value)}
-								className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-							>
-								{(candidateMembers.length > 0 ? candidateMembers : members).map((m) => (
-									<option key={m.userId} value={m.userId}>
-										{m.displayName}
-									</option>
-								))}
-							</select>
+							<Select value={reviewerId} onValueChange={setReviewerId}>
+								<SelectTrigger
+									aria-label={t('mail.review.select-reviewer')}
+									className="h-8 w-auto min-w-36 text-xs"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(candidateMembers.length > 0 ? candidateMembers : members).map((m) => (
+										<SelectItem key={m.userId} value={m.userId}>
+											{m.displayName}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						) : null}
 						<Button
 							size="sm"

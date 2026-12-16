@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -437,12 +438,10 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 
 	if (property.propType === 'date') {
 		return (
-			<Input
-				aria-label={property.name}
-				type="date"
+			<DatePicker
+				ariaLabel={property.name}
 				value={cell.dateStart ? cell.dateStart.slice(0, 10) : ''}
-				onChange={(event) => {
-					const value = event.target.value
+				onChange={(value) => {
 					onCommit(property.id, { ...emptyCell(), dateStart: value ? `${value}T00:00:00.000Z` : null })
 				}}
 				className={cn('h-8 border-0 px-1 shadow-none', compact && 'h-7 text-xs')}

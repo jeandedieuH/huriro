@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -1468,12 +1469,7 @@ function RecurrencesTab({
 								<label htmlFor="recurrence-anchor" className="text-xs font-medium">
 									{t('projects.recurrences.anchor-date')}
 								</label>
-								<Input
-									id="recurrence-anchor"
-									type="date"
-									value={anchorDate}
-									onChange={(ev) => setAnchorDate(ev.target.value)}
-								/>
+								<DatePicker id="recurrence-anchor" value={anchorDate} onChange={setAnchorDate} />
 							</div>
 							<div className="space-y-1">
 								<label htmlFor="recurrence-timezone" className="text-xs font-medium">

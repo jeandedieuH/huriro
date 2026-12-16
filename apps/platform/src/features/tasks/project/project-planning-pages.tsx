@@ -10,6 +10,7 @@ import { Flag, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -264,12 +265,7 @@ function MilestoneDialog({
 							<label htmlFor="milestone-date" className="text-xs font-medium">
 								{t('projects.milestones.target-date')}
 							</label>
-							<Input
-								id="milestone-date"
-								type="date"
-								value={targetDate}
-								onChange={(ev) => setTargetDate(ev.target.value)}
-							/>
+							<DatePicker id="milestone-date" value={targetDate} onChange={setTargetDate} />
 						</div>
 						<div className="space-y-1">
 							<span className="text-xs font-medium">{t('projects.milestones.status-label')}</span>

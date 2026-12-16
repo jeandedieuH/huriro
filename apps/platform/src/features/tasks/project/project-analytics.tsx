@@ -5,8 +5,8 @@ import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { navigateToProject } from '@/lib/navigation'
@@ -112,25 +112,13 @@ export function ProjectAnalyticsPage({ project }: { readonly project: ProjectDto
 						<label htmlFor="analytics-from" className="text-xs text-muted-foreground">
 							{t('projects.analytics.from')}
 						</label>
-						<Input
-							id="analytics-from"
-							type="date"
-							value={from}
-							onChange={(e) => setFrom(e.target.value)}
-							className="h-8 w-36 text-xs"
-						/>
+						<DatePicker id="analytics-from" value={from} onChange={setFrom} className="w-36" />
 					</div>
 					<div className="space-y-1">
 						<label htmlFor="analytics-to" className="text-xs text-muted-foreground">
 							{t('projects.analytics.to')}
 						</label>
-						<Input
-							id="analytics-to"
-							type="date"
-							value={to}
-							onChange={(e) => setTo(e.target.value)}
-							className="h-8 w-36 text-xs"
-						/>
+						<DatePicker id="analytics-to" value={to} onChange={setTo} className="w-36" />
 					</div>
 					<Select value={cycleId} onValueChange={setCycleId}>
 						<SelectTrigger aria-label={t('projects.analytics.cycle')} className="h-8 w-44 text-xs">

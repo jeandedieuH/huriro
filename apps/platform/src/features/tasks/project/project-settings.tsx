@@ -2,7 +2,7 @@ import type { LabelDto, ProjectDto, ProjectStatusDto, UpdateProjectBody } from '
 import { generateKeyBetween, type ProjectFeatureKey } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
-import { Archive, ArrowDown, ArrowUp, Plus } from 'lucide-react'
+import { Archive, ArrowDown, ArrowUp, ChevronDown, Globe, Plus, Smile } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,11 +16,13 @@ import {
 	DialogTitle
 } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { ResourceAclItemDto } from '@/lib/api-bridge'
 import { navigateToProject } from '@/lib/navigation'
+import { detectBrowserTimezone, listTimezoneOptions } from '@/lib/timezones'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -194,9 +196,19 @@ function GeneralSection({
 			? (project.cover as ProjectCoverOption)
 			: 'none'
 	)
-	const [timezone, setTimezone] = useState(project.timezone ?? '')
+	const [timezone, setTimezone] = useState(project.timezone?.trim() || 'UTC')
 	const [visibility, setVisibility] = useState(project.visibility)
 	const [leadUserId, setLeadUserId] = useState(project.leadUserId ?? 'none')
+	const timezoneOptions = useMemo(() => listTimezoneOptions(timezone), [timezone])
+	const iconPickerLabels = useMemo(
+		() => ({
+			label: t('projects.icon-picker.label'),
+			remove: t('projects.icon-picker.remove'),
+			customPlaceholder: t('projects.icon-picker.custom-placeholder'),
+			save: t('common.save')
+		}),
+		[]
+	)
 
 	const leadIsUnavailable =
 		project.leadUserId !== null && !members.some((m) => m.userId === project.leadUserId)
@@ -245,13 +257,33 @@ function GeneralSection({
 					<label htmlFor="settings-icon" className="text-xs font-medium">
 						{t('projects.fields.icon')}
 					</label>
-					<Input
-						id="settings-icon"
-						value={icon}
-						onChange={(ev) => setIcon(ev.target.value)}
+					<IconPicker
+						icon={icon || null}
 						disabled={!editable}
-						maxLength={16}
-						placeholder="🚀"
+						onSelect={(nextIcon) => setIcon(nextIcon ?? '')}
+						labels={iconPickerLabels}
+						trigger={
+							<Button
+								id="settings-icon"
+								type="button"
+								tone="outline"
+								disabled={!editable}
+								aria-label={t('projects.fields.icon')}
+								className="h-9 w-full justify-start gap-2 px-3 font-normal"
+							>
+								{icon ? (
+									<span className="text-base leading-none" aria-hidden>
+										{icon}
+									</span>
+								) : (
+									<Smile className="size-4 text-muted-foreground" aria-hidden />
+								)}
+								<span className="min-w-0 flex-1 truncate text-left text-sm text-muted-foreground">
+									{icon ? t('projects.icon-picker.change') : t('projects.icon-picker.placeholder')}
+								</span>
+								<ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+							</Button>
+						}
 					/>
 				</div>
 				<div className="space-y-1">
@@ -320,14 +352,29 @@ function GeneralSection({
 					<label htmlFor="settings-timezone" className="text-xs font-medium">
 						{t('projects.fields.timezone')}
 					</label>
-					<Input
-						id="settings-timezone"
-						value={timezone}
-						onChange={(ev) => setTimezone(ev.target.value)}
+					<Select value={timezone} disabled={!editable} onValueChange={setTimezone}>
+						<SelectTrigger id="settings-timezone" aria-label={t('projects.fields.timezone')}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{timezoneOptions.map((option) => (
+								<SelectItem key={option} value={option}>
+									{option}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<Button
+						type="button"
+						size="sm"
+						tone="outline"
 						disabled={!editable}
-						placeholder="UTC"
-						maxLength={64}
-					/>
+						className="h-7 gap-1.5 px-2 text-xs"
+						onClick={() => setTimezone(detectBrowserTimezone())}
+					>
+						<Globe className="size-3.5" aria-hidden />
+						<span>{t('projects.fields.timezone-use-browser')}</span>
+					</Button>
 					<p className="text-xs text-muted-foreground">{t('projects.fields.timezone-hint')}</p>
 				</div>
 			</div>

@@ -344,6 +344,8 @@ export function ConversationView({
 	const [snippetsSignal, setSnippetsSignal] = useState(0)
 	const [macrosSignal, setMacrosSignal] = useState(0)
 	const [tagsSignal, setTagsSignal] = useState(0)
+	const [taskPick, setTaskPick] = useState('')
+	const [docPick, setDocPick] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 
@@ -812,38 +814,44 @@ export function ConversationView({
 						</button>
 					))}
 					{onLinkTask && availableTasks.length > 0 ? (
-						<select
-							aria-label={t('mail.links.link-task')}
-							value=""
-							onChange={(e) => {
-								if (e.target.value) void run(() => onLinkTask(e.target.value))
+						<Select
+							value={taskPick}
+							onValueChange={(value) => {
+								setTaskPick('')
+								if (value) void run(() => onLinkTask(value))
 							}}
-							className="h-7 rounded-md border border-border bg-background px-2 text-xs"
 						>
-							<option value="">{t('mail.links.pick-task')}</option>
-							{availableTasks.map((iss) => (
-								<option key={iss.id} value={iss.id}>
-									{iss.identifier}: {iss.title}
-								</option>
-							))}
-						</select>
+							<SelectTrigger aria-label={t('mail.links.link-task')} className="h-7 w-auto min-w-32 text-xs">
+								<SelectValue placeholder={t('mail.links.pick-task')} />
+							</SelectTrigger>
+							<SelectContent>
+								{availableTasks.map((iss) => (
+									<SelectItem key={iss.id} value={iss.id}>
+										{iss.identifier}: {iss.title}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					) : null}
 					{onLinkDoc && availableDocs.length > 0 ? (
-						<select
-							aria-label={t('mail.links.link-doc')}
-							value=""
-							onChange={(e) => {
-								if (e.target.value) void run(() => onLinkDoc(e.target.value))
+						<Select
+							value={docPick}
+							onValueChange={(value) => {
+								setDocPick('')
+								if (value) void run(() => onLinkDoc(value))
 							}}
-							className="h-7 rounded-md border border-border bg-background px-2 text-xs"
 						>
-							<option value="">{t('mail.links.pick-doc')}</option>
-							{availableDocs.map((doc) => (
-								<option key={doc.id} value={doc.id}>
-									{doc.title}
-								</option>
-							))}
-						</select>
+							<SelectTrigger aria-label={t('mail.links.link-doc')} className="h-7 w-auto min-w-28 text-xs">
+								<SelectValue placeholder={t('mail.links.pick-doc')} />
+							</SelectTrigger>
+							<SelectContent>
+								{availableDocs.map((doc) => (
+									<SelectItem key={doc.id} value={doc.id}>
+										{doc.title}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
 					) : null}
 				</div>
 			) : null}

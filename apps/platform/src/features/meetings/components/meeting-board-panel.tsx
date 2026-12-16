@@ -4,6 +4,7 @@ import { Plus, RefreshCw, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { BoardScreen } from '@/features/whiteboard/board-screen'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 
@@ -103,19 +104,22 @@ export function MeetingBoardPanel({
 			className="flex h-full min-h-0 flex-col rounded-xl border border-border bg-card"
 		>
 			<div className="flex flex-wrap items-center gap-1.5 border-b border-border px-2 py-2">
-				<select
-					aria-label={t('meetings.board.open-board')}
-					className="h-8 min-w-36 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+				<Select
 					value={selectedPageId ?? ''}
-					onChange={(ev) => setSelectedPageId(ev.target.value || null)}
+					onValueChange={(value) => setSelectedPageId(value || null)}
+					disabled={boards.length === 0}
 				>
-					{boards.length === 0 ? <option value="">{t('meetings.board.empty')}</option> : null}
-					{boards.map((board) => (
-						<option key={board.pageId} value={board.pageId}>
-							{board.title}
-						</option>
-					))}
-				</select>
+					<SelectTrigger aria-label={t('meetings.board.open-board')} className="h-8 min-w-36 flex-1 text-xs">
+						<SelectValue placeholder={t('meetings.board.empty')} />
+					</SelectTrigger>
+					<SelectContent>
+						{boards.map((board) => (
+							<SelectItem key={board.pageId} value={board.pageId}>
+								{board.title}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 				<Button type="button" size="icon" tone="ghost" className="size-8" onClick={() => void refresh()}>
 					<RefreshCw className="size-3.5" aria-hidden />
 				</Button>

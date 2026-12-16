@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -769,23 +770,13 @@ function CycleEditorDialog({
 							<label htmlFor="cycle-editor-start" className="text-xs font-medium">
 								{t('tasks.cycle.starts-at')}
 							</label>
-							<Input
-								id="cycle-editor-start"
-								type="date"
-								value={startsAt}
-								onChange={(ev) => setStartsAt(ev.target.value)}
-							/>
+							<DatePicker id="cycle-editor-start" value={startsAt} onChange={setStartsAt} />
 						</div>
 						<div className="space-y-1">
 							<label htmlFor="cycle-editor-end" className="text-xs font-medium">
 								{t('tasks.cycle.ends-at')}
 							</label>
-							<Input
-								id="cycle-editor-end"
-								type="date"
-								value={endsAt}
-								onChange={(ev) => setEndsAt(ev.target.value)}
-							/>
+							<DatePicker id="cycle-editor-end" value={endsAt} onChange={setEndsAt} />
 						</div>
 					</div>
 					{hasBothDates && status !== 'active' && editing?.status !== 'completed' ? (

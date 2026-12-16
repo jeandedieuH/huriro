@@ -11,6 +11,7 @@ import { type FormEvent, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -350,26 +351,14 @@ export function AvailabilityWindowsCard({
 							<label htmlFor="avail-window-starts" className="text-xs font-medium text-muted-foreground">
 								{t('availability.windows.starts')}
 							</label>
-							<Input
-								id="avail-window-starts"
-								type="datetime-local"
-								value={startsAt}
-								required
-								onChange={(e) => setStartsAt(e.target.value)}
-							/>
+							<DateTimePicker id="avail-window-starts" value={startsAt} onChange={setStartsAt} />
 						</div>
 
 						<div className="space-y-1.5">
 							<label htmlFor="avail-window-ends" className="text-xs font-medium text-muted-foreground">
 								{t('availability.windows.ends')}
 							</label>
-							<Input
-								id="avail-window-ends"
-								type="datetime-local"
-								value={endsAt}
-								required
-								onChange={(e) => setEndsAt(e.target.value)}
-							/>
+							<DateTimePicker id="avail-window-ends" value={endsAt} onChange={setEndsAt} />
 						</div>
 					</div>
 

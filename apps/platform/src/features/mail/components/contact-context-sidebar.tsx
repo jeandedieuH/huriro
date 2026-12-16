@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 export interface ContactContextSidebarProps {
 	readonly customerEmail: string | null
@@ -210,16 +211,16 @@ export function ContactContextSidebar({
 								onChange={(e) => setOrgDomain(e.target.value)}
 								className="h-8 text-xs"
 							/>
-							<select
-								aria-label={t('mail.contact.org-tier')}
-								value={orgTier}
-								onChange={(e) => setOrgTier(e.target.value as ContactTier)}
-								className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs"
-							>
-								<option value="standard">{t('mail.contact.tier.standard')}</option>
-								<option value="vip">{t('mail.contact.tier.vip')}</option>
-								<option value="strategic">{t('mail.contact.tier.strategic')}</option>
-							</select>
+							<Select value={orgTier} onValueChange={(value) => setOrgTier(value as ContactTier)}>
+								<SelectTrigger aria-label={t('mail.contact.org-tier')} className="h-8 text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="standard">{t('mail.contact.tier.standard')}</SelectItem>
+									<SelectItem value="vip">{t('mail.contact.tier.vip')}</SelectItem>
+									<SelectItem value="strategic">{t('mail.contact.tier.strategic')}</SelectItem>
+								</SelectContent>
+							</Select>
 							<Input
 								aria-label={t('mail.contact.org-notes')}
 								placeholder={t('mail.contact.org-notes')}
@@ -255,16 +256,16 @@ export function ContactContextSidebar({
 							<label htmlFor="contact-tier" className="text-xs font-medium text-foreground">
 								{t('mail.contact.tier')}
 							</label>
-							<select
-								id="contact-tier"
-								value={vipTier}
-								onChange={(e) => setVipTier(e.target.value as ContactTier)}
-								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs"
-							>
-								<option value="standard">{t('mail.contact.tier.standard')}</option>
-								<option value="vip">{t('mail.contact.tier.vip')}</option>
-								<option value="strategic">{t('mail.contact.tier.strategic')}</option>
-							</select>
+							<Select value={vipTier} onValueChange={(value) => setVipTier(value as ContactTier)}>
+								<SelectTrigger id="contact-tier" aria-label={t('mail.contact.tier')}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="standard">{t('mail.contact.tier.standard')}</SelectItem>
+									<SelectItem value="vip">{t('mail.contact.tier.vip')}</SelectItem>
+									<SelectItem value="strategic">{t('mail.contact.tier.strategic')}</SelectItem>
+								</SelectContent>
+							</Select>
 						</div>
 						<div className="space-y-1">
 							<label htmlFor="contact-notes" className="text-xs font-medium text-foreground">

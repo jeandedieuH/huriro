@@ -10,6 +10,7 @@ import { Paperclip, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -19,6 +20,7 @@ import {
 	DialogTitle
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useWorkspace } from '@/lib/workspace'
 import { RecipientInput, resolveRecipientList } from './recipient-input'
 
@@ -157,18 +159,18 @@ export function ComposeOutboundDialog({
 							<label htmlFor="compose-inbox" className="text-xs font-medium text-foreground">
 								{t('mail.compose.inbox')}
 							</label>
-							<select
-								id="compose-inbox"
-								value={inboxId}
-								onChange={(e) => setInboxId(e.target.value)}
-								className="h-9 w-full rounded-md border border-border bg-background px-2.5 text-sm"
-							>
-								{inboxes.map((inbox) => (
-									<option key={inbox.id} value={inbox.id}>
-										{inbox.name}
-									</option>
-								))}
-							</select>
+							<Select value={inboxId} onValueChange={setInboxId}>
+								<SelectTrigger id="compose-inbox" aria-label={t('mail.compose.inbox')}>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{inboxes.map((inbox) => (
+										<SelectItem key={inbox.id} value={inbox.id}>
+											{inbox.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
 					) : null}
 
@@ -262,36 +264,30 @@ export function ComposeOutboundDialog({
 							<label htmlFor="compose-send-later" className="text-xs font-medium text-foreground">
 								{t('mail.send-later.custom')}
 							</label>
-							<Input
-								id="compose-send-later"
-								type="datetime-local"
-								value={scheduledSendAt}
-								onChange={(e) => setScheduledSendAt(e.target.value)}
-								className="h-8 text-xs"
-							/>
+							<DateTimePicker id="compose-send-later" value={scheduledSendAt} onChange={setScheduledSendAt} />
 						</div>
 						<div className="space-y-1">
 							<label htmlFor="compose-follow-up" className="text-xs font-medium text-foreground">
 								{t('mail.followup.custom')}
 							</label>
 							<div className="flex gap-1.5">
-								<Input
-									id="compose-follow-up"
-									type="datetime-local"
-									value={followUpAt}
-									onChange={(e) => setFollowUpAt(e.target.value)}
-									className="h-8 text-xs"
-								/>
+								<DateTimePicker id="compose-follow-up" value={followUpAt} onChange={setFollowUpAt} />
 								{followUpAt ? (
-									<select
-										aria-label={t('mail.followup.title')}
+									<Select
 										value={followUpCondition}
-										onChange={(e) => setFollowUpCondition(e.target.value as 'if_no_reply' | 'always')}
-										className="h-8 rounded-md border border-border bg-background px-1.5 text-[11px]"
+										onValueChange={(value) => setFollowUpCondition(value as 'if_no_reply' | 'always')}
 									>
-										<option value="if_no_reply">{t('mail.followup.condition-no-reply')}</option>
-										<option value="always">{t('mail.followup.condition-always')}</option>
-									</select>
+										<SelectTrigger
+											aria-label={t('mail.followup.title')}
+											className="h-8 w-auto min-w-28 text-xs"
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="if_no_reply">{t('mail.followup.condition-no-reply')}</SelectItem>
+											<SelectItem value="always">{t('mail.followup.condition-always')}</SelectItem>
+										</SelectContent>
+									</Select>
 								) : null}
 							</div>
 						</div>

@@ -106,6 +106,31 @@ export const OverviewZeroScope: Story = {
 	)
 }
 
+export const SettingsGeneral: Story = {
+	render: () => (
+		<PreviewHarness>
+			{(boot) => {
+				const project = boot.engine.collections.projects.get('0190a0b1-0000-7000-8000-000000000010')
+				return project ? (
+					<ProjectSettingsPage project={project} initialSection="general" canManage canWrite />
+				) : null
+			}}
+		</PreviewHarness>
+	),
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await userEvent.click(await canvas.findByRole('button', { name: 'Icon' }))
+		const picker = await within(document.body).findByRole('dialog', { name: 'Choose project icon' })
+		await userEvent.click(within(picker).getByRole('button', { name: '🚀' }))
+		await expect(canvas.getByRole('button', { name: 'Icon' })).toHaveTextContent('🚀')
+
+		const timezone = canvas.getByRole('combobox', { name: 'Timezone' })
+		await userEvent.click(timezone)
+		await userEvent.click(await within(document.body).findByRole('option', { name: 'Asia/Tokyo' }))
+		await expect(timezone).toHaveTextContent('Asia/Tokyo')
+	}
+}
+
 export const SettingsFeatures: Story = {
 	render: () => (
 		<PreviewHarness>

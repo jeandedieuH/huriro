@@ -1,6 +1,6 @@
 import { activateI18n, t } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
@@ -72,6 +72,17 @@ describe('TasksSidebarNav redesign', () => {
 			expect(screen.getByRole('button', { name: t('tasks.all-tasks') })).toBeInTheDocument()
 			expect(screen.getByRole('button', { name: t('tasks.sidebar.trash') })).toBeInTheDocument()
 			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('shows the project icon beside the project name in the sidebar', async () => {
+		const { boot, project } = await renderTasksSidebar()
+		try {
+			await boot.engine.updateProject(project.id, { icon: '🚀' })
+			const row = await screen.findByRole('button', { name: new RegExp(`^${project.name}`) })
+			expect(within(row).getByText('🚀')).toBeInTheDocument()
 		} finally {
 			boot.engine.dispose()
 		}

@@ -3,6 +3,7 @@ import { t } from '@huriro/i18n'
 import { CheckCheck, UserCheck, X } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { WorkspaceMemberSummary } from '@/lib/api-bridge'
 
 export interface BulkTriageBarProps {
@@ -78,44 +79,46 @@ export function BulkTriageBar({
 				<span>{t('mail.action.assign-to-me')}</span>
 			</Button>
 			{members.length > 0 ? (
-				<select
-					aria-label={t('mail.bulk.assign')}
+				<Select
 					value={selectedMemberId}
 					disabled={busy}
-					onChange={(e) => {
-						const val = e.target.value
+					onValueChange={(value) => {
 						setSelectedMemberId('')
-						if (val) void runBulk({ assigneeId: val })
+						if (value) void runBulk({ assigneeId: value })
 					}}
-					className="h-8 rounded-md border border-border bg-background px-2 text-xs"
 				>
-					<option value="">{t('mail.bulk.assign')}</option>
-					{members.map((m) => (
-						<option key={m.userId} value={m.userId}>
-							{m.displayName}
-						</option>
-					))}
-				</select>
+					<SelectTrigger aria-label={t('mail.bulk.assign')} className="h-8 w-auto min-w-32 text-xs">
+						<SelectValue placeholder={t('mail.bulk.assign')} />
+					</SelectTrigger>
+					<SelectContent>
+						{members.map((m) => (
+							<SelectItem key={m.userId} value={m.userId}>
+								{m.displayName}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			) : null}
 			{tags.length > 0 ? (
-				<select
-					aria-label={t('mail.bulk.tag')}
+				<Select
 					value={selectedTagId}
 					disabled={busy}
-					onChange={(e) => {
-						const val = e.target.value
+					onValueChange={(value) => {
 						setSelectedTagId('')
-						if (val) void runBulk({ addTagIds: [val] })
+						if (value) void runBulk({ addTagIds: [value] })
 					}}
-					className="h-8 rounded-md border border-border bg-background px-2 text-xs"
 				>
-					<option value="">{t('mail.bulk.tag')}</option>
-					{tags.map((tag) => (
-						<option key={tag.id} value={tag.id}>
-							{tag.name}
-						</option>
-					))}
-				</select>
+					<SelectTrigger aria-label={t('mail.bulk.tag')} className="h-8 w-auto min-w-28 text-xs">
+						<SelectValue placeholder={t('mail.bulk.tag')} />
+					</SelectTrigger>
+					<SelectContent>
+						{tags.map((tag) => (
+							<SelectItem key={tag.id} value={tag.id}>
+								{tag.name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			) : null}
 			<Button size="sm" tone="ghost" type="button" onClick={onClear} className="ml-auto">
 				<X className="size-3.5" aria-hidden />

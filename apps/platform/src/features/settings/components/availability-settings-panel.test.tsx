@@ -95,7 +95,7 @@ describe('AvailabilitySettingsPanel', () => {
 		}
 	})
 
-	it('preserves time-input focus on edits, validates overlapping split shifts, and saves working hours', async () => {
+	it('updates working-hour time pickers, validates overlapping split shifts, and saves working hours', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
 			render(
@@ -108,25 +108,32 @@ describe('AvailabilitySettingsPanel', () => {
 
 			expect(await screen.findByRole('heading', { name: 'Weekly working hours' })).toBeInTheDocument()
 
+			const selectTime = async (label: string, hour: string, minute: string) => {
+				const pickOption = async (trigger: HTMLElement, optionName: string) => {
+					fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+					fireEvent.click(await screen.findByRole('option', { name: optionName }))
+					await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+				}
+				fireEvent.click(screen.getByRole('button', { name: label }))
+				await pickOption(await screen.findByRole('combobox', { name: 'Hour' }), hour)
+				await pickOption(await screen.findByRole('combobox', { name: 'Minute' }), minute)
+				fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+				await waitFor(() =>
+					expect(screen.queryByRole('dialog', { name: 'Time picker' })).not.toBeInTheDocument()
+				)
+			}
+
 			fireEvent.click(screen.getByRole('button', { name: 'Mon–Fri 09:00–17:00' }))
-			const monStart = screen.getByLabelText('Monday start 1') as HTMLInputElement
-			monStart.focus()
-			fireEvent.change(monStart, { target: { value: '08:30' } })
-			fireEvent.change(monStart, { target: { value: '08:00' } })
-			expect(screen.getByLabelText('Monday start 1')).toBe(monStart)
-			expect(document.activeElement).toBe(monStart)
+			await selectTime('Monday start 1', '08', '00')
 
 			const firstAddButton = screen.getAllByRole('button', { name: 'Add interval' })[0]
 			expect(firstAddButton).toBeDefined()
 			if (firstAddButton) fireEvent.click(firstAddButton)
-			const monStart2 = screen.getByLabelText('Monday start 2') as HTMLInputElement
-			expect(monStart2.value).toBe('13:00')
-			const monEnd1 = screen.getByLabelText('Monday end 1') as HTMLInputElement
-			fireEvent.change(monEnd1, { target: { value: '14:00' } })
+			await selectTime('Monday end 1', '14', '00')
 			fireEvent.click(screen.getByRole('button', { name: 'Save working hours' }))
 			expect(await screen.findByRole('alert')).toHaveTextContent(/overlap/i)
 
-			fireEvent.change(monEnd1, { target: { value: '12:00' } })
+			await selectTime('Monday end 1', '12', '00')
 			fireEvent.click(screen.getByRole('button', { name: 'Save working hours' }))
 			await waitFor(async () => {
 				const mine = await boot.api.getMyAvailability()

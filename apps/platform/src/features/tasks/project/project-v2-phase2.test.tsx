@@ -3,9 +3,10 @@ import { activateI18n, t } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace, PREVIEW_PROJECT_ENG_ID } from '@/lib/sync-bootstrap'
+import { pickDate } from '@/lib/test-picker-helpers'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -228,6 +229,52 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 		}
 	})
 
+	it('general settings pick an icon, timezone, and browser timezone', async () => {
+		setup()
+		const boot = await createPreviewWorkspace()
+		const resolvedOptionsSpy = vi
+			.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+			.mockReturnValue({ timeZone: 'Europe/Berlin' } as Intl.ResolvedDateTimeFormatOptions)
+		try {
+			const eng = boot.engine.collections.projects.get(PREVIEW_PROJECT_ENG_ID)
+			if (!eng) throw new Error('Preview Engineering project missing')
+			const { container, unmount } = renderWithProviders(
+				boot,
+				<ProjectSettingsPage project={eng} initialSection="general" canManage canWrite />
+			)
+
+			// Icon picker replaces the free-text field with a curated grid + custom emoji.
+			const iconTrigger = screen.getByRole('button', { name: t('projects.fields.icon') })
+			fireEvent.click(iconTrigger)
+			const iconDialog = await screen.findByRole('dialog', { name: t('projects.icon-picker.label') })
+			fireEvent.click(within(iconDialog).getByRole('button', { name: '🚀' }))
+			await waitFor(() => expect(iconTrigger).toHaveTextContent('🚀'))
+
+			// Timezone is a selector over IANA zones.
+			const timezoneSelect = screen.getByRole('combobox', { name: t('projects.fields.timezone') })
+			expect(timezoneSelect).toHaveTextContent('UTC')
+			fireEvent.click(timezoneSelect)
+			fireEvent.click(await screen.findByRole('option', { name: 'Asia/Tokyo' }))
+			await waitFor(() => expect(timezoneSelect).toHaveTextContent('Asia/Tokyo'))
+
+			// The browser-timezone action fills the selector with the detected zone.
+			fireEvent.click(screen.getByRole('button', { name: t('projects.fields.timezone-use-browser') }))
+			await waitFor(() => expect(timezoneSelect).toHaveTextContent('Europe/Berlin'))
+
+			fireEvent.click(screen.getByRole('button', { name: t('projects.settings.save') }))
+			await waitFor(() => {
+				const saved = boot.engine.collections.projects.get(eng.id)
+				expect(saved?.icon).toBe('🚀')
+				expect(saved?.timezone).toBe('Europe/Berlin')
+			})
+			await expectNoViolations(container)
+			unmount()
+		} finally {
+			resolvedOptionsSpy.mockRestore()
+			boot.engine.dispose()
+		}
+	})
+
 	it('views round-trip: create private, share, duplicate, favorite, unshare and delete', async () => {
 		setup()
 		const boot = await createPreviewWorkspace()
@@ -325,12 +372,8 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 			const draftRow = screen.getByText('Sprint 1').closest('li')!
 			fireEvent.click(within(draftRow).getByRole('button', { name: t('projects.cycles.schedule') }))
 			dialog = await screen.findByRole('dialog')
-			fireEvent.change(within(dialog).getByLabelText(t('tasks.cycle.starts-at')), {
-				target: { value: '2026-12-01' }
-			})
-			fireEvent.change(within(dialog).getByLabelText(t('tasks.cycle.ends-at')), {
-				target: { value: '2026-12-14' }
-			})
+			await pickDate(t('tasks.cycle.starts-at'), '2026-12-01')
+			await pickDate(t('tasks.cycle.ends-at'), '2026-12-14')
 			fireEvent.click(within(dialog).getByRole('checkbox', { name: t('projects.cycles.make-active') }))
 			fireEvent.click(within(dialog).getByRole('button', { name: t('projects.cycles.save') }))
 			await waitFor(() => {

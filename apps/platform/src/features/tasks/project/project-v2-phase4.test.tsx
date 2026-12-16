@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ImportDialog } from '@/features/imports/components/import-dialog'
 import { createPreviewWorkspace, PREVIEW_PROJECT_ENG_ID } from '@/lib/sync-bootstrap'
+import { pickDate, pickDateTime } from '@/lib/test-picker-helpers'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -138,9 +139,7 @@ describe('Phase 4 advanced releases (T4.1-T4.8)', () => {
 			fireEvent.change(within(recurrenceDialog).getByLabelText('Generated task title'), {
 				target: { value: 'Daily check task' }
 			})
-			fireEvent.change(within(recurrenceDialog).getByLabelText('Anchor date'), {
-				target: { value: '2020-01-01' }
-			})
+			await pickDate('Anchor date', `${new Date().getFullYear()}-01-01`)
 			fireEvent.click(within(recurrenceDialog).getByRole('button', { name: 'Save' }))
 			await waitFor(() =>
 				expect(
@@ -208,12 +207,8 @@ describe('Phase 4 advanced releases (T4.1-T4.8)', () => {
 			expect(await screen.findByRole('button', { name: t('tasks.detail.stop-timer') })).toBeInTheDocument()
 			fireEvent.click(screen.getByRole('button', { name: t('tasks.detail.stop-timer') }))
 			await waitFor(() => expect(screen.getByText(/Timer/)).toBeInTheDocument())
-			fireEvent.change(screen.getByLabelText(t('tasks.detail.worklog-start')), {
-				target: { value: '2026-12-15T09:00' }
-			})
-			fireEvent.change(screen.getByLabelText(t('tasks.detail.worklog-end')), {
-				target: { value: '2026-12-15T10:00' }
-			})
+			await pickDateTime(t('tasks.detail.worklog-start'), '2026-12-15T09:00')
+			await pickDateTime(t('tasks.detail.worklog-end'), '2026-12-15T10:00')
 			fireEvent.change(screen.getByLabelText(t('tasks.detail.worklog-note')), {
 				target: { value: 'Manual entry' }
 			})

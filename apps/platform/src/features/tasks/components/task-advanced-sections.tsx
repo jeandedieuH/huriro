@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -855,24 +856,22 @@ export function TaskWorklogsSection({ task, api }: { readonly task: TaskDto; rea
 						<label htmlFor="worklog-manual-start" className="text-[11px] font-medium">
 							{t('tasks.detail.worklog-start')}
 						</label>
-						<Input
+						<DateTimePicker
 							id="worklog-manual-start"
-							type="datetime-local"
 							value={manualStart}
-							onChange={(event) => setManualStart(event.target.value)}
-							className="h-7 text-xs"
+							onChange={setManualStart}
+							className="h-7"
 						/>
 					</div>
 					<div className="space-y-1">
 						<label htmlFor="worklog-manual-end" className="text-[11px] font-medium">
 							{t('tasks.detail.worklog-end')}
 						</label>
-						<Input
+						<DateTimePicker
 							id="worklog-manual-end"
-							type="datetime-local"
 							value={manualEnd}
-							onChange={(event) => setManualEnd(event.target.value)}
-							className="h-7 text-xs"
+							onChange={setManualEnd}
+							className="h-7"
 						/>
 					</div>
 				</div>

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -13,7 +14,6 @@ import {
 	DialogHeader,
 	DialogTitle
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { useWorkspace } from '@/lib/workspace'
 import { RecipientInput, resolveRecipientList } from './recipient-input'
 
@@ -200,13 +200,7 @@ export function ForwardDialog({
 						<label htmlFor="forward-send-later" className="text-xs font-medium text-foreground">
 							{t('mail.send-later.custom')}
 						</label>
-						<Input
-							id="forward-send-later"
-							type="datetime-local"
-							value={scheduledSendAt}
-							onChange={(e) => setScheduledSendAt(e.target.value)}
-							className="h-8 text-xs"
-						/>
+						<DateTimePicker id="forward-send-later" value={scheduledSendAt} onChange={setScheduledSendAt} />
 					</div>
 
 					<div className="flex flex-wrap items-center gap-2">

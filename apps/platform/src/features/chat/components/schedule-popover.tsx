@@ -2,6 +2,7 @@ import { t } from '@huriro/i18n'
 import { ChevronDown, Clock } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { DateTimePicker } from '@/components/ui/date-time-picker'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export interface SchedulePopoverProps {
@@ -110,13 +111,11 @@ export function SchedulePopover({ disabled, splitTrigger = false, onSchedule }: 
 					<label htmlFor="chat-schedule-custom" className="block text-[11px] text-muted-foreground">
 						{t('chat.schedule.custom')}
 					</label>
-					<input
+					<DateTimePicker
 						id="chat-schedule-custom"
-						type="datetime-local"
+						ariaLabel={t('chat.schedule.custom')}
 						value={customValue}
-						aria-label={t('chat.schedule.custom')}
-						onChange={(ev) => setCustomValue(ev.target.value)}
-						className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground shadow-(--shadow-1) focus-visible:border-ring"
+						onChange={setCustomValue}
 					/>
 					<Button size="sm" type="submit" className="w-full" loading={busy} disabled={!customValue}>
 						{t('chat.schedule.confirm')}
