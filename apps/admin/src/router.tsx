@@ -33,6 +33,9 @@ const FlagsPage = lazy(() => import('@/pages/flags-page'))
 const OpsPage = lazy(() => import('@/pages/ops-page'))
 const AuditPage = lazy(() => import('@/pages/audit-page'))
 const AcceptInvitePage = lazy(() => import('@/pages/accept-invite-page'))
+const AiOverviewPage = lazy(() => import('@/pages/ai-overview-page'))
+const AiModelsPage = lazy(() => import('@/pages/ai-models-page'))
+const AiSettingsPage = lazy(() => import('@/pages/ai-settings-page'))
 
 function PageFallback() {
 	return (
@@ -204,6 +207,21 @@ const auditRoute = createRoute({
 	path: '/audit',
 	component: () => <AuditPage />
 })
+const aiRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/ai',
+	component: () => <AiOverviewPage />
+})
+const aiModelsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/ai/models',
+	component: () => <AiModelsPage />
+})
+const aiSettingsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/ai/settings',
+	component: () => <AiSettingsPage />
+})
 const acceptInviteRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/accept-invite',
@@ -218,6 +236,9 @@ const routeTree = rootRoute.addChildren([
 	flagsRoute,
 	opsRoute,
 	auditRoute,
+	aiRoute,
+	aiModelsRoute,
+	aiSettingsRoute,
 	acceptInviteRoute
 ])
 

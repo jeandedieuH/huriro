@@ -32,6 +32,13 @@ import { getConversationTimeline, listMailTags } from '../mail'
 import { assertCanSearch, searchWorkspace } from '../search'
 import { getTaskDetail } from '../tasks'
 import {
+	activeCloudModelOptions,
+	CLOUD_AI_TIER_ORDER,
+	fallbackCloudAiConfig,
+	loadCloudAiConfig,
+	resolveEffectiveDefaultTier
+} from './cloud-config'
+import {
 	deleteAiMemberCreditCap,
 	getAiCreditsSummary,
 	hasActiveCloudAiAccess,
@@ -57,13 +64,12 @@ import {
 	getDefaultEmbeddingProvider,
 	getEmbeddingModel,
 	getProviderById,
+	getWorkspaceEmbeddingSearchModel,
 	listProviders,
 	setAiFlags,
 	upsertProvider,
 	vectorSearch
 } from './repo'
-
-const CLOUD_EMBEDDING_MODEL_ID = 'openai/text-embedding-3-small'
 
 function providerDto(p: AiProviderRow): AiProviderDto {
 	return {
@@ -100,18 +106,32 @@ export async function getAiSettings(
 ): Promise<AiSettingsResponse> {
 	requirePerm(actor, 'ai.manage')
 	const isCloud = deps.mode === 'cloud'
+	const cloudConfig = isCloud ? await loadCloudAiConfig(deps) : fallbackCloudAiConfig()
+	const availableTiers = CLOUD_AI_TIER_ORDER.filter((tier) => cloudConfig.chatModels[tier].active)
 	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		const flags = await getAiFlags(tx, actor.workspaceId)
 		const providers = isCloud ? [] : await listProviders(tx, actor.workspaceId)
-		const credits = isCloud ? await getAiCreditsSummary(tx, actor.workspaceId) : undefined
+		const credits = isCloud ? await getAiCreditsSummary(tx, actor.workspaceId, availableTiers) : undefined
+		const effectiveTier = resolveEffectiveDefaultTier(
+			cloudConfig,
+			credits?.defaultModelTier ?? flags.defaultModelTier
+		)
 		return {
 			mode: isCloud ? 'cloud' : 'selfhost',
 			byokAllowed: !isCloud,
 			aiEnabled: flags.aiEnabled,
 			aiTracePrompts: flags.aiTracePrompts,
-			defaultModelTier: credits?.defaultModelTier ?? flags.defaultModelTier,
+			defaultModelTier: effectiveTier,
+			models: activeCloudModelOptions(cloudConfig),
 			providers: providers.map(providerDto),
-			...(credits ? { credits } : {})
+			...(credits
+				? {
+						credits: {
+							...credits,
+							defaultModelTier: resolveEffectiveDefaultTier(cloudConfig, credits.defaultModelTier)
+						}
+					}
+				: {})
 		}
 	})
 }
@@ -123,6 +143,12 @@ export async function patchAiSettings(
 	patch: { aiEnabled?: boolean; aiTracePrompts?: boolean; defaultModelTier?: AiModelTier }
 ): Promise<{ aiEnabled: boolean; aiTracePrompts: boolean; defaultModelTier: AiModelTier }> {
 	requirePerm(actor, 'ai.manage')
+	if (deps.mode === 'cloud' && patch.defaultModelTier !== undefined) {
+		const cloudConfig = await loadCloudAiConfig(deps)
+		if (!cloudConfig.chatModels[patch.defaultModelTier].active) {
+			throw new HttpError(422, 'ai_model_unavailable', 'The selected AI model tier is currently unavailable')
+		}
+	}
 	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		const updated = await setAiFlags(tx, actor.workspaceId, patch)
 		if (deps.mode === 'cloud' && patch.defaultModelTier !== undefined) {
@@ -238,9 +264,15 @@ export async function getCreditsSummaryForActor(
 	if (deps.mode !== 'cloud') {
 		throw new HttpError(404, 'not_found', 'AI credit billing is only active on Huriro Cloud')
 	}
-	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
-		getAiCreditsSummary(tx, actor.workspaceId)
+	const cloudConfig = await loadCloudAiConfig(deps)
+	const availableTiers = CLOUD_AI_TIER_ORDER.filter((tier) => cloudConfig.chatModels[tier].active)
+	const summary = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+		getAiCreditsSummary(tx, actor.workspaceId, availableTiers)
 	)
+	return {
+		...summary,
+		defaultModelTier: resolveEffectiveDefaultTier(cloudConfig, summary.defaultModelTier)
+	}
 }
 
 export async function setMemberCreditCapForActor(
@@ -369,7 +401,8 @@ export async function summarize(
 	const result = await chat(deps, actor.workspaceId, actor.userId, provider, 'summary', {
 		...content.prompt,
 		tracePrompts,
-		modelTier: args.modelTier ?? defaultModelTier
+		modelTier: args.modelTier,
+		defaultModelTier
 	})
 
 	return {
@@ -429,7 +462,8 @@ export async function assistDocBlock(
 	const result = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 		...docBlockAssistPrompt(content.promptInput),
 		tracePrompts,
-		modelTier: args.modelTier ?? defaultModelTier
+		modelTier: args.modelTier,
+		defaultModelTier
 	})
 	return {
 		pageId: args.pageId,
@@ -526,7 +560,8 @@ export async function assistMail(
 		{
 			...context.prompt,
 			tracePrompts,
-			modelTier: args.modelTier ?? defaultModelTier
+			modelTier: args.modelTier,
+			defaultModelTier
 		}
 	)
 
@@ -587,8 +622,18 @@ export async function semanticSearch(
 		}
 	}
 
-	const modelId =
-		deps.mode === 'cloud' ? CLOUD_EMBEDDING_MODEL_ID : (embeddingProvider?.embeddingModel ?? null)
+	let modelId: string | null
+	if (deps.mode === 'cloud') {
+		const cloudConfig = await loadCloudAiConfig(deps)
+		const pendingModel = await withWorkspace(
+			sql,
+			{ workspaceId: actor.workspaceId, userId: actor.userId },
+			(tx) => getWorkspaceEmbeddingSearchModel(tx, actor.workspaceId)
+		)
+		modelId = pendingModel ?? cloudConfig.activeEmbeddingModelId
+	} else {
+		modelId = embeddingProvider?.embeddingModel ?? null
+	}
 	if (!modelId) {
 		// Self-hosted chat-only providers (e.g. Claude) gracefully degrade to PostgreSQL FTS.
 		const fts = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>

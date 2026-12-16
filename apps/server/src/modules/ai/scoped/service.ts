@@ -18,6 +18,7 @@ import { withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { HttpError } from '../../../api/error'
 import type { CollabDirectBridge } from '../../docs'
+import { loadCloudAiConfig, resolveEffectiveDefaultTier } from '../cloud-config'
 import { hasActiveCloudAiAccess } from '../credits'
 import { chat, chatStream, type GatewayDeps } from '../gateway'
 import { requirePerm } from '../policy'
@@ -353,7 +354,8 @@ export async function runScopedAiAction(
 		system: prompt.system,
 		user: prompt.user,
 		tracePrompts,
-		modelTier: body.modelTier ?? defaultModelTier,
+		modelTier: body.modelTier,
+		defaultModelTier,
 		retention: 'ephemeral' as const,
 		...(hooks?.signal ? { signal: hooks.signal } : {})
 	}
@@ -400,6 +402,7 @@ export async function getScopedAiAvailability(
 	deps: GatewayDeps
 ): Promise<AiScopedAvailabilityResponse> {
 	requirePerm(actor, 'ai.use')
+	const cloudConfig = deps.mode === 'cloud' ? await loadCloudAiConfig(deps) : null
 	const state = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
@@ -407,6 +410,9 @@ export async function getScopedAiAvailability(
 			const flags = await getAiFlags(tx, actor.workspaceId)
 			if (!flags.aiEnabled) return { flags, available: false as const, reason: 'ai_disabled' as const }
 			if (deps.mode === 'cloud') {
+				if (cloudConfig?.killSwitch) {
+					return { flags, available: false as const, reason: 'ai_unavailable' as const }
+				}
 				const active = await hasActiveCloudAiAccess(tx, actor.workspaceId)
 				return active
 					? { flags, available: true as const }
@@ -421,6 +427,8 @@ export async function getScopedAiAvailability(
 	return {
 		available: state.available,
 		...('reason' in state ? { reason: state.reason } : {}),
-		defaultModelTier: state.flags.defaultModelTier
+		defaultModelTier: cloudConfig
+			? resolveEffectiveDefaultTier(cloudConfig, state.flags.defaultModelTier)
+			: state.flags.defaultModelTier
 	}
 }

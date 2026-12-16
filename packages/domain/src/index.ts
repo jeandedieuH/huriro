@@ -22,6 +22,7 @@ export {
 	CLOUD_AI_MODEL_PRESETS,
 	computeAiCreditsFromUsdMicros,
 	estimateReserveCredits,
+	estimateReserveCreditsForCost,
 	evaluateAiCreditQuota,
 	resolveCloudAiPreset
 } from './ai-credits'

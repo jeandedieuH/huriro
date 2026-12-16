@@ -1,4 +1,5 @@
 import type {
+	AiCloudModelOption,
 	AiCreditsSummaryDto,
 	AiModelTier,
 	AiProviderDto,
@@ -104,6 +105,7 @@ export function AiSettingsPanel() {
 	const [aiEnabled, setAiEnabled] = useState(false)
 	const [tracePrompts, setTracePrompts] = useState(false)
 	const [defaultModelTier, setDefaultModelTier] = useState<AiModelTier>('balanced')
+	const [models, setModels] = useState<AiCloudModelOption[]>([])
 	const [providers, setProviders] = useState<AiProviderDto[]>([])
 	const [credits, setCredits] = useState<AiCreditsSummaryDto | null>(null)
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
@@ -132,6 +134,7 @@ export function AiSettingsPanel() {
 			setAiEnabled(res.aiEnabled)
 			setTracePrompts(res.aiTracePrompts)
 			setDefaultModelTier(res.defaultModelTier)
+			setModels(res.models)
 			setProviders(res.providers)
 			setCredits(res.credits ?? null)
 			if (!res.byokAllowed) {
@@ -171,6 +174,7 @@ export function AiSettingsPanel() {
 			setAiEnabled(res.aiEnabled)
 			setTracePrompts(res.aiTracePrompts)
 			setDefaultModelTier(res.defaultModelTier)
+			setModels(res.models)
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to update AI settings')
 		}
@@ -337,9 +341,11 @@ export function AiSettingsPanel() {
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									<SelectItem value="fast">Fast (Gemini 2.5 Flash)</SelectItem>
-									<SelectItem value="balanced">Balanced (Claude Sonnet 4.5)</SelectItem>
-									<SelectItem value="deep">Deep (Claude Opus 4.5)</SelectItem>
+									{models.map((model) => (
+										<SelectItem key={model.tier} value={model.tier}>
+											{model.label}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</SettingsRow>

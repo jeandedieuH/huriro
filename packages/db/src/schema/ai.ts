@@ -13,6 +13,7 @@ import {
 	jsonb,
 	numeric,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -34,7 +35,71 @@ export const embeddingModels = pgTable('embedding_models', {
 	provider: text('provider').notNull(),
 	dimensions: integer('dimensions').notNull(),
 	isActive: boolean('is_active').notNull().default(false),
-	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+})
+
+/** Cloud chat model catalog — three fixed tier slots (ADR-0043). */
+export const aiCloudChatModels = pgTable('ai_cloud_chat_models', {
+	tier: text('tier', { enum: ['fast', 'balanced', 'deep'] }).primaryKey(),
+	gatewayModelId: text('gateway_model_id').notNull(),
+	label: text('label').notNull(),
+	description: text('description').notNull().default(''),
+	estimatedUsdMicrosPer1kChars: integer('estimated_usd_micros_per_1k_chars').notNull(),
+	isActive: boolean('is_active').notNull().default(true),
+	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+})
+
+export const aiEmbeddingSwitches = pgTable('ai_embedding_switches', {
+	id: uuid('id').primaryKey().default(sql`uuidv7()`),
+	fromModelId: text('from_model_id').notNull(),
+	toModelId: text('to_model_id')
+		.notNull()
+		.references(() => embeddingModels.id),
+	status: text('status', { enum: ['running', 'superseded', 'complete'] })
+		.notNull()
+		.default('running'),
+	createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	supersededAt: timestamp('superseded_at', { withTimezone: true }),
+	completedAt: timestamp('completed_at', { withTimezone: true })
+})
+
+export const aiEmbeddingBackfillItems = pgTable(
+	'ai_embedding_backfill_items',
+	{
+		switchId: uuid('switch_id')
+			.notNull()
+			.references(() => aiEmbeddingSwitches.id, { onDelete: 'cascade' }),
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		fromModelId: text('from_model_id').notNull(),
+		toModelId: text('to_model_id').notNull(),
+		status: text('status', {
+			enum: ['pending', 'in_progress', 'complete', 'failed', 'cancelled']
+		})
+			.notNull()
+			.default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		lastError: text('last_error'),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [primaryKey({ columns: [t.switchId, t.workspaceId] })]
+)
+
+export const aiWorkspaceEmbeddingState = pgTable('ai_workspace_embedding_state', {
+	workspaceId: uuid('workspace_id')
+		.primaryKey()
+		.references(() => workspaces.id, { onDelete: 'cascade' }),
+	searchModelId: text('search_model_id')
+		.notNull()
+		.references(() => embeddingModels.id),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 })
 
 export const aiProviders = pgTable(

@@ -6,6 +6,11 @@
 import { randomBytes } from 'node:crypto'
 import type {
 	AdminAcceptInviteResultDto,
+	AdminAiChatModelDto,
+	AdminAiModelsDto,
+	AdminAiSettingKeyDto,
+	AdminAiSettingsDto,
+	AdminAiUsageSummaryDto,
 	AdminBootstrapResultDto,
 	AdminBootstrapStatusDto,
 	AdminCreateInviteResultDto,
@@ -26,6 +31,11 @@ import {
 import { HttpError } from '../../api/error'
 import type { EmailPipeline } from '../../email'
 import {
+	DEFAULT_AI_COST_MULTIPLIER,
+	DEFAULT_CLOUD_EMBEDDING_CHAR_CAP,
+	invalidateCloudAiConfigCache
+} from '../ai'
+import {
 	type BillingModuleConfig,
 	reconcileFlutterwaveTxRefManual,
 	replayPolarWebhookEvent
@@ -36,10 +46,14 @@ import { type MeetingsModuleConfig, terminateCloudStreamCall } from '../meetings
 import { hashAdminBootstrapToken } from './bootstrap'
 import {
 	acceptAdminInvite,
+	activateAdminAiEmbeddingModelTx,
 	completeAdminBootstrap,
+	createAdminAiEmbeddingModelTx,
 	createAdminInviteTx,
+	deleteAdminAiEmbeddingModelTx,
 	deleteFlagOverrideTx,
 	extendGracePeriodTx,
+	fetchAdminAiUsageSummaryTx,
 	fetchOverviewKpisTx,
 	forceEndMeetingTx,
 	getAdminBootstrapStatus,
@@ -47,10 +61,14 @@ import {
 	getPaymentIntentAuditTx,
 	getPolarWebhookTx,
 	getUserDetailTx,
+	getWorkspaceAiUsageTx,
 	getWorkspaceDetailTx,
 	grantAiCreditsTx,
 	grantMeetingMinutesTx,
 	listActiveCloudMeetingsTx,
+	listAdminAiModelsTx,
+	listAdminAiRunsTx,
+	listAdminAiSettingsTx,
 	listAdminInvitesTx,
 	listAiLedgerTx,
 	listDeadLettersTx,
@@ -72,12 +90,15 @@ import {
 	revokeUserSessionsTx,
 	runAdminTx,
 	type SelfPostureRow,
+	setAdminAiSettingTx,
 	setFlagOverrideTx,
 	setUserBanTx,
 	setWorkspaceDeletedTx,
 	setWorkspaceLimitsExemptionTx,
 	setWorkspacePlanOverrideTx,
 	setWorkspaceSuspensionTx,
+	updateAdminAiChatModelTx,
+	updateAdminAiEmbeddingModelTx,
 	upsertFeatureFlagTx,
 	upsertInstanceSettingTx,
 	upsertPlatformAdminTx,
@@ -108,6 +129,12 @@ export interface AdminModuleDeps {
 	readonly blobStorage?: BlobStorage | undefined
 	readonly email?: EmailPipeline | undefined
 	readonly aiConfigured?: boolean | undefined
+	readonly aiDefaults?:
+		| {
+				readonly costMultiplier?: number | undefined
+				readonly embeddingCharCap?: number | undefined
+		  }
+		| undefined
 	readonly valkeyConfigured?: boolean | undefined
 	readonly publicBaseUrl?: string | undefined
 	readonly onMaintenanceChanged?: (() => void) | undefined
@@ -242,9 +269,12 @@ export async function getAdminWorkspaceDetail(
 	workspaceId: string
 ) {
 	assertAdminPerm(ctx, 'workspaces.read')
-	const detail = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
-		getWorkspaceDetailTx(tx, workspaceId)
-	)
+	const detail = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const base = await getWorkspaceDetailTx(tx, workspaceId)
+		if (!base) return null
+		const aiUsage = await getWorkspaceAiUsageTx(tx, workspaceId)
+		return { ...base, aiUsage }
+	})
 	if (!detail) throw new HttpError(404, 'not_found', 'Workspace not found')
 	return detail
 }
@@ -925,6 +955,389 @@ export async function updateAdminSetting(
 		deps.onMaintenanceChanged?.()
 	}
 	return { key, value: diff.after }
+}
+
+// ---- Cloud AI management (ADR-0043) ----
+
+type AdminAiUsageRange = '24h' | '7d' | '30d' | '90d'
+
+const AI_USAGE_RANGE_MS: Record<AdminAiUsageRange, number> = {
+	'24h': 24 * 60 * 60 * 1000,
+	'7d': 7 * 24 * 60 * 60 * 1000,
+	'30d': 30 * 24 * 60 * 60 * 1000,
+	'90d': 90 * 24 * 60 * 60 * 1000
+}
+
+function aiUsageSince(range?: AdminAiUsageRange | undefined): string {
+	return new Date(Date.now() - AI_USAGE_RANGE_MS[range ?? '7d']).toISOString()
+}
+
+export async function getAdminAiModels(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext
+): Promise<AdminAiModelsDto> {
+	assertAdminPerm(ctx, 'ai.read')
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listAdminAiModelsTx(tx))
+}
+
+export async function updateAdminAiChatModel(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	tier: 'fast' | 'balanced' | 'deep',
+	body: {
+		readonly gatewayModelId: string
+		readonly label: string
+		readonly description: string
+		readonly estimatedUsdMicrosPer1kChars: number
+		readonly active: boolean
+		readonly reason: string
+	}
+): Promise<AdminAiChatModelDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const updated = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await updateAdminAiChatModelTx(tx, {
+			tier,
+			gatewayModelId: body.gatewayModelId.trim(),
+			label: body.label.trim(),
+			description: body.description.trim(),
+			estimatedUsdMicrosPer1kChars: body.estimatedUsdMicrosPer1kChars,
+			active: body.active
+		})
+		if (!res.ok) {
+			if (res.code === 'tier_not_found') throw new HttpError(404, 'not_found', 'AI model tier not found')
+			if (res.code === 'last_active_tier') {
+				throw new HttpError(409, 'conflict', 'At least one AI model tier must remain active')
+			}
+			throw new HttpError(422, 'validation_failed', 'Invalid AI model tier configuration')
+		}
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.chat_model.update',
+			targetType: 'ai_chat_model',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				tier,
+				before: res.before,
+				after: res.after,
+				requestId: ctx.requestId
+			}
+		})
+		const models = await listAdminAiModelsTx(tx)
+		return models.chatModels.find((m) => m.tier === tier) ?? null
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	if (!updated) throw new HttpError(404, 'not_found', 'AI model tier not found')
+	return updated
+}
+
+export async function createAdminAiEmbeddingModel(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: {
+		readonly id: string
+		readonly provider: string
+		readonly dimensions: number
+		readonly reason: string
+	}
+): Promise<AdminAiModelsDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const models = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await createAdminAiEmbeddingModelTx(tx, {
+			id: body.id.trim(),
+			provider: body.provider.trim(),
+			dimensions: body.dimensions
+		})
+		if (!res.ok) {
+			if (res.code === 'already_exists')
+				throw new HttpError(409, 'conflict', 'Embedding model already exists')
+			throw new HttpError(422, 'validation_failed', 'Invalid embedding model')
+		}
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.embedding_model.create',
+			targetType: 'ai_embedding_model',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				model: res.model,
+				requestId: ctx.requestId
+			}
+		})
+		return listAdminAiModelsTx(tx)
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	return models
+}
+
+export async function updateAdminAiEmbeddingModel(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: {
+		readonly id: string
+		readonly provider: string
+		readonly dimensions: number
+		readonly reason: string
+	}
+): Promise<AdminAiModelsDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const models = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await updateAdminAiEmbeddingModelTx(tx, {
+			id: body.id.trim(),
+			provider: body.provider.trim(),
+			dimensions: body.dimensions
+		})
+		if (!res.ok) {
+			if (res.code === 'not_found') throw new HttpError(404, 'not_found', 'Embedding model not found')
+			if (res.code === 'active_dimensions_locked') {
+				throw new HttpError(409, 'conflict', 'Dimensions cannot be changed while the model is active')
+			}
+			throw new HttpError(422, 'validation_failed', 'Invalid embedding model')
+		}
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.embedding_model.update',
+			targetType: 'ai_embedding_model',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				modelId: body.id.trim(),
+				before: res.before,
+				after: res.after,
+				requestId: ctx.requestId
+			}
+		})
+		return listAdminAiModelsTx(tx)
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	return models
+}
+
+export async function deleteAdminAiEmbeddingModel(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: { readonly id: string; readonly reason: string }
+): Promise<AdminAiModelsDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const models = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await deleteAdminAiEmbeddingModelTx(tx, body.id.trim())
+		if (!res.ok) {
+			if (res.code === 'not_found') throw new HttpError(404, 'not_found', 'Embedding model not found')
+			if (res.code === 'active_model') {
+				throw new HttpError(409, 'conflict', 'The active embedding model cannot be deleted')
+			}
+			if (res.code === 'references_exist') {
+				throw new HttpError(
+					409,
+					'conflict',
+					`Embedding model is referenced by ${res.references ?? 0} chunk embeddings`
+				)
+			}
+			throw new HttpError(422, 'validation_failed', 'Embedding model could not be deleted')
+		}
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.embedding_model.delete',
+			targetType: 'ai_embedding_model',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				modelId: body.id.trim(),
+				requestId: ctx.requestId
+			}
+		})
+		return listAdminAiModelsTx(tx)
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	return models
+}
+
+export async function activateAdminAiEmbeddingModel(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	body: { readonly id: string; readonly reason: string }
+): Promise<AdminAiModelsDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const models = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await activateAdminAiEmbeddingModelTx(tx, body.id.trim())
+		if (!res.ok) {
+			if (res.code === 'not_found') throw new HttpError(404, 'not_found', 'Embedding model not found')
+			if (res.code === 'embedding_index_missing') {
+				throw new HttpError(
+					422,
+					'embedding_index_missing',
+					'No partial HNSW index exists for this model id and dimension; add an index migration before activating'
+				)
+			}
+			throw new HttpError(422, 'validation_failed', 'Embedding model could not be activated')
+		}
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.embedding_model.activate',
+			targetType: 'ai_embedding_model',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				reason,
+				modelId: body.id.trim(),
+				noChange: res.noChange === true,
+				switchId: res.switchId ?? null,
+				queued: res.queued ?? 0,
+				fromModelId: res.fromModelId ?? null,
+				toModelId: res.toModelId ?? null,
+				requestId: ctx.requestId
+			}
+		})
+		return listAdminAiModelsTx(tx)
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	return models
+}
+
+function validStoredNumber(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function validStoredTier(value: unknown): 'fast' | 'balanced' | 'deep' | null {
+	return value === 'fast' || value === 'balanced' || value === 'deep' ? value : null
+}
+
+export async function getAdminAiSettings(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext
+): Promise<AdminAiSettingsDto> {
+	assertAdminPerm(ctx, 'ai.read')
+	const rows = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) => listAdminAiSettingsTx(tx))
+	const byKey = new Map(rows.map((row) => [row.key, row]))
+	const multiplierEnv = deps.aiDefaults?.costMultiplier ?? DEFAULT_AI_COST_MULTIPLIER
+	const charCapEnv = deps.aiDefaults?.embeddingCharCap ?? DEFAULT_CLOUD_EMBEDDING_CHAR_CAP
+
+	const build = (
+		key: AdminAiSettingKeyDto,
+		envDefault: unknown,
+		effectiveOf: (value: unknown) => unknown
+	): AdminAiSettingsDto['data'][number] => {
+		const row = byKey.get(key)
+		const value = row?.value ?? null
+		return {
+			key,
+			value,
+			envDefault,
+			effective: value === null ? envDefault : effectiveOf(value),
+			updatedAt: row?.updatedAt ?? null
+		}
+	}
+
+	return {
+		data: [
+			build('ai_kill_switch', false, (v) => (typeof v === 'boolean' ? v : false)),
+			build('ai_default_model_tier', 'balanced', (v) => validStoredTier(v) ?? 'balanced'),
+			build('ai_cost_multiplier', multiplierEnv, (v) => {
+				const n = validStoredNumber(v)
+				return n !== null && n >= 0.1 && n <= 100 ? n : multiplierEnv
+			}),
+			build('ai_embedding_monthly_char_cap', charCapEnv, (v) => {
+				const n = validStoredNumber(v)
+				return n !== null && n >= 0 && n <= 10_000_000_000 ? Math.floor(n) : charCapEnv
+			})
+		]
+	}
+}
+
+export async function setAdminAiSetting(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	key: AdminAiSettingKeyDto,
+	body: { readonly value: unknown; readonly reason: string }
+): Promise<AdminAiSettingsDto> {
+	const reason = assertTier1Guard(ctx, 'ai.write', body.reason)
+	const value = body.value === undefined ? null : body.value
+	await runAdminTx(deps.sql, ctx.userId, ctx.requestId, async (tx) => {
+		const res = await setAdminAiSettingTx(tx, key, value)
+		if (!res.ok) throw new HttpError(422, 'validation_failed', 'Invalid value for this AI setting')
+		await writeAdminAuditTx(tx, {
+			workspaceId: null,
+			action: 'admin.ai.setting.update',
+			targetType: 'instance_setting',
+			targetId: null,
+			metadata: {
+				adminRole: ctx.role,
+				key,
+				reason,
+				before: res.before ?? null,
+				after: res.after ?? null,
+				requestId: ctx.requestId
+			}
+		})
+	})
+	invalidateCloudAiConfigCache(deps.sql)
+	return getAdminAiSettings(deps, ctx)
+}
+
+export async function getAdminAiUsageSummary(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly range?: AdminAiUsageRange | undefined
+		readonly workspaceId?: string | undefined
+		readonly model?: string | undefined
+		readonly modelTier?: 'fast' | 'balanced' | 'deep' | undefined
+		readonly outcome?: 'ok' | 'error' | 'cached' | undefined
+		readonly runType?: 'chat' | 'embedding' | 'summary' | undefined
+		readonly userId?: string | undefined
+	}
+): Promise<AdminAiUsageSummaryDto> {
+	assertAdminPerm(ctx, 'ai.read')
+	const since = aiUsageSince(query.range)
+	return runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		fetchAdminAiUsageSummaryTx(tx, {
+			since,
+			...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+			...(query.model ? { model: query.model } : {}),
+			...(query.modelTier ? { modelTier: query.modelTier } : {}),
+			...(query.outcome ? { outcome: query.outcome } : {}),
+			...(query.runType ? { runType: query.runType } : {}),
+			...(query.userId ? { userId: query.userId } : {})
+		})
+	)
+}
+
+export async function listAdminAiRuns(
+	deps: AdminModuleDeps,
+	ctx: AdminRequestContext,
+	query: {
+		readonly range?: AdminAiUsageRange | undefined
+		readonly workspaceId?: string | undefined
+		readonly model?: string | undefined
+		readonly modelTier?: 'fast' | 'balanced' | 'deep' | undefined
+		readonly outcome?: 'ok' | 'error' | 'cached' | undefined
+		readonly runType?: 'chat' | 'embedding' | 'summary' | undefined
+		readonly userId?: string | undefined
+		readonly limit?: number | undefined
+		readonly offset?: number | undefined
+	}
+) {
+	assertAdminPerm(ctx, 'ai.read')
+	const limit = query.limit ?? 50
+	const offset = query.offset ?? 0
+	const res = await runAdminTx(deps.sql, ctx.userId, ctx.requestId, (tx) =>
+		listAdminAiRunsTx(tx, {
+			since: aiUsageSince(query.range),
+			...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+			...(query.model ? { model: query.model } : {}),
+			...(query.modelTier ? { modelTier: query.modelTier } : {}),
+			...(query.outcome ? { outcome: query.outcome } : {}),
+			...(query.runType ? { runType: query.runType } : {}),
+			...(query.userId ? { userId: query.userId } : {}),
+			limit,
+			offset
+		})
+	)
+	return { data: res.items, total: res.total, limit, offset }
 }
 
 export async function getAdminDependenciesHealth(

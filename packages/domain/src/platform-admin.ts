@@ -27,6 +27,8 @@ export const PLATFORM_ADMIN_PERMISSIONS = [
 	'meetings.terminate',
 	'flags.read',
 	'flags.write',
+	'ai.read',
+	'ai.write',
 	'settings.read',
 	'settings.write',
 	'ops.read',
@@ -48,6 +50,7 @@ export const TIER1_ADMIN_PERMISSIONS: ReadonlySet<PlatformAdminPermission> = new
 	'billing.grant_minutes',
 	'users.reset_mfa',
 	'users.ban',
+	'ai.write',
 	'settings.write',
 	'team.write'
 ])
@@ -68,6 +71,7 @@ const ROLE_PERMISSION_MAP: Record<PlatformAdminRole, ReadonlySet<PlatformAdminPe
 		'billing.extend_grace',
 		'meetings.read',
 		'flags.read',
+		'ai.read',
 		'settings.read',
 		'ops.read',
 		'audit.read'
@@ -86,6 +90,7 @@ const ROLE_PERMISSION_MAP: Record<PlatformAdminRole, ReadonlySet<PlatformAdminPe
 		'meetings.read',
 		'meetings.terminate',
 		'flags.read',
+		'ai.read',
 		'settings.read',
 		'ops.read',
 		'audit.read'
@@ -97,6 +102,7 @@ const ROLE_PERMISSION_MAP: Record<PlatformAdminRole, ReadonlySet<PlatformAdminPe
 		'billing.read',
 		'meetings.read',
 		'flags.read',
+		'ai.read',
 		'settings.read',
 		'ops.read',
 		'audit.read',

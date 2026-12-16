@@ -17,6 +17,9 @@ export interface ScopedAiSourcePickerProps {
 	readonly onChange: (references: AiScopedLinkedReference[]) => void
 	readonly maxReferences?: number
 	readonly disabled?: boolean
+	readonly tone?: 'outline' | 'ghost'
+	readonly compact?: boolean
+	readonly triggerClassName?: string
 	readonly className?: string
 }
 
@@ -58,6 +61,9 @@ function ScopedAiSourcePickerInner({
 	onChange,
 	maxReferences = SCOPED_AI_MAX_REFERENCES,
 	disabled,
+	tone = 'outline',
+	compact = false,
+	triggerClassName,
 	className
 }: ScopedAiSourcePickerProps & { readonly engine: HuriroSyncEngine }) {
 	const tasks = useCollectionItems(engine.collections.tasks)
@@ -113,16 +119,19 @@ function ScopedAiSourcePickerInner({
 	}
 
 	return (
-		<div className={cn('space-y-2', className)}>
-			<ScopeChips chips={chips} label={t('ai.scoped.sources.explicit')} />
+		<div className={cn(compact ? 'flex flex-wrap items-center gap-1.5 space-y-0' : 'space-y-2', className)}>
+			<ScopeChips chips={chips} {...(compact ? {} : { label: t('ai.scoped.sources.explicit') })} />
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger asChild>
 					<Button
 						type="button"
-						tone="outline"
+						tone={tone}
 						size="sm"
 						disabled={disabled || atCap}
-						className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className={cn(
+							'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+							triggerClassName
+						)}
 					>
 						<Plus aria-hidden="true" />
 						{t('ai.scoped.sources.add')}
@@ -208,15 +217,26 @@ export function ScopedAiSourcePicker(props: ScopedAiSourcePickerProps) {
 	const engine = useOptionalSyncEngine()
 	if (!engine) {
 		return (
-			<div className={cn('space-y-2', props.className)}>
+			<div
+				className={cn(
+					props.compact ? 'flex flex-wrap items-center gap-1.5 space-y-0' : 'space-y-2',
+					props.className
+				)}
+			>
 				<ScopeChips
 					chips={props.value.map((reference) => ({
 						id: referenceKey(reference),
 						label: fallbackLabel(reference)
 					}))}
-					label={t('ai.scoped.sources.explicit')}
+					{...(props.compact ? {} : { label: t('ai.scoped.sources.explicit') })}
 				/>
-				<Button type="button" tone="outline" size="sm" disabled className="min-h-11">
+				<Button
+					type="button"
+					tone={props.tone ?? 'outline'}
+					size="sm"
+					disabled
+					className={cn('min-h-11', props.triggerClassName)}
+				>
 					<Plus aria-hidden="true" />
 					{t('ai.scoped.sources.add')}
 				</Button>

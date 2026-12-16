@@ -56,6 +56,13 @@ export const AiMemberCapDto = Type.Object({
 })
 export type AiMemberCapDto = Static<typeof AiMemberCapDto>
 
+export const AiCloudModelOption = Type.Object({
+	tier: AiModelTier,
+	label: Type.String(),
+	description: Type.String()
+})
+export type AiCloudModelOption = Static<typeof AiCloudModelOption>
+
 export const AiCreditsSummaryDto = Type.Object({
 	tier: Type.Union([Type.Literal('none'), Type.Literal('starter'), Type.Literal('pro')]),
 	status: Type.Union([
@@ -70,6 +77,7 @@ export const AiCreditsSummaryDto = Type.Object({
 	topupCreditsBalance: Type.Number({ minimum: 0 }),
 	remainingCredits: Type.Number({ minimum: 0 }),
 	defaultModelTier: AiModelTier,
+	availableModelTiers: Type.Array(AiModelTier),
 	limitsExempt: Type.Optional(Type.Boolean()),
 	warn80Pct: Type.Boolean(),
 	capped100Pct: Type.Boolean(),
@@ -91,6 +99,7 @@ export const AiSettingsResponse = Type.Object({
 	aiEnabled: Type.Boolean(),
 	aiTracePrompts: Type.Boolean(),
 	defaultModelTier: AiModelTier,
+	models: Type.Array(AiCloudModelOption),
 	providers: Type.Array(AiProviderDto),
 	credits: Type.Optional(AiCreditsSummaryDto)
 })

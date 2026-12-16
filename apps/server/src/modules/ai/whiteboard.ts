@@ -136,7 +136,7 @@ export async function generateBoardDiagram(
 	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 		...prompt,
 		tracePrompts,
-		modelTier: defaultModelTier
+		defaultModelTier
 	})
 
 	const offsetX = body.offsetX ?? 120
@@ -218,7 +218,7 @@ export async function clusterBoardStickies(
 	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 		...prompt,
 		tracePrompts,
-		modelTier: defaultModelTier
+		defaultModelTier
 	})
 
 	const jsonObj = extractJsonObject(chatRes.text)
@@ -363,7 +363,7 @@ export async function summarizeBoard(
 	const chatRes = await chat(deps, actor.workspaceId, actor.userId, provider, 'summary', {
 		...prompt,
 		tracePrompts,
-		modelTier: defaultModelTier
+		defaultModelTier
 	})
 
 	return {

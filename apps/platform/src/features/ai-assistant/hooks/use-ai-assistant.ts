@@ -24,6 +24,7 @@ export interface UseAiAssistantResult {
 	readonly errorCode: string | null
 	readonly modelTier: AiModelTier
 	readonly setModelTier: (tier: AiModelTier) => void
+	readonly availableModelTiers: readonly AiModelTier[]
 	readonly credits: AiCreditsSummaryDto | null
 	readonly loadThread: (threadId: string) => Promise<void>
 	readonly startNewThread: () => void
@@ -236,6 +237,11 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 		[api]
 	)
 
+	const availableModelTiers: readonly AiModelTier[] =
+		credits?.availableModelTiers && credits.availableModelTiers.length > 0
+			? credits.availableModelTiers
+			: (['fast', 'balanced', 'deep'] as const)
+
 	return {
 		threads,
 		activeThreadId,
@@ -249,6 +255,7 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 		errorCode,
 		modelTier,
 		setModelTier,
+		availableModelTiers,
 		credits,
 		loadThread,
 		startNewThread,

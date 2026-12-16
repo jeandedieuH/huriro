@@ -55,6 +55,22 @@ export function computeAiCreditsFromUsdMicros(providerCostUsdMicros: number, mul
 	return Math.max(1, Math.ceil(retailMicros / 1000))
 }
 
+/** Estimates upfront credit reservation from an explicit per-1k-char USD micro price. */
+export function estimateReserveCreditsForCost(
+	estimatedUsdMicrosPer1kChars: number,
+	promptChars: number,
+	multiplier = 1.5
+): number {
+	const rate =
+		Number.isFinite(estimatedUsdMicrosPer1kChars) && estimatedUsdMicrosPer1kChars > 0
+			? estimatedUsdMicrosPer1kChars
+			: 2500
+	const charUnits = Math.max(1, Math.ceil(Math.max(0, promptChars) / 1000))
+	const estMicros = charUnits * rate + rate
+	const raw = computeAiCreditsFromUsdMicros(estMicros, multiplier)
+	return Math.max(5, Math.min(500, raw))
+}
+
 /** Estimates upfront credit reservation before streaming begins so concurrent calls cannot overdraft. */
 export function estimateReserveCredits(
 	modelTier: CloudAiModelTier,
@@ -62,10 +78,7 @@ export function estimateReserveCredits(
 	multiplier = 1.5
 ): number {
 	const preset = resolveCloudAiPreset(modelTier)
-	const charUnits = Math.max(1, Math.ceil(Math.max(0, promptChars) / 1000))
-	const estMicros = charUnits * preset.estimatedUsdMicrosPer1kChars + preset.estimatedUsdMicrosPer1kChars
-	const raw = computeAiCreditsFromUsdMicros(estMicros, multiplier)
-	return Math.max(5, Math.min(500, raw))
+	return estimateReserveCreditsForCost(preset.estimatedUsdMicrosPer1kChars, promptChars, multiplier)
 }
 
 export interface AiCreditQuotaInput {

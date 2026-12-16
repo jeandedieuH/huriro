@@ -257,6 +257,44 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 									</div>
 								</div>
 
+								{ws.aiUsage ? (
+									<div className="space-y-2 rounded-lg border border-border p-4">
+										<div className="flex items-center justify-between gap-2">
+											<h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+												AI Usage (30d · metadata-only)
+											</h4>
+											<a
+												href={`/ai?workspaceId=${encodeURIComponent(ws.id)}`}
+												className="text-xs font-medium text-primary hover:underline"
+											>
+												View in AI Usage
+											</a>
+										</div>
+										<div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+											<div>
+												<p className="text-muted-foreground">Runs</p>
+												<p className="tnum font-semibold">{formatNumber(ws.aiUsage.runs30d)}</p>
+											</div>
+											<div>
+												<p className="text-muted-foreground">Tokens (in/out)</p>
+												<p className="tnum font-semibold">
+													{formatNumber(ws.aiUsage.tokensIn30d)} / {formatNumber(ws.aiUsage.tokensOut30d)}
+												</p>
+											</div>
+											<div>
+												<p className="text-muted-foreground">Credits charged</p>
+												<p className="tnum font-semibold">{formatNumber(ws.aiUsage.creditsCharged30d)}</p>
+											</div>
+											<div>
+												<p className="text-muted-foreground">Last run</p>
+												<p className="font-semibold">
+													{ws.aiUsage.lastRunAt ? formatDateTime(ws.aiUsage.lastRunAt) : '—'}
+												</p>
+											</div>
+										</div>
+									</div>
+								) : null}
+
 								<div>
 									<h4 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
 										Owners &amp; Workspace Admins ({ws.owners.length})

@@ -22,9 +22,45 @@ export function isMissingBlobError(err: unknown): boolean {
 	return code === 'ENOENT' || code === 'NoSuchKey'
 }
 
+/**
+ * Bucket-level failure (NoSuchBucket): configuration/ops error, never a
+ * missing-object condition. Bun's S3 client surfaces 404 HEAD/GET responses
+ * ambiguously (exists() returns false), so callers must check this BEFORE
+ * treating a 404 as a missing key.
+ */
+export function isBlobBucketMissingError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false
+	const record = err as {
+		readonly code?: unknown
+		readonly name?: unknown
+		readonly message?: unknown
+	}
+	const code = typeof record.code === 'string' ? record.code : ''
+	const name = typeof record.name === 'string' ? record.name : ''
+	const message = typeof record.message === 'string' ? record.message : ''
+	return (
+		code === 'NoSuchBucket' ||
+		name === 'NoSuchBucket' ||
+		/no\s*such\s*bucket/i.test(message) ||
+		/specified bucket does not exist/i.test(message)
+	)
+}
+
 function blobNotFoundError(kind: string, key: string): Error {
 	const err = new Error(`${kind} object "${key}" not found`) as Error & { code: string }
 	err.code = 'ENOENT'
+	return err
+}
+
+function bucketMissingError(bucket: string, cause?: unknown): Error {
+	const detail =
+		cause instanceof Error && cause.message ? cause.message : 'The specified bucket does not exist'
+	const err = new Error(`Blob storage bucket "${bucket}" does not exist (${detail})`) as Error & {
+		code: string
+		cause?: unknown
+	}
+	err.code = 'NoSuchBucket'
+	if (cause !== undefined) err.cause = cause
 	return err
 }
 
@@ -120,6 +156,8 @@ export interface S3FileHandle {
 
 export interface S3ObjectStoreClient {
 	file(key: string): S3FileHandle
+	/** Optional bucket listing probe (Bun's S3Client exposes `list`). */
+	list?(options?: { readonly maxKeys?: number; readonly prefix?: string }): Promise<unknown>
 }
 
 export interface S3BlobStorageOptions {
@@ -133,6 +171,7 @@ export interface S3BlobStorageOptions {
 
 function isS3MissingError(err: unknown): boolean {
 	if (!err || typeof err !== 'object') return false
+	if (isBlobBucketMissingError(err)) return false
 	const record = err as { readonly code?: unknown; readonly name?: unknown; readonly status?: unknown }
 	return (
 		record.code === 'NoSuchKey' ||
@@ -151,8 +190,10 @@ function s3NotFoundError(kind: string, key: string): Error {
 
 export class S3BlobStorage implements BlobStorage {
 	private readonly client: S3ObjectStoreClient
+	private readonly bucket: string
 
 	constructor(opts: S3BlobStorageOptions) {
+		this.bucket = opts.bucket
 		this.client =
 			opts.client ??
 			(new S3Client({
@@ -164,8 +205,40 @@ export class S3BlobStorage implements BlobStorage {
 			}) as unknown as S3ObjectStoreClient)
 	}
 
+	/**
+	 * Verify the configured bucket exists and is reachable. Throws a
+	 * `NoSuchBucket`-coded error when the bucket is missing so startup/doctor
+	 * fail fast instead of letting consumers dead-letter 17 hours later.
+	 */
+	async checkBucket(): Promise<void> {
+		try {
+			if (this.client.list) {
+				await this.client.list({ maxKeys: 1 })
+				return
+			}
+			try {
+				await this.client.file('.huriro-bucket-probe').arrayBuffer()
+			} catch (err) {
+				if (isBlobBucketMissingError(err)) throw err
+				// A missing key means the bucket answered and exists.
+				if (isMissingBlobError(err) || isS3MissingError(err)) return
+				throw err
+			}
+		} catch (err) {
+			if (isBlobBucketMissingError(err)) {
+				throw bucketMissingError(this.bucket, err)
+			}
+			throw err
+		}
+	}
+
 	async putQuarantine(key: string, data: Uint8Array): Promise<void> {
-		await this.client.file(assertSafeKey(key)).write(data)
+		try {
+			await this.client.file(assertSafeKey(key)).write(data)
+		} catch (err) {
+			if (isBlobBucketMissingError(err)) throw bucketMissingError(this.bucket, err)
+			throw err
+		}
 	}
 
 	async readQuarantine(key: string): Promise<Uint8Array> {
@@ -173,7 +246,12 @@ export class S3BlobStorage implements BlobStorage {
 	}
 
 	async promoteToFiles(quarantineKey: string, storageKey: string, processedBytes: Uint8Array): Promise<void> {
-		await this.client.file(assertSafeKey(storageKey)).write(processedBytes)
+		try {
+			await this.client.file(assertSafeKey(storageKey)).write(processedBytes)
+		} catch (err) {
+			if (isBlobBucketMissingError(err)) throw bucketMissingError(this.bucket, err)
+			throw err
+		}
 		await this.deleteObject(quarantineKey).catch(() => {})
 	}
 
@@ -185,6 +263,7 @@ export class S3BlobStorage implements BlobStorage {
 		try {
 			await this.client.file(assertSafeKey(key)).delete()
 		} catch (err) {
+			if (isBlobBucketMissingError(err)) throw bucketMissingError(this.bucket, err)
 			if (isS3MissingError(err)) return
 			throw err
 		}
@@ -193,13 +272,14 @@ export class S3BlobStorage implements BlobStorage {
 	private async readKey(kind: string, key: string): Promise<Uint8Array> {
 		const safe = assertSafeKey(key)
 		const file = this.client.file(safe)
+		// Call arrayBuffer() directly instead of exists() first: Bun's exists()
+		// maps every 404 (including NoSuchBucket) to false, while arrayBuffer()
+		// preserves the real S3 error code (NoSuchKey vs NoSuchBucket).
 		try {
-			if (!(await file.exists())) {
-				throw s3NotFoundError(kind, key)
-			}
 			return new Uint8Array(await file.arrayBuffer())
 		} catch (err) {
 			if (isMissingBlobError(err)) throw err
+			if (isBlobBucketMissingError(err)) throw bucketMissingError(this.bucket, err)
 			if (isS3MissingError(err)) throw s3NotFoundError(kind, key)
 			throw err
 		}

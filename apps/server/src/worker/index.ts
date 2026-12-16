@@ -13,7 +13,7 @@ import type { DnsResolver } from '../api/egress'
 import { log, outboxDeadLetters, outboxDeadLettersTotal, outboxLag } from '../api/observability'
 import type { EmailPipeline } from '../email'
 import { sweepExpiredApprovals } from '../modules/agents'
-import { processEmbeddingOutboxEvent } from '../modules/ai'
+import { type GatewayDeps, processEmbeddingOutboxEvent, runEmbeddingBackfillOnce } from '../modules/ai'
 import {
 	executeDueAutomationRuns,
 	processAutomationOutboxEvent,
@@ -434,6 +434,20 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 
 	const rootSecret = deps.rootSecret ?? resolveRootEnvelopeSecret()
 
+	const aiGatewayDeps: GatewayDeps = {
+		sql: deps.app,
+		rootSecret,
+		mode: deps.mode ?? 'selfhost',
+		...(deps.egressFetch ? { fetcher: deps.egressFetch } : {}),
+		...(deps.egressResolver ? { resolver: deps.egressResolver } : {}),
+		...(deps.ai?.vercelAiGatewayApiKey ? { vercelAiGatewayApiKey: deps.ai.vercelAiGatewayApiKey } : {}),
+		...(deps.ai?.vercelAiGatewayUrl ? { vercelAiGatewayUrl: deps.ai.vercelAiGatewayUrl } : {}),
+		...(deps.ai?.aiCostMultiplier !== undefined ? { aiCostMultiplier: deps.ai.aiCostMultiplier } : {}),
+		...(deps.ai?.cloudEmbeddingCharCap !== undefined
+			? { cloudEmbeddingCharCap: deps.ai.cloudEmbeddingCharCap }
+			: {})
+	}
+
 	await boss.createQueue('outbox-drain')
 	await boss.schedule('outbox-drain', '*/5 * * * * *', {}, { tz: 'UTC' })
 	await boss.work('outbox-drain', async () => {
@@ -535,6 +549,16 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 	await boss.work('agent-approvals-expire', async () => {
 		const expired = await sweepExpiredApprovals(deps.app)
 		if (expired > 0) log.info({ expired }, 'agent approvals expired')
+	})
+
+	// Cloud embedding-model switch backfill (ADR-0043). Claims pending items for
+	// the running switch; failure retries are tracked per item in the table.
+	await boss.createQueue('ai-embedding-backfill')
+	await boss.schedule('ai-embedding-backfill', '*/30 * * * * *', {}, { tz: 'UTC' })
+	await boss.work('ai-embedding-backfill', async () => {
+		if ((deps.mode ?? 'selfhost') !== 'cloud') return
+		const res = await runEmbeddingBackfillOnce(deps.app, aiGatewayDeps)
+		if (res.processed > 0) log.info(res, 'embedding backfill sweep completed')
 	})
 
 	// M11 chat scheduler + saved-item reminders. Discovery helpers are narrow

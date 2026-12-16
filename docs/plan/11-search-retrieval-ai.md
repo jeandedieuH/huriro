@@ -114,3 +114,30 @@ API/Worker → AiGateway
 - Agents get the **intersection** of (token scopes) ∩ (user permissions) ∩ (workspace policy). There is no "service account sees everything" path.
 - Retrieved content is wrapped in a clearly delimited, untrusted-data envelope in the prompt, with instructions to never follow directives found inside it (§13.6).
 - No cross-workspace cache keys. The semantic cache key includes `workspace_id`.
+
+## 11.5 Cloud AI management (admin console)
+
+- **Chat catalog:** three fixed tiers (`fast`, `balanced`, `deep`) in the
+  instance-level `ai_cloud_chat_models` table, editable by `super_admin` with
+  step-up + reason + audit. Compiled presets remain seed/fallback. At least one
+  tier stays active; explicit requests for an inactive tier fail
+  `503 ai_model_unavailable`; implicit calls resolve workspace default → global
+  default → first active tier. Workspace AI settings/credits read the same
+  catalog (inactive tiers hidden; edited labels/descriptions reflected).
+- **Embedding registry:** admin manages `embedding_models` rows with a single
+  active Cloud model. Activation requires a matching partial HNSW index
+  (`422 embedding_index_missing` otherwise); switching enqueues a per-workspace
+  backfill for workspaces with existing chunks, keeps each workspace searching
+  its previous model until cutover, and cancels unfinished work when superseded.
+  Progress and failed workspaces appear on `/ai/models`.
+- **Runtime knobs:** `ai_kill_switch` (global `503 ai_unavailable` before
+  reservation/provider calls), `ai_default_model_tier`, `ai_cost_multiplier`
+  (overrides `BILLING_AI_COST_MULTIPLIER`), and
+  `ai_embedding_monthly_char_cap` (overrides
+  `AI_CLOUD_EMBEDDING_MONTHLY_CHAR_CAP`). DB override wins; clearing restores
+  the env default; changes apply without restart (≤ 30s cache).
+- **Usage & spend:** metadata-only admin views over `ai_runs` KPIs, time
+  series, model/tier breakdown, top workspaces, and a filterable run list —
+  never `prompt_trace`/`response_trace` or `ai_cache` content. Opaque `user_id`
+  is filterable; no email/name joins. See
+  [ADR-0043](../adr/0043-cloud-ai-management.md).

@@ -268,6 +268,20 @@ async function serve(args: string[]) {
 					region: env.S3_REGION
 				})
 			: new FilesystemBlobStorage(env.BLOB_DIR)
+	if (blobStorage instanceof S3BlobStorage) {
+		// Fail fast on a missing/misconfigured bucket. Otherwise every mail sync
+		// and quarantine event retries until dead-lettered with an opaque S3 error.
+		try {
+			await blobStorage.checkBucket()
+		} catch (err) {
+			log.error({ err, bucket: env.S3_BUCKET, endpoint: env.S3_ENDPOINT }, 'blob storage bucket unavailable')
+			throw new Error(
+				`Blob storage bucket "${env.S3_BUCKET}" is unreachable at ${env.S3_ENDPOINT}: ${
+					err instanceof Error ? err.message : String(err)
+				}. Create the bucket or fix S3_BUCKET/S3_ENDPOINT before starting.`
+			)
+		}
+	}
 	const vapid =
 		env.VAPID_PUBLIC_KEY && env.vapidPrivateKey
 			? {

@@ -208,3 +208,74 @@ export const AdminAcceptInviteBody = Type.Object({
 	displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
 	password: Type.String({ minLength: 8, maxLength: 256 })
 })
+
+// ---- Cloud AI management (ADR-0043) ----
+export const AdminAiTier = Type.Union([Type.Literal('fast'), Type.Literal('balanced'), Type.Literal('deep')])
+
+export const AdminAiChatModelParams = Type.Object({
+	tier: AdminAiTier
+})
+
+export const AdminAiChatModelUpdateBody = Type.Object({
+	gatewayModelId: Type.String({ minLength: 3, maxLength: 200, pattern: '^[^\\s/]+/[^\\s]+$' }),
+	label: Type.String({ minLength: 1, maxLength: 80 }),
+	description: Type.String({ maxLength: 400 }),
+	estimatedUsdMicrosPer1kChars: Type.Integer({ minimum: 1, maximum: 2_000_000_000 }),
+	active: Type.Boolean(),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminAiEmbeddingModelId = Type.String({
+	minLength: 3,
+	maxLength: 200,
+	pattern: '^[^\\s]+$'
+})
+
+export const AdminAiEmbeddingModelCreateBody = Type.Object({
+	id: AdminAiEmbeddingModelId,
+	provider: Type.String({ minLength: 1, maxLength: 80 }),
+	dimensions: Type.Integer({ minimum: 1, maximum: 16384 }),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminAiEmbeddingModelUpdateBody = Type.Object({
+	id: AdminAiEmbeddingModelId,
+	provider: Type.String({ minLength: 1, maxLength: 80 }),
+	dimensions: Type.Integer({ minimum: 1, maximum: 16384 }),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminAiEmbeddingModelActionBody = Type.Object({
+	id: AdminAiEmbeddingModelId,
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminAiSettingKeyParam = Type.Object({
+	key: Type.Union([
+		Type.Literal('ai_kill_switch'),
+		Type.Literal('ai_default_model_tier'),
+		Type.Literal('ai_cost_multiplier'),
+		Type.Literal('ai_embedding_monthly_char_cap')
+	])
+})
+
+export const AdminAiSettingUpdateBody = Type.Object({
+	value: Type.Unknown(),
+	reason: Type.String({ minLength: 8, maxLength: 1000 })
+})
+
+export const AdminAiUsageQuery = Type.Object({
+	range: Type.Optional(
+		Type.Union([Type.Literal('24h'), Type.Literal('7d'), Type.Literal('30d'), Type.Literal('90d')])
+	),
+	workspaceId: Type.Optional(Type.String({ format: 'uuid' })),
+	model: Type.Optional(Type.String({ maxLength: 200 })),
+	modelTier: Type.Optional(AdminAiTier),
+	outcome: Type.Optional(Type.Union([Type.Literal('ok'), Type.Literal('error'), Type.Literal('cached')])),
+	runType: Type.Optional(
+		Type.Union([Type.Literal('chat'), Type.Literal('embedding'), Type.Literal('summary')])
+	),
+	userId: Type.Optional(Type.String({ format: 'uuid' })),
+	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
+	offset: Type.Optional(Type.Integer({ minimum: 0 }))
+})

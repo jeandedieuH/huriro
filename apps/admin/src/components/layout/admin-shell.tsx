@@ -7,6 +7,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import {
 	Activity,
 	Building2,
+	Cpu,
 	CreditCard,
 	Flag,
 	LayoutDashboard,
@@ -18,6 +19,8 @@ import {
 	Search,
 	ShieldAlert,
 	ShieldCheck,
+	SlidersHorizontal,
+	Sparkles,
 	Sun,
 	Users,
 	X
@@ -39,6 +42,14 @@ const NAV_GROUPS = [
 	{
 		label: 'Cloud Monetization',
 		items: [{ to: '/billing', label: 'Billing & AI/Meetings', icon: CreditCard }]
+	},
+	{
+		label: 'AI',
+		items: [
+			{ to: '/ai', label: 'AI Usage', icon: Sparkles },
+			{ to: '/ai/models', label: 'AI Models', icon: Cpu },
+			{ to: '/ai/settings', label: 'AI Controls', icon: SlidersHorizontal }
+		]
 	},
 	{
 		label: 'Operations',
@@ -110,8 +121,8 @@ export function AdminShell({ posture, onSignOut, children }: AdminShellProps) {
 							{group.items.map((item) => {
 								const Icon = item.icon
 								const active =
-									item.to === '/'
-										? pathname === '/'
+									item.to === '/' || item.to === '/ai'
+										? pathname === item.to
 										: pathname === item.to || pathname.startsWith(`${item.to}/`)
 								return (
 									<Link

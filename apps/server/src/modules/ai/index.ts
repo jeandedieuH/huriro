@@ -16,7 +16,7 @@ import {
 	listAssistantThreads,
 	runContextualAiAction
 } from './assistant'
-import { processEmbeddingOutboxEvent } from './embeddings'
+import { processEmbeddingOutboxEvent, runEmbeddingBackfillOnce } from './embeddings'
 import type { GatewayDeps } from './gateway'
 import {
 	AiAssistantChatRequest,
@@ -54,8 +54,13 @@ import {
 } from './service'
 import { clusterBoardStickies, generateBoardDiagram, summarizeBoard } from './whiteboard'
 
+export {
+	DEFAULT_AI_COST_MULTIPLIER,
+	DEFAULT_CLOUD_EMBEDDING_CHAR_CAP,
+	invalidateCloudAiConfigCache
+} from './cloud-config'
 export type { GatewayDeps }
-export { processEmbeddingOutboxEvent }
+export { processEmbeddingOutboxEvent, runEmbeddingBackfillOnce }
 
 export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabBridge?: CollabDirectBridge) {
 	return (

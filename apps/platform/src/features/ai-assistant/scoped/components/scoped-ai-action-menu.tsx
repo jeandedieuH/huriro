@@ -25,6 +25,7 @@ export interface ScopedAiActionMenuProps {
 	readonly items: readonly ScopedAiActionMenuItem[]
 	readonly triggerLabel?: string
 	readonly disabled?: boolean
+	readonly tone?: 'outline' | 'ghost'
 	readonly className?: string
 	readonly align?: 'start' | 'center' | 'end'
 }
@@ -34,6 +35,7 @@ export function ScopedAiActionMenu({
 	items,
 	triggerLabel,
 	disabled,
+	tone = 'outline',
 	className,
 	align = 'end'
 }: ScopedAiActionMenuProps) {
@@ -42,7 +44,7 @@ export function ScopedAiActionMenu({
 			<DropdownMenuTrigger asChild>
 				<Button
 					type="button"
-					tone="outline"
+					tone={tone}
 					size="sm"
 					disabled={disabled}
 					aria-label={triggerLabel ?? t('ai.scoped.action-menu')}

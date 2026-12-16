@@ -5,6 +5,9 @@
 import type {
 	AdminActiveMeetingDto,
 	AdminAiLedgerDto,
+	AdminAiModelsDto,
+	AdminAiRunDto,
+	AdminAiUsageSummaryDto,
 	AdminAuditLogDto,
 	AdminDeadLetterDetailDto,
 	AdminDeadLetterDto,
@@ -169,11 +172,30 @@ export async function listWorkspacesTx(
 export async function getWorkspaceDetailTx(
 	tx: Queryable,
 	workspaceId: string
-): Promise<AdminWorkspaceDetailDto | null> {
-	const [row] = await tx<{ data: AdminWorkspaceDetailDto | null }[]>`
+): Promise<Omit<AdminWorkspaceDetailDto, 'aiUsage'> | null> {
+	const [row] = await tx<{ data: Omit<AdminWorkspaceDetailDto, 'aiUsage'> | null }[]>`
 		SELECT admin_get_workspace_detail(${workspaceId}::uuid) AS data
 	`
 	return row?.data ?? null
+}
+
+export async function getWorkspaceAiUsageTx(
+	tx: Queryable,
+	workspaceId: string
+): Promise<AdminWorkspaceDetailDto['aiUsage']> {
+	const [row] = await tx<{ data: AdminWorkspaceDetailDto['aiUsage'] }[]>`
+		SELECT admin_get_workspace_ai_usage(${workspaceId}::uuid) AS data
+	`
+	return (
+		row?.data ?? {
+			runs30d: 0,
+			tokensIn30d: 0,
+			tokensOut30d: 0,
+			creditsCharged30d: 0,
+			providerCostUsdMicros30d: 0,
+			lastRunAt: null
+		}
+	)
 }
 
 export async function setWorkspaceSuspensionTx(
@@ -718,6 +740,195 @@ export async function revokePlatformAdminTx(
 		SELECT admin_revoke_platform_admin(${userId}::uuid, ${reason}) AS data
 	`
 	return row?.data ?? null
+}
+
+// ---- Cloud AI management (ADR-0043) ----
+
+export interface AdminAiMutationResult {
+	readonly ok: boolean
+	readonly code?: string | undefined
+	readonly before?: unknown
+	readonly after?: unknown
+	readonly references?: number | undefined
+	readonly model?: unknown
+	readonly switchId?: string | null | undefined
+	readonly queued?: number | undefined
+	readonly noChange?: boolean | undefined
+	readonly fromModelId?: string | null | undefined
+	readonly toModelId?: string | undefined
+}
+
+export async function listAdminAiModelsTx(tx: Queryable): Promise<AdminAiModelsDto> {
+	const [row] = await tx<{ data: AdminAiModelsDto }[]>`
+		SELECT admin_list_ai_models() AS data
+	`
+	return row!.data
+}
+
+export async function updateAdminAiChatModelTx(
+	tx: Queryable,
+	args: {
+		readonly tier: 'fast' | 'balanced' | 'deep'
+		readonly gatewayModelId: string
+		readonly label: string
+		readonly description: string
+		readonly estimatedUsdMicrosPer1kChars: number
+		readonly active: boolean
+	}
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_update_ai_chat_model(
+			${args.tier},
+			${args.gatewayModelId},
+			${args.label},
+			${args.description},
+			${args.estimatedUsdMicrosPer1kChars},
+			${args.active}
+		) AS data
+	`
+	return row!.data
+}
+
+export async function createAdminAiEmbeddingModelTx(
+	tx: Queryable,
+	args: { readonly id: string; readonly provider: string; readonly dimensions: number }
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_create_ai_embedding_model(${args.id}, ${args.provider}, ${args.dimensions}) AS data
+	`
+	return row!.data
+}
+
+export async function updateAdminAiEmbeddingModelTx(
+	tx: Queryable,
+	args: { readonly id: string; readonly provider: string; readonly dimensions: number }
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_update_ai_embedding_model(${args.id}, ${args.provider}, ${args.dimensions}) AS data
+	`
+	return row!.data
+}
+
+export async function deleteAdminAiEmbeddingModelTx(
+	tx: Queryable,
+	id: string
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_delete_ai_embedding_model(${id}) AS data
+	`
+	return row!.data
+}
+
+export async function activateAdminAiEmbeddingModelTx(
+	tx: Queryable,
+	id: string
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_activate_ai_embedding_model(${id}) AS data
+	`
+	return row!.data
+}
+
+export interface AdminAiSettingRow {
+	readonly key: string
+	readonly value: unknown
+	readonly updatedAt: string | null
+}
+
+export async function listAdminAiSettingsTx(tx: Queryable): Promise<AdminAiSettingRow[]> {
+	return tx<AdminAiSettingRow[]>`
+		SELECT key, value, updated_at::text AS "updatedAt"
+		FROM admin_get_ai_settings()
+	`
+}
+
+export async function setAdminAiSettingTx(
+	tx: Queryable,
+	key: string,
+	value: unknown
+): Promise<AdminAiMutationResult> {
+	const [row] = await tx<{ data: AdminAiMutationResult }[]>`
+		SELECT admin_set_ai_setting(
+			${key},
+			${value === null ? null : tx.json(value as never)}::jsonb
+		) AS data
+	`
+	return row!.data
+}
+
+export async function fetchAdminAiUsageSummaryTx(
+	tx: Queryable,
+	args: {
+		readonly since: string
+		readonly workspaceId?: string
+		readonly model?: string
+		readonly modelTier?: string
+		readonly outcome?: string
+		readonly runType?: string
+		readonly userId?: string
+	}
+): Promise<AdminAiUsageSummaryDto> {
+	const [row] = await tx<{ data: AdminAiUsageSummaryDto }[]>`
+		SELECT admin_ai_usage_summary(
+			${args.since}::timestamptz,
+			${args.workspaceId ?? null}::uuid,
+			${args.model ?? null},
+			${args.modelTier ?? null},
+			${args.outcome ?? null},
+			${args.runType ?? null},
+			${args.userId ?? null}::uuid
+		) AS data
+	`
+	return row!.data
+}
+
+export async function listAdminAiRunsTx(
+	tx: Queryable,
+	args: {
+		readonly since: string
+		readonly workspaceId?: string
+		readonly model?: string
+		readonly modelTier?: string
+		readonly outcome?: string
+		readonly runType?: string
+		readonly userId?: string
+		readonly limit: number
+		readonly offset: number
+	}
+): Promise<{ items: AdminAiRunDto[]; total: number }> {
+	const rows = await tx<(AdminAiRunDto & { totalCount: string })[]>`
+		SELECT
+			id,
+			workspace_id AS "workspaceId",
+			workspace_slug AS "workspaceSlug",
+			workspace_name AS "workspaceName",
+			run_type AS "runType",
+			model,
+			model_tier AS "modelTier",
+			user_id AS "userId",
+			tokens_in AS "tokensIn",
+			tokens_out AS "tokensOut",
+			latency_ms AS "latencyMs",
+			outcome,
+			error_code AS "errorCode",
+			credits_charged::double precision AS "creditsCharged",
+			provider_cost_usd_micros::double precision AS "providerCostUsdMicros",
+			created_at::text AS "createdAt",
+			total_count::text AS "totalCount"
+		FROM admin_list_ai_runs(
+			${args.since}::timestamptz,
+			${args.workspaceId ?? null}::uuid,
+			${args.model ?? null},
+			${args.modelTier ?? null},
+			${args.outcome ?? null},
+			${args.runType ?? null},
+			${args.userId ?? null}::uuid,
+			${args.limit},
+			${args.offset}
+		)
+	`
+	const total = rows[0] ? Number(rows[0].totalCount) : 0
+	return { items: rows.map(({ totalCount: _t, ...item }) => item), total }
 }
 
 export function runAdminTx<T>(

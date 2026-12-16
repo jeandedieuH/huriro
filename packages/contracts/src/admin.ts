@@ -3,6 +3,7 @@
  * Strictly metadata-only — zero customer content fields anywhere.
  */
 import { type Static, Type } from 'typebox'
+import { AiModelTier } from './ai'
 
 export const AdminRoleSchema = Type.Union([
 	Type.Literal('super_admin'),
@@ -207,7 +208,15 @@ export const AdminWorkspaceDetailResponse = Type.Object({
 			mfaEnabled: Type.Boolean(),
 			bannedAt: Type.Union([Type.String(), Type.Null()])
 		})
-	)
+	),
+	aiUsage: Type.Object({
+		runs30d: Type.Integer(),
+		tokensIn30d: Type.Number(),
+		tokensOut30d: Type.Number(),
+		creditsCharged30d: Type.Number(),
+		providerCostUsdMicros30d: Type.Number(),
+		lastRunAt: Type.Union([Type.String(), Type.Null()])
+	})
 })
 export type AdminWorkspaceDetailDto = Static<typeof AdminWorkspaceDetailResponse>
 
@@ -328,6 +337,171 @@ export const AdminAiLedgerItem = Type.Object({
 	createdAt: Type.String()
 })
 export type AdminAiLedgerDto = Static<typeof AdminAiLedgerItem>
+
+// ---- Cloud AI management (ADR-0043) ----
+export const AdminAiChatModel = Type.Object({
+	tier: AiModelTier,
+	gatewayModelId: Type.String(),
+	label: Type.String(),
+	description: Type.String(),
+	estimatedUsdMicrosPer1kChars: Type.Integer(),
+	active: Type.Boolean(),
+	updatedBy: Type.Union([Type.String(), Type.Null()]),
+	updatedAt: Type.String()
+})
+export type AdminAiChatModelDto = Static<typeof AdminAiChatModel>
+
+export const AdminAiEmbeddingModel = Type.Object({
+	id: Type.String(),
+	provider: Type.String(),
+	dimensions: Type.Integer(),
+	isActive: Type.Boolean(),
+	chunkCount: Type.Number(),
+	hasHnswIndex: Type.Boolean(),
+	updatedBy: Type.Union([Type.String(), Type.Null()]),
+	updatedAt: Type.String()
+})
+export type AdminAiEmbeddingModelDto = Static<typeof AdminAiEmbeddingModel>
+
+export const AdminAiEmbeddingBackfillWorkspace = Type.Object({
+	workspaceId: Type.String(),
+	workspaceSlug: Type.Union([Type.String(), Type.Null()]),
+	status: Type.Union([
+		Type.Literal('pending'),
+		Type.Literal('in_progress'),
+		Type.Literal('complete'),
+		Type.Literal('failed'),
+		Type.Literal('cancelled')
+	]),
+	attempts: Type.Integer(),
+	lastError: Type.Union([Type.String(), Type.Null()]),
+	updatedAt: Type.String()
+})
+export type AdminAiEmbeddingBackfillWorkspaceDto = Static<typeof AdminAiEmbeddingBackfillWorkspace>
+
+export const AdminAiEmbeddingSwitch = Type.Object({
+	id: Type.String(),
+	fromModelId: Type.String(),
+	toModelId: Type.String(),
+	status: Type.Union([Type.Literal('running'), Type.Literal('superseded'), Type.Literal('complete')]),
+	createdAt: Type.String(),
+	supersededAt: Type.Union([Type.String(), Type.Null()]),
+	completedAt: Type.Union([Type.String(), Type.Null()]),
+	counts: Type.Object({
+		pending: Type.Integer(),
+		inProgress: Type.Integer(),
+		complete: Type.Integer(),
+		failed: Type.Integer(),
+		cancelled: Type.Integer(),
+		total: Type.Integer()
+	}),
+	failedWorkspaces: Type.Array(AdminAiEmbeddingBackfillWorkspace)
+})
+export type AdminAiEmbeddingSwitchDto = Static<typeof AdminAiEmbeddingSwitch>
+
+export const AdminAiModelsResponse = Type.Object({
+	chatModels: Type.Array(AdminAiChatModel),
+	embeddingModels: Type.Array(AdminAiEmbeddingModel),
+	activeEmbeddingModelId: Type.Union([Type.String(), Type.Null()]),
+	embeddingSwitch: Type.Union([AdminAiEmbeddingSwitch, Type.Null()])
+})
+export type AdminAiModelsDto = Static<typeof AdminAiModelsResponse>
+
+export const AdminAiSettingKey = Type.Union([
+	Type.Literal('ai_kill_switch'),
+	Type.Literal('ai_default_model_tier'),
+	Type.Literal('ai_cost_multiplier'),
+	Type.Literal('ai_embedding_monthly_char_cap')
+])
+export type AdminAiSettingKeyDto = Static<typeof AdminAiSettingKey>
+
+export const AdminAiSettingItem = Type.Object({
+	key: AdminAiSettingKey,
+	value: Type.Unknown(),
+	envDefault: Type.Unknown(),
+	effective: Type.Unknown(),
+	updatedAt: Type.Union([Type.String(), Type.Null()])
+})
+export type AdminAiSettingItemDto = Static<typeof AdminAiSettingItem>
+
+export const AdminAiSettingsResponse = Type.Object({
+	data: Type.Array(AdminAiSettingItem)
+})
+export type AdminAiSettingsDto = Static<typeof AdminAiSettingsResponse>
+
+export const AdminAiUsageSummary = Type.Object({
+	range: Type.Object({
+		since: Type.String(),
+		until: Type.String(),
+		bucket: Type.Union([Type.Literal('hour'), Type.Literal('day')])
+	}),
+	totals: Type.Object({
+		runs: Type.Integer(),
+		tokensIn: Type.Number(),
+		tokensOut: Type.Number(),
+		creditsCharged: Type.Number(),
+		providerCostMicros: Type.Number(),
+		errors: Type.Integer(),
+		cached: Type.Integer(),
+		cacheHitRate: Type.Number(),
+		errorRate: Type.Number()
+	}),
+	series: Type.Array(
+		Type.Object({
+			bucket: Type.String(),
+			runs: Type.Integer(),
+			tokensIn: Type.Number(),
+			tokensOut: Type.Number(),
+			creditsCharged: Type.Number(),
+			providerCostMicros: Type.Number()
+		})
+	),
+	byModel: Type.Array(
+		Type.Object({
+			model: Type.String(),
+			modelTier: Type.Union([Type.String(), Type.Null()]),
+			runs: Type.Integer(),
+			tokensIn: Type.Number(),
+			tokensOut: Type.Number(),
+			creditsCharged: Type.Number(),
+			providerCostMicros: Type.Number(),
+			errors: Type.Integer()
+		})
+	),
+	topWorkspaces: Type.Array(
+		Type.Object({
+			workspaceId: Type.String(),
+			workspaceSlug: Type.String(),
+			workspaceName: Type.String(),
+			runs: Type.Integer(),
+			tokensIn: Type.Number(),
+			tokensOut: Type.Number(),
+			creditsCharged: Type.Number(),
+			providerCostMicros: Type.Number()
+		})
+	)
+})
+export type AdminAiUsageSummaryDto = Static<typeof AdminAiUsageSummary>
+
+export const AdminAiRunItem = Type.Object({
+	id: Type.String(),
+	workspaceId: Type.String(),
+	workspaceSlug: Type.String(),
+	workspaceName: Type.String(),
+	runType: Type.String(),
+	model: Type.Union([Type.String(), Type.Null()]),
+	modelTier: Type.Union([Type.String(), Type.Null()]),
+	userId: Type.Union([Type.String(), Type.Null()]),
+	tokensIn: Type.Union([Type.Integer(), Type.Null()]),
+	tokensOut: Type.Union([Type.Integer(), Type.Null()]),
+	latencyMs: Type.Union([Type.Integer(), Type.Null()]),
+	outcome: Type.String(),
+	errorCode: Type.Union([Type.String(), Type.Null()]),
+	creditsCharged: Type.Union([Type.Number(), Type.Null()]),
+	providerCostUsdMicros: Type.Union([Type.Number(), Type.Null()]),
+	createdAt: Type.String()
+})
+export type AdminAiRunDto = Static<typeof AdminAiRunItem>
 
 export const AdminFeatureFlagOverride = Type.Object({
 	flagKey: Type.String(),

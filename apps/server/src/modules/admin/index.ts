@@ -12,7 +12,15 @@ import { getSelfPosture } from './repo'
 import {
 	AdminAcceptInviteBody,
 	AdminAddTeamBody,
+	AdminAiChatModelParams,
+	AdminAiChatModelUpdateBody,
+	AdminAiEmbeddingModelActionBody,
+	AdminAiEmbeddingModelCreateBody,
+	AdminAiEmbeddingModelUpdateBody,
 	AdminAiLedgerQuery,
+	AdminAiSettingKeyParam,
+	AdminAiSettingUpdateBody,
+	AdminAiUsageQuery,
 	AdminAuditQuery,
 	AdminBillingIntentsQuery,
 	AdminBootstrapBody,
@@ -47,10 +55,16 @@ import {
 	type AdminModuleDeps,
 	type AdminRequestContext,
 	acceptAdminInviteService,
+	activateAdminAiEmbeddingModel,
 	banAdminUser,
 	completeAdminBootstrapService,
+	createAdminAiEmbeddingModel,
 	createAdminInvite,
+	deleteAdminAiEmbeddingModel,
 	extendWorkspaceGrace,
+	getAdminAiModels,
+	getAdminAiSettings,
+	getAdminAiUsageSummary,
 	getAdminBootstrapStatusService,
 	getAdminDeadLetter,
 	getAdminDependenciesHealth,
@@ -62,6 +76,7 @@ import {
 	grantWorkspaceMeetingMinutes,
 	listAdminActiveMeetings,
 	listAdminAiLedger,
+	listAdminAiRuns,
 	listAdminDeadLetters,
 	listAdminFlags,
 	listAdminInvites,
@@ -84,6 +99,7 @@ import {
 	revokeAdminInvite,
 	revokeAdminTeamMember,
 	revokeAdminUserSessions,
+	setAdminAiSetting,
 	setAdminFlagOverride,
 	setAdminWorkspaceLimitsExemption,
 	softDeleteAdminWorkspace,
@@ -91,6 +107,8 @@ import {
 	terminateAdminMeeting,
 	toAdminPostureDto,
 	triggerAdminUserPasswordReset,
+	updateAdminAiChatModel,
+	updateAdminAiEmbeddingModel,
 	updateAdminSetting,
 	updateAdminTeamMemberRole,
 	upsertAdminFlag,
@@ -313,6 +331,51 @@ export function adminModule(deps: AdminModuleDeps) {
 				{ params: AdminMeetingParams, body: AdminReasonOnlyBody, detail: { hide: true } },
 				({ params, body, adminCtx }) =>
 					terminateAdminMeeting(deps, adminCtx, params.workspaceId, params.meetingId, body)
+			)
+			// ---- Cloud AI Management (ADR-0043) ----
+			.get('/admin/ai/models', { detail: { hide: true } }, ({ adminCtx }) => getAdminAiModels(deps, adminCtx))
+			.put(
+				'/admin/ai/chat-models/:tier',
+				{ params: AdminAiChatModelParams, body: AdminAiChatModelUpdateBody, detail: { hide: true } },
+				({ params, body, adminCtx }) => updateAdminAiChatModel(deps, adminCtx, params.tier, body)
+			)
+			.post(
+				'/admin/ai/embedding-models',
+				{ body: AdminAiEmbeddingModelCreateBody, detail: { hide: true } },
+				({ body, adminCtx }) => createAdminAiEmbeddingModel(deps, adminCtx, body)
+			)
+			.put(
+				'/admin/ai/embedding-models',
+				{ body: AdminAiEmbeddingModelUpdateBody, detail: { hide: true } },
+				({ body, adminCtx }) => updateAdminAiEmbeddingModel(deps, adminCtx, body)
+			)
+			.delete(
+				'/admin/ai/embedding-models',
+				{ body: AdminAiEmbeddingModelActionBody, detail: { hide: true } },
+				({ body, adminCtx }) => deleteAdminAiEmbeddingModel(deps, adminCtx, body)
+			)
+			.post(
+				'/admin/ai/embedding-models/activate',
+				{ body: AdminAiEmbeddingModelActionBody, detail: { hide: true } },
+				({ body, adminCtx }) => activateAdminAiEmbeddingModel(deps, adminCtx, body)
+			)
+			.get('/admin/ai/settings', { detail: { hide: true } }, ({ adminCtx }) =>
+				getAdminAiSettings(deps, adminCtx)
+			)
+			.put(
+				'/admin/ai/settings/:key',
+				{ params: AdminAiSettingKeyParam, body: AdminAiSettingUpdateBody, detail: { hide: true } },
+				({ params, body, adminCtx }) => setAdminAiSetting(deps, adminCtx, params.key, body)
+			)
+			.get(
+				'/admin/ai/usage/summary',
+				{ query: AdminAiUsageQuery, detail: { hide: true } },
+				({ query, adminCtx }) => getAdminAiUsageSummary(deps, adminCtx, query)
+			)
+			.get(
+				'/admin/ai/usage/runs',
+				{ query: AdminAiUsageQuery, detail: { hide: true } },
+				({ query, adminCtx }) => listAdminAiRuns(deps, adminCtx, query)
 			)
 			// ---- Flags & Settings ----
 			.get('/admin/flags', { detail: { hide: true } }, ({ adminCtx }) => listAdminFlags(deps, adminCtx))

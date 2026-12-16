@@ -317,6 +317,20 @@ export async function getEmbeddingModel(tx: Queryable, id: string): Promise<Embe
 	return row ?? null
 }
 
+/** Pending per-workspace search-model override during an embedding-model switch. */
+export async function getWorkspaceEmbeddingSearchModel(
+	tx: Queryable,
+	workspaceId: string
+): Promise<string | null> {
+	const [row] = await tx<{ searchModelId: string }[]>`
+		SELECT search_model_id AS "searchModelId"
+		FROM ai_workspace_embedding_state
+		WHERE workspace_id = ${workspaceId}
+		LIMIT 1
+	`
+	return row?.searchModelId ?? null
+}
+
 /** Replace an entity's chunks for a model (content-hash diff done by caller). */
 export async function upsertChunks(
 	tx: Queryable,

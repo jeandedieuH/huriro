@@ -5,7 +5,12 @@
 import type {
 	AdminAcceptInviteResultDto,
 	AdminActiveMeetingDto,
+	AdminAiChatModelDto,
 	AdminAiLedgerDto,
+	AdminAiModelsDto,
+	AdminAiRunDto,
+	AdminAiSettingsDto,
+	AdminAiUsageSummaryDto,
 	AdminAuditLogDto,
 	AdminBootstrapResultDto,
 	AdminBootstrapStatusDto,
@@ -283,6 +288,73 @@ export const adminApi = {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
+
+	// AI Management (ADR-0043)
+	getAiModels: () => adminFetch<AdminAiModelsDto>('/api/v1/admin/ai/models'),
+	updateAiChatModel: (
+		tier: 'fast' | 'balanced' | 'deep',
+		body: {
+			gatewayModelId: string
+			label: string
+			description: string
+			estimatedUsdMicrosPer1kChars: number
+			active: boolean
+			reason: string
+		}
+	) =>
+		adminFetch<AdminAiChatModelDto>(`/api/v1/admin/ai/chat-models/${tier}`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		}),
+	createAiEmbeddingModel: (body: { id: string; provider: string; dimensions: number; reason: string }) =>
+		adminFetch<AdminAiModelsDto>('/api/v1/admin/ai/embedding-models', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	updateAiEmbeddingModel: (body: { id: string; provider: string; dimensions: number; reason: string }) =>
+		adminFetch<AdminAiModelsDto>('/api/v1/admin/ai/embedding-models', {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		}),
+	deleteAiEmbeddingModel: (body: { id: string; reason: string }) =>
+		adminFetch<AdminAiModelsDto>('/api/v1/admin/ai/embedding-models', {
+			method: 'DELETE',
+			body: JSON.stringify(body)
+		}),
+	activateAiEmbeddingModel: (body: { id: string; reason: string }) =>
+		adminFetch<AdminAiModelsDto>('/api/v1/admin/ai/embedding-models/activate', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	getAiSettings: () => adminFetch<AdminAiSettingsDto>('/api/v1/admin/ai/settings'),
+	updateAiSetting: (
+		key: 'ai_kill_switch' | 'ai_default_model_tier' | 'ai_cost_multiplier' | 'ai_embedding_monthly_char_cap',
+		body: { value: unknown; reason: string }
+	) =>
+		adminFetch<AdminAiSettingsDto>(`/api/v1/admin/ai/settings/${encodeURIComponent(key)}`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		}),
+	getAiUsageSummary: (params: {
+		range?: string
+		workspaceId?: string
+		model?: string
+		modelTier?: string
+		outcome?: string
+		runType?: string
+		userId?: string
+	}) => adminFetch<AdminAiUsageSummaryDto>(`/api/v1/admin/ai/usage/summary${buildQuery(params)}`),
+	listAiRuns: (params: {
+		range?: string
+		workspaceId?: string
+		model?: string
+		modelTier?: string
+		outcome?: string
+		runType?: string
+		userId?: string
+		limit?: number
+		offset?: number
+	}) => adminFetch<AdminPagedResponse<AdminAiRunDto>>(`/api/v1/admin/ai/usage/runs${buildQuery(params)}`),
 
 	// Flags & Settings
 	listFlags: () => adminFetch<{ data: AdminFeatureFlagDto[] }>('/api/v1/admin/flags'),

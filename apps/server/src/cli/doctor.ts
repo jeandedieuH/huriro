@@ -9,6 +9,7 @@ import { BOARD_MAX_ELEMENTS, BOARD_SIZE_MAX_BYTES, BOARD_SIZE_WARN_BYTES } from 
 import postgres from 'postgres'
 import { createEmailPipelineFromConfig, parseSmtpConfig } from '../email'
 import { loadEnv } from '../env'
+import { S3BlobStorage } from '../modules/files'
 
 interface Check {
 	name: string
@@ -111,11 +112,39 @@ export async function doctor(args: string[]): Promise<void> {
 			await probe.delete().catch(() => {})
 			checks.push({ name: 'blob store', ok: true, detail: `${env.BLOB_DIR} writable` })
 		} else {
-			checks.push({
-				name: 'blob store',
-				ok: Boolean(env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY && env.s3SecretKey),
-				detail: `s3 (${env.S3_BUCKET ?? 'unset'} @ ${env.S3_ENDPOINT ?? 'unset'})`
-			})
+			const configured = Boolean(env.S3_ENDPOINT && env.S3_BUCKET && env.S3_ACCESS_KEY && env.s3SecretKey)
+			if (!configured) {
+				checks.push({
+					name: 'blob store',
+					ok: false,
+					detail: `s3 (${env.S3_BUCKET ?? 'unset'} @ ${env.S3_ENDPOINT ?? 'unset'})`,
+					hint: 'set S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, and S3_SECRET_KEY(_FILE)'
+				})
+			} else {
+				const storage = new S3BlobStorage({
+					endpoint: env.S3_ENDPOINT!,
+					bucket: env.S3_BUCKET!,
+					accessKeyId: env.S3_ACCESS_KEY!,
+					secretAccessKey: env.s3SecretKey!,
+					region: env.S3_REGION
+				})
+				try {
+					await storage.checkBucket()
+					checks.push({
+						name: 'blob store',
+						ok: true,
+						detail: `s3 (${env.S3_BUCKET} @ ${env.S3_ENDPOINT}) bucket reachable`
+					})
+				} catch (err) {
+					const detail = err instanceof Error ? err.message : String(err)
+					checks.push({
+						name: 'blob store',
+						ok: false,
+						detail: `s3 bucket unavailable: ${detail}`,
+						hint: `create bucket "${env.S3_BUCKET}" on ${env.S3_ENDPOINT} or fix S3_BUCKET/S3_ENDPOINT, then rerun \`huriro doctor\``
+					})
+				}
+			}
 		}
 	} catch (err) {
 		checks.push({

@@ -333,13 +333,14 @@ export async function chatWithAssistant(
 				actor.userId,
 				provider,
 				'chat',
-				{ ...prompt, tracePrompts, modelTier: body.modelTier ?? defaultModelTier },
+				{ ...prompt, tracePrompts, modelTier: body.modelTier, defaultModelTier },
 				(delta) => hooks.onEvent?.('delta', { text: delta })
 			)
 		: await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 				...prompt,
 				tracePrompts,
-				modelTier: body.modelTier ?? defaultModelTier
+				modelTier: body.modelTier,
+				defaultModelTier
 			})
 
 	const { cleanText, intents } = parseToolCallIntents(llmRes.text)
@@ -590,7 +591,8 @@ export async function runContextualAiAction(
 	const llm = await chat(deps, actor.workspaceId, actor.userId, ctxProvider, 'summary', {
 		...prompt,
 		tracePrompts,
-		modelTier: body.modelTier ?? defaultModelTier
+		modelTier: body.modelTier,
+		defaultModelTier
 	})
 
 	if (body.action === 'tasks.nl_filter') {

@@ -20,7 +20,7 @@ import {
 	Smile,
 	Unlock
 } from 'lucide-react'
-import { type KeyboardEvent, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,6 +48,7 @@ export interface PageHeaderControlsProps {
 	readonly onTitleCommit?: (() => void) | undefined
 	readonly onTitleEnter?: (() => void) | undefined
 	readonly onAddComment?: (() => void) | undefined
+	readonly headerActions?: ReactNode
 	readonly articleMaxWidth?: string | undefined
 	readonly showStandaloneUtilities?: boolean | undefined
 	readonly onUpdateMeta: (patch: Omit<UpdateDocPageBody, 'version'>) => Promise<void>
@@ -71,6 +72,7 @@ export function PageHeaderControls({
 	onTitleCommit,
 	onTitleEnter,
 	onAddComment,
+	headerActions,
 	articleMaxWidth = 'max-w-3xl',
 	showStandaloneUtilities = !onTitleChange,
 	onUpdateMeta,
@@ -475,6 +477,8 @@ export function PageHeaderControls({
 								<span>{t('docs.hero.add-comment')}</span>
 							</Button>
 						) : null}
+
+						{headerActions}
 					</div>
 
 					{showStandaloneUtilities ? (

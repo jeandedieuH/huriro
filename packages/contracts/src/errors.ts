@@ -74,6 +74,9 @@ export const ERROR_CODES = [
 	'ai_addon_required',
 	'ai_credits_exhausted',
 	'member_cap_exceeded',
+	'ai_unavailable',
+	'ai_model_unavailable',
+	'embedding_index_missing',
 	// Meetings & Huddles
 	'meetings_byok_disabled_cloud',
 	// M5 shared inbox (§14)

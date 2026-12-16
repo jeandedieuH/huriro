@@ -2082,6 +2082,23 @@ export function createPreviewApiBridge(
 	let previewAiEnabled = false
 	let previewAiTracePrompts = false
 	let previewAiDefaultTier: 'fast' | 'balanced' | 'deep' = 'balanced'
+	const previewAiModels = [
+		{
+			tier: 'fast' as const,
+			label: 'Fast',
+			description: 'Low-latency everyday summaries, triage, and quick edits.'
+		},
+		{
+			tier: 'balanced' as const,
+			label: 'Balanced',
+			description: 'Best mix of reasoning quality and credit efficiency.'
+		},
+		{
+			tier: 'deep' as const,
+			label: 'Deep',
+			description: 'Complex multi-step synthesis, specs, and deep analysis.'
+		}
+	]
 	let previewAiProviders: AiProviderDto[] = []
 	let previewAiMemberCaps: { userId: string; monthlyCreditCap: number; periodCreditsUsed: number }[] = []
 	let previewInvitations: {
@@ -8298,6 +8315,7 @@ export function createPreviewApiBridge(
 				aiEnabled: previewAiEnabled,
 				aiTracePrompts: previewAiTracePrompts,
 				defaultModelTier: previewAiDefaultTier,
+				models: previewAiModels,
 				providers: mode === 'cloud' ? [] : previewAiProviders,
 				...(mode === 'cloud'
 					? {
@@ -8310,6 +8328,7 @@ export function createPreviewApiBridge(
 								topupCreditsBalance: 2500,
 								remainingCredits: 11250,
 								defaultModelTier: previewAiDefaultTier,
+								availableModelTiers: ['fast', 'balanced', 'deep'] as ('fast' | 'balanced' | 'deep')[],
 								warn80Pct: false,
 								capped100Pct: false,
 								currentPeriodStart: now,
@@ -8332,6 +8351,7 @@ export function createPreviewApiBridge(
 				aiEnabled: previewAiEnabled,
 				aiTracePrompts: previewAiTracePrompts,
 				defaultModelTier: previewAiDefaultTier,
+				models: previewAiModels,
 				providers: mode === 'cloud' ? [] : previewAiProviders
 			}
 		},
@@ -8390,6 +8410,7 @@ export function createPreviewApiBridge(
 				topupCreditsBalance: 2500,
 				remainingCredits: 11250,
 				defaultModelTier: previewAiDefaultTier,
+				availableModelTiers: ['fast', 'balanced', 'deep'] as ('fast' | 'balanced' | 'deep')[],
 				limitsExempt: false,
 				warn80Pct: false,
 				capped100Pct: false,

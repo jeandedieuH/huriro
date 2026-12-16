@@ -21,11 +21,18 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { AiModelTier, AiProviderKind, TestAiProviderResponse } from '@huriro/contracts'
 import type { Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
-import { computeAiCreditsFromUsdMicros, estimateReserveCredits, resolveCloudAiPreset } from '@huriro/domain'
+import { computeAiCreditsFromUsdMicros, estimateReserveCreditsForCost } from '@huriro/domain'
 import { embedMany, generateText, type LanguageModel, streamText } from 'ai'
 import { decryptSecret } from '../../api/crypto'
 import { type DnsResolver, SsrfBlockedError, safeEgressFetch, safeEgressStreamFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
+import {
+	DEFAULT_CLOUD_EMBEDDING_MODEL_ID,
+	effectiveCostMultiplier,
+	effectiveEmbeddingCharCap,
+	loadCloudAiConfig,
+	resolveCloudChatPresetForCall
+} from './cloud-config'
 import {
 	checkAndTrackCloudEmbeddingCap,
 	hasActiveCloudAiAccess,
@@ -69,7 +76,10 @@ export interface GatewayChatArgs {
 	readonly system: string
 	readonly user: string
 	readonly tracePrompts: boolean
+	/** Explicit caller-requested tier: inactive tiers fail with 503 ai_model_unavailable. */
 	readonly modelTier?: AiModelTier | undefined
+	/** Workspace preference used when no explicit tier was requested (falls forward when inactive). */
+	readonly defaultModelTier?: AiModelTier | undefined
 	readonly retention?: GatewayRetention | undefined
 	/** Client cancellation propagated into provider network I/O when supported. */
 	readonly signal?: AbortSignal | undefined
@@ -77,8 +87,6 @@ export interface GatewayChatArgs {
 
 const CACHE_TTL_SEC = 24 * 3600
 const MAX_PROMPT_CHARS = 24_000
-const DEFAULT_CLOUD_EMBEDDING_MODEL = 'openai/text-embedding-3-small'
-const DEFAULT_CLOUD_EMBEDDING_CHAR_CAP = 5_000_000
 
 function sha256(text: string): string {
 	return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -349,13 +357,20 @@ async function runCloudChat(
 	onDelta?: (delta: string) => void
 ): Promise<ChatResult> {
 	const ephemeral = args.retention === 'ephemeral'
-	const preset = resolveCloudAiPreset(args.modelTier)
+	const cloudConfig = await loadCloudAiConfig(deps)
+	if (cloudConfig.killSwitch) {
+		throw new HttpError(503, 'ai_unavailable', 'Cloud AI is temporarily unavailable')
+	}
+	const preset = resolveCloudChatPresetForCall(cloudConfig, {
+		requestedTier: args.modelTier,
+		workspaceDefaultTier: args.defaultModelTier
+	})
 	const model = preset.gatewayModelId
 	const system = redactSecrets(args.system)
 	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
 	const cacheKey = sha256(`cloud:${model}:${system}:${user}`)
 	const promptHash = sha256(`${system}:${user}`)
-	const multiplier = deps.aiCostMultiplier ?? 1.5
+	const multiplier = effectiveCostMultiplier(cloudConfig, deps)
 	const aiRunId = crypto.randomUUID()
 
 	// Phase 1 (short tenant tx): access check, 0-credit cache hit, or reserve lock.
@@ -381,7 +396,11 @@ async function runCloudChat(
 			}
 		}
 
-		const estimated = estimateReserveCredits(preset.tier, system.length + user.length, multiplier)
+		const estimated = estimateReserveCreditsForCost(
+			preset.estimatedUsdMicrosPer1kChars,
+			system.length + user.length,
+			multiplier
+		)
 		const reserved = await reserveAiCredits(tx, {
 			workspaceId,
 			userId,
@@ -719,18 +738,22 @@ export async function embed(
 	const started = Date.now()
 
 	if (deps.mode === 'cloud') {
+		const cloudConfig = await loadCloudAiConfig(deps)
+		if (cloudConfig.killSwitch) {
+			throw new HttpError(503, 'ai_unavailable', 'Cloud AI is temporarily unavailable')
+		}
 		const totalChars = inputs.reduce((acc, s) => acc + s.length, 0)
 		await withWorkspace(deps.sql, { workspaceId }, (tx) =>
 			checkAndTrackCloudEmbeddingCap(
 				tx,
 				workspaceId,
 				totalChars,
-				deps.cloudEmbeddingCharCap ?? DEFAULT_CLOUD_EMBEDDING_CHAR_CAP
+				effectiveEmbeddingCharCap(cloudConfig, deps)
 			)
 		)
 		try {
 			const gw = buildCloudGateway(deps, false)
-			const effModel = modelId || DEFAULT_CLOUD_EMBEDDING_MODEL
+			const effModel = modelId || cloudConfig.activeEmbeddingModelId || DEFAULT_CLOUD_EMBEDDING_MODEL_ID
 			const res = await embedMany({
 				model: gw.embeddingModel(effModel),
 				values: [...inputs]
@@ -750,7 +773,7 @@ export async function embed(
 			await safeMeter(deps, workspaceId, {
 				runType: 'embedding',
 				providerId: null,
-				model: modelId || DEFAULT_CLOUD_EMBEDDING_MODEL,
+				model: modelId || cloudConfig.activeEmbeddingModelId || DEFAULT_CLOUD_EMBEDDING_MODEL_ID,
 				userId,
 				latencyMs: Date.now() - started,
 				outcome: 'error',

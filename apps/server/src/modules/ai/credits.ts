@@ -187,7 +187,11 @@ export async function setWorkspaceDefaultModelTier(
 	return tier
 }
 
-export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): Promise<AiCreditsSummaryDto> {
+export async function getAiCreditsSummary(
+	tx: Queryable,
+	workspaceId: string,
+	availableModelTiers: readonly AiModelTier[] = ['fast', 'balanced', 'deep']
+): Promise<AiCreditsSummaryDto> {
 	await ensureAiSubscriptionRow(tx, workspaceId)
 	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
 	const [row] = await tx<AiSubRow[]>`
@@ -281,6 +285,7 @@ export async function getAiCreditsSummary(tx: Queryable, workspaceId: string): P
 		topupCreditsBalance: row.topupCreditsBalance,
 		remainingCredits: evalRes.totalRemainingCredits,
 		defaultModelTier: asModelTier(row.defaultModelTier),
+		availableModelTiers: [...availableModelTiers],
 		limitsExempt,
 		warn80Pct: evalRes.warn80Pct,
 		capped100Pct: evalRes.capped100Pct,

@@ -213,7 +213,11 @@ export const SYSTEM_TABLES = [
 	'meeting_public_codes',
 	'platform_admins',
 	'platform_admin_step_ups',
-	'platform_admin_invites'
+	'platform_admin_invites',
+	'ai_cloud_chat_models',
+	'ai_embedding_switches',
+	'ai_embedding_backfill_items',
+	'ai_workspace_embedding_state'
 ] as const
 
 export type TableClass = 'tenant' | 'instance_rls' | 'system'

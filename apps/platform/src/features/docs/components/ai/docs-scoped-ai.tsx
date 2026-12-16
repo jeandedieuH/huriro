@@ -14,10 +14,11 @@ import {
 	type ScopedAiBuildRequestInput,
 	ScopedAiFrame,
 	ScopedAiSourcePicker,
+	type SharedScopedAiAvailabilityState,
 	sharedScopedAiUnavailableReason,
-	useScopedAiSession,
-	useSharedScopedAiAvailability
+	useScopedAiSession
 } from '@/features/ai-assistant/scoped'
+import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -35,42 +36,27 @@ import {
 
 const EMPTY_DOCS_REFERENCES: readonly AiScopedLinkedReference[] = []
 
-export interface DocsScopedAiControllerProps {
+export interface DocsScopedAiControlsProps {
 	readonly pageId: string
-	readonly pageTitle: string
 	readonly editor: Editor | null
-	readonly ydoc: Y.Doc
 	readonly canWrite: boolean
-	readonly suggestingMode: boolean
+	readonly availability: SharedScopedAiAvailabilityState
+	readonly className?: string | undefined
 }
 
-/** Compact page-level scoped-AI entry point and review surface for Docs. */
-export function DocsScopedAiController({
+/** Page-header scoped-AI controls rendered alongside the page utility actions. */
+export function DocsScopedAiControls({
 	pageId,
-	pageTitle,
 	editor,
-	ydoc,
 	canWrite,
-	suggestingMode
-}: DocsScopedAiControllerProps) {
-	const { api } = useWorkspace()
+	availability,
+	className
+}: DocsScopedAiControlsProps) {
 	const pushToast = useUiStore((state) => state.pushToast)
-	const availability = useSharedScopedAiAvailability(api)
 	const unavailableReason = sharedScopedAiUnavailableReason(availability)
-	const openRequest = useDocsScopedAiStore((state) => state.openByPage[pageId])
 	const openAction = useDocsScopedAiStore((state) => state.openAction)
 	const references = useDocsScopedAiStore((state) => state.referencesByPage[pageId] ?? EMPTY_DOCS_REFERENCES)
 	const setReferences = useDocsScopedAiStore((state) => state.setReferences)
-	const [editorRevision, setEditorRevision] = useState(0)
-
-	useEffect(() => {
-		if (!editor) return
-		const handleTransaction = () => setEditorRevision((revision) => revision + 1)
-		editor.on('transaction', handleTransaction)
-		return () => {
-			editor.off('transaction', handleTransaction)
-		}
-	}, [editor])
 
 	const openPageAction = useCallback(
 		(action: DocsScopedAiAction) => {
@@ -89,52 +75,97 @@ export function DocsScopedAiController({
 		[editor, openAction, pageId, pushToast]
 	)
 
+	const compactTriggerClass = 'h-7 min-h-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground'
+
 	return (
-		<section className="mx-auto mb-3 max-w-3xl space-y-2 px-4" data-testid="docs-scoped-ai">
-			<div className="flex flex-wrap items-center gap-2">
-				<ScopedAiActionMenu
-					items={[
-						{
-							id: 'docs.draft',
-							label: t('ai.scoped.docs.draft'),
-							onSelect: () => openPageAction('docs.draft')
-						},
-						{
-							id: 'docs.answer',
-							label: t('ai.scoped.docs.ask'),
-							onSelect: () => openPageAction('docs.answer')
-						},
-						{
-							id: 'docs.rewrite',
-							label: t('ai.scoped.docs.rewrite'),
-							disabled: !canWrite,
-							onSelect: () => openPageAction('docs.rewrite')
-						}
-					]}
-					disabled={!editor || availability.status === 'loading' || Boolean(unavailableReason)}
-				/>
-				<ScopedAiSourcePicker
-					value={references}
-					onChange={(nextReferences) => setReferences(pageId, nextReferences)}
-					disabled={Boolean(unavailableReason)}
-				/>
-			</div>
-			{openRequest ? (
-				<DocsScopedAiRunPanel
-					key={`${openRequest.nonce}:${openRequest.action}`}
-					pageId={pageId}
-					pageTitle={pageTitle}
-					editor={editor}
-					ydoc={ydoc}
-					canWrite={canWrite}
-					suggestingMode={suggestingMode}
-					editorRevision={editorRevision}
-					request={openRequest}
-					references={references}
-					unavailableReason={unavailableReason}
-					availabilityReady={availability.status === 'ready' && availability.availability?.available === true}
-				/>
-			) : null}
+		<div className={cn('flex flex-wrap items-center gap-1.5', className)} data-testid="docs-scoped-ai">
+			<ScopedAiActionMenu
+				tone="ghost"
+				className={compactTriggerClass}
+				items={[
+					{
+						id: 'docs.draft',
+						label: t('ai.scoped.docs.draft'),
+						onSelect: () => openPageAction('docs.draft')
+					},
+					{
+						id: 'docs.answer',
+						label: t('ai.scoped.docs.ask'),
+						onSelect: () => openPageAction('docs.answer')
+					},
+					{
+						id: 'docs.rewrite',
+						label: t('ai.scoped.docs.rewrite'),
+						disabled: !canWrite,
+						onSelect: () => openPageAction('docs.rewrite')
+					}
+				]}
+				disabled={!editor || availability.status === 'loading' || Boolean(unavailableReason)}
+			/>
+			<ScopedAiSourcePicker
+				compact
+				tone="ghost"
+				triggerClassName={compactTriggerClass}
+				value={references}
+				onChange={(nextReferences) => setReferences(pageId, nextReferences)}
+				disabled={Boolean(unavailableReason)}
+			/>
+		</div>
+	)
+}
+
+export interface DocsScopedAiPanelProps {
+	readonly pageId: string
+	readonly pageTitle: string
+	readonly editor: Editor | null
+	readonly ydoc: Y.Doc
+	readonly canWrite: boolean
+	readonly suggestingMode: boolean
+	readonly availability: SharedScopedAiAvailabilityState
+}
+
+/** Review surface for an active page-level scoped-AI run. */
+export function DocsScopedAiPanel({
+	pageId,
+	pageTitle,
+	editor,
+	ydoc,
+	canWrite,
+	suggestingMode,
+	availability
+}: DocsScopedAiPanelProps) {
+	const unavailableReason = sharedScopedAiUnavailableReason(availability)
+	const openRequest = useDocsScopedAiStore((state) => state.openByPage[pageId])
+	const references = useDocsScopedAiStore((state) => state.referencesByPage[pageId] ?? EMPTY_DOCS_REFERENCES)
+	const [editorRevision, setEditorRevision] = useState(0)
+
+	useEffect(() => {
+		if (!editor) return
+		const handleTransaction = () => setEditorRevision((revision) => revision + 1)
+		editor.on('transaction', handleTransaction)
+		return () => {
+			editor.off('transaction', handleTransaction)
+		}
+	}, [editor])
+
+	if (!openRequest) return null
+
+	return (
+		<section className="mx-auto mb-3 max-w-3xl space-y-2 px-4" data-testid="docs-scoped-ai-panel">
+			<DocsScopedAiRunPanel
+				key={`${openRequest.nonce}:${openRequest.action}`}
+				pageId={pageId}
+				pageTitle={pageTitle}
+				editor={editor}
+				ydoc={ydoc}
+				canWrite={canWrite}
+				suggestingMode={suggestingMode}
+				editorRevision={editorRevision}
+				request={openRequest}
+				references={references}
+				unavailableReason={unavailableReason}
+				availabilityReady={availability.status === 'ready' && availability.availability?.available === true}
+			/>
 		</section>
 	)
 }

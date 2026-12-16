@@ -12,6 +12,8 @@ import { ConfirmActionDialog } from '@/components/security/confirm-action-dialog
 import { formatBytes, formatUsdCents } from '@/lib/format'
 import { expectNoViolations } from '@/lib/test-setup'
 import AcceptInvitePage from '@/pages/accept-invite-page'
+import AiModelsPage from '@/pages/ai-models-page'
+import AiSettingsPage from '@/pages/ai-settings-page'
 import { SignInPage } from '@/pages/sign-in-page'
 
 describe('apps/admin core UI & accessibility', () => {
@@ -196,6 +198,139 @@ describe('apps/admin core UI & accessibility', () => {
 			await user.click(screen.getByRole('button', { name: /Grant Limit Exemption/i }))
 			expect(screen.getByText(/Exempt acme-corp from limits/i)).toBeInTheDocument()
 			expect(screen.getByLabelText(/Type/i)).toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			fetchSpy.mockRestore()
+		}
+	})
+
+	it('AI models and AI controls pages render metadata-only surfaces with zero axe violations', async () => {
+		const posture = {
+			userId: '01950000-0000-7000-8000-000000000001',
+			email: 'ops@huriro.xyz',
+			displayName: 'Platform Lead',
+			role: 'super_admin',
+			permissions: ['ai.read', 'ai.write'],
+			mfaEnabled: true,
+			passkeyCount: 0,
+			stepUpExpiresAt: null
+		}
+		const models = {
+			chatModels: [
+				{
+					tier: 'fast',
+					gatewayModelId: 'google/gemini-2.5-flash',
+					label: 'Fast',
+					description: 'Quick edits.',
+					estimatedUsdMicrosPer1kChars: 400,
+					active: true,
+					updatedBy: null,
+					updatedAt: '2026-12-16T00:00:00.000Z'
+				},
+				{
+					tier: 'balanced',
+					gatewayModelId: 'anthropic/claude-sonnet-4.5',
+					label: 'Balanced',
+					description: 'Balanced.',
+					estimatedUsdMicrosPer1kChars: 2500,
+					active: true,
+					updatedBy: null,
+					updatedAt: '2026-12-16T00:00:00.000Z'
+				},
+				{
+					tier: 'deep',
+					gatewayModelId: 'anthropic/claude-opus-4.5',
+					label: 'Deep',
+					description: 'Deep.',
+					estimatedUsdMicrosPer1kChars: 8000,
+					active: true,
+					updatedBy: null,
+					updatedAt: '2026-12-16T00:00:00.000Z'
+				}
+			],
+			embeddingModels: [
+				{
+					id: 'openai/text-embedding-3-small',
+					provider: 'openai',
+					dimensions: 1536,
+					isActive: true,
+					chunkCount: 12,
+					hasHnswIndex: true,
+					updatedBy: null,
+					updatedAt: '2026-12-16T00:00:00.000Z'
+				}
+			],
+			activeEmbeddingModelId: 'openai/text-embedding-3-small',
+			embeddingSwitch: null
+		}
+		const settings = {
+			data: [
+				{
+					key: 'ai_kill_switch',
+					value: null,
+					envDefault: false,
+					effective: false,
+					updatedAt: null
+				},
+				{
+					key: 'ai_default_model_tier',
+					value: null,
+					envDefault: 'balanced',
+					effective: 'balanced',
+					updatedAt: null
+				},
+				{
+					key: 'ai_cost_multiplier',
+					value: null,
+					envDefault: 1.5,
+					effective: 1.5,
+					updatedAt: null
+				},
+				{
+					key: 'ai_embedding_monthly_char_cap',
+					value: null,
+					envDefault: 5_000_000,
+					effective: 5_000_000,
+					updatedAt: null
+				}
+			]
+		}
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+			const body = url.includes('/admin/me')
+				? posture
+				: url.includes('/admin/ai/settings')
+					? settings
+					: url.includes('/admin/ai/models')
+						? models
+						: {}
+			return new Response(JSON.stringify(body), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		})
+		try {
+			const modelsClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+			const modelsView = render(
+				<QueryClientProvider client={modelsClient}>
+					<AiModelsPage />
+				</QueryClientProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByText('openai/text-embedding-3-small')).toBeInTheDocument()
+			})
+			await expectNoViolations(modelsView.container)
+			modelsView.unmount()
+
+			const settingsClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+			const { container } = render(
+				<QueryClientProvider client={settingsClient}>
+					<AiSettingsPage />
+				</QueryClientProvider>
+			)
+			await waitFor(() => {
+				expect(screen.getByText(/Global AI Kill Switch/i)).toBeInTheDocument()
+			})
 			await expectNoViolations(container)
 		} finally {
 			fetchSpy.mockRestore()

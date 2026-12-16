@@ -179,6 +179,11 @@ export function AiAssistantSheet({
 		void submitPrompt(initial)
 	}, [aiInitialPrompt, clearAiInitialPrompt, submitPrompt, visible])
 
+	const availableTiers: readonly AiModelTier[] =
+		credits?.availableModelTiers && credits.availableModelTiers.length > 0
+			? credits.availableModelTiers
+			: (['fast', 'balanced', 'deep'] as const)
+
 	return (
 		<ModalSheet
 			visible={visible}
@@ -192,7 +197,7 @@ export function AiAssistantSheet({
 				{credits ? (
 					<View className="flex-row flex-wrap items-center justify-between gap-2">
 						<View className="flex-row items-center gap-1.5">
-							{(['fast', 'balanced', 'deep'] as const).map((tier) => (
+							{availableTiers.map((tier) => (
 								<Pill
 									key={tier}
 									label={tier.toUpperCase()}

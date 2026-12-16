@@ -135,7 +135,7 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 			{assistant.credits ? (
 				<div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2/40 px-4 py-2 text-xs">
 					<div className="flex items-center gap-1">
-						{(['fast', 'balanced', 'deep'] as const).map((tier: AiModelTier) => (
+						{assistant.availableModelTiers.map((tier: AiModelTier) => (
 							<Button
 								key={tier}
 								type="button"

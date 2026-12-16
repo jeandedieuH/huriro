@@ -29,6 +29,8 @@ describe('platform-admin RBAC matrix', () => {
 		expect(canPlatformAdmin('billing_ops', 'workspaces.exempt_limits')).toBe(false)
 		expect(canPlatformAdmin('billing_ops', 'flags.write')).toBe(false)
 		expect(canPlatformAdmin('billing_ops', 'team.write')).toBe(false)
+		expect(canPlatformAdmin('billing_ops', 'ai.read')).toBe(true)
+		expect(canPlatformAdmin('billing_ops', 'ai.write')).toBe(false)
 	})
 
 	test('support can suspend workspaces, manage user sessions/MFA/bans, and terminate calls, but not comp plans or write flags', () => {
@@ -44,6 +46,8 @@ describe('platform-admin RBAC matrix', () => {
 		expect(canPlatformAdmin('support', 'billing.override')).toBe(false)
 		expect(canPlatformAdmin('support', 'billing.grant_credits')).toBe(false)
 		expect(canPlatformAdmin('support', 'flags.write')).toBe(false)
+		expect(canPlatformAdmin('support', 'ai.write')).toBe(false)
+		expect(canPlatformAdmin('support', 'ai.read')).toBe(true)
 		expect(canPlatformAdmin('support', 'settings.write')).toBe(false)
 		expect(canPlatformAdmin('support', 'team.write')).toBe(false)
 	})
@@ -53,6 +57,7 @@ describe('platform-admin RBAC matrix', () => {
 		expect(canPlatformAdmin('auditor', 'audit.read')).toBe(true)
 		expect(canPlatformAdmin('auditor', 'audit.export')).toBe(true)
 		expect(canPlatformAdmin('auditor', 'team.read')).toBe(true)
+		expect(canPlatformAdmin('auditor', 'ai.read')).toBe(true)
 
 		for (const writePerm of [
 			'workspaces.suspend',
@@ -63,6 +68,7 @@ describe('platform-admin RBAC matrix', () => {
 			'users.ban',
 			'users.reset_mfa',
 			'flags.write',
+			'ai.write',
 			'settings.write',
 			'ops.replay_dead_letters',
 			'team.write'
@@ -77,6 +83,7 @@ describe('platform-admin RBAC matrix', () => {
 		expect(requiresStepUp('users.ban')).toBe(true)
 		expect(requiresStepUp('billing.override')).toBe(true)
 		expect(requiresStepUp('settings.write')).toBe(true)
+		expect(requiresStepUp('ai.write')).toBe(true)
 		expect(requiresStepUp('team.write')).toBe(true)
 		expect(requiresStepUp('overview.read')).toBe(false)
 		expect(requiresStepUp('users.revoke_sessions')).toBe(false)

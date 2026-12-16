@@ -9,7 +9,18 @@ import {
 } from '@huriro/ui/command'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Activity, Building2, CreditCard, Flag, LayoutDashboard, ShieldCheck, Users } from 'lucide-react'
+import {
+	Activity,
+	Building2,
+	Cpu,
+	CreditCard,
+	Flag,
+	LayoutDashboard,
+	ShieldCheck,
+	SlidersHorizontal,
+	Sparkles,
+	Users
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { adminApi } from '@/lib/api'
 import { useAdminUiStore } from '@/stores/admin-ui-store'
@@ -19,6 +30,9 @@ const NAV_ITEMS = [
 	{ to: '/workspaces', label: 'Workspaces & Tenants', icon: Building2 },
 	{ to: '/users', label: 'Users & Identity', icon: Users },
 	{ to: '/billing', label: 'Billing, MoMo & AI/Meetings', icon: CreditCard },
+	{ to: '/ai', label: 'AI Usage & Spend', icon: Sparkles },
+	{ to: '/ai/models', label: 'AI Models & Embeddings', icon: Cpu },
+	{ to: '/ai/settings', label: 'AI Controls & Kill Switch', icon: SlidersHorizontal },
 	{ to: '/flags', label: 'Feature Flags & Settings', icon: Flag },
 	{ to: '/ops', label: 'Operations, Queues & Health', icon: Activity },
 	{ to: '/audit', label: 'Audit Log & Admin Team', icon: ShieldCheck }

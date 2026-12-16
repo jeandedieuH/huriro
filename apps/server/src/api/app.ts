@@ -603,6 +603,14 @@ export function createApp(deps: AppDeps) {
 										blobStorage,
 										email: deps.email,
 										aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
+										aiDefaults: {
+											...(deps.ai?.aiCostMultiplier !== undefined
+												? { costMultiplier: deps.ai.aiCostMultiplier }
+												: {}),
+											...(deps.ai?.cloudEmbeddingCharCap !== undefined
+												? { embeddingCharCap: deps.ai.cloudEmbeddingCharCap }
+												: {})
+										},
 										valkeyConfigured: deps.valkeyConfigured,
 										publicBaseUrl: deps.allowedOrigins?.[0],
 										onMaintenanceChanged: invalidateMaintenanceCache
@@ -621,6 +629,14 @@ export function createApp(deps: AppDeps) {
 										blobStorage,
 										email: deps.email,
 										aiConfigured: Boolean(deps.ai?.vercelAiGatewayApiKey),
+										aiDefaults: {
+											...(deps.ai?.aiCostMultiplier !== undefined
+												? { costMultiplier: deps.ai.aiCostMultiplier }
+												: {}),
+											...(deps.ai?.cloudEmbeddingCharCap !== undefined
+												? { embeddingCharCap: deps.ai.cloudEmbeddingCharCap }
+												: {})
+										},
 										valkeyConfigured: deps.valkeyConfigured,
 										publicBaseUrl: deps.allowedOrigins?.[0],
 										onMaintenanceChanged: invalidateMaintenanceCache

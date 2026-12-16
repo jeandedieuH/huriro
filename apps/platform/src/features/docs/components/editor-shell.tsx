@@ -19,11 +19,12 @@ import { AlertTriangle, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
+import { useSharedScopedAiAvailability } from '@/features/ai-assistant/scoped'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useHocuspocusProvider } from '@/lib/use-hocuspocus-provider'
 import { cn } from '@/lib/utils'
 import { type DocSidePanel, useUiStore } from '@/stores/ui-store'
-import { DocsScopedAiController } from './ai/docs-scoped-ai'
+import { DocsScopedAiControls, DocsScopedAiPanel } from './ai/docs-scoped-ai'
 import { useDocsScopedAiStore } from './ai/docs-scoped-ai-store'
 import { captureDocsScopedSelection } from './ai/docs-scoped-ai-utils'
 import { BacklinksSection } from './backlinks-section'
@@ -145,6 +146,7 @@ export function EditorShell({
 	const setShareOpen = useUiStore((s) => s.setDocShareOpen)
 	const setPublishOpen = useUiStore((s) => s.setDocPublishOpen)
 	const pushToast = useUiStore((s) => s.pushToast)
+	const scopedAiAvailability = useSharedScopedAiAvailability(api)
 
 	const [titleDraft, setTitleDraft] = useState(detail.page.title)
 	const [connStatus, setConnStatus] = useState<string>(isPreview ? 'offline' : 'connecting')
@@ -623,6 +625,14 @@ export function EditorShell({
 						onTitleCommit={handleCommitTitle}
 						onTitleEnter={() => editor?.commands.focus('start')}
 						onAddComment={handleStartComment}
+						headerActions={
+							<DocsScopedAiControls
+								pageId={detail.page.id}
+								editor={editor}
+								canWrite={effectiveEditable}
+								availability={scopedAiAvailability}
+							/>
+						}
 						articleMaxWidth={articleMaxWidth}
 						showStandaloneUtilities={false}
 						onUpdateMeta={onUpdatePageMeta ?? (async () => {})}
@@ -635,13 +645,25 @@ export function EditorShell({
 					/>
 				) : null}
 
-				<DocsScopedAiController
+				{hideTopBar ? (
+					<section className="mx-auto mb-3 max-w-3xl px-4">
+						<DocsScopedAiControls
+							pageId={detail.page.id}
+							editor={editor}
+							canWrite={effectiveEditable}
+							availability={scopedAiAvailability}
+						/>
+					</section>
+				) : null}
+
+				<DocsScopedAiPanel
 					pageId={detail.page.id}
 					pageTitle={detail.page.title || t('docs.editor.title-placeholder')}
 					editor={editor}
 					ydoc={ydoc}
 					canWrite={effectiveEditable}
 					suggestingMode={suggestingMode}
+					availability={scopedAiAvailability}
 				/>
 
 				<div
