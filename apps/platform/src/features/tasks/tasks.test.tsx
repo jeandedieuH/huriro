@@ -118,6 +118,56 @@ describe('TasksWorkspace', () => {
 		}
 	})
 
+	it('breaks a task into reviewed subtasks with scoped AI', async () => {
+		const { boot } = await renderTasksWorkspace()
+		try {
+			const eng1 = boot.engine.collections.tasks.toArray.find((task) => task.identifier === 'ENG-1')
+			if (!eng1) throw new Error('expected ENG-1 in the preview workspace')
+			const childCountBefore = boot.engine.collections.tasks.toArray.filter(
+				(task) => task.parentId === eng1.id
+			).length
+
+			fireEvent.keyDown(window, { key: 'j' })
+			fireEvent.keyDown(window, { key: 'Enter' })
+			const detail = await screen.findByLabelText('Task details')
+
+			const scopedSection = await within(detail).findByTestId('task-detail-scoped-ai')
+			// Radix dropdowns open on pointerdown, so jsdom needs both events.
+			const aiMenuButton = within(scopedSection).getByRole('button', { name: 'AI actions' })
+			await waitFor(() => expect(aiMenuButton).toBeEnabled())
+			fireEvent.pointerDown(aiMenuButton)
+			fireEvent.click(aiMenuButton)
+			fireEvent.click(await screen.findByRole('menuitem', { name: 'Break into subtasks' }))
+
+			// All three proposals are pre-selected; deselecting one must exclude it from creation.
+			expect(
+				await within(scopedSection).findByDisplayValue('Allocate the sync cursor after domain writes')
+			).toBeInTheDocument()
+			const selectBoxes = within(scopedSection).getAllByRole('checkbox', { name: 'Select subtask' })
+			expect(selectBoxes).toHaveLength(3)
+			fireEvent.click(selectBoxes[2]!)
+
+			fireEvent.click(within(scopedSection).getByRole('button', { name: 'Create 2 subtasks' }))
+			await waitFor(() => {
+				const children = boot.engine.collections.tasks.toArray.filter((task) => task.parentId === eng1.id)
+				expect(children.length).toBe(childCountBefore + 2)
+			})
+			const childTitles = boot.engine.collections.tasks.toArray
+				.filter((task) => task.parentId === eng1.id)
+				.map((task) => task.title)
+			expect(childTitles).toContain('Allocate the sync cursor after domain writes')
+			expect(childTitles).toContain('Add cross-tenant deny-path coverage')
+			expect(childTitles).not.toContain('Replay a failed write transaction')
+
+			// Applying the reviewed selection closes the memory-only proposal.
+			await waitFor(() => {
+				expect(within(scopedSection).queryByText('Proposed subtasks')).not.toBeInTheDocument()
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('filters tasks, saves a view, and creates a new task', async () => {
 		const { boot } = await renderTasksWorkspace()
 		try {

@@ -745,18 +745,11 @@ async function loadBoardYDocState(
 	pageId: string,
 	collabBridge?: CollabDirectBridge
 ): Promise<Uint8Array> {
-	if (collabBridge?.isRoomLoaded?.(actor.workspaceId, pageId) && collabBridge.applyYDocTransform) {
-		let captured: Uint8Array | null = null
-		await collabBridge.applyYDocTransform(
-			actor.workspaceId,
-			pageId,
-			`server:board-read:${actor.principalId}`,
-			actor.userId,
-			(liveDoc) => {
-				captured = Y.encodeStateAsUpdate(liveDoc)
-			}
-		)
-		if (captured) return captured
+	if (collabBridge?.isRoomLoaded?.(actor.workspaceId, pageId)) {
+		// AI/search readers are read-only even when a live room is present. Never use
+		// applyYDocTransform here: that bridge intentionally forces persistence hooks.
+		const liveSnapshot = collabBridge.readYDocSnapshot?.(actor.workspaceId, pageId)
+		if (liveSnapshot) return liveSnapshot
 	}
 	const stateRow = await getDocStateRow(tx, actor.workspaceId, pageId)
 	return stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state

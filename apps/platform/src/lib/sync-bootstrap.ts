@@ -18,6 +18,8 @@ import type {
 	AiMailAssistResponse,
 	AiMemberCapDto,
 	AiProviderDto,
+	AiScopedAvailabilityResponse,
+	AiScopedResponse,
 	AiSettingsResponse,
 	AvailabilityWindowDto,
 	BatchTaskUpdateResponse,
@@ -251,6 +253,7 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 		const res = await api.request<T>({
 			url: path,
 			...(init?.method ? { method: init.method } : {}),
+			...(init?.signal ? { signal: init.signal } : {}),
 			data: init?.body,
 			headers: {
 				'content-type': 'application/json',
@@ -281,6 +284,104 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 			throw err
 		}
 		return res.data as T
+	}
+
+	function scopedAiStreamError(data: unknown): Error & { code?: string } {
+		const body =
+			typeof data === 'object' && data !== null ? (data as { message?: unknown; code?: unknown }) : null
+		const message =
+			typeof body?.message === 'string'
+				? body.message
+				: typeof data === 'string' && data.trim()
+					? data
+					: 'Scoped AI request failed'
+		const err = new Error(message) as Error & { code?: string }
+		if (typeof body?.code === 'string') err.code = body.code
+		return err
+	}
+
+	/**
+	 * Parses SSE wire format rather than line-splitting naively: data may span
+	 * several `data:` lines and events may be CRLF-terminated. Malformed JSON is
+	 * passed through as a string so text deltas do not disappear.
+	 */
+	async function readScopedAiEventStream(
+		response: Response,
+		onEvent: (event: string, data: unknown) => void
+	): Promise<AiScopedResponse> {
+		if (!response.body) throw new Error('Scoped AI stream had no response body')
+		const reader = response.body.getReader()
+		const decoder = new TextDecoder()
+		let buffer = ''
+		let donePayload: AiScopedResponse | null = null
+
+		const handleEvent = (rawEvent: string) => {
+			let eventName = 'message'
+			const dataLines: string[] = []
+			for (const line of rawEvent.split(/\r\n|\n|\r/)) {
+				if (!line || line.startsWith(':')) continue
+				const colon = line.indexOf(':')
+				const field = colon === -1 ? line : line.slice(0, colon)
+				let value = colon === -1 ? '' : line.slice(colon + 1)
+				if (value.startsWith(' ')) value = value.slice(1)
+				if (field === 'event') eventName = value.trim() || 'message'
+				else if (field === 'data') dataLines.push(value)
+			}
+			if (dataLines.length === 0) return
+			const rawData = dataLines.join('\n')
+			let parsed: unknown = rawData
+			try {
+				parsed = JSON.parse(rawData)
+			} catch {
+				// Plain-text delta frames are valid for forward-compatible scoped actions.
+			}
+			onEvent(eventName, parsed)
+			if (eventName === 'done') donePayload = parsed as AiScopedResponse
+			if (eventName === 'error') throw scopedAiStreamError(parsed)
+		}
+
+		const drainCompleteEvents = () => {
+			const boundary = /\r?\n\r?\n|\r\r/
+			let match = boundary.exec(buffer)
+			while (match) {
+				const rawEvent = buffer.slice(0, match.index)
+				buffer = buffer.slice(match.index + match[0].length)
+				if (rawEvent.trim()) handleEvent(rawEvent)
+				match = boundary.exec(buffer)
+			}
+		}
+
+		while (true) {
+			const { done, value } = await reader.read()
+			if (done) break
+			buffer += decoder.decode(value, { stream: true })
+			drainCompleteEvents()
+		}
+		buffer += decoder.decode()
+		drainCompleteEvents()
+		// Be liberal with lightweight local/providers that omit the final blank line.
+		if (buffer.trim()) handleEvent(buffer)
+		if (!donePayload) throw new Error('Scoped AI stream ended without a completion payload')
+		return donePayload
+	}
+
+	async function readProblemResponse(
+		response: Response,
+		fallback: string
+	): Promise<Error & { status: number; code?: string }> {
+		const errText = await response.text().catch(() => '')
+		let parsedProblem: { code?: string; detail?: string; title?: string } | null = null
+		try {
+			parsedProblem = JSON.parse(errText) as { code?: string; detail?: string; title?: string }
+		} catch {
+			// Non problem+json bodies are still useful as a fallback message.
+		}
+		const err = new Error(
+			parsedProblem?.detail ?? parsedProblem?.title ?? (errText || `${fallback} (${response.status})`)
+		) as Error & { status: number; code?: string }
+		err.status = response.status
+		if (parsedProblem?.code) err.code = parsedProblem.code
+		return err
 	}
 
 	return {
@@ -1865,6 +1966,39 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 				method: 'POST',
 				body: JSON.stringify(body)
 			})
+		},
+		async getScopedAiAvailability() {
+			return apiFetch<AiScopedAvailabilityResponse>('/api/v1/ai/scoped/availability')
+		},
+		async runScopedAi(body, opts) {
+			if (!opts?.onEvent) {
+				return apiFetch<AiScopedResponse>('/api/v1/ai/scoped', {
+					method: 'POST',
+					...(opts?.signal ? { signal: opts.signal } : {}),
+					body: JSON.stringify(body)
+				})
+			}
+			const response = await fetch(`${API_BASE}/api/v1/ai/scoped`, {
+				method: 'POST',
+				credentials: 'include',
+				cache: 'no-store',
+				...(opts.signal ? { signal: opts.signal } : {}),
+				headers: {
+					'content-type': 'application/json',
+					accept: 'text/event-stream',
+					'x-workspace-id': workspaceId,
+					'x-huriro-client': 'huriro-web'
+				},
+				body: JSON.stringify(body)
+			})
+			if (!response.ok) throw await readProblemResponse(response, 'Scoped AI request failed')
+			const contentType = response.headers.get('content-type') ?? ''
+			if (!contentType.includes('text/event-stream')) {
+				const json = (await response.json()) as AiScopedResponse
+				opts.onEvent('done', json)
+				return json
+			}
+			return readScopedAiEventStream(response, opts.onEvent)
 		},
 		async getAgentInspector(agentId) {
 			const suffix = agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''

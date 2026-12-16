@@ -6,9 +6,19 @@
 import type {
 	AgentApprovalDto,
 	AgentPrincipalDto,
+	AiAssistantCitationDto,
 	AiAssistantThreadDto,
 	AiMailAssistResponse,
 	AiProviderDto,
+	AiScopedChatDigestResultDto,
+	AiScopedCoverageDto,
+	AiScopedDocEditResultDto,
+	AiScopedDraftResultDto,
+	AiScopedRequest,
+	AiScopedResponse,
+	AiScopedResultDto,
+	AiScopedSubtasksResultDto,
+	AiScopedTextResultDto,
 	AutomationRuleDto,
 	AutomationRunDto,
 	AvailabilityWindowDto,
@@ -189,7 +199,13 @@ import {
 	MemoryReplicaStorage,
 	type ReplicaStorage
 } from '@huriro/sync-client'
-import { createEmptyBoardState, extractBoardText, replaceBoardContent } from '@huriro/whiteboard'
+import {
+	createElement,
+	createEmptyBoardState,
+	createEmptyBoardYDoc,
+	extractBoardText,
+	replaceBoardContent
+} from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import {
 	type AgentApiKeyDto,
@@ -728,6 +744,7 @@ export function createPreviewSeedSnapshot() {
 	const docRootId = '0190a0b1-0000-7000-8000-000000000601'
 	const docRfcId = '0190a0b1-0000-7000-8000-000000000602'
 	const docSecId = '0190a0b1-0000-7000-8000-000000000603'
+	const docBoardId = '0190a0b1-0000-7000-8000-000000000604'
 	const docPages: DocPageDto[] = [
 		{
 			id: docRootId,
@@ -798,6 +815,28 @@ export function createPreviewSeedSnapshot() {
 			updatedAt: now,
 			version: 1,
 			byteSize: 384
+		},
+		{
+			id: docBoardId,
+			workspaceId: PREVIEW_WORKSPACE_ID,
+			parentId: docRootId,
+			teamspaceId: PREVIEW_TEAMSPACE_ENG_ID,
+			path: `${docRootId}/${docBoardId}`,
+			depth: 1,
+			slug: 'offline-onboarding-board',
+			title: 'Offline onboarding whiteboard',
+			icon: '🧭',
+			visibility: 'workspace',
+			pageKind: 'whiteboard',
+			isTemplate: false,
+			isFavorite: false,
+			position: 'G',
+			createdBy: PREVIEW_USER_ID,
+			archivedAt: null,
+			createdAt: now,
+			updatedAt: now,
+			version: 1,
+			byteSize: 512
 		}
 	]
 
@@ -1155,6 +1194,47 @@ function buildPreviewYDocState(markdown: string, seed: string) {
 	const stateVector = Y.encodeStateVector(ydoc)
 	const extracted = extractDocumentContent(ydoc)
 	return { state, stateVector, extracted }
+}
+
+/**
+ * Deterministic board seed used by scoped-AI previews. The sticky ids are stable
+ * because cluster fixtures intentionally refer to existing user content rather
+ * than model-invented elements.
+ */
+function buildPreviewOfflineBoardState() {
+	const ydoc = createEmptyBoardYDoc()
+	try {
+		const sticky = (id: string, x: number, y: number, text: string) =>
+			createElement(
+				ydoc,
+				{
+					id,
+					type: 'sticky',
+					x,
+					y,
+					w: 220,
+					h: 120,
+					colorToken: 'sticky-yellow',
+					sizePreset: 'm',
+					createdBy: PREVIEW_USER_ID,
+					createdAt: Date.parse('2026-11-22T12:00:00Z'),
+					text
+				},
+				'huriro:preview-seed'
+			)
+		sticky('sticky-activation-1', 80, 80, 'Make activation progress visible offline')
+		sticky('sticky-activation-2', 340, 80, 'Explain the first sync checkpoint')
+		sticky('sticky-reliability-1', 80, 260, 'Reconcile local writes safely after reconnecting')
+		const extracted = extractBoardText(ydoc)
+		return {
+			state: Y.encodeStateAsUpdate(ydoc),
+			stateVector: Y.encodeStateVector(ydoc),
+			plainText: extracted.plainText,
+			headings: extracted.headings
+		}
+	} finally {
+		ydoc.destroy()
+	}
 }
 
 const PREVIEW_DOC_MARKDOWN: Record<string, string> = {
@@ -2418,13 +2498,23 @@ export function createPreviewApiBridge(
 
 	// Seed preview document states, comments, and versions on first access.
 	for (const p of engine.collections.docPages.toArray) {
-		const md = PREVIEW_DOC_MARKDOWN[p.slug] ?? `# ${p.title}\n\nStart writing…`
-		const built = buildPreviewYDocState(md, p.id)
+		const initialState = (() => {
+			if (p.pageKind === 'whiteboard') return buildPreviewOfflineBoardState()
+			const md = PREVIEW_DOC_MARKDOWN[p.slug] ?? `# ${p.title}\n\nStart writing…`
+			const built = buildPreviewYDocState(md, p.id)
+			return {
+				state: built.state,
+				stateVector: built.stateVector,
+				plainText: built.extracted.plainText,
+				headings: built.extracted.headings
+			}
+		})()
+		const { state, stateVector, plainText, headings } = initialState
 		docStatesByPage.set(p.id, {
-			state: built.state,
-			stateVector: built.stateVector,
-			plainText: built.extracted.plainText,
-			headings: built.extracted.headings
+			state,
+			stateVector,
+			plainText,
+			headings
 		})
 		docVersionsByPage.set(p.id, [
 			{
@@ -2433,12 +2523,12 @@ export function createPreviewApiBridge(
 				pageId: p.id,
 				kind: 'named',
 				label: 'Initial baseline',
-				byteSize: built.state.byteLength,
-				plainText: built.extracted.plainText,
+				byteSize: state.byteLength,
+				plainText,
 				authors: [PREVIEW_USER_ID],
 				createdBy: PREVIEW_USER_ID,
 				createdAt: '2026-11-22T12:00:00Z',
-				state: built.state
+				state
 			}
 		])
 		if (p.slug === 'engineering-handbook') {
@@ -2453,7 +2543,7 @@ export function createPreviewApiBridge(
 					anchorFrom: null,
 					anchorTo: null,
 					anchorQuote: 'Local-first writes via TanStack DB & Yjs',
-					anchorBlockId: built.extracted.headings[0]?.blockId ?? null,
+					anchorBlockId: initialState.headings[0]?.blockId ?? null,
 					anchorOrphaned: false,
 					body: { type: 'text', text: 'Let us keep latency under 50ms p95.' },
 					bodyText: 'Let us keep latency under 50ms p95.',
@@ -2491,6 +2581,517 @@ export function createPreviewApiBridge(
 			docStatesByPage.set(page.id, entry)
 		}
 		return entry
+	}
+
+	// Scoped-AI preview fixtures are deliberately stable: module stories and tests can
+	// exercise every result kind offline without depending on generated UUIDs or time.
+	const scopedTaskId = '0190a0b1-0000-7000-8000-000000000201'
+	const scopedTaskTwoId = '0190a0b1-0000-7000-8000-000000000202'
+	const scopedDocId = '0190a0b1-0000-7000-8000-000000000602'
+	const scopedBoardPageId = '0190a0b1-0000-7000-8000-000000000604'
+
+	function scopedCoverage(label: string, sourceCount: number, detail: string): AiScopedCoverageDto {
+		return { label, sourceCount, includedCount: sourceCount, truncated: false, detail }
+	}
+
+	function scopedResultCommon(citations: AiAssistantCitationDto[], coverage: AiScopedCoverageDto) {
+		return { model: 'preview-local', cached: false as const, citations, coverage }
+	}
+
+	function taskCitation(): AiAssistantCitationDto {
+		return {
+			entityType: 'task',
+			entityId: scopedTaskId,
+			label: 'ENG-1 — Enforce contiguous cursor allocation on write commit',
+			snippet: 'Allocate change_log cursors after domain and audit writes finish.',
+			deepLink: '/tasks?task=ENG-1'
+		}
+	}
+
+	function docCitation(): AiAssistantCitationDto {
+		return {
+			entityType: 'doc_page',
+			entityId: scopedDocId,
+			label: 'RFC-008: CRDT Collaboration Architecture',
+			snippet: 'Documents synchronize peer edits through fenced collaborative rooms.',
+			deepLink: '/docs/rfc-crdt-collab'
+		}
+	}
+
+	function mailCitation(): AiAssistantCitationDto {
+		return {
+			entityType: 'mail_conversation',
+			entityId: PREVIEW_MAIL_CONV_ID,
+			label: 'Cannot export my workspace data',
+			snippet: 'When I click Export in settings nothing happens…',
+			deepLink: '/inbox/mail?conversation=preview-export-issue'
+		}
+	}
+
+	function chatCitation(): AiAssistantCitationDto {
+		return {
+			entityType: 'chat_message',
+			entityId: previewMsg2Id,
+			label: '#engineering — sync latency check',
+			snippet: 'Let us keep latency under 50ms p95.',
+			deepLink: '/chat/engineering?message=2'
+		}
+	}
+
+	function previewTextResult(
+		text: string,
+		citations: AiAssistantCitationDto[],
+		coverage: AiScopedCoverageDto
+	): AiScopedTextResultDto {
+		return { type: 'text', text, ...scopedResultCommon(citations, coverage) }
+	}
+
+	function previewDraftResult(
+		text: string,
+		audience: 'internal' | 'customer',
+		citations: AiAssistantCitationDto[],
+		coverage: AiScopedCoverageDto
+	): AiScopedDraftResultDto {
+		return { type: 'draft', text, audience, ...scopedResultCommon(citations, coverage) }
+	}
+
+	function previewSubtasksResult(
+		citations: AiAssistantCitationDto[],
+		coverage: AiScopedCoverageDto
+	): AiScopedSubtasksResultDto {
+		return {
+			type: 'subtasks',
+			items: [
+				{
+					id: 'preview-subtask-cursor-allocation',
+					title: 'Allocate the sync cursor after domain writes',
+					description:
+						'Move cursor allocation to the final step of the tenant transaction and cover it with an ordering test.',
+					rationale: 'The parent task calls out commit ordering as the correctness-critical invariant.'
+				},
+				{
+					id: 'preview-subtask-rls-proof',
+					title: 'Add cross-tenant deny-path coverage',
+					description:
+						'Exercise two preview workspaces and prove forced RLS rejects cursor reads outside the tenant.',
+					rationale:
+						'Security isolation is the riskiest acceptance criterion and should be merged independently.'
+				},
+				{
+					id: 'preview-subtask-replay-drill',
+					title: 'Replay a failed write transaction',
+					description:
+						'Use the preview harness to restart mid-commit and verify no duplicate cursor or outbox row appears.',
+					rationale:
+						'Crash recovery is explicitly mentioned in the task discussion and has a small test surface.'
+				}
+			],
+			...scopedResultCommon(citations, coverage)
+		}
+	}
+
+	function previewDocEditResult(
+		body: Extract<AiScopedRequest, { action: 'docs.rewrite' }>,
+		citations: AiAssistantCitationDto[],
+		coverage: AiScopedCoverageDto
+	): AiScopedDocEditResultDto {
+		return {
+			type: 'doc_edit',
+			originalText: body.scope.targetText,
+			replacementText:
+				'Peer edits converge through the collaborative room while the server fences persistence with a short-lived lease.',
+			blockId: body.scope.blockId,
+			targetHash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+			...scopedResultCommon(citations, coverage)
+		}
+	}
+
+	function previewChatDigestResult(
+		citations: AiAssistantCitationDto[],
+		coverage: AiScopedCoverageDto
+	): AiScopedChatDigestResultDto {
+		return {
+			type: 'chat_digest',
+			summary:
+				'The engineering channel aligned on keeping sync latency below 50ms p95 while preserving offline durability.',
+			decisions: [
+				{
+					text: 'Keep latency under 50ms p95 as the current performance target.',
+					messageId: previewMsg2Id
+				}
+			],
+			openQuestions: [
+				{
+					text: 'Which slowest sync operations should be sampled in the next latency report?',
+					messageId: previewMsg2Id
+				}
+			],
+			actionItems: [
+				{
+					text: 'Hagen reviews the CRDT collaboration RFC before the rollout discussion.',
+					messageId: previewMsg1Id
+				}
+			],
+			...scopedResultCommon(citations, coverage)
+		}
+	}
+
+	function previewBoardProposal(kind: 'brainstorm' | 'diagram' | 'cluster') {
+		const sticky = (id: string, x: number, y: number, text: string) => ({
+			op: 'create' as const,
+			element: {
+				id,
+				type: 'sticky',
+				x,
+				y,
+				w: 220,
+				h: 120,
+				colorToken: 'sticky-yellow',
+				sizePreset: 'm',
+				createdBy: 'preview-local',
+				createdAt: 1_763_850_900_000
+			},
+			text
+		})
+		if (kind === 'brainstorm') {
+			return {
+				id: 'preview-scoped-board-brainstorm',
+				kind: 'propose' as const,
+				summary: 'Three private sticky notes about offline onboarding',
+				ops: [
+					sticky('preview-ai-sticky-1', 80, 80, 'Capture the user goal before sync starts'),
+					sticky('preview-ai-sticky-2', 340, 80, 'Show durable local progress while offline'),
+					sticky('preview-ai-sticky-3', 600, 80, 'Explain reconciliation after reconnecting')
+				],
+				createdBy: 'preview-local',
+				createdAt: 1_763_850_900_000,
+				prompt: 'Preview brainstorm fixture'
+			}
+		}
+		if (kind === 'diagram') {
+			return {
+				id: 'preview-scoped-board-diagram',
+				kind: 'generate_diagram' as const,
+				summary: 'Small onboarding flow diagram with one connector',
+				ops: [
+					{
+						op: 'create' as const,
+						element: {
+							id: 'preview-ai-node-start',
+							type: 'shape',
+							shape: 'rounded',
+							x: 80,
+							y: 120,
+							w: 180,
+							h: 88,
+							createdBy: 'preview-local',
+							createdAt: 1_763_850_900_000
+						},
+						text: 'Capture locally'
+					},
+					{
+						op: 'create' as const,
+						element: {
+							id: 'preview-ai-node-sync',
+							type: 'shape',
+							shape: 'rounded',
+							x: 360,
+							y: 120,
+							w: 180,
+							h: 88,
+							createdBy: 'preview-local',
+							createdAt: 1_763_850_900_000
+						},
+						text: 'Sync when online'
+					},
+					{
+						op: 'create' as const,
+						element: {
+							id: 'preview-ai-edge-sync',
+							type: 'connector',
+							x: 260,
+							y: 164,
+							w: 100,
+							h: 0,
+							start: { elementId: 'preview-ai-node-start', anchor: { x: 1, y: 0.5 } },
+							end: { elementId: 'preview-ai-node-sync', anchor: { x: 0, y: 0.5 } },
+							route: 'elbow',
+							startArrow: 'none',
+							endArrow: 'arrow',
+							createdBy: 'preview-local',
+							createdAt: 1_763_850_900_000
+						}
+					}
+				],
+				createdBy: 'preview-local',
+				createdAt: 1_763_850_900_000,
+				prompt: 'Preview diagram fixture'
+			}
+		}
+		return {
+			id: 'preview-scoped-board-cluster',
+			kind: 'cluster_stickies' as const,
+			summary: 'Groups selected notes into activation and reliability themes',
+			ops: [
+				{
+					op: 'group' as const,
+					ids: ['sticky-activation-1', 'sticky-activation-2'],
+					groupId: 'preview-ai-group-activation'
+				},
+				{
+					op: 'move' as const,
+					moves: [
+						{ id: 'sticky-activation-1', x: 120, y: 120 },
+						{ id: 'sticky-activation-2', x: 120, y: 280 },
+						{ id: 'sticky-reliability-1', x: 420, y: 120 }
+					]
+				}
+			],
+			createdBy: 'preview-local',
+			createdAt: 1_763_850_900_000
+		}
+	}
+
+	function previewScopedResult(body: AiScopedRequest): AiScopedResultDto {
+		switch (body.action) {
+			case 'tasks.summarize':
+				return previewTextResult(
+					'ENG-1 is in progress and focused on allocating the sync cursor only after domain and audit writes complete. The remaining risk is proving retry and cross-tenant behavior before rollout.',
+					[taskCitation()],
+					scopedCoverage(
+						'Task ENG-1 plus its discussion',
+						4,
+						'Included the task, description, and three recent comments.'
+					)
+				)
+			case 'tasks.break_down':
+				return previewSubtasksResult(
+					[taskCitation()],
+					scopedCoverage(
+						'Task ENG-1 plus its discussion',
+						4,
+						'Included the task, description, and three recent comments.'
+					)
+				)
+			case 'tasks.nl_filter':
+				return {
+					type: 'filter',
+					filter: {
+						kind: 'and',
+						args: [
+							{ kind: 'pred', field: 'status_category', op: 'eq', value: 'started' },
+							{ kind: 'pred', field: 'priority', op: 'gte', value: 3 },
+							{ kind: 'pred', field: 'due_date', op: 'lte', value: { relative: '+1w' } }
+						]
+					},
+					explanation: 'Show high-priority started work due within the next week.',
+					...scopedResultCommon(
+						[taskCitation()],
+						scopedCoverage(
+							'Current task list',
+							4,
+							'Interpreted the request against four visible preview tasks.'
+						)
+					)
+				}
+			case 'tasks.find_blockers':
+				return {
+					type: 'blockers',
+					items: [
+						{
+							taskId: scopedTaskTwoId,
+							identifier: 'ENG-2',
+							title: 'Wire fractional index rebalancing at 64-character depth',
+							kind: 'recorded',
+							reason: 'ENG-2 is explicitly blocked by cursor allocation ordering in ENG-1.',
+							severity: 'high',
+							blockingTaskId: scopedTaskId,
+							blockingIdentifier: 'ENG-1'
+						},
+						{
+							taskId: scopedTaskId,
+							identifier: 'ENG-1',
+							title: 'Enforce contiguous cursor allocation on write commit',
+							kind: 'inferred',
+							reason: 'The task is high priority, due soon, and still lacks a crash-recovery proof.',
+							severity: 'medium'
+						}
+					],
+					...scopedResultCommon(
+						[taskCitation()],
+						scopedCoverage(
+							'Current project task list',
+							4,
+							'Checked four visible tasks and their recorded relations.'
+						)
+					)
+				}
+			case 'mail.summarize':
+				return previewTextResult(
+					'The customer cannot export workspace data from settings. They need a workaround today; the next step is to confirm the export job error and reply with a recovery path.',
+					[mailCitation()],
+					scopedCoverage('Mail conversation', 2, 'Included two messages in the selected conversation.')
+				)
+			case 'mail.handoff':
+				return previewDraftResult(
+					'Internal handoff: Acme cannot start a workspace export from settings. Confirm whether the export job was created, check the latest worker error, and send the customer a workaround before end of day.',
+					'internal',
+					[mailCitation()],
+					scopedCoverage(
+						'Mail conversation',
+						2,
+						'Included customer and teammate messages only; no private notes were added.'
+					)
+				)
+			case 'mail.draft_reply':
+				return previewDraftResult(
+					'Thanks for flagging this. I can reproduce the export action failing before a download is created. We are checking the export job now and will follow up with a workaround today.',
+					body.audience ?? 'customer',
+					[mailCitation()],
+					scopedCoverage(
+						'Mail conversation',
+						2,
+						'Used correspondence only; private notes and linked tasks were excluded.'
+					)
+				)
+			case 'mail.triage':
+				return {
+					type: 'mail_triage',
+					items: body.scope.conversationIds.slice(0, 3).map((conversationId, index) => ({
+						conversationId,
+						subject: index === 0 ? 'Cannot export my workspace data' : 'Annual seat renewal question',
+						urgency: index === 0 ? ('urgent' as const) : ('normal' as const),
+						reason:
+							index === 0
+								? 'The customer is blocked on a core workspace export workflow.'
+								: 'The question is commercial but not time-critical today.',
+						suggestedTags: index === 0 ? ['bug', 'export'] : ['billing', 'renewal'],
+						summary:
+							index === 0
+								? 'Export does not start from workspace settings.'
+								: 'Customer asks whether fifteen seats can be added before renewal.'
+					})),
+					...scopedResultCommon(
+						[mailCitation()],
+						scopedCoverage(
+							'Selected mail conversations',
+							body.scope.conversationIds.length,
+							'Ranked the selected conversations without reading unrelated inbox rows.'
+						)
+					)
+				}
+			case 'docs.draft':
+				return previewTextResult(
+					'## Collaboration rollout checklist\n\n- Verify fenced room persistence before enabling the rollout.\n- Measure sync latency with two active editors.\n- Document the recovery path for a failed write transaction.',
+					[docCitation()],
+					scopedCoverage('Document page', 1, 'Used the current page and explicitly linked references.')
+				)
+			case 'docs.answer':
+				return previewTextResult(
+					'The page says peer edits converge in the collaborative room, while fenced persistence prevents split-brain writes. The immediate rollout concern is measuring latency with two active editors.',
+					[docCitation()],
+					scopedCoverage('Document page', 1, 'Answered from the scoped page only.')
+				)
+			case 'docs.rewrite':
+				return previewDocEditResult(
+					body,
+					[docCitation()],
+					scopedCoverage(
+						'Selected document text',
+						1,
+						'The proposal is pinned to the exact selected block and text.'
+					)
+				)
+			case 'whiteboard.brainstorm':
+				return {
+					type: 'board_proposal',
+					proposal: previewBoardProposal('brainstorm'),
+					...scopedResultCommon(
+						[docCitation()],
+						scopedCoverage(
+							'Whiteboard selection',
+							3,
+							'Prepared a private local preview; nothing is written to the board.'
+						)
+					)
+				}
+			case 'whiteboard.generate_diagram':
+				return {
+					type: 'board_proposal',
+					proposal: previewBoardProposal('diagram'),
+					...scopedResultCommon(
+						[docCitation()],
+						scopedCoverage(
+							'Whiteboard context',
+							2,
+							'Generated a private diagram preview near the requested offset.'
+						)
+					)
+				}
+			case 'whiteboard.cluster':
+				return {
+					type: 'board_proposal',
+					proposal: previewBoardProposal('cluster'),
+					...scopedResultCommon(
+						[docCitation()],
+						scopedCoverage('Selected whiteboard stickies', 3, 'Clustered only the selected sticky notes.')
+					)
+				}
+			case 'whiteboard.summarize':
+				return previewTextResult(
+					'The board clusters around offline onboarding: capture the user goal locally, make progress durable, and explain reconciliation after reconnecting.',
+					[
+						{
+							...docCitation(),
+							entityId: scopedBoardPageId,
+							label: 'Offline onboarding whiteboard',
+							deepLink: '/docs/offline-onboarding-board'
+						}
+					],
+					scopedCoverage('Whiteboard selection', 3, 'Summarized the selected sticky notes and frame context.')
+				)
+			case 'chat.catch_up':
+				return previewChatDigestResult(
+					[chatCitation()],
+					scopedCoverage(
+						'#engineering messages 1–2',
+						2,
+						'Included the bounded unread range captured before generation.'
+					)
+				)
+			case 'chat.draft_reply':
+				return previewDraftResult(
+					'I can take the latency pass today. I will compare the two slowest sync operations and post a short summary here before the rollout review.',
+					'internal',
+					[chatCitation()],
+					scopedCoverage(
+						'#engineering messages 1–2',
+						2,
+						'Drafted from the bounded channel range; nothing was posted.'
+					)
+				)
+		}
+	}
+
+	function previewScopedResponse(body: AiScopedRequest): AiScopedResponse {
+		// The id is deterministic for one exact request payload, including refinements;
+		// it is not a cache key because preview scoped results must always look ephemeral.
+		const payloadFingerprint = JSON.stringify(body)
+		let hash = 0
+		for (let index = 0; index < payloadFingerprint.length; index += 1) {
+			hash = (hash * 31 + payloadFingerprint.charCodeAt(index)) >>> 0
+		}
+		return {
+			requestId: `preview-scoped-${body.action.replaceAll('.', '-')}-${hash.toString(16)}`,
+			action: body.action,
+			result: previewScopedResult(body)
+		}
+	}
+
+	function previewScopedStreamText(result: AiScopedResultDto): string {
+		// Mirror the real server: structured proposals are emitted only after validation.
+		if (result.type === 'text' || result.type === 'draft') return result.text
+		return ''
 	}
 
 	return {
@@ -8999,6 +9600,32 @@ export function createPreviewApiBridge(
 				cached: false,
 				citations: []
 			}
+		},
+		async getScopedAiAvailability() {
+			// Preview mode is a product fixture, not a provider configuration surface:
+			// scoped actions stay available so offline stories/tests can render every state.
+			return { available: true, defaultModelTier: previewAiDefaultTier }
+		},
+		async runScopedAi(body, opts) {
+			if (opts?.signal?.aborted) {
+				const err = new Error('Scoped AI preview run aborted')
+				err.name = 'AbortError'
+				throw err
+			}
+			const response = previewScopedResponse(body)
+			if (opts?.onEvent) {
+				opts.onEvent('coverage', response.result.coverage)
+				for (const citation of response.result.citations) opts.onEvent('citation', citation)
+				const streamText = previewScopedStreamText(response.result)
+				const midpoint = Math.max(1, Math.ceil(streamText.length / 2))
+				if (streamText) {
+					opts.onEvent('delta', { text: streamText.slice(0, midpoint) })
+					opts.onEvent('delta', { text: streamText.slice(midpoint) })
+				}
+				opts.onEvent('result', response.result)
+				opts.onEvent('done', response)
+			}
+			return response
 		},
 		async getAgentInspector() {
 			return {

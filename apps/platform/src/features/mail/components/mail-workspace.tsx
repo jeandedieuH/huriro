@@ -15,6 +15,9 @@ import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { useMailRealtime } from '../hooks/use-mail-realtime'
 import { type MailNavView, parseInboxSplitTabs, useMailStore } from '../store/mail-store'
+import { normalizeMailSelectionIds } from './ai/scoped-mail-utils'
+import { MailSelectionScopedTriagePanel } from './ai/selection-triage-ai'
+import { useMailScopedAiAvailability } from './ai/use-mail-scoped-ai-availability'
 import { BulkTriageBar } from './bulk-triage-bar'
 import { ComposeOutboundDialog } from './compose-outbound-dialog'
 import { ContactContextSidebar } from './contact-context-sidebar'
@@ -76,9 +79,6 @@ export function MailWorkspace({
 	const contactSidebarOpen = useMailStore((s) => s.contactSidebarOpen)
 	const composeOpen = useMailStore((s) => s.composeOpen)
 	const forwardOpen = useMailStore((s) => s.forwardOpen)
-	const aiAssistResult = useMailStore((s) => s.aiAssistResult)
-	const aiAssistLoading = useMailStore((s) => s.aiAssistLoading)
-	const aiAssistError = useMailStore((s) => s.aiAssistError)
 
 	const loadInboxes = useMailStore((s) => s.loadInboxes)
 	const loadConversations = useMailStore((s) => s.loadConversations)
@@ -112,8 +112,6 @@ export function MailWorkspace({
 	const routeRoundRobin = useMailStore((s) => s.routeRoundRobin)
 	const requestDraftReview = useMailStore((s) => s.requestDraftReview)
 	const completeDraftReview = useMailStore((s) => s.completeDraftReview)
-	const assistWithAi = useMailStore((s) => s.assistWithAi)
-	const clearAiAssist = useMailStore((s) => s.clearAiAssist)
 	const setContactSidebarOpen = useMailStore((s) => s.setContactSidebarOpen)
 	const setComposeOpen = useMailStore((s) => s.setComposeOpen)
 	const setForwardOpen = useMailStore((s) => s.setForwardOpen)
@@ -126,6 +124,8 @@ export function MailWorkspace({
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
 	const [accountsLoaded, setAccountsLoaded] = useState(false)
 	const [shortcutSignal, setShortcutSignal] = useState<MailShortcutSignal | null>(null)
+	const [scopedTriageSelection, setScopedTriageSelection] = useState<readonly string[] | null>(null)
+	const scopedAiAvailability = useMailScopedAiAvailability()
 
 	const dispatchShortcut = useCallback((kind: MailShortcutSignal['kind']) => {
 		setShortcutSignal((prev) => ({ kind, seq: (prev?.seq ?? 0) + 1 }))
@@ -541,6 +541,11 @@ export function MailWorkspace({
 									currentUserId={currentUserId}
 									onBulkTriage={(body) => bulkTriage(api, body)}
 									onClear={clearSelection}
+									onRunScopedAiTriage={() =>
+										setScopedTriageSelection(normalizeMailSelectionIds(selectedConversationIds))
+									}
+									scopedAiDisabled={scopedAiAvailability.actionsDisabled}
+									scopedAiActive={scopedTriageSelection !== null}
 								/>
 							}
 							loading={loading}
@@ -554,6 +559,25 @@ export function MailWorkspace({
 				</div>
 
 				<div className="min-w-0 flex-1">
+					{scopedTriageSelection ? (
+						<MailSelectionScopedTriagePanel
+							key={normalizeMailSelectionIds(scopedTriageSelection).join(',')}
+							conversationIds={scopedTriageSelection}
+							conversations={conversations}
+							tags={tags}
+							unavailableReason={scopedAiAvailability.unavailableReason}
+							onApplyTags={async (conversationId, tagIds) => {
+								const existing = new Set(
+									tagsByConversation[conversationId]?.map((tag) => tag.id) ??
+										conversations.find((conversation) => conversation.id === conversationId)?.tagIds ??
+										[]
+								)
+								for (const tagId of tagIds) existing.add(tagId)
+								await setConversationTags(api, conversationId, [...existing])
+							}}
+							onDismiss={() => setScopedTriageSelection(null)}
+						/>
+					) : null}
 					{activeConversationId ? (
 						<ConversationView
 							timeline={timeline}
@@ -571,9 +595,6 @@ export function MailWorkspace({
 							contacts={contacts}
 							availableTasks={availableTasks}
 							availableDocs={availableDocs}
-							aiResult={aiAssistResult}
-							aiLoading={aiAssistLoading}
-							aiError={aiAssistError}
 							shortcutSignal={shortcutSignal}
 							contactSidebarOpen={contactSidebarOpen}
 							onPatch={(body) => patchConversation(api, activeConversationId, body)}
@@ -617,10 +638,6 @@ export function MailWorkspace({
 							onToggleContactSidebar={() => setContactSidebarOpen(!contactSidebarOpen)}
 							onRequestDraftReview={(draftId, body) => requestDraftReview(api, draftId, body)}
 							onCompleteDraftReview={(draftId, body) => completeDraftReview(api, draftId, body)}
-							onAssistAi={async (mode) => {
-								await assistWithAi(api, activeConversationId, mode)
-							}}
-							onClearAi={clearAiAssist}
 							projects={projects}
 						/>
 					) : (

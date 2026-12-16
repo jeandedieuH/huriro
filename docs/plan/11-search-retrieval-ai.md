@@ -77,7 +77,19 @@ CREATE INDEX idx_chunk_ws ON chunk_embeddings (workspace_id, model_id);
 | **Agent tools (MCP)**                             | External agents                   | Scoped tokens, explicit confirmation for writes       |
 | **Doc Q&A**                                       | Doc page "Ask" panel              | Answers only from documents the _viewer_ can read     |
 
-**Explicit non-goals:** autonomous background agents that modify data without a human in the loop; training on customer data; sending workspace content to a provider that retains it (see §22).
+## 11.2a Scoped assistance (action-first, temporary)
+
+Scoped assistance is a separate local path from semantic search/ask and the Workspace Assistant (see [ADR-0042](../adr/0042-scoped-ai-assistance.md)). It powers verb-led actions in Tasks, Mail, Docs, Whiteboards, and Chat with the work in front of the user. A scoped answer can cite sources, but citation does **not** imply semantic retrieval: the server collects only the explicit bounded scope through owning-module, permission-checked readers and does not use semantic workspace search or the agent tool dispatcher for these runs.
+
+- The user sees the named scope, included references, source coverage, and any truncation before deciding what to do. Missing, stale, denied, or oversized scopes are never silently broadened.
+- Results are typed proposals. A person explicitly creates subtasks, applies tags or filters, inserts a draft, submits a document suggestion, creates chat-derived tasks, or applies one undoable whiteboard change. Chat digest retrieval is read-only and does not mark messages read; whiteboard generation is previewed in private scratch state rather than written to the shared board.
+- Web sessions hold bounded follow-ups and edits in memory only until the user applies or discards the result. They are not assistant threads, offline-replica data, URL state, or analytics content.
+- The gateway uses a metadata-only policy for scoped runs: no exact-response cache entries, prompt/response traces, assistant thread/message rows, or raw content in logs and errors, while preserving metering, quotas, tier defaults, credit reservation, settlement, and refunds. Responses are no-store.
+- Provider retention remains a separate deployment/provider boundary. Because scoped responses are not cached in Huriro, repeating or refining a generation can charge credits again in workspaces that use them.
+
+The Workspace Assistant remains the broader open-ended surface with saved threads, tools, approvals, semantic retrieval, and existing provider behavior.
+
+**Explicit non-goals:** autonomous background agents that modify data without a human in the loop; training on customer data.
 
 ## 11.3 AI gateway design
 

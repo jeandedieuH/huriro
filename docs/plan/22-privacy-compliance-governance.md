@@ -24,9 +24,9 @@
 ## 22.3 AI-specific privacy rules
 
 1. **No training on customer content** by us, contractually and technically (no fine-tuning pipelines on tenant data).
-2. **Provider terms:** zero-retention/enterprise endpoints only; the gateway records the provider and retention mode per run.
-3. **Workspace controls:** AI on/off per workspace, model allowlist, BYO key, prompt/response retention toggle (default: **do not store** content, only hashes + metadata).
-4. **Erasure propagation:** deleting a doc removes its chunks and embeddings; the semantic cache key includes a content hash so stale entries can't resurface deleted text.
+2. **Provider terms:** provider retention is a separate subprocessor boundary, not a Huriro zero-retention promise. Cloud/provider choices and retention terms must be documented, and deployments that require zero retention must use provider endpoints whose terms provide it. The gateway records provider/model metadata per run.
+3. **Workspace controls:** AI on/off per workspace, BYO provider/key configuration, credit caps, and opt-in prompt tracing for the global/default assistant. Normal assistant traffic may use the exact-response cache for up to 24 hours; scoped action-first assistance bypasses response caches and prompt traces while preserving metering and audit metadata.
+4. **Erasure propagation:** deleting a doc removes its chunks and embeddings. AI cache erasure is part of the documented deletion pipeline; scoped assistance does not write content-bearing cache entries in the first place.
 5. **Right to explanation for agents:** every agent action links to the run record (who, what tool, what arguments) in the audit log.
 
 ## 22.4 Security & compliance controls checklist (Huriro Cloud; SOC 2 readiness — self-hosters inherit the product controls, the operational ones are theirs)

@@ -199,6 +199,24 @@ describe('@huriro/editor M9 authoring schema & blocks', () => {
 })
 
 describe('@huriro/editor Suggestion Mode (ADR-0027)', () => {
+	function createTwoParagraphSuggestionDoc(firstText = 'alpha repeat', secondText = 'chosen repeat') {
+		return prosemirrorJsonToYDoc({
+			type: 'doc',
+			content: [
+				{
+					type: 'paragraph',
+					attrs: { blockId: 'blk-1' },
+					content: [{ type: 'text', text: firstText }]
+				},
+				{
+					type: 'paragraph',
+					attrs: { blockId: 'blk-2' },
+					content: [{ type: 'text', text: secondText }]
+				}
+			]
+		})
+	}
+
 	test('proposes, extracts, accepts, rejects, and recovers orphaned suggestions on Y.Doc', () => {
 		const ydoc = prosemirrorJsonToYDoc({
 			type: 'doc',
@@ -268,6 +286,240 @@ describe('@huriro/editor Suggestion Mode (ADR-0027)', () => {
 		const xmlText = para.get(0) as Y.XmlText
 		xmlText.format(0, 3, { suggestionInsert: { suggestionId: '', groupId: '', authorId: '' } })
 		expect(flattenOrphanedSuggestions(ydoc)).toBeGreaterThan(0)
+	})
+
+	test('applies a target that is unique inside the requested block even when repeated elsewhere', () => {
+		const ydoc = createTwoParagraphSuggestionDoc()
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'replace',
+			anchorBlockId: 'blk-2',
+			targetText: 'repeat',
+			replacementText: 'once',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-unique-scope'
+		})
+
+		expect(result).toMatchObject({ applied: true, groupId: 'grp-unique-scope', anchorBlockId: 'blk-2' })
+		expect(ydocToMarkdown(ydoc)).toBe('alpha repeat\n\nchosen once')
+		expect(extractSuggestionsFromYDoc(ydoc)[0]).toMatchObject({
+			kind: 'replace',
+			beforeText: 'repeat',
+			afterText: 'once',
+			anchorBlockId: 'blk-2'
+		})
+	})
+
+	test('applies an insert immediately after a unique supplied target', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('alpha target omega', 'other text')
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			anchorBlockId: 'blk-1',
+			targetText: 'target',
+			replacementText: ' plus',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-insert-targeted'
+		})
+
+		expect(result).toMatchObject({ applied: true, anchorBlockId: 'blk-1' })
+		expect(ydocToMarkdown(ydoc)).toBe('alpha target plus omega\n\nother text')
+		expect(extractSuggestionsFromYDoc(ydoc)[0]).toMatchObject({
+			kind: 'insert',
+			afterText: ' plus',
+			anchorBlockId: 'blk-1'
+		})
+	})
+
+	test('does not apply when the target repeats within one scoped text leaf', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('repeat and repeat', 'no target here')
+		const before = ydocToMarkdown(ydoc)
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'delete',
+			anchorBlockId: 'blk-1',
+			targetText: 'repeat',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-duplicate-leaf'
+		})
+
+		expect(result.applied).toBe(false)
+		expect(ydocToMarkdown(ydoc)).toBe(before)
+		expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
+	})
+
+	test('does not apply when the target repeats across document leaves', () => {
+		const ydoc = createTwoParagraphSuggestionDoc()
+		const before = ydocToMarkdown(ydoc)
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'replace',
+			targetText: 'repeat',
+			replacementText: 'once',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-duplicate-document'
+		})
+
+		expect(result.applied).toBe(false)
+		expect(ydocToMarkdown(ydoc)).toBe(before)
+		expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
+	})
+
+	test('does not choose a first match when duplicates are split across inline leaves of the anchored block', () => {
+		const ydoc = prosemirrorJsonToYDoc({
+			type: 'doc',
+			content: [
+				{
+					type: 'paragraph',
+					attrs: { blockId: 'blk-split' },
+					content: [
+						{ type: 'text', text: 'repeat ' },
+						{
+							type: 'entityMention',
+							attrs: { entityType: 'person', entityId: 'u-1', label: 'Ada' }
+						},
+						{ type: 'text', text: 'repeat' }
+					]
+				}
+			]
+		})
+		const before = ydocToMarkdown(ydoc)
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'delete',
+			anchorBlockId: 'blk-split',
+			targetText: 'repeat',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-duplicate-inline-leaves'
+		})
+
+		expect(result.applied).toBe(false)
+		expect(ydocToMarkdown(ydoc)).toBe(before)
+		expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
+	})
+
+	test.each([
+		{ kind: 'delete', replacementText: undefined },
+		{ kind: 'replace', replacementText: 'inserted' },
+		{ kind: 'insert', replacementText: 'inserted' }
+	] as const)(
+		'does not apply or append when a supplied $kind target is missing',
+		({ kind, replacementText }) => {
+			const ydoc = createTwoParagraphSuggestionDoc()
+			const before = ydocToMarkdown(ydoc)
+			const result = proposeSuggestionOnYDoc(ydoc, {
+				kind,
+				anchorBlockId: 'blk-2',
+				targetText: 'absent',
+				replacementText,
+				authorType: 'agent',
+				authorId: '0190a0b1-0000-7000-8000-000000000002',
+				groupId: `grp-missing-${kind}`
+			})
+
+			expect(result.applied).toBe(false)
+			expect(ydocToMarkdown(ydoc)).toBe(before)
+			expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
+		}
+	)
+
+	test('does not fall back to document leaves when the requested anchor block is missing', () => {
+		const ydoc = createTwoParagraphSuggestionDoc()
+		const before = ydocToMarkdown(ydoc)
+
+		const insertResult = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			anchorBlockId: 'blk-missing',
+			replacementText: 'appended',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-missing-anchor-insert'
+		})
+		const replaceResult = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'replace',
+			anchorBlockId: 'blk-missing',
+			targetText: 'repeat',
+			replacementText: 'once',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-missing-anchor-replace'
+		})
+		const emptyAnchorResult = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			anchorBlockId: '',
+			replacementText: 'appended',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-empty-anchor-insert'
+		})
+
+		expect(insertResult.applied).toBe(false)
+		expect(replaceResult.applied).toBe(false)
+		expect(emptyAnchorResult.applied).toBe(false)
+		expect(ydocToMarkdown(ydoc)).toBe(before)
+		expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
+	})
+
+	test('still appends an insert to the end of the scoped block when targetText is omitted', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('first block', 'second block')
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			anchorBlockId: 'blk-2',
+			replacementText: 'tail',
+			authorType: 'user',
+			authorId: '0190a0b1-0000-7000-8000-000000000001',
+			groupId: 'grp-append-scoped'
+		})
+
+		expect(result).toMatchObject({ applied: true, anchorBlockId: 'blk-2' })
+		expect(ydocToMarkdown(ydoc)).toBe('first block\n\nsecond block tail')
+	})
+
+	test('keeps unanchored omitted-target inserts appending to the end of the document', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('first block', 'second block')
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			replacementText: 'tail',
+			authorType: 'user',
+			authorId: '0190a0b1-0000-7000-8000-000000000001',
+			groupId: 'grp-append-document'
+		})
+
+		expect(result).toMatchObject({ applied: true, anchorBlockId: 'blk-2' })
+		expect(ydocToMarkdown(ydoc)).toBe('first block\n\nsecond block tail')
+	})
+
+	test('uses all document leaves for an unanchored unique target', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('alpha unique', 'chosen repeat')
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'replace',
+			targetText: 'unique',
+			replacementText: 'once',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-unique-document'
+		})
+
+		expect(result).toMatchObject({ applied: true, anchorBlockId: 'blk-1' })
+		expect(ydocToMarkdown(ydoc)).toBe('alpha once\n\nchosen repeat')
+	})
+
+	test('does not treat an empty supplied target as an omitted insert target', () => {
+		const ydoc = createTwoParagraphSuggestionDoc('first block', 'second block')
+		const before = ydocToMarkdown(ydoc)
+		const result = proposeSuggestionOnYDoc(ydoc, {
+			kind: 'insert',
+			anchorBlockId: 'blk-2',
+			targetText: '',
+			replacementText: 'tail',
+			authorType: 'agent',
+			authorId: '0190a0b1-0000-7000-8000-000000000002',
+			groupId: 'grp-empty-target'
+		})
+
+		expect(result.applied).toBe(false)
+		expect(ydocToMarkdown(ydoc)).toBe(before)
+		expect(extractSuggestionsFromYDoc(ydoc)).toHaveLength(0)
 	})
 
 	test('10-editor randomized concurrent Yjs fuzz test converges on columns, synced blocks & suggestions (Gate G9)', () => {

@@ -1,9 +1,17 @@
-import type { BoardBackgroundKind, DocCommentDto, DocPageDetailDto, DocPageDto } from '@huriro/contracts'
+import type {
+	BoardBackgroundKind,
+	BoardGhostProposalDto,
+	DocCommentDto,
+	DocPageDetailDto,
+	DocPageDto
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	acceptGhostProposal,
+	applyBoardProposalOps,
 	applyBoardTemplate,
 	type BoardElement,
+	type BoardOpsPreviewState,
 	clearBoardSummon,
 	createElement,
 	createEmptyBoardState,
@@ -24,8 +32,8 @@ import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useR
 import * as Y from 'yjs'
 import { Button } from '@/components/ui/button'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
-import { BoardAiPanel } from './ai/board-ai-panel'
 import { BoardGhostBar } from './ai/board-ghost-bar'
+import { BoardScopedAiPanel } from './ai/board-scoped-ai-panel'
 import { LOCAL_BOARD_ORIGIN, useBoardProvider } from './collab/use-board-provider'
 import {
 	exportBoardPdfHtmlPrint,
@@ -136,6 +144,8 @@ export function BoardScreen({
 	const [contextMenu, setContextMenu] = useState<BoardContextMenuState | null>(null)
 	const [votingStatus, setVotingStatus] = useState<string | undefined>(undefined)
 	const [flags, setFlags] = useState<Record<string, boolean>>({})
+	const [scopedAiPreview, setScopedAiPreview] = useState<BoardOpsPreviewState | null>(null)
+	const scopedAiPreviewRef = useRef<BoardOpsPreviewState | null>(null)
 
 	const tool = useBoardStore((s) => s.tool)
 	const shapeKind = useBoardStore((s) => s.shapeKind)
@@ -257,6 +267,7 @@ export function BoardScreen({
 			onContextLostFatal: () => setWebglBroken(true)
 		})
 		rendererRef.current = renderer
+		renderer.setLocalPreview(scopedAiPreviewRef.current)
 		void renderer.mount(el, ydoc).catch(() => {
 			setWebglBroken(true)
 		})
@@ -294,6 +305,75 @@ export function BoardScreen({
 			y: Math.round((viewportSize.height / 2 - camera.y) / camera.zoom)
 		}),
 		[camera.x, camera.y, camera.zoom, viewportSize.height, viewportSize.width]
+	)
+
+	const handleScopedAiPreviewChange = useCallback((preview: BoardOpsPreviewState | null) => {
+		setScopedAiPreview(preview)
+	}, [])
+
+	useEffect(() => {
+		scopedAiPreviewRef.current = scopedAiPreview
+		rendererRef.current?.setLocalPreview(scopedAiPreview)
+	}, [scopedAiPreview])
+
+	useEffect(() => {
+		void detail.page.id
+		scopedAiPreviewRef.current = null
+		setScopedAiPreview(null)
+		rendererRef.current?.setLocalPreview(null)
+	}, [detail.page.id])
+
+	const handleApplyScopedAiProposal = useCallback(
+		(proposal: BoardGhostProposalDto) => {
+			if (isReadOnly) return
+			// Isolate the reviewed proposal from whatever the user did immediately before
+			// accepting it, then close the capture after the one Yjs transaction completes.
+			stopUndoCapture()
+			applyBoardProposalOps(ydoc, proposal.ops, LOCAL_BOARD_ORIGIN)
+			stopUndoCapture()
+		},
+		[isReadOnly, stopUndoCapture, ydoc]
+	)
+
+	const handleCreateDocFromScopedSummary = useCallback(
+		async (markdown: string) => {
+			if (!markdown.trim()) return false
+			try {
+				const created = await api.importDocMarkdown({
+					title: `${detail.page.title} — Summary`,
+					markdown: markdown.trim()
+				})
+				onSelectSlug?.(created.slug)
+				return true
+			} catch {
+				return false
+			}
+		},
+		[api, detail.page.title, onSelectSlug]
+	)
+
+	const handleInsertScopedAiSummary = useCallback(
+		(markdown: string) => {
+			if (isReadOnly || !markdown.trim()) return false
+			stopUndoCapture()
+			createElement(
+				ydoc,
+				{
+					type: 'text',
+					x: Math.round(viewportCenter.x - 200),
+					y: Math.round(viewportCenter.y - 80),
+					w: 420,
+					h: 180,
+					autoWidth: false,
+					text: markdown.trim(),
+					createdBy: currentUserId
+				},
+				LOCAL_BOARD_ORIGIN
+			)
+			stopUndoCapture()
+			return true
+		},
+		[currentUserId, isReadOnly, stopUndoCapture, viewportCenter.x, viewportCenter.y, ydoc]
 	)
 
 	const elementsById = useMemo(() => new Map(elements.map((el) => [el.id, el])), [elements])
@@ -835,7 +915,7 @@ export function BoardScreen({
 					onZoomToSelection={() => fitToElements(selectedElements.length > 0 ? selectedElements : elements)}
 					hasSelection={selectedElements.length > 0}
 					showVotingButton={Boolean(api.listBoardVoteSessions)}
-					showAiButton={Boolean(api.aiGenerateBoardDiagram) && Boolean(flags['whiteboards_ai'])}
+					showAiButton={Boolean(api.runScopedAi)}
 					showImportButton={Boolean(flags['whiteboards_import'])}
 					votingStatus={votingStatus}
 					onUndo={undo}
@@ -885,18 +965,21 @@ export function BoardScreen({
 					}}
 				/>
 
-				<BoardAiPanel
-					open={showAiPanel && !isReadOnly}
+				<BoardScopedAiPanel
+					open={showAiPanel}
 					onClose={() => setShowAiPanel(false)}
 					ydoc={ydoc}
 					pageId={detail.page.id}
 					pageTitle={detail.page.title}
 					api={api}
-					aiEnabled={Boolean(flags['whiteboards_ai'])}
+					isReadOnly={isReadOnly}
 					selectedIds={selectedIds}
-					currentUserId={currentUserId}
 					viewportCenter={viewportCenter}
-					onStopUndoCapture={stopUndoCapture}
+					revision={revision}
+					onLocalPreviewChange={handleScopedAiPreviewChange}
+					onApplyProposal={handleApplyScopedAiProposal}
+					onInsertSummary={handleInsertScopedAiSummary}
+					onCreateDocFromSummary={handleCreateDocFromScopedSummary}
 				/>
 
 				{showOutline ? (

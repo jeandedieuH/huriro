@@ -257,6 +257,46 @@ export function flattenOrphanedSuggestions(
 	return cleaned
 }
 
+interface SuggestionTargetLeaf {
+	readonly xmlText: Y.XmlText
+	readonly blockId: string | null
+}
+
+interface UniqueTargetMatch {
+	readonly leaf: SuggestionTargetLeaf
+	readonly index: number
+}
+
+/**
+ * Finds a target only when it is unambiguous within the requested scope.
+ * Occurrences are counted across every candidate leaf before mutating the doc.
+ * A match is intentionally leaf-contained because the edit operations format
+ * one Y.XmlText atomically; overlapping matches are counted as separate
+ * occurrences because choosing either one would make an AI-authored edit
+ * non-deterministic.
+ */
+function findUniqueTargetMatch(
+	leaves: readonly SuggestionTargetLeaf[],
+	needle: string
+): UniqueTargetMatch | null {
+	if (needle.length === 0) return null
+
+	let occurrenceCount = 0
+	let firstMatch: UniqueTargetMatch | null = null
+	for (const leaf of leaves) {
+		const full = xmlTextPlainWithOffsets(leaf.xmlText)
+		let index = full.indexOf(needle)
+		while (index >= 0) {
+			occurrenceCount += 1
+			if (!firstMatch) firstMatch = { leaf, index }
+			if (occurrenceCount > 1) return null
+			index = full.indexOf(needle, index + 1)
+		}
+	}
+
+	return occurrenceCount === 1 ? firstMatch : null
+}
+
 export interface ProposeSuggestionInput {
 	readonly kind: 'insert' | 'delete' | 'replace'
 	readonly anchorBlockId?: string | null | undefined
@@ -267,6 +307,12 @@ export interface ProposeSuggestionInput {
 	readonly groupId?: string | undefined
 }
 
+/**
+ * Proposes a scoped suggestion without ever widening a failed target lookup.
+ * Supplied targets must be non-empty and occur exactly once in the requested
+ * block (or the whole document when no anchor is supplied); omitted insert
+ * targets alone retain the historical append-at-end behavior.
+ */
 export function proposeSuggestionOnYDoc(
 	ydoc: Y.Doc,
 	input: ProposeSuggestionInput,
@@ -284,7 +330,7 @@ export function proposeSuggestionOnYDoc(
 	}
 
 	const fragment = ydoc.getXmlFragment(field)
-	const leaves: Array<{ xmlText: Y.XmlText; blockId: string | null }> = []
+	const leaves: SuggestionTargetLeaf[] = []
 	walkXmlTexts(fragment, null, (xmlText, blockId) => {
 		leaves.push({ xmlText, blockId })
 	})
@@ -293,46 +339,43 @@ export function proposeSuggestionOnYDoc(
 	let resolvedBlockId: string | null = input.anchorBlockId ?? null
 
 	ydoc.transact(() => {
-		const scopedLeaves = input.anchorBlockId
-			? leaves.filter((l) => l.blockId === input.anchorBlockId)
-			: leaves
-		const candidates = scopedLeaves.length > 0 ? scopedLeaves : leaves
+		// Null/undefined mean document scope. Any string is a real scope request,
+		// so an unknown (even empty) block id must never widen back to the document.
+		const hasAnchorScope = input.anchorBlockId !== null && input.anchorBlockId !== undefined
+		const candidates = hasAnchorScope ? leaves.filter((l) => l.blockId === input.anchorBlockId) : leaves
+		if (hasAnchorScope && candidates.length === 0) return
 
 		if (input.kind === 'delete' || input.kind === 'replace') {
-			const needle = input.targetText ?? ''
-			if (!needle) return
-			for (const leaf of candidates) {
-				const full = xmlTextPlainWithOffsets(leaf.xmlText)
-				const idx = full.indexOf(needle)
-				if (idx < 0) continue
-				leaf.xmlText.format(idx, needle.length, { suggestionDelete: baseAttrs })
-				if (input.kind === 'replace' && input.replacementText) {
-					leaf.xmlText.insert(idx + needle.length, input.replacementText, {
-						suggestionInsert: { ...baseAttrs, suggestionId: crypto.randomUUID() }
-					})
-				}
-				resolvedBlockId = leaf.blockId
-				applied = true
-				return
+			const needle = input.targetText
+			if (needle === undefined) return
+			const match = findUniqueTargetMatch(candidates, needle)
+			if (!match) return
+
+			match.leaf.xmlText.format(match.index, needle.length, { suggestionDelete: baseAttrs })
+			if (input.kind === 'replace' && input.replacementText) {
+				match.leaf.xmlText.insert(match.index + needle.length, input.replacementText, {
+					suggestionInsert: { ...baseAttrs, suggestionId: crypto.randomUUID() }
+				})
 			}
+			resolvedBlockId = match.leaf.blockId
+			applied = true
 			return
 		}
 
 		// kind === 'insert'
 		const text = input.replacementText ?? ''
 		if (!text) return
-		if (input.targetText) {
-			for (const leaf of candidates) {
-				const full = xmlTextPlainWithOffsets(leaf.xmlText)
-				const idx = full.indexOf(input.targetText)
-				if (idx < 0) continue
-				leaf.xmlText.insert(idx + input.targetText.length, text, { suggestionInsert: baseAttrs })
-				resolvedBlockId = leaf.blockId
-				applied = true
-				return
-			}
+		if (input.targetText !== undefined) {
+			const match = findUniqueTargetMatch(candidates, input.targetText)
+			if (!match) return
+
+			match.leaf.xmlText.insert(match.index + input.targetText.length, text, { suggestionInsert: baseAttrs })
+			resolvedBlockId = match.leaf.blockId
+			applied = true
+			return
 		}
 
+		// Append is intentionally reserved for an insert with targetText omitted.
 		const targetLeaf = candidates.at(-1)
 		if (targetLeaf) {
 			const plain = xmlTextPlainWithOffsets(targetLeaf.xmlText)

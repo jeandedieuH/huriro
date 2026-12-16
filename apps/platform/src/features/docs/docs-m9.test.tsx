@@ -8,6 +8,7 @@ import { EditorContent } from '@tiptap/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createPreviewWorkspace } from '@/lib/preview-workspace'
 import { expectNoViolations } from '@/lib/test-setup'
+import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { BacklinksSection } from './components/backlinks-section'
 import { BlockGutterMenu } from './components/block-gutter-menu'
@@ -58,11 +59,13 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 			useUiStore.setState({ teamspaceManagerOpen: true })
 			const { unmount } = render(
 				<SyncProvider engine={boot.engine}>
-					<TeamspaceManagerDialog
-						api={memberApi}
-						members={workspaceMembers}
-						currentUserId={boot.currentUserId}
-					/>
+					<WorkspaceProvider boot={boot}>
+						<TeamspaceManagerDialog
+							api={memberApi}
+							members={workspaceMembers}
+							currentUserId={boot.currentUserId}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 			try {
@@ -107,11 +110,13 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 			useUiStore.setState({ teamspaceManagerOpen: true })
 			const { unmount } = render(
 				<SyncProvider engine={boot.engine}>
-					<TeamspaceManagerDialog
-						api={memberApi}
-						members={workspaceMembers}
-						currentUserId={boot.currentUserId}
-					/>
+					<WorkspaceProvider boot={boot}>
+						<TeamspaceManagerDialog
+							api={memberApi}
+							members={workspaceMembers}
+							currentUserId={boot.currentUserId}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 			try {
@@ -345,24 +350,26 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 			const onSelectSlug = vi.fn()
 			const { unmount } = render(
 				<SyncProvider engine={boot.engine}>
-					<EditorShell
-						detail={detail}
-						api={boot.api}
-						isPreview={true}
-						userDisplayName={boot.userDisplayName}
-						currentUserId={boot.currentUserId}
-						pages={[page]}
-						onSelectSlug={onSelectSlug}
-						onUpdateTitle={async () => {}}
-						onToggleFavorite={async () => {}}
-						onExportMarkdown={async () => {}}
-						onSplitPage={async () => {}}
-						onStartAnchoredComment={() => {}}
-						onHeadingsChange={() => {}}
-					/>
-					<TeamspaceManagerDialog api={boot.api} members={members} currentUserId={boot.currentUserId} />
-					<DocPublishDialog api={boot.api} page={page} />
-					<KnowledgeGraphView api={boot.api} onSelectSlug={onSelectSlug} />
+					<WorkspaceProvider boot={boot}>
+						<EditorShell
+							detail={detail}
+							api={boot.api}
+							isPreview={true}
+							userDisplayName={boot.userDisplayName}
+							currentUserId={boot.currentUserId}
+							pages={[page]}
+							onSelectSlug={onSelectSlug}
+							onUpdateTitle={async () => {}}
+							onToggleFavorite={async () => {}}
+							onExportMarkdown={async () => {}}
+							onSplitPage={async () => {}}
+							onStartAnchoredComment={() => {}}
+							onHeadingsChange={() => {}}
+						/>
+						<TeamspaceManagerDialog api={boot.api} members={members} currentUserId={boot.currentUserId} />
+						<DocPublishDialog api={boot.api} page={page} />
+						<KnowledgeGraphView api={boot.api} onSelectSlug={onSelectSlug} />
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 
@@ -538,21 +545,23 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 			const onUpdateTitle = vi.fn(async () => {})
 			const shellRender = render(
 				<SyncProvider engine={boot.engine}>
-					<EditorShell
-						detail={detail}
-						api={boot.api}
-						isPreview={true}
-						userDisplayName={boot.userDisplayName}
-						currentUserId={boot.currentUserId}
-						pages={[page]}
-						onUpdateTitle={onUpdateTitle}
-						onToggleFavorite={async () => {}}
-						onExportMarkdown={async () => {}}
-						onUpdatePageMeta={onUpdateMeta}
-						onSplitPage={async () => {}}
-						onStartAnchoredComment={() => {}}
-						onHeadingsChange={() => {}}
-					/>
+					<WorkspaceProvider boot={boot}>
+						<EditorShell
+							detail={detail}
+							api={boot.api}
+							isPreview={true}
+							userDisplayName={boot.userDisplayName}
+							currentUserId={boot.currentUserId}
+							pages={[page]}
+							onUpdateTitle={onUpdateTitle}
+							onToggleFavorite={async () => {}}
+							onExportMarkdown={async () => {}}
+							onUpdatePageMeta={onUpdateMeta}
+							onSplitPage={async () => {}}
+							onStartAnchoredComment={() => {}}
+							onHeadingsChange={() => {}}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 			try {

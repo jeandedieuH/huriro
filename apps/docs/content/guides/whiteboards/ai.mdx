@@ -1,18 +1,38 @@
 ---
 title: AI and agent tools
-description: Generate diagrams, cluster sticky notes, summarize boards to docs, review ghost proposals, and drive boards via MCP.
+description: Generate diagrams, cluster sticky notes, summarize boards to docs, review private or shared proposals, and drive boards via MCP.
 ---
 
-AI and workspace agents can assist with structuring, generating, and summarizing whiteboards while keeping human collaborators firmly in control.
+AI and workspace agents can assist with structuring, generating, and summarizing whiteboards while keeping review and application with people.
 
-## Ghost layer review (`Accept` / `Discard`)
+## Scoped assistance and private previews
 
-Neither workspace AI actions nor MCP agents mutate existing board elements uninvited:
+Whiteboard AI actions start from the toolbar or the current selection. Before generating, the panel names whether the scope is the selected elements, a frame, or the board, and shows any explicit linked references included in the run. Only board content and references you can read are included, and the action does not search the wider workspace outside that scope. Large or truncated scopes are called out instead of being treated as complete.
 
-- **Generate diagram**: Describe a workflow or architecture in the **AI** drawer (`whiteboards_ai` flag required). The generated shapes and connectors land on the translucent **ghost layer** (`ghost`) capped at `500` elements.
-- **Cluster stickies**: Group selected or board-wide sticky notes into labeled topic frames on the ghost layer without touching originals until accepted.
+You can:
+
+- brainstorm editable sticky-note proposals;
+- generate a diagram from a prompt or selected context;
+- group ideas or sticky notes into labeled clusters;
+- summarize a selection, frame, or board.
+
+Generated board content first appears as a private scratch preview. It is not written to the shared board or shown to collaborators while you review it. Edit proposed text where offered, then either apply the result as one undoable board change or discard it locally. Inserting a summary on the board and creating a document from a summary remain separate explicit actions. If the board changes or a target becomes locked while generation is in progress, review the conflict instead of assuming the preview still applies.
+
+Scoped runs are temporary:
+
+- Huriro records usage metadata needed for metering and quotas, but does not save the prompt or generated content as an assistant thread or reuse a cached scoped response.
+- An unapplied preview is cleared when you discard it, change scope, lose access, sign out, or reload.
+- Nothing becomes board or document data until you apply, insert, or create it.
+- The content needed for a request is sent to the configured AI provider, whose retention behavior depends on the provider and deployment terms.
+- If your workspace uses AI credits, refining or repeating a generation can charge credits again because there is no scoped-response cache hit.
+
+## Shared ghost layer review (`Accept` / `Discard`)
+
+The shared ghost layer is different from a scoped private preview. It remains the review mechanism for MCP agents and shared proposal flows that collaborators need to inspect together. Neither agents nor shared proposal flows mutate existing board elements uninvited:
+
+- **Ghost proposals**: Generated shapes, connectors, frames, or clusters land on the translucent ghost layer, capped at `500` elements, without touching originals until accepted.
 - **Accept or Discard**: Preview the semi-transparent halo on canvas, then click **Accept** to commit atomically to the main undoable board or **Discard** to clear the proposal.
-- **Summarize to doc**: Turn the entire board (reading frames, stickies, shapes, connectors, and entity cards) into a structured Markdown summary page or appendable outline.
+- **Summarize to doc**: Turn the board — including frames, stickies, shapes, connectors, and entity cards — into a structured Markdown summary page or appendable outline only after choosing that action.
 
 ## MCP tools for workspace agents
 

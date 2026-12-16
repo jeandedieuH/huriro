@@ -4,6 +4,7 @@
 export * from './admin'
 export * from './agents'
 export * from './ai'
+export * from './ai-scoped'
 export * from './automations'
 export * from './availability'
 export * from './billing'

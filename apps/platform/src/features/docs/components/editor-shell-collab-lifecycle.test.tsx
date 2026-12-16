@@ -5,6 +5,7 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { createPreviewWorkspace } from '@/lib/preview-workspace'
+import { WorkspaceProvider } from '@/lib/workspace'
 import { EditorShell } from './editor-shell'
 
 activateI18n('en')
@@ -115,20 +116,22 @@ describe('EditorShell collaboration lifecycle', () => {
 
 			const view = render(
 				<SyncProvider engine={boot.engine}>
-					<EditorShell
-						detail={detail}
-						api={boot.api}
-						isPreview={false}
-						userDisplayName={boot.userDisplayName}
-						currentUserId={boot.currentUserId}
-						pages={[page]}
-						onUpdateTitle={async () => {}}
-						onToggleFavorite={async () => {}}
-						onExportMarkdown={async () => {}}
-						onSplitPage={async () => {}}
-						onStartAnchoredComment={() => {}}
-						onHeadingsChange={() => {}}
-					/>
+					<WorkspaceProvider boot={boot}>
+						<EditorShell
+							detail={detail}
+							api={boot.api}
+							isPreview={false}
+							userDisplayName={boot.userDisplayName}
+							currentUserId={boot.currentUserId}
+							pages={[page]}
+							onUpdateTitle={async () => {}}
+							onToggleFavorite={async () => {}}
+							onExportMarkdown={async () => {}}
+							onSplitPage={async () => {}}
+							onStartAnchoredComment={() => {}}
+							onHeadingsChange={() => {}}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 
@@ -158,20 +161,22 @@ describe('EditorShell collaboration lifecycle', () => {
 
 			const renderShell = (nextDetail: typeof detail) => (
 				<SyncProvider engine={boot.engine}>
-					<EditorShell
-						detail={nextDetail}
-						api={boot.api}
-						isPreview={false}
-						userDisplayName={boot.userDisplayName}
-						currentUserId={boot.currentUserId}
-						pages={[page]}
-						onUpdateTitle={async () => {}}
-						onToggleFavorite={async () => {}}
-						onExportMarkdown={async () => {}}
-						onSplitPage={async () => {}}
-						onStartAnchoredComment={() => {}}
-						onHeadingsChange={() => {}}
-					/>
+					<WorkspaceProvider boot={boot}>
+						<EditorShell
+							detail={nextDetail}
+							api={boot.api}
+							isPreview={false}
+							userDisplayName={boot.userDisplayName}
+							currentUserId={boot.currentUserId}
+							pages={[page]}
+							onUpdateTitle={async () => {}}
+							onToggleFavorite={async () => {}}
+							onExportMarkdown={async () => {}}
+							onSplitPage={async () => {}}
+							onStartAnchoredComment={() => {}}
+							onHeadingsChange={() => {}}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 
@@ -215,20 +220,22 @@ describe('EditorShell collaboration lifecycle', () => {
 			const view = render(
 				<StrictMode>
 					<SyncProvider engine={boot.engine}>
-						<EditorShell
-							detail={detail}
-							api={boot.api}
-							isPreview={false}
-							userDisplayName={boot.userDisplayName}
-							currentUserId={boot.currentUserId}
-							pages={[page]}
-							onUpdateTitle={async () => {}}
-							onToggleFavorite={async () => {}}
-							onExportMarkdown={async () => {}}
-							onSplitPage={async () => {}}
-							onStartAnchoredComment={() => {}}
-							onHeadingsChange={() => {}}
-						/>
+						<WorkspaceProvider boot={boot}>
+							<EditorShell
+								detail={detail}
+								api={boot.api}
+								isPreview={false}
+								userDisplayName={boot.userDisplayName}
+								currentUserId={boot.currentUserId}
+								pages={[page]}
+								onUpdateTitle={async () => {}}
+								onToggleFavorite={async () => {}}
+								onExportMarkdown={async () => {}}
+								onSplitPage={async () => {}}
+								onStartAnchoredComment={() => {}}
+								onHeadingsChange={() => {}}
+							/>
+						</WorkspaceProvider>
 					</SyncProvider>
 				</StrictMode>
 			)

@@ -35,6 +35,7 @@ import type {
 } from '@huriro/contracts'
 import { create } from 'zustand'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
+import { recordChatChannelUnreadBaseline } from '../chat-unread-baseline'
 
 export type ChatNavView = 'channel' | 'threads' | 'unreads' | 'later' | 'drafts' | 'groups'
 export type ChatCanvasViewMode = 'messages' | 'split' | 'canvas' | 'board'
@@ -365,6 +366,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 				loadingMessages: false
 			}))
 			if (detail.lastMsgSeq > detail.lastReadSeq) {
+				// Preserve the pre-open unread lower bound before the automatic receipt
+				// advances it; scoped catch-up consumes this memory-only provenance later.
+				recordChatChannelUnreadBaseline(channelId, detail.lastReadSeq, detail.lastMsgSeq)
 				const readRes = await api.markChannelRead(channelId, detail.lastMsgSeq).catch(() => null)
 				if (readRes) {
 					chatReadBroadcaster?.(channelId, readRes.lastReadSeq)
@@ -869,6 +873,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 
 	markUnreadFromMessage: (channelId, channelSeq) => {
 		const nextLastRead = Math.max(0, channelSeq - 1)
+		const channel = get().channels.find((candidate) => candidate.id === channelId)
+		if (channel)
+			recordChatChannelUnreadBaseline(channelId, nextLastRead, channel.lastMsgSeq, { replace: true })
 		set((s) => ({
 			channels: s.channels.map((c) => {
 				if (c.id !== channelId) return c
@@ -1219,6 +1226,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		if (activeId && get().activeChannelId === activeId) {
 			const active = channels.find((c) => c.id === activeId)
 			if (active && active.lastMsgSeq > active.lastReadSeq) {
+				recordChatChannelUnreadBaseline(activeId, active.lastReadSeq, active.lastMsgSeq)
 				const readRes = await api.markChannelRead(activeId, active.lastMsgSeq).catch(() => null)
 				if (readRes) {
 					chatReadBroadcaster?.(activeId, readRes.lastReadSeq)

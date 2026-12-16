@@ -73,9 +73,11 @@ import {
 	insertMessageRow,
 	listChannelChangeRows,
 	listChannelMembersForChannels,
+	listChannelMessageRangeRows,
 	listChannelMessageRows,
 	listSubscribedThreadParents,
 	listThreadReplyRows,
+	listThreadReplyRowsBounded,
 	listVisibleChannelsForUser,
 	removeChannelMemberRow,
 	removeReactionRow,
@@ -667,6 +669,72 @@ export async function listThread(
 	}
 
 	return { parent, replies }
+}
+
+/**
+ * Read-only inclusive channel range for scoped AI catch-up. This intentionally
+ * does not call markChannelRead and never expands beyond the frozen bounds the
+ * client captured before opening the assistant.
+ */
+export async function listChannelMessagesReadOnlyRange(
+	tx: Queryable,
+	actor: ActorContext,
+	channelId: string,
+	args: { readonly fromSeq: number; readonly toSeq: number; readonly limit?: number | undefined }
+): Promise<{
+	readonly data: ChatMessageDto[]
+	readonly hasMore: boolean
+	readonly lastMsgSeq: number
+}> {
+	if (
+		!Number.isInteger(args.fromSeq) ||
+		!Number.isInteger(args.toSeq) ||
+		args.fromSeq < 1 ||
+		args.toSeq < args.fromSeq
+	) {
+		throw new HttpError(422, 'validation_failed', 'Invalid chat sequence range')
+	}
+	const channel = await loadAndAuthorizeChannel(tx, actor, channelId, 'channel.read')
+	const limit = Math.min(Math.max(args.limit ?? 200, 1), 200)
+	const { rows, hasMore } = await listChannelMessageRangeRows(tx, {
+		workspaceId: actor.workspaceId,
+		channelId: channel.id,
+		fromSeq: args.fromSeq,
+		toSeq: args.toSeq,
+		limit
+	})
+	return {
+		data: await hydrateMessagesForViewer(tx, actor, rows),
+		hasMore,
+		lastMsgSeq: Number(channel.lastMsgSeq)
+	}
+}
+
+/**
+ * Read-only thread retrieval for scoped AI. Unlike listThread it writes neither
+ * thread read state nor notification receipts; opening a private digest must not
+ * mutate the user's visible unread state.
+ */
+export async function listThreadReadOnly(
+	tx: Queryable,
+	actor: ActorContext,
+	parentMessageId: string,
+	opts?: { readonly limit?: number | undefined }
+): Promise<{
+	readonly parent: ChatMessageDto
+	readonly replies: ChatMessageDto[]
+	readonly hasMore: boolean
+}> {
+	const parentRaw = await getRawMessageById(tx, actor.workspaceId, parentMessageId)
+	if (!parentRaw) throw new HttpError(404, 'not_found', 'Message not found')
+	await loadAndAuthorizeChannel(tx, actor, parentRaw.channelId, 'channel.read')
+
+	const limit = Math.min(Math.max(opts?.limit ?? 200, 1), 200)
+	const page = await listThreadReplyRowsBounded(tx, actor.workspaceId, parentRaw.id, limit)
+	const hydrated = await hydrateMessagesForViewer(tx, actor, [parentRaw, ...page.rows])
+	const parent = hydrated[0]
+	if (!parent) throw new HttpError(404, 'not_found', 'Message not found')
+	return { parent, replies: hydrated.slice(1), hasMore: page.hasMore }
 }
 
 export async function getChannelChanges(

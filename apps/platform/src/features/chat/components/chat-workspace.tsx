@@ -23,6 +23,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+	sharedScopedAiUnavailableReason,
+	useSharedScopedAiAvailability
+} from '@/features/ai-assistant/scoped'
 import { useMeetingsStore } from '@/features/meetings/store/meetings-store'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
@@ -30,6 +34,13 @@ import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { useChatRealtime } from '../hooks/use-chat-realtime'
 import { type ChatCanvasViewMode, useChatStore } from '../store/chat-store'
+import { ChatScopedAiMenu } from './ai/chat-scoped-ai-menu'
+import { ChatScopedAiSurface } from './ai/chat-scoped-ai-panel'
+import {
+	captureChatChannelScope,
+	captureChatThreadScope,
+	hasChatChannelScope
+} from './ai/chat-scoped-ai-utils'
 import { ChannelBookmarksBar } from './channel-bookmarks-bar'
 import { ChannelMembersDialog } from './channel-members-dialog'
 import type { AutocompleteMemberEntry } from './composer-autocomplete'
@@ -77,6 +88,7 @@ export function ChatWorkspace({
 	const setActiveCall = useMeetingsStore((s) => s.setActiveCall)
 	const engine = useSyncEngine()
 	const pushToast = useUiStore((s) => s.pushToast)
+	const activeProjectId = useUiStore((s) => s.activeProjectId)
 
 	const channels = useChatStore((s) => s.channels)
 	const activeChannelId = useChatStore((s) => s.activeChannelId)
@@ -113,6 +125,8 @@ export function ChatWorkspace({
 	useChatRealtime(api)
 
 	const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null)
+	const scopedAiAvailability = useSharedScopedAiAvailability(api)
+	const scopedAiUnavailable = sharedScopedAiUnavailableReason(scopedAiAvailability)
 	const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberSummary[]>([])
 	const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const appliedRequestedViewRef = useRef<ChatCanvasViewMode | undefined>(undefined)
@@ -311,9 +325,11 @@ export function ChatWorkspace({
 		() => engine.collections.projects.toArray.filter((proj) => proj.archivedAt === null),
 		[engine]
 	)
-	const [pendingTaskDraft, setPendingTaskDraft] = useState<{ title: string; description: string } | null>(
-		null
-	)
+	const [pendingTaskDraft, setPendingTaskDraft] = useState<{
+		title: string
+		description: string
+		queue?: readonly { title: string; description: string }[]
+	} | null>(null)
 
 	const createTaskInProject = useCallback(
 		async (projectId: string, titleText: string, descriptionText: string) => {
@@ -330,6 +346,39 @@ export function ChatWorkspace({
 			return created
 		},
 		[engine, pushToast]
+	)
+
+	const createTaskDraftsInProject = useCallback(
+		async (projectId: string, drafts: readonly { title: string; description: string }[]) => {
+			for (const draft of drafts) {
+				await createTaskInProject(projectId, draft.title, draft.description)
+			}
+		},
+		[createTaskInProject]
+	)
+
+	const createScopedAiTasks = useCallback(
+		async (projectId: string, items: readonly string[]) => {
+			const drafts = items
+				.map((text) => ({ title: text, description: text }))
+				.filter((draft) => draft.title.trim())
+			const outcomes: boolean[] = []
+			for (const draft of drafts) {
+				try {
+					await createTaskInProject(projectId, draft.title, draft.description)
+					outcomes.push(true)
+				} catch {
+					outcomes.push(false)
+				}
+			}
+			// Scoped extraction must fail silently with respect to chat: neither a
+			// confirmation nor an error is ever posted back into the channel.
+			if (outcomes.some((outcome) => !outcome)) {
+				pushToast({ title: t('ai.scoped.chat.tasks-error'), tone: 'danger' })
+			}
+			return outcomes
+		},
+		[createTaskInProject, pushToast]
 	)
 
 	const createTaskFromText = useCallback(
@@ -494,7 +543,13 @@ export function ChatWorkspace({
 									onClick={() => {
 										const draft = pendingTaskDraft
 										setPendingTaskDraft(null)
-										if (draft) void createTaskInProject(proj.id, draft.title, draft.description)
+										if (draft)
+											void createTaskDraftsInProject(proj.id, [
+												{ title: draft.title, description: draft.description },
+												...(draft.queue ?? [])
+											]).catch(() =>
+												pushToast({ title: t('chat.message.task-create-error'), tone: 'danger' })
+											)
 									}}
 								>
 									{proj.name}
@@ -733,6 +788,16 @@ export function ChatWorkspace({
 				</div>
 
 				<div className="flex shrink-0 items-center gap-1.5">
+					<ChatScopedAiMenu
+						surfaceId={`chat-channel:${activeChannel.id}`}
+						composerKey={activeChannel.id}
+						captureScope={() => captureChatChannelScope(activeChannel, messages)}
+						disabled={
+							scopedAiAvailability.status === 'loading' ||
+							Boolean(scopedAiUnavailable) ||
+							!hasChatChannelScope(activeChannel, messages)
+						}
+					/>
 					<fieldset
 						aria-label={t('chat.header.canvas')}
 						className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5"
@@ -1033,6 +1098,14 @@ export function ChatWorkspace({
 						/>
 					)}
 
+					<ChatScopedAiSurface
+						surfaceId={`chat-channel:${activeChannel.id}`}
+						unavailableReason={scopedAiUnavailable}
+						projects={taskProjects}
+						preferredProjectId={activeProjectId}
+						onOpenMessage={handleJumpToMessage}
+						onCreateTasks={createScopedAiTasks}
+					/>
 					<div className="border-t border-border/50 bg-background px-4 pt-1.5 pb-3.5">
 						<TypingIndicator
 							channelId={activeChannel.id}
@@ -1116,6 +1189,25 @@ export function ChatWorkspace({
 						members={autocompleteMembers}
 						userGroups={userGroups}
 						initialDraftText={threadDraftText}
+						scopedAiMenu={
+							<ChatScopedAiMenu
+								surfaceId={`chat-thread:${activeThread.parent.id}`}
+								composerKey={`thread:${activeThread.parent.id}`}
+								captureScope={() => captureChatThreadScope(activeThread.parent.id)}
+								disabled={scopedAiAvailability.status === 'loading' || Boolean(scopedAiUnavailable)}
+								compact
+							/>
+						}
+						scopedAiSurface={
+							<ChatScopedAiSurface
+								surfaceId={`chat-thread:${activeThread.parent.id}`}
+								unavailableReason={scopedAiUnavailable}
+								projects={taskProjects}
+								preferredProjectId={activeProjectId}
+								onOpenMessage={handleJumpToMessage}
+								onCreateTasks={createScopedAiTasks}
+							/>
+						}
 						onDraftChange={(txt) =>
 							saveDraft(api, activeChannel.id, {
 								bodyText: txt,
@@ -1172,6 +1264,39 @@ export function ChatWorkspace({
 					pushToast({ title: t('chat.forward.title'), tone: 'success' })
 				}}
 			/>
+
+			<Dialog
+				open={pendingTaskDraft !== null}
+				onOpenChange={(open) => {
+					if (!open) setPendingTaskDraft(null)
+				}}
+			>
+				<DialogContent className="max-w-sm">
+					<DialogTitle>{t('chat.message.pick-project.title')}</DialogTitle>
+					<div className="flex flex-col gap-1">
+						{taskProjects.map((proj) => (
+							<Button
+								key={proj.id}
+								type="button"
+								tone="ghost"
+								className="justify-start"
+								onClick={() => {
+									const draft = pendingTaskDraft
+									setPendingTaskDraft(null)
+									if (draft) {
+										void createTaskDraftsInProject(proj.id, [
+											{ title: draft.title, description: draft.description },
+											...(draft.queue ?? [])
+										]).catch(() => pushToast({ title: t('chat.message.task-create-error'), tone: 'danger' }))
+									}
+								}}
+							>
+								{proj.name}
+							</Button>
+						))}
+					</div>
+				</DialogContent>
+			</Dialog>
 
 			<CreateChannelDialog api={api} />
 			<CreateDmDialog api={api} currentUserId={currentUserId} />

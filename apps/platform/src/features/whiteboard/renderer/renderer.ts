@@ -1,5 +1,5 @@
 import type { BoardConnectorRoute, BoardElementStyle, BoardShapeKind } from '@huriro/contracts'
-import type { Point, Rect, SnapGuide, StrokePoint } from '@huriro/whiteboard'
+import type { BoardOpsPreviewState, Point, Rect, SnapGuide, StrokePoint } from '@huriro/whiteboard'
 import type * as Y from 'yjs'
 import type { BoardPeer } from '../collab/use-board-provider'
 import type { BoardCamera } from '../stores/use-board-store'
@@ -88,6 +88,12 @@ export interface BoardRenderer {
 	setInteraction(state: InteractionOverlayState): void
 	setTransientTransforms(transforms: ReadonlyMap<string, TransientTransform> | null): void
 	setPeers(peers: readonly BoardPeer[]): void
+	/**
+	 * Private scoped-AI preview overlay. The state is computed in local scratch
+	 * memory only — it is never written into the shared Yjs ghost layer, so
+	 * collaborators never see unapplied previews. Pass null to clear it.
+	 */
+	setLocalPreview(preview: BoardOpsPreviewState | null): void
 	exportPng(opts: PngExportOptions): Promise<Blob | null>
 	invalidateAll(): void
 	destroy(): void

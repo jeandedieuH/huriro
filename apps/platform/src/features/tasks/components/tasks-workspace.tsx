@@ -23,6 +23,7 @@ import { useKeyboardShortcuts } from '@/features/keyboard/use-keyboard-shortcuts
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useWorkspace } from '@/lib/workspace'
 import { type TasksPreset, useUiStore } from '@/stores/ui-store'
+import { TaskListScopedAi } from './ai/task-list-scoped-ai'
 import { BulkActionBar } from './bulk-action-bar'
 import { ClosedHistorySection } from './closed-history-section'
 import { CreateProjectDialog } from './create-project-dialog'
@@ -725,6 +726,8 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 						})
 					}}
 				/>
+
+				{tasksPreset !== 'trash' ? <TaskListScopedAi visibleTasks={filteredTasks} /> : null}
 
 				{viewInvalid ? (
 					<div className="flex items-center justify-between gap-3 border-b border-border bg-destructive/10 px-4 py-2 text-xs">

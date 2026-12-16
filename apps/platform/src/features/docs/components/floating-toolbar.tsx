@@ -9,6 +9,7 @@ import {
 	Link2,
 	MessageSquarePlus,
 	Palette,
+	Sparkles,
 	Strikethrough,
 	Underline
 } from 'lucide-react'
@@ -30,6 +31,7 @@ export interface FloatingToolbarProps {
 	readonly canWrite: boolean
 	readonly canComment: boolean
 	readonly onAddComment: () => void
+	readonly onRewriteSelection?: (() => void) | undefined
 }
 
 const TONE_LABELS: Record<SemanticTone, () => string> = {
@@ -97,7 +99,13 @@ function computeBubblePosition(editor: Editor): { readonly left: number; readonl
 	}
 }
 
-export function FloatingToolbar({ editor, canWrite, canComment, onAddComment }: FloatingToolbarProps) {
+export function FloatingToolbar({
+	editor,
+	canWrite,
+	canComment,
+	onAddComment,
+	onRewriteSelection
+}: FloatingToolbarProps) {
 	const [linkOpen, setLinkOpen] = useState(false)
 	const [colorOpen, setColorOpen] = useState(false)
 	const [turnIntoOpen, setTurnIntoOpen] = useState(false)
@@ -269,6 +277,21 @@ export function FloatingToolbar({ editor, canWrite, canComment, onAddComment }: 
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
+
+					{onRewriteSelection ? (
+						<Button
+							type="button"
+							size="sm"
+							tone="ghost"
+							aria-label={t('ai.scoped.docs.rewrite')}
+							onMouseDown={(ev) => ev.preventDefault()}
+							onClick={onRewriteSelection}
+							className="h-7 gap-1 px-2 text-xs font-medium"
+						>
+							<Sparkles className="size-3.5" aria-hidden />
+							<span>{t('ai.scoped.docs.rewrite')}</span>
+						</Button>
+					) : null}
 
 					<Separator orientation="vertical" className="mx-0.5 h-4" />
 

@@ -808,6 +808,14 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			return hocuspocus.documents.has(`${workspaceId}:${pageId}`)
 		},
 
+		readYDocSnapshot(workspaceId, pageId) {
+			const liveDoc = hocuspocus.documents.get(`${workspaceId}:${pageId}`)
+			// JavaScript runs Yjs mutations synchronously on the event loop, so encoding
+			// here cannot interleave with a partial mutation; crucially, this path does
+			// not open a direct connection or trigger storeDocumentHooks.
+			return liveDoc ? Y.encodeStateAsUpdate(liveDoc) : null
+		},
+
 		async replaceDocument(workspaceId, pageId, snapshotState, origin, actorId) {
 			const targetDoc = new Y.Doc()
 			let isBoard = false

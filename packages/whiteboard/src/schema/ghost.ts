@@ -200,13 +200,48 @@ export interface GhostPreviewState {
 	readonly modifiedIds: Set<string>
 }
 
+/** Ghost-independent name for the preview state returned by `previewBoardOps`. */
+export type BoardOpsPreviewState = GhostPreviewState
+
+/** Minimal proposal shape needed by local preview/apply helpers. Extra DTO metadata is allowed. */
+export interface BoardOpsProposalLike {
+	readonly ops: readonly BoardOp[]
+	[key: string]: unknown
+}
+
+export type BoardOpsInput = readonly BoardOp[] | BoardOpsProposalLike
+
+function isBoardOpsArray(input: BoardOpsInput): input is readonly BoardOp[] {
+	return Array.isArray(input)
+}
+
+function boardOpsFromInput(input: BoardOpsInput): readonly BoardOp[] {
+	return isBoardOpsArray(input) ? input : input.ops
+}
+
+function cloneScratchValue(value: unknown): unknown {
+	if (value instanceof Uint8Array) return new Uint8Array(value)
+	if (Array.isArray(value)) return value.map((item) => cloneScratchValue(item))
+	if (value !== null && typeof value === 'object') {
+		const clone: Record<string, unknown> = {}
+		for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+			clone[key] = cloneScratchValue(entry)
+		}
+		return clone
+	}
+	return value
+}
+
 /**
- * Compute preview elements for ghost proposals without mutating the live Y.Doc.
- * Returns only newly proposed or modified elements so renderers can draw them dimmed.
+ * Compute a local-only preview for validated board operations. Validate untrusted
+ * model output with `validateAndClampProposalOps` (or an equivalent server schema) first.
+ * The live document is only read; every mutation happens in a scratch Y.Doc that is
+ * destroyed before return. Returns only newly proposed or modified elements so renderers
+ * can draw them dimmed.
  */
-export function previewGhostProposalElements(doc: Y.Doc, proposalId?: string): GhostPreviewState {
-	const proposals = listGhostProposals(doc).filter((p) => !proposalId || p.id === proposalId)
-	if (proposals.length === 0) {
+export function previewBoardOps(doc: Y.Doc, input: BoardOpsInput): BoardOpsPreviewState {
+	const ops = boardOpsFromInput(input)
+	if (ops.length === 0) {
 		return { elements: [], textById: new Map(), modifiedIds: new Set() }
 	}
 
@@ -216,30 +251,32 @@ export function previewGhostProposalElements(doc: Y.Doc, proposalId?: string): G
 
 	const scratch = createEmptyBoardYDoc()
 	try {
-		// Copy only minimal existing elements into scratch so move/update/connect ops resolve bindings
+		// Copy only minimal existing elements into scratch so move/update/connect ops resolve bindings.
 		scratch.transact(() => {
 			const dstMap = getBoardElementsMap(scratch)
 			for (const el of liveElements) {
 				const srcEl = liveElementsMap.get(el.id)
 				if (!(srcEl instanceof Y.Map)) continue
 				const copy = new Y.Map<unknown>()
+				// Integrate the scratch map/fragment before populating them so Yjs treats
+				// the copied rich text as proper scratch CRDT state rather than detached types.
+				dstMap.set(el.id, copy)
 				for (const [k, v] of srcEl.entries()) {
 					if (k === BOARD_TEXT_FIELD && v instanceof Y.XmlFragment) {
 						const frag = new Y.XmlFragment()
+						copy.set(BOARD_TEXT_FIELD, frag)
 						const plain = xmlFragmentToPlainText(v)
 						if (plain) setXmlFragmentPlainText(frag, plain)
-						copy.set(BOARD_TEXT_FIELD, frag)
 					} else {
-						copy.set(k, v)
+						// Values in the board schema are JSON/binary payloads. Clone them so
+						// scratch state cannot share mutable objects or stroke bytes with the live doc.
+						copy.set(k, cloneScratchValue(v))
 					}
 				}
-				dstMap.set(el.id, copy)
 			}
 		}, 'huriro:ghost-preview-seed')
 
-		for (const proposal of proposals) {
-			applyBoardOps(scratch, proposal.ops, 'huriro:ghost-preview')
-		}
+		applyBoardOps(scratch, ops, 'huriro:ghost-preview')
 
 		const nextElements = listBoardElements(scratch)
 		const scratchMap = getBoardElementsMap(scratch)
@@ -280,6 +317,30 @@ export function previewGhostProposalElements(doc: Y.Doc, proposalId?: string): G
 	} finally {
 		scratch.destroy()
 	}
+}
+
+/**
+ * Compute preview elements for ghost proposals without mutating the live Y.Doc.
+ * Shared ghosts use the same scratch-state preview as private scoped-AI proposals.
+ */
+export function previewGhostProposalElements(doc: Y.Doc, proposalId?: string): GhostPreviewState {
+	const proposals = listGhostProposals(doc).filter((p) => !proposalId || p.id === proposalId)
+	if (proposals.length === 0) {
+		return { elements: [], textById: new Map(), modifiedIds: new Set() }
+	}
+	return previewBoardOps(
+		doc,
+		proposals.flatMap((proposal) => proposal.ops)
+	)
+}
+
+/**
+ * Apply already-reviewed, validated proposal operations as one local-origin Yjs
+ * transaction, making the whole proposal a single undo step. This does not read or remove ghosts;
+ * shared ghost acceptance remains owned by `acceptGhostProposal`.
+ */
+export function applyBoardProposalOps(doc: Y.Doc, input: BoardOpsInput, origin = 'huriro:local'): void {
+	applyBoardOps(doc, boardOpsFromInput(input), origin)
 }
 
 /**

@@ -7,6 +7,26 @@ Create a document for durable knowledge rather than burying decisions in chat. W
 
 Collaborative editing is realtime. Public links can be shared deliberately; protect sensitive links with passwords when available and revoke links when access is no longer needed. Large imports and writes are validated against document size and locking rules.
 
+## Scoped AI assistance
+
+Document AI actions are available near the writing surface: `/ai` on a blank line, the selection toolbar, the block menu, or page controls. The panel names whether the run is using the current selection, the page, or explicitly linked evidence you can read. Source links and coverage are shown so you can tell what the answer or rewrite is based on. The action does not search the wider workspace outside that scope.
+
+You can:
+
+- draft new content for insertion or insertion below the current location;
+- rewrite a selection and review a before/after comparison;
+- ask questions about the page with linked evidence.
+
+Generated content is a proposal. Inserting it is explicit, and replacements are submitted through Suggestion Mode for review rather than silently overwriting the page. If the underlying text changes while a rewrite is being generated, review the conflict instead of assuming the proposal still applies.
+
+Scoped runs are temporary:
+
+- Huriro records usage metadata needed for metering and quotas, but does not save the prompt or generated content as an assistant thread or reuse a cached scoped response.
+- An unapplied result is cleared when you discard it, change scope, lose access, sign out, or reload.
+- Nothing becomes part of the collaborative document until you insert it or submit the reviewed suggestion.
+- The content needed for a request is sent to the configured AI provider, whose retention behavior depends on the provider and deployment terms.
+- If your workspace uses AI credits, refining or repeating a generation can charge credits again because there is no scoped-response cache hit.
+
 ## Pages and subpages
 
 - Every page can contain child pages. The parent page lists its direct subpages at the bottom of the document, and the sidebar mirrors the same tree with drag-and-drop nesting, "Add subpage", and "Move to" actions.

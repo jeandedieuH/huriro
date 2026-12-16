@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test'
+import type { BoardOp } from '@huriro/contracts'
 import * as Y from 'yjs'
 import {
 	acceptGhostProposal,
 	applyBoardOps,
+	applyBoardProposalOps,
 	BOARD_GHOST_MAX_ELEMENTS,
 	boardToMarkdownOutline,
 	boardToPdfHtml,
@@ -17,6 +19,7 @@ import {
 	listGhostProposals,
 	mermaidToBoardOps,
 	miroToBoard,
+	previewBoardOps,
 	previewGhostProposalElements,
 	validateAndClampProposalOps,
 	writeGhostProposal
@@ -89,6 +92,192 @@ describe('W5 ghost layer', () => {
 		expect(discardGhostProposal(doc, 'prop-2')).toBe(true)
 		expect(listGhostProposals(doc).length).toBe(0)
 		expect(listBoardElements(doc).length).toBe(1)
+
+		undoManager.destroy()
+		doc.destroy()
+	})
+
+	test('previewGhostProposalElements retains proposal filtering and matches the direct ops preview', () => {
+		const doc = createEmptyBoardYDoc()
+		createElement(doc, {
+			id: 'live-ship',
+			type: 'shape',
+			shape: 'rectangle',
+			x: 0,
+			y: 0,
+			w: 100,
+			h: 50,
+			text: 'Before'
+		})
+		const updateOps: BoardOp[] = [{ op: 'update', id: 'live-ship', patch: { x: 30 }, text: 'Ghost after' }]
+		writeGhostProposal(doc, {
+			id: 'prop-update',
+			kind: 'propose',
+			summary: 'Move and retitle the existing shape',
+			ops: updateOps,
+			createdBy: 'ai',
+			createdAt: 1000
+		})
+		writeGhostProposal(doc, {
+			id: 'prop-create',
+			kind: 'propose',
+			summary: 'Add one sticky',
+			ops: [
+				{
+					op: 'create',
+					element: { id: 'ghost-only', type: 'sticky', x: 200, y: 200, w: 160, h: 160 },
+					text: 'Ghost note'
+				}
+			],
+			createdBy: 'ai',
+			createdAt: 2000
+		})
+
+		const filtered = previewGhostProposalElements(doc, 'prop-update')
+		const direct = previewBoardOps(doc, updateOps)
+		expect(filtered.elements.map((el) => el.id)).toEqual(direct.elements.map((el) => el.id))
+		expect(filtered.elements.map((el) => el.id)).toEqual(['live-ship'])
+		expect([...filtered.modifiedIds]).toEqual(['live-ship'])
+		expect(filtered.textById.get('live-ship')).toBe('Ghost after')
+
+		const combined = previewGhostProposalElements(doc)
+		expect(combined.elements.map((el) => el.id).sort()).toEqual(['ghost-only', 'live-ship'])
+		expect(combined.modifiedIds.has('live-ship')).toBe(true)
+		expect(combined.modifiedIds.has('ghost-only')).toBe(false)
+		expect(combined.textById.get('ghost-only')).toBe('Ghost note')
+
+		// Previewing shared ghosts still leaves both the shared ghost entries and live elements untouched.
+		expect(listGhostProposals(doc).length).toBe(2)
+		expect(listBoardElements(doc).find((el) => el.id === 'live-ship')).toMatchObject({ x: 0, y: 0 })
+		expect(getElementPlainText(doc, 'live-ship')).toBe('Before')
+		doc.destroy()
+	})
+
+	test('previewBoardOps previews creates, updates, and moves without mutating the live doc', () => {
+		const doc = createEmptyBoardYDoc()
+		createElement(doc, {
+			id: 'update-me',
+			type: 'shape',
+			shape: 'rectangle',
+			x: 0,
+			y: 0,
+			w: 100,
+			h: 50,
+			text: 'Before'
+		})
+		createElement(doc, {
+			id: 'move-me',
+			type: 'shape',
+			shape: 'ellipse',
+			x: 10,
+			y: 20,
+			w: 80,
+			h: 80,
+			text: 'Move me'
+		})
+
+		const beforeState = Y.encodeStateAsUpdate(doc)
+		const beforeVector = Y.encodeStateVector(doc)
+		let liveUpdateCount = 0
+		const countLiveUpdates = () => {
+			liveUpdateCount += 1
+		}
+		doc.on('update', countLiveUpdates)
+
+		const ops: BoardOp[] = [
+			{ op: 'update', id: 'update-me', patch: { w: 180, h: 90 }, text: 'After' },
+			{ op: 'move', moves: [{ id: 'move-me', x: 40, y: 70 }] },
+			{
+				op: 'create',
+				element: { id: 'new-sticky', type: 'sticky', x: 240, y: 260, w: 160, h: 160 },
+				text: 'Draft idea'
+			}
+		]
+
+		const preview = previewBoardOps(doc, ops)
+		const proposalPreview = previewBoardOps(doc, { id: 'private-proposal', summary: 'Local preview', ops })
+		doc.off('update', countLiveUpdates)
+
+		// The scratch preview is pure: no Yjs update or state-vector/content change reaches the live doc.
+		expect(liveUpdateCount).toBe(0)
+		expect(Array.from(Y.encodeStateAsUpdate(doc))).toEqual(Array.from(beforeState))
+		expect(Array.from(Y.encodeStateVector(doc))).toEqual(Array.from(beforeVector))
+		expect(listBoardElements(doc).length).toBe(2)
+		expect(listBoardElements(doc).find((el) => el.id === 'update-me')).toMatchObject({
+			x: 0,
+			y: 0,
+			w: 100,
+			h: 50
+		})
+		expect(listBoardElements(doc).find((el) => el.id === 'move-me')).toMatchObject({ x: 10, y: 20 })
+		expect(getElementPlainText(doc, 'update-me')).toBe('Before')
+		expect(getElementPlainText(doc, 'move-me')).toBe('Move me')
+
+		expect(proposalPreview.elements.map((el) => el.id)).toEqual(preview.elements.map((el) => el.id))
+		expect(preview.elements.map((el) => el.id).sort()).toEqual(['move-me', 'new-sticky', 'update-me'])
+		expect([...preview.modifiedIds].sort()).toEqual(['move-me', 'update-me'])
+		expect(preview.modifiedIds.has('new-sticky')).toBe(false)
+
+		const created = preview.elements.find((el) => el.id === 'new-sticky')
+		expect(created).toMatchObject({ type: 'sticky', x: 240, y: 260, w: 160, h: 160 })
+		expect(preview.textById.get('new-sticky')).toBe('Draft idea')
+
+		const updated = preview.elements.find((el) => el.id === 'update-me')
+		expect(updated).toMatchObject({ x: 0, y: 0, w: 180, h: 90 })
+		expect(preview.textById.get('update-me')).toBe('After')
+		// Preview values are detached copies rather than references into the live Y.Map payload.
+		expect(updated?.style).not.toBe(listBoardElements(doc).find((el) => el.id === 'update-me')?.style)
+
+		const moved = preview.elements.find((el) => el.id === 'move-me')
+		expect(moved).toMatchObject({ x: 40, y: 70, w: 80, h: 80 })
+		expect(preview.textById.get('move-me')).toBe('Move me')
+		doc.destroy()
+	})
+
+	test('applyBoardProposalOps applies a proposal-like object as one undoable local transaction', () => {
+		const doc = createEmptyBoardYDoc()
+		createElement(doc, {
+			id: 'base',
+			type: 'shape',
+			shape: 'rectangle',
+			x: 0,
+			y: 0,
+			w: 100,
+			h: 50,
+			text: 'Original'
+		})
+		const undoManager = new Y.UndoManager([getBoardElementsMap(doc)], {
+			trackedOrigins: new Set(['huriro:local'])
+		})
+		const proposal: { ops: BoardOp[] } = {
+			ops: [
+				{ op: 'update', id: 'base', patch: { x: 25 }, text: 'Changed' },
+				{ op: 'move', moves: [{ id: 'base', x: 50, y: 60 }] },
+				{
+					op: 'create',
+					element: { id: 'added', type: 'sticky', x: 120, y: 140, w: 160, h: 160 },
+					text: 'Added note'
+				}
+			]
+		}
+
+		applyBoardProposalOps(doc, proposal)
+		expect(listBoardElements(doc).length).toBe(2)
+		expect(listBoardElements(doc).find((el) => el.id === 'base')).toMatchObject({ x: 50, y: 60 })
+		expect(getElementPlainText(doc, 'base')).toBe('Changed')
+		expect(getElementPlainText(doc, 'added')).toBe('Added note')
+
+		// One undo reverses the create, update, and move together rather than stepping through each op.
+		undoManager.undo()
+		expect(listBoardElements(doc).length).toBe(1)
+		expect(listBoardElements(doc).find((el) => el.id === 'base')).toMatchObject({ x: 0, y: 0, w: 100, h: 50 })
+		expect(getElementPlainText(doc, 'base')).toBe('Original')
+
+		undoManager.redo()
+		expect(listBoardElements(doc).length).toBe(2)
+		expect(listBoardElements(doc).find((el) => el.id === 'base')).toMatchObject({ x: 50, y: 60 })
+		expect(getElementPlainText(doc, 'base')).toBe('Changed')
+		expect(getElementPlainText(doc, 'added')).toBe('Added note')
 
 		undoManager.destroy()
 		doc.destroy()

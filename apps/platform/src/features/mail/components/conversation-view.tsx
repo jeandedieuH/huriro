@@ -1,6 +1,4 @@
 import type {
-	AiMailAssistMode,
-	AiMailAssistResponse,
 	CompleteDraftReviewBody,
 	ContactDto,
 	MailAddress,
@@ -44,10 +42,16 @@ import { Textarea } from '@/components/ui/textarea'
 import { AvailabilityWarningBanner } from '@/features/availability/components/availability-warning-banner'
 import type { WorkspaceMemberSummary } from '@/lib/api-bridge'
 import { useWorkspace } from '@/lib/workspace'
+import { MailConversationScopedAiMenu, MailConversationScopedAiPanel } from './ai/conversation-scoped-ai'
+import {
+	clearMailConversationScopedSessions,
+	type MailConversationScopedRun,
+	mergeProposalIntoComposerText
+} from './ai/scoped-mail-utils'
+import { useMailScopedAiAvailability } from './ai/use-mail-scoped-ai-availability'
 import { ConversationTagsBar } from './conversation-tags-bar'
 import { DraftReviewBanner } from './draft-review-banner'
 import { FollowUpPopover, SendLaterPopover } from './follow-up-schedule-popovers'
-import { MailAiCopilotPanel } from './mail-ai-copilot-panel'
 import { RecipientInput, resolveRecipientList } from './recipient-input'
 import { SnippetMacroBar } from './snippet-macro-bar'
 
@@ -220,9 +224,6 @@ export interface ConversationViewProps {
 	readonly availableDocs?:
 		| readonly { readonly id: string; readonly slug: string; readonly title: string }[]
 		| undefined
-	readonly aiResult?: AiMailAssistResponse | null | undefined
-	readonly aiLoading?: boolean | undefined
-	readonly aiError?: string | null | undefined
 	readonly shortcutSignal?: MailShortcutSignal | null | undefined
 	readonly contactSidebarOpen?: boolean | undefined
 	readonly onPatch: (
@@ -256,8 +257,6 @@ export interface ConversationViewProps {
 	readonly onCompleteDraftReview?:
 		| ((draftId: string, body: CompleteDraftReviewBody) => Promise<void>)
 		| undefined
-	readonly onAssistAi?: ((mode: AiMailAssistMode) => Promise<void>) | undefined
-	readonly onClearAi?: (() => void) | undefined
 	readonly projects: readonly { id: string; name: string }[]
 }
 
@@ -292,9 +291,6 @@ export function ConversationView({
 	contacts = [],
 	availableTasks = [],
 	availableDocs = [],
-	aiResult = null,
-	aiLoading = false,
-	aiError = null,
 	shortcutSignal = null,
 	contactSidebarOpen = false,
 	onPatch,
@@ -318,14 +314,13 @@ export function ConversationView({
 	onToggleContactSidebar,
 	onRequestDraftReview,
 	onCompleteDraftReview,
-	onAssistAi,
-	onClearAi,
 	projects
 }: ConversationViewProps) {
-	const { api, isPreview, userDisplayName } = useWorkspace()
+	const { api, isPreview, userDisplayName, workspaceId } = useWorkspace()
 	const composerWrapRef = useRef<HTMLDivElement | null>(null)
 	const assignWrapRef = useRef<HTMLSpanElement | null>(null)
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
+	const previousConversationIdRef = useRef<string | null>(null)
 
 	const [composerTab, setComposerTab] = useState<'reply' | 'note'>('reply')
 	const [replyMode, setReplyMode] = useState<'reply' | 'reply_all'>('reply')
@@ -340,7 +335,7 @@ export function ConversationView({
 	const [attachments, setAttachments] = useState<AttachedFileChip[]>([])
 	const [uploading, setUploading] = useState(false)
 	const [collabActive, setCollabActive] = useState(false)
-	const [aiPanelOpen, setAiPanelOpen] = useState(false)
+	const [scopedRun, setScopedRun] = useState<MailConversationScopedRun | null>(null)
 	const [snippetsSignal, setSnippetsSignal] = useState(0)
 	const [macrosSignal, setMacrosSignal] = useState(0)
 	const [tagsSignal, setTagsSignal] = useState(0)
@@ -348,12 +343,16 @@ export function ConversationView({
 	const [docPick, setDocPick] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+	const scopedAiAvailability = useMailScopedAiAvailability()
 
 	const defaultIdentity = identities.find((i) => i.isDefault) ?? identities[0] ?? null
 	const effectiveIdentityId = identityId || defaultIdentity?.id || ''
 
 	const items = useMemo(() => (timeline ? mergeTimeline(timeline) : []), [timeline])
 	const conversation = timeline?.conversation ?? null
+	// Never render a previous conversation's proposal against the newly opened
+	// conversation while the cleanup effect below is still pending.
+	const activeScopedRun = scopedRun?.conversationId === conversation?.id ? scopedRun : null
 	const activeDraft = timeline?.drafts.find((d) => d.status === 'draft') ?? null
 	const scheduledDraft =
 		timeline?.drafts.find(
@@ -381,6 +380,23 @@ export function ConversationView({
 			setCollabActive(false)
 		}
 	}
+
+	// A real conversation switch invalidates the previous conversation's scoped
+	// exchanges. Memory is workspace/user keyed, but proposals must never travel
+	// across customers even within that memory boundary.
+	useEffect(() => {
+		const nextConversationId = conversation?.id ?? null
+		const previousConversationId = previousConversationIdRef.current
+		if (previousConversationId && previousConversationId !== nextConversationId) {
+			clearMailConversationScopedSessions({
+				workspaceId,
+				userId: currentUserId,
+				conversationId: previousConversationId
+			})
+			setScopedRun(null)
+		}
+		previousConversationIdRef.current = nextConversationId
+	}, [conversation?.id, currentUserId, workspaceId])
 
 	// React to keyboard shortcut triggers dispatched from MailWorkspace (§6.6).
 	useEffect(() => {
@@ -631,18 +647,10 @@ export function ConversationView({
 						run(() => onPatch({ followUpAt: at, followUpCondition: condition }))
 					}
 				/>
-				{onAssistAi ? (
-					<Button
-						size="sm"
-						tone={aiPanelOpen ? 'default' : 'outline'}
-						type="button"
-						aria-pressed={aiPanelOpen}
-						onClick={() => setAiPanelOpen((v) => !v)}
-					>
-						<Sparkles className="size-3.5" aria-hidden />
-						{t('mail.ai.toggle')}
-					</Button>
-				) : null}
+				<MailConversationScopedAiMenu
+					disabled={scopedAiAvailability.actionsDisabled}
+					onAction={(action) => setScopedRun({ action, conversationId: conversation.id })}
+				/>
 				<AvailabilityWarningBanner
 					userId={conversation.assigneeId}
 					onAssignDelegate={(delegateUserId) => void run(() => onPatch({ assigneeId: delegateUserId }))}
@@ -750,27 +758,25 @@ export function ConversationView({
 				) : null}
 			</header>
 
-			{aiPanelOpen && onAssistAi ? (
-				<MailAiCopilotPanel
-					result={aiResult}
-					loading={aiLoading}
-					error={aiError}
-					availableTags={availableTags}
-					onRunMode={onAssistAi}
-					onInsertDraft={(text) => {
-						setComposerTab('reply')
-						setComposerText(text)
-					}}
-					onApplyTag={async (tagId) => {
-						if (onToggleTag) await onToggleTag(tagId)
-					}}
-					onOpenCitation={(entityType, entityId, slug) => {
-						if (entityType === 'doc_page') onOpenDoc?.(entityId, slug ?? null)
-						else onOpenTask?.(entityId)
-					}}
-					onClear={() => onClearAi?.()}
-					onClose={() => setAiPanelOpen(false)}
-				/>
+			{activeScopedRun ? (
+				<div className="border-b border-border bg-background px-4 py-3">
+					<MailConversationScopedAiPanel
+						key={`${activeScopedRun.action}:${activeScopedRun.conversationId}`}
+						run={activeScopedRun}
+						conversation={conversation}
+						isSharedDraft={collabActive || activeDraft?.collabEnabled === true}
+						unavailableReason={scopedAiAvailability.unavailableReason}
+						onInsertCustomerReply={(text) => {
+							setComposerTab('reply')
+							setComposerText((current) => mergeProposalIntoComposerText(current, text))
+						}}
+						onInsertInternalNote={(text) => {
+							setComposerTab('note')
+							setComposerText((current) => mergeProposalIntoComposerText(current, text))
+						}}
+						onDismiss={() => setScopedRun(null)}
+					/>
+				</div>
 			) : null}
 
 			{onToggleTag && onCreateTag ? (

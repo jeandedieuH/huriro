@@ -41,6 +41,8 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
+import { useDocsScopedAiStore } from './ai/docs-scoped-ai-store'
+import { captureDocsScopedBlockSelection } from './ai/docs-scoped-ai-utils'
 
 export interface BlockGutterMenuProps {
 	readonly editor: Editor | null
@@ -380,6 +382,26 @@ export function BlockGutterMenu({
 		setOpen(false)
 	}
 
+	function handleOpenScopedRewriteBlock() {
+		if (!editor || !hoveredBlock || !currentPageId) return
+		const node = editor.state.doc.nodeAt(hoveredBlock.pos)
+		const blockId = typeof node?.attrs['blockId'] === 'string' ? String(node.attrs['blockId']) : null
+		const selection = blockId ? captureDocsScopedBlockSelection(editor, currentPageId, blockId) : null
+		if (!selection) {
+			pushToast({ tone: 'warning', title: t('ai.scoped.docs.block-capture-failed') })
+			return
+		}
+		useDocsScopedAiStore.getState().openAction(currentPageId, { action: 'docs.rewrite', selection })
+		setOpen(false)
+	}
+
+	function handleOpenScopedDraftBelowBlock() {
+		if (!editor || !hoveredBlock || !currentPageId) return
+		const insertPos = Math.min(hoveredBlock.pos + hoveredBlock.nodeSize, editor.state.doc.content.size)
+		useDocsScopedAiStore.getState().openAction(currentPageId, { action: 'docs.draft', insertPos })
+		setOpen(false)
+	}
+
 	function handleOpenAskAi() {
 		if (!editor || !hoveredBlock || !onAskAi) return
 		const node = editor.state.doc.nodeAt(hoveredBlock.pos)
@@ -503,10 +525,24 @@ export function BlockGutterMenu({
 				<FileInput className="size-3.5 text-muted-foreground" aria-hidden />
 				<span>{t('docs.block.move-to-page')}</span>
 			</DropdownMenuItem>
-			<DropdownMenuItem disabled={!onAskAi} onSelect={handleOpenAskAi}>
-				<Sparkles className="size-3.5 text-muted-foreground" aria-hidden />
-				<span>{t('docs.block.ask-ai')}</span>
-			</DropdownMenuItem>
+			{currentPageId ? (
+				<>
+					<DropdownMenuItem onSelect={handleOpenScopedRewriteBlock}>
+						<Sparkles className="size-3.5 text-muted-foreground" aria-hidden />
+						<span>{t('ai.scoped.docs.rewrite-block')}</span>
+					</DropdownMenuItem>
+					<DropdownMenuItem onSelect={handleOpenScopedDraftBelowBlock}>
+						<Sparkles className="size-3.5 text-muted-foreground" aria-hidden />
+						<span>{t('ai.scoped.docs.draft-below-block')}</span>
+					</DropdownMenuItem>
+				</>
+			) : null}
+			{onAskAi ? (
+				<DropdownMenuItem onSelect={handleOpenAskAi}>
+					<Sparkles className="size-3.5 text-muted-foreground" aria-hidden />
+					<span>{t('docs.block.ask-ai')}</span>
+				</DropdownMenuItem>
+			) : null}
 
 			<DropdownMenuSeparator />
 			<DropdownMenuLabel>{t('docs.block.turn-into')}</DropdownMenuLabel>

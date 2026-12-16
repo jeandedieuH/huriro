@@ -169,7 +169,11 @@ export const SlashCommandList = forwardRef<SlashCommandListHandle, SuggestionPro
  * TipTap extension that opens SlashCommandList when the user types "/".
  * Web-side by design — @huriro/editor stays headless and React-free.
  */
-export function createSlashCommandExtension() {
+export interface SlashCommandExtensionOptions {
+	readonly extraItems?: readonly SlashItem[] | undefined
+}
+
+export function createSlashCommandExtension(options?: SlashCommandExtensionOptions) {
 	return Extension.create({
 		name: 'huriroSlashCommand',
 
@@ -179,7 +183,7 @@ export function createSlashCommandExtension() {
 					editor: this.editor,
 					pluginKey: new PluginKey('huriroSlashCommand'),
 					char: '/',
-					items: ({ query }) => filterSlashItems(query),
+					items: ({ query }) => filterSlashItems(query, options?.extraItems ?? []),
 					// The selected item deletes the "/query" text then inserts its block.
 					command: ({ editor, range, props: item }) => item.apply(editor, range),
 					// Only open for locally-typed "/" — remote collab transactions (which

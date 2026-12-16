@@ -127,11 +127,16 @@ export {
 } from './schema/board-doc'
 export {
 	acceptGhostProposal,
+	applyBoardProposalOps,
 	BOARD_GHOST_MAX_ELEMENTS,
 	type BoardGhostProposal,
+	type BoardOpsInput,
+	type BoardOpsPreviewState,
+	type BoardOpsProposalLike,
 	discardGhostProposal,
 	type GhostPreviewState,
 	listGhostProposals,
+	previewBoardOps,
 	previewGhostProposalElements,
 	type ValidatedProposalResult,
 	validateAndClampProposalOps,

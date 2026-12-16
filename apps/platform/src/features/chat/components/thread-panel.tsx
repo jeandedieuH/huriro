@@ -7,7 +7,7 @@ import type {
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Separator } from '@/components/ui/separator'
@@ -28,6 +28,8 @@ export interface ThreadPanelProps {
 	readonly members?: readonly AutocompleteMemberEntry[] | undefined
 	readonly userGroups?: readonly UserGroupDto[] | undefined
 	readonly initialDraftText?: string | undefined
+	readonly scopedAiMenu?: ReactNode | undefined
+	readonly scopedAiSurface?: ReactNode | undefined
 	readonly onDraftChange?: ((text: string) => Promise<void> | void) | undefined
 	readonly onClose: () => void
 	readonly onSendReply: (
@@ -57,6 +59,8 @@ export function ThreadPanel({
 	members,
 	userGroups,
 	initialDraftText,
+	scopedAiMenu,
+	scopedAiSurface,
 	onDraftChange,
 	onClose,
 	onSendReply,
@@ -77,11 +81,14 @@ export function ThreadPanel({
 			aria-label={t('chat.thread.title')}
 			className="flex h-full w-96 shrink-0 flex-col border-s border-border bg-card text-card-foreground"
 		>
-			<header className="flex items-center justify-between border-b border-border px-4 py-2.5">
+			<header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
 				<h2 className="text-sm font-semibold">{t('chat.thread.title')}</h2>
-				<Button size="icon" tone="ghost" type="button" aria-label={t('common.close')} onClick={onClose}>
-					<X className="size-4" aria-hidden />
-				</Button>
+				<div className="flex items-center gap-1">
+					{scopedAiMenu}
+					<Button size="icon" tone="ghost" type="button" aria-label={t('common.close')} onClick={onClose}>
+						<X className="size-4" aria-hidden />
+					</Button>
+				</div>
 			</header>
 
 			<TooltipProvider delayDuration={250}>
@@ -133,6 +140,8 @@ export function ThreadPanel({
 					)}
 				</div>
 			</TooltipProvider>
+
+			{scopedAiSurface}
 
 			<div className="space-y-2 border-t border-border p-3">
 				<div className="inline-flex items-center gap-2">

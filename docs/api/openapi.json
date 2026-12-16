@@ -51455,6 +51455,6036 @@
 				"operationId": "getApiV1AiSearch"
 			}
 		},
+		"/api/v1/ai/scoped/availability": {
+			"get": {
+				"operationId": "getApiV1AiScopedAvailability"
+			}
+		},
+		"/api/v1/ai/scoped": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"anyOf": [
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.break_down"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.nl_filter"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.find_blockers"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.handoff"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.draft_reply"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"audience": {
+												"type": "string",
+												"enum": [
+													"internal",
+													"customer"
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.triage"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationIds"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_selection"
+													},
+													"conversationIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 10,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.draft"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.answer"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.rewrite"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId",
+													"blockId",
+													"targetText"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_selection"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"blockId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"targetText": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 4000
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.brainstorm"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.generate_diagram"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.cluster"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.catch_up"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.draft_reply"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									}
+								]
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"anyOf": [
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.break_down"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.nl_filter"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.find_blockers"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.handoff"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.draft_reply"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"audience": {
+												"type": "string",
+												"enum": [
+													"internal",
+													"customer"
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.triage"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationIds"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_selection"
+													},
+													"conversationIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 10,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.draft"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.answer"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.rewrite"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId",
+													"blockId",
+													"targetText"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_selection"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"blockId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"targetText": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 4000
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.brainstorm"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.generate_diagram"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.cluster"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.catch_up"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.draft_reply"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									}
+								]
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"anyOf": [
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.break_down"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"taskId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task"
+													},
+													"taskId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.nl_filter"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "tasks.find_blockers"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "task_list"
+													},
+													"projectId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"taskIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 100,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.handoff"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.draft_reply"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_conversation"
+													},
+													"conversationId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"audience": {
+												"type": "string",
+												"enum": [
+													"internal",
+													"customer"
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "mail.triage"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"conversationIds"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "mail_selection"
+													},
+													"conversationIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"format": "uuid"
+														},
+														"minItems": 1,
+														"maxItems": 10,
+														"uniqueItems": true
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.draft"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.answer"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_page"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "docs.rewrite"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId",
+													"blockId",
+													"targetText"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "doc_selection"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"blockId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"targetText": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 4000
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.brainstorm"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.generate_diagram"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.cluster"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "whiteboard.summarize"
+											},
+											"scope": {
+												"type": "object",
+												"required": [
+													"type",
+													"pageId"
+												],
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "whiteboard"
+													},
+													"pageId": {
+														"type": "string",
+														"format": "uuid"
+													},
+													"elementIds": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 128
+														},
+														"maxItems": 200,
+														"uniqueItems": true
+													},
+													"frameId": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"offset": {
+														"type": "object",
+														"required": [
+															"x",
+															"y"
+														],
+														"properties": {
+															"x": {
+																"type": "number"
+															},
+															"y": {
+																"type": "number"
+															}
+														},
+														"additionalProperties": false
+													}
+												},
+												"additionalProperties": false
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.catch_up"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"required": [
+											"action",
+											"scope"
+										],
+										"properties": {
+											"action": {
+												"type": "string",
+												"const": "chat.draft_reply"
+											},
+											"scope": {
+												"anyOf": [
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"channelId",
+															"fromSeq",
+															"toSeq"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_channel"
+															},
+															"channelId": {
+																"type": "string",
+																"format": "uuid"
+															},
+															"fromSeq": {
+																"type": "integer",
+																"minimum": 1
+															},
+															"toSeq": {
+																"type": "integer",
+																"minimum": 1
+															}
+														},
+														"additionalProperties": false
+													},
+													{
+														"type": "object",
+														"required": [
+															"type",
+															"parentMessageId"
+														],
+														"properties": {
+															"type": {
+																"type": "string",
+																"const": "chat_thread"
+															},
+															"parentMessageId": {
+																"type": "string",
+																"format": "uuid"
+															}
+														},
+														"additionalProperties": false
+													}
+												]
+											},
+											"input": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"query": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"instruction": {
+												"type": "string",
+												"maxLength": 2000
+											},
+											"followUps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"role",
+														"content"
+													],
+													"properties": {
+														"role": {
+															"type": "string",
+															"enum": [
+																"user",
+																"assistant"
+															]
+														},
+														"content": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 1200
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 6
+											},
+											"references": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": [
+														"entityType",
+														"entityId"
+													],
+													"properties": {
+														"entityType": {
+															"type": "string",
+															"enum": [
+																"task",
+																"doc_page"
+															]
+														},
+														"entityId": {
+															"type": "string",
+															"format": "uuid"
+														}
+													},
+													"additionalProperties": false
+												},
+												"maxItems": 5,
+												"uniqueItems": true
+											},
+											"modelTier": {
+												"type": "string",
+												"enum": [
+													"fast",
+													"balanced",
+													"deep"
+												]
+											}
+										},
+										"additionalProperties": false
+									}
+								]
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AiScoped"
+			}
+		},
 		"/api/v1/ai/assistant/threads": {
 			"get": {
 				"operationId": "getApiV1AiAssistantThreads"

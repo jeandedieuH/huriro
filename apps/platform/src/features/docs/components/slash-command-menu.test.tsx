@@ -5,6 +5,7 @@ import { Editor } from '@tiptap/core'
 import { EditorContent } from '@tiptap/react'
 import { describe, expect, it } from 'vitest'
 import { expectNoViolations } from '@/lib/test-setup'
+import { resetDocsScopedAiSurfaces, useDocsScopedAiStore } from './ai/docs-scoped-ai-store'
 import { createSlashCommandExtension } from './slash-command-menu'
 
 activateI18n('en')
@@ -14,6 +15,38 @@ activateI18n('en')
 function renderTestEditor() {
 	const editor = new Editor({
 		extensions: [...createHuriroExtensions({ collaborative: false }), createSlashCommandExtension()],
+		content: '<p></p>'
+	})
+	const rendered = render(<EditorContent editor={editor} />)
+	return { editor, ...rendered }
+}
+
+function renderAiSlashEditor(pageId: string) {
+	const editor = new Editor({
+		extensions: [
+			...createHuriroExtensions({ collaborative: false }),
+			createSlashCommandExtension({
+				extraItems: [
+					{
+						id: 'ai',
+						label: 'Draft with AI',
+						description: 'Open a private draft prompt at the cursor',
+						category: 'advanced',
+						keywords: ['ai', 'assistant', 'draft'],
+						icon: () => null,
+						apply: (editorInstance, range) => {
+							const chain = editorInstance.chain().focus()
+							const command = range ? chain.deleteRange(range) : chain
+							command.run()
+							useDocsScopedAiStore.getState().openAction(pageId, {
+								action: 'docs.draft',
+								insertPos: editorInstance.state.selection.anchor
+							})
+						}
+					}
+				]
+			})
+		],
 		content: '<p></p>'
 	})
 	const rendered = render(<EditorContent editor={editor} />)
@@ -86,6 +119,30 @@ describe('slash command menu', () => {
 			const firstNode = editor.getJSON().content?.[0]
 			expect(firstNode?.type).toBe('table')
 		} finally {
+			unmount()
+			editor.destroy()
+		}
+	})
+
+	it('opens the scoped draft request from /ai without inserting generated content', async () => {
+		resetDocsScopedAiSurfaces()
+		const pageId = '0190a0b1-0000-7000-8000-000000000301'
+		const { editor, unmount } = renderAiSlashEditor(pageId)
+		try {
+			await type(editor, '/ai')
+
+			const option = await waitFor(() => screen.getByRole('option', { name: 'Draft with AI' }))
+			await act(async () => {
+				fireEvent.click(option)
+			})
+
+			expect(editor.getText()).not.toContain('/ai')
+			expect(useDocsScopedAiStore.getState().openByPage[pageId]).toMatchObject({
+				action: 'docs.draft',
+				insertPos: expect.any(Number)
+			})
+		} finally {
+			resetDocsScopedAiSurfaces()
 			unmount()
 			editor.destroy()
 		}

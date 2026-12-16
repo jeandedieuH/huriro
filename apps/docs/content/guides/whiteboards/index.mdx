@@ -18,4 +18,4 @@ To keep realtime sync and snapshot rendering responsive across web and mobile cl
 - **Maximum elements per board**: `50,000` elements.
 - **Document warning threshold**: `10 MB` (`BOARD_SIZE_WARN_BYTES`).
 - **Hard room size cap**: `40 MB` (`BOARD_SIZE_MAX_BYTES`).
-- **AI ghost layer cap**: At most `500` elements per AI or agent proposal.
+- **AI proposal cap**: At most `500` elements per AI or agent proposal. Agent/MCP proposals use the shared ghost layer; scoped whiteboard assistance previews remain private local scratch state until you apply them.

@@ -13,8 +13,9 @@ import {
 	extractDocumentContent
 } from '@huriro/editor'
 import { t } from '@huriro/i18n'
+import type { Editor as TiptapEditor, Range as TiptapRange } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
@@ -22,6 +23,9 @@ import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useHocuspocusProvider } from '@/lib/use-hocuspocus-provider'
 import { cn } from '@/lib/utils'
 import { type DocSidePanel, useUiStore } from '@/stores/ui-store'
+import { DocsScopedAiController } from './ai/docs-scoped-ai'
+import { useDocsScopedAiStore } from './ai/docs-scoped-ai-store'
+import { captureDocsScopedSelection } from './ai/docs-scoped-ai-utils'
 import { BacklinksSection } from './backlinks-section'
 import { BlockGutterMenu } from './block-gutter-menu'
 import { createBookmarkNodeViewExtension } from './bookmark-node-view'
@@ -140,6 +144,7 @@ export function EditorShell({
 	const activePanel = activePanelOverride !== undefined ? activePanelOverride : storeActivePanel
 	const setShareOpen = useUiStore((s) => s.setDocShareOpen)
 	const setPublishOpen = useUiStore((s) => s.setDocPublishOpen)
+	const pushToast = useUiStore((s) => s.pushToast)
 
 	const [titleDraft, setTitleDraft] = useState(detail.page.title)
 	const [connStatus, setConnStatus] = useState<string>(isPreview ? 'offline' : 'connecting')
@@ -369,6 +374,27 @@ export function EditorShell({
 		}
 	}, [followingPeerKey])
 
+	const slashAiItem = useMemo(
+		() => ({
+			id: 'ai',
+			label: t('docs.slash.ai'),
+			description: t('docs.slash.desc.ai'),
+			category: 'advanced' as const,
+			keywords: ['ai', 'assistant', 'draft', 'write'],
+			icon: Sparkles,
+			apply: (editor: TiptapEditor, range?: TiptapRange) => {
+				const chain = editor.chain().focus()
+				const command = range ? chain.deleteRange(range) : chain
+				command.run()
+				useDocsScopedAiStore.getState().openAction(detail.page.id, {
+					action: 'docs.draft',
+					insertPos: editor.state.selection.anchor
+				})
+			}
+		}),
+		[detail.page.id]
+	)
+
 	const extensions = useMemo(
 		() => [
 			...createHuriroExtensions({
@@ -404,9 +430,19 @@ export function EditorShell({
 				]
 			}),
 			// "/" block picker lives in the app layer — the shared schema stays headless.
-			createSlashCommandExtension()
+			createSlashCommandExtension({ extraItems: [slashAiItem] })
 		],
-		[api, authorId, detail.page.id, detail.page.workspaceId, isPreview, provider, userDisplayName, ydoc]
+		[
+			api,
+			authorId,
+			detail.page.id,
+			detail.page.workspaceId,
+			isPreview,
+			provider,
+			slashAiItem,
+			userDisplayName,
+			ydoc
+		]
 	)
 
 	const editor = useEditor(
@@ -517,6 +553,16 @@ export function EditorShell({
 
 	const articleMaxWidth = detail.page.fullWidth ? 'max-w-5xl' : 'max-w-3xl'
 
+	const handleRewriteSelection = useCallback(() => {
+		if (!editor) return
+		const selection = captureDocsScopedSelection(editor, detail.page.id)
+		if (!selection) {
+			pushToast({ tone: 'warning', title: t('ai.scoped.docs.empty-selection') })
+			return
+		}
+		useDocsScopedAiStore.getState().openAction(detail.page.id, { action: 'docs.rewrite', selection })
+	}, [detail.page.id, editor, pushToast])
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
 			{!hideTopBar ? (
@@ -589,6 +635,15 @@ export function EditorShell({
 					/>
 				) : null}
 
+				<DocsScopedAiController
+					pageId={detail.page.id}
+					pageTitle={detail.page.title || t('docs.editor.title-placeholder')}
+					editor={editor}
+					ydoc={ydoc}
+					canWrite={effectiveEditable}
+					suggestingMode={suggestingMode}
+				/>
+
 				<div
 					ref={canvasRef}
 					className={cn(
@@ -607,10 +662,6 @@ export function EditorShell({
 						currentPageId={detail.page.id}
 						onMoveBlockToPage={async (targetPageId, nodes) => {
 							await api.appendDocPage(targetPageId, { nodes: [...nodes], origin: 'block-menu:move' })
-						}}
-						onAskAi={async (blockId, instruction) => {
-							const result = await api.assistDocBlockWithAi({ pageId: detail.page.id, blockId, instruction })
-							return result.text
 						}}
 					/>
 					<TableToolbar editor={editor} canWrite={effectiveEditable} containerRef={canvasRef} />
@@ -656,6 +707,7 @@ export function EditorShell({
 				canWrite={effectiveEditable}
 				canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
 				onAddComment={handleStartComment}
+				onRewriteSelection={effectiveEditable ? handleRewriteSelection : undefined}
 			/>
 			<LinkPreviewCard editor={editor} />
 		</div>

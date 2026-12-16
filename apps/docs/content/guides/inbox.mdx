@@ -6,3 +6,24 @@ description: Process shared email as a team.
 Connect a mail provider or inbound address, verify the domain, and route messages into the shared inbox. Assign conversations, draft replies collaboratively, and use review when messages need approval before sending.
 
 Provider credentials and DNS verification are operator responsibilities. Review `mail_*` errors in the error reference before changing configuration.
+
+## Scoped AI assistance
+
+Mail AI actions appear when conversations are selected and inside an open conversation. The panel names that scope and audience — such as a private handoff or a customer reply — shows the conversations and messages included in the run, and reports when the scope is too large to cover completely. Only conversations you can access are included, and the action does not search the wider workspace outside that scope.
+
+You can:
+
+- rank urgency across selected conversations, with reasons and suggestions for existing tags;
+- summarize an open conversation;
+- prepare a private handoff for a teammate;
+- draft and refine a customer reply.
+
+Review generated text and tags before applying them. Tag suggestions are applied only to the selected rows you confirm. Draft text is inserted into the correct composer but is never sent by AI. Customer replies are kept separate from private notes and handoffs; private internal context is not automatically added to an external reply. If the composer is shared with teammates, Huriro warns before inserting generated text into that shared draft.
+
+Scoped runs are temporary:
+
+- Huriro records usage metadata needed for metering and quotas, but does not save the prompt or generated content as an assistant thread or reuse a cached scoped response.
+- An unapplied result is cleared when you discard it, change scope, lose access, sign out, or reload.
+- Nothing becomes part of the conversation or a shared draft until you apply or insert it.
+- The content needed for a request is sent to the configured AI provider, whose retention behavior depends on the provider and deployment terms.
+- If your workspace uses AI credits, refining or repeating a generation can charge credits again because there is no scoped-response cache hit.

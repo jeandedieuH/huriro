@@ -348,6 +348,48 @@ describe('ChatWorkspace', () => {
 		}
 	})
 
+	it('runs a scoped catch-up digest, chooses a project, and creates tasks without posting to chat', async () => {
+		const { boot, container } = await renderChatWorkspace()
+		try {
+			await waitFor(() => {
+				expect(screen.getByText(/Welcome to Huriro M4!/)).toBeInTheDocument()
+			})
+			const channelId = useChatStore.getState().activeChannelId
+			if (!channelId) throw new Error('expected an active preview channel')
+			const messageCountBefore = useChatStore.getState().messagesByChannel[channelId]?.length ?? 0
+
+			// Radix dropdowns open on pointerdown, so jsdom needs both events.
+			const aiMenuButton = screen.getByRole('button', { name: 'AI actions' })
+			await waitFor(() => expect(aiMenuButton).toBeEnabled())
+			fireEvent.pointerDown(aiMenuButton)
+			fireEvent.click(aiMenuButton)
+			fireEvent.click(await screen.findByRole('menuitem', { name: 'Catch up' }))
+
+			const panel = await screen.findByTestId('chat-scoped-ai-panel')
+			expect(
+				await within(panel).findByText(
+					'The engineering channel aligned on keeping sync latency below 50ms p95 while preserving offline durability.'
+				)
+			).toBeInTheDocument()
+			expect(
+				within(panel).getByText('Hagen reviews the CRDT collaboration RFC before the rollout discussion.')
+			).toBeInTheDocument()
+
+			const createButton = within(panel).getByRole('button', { name: 'Create selected tasks' })
+			expect(createButton).toBeDisabled()
+			fireEvent.click(within(panel).getByRole('combobox', { name: 'Choose a project for new tasks' }))
+			fireEvent.click(await screen.findByRole('option', { name: 'Engineering' }))
+			expect(createButton).toBeEnabled()
+			fireEvent.click(createButton)
+
+			await within(panel).findByText('Created')
+			expect(useChatStore.getState().messagesByChannel[channelId]?.length ?? 0).toBe(messageCountBefore)
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('catches up missed active-channel messages and refreshes unread counts on handleResume', async () => {
 		const boot = await createPreviewWorkspace()
 		try {

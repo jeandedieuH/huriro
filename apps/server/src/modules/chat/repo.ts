@@ -748,6 +748,63 @@ export async function listThreadReplyRows(
 	`
 }
 
+/**
+ * Inclusive sequence-range read used by scoped AI. Unlike the cursor-based
+ * list endpoint this never looks outside the caller-frozen [fromSeq,toSeq]
+ * window, even if newer messages arrive while generation is running.
+ */
+export async function listChannelMessageRangeRows(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly channelId: string
+		readonly fromSeq: number
+		readonly toSeq: number
+		readonly limit: number
+	}
+): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean }> {
+	const fetched = await tx<RawMessageRow[]>`
+		SELECT ${tx.unsafe(MESSAGE_SELECT)}
+		FROM chat_messages m
+		LEFT JOIN users u ON m.author_type = 'user' AND u.id = m.author_id
+		LEFT JOIN agent_principals ap
+			ON m.author_type = 'agent' AND ap.workspace_id = m.workspace_id AND ap.id = m.author_id
+		WHERE m.workspace_id = ${args.workspaceId}
+			AND m.channel_id = ${args.channelId}
+			AND m.channel_seq IS NOT NULL
+			AND m.channel_seq >= ${args.fromSeq}
+			AND m.channel_seq <= ${args.toSeq}
+			AND m.deleted_at IS NULL
+		ORDER BY m.channel_seq ASC
+		LIMIT ${args.limit + 1}
+	`
+	const hasMore = fetched.length > args.limit
+	return { rows: fetched.slice(0, args.limit), hasMore }
+}
+
+/** Bounded thread read for scoped AI; intentionally has no read-receipt side effects. */
+export async function listThreadReplyRowsBounded(
+	tx: Queryable,
+	workspaceId: string,
+	threadParentId: string,
+	limit: number
+): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean }> {
+	const fetched = await tx<RawMessageRow[]>`
+		SELECT ${tx.unsafe(MESSAGE_SELECT)}
+		FROM chat_messages m
+		LEFT JOIN users u ON m.author_type = 'user' AND u.id = m.author_id
+		LEFT JOIN agent_principals ap
+			ON m.author_type = 'agent' AND ap.workspace_id = m.workspace_id AND ap.id = m.author_id
+		WHERE m.workspace_id = ${workspaceId}
+			AND m.thread_parent_id = ${threadParentId}
+			AND m.deleted_at IS NULL
+		ORDER BY m.thread_seq ASC
+		LIMIT ${limit + 1}
+	`
+	const hasMore = fetched.length > limit
+	return { rows: fetched.slice(0, limit), hasMore }
+}
+
 export async function listChannelChangeRows(
 	tx: Queryable,
 	args: {

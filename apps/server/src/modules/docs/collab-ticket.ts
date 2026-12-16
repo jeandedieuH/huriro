@@ -32,6 +32,8 @@ export interface CollabDirectBridge {
 		actorId: string | null | undefined,
 		transform: (liveDoc: Y.Doc) => void
 	) => Promise<boolean>
+	/** Snapshot a loaded room without opening a mutation/direct-persistence path. */
+	readonly readYDocSnapshot?: (workspaceId: string, pageId: string) => Uint8Array | null
 	readonly applySyncedBlockTransform?: (
 		workspaceId: string,
 		syncedBlockId: string,

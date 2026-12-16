@@ -26,6 +26,9 @@ import type {
 	AiMemberCapDto,
 	AiProviderDto,
 	AiProviderUpsert,
+	AiScopedAvailabilityResponse,
+	AiScopedRequest,
+	AiScopedResponse,
 	AiSettingsPatch,
 	AiSettingsResponse,
 	ApplyMailMacroBody,
@@ -955,6 +958,15 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		}
 	): Promise<AiAssistantChatResponse>
 	runContextualAi(body: AiContextualActionRequest): Promise<AiContextualActionResponse>
+	// Scoped assistance is intentionally separate from the saved workspace-assistant threads.
+	getScopedAiAvailability(): Promise<AiScopedAvailabilityResponse>
+	runScopedAi(
+		body: AiScopedRequest,
+		opts?: {
+			readonly onEvent?: (event: string, data: unknown) => void
+			readonly signal?: AbortSignal
+		}
+	): Promise<AiScopedResponse>
 	getAgentInspector(agentId?: string): Promise<AgentInspectorResponse>
 	pauseAgent(id: string): Promise<AgentPrincipalDto>
 	resumeAgent(id: string): Promise<AgentPrincipalDto>

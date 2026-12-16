@@ -25,6 +25,8 @@ export interface SafeEgressOptions {
 	readonly timeoutMs?: number
 	readonly maxBytes?: number
 	readonly maxRedirects?: number
+	/** Caller cancellation (for example a disconnected AI client) forwarded into the underlying fetch. */
+	readonly signal?: AbortSignal | undefined
 	readonly resolver?: DnsResolver | undefined
 	readonly fetcher?: typeof fetch | undefined
 	/**
@@ -274,6 +276,38 @@ async function readBoundedBody(res: Response, maxBytes: number): Promise<Uint8Ar
 	return merged
 }
 
+function throwIfAborted(signal: AbortSignal | undefined): void {
+	if (!signal?.aborted) return
+	throw signal.reason instanceof Error ? signal.reason : new Error('Egress request aborted')
+}
+
+/**
+ * Combine the per-hop timeout controller with caller cancellation. `AbortSignal.any`
+ * is available in the supported Bun/Node runtimes; the fallback is only for older
+ * embedding environments and keeps semantics correct at the cost of a listener that
+ * lives for the duration of the fetch.
+ */
+function combinedEgressSignal(
+	timeoutSignal: AbortSignal,
+	callerSignal: AbortSignal | undefined
+): AbortSignal {
+	if (!callerSignal) return timeoutSignal
+	const signalConstructor = AbortSignal as typeof AbortSignal & {
+		any?: (signals: readonly AbortSignal[]) => AbortSignal
+	}
+	if (typeof signalConstructor.any === 'function') {
+		return signalConstructor.any([timeoutSignal, callerSignal])
+	}
+	const controller = new AbortController()
+	const forward = (source: AbortSignal) => {
+		if (source.aborted) controller.abort(source.reason)
+		else source.addEventListener('abort', () => controller.abort(source.reason), { once: true })
+	}
+	forward(timeoutSignal)
+	forward(callerSignal)
+	return controller.signal
+}
+
 export async function safeEgressFetch(
 	rawUrl: string,
 	opts: SafeEgressOptions = {}
@@ -289,9 +323,12 @@ export async function safeEgressFetch(
 	let currentBody = opts.body
 
 	for (let hop = 0; hop <= maxRedirects; hop++) {
+		throwIfAborted(opts.signal)
 		const { cleanUrl } = await validateAndResolveEgressUrl(currentUrl, resolver, opts.allowPrivate === true)
+		throwIfAborted(opts.signal)
 		const controller = new AbortController()
 		const timer = setTimeout(() => controller.abort(new Error('Egress fetch timed out')), timeoutMs)
+		const signal = combinedEgressSignal(controller.signal, opts.signal)
 		let res: Response
 		try {
 			res = await fetcher(cleanUrl, {
@@ -301,7 +338,7 @@ export async function safeEgressFetch(
 					? { body: currentBody as BodyInit }
 					: {}),
 				redirect: 'manual',
-				signal: controller.signal
+				signal
 			})
 		} finally {
 			clearTimeout(timer)
@@ -350,9 +387,12 @@ export async function safeEgressStreamFetch(rawUrl: string, opts: SafeEgressOpti
 	let currentBody = opts.body
 
 	for (let hop = 0; hop <= maxRedirects; hop++) {
+		throwIfAborted(opts.signal)
 		const { cleanUrl } = await validateAndResolveEgressUrl(currentUrl, resolver, opts.allowPrivate === true)
+		throwIfAborted(opts.signal)
 		const controller = new AbortController()
 		const timer = setTimeout(() => controller.abort(new Error('Egress stream fetch timed out')), timeoutMs)
+		const signal = combinedEgressSignal(controller.signal, opts.signal)
 		let res: Response
 		try {
 			res = await fetcher(cleanUrl, {
@@ -362,7 +402,7 @@ export async function safeEgressStreamFetch(rawUrl: string, opts: SafeEgressOpti
 					? { body: currentBody as BodyInit }
 					: {}),
 				redirect: 'manual',
-				signal: controller.signal
+				signal
 			})
 		} finally {
 			clearTimeout(timer)

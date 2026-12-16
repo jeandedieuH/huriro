@@ -164,6 +164,42 @@ describe('MailWorkspace & Mail v2 parity', () => {
 		// Broad end-to-end workflow: full-suite parallelism can push it past 15s.
 	}, 30_000)
 
+	it('drafts a customer reply with scoped AI, inserts it once, and never sends it', async () => {
+		const { boot, container } = await renderMailWorkspace()
+		try {
+			await waitFor(() => {
+				expect(screen.getByText('Cannot export my workspace data')).toBeInTheDocument()
+			})
+			fireEvent.click(screen.getByText('Cannot export my workspace data'))
+			await waitFor(() => {
+				expect(screen.getByText(/when I click Export in settings nothing happens/)).toBeInTheDocument()
+			})
+
+			// Radix dropdowns open on pointerdown, so jsdom needs both events.
+			const aiMenuButton = screen.getByRole('button', { name: 'AI actions' })
+			await waitFor(() => expect(aiMenuButton).toBeEnabled())
+			fireEvent.pointerDown(aiMenuButton)
+			fireEvent.click(aiMenuButton)
+			fireEvent.click(await screen.findByRole('menuitem', { name: 'Draft reply' }))
+
+			const proposalText =
+				'Thanks for flagging this. I can reproduce the export action failing before a download is created. We are checking the export job now and will follow up with a workaround today.'
+			expect(await screen.findByDisplayValue(proposalText)).toBeInTheDocument()
+			fireEvent.click(screen.getByRole('button', { name: 'Insert into composer' }))
+
+			// Inserting applies and closes the proposal; the composer then holds the exact text.
+			await waitFor(() => {
+				expect(screen.queryByRole('button', { name: 'Insert into composer' })).not.toBeInTheDocument()
+			})
+			const replyBox = screen.getByPlaceholderText('Write a reply…') as HTMLTextAreaElement
+			expect(replyBox.value).toBe(proposalText)
+			expect(screen.queryByRole('button', { name: 'Undo send' })).not.toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('renders MailSettingsPanel v2 controls (private inbox, routing, SLA, snippets, macros) cleanly with zero axe violations', async () => {
 		const { boot, container } = await renderMailSettings()
 		try {

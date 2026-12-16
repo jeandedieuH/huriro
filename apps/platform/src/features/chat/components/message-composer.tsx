@@ -7,10 +7,11 @@ import type {
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { registerChatComposerInserter } from './ai/chat-composer-insertion'
 import { ComposerAttachmentTray, type StagedAttachment } from './composer/composer-attachment-tray'
 import { ComposerBottomBar } from './composer/composer-bottom-bar'
 import { ComposerFormattingBar } from './composer/composer-formatting-bar'
@@ -63,6 +64,15 @@ function revokeAttachmentUrls(items: readonly StagedAttachment[]) {
 			URL.revokeObjectURL(item.previewUrl)
 		}
 	}
+}
+
+function mergeProposalIntoComposerText(existingText: string, proposalText: string): string {
+	const proposal = proposalText.trim()
+	if (!proposal) return existingText
+	const existing = existingText.trim()
+	if (!existing) return proposal
+	if (existingText.includes(proposal)) return existingText
+	return `${existingText.replace(/\s+$/u, '')}\n\n${proposal}`
 }
 
 function resolveBodyText(trimmed: string, attachments: readonly StagedAttachment[]): string {
@@ -151,6 +161,37 @@ export function MessageComposer({
 		}
 	}, [text])
 
+	const textRef = useRef(text)
+	useEffect(() => {
+		textRef.current = text
+	}, [text])
+
+	const scheduleDraftSave = useCallback((nextText: string) => {
+		if (!onDraftChangeRef.current) return
+		if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
+		setDraftSavedHint(false)
+		draftTimerRef.current = setTimeout(() => {
+			void Promise.resolve(onDraftChangeRef.current?.(nextText)).then(() => {
+				if (nextText.trim().length > 0) {
+					setDraftSavedHint(true)
+				}
+			})
+		}, 500)
+	}, [])
+
+	// Scoped AI handoff is append-only and composer-local; it can never trigger send.
+	useEffect(() => {
+		if (!channelKey) return
+		return registerChatComposerInserter(channelKey, (proposalText) => {
+			const nextText = mergeProposalIntoComposerText(textRef.current, proposalText)
+			hasDraftEditsRef.current = true
+			setText(nextText)
+			setCaretPos(nextText.length)
+			scheduleDraftSave(nextText)
+			textareaRef.current?.focus()
+		})
+	}, [channelKey, scheduleDraftSave])
+
 	useEffect(() => {
 		return () => {
 			if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
@@ -170,19 +211,6 @@ export function MessageComposer({
 			workspaceEmojis
 		})
 	}, [channels, dismissedTriggerKey, members, trigger, triggerKey, userGroups, workspaceEmojis])
-
-	function scheduleDraftSave(nextText: string) {
-		if (!onDraftChangeRef.current) return
-		if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
-		setDraftSavedHint(false)
-		draftTimerRef.current = setTimeout(() => {
-			void Promise.resolve(onDraftChangeRef.current?.(nextText)).then(() => {
-				if (nextText.trim().length > 0) {
-					setDraftSavedHint(true)
-				}
-			})
-		}, 500)
-	}
 
 	function updateText(nextText: string, nextCaret?: number) {
 		hasDraftEditsRef.current = true

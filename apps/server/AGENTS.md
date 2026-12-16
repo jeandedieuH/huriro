@@ -56,7 +56,9 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
   envelope-encrypted keys (AAD `ai-provider:<name>`, never returned);
   `gateway.ts` redacts input, wraps it as untrusted, exact-caches by prompt
   hash, meters every call to `ai_runs`, traces prompts only under
-  `ai_trace_prompts`; `embeddings.ts` embeds chunks from the outbox on
+  `ai_trace_prompts` (scoped assistance is the deliberate ephemeral exception:
+  no cache/trace/thread rows, with metering preserved);
+  `embeddings.ts` embeds chunks from the outbox on
   content-hash change; `/ai/search` reuses search's ACL filter. Only
   `kind='ollama'` providers get `allowPrivate` egress — every other provider
   URL stays under strict SSRF rules (§20).

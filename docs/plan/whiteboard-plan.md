@@ -57,7 +57,7 @@ built into the rest of the platform, comparable to FigJam or Miro.
 | Q9  | Reuse `doc.read` / `doc.comment` / `doc.write` / `doc.share` / `doc.publish`. Board extras: frame lock and facilitator controls for anyone with `doc.write`.                                                                                                                                               |
 | Q10 | Meetings: share an existing board into the call or create a "Meeting board" (saved in the host's private pages, linked to the meeting through `entity_links`).                                                                                                                                         |
 | Q11 | One board per chat channel or DM (`chat_channels.whiteboard_page_id`); access follows channel membership (the Canvas pattern).                                                                                                                                                                   |
-| Q12 | AI goes through the gateway (off by default, `ai.use`, metered) and writes to a **ghost layer** the user must accept. MCP: `whiteboard.get` (R0), `whiteboard.create` and `whiteboard.add_elements` (R1, idempotent, undoable), `whiteboard.propose` (R1, ghost layer).                                         |
+| Q12 | AI goes through the gateway (off by default, `ai.use`, metered). Agent/MCP proposals write to a shared **ghost layer** the user must accept; user-initiated scoped assistance instead renders a private local scratch preview until explicitly applied. MCP: `whiteboard.get` (R0), `whiteboard.create` and `whiteboard.add_elements` (R1, idempotent, undoable), `whiteboard.propose` (R1, ghost layer).                                         |
 | Q13 | Publish to web: read-only board you can pan and zoom, built from the latest snapshot, through `doc_public_shares`. No presence, no comments; private entity cards appear as chips.                                                                                                                                      |
 | Q14 | Ship in stages W1 Core → W2 Pro tooling → W3 Integrations → W4 Live sessions → W5 Intelligence and reach.                                                                                                                                                                                                 |
 | Q15 | External meeting guests: **view only, for the length of the meeting**, through a meeting-scoped read-only collab ticket.                                                                                                                                                                                     |
@@ -333,7 +333,7 @@ features/whiteboard/
 
 - **Layers:** `static` (committed elements, batched, re-rendered only for changed elements),
   `interaction` (selection, handles, guides, marquee, in-progress stroke), `presence`
-  (remote cursors, selections, live strokes, laser trails), `ghost` (AI proposals, dimmed).
+  (remote cursors, selections, live strokes, laser trails), `ghost` (shared agent/MCP proposals, dimmed). Scoped-assistance previews are local scratch overlays and are not committed to the shared ghost root.
 - **Viewport culling:** ask the core's `rbush` index for elements in the visible area
   (plus a margin); zoomed-out level of detail draws stickies as color blocks and hides
   text below ~4 px on-screen size.
@@ -442,7 +442,7 @@ laser?: point[], editingElementId? }`. Throttled to 30 Hz for cursors and 10 Hz 
   validated by `@huriro/whiteboard` op schemas (reject unknown types and clamp counts to
   ≤ 500 elements per proposal) → written to `ghost`. The user previews it, then
   **Accept** (ops replayed into `elements` as one undoable transaction) or **Discard**.
-- **Cluster stickies:** groups selected stickies into labelled frames (ghost first).
+- **Cluster stickies:** groups selected stickies into labelled frames (private scratch preview for scoped assistance; shared ghost first for agent/MCP proposals).
 - **Summarize:** turns a selection or frame into Markdown → "Insert as text" or "Create doc".
 - **Prompt-injection hygiene:** board text is always untrusted. Tool output is sanitized
   (`api/markdown.ts`). Extend `prompt-injection-m3` tests with board payloads.
@@ -630,7 +630,7 @@ Each stage = one or more PRs, flagged, with `bun run verify` green and its exit 
 
 ### W5 — Intelligence and reach
 
-- AI (generate, cluster, summarize) with the ghost layer; MCP tools; Mermaid import;
+- AI (generate, cluster, summarize) with private scoped scratch previews and the shared ghost layer for agent/MCP proposals; MCP tools; Mermaid import;
   PDF-HTML export; publish to web viewer; Excalidraw and Miro importers (migration `0038`
   rest); mobile light editing; user guides and generated MCP reference in `apps/docs`.
 - **Exit gate:** prompt-injection tests with board payloads; importer golden-file tests;

@@ -149,7 +149,7 @@ describe('Mail v2 full workflow & UI parity', () => {
 		await screen.findByRole('button', { name: 'Reopen' })
 	})
 
-	it('navigates contact history, edits organization inline, and uses guarded AI Copilot with zero axe violations', async () => {
+	it('navigates contact history and edits organization inline with zero axe violations', async () => {
 		const { container } = await renderMailWorkspace()
 
 		fireEvent.click(screen.getByRole('button', { name: 'Contact info' }))
@@ -165,30 +165,6 @@ describe('Mail v2 full workflow & UI parity', () => {
 		})
 		fireEvent.click(within(sidebar).getByRole('button', { name: 'Save organization' }))
 		await within(sidebar).findByText('Acme Global')
-
-		fireEvent.click(screen.getByRole('button', { name: 'AI assist' }))
-		const aiPanel = await screen.findByTestId('mail-ai-copilot-panel')
-		expect(
-			within(aiPanel).getByText('AI drafts require human review and never send email automatically.')
-		).toBeTruthy()
-
-		fireEvent.click(within(aiPanel).getByRole('button', { name: 'Summarize thread' }))
-		await within(aiPanel).findByText(/Next step: confirm resolution/)
-
-		fireEvent.click(within(aiPanel).getByRole('button', { name: 'Suggest reply' }))
-		const insertBtn = await within(aiPanel).findByRole('button', { name: 'Insert into draft' })
-		fireEvent.click(insertBtn)
-		await waitFor(() => {
-			expect((screen.getByPlaceholderText('Write a reply…') as HTMLTextAreaElement).value).toContain(
-				'Thanks for following up'
-			)
-		})
-		// Guardrail: inserting an AI draft never triggers an immediate or undoable send.
-		expect(screen.queryByRole('button', { name: 'Undo send' })).toBeNull()
-
-		fireEvent.click(within(aiPanel).getByRole('button', { name: 'Suggest tags' }))
-		const applyTagBtn = await within(aiPanel).findByRole('button', { name: 'Apply vip' })
-		fireEvent.click(applyTagBtn)
 
 		await expectNoViolations(container)
 

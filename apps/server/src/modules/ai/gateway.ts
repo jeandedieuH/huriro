@@ -58,6 +58,23 @@ export interface ChatResult {
 	readonly creditsCharged: number
 }
 
+/**
+ * Server-only retention policy for gateway calls. `ephemeral` is used by scoped
+ * assistance: prompts still meter normally, but response cache reads/writes and
+ * prompt traces are bypassed even when workspace tracing is enabled.
+ */
+export type GatewayRetention = 'default' | 'ephemeral'
+
+export interface GatewayChatArgs {
+	readonly system: string
+	readonly user: string
+	readonly tracePrompts: boolean
+	readonly modelTier?: AiModelTier | undefined
+	readonly retention?: GatewayRetention | undefined
+	/** Client cancellation propagated into provider network I/O when supported. */
+	readonly signal?: AbortSignal | undefined
+}
+
 const CACHE_TTL_SEC = 24 * 3600
 const MAX_PROMPT_CHARS = 24_000
 const DEFAULT_CLOUD_EMBEDDING_MODEL = 'openai/text-embedding-3-small'
@@ -70,13 +87,13 @@ function sha256(text: string): string {
 export function defaultChatModel(kind: AiProviderKind): string {
 	switch (kind) {
 		case 'openrouter':
-			return 'anthropic/claude-sonnet-4.5'
+			return 'anthropic/claude-sonnet-5.5'
 		case 'gemini':
-			return 'gemini-2.5-flash'
+			return 'gemini-3.8-flash'
 		case 'claude':
-			return 'claude-sonnet-4-5-20250929'
+			return 'claude-sonnet-5-5'
 		case 'ollama':
-			return 'qwen2.5:3b'
+			return 'deepseek-v4.1-flash'
 		case 'openai':
 		case 'openai_compatible':
 			return 'gpt-4o-mini'
@@ -144,11 +161,13 @@ function makeSdkFetch(opts: {
 			init?.headers ?? (input instanceof Request ? input.headers : undefined)
 		)
 		const rawBody = await normalizeFetchBody(init?.body)
+		const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined) ?? undefined
 
 		const egressBase = {
 			method,
 			headers,
 			...(rawBody !== undefined ? { body: rawBody } : {}),
+			...(callerSignal ? { signal: callerSignal } : {}),
 			resolver: opts.deps.resolver,
 			fetcher: opts.deps.fetcher,
 			allowPrivate: opts.allowPrivate
@@ -326,14 +345,10 @@ async function runCloudChat(
 	workspaceId: string,
 	userId: string,
 	runType: 'chat' | 'summary',
-	args: {
-		readonly system: string
-		readonly user: string
-		readonly tracePrompts: boolean
-		readonly modelTier?: AiModelTier | undefined
-	},
+	args: GatewayChatArgs,
 	onDelta?: (delta: string) => void
 ): Promise<ChatResult> {
+	const ephemeral = args.retention === 'ephemeral'
 	const preset = resolveCloudAiPreset(args.modelTier)
 	const model = preset.gatewayModelId
 	const system = redactSecrets(args.system)
@@ -346,7 +361,7 @@ async function runCloudChat(
 	// Phase 1 (short tenant tx): access check, 0-credit cache hit, or reserve lock.
 	const phase1 = await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
 		const hasAccess = await hasActiveCloudAiAccess(tx, workspaceId)
-		if (hasAccess) {
+		if (hasAccess && !ephemeral) {
 			const hit = await getCached(tx, workspaceId, cacheKey)
 			if (hit && typeof hit['text'] === 'string') {
 				await insertAiRun(tx, workspaceId, {
@@ -413,7 +428,8 @@ async function runCloudChat(
 			const streamRes = streamText({
 				model: gw(model),
 				system,
-				prompt: user
+				prompt: user,
+				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
 				text += delta
@@ -436,7 +452,8 @@ async function runCloudChat(
 			const genRes = await generateText({
 				model: gw(model),
 				system,
-				prompt: user
+				prompt: user,
+				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = genRes.text
 			tokensIn = genRes.usage.inputTokens ?? 0
@@ -466,7 +483,9 @@ async function runCloudChat(
 				userId,
 				aiRunId,
 				reservedCredits: phase1.reservedCredits,
-				reason: e instanceof Error ? e.message.slice(0, 200) : 'gateway_error'
+				// Ephemeral scoped calls must not persist provider text, even indirectly
+				// through a refund reason. Default assistant traffic keeps the legacy reason.
+				reason: ephemeral ? 'gateway_error' : e instanceof Error ? e.message.slice(0, 200) : 'gateway_error'
 			})
 			await insertAiRun(tx, workspaceId, {
 				id: aiRunId,
@@ -508,7 +527,9 @@ async function runCloudChat(
 			cachedTokens,
 			limitsExempt: phase1.limitsExempt
 		})
-		await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		if (!ephemeral) {
+			await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		}
 		await insertAiRun(tx, workspaceId, {
 			id: aiRunId,
 			runType,
@@ -521,7 +542,7 @@ async function runCloudChat(
 			outcome: 'ok',
 			cacheKey,
 			promptHash,
-			promptTrace: args.tracePrompts ? { system, user, response: text } : null,
+			promptTrace: args.tracePrompts && !ephemeral ? { system, user, response: text } : null,
 			creditsCharged: res.settledCredits,
 			providerCostUsdMicros,
 			gatewayGenerationId,
@@ -546,22 +567,19 @@ async function runSelfHostChat(
 	userId: string,
 	provider: AiProviderRow,
 	runType: 'chat' | 'summary',
-	args: {
-		readonly system: string
-		readonly user: string
-		readonly tracePrompts: boolean
-	},
+	args: GatewayChatArgs,
 	onDelta?: (delta: string) => void
 ): Promise<ChatResult> {
+	const ephemeral = args.retention === 'ephemeral'
 	const model = provider.chatModel ?? defaultChatModel(provider.kind)
 	const system = redactSecrets(args.system)
 	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
 	const cacheKey = sha256(`chat:${provider.kind}:${model}:${system}:${user}`)
 	const promptHash = sha256(`${system}:${user}`)
 
-	const hit = await withWorkspace(deps.sql, { workspaceId, userId }, (tx) =>
-		getCached(tx, workspaceId, cacheKey)
-	)
+	const hit = ephemeral
+		? null
+		: await withWorkspace(deps.sql, { workspaceId, userId }, (tx) => getCached(tx, workspaceId, cacheKey))
 	if (hit && typeof hit['text'] === 'string') {
 		const cachedText = String(hit['text'])
 		await safeMeter(deps, workspaceId, {
@@ -594,7 +612,8 @@ async function runSelfHostChat(
 			const streamRes = streamText({
 				model: sdkModel,
 				system,
-				prompt: user
+				prompt: user,
+				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
 				text += delta
@@ -607,7 +626,8 @@ async function runSelfHostChat(
 			const res = await generateText({
 				model: sdkModel,
 				system,
-				prompt: user
+				prompt: user,
+				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = res.text
 			tokensIn = res.usage.inputTokens ?? 0
@@ -630,7 +650,9 @@ async function runSelfHostChat(
 	}
 
 	await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
-		await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		if (!ephemeral) {
+			await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
+		}
 		await insertAiRun(tx, workspaceId, {
 			runType,
 			providerId: provider.id,
@@ -642,7 +664,7 @@ async function runSelfHostChat(
 			outcome: 'ok',
 			cacheKey,
 			promptHash,
-			promptTrace: args.tracePrompts ? { system, user, response: text } : null
+			promptTrace: args.tracePrompts && !ephemeral ? { system, user, response: text } : null
 		})
 	})
 
@@ -655,7 +677,7 @@ export async function chat(
 	userId: string,
 	provider: AiProviderRow | null,
 	runType: 'chat' | 'summary',
-	args: { system: string; user: string; tracePrompts: boolean; modelTier?: AiModelTier | undefined }
+	args: GatewayChatArgs
 ): Promise<ChatResult> {
 	if (deps.mode === 'cloud') {
 		return runCloudChat(deps, workspaceId, userId, runType, args)
@@ -672,7 +694,7 @@ export async function chatStream(
 	userId: string,
 	provider: AiProviderRow | null,
 	runType: 'chat' | 'summary',
-	args: { system: string; user: string; tracePrompts: boolean; modelTier?: AiModelTier | undefined },
+	args: GatewayChatArgs,
 	onDelta: (delta: string) => void
 ): Promise<ChatResult> {
 	if (deps.mode === 'cloud') {

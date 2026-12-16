@@ -27,6 +27,27 @@ Use comments for progress, decisions, and handoffs. Link documents for long-live
 
 When scope changes, update the task body or linked document rather than relying on memory. When work completes, capture the outcome or follow-up instead of only changing status.
 
+## Scoped AI assistance
+
+Task AI actions appear in task detail and the filter bar. Before generating, the panel names the scope — for example the open task and its discussion, the current filtered list, or a project you explicitly chose. Included linked tasks or documents are shown as sources. Only content you can read is included. The action does not search the wider workspace outside that scope, and the result reports what was covered or truncated.
+
+Available actions include:
+
+- summarize a task discussion with links back to the comments used;
+- break a task into editable subtask proposals, then select which children to create under the correct parent;
+- turn natural language into visible filters in the filter builder;
+- find blockers in the current list or an explicitly chosen project, with recorded blockers distinguished from inferred risks.
+
+Review the proposal before applying it. Creating subtasks and applying a filter are separate explicit actions; a filter suggestion does not silently replace unrelated constraints you already set.
+
+Scoped runs are temporary:
+
+- Huriro records usage metadata needed for metering and quotas, but does not save the prompt or generated content as an assistant thread or reuse a cached scoped response.
+- An unapplied result is cleared when you discard it, change scope, lose access, sign out, or reload.
+- Nothing is created or changed until you apply it. Created subtasks follow the normal permissions, sync, and history rules; a filter suggestion only changes the current view after you confirm it.
+- The content needed for a request is sent to the configured AI provider, whose retention behavior depends on the provider and deployment terms.
+- If your workspace uses AI credits, refining or repeating a generation can charge credits again because there is no scoped-response cache hit.
+
 ## Working with agents
 
 Assign bounded, well-specified tasks to agents and keep a human accountable for review. Use status reports and comments as the audit trail. Bulk or destructive operations should require explicit approval, and ambiguous work should be decomposed before assignment.
@@ -45,6 +66,7 @@ Honest capability matrix — anything not listed here is not shipped:
 | Bulk actions (status, priority, labels, delete) | Yes | Limited | No — destructive bulk actions confirm first |
 | Cycles, milestones, timeline | Yes | Read-focused | No |
 | Saved views and filters | Yes | Yes | Yes (replica-evaluated) |
+| Scoped AI assistance | Yes | No | No — requires a live provider call |
 | Trash restore | Yes | Via web handoff | No — restore is a server decision |
 
 Offline mode covers creation and editing of tasks. Anything that must be

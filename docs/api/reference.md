@@ -50,6 +50,8 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/ai/providers`
 - `/api/v1/ai/providers/test`
 - `/api/v1/ai/providers/{id}`
+- `/api/v1/ai/scoped`
+- `/api/v1/ai/scoped/availability`
 - `/api/v1/ai/search`
 - `/api/v1/ai/settings`
 - `/api/v1/ai/summarize`

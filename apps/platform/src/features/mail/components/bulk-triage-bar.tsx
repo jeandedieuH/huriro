@@ -1,6 +1,6 @@
 import type { MailBulkTriageBody, MailTagDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { CheckCheck, UserCheck, X } from 'lucide-react'
+import { CheckCheck, Sparkles, UserCheck, X } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -13,6 +13,9 @@ export interface BulkTriageBarProps {
 	readonly currentUserId: string
 	readonly onBulkTriage: (body: Omit<MailBulkTriageBody, 'conversationIds'>) => Promise<void>
 	readonly onClear: () => void
+	readonly onRunScopedAiTriage?: (() => void) | undefined
+	readonly scopedAiDisabled?: boolean | undefined
+	readonly scopedAiActive?: boolean | undefined
 }
 
 /**
@@ -25,7 +28,10 @@ export function BulkTriageBar({
 	members,
 	currentUserId,
 	onBulkTriage,
-	onClear
+	onClear,
+	onRunScopedAiTriage,
+	scopedAiDisabled = false,
+	scopedAiActive = false
 }: BulkTriageBarProps) {
 	const [busy, setBusy] = useState(false)
 	const [selectedTagId, setSelectedTagId] = useState('')
@@ -119,6 +125,19 @@ export function BulkTriageBar({
 						))}
 					</SelectContent>
 				</Select>
+			) : null}
+			{onRunScopedAiTriage ? (
+				<Button
+					size="sm"
+					tone={scopedAiActive ? 'default' : 'outline'}
+					type="button"
+					aria-pressed={scopedAiActive}
+					disabled={busy || scopedAiDisabled || selectedCount > 10}
+					onClick={onRunScopedAiTriage}
+				>
+					<Sparkles className="size-3.5" aria-hidden />
+					<span>{t('ai.scoped.mail.triage')}</span>
+				</Button>
 			) : null}
 			<Button size="sm" tone="ghost" type="button" onClick={onClear} className="ml-auto">
 				<X className="size-3.5" aria-hidden />

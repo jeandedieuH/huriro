@@ -63,6 +63,7 @@ import { navigateToDoc } from '@/lib/navigation'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useOptionalWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
+import { TaskDetailScopedAi } from './ai/task-detail-scoped-ai'
 import { EntityLinksSection, EntityPeek } from './entity-links'
 
 const LazyRichTextEditor = lazy(() =>
@@ -1445,6 +1446,10 @@ export function TaskDetailPanel({
 						</Button>
 					</div>
 				</div>
+
+				<Separator />
+
+				<TaskDetailScopedAi task={task} />
 
 				<Separator />
 

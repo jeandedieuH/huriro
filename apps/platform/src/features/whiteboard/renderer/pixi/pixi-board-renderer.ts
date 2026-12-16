@@ -1,5 +1,6 @@
 import {
 	type BoardElement,
+	type BoardOpsPreviewState,
 	BoardSpatialIndex,
 	computeArrowheadPolygon,
 	computeConnectorPath,
@@ -162,6 +163,10 @@ export class PixiBoardRenderer implements BoardRenderer {
 
 	private camera: BoardCamera = { x: 0, y: 0, zoom: 1 }
 	private theme: BoardThemeColors = resolveBoardThemeColors()
+	// Private scoped-AI preview: local scratch state handed in from the board
+	// screen. It is rendered exactly like shared ghosts but never touches the
+	// Yjs doc, so collaborators cannot observe it (ai-assistance plan §7).
+	private localPreview: BoardOpsPreviewState | null = null
 	private interaction: InteractionOverlayState = {
 		selectedIds: [],
 		marquee: null,
@@ -373,6 +378,11 @@ export class PixiBoardRenderer implements BoardRenderer {
 	setPeers(peers: readonly BoardPeer[]): void {
 		this.peers = peers
 		this.scheduleDirty(DIRTY_PRESENCE)
+	}
+
+	setLocalPreview(preview: BoardOpsPreviewState | null): void {
+		this.localPreview = preview && preview.elements.length > 0 ? preview : null
+		this.scheduleDirty(DIRTY_GHOST)
 	}
 
 	invalidateAll(): void {
@@ -1496,7 +1506,16 @@ export class PixiBoardRenderer implements BoardRenderer {
 			child.destroy({ children: true })
 		}
 		if (!this.ydoc) return
-		const preview = previewGhostProposalElements(this.ydoc)
+		const sharedPreview = previewGhostProposalElements(this.ydoc)
+		const localPreview = this.localPreview
+		const previewById = new Map<string, (typeof sharedPreview.elements)[number]>()
+		for (const el of sharedPreview.elements) previewById.set(el.id, el)
+		for (const el of localPreview?.elements ?? []) previewById.set(el.id, el)
+		const preview = {
+			elements: [...previewById.values()],
+			textById: new Map([...sharedPreview.textById, ...(localPreview?.textById ?? new Map())]),
+			modifiedIds: new Set([...sharedPreview.modifiedIds, ...(localPreview?.modifiedIds ?? new Set())])
+		}
 		if (preview.elements.length === 0) return
 
 		const bucket = zoomResolutionBucket(this.camera.zoom)

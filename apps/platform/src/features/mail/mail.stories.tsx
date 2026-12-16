@@ -11,7 +11,7 @@ import { useMailStore } from './store/mail-store'
 
 activateI18n('en')
 
-type MailStoryMode = 'default' | 'compose' | 'bulk' | 'contact' | 'review' | 'ai' | 'settings'
+type MailStoryMode = 'default' | 'compose' | 'bulk' | 'contact' | 'review' | 'settings'
 
 function PreviewMailStory({ mode = 'default' }: { readonly mode?: MailStoryMode }) {
 	const [boot, setBoot] = useState<BootstrappedWorkspace | null>(null)
@@ -38,8 +38,6 @@ function PreviewMailStory({ mode = 'default' }: { readonly mode?: MailStoryMode 
 					useMailStore.getState().toggleSelectConversation(firstConv.id)
 				} else if (mode === 'contact') {
 					useMailStore.getState().setContactSidebarOpen(true)
-				} else if (mode === 'ai') {
-					await useMailStore.getState().assistWithAi(b.api, firstConv.id, 'suggest_reply')
 				} else if (mode === 'review') {
 					const identities = await b.api.listMailIdentities()
 					const identity = identities[0]
@@ -108,10 +106,6 @@ export const ContactContextOpen: Story = {
 
 export const ReviewGatePending: Story = {
 	args: { mode: 'review' }
-}
-
-export const AiCopilotAssist: Story = {
-	args: { mode: 'ai' }
 }
 
 export const SettingsV2: Story = {

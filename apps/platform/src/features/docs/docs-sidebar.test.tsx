@@ -234,11 +234,12 @@ describe('DocsSidebarNav redesign', () => {
 			fireEvent.click(await screen.findByRole('menuitem', { name: 'Add whiteboard' }))
 
 			await waitFor(() => {
+				// The preview seeds its own board under the handbook; match the freshly
+				// created child by its default title instead of the first whiteboard row.
 				const board = boot.engine.collections.docPages.toArray.find(
-					(p) => p.parentId === handbook.id && p.pageKind === 'whiteboard'
+					(p) => p.parentId === handbook.id && p.pageKind === 'whiteboard' && p.title === 'Untitled board'
 				)
 				expect(board).toBeDefined()
-				expect(board?.title).toBe('Untitled board')
 				expect(onSelectSlug).toHaveBeenCalledWith(board?.slug)
 			})
 		} finally {

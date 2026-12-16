@@ -6,3 +6,23 @@ description: Coordinate work in channels, direct messages, and threads.
 Use channels for durable team coordination, threads for focused discussion, bookmarks and pins for important context, and canvas/docs for decisions that must survive the conversation.
 
 Prefer task or document links over repeated screenshots. Mute low-priority channels instead of leaving the workspace, and use availability status before expecting synchronous replies.
+
+## Scoped AI assistance
+
+Chat AI actions appear in the channel header, threads, and the composer. The panel shows whether it is using an unread range in a channel, a thread, or text already in the composer, together with the message coverage. Only messages in that frozen scope that you can read are included, and the action does not search the wider workspace outside that scope.
+
+You can:
+
+- catch up on unread messages or summarize a thread into decisions, open questions, and actionable items with links back to messages;
+- draft or refine a reply without posting it;
+- review proposed action items, choose which ones become tasks, and choose their destination project.
+
+Digest retrieval is read-only: generating a digest does not mark the channel or thread as read. Inserting a draft only places text in the composer, and creating a task does not post a message. Review the result before using either action.
+
+Scoped runs are temporary:
+
+- Huriro records usage metadata needed for metering and quotas, but does not save the prompt or generated content as an assistant thread or reuse a cached scoped response.
+- An unapplied result is cleared when you discard it, change scope, lose access, sign out, or reload.
+- Nothing becomes visible to other members until you send a message or create tasks through the normal workspace actions.
+- The content needed for a request is sent to the configured AI provider, whose retention behavior depends on the provider and deployment terms.
+- If your workspace uses AI credits, refining or repeating a generation can charge credits again because there is no scoped-response cache hit.

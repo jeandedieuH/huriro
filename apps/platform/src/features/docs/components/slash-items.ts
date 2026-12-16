@@ -372,8 +372,8 @@ export function getSlashItems(): SlashItem[] {
 	]
 }
 
-export function filterSlashItems(query: string): SlashItem[] {
-	const items = getSlashItems()
+export function filterSlashItems(query: string, extraItems: readonly SlashItem[] = []): SlashItem[] {
+	const items = [...getSlashItems(), ...extraItems]
 	const normalized = query.trim().toLowerCase()
 	if (!normalized) return items
 	return items.filter(

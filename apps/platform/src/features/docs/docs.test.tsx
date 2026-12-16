@@ -12,6 +12,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
+import { WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import { CreateDocDialog } from './components/create-doc-dialog'
 import { DocsSidebarNav } from './components/docs-sidebar-nav'
@@ -24,15 +25,17 @@ async function renderDocsWorkspace(activeSlug: string | null) {
 	const rendered = render(
 		<TooltipProvider>
 			<SyncProvider engine={boot.engine}>
-				<div className="flex h-full">
-					<DocsSidebarNav activeSlug={activeSlug} />
-					<DocsWorkspace
-						api={boot.api}
-						currentUserId={boot.currentUserId}
-						isPreview={true}
-						activeSlug={activeSlug}
-					/>
-				</div>
+				<WorkspaceProvider boot={boot}>
+					<div className="flex h-full">
+						<DocsSidebarNav activeSlug={activeSlug} />
+						<DocsWorkspace
+							api={boot.api}
+							currentUserId={boot.currentUserId}
+							isPreview={true}
+							activeSlug={activeSlug}
+						/>
+					</div>
+				</WorkspaceProvider>
 			</SyncProvider>
 		</TooltipProvider>
 	)
@@ -84,6 +87,48 @@ describe('DocsWorkspace', () => {
 		}
 	})
 
+	it('drafts with scoped AI and inserts the reviewed text into the page', async () => {
+		const { boot } = await renderDocsWorkspace('engineering-handbook')
+		try {
+			await waitFor(
+				() => {
+					expect(screen.getByDisplayValue('Engineering Handbook')).toBeInTheDocument()
+				},
+				{ timeout: 5000 }
+			)
+
+			const scopedSection = await screen.findByTestId('docs-scoped-ai')
+			// Radix dropdowns open on pointerdown, so jsdom needs both events.
+			const aiMenuButton = within(scopedSection).getByRole('button', { name: 'AI actions' })
+			await waitFor(() => expect(aiMenuButton).toBeEnabled())
+			fireEvent.pointerDown(aiMenuButton)
+			fireEvent.click(aiMenuButton)
+			fireEvent.click(await screen.findByRole('menuitem', { name: 'Draft with AI' }))
+
+			// Drafting may start with an empty prompt; the explicit Run click is the invocation.
+			fireEvent.click(await within(scopedSection).findByRole('button', { name: 'Run' }))
+			// The proposal is editable before application, so the markdown lives in the textarea value.
+			expect(
+				await within(scopedSection).findByDisplayValue(/Collaboration rollout checklist/, undefined, {
+					timeout: 5000
+				})
+			).toBeInTheDocument()
+
+			fireEvent.click(within(scopedSection).getByRole('button', { name: 'Insert below' }))
+			await waitFor(() => {
+				expect(screen.queryByTestId('docs-scoped-ai')).not.toBeNull()
+				expect(within(scopedSection).queryByRole('button', { name: 'Insert below' })).not.toBeInTheDocument()
+			})
+			await waitFor(() => {
+				expect(
+					screen.getAllByText(/Verify fenced room persistence before enabling the rollout/).length
+				).toBeGreaterThanOrEqual(1)
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('lists direct child pages, including nested whiteboards, under the parent page', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
@@ -96,13 +141,15 @@ describe('DocsWorkspace', () => {
 			const rendered = render(
 				<TooltipProvider>
 					<SyncProvider engine={boot.engine}>
-						<DocsWorkspace
-							api={boot.api}
-							currentUserId={boot.currentUserId}
-							isPreview={true}
-							activeSlug={handbook.slug}
-							onSelectSlug={onSelectSlug}
-						/>
+						<WorkspaceProvider boot={boot}>
+							<DocsWorkspace
+								api={boot.api}
+								currentUserId={boot.currentUserId}
+								isPreview={true}
+								activeSlug={handbook.slug}
+								onSelectSlug={onSelectSlug}
+							/>
+						</WorkspaceProvider>
 					</SyncProvider>
 				</TooltipProvider>
 			)
@@ -253,7 +300,9 @@ describe('DocsWorkspace', () => {
 			useUiStore.setState({ createDocOpen: true })
 			render(
 				<SyncProvider engine={boot.engine}>
-					<CreateDocDialog pages={[]} />
+					<WorkspaceProvider boot={boot}>
+						<CreateDocDialog pages={[]} />
+					</WorkspaceProvider>
 				</SyncProvider>
 			)
 			const templateTrigger = await screen.findByRole('combobox', { name: 'Template' })
@@ -345,10 +394,12 @@ describe('DocsWorkspace', () => {
 		const { unmount } = render(
 			<TooltipProvider>
 				<SyncProvider engine={engine}>
-					<div className="flex h-full">
-						<DocsSidebarNav activeSlug="repro-doc" />
-						<DocsWorkspace api={liveApi} currentUserId={userId} isPreview={false} activeSlug="repro-doc" />
-					</div>
+					<WorkspaceProvider boot={previewBoot}>
+						<div className="flex h-full">
+							<DocsSidebarNav activeSlug="repro-doc" />
+							<DocsWorkspace api={liveApi} currentUserId={userId} isPreview={false} activeSlug="repro-doc" />
+						</div>
+					</WorkspaceProvider>
 				</SyncProvider>
 			</TooltipProvider>
 		)
@@ -459,13 +510,15 @@ describe('DocsWorkspace', () => {
 		const { unmount } = render(
 			<TooltipProvider>
 				<SyncProvider engine={engine}>
-					<DocsWorkspace
-						api={liveApi}
-						currentUserId={userId}
-						isPreview={false}
-						activeSlug="old-slug"
-						onSelectSlug={onSelectSlug}
-					/>
+					<WorkspaceProvider boot={previewBoot}>
+						<DocsWorkspace
+							api={liveApi}
+							currentUserId={userId}
+							isPreview={false}
+							activeSlug="old-slug"
+							onSelectSlug={onSelectSlug}
+						/>
+					</WorkspaceProvider>
 				</SyncProvider>
 			</TooltipProvider>
 		)

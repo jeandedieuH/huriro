@@ -22,4 +22,4 @@
 - **W2 — Pro tooling:** Connectors, frames + frame lock, images, snapping/guides, grouping, z-order, minimap, highlighter, laser, follow mode, templates, board comments (`0036`), reactions, PNG/SVG export, a11y outline & keyboard map.
 - **W3 — Integrations:** Docs `whiteboardEmbed`, live entity cards, sticky → task, `type:board` search + deep links, chat channel board tab (`0036`), peek cards, notifications.
 - **W4 — Live sessions:** Meeting/huddle board panel, `meeting` entity links, guest read tickets (`0038`), server-side voting (`0037`), timer, bring-everyone-to-me.
-- **W5 — Intelligence & reach:** AI ghost layer + MCP tools, Mermaid/Excalidraw/Miro importers (`0038`), PDF-HTML export, publish-to-web viewer, mobile Expo DOM light editing, user guides.
+- **W5 — Intelligence & reach:** shared AI ghost layer for agent/MCP proposals plus private scoped-assistance scratch previews, MCP tools, Mermaid/Excalidraw/Miro importers (`0038`), PDF-HTML export, publish-to-web viewer, mobile Expo DOM light editing, user guides.

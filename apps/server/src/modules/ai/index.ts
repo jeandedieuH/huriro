@@ -5,6 +5,7 @@
  */
 import type { Sql } from '@huriro/db'
 import { Elysia } from 'elysia'
+import { HttpError } from '../../api/error'
 import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
@@ -25,6 +26,7 @@ import {
 	AiMemberCapUserParam,
 	AiProviderIdParam,
 	AiProviderUpsert,
+	AiScopedRequest,
 	AiSemanticSearchQuery,
 	AiSettingsPatch,
 	AiSummarizeRequest,
@@ -35,6 +37,7 @@ import {
 	TestAiProviderBody,
 	UpsertAiMemberCapBody
 } from './schema'
+import { getScopedAiAvailability, runScopedAiAction } from './scoped/service'
 import {
 	assistDocBlock,
 	assistMail,
@@ -103,6 +106,96 @@ export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabB
 			.get('/ai/search', { query: AiSemanticSearchQuery }, ({ inWorkspace, query }) =>
 				inWorkspace((_tx, actor) => semanticSearch(sql, actor, deps, query.q, query.limit ?? 20))
 			)
+			// Scoped assistance (metadata-only): one bounded action over one explicit
+			// object scope. Responses and SSE streams are never cacheable or persisted.
+			.get('/ai/scoped/availability', ({ inWorkspace, set }) =>
+				inWorkspace(async (_tx, actor) => {
+					set.headers['cache-control'] = 'no-store'
+					return getScopedAiAvailability(sql, actor, deps)
+				})
+			)
+			.post('/ai/scoped', { body: AiScopedRequest }, async ({ inWorkspace, body, request }) => {
+				const wantsStream = request.headers.get('accept')?.includes('text/event-stream') ?? false
+				if (!wantsStream) {
+					const response = await inWorkspace((_tx, actor) =>
+						runScopedAiAction(sql, actor, deps, body, { collabBridge, signal: request.signal })
+					)
+					return new Response(JSON.stringify(response), {
+						status: 200,
+						headers: {
+							'content-type': 'application/json; charset=utf-8',
+							'cache-control': 'no-store'
+						}
+					})
+				}
+
+				const actorSnapshot = await inWorkspace(async (_tx, actor) => actor)
+				const encoder = new TextEncoder()
+				const runAbort = new AbortController()
+				const abortRun = (reason?: unknown) => {
+					if (runAbort.signal.aborted) return
+					runAbort.abort(reason instanceof Error ? reason : new Error('Scoped AI client disconnected'))
+				}
+				const onRequestAbort = () => abortRun(request.signal.reason)
+				if (request.signal.aborted) onRequestAbort()
+				else request.signal.addEventListener('abort', onRequestAbort, { once: true })
+				let streamCancelled = false
+				const stream = new ReadableStream<Uint8Array>({
+					async start(controller) {
+						const emit = (event: string, data: unknown) => {
+							if (streamCancelled || runAbort.signal.aborted) return
+							try {
+								controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+							} catch {
+								streamCancelled = true
+								abortRun()
+							}
+						}
+						try {
+							if (runAbort.signal.aborted) throw runAbort.signal.reason
+							const response = await runScopedAiAction(sql, actorSnapshot, deps, body, {
+								collabBridge,
+								onEvent: emit,
+								signal: runAbort.signal
+							})
+							// `result` carries the typed proposal; `done` is the transport-level
+							// completion envelope the web client validates before rendering.
+							emit('done', response)
+						} catch (err) {
+							// Once the client is gone there is no useful error frame to write;
+							// cancellation mainly exists to stop provider work and trigger refunds.
+							if (!streamCancelled && !runAbort.signal.aborted) {
+								if (err instanceof HttpError) {
+									emit('error', { message: err.message, code: err.code })
+								} else {
+									emit('error', { message: 'Scoped AI request failed', code: 'internal' })
+								}
+							}
+						} finally {
+							request.signal.removeEventListener('abort', onRequestAbort)
+							if (!streamCancelled) {
+								try {
+									controller.close()
+								} catch {
+									// A racing client disconnect may already have closed the stream.
+								}
+							}
+						}
+					},
+					cancel(reason) {
+						streamCancelled = true
+						abortRun(reason)
+					}
+				})
+				return new Response(stream, {
+					status: 200,
+					headers: {
+						'content-type': 'text/event-stream; charset=utf-8',
+						'cache-control': 'no-store',
+						connection: 'keep-alive'
+					}
+				})
+			})
 			// AI Assistant v2 (§7.3) — threads, streaming chat, contextual actions.
 			.get('/ai/assistant/threads', ({ inWorkspace }) =>
 				inWorkspace(async (tx, actor) => ({ data: await listAssistantThreads(tx, actor) }))
