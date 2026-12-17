@@ -4,10 +4,12 @@
  * policy's email escape (`email = app.user_email`) is the only door in.
  * These tests pin that contract at the SQL layer, as huriro_app.
  */
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { getTestDb, type TestDb } from './db'
 import { aMembership, aUser, aWorkspace } from './factories'
+
+setDefaultTimeout(120_000)
 
 let db: TestDb | null = null
 

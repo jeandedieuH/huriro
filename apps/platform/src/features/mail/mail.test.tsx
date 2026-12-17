@@ -184,7 +184,7 @@ describe('MailWorkspace & Mail v2 parity', () => {
 
 			const proposalText =
 				'Thanks for flagging this. I can reproduce the export action failing before a download is created. We are checking the export job now and will follow up with a workaround today.'
-			expect(await screen.findByDisplayValue(proposalText)).toBeInTheDocument()
+			expect(await screen.findByText(proposalText)).toBeInTheDocument()
 			fireEvent.click(screen.getByRole('button', { name: 'Insert into composer' }))
 
 			// Inserting applies and closes the proposal; the composer then holds the exact text.

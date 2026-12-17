@@ -412,7 +412,7 @@ export function BoardScopedAiPanel({
 					coverage={session.coverage}
 					citations={session.citations}
 					streamingText={session.streamingText}
-					resultText={textResult}
+					resultText={textResult !== null ? reviewText : null}
 					onResultTextChange={textResult !== null ? setEditedText : undefined}
 					errorCode={session.errorCode}
 					errorMessage={session.errorMessage}

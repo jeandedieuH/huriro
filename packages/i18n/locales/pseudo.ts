@@ -4319,6 +4319,9 @@ export const pseudo = {
 	'ai.scoped.result.empty':
 		'⟪Rúún ààn ààctííóón tóó préévííééw àà príívààtéé próópóósààl hééréé.⟫ ~~~~~~~~~~~~~~~~~',
 	'ai.scoped.result.editable-label': '⟪Réévííééw àànd éédíít théé próópóósààl⟫ ~~~~~~~~~~',
+	'ai.scoped.result.view-mode': '⟪Próópóósààl vííééw⟫ ~~~~~',
+	'ai.scoped.result.preview-mode': '⟪Préévííééw⟫ ~~',
+	'ai.scoped.result.edit-mode': '⟪Éédíít⟫ ~',
 	'ai.scoped.review-required': '⟪Réévííééw bééfóóréé ààpplýýííng⟫ ~~~~~~~~',
 	'ai.scoped.close': '⟪Clóóséé⟫ ~~',
 	'ai.scoped.tasks.summarize': '⟪Súúmmààríízéé tààsk⟫ ~~~~~',

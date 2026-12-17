@@ -8,13 +8,13 @@ import { ChevronDown, ChevronUp, LoaderCircle, RotateCcw, Sparkles, Square, Tras
 import { type KeyboardEvent, type ReactNode, useId, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 import type { ScopedAiSessionStatus } from '../scoped-ai-session'
 import { CitationList } from './citation-list'
 import { FollowupComposer } from './followup-composer'
 import { ScopeChips, type ScopedAiChip } from './scope-chips'
+import { ScopedAiProposalEditor } from './scoped-ai-proposal-editor'
 
 type ScopedAiUnavailableReason = NonNullable<AiScopedAvailabilityResponse['reason']>
 
@@ -323,30 +323,29 @@ export function ScopedAiFrame(props: ScopedAiFrameProps) {
 					<ScopeChips chips={sourceChips} label={t('ai.scoped.sources.explicit')} />
 					<CitationList citations={citations} />
 
-					<section className="space-y-1.5" aria-label={t('ai.scoped.result.editable-label')}>
-						<p className="text-xs font-medium text-muted-foreground">
-							{t('ai.scoped.result.editable-label')}
-						</p>
-						{hasEditableSlot ? (
-							editableContent
-						) : canEditFallback ? (
-							<Textarea
-								aria-label={t('ai.scoped.edit')}
-								value={resultText ?? ''}
-								onChange={(event) => onResultTextChange?.(event.target.value)}
-								rows={7}
-								className="max-h-72 min-h-32 resize-y overflow-auto px-3 py-2.5 text-sm leading-relaxed"
-							/>
-						) : displayText ? (
-							<div className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-3 text-sm leading-relaxed">
-								{displayText}
-							</div>
-						) : (
+					{hasEditableSlot ? (
+						<section className="space-y-1.5" aria-label={t('ai.scoped.result.editable-label')}>
+							<p className="text-xs font-medium text-muted-foreground">
+								{t('ai.scoped.result.editable-label')}
+							</p>
+							{editableContent}
+						</section>
+					) : displayText ? (
+						<ScopedAiProposalEditor
+							value={displayText}
+							label={t('ai.scoped.result.editable-label')}
+							onChange={canEditFallback ? onResultTextChange : undefined}
+						/>
+					) : (
+						<section className="space-y-1.5" aria-label={t('ai.scoped.result.editable-label')}>
+							<p className="text-xs font-medium text-muted-foreground">
+								{t('ai.scoped.result.editable-label')}
+							</p>
 							<div className="rounded-lg border border-dashed border-border bg-background p-3 text-sm text-muted-foreground">
 								{active ? t('ai.scoped.result.streaming') : t('ai.scoped.result.empty')}
 							</div>
-						)}
-					</section>
+						</section>
+					)}
 
 					{onFollowUp ? <FollowupComposer onSubmit={onFollowUp} disabled={followUpBlocked} /> : null}
 

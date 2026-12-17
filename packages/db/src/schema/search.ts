@@ -1,7 +1,23 @@
 // Search materialized index table — owned by the `search` module (§5.4, §11.1).
-import { foreignKey, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import {
+	customType,
+	foreignKey,
+	jsonb,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uuid
+} from 'drizzle-orm/pg-core'
 import { projects } from './tasks'
 import { workspaces } from './tenancy'
+
+const tsvector = customType<{ data: string; driverData: string }>({
+	dataType() {
+		return 'tsvector'
+	}
+})
 
 export const searchDocuments = pgTable(
 	'search_documents',
@@ -19,6 +35,9 @@ export const searchDocuments = pgTable(
 		title: text('title').notNull().default(''),
 		body: text('body').notNull().default(''),
 		lang: text('lang').notNull().default('simple'),
+		tsv: tsvector('tsv').generatedAlwaysAs(
+			sql`setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', coalesce(body, '')), 'B')`
+		),
 		metadata: jsonb('metadata').notNull().default({}),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()

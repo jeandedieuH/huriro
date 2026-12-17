@@ -105,13 +105,20 @@ describe('M6 Probes, Chaos Failover, & Migration Integrity', () => {
 	})
 
 	it('rejects migration checksum tampering cleanly', async () => {
-		const fakeSql = ((strings: TemplateStringsArray) => {
-			const query = strings.join(' ')
-			if (query.includes('FROM schema_migrations')) {
-				return Promise.resolve([{ version: 1, name: '0001_init.sql', checksum: '0'.repeat(64) }])
+		const fakeSql = Object.assign(
+			(strings: TemplateStringsArray) => {
+				const query = strings.join(' ')
+				if (query.includes('FROM schema_migrations')) {
+					return Promise.resolve([{ version: 1, name: '0001_init.sql', checksum: '0'.repeat(64) }])
+				}
+				return Promise.resolve([])
+			},
+			{
+				reserve: async () => fakeSql,
+				release: () => {},
+				begin: async () => []
 			}
-			return Promise.resolve([])
-		}) as unknown as Parameters<typeof migrate>[0]
+		) as unknown as Parameters<typeof migrate>[0]
 
 		await expect(migrate(fakeSql, migrationsDir)).rejects.toThrow(/modified after being applied/i)
 	})

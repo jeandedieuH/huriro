@@ -14,11 +14,22 @@ function createTransactionalMockSql(
 	const beginCalls: number[] = []
 	const unsafeCalls: string[] = []
 	let shouldFailInsert = false
+	let reserveCalls = 0
+	let releaseCalls = 0
+	let lockCalls = 0
+	let unlockCalls = 0
 
 	const createHandle = (pendingApplied: typeof applied, pendingBodies: string[]) => {
+		let txSnapshot: { applied: typeof applied; bodies: string[] } | null = null
+
 		const fn = async (strings: TemplateStringsArray, ...values: unknown[]) => {
 			const query = strings.join(' ? ').replace(/\s+/g, ' ').trim()
-			if (query.startsWith('SELECT pg_advisory_lock') || query.startsWith('SELECT pg_advisory_unlock')) {
+			if (query.startsWith('SELECT pg_advisory_lock')) {
+				lockCalls += 1
+				return []
+			}
+			if (query.startsWith('SELECT pg_advisory_unlock')) {
+				unlockCalls += 1
 				return []
 			}
 			if (query.includes('FROM schema_migrations ORDER BY version')) {
@@ -38,6 +49,23 @@ function createTransactionalMockSql(
 
 		return Object.assign(fn, {
 			unsafe: async (body: string) => {
+				const trimmed = body.trim().toUpperCase()
+				if (trimmed === 'BEGIN') {
+					txSnapshot = { applied: [...pendingApplied], bodies: [...pendingBodies] }
+					return []
+				}
+				if (trimmed === 'COMMIT') {
+					txSnapshot = null
+					return []
+				}
+				if (trimmed === 'ROLLBACK') {
+					if (txSnapshot) {
+						pendingApplied.splice(0, pendingApplied.length, ...txSnapshot.applied)
+						pendingBodies.splice(0, pendingBodies.length, ...txSnapshot.bodies)
+						txSnapshot = null
+					}
+					return []
+				}
 				unsafeCalls.push(body)
 				if (/RAISE_TEST_ERROR/i.test(body)) {
 					throw new Error('simulated mid-migration SQL failure')
@@ -48,29 +76,36 @@ function createTransactionalMockSql(
 		})
 	}
 
+	const begin = async <T>(_cb: (tx: Sql) => Promise<T>): Promise<T> => {
+		beginCalls.push(1)
+		throw new Error('migrate must not call sql.begin() — it uses a reserved connection')
+	}
+
 	const root = Object.assign(createHandle(applied, executedBodies), {
-		begin: async <T>(cb: (tx: Sql) => Promise<T>): Promise<T> => {
-			beginCalls.push(1)
-			const stagingApplied = [...applied]
-			const stagingBodies = [...executedBodies]
-			const tx = createHandle(stagingApplied, stagingBodies)
-			const result = await cb(tx as unknown as Sql)
-			// Commit staged changes only if callback succeeded (rollback on throw).
-			applied.splice(0, applied.length, ...stagingApplied)
-			executedBodies.splice(0, executedBodies.length, ...stagingBodies)
-			return result
+		begin,
+		reserve: async () => {
+			reserveCalls += 1
+			return reserved
 		}
-	})
+	}) as unknown as Sql
+
+	const reserved = Object.assign(createHandle(applied, executedBodies), {
+		begin,
+		release: () => {
+			releaseCalls += 1
+		}
+	}) as unknown as Sql
 
 	return {
-		sql: root as unknown as Sql,
+		sql: root,
 		applied,
 		executedBodies,
 		beginCalls,
 		unsafeCalls,
 		setFailInsert: (v: boolean) => {
 			shouldFailInsert = v
-		}
+		},
+		stats: () => ({ reserveCalls, releaseCalls, lockCalls, unlockCalls })
 	}
 }
 
@@ -196,5 +231,36 @@ describe('migrate runner transaction boundaries & checksum compatibility', () =>
 			{ version: 41, name: '0041_tasks_rename_issues_to_tasks.sql', checksum: 'f'.repeat(64) }
 		])
 		await expect(migrate(mockTampered.sql, dir)).rejects.toThrow(/modified after being applied/i)
+	})
+
+	test('holds the advisory lock on a reserved connection and always releases it', async () => {
+		const dir = makeDir({
+			'0001_ok.sql': 'CREATE TABLE ok_table (id int);\n',
+			'0002_fail.sql': 'CREATE TABLE partial_table (id int);\nRAISE_TEST_ERROR;\n'
+		})
+		const failed = createTransactionalMockSql()
+		await expect(migrate(failed.sql, dir)).rejects.toThrow()
+		expect(failed.stats()).toEqual({ reserveCalls: 1, releaseCalls: 1, lockCalls: 1, unlockCalls: 1 })
+
+		const okDir = makeDir({ '0001_ok.sql': 'CREATE TABLE ok_table (id int);\n' })
+		const ok = createTransactionalMockSql()
+		await migrate(ok.sql, okDir)
+		expect(ok.stats()).toEqual({ reserveCalls: 1, releaseCalls: 1, lockCalls: 1, unlockCalls: 1 })
+	})
+
+	test('rejects duplicate migration versions and sequence gaps', async () => {
+		const duplicateDir = makeDir({
+			'0001_a.sql': 'SELECT 1;\n',
+			'0001_b.sql': 'SELECT 2;\n'
+		})
+		await expect(migrate(createTransactionalMockSql().sql, duplicateDir)).rejects.toThrow(
+			/duplicate migration version/i
+		)
+
+		const gapDir = makeDir({
+			'0001_a.sql': 'SELECT 1;\n',
+			'0003_c.sql': 'SELECT 3;\n'
+		})
+		await expect(migrate(createTransactionalMockSql().sql, gapDir)).rejects.toThrow(/migration sequence gap/i)
 	})
 })

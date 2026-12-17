@@ -145,6 +145,7 @@ function TaskDetailScopedAiPanel({
 		action === 'tasks.summarize' ? t('ai.scoped.tasks.summarize') : t('ai.scoped.tasks.break-down')
 	const resultText = session.result?.type === 'text' ? session.result.text : null
 	const subtasksResult = session.result?.type === 'subtasks' ? session.result : null
+	const reviewText = session.editedText ?? resultText
 
 	const handleDiscard = useCallback(() => {
 		dismiss()
@@ -178,7 +179,7 @@ function TaskDetailScopedAiPanel({
 				coverage={session.coverage}
 				citations={session.citations}
 				streamingText={session.streamingText}
-				resultText={resultText}
+				resultText={resultText !== null ? reviewText : null}
 				onResultTextChange={resultText !== null ? setEditedText : undefined}
 				errorCode={session.errorCode}
 				errorMessage={session.errorMessage}
@@ -206,7 +207,7 @@ function TaskDetailScopedAiPanel({
 							type="button"
 							size="sm"
 							tone="outline"
-							onClick={() => void navigator.clipboard?.writeText(session.editedText ?? resultText)}
+							onClick={() => void navigator.clipboard?.writeText(reviewText ?? '')}
 						>
 							{t('ai.scoped.copy')}
 						</Button>

@@ -66,20 +66,41 @@ describe('ScopedAiFrame', () => {
 		await expectNoViolations(container)
 	})
 
-	it('turns the plain-text fallback into an editable review surface when wired', () => {
+	it('renders markdown proposals as formatted preview and switches to editing on demand', () => {
 		const onResultTextChange = vi.fn()
 		render(
 			<ScopedAiFrame
-				scopeLabel="Task ENG-1"
+				scopeLabel="Doc page"
 				status="ready"
-				resultText="Initial proposal"
+				resultText={'## Rollout checklist\n\n- Verify **fenced** persistence\n- Measure `latency`'}
 				onResultTextChange={onResultTextChange}
 			/>
 		)
-		fireEvent.change(screen.getByLabelText('Edit proposal'), {
+
+		expect(screen.getByText('Rollout checklist')).toBeInTheDocument()
+		expect(screen.queryByText(/## Rollout checklist/)).not.toBeInTheDocument()
+		expect(screen.getByText('fenced').tagName).toBe('STRONG')
+		expect(screen.getByText('latency').tagName).toBe('CODE')
+
+		const previewButton = screen.getByRole('button', { name: 'Preview' })
+		const editButton = screen.getByRole('button', { name: 'Edit' })
+		expect(previewButton).toHaveAttribute('aria-pressed', 'true')
+		expect(editButton).toHaveAttribute('aria-pressed', 'false')
+		expect(screen.queryByLabelText('Edit proposal')).not.toBeInTheDocument()
+
+		fireEvent.click(editButton)
+		expect(editButton).toHaveAttribute('aria-pressed', 'true')
+		const textarea = screen.getByLabelText('Edit proposal')
+		expect(textarea).toHaveValue(
+			'## Rollout checklist\n\n- Verify **fenced** persistence\n- Measure `latency`'
+		)
+		fireEvent.change(textarea, {
 			target: { value: 'User edited proposal' }
 		})
 		expect(onResultTextChange).toHaveBeenCalledWith('User edited proposal')
+
+		fireEvent.click(previewButton)
+		expect(screen.queryByLabelText('Edit proposal')).not.toBeInTheDocument()
 	})
 
 	it('collapses without discarding content and expands again', async () => {

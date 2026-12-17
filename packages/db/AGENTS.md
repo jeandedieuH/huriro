@@ -10,7 +10,8 @@ and classification in the **RLS coverage test**.
 - `migrations/` — hand-written `NNNN_name.sql`, expand-phase only, immutable
   once applied (checksum-pinned; edit → write a new migration).
 - `src/schema/` — Drizzle tables, one file per module per
-  `MODULE_SCHEMA_OWNERSHIP` (packages/config/dependency-cruiser.cjs).
+  `MODULE_SCHEMA_OWNERSHIP` (packages/config/dependency-cruiser.cjs); keep
+  columns/types in sync with the migrations.
 - `src/context.ts` — `withWorkspace(tx, ctx, fn)`: the ONLY way to obtain a
   tenant transaction (`set_config(…, true)`, transaction-local). `withSystem`
   for instance-level ops.
@@ -24,6 +25,10 @@ and classification in the **RLS coverage test**.
 - No `SELECT *` on tenant tables in request paths; no raw string interpolation.
 - No tenant table without `workspace_id`, composite FK target, RLS policy in
   `migrations/`, and an entry in the coverage test (§4.2).
+- No narrow table relying on additive grants alone: 0004 default privileges
+  grant `huriro_app` full CRUD on every new public table, so append-only,
+  SELECT-only, or revoke-only tables MUST `REVOKE` the excess privileges.
+- No table with `updated_at` without the `set_updated_at` trigger.
 - `set_updated_at` trigger handles `updated_at` — never write it from app code.
 
 ## Test

@@ -8,6 +8,14 @@ export {
 } from './components/scoped-ai-action-menu'
 export { ScopedAiFrame, type ScopedAiFrameProps } from './components/scoped-ai-frame'
 export {
+	ScopedAiMarkdown,
+	type ScopedAiMarkdownProps
+} from './components/scoped-ai-markdown'
+export {
+	ScopedAiProposalEditor,
+	type ScopedAiProposalEditorProps
+} from './components/scoped-ai-proposal-editor'
+export {
 	SCOPED_AI_MAX_REFERENCES,
 	ScopedAiSourcePicker,
 	type ScopedAiSourcePickerProps

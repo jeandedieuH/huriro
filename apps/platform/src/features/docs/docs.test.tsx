@@ -108,12 +108,20 @@ describe('DocsWorkspace', () => {
 			const scopedPanel = await screen.findByTestId('docs-scoped-ai-panel')
 			// Drafting may start with an empty prompt; the explicit Run click is the invocation.
 			fireEvent.click(await within(scopedPanel).findByRole('button', { name: 'Run' }))
-			// The proposal is editable before application, so the markdown lives in the textarea value.
+			// The proposal renders as formatted markdown before insertion, not raw source.
 			expect(
-				await within(scopedPanel).findByDisplayValue(/Collaboration rollout checklist/, undefined, {
+				await within(scopedPanel).findByText('Collaboration rollout checklist', undefined, {
 					timeout: 5000
 				})
 			).toBeInTheDocument()
+			expect(within(scopedPanel).getByText(/Verify fenced room persistence/)).toBeInTheDocument()
+			expect(within(scopedPanel).queryByText(/## Collaboration rollout checklist/)).not.toBeInTheDocument()
+			// Editing stays one toggle away and keeps the raw markdown for insertion.
+			fireEvent.click(within(scopedPanel).getByRole('button', { name: 'Edit' }))
+			expect((within(scopedPanel).getByLabelText('Edit proposal') as HTMLTextAreaElement).value).toContain(
+				'## Collaboration rollout checklist'
+			)
+			fireEvent.click(within(scopedPanel).getByRole('button', { name: 'Preview' }))
 
 			fireEvent.click(within(scopedPanel).getByRole('button', { name: 'Insert below' }))
 			await waitFor(() => {

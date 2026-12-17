@@ -4102,6 +4102,9 @@ export const en = {
 	'ai.scoped.result.streaming': 'Generating…',
 	'ai.scoped.result.empty': 'Run an action to preview a private proposal here.',
 	'ai.scoped.result.editable-label': 'Review and edit the proposal',
+	'ai.scoped.result.view-mode': 'Proposal view',
+	'ai.scoped.result.preview-mode': 'Preview',
+	'ai.scoped.result.edit-mode': 'Edit',
 	'ai.scoped.review-required': 'Review before applying',
 	'ai.scoped.close': 'Close',
 	// Tasks scoped actions and results

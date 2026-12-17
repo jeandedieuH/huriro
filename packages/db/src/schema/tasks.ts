@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import {
 	boolean,
 	check,
+	customType,
 	date,
 	foreignKey,
 	integer,
@@ -18,6 +19,12 @@ import {
 } from 'drizzle-orm/pg-core'
 import { users } from './identity'
 import { workspaces } from './tenancy'
+
+const tsvector = customType<{ data: string; driverData: string }>({
+	dataType() {
+		return 'tsvector'
+	}
+})
 
 export const projects = pgTable(
 	'projects',
@@ -56,6 +63,8 @@ export const projects = pgTable(
 		labelsRestricted: boolean('labels_restricted').notNull().default(false),
 		features: jsonb('features').notNull().default({}),
 		featuresVersion: integer('features_version').notNull().default(1),
+		// 0049: intake form defaults stored on the project.
+		intakeConfig: jsonb('intake_config').notNull().default({}),
 		createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -325,6 +334,7 @@ export const tasks = pgTable(
 		// T4.1: project-defined type (composite FK lives in migration 0050).
 		typeId: uuid('type_id'),
 		title: text('title').notNull(),
+		searchTsv: tsvector('search_tsv').generatedAlwaysAs(sql`to_tsvector('simple', coalesce(title, ''))`),
 		description: jsonb('description'),
 		descriptionText: text('description_text').notNull().default(''),
 		statusId: uuid('status_id').notNull(),
@@ -456,6 +466,7 @@ export const taskComments = pgTable(
 		authorId: uuid('author_id').notNull(),
 		body: jsonb('body'),
 		bodyText: text('body_text').notNull(),
+		parentCommentId: uuid('parent_comment_id'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),

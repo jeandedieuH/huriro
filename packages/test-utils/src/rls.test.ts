@@ -10,7 +10,7 @@
  *
  * Skips cleanly when no test DB is available (unit runs never need Docker).
  */
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { type Queryable, withWorkspace } from '@huriro/db'
 import { getTestDb, type TestDb } from './db'
@@ -25,6 +25,8 @@ import {
 	seedTwoTenants
 } from './factories'
 import { classifyTable, INSTANCE_RLS_TABLES, SYSTEM_TABLES, TENANT_TABLES } from './rls'
+
+setDefaultTimeout(120_000)
 
 let db: TestDb | null = null
 

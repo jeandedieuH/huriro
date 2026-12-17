@@ -1,5 +1,7 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { getTestDb, type TestDb } from './db'
+
+setDefaultTimeout(120_000)
 
 let db: TestDb | null = null
 

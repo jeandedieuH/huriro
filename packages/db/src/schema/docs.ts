@@ -62,8 +62,9 @@ export const teamspaceMembers = pgTable(
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		teamspaceId: uuid('teamspace_id').notNull(),
-		userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
-		meetingGuestRequestId: uuid('meeting_guest_request_id'),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
 		role: text('role', { enum: ['owner', 'member', 'viewer'] })
 			.notNull()
 			.default('member'),

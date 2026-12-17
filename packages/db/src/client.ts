@@ -32,14 +32,16 @@ export interface PoolOptions {
 }
 
 export function createAppPool(databaseUrl: string, opts: PoolOptions = {}): Sql {
+	// Default statement timeout: a hung query must not pin a pooled connection
+	// indefinitely (pass 0 explicitly to disable).
+	const statementTimeoutMs = opts.statementTimeoutMs ?? 30_000
 	return postgres(databaseUrl, {
 		max: opts.max ?? 10,
 		prepare: true,
 		idle_timeout: 20,
+		max_lifetime: 60 * 30,
 		connect_timeout: 10,
-		...(opts.statementTimeoutMs !== undefined
-			? { connection: { statement_timeout: opts.statementTimeoutMs } }
-			: {})
+		connection: { statement_timeout: statementTimeoutMs }
 	})
 }
 

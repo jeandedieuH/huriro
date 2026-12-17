@@ -6,13 +6,13 @@ import type * as Y from 'yjs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import {
 	buildScopedAiSessionKey,
 	normalizeScopedAiReferences,
 	ScopedAiActionMenu,
 	type ScopedAiBuildRequestInput,
 	ScopedAiFrame,
+	ScopedAiProposalEditor,
 	ScopedAiSourcePicker,
 	type SharedScopedAiAvailabilityState,
 	sharedScopedAiUnavailableReason,
@@ -334,18 +334,15 @@ function DocsScopedAiRunPanel({
 						{rewriteResult.originalText}
 					</div>
 				</section>
-				<section className="space-y-1.5">
-					<p className="text-xs font-medium text-muted-foreground">{t('ai.scoped.docs.diff.after')}</p>
-					<Textarea
-						aria-label={t('ai.scoped.result.editable-label')}
-						value={reviewText}
-						onChange={(event) =>
-							setEditedText(event.target.value === rewriteResult.replacementText ? null : event.target.value)
-						}
-						rows={7}
-						className="max-h-52 min-h-28 resize-y overflow-auto text-sm"
-					/>
-				</section>
+				<ScopedAiProposalEditor
+					value={reviewText}
+					onChange={(next) => setEditedText(next === rewriteResult.replacementText ? null : next)}
+					label={t('ai.scoped.docs.diff.after')}
+					editLabel={t('ai.scoped.result.editable-label')}
+					rows={7}
+					previewClassName="max-h-52"
+					textareaClassName="max-h-52 min-h-28"
+				/>
 			</div>
 			{!targetIsCurrent ? (
 				<div className="rounded-lg border border-(--warning)/40 bg-(--warning)/10 p-2.5 text-xs text-foreground">
@@ -376,7 +373,7 @@ function DocsScopedAiRunPanel({
 				coverage={session.coverage}
 				citations={session.citations}
 				streamingText={session.streamingText}
-				resultText={textResult}
+				resultText={textResult !== null ? reviewText : null}
 				onResultTextChange={textResult !== null ? setEditedText : undefined}
 				errorCode={session.errorCode}
 				errorMessage={session.errorMessage}

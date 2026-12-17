@@ -105,13 +105,32 @@ export const LongContent: Story = {
 	}
 }
 
+export const MarkdownPreview: Story = {
+	args: {
+		resultText:
+			'## Collaboration rollout checklist\n\n- Verify **fenced** room persistence\n- Run `bun test` before enabling\n\n> Keep the rollout behind a feature flag.',
+		onResultTextChange: () => {}
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		await expect(canvas.getByText('Collaboration rollout checklist')).toBeVisible()
+		await expect(canvas.queryByText(/## Collaboration rollout checklist/)).not.toBeInTheDocument()
+		expect(canvas.getByText('fenced').tagName).toBe('STRONG')
+		expect(canvas.getByText('bun test').tagName).toBe('CODE')
+	}
+}
+
 export const Editable: Story = {
 	render: () => <EditableFrame />,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement)
+		await expect(canvas.getByText('Allocate the sync cursor after domain writes.')).toBeVisible()
+		await userEvent.click(canvas.getByRole('button', { name: 'Edit' }))
 		const editor = canvas.getByLabelText('Edit proposal')
 		await userEvent.clear(editor)
 		await userEvent.type(editor, 'Edited proposal text')
 		await expect(editor).toHaveValue('Edited proposal text')
+		await userEvent.click(canvas.getByRole('button', { name: 'Preview' }))
+		await expect(await canvas.findByText('Edited proposal text')).toBeVisible()
 	}
 }

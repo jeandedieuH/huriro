@@ -4,8 +4,12 @@ import { Copy, FileText, Reply, StickyNote } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { ScopedAiActionMenu, ScopedAiFrame, useScopedAiSession } from '@/features/ai-assistant/scoped'
+import {
+	ScopedAiActionMenu,
+	ScopedAiFrame,
+	ScopedAiProposalEditor,
+	useScopedAiSession
+} from '@/features/ai-assistant/scoped'
 import { useWorkspace } from '@/lib/workspace'
 import {
 	audienceForMailConversationAction,
@@ -218,14 +222,12 @@ function ConversationScopedActionPanel({
 						{t('ai.scoped.mail.shared-draft-warning')}
 					</div>
 				) : null}
-				<Textarea
-					aria-label={t('ai.scoped.result.editable-label')}
+				<ScopedAiProposalEditor
 					value={draftText}
-					onChange={(event) =>
-						setEditedText(event.target.value === draftResult.text ? null : event.target.value)
-					}
+					onChange={(next) => setEditedText(next === draftResult.text ? null : next)}
+					editLabel={t('ai.scoped.result.editable-label')}
 					rows={7}
-					className="max-h-72 min-h-32 resize-y overflow-auto px-3 py-2.5 text-sm leading-relaxed"
+					textareaClassName="max-h-72 min-h-32"
 				/>
 			</div>
 		) : undefined

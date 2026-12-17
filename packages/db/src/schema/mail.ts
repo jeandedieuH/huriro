@@ -1,6 +1,7 @@
 // Mail (shared inbox) tables — owned by the `mail` module (§5.4, §14.3).
 import { sql } from 'drizzle-orm'
 import {
+	bigint,
 	boolean,
 	customType,
 	foreignKey,
@@ -297,7 +298,7 @@ export const mailDrafts = pgTable(
 			'draft_state_vector'
 		),
 		leaseNodeId: text('lease_node_id'),
-		leaseEpoch: integer('lease_epoch').notNull().default(0),
+		leaseEpoch: bigint('lease_epoch', { mode: 'number' }).notNull().default(0),
 		leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
 		reviewStatus: text('review_status', { enum: ['none', 'requested', 'approved', 'changes_requested'] })
 			.notNull()

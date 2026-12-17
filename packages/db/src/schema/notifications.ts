@@ -82,6 +82,7 @@ export const notificationPreferences = pgTable(
 		timezone: text('timezone').notNull().default('UTC'),
 		webPushEnabled: boolean('web_push_enabled').notNull().default(false),
 		mobilePushEnabled: boolean('mobile_push_enabled').notNull().default(true),
+		alertKeywords: text('alert_keywords').array().notNull().default([]),
 		emailInstantEnabled: boolean('email_instant_enabled').notNull().default(true),
 		lastDigestSentAt: timestamp('last_digest_sent_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

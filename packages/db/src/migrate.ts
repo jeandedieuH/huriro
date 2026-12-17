@@ -188,22 +188,63 @@ function checksum(sql: string): string {
 	return createHash('sha256').update(sql).digest('hex')
 }
 
+function isUndefinedTableError(err: unknown): boolean {
+	const code = (err as { readonly code?: unknown } | null | undefined)?.code
+	if (code === '42P01') return true
+	return err instanceof Error && /relation ["']?schema_migrations["']? does not exist/i.test(err.message)
+}
+
+/**
+ * Reject duplicate or non-contiguous migration numbers within the provided
+ * directory. (A directory containing a single migration — e.g. the rollback
+ * probe in tests — is valid; production dirs start at 0001.)
+ */
+function assertMigrationSequence(files: readonly { version: number; name: string }[]): void {
+	const seen = new Map<number, string>()
+	let previous: number | null = null
+	for (const file of files) {
+		if (file.version < 1) {
+			throw new Error(`Invalid migration version in ${file.name}`)
+		}
+		const duplicate = seen.get(file.version)
+		if (duplicate) {
+			throw new Error(
+				`Duplicate migration version ${String(file.version).padStart(4, '0')}: ${duplicate} and ${file.name}`
+			)
+		}
+		seen.set(file.version, file.name)
+		if (previous !== null && file.version !== previous + 1) {
+			throw new Error(
+				`Migration sequence gap: expected ${String(previous + 1).padStart(4, '0')} after ` +
+					`${String(previous).padStart(4, '0')}, found ${file.name}`
+			)
+		}
+		previous = file.version
+	}
+}
+
 /**
  * Apply pending migrations. Returns the migrations applied in this run.
- * Throws on checksum drift, gaps in sequence, or a DB newer than the code.
+ * Throws on checksum drift, gaps/duplicates in sequence, or a DB newer than the code.
  */
 export async function migrate(sql: Sql, dir: string): Promise<AppliedMigration[]> {
 	const files = listMigrationFiles(dir)
 	if (files.length === 0) return []
+	assertMigrationSequence(files)
 
-	// Serialize all migrators on one advisory lock; released on session end or unlock.
-	await sql`SELECT pg_advisory_lock(${LOCK_ID})`
+	// Session-level advisory locks are bound to ONE backend connection. A pool
+	// query can land on connection A for pg_advisory_lock and connection B for
+	// pg_advisory_unlock, leaking the lock for the life of the pooled session.
+	// Reserve a dedicated connection for the whole migration run.
+	const conn = await sql.reserve()
 	try {
-		const applied = await sql<{ version: number; name: string; checksum: string }[]>`
+		// Serialize all migrators on one advisory lock; released on session end or unlock.
+		await conn`SELECT pg_advisory_lock(${LOCK_ID})`
+		const applied = await conn<{ version: number; name: string; checksum: string }[]>`
 			SELECT version, name, checksum FROM schema_migrations ORDER BY version
 		`.catch(async (err: unknown) => {
 			// schema_migrations doesn't exist until 0001 runs — that's the signal to apply all.
-			if (err instanceof Error && /does not exist/i.test(err.message)) return []
+			if (isUndefinedTableError(err)) return []
 			throw err
 		})
 
@@ -241,8 +282,8 @@ export async function migrate(sql: Sql, dir: string): Promise<AppliedMigration[]
 			if (noTxn) {
 				// Justified only for CONCURRENTLY index builds (§8.8): the file runs
 				// unwrapped, then bookkeeping lands in its own transaction.
-				await sql.unsafe(body)
-				await sql`
+				await conn.unsafe(body)
+				await conn`
 					INSERT INTO schema_migrations (version, name, checksum)
 					VALUES (${file.version}, ${file.name}, ${fileChecksum})
 				`
@@ -254,19 +295,27 @@ export async function migrate(sql: Sql, dir: string): Promise<AppliedMigration[]
 							'Remove explicit BEGIN/COMMIT so the migration runner owns the transaction boundary, or add `-- no-transaction` if required.'
 					)
 				}
-				await sql.begin(async (tx) => {
-					await tx.unsafe(body)
-					await tx`
+				// ReservedSql has no .begin() helper — drive the transaction
+				// explicitly on the same pinned connection as the advisory lock.
+				await conn.unsafe('BEGIN')
+				try {
+					await conn.unsafe(body)
+					await conn`
 						INSERT INTO schema_migrations (version, name, checksum)
 						VALUES (${file.version}, ${file.name}, ${fileChecksum})
 					`
-				})
+					await conn.unsafe('COMMIT')
+				} catch (err) {
+					await conn.unsafe('ROLLBACK').catch(() => {})
+					throw err
+				}
 			}
 			done.push({ version: file.version, name: file.name })
 		}
 		return done
 	} finally {
-		await sql`SELECT pg_advisory_unlock(${LOCK_ID})`.catch(() => {})
+		await conn`SELECT pg_advisory_unlock(${LOCK_ID})`.catch(() => {})
+		conn.release()
 	}
 }
 
@@ -275,7 +324,10 @@ export async function pendingMigrations(sql: Sql, dir: string): Promise<AppliedM
 	const files = listMigrationFiles(dir)
 	const applied = await sql<{ version: number }[]>`
 		SELECT version FROM schema_migrations
-	`.catch(() => [] as { version: number }[])
+	`.catch((err: unknown) => {
+		if (isUndefinedTableError(err)) return [] as { version: number }[]
+		throw err
+	})
 	const done = new Set(applied.map((a) => a.version))
 	return files.filter((f) => !done.has(f.version)).map(({ version, name }) => ({ version, name }))
 }

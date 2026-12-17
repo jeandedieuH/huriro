@@ -65,7 +65,11 @@ export const outbox = pgTable('outbox', {
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	publishedAt: timestamp('published_at', { withTimezone: true }),
 	attempts: integer('attempts').notNull().default(0),
-	lastError: text('last_error')
+	lastError: text('last_error'),
+	// 0019: dead-letter/backoff bookkeeping (ADR-0025).
+	deadLetteredAt: timestamp('dead_lettered_at', { withTimezone: true }),
+	lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+	nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true })
 })
 
 export const processedEvents = pgTable(
