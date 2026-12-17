@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/design-tokens",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"private": true,
 	"license": "MIT",
 	"description": "Design tokens (DTCG) → css vars, tailwind @theme, RN theme, docs (§17.4)",

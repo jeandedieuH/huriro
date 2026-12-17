@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/agent-tools",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"private": true,
 	"description": "Single tool registry for agents: MCP tools, CLI commands, OpenAPI agent ops (§13.1a)",
 	"type": "module",
