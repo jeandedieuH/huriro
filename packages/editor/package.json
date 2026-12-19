@@ -22,7 +22,7 @@
 		"@tiptap/pm": "3.35.2",
 		"@tiptap/starter-kit": "3.35.2",
 		"@tiptap/y-tiptap": "3.3.2",
-		"lib0": "0.2.120",
+		"lib0": "0.2.121",
 		"lowlight": "3.3.0",
 		"marked": "18.4.1",
 		"y-protocols": "1.0.7",

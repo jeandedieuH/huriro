@@ -16,7 +16,7 @@
 		"@huriro/editor": "workspace:*",
 		"perfect-freehand": "1.2.3",
 		"rbush": "4.0.1",
-		"typebox": "1.4.7",
+		"typebox": "1.4.9",
 		"yjs": "13.6.33"
 	},
 	"devDependencies": {
