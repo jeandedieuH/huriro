@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: lint + format
         run: bun run lint
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: migrations + RLS coverage + two-tenant isolation
         run: bun test packages/test-utils
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: init a throwaway instance
         run: bun apps/server/src/index.ts init --domain localhost --dir /tmp/huriro-smoke
@@ -139,11 +139,37 @@ jobs:
           done
       - name: api becomes healthy
         run: |
-          for i in $(seq 1 60); do
-            if docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml exec -T caddy wget -qO- http://huriro:3001/health; then exit 0; fi
+          COMPOSE="docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml"
+          # Gate on the containers' own healthchecks first: postgres (pg_isready)
+          # and huriro (`bun src/index.ts health`) run inside their own network
+          # namespaces, so this never depends on cross-container DNS.
+          if ! $COMPOSE up -d --wait --wait-timeout 300; then
+            echo "::error::stack did not become healthy"
+            $COMPOSE ps
+            $COMPOSE logs
+            exit 1
+          fi
+          # Then prove the real serving path end-to-end: host → caddy :443 →
+          # huriro:3001. The previous probe ran busybox wget inside the alpine
+          # caddy container, whose musl resolver is unreliable against dockerd's
+          # embedded DNS on CI runners — it failed 60/60 while every container
+          # was healthy. Caddy itself is a Go binary and resolves upstreams fine.
+          for i in $(seq 1 30); do
+            # capture-then-match: piping curl straight into grep -q is flaky under
+            # `bash -o pipefail` (grep exits on first match, curl can eat SIGPIPE).
+            body="$(curl -fsSk --connect-timeout 3 https://localhost/health 2>/dev/null || true)"
+            if echo "$body" | grep -q ok; then
+              echo "smoke: /health reachable through caddy"
+              exit 0
+            fi
             sleep 2
           done
-          docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml logs
+          echo "::error::/health not reachable through caddy"
+          $COMPOSE ps
+          echo "--- caddy-side DNS view of huriro ---"
+          $COMPOSE exec -T caddy nslookup huriro || true
+          docker network inspect huriro_edge --format '{{json .Containers}}' || true
+          $COMPOSE logs
           exit 1
       - name: stack state
         run: docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml ps

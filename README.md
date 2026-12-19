@@ -91,7 +91,7 @@ Deployment guides and blueprints for **BYO reverse proxy**, **Coolify**, **Dokpl
 
 ### Prerequisites
 
-- **Bun** `>= 1.4.5`
+- **Bun** `>= 1.5.0`
 - **Node.js** `>= 24.22.3`
 - **Docker** (for PostgreSQL 19 + `pgvector` integration/RLS tests and Compose smoke checks)
 

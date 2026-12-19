@@ -13,6 +13,11 @@ const env = createDocsEnv(process.env)
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	server: { port: 3200 },
+	// TanStack Start prerenders through Vite's internal preview server. Bind it
+	// to the IPv4 loopback explicitly: in CI/container environments `localhost`
+	// can resolve to an interface the preview server is not listening on, which
+	// makes the first prerender fetch time out and the page disappear silently.
+	preview: { host: '127.0.0.1' },
 	plugins: [
 		fumadocsMdx(),
 		tailwindcss(),

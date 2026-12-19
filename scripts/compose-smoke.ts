@@ -8,7 +8,7 @@
  * infra/compose/compose.yml fails loudly instead of shipping a misconfig.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '..')
@@ -93,13 +93,37 @@ if (up.status !== 0) {
 	run(['docker', 'compose', '-f', COMPOSE, 'down', '-v'])
 	fail('stack did not become healthy')
 }
-// Health endpoint through the app's healthcheck already passed via --wait;
-// hit the HTTP endpoint through Caddy as the final assertion.
-const health = run(
-	['docker', 'compose', '-f', COMPOSE, 'exec', '-T', 'caddy', 'wget', '-qO-', 'http://huriro:3001/health'],
-	{ capture: true }
-)
-const ok = health.status === 0 && /ok|healthy|status/i.test(health.stdout)
+// Health endpoint through the app's healthcheck already passed via --wait.
+// Final assertion: the real serving path end-to-end — host → caddy :443 →
+// huriro:3001. This deliberately does NOT use busybox wget inside the alpine
+// caddy container: its musl resolver is unreliable against dockerd's embedded
+// DNS and can fail even when every container is healthy, while caddy itself
+// (a Go binary) resolves upstreams fine.
+let domain = 'localhost'
+try {
+	const envFile = readFileSync(join(ROOT, '.env'), 'utf8')
+	domain = envFile.match(/^HURIRO_DOMAIN=(.+)$/m)?.[1]?.trim() || 'localhost'
+} catch {
+	// no .env — init default is localhost
+}
+let ok = false
+// caddy needs a moment to provision its internal cert after --wait returns.
+for (let attempt = 0; attempt < 15 && !ok; attempt++) {
+	const health = run(
+		[
+			'curl',
+			'-fsSk',
+			'--connect-timeout',
+			'3',
+			'--resolve',
+			`${domain}:443:127.0.0.1`,
+			`https://${domain}/health`
+		],
+		{ capture: true }
+	)
+	ok = health.status === 0 && /ok|healthy|status/i.test(health.stdout)
+	if (!ok) Bun.sleepSync(2000)
+}
 run(['docker', 'compose', '-f', COMPOSE, 'down', '-v'])
-if (!ok) fail(`/health check failed: ${health.stdout} ${health.stderr}`)
-console.log('smoke: full stack booted, /health ok, torn down cleanly')
+if (!ok) fail(`/health through caddy not reachable — check \`docker compose -f ${COMPOSE} logs\``)
+console.log('smoke: full stack booted, /health ok through caddy, torn down cleanly')

@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/env",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"private": true,
 	"description": "Environment validation: zod schemas + t3-env createEnv, one module per app (\u00c2\u00a77.5)",
 	"type": "module",

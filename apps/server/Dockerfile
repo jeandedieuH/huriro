@@ -2,7 +2,7 @@
 # Bundles built `apps/platform` static SPA assets into the same image.
 # Non-root, read-only-rootfs compatible (compose sets tmpfs /tmp).
 
-FROM oven/bun:1.4.5-slim AS manifests
+FROM oven/bun:1.5.0-slim AS manifests
 WORKDIR /app
 # The root tsconfig.json is a solution file with project references outside this
 # partial build context; omit it so Vite uses each app/package tsconfig instead.
@@ -40,7 +40,7 @@ RUN bun run --cwd apps/platform build \
 FROM manifests AS prod-deps
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.5-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 ENV NODE_ENV=production \
 	BUN_ENV=production \

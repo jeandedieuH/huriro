@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5-slim AS builder
+FROM oven/bun:1.5.0-slim AS builder
 WORKDIR /app
 
 # The root tsconfig.json is a solution file with project references outside this

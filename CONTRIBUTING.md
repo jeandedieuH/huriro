@@ -28,7 +28,7 @@ Pull requests without DCO sign-off on all commits will fail the `dco` check in C
 
 ## Prerequisites
 
-- **Bun**: `>= 1.4.5`
+- **Bun**: `>= 1.5.0`
 - **Node.js**: `>= 24.22.3`
 - **Docker** (optional, required for PostgreSQL 19 + `pgvector` integration/RLS tests and Compose smoke tests)
 

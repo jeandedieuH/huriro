@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/whiteboard",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"private": true,
 	"description": "Pure-TS headless whiteboard core: Yjs schema, geometry, spatial index, strokes, ops, SVG export",
 	"type": "module",

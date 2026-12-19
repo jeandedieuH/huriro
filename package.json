@@ -1,6 +1,6 @@
 {
 	"name": "huriro",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"private": true,
 	"license": "AGPL-3.0-only",
 	"description": "Huriro — a secure, scalable, modular workspace platform (server + apps: AGPL-3.0, SDK/CLI: MIT)",
@@ -18,7 +18,7 @@
 		"packages/*"
 	],
 	"engines": {
-		"bun": ">=1.4.5",
+		"bun": ">=1.5.0",
 		"node": ">=24.22.3"
 	},
 	"scripts": {
@@ -55,5 +55,5 @@
 		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
 		"vitest": "5.1.2"
 	},
-	"packageManager": "bun@1.4.5"
+	"packageManager": "bun@1.5.0"
 }
