@@ -130,7 +130,7 @@ export function AppShell({
 	}
 
 	return (
-		<div className="flex h-dvh w-full flex-col overflow-hidden bg-sidebar">
+		<div className="relative flex h-dvh w-full flex-col overflow-hidden bg-sidebar">
 			{/* Electron custom titlebar drag strip — hidden on browsers and PWA. */}
 			<div
 				className="huriro-desktop-drag hidden h-(--desktop-inset-top,0px) shrink-0 select-none [html[data-desktop=true]_&]:block"
@@ -253,7 +253,7 @@ export function AppShell({
 				>
 					<main
 						id="content"
-						className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-sidebar-border/80 md:shadow-(--shadow-1)"
+						className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-sidebar-border/80 md:shadow-(--shadow-1)"
 					>
 						{children}
 					</main>

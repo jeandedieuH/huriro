@@ -92,7 +92,13 @@ export function TabBar({
 			<div
 				role="tablist"
 				aria-label="Open workspace tabs"
-				className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [-webkit-app-region:no-drag]"
+				onWheel={(event) => {
+					const el = event.currentTarget
+					if (el.scrollWidth <= el.clientWidth || event.deltaY === 0) return
+					// Translate standard vertical mouse-wheel scrolling into horizontal tab strip scrolling.
+					el.scrollLeft += event.deltaY
+				}}
+				className="huriro-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [-webkit-app-region:no-drag]"
 			>
 				{tabs.map((tab, index) => {
 					const isActive = tab.id === activeTabId

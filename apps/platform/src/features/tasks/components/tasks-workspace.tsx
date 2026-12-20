@@ -786,7 +786,7 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 					</div>
 				) : null}
 
-				<div ref={listContainerRef} className="min-h-0 flex-1 overflow-y-auto">
+				<div ref={listContainerRef} className="relative min-h-0 flex-1 overflow-y-auto">
 					{tasksPreset === 'triage' && hasTriageEnabledProject ? (
 						<TriageInbox key={triageProjectId ?? 'global'} projectId={triageProjectId} />
 					) : null}

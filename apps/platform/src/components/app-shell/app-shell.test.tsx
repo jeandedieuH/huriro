@@ -209,4 +209,17 @@ describe('AppShell & Dual-Pane Sidebar', () => {
 		expect(openMenuBtn).toHaveAttribute('aria-expanded', 'false')
 		expect(screen.queryByRole('region', { name: 'Tasks navigation' })).not.toBeInTheDocument()
 	})
+
+	it('establishes a positioned clipping containing block on the root shell', () => {
+		const { container } = render(
+			<AppShell activeNav="tasks" featureTitle="Tasks">
+				<div>Tasks Content</div>
+			</AppShell>
+		)
+
+		const rootShell = container.firstElementChild
+		expect(rootShell).not.toBeNull()
+		expect(rootShell).toHaveClass('relative', 'h-dvh', 'overflow-hidden')
+		expect(screen.getByRole('main')).toHaveClass('relative', 'overflow-hidden')
+	})
 })

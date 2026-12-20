@@ -62,28 +62,38 @@ export function DesktopShellApp() {
 		}
 	}, [isQuickCapture, isScreenPicker, isCertPicker, isCallPip, isSettings])
 
+	// Keep local desktop chrome (TabBar, pickers, scrollbars) aligned with the active Huriro theme.
 	useEffect(() => {
-		if (isQuickCapture || isScreenPicker || isCertPicker || isUpdatesDialog || isCallPip || isSettings) return
+		if (typeof document === 'undefined') return
+		document.documentElement.classList.toggle('dark', state?.theme === 'dark')
+	}, [state?.theme])
+
+	useEffect(() => {
+		if (isQuickCapture || isScreenPicker || isCertPicker || isUpdatesDialog || isCallPip) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
 		void bridge.getShellState().then((initial) => {
 			if (active) setState(initial)
 		})
-		void bridge.getAppLockState().then((initial) => {
-			if (active) setAppLockState(initial)
-		})
+		if (!isSettings) {
+			void bridge.getAppLockState().then((initial) => {
+				if (active) setAppLockState(initial)
+			})
+		}
 		const unsubscribe = bridge.onShellState((next) => {
 			setState(next)
 			if (next.view !== 'offline') setShowPickerFromOffline(false)
 		})
-		const unsubLock = bridge.onAppLockState((next) => {
-			setAppLockState(next)
-		})
+		const unsubLock = !isSettings
+			? bridge.onAppLockState((next) => {
+					setAppLockState(next)
+				})
+			: undefined
 		return () => {
 			active = false
 			unsubscribe()
-			unsubLock()
+			unsubLock?.()
 		}
 	}, [isQuickCapture, isScreenPicker, isCertPicker, isUpdatesDialog, isCallPip, isSettings])
 

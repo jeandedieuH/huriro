@@ -52,6 +52,7 @@ import {
 	attachSessionSecurity
 } from './permissions'
 import { computePipBounds, createPipStateController, getPipWindowSize } from './pip-policy'
+import { HOSTED_SCROLLBAR_CSS } from './scrollbar-css'
 import { createHardenedWebPreferences } from './security'
 import { partitionForServer, type ServerRegistry } from './servers'
 import {
@@ -204,6 +205,13 @@ function safeOpenExternal(url: string): void {
 	void shell.openExternal(url).catch(() => {})
 }
 
+function attachHostedScrollbarStyles(webContents: Electron.WebContents): void {
+	webContents.on('dom-ready', () => {
+		if (webContents.isDestroyed()) return
+		void webContents.insertCSS(HOSTED_SCROLLBAR_CSS).catch(() => {})
+	})
+}
+
 interface TornOffTabRecord {
 	readonly window: BrowserWindow
 	readonly serverId: string
@@ -347,8 +355,13 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	}
 
 	function broadcastShellState(): void {
-		if (!localView || localView.webContents.isDestroyed()) return
-		localView.webContents.send(DESKTOP_IPC_EVENTS.shellState, getShellState())
+		const snapshot = getShellState()
+		if (localView && !localView.webContents.isDestroyed()) {
+			localView.webContents.send(DESKTOP_IPC_EVENTS.shellState, snapshot)
+		}
+		if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.webContents.isDestroyed()) {
+			settingsWindow.webContents.send(DESKTOP_IPC_EVENTS.shellState, snapshot)
+		}
 	}
 
 	function sendCallPipState(): void {
@@ -869,6 +882,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		})
 		attachContextMenu(nextView.webContents, { onOpenExternal: safeOpenExternal })
 		attachKeyboardShortcuts(nextView.webContents)
+		attachHostedScrollbarStyles(nextView.webContents)
 
 		nextView.webContents.on('did-start-loading', () => {
 			if (!warmViews.has(tab.id)) return
@@ -1317,6 +1331,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			onOpenExternal: safeOpenExternal
 		})
 		attachContextMenu(child.webContents, { onOpenExternal: safeOpenExternal })
+		attachHostedScrollbarStyles(child.webContents)
 
 		void child.loadURL(targetUrl).catch(() => {})
 		return child

@@ -16,6 +16,8 @@ import {
 	type DesktopUpdateChannel
 } from '@huriro/contracts/desktop'
 import { type KeyboardEvent, useCallback, useEffect, useState } from 'react'
+import { Checkbox } from '../ui/checkbox'
+import { Select } from '../ui/select'
 
 type SettingsTab = 'shortcuts' | 'window' | 'system' | 'storage' | 'security'
 
@@ -173,7 +175,7 @@ export function DesktopSettings() {
 				))}
 			</aside>
 
-			<main className="flex-1 overflow-y-auto p-6">
+			<main className="relative flex-1 overflow-y-auto p-6">
 				{errorMsg ? (
 					<div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
 						{errorMsg}
@@ -195,8 +197,7 @@ export function DesktopSettings() {
 									<p className="text-sm font-medium">Quick Capture</p>
 									<p className="text-xs text-muted-foreground">Open the global task & note launcher.</p>
 								</div>
-								<input
-									type="checkbox"
+								<Checkbox
 									aria-label="Enable Quick Capture shortcut"
 									checked={prefs.quickCaptureEnabled}
 									onChange={(e) => void savePatch({ quickCaptureEnabled: e.target.checked })}
@@ -238,8 +239,7 @@ export function DesktopSettings() {
 										Active only while a meeting or huddle is running.
 									</p>
 								</div>
-								<input
-									type="checkbox"
+								<Checkbox
 									aria-label="Enable global mute shortcut"
 									checked={prefs.globalMuteEnabled ?? true}
 									onChange={(e) => void savePatch({ globalMuteEnabled: e.target.checked })}
@@ -267,17 +267,17 @@ export function DesktopSettings() {
 									aria-label="Global mute shortcut"
 									className="w-64 rounded-lg border border-input bg-background px-3 py-1.5 font-mono text-xs"
 								/>
-								<select
-									aria-label="Global mute mode"
+								<Select
+									ariaLabel="Global mute mode"
 									value={prefs.globalMuteMode ?? 'toggle'}
-									onChange={(e) =>
-										void savePatch({ globalMuteMode: e.target.value as 'toggle' | 'push-to-talk' })
+									onValueChange={(nextValue) =>
+										void savePatch({ globalMuteMode: nextValue as 'toggle' | 'push-to-talk' })
 									}
-									className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
-								>
-									<option value="toggle">Toggle Mute</option>
-									<option value="push-to-talk">Push-to-Talk</option>
-								</select>
+									options={[
+										{ value: 'toggle', label: 'Toggle Mute' },
+										{ value: 'push-to-talk', label: 'Push-to-Talk' }
+									]}
+								/>
 							</div>
 							{prefs.globalMuteError ? (
 								<p className="text-xs text-amber-600">{prefs.globalMuteError}</p>
@@ -302,50 +302,68 @@ export function DesktopSettings() {
 						</header>
 
 						<div className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-close-to-tray"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Close window to system tray</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-close-to-tray"
 									checked={prefs.closeToTray}
 									onChange={(e) => void savePatch({ closeToTray: e.target.checked })}
 								/>
 							</label>
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-launch-at-login"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Launch at login</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-launch-at-login"
 									checked={prefs.launchAtLogin}
 									onChange={(e) => void savePatch({ launchAtLogin: e.target.checked })}
 								/>
 							</label>
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-show-server-rail"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Show multi-server rail</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-show-server-rail"
 									checked={prefs.showServerRail ?? true}
 									onChange={(e) => void savePatch({ showServerRail: e.target.checked })}
 								/>
 							</label>
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-call-pip"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Floating call PiP mini-bar</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-call-pip"
 									checked={prefs.callPipEnabled ?? true}
 									onChange={(e) => void savePatch({ callPipEnabled: e.target.checked })}
 								/>
 							</label>
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-exempt-pinned"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Exempt pinned tabs from hibernation</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-exempt-pinned"
 									checked={prefs.exemptPinnedFromHibernation ?? true}
 									onChange={(e) => void savePatch({ exemptPinnedFromHibernation: e.target.checked })}
 								/>
 							</label>
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-idle-sync"
+								className="flex cursor-pointer items-center justify-between gap-3"
+							>
 								<span>Sync OS idle status to availability (Away / Active)</span>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-idle-sync"
 									checked={prefs.idleSyncEnabled ?? true}
 									onChange={(e) => void savePatch({ idleSyncEnabled: e.target.checked })}
 								/>
@@ -411,15 +429,18 @@ export function DesktopSettings() {
 						</header>
 
 						<div className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
-							<label className="flex items-center justify-between">
+							<label
+								htmlFor="pref-hardware-acceleration"
+								className="flex cursor-pointer items-center justify-between gap-4"
+							>
 								<div>
 									<p className="font-medium">Hardware Acceleration</p>
 									<p className="text-xs text-muted-foreground">
 										Disable if you encounter GPU flickering on Linux or Windows.
 									</p>
 								</div>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-hardware-acceleration"
 									checked={prefs.hardwareAcceleration ?? true}
 									onChange={(e) => void savePatch({ hardwareAcceleration: e.target.checked })}
 								/>
@@ -439,31 +460,36 @@ export function DesktopSettings() {
 										</span>
 									) : null}
 								</div>
-								<select
-									aria-label="Update channel"
+								<Select
+									ariaLabel="Update channel"
 									disabled={policyState?.lockedKeys.includes('updateChannel')}
 									value={prefs.updateChannel}
-									onChange={(e) => void savePatch({ updateChannel: e.target.value as DesktopUpdateChannel })}
-									className="rounded-lg border border-input bg-background px-2.5 py-1 text-xs disabled:opacity-60"
-								>
-									<option value="stable">Stable</option>
-									<option value="beta">Beta</option>
-								</select>
+									onValueChange={(nextValue) =>
+										void savePatch({ updateChannel: nextValue as DesktopUpdateChannel })
+									}
+									options={[
+										{ value: 'stable', label: 'Stable' },
+										{ value: 'beta', label: 'Beta' }
+									]}
+								/>
 							</div>
 							{policyState?.lockedKeys.includes('disableAutoUpdate') ? (
 								<p className="text-xs text-muted-foreground">
 									Automatic updates are disabled by your organization.
 								</p>
 							) : null}
-							<label className="flex items-center justify-between border-t border-border pt-3">
+							<label
+								htmlFor="pref-include-crash-dumps"
+								className="flex cursor-pointer items-center justify-between gap-4 border-t border-border pt-3"
+							>
 								<div>
 									<p className="font-medium">Include local crash minidumps</p>
 									<p className="text-xs text-muted-foreground">
 										Crash dumps stay strictly on this device unless you export diagnostics.
 									</p>
 								</div>
-								<input
-									type="checkbox"
+								<Checkbox
+									id="pref-include-crash-dumps"
 									checked={prefs.includeCrashDumpsInDiagnostics ?? true}
 									onChange={(e) => void savePatch({ includeCrashDumpsInDiagnostics: e.target.checked })}
 								/>
@@ -568,8 +594,7 @@ export function DesktopSettings() {
 										</span>
 									) : null}
 								</div>
-								<input
-									type="checkbox"
+								<Checkbox
 									aria-label="Enable App Lock"
 									disabled={appLockState?.enforcedByPolicy}
 									checked={appLockState?.enabled ?? prefs.appLockEnabled ?? false}
@@ -578,28 +603,27 @@ export function DesktopSettings() {
 							</div>
 
 							<div className="flex flex-wrap items-center gap-3 text-xs">
-								<label className="flex items-center gap-2">
-									<span className="text-muted-foreground">Idle timeout</span>
-									<select
-										aria-label="App Lock timeout"
-										value={prefs.appLockTimeoutMinutes ?? 5}
-										onChange={(e) => void savePatch({ appLockTimeoutMinutes: Number(e.target.value) })}
-										className="rounded-lg border border-input bg-background px-2 py-1"
-									>
-										{APP_LOCK_TIMEOUT_OPTIONS.map((minutes) => (
-											<option
-												key={minutes}
-												value={minutes}
-												disabled={
-													policyState?.policy.enforceAppLockMinutes !== undefined &&
-													minutes > policyState.policy.enforceAppLockMinutes
-												}
-											>
-												{minutes} min
-											</option>
-										))}
-									</select>
-								</label>
+								<div className="flex items-center gap-2">
+									<label htmlFor="app-lock-timeout" className="text-muted-foreground">
+										Idle timeout
+									</label>
+									<Select
+										id="app-lock-timeout"
+										ariaLabel="App Lock timeout"
+										value={String(prefs.appLockTimeoutMinutes ?? 5)}
+										onValueChange={(nextValue) =>
+											void savePatch({ appLockTimeoutMinutes: Number(nextValue) })
+										}
+										className="min-w-28"
+										options={APP_LOCK_TIMEOUT_OPTIONS.map((minutes) => ({
+											value: String(minutes),
+											label: `${minutes} min`,
+											disabled:
+												policyState?.policy.enforceAppLockMinutes !== undefined &&
+												minutes > policyState.policy.enforceAppLockMinutes
+										}))}
+									/>
+								</div>
 
 								<input
 									type="text"
@@ -693,18 +717,18 @@ export function DesktopSettings() {
 										</span>
 									) : null}
 								</div>
-								<select
-									aria-label="Proxy mode"
+								<Select
+									ariaLabel="Proxy mode"
 									disabled={proxyState?.lockedByPolicy}
 									value={proxyMode}
-									onChange={(e) => setProxyMode(e.target.value as DesktopProxyMode)}
-									className="rounded-lg border border-input bg-background px-2 py-1 disabled:opacity-60"
-								>
-									<option value="system">System default</option>
-									<option value="direct">Direct (no proxy)</option>
-									<option value="fixed">Fixed servers</option>
-									<option value="pac">PAC script URL</option>
-								</select>
+									onValueChange={(nextValue) => setProxyMode(nextValue as DesktopProxyMode)}
+									options={[
+										{ value: 'system', label: 'System default' },
+										{ value: 'direct', label: 'Direct (no proxy)' },
+										{ value: 'fixed', label: 'Fixed servers' },
+										{ value: 'pac', label: 'PAC script URL' }
+									]}
+								/>
 							</div>
 
 							{proxyMode === 'fixed' ? (

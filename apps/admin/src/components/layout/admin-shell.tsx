@@ -82,7 +82,7 @@ export function AdminShell({ posture, onSignOut, children }: AdminShellProps) {
 	const stepUpActive = posture.stepUpExpiresAt !== null && Date.parse(posture.stepUpExpiresAt) > Date.now()
 
 	return (
-		<div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
+		<div className="relative flex h-dvh w-full overflow-hidden bg-background text-foreground">
 			<aside
 				className={`flex shrink-0 flex-col border-r border-border bg-surface-1 transition-[width] duration-150 ${
 					sidebarCollapsed ? 'w-14' : 'w-60'
@@ -239,7 +239,7 @@ export function AdminShell({ posture, onSignOut, children }: AdminShellProps) {
 					</div>
 				</header>
 
-				<main className="min-h-0 flex-1 overflow-y-auto p-5">{children}</main>
+				<main className="relative min-h-0 flex-1 overflow-y-auto p-5">{children}</main>
 			</div>
 
 			{toasts.length > 0 ? (
