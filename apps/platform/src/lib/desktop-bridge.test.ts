@@ -7,9 +7,13 @@ import {
 	resolveDesktopDeepLinkPath,
 	setDesktopBadgeCount,
 	setDesktopCallActive,
+	setDesktopDirtyState,
 	showDesktopNotificationViaBridge,
+	subscribeDesktopCallPipAction,
+	subscribeDesktopIdleState,
 	syncDesktopSpellcheckLocale,
-	syncDesktopTitleBarTheme
+	syncDesktopTitleBarTheme,
+	updateDesktopCallPipState
 } from './desktop-bridge'
 
 function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroDesktopBridge {
@@ -56,12 +60,24 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 		requestMediaPermission: vi.fn(async () => 'granted' as const),
 		openMediaSettings: vi.fn(async () => {}),
 		startExternalAuth: vi.fn(async () => {}),
+		setDirtyState: vi.fn(async () => {}),
+		updateCallPipState: vi.fn(async () => {}),
+		setGlobalMuteShortcut: vi.fn(async () => ({
+			launchAtLogin: false,
+			closeToTray: true,
+			quickCaptureEnabled: true,
+			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
+			quickCaptureRegistered: true,
+			updateChannel: 'stable' as const
+		})),
 		onDeepLink: vi.fn(() => () => {}),
 		onSystemResume: vi.fn(() => () => {}),
 		onUpdateState: vi.fn(() => () => {}),
 		onQuickCapture: vi.fn(() => () => {}),
 		onDownloadState: vi.fn(() => () => {}),
 		onAuthCallback: vi.fn(() => () => {}),
+		onCallPipAction: vi.fn(() => () => {}),
+		onIdleStateChange: vi.fn(() => () => {}),
 		...overrides
 	}
 }
@@ -77,6 +93,21 @@ describe('desktop-bridge', () => {
 		expect(() => syncDesktopTitleBarTheme('dark')).not.toThrow()
 		expect(() => setDesktopBadgeCount(5)).not.toThrow()
 		expect(() => setDesktopCallActive(true)).not.toThrow()
+		expect(() => setDesktopDirtyState(true)).not.toThrow()
+		expect(() =>
+			updateDesktopCallPipState({
+				active: true,
+				title: 'Standup',
+				mode: 'audio',
+				participantCount: 2,
+				isMuted: false,
+				isCameraOn: false,
+				isSharing: false,
+				canToggleCamera: true
+			})
+		).not.toThrow()
+		expect(() => subscribeDesktopCallPipAction(() => {})()).not.toThrow()
+		expect(() => subscribeDesktopIdleState(() => {})()).not.toThrow()
 		expect(() => syncDesktopSpellcheckLocale('en-US')).not.toThrow()
 		expect(printDesktopPage()).toBe(false)
 		expect(await showDesktopNotificationViaBridge({ title: 'Hi', body: 'World' })).toBe(false)
@@ -92,6 +123,19 @@ describe('desktop-bridge', () => {
 		syncDesktopTitleBarTheme('dark')
 		setDesktopBadgeCount(12.7)
 		setDesktopCallActive(true)
+		setDesktopDirtyState(true)
+		updateDesktopCallPipState({
+			active: true,
+			title: 'Standup',
+			mode: 'audio',
+			participantCount: 3,
+			isMuted: true,
+			isCameraOn: false,
+			isSharing: false,
+			canToggleCamera: true
+		})
+		const unsubPip = subscribeDesktopCallPipAction(() => {})
+		const unsubIdle = subscribeDesktopIdleState(() => {})
 		syncDesktopSpellcheckLocale('fr-FR')
 		expect(printDesktopPage()).toBe(true)
 		expect(
@@ -101,6 +145,14 @@ describe('desktop-bridge', () => {
 		expect(bridge.setTitleBarTheme).toHaveBeenCalledWith('dark')
 		expect(bridge.setBadgeCount).toHaveBeenCalledWith(12)
 		expect(bridge.setCallActive).toHaveBeenCalledWith(true)
+		expect(bridge.setDirtyState).toHaveBeenCalledWith(true)
+		expect(bridge.updateCallPipState).toHaveBeenCalledWith(
+			expect.objectContaining({ active: true, title: 'Standup', isMuted: true })
+		)
+		expect(bridge.onCallPipAction).toHaveBeenCalled()
+		expect(bridge.onIdleStateChange).toHaveBeenCalled()
+		unsubPip()
+		unsubIdle()
 		expect(bridge.setSpellcheckLocale).toHaveBeenCalledWith('fr-FR')
 		expect(bridge.printCurrentPage).toHaveBeenCalled()
 		expect(bridge.showNotification).toHaveBeenCalledWith({

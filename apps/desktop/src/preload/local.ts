@@ -4,6 +4,7 @@
  * channel from hosted origins.
  */
 import type {
+	DesktopCallPipState,
 	DesktopPlatform,
 	DesktopScreenPickerState,
 	DesktopShellState,
@@ -39,6 +40,23 @@ const shellBridge: HuriroDesktopShellBridge = {
 	installUpdate: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.installUpdate),
 	setUpdateChannel: (channel) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel, channel),
 	openExternalReleaseUrl: (url) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl, url),
+	openServerSwitcher: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.openServerSwitcher),
+	tabCreate: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabCreate, input),
+	tabClose: (tabId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabClose, tabId),
+	tabActivate: (tabId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabActivate, tabId),
+	tabReorder: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabReorder, input),
+	tabTogglePin: (tabId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabTogglePin, tabId),
+	tabSplit: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabSplit, input),
+	tabUnsplit: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabUnsplit),
+	tabSetSplitRatio: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabSetSplitRatio, input),
+	tabRestoreClosed: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabRestoreClosed),
+	tabTearOff: (tabId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabTearOff, tabId),
+	tabMergeBack: (tabId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabMergeBack, tabId),
+	tabNavigate: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.tabNavigate, input),
+	getCallPipState: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.getCallPipState),
+	sendCallPipAction: (action) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.callPipAction, action),
+	setCallPipMode: (mode) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.setCallPipMode, mode),
+	dismissCallPip: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissCallPip),
 	onShellState(handler) {
 		const listener = (_event: IpcRendererEvent, state: DesktopShellState) => {
 			handler(state)
@@ -64,6 +82,15 @@ const shellBridge: HuriroDesktopShellBridge = {
 		ipcRenderer.on(DESKTOP_IPC_EVENTS.updateState, listener)
 		return () => {
 			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.updateState, listener)
+		}
+	},
+	onCallPipState(handler) {
+		const listener = (_event: IpcRendererEvent, state: DesktopCallPipState | null) => {
+			handler(state)
+		}
+		ipcRenderer.on(DESKTOP_IPC_EVENTS.callPipState, listener)
+		return () => {
+			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.callPipState, listener)
 		}
 	}
 }

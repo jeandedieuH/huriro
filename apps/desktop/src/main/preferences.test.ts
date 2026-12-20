@@ -2,7 +2,11 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_QUICK_CAPTURE_SHORTCUT } from '@huriro/contracts/desktop'
+import {
+	DEFAULT_GLOBAL_MUTE_SHORTCUT,
+	DEFAULT_IDLE_THRESHOLD_SECONDS,
+	DEFAULT_QUICK_CAPTURE_SHORTCUT
+} from '@huriro/contracts/desktop'
 import { createPreferencesStore, isValidDesktopAccelerator } from './preferences'
 
 describe('isValidDesktopAccelerator', () => {
@@ -32,17 +36,47 @@ describe('createPreferencesStore', () => {
 				closeToTray: true,
 				quickCaptureEnabled: true,
 				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
-				updateChannel: 'stable'
+				updateChannel: 'stable',
+				showServerRail: true,
+				tabHibernateMinutes: 30,
+				serverHibernateMinutes: 60,
+				maxWarmViews: 6,
+				exemptPinnedFromHibernation: true,
+				callPipEnabled: true,
+				globalMuteEnabled: true,
+				globalMuteShortcut: DEFAULT_GLOBAL_MUTE_SHORTCUT,
+				globalMuteMode: 'toggle',
+				globalMuteAudioCue: false,
+				idleSyncEnabled: true,
+				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
 			})
 
 			const updated = store.update({
 				launchAtLogin: true,
 				quickCaptureShortcut: 'Alt+Shift+Space',
-				updateChannel: 'beta'
+				updateChannel: 'beta',
+				showServerRail: false,
+				tabHibernateMinutes: 45,
+				maxWarmViews: 8,
+				callPipEnabled: false,
+				globalMuteShortcut: 'Alt+Shift+M',
+				globalMuteMode: 'push-to-talk',
+				globalMuteAudioCue: true,
+				idleSyncEnabled: false,
+				idleThresholdSeconds: 600
 			})
 			expect(updated.launchAtLogin).toBe(true)
 			expect(updated.quickCaptureShortcut).toBe('Alt+Shift+Space')
 			expect(updated.updateChannel).toBe('beta')
+			expect(updated.showServerRail).toBe(false)
+			expect(updated.tabHibernateMinutes).toBe(45)
+			expect(updated.maxWarmViews).toBe(8)
+			expect(updated.callPipEnabled).toBe(false)
+			expect(updated.globalMuteShortcut).toBe('Alt+Shift+M')
+			expect(updated.globalMuteMode).toBe('push-to-talk')
+			expect(updated.globalMuteAudioCue).toBe(true)
+			expect(updated.idleSyncEnabled).toBe(false)
+			expect(updated.idleThresholdSeconds).toBe(600)
 
 			const reloaded = createPreferencesStore(filePath)
 			expect(reloaded.get()).toEqual(updated)
@@ -72,7 +106,19 @@ describe('createPreferencesStore', () => {
 				closeToTray: false,
 				quickCaptureEnabled: false,
 				quickCaptureShortcut: 'Alt+Shift+Q',
-				updateChannel: 'stable'
+				updateChannel: 'stable',
+				showServerRail: true,
+				tabHibernateMinutes: 30,
+				serverHibernateMinutes: 60,
+				maxWarmViews: 6,
+				exemptPinnedFromHibernation: true,
+				callPipEnabled: true,
+				globalMuteEnabled: true,
+				globalMuteShortcut: DEFAULT_GLOBAL_MUTE_SHORTCUT,
+				globalMuteMode: 'toggle',
+				globalMuteAudioCue: false,
+				idleSyncEnabled: true,
+				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
 			})
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
@@ -87,6 +133,7 @@ describe('createPreferencesStore', () => {
 			const store = createPreferencesStore(filePath)
 			expect(store.get().quickCaptureShortcut).toBe(DEFAULT_QUICK_CAPTURE_SHORTCUT)
 			expect(() => store.update({ quickCaptureShortcut: 'Space' })).toThrow()
+			expect(() => store.update({ globalMuteShortcut: 'M' })).toThrow()
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}

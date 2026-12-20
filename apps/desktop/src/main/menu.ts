@@ -7,6 +7,10 @@ import { buildContextMenuSpec, resolveSpellcheckLanguages } from './menu-policy'
 
 export interface ApplicationMenuDeps {
 	readonly onNewWindow: () => void
+	readonly onNewTab?: () => void
+	readonly onCloseTab?: () => void
+	readonly onReopenClosedTab?: () => void
+	readonly onToggleSplitView?: () => void
 	readonly onSwitchServer: () => void
 	readonly onQuickCapture: () => void
 	readonly onCheckUpdates: () => void
@@ -40,12 +44,26 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
 		{
 			label: 'File',
 			submenu: [
+				...(deps.onNewTab
+					? [{ label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => deps.onNewTab?.() }]
+					: []),
+				...(deps.onReopenClosedTab
+					? [
+							{
+								label: 'Reopen Closed Tab',
+								accelerator: 'CmdOrCtrl+Shift+T',
+								click: () => deps.onReopenClosedTab?.()
+							}
+						]
+					: []),
 				{ label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => deps.onNewWindow() },
 				{ label: 'Quick Capture', click: () => deps.onQuickCapture() },
 				{ type: 'separator' },
 				{ label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => deps.onPrint() },
 				{ type: 'separator' },
-				{ role: 'close' }
+				...(deps.onCloseTab
+					? [{ label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => deps.onCloseTab?.() }]
+					: [{ role: 'close' as const }])
 			]
 		},
 		{
@@ -73,6 +91,9 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
 				{ role: 'zoomIn' },
 				{ role: 'zoomOut' },
 				{ type: 'separator' },
+				...(deps.onToggleSplitView
+					? [{ label: 'Toggle Split View', click: () => deps.onToggleSplitView?.() }]
+					: []),
 				{ role: 'togglefullscreen' }
 			]
 		},

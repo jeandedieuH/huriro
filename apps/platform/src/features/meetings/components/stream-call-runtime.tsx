@@ -15,8 +15,12 @@ import {
 } from '@stream-io/video-react-sdk'
 import type { StreamCallRuntimeProps } from './stream-call-runtime-types'
 import '@stream-io/video-react-sdk/dist/css/styles.css'
-import { useEffect, useState } from 'react'
-import { setDesktopCallActive } from '@/lib/desktop-bridge'
+import { useEffect, useRef, useState } from 'react'
+import {
+	setDesktopCallActive,
+	subscribeDesktopCallPipAction,
+	updateDesktopCallPipState
+} from '@/lib/desktop-bridge'
 import { FullStageShell } from './stream-call-full-stage'
 import { ParticipantGrid } from './stream-call-participants'
 import {
@@ -208,6 +212,16 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 	const camera = useCameraState({ optimisticUpdates: false })
 	const share = useScreenShareState({ optimisticUpdates: false })
 	const [deviceError, setDeviceError] = useState<string | null>(null)
+	const [callStartedAtMs] = useState(() => Date.now())
+	const pipActionHandlersRef = useRef({
+		toggleMic: () => {},
+		muteMic: () => {},
+		unmuteMic: () => {},
+		toggleCamera: () => {},
+		stopShare: () => {},
+		expand: () => {},
+		leave: () => {}
+	})
 
 	function microphoneFailureMessage(): string {
 		return mic.isBrowserPermissionBlocked
@@ -274,6 +288,110 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 						: t('meetings.status.connecting')
 
 	const reconnectFailed = callingState === CallingState.RECONNECTING_FAILED
+
+	// Keep the floating desktop PiP mini-call bar synchronized with GetStream state.
+	const activeSpeaker = participants.find((p) => p.isSpeaking) ?? remote[0] ?? participants[0]
+	const speakerName = activeSpeaker?.name?.trim() || activeSpeaker?.userId || props.title
+	const isVideoCall = props.join.capabilities.allowCamera && (!camera.isMute || !share.isMute)
+
+	pipActionHandlersRef.current = {
+		toggleMic: () => {
+			void toggleMic()
+		},
+		muteMic: () => {
+			if (!mic.isMute) void toggleMic()
+		},
+		unmuteMic: () => {
+			if (mic.isMute) void toggleMic()
+		},
+		toggleCamera: () => {
+			if (cameraAllowed) void toggleCamera()
+		},
+		stopShare: () => {
+			if (!share.isMute) void toggleScreenShare()
+		},
+		expand: () => {
+			props.onToggleMinimized(false)
+		},
+		leave: () => {
+			void props.onLeave()
+		}
+	}
+
+	useEffect(() => {
+		const isActive = callingState !== CallingState.LEFT
+		updateDesktopCallPipState({
+			active: isActive,
+			title: props.title,
+			mode: isVideoCall ? 'video' : 'audio',
+			speakerName,
+			...(activeSpeaker?.image ? { speakerAvatarUrl: activeSpeaker.image } : {}),
+			startedAtMs: callStartedAtMs,
+			participantCount: Math.max(1, participants.length),
+			isMuted: mic.isMute,
+			isCameraOn: !camera.isMute,
+			isSharing: !share.isMute,
+			canToggleCamera: cameraAllowed,
+			statusLabel
+		})
+	}, [
+		activeSpeaker?.image,
+		callStartedAtMs,
+		callingState,
+		camera.isMute,
+		cameraAllowed,
+		isVideoCall,
+		mic.isMute,
+		participants.length,
+		props.title,
+		share.isMute,
+		speakerName,
+		statusLabel
+	])
+
+	useEffect(() => {
+		return () => {
+			updateDesktopCallPipState({
+				active: false,
+				title: props.title,
+				mode: 'audio',
+				participantCount: 0,
+				isMuted: true,
+				isCameraOn: false,
+				isSharing: false,
+				canToggleCamera: false
+			})
+		}
+	}, [props.title])
+
+	useEffect(() => {
+		return subscribeDesktopCallPipAction((action) => {
+			const handlers = pipActionHandlersRef.current
+			switch (action) {
+				case 'toggle-mute':
+					handlers.toggleMic()
+					break
+				case 'mute':
+					handlers.muteMic()
+					break
+				case 'unmute':
+					handlers.unmuteMic()
+					break
+				case 'toggle-camera':
+					handlers.toggleCamera()
+					break
+				case 'stop-share':
+					handlers.stopShare()
+					break
+				case 'return-to-call':
+					handlers.expand()
+					break
+				case 'leave-call':
+					handlers.leave()
+					break
+			}
+		})
+	}, [])
 
 	return (
 		<>

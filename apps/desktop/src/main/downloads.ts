@@ -23,8 +23,23 @@ function mapDoneState(state: 'completed' | 'cancelled' | 'interrupted'): Desktop
 export function createDownloadManager(deps: {
 	readonly getDownloadDir: () => string
 	readonly onDownloadState: (state: DesktopDownloadState) => void
+	readonly onActiveDownloadChange?: (webContentsId: number, hasActiveDownload: boolean) => void
 }): DownloadManager {
 	const paths = new Map<string, string>()
+	const activeByWebContents = new Map<number, number>()
+
+	function bumpActive(webContentsId: number, delta: number): void {
+		const prev = activeByWebContents.get(webContentsId) ?? 0
+		const next = Math.max(0, prev + delta)
+		if (next === 0) {
+			activeByWebContents.delete(webContentsId)
+		} else {
+			activeByWebContents.set(webContentsId, next)
+		}
+		if (prev > 0 !== next > 0) {
+			deps.onActiveDownloadChange?.(webContentsId, next > 0)
+		}
+	}
 
 	function remember(id: string, filePath: string): void {
 		if (paths.size >= MAX_TRACKED_DOWNLOADS) {
@@ -36,14 +51,16 @@ export function createDownloadManager(deps: {
 
 	return {
 		attachToSession(ses) {
-			ses.on('will-download', (_event, item) => {
+			ses.on('will-download', (_event, item, webContents) => {
 				const id = randomUUID()
+				const wcId = webContents && !webContents.isDestroyed() ? webContents.id : -1
 				const filename = sanitizeDownloadFilename(item.getFilename())
 				const savePath = resolveUniqueDownloadPath(deps.getDownloadDir(), filename, (candidate) =>
 					existsSync(candidate)
 				)
 				item.setSavePath(savePath)
 				remember(id, savePath)
+				if (wcId >= 0) bumpActive(wcId, 1)
 
 				let lastProgressSent = 0
 				item.on('updated', (_updateEvent, state) => {
@@ -60,6 +77,7 @@ export function createDownloadManager(deps: {
 				})
 
 				item.once('done', (_doneEvent, state) => {
+					if (wcId >= 0) bumpActive(wcId, -1)
 					deps.onDownloadState({
 						id,
 						filename,

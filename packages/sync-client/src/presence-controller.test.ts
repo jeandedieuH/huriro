@@ -97,4 +97,24 @@ describe('PresenceActivityController', () => {
 		h.advance(10_000)
 		expect(h.sent.at(-1)?.state).toBe('away')
 	})
+
+	test('OS system idle forces away, suppresses activity while locked, and replays across reconnect', () => {
+		const h = harness()
+		h.controller.start()
+		h.controller.setSystemIdle(true)
+		expect(h.controller.getState()).toBe('away')
+
+		// Stray DOM activity while OS is idle/locked must not flip back to online.
+		h.controller.noteActivity()
+		expect(h.controller.getState()).toBe('away')
+
+		// WS reconnect while still OS-idle preserves away.
+		h.sent.length = 0
+		h.controller.onReconnect()
+		expect(h.sent).toEqual([{ state: 'away', at: h.now }])
+
+		// Returning active restores online immediately.
+		h.controller.setSystemIdle(false)
+		expect(h.controller.getState()).toBe('online')
+	})
 })

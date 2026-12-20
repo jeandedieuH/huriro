@@ -32,11 +32,12 @@ import { createPreferencesStore } from './preferences'
 import { attachDisplayMediaHandler, listScreenSources } from './screen-share'
 import { createServerRegistry } from './servers'
 import { createGlobalShortcutManager } from './shortcuts'
+import { createTabsStateStore } from './tabs-policy'
 import { createDesktopTray, type DesktopTrayController } from './tray'
 import { shouldHideToTrayOnClose } from './tray-policy'
 import { createDesktopUpdater, type DesktopUpdaterController } from './updater'
 import { isAllowedReleaseUrl } from './updater-policy'
-import { createDesktopWindowManager } from './windows'
+import { createDesktopWindowManager, HOSTED_EMBEDDED_INSETS } from './windows'
 
 const env = createDesktopEnv(process.env)
 const allowLocalHttp = !app.isPackaged
@@ -73,6 +74,7 @@ if (!gotLock) {
 	})
 	const preferencesStore = createPreferencesStore(join(userData, 'preferences.json'))
 	const geometryStore = createGeometryStore(join(userData, 'window-state.json'))
+	const tabsStore = createTabsStateStore(join(userData, 'tabs-state.json'))
 
 	let isQuitting = false
 	let isCallActive = false
@@ -99,6 +101,9 @@ if (!gotLock) {
 	const shortcuts = createGlobalShortcutManager({
 		onQuickCapture: () => {
 			windows?.openQuickCapture()
+		},
+		onCallMuteAction: (action) => {
+			windows?.dispatchCallPipAction(action)
 		}
 	})
 
@@ -114,6 +119,7 @@ if (!gotLock) {
 	function readPreferencesSnapshot(): DesktopPreferences {
 		const stored = preferencesStore.get()
 		const shortcutStatus = shortcuts.getStatus()
+		const callMuteStatus = shortcuts.getCallMuteStatus()
 		return {
 			launchAtLogin: stored.launchAtLogin,
 			closeToTray: stored.closeToTray,
@@ -121,7 +127,21 @@ if (!gotLock) {
 			quickCaptureShortcut: stored.quickCaptureShortcut,
 			quickCaptureRegistered: shortcutStatus.registered,
 			...(shortcutStatus.error !== undefined ? { quickCaptureError: shortcutStatus.error } : {}),
-			updateChannel: stored.updateChannel
+			updateChannel: stored.updateChannel,
+			showServerRail: stored.showServerRail,
+			tabHibernateMinutes: stored.tabHibernateMinutes,
+			serverHibernateMinutes: stored.serverHibernateMinutes,
+			maxWarmViews: stored.maxWarmViews,
+			exemptPinnedFromHibernation: stored.exemptPinnedFromHibernation,
+			callPipEnabled: stored.callPipEnabled,
+			globalMuteEnabled: stored.globalMuteEnabled,
+			globalMuteShortcut: stored.globalMuteShortcut,
+			globalMuteMode: stored.globalMuteMode,
+			globalMuteAudioCue: stored.globalMuteAudioCue,
+			globalMuteRegistered: callMuteStatus.registered,
+			...(callMuteStatus.error !== undefined ? { globalMuteError: callMuteStatus.error } : {}),
+			idleSyncEnabled: stored.idleSyncEnabled,
+			idleThresholdSeconds: stored.idleThresholdSeconds
 		}
 	}
 
@@ -149,6 +169,29 @@ if (!gotLock) {
 		}
 		if (patch.updateChannel !== undefined) {
 			updater?.setChannel(next.updateChannel)
+		}
+		if (patch.showServerRail !== undefined) {
+			windows?.broadcastShellState()
+		}
+		if (patch.callPipEnabled !== undefined) {
+			windows?.refreshCallPipVisibility()
+		}
+		if (
+			patch.globalMuteEnabled !== undefined ||
+			patch.globalMuteShortcut !== undefined ||
+			patch.globalMuteMode !== undefined
+		) {
+			shortcuts.syncCallMute({
+				enabled: next.globalMuteEnabled,
+				shortcut: next.globalMuteShortcut,
+				mode: next.globalMuteMode
+			})
+		}
+		if (patch.idleSyncEnabled !== undefined || patch.idleThresholdSeconds !== undefined) {
+			powerController?.setIdleSyncConfig({
+				enabled: next.idleSyncEnabled,
+				thresholdSeconds: next.idleThresholdSeconds
+			})
 		}
 		tray?.refreshMenu()
 		return readPreferencesSnapshot()
@@ -202,15 +245,30 @@ if (!gotLock) {
 			getDownloadDir: () => app.getPath('downloads'),
 			onDownloadState: (state) => {
 				windows?.sendDownloadState(state)
+			},
+			onActiveDownloadChange: (webContentsId, active) => {
+				windows?.setActiveDownloadByWebContents(webContentsId, active)
 			}
 		})
 
 		const manager = createDesktopWindowManager({
 			registry,
 			geometryStore,
+			tabsStore,
 			preloadIndexPath: join(__dirname, '../preload/index.cjs'),
 			preloadLocalPath: join(__dirname, '../preload/local.cjs'),
 			rendererIndexPath: join(__dirname, '../renderer/index.html'),
+			getHibernationConfig: () => {
+				const prefs = preferencesStore.get()
+				return {
+					tabHibernateMs: prefs.tabHibernateMinutes * 60_000,
+					serverHibernateMs: prefs.serverHibernateMinutes * 60_000,
+					maxWarmViews: prefs.maxWarmViews,
+					exemptPinned: prefs.exemptPinnedFromHibernation
+				}
+			},
+			getShowServerRailPref: () => preferencesStore.get().showServerRail,
+			getCallPipEnabledPref: () => preferencesStore.get().callPipEnabled,
 			onHostedReady: () => {
 				deepLinks.setReady(true)
 			},
@@ -221,32 +279,47 @@ if (!gotLock) {
 					hasActiveCall: isCallActive,
 					platform: process.platform
 				}),
-			onSessionCreated: (ses) => {
+			onSessionCreated: (ses, serverId) => {
 				downloadManager.attachToSession(ses)
 				attachDisplayMediaHandler(ses, {
-					getTrustedOrigin: () => manager.getTrustedOrigin(),
+					getTrustedOrigin: () => registry.get(serverId)?.origin ?? manager.getTrustedOrigin(),
 					promptUser: (state) => manager.promptScreenPicker(state)
 				})
 			},
-			onServerDeactivated: () => {
-				isCallActive = false
-				powerController?.setCallActive(false)
-				updater?.setCallActive(false)
+			onAggregatedBadgeChange: (total) => {
+				tray?.setBadgeCount(total, manager.getMainWindow())
+				tray?.refreshMenu()
+			},
+			onCallStateChange: (anyCallActive) => {
+				isCallActive = anyCallActive
+				shortcuts.setCallActive(anyCallActive)
+				powerController?.setCallActive(anyCallActive)
+				updater?.setCallActive(anyCallActive)
 			}
 		})
 		windows = manager
 
+		const initialPrefs = preferencesStore.get()
 		powerController = createPowerMonitorController({
 			onSystemResume: () => {
 				manager.sendSystemResume()
-			}
+			},
+			onIdleStateChange: (state) => {
+				manager.sendIdleState(state)
+			},
+			idleSyncEnabled: initialPrefs.idleSyncEnabled,
+			idleThresholdSeconds: initialPrefs.idleThresholdSeconds
 		})
 
-		const initialPrefs = preferencesStore.get()
 		syncLaunchAtLogin(initialPrefs.launchAtLogin)
 		shortcuts.sync({
 			enabled: initialPrefs.quickCaptureEnabled,
 			shortcut: initialPrefs.quickCaptureShortcut
+		})
+		shortcuts.syncCallMute({
+			enabled: initialPrefs.globalMuteEnabled,
+			shortcut: initialPrefs.globalMuteShortcut,
+			mode: initialPrefs.globalMuteMode
 		})
 
 		const updateController = createDesktopUpdater({
@@ -269,6 +342,7 @@ if (!gotLock) {
 			getQuickCaptureShortcut: () => preferencesStore.get().quickCaptureShortcut,
 			getQuickCaptureEnabled: () => preferencesStore.get().quickCaptureEnabled,
 			getUpdateState: () => updateController.getState(),
+			getServerBadges: () => manager.getServerBadges(),
 			onOpen: () => manager.focusMainWindow(),
 			onQuickCapture: () => manager.openQuickCapture(),
 			onSwitchServer: (serverId) => {
@@ -294,6 +368,20 @@ if (!gotLock) {
 
 		installApplicationMenu({
 			onNewWindow: () => manager.openNewWindow(),
+			onNewTab: () => void manager.tabCreate(),
+			onCloseTab: () => {
+				const activeTabId = manager.getShellState().activeTabId
+				if (activeTabId) manager.tabClose(activeTabId)
+			},
+			onReopenClosedTab: () => void manager.tabRestoreClosed(),
+			onToggleSplitView: () => {
+				const state = manager.getShellState()
+				if (state.splitLayout) {
+					manager.tabUnsplit()
+				} else if (state.activeTabId) {
+					void manager.tabSplit({ primaryTabId: state.activeTabId })
+				}
+			},
 			onSwitchServer: () => manager.openServerSwitcher(),
 			onQuickCapture: () => manager.openQuickCapture(),
 			onCheckUpdates: () => {
@@ -306,6 +394,7 @@ if (!gotLock) {
 		registerDesktopIpc({
 			localShellUrl: manager.localShellUrl,
 			getTrustedOrigin: () => manager.getTrustedOrigin(),
+			getTrustedOrigins: () => manager.getTrustedOrigins(),
 			getUpdateState: () => updateController.getState(),
 			checkForUpdates: () => updateController.checkForUpdates(),
 			installUpdate: () => updateController.installUpdate(),
@@ -316,17 +405,27 @@ if (!gotLock) {
 				}
 				await shell.openExternal(url)
 			},
-			getChromeInsets: () => manager.chromeInsets,
+			getChromeInsets: () => HOSTED_EMBEDDED_INSETS,
 			setTitleBarTheme: (theme) => manager.setTitleBarTheme(theme),
-			setBadgeCount: (count) => tray?.setBadgeCount(count, manager.getMainWindow()),
-			showNotification: (input) => {
+			setBadgeCount: (count, sender) => {
+				if (sender.serverId) {
+					manager.setServerBadgeCount(sender.serverId, count)
+				} else {
+					tray?.setBadgeCount(count, manager.getMainWindow())
+				}
+			},
+			showNotification: (input, sender) => {
+				const originatingServerId = sender.serverId ?? input.serverId
 				showNativeNotification(input, {
 					onUrgent: () => tray?.notifyUrgent(manager.getMainWindow()),
 					onActivate: ({ serverId, routePath }) => {
+						const targetServerId = originatingServerId ?? serverId
 						const activeId = registry.getActive()?.id
-						if (serverId && serverId !== activeId && registry.get(serverId)) {
+						if (targetServerId && targetServerId !== activeId && registry.get(targetServerId)) {
 							manager.focusMainWindow()
-							void manager.connectToServer(serverId, routePath ?? undefined).then(() => tray?.refreshMenu())
+							void manager
+								.connectToServer(targetServerId, routePath ?? undefined)
+								.then(() => tray?.refreshMenu())
 							return
 						}
 						manager.focusMainWindow()
@@ -341,11 +440,22 @@ if (!gotLock) {
 					}
 				})
 			},
-			setCallActive: (active) => {
-				isCallActive = active
-				powerController?.setCallActive(active)
-				updater?.setCallActive(active)
+			setCallActive: (active, sender) => {
+				manager.setCallActiveByWebContents(sender.senderWebContentsId, active)
 			},
+			setDirtyState: (dirty, sender) => {
+				manager.setDirtyByWebContents(sender.senderWebContentsId, dirty)
+			},
+			updateCallPipState: (state, sender) => {
+				manager.updateCallPipState(sender.senderWebContentsId, state)
+			},
+			setGlobalMuteShortcut: (input) =>
+				applyPreferencesPatch({
+					...(input.enabled !== undefined ? { globalMuteEnabled: input.enabled } : {}),
+					...(input.shortcut !== undefined ? { globalMuteShortcut: input.shortcut } : {}),
+					...(input.mode !== undefined ? { globalMuteMode: input.mode } : {}),
+					...(input.audioCue !== undefined ? { globalMuteAudioCue: input.audioCue } : {})
+				}),
 			openQuickCapture: () => manager.openQuickCapture(),
 			listScreenSources: () => listScreenSources(),
 			getMediaPermissions: () => getMediaPermissionsStatus(),
@@ -353,7 +463,7 @@ if (!gotLock) {
 			openMediaSettings: (kind) => openSystemMediaSettings(kind),
 			startExternalAuth: (input) => oauth.startExternalAuth(input),
 			setSpellcheckLocale: (locale) => manager.setSpellcheckLocale(locale),
-			printCurrentPage: () => manager.printCurrentPage(),
+			printCurrentPage: (sender) => manager.printCurrentPage(sender.senderWebContentsId),
 			getPreferences: () => readPreferencesSnapshot(),
 			updatePreferences: (patch) => applyPreferencesPatch(patch),
 			revealDownload: (downloadId) => {
@@ -385,19 +495,39 @@ if (!gotLock) {
 			getScreenPickerState: () => manager.getScreenPickerState(),
 			selectScreenSource: (selection) => manager.selectScreenSource(selection),
 			cancelScreenPicker: () => manager.cancelScreenPicker(),
-			openScreenPermissionSettings: () => openSystemMediaSettings('screen')
+			openScreenPermissionSettings: () => openSystemMediaSettings('screen'),
+			tabCreate: (input) => manager.tabCreate(input),
+			tabClose: (tabId) => manager.tabClose(tabId),
+			tabActivate: (tabId) => manager.tabActivate(tabId),
+			tabReorder: (input) => manager.tabReorder(input),
+			tabTogglePin: (tabId) => manager.tabTogglePin(tabId),
+			tabSplit: (input) => manager.tabSplit(input),
+			tabUnsplit: () => manager.tabUnsplit(),
+			tabSetSplitRatio: (input) => manager.tabSetSplitRatio(input),
+			tabRestoreClosed: () => manager.tabRestoreClosed(),
+			tabTearOff: (tabId) => manager.tabTearOff(tabId),
+			tabMergeBack: (tabId) => manager.tabMergeBack(tabId),
+			tabNavigate: (input) => manager.tabNavigate(input),
+			getCallPipState: () => manager.getCallPipState(),
+			callPipAction: (action) => manager.dispatchCallPipAction(action),
+			setCallPipMode: (mode) => manager.setCallPipMode(mode),
+			dismissCallPip: () => manager.dismissCallPip()
 		})
 
 		manager.ensureMainWindow()
 
-		const active = registry.getActive()
-		if (active) {
-			await manager.connectToServer(active.id)
-		} else {
-			manager.openServerSwitcher()
+		const restored = await manager.restoreSession()
+		if (!restored) {
+			const active = registry.getActive()
+			if (active) {
+				await manager.connectToServer(active.id)
+			} else {
+				manager.openServerSwitcher()
+			}
 		}
 
 		app.on('will-quit', () => {
+			manager.dispose()
 			updater?.dispose()
 			updater = null
 			shortcuts.dispose()

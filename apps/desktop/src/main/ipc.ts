@@ -1,11 +1,15 @@
 /**
- * Origin-checked, TypeBox-validated IPC router (desktop-app-plan.md §4.4).
+ * Origin-checked, TypeBox-validated IPC router (desktop-app-plan.md §4.4,
+ * desktop-app-v2-plan.md §2.1 & §2.2).
  *
- * Every `ipcMain.handle` call checks:
+ * Every `ipcMain.handle` call routes through `handleChecked` (enforced by
+ * `security-audit.ts`) and checks:
  *   1. `event.senderFrame?.url` matches the exact tier allowed for that channel
- *      (local shell file URL for privileged registry/recovery channels, active
- *      trusted server origin for hosted-view bridge channels).
- *   2. Every runtime payload conforms to its schema in `@huriro/contracts/desktop`.
+ *      (local shell file URL for privileged chrome/registry/tab channels, any
+ *      registered warm server origin for hosted-view bridge channels).
+ *   2. `serverId` and `webContentsId` are derived from the sender frame / sender
+ *      — never trusted from payloads.
+ *   3. Every runtime payload conforms to its schema in `@huriro/contracts/desktop`.
  */
 import {
 	DESKTOP_IPC_CHANNELS,
@@ -15,10 +19,19 @@ import {
 	type DesktopAddServerResult,
 	DesktopBadgeCountSchema,
 	DesktopCallActiveSchema,
+	type DesktopCallPipAction,
+	DesktopCallPipActionSchema,
+	type DesktopCallPipMode,
+	DesktopCallPipModeSchema,
+	type DesktopCallPipState,
+	DesktopCallPipStateSchema,
+	DesktopDirtyStateSchema,
 	DesktopDownloadIdSchema,
 	type DesktopExternalAuthInput,
 	DesktopExternalAuthInputSchema,
 	DesktopExternalReleaseUrlSchema,
+	type DesktopGlobalMuteShortcutInput,
+	DesktopGlobalMuteShortcutInputSchema,
 	type DesktopMediaAccessStatus,
 	type DesktopMediaPermissionKind,
 	DesktopMediaPermissionKindSchema,
@@ -40,6 +53,17 @@ import {
 	type DesktopServerProfile,
 	type DesktopShellState,
 	DesktopSpellcheckLocaleSchema,
+	type DesktopTabCreateInput,
+	DesktopTabCreateInputSchema,
+	DesktopTabIdSchema,
+	type DesktopTabNavigateInput,
+	DesktopTabNavigateInputSchema,
+	type DesktopTabReorderInput,
+	DesktopTabReorderInputSchema,
+	type DesktopTabSplitInput,
+	DesktopTabSplitInputSchema,
+	type DesktopTabSplitRatioInput,
+	DesktopTabSplitRatioInputSchema,
 	type DesktopTitleBarTheme,
 	DesktopTitleBarThemeSchema,
 	type DesktopUpdateChannel,
@@ -48,11 +72,18 @@ import {
 	type DesktopWindowChromeInsets
 } from '@huriro/contracts/desktop'
 import { ipcMain } from 'electron'
-import { assertValidPayload, authorizeIpcSender } from './ipc-policy'
+import { assertValidPayload, authorizeIpcSender, resolveSenderServerId } from './ipc-policy'
+
+export interface IpcSenderContext {
+	readonly senderUrl: string | undefined
+	readonly senderWebContentsId: number
+	readonly serverId: string | null
+}
 
 export interface DesktopIpcDeps {
 	readonly localShellUrl: string
 	readonly getTrustedOrigin: () => string | null
+	readonly getTrustedOrigins: () => readonly string[]
 	readonly getUpdateState: () => DesktopUpdateState
 	readonly checkForUpdates: () => Promise<DesktopUpdateState>
 	readonly installUpdate: () => void
@@ -60,9 +91,12 @@ export interface DesktopIpcDeps {
 	readonly openExternalReleaseUrl: (url: string) => Promise<void>
 	readonly getChromeInsets: () => DesktopWindowChromeInsets
 	readonly setTitleBarTheme: (theme: DesktopTitleBarTheme) => void
-	readonly setBadgeCount: (count: number) => void
-	readonly showNotification: (input: DesktopNotificationInput) => void
-	readonly setCallActive: (active: boolean) => void
+	readonly setBadgeCount: (count: number, sender: IpcSenderContext) => void
+	readonly showNotification: (input: DesktopNotificationInput, sender: IpcSenderContext) => void
+	readonly setCallActive: (active: boolean, sender: IpcSenderContext) => void
+	readonly setDirtyState: (dirty: boolean, sender: IpcSenderContext) => void
+	readonly updateCallPipState: (state: DesktopCallPipState, sender: IpcSenderContext) => void
+	readonly setGlobalMuteShortcut: (input: DesktopGlobalMuteShortcutInput) => DesktopPreferences
 	readonly openQuickCapture: () => void
 	readonly listScreenSources: () => Promise<readonly DesktopScreenSource[]>
 	readonly getMediaPermissions: () => DesktopMediaPermissionsState
@@ -70,7 +104,7 @@ export interface DesktopIpcDeps {
 	readonly openMediaSettings: (kind: DesktopMediaPermissionKind) => Promise<void>
 	readonly startExternalAuth: (input: DesktopExternalAuthInput) => Promise<void>
 	readonly setSpellcheckLocale: (locale: string) => void
-	readonly printCurrentPage: () => void
+	readonly printCurrentPage: (sender: IpcSenderContext) => void
 	readonly getPreferences: () => DesktopPreferences
 	readonly updatePreferences: (patch: DesktopPreferencesPatch) => DesktopPreferences
 	readonly revealDownload: (downloadId: string) => void
@@ -88,12 +122,28 @@ export interface DesktopIpcDeps {
 	readonly selectScreenSource: (selection: DesktopScreenPickerSelection) => void
 	readonly cancelScreenPicker: () => void
 	readonly openScreenPermissionSettings: () => Promise<void>
+	readonly tabCreate: (input: DesktopTabCreateInput) => Promise<void>
+	readonly tabClose: (tabId: string) => void
+	readonly tabActivate: (tabId: string) => Promise<void>
+	readonly tabReorder: (input: DesktopTabReorderInput) => void
+	readonly tabTogglePin: (tabId: string) => void
+	readonly tabSplit: (input: DesktopTabSplitInput) => Promise<void>
+	readonly tabUnsplit: () => void
+	readonly tabSetSplitRatio: (input: DesktopTabSplitRatioInput) => void
+	readonly tabRestoreClosed: () => Promise<void>
+	readonly tabTearOff: (tabId: string) => void
+	readonly tabMergeBack: (tabId: string) => Promise<void>
+	readonly tabNavigate: (input: DesktopTabNavigateInput) => void
+	readonly getCallPipState: () => DesktopCallPipState | null
+	readonly callPipAction: (action: DesktopCallPipAction) => void
+	readonly setCallPipMode: (mode: DesktopCallPipMode) => void
+	readonly dismissCallPip: () => void
 }
 
 function handleChecked(
 	deps: DesktopIpcDeps,
 	channel: string,
-	handler: (arg: unknown) => unknown | Promise<unknown>
+	handler: (arg: unknown, sender: IpcSenderContext) => unknown | Promise<unknown>
 ): void {
 	ipcMain.handle(channel, (event, arg: unknown) => {
 		const senderUrl = event.senderFrame?.url
@@ -101,36 +151,66 @@ function handleChecked(
 			senderUrl,
 			channel,
 			localShellUrl: deps.localShellUrl,
-			trustedOrigin: deps.getTrustedOrigin()
+			trustedOrigin: deps.getTrustedOrigin(),
+			trustedOrigins: deps.getTrustedOrigins()
 		})
 		if (!allowed) {
 			throw new Error(`Unauthorized IPC call on ${channel}`)
 		}
-		return handler(arg)
+		const sender: IpcSenderContext = {
+			senderUrl,
+			senderWebContentsId: event.sender.id,
+			serverId: resolveSenderServerId(senderUrl, deps.listServers())
+		}
+		return handler(arg, sender)
 	})
 }
 
 export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	// ---------- Hosted-view bridge channels ----------
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.setBadgeCount, (arg) => {
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.setBadgeCount, (arg, sender) => {
 		const count = assertValidPayload<number>(DesktopBadgeCountSchema, arg, DESKTOP_IPC_CHANNELS.setBadgeCount)
-		deps.setBadgeCount(count)
+		deps.setBadgeCount(count, sender)
 	})
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.showNotification, (arg) => {
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.showNotification, (arg, sender) => {
 		const input = assertValidPayload<DesktopNotificationInput>(
 			DesktopNotificationInputSchema,
 			arg,
 			DESKTOP_IPC_CHANNELS.showNotification
 		)
-		deps.showNotification(input)
+		deps.showNotification(input, sender)
 	})
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.setCallActive, (arg) => {
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.setCallActive, (arg, sender) => {
 		const active = assertValidPayload<boolean>(
 			DesktopCallActiveSchema,
 			arg,
 			DESKTOP_IPC_CHANNELS.setCallActive
 		)
-		deps.setCallActive(active)
+		deps.setCallActive(active, sender)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.setDirtyState, (arg, sender) => {
+		const dirty = assertValidPayload<boolean>(
+			DesktopDirtyStateSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.setDirtyState
+		)
+		deps.setDirtyState(dirty, sender)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.updateCallPipState, (arg, sender) => {
+		const state = assertValidPayload<DesktopCallPipState>(
+			DesktopCallPipStateSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.updateCallPipState
+		)
+		deps.updateCallPipState(state, sender)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.setGlobalMuteShortcut, (arg) => {
+		const input = assertValidPayload<DesktopGlobalMuteShortcutInput>(
+			DesktopGlobalMuteShortcutInputSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.setGlobalMuteShortcut
+		)
+		return deps.setGlobalMuteShortcut(input)
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.openQuickCapture, () => {
 		deps.openQuickCapture()
@@ -191,8 +271,8 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 		)
 		deps.setSpellcheckLocale(locale)
 	})
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.printCurrentPage, () => {
-		deps.printCurrentPage()
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.printCurrentPage, (_arg, sender) => {
+		deps.printCurrentPage(sender)
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.getPreferences, () => deps.getPreferences())
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.updatePreferences, (arg) => {
@@ -237,6 +317,9 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 			DESKTOP_SHELL_IPC_CHANNELS.connectServer
 		)
 		return deps.switchServer(serverId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.openServerSwitcher, () => {
+		deps.openServerSwitcher()
 	})
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.retryConnection, () => deps.retryConnection())
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissPicker, () => {
@@ -288,5 +371,96 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 			DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl
 		)
 		return deps.openExternalReleaseUrl(url)
+	})
+
+	// ---------- V2-P1 Tab & Split View shell channels ----------
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabCreate, (arg) => {
+		const input =
+			arg === undefined
+				? {}
+				: assertValidPayload<DesktopTabCreateInput>(
+						DesktopTabCreateInputSchema,
+						arg,
+						DESKTOP_SHELL_IPC_CHANNELS.tabCreate
+					)
+		return deps.tabCreate(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabClose, (arg) => {
+		const tabId = assertValidPayload<string>(DesktopTabIdSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.tabClose)
+		deps.tabClose(tabId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabActivate, (arg) => {
+		const tabId = assertValidPayload<string>(DesktopTabIdSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.tabActivate)
+		return deps.tabActivate(tabId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabReorder, (arg) => {
+		const input = assertValidPayload<DesktopTabReorderInput>(
+			DesktopTabReorderInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.tabReorder
+		)
+		deps.tabReorder(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabTogglePin, (arg) => {
+		const tabId = assertValidPayload<string>(DesktopTabIdSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.tabTogglePin)
+		deps.tabTogglePin(tabId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabSplit, (arg) => {
+		const input = assertValidPayload<DesktopTabSplitInput>(
+			DesktopTabSplitInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.tabSplit
+		)
+		return deps.tabSplit(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabUnsplit, () => {
+		deps.tabUnsplit()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabSetSplitRatio, (arg) => {
+		const input = assertValidPayload<DesktopTabSplitRatioInput>(
+			DesktopTabSplitRatioInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.tabSetSplitRatio
+		)
+		deps.tabSetSplitRatio(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabRestoreClosed, () => deps.tabRestoreClosed())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabTearOff, (arg) => {
+		const tabId = assertValidPayload<string>(DesktopTabIdSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.tabTearOff)
+		deps.tabTearOff(tabId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabMergeBack, (arg) => {
+		const tabId = assertValidPayload<string>(DesktopTabIdSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.tabMergeBack)
+		return deps.tabMergeBack(tabId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.tabNavigate, (arg) => {
+		const input = assertValidPayload<DesktopTabNavigateInput>(
+			DesktopTabNavigateInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.tabNavigate
+		)
+		deps.tabNavigate(input)
+	})
+
+	// ---------- V2-P2 Floating Call PiP shell channels ----------
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getCallPipState, () => deps.getCallPipState())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.callPipAction, (arg) => {
+		const action = assertValidPayload<DesktopCallPipAction>(
+			DesktopCallPipActionSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.callPipAction
+		)
+		deps.callPipAction(action)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setCallPipMode, (arg) => {
+		const mode = assertValidPayload<DesktopCallPipMode>(
+			DesktopCallPipModeSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setCallPipMode
+		)
+		deps.setCallPipMode(mode)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissCallPip, () => {
+		deps.dismissCallPip()
 	})
 }

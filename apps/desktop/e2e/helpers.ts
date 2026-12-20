@@ -59,6 +59,8 @@ function renderMockHtml(label: string): string {
 
 		window.huriroDesktop?.onDeepLink((link) => record('deep-link', link))
 		window.huriroDesktop?.onQuickCapture((payload) => record('quick-capture', payload))
+		window.huriroDesktop?.onCallPipAction((action) => record('call-pip-action', action))
+		window.huriroDesktop?.onIdleStateChange((state) => record('idle-state', state))
 	</script>
 </body>
 </html>`
@@ -177,7 +179,7 @@ export async function launchDesktopApp(options?: {
 	}
 }
 
-export type WebContentsMatcher = 'local-shell' | 'quick-capture' | { readonly origin: string }
+export type WebContentsMatcher = 'local-shell' | 'quick-capture' | 'call-pip' | { readonly origin: string }
 
 /** Evaluate JavaScript inside a matching Electron `WebContents` (supports `WebContentsView`). */
 export async function evalInWebContents<T>(
@@ -194,12 +196,16 @@ export async function evalInWebContents<T>(
 				if (args.matcher === 'quick-capture') {
 					return url.includes('/dist/renderer/index.html#quick-capture')
 				}
+				if (args.matcher === 'call-pip') {
+					return url.includes('/dist/renderer/index.html#call-pip')
+				}
 				if (args.matcher === 'local-shell') {
 					return (
 						url.includes('/dist/renderer/index.html') &&
 						!url.includes('#quick-capture') &&
 						!url.includes('#screen-picker') &&
-						!url.includes('#updates')
+						!url.includes('#updates') &&
+						!url.includes('#call-pip')
 					)
 				}
 				return url.startsWith(args.matcher.origin)

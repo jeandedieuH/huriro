@@ -1,12 +1,30 @@
 import { describe, expect, it } from 'bun:test'
-import { BADGE_CAP, buildTrayMenuSpec, clampBadgeCount, shouldHideToTrayOnClose } from './tray-policy'
+import {
+	aggregateServerBadges,
+	BADGE_CAP,
+	buildTrayMenuSpec,
+	clampBadgeCount,
+	shouldHideToTrayOnClose
+} from './tray-policy'
 
-describe('clampBadgeCount', () => {
+describe('clampBadgeCount & aggregateServerBadges', () => {
 	it('clamps invalid, negative, fractional, and oversized badge counts', () => {
 		expect(clampBadgeCount(-5)).toBe(0)
 		expect(clampBadgeCount(Number.NaN)).toBe(0)
 		expect(clampBadgeCount(3.9)).toBe(3)
 		expect(clampBadgeCount(500)).toBe(BADGE_CAP)
+	})
+
+	it('aggregates per-server unread counts and caps at BADGE_CAP', () => {
+		expect(aggregateServerBadges({ s1: 4, s2: 7, s3: -2 })).toBe(11)
+		expect(
+			aggregateServerBadges(
+				new Map([
+					['s1', 60],
+					['s2', 55]
+				])
+			)
+		).toBe(BADGE_CAP)
 	})
 })
 
@@ -57,7 +75,8 @@ describe('buildTrayMenuSpec', () => {
 			activeServerId: 's1',
 			launchAtLogin: true,
 			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
-			quickCaptureEnabled: true
+			quickCaptureEnabled: true,
+			serverBadges: { s1: 3 }
 		})
 
 		const quickCapture = spec.find((item) => item.kind === 'action' && item.id === 'quick-capture')
@@ -70,6 +89,7 @@ describe('buildTrayMenuSpec', () => {
 		expect(submenu && submenu.kind === 'submenu' && submenu.items[0]).toMatchObject({
 			kind: 'server',
 			serverId: 's1',
+			label: 'Huriro Cloud (3)',
 			checked: true
 		})
 

@@ -11,6 +11,21 @@ export function clampBadgeCount(count: number): number {
 	return Math.min(Math.floor(count), BADGE_CAP)
 }
 
+/**
+ * Sum sanitized per-server unread badge counts and cap at `BADGE_CAP`.
+ */
+export function aggregateServerBadges(
+	counts: ReadonlyMap<string, number> | Readonly<Record<string, number>>
+): number {
+	let total = 0
+	const entries = counts instanceof Map ? counts.values() : Object.values(counts)
+	for (const raw of entries) {
+		if (!Number.isFinite(raw) || raw <= 0) continue
+		total += Math.floor(raw)
+	}
+	return clampBadgeCount(total)
+}
+
 export function shouldHideToTrayOnClose(input: {
 	readonly closeToTray: boolean
 	readonly isQuitting: boolean
@@ -61,14 +76,18 @@ export function buildTrayMenuSpec(input: {
 	readonly quickCaptureShortcut: string
 	readonly quickCaptureEnabled: boolean
 	readonly updateState?: DesktopUpdateState
+	readonly serverBadges?: Readonly<Record<string, number>>
 }): TrayMenuItemSpec[] {
 	const serverItems: Extract<TrayMenuItemSpec, { kind: 'submenu' }>['items'] = [
-		...input.servers.map((server) => ({
-			kind: 'server' as const,
-			serverId: server.id,
-			label: server.label,
-			checked: server.id === input.activeServerId
-		})),
+		...input.servers.map((server) => {
+			const badge = clampBadgeCount(input.serverBadges?.[server.id] ?? 0)
+			return {
+				kind: 'server' as const,
+				serverId: server.id,
+				label: badge > 0 ? `${server.label} (${badge})` : server.label,
+				checked: server.id === input.activeServerId
+			}
+		}),
 		...(input.servers.length > 0 ? [{ kind: 'separator' as const }] : []),
 		{ kind: 'action' as const, id: 'manage-servers' as const, label: 'Manage Servers…' }
 	]

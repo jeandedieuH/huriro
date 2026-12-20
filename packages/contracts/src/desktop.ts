@@ -27,6 +27,12 @@ export const DESKTOP_MAX_SERVERS = 20
 /** Default global shortcut for Quick Capture (remappable & disableable). */
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = 'CommandOrControl+Shift+Space'
 
+/** Default call-scoped global mute / push-to-talk shortcut (WCAG 2.1.4). */
+export const DEFAULT_GLOBAL_MUTE_SHORTCUT = 'CommandOrControl+Shift+M'
+
+/** Default OS idle threshold before reporting `'idle'` availability (5 min). */
+export const DEFAULT_IDLE_THRESHOLD_SECONDS = 300
+
 export const DesktopPlatformSchema = Type.Union([
 	Type.Literal('darwin'),
 	Type.Literal('win32'),
@@ -186,9 +192,135 @@ export type DesktopDeepLink = Static<typeof DesktopDeepLinkSchema>
 
 export const DesktopServerIdSchema = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$' })
 
+export const DesktopTabIdSchema = Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' })
+
+export const DesktopConnectionStatusSchema = Type.Union([
+	Type.Literal('idle'),
+	Type.Literal('connecting'),
+	Type.Literal('online'),
+	Type.Literal('offline')
+])
+export type DesktopConnectionStatus = Static<typeof DesktopConnectionStatusSchema>
+
+export const DesktopTabStateSchema = Type.Object({
+	id: DesktopTabIdSchema,
+	serverId: DesktopServerIdSchema,
+	path: Type.String({ minLength: 1, maxLength: 512 }),
+	title: Type.String({ maxLength: 240 }),
+	pinned: Type.Boolean(),
+	splitGroupId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	lastActiveAt: Type.String({ minLength: 1, maxLength: 64 }),
+	isWarm: Type.Boolean(),
+	isHibernated: Type.Boolean(),
+	isDirty: Type.Boolean(),
+	isCallActive: Type.Boolean(),
+	isLoading: Type.Boolean(),
+	canGoBack: Type.Boolean(),
+	canGoForward: Type.Boolean()
+})
+export type DesktopTabState = Static<typeof DesktopTabStateSchema>
+
+export const DesktopSplitLayoutSchema = Type.Object({
+	splitGroupId: Type.String({ minLength: 1, maxLength: 64 }),
+	primaryTabId: DesktopTabIdSchema,
+	secondaryTabId: DesktopTabIdSchema,
+	ratio: Type.Number({ minimum: 0.2, maximum: 0.8 })
+})
+export type DesktopSplitLayout = Static<typeof DesktopSplitLayoutSchema>
+
+export const DesktopServerBadgeMapSchema = Type.Record(
+	Type.String(),
+	Type.Integer({ minimum: 0, maximum: 9999 })
+)
+export type DesktopServerBadgeMap = Static<typeof DesktopServerBadgeMapSchema>
+
+export const DesktopServerHealthMapSchema = Type.Record(Type.String(), DesktopConnectionStatusSchema)
+export type DesktopServerHealthMap = Static<typeof DesktopServerHealthMapSchema>
+
+export const DesktopDirtyStateSchema = Type.Boolean()
+
+export const DesktopTabCreateInputSchema = Type.Object({
+	serverId: Type.Optional(DesktopServerIdSchema),
+	path: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+	activate: Type.Optional(Type.Boolean())
+})
+export type DesktopTabCreateInput = Static<typeof DesktopTabCreateInputSchema>
+
+export const DesktopTabReorderInputSchema = Type.Object({
+	tabId: DesktopTabIdSchema,
+	toIndex: Type.Integer({ minimum: 0, maximum: 500 })
+})
+export type DesktopTabReorderInput = Static<typeof DesktopTabReorderInputSchema>
+
+export const DesktopTabSplitInputSchema = Type.Object({
+	primaryTabId: DesktopTabIdSchema,
+	secondaryTabId: Type.Optional(DesktopTabIdSchema)
+})
+export type DesktopTabSplitInput = Static<typeof DesktopTabSplitInputSchema>
+
+export const DesktopTabSplitRatioInputSchema = Type.Object({
+	ratio: Type.Number({ minimum: 0.2, maximum: 0.8 })
+})
+export type DesktopTabSplitRatioInput = Static<typeof DesktopTabSplitRatioInputSchema>
+
+export const DesktopTabNavigateInputSchema = Type.Object({
+	tabId: DesktopTabIdSchema,
+	action: Type.Union([Type.Literal('back'), Type.Literal('forward'), Type.Literal('reload')])
+})
+export type DesktopTabNavigateInput = Static<typeof DesktopTabNavigateInputSchema>
+
 export const DesktopBadgeCountSchema = Type.Integer({ minimum: 0, maximum: 9999 })
 
 export const DesktopCallActiveSchema = Type.Boolean()
+
+export const DesktopCallPipModeSchema = Type.Union([Type.Literal('audio'), Type.Literal('video')])
+export type DesktopCallPipMode = Static<typeof DesktopCallPipModeSchema>
+
+export const DesktopCallPipStateSchema = Type.Object({
+	active: Type.Boolean(),
+	title: Type.String({ minLength: 1, maxLength: 160 }),
+	mode: DesktopCallPipModeSchema,
+	speakerName: Type.Optional(Type.String({ maxLength: 120 })),
+	speakerAvatarUrl: Type.Optional(Type.String({ maxLength: 512 })),
+	previewThumbnailDataUrl: Type.Optional(Type.String({ maxLength: 524_288 })),
+	startedAtMs: Type.Optional(Type.Number({ minimum: 0 })),
+	participantCount: Type.Integer({ minimum: 0, maximum: 500 }),
+	isMuted: Type.Boolean(),
+	isCameraOn: Type.Boolean(),
+	isSharing: Type.Boolean(),
+	canToggleCamera: Type.Boolean(),
+	statusLabel: Type.Optional(Type.String({ maxLength: 80 }))
+})
+export type DesktopCallPipState = Static<typeof DesktopCallPipStateSchema>
+
+export const DesktopCallPipActionSchema = Type.Union([
+	Type.Literal('toggle-mute'),
+	Type.Literal('mute'),
+	Type.Literal('unmute'),
+	Type.Literal('toggle-camera'),
+	Type.Literal('stop-share'),
+	Type.Literal('return-to-call'),
+	Type.Literal('leave-call')
+])
+export type DesktopCallPipAction = Static<typeof DesktopCallPipActionSchema>
+
+export const DesktopGlobalMuteModeSchema = Type.Union([Type.Literal('toggle'), Type.Literal('push-to-talk')])
+export type DesktopGlobalMuteMode = Static<typeof DesktopGlobalMuteModeSchema>
+
+export const DesktopGlobalMuteShortcutInputSchema = Type.Object({
+	enabled: Type.Optional(Type.Boolean()),
+	shortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	mode: Type.Optional(DesktopGlobalMuteModeSchema),
+	audioCue: Type.Optional(Type.Boolean())
+})
+export type DesktopGlobalMuteShortcutInput = Static<typeof DesktopGlobalMuteShortcutInputSchema>
+
+export const DesktopIdleStateSchema = Type.Union([
+	Type.Literal('active'),
+	Type.Literal('idle'),
+	Type.Literal('locked')
+])
+export type DesktopIdleState = Static<typeof DesktopIdleStateSchema>
 
 export const DesktopTitleBarThemeSchema = Type.Union([Type.Literal('light'), Type.Literal('dark')])
 export type DesktopTitleBarTheme = Static<typeof DesktopTitleBarThemeSchema>
@@ -200,7 +332,21 @@ export const DesktopPreferencesSchema = Type.Object({
 	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 }),
 	quickCaptureRegistered: Type.Boolean(),
 	quickCaptureError: Type.Optional(Type.String({ maxLength: 200 })),
-	updateChannel: DesktopUpdateChannelSchema
+	updateChannel: DesktopUpdateChannelSchema,
+	showServerRail: Type.Optional(Type.Boolean()),
+	tabHibernateMinutes: Type.Optional(Type.Integer({ minimum: 5, maximum: 240 })),
+	serverHibernateMinutes: Type.Optional(Type.Integer({ minimum: 5, maximum: 480 })),
+	maxWarmViews: Type.Optional(Type.Integer({ minimum: 2, maximum: 20 })),
+	exemptPinnedFromHibernation: Type.Optional(Type.Boolean()),
+	callPipEnabled: Type.Optional(Type.Boolean()),
+	globalMuteEnabled: Type.Optional(Type.Boolean()),
+	globalMuteShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	globalMuteMode: Type.Optional(DesktopGlobalMuteModeSchema),
+	globalMuteAudioCue: Type.Optional(Type.Boolean()),
+	globalMuteRegistered: Type.Optional(Type.Boolean()),
+	globalMuteError: Type.Optional(Type.String({ maxLength: 200 })),
+	idleSyncEnabled: Type.Optional(Type.Boolean()),
+	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 }))
 })
 export type DesktopPreferences = Static<typeof DesktopPreferencesSchema>
 
@@ -209,7 +355,19 @@ export const DesktopPreferencesPatchSchema = Type.Object({
 	closeToTray: Type.Optional(Type.Boolean()),
 	quickCaptureEnabled: Type.Optional(Type.Boolean()),
 	quickCaptureShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-	updateChannel: Type.Optional(DesktopUpdateChannelSchema)
+	updateChannel: Type.Optional(DesktopUpdateChannelSchema),
+	showServerRail: Type.Optional(Type.Boolean()),
+	tabHibernateMinutes: Type.Optional(Type.Integer({ minimum: 5, maximum: 240 })),
+	serverHibernateMinutes: Type.Optional(Type.Integer({ minimum: 5, maximum: 480 })),
+	maxWarmViews: Type.Optional(Type.Integer({ minimum: 2, maximum: 20 })),
+	exemptPinnedFromHibernation: Type.Optional(Type.Boolean()),
+	callPipEnabled: Type.Optional(Type.Boolean()),
+	globalMuteEnabled: Type.Optional(Type.Boolean()),
+	globalMuteShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	globalMuteMode: Type.Optional(DesktopGlobalMuteModeSchema),
+	globalMuteAudioCue: Type.Optional(Type.Boolean()),
+	idleSyncEnabled: Type.Optional(Type.Boolean()),
+	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 }))
 })
 export type DesktopPreferencesPatch = Static<typeof DesktopPreferencesPatchSchema>
 
@@ -299,7 +457,16 @@ export const DesktopShellStateSchema = Type.Object({
 	servers: Type.Array(DesktopServerProfileSchema),
 	activeServerId: Type.Union([Type.String(), Type.Null()]),
 	connectionError: Type.Union([DesktopConnectionErrorSchema, Type.Null()]),
-	allowLocalHttp: Type.Boolean()
+	allowLocalHttp: Type.Boolean(),
+	tabs: Type.Array(DesktopTabStateSchema),
+	activeTabId: Type.Union([Type.String(), Type.Null()]),
+	closedTabsCount: Type.Integer({ minimum: 0 }),
+	splitLayout: Type.Union([DesktopSplitLayoutSchema, Type.Null()]),
+	serverBadges: DesktopServerBadgeMapSchema,
+	serverHealth: DesktopServerHealthMapSchema,
+	showServerRail: Type.Boolean(),
+	chromeInsets: DesktopWindowChromeInsetsSchema,
+	theme: DesktopTitleBarThemeSchema
 })
 export type DesktopShellState = Static<typeof DesktopShellStateSchema>
 
@@ -331,12 +498,20 @@ export interface HuriroDesktopBridge {
 	requestMediaPermission(kind: DesktopMediaPermissionKind): Promise<DesktopMediaAccessStatus>
 	openMediaSettings(kind: DesktopMediaPermissionKind): Promise<void>
 	startExternalAuth(input: DesktopExternalAuthInput): Promise<void>
+	/** Marks the calling tab as having unsaved/dirty state (exempts it from hibernation). */
+	setDirtyState(dirty: boolean): Promise<void>
+	/** Pushes the authoritative call state snapshot rendered by the floating PiP mini-bar. */
+	updateCallPipState(state: DesktopCallPipState): Promise<void>
+	/** Updates call-scoped global mute / push-to-talk shortcut preferences. */
+	setGlobalMuteShortcut(input: DesktopGlobalMuteShortcutInput): Promise<DesktopPreferences>
 	onDeepLink(handler: (link: DesktopDeepLink) => void): () => void
 	onSystemResume(handler: () => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
 	onQuickCapture(handler: (payload: DesktopQuickCapturePayload) => void): () => void
 	onDownloadState(handler: (state: DesktopDownloadState) => void): () => void
 	onAuthCallback(handler: (payload: DesktopAuthCallbackPayload) => void): () => void
+	onCallPipAction(handler: (action: DesktopCallPipAction) => void): () => void
+	onIdleStateChange(handler: (state: DesktopIdleState) => void): () => void
 }
 
 /**
@@ -363,9 +538,27 @@ export interface HuriroDesktopShellBridge {
 	installUpdate(): Promise<void>
 	setUpdateChannel(channel: DesktopUpdateChannel): Promise<DesktopUpdateState>
 	openExternalReleaseUrl(url: string): Promise<void>
+	openServerSwitcher(): Promise<void>
+	tabCreate(input?: DesktopTabCreateInput): Promise<void>
+	tabClose(tabId: string): Promise<void>
+	tabActivate(tabId: string): Promise<void>
+	tabReorder(input: DesktopTabReorderInput): Promise<void>
+	tabTogglePin(tabId: string): Promise<void>
+	tabSplit(input: DesktopTabSplitInput): Promise<void>
+	tabUnsplit(): Promise<void>
+	tabSetSplitRatio(input: DesktopTabSplitRatioInput): Promise<void>
+	tabRestoreClosed(): Promise<void>
+	tabTearOff(tabId: string): Promise<void>
+	tabMergeBack(tabId: string): Promise<void>
+	tabNavigate(input: DesktopTabNavigateInput): Promise<void>
+	getCallPipState(): Promise<DesktopCallPipState | null>
+	sendCallPipAction(action: DesktopCallPipAction): Promise<void>
+	setCallPipMode(mode: DesktopCallPipMode): Promise<void>
+	dismissCallPip(): Promise<void>
 	onShellState(handler: (state: DesktopShellState) => void): () => void
 	onScreenPickerState(handler: (state: DesktopScreenPickerState | null) => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
+	onCallPipState(handler: (state: DesktopCallPipState | null) => void): () => void
 }
 
 /**

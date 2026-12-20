@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import {
 	evalInWebContents,
@@ -495,6 +498,484 @@ test.describe('Huriro Desktop E2E', () => {
 			await desktop.close()
 			await serverA.close()
 			await serverB.close()
+		}
+	})
+
+	test('7. multi-tab lifecycle: create, switch, pin, close, reopen, and split view', async () => {
+		const server = await startMockHuriroServer('Tabs Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			await waitForCondition(async () => {
+				const text = await evalInWebContents<string>(desktop.app, 'local-shell', 'document.body.innerText')
+				return text.includes('Local development')
+			}, 'seeded server')
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`(() => {
+					const items = [...document.querySelectorAll('li')];
+					const row = items.find((li) => li.textContent?.includes('Local development'));
+					const btn = row ? [...row.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Connect') : null;
+					if (!btn) throw new Error('Connect button not found');
+					btn.click();
+				})()`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			// Tab bar renders in hosted mode with 1 tab.
+			await waitForCondition(async () => {
+				const count = await evalInWebContents<number>(
+					desktop.app,
+					'local-shell',
+					`document.querySelectorAll('[role="tab"]').length`
+				)
+				return count === 1
+			}, 'initial tab rendered')
+
+			// Create a second tab via the `+` button.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`document.querySelector('[data-testid="desktop-new-tab"]').click()`
+			)
+			await waitForCondition(async () => {
+				const count = await evalInWebContents<number>(
+					desktop.app,
+					'local-shell',
+					`document.querySelectorAll('[role="tab"]').length`
+				)
+				return count === 2
+			}, 'second tab created')
+
+			// Pin the active tab and verify pinned attribute flips.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => window.huriroShell.tabTogglePin(s.activeTabId))`
+			)
+			await waitForCondition(async () => {
+				const pinnedCount = await evalInWebContents<number>(
+					desktop.app,
+					'local-shell',
+					`document.querySelectorAll('[role="tab"][data-pinned="true"]').length`
+				)
+				return pinnedCount === 1
+			}, 'tab pinned')
+
+			// Close the active tab and confirm reopen button appears, then restore it.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => window.huriroShell.tabClose(s.activeTabId))`
+			)
+			await waitForCondition(async () => {
+				const info = await evalInWebContents<{ tabs: number; hasReopen: boolean }>(
+					desktop.app,
+					'local-shell',
+					`({ tabs: document.querySelectorAll('[role="tab"]').length, hasReopen: Boolean(document.querySelector('[data-testid="desktop-reopen-tab"]')) })`
+				)
+				return info.tabs === 1 && info.hasReopen
+			}, 'tab closed and reopen button shown')
+
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`document.querySelector('[data-testid="desktop-reopen-tab"]').click()`
+			)
+			await waitForCondition(async () => {
+				const count = await evalInWebContents<number>(
+					desktop.app,
+					'local-shell',
+					`document.querySelectorAll('[role="tab"]').length`
+				)
+				return count === 2
+			}, 'closed tab restored')
+
+			// Toggle split view and verify two hosted WebContentsViews exist and divider renders.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`document.querySelector('[data-testid="desktop-toggle-split"]').click()`
+			)
+			await waitForCondition(async () => {
+				const hasDivider = await evalInWebContents<boolean>(
+					desktop.app,
+					'local-shell',
+					`Boolean(document.querySelector('[data-testid="desktop-split-divider"]'))`
+				)
+				return hasDivider
+			}, 'split divider rendered')
+
+			const hostedCount = (await listWebContentsUrls(desktop.app)).filter((u) =>
+				u.startsWith(server.origin)
+			).length
+			expect(hostedCount).toBe(2)
+
+			// Close split view cleanly.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`document.querySelector('[data-testid="desktop-toggle-split"]').click()`
+			)
+			await waitForCondition(async () => {
+				const hasDivider = await evalInWebContents<boolean>(
+					desktop.app,
+					'local-shell',
+					`Boolean(document.querySelector('[data-testid="desktop-split-divider"]'))`
+				)
+				return !hasDivider
+			}, 'split view closed')
+		} finally {
+			await desktop.close()
+			await server.close()
+		}
+	})
+
+	test('8. warm multi-server rail switches instantly and aggregates cross-server unread badges', async () => {
+		const serverA = await startMockHuriroServer('Rail Alpha')
+		const serverB = await startMockHuriroServer('Rail Beta')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: '' }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+
+			for (const srv of [serverA, serverB]) {
+				await setInputValueInWebContents(desktop.app, 'local-shell', '#server-url', srv.origin)
+				await setInputValueInWebContents(desktop.app, 'local-shell', '#server-label', srv.label)
+				await evalInWebContents(
+					desktop.app,
+					'local-shell',
+					`document.querySelector('form button[type="submit"]').click()`
+				)
+				await waitForCondition(async () => {
+					const text = await evalInWebContents<string>(desktop.app, 'local-shell', 'document.body.innerText')
+					return text.includes(srv.label)
+				}, `server ${srv.label} added`)
+			}
+
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const idA = servers.find((s) => s.label === serverA.label)?.id
+			const idB = servers.find((s) => s.label === serverB.label)?.id
+			expect(idA).toBeTruthy()
+			expect(idB).toBeTruthy()
+
+			// Connect to A then B so both stay warm in memory.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(idA)})`
+			)
+			await waitForWebContents(desktop.app, { origin: serverA.origin })
+			await evalInWebContents(
+				desktop.app,
+				{ origin: serverA.origin },
+				`window.__warmMarker = 'stay-warm-a'; window.huriroDesktop.setBadgeCount(4)`
+			)
+
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(idB)})`
+			)
+			await waitForWebContents(desktop.app, { origin: serverB.origin })
+			await evalInWebContents(
+				desktop.app,
+				{ origin: serverB.origin },
+				`window.huriroDesktop.setBadgeCount(7)`
+			)
+
+			// Verify rail renders with aggregated per-server badge counts.
+			await waitForCondition(async () => {
+				const state = await evalInWebContents<{
+					showRail: boolean
+					badgeA: number
+					badgeB: number
+				}>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => ({
+						showRail: s.showServerRail,
+						badgeA: s.serverBadges[${JSON.stringify(idA)}] ?? 0,
+						badgeB: s.serverBadges[${JSON.stringify(idB)}] ?? 0
+					}))`
+				)
+				return state.showRail && state.badgeA === 4 && state.badgeB === 7
+			}, 'rail badges aggregated for A and B')
+
+			// Warm switch back to A and confirm JS memory marker persisted without reload.
+			const switchStart = Date.now()
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`document.querySelector('[data-testid="desktop-rail-server-${idA}"]').click()`
+			)
+			await waitForCondition(async () => {
+				const active = await evalInWebContents<string | null>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.activeServerId)`
+				)
+				return active === idA
+			}, 'warm switch back to server A')
+			expect(Date.now() - switchStart).toBeLessThan(1000)
+
+			const marker = await evalInWebContents<string>(
+				desktop.app,
+				{ origin: serverA.origin },
+				`window.__warmMarker`
+			)
+			expect(marker).toBe('stay-warm-a')
+		} finally {
+			await desktop.close()
+			await serverA.close()
+			await serverB.close()
+		}
+	})
+
+	test('9. restores persisted tabs from tabs-state.json while filtering transient auth paths', async () => {
+		const server = await startMockHuriroServer('Restore Server')
+		const userDataDir = mkdtempSync(join(tmpdir(), 'huriro-desktop-restore-'))
+		try {
+			const first = await launchDesktopApp({
+				userDataDir,
+				keepUserDataOnClose: true,
+				env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+			})
+			let serverId = ''
+			try {
+				await waitForWebContents(first.app, 'local-shell')
+				const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+					first.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+				)
+				serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+				expect(serverId).toBeTruthy()
+				await evalInWebContents(
+					first.app,
+					'local-shell',
+					`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+				)
+				await waitForWebContents(first.app, { origin: server.origin })
+				await evalInWebContents(
+					first.app,
+					'local-shell',
+					`window.huriroShell.tabCreate({ serverId: ${JSON.stringify(serverId)}, path: '/inbox', activate: false })`
+				)
+			} finally {
+				await first.close()
+			}
+
+			// Inject a transient /auth/callback route to verify restore sanitization.
+			const tabsFile = join(userDataDir, 'tabs-state.json')
+			const persisted = JSON.parse(readFileSync(tabsFile, 'utf8')) as {
+				version: number
+				tabs: Array<{
+					id: string
+					path: string
+					serverId: string
+					title: string
+					pinned: boolean
+					lastActiveAt: string
+				}>
+				activeTabId: string | null
+				closedTabs: unknown[]
+				splitLayout: unknown
+			}
+			expect(persisted.tabs.length).toBeGreaterThanOrEqual(2)
+			const firstTab = persisted.tabs[0]
+			if (!firstTab) throw new Error('Expected at least one persisted tab')
+			persisted.tabs[0] = { ...firstTab, path: '/auth/callback?code=secret-token' }
+			writeFileSync(tabsFile, JSON.stringify(persisted, null, 2), 'utf8')
+
+			const second = await launchDesktopApp({
+				userDataDir,
+				keepUserDataOnClose: true,
+				env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+			})
+			try {
+				await waitForWebContents(second.app, 'local-shell')
+				await waitForCondition(async () => {
+					const tabs = await evalInWebContents<Array<{ path: string }>>(
+						second.app,
+						'local-shell',
+						`window.huriroShell.getShellState().then((s) => s.tabs.map((t) => ({ path: t.path })))`
+					)
+					return tabs.length >= 2
+				}, 'persisted tabs restored')
+
+				const restoredTabs = await evalInWebContents<Array<{ path: string }>>(
+					second.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.tabs.map((t) => ({ path: t.path })))`
+				)
+				expect(restoredTabs.some((t) => t.path.includes('/auth/callback'))).toBe(false)
+				expect(restoredTabs.some((t) => t.path === '/inbox')).toBe(true)
+			} finally {
+				await second.close()
+			}
+		} finally {
+			rmSync(userDataDir, { recursive: true, force: true })
+			await server.close()
+		}
+	})
+
+	test('10. floating PiP mini-call bar appears on tab switch, dispatches actions, and hides on call end', async () => {
+		const server = await startMockHuriroServer('Meet Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+			expect(serverId).toBeTruthy()
+
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			// Mark tab active in call and push a PiP snapshot from the hosted view.
+			await evalInWebContents(
+				desktop.app,
+				{ origin: server.origin },
+				`(async () => {
+					await window.huriroDesktop.setCallActive(true)
+					await window.huriroDesktop.updateCallPipState({
+						active: true,
+						title: 'Sprint Review',
+						mode: 'audio',
+						speakerName: 'Ada Lovelace',
+						participantCount: 4,
+						isMuted: false,
+						isCameraOn: false,
+						isSharing: false,
+						canToggleCamera: true,
+						startedAtMs: Date.now() - 5000
+					})
+				})()`
+			)
+
+			const callTabId = await evalInWebContents<string | null>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.activeTabId)`
+			)
+			expect(callTabId).toBeTruthy()
+
+			// Opening and activating a second tab should bring up the floating #call-pip window.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.tabCreate({ serverId: ${JSON.stringify(serverId)}, path: '/inbox', activate: true })`
+			)
+
+			await waitForWebContents(desktop.app, 'call-pip')
+			await waitForCondition(
+				async () =>
+					desktop.app.evaluate(({ BrowserWindow }) => {
+						const pip = BrowserWindow.getAllWindows().find((w) =>
+							w.webContents.getURL().includes('#call-pip')
+						)
+						return Boolean(pip?.isVisible())
+					}),
+				'floating PiP window visible'
+			)
+
+			await waitForCondition(async () => {
+				const text = await evalInWebContents<string>(desktop.app, 'call-pip', 'document.body.innerText')
+				return text.includes('Sprint Review')
+			}, 'PiP displays active call title')
+
+			// Clicking Mute in PiP routes callPipAction back to the owning call tab.
+			await evalInWebContents(
+				desktop.app,
+				'call-pip',
+				`document.querySelector('[data-testid="call-pip-mute"]').click()`
+			)
+			await waitForCondition(async () => {
+				const events = await desktop.app.evaluate(async ({ webContents }, targetUrl) => {
+					const callWc = webContents
+						.getAllWebContents()
+						.find((wc) => !wc.isDestroyed() && wc.getURL() === targetUrl)
+					if (!callWc) return []
+					return callWc.executeJavaScript('window.__huriroEvents', true)
+				}, `${server.origin}/`)
+				return (
+					Array.isArray(events) &&
+					events.some((e) => e.type === 'call-pip-action' && e.payload === 'toggle-mute')
+				)
+			}, 'mute action delivered to call tab')
+
+			// Clicking Return switches back to the call tab and hides PiP when focused.
+			await evalInWebContents(
+				desktop.app,
+				'call-pip',
+				`document.querySelector('[data-testid="call-pip-return"]').click()`
+			)
+			await waitForCondition(async () => {
+				const activeTabId = await evalInWebContents<string | null>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.activeTabId)`
+				)
+				return activeTabId === callTabId
+			}, 'return-to-call reactivated owning tab')
+
+			// Ending the call clears and hides PiP even when switching away again.
+			await desktop.app.evaluate(async ({ webContents }, targetUrl) => {
+				const callWc = webContents
+					.getAllWebContents()
+					.find((wc) => !wc.isDestroyed() && wc.getURL() === targetUrl)
+				if (!callWc) throw new Error('Call tab WebContents not found')
+				await callWc.executeJavaScript(
+					`(async () => {
+							await window.huriroDesktop.updateCallPipState({
+								active: false,
+								title: 'Sprint Review',
+								mode: 'audio',
+								participantCount: 0,
+								isMuted: true,
+								isCameraOn: false,
+								isSharing: false,
+								canToggleCamera: false
+							})
+							await window.huriroDesktop.setCallActive(false)
+						})()`,
+					true
+				)
+			}, `${server.origin}/`)
+			await waitForCondition(
+				async () =>
+					desktop.app.evaluate(({ BrowserWindow }) => {
+						const pip = BrowserWindow.getAllWindows().find((w) =>
+							w.webContents.getURL().includes('#call-pip')
+						)
+						return !pip?.isVisible()
+					}),
+				'floating PiP hidden after call ended'
+			)
+		} finally {
+			await desktop.close()
+			await server.close()
 		}
 	})
 })

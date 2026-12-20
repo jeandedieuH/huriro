@@ -33,7 +33,10 @@ export const DESKTOP_IPC_CHANNELS = {
 	getMediaPermissions: 'huriro:media:permissions',
 	requestMediaPermission: 'huriro:media:request',
 	openMediaSettings: 'huriro:media:open-settings',
-	startExternalAuth: 'huriro:auth:external-start'
+	startExternalAuth: 'huriro:auth:external-start',
+	setDirtyState: 'huriro:tab:dirty',
+	updateCallPipState: 'huriro:call:pip-state',
+	setGlobalMuteShortcut: 'huriro:call:mute-shortcut'
 } as const
 
 /**
@@ -57,7 +60,24 @@ export const DESKTOP_SHELL_IPC_CHANNELS = {
 	checkForUpdates: 'huriro:shell:updater:check',
 	installUpdate: 'huriro:shell:updater:install',
 	setUpdateChannel: 'huriro:shell:updater:channel',
-	openExternalReleaseUrl: 'huriro:shell:updater:open-release'
+	openExternalReleaseUrl: 'huriro:shell:updater:open-release',
+	openServerSwitcher: 'huriro:shell:server:open-switcher',
+	tabCreate: 'huriro:shell:tab:create',
+	tabClose: 'huriro:shell:tab:close',
+	tabActivate: 'huriro:shell:tab:activate',
+	tabReorder: 'huriro:shell:tab:reorder',
+	tabTogglePin: 'huriro:shell:tab:toggle-pin',
+	tabSplit: 'huriro:shell:tab:split',
+	tabUnsplit: 'huriro:shell:tab:unsplit',
+	tabSetSplitRatio: 'huriro:shell:tab:split-ratio',
+	tabRestoreClosed: 'huriro:shell:tab:restore-closed',
+	tabTearOff: 'huriro:shell:tab:tear-off',
+	tabMergeBack: 'huriro:shell:tab:merge-back',
+	tabNavigate: 'huriro:shell:tab:navigate',
+	getCallPipState: 'huriro:shell:call:pip-state',
+	callPipAction: 'huriro:shell:call:pip-action',
+	setCallPipMode: 'huriro:shell:call:pip-mode',
+	dismissCallPip: 'huriro:shell:call:pip-dismiss'
 } as const
 
 /** Main → renderer push events (`webContents.send`). */
@@ -69,7 +89,10 @@ export const DESKTOP_IPC_EVENTS = {
 	quickCapture: 'huriro:event:quick-capture',
 	downloadState: 'huriro:event:download-state',
 	screenPickerState: 'huriro:event:screen-picker-state',
-	authCallback: 'huriro:event:auth-callback'
+	authCallback: 'huriro:event:auth-callback',
+	callPipState: 'huriro:event:call-pip-state',
+	callPipAction: 'huriro:event:call-pip-action',
+	idleStateChanged: 'huriro:event:idle-state-changed'
 } as const
 
 export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[keyof typeof DESKTOP_IPC_CHANNELS]

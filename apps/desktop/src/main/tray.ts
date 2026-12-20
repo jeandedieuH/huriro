@@ -32,6 +32,7 @@ export interface DesktopTrayDeps {
 	readonly getQuickCaptureShortcut: () => string
 	readonly getQuickCaptureEnabled: () => boolean
 	readonly getUpdateState: () => DesktopUpdateState
+	readonly getServerBadges?: () => Readonly<Record<string, number>>
 	readonly onOpen: () => void
 	readonly onQuickCapture: () => void
 	readonly onSwitchServer: (serverId: string) => void
@@ -69,7 +70,8 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 			launchAtLogin: deps.getLaunchAtLogin(),
 			quickCaptureShortcut: deps.getQuickCaptureShortcut(),
 			quickCaptureEnabled: deps.getQuickCaptureEnabled(),
-			updateState: deps.getUpdateState()
+			updateState: deps.getUpdateState(),
+			...(deps.getServerBadges ? { serverBadges: deps.getServerBadges() } : {})
 		})
 
 		const template: MenuItemConstructorOptions[] = spec.map((item): MenuItemConstructorOptions => {

@@ -7,8 +7,10 @@
  */
 import type {
 	DesktopAuthCallbackPayload,
+	DesktopCallPipAction,
 	DesktopDeepLink,
 	DesktopDownloadState,
+	DesktopIdleState,
 	DesktopPlatform,
 	DesktopQuickCapturePayload,
 	DesktopUpdateState,
@@ -57,6 +59,9 @@ const bridge: HuriroDesktopBridge = {
 	requestMediaPermission: (kind) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.requestMediaPermission, kind),
 	openMediaSettings: (kind) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openMediaSettings, kind),
 	startExternalAuth: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.startExternalAuth, input),
+	setDirtyState: (dirty) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setDirtyState, dirty),
+	updateCallPipState: (state) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.updateCallPipState, state),
+	setGlobalMuteShortcut: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setGlobalMuteShortcut, input),
 	onDeepLink: (handler) => subscribe<DesktopDeepLink>(DESKTOP_IPC_EVENTS.deepLink, handler),
 	onSystemResume: (handler) => {
 		const listener = () => {
@@ -71,7 +76,10 @@ const bridge: HuriroDesktopBridge = {
 	onQuickCapture: (handler) =>
 		subscribe<DesktopQuickCapturePayload>(DESKTOP_IPC_EVENTS.quickCapture, handler),
 	onDownloadState: (handler) => subscribe<DesktopDownloadState>(DESKTOP_IPC_EVENTS.downloadState, handler),
-	onAuthCallback: (handler) => subscribe<DesktopAuthCallbackPayload>(DESKTOP_IPC_EVENTS.authCallback, handler)
+	onAuthCallback: (handler) =>
+		subscribe<DesktopAuthCallbackPayload>(DESKTOP_IPC_EVENTS.authCallback, handler),
+	onCallPipAction: (handler) => subscribe<DesktopCallPipAction>(DESKTOP_IPC_EVENTS.callPipAction, handler),
+	onIdleStateChange: (handler) => subscribe<DesktopIdleState>(DESKTOP_IPC_EVENTS.idleStateChanged, handler)
 }
 
 contextBridge.exposeInMainWorld('huriroDesktop', bridge)

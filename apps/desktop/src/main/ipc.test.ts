@@ -5,9 +5,13 @@ import {
 	DesktopAddServerInputSchema,
 	DesktopAuthCallbackPayloadSchema,
 	DesktopBadgeCountSchema,
+	DesktopCallPipActionSchema,
+	DesktopCallPipModeSchema,
+	DesktopCallPipStateSchema,
 	DesktopDownloadIdSchema,
 	DesktopExternalAuthInputSchema,
 	DesktopExternalReleaseUrlSchema,
+	DesktopGlobalMuteShortcutInputSchema,
 	DesktopMediaPermissionKindSchema,
 	DesktopNotificationInputSchema,
 	DesktopPreferencesPatchSchema,
@@ -16,10 +20,15 @@ import {
 	DesktopScreenPickerSelectionSchema,
 	DesktopServerIdSchema,
 	DesktopSpellcheckLocaleSchema,
+	DesktopTabCreateInputSchema,
+	DesktopTabNavigateInputSchema,
+	DesktopTabReorderInputSchema,
+	DesktopTabSplitInputSchema,
+	DesktopTabSplitRatioInputSchema,
 	DesktopTitleBarThemeSchema,
 	DesktopUpdateChannelSchema
 } from '@huriro/contracts/desktop'
-import { assertValidPayload, authorizeIpcSender } from './ipc-policy'
+import { assertValidPayload, authorizeIpcSender, resolveSenderServerId } from './ipc-policy'
 
 const SHELL_URL = 'file:///app/resources/app.asar/dist/renderer/index.html'
 const TRUSTED = 'https://app.huriro.xyz'
@@ -329,5 +338,162 @@ describe('assertValidPayload', () => {
 			)
 		).toBe('https://github.com/jeandedieuH/huriro/releases')
 		expect(() => assertValidPayload(DesktopExternalReleaseUrlSchema, '', 'test')).toThrow()
+	})
+
+	it('authorizes v2-p1 multi-origin hosted channels, resolves serverId, and validates tab payloads', () => {
+		const servers = [
+			{
+				id: 'cloud',
+				label: 'Huriro Cloud',
+				origin: 'https://app.huriro.xyz',
+				isCloud: true,
+				lastUsedAt: '2026-12-20T00:00:00Z'
+			},
+			{
+				id: 'org-a',
+				label: 'Org A',
+				origin: 'https://org-a.example',
+				isCloud: false,
+				lastUsedAt: '2026-12-20T00:00:00Z'
+			}
+		]
+		expect(
+			authorizeIpcSender({
+				senderUrl: 'https://org-a.example/chat',
+				channel: DESKTOP_IPC_CHANNELS.setDirtyState,
+				localShellUrl: SHELL_URL,
+				trustedOrigins: servers.map((s) => s.origin)
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: 'https://org-a.example/chat',
+				channel: DESKTOP_SHELL_IPC_CHANNELS.tabCreate,
+				localShellUrl: SHELL_URL,
+				trustedOrigins: servers.map((s) => s.origin)
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: SHELL_URL,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.tabCreate,
+				localShellUrl: SHELL_URL,
+				trustedOrigins: servers.map((s) => s.origin)
+			})
+		).toBe(true)
+
+		expect(resolveSenderServerId('https://org-a.example/tasks/1', servers)).toBe('org-a')
+		expect(resolveSenderServerId('https://evil.example/tasks/1', servers)).toBeNull()
+
+		expect(
+			assertValidPayload(DesktopTabCreateInputSchema, { serverId: 'org-a', path: '/inbox' }, 'test')
+		).toEqual({
+			serverId: 'org-a',
+			path: '/inbox'
+		})
+		expect(assertValidPayload(DesktopTabReorderInputSchema, { tabId: 'tab-1', toIndex: 2 }, 'test')).toEqual({
+			tabId: 'tab-1',
+			toIndex: 2
+		})
+		expect(
+			assertValidPayload(
+				DesktopTabSplitInputSchema,
+				{ primaryTabId: 'tab-1', secondaryTabId: 'tab-2' },
+				'test'
+			)
+		).toEqual({ primaryTabId: 'tab-1', secondaryTabId: 'tab-2' })
+		expect(assertValidPayload(DesktopTabSplitRatioInputSchema, { ratio: 0.45 }, 'test')).toEqual({
+			ratio: 0.45
+		})
+		expect(() => assertValidPayload(DesktopTabSplitRatioInputSchema, { ratio: 0.95 }, 'test')).toThrow()
+		expect(
+			assertValidPayload(DesktopTabNavigateInputSchema, { tabId: 'tab-1', action: 'reload' }, 'test')
+		).toEqual({ tabId: 'tab-1', action: 'reload' })
+	})
+
+	it('authorizes v2-p2 call PiP & global mute channels and validates payloads', () => {
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/meet/abc`,
+				channel: DESKTOP_IPC_CHANNELS.updateCallPipState,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/meet/abc`,
+				channel: DESKTOP_IPC_CHANNELS.setGlobalMuteShortcut,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/meet/abc`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.callPipAction,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#call-pip`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.callPipAction,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#call-pip`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.getCallPipState,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#call-pip`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.setCallPipMode,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#call-pip`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.dismissCallPip,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+
+		expect(
+			assertValidPayload<{ readonly title: string }>(
+				DesktopCallPipStateSchema,
+				{
+					active: true,
+					title: 'All Hands',
+					mode: 'audio',
+					participantCount: 12,
+					isMuted: true,
+					isCameraOn: false,
+					isSharing: false,
+					canToggleCamera: true
+				},
+				'test'
+			).title
+		).toBe('All Hands')
+		expect(assertValidPayload(DesktopCallPipActionSchema, 'toggle-mute', 'test')).toBe('toggle-mute')
+		expect(() => assertValidPayload(DesktopCallPipActionSchema, 'invalid', 'test')).toThrow()
+		expect(assertValidPayload(DesktopCallPipModeSchema, 'video', 'test')).toBe('video')
+		expect(
+			assertValidPayload<{ readonly mode: string }>(
+				DesktopGlobalMuteShortcutInputSchema,
+				{ enabled: true, shortcut: 'CommandOrControl+Shift+M', mode: 'toggle' },
+				'test'
+			).mode
+		).toBe('toggle')
 	})
 })

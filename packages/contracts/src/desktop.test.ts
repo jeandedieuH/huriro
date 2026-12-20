@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'bun:test'
 import { Value } from 'typebox/value'
 import {
+	DesktopCallPipActionSchema,
+	DesktopCallPipModeSchema,
+	DesktopCallPipStateSchema,
 	DesktopDownloadIdSchema,
 	DesktopDownloadStateSchema,
 	DesktopExternalReleaseUrlSchema,
+	DesktopGlobalMuteShortcutInputSchema,
+	DesktopIdleStateSchema,
 	DesktopPreferencesPatchSchema,
 	DesktopPreferencesSchema,
 	DesktopQuickCapturePayloadSchema,
@@ -198,5 +203,54 @@ describe('desktop phase 4 updater schemas', () => {
 			Value.Check(DesktopExternalReleaseUrlSchema, 'https://github.com/jeandedieuH/huriro/releases')
 		).toBe(true)
 		expect(Value.Check(DesktopExternalReleaseUrlSchema, '')).toBe(false)
+	})
+})
+
+describe('desktop v2-p2 meeting PiP, mute & idle schemas', () => {
+	it('validates PiP state snapshots, actions, mute shortcut config, and idle enums', () => {
+		expect(
+			Value.Check(DesktopCallPipStateSchema, {
+				active: true,
+				title: 'Weekly Standup',
+				mode: 'audio',
+				speakerName: 'Ada Lovelace',
+				participantCount: 4,
+				isMuted: false,
+				isCameraOn: false,
+				isSharing: false,
+				canToggleCamera: true,
+				startedAtMs: 1_700_000_000_000,
+				statusLabel: 'Live'
+			})
+		).toBe(true)
+		expect(
+			Value.Check(DesktopCallPipStateSchema, {
+				active: true,
+				title: '',
+				mode: 'audio',
+				participantCount: 1,
+				isMuted: false,
+				isCameraOn: false,
+				isSharing: false,
+				canToggleCamera: false
+			})
+		).toBe(false)
+		expect(Value.Check(DesktopCallPipModeSchema, 'video')).toBe(true)
+		expect(Value.Check(DesktopCallPipModeSchema, 'fullscreen')).toBe(false)
+		expect(Value.Check(DesktopCallPipActionSchema, 'toggle-mute')).toBe(true)
+		expect(Value.Check(DesktopCallPipActionSchema, 'return-to-call')).toBe(true)
+		expect(Value.Check(DesktopCallPipActionSchema, 'mute-all')).toBe(false)
+		expect(
+			Value.Check(DesktopGlobalMuteShortcutInputSchema, {
+				enabled: true,
+				shortcut: 'CommandOrControl+Shift+M',
+				mode: 'push-to-talk',
+				audioCue: false
+			})
+		).toBe(true)
+		expect(Value.Check(DesktopIdleStateSchema, 'active')).toBe(true)
+		expect(Value.Check(DesktopIdleStateSchema, 'idle')).toBe(true)
+		expect(Value.Check(DesktopIdleStateSchema, 'locked')).toBe(true)
+		expect(Value.Check(DesktopIdleStateSchema, 'away')).toBe(false)
 	})
 })

@@ -38,6 +38,7 @@ export class PresenceActivityController {
 	private state: PresenceState = 'online'
 	private running = false
 	private hidden = false
+	private systemIdle = false
 	private lastSentAt = 0
 	private lastSentState: PresenceState | null = null
 	private idleTimer: ReturnType<typeof setTimeout> | null = null
@@ -75,8 +76,26 @@ export class PresenceActivityController {
 
 	/** Any user input: keyboard, pointer, touch, scroll. */
 	noteActivity(): void {
-		if (!this.running) return
+		if (!this.running || this.systemIdle) return
 		if (this.state !== 'online') this.setState('online')
+		this.scheduleIdle()
+	}
+
+	/** OS-level idle/locked signal (e.g. Electron `powerMonitor`, ADR-0035). */
+	setSystemIdle(idle: boolean): void {
+		this.systemIdle = idle
+		if (!this.running) return
+		if (idle) {
+			this.clearTimer('idle')
+			this.clearTimer('background')
+			this.setState('away')
+			return
+		}
+		if (this.hidden) {
+			this.setHidden(true)
+			return
+		}
+		this.setState('online')
 		this.scheduleIdle()
 	}
 
@@ -84,6 +103,10 @@ export class PresenceActivityController {
 	setHidden(hidden: boolean): void {
 		this.hidden = hidden
 		if (!this.running) return
+		if (this.systemIdle) {
+			this.clearTimer('background')
+			return
+		}
 		if (hidden) {
 			this.clearTimer('background')
 			this.backgroundTimer = this.setTimeoutFn(() => {

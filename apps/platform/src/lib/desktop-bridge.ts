@@ -7,7 +7,10 @@
  * Every helper degrades to a safe no-op on browsers and installed PWAs.
  */
 import {
+	type DesktopCallPipAction,
+	type DesktopCallPipState,
 	type DesktopDeepLink,
+	type DesktopIdleState,
 	type DesktopNotificationInput,
 	type DesktopTitleBarTheme,
 	desktopDeepLinkToPath,
@@ -77,6 +80,34 @@ export function setDesktopCallActive(active: boolean): void {
 	const bridge = getDesktopBridge()
 	if (!bridge) return
 	void bridge.setCallActive(active).catch(() => {})
+}
+
+/** Notify Electron when the current tab has unsaved/dirty edits so hibernation skips it (no-op on web). */
+export function setDesktopDirtyState(dirty: boolean): void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	void bridge.setDirtyState(dirty).catch(() => {})
+}
+
+/** Push the active call snapshot for the floating PiP mini-bar (no-op on web). */
+export function updateDesktopCallPipState(state: DesktopCallPipState): void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	void bridge.updateCallPipState(state).catch(() => {})
+}
+
+/** Subscribe to media actions emitted by the floating PiP bar or global mute shortcut. */
+export function subscribeDesktopCallPipAction(handler: (action: DesktopCallPipAction) => void): () => void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return () => {}
+	return bridge.onCallPipAction(handler)
+}
+
+/** Subscribe to coarse OS idle-state transitions (`active | idle | locked`) on desktop. */
+export function subscribeDesktopIdleState(handler: (state: DesktopIdleState) => void): () => void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return () => {}
+	return bridge.onIdleStateChange(handler)
 }
 
 /** Resolve a validated desktop deep link to an in-app relative route path. */

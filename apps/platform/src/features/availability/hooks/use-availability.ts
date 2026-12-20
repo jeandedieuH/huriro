@@ -7,7 +7,8 @@ import {
 	useSyncEngine,
 	useSyncStatus
 } from '@huriro/sync-client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { subscribeDesktopIdleState } from '@/lib/desktop-bridge'
 import type { BootstrappedWorkspace } from '@/lib/sync-bootstrap'
 import { useOptionalWorkspace } from '@/lib/workspace'
 import { retainAvailabilityTicker, useAvailabilityStore } from '../store/availability-store'
@@ -203,29 +204,41 @@ export function useMyAvailability(): UserAvailabilityDto | null {
 export function usePresenceAutoIdle(): void {
 	const engine = useSyncEngine()
 	const status = useSyncStatus()
+	const controllerRef = useRef<PresenceActivityController | null>(null)
 
 	useEffect(() => {
 		if (typeof document === 'undefined') return
 		const controller = new PresenceActivityController({
 			sendPresence: (presence) => engine.sendPresence(presence)
 		})
+		controllerRef.current = controller
 		controller.setHidden(document.visibilityState === 'hidden')
 		controller.start()
 		const activity = () => controller.noteActivity()
 		const onVisibility = () => controller.setHidden(document.visibilityState === 'hidden')
+		const unsubscribeDesktopIdle = subscribeDesktopIdleState((idleState) => {
+			controller.setSystemIdle(idleState !== 'active')
+		})
 		document.addEventListener('pointerdown', activity, { passive: true })
 		document.addEventListener('keydown', activity)
 		document.addEventListener('visibilitychange', onVisibility)
 		return () => {
+			unsubscribeDesktopIdle()
 			document.removeEventListener('pointerdown', activity)
 			document.removeEventListener('keydown', activity)
 			document.removeEventListener('visibilitychange', onVisibility)
 			controller.stop()
+			controllerRef.current = null
 		}
 	}, [engine])
 
-	// Replay current presence after a signal-plane reconnect.
+	// Replay current presence after a signal-plane reconnect (preserving OS idle state).
 	useEffect(() => {
-		if (status.wsConnected) engine.sendPresence('online')
+		if (!status.wsConnected) return
+		if (controllerRef.current) {
+			controllerRef.current.onReconnect()
+		} else {
+			engine.sendPresence('online')
+		}
 	}, [engine, status.wsConnected])
 }

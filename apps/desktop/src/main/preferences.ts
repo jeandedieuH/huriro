@@ -7,7 +7,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import {
+	DEFAULT_GLOBAL_MUTE_SHORTCUT,
+	DEFAULT_IDLE_THRESHOLD_SECONDS,
 	DEFAULT_QUICK_CAPTURE_SHORTCUT,
+	type DesktopGlobalMuteMode,
+	DesktopGlobalMuteModeSchema,
 	type DesktopPreferencesPatch,
 	type DesktopUpdateChannel,
 	DesktopUpdateChannelSchema
@@ -21,6 +25,18 @@ export interface StoredDesktopPreferences {
 	readonly quickCaptureEnabled: boolean
 	readonly quickCaptureShortcut: string
 	readonly updateChannel: DesktopUpdateChannel
+	readonly showServerRail: boolean
+	readonly tabHibernateMinutes: number
+	readonly serverHibernateMinutes: number
+	readonly maxWarmViews: number
+	readonly exemptPinnedFromHibernation: boolean
+	readonly callPipEnabled: boolean
+	readonly globalMuteEnabled: boolean
+	readonly globalMuteShortcut: string
+	readonly globalMuteMode: DesktopGlobalMuteMode
+	readonly globalMuteAudioCue: boolean
+	readonly idleSyncEnabled: boolean
+	readonly idleThresholdSeconds: number
 }
 
 const DEFAULT_PREFERENCES: StoredDesktopPreferences = {
@@ -28,7 +44,24 @@ const DEFAULT_PREFERENCES: StoredDesktopPreferences = {
 	closeToTray: true,
 	quickCaptureEnabled: true,
 	quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
-	updateChannel: 'stable'
+	updateChannel: 'stable',
+	showServerRail: true,
+	tabHibernateMinutes: 30,
+	serverHibernateMinutes: 60,
+	maxWarmViews: 6,
+	exemptPinnedFromHibernation: true,
+	callPipEnabled: true,
+	globalMuteEnabled: true,
+	globalMuteShortcut: DEFAULT_GLOBAL_MUTE_SHORTCUT,
+	globalMuteMode: 'toggle',
+	globalMuteAudioCue: false,
+	idleSyncEnabled: true,
+	idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
+}
+
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+	if (!Number.isFinite(value)) return fallback
+	return Math.min(max, Math.max(min, Math.round(value)))
 }
 
 const PreferencesFileSchema = Type.Object({
@@ -38,7 +71,19 @@ const PreferencesFileSchema = Type.Object({
 	quickCaptureEnabled: Type.Boolean(),
 	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 }),
 	// Optional on disk so existing v1 files migrate cleanly without resetting settings.
-	updateChannel: Type.Optional(DesktopUpdateChannelSchema)
+	updateChannel: Type.Optional(DesktopUpdateChannelSchema),
+	showServerRail: Type.Optional(Type.Boolean()),
+	tabHibernateMinutes: Type.Optional(Type.Number()),
+	serverHibernateMinutes: Type.Optional(Type.Number()),
+	maxWarmViews: Type.Optional(Type.Number()),
+	exemptPinnedFromHibernation: Type.Optional(Type.Boolean()),
+	callPipEnabled: Type.Optional(Type.Boolean()),
+	globalMuteEnabled: Type.Optional(Type.Boolean()),
+	globalMuteShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	globalMuteMode: Type.Optional(DesktopGlobalMuteModeSchema),
+	globalMuteAudioCue: Type.Optional(Type.Boolean()),
+	idleSyncEnabled: Type.Optional(Type.Boolean()),
+	idleThresholdSeconds: Type.Optional(Type.Number())
 })
 
 const MODIFIER_TOKENS = new Set([
@@ -99,12 +144,49 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 			const shortcut = isValidDesktopAccelerator(parsed.quickCaptureShortcut)
 				? parsed.quickCaptureShortcut.trim()
 				: DEFAULT_QUICK_CAPTURE_SHORTCUT
+			const muteShortcut =
+				parsed.globalMuteShortcut && isValidDesktopAccelerator(parsed.globalMuteShortcut)
+					? parsed.globalMuteShortcut.trim()
+					: DEFAULT_GLOBAL_MUTE_SHORTCUT
 			return {
 				launchAtLogin: parsed.launchAtLogin,
 				closeToTray: parsed.closeToTray,
 				quickCaptureEnabled: parsed.quickCaptureEnabled,
 				quickCaptureShortcut: shortcut,
-				updateChannel: parsed.updateChannel ?? 'stable'
+				updateChannel: parsed.updateChannel ?? 'stable',
+				showServerRail: parsed.showServerRail ?? DEFAULT_PREFERENCES.showServerRail,
+				tabHibernateMinutes: clampInt(
+					parsed.tabHibernateMinutes ?? DEFAULT_PREFERENCES.tabHibernateMinutes,
+					5,
+					240,
+					DEFAULT_PREFERENCES.tabHibernateMinutes
+				),
+				serverHibernateMinutes: clampInt(
+					parsed.serverHibernateMinutes ?? DEFAULT_PREFERENCES.serverHibernateMinutes,
+					5,
+					480,
+					DEFAULT_PREFERENCES.serverHibernateMinutes
+				),
+				maxWarmViews: clampInt(
+					parsed.maxWarmViews ?? DEFAULT_PREFERENCES.maxWarmViews,
+					2,
+					20,
+					DEFAULT_PREFERENCES.maxWarmViews
+				),
+				exemptPinnedFromHibernation:
+					parsed.exemptPinnedFromHibernation ?? DEFAULT_PREFERENCES.exemptPinnedFromHibernation,
+				callPipEnabled: parsed.callPipEnabled ?? DEFAULT_PREFERENCES.callPipEnabled,
+				globalMuteEnabled: parsed.globalMuteEnabled ?? DEFAULT_PREFERENCES.globalMuteEnabled,
+				globalMuteShortcut: muteShortcut,
+				globalMuteMode: parsed.globalMuteMode ?? DEFAULT_PREFERENCES.globalMuteMode,
+				globalMuteAudioCue: parsed.globalMuteAudioCue ?? DEFAULT_PREFERENCES.globalMuteAudioCue,
+				idleSyncEnabled: parsed.idleSyncEnabled ?? DEFAULT_PREFERENCES.idleSyncEnabled,
+				idleThresholdSeconds: clampInt(
+					parsed.idleThresholdSeconds ?? DEFAULT_PREFERENCES.idleThresholdSeconds,
+					60,
+					3600,
+					DEFAULT_PREFERENCES.idleThresholdSeconds
+				)
 			}
 		} catch {
 			return { ...DEFAULT_PREFERENCES }
@@ -129,12 +211,47 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 				}
 				nextShortcut = trimmed
 			}
+			let nextMuteShortcut = current.globalMuteShortcut
+			if (patch.globalMuteShortcut !== undefined) {
+				const trimmed = patch.globalMuteShortcut.trim()
+				if (!isValidDesktopAccelerator(trimmed)) {
+					throw new Error('Invalid global mute shortcut accelerator')
+				}
+				nextMuteShortcut = trimmed
+			}
 			const next: StoredDesktopPreferences = {
 				launchAtLogin: patch.launchAtLogin ?? current.launchAtLogin,
 				closeToTray: patch.closeToTray ?? current.closeToTray,
 				quickCaptureEnabled: patch.quickCaptureEnabled ?? current.quickCaptureEnabled,
 				quickCaptureShortcut: nextShortcut,
-				updateChannel: patch.updateChannel ?? current.updateChannel
+				updateChannel: patch.updateChannel ?? current.updateChannel,
+				showServerRail: patch.showServerRail ?? current.showServerRail,
+				tabHibernateMinutes: clampInt(
+					patch.tabHibernateMinutes ?? current.tabHibernateMinutes,
+					5,
+					240,
+					current.tabHibernateMinutes
+				),
+				serverHibernateMinutes: clampInt(
+					patch.serverHibernateMinutes ?? current.serverHibernateMinutes,
+					5,
+					480,
+					current.serverHibernateMinutes
+				),
+				maxWarmViews: clampInt(patch.maxWarmViews ?? current.maxWarmViews, 2, 20, current.maxWarmViews),
+				exemptPinnedFromHibernation: patch.exemptPinnedFromHibernation ?? current.exemptPinnedFromHibernation,
+				callPipEnabled: patch.callPipEnabled ?? current.callPipEnabled,
+				globalMuteEnabled: patch.globalMuteEnabled ?? current.globalMuteEnabled,
+				globalMuteShortcut: nextMuteShortcut,
+				globalMuteMode: patch.globalMuteMode ?? current.globalMuteMode,
+				globalMuteAudioCue: patch.globalMuteAudioCue ?? current.globalMuteAudioCue,
+				idleSyncEnabled: patch.idleSyncEnabled ?? current.idleSyncEnabled,
+				idleThresholdSeconds: clampInt(
+					patch.idleThresholdSeconds ?? current.idleThresholdSeconds,
+					60,
+					3600,
+					current.idleThresholdSeconds
+				)
 			}
 			current = next
 			persist(next)
