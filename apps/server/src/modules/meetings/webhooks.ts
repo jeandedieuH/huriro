@@ -34,10 +34,16 @@ export function extractWorkspaceIdFromCallCid(callCid: string | undefined): stri
 	if (!callCid) return null
 	const parts = callCid.split(':')
 	const callId = parts[1] ?? parts[0] ?? ''
-	const match = /^ws_([0-9a-f]{32})_([0-9a-f]{32})$/i.exec(callId)
-	if (!match?.[1]) return null
-	const hex = match[1]
-	const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+	// Current format: exactly 64 hex chars — workspace UUID (first 32) +
+	// meeting UUID (last 32), both without dashes. The legacy `ws_<32>_<32>`
+	// shape exceeded Stream's 64-character call-ID limit but is still parsed
+	// here so historical webhook/event payloads remain attributable.
+	const compactMatch = /^([0-9a-f]{32})[0-9a-f]{32}$/i.exec(callId)
+	const legacyMatch = /^ws_([0-9a-f]{32})_[0-9a-f]{32}$/i.exec(callId)
+	const hex = compactMatch?.[1] ?? legacyMatch?.[1]
+	if (!hex) return null
+	const normalized = hex.toLowerCase()
+	const uuid = `${normalized.slice(0, 8)}-${normalized.slice(8, 12)}-${normalized.slice(12, 16)}-${normalized.slice(16, 20)}-${normalized.slice(20, 32)}`
 	return isUuid(uuid) ? uuid : null
 }
 

@@ -18,10 +18,19 @@ describe('GetStream Video Provider', () => {
 		const meetingId = '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e99'
 		const ids = provider.buildCallIdentifier(wsId, meetingId, 'video')
 		expect(ids.callType).toBe('huriro_video')
+		expect(ids.callId).toBe('018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99')
+		expect(ids.callId).toHaveLength(64)
 		expect(ids.callCid).toBe(
-			'huriro_video:ws_018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f_018f7c9e7b2a7c3d8e4f5a6b7c8d9e99'
+			'huriro_video:018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99'
 		)
 		expect(extractWorkspaceIdFromCallCid(ids.callCid)).toBe(wsId)
+		// Pre-fix rows used a 68-character `ws_<workspace>_<meeting>` shape; keep
+		// parsing them so old webhook/event payloads remain diagnosable.
+		expect(
+			extractWorkspaceIdFromCallCid(
+				'huriro_video:ws_018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f_018f7c9e7b2a7c3d8e4f5a6b7c8d9e99'
+			)
+		).toBe(wsId)
 
 		const token = provider.mintToken({
 			credentials: creds,
@@ -131,6 +140,52 @@ describe('GetStream Video Provider', () => {
 			return Response.json({ call: { cid: `${type}:${id}` } })
 		}) as unknown as typeof fetch)
 		await expect(success.ensureCall(input)).resolves.toMatchObject({ callType: 'huriro_voice' })
+	})
+
+	test('ensureCall marks upstream 4xx configuration failures as non-retryable without leaking provider details', async () => {
+		const input = {
+			credentials: creds,
+			workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+			meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e88',
+			tier: 'voice' as const,
+			createdByUserId: 'user-1'
+		}
+		const makeProvider = (fetchImpl: typeof fetch) =>
+			createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl
+			})
+
+		const badRequest = makeProvider((async () =>
+			Response.json(
+				{
+					code: 16,
+					message: 'secret upstream detail: call id exceeds 64 characters',
+					StatusCode: 400,
+					unrecoverable: true
+				},
+				{ status: 400 }
+			)) as unknown as typeof fetch)
+		await expect(badRequest.ensureCall(input)).rejects.toMatchObject({
+			status: 503,
+			code: 'internal',
+			message: 'Calling is not configured correctly for this workspace. Ask an administrator to check the Stream credentials and Huriro call types.',
+			ext: { retryable: false }
+		})
+
+		const serverError = makeProvider((async () =>
+			Response.json(
+				{ code: 0, message: 'secret upstream detail: temporary failure', StatusCode: 500 },
+				{ status: 500 }
+			)) as unknown as typeof fetch)
+		await expect(serverError.ensureCall(input)).rejects.toMatchObject({
+			status: 503,
+			code: 'internal',
+			message:
+				'Could not connect to the calling service. Check Stream credentials and the configured Huriro call types, then retry.',
+			ext: { retryable: true }
+		})
 	})
 
 	test('endCall and host controls fail closed with sanitized 503 on non-2xx or transport failure', async () => {

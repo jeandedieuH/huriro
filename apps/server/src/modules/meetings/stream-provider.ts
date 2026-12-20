@@ -8,7 +8,7 @@ import { createHmac } from 'node:crypto'
 import { resolveMediaTierEntitlement } from '@huriro/domain'
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
-import { log } from '../../api/observability'
+import { log, scrubSecrets } from '../../api/observability'
 import type {
 	EnsureMediaCallInput,
 	EnsureMediaCallResult,
@@ -51,6 +51,66 @@ export function verifyStreamWebhookSignature(
 	return expected === provided
 }
 
+interface ParsedStreamApiError {
+	readonly streamCode: number | undefined
+	readonly message: string | undefined
+	readonly unrecoverable: boolean | undefined
+}
+
+function sanitizeUpstreamMessage(value: unknown): string | undefined {
+	if (typeof value !== 'string') return undefined
+	const compacted = scrubSecrets(value).replace(/\s+/g, ' ').trim()
+	if (!compacted) return undefined
+	return compacted.slice(0, 300)
+}
+
+function parseStreamApiError(bodyBytes: Uint8Array): ParsedStreamApiError {
+	if (bodyBytes.byteLength === 0) {
+		return { streamCode: undefined, message: undefined, unrecoverable: undefined }
+	}
+	try {
+		const parsed = JSON.parse(new TextDecoder().decode(bodyBytes)) as {
+			code?: unknown
+			message?: unknown
+			unrecoverable?: unknown
+		}
+		return {
+			streamCode: typeof parsed.code === 'number' ? parsed.code : undefined,
+			message: sanitizeUpstreamMessage(parsed.message),
+			unrecoverable: typeof parsed.unrecoverable === 'boolean' ? parsed.unrecoverable : undefined
+		}
+	} catch {
+		return { streamCode: undefined, message: undefined, unrecoverable: undefined }
+	}
+}
+
+/** Internal upstream failure metadata; only sanitized fields are logged, never returned to clients. */
+class StreamApiError extends Error {
+	readonly status: number
+	readonly streamCode: number | undefined
+	readonly upstreamMessage: string | undefined
+	readonly upstreamUnrecoverable: boolean | undefined
+
+	constructor(
+		status: number,
+		streamCode: number | undefined,
+		upstreamMessage: string | undefined,
+		upstreamUnrecoverable: boolean | undefined
+	) {
+		super('GetStream Video API returned non-2xx')
+		this.name = 'StreamApiError'
+		this.status = status
+		this.streamCode = streamCode
+		this.upstreamMessage = upstreamMessage
+		this.upstreamUnrecoverable = upstreamUnrecoverable
+	}
+
+	get retryable(): boolean {
+		if (this.upstreamUnrecoverable === true) return false
+		return this.status === 408 || this.status === 409 || this.status === 429 || this.status >= 500
+	}
+}
+
 export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}): MeetingsMediaProvider {
 	const apiBase = (opts.apiBaseUrl ?? 'https://video.stream-io-api.com').replace(/\/$/, '')
 
@@ -86,8 +146,18 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 			...(opts.resolver ? { resolver: opts.resolver } : {})
 		})
 		if (res.status < 200 || res.status >= 300) {
-			log.warn({ status: res.status, path }, 'GetStream Video API returned non-2xx')
-			return null
+			const upstream = parseStreamApiError(res.bodyBytes)
+			log.warn(
+				{
+					status: res.status,
+					path,
+					streamErrorCode: upstream.streamCode,
+					streamErrorMessage: upstream.message,
+					streamUnrecoverable: upstream.unrecoverable
+				},
+				'GetStream Video API returned non-2xx'
+			)
+			throw new StreamApiError(res.status, upstream.streamCode, upstream.message, upstream.unrecoverable)
 		}
 		if (res.bodyBytes.byteLength === 0) return {}
 		return JSON.parse(new TextDecoder().decode(res.bodyBytes)) as Record<string, unknown>
@@ -98,14 +168,25 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 		path: string,
 		body: unknown
 	): Promise<void> {
+		let retryable = true
 		try {
-			const result = await callStreamApi(creds, path, { method: 'POST', body })
-			if (result !== null) return
-		} catch {
-			// Sanitized below; upstream response bodies and credentials never enter logs.
+			await callStreamApi(creds, path, { method: 'POST', body })
+			return
+		} catch (err) {
+			// Upstream response bodies stay in sanitized server logs; clients only
+			// receive whether the same request is worth retrying.
+			if (err instanceof StreamApiError) retryable = err.retryable
 		}
-		log.warn({ path }, 'GetStream Video action failed')
-		throw new HttpError(503, 'internal', 'The calling service could not complete this action. Please retry.')
+		log.warn({ path, retryable }, 'GetStream Video action failed')
+		throw new HttpError(
+			503,
+			'internal',
+			retryable
+				? 'The calling service could not complete this action. Please retry.'
+				: 'The calling service is not configured correctly for this workspace. Ask an administrator to check the Stream configuration.',
+			undefined,
+			{ retryable }
+		)
 	}
 
 	return {
@@ -113,7 +194,15 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 
 		buildCallIdentifier(workspaceId, meetingId, tier) {
 			const callType = tier === 'voice' ? 'huriro_voice' : 'huriro_video'
-			const callId = `ws_${workspaceId.replaceAll('-', '')}_${meetingId.replaceAll('-', '')}`
+			// Stream caps call IDs at 64 characters. Concatenating the two UUIDs
+			// without dashes exactly fills that budget while preserving both halves
+			// for uniqueness and workspace extraction (ADR-0039 erratum).
+			const workspaceHex = workspaceId.replaceAll('-', '').toLowerCase()
+			const meetingHex = meetingId.replaceAll('-', '').toLowerCase()
+			if (!/^[0-9a-f]{32}$/.test(workspaceHex) || !/^[0-9a-f]{32}$/.test(meetingHex)) {
+				throw new Error('Cannot build a Stream call identifier from non-UUID workspace or meeting ids')
+			}
+			const callId = `${workspaceHex}${meetingHex}`
 			return {
 				callType,
 				callId,
@@ -151,6 +240,7 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 			}
 
 			let result: Record<string, unknown> | null
+			let streamError: StreamApiError | null = null
 			try {
 				result = await callStreamApi(input.credentials, `/video/call/${id.callType}/${id.callId}`, {
 					method: 'POST',
@@ -166,16 +256,32 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 						}
 					}
 				})
-			} catch {
+			} catch (err) {
+				if (err instanceof StreamApiError) streamError = err
 				result = null
 			}
 			const call = result?.['call']
 			if (!call || typeof call !== 'object' || !('cid' in call) || call.cid !== id.callCid) {
-				log.warn({ callType: id.callType }, 'Stream call provisioning failed')
+				const retryable = streamError?.retryable ?? true
+				log.warn(
+					{
+						callType: id.callType,
+						retryable,
+						upstreamStatus: streamError?.status,
+						streamErrorCode: streamError?.streamCode,
+						streamErrorMessage: streamError?.upstreamMessage,
+						streamUnrecoverable: streamError?.upstreamUnrecoverable
+					},
+					'Stream call provisioning failed'
+				)
 				throw new HttpError(
 					503,
 					'internal',
-					'Could not connect to the calling service. Check Stream credentials and the configured Huriro call types, then retry.'
+					retryable
+						? 'Could not connect to the calling service. Check Stream credentials and the configured Huriro call types, then retry.'
+						: 'Calling is not configured correctly for this workspace. Ask an administrator to check the Stream credentials and Huriro call types.',
+					undefined,
+					{ retryable }
 				)
 			}
 			return id

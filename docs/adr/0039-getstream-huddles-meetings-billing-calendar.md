@@ -24,7 +24,7 @@
 
 2. **Cryptographic Cloud multi-tenancy on a single GetStream App.**
    - Huriro Cloud runs a single managed GetStream App (`STREAM_API_KEY` / `STREAM_API_SECRET_FILE`).
-   - Every call ID is workspace-namespaced (`ws_<workspaceId>_<meetingId>`) with `custom.workspace_id` stamped server-side.
+   - Every call ID is workspace-namespaced (`<workspaceUuidHex><meetingUuidHex>` — see Erratum below) with `custom.workspace_id` stamped server-side.
    - Short-lived GetStream JWTs are minted exclusively by `apps/server` after RBAC/ACL or waiting-room checks and are strictly scoped via `call_cids` so a token can never access another workspace or call.
 
 3. **Self-hosted BYOK (`HURIRO_MODE=selfhost` only).**
@@ -80,3 +80,22 @@
 - **Bundling voice/video into the flat `$10/month` Cloud plan:** Rejected because participant-minute COGS scale linearly with usage and would invert unit margins on active workspaces.
 - **Stream-native waiting rooms for external guests:** Rejected because unauthenticated guests waiting in a Stream lobby consume Stream connections/minutes before admission and leak call topology earlier than necessary.
 - **Post-paid overage billing only:** Rejected because IremboPay (Mobile Money) is invoice/prepaid-based and cannot auto-charge overages at month-end.
+
+## Errata
+
+- **2026-12-16 — Call-ID format corrected for Stream's 64-character limit.** The
+  originally specified `ws_<workspaceId>_<meetingId>` shape is 68 characters
+  (`ws_` + 32 hex + `_` + 32 hex), but GetStream caps call IDs at 64 characters,
+  so every get-or-create-call request was rejected upstream with HTTP 400 before
+  provisioning. The implemented format is the two UUID hex strings concatenated
+  directly without separators (32 + 32 = exactly 64 chars): the first 32 chars
+  remain the workspace UUID and the last 32 the meeting UUID, so webhook payload
+  attribution and deterministic rebuilding are unchanged. Migration
+  `0053_stream_call_id_length.sql` rewrites the deterministic stored
+  `meetings.external_call_cid` values; no active upstream call is orphaned
+  because the legacy shape could never have been created in GetStream.
+  Upstream non-2xx error bodies (Stream `code`/`message`/`unrecoverable`) are
+  now captured in sanitized server-side warn logs, and 4xx/`unrecoverable`
+  provisioning failures surface to clients as non-retryable (`ext.retryable:
+  false`) problem+json responses so callers stop retrying configuration
+  failures that can never succeed.

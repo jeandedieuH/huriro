@@ -168,7 +168,8 @@ async function mintGuestJoinToken(
 		| 'huriro_voice'
 		| 'huriro_video'
 	const callId =
-		callIdParts[1] ?? `ws_${args.workspaceId.replaceAll('-', '')}_${meeting.id.replaceAll('-', '')}`
+		callIdParts[1] ??
+		args.provider.buildCallIdentifier(args.workspaceId, meeting.id, meeting.tier).callId
 
 	await args.provider.ensureCall({
 		credentials: creds,
