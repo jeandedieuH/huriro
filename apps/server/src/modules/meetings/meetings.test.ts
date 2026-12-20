@@ -188,6 +188,244 @@ describe('GetStream Video Provider', () => {
 		})
 	})
 
+	test('mintToken maps Huriro meeting roles to GetStream built-in call roles', () => {
+		const callCid = 'huriro_video:018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99'
+		const expectedRoles: Array<
+			['host' | 'cohost' | 'participant' | 'guest', 'host' | 'moderator' | 'call_member']
+		> = [
+			['host', 'host'],
+			['cohost', 'moderator'],
+			['participant', 'call_member'],
+			['guest', 'call_member']
+		]
+		for (const [huriroRole, streamRole] of expectedRoles) {
+			const token = provider.mintToken({
+				credentials: creds,
+				userId: `user-${huriroRole}`,
+				callCid,
+				role: huriroRole,
+				ttlSeconds: 300
+			})
+			const part = token.split('.')[1] ?? ''
+			const payload = JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as {
+				role: string
+			}
+			expect(payload.role).toBe(streamRole)
+		}
+	})
+
+	test('ensureCall auto-provisions missing huriro_video and huriro_voice call types then retries', async () => {
+		for (const tier of ['video', 'voice'] as const) {
+			const callType = tier === 'voice' ? 'huriro_voice' : 'huriro_video'
+			const requests: Array<{ method: string; path: string; body: Record<string, unknown> }> = []
+			let createdCallType = false
+			const mockedProvider = createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl: (async (inputValue: string | URL | Request, init?: RequestInit) => {
+					const url = new URL(
+						typeof inputValue === 'string'
+							? inputValue
+							: inputValue instanceof URL
+								? inputValue.toString()
+								: inputValue.url
+					)
+					const body =
+						typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+					requests.push({ method: init?.method ?? 'GET', path: url.pathname, body })
+
+					if (url.pathname === '/api/v2/video/calltypes') {
+						createdCallType = true
+						return Response.json({ call_type: { name: callType } }, { status: 201 })
+					}
+
+					const [, type, id] = url.pathname.match(/\/video\/call\/([^/]+)\/([^/]+)$/) ?? []
+					if (!createdCallType) {
+						return Response.json(
+							{
+								code: 16,
+								message: `GetOrCreateCall failed with error: "${callType}: call type does not exist, available call types are: [agent, audio_call, audio_room, default, development, livestream]"`
+							},
+							{ status: 404 }
+						)
+					}
+					return Response.json({ call: { cid: `${type}:${id}` } }, { status: 201 })
+				}) as unknown as typeof fetch
+			})
+
+			const res = await mockedProvider.ensureCall({
+				credentials: creds,
+				workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+				meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e88',
+				tier,
+				createdByUserId: 'user-1'
+			})
+			expect(res.callType).toBe(callType)
+			expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+				`POST /video/call/${callType}/018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e88`,
+				'POST /api/v2/video/calltypes',
+				`POST /video/call/${callType}/018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e88`
+			])
+
+			const createBody = (requests[1]?.body ?? {}) as {
+				name: string
+				settings: {
+					audio: { default_device: string }
+					video: { enabled: boolean; target_resolution?: { width: number; height: number } }
+					screensharing: { enabled: boolean; target_resolution?: { width: number; height: number } }
+				}
+				grants: Record<string, string[]>
+			}
+			expect(createBody.name).toBe(callType)
+			expect(createBody.settings.audio.default_device).toBe('speaker')
+			expect(createBody.grants['user']).toEqual([])
+			if (tier === 'video') {
+				expect(createBody.settings.video.enabled).toBe(true)
+				expect(createBody.settings.video.target_resolution).toEqual({ width: 1280, height: 720 })
+				expect(createBody.settings.screensharing.enabled).toBe(true)
+				expect(createBody.settings.screensharing.target_resolution).toEqual({ width: 1920, height: 1080 })
+				for (const role of ['call_member', 'moderator', 'host', 'admin']) {
+					expect(createBody.grants[role]).toContain('send-video')
+					expect(createBody.grants[role]).toContain('screenshare')
+				}
+			} else {
+				expect(createBody.settings.video.enabled).toBe(false)
+				expect(createBody.settings.screensharing.enabled).toBe(false)
+				for (const perms of Object.values(createBody.grants)) {
+					expect(perms).not.toContain('send-video')
+					expect(perms).not.toContain('screenshare')
+				}
+			}
+		}
+	})
+
+	test('ensureCall treats already-exists call type responses idempotently and deduplicates concurrent provisioning', async () => {
+		for (const conflictResponse of [
+			() => Response.json({ code: 4, message: 'conflict' }, { status: 409 }),
+			() => Response.json({ code: 4, message: 'call type huriro_video already exists' }, { status: 400 })
+		]) {
+			let createCallTypeHits = 0
+			const callAttempts = new Map<string, number>()
+			const mockedProvider = createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl: (async (inputValue: string | URL | Request) => {
+					const url = new URL(
+						typeof inputValue === 'string'
+							? inputValue
+							: inputValue instanceof URL
+								? inputValue.toString()
+								: inputValue.url
+					)
+					if (url.pathname === '/api/v2/video/calltypes') {
+						createCallTypeHits += 1
+						await new Promise((resolve) => setTimeout(resolve, 25))
+						return conflictResponse()
+					}
+					const count = (callAttempts.get(url.pathname) ?? 0) + 1
+					callAttempts.set(url.pathname, count)
+					if (count === 1) {
+						return Response.json(
+							{ code: 16, message: 'huriro_video: call type does not exist' },
+							{ status: 404 }
+						)
+					}
+					const [, type, id] = url.pathname.match(/\/video\/call\/([^/]+)\/([^/]+)$/) ?? []
+					return Response.json({ call: { cid: `${type}:${id}` } }, { status: 201 })
+				}) as unknown as typeof fetch
+			})
+
+			const results = await Promise.all([
+				mockedProvider.ensureCall({
+					credentials: creds,
+					workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+					meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e81',
+					tier: 'video',
+					createdByUserId: 'user-1'
+				}),
+				mockedProvider.ensureCall({
+					credentials: creds,
+					workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+					meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e82',
+					tier: 'video',
+					createdByUserId: 'user-2'
+				})
+			])
+			expect(results.map((r) => r.callType)).toEqual(['huriro_video', 'huriro_video'])
+			expect(createCallTypeHits).toBe(1)
+		}
+	})
+
+	test('ensureCall fails closed when call type provisioning is rejected and skips provisioning on unrelated 4xx errors', async () => {
+		const input = {
+			credentials: creds,
+			workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+			meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e88',
+			tier: 'video' as const,
+			createdByUserId: 'user-1'
+		}
+
+		for (const createStatus of [403, 400] as const) {
+			const paths: string[] = []
+			const mockedProvider = createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl: (async (inputValue: string | URL | Request) => {
+					const url = new URL(
+						typeof inputValue === 'string'
+							? inputValue
+							: inputValue instanceof URL
+								? inputValue.toString()
+								: inputValue.url
+					)
+					paths.push(url.pathname)
+					if (url.pathname === '/api/v2/video/calltypes') {
+						return Response.json(
+							{ code: 17, message: 'secret provisioning failure' },
+							{ status: createStatus }
+						)
+					}
+					return Response.json(
+						{ code: 16, message: 'huriro_video: call type does not exist' },
+						{ status: 404 }
+					)
+				}) as unknown as typeof fetch
+			})
+
+			await expect(mockedProvider.ensureCall(input)).rejects.toMatchObject({
+				status: 503,
+				code: 'internal',
+				message:
+					'Calling is not configured correctly for this workspace. Ask an administrator to check the Stream credentials and Huriro call types.',
+				ext: { retryable: false }
+			})
+			expect(paths).toContain('/api/v2/video/calltypes')
+		}
+
+		const unrelatedPaths: string[] = []
+		const unrelatedProvider = createGetStreamVideoProvider({
+			apiBaseUrl: 'https://video.stream-io.test',
+			resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+			fetchImpl: (async (inputValue: string | URL | Request) => {
+				const url = new URL(
+					typeof inputValue === 'string'
+						? inputValue
+						: inputValue instanceof URL
+							? inputValue.toString()
+							: inputValue.url
+				)
+				unrelatedPaths.push(url.pathname)
+				return Response.json({ code: 16, message: 'invalid api key' }, { status: 404 })
+			}) as unknown as typeof fetch
+		})
+		await expect(unrelatedProvider.ensureCall(input)).rejects.toMatchObject({
+			status: 503,
+			code: 'internal',
+			ext: { retryable: false }
+		})
+		expect(unrelatedPaths).not.toContain('/api/v2/video/calltypes')
+	})
+
 	test('endCall and host controls fail closed with sanitized 503 on non-2xx or transport failure', async () => {
 		const makeProvider = (fetchImpl: typeof fetch) =>
 			createGetStreamVideoProvider({

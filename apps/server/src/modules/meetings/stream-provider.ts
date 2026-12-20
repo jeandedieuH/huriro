@@ -111,8 +111,88 @@ class StreamApiError extends Error {
 	}
 }
 
+type HuriroCallType = 'huriro_voice' | 'huriro_video'
+
+// Deduplicate concurrent call-type creation per Stream API base + key + type.
+const sharedCallTypeProvisions = new Map<string, Promise<void>>()
+
+function isMissingCallTypeError(err: StreamApiError): boolean {
+	return err.status === 404 && /call type does not exist/i.test(err.upstreamMessage ?? '')
+}
+
+function isCallTypeAlreadyExistsError(err: StreamApiError): boolean {
+	return err.status === 409 || (err.status === 400 && /already exists/i.test(err.upstreamMessage ?? ''))
+}
+
+/**
+ * Maps Huriro meeting roles to GetStream built-in call roles so JWTs never
+ * reference uncreated custom roles when `user` grants are restricted.
+ */
+function mapStreamCallRole(role: MintMediaTokenInput['role']): 'host' | 'moderator' | 'call_member' {
+	switch (role) {
+		case 'host':
+			return 'host'
+		case 'cohost':
+			return 'moderator'
+		case 'participant':
+		case 'guest':
+			return 'call_member'
+	}
+}
+
+function buildCallTypeDefinition(callType: HuriroCallType): Record<string, unknown> {
+	const caps = resolveMediaTierEntitlement(callType === 'huriro_voice' ? 'voice' : 'video')
+	const memberPermissions = [
+		'read-call',
+		'join-call',
+		'send-audio',
+		'create-call-reaction',
+		'send-event',
+		...(caps.allowCamera ? ['send-video'] : []),
+		...(caps.allowScreenShare ? ['screenshare'] : [])
+	]
+	const moderatorPermissions = [...memberPermissions, 'mute-users', 'remove-call-member']
+	const hostPermissions = [...moderatorPermissions, 'end-call', 'update-call']
+
+	return {
+		name: callType,
+		settings: {
+			audio: {
+				mic_default_on: true,
+				speaker_default_on: true,
+				default_device: 'speaker',
+				access_request_enabled: false
+			},
+			video: {
+				enabled: caps.allowCamera,
+				camera_default_on: false,
+				access_request_enabled: false,
+				...(caps.maxCameraHeight > 0
+					? { target_resolution: { width: 1280, height: caps.maxCameraHeight } }
+					: {})
+			},
+			screensharing: {
+				enabled: caps.allowScreenShare,
+				access_request_enabled: false,
+				...(caps.maxScreenShareHeight > 0
+					? { target_resolution: { width: 1920, height: caps.maxScreenShareHeight } }
+					: {})
+			}
+		},
+		// Deny the default `user` role so only scoped call tokens / members can join.
+		grants: {
+			user: [],
+			call_member: memberPermissions,
+			moderator: moderatorPermissions,
+			host: hostPermissions,
+			admin: hostPermissions
+		}
+	}
+}
+
 export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}): MeetingsMediaProvider {
 	const apiBase = (opts.apiBaseUrl ?? 'https://video.stream-io-api.com').replace(/\/$/, '')
+	const callTypeProvisions = opts.fetchImpl ? new Map<string, Promise<void>>() : sharedCallTypeProvisions
 
 	function serverToken(creds: MediaProviderCredentials): string {
 		const now = Math.floor(Date.now() / 1000)
@@ -161,6 +241,36 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 		}
 		if (res.bodyBytes.byteLength === 0) return {}
 		return JSON.parse(new TextDecoder().decode(res.bodyBytes)) as Record<string, unknown>
+	}
+
+	async function ensureCallType(creds: MediaProviderCredentials, callType: HuriroCallType): Promise<void> {
+		const key = `${apiBase}|${creds.apiKey}|${callType}`
+		const inflight = callTypeProvisions.get(key)
+		if (inflight) {
+			await inflight
+			return
+		}
+		const provision = (async () => {
+			try {
+				await callStreamApi(creds, '/api/v2/video/calltypes', {
+					method: 'POST',
+					body: buildCallTypeDefinition(callType)
+				})
+				log.info({ callType }, 'Provisioned missing GetStream call type')
+			} catch (err) {
+				if (err instanceof StreamApiError && isCallTypeAlreadyExistsError(err)) {
+					log.info({ callType }, 'GetStream call type already exists')
+					return
+				}
+				throw err
+			}
+		})()
+		callTypeProvisions.set(key, provision)
+		try {
+			await provision
+		} finally {
+			callTypeProvisions.delete(key)
+		}
 	}
 
 	async function requireStreamAction(
@@ -241,24 +351,39 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 
 			let result: Record<string, unknown> | null
 			let streamError: StreamApiError | null = null
+			const requestBody = {
+				data: {
+					created_by: { id: input.createdByUserId },
+					custom: {
+						workspace_id: input.workspaceId,
+						meeting_id: input.meetingId,
+						tier: input.tier
+					},
+					settings_override: settingsOverride
+				}
+			}
+			const callPath = `/video/call/${id.callType}/${id.callId}`
 			try {
-				result = await callStreamApi(input.credentials, `/video/call/${id.callType}/${id.callId}`, {
+				result = await callStreamApi(input.credentials, callPath, {
 					method: 'POST',
-					body: {
-						data: {
-							created_by: { id: input.createdByUserId },
-							custom: {
-								workspace_id: input.workspaceId,
-								meeting_id: input.meetingId,
-								tier: input.tier
-							},
-							settings_override: settingsOverride
-						}
-					}
+					body: requestBody
 				})
 			} catch (err) {
-				if (err instanceof StreamApiError) streamError = err
-				result = null
+				if (err instanceof StreamApiError && isMissingCallTypeError(err)) {
+					try {
+						await ensureCallType(input.credentials, id.callType)
+						result = await callStreamApi(input.credentials, callPath, {
+							method: 'POST',
+							body: requestBody
+						})
+					} catch (retryErr) {
+						if (retryErr instanceof StreamApiError) streamError = retryErr
+						result = null
+					}
+				} else {
+					if (err instanceof StreamApiError) streamError = err
+					result = null
+				}
 			}
 			const call = result?.['call']
 			if (!call || typeof call !== 'object' || !('cid' in call) || call.cid !== id.callCid) {
@@ -295,7 +420,7 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 				payload: {
 					user_id: input.userId,
 					call_cids: [input.callCid],
-					role: input.role,
+					role: mapStreamCallRole(input.role),
 					iat: now - 5,
 					exp: now + ttl
 				}

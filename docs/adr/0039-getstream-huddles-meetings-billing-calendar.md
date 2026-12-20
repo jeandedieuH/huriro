@@ -99,3 +99,17 @@
   provisioning failures surface to clients as non-retryable (`ext.retryable:
   false`) problem+json responses so callers stop retrying configuration
   failures that can never succeed.
+- **2026-12-20 — Automatic on-demand call-type provisioning and built-in role mapping.**
+  GetStream apps do not ship with `huriro_voice` or `huriro_video` call types
+  pre-created, so fresh Cloud or self-host BYOK apps rejected
+  `POST /video/call/<type>/<id>` with HTTP 404 (`code: 16`,
+  `call type does not exist`). `GetStreamVideoProvider.ensureCall` now detects
+  that error, creates the missing call type once via
+  `POST /api/v2/video/calltypes` (with in-flight deduplication and idempotent
+  handling of HTTP 409 / `"already exists"` responses), enforces tier media
+  settings (`huriro_voice`: audio-only; `huriro_video`: 720p camera + 1080p
+  screen share), denies the default `user` role (`user: []`), and retries call
+  creation once. `mintToken` now maps Huriro roles to GetStream built-in call
+  roles (`host` → `host`, `cohost` → `moderator`, `participant`/`guest` →
+  `call_member`) so scoped JWTs work cleanly with restricted `user` grants
+  without requiring custom dashboard roles.
