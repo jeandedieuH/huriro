@@ -1,6 +1,6 @@
 # Huriro Desktop App v2 Plan
 
-**Status:** Proposed — Ready for Review (Builds on v1 Phases 0–5)  
+**Status:** Implemented (V2-P1 through V2-P5) — Ready for Manual OS QA Sign-Off  
 **Scope:** macOS (`arm64` + `x64`), Windows (`x64` + `arm64`), Linux (`x64` + `arm64`) — connects to both **Huriro Cloud** (`https://app.huriro.xyz`) and **Self-Hosted** Huriro instances  
 **Baseline:** [desktop-app-plan.md](./desktop-app-plan.md) (v1 Phases 0–5 implemented; awaiting manual OS QA sign-off in [desktop-qa-checklist.md](./desktop-qa-checklist.md)), [ADR-0044](../adr/0044-electron-desktop-shell.md)  
 **License:** `AGPL-3.0-only` (consistent with `apps/server` and `apps/*`)

@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { HURIRO_ELECTRON_FUSES } from './fuses'
 
 export interface SecurityAuditCheck {
@@ -74,8 +75,26 @@ const FORBIDDEN_SOURCE_PATTERNS: ReadonlyArray<{
 		id: 'no-telemetry-sdks',
 		label: 'third-party telemetry SDK import',
 		pattern: /from\s+['"](?:@sentry\/|posthog-js|mixpanel|@amplitude\/|@segment\/|@datadog\/)/
+	},
+	{
+		id: 'no-crash-reporter-upload',
+		label: 'crashReporter uploadToServer: true',
+		pattern: /uploadToServer\s*:\s*true/
+	},
+	{
+		id: 'no-certificate-error-bypass',
+		label: 'certificate-error event bypass',
+		pattern: /\.on\(\s*['"]certificate-error['"]/
+	},
+	{
+		id: 'no-enable-remote-module',
+		label: 'enableRemoteModule: true',
+		pattern: /enableRemoteModule\s*:\s*true/
 	}
 ]
+
+const MAX_HOSTED_PRELOAD_GZIP_BYTES = 15_360
+const REQUIRED_LAZY_RENDERER_CHUNKS = ['desktop-settings', 'cert-picker', 'app-lock-overlay'] as const
 
 const EXPECTED_FUSE_KEYS = [
 	{ label: 'RunAsNode', value: false },
@@ -197,6 +216,64 @@ function checkIpcRegistrations(desktopRoot: string): SecurityAuditCheck {
 	}
 }
 
+function checkAdditiveTlsVerifyOnly(desktopRoot: string): SecurityAuditCheck {
+	const mainDir = join(desktopRoot, 'src', 'main')
+	const files = collectSourceFiles(mainDir)
+	const violations: string[] = []
+	let callSites = 0
+
+	for (const filePath of files) {
+		const rel = relative(desktopRoot, filePath).replaceAll('\\', '/')
+		const content = readFileSync(filePath, 'utf8')
+		if (!/\bsetCertificateVerifyProc\s*\(/.test(content)) continue
+		callSites += 1
+		if (!/\bverifyCertificateAdditive\b/.test(content)) {
+			violations.push(`${rel} calls setCertificateVerifyProc without verifyCertificateAdditive`)
+		}
+		if (/\bcallback\s*\(\s*0\s*\)/.test(content)) {
+			violations.push(`${rel} unconditionally calls callback(0) inside TLS verification`)
+		}
+	}
+
+	return {
+		id: 'additive-tls-verify-only',
+		passed: violations.length === 0,
+		detail:
+			violations.length === 0
+				? `Additive TLS verification enforced (${callSites} setCertificateVerifyProc call site(s))`
+				: violations.join('; ')
+	}
+}
+
+function checkLocalOnlyCrashReporter(desktopRoot: string): SecurityAuditCheck {
+	const indexPath = join(desktopRoot, 'src', 'main', 'index.ts')
+	if (!existsSync(indexPath)) {
+		return {
+			id: 'local-only-crash-reporter',
+			passed: false,
+			detail: 'Missing src/main/index.ts'
+		}
+	}
+	const content = readFileSync(indexPath, 'utf8')
+	const startMatch = /crashReporter\.start\s*\(\s*\{([\s\S]*?)\}\s*\)/.exec(content)
+	if (!startMatch) {
+		return {
+			id: 'local-only-crash-reporter',
+			passed: false,
+			detail: 'src/main/index.ts does not configure crashReporter.start({ uploadToServer: false })'
+		}
+	}
+	const block = startMatch[1] ?? ''
+	const isLocalOnly = /uploadToServer\s*:\s*false/.test(block)
+	return {
+		id: 'local-only-crash-reporter',
+		passed: isLocalOnly,
+		detail: isLocalOnly
+			? 'crashReporter.start configured with uploadToServer: false'
+			: 'crashReporter.start must explicitly set uploadToServer: false'
+	}
+}
+
 /** Audit desktop source files for Electron hardening invariants (no build required). */
 export function auditSecuritySourceTree(desktopRoot: string): SecurityAuditResult {
 	const checks: SecurityAuditCheck[] = [checkFusesConfig(desktopRoot)]
@@ -220,6 +297,8 @@ export function auditSecuritySourceTree(desktopRoot: string): SecurityAuditResul
 	}
 
 	checks.push(checkIpcRegistrations(desktopRoot))
+	checks.push(checkAdditiveTlsVerifyOnly(desktopRoot))
+	checks.push(checkLocalOnlyCrashReporter(desktopRoot))
 
 	return {
 		ok: checks.every((check) => check.passed),
@@ -227,7 +306,7 @@ export function auditSecuritySourceTree(desktopRoot: string): SecurityAuditResul
 	}
 }
 
-/** Audit built preload bundles to ensure sandboxed preloads stay minimal and Node-free. */
+/** Audit built preload and renderer bundles for size budgets, isolation, and lazy splits. */
 export function auditBuiltBundles(desktopRoot: string): SecurityAuditResult {
 	const checks: SecurityAuditCheck[] = []
 	const preloadFiles = [
@@ -245,7 +324,8 @@ export function auditBuiltBundles(desktopRoot: string): SecurityAuditResult {
 			})
 			continue
 		}
-		const text = readFileSync(fullPath, 'utf8')
+		const bytes = readFileSync(fullPath)
+		const text = bytes.toString('utf8')
 		const issues: string[] = []
 		if (/require\(['"](?:node:)?fs['"]\)|require\(['"](?:node:)?child_process['"]\)/.test(text)) {
 			issues.push('imports privileged Node fs/child_process module')
@@ -258,6 +338,40 @@ export function auditBuiltBundles(desktopRoot: string): SecurityAuditResult {
 			passed: issues.length === 0,
 			detail:
 				issues.length === 0 ? `${target.rel} clean (${text.length} B)` : `${target.rel}: ${issues.join('; ')}`
+		})
+
+		if (target.id === 'preload-hosted-bundle') {
+			const gzipBytes = gzipSync(bytes, { level: 9 }).byteLength
+			const withinBudget = gzipBytes <= MAX_HOSTED_PRELOAD_GZIP_BYTES
+			checks.push({
+				id: 'preload-hosted-size-budget',
+				passed: withinBudget,
+				detail: withinBudget
+					? `dist/preload/index.cjs = ${gzipBytes} B gz <= ${MAX_HOSTED_PRELOAD_GZIP_BYTES} B limit`
+					: `dist/preload/index.cjs = ${gzipBytes} B gz exceeds ${MAX_HOSTED_PRELOAD_GZIP_BYTES} B limit`
+			})
+		}
+	}
+
+	const assetsDir = join(desktopRoot, 'dist', 'renderer', 'assets')
+	if (!existsSync(assetsDir)) {
+		checks.push({
+			id: 'renderer-lazy-chunks',
+			passed: false,
+			detail: 'Missing dist/renderer/assets directory (run bun --cwd apps/desktop run build)'
+		})
+	} else {
+		const jsFiles = readdirSync(assetsDir).filter((name) => name.endsWith('.js'))
+		const missing = REQUIRED_LAZY_RENDERER_CHUNKS.filter(
+			(prefix) => !jsFiles.some((file) => file.startsWith(`${prefix}-`))
+		)
+		checks.push({
+			id: 'renderer-lazy-chunks',
+			passed: missing.length === 0,
+			detail:
+				missing.length === 0
+					? `All lazy renderer chunks present (${REQUIRED_LAZY_RENDERER_CHUNKS.join(', ')})`
+					: `Missing lazy renderer chunk(s): ${missing.join(', ')}`
 		})
 	}
 

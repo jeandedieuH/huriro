@@ -61,6 +61,8 @@ function renderMockHtml(label: string): string {
 		window.huriroDesktop?.onQuickCapture((payload) => record('quick-capture', payload))
 		window.huriroDesktop?.onCallPipAction((action) => record('call-pip-action', action))
 		window.huriroDesktop?.onIdleStateChange((state) => record('idle-state', state))
+		window.huriroDesktop?.onFlushCaptureQueue((drafts) => record('flush-capture-queue', drafts))
+		window.huriroDesktop?.onNotificationReply((reply) => record('notification-reply', reply))
 	</script>
 </body>
 </html>`
@@ -179,7 +181,13 @@ export async function launchDesktopApp(options?: {
 	}
 }
 
-export type WebContentsMatcher = 'local-shell' | 'quick-capture' | 'call-pip' | { readonly origin: string }
+export type WebContentsMatcher =
+	| 'local-shell'
+	| 'quick-capture'
+	| 'call-pip'
+	| 'settings'
+	| 'cert-picker'
+	| { readonly origin: string }
 
 /** Evaluate JavaScript inside a matching Electron `WebContents` (supports `WebContentsView`). */
 export async function evalInWebContents<T>(
@@ -199,13 +207,21 @@ export async function evalInWebContents<T>(
 				if (args.matcher === 'call-pip') {
 					return url.includes('/dist/renderer/index.html#call-pip')
 				}
+				if (args.matcher === 'settings') {
+					return url.includes('/dist/renderer/index.html#settings')
+				}
+				if (args.matcher === 'cert-picker') {
+					return url.includes('/dist/renderer/index.html#cert-picker')
+				}
 				if (args.matcher === 'local-shell') {
 					return (
 						url.includes('/dist/renderer/index.html') &&
 						!url.includes('#quick-capture') &&
 						!url.includes('#screen-picker') &&
 						!url.includes('#updates') &&
-						!url.includes('#call-pip')
+						!url.includes('#call-pip') &&
+						!url.includes('#settings') &&
+						!url.includes('#cert-picker')
 					)
 				}
 				return url.startsWith(args.matcher.origin)

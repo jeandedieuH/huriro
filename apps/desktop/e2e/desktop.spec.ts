@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -973,6 +973,403 @@ test.describe('Huriro Desktop E2E', () => {
 					}),
 				'floating PiP hidden after call ended'
 			)
+		} finally {
+			await desktop.close()
+			await server.close()
+		}
+	})
+
+	test('11. offline quick capture queues drafts and flushes them when the target server connects', async () => {
+		const server = await startMockHuriroServer('Offline Capture Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+			expect(serverId).toBeTruthy()
+
+			// Submit while the target server has no online hosted view yet so it queues offline.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.submitQuickCapture({ mode: 'task', title: 'Offline queued task', serverId: ${JSON.stringify(serverId)} })`
+			)
+
+			await waitForCondition(async () => {
+				const summary = await evalInWebContents<{ totalPending: number }>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getCaptureQueueSummary()`
+				)
+				return summary.totalPending === 1
+			}, 'offline quick capture draft queued')
+			expect(existsSync(join(desktop.userDataDir, 'quick-capture-queue.json'))).toBe(true)
+
+			// Connecting the target server should flush pending drafts to its bridge.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			let flushedDraftId = ''
+			await waitForCondition(async () => {
+				const events = await evalInWebContents<
+					Array<{ type: string; payload: Array<{ id: string; title?: string }> }>
+				>(desktop.app, { origin: server.origin }, 'window.__huriroEvents')
+				for (const ev of events) {
+					if (ev.type === 'flush-capture-queue' && Array.isArray(ev.payload)) {
+						const found = ev.payload.find((d) => d.title === 'Offline queued task')
+						if (found?.id) {
+							flushedDraftId = found.id
+							return true
+						}
+					}
+				}
+				return false
+			}, 'offline quick capture draft flushed on connect')
+			expect(flushedDraftId).toBeTruthy()
+
+			await evalInWebContents(
+				desktop.app,
+				{ origin: server.origin },
+				`window.huriroDesktop.ackCaptureDraft({ draftId: ${JSON.stringify(flushedDraftId)} })`
+			)
+			await waitForCondition(async () => {
+				const summary = await evalInWebContents<{ totalPending: number }>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getCaptureQueueSummary()`
+				)
+				return summary.totalPending === 0
+			}, 'queued draft cleared after ack')
+		} finally {
+			await desktop.close()
+			await server.close()
+		}
+	})
+
+	test('12. desktop settings window opens and exports a redacted diagnostics zip', async () => {
+		const server = await startMockHuriroServer('Diagnostics Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+		const outDir = mkdtempSync(join(tmpdir(), 'huriro-desktop-diag-'))
+		const outZipPath = join(outDir, 'diagnostics.zip')
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+			expect(serverId).toBeTruthy()
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			// Open Settings window and confirm heading renders.
+			await evalInWebContents(desktop.app, 'local-shell', `window.huriroShell.openSettings()`)
+			await waitForWebContents(desktop.app, 'settings')
+			await waitForCondition(async () => {
+				const text = await evalInWebContents<string>(desktop.app, 'settings', 'document.body.innerText')
+				return text.includes('Desktop Settings')
+			}, 'Desktop Settings heading visible')
+
+			// Stub native save dialog so export writes directly to outZipPath without blocking.
+			await desktop.app.evaluate(({ dialog }, targetPath) => {
+				dialog.showSaveDialog = async () => ({ canceled: false, filePath: targetPath })
+			}, outZipPath)
+
+			const result = await evalInWebContents<{
+				exported: boolean
+				filePath?: string
+				sizeBytes?: number
+				entryCount?: number
+			}>(desktop.app, 'settings', `window.huriroShell.exportDiagnostics()`)
+
+			expect(result.exported).toBe(true)
+			expect(result.filePath).toBe(outZipPath)
+			expect(result.sizeBytes ?? 0).toBeGreaterThan(0)
+			expect(result.entryCount ?? 0).toBeGreaterThan(0)
+
+			const buf = readFileSync(outZipPath)
+			expect(buf[0]).toBe(0x50)
+			expect(buf[1]).toBe(0x4b)
+			expect(buf[2]).toBe(0x03)
+			expect(buf[3]).toBe(0x04)
+			const rawText = buf.toString('utf8')
+			expect(rawText).not.toMatch(/Authorization:\s*Bearer\s+[A-Za-z0-9._-]+/i)
+			expect(rawText).not.toMatch(/set-cookie\s*:/i)
+		} finally {
+			await desktop.close()
+			await server.close()
+			rmSync(outDir, { recursive: true, force: true })
+		}
+	})
+
+	test('13. enterprise MDM policy enforces locked keys and rejects override IPC calls', async () => {
+		const server = await startMockHuriroServer('Corp Managed Server')
+		const policyDir = mkdtempSync(join(tmpdir(), 'huriro-desktop-policy-'))
+		const policyFilePath = join(policyDir, 'policy.json')
+		writeFileSync(
+			policyFilePath,
+			JSON.stringify({
+				managedServers: [{ url: server.origin, label: 'Corp Managed' }],
+				disableCloudServer: true,
+				allowUserAddedServers: false,
+				lockedUpdateChannel: 'stable',
+				disableAutoUpdate: true,
+				proxyMode: 'direct',
+				enforceAppLockMinutes: 5
+			}),
+			'utf8'
+		)
+
+		const desktop = await launchDesktopApp({
+			env: {
+				HURIRO_DESKTOP_DEV_SERVER_URL: '',
+				HURIRO_DESKTOP_POLICY_PATH: policyFilePath
+			}
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+
+			const policyState = await evalInWebContents<{
+				source: string
+				lockedKeys: string[]
+			}>(desktop.app, 'local-shell', `window.huriroShell.getPolicyState()`)
+			expect(policyState.source).toBe('env-override')
+			for (const expectedKey of [
+				'managedServers',
+				'disableCloudServer',
+				'allowUserAddedServers',
+				'updateChannel',
+				'disableAutoUpdate',
+				'proxy',
+				'appLock'
+			]) {
+				expect(policyState.lockedKeys).toContain(expectedKey)
+			}
+
+			const servers = await evalInWebContents<Array<{ label: string; isCloud: boolean }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ label: srv.label, isCloud: srv.isCloud })))`
+			)
+			expect(servers.some((s) => s.label === 'Corp Managed')).toBe(true)
+			expect(servers.some((s) => s.isCloud)).toBe(false)
+
+			const addResult = await evalInWebContents<{ ok: boolean; error?: string }>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.addServer({ url: 'https://rogue.example.com', label: 'Rogue' }).catch((e) => ({ ok: false, error: String(e) }))`
+			)
+			expect(addResult.ok).toBe(false)
+
+			const channelError = await evalInWebContents<string>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.setUpdateChannel('beta').then(() => '').catch((e) => String(e))`
+			)
+			expect(channelError).toContain('managed by your organization')
+
+			const proxyError = await evalInWebContents<string>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.setProxyConfig({ mode: 'system' }).then(() => '').catch((e) => String(e))`
+			)
+			expect(proxyError).toContain('managed by your organization')
+
+			const appLockError = await evalInWebContents<string>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.updatePreferences({ appLockEnabled: false }).then(() => '').catch((e) => String(e))`
+			)
+			expect(appLockError).toContain('managed by your organization')
+		} finally {
+			await desktop.close()
+			await server.close()
+			rmSync(policyDir, { recursive: true, force: true })
+		}
+	})
+
+	test('14. app lock hides all hosted views behind lock overlay and unlocks with passphrase', async () => {
+		const server = await startMockHuriroServer('AppLock Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+			expect(serverId).toBeTruthy()
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			// Configure local passphrase, enable App Lock, and lock immediately.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`(async () => {
+					await window.huriroShell.setAppLockPassphrase({ passphrase: 'correct-horse-battery' })
+					await window.huriroShell.updatePreferences({ appLockEnabled: true })
+					await window.huriroShell.lockApp()
+				})()`
+			)
+
+			await waitForCondition(async () => {
+				const view = await evalInWebContents<string>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.view)`
+				)
+				return view === 'locked'
+			}, 'shell view transitioned to locked')
+
+			await waitForCondition(async () => {
+				return evalInWebContents<boolean>(
+					desktop.app,
+					'local-shell',
+					`Boolean(document.querySelector('[data-testid="desktop-app-lock-overlay"]'))`
+				)
+			}, 'app lock overlay rendered')
+
+			const lockedChildrenCount = await desktop.app.evaluate(({ BrowserWindow }) => {
+				const main = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
+				return main ? main.contentView.children.length : -1
+			})
+			expect(lockedChildrenCount).toBe(1)
+
+			// Wrong passphrase keeps shell locked with an error.
+			const wrongResult = await evalInWebContents<{ locked: boolean; error?: string }>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.unlockApp({ passphrase: 'wrong-passphrase' })`
+			)
+			expect(wrongResult.locked).toBe(true)
+			expect(wrongResult.error).toBeTruthy()
+
+			// Correct passphrase unlocks and reattaches the hosted WebContentsView.
+			const okResult = await evalInWebContents<{ locked: boolean }>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.unlockApp({ passphrase: 'correct-horse-battery' })`
+			)
+			expect(okResult.locked).toBe(false)
+
+			await waitForCondition(async () => {
+				const view = await evalInWebContents<string>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.view)`
+				)
+				return view === 'hosted'
+			}, 'shell view restored to hosted after unlock')
+
+			const unlockedChildrenCount = await desktop.app.evaluate(({ BrowserWindow }) => {
+				const main = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
+				return main ? main.contentView.children.length : -1
+			})
+			expect(unlockedChildrenCount).toBeGreaterThanOrEqual(2)
+		} finally {
+			await desktop.close()
+			await server.close()
+		}
+	})
+
+	test('15. hibernation enforces maxWarmViews cap while exempting dirty and visible tabs', async () => {
+		const server = await startMockHuriroServer('Hibernation Server')
+		const desktop = await launchDesktopApp({
+			env: { HURIRO_DESKTOP_DEV_SERVER_URL: server.origin }
+		})
+
+		try {
+			await waitForWebContents(desktop.app, 'local-shell')
+			const servers = await evalInWebContents<Array<{ id: string; label: string }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.servers.map((srv) => ({ id: srv.id, label: srv.label })))`
+			)
+			const serverId = servers.find((s) => s.label === 'Local development')?.id ?? ''
+			expect(serverId).toBeTruthy()
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.connectServer(${JSON.stringify(serverId)})`
+			)
+			await waitForWebContents(desktop.app, { origin: server.origin })
+
+			// Lower maxWarmViews to 2 and mark the initial tab dirty (exempt).
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.updatePreferences({ maxWarmViews: 2 })`
+			)
+			await evalInWebContents(
+				desktop.app,
+				{ origin: server.origin },
+				`window.huriroDesktop.setDirtyState(true)`
+			)
+
+			// Create tab 2 and wait for it to become active & loaded.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.tabCreate({ serverId: ${JSON.stringify(serverId)}, path: '/tab-2', activate: true })`
+			)
+			await waitForWebContents(desktop.app, { origin: `${server.origin}/tab-2` })
+
+			// Create tab 3 — with maxWarmViews=2, tab 1 is dirty and tab 3 is visible, so tab 2 hibernates.
+			await evalInWebContents(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.tabCreate({ serverId: ${JSON.stringify(serverId)}, path: '/tab-3', activate: true })`
+			)
+			await waitForWebContents(desktop.app, { origin: `${server.origin}/tab-3` })
+
+			await waitForCondition(async () => {
+				const tabs = await evalInWebContents<Array<{ path: string; isHibernated: boolean }>>(
+					desktop.app,
+					'local-shell',
+					`window.huriroShell.getShellState().then((s) => s.tabs.map((t) => ({ path: t.path, isHibernated: t.isHibernated })))`
+				)
+				const tab2 = tabs.find((t) => t.path === '/tab-2')
+				return Boolean(tab2?.isHibernated)
+			}, 'tab 2 hibernated under maxWarmViews=2 cap')
+
+			const tabs = await evalInWebContents<Array<{ path: string; isHibernated: boolean; isDirty: boolean }>>(
+				desktop.app,
+				'local-shell',
+				`window.huriroShell.getShellState().then((s) => s.tabs.map((t) => ({ path: t.path, isHibernated: t.isHibernated, isDirty: t.isDirty })))`
+			)
+			expect(tabs.find((t) => t.path === '/')?.isHibernated).toBe(false)
+			expect(tabs.find((t) => t.path === '/')?.isDirty).toBe(true)
+			expect(tabs.find((t) => t.path === '/tab-2')?.isHibernated).toBe(true)
+			expect(tabs.find((t) => t.path === '/tab-3')?.isHibernated).toBe(false)
 		} finally {
 			await desktop.close()
 			await server.close()
