@@ -1,6 +1,6 @@
 # Huriro Desktop App v2 Plan
 
-**Status:** Implemented (V2-P1 through V2-P5) — Ready for Manual OS QA Sign-Off  
+**Status:** Implemented (V2-P1 through V2-P6; V2-P6 spike concluded with No-Go in [ADR-0045](../adr/0045-companion-launcher-spike.md)) — Ready for Manual OS QA Sign-Off  
 **Scope:** macOS (`arm64` + `x64`), Windows (`x64` + `arm64`), Linux (`x64` + `arm64`) — connects to both **Huriro Cloud** (`https://app.huriro.xyz`) and **Self-Hosted** Huriro instances  
 **Baseline:** [desktop-app-plan.md](./desktop-app-plan.md) (v1 Phases 0–5 implemented; awaiting manual OS QA sign-off in [desktop-qa-checklist.md](./desktop-qa-checklist.md)), [ADR-0044](../adr/0044-electron-desktop-shell.md)  
 **License:** `AGPL-3.0-only` (consistent with `apps/server` and `apps/*`)
@@ -217,6 +217,7 @@ Supported TypeBox-validated policy keys:
   2. **Native OS menu bar/tray utility** (SwiftUI `MenuBarExtra` / WinUI).
   3. **Electron-only Quick Capture** (skip building a second binary if v2's idle hibernation already satisfies user RAM expectations).
 - **Go/No-Go gate:** Proceed beyond the spike only if real user feedback after v2 GA demonstrates strong demand for a sub-25 MB standalone launcher beyond Electron's hibernated tray mode.
+- **Spike outcome (V2-P6):** Completed with a decoupled headless prototype in [`spikes/companion-launcher/`](../../spikes/companion-launcher/) and evaluated in [ADR-0045](../adr/0045-companion-launcher-spike.md). **Decision: No-Go for v2 GA** (re-open only if post-GA demand, human-scoped bearer approval auth, and cross-OS framework/maintenance gates are met).
 
 ---
 
@@ -271,7 +272,7 @@ Each module ships with a companion `*.test.ts` file run under `bun test src`:
 | **V2-P3 — Deep OS Productivity** | Actionable native notifications (inline reply + R2/waiting-room actions); encrypted offline Quick Capture queue + file drop; Desktop Settings window; Redacted Diagnostics Export | Offline capture flushes reliably on reconnect; diagnostics export passes automated secret-leak test |
 | **V2-P4 — Enterprise & Self-Host Fleet** | MDM policy loader (macOS/Windows/Linux); additive custom CA + mTLS client cert picker; corporate proxy UI + `safeStorage` proxy auth; optional biometric App Lock; local crash minidumps | Policy locks reject override IPC calls; custom CA never bypasses invalid certs; App Lock hides all hosted views |
 | **V2-P5 — Hardening, Benchmarks & v2 GA** | Expanded Playwright `_electron` E2E suite; updated `audit:security` checks; multi-tab + multi-server RAM benchmark; v2 manual OS QA pass | `bun run verify`, `audit:security`, and v2 §18.2 budgets green across macOS, Windows, and Linux |
-| **V2-P6 — Optional Spike: Companion Launcher** | Write evaluation ADR & time-boxed prototype for standalone `< 25 MB` menubar launcher (Rune vs. native vs. skip) | Explicit Go/No-Go decision; independent of v2 GA |
+| **V2-P6 — Optional Spike: Companion Launcher** | Write evaluation ADR & time-boxed prototype for standalone `< 25 MB` menubar launcher (Rune vs. native vs. skip) | Explicit Go/No-Go decision; **No-Go recorded in [ADR-0045](../adr/0045-companion-launcher-spike.md)** ([`spikes/companion-launcher/`](../../spikes/companion-launcher/)), independent of v2 GA |
 
 ---
 
