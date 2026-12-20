@@ -8,6 +8,7 @@
 				"apps/server/src/index.ts",
 				"apps/platform/scripts/**",
 				"apps/admin/scripts/**",
+				"apps/desktop/scripts/**",
 				"scripts/**",
 				"packages/cli/src/gen.ts",
 				"packages/cli/src/bin.ts"

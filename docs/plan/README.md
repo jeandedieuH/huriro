@@ -53,3 +53,4 @@
 ## Feature development plans
 
 - [Tasks and Projects v2](./tasks-and-projects-v2-plan.md) - project-first workflows, launch fixes, delivery phases and release checks.
+- [Desktop App (Electron)](./desktop-app-plan.md) - hosted-origin Electron shell, multi-server isolation, screen sharing, security hardening, and release pipeline (ADR-0044).

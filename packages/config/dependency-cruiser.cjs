@@ -115,9 +115,21 @@ module.exports = {
 		{
 			name: 'no-server-only-in-clients',
 			severity: 'error',
-			comment: 'Server-only code must never reach a client bundle (Â§7.4)',
-			from: { path: '(apps/(platform|mobile|marketing|docs|admin)|packages/(sync-client|editor|whiteboard))/' },
+			comment: 'Server-only code must never reach a client bundle (§7.4)',
+			from: {
+				path: '(apps/(platform|mobile|marketing|docs|admin|desktop)|packages/(sync-client|editor|whiteboard))/'
+			},
 			to: { path: '(packages/(db|test-utils)|apps/server)/' }
+		},
+		{
+			name: 'desktop-allowed-deps',
+			severity: 'error',
+			comment:
+				'apps/desktop is a thin Electron shell: contracts/design-tokens/env only — never server internals, db, editor, whiteboard, sync-client, domain, or ui (ADR-0044)',
+			from: { path: 'apps/desktop/' },
+			to: {
+				path: '(packages/(db|test-utils|editor|whiteboard|sync-client|cli|i18n|domain|ui|agent-tools)|apps/server)/'
+			}
 		},
 		{
 			name: 'admin-allowed-deps',
@@ -186,7 +198,7 @@ module.exports = {
 		// apps/admin Vite build output (apps/admin/dist), static Storybook bundle,
 		// Expo native build dirs, and TanStack's generated route tree.
 		exclude: {
-			path: '\\.output/|apps/admin/dist/|storybook-static/|\\.expo/|android/|ios/|routeTree\\.gen\\.[tj]sx?$'
+			path: '\\.output/|apps/admin/dist/|apps/desktop/dist/|apps/desktop/release/|storybook-static/|\\.expo/|android/|ios/|routeTree\\.gen\\.[tj]sx?$'
 		},
 		doNotFollow: { path: 'node_modules' },
 		tsPreCompilationDeps: true,

@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'bun:test'
+import { createHardenedWebPreferences, HARDENED_WEB_PREFERENCES } from './security'
+
+describe('createHardenedWebPreferences', () => {
+	it('enforces all baseline Electron hardening flags', () => {
+		const prefs = createHardenedWebPreferences('/app/dist/preload/index.cjs')
+
+		expect(prefs.preload).toBe('/app/dist/preload/index.cjs')
+		expect(prefs.contextIsolation).toBe(true)
+		expect(prefs.nodeIntegration).toBe(false)
+		expect(prefs.sandbox).toBe(true)
+		expect(prefs.webSecurity).toBe(true)
+		expect(prefs.allowRunningInsecureContent).toBe(false)
+		expect(prefs.webviewTag).toBe(false)
+		expect(prefs.navigateOnDragDrop).toBe(false)
+	})
+
+	it('returns a fresh object without mutating HARDENED_WEB_PREFERENCES', () => {
+		const prefs = createHardenedWebPreferences('/tmp/preload.cjs')
+		expect(prefs).not.toBe(HARDENED_WEB_PREFERENCES)
+		expect('preload' in HARDENED_WEB_PREFERENCES).toBe(false)
+	})
+})

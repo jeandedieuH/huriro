@@ -516,3 +516,79 @@ if (!adminOk) {
 	process.exit(1)
 }
 console.log('bundle check: admin budget passed')
+
+// ---------- desktop shell budget (ADR-0044) ----------
+function checkDesktopBundles(): boolean {
+	const DESKTOP_MAIN = join(ROOT, 'apps/desktop/dist/main/index.cjs')
+	const DESKTOP_PRELOAD = join(ROOT, 'apps/desktop/dist/preload/index.cjs')
+	const DESKTOP_RENDERER = join(ROOT, 'apps/desktop/dist/renderer')
+	const MAX_PRELOAD_GZIP = 15_360 // 15 KB
+	const MAX_RENDERER_JS_GZIP = 122_880 // 120 KB
+
+	let ok = true
+	if (!existsSync(DESKTOP_MAIN)) {
+		console.error(`desktop bundle check: missing ${DESKTOP_MAIN} (run apps/desktop build first)`)
+		ok = false
+	} else {
+		console.log(`  ok: desktop main bundle present (${readFileSync(DESKTOP_MAIN).byteLength} B raw)`)
+	}
+
+	if (!existsSync(DESKTOP_PRELOAD)) {
+		console.error(`desktop bundle check: missing ${DESKTOP_PRELOAD} (run apps/desktop build first)`)
+		ok = false
+	} else {
+		const preloadGzip = gzipSync(readFileSync(DESKTOP_PRELOAD), { level: 9 }).byteLength
+		if (preloadGzip > MAX_PRELOAD_GZIP) {
+			console.error(
+				`desktop bundle check: preload = ${preloadGzip} B gz > ${MAX_PRELOAD_GZIP} B limit`
+			)
+			ok = false
+		} else {
+			console.log(`  ok: desktop preload = ${preloadGzip} B gz <= ${MAX_PRELOAD_GZIP} B limit`)
+		}
+	}
+
+	const indexPath = join(DESKTOP_RENDERER, 'index.html')
+	if (!existsSync(indexPath)) {
+		console.error(`desktop bundle check: missing ${indexPath} (run apps/desktop build first)`)
+		return false
+	}
+	const html = readFileSync(indexPath, 'utf8')
+	const refs = [
+		...new Set([...html.matchAll(/(?:href|src)="\.?(\/assets\/[^"]+)"/g)].map((m) => m[1] ?? ''))
+	].filter(Boolean)
+	if (!refs.some((ref) => ref.endsWith('.css'))) {
+		console.error('desktop asset check: no CSS stylesheet referenced in index.html')
+		ok = false
+	}
+	let initialJsGzip = 0
+	for (const ref of refs) {
+		const assetPath = join(DESKTOP_RENDERER, ref.slice(1))
+		if (!existsSync(assetPath)) {
+			console.error(`desktop asset check: index.html references missing asset ${ref}`)
+			ok = false
+			continue
+		}
+		if (ref.endsWith('.js')) {
+			initialJsGzip += gzipSync(readFileSync(assetPath), { level: 9 }).byteLength
+		}
+	}
+	if (initialJsGzip > MAX_RENDERER_JS_GZIP) {
+		console.error(
+			`desktop bundle check: renderer initial JS = ${initialJsGzip} B gz > ${MAX_RENDERER_JS_GZIP} B limit`
+		)
+		ok = false
+	} else {
+		console.log(
+			`  ok: desktop renderer initial JS = ${initialJsGzip} B gz <= ${MAX_RENDERER_JS_GZIP} B limit (${refs.length} asset(s))`
+		)
+	}
+	return ok
+}
+
+const desktopOk = checkDesktopBundles()
+if (!desktopOk) {
+	console.error('bundle check: desktop budget FAILED')
+	process.exit(1)
+}
+console.log('bundle check: desktop budget passed')

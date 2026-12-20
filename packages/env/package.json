@@ -32,6 +32,10 @@
 		"./admin": {
 			"types": "./admin/index.ts",
 			"default": "./admin/index.ts"
+		},
+		"./desktop": {
+			"types": "./desktop/index.ts",
+			"default": "./desktop/index.ts"
 		}
 	},
 	"dependencies": {
