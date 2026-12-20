@@ -20,9 +20,7 @@ describe('GetStream Video Provider', () => {
 		expect(ids.callType).toBe('huriro_video')
 		expect(ids.callId).toBe('018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99')
 		expect(ids.callId).toHaveLength(64)
-		expect(ids.callCid).toBe(
-			'huriro_video:018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99'
-		)
+		expect(ids.callCid).toBe('huriro_video:018f7c9e7b2a7c3d8e4f5a6b7c8d9e0f018f7c9e7b2a7c3d8e4f5a6b7c8d9e99')
 		expect(extractWorkspaceIdFromCallCid(ids.callCid)).toBe(wsId)
 		// Pre-fix rows used a 68-character `ws_<workspace>_<meeting>` shape; keep
 		// parsing them so old webhook/event payloads remain diagnosable.
@@ -170,7 +168,8 @@ describe('GetStream Video Provider', () => {
 		await expect(badRequest.ensureCall(input)).rejects.toMatchObject({
 			status: 503,
 			code: 'internal',
-			message: 'Calling is not configured correctly for this workspace. Ask an administrator to check the Stream credentials and Huriro call types.',
+			message:
+				'Calling is not configured correctly for this workspace. Ask an administrator to check the Stream credentials and Huriro call types.',
 			ext: { retryable: false }
 		})
 
