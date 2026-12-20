@@ -7,7 +7,9 @@
  */
 import type {
 	DesktopDeepLink,
+	DesktopDownloadState,
 	DesktopPlatform,
+	DesktopQuickCapturePayload,
 	DesktopUpdateState,
 	HuriroDesktopBridge
 } from '@huriro/contracts/desktop'
@@ -45,6 +47,11 @@ const bridge: HuriroDesktopBridge = {
 	openServerSwitcher: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openServerSwitcher),
 	getChromeInsets: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getChromeInsets),
 	setTitleBarTheme: (theme) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setTitleBarTheme, theme),
+	setSpellcheckLocale: (locale) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setSpellcheckLocale, locale),
+	printCurrentPage: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.printCurrentPage),
+	getPreferences: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getPreferences),
+	updatePreferences: (patch) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.updatePreferences, patch),
+	revealDownload: (downloadId) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.revealDownload, downloadId),
 	onDeepLink: (handler) => subscribe<DesktopDeepLink>(DESKTOP_IPC_EVENTS.deepLink, handler),
 	onSystemResume: (handler) => {
 		const listener = () => {
@@ -55,7 +62,10 @@ const bridge: HuriroDesktopBridge = {
 			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.systemResume, listener)
 		}
 	},
-	onUpdateState: (handler) => subscribe<DesktopUpdateState>(DESKTOP_IPC_EVENTS.updateState, handler)
+	onUpdateState: (handler) => subscribe<DesktopUpdateState>(DESKTOP_IPC_EVENTS.updateState, handler),
+	onQuickCapture: (handler) =>
+		subscribe<DesktopQuickCapturePayload>(DESKTOP_IPC_EVENTS.quickCapture, handler),
+	onDownloadState: (handler) => subscribe<DesktopDownloadState>(DESKTOP_IPC_EVENTS.downloadState, handler)
 }
 
 contextBridge.exposeInMainWorld('huriroDesktop', bridge)

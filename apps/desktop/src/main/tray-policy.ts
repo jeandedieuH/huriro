@@ -1,0 +1,98 @@
+/**
+ * Pure tray, badge, and close-to-tray policy helpers (desktop-app-plan.md §3.3).
+ * Electron-free so `bun test` can verify every branch directly.
+ */
+import type { DesktopServerProfile } from '@huriro/contracts/desktop'
+
+export const BADGE_CAP = 99
+
+export function clampBadgeCount(count: number): number {
+	if (!Number.isFinite(count) || count <= 0) return 0
+	return Math.min(Math.floor(count), BADGE_CAP)
+}
+
+export function shouldHideToTrayOnClose(input: {
+	readonly closeToTray: boolean
+	readonly isQuitting: boolean
+	readonly hasActiveCall: boolean
+	readonly platform: NodeJS.Platform
+}): boolean {
+	if (input.isQuitting) return false
+	// Never drop an active meeting/huddle when closing the window (§3.3).
+	if (input.hasActiveCall) return true
+	return input.closeToTray
+}
+
+export type TrayMenuItemSpec =
+	| { readonly kind: 'separator' }
+	| {
+			readonly kind: 'action'
+			readonly id: 'open' | 'quick-capture' | 'check-updates' | 'quit'
+			readonly label: string
+			readonly sublabel?: string
+			readonly accelerator?: string
+	  }
+	| {
+			readonly kind: 'checkbox'
+			readonly id: 'launch-at-login'
+			readonly label: string
+			readonly checked: boolean
+	  }
+	| {
+			readonly kind: 'submenu'
+			readonly id: 'switch-server'
+			readonly label: string
+			readonly items: readonly (
+				| { readonly kind: 'separator' }
+				| {
+						readonly kind: 'server'
+						readonly serverId: string
+						readonly label: string
+						readonly checked: boolean
+				  }
+				| { readonly kind: 'action'; readonly id: 'manage-servers'; readonly label: string }
+			)[]
+	  }
+
+export function buildTrayMenuSpec(input: {
+	readonly servers: readonly DesktopServerProfile[]
+	readonly activeServerId: string | null
+	readonly launchAtLogin: boolean
+	readonly quickCaptureShortcut: string
+	readonly quickCaptureEnabled: boolean
+}): TrayMenuItemSpec[] {
+	const serverItems: Extract<TrayMenuItemSpec, { kind: 'submenu' }>['items'] = [
+		...input.servers.map((server) => ({
+			kind: 'server' as const,
+			serverId: server.id,
+			label: server.label,
+			checked: server.id === input.activeServerId
+		})),
+		...(input.servers.length > 0 ? [{ kind: 'separator' as const }] : []),
+		{ kind: 'action' as const, id: 'manage-servers' as const, label: 'Manage Servers…' }
+	]
+
+	return [
+		{ kind: 'action', id: 'open', label: 'Open Huriro' },
+		{
+			kind: 'action',
+			id: 'quick-capture',
+			label: 'Quick Capture',
+			...(input.quickCaptureEnabled
+				? { accelerator: input.quickCaptureShortcut }
+				: { sublabel: 'Shortcut disabled' })
+		},
+		{ kind: 'separator' },
+		{ kind: 'submenu', id: 'switch-server', label: 'Switch Server', items: serverItems },
+		{ kind: 'separator' },
+		{ kind: 'action', id: 'check-updates', label: 'Check for Updates…' },
+		{
+			kind: 'checkbox',
+			id: 'launch-at-login',
+			label: 'Launch at Login',
+			checked: input.launchAtLogin
+		},
+		{ kind: 'separator' },
+		{ kind: 'action', id: 'quit', label: 'Quit Huriro' }
+	]
+}

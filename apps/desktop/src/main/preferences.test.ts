@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DEFAULT_QUICK_CAPTURE_SHORTCUT } from '@huriro/contracts/desktop'
+import { createPreferencesStore, isValidDesktopAccelerator } from './preferences'
+
+describe('isValidDesktopAccelerator', () => {
+	it('accepts modifier + key combinations', () => {
+		expect(isValidDesktopAccelerator('CommandOrControl+Shift+Space')).toBe(true)
+		expect(isValidDesktopAccelerator('CmdOrCtrl+K')).toBe(true)
+		expect(isValidDesktopAccelerator('Alt+Shift+F9')).toBe(true)
+	})
+
+	it('rejects empty, single-key, modifier-only, and invalid accelerators', () => {
+		expect(isValidDesktopAccelerator('')).toBe(false)
+		expect(isValidDesktopAccelerator('Space')).toBe(false)
+		expect(isValidDesktopAccelerator('CommandOrControl+Shift')).toBe(false)
+		expect(isValidDesktopAccelerator('CommandOrControl+A+B')).toBe(false)
+		expect(isValidDesktopAccelerator('Ctrl+InvalidKey')).toBe(false)
+	})
+})
+
+describe('createPreferencesStore', () => {
+	it('returns defaults when file does not exist and persists updates atomically', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'huriro-prefs-'))
+		try {
+			const filePath = join(dir, 'preferences.json')
+			const store = createPreferencesStore(filePath)
+			expect(store.get()).toEqual({
+				launchAtLogin: false,
+				closeToTray: true,
+				quickCaptureEnabled: true,
+				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT
+			})
+
+			const updated = store.update({
+				launchAtLogin: true,
+				quickCaptureShortcut: 'Alt+Shift+Space'
+			})
+			expect(updated.launchAtLogin).toBe(true)
+			expect(updated.quickCaptureShortcut).toBe('Alt+Shift+Space')
+
+			const reloaded = createPreferencesStore(filePath)
+			expect(reloaded.get()).toEqual(updated)
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('rejects invalid accelerator updates and recovers from corrupted JSON', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'huriro-prefs-'))
+		try {
+			const filePath = join(dir, 'preferences.json')
+			writeFileSync(filePath, '{not json', 'utf8')
+			const store = createPreferencesStore(filePath)
+			expect(store.get().quickCaptureShortcut).toBe(DEFAULT_QUICK_CAPTURE_SHORTCUT)
+			expect(() => store.update({ quickCaptureShortcut: 'Space' })).toThrow()
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+})

@@ -7,6 +7,7 @@
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useEffect } from 'react'
 import { selectTotalChatUnread, useChatStore } from '@/features/chat/store/chat-store'
+import { setDesktopBadgeCount } from '@/lib/desktop-bridge'
 
 const BADGE_CAP = 99
 
@@ -20,6 +21,7 @@ export function useUnreadBadge(baseTitle: string): void {
 
 	useEffect(() => {
 		document.title = total > 0 ? `(${total}) ${baseTitle}` : baseTitle
+		setDesktopBadgeCount(total)
 		// App badge: installed-PWA-only API, never throws but may be absent.
 		const nav = navigator as Navigator & {
 			setAppBadge?: (count: number) => Promise<void>

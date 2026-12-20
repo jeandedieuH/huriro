@@ -24,7 +24,12 @@ export const DESKTOP_IPC_CHANNELS = {
 	switchServer: 'huriro:server:switch',
 	openServerSwitcher: 'huriro:server:open-switcher',
 	getChromeInsets: 'huriro:window:insets',
-	setTitleBarTheme: 'huriro:window:theme'
+	setTitleBarTheme: 'huriro:window:theme',
+	setSpellcheckLocale: 'huriro:spellcheck:locale',
+	printCurrentPage: 'huriro:window:print',
+	getPreferences: 'huriro:prefs:get',
+	updatePreferences: 'huriro:prefs:update',
+	revealDownload: 'huriro:download:reveal'
 } as const
 
 /**
@@ -37,7 +42,9 @@ export const DESKTOP_SHELL_IPC_CHANNELS = {
 	removeServer: 'huriro:shell:server:remove',
 	connectServer: 'huriro:shell:server:connect',
 	retryConnection: 'huriro:shell:retry',
-	dismissPicker: 'huriro:shell:dismiss'
+	dismissPicker: 'huriro:shell:dismiss',
+	submitQuickCapture: 'huriro:shell:capture:submit',
+	dismissQuickCapture: 'huriro:shell:capture:dismiss'
 } as const
 
 /** Main → renderer push events (`webContents.send`). */
@@ -45,7 +52,9 @@ export const DESKTOP_IPC_EVENTS = {
 	deepLink: 'huriro:event:deep-link',
 	systemResume: 'huriro:event:system-resume',
 	updateState: 'huriro:event:update-state',
-	shellState: 'huriro:event:shell-state'
+	shellState: 'huriro:event:shell-state',
+	quickCapture: 'huriro:event:quick-capture',
+	downloadState: 'huriro:event:download-state'
 } as const
 
 export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[keyof typeof DESKTOP_IPC_CHANNELS]

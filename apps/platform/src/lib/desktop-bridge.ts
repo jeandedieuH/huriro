@@ -8,6 +8,7 @@
  */
 import {
 	type DesktopDeepLink,
+	type DesktopNotificationInput,
 	type DesktopTitleBarTheme,
 	desktopDeepLinkToPath,
 	type HuriroDesktopBridge
@@ -35,6 +36,40 @@ export function syncDesktopTitleBarTheme(theme: DesktopTitleBarTheme): void {
 	const bridge = getDesktopBridge()
 	if (!bridge) return
 	void bridge.setTitleBarTheme(theme).catch(() => {})
+}
+
+/** Update the OS dock/taskbar/tray unread badge count (no-op on web). */
+export function setDesktopBadgeCount(count: number): void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	void bridge.setBadgeCount(Math.max(0, Math.floor(count))).catch(() => {})
+}
+
+/** Show a native OS notification through Electron when running on desktop. */
+export async function showDesktopNotificationViaBridge(input: DesktopNotificationInput): Promise<boolean> {
+	const bridge = getDesktopBridge()
+	if (!bridge) return false
+	try {
+		await bridge.showNotification(input)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/** Sync Chromium spellcheck language with the active UI locale (no-op on web). */
+export function syncDesktopSpellcheckLocale(locale: string): void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	void bridge.setSpellcheckLocale(locale).catch(() => {})
+}
+
+/** Trigger native Electron printing when available (returns false on web). */
+export function printDesktopPage(): boolean {
+	const bridge = getDesktopBridge()
+	if (!bridge) return false
+	void bridge.printCurrentPage().catch(() => {})
+	return true
 }
 
 /** Resolve a validated desktop deep link to an in-app relative route path. */

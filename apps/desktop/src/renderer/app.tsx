@@ -1,13 +1,16 @@
 import type { DesktopShellState } from '@huriro/contracts/desktop'
 import { useEffect, useState } from 'react'
 import { OfflineScreen } from './components/offline-screen/offline-screen'
+import { QuickCapture } from './components/quick-capture/quick-capture'
 import { ServerPicker } from './components/server-picker/server-picker'
 
 export function DesktopShellApp() {
+	const isQuickCapture = typeof window !== 'undefined' && window.location.hash === '#quick-capture'
 	const [state, setState] = useState<DesktopShellState | null>(null)
 	const [showPickerFromOffline, setShowPickerFromOffline] = useState(false)
 
 	useEffect(() => {
+		if (isQuickCapture) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
@@ -22,7 +25,7 @@ export function DesktopShellApp() {
 			active = false
 			unsubscribe()
 		}
-	}, [])
+	}, [isQuickCapture])
 
 	const bridge = window.huriroShell
 	if (!bridge) {
@@ -35,6 +38,15 @@ export function DesktopShellApp() {
 					</p>
 				</section>
 			</main>
+		)
+	}
+
+	if (isQuickCapture) {
+		return (
+			<QuickCapture
+				onSubmit={(payload) => bridge.submitQuickCapture(payload)}
+				onDismiss={() => bridge.dismissQuickCapture()}
+			/>
 		)
 	}
 

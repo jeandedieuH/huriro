@@ -4,8 +4,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Kbd } from '@/components/ui/kbd'
+import { isDesktopApp } from '@/lib/desktop-bridge'
 import { cn } from '@/lib/utils'
 import { type DisplayDensity, type ThemeMode, useUiStore } from '@/stores/ui-store'
+import { DesktopSettingsCard } from './desktop-settings-card'
 import { SettingsCard, SettingsCardBody, SettingsCardHeader, SettingsRow } from './settings-primitives'
 
 export function AppearanceSettingsPanel() {
@@ -218,6 +220,8 @@ export function AppearanceSettingsPanel() {
 					</SettingsRow>
 				</SettingsCardBody>
 			</SettingsCard>
+
+			{isDesktopApp() ? <DesktopSettingsCard /> : null}
 		</div>
 	)
 }

@@ -9,6 +9,8 @@ import {
 	DESKTOP_IPC_EVENTS,
 	type DesktopConnectionError,
 	type DesktopDeepLink,
+	type DesktopDownloadState,
+	type DesktopQuickCapturePayload,
 	type DesktopServerProfile,
 	type DesktopShellState,
 	type DesktopShellView,
@@ -17,6 +19,7 @@ import {
 } from '@huriro/contracts/desktop'
 import { BrowserWindow, screen, session, shell, WebContentsView } from 'electron'
 import { clampWindowBounds, DEFAULT_WINDOW_BOUNDS, type GeometryStore } from './geometry'
+import { applySpellcheckLocale, attachContextMenu } from './menu'
 import {
 	attachHostedNavigationGuards,
 	attachLocalShellNavigationGuards,
@@ -61,18 +64,29 @@ export interface DesktopWindowManagerOptions {
 	readonly preloadLocalPath: string
 	readonly rendererIndexPath: string
 	readonly onHostedReady: () => void
+	readonly shouldHideOnClose: () => boolean
+	readonly onSessionCreated?: (ses: Electron.Session) => void
 }
 
 export interface DesktopWindowManager {
 	readonly localShellUrl: string
 	readonly chromeInsets: DesktopWindowChromeInsets
 	ensureMainWindow(): BrowserWindow
+	getMainWindow(): BrowserWindow | null
 	getTrustedOrigin(): string | null
 	getShellState(): DesktopShellState
 	setTitleBarTheme(theme: DesktopTitleBarTheme): void
 	connectToServer(serverId: string, initialPath?: string): Promise<void>
+	openNewWindow(): void
 	openServerSwitcher(): void
 	dismissPicker(): void
+	openQuickCapture(): void
+	dismissQuickCapture(): void
+	sendQuickCapture(payload: DesktopQuickCapturePayload): void
+	sendSystemResume(): void
+	sendDownloadState(state: DesktopDownloadState): void
+	printCurrentPage(): void
+	setSpellcheckLocale(locale: string): void
 	retryConnection(): Promise<void>
 	removeServer(serverId: string, clearData: boolean): Promise<void>
 	sendDeepLink(link: Exclude<DesktopDeepLink, { kind: 'auth-callback' }>): void
@@ -93,8 +107,10 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	let mainWindow: BrowserWindow | null = null
 	let localView: WebContentsView | null = null
 	let hostedView: WebContentsView | null = null
+	let quickCaptureWindow: BrowserWindow | null = null
 	let activeServer: DesktopServerProfile | null = null
 	let currentTheme: DesktopTitleBarTheme = 'light'
+	let currentSpellcheckLocale = 'en'
 	let view: DesktopShellView = 'picker'
 	let connectionError: DesktopConnectionError | null = null
 	let activeViewMode: 'local' | 'hosted' = 'local'
@@ -188,6 +204,57 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		securedPartitions.add(partition)
 		const ses = session.fromPartition(partition)
 		attachSessionSecurity(ses, getTrustedOrigin)
+		applySpellcheckLocale(ses, currentSpellcheckLocale)
+		options.onSessionCreated?.(ses)
+	}
+
+	function ensureQuickCaptureWindow(): BrowserWindow {
+		if (quickCaptureWindow && !quickCaptureWindow.isDestroyed()) return quickCaptureWindow
+
+		const palette = TITLE_BAR_COLORS[currentTheme]
+		const qc = new BrowserWindow({
+			width: 560,
+			height: 188,
+			resizable: false,
+			minimizable: false,
+			maximizable: false,
+			fullscreenable: false,
+			skipTaskbar: true,
+			frame: false,
+			alwaysOnTop: true,
+			show: false,
+			backgroundColor: palette.color,
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
+		})
+		quickCaptureWindow = qc
+		attachLocalShellNavigationGuards(qc.webContents, localShellUrl, safeOpenExternal)
+
+		qc.on('blur', () => {
+			if (!qc.isDestroyed()) qc.hide()
+		})
+		qc.on('closed', () => {
+			quickCaptureWindow = null
+		})
+
+		void qc.loadURL(`${localShellUrl}#quick-capture`)
+		return qc
+	}
+
+	function openQuickCapture(): void {
+		const qc = ensureQuickCaptureWindow()
+		const cursor = screen.getCursorScreenPoint()
+		const area = screen.getDisplayNearestPoint(cursor).workArea
+		const x = Math.round(area.x + (area.width - 560) / 2)
+		const y = Math.round(area.y + area.height * 0.22)
+		qc.setPosition(x, y)
+		qc.show()
+		qc.focus()
+	}
+
+	function dismissQuickCapture(): void {
+		if (quickCaptureWindow && !quickCaptureWindow.isDestroyed()) {
+			quickCaptureWindow.hide()
+		}
 	}
 
 	function openPopOut(targetUrl: string, server: DesktopServerProfile): void {
@@ -212,6 +279,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			onPopOut: (nestedUrl) => openPopOut(nestedUrl, server),
 			onOpenExternal: safeOpenExternal
 		})
+		attachContextMenu(child.webContents, { onOpenExternal: safeOpenExternal })
 
 		void child.loadURL(targetUrl).catch(() => {})
 	}
@@ -282,12 +350,16 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		win.on('unmaximize', scheduleSaveGeometry)
 		win.on('enter-full-screen', scheduleSaveGeometry)
 		win.on('leave-full-screen', scheduleSaveGeometry)
-		win.on('close', () => {
+		win.on('close', (event) => {
 			if (saveTimer) {
 				clearTimeout(saveTimer)
 				saveTimer = null
 			}
 			persistGeometry()
+			if (options.shouldHideOnClose()) {
+				event.preventDefault()
+				win.hide()
+			}
 		})
 		win.on('closed', () => {
 			destroyHostedView()
@@ -330,6 +402,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			onPopOut: (url) => openPopOut(url, updated),
 			onOpenExternal: safeOpenExternal
 		})
+		attachContextMenu(nextView.webContents, { onOpenExternal: safeOpenExternal })
 
 		nextView.webContents.on(
 			'did-fail-load',
@@ -363,16 +436,28 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		}
 	}
 
+	function openServerSwitcher(): void {
+		const win = ensureMainWindow()
+		if (win.isMinimized()) win.restore()
+		win.show()
+		win.focus()
+		showLocal('picker')
+	}
+
 	return {
 		localShellUrl,
 		chromeInsets,
 		ensureMainWindow,
+		getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
 		getTrustedOrigin,
 		getShellState,
 		setTitleBarTheme(theme) {
 			currentTheme = theme
-			if (!mainWindow || mainWindow.isDestroyed()) return
 			const palette = TITLE_BAR_COLORS[theme]
+			if (quickCaptureWindow && !quickCaptureWindow.isDestroyed()) {
+				quickCaptureWindow.setBackgroundColor(palette.color)
+			}
+			if (!mainWindow || mainWindow.isDestroyed()) return
 			mainWindow.setBackgroundColor(palette.color)
 			if (process.platform !== 'darwin') {
 				mainWindow.setTitleBarOverlay({
@@ -383,13 +468,55 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			}
 		},
 		connectToServer,
-		openServerSwitcher() {
-			ensureMainWindow()
-			showLocal('picker')
+		openNewWindow() {
+			if (!activeServer) {
+				openServerSwitcher()
+				return
+			}
+			openPopOut(activeServer.origin, activeServer)
 		},
+		openServerSwitcher,
 		dismissPicker() {
 			if (hostedView && !hostedView.webContents.isDestroyed() && activeServer) {
 				showHosted()
+			}
+		},
+		openQuickCapture,
+		dismissQuickCapture,
+		sendQuickCapture(payload) {
+			dismissQuickCapture()
+			const win = ensureMainWindow()
+			if (win.isMinimized()) win.restore()
+			win.show()
+			win.focus()
+			if (hostedView && !hostedView.webContents.isDestroyed()) {
+				if (activeViewMode !== 'hosted') showHosted()
+				hostedView.webContents.send(DESKTOP_IPC_EVENTS.quickCapture, payload)
+			}
+		},
+		sendSystemResume() {
+			if (hostedView && !hostedView.webContents.isDestroyed()) {
+				hostedView.webContents.send(DESKTOP_IPC_EVENTS.systemResume)
+			}
+			for (const child of popOuts) {
+				if (!child.isDestroyed() && !child.webContents.isDestroyed()) {
+					child.webContents.send(DESKTOP_IPC_EVENTS.systemResume)
+				}
+			}
+		},
+		sendDownloadState(state) {
+			if (hostedView && !hostedView.webContents.isDestroyed()) {
+				hostedView.webContents.send(DESKTOP_IPC_EVENTS.downloadState, state)
+			}
+		},
+		printCurrentPage() {
+			if (!hostedView || hostedView.webContents.isDestroyed()) return
+			hostedView.webContents.print({ silent: false, printBackground: true })
+		},
+		setSpellcheckLocale(locale) {
+			currentSpellcheckLocale = locale
+			for (const partition of securedPartitions) {
+				applySpellcheckLocale(session.fromPartition(partition), locale)
 			}
 		},
 		async retryConnection() {
@@ -425,6 +552,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		focusMainWindow() {
 			const win = ensureMainWindow()
 			if (win.isMinimized()) win.restore()
+			win.show()
 			win.focus()
 		}
 	}

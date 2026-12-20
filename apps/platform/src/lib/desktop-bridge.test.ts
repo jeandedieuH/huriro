@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
 	getDesktopBridge,
 	isDesktopApp,
+	printDesktopPage,
 	resolveDesktopDeepLinkPath,
+	setDesktopBadgeCount,
+	showDesktopNotificationViaBridge,
+	syncDesktopSpellcheckLocale,
 	syncDesktopTitleBarTheme
 } from './desktop-bridge'
 
@@ -24,9 +28,28 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 		openServerSwitcher: vi.fn(async () => {}),
 		getChromeInsets: vi.fn(async () => ({ top: 36, left: 76, right: 0 })),
 		setTitleBarTheme: vi.fn(async () => {}),
+		setSpellcheckLocale: vi.fn(async () => {}),
+		printCurrentPage: vi.fn(async () => {}),
+		getPreferences: vi.fn(async () => ({
+			launchAtLogin: false,
+			closeToTray: true,
+			quickCaptureEnabled: true,
+			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
+			quickCaptureRegistered: true
+		})),
+		updatePreferences: vi.fn(async (patch) => ({
+			launchAtLogin: patch.launchAtLogin ?? false,
+			closeToTray: patch.closeToTray ?? true,
+			quickCaptureEnabled: patch.quickCaptureEnabled ?? true,
+			quickCaptureShortcut: patch.quickCaptureShortcut ?? 'CommandOrControl+Shift+Space',
+			quickCaptureRegistered: true
+		})),
+		revealDownload: vi.fn(async () => {}),
 		onDeepLink: vi.fn(() => () => {}),
 		onSystemResume: vi.fn(() => () => {}),
 		onUpdateState: vi.fn(() => () => {}),
+		onQuickCapture: vi.fn(() => () => {}),
+		onDownloadState: vi.fn(() => () => {}),
 		...overrides
 	}
 }
@@ -36,13 +59,17 @@ afterEach(() => {
 })
 
 describe('desktop-bridge', () => {
-	it('returns null and no-ops safely when running in a standard browser', () => {
+	it('returns null and no-ops safely when running in a standard browser', async () => {
 		expect(getDesktopBridge()).toBeNull()
 		expect(isDesktopApp()).toBe(false)
 		expect(() => syncDesktopTitleBarTheme('dark')).not.toThrow()
+		expect(() => setDesktopBadgeCount(5)).not.toThrow()
+		expect(() => syncDesktopSpellcheckLocale('en-US')).not.toThrow()
+		expect(printDesktopPage()).toBe(false)
+		expect(await showDesktopNotificationViaBridge({ title: 'Hi', body: 'World' })).toBe(false)
 	})
 
-	it('detects the injected Electron bridge and forwards titlebar theme updates', () => {
+	it('detects the injected Electron bridge and forwards phase 2 native actions', async () => {
 		const bridge = createMockBridge()
 		window.huriroDesktop = bridge
 
@@ -50,7 +77,22 @@ describe('desktop-bridge', () => {
 		expect(isDesktopApp()).toBe(true)
 
 		syncDesktopTitleBarTheme('dark')
+		setDesktopBadgeCount(12.7)
+		syncDesktopSpellcheckLocale('fr-FR')
+		expect(printDesktopPage()).toBe(true)
+		expect(
+			await showDesktopNotificationViaBridge({ title: 'Mention', body: 'Check this', routePath: '/inbox' })
+		).toBe(true)
+
 		expect(bridge.setTitleBarTheme).toHaveBeenCalledWith('dark')
+		expect(bridge.setBadgeCount).toHaveBeenCalledWith(12)
+		expect(bridge.setSpellcheckLocale).toHaveBeenCalledWith('fr-FR')
+		expect(bridge.printCurrentPage).toHaveBeenCalled()
+		expect(bridge.showNotification).toHaveBeenCalledWith({
+			title: 'Mention',
+			body: 'Check this',
+			routePath: '/inbox'
+		})
 	})
 
 	it('resolves routable desktop deep links and ignores auth callbacks', () => {

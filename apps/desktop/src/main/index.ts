@@ -1,21 +1,35 @@
 /**
- * Electron main-process entrypoint (ADR-0044, desktop-app-plan.md Phase 1).
+ * Electron main-process entrypoint (ADR-0044, desktop-app-plan.md Phases 1 & 2).
  *
  * Responsibilities:
  *   - Single-instance lock + `huriro://` protocol registration.
- *   - Server registry (`servers.json`) + per-window geometry (`window-state.json`).
+ *   - Server registry (`servers.json`), preferences (`preferences.json`),
+ *     and per-window geometry (`window-state.json`).
  *   - Hardened main window with isolated `persist:server-<id>` WebContentsViews.
+ *   - System tray, unread badges, native notifications, global Quick Capture,
+ *     native menus/spellcheck/context menu, downloads, and power-resume hooks.
  *   - Origin-checked, TypeBox-validated IPC router.
- *   - Deep-link queue flushed once the hosted view finishes loading.
  */
 import { join, resolve } from 'node:path'
-import { desktopDeepLinkToPath } from '@huriro/contracts/desktop'
+import {
+	type DesktopPreferences,
+	type DesktopPreferencesPatch,
+	desktopDeepLinkToPath
+} from '@huriro/contracts/desktop'
 import { createDesktopEnv } from '@huriro/env/desktop'
 import { app, BrowserWindow } from 'electron'
 import { createDeepLinkRouter, extractDeepLinkFromArgv } from './deep-links'
+import { createDownloadManager } from './downloads'
 import { createGeometryStore } from './geometry'
 import { registerDesktopIpc } from './ipc'
+import { installApplicationMenu } from './menu'
+import { showNativeNotification } from './notifications'
+import { createPowerMonitorController } from './power'
+import { createPreferencesStore } from './preferences'
 import { createServerRegistry } from './servers'
+import { createGlobalShortcutManager } from './shortcuts'
+import { createDesktopTray, type DesktopTrayController } from './tray'
+import { shouldHideToTrayOnClose } from './tray-policy'
 import { createDesktopWindowManager } from './windows'
 
 const env = createDesktopEnv(process.env)
@@ -41,9 +55,55 @@ if (!gotLock) {
 		devServerUrl: env.HURIRO_DESKTOP_DEV_SERVER_URL,
 		allowLocalHttp
 	})
+	const preferencesStore = createPreferencesStore(join(userData, 'preferences.json'))
 	const geometryStore = createGeometryStore(join(userData, 'window-state.json'))
 
+	let isQuitting = false
+	let isCallActive = false
 	let windows: ReturnType<typeof createDesktopWindowManager> | null = null
+	let tray: DesktopTrayController | null = null
+
+	const shortcuts = createGlobalShortcutManager({
+		onQuickCapture: () => {
+			windows?.openQuickCapture()
+		}
+	})
+
+	function syncLaunchAtLogin(openAtLogin: boolean): void {
+		try {
+			app.setLoginItemSettings({ openAtLogin })
+		} catch {
+			// Some Linux desktop environments do not support login-item registration.
+		}
+	}
+
+	function readPreferencesSnapshot(): DesktopPreferences {
+		const stored = preferencesStore.get()
+		const shortcutStatus = shortcuts.getStatus()
+		return {
+			launchAtLogin: stored.launchAtLogin,
+			closeToTray: stored.closeToTray,
+			quickCaptureEnabled: stored.quickCaptureEnabled,
+			quickCaptureShortcut: stored.quickCaptureShortcut,
+			quickCaptureRegistered: shortcutStatus.registered,
+			...(shortcutStatus.error !== undefined ? { quickCaptureError: shortcutStatus.error } : {})
+		}
+	}
+
+	function applyPreferencesPatch(patch: DesktopPreferencesPatch): DesktopPreferences {
+		const next = preferencesStore.update(patch)
+		if (patch.launchAtLogin !== undefined) {
+			syncLaunchAtLogin(next.launchAtLogin)
+		}
+		if (patch.quickCaptureEnabled !== undefined || patch.quickCaptureShortcut !== undefined) {
+			shortcuts.sync({
+				enabled: next.quickCaptureEnabled,
+				shortcut: next.quickCaptureShortcut
+			})
+		}
+		tray?.refreshMenu()
+		return readPreferencesSnapshot()
+	}
 
 	const deepLinks = createDeepLinkRouter({
 		findServerByHost: (host) => registry.findByHost(host),
@@ -83,7 +143,18 @@ if (!gotLock) {
 		windows?.focusMainWindow()
 	})
 
+	app.on('before-quit', () => {
+		isQuitting = true
+	})
+
 	void app.whenReady().then(async () => {
+		const downloadManager = createDownloadManager({
+			getDownloadDir: () => app.getPath('downloads'),
+			onDownloadState: (state) => {
+				windows?.sendDownloadState(state)
+			}
+		})
+
 		const manager = createDesktopWindowManager({
 			registry,
 			geometryStore,
@@ -92,9 +163,66 @@ if (!gotLock) {
 			rendererIndexPath: join(__dirname, '../renderer/index.html'),
 			onHostedReady: () => {
 				deepLinks.setReady(true)
+			},
+			shouldHideOnClose: () =>
+				shouldHideToTrayOnClose({
+					closeToTray: preferencesStore.get().closeToTray,
+					isQuitting,
+					hasActiveCall: isCallActive,
+					platform: process.platform
+				}),
+			onSessionCreated: (ses) => {
+				downloadManager.attachToSession(ses)
 			}
 		})
 		windows = manager
+
+		const powerController = createPowerMonitorController({
+			onSystemResume: () => {
+				manager.sendSystemResume()
+			}
+		})
+
+		const initialPrefs = preferencesStore.get()
+		syncLaunchAtLogin(initialPrefs.launchAtLogin)
+		shortcuts.sync({
+			enabled: initialPrefs.quickCaptureEnabled,
+			shortcut: initialPrefs.quickCaptureShortcut
+		})
+
+		tray = createDesktopTray({
+			getServers: () => registry.list(),
+			getActiveServerId: () => registry.getActive()?.id ?? null,
+			getLaunchAtLogin: () => preferencesStore.get().launchAtLogin,
+			getQuickCaptureShortcut: () => preferencesStore.get().quickCaptureShortcut,
+			getQuickCaptureEnabled: () => preferencesStore.get().quickCaptureEnabled,
+			onOpen: () => manager.focusMainWindow(),
+			onQuickCapture: () => manager.openQuickCapture(),
+			onSwitchServer: (serverId) => {
+				manager.focusMainWindow()
+				void manager.connectToServer(serverId).then(() => tray?.refreshMenu())
+			},
+			onManageServers: () => manager.openServerSwitcher(),
+			onCheckUpdates: () => {
+				// Auto-updater lands in Phase 4.
+				manager.focusMainWindow()
+			},
+			onToggleLaunchAtLogin: (enabled) => {
+				applyPreferencesPatch({ launchAtLogin: enabled })
+			},
+			onQuit: () => {
+				isQuitting = true
+				app.quit()
+			}
+		})
+
+		installApplicationMenu({
+			onNewWindow: () => manager.openNewWindow(),
+			onSwitchServer: () => manager.openServerSwitcher(),
+			onQuickCapture: () => manager.openQuickCapture(),
+			onCheckUpdates: () => manager.focusMainWindow(),
+			onPrint: () => manager.printCurrentPage()
+		})
 
 		registerDesktopIpc({
 			localShellUrl: manager.localShellUrl,
@@ -102,18 +230,63 @@ if (!gotLock) {
 			getTrustedOrigin: () => manager.getTrustedOrigin(),
 			getChromeInsets: () => manager.chromeInsets,
 			setTitleBarTheme: (theme) => manager.setTitleBarTheme(theme),
+			setBadgeCount: (count) => tray?.setBadgeCount(count, manager.getMainWindow()),
+			showNotification: (input) => {
+				showNativeNotification(input, {
+					onUrgent: () => tray?.notifyUrgent(manager.getMainWindow()),
+					onActivate: ({ serverId, routePath }) => {
+						const activeId = registry.getActive()?.id
+						if (serverId && serverId !== activeId && registry.get(serverId)) {
+							manager.focusMainWindow()
+							void manager.connectToServer(serverId, routePath ?? undefined).then(() => tray?.refreshMenu())
+							return
+						}
+						manager.focusMainWindow()
+						const activeOrigin = manager.getTrustedOrigin()
+						if (routePath && activeOrigin) {
+							manager.sendDeepLink({
+								kind: 'open',
+								serverHost: new URL(activeOrigin).host.toLowerCase(),
+								path: routePath
+							})
+						}
+					}
+				})
+			},
+			setCallActive: (active) => {
+				isCallActive = active
+			},
+			openQuickCapture: () => manager.openQuickCapture(),
+			setSpellcheckLocale: (locale) => manager.setSpellcheckLocale(locale),
+			printCurrentPage: () => manager.printCurrentPage(),
+			getPreferences: () => readPreferencesSnapshot(),
+			updatePreferences: (patch) => applyPreferencesPatch(patch),
+			revealDownload: (downloadId) => {
+				downloadManager.reveal(downloadId)
+			},
 			listServers: () => registry.list(),
-			switchServer: (serverId) => manager.connectToServer(serverId),
+			switchServer: async (serverId) => {
+				await manager.connectToServer(serverId)
+				tray?.refreshMenu()
+			},
 			openServerSwitcher: () => manager.openServerSwitcher(),
 			getShellState: () => manager.getShellState(),
 			addServer: (input) => {
 				const result = registry.add(input)
-				if (result.ok) manager.broadcastShellState()
+				if (result.ok) {
+					manager.broadcastShellState()
+					tray?.refreshMenu()
+				}
 				return result
 			},
-			removeServer: ({ serverId, clearData }) => manager.removeServer(serverId, clearData),
+			removeServer: async ({ serverId, clearData }) => {
+				await manager.removeServer(serverId, clearData)
+				tray?.refreshMenu()
+			},
 			retryConnection: () => manager.retryConnection(),
-			dismissPicker: () => manager.dismissPicker()
+			dismissPicker: () => manager.dismissPicker(),
+			submitQuickCapture: (payload) => manager.sendQuickCapture(payload),
+			dismissQuickCapture: () => manager.dismissQuickCapture()
 		})
 
 		manager.ensureMainWindow()
@@ -124,6 +297,13 @@ if (!gotLock) {
 		} else {
 			manager.openServerSwitcher()
 		}
+
+		app.on('will-quit', () => {
+			shortcuts.dispose()
+			powerController.dispose()
+			tray?.destroy()
+			tray = null
+		})
 
 		app.on('activate', () => {
 			if (BrowserWindow.getAllWindows().length === 0) {
@@ -141,7 +321,7 @@ if (!gotLock) {
 	})
 
 	app.on('window-all-closed', () => {
-		if (process.platform !== 'darwin') {
+		if (process.platform !== 'darwin' && !preferencesStore.get().closeToTray && !isCallActive) {
 			app.quit()
 		}
 	})

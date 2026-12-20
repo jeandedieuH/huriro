@@ -4,9 +4,13 @@ import {
 	DESKTOP_SHELL_IPC_CHANNELS,
 	DesktopAddServerInputSchema,
 	DesktopBadgeCountSchema,
+	DesktopDownloadIdSchema,
 	DesktopNotificationInputSchema,
+	DesktopPreferencesPatchSchema,
+	DesktopQuickCapturePayloadSchema,
 	DesktopRemoveServerInputSchema,
 	DesktopServerIdSchema,
+	DesktopSpellcheckLocaleSchema,
 	DesktopTitleBarThemeSchema
 } from '@huriro/contracts/desktop'
 import { assertValidPayload, authorizeIpcSender } from './ipc-policy'
@@ -129,5 +133,55 @@ describe('assertValidPayload', () => {
 		expect(() => assertValidPayload(DesktopTitleBarThemeSchema, 'sepia', 'test')).toThrow()
 		expect(() => assertValidPayload(DesktopAddServerInputSchema, { url: '' }, 'test')).toThrow()
 		expect(() => assertValidPayload(DesktopRemoveServerInputSchema, { serverId: 'abc' }, 'test')).toThrow()
+	})
+
+	it('authorizes phase 2 channels by origin tier and validates payloads', () => {
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/settings`,
+				channel: DESKTOP_IPC_CHANNELS.updatePreferences,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/settings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#quick-capture`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#quick-capture`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.dismissQuickCapture,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+
+		expect(
+			assertValidPayload(DesktopQuickCapturePayloadSchema, { mode: 'task', title: 'Call Alice' }, 'test')
+		).toEqual({ mode: 'task', title: 'Call Alice' })
+		expect(assertValidPayload(DesktopPreferencesPatchSchema, { closeToTray: false }, 'test')).toEqual({
+			closeToTray: false
+		})
+		expect(assertValidPayload(DesktopDownloadIdSchema, 'uuid-123_abc', 'test')).toBe('uuid-123_abc')
+		expect(assertValidPayload(DesktopSpellcheckLocaleSchema, 'fr-FR', 'test')).toBe('fr-FR')
+
+		expect(() =>
+			assertValidPayload(DesktopQuickCapturePayloadSchema, { mode: 'task', title: '' }, 'test')
+		).toThrow()
+		expect(() => assertValidPayload(DesktopDownloadIdSchema, '../../etc/passwd', 'test')).toThrow()
+		expect(() => assertValidPayload(DesktopSpellcheckLocaleSchema, 'en US', 'test')).toThrow()
 	})
 })

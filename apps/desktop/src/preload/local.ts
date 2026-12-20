@@ -20,6 +20,8 @@ const shellBridge: HuriroDesktopShellBridge = {
 	connectServer: (serverId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.connectServer, serverId),
 	retryConnection: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.retryConnection),
 	dismissPicker: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissPicker),
+	submitQuickCapture: (payload) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture, payload),
+	dismissQuickCapture: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissQuickCapture),
 	onShellState(handler) {
 		const listener = (_event: IpcRendererEvent, state: DesktopShellState) => {
 			handler(state)

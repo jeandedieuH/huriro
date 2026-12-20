@@ -1,6 +1,7 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket, type WebSocketStatus } from '@hocuspocus/provider'
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
+import { getDesktopBridge } from './desktop-bridge'
 
 export interface UseHocuspocusProviderOptions {
 	readonly enabled: boolean
@@ -67,8 +68,13 @@ export function useHocuspocusProvider({
 			if (!cancelled) void websocketProvider.connect()
 		}, 0)
 
+		const unsubscribeResume = getDesktopBridge()?.onSystemResume(() => {
+			if (!cancelled) void websocketProvider.connect()
+		})
+
 		return () => {
 			cancelled = true
+			unsubscribeResume?.()
 			if (connectTimer !== null) window.clearTimeout(connectTimer)
 			provider.destroy()
 			websocketProvider.destroy()

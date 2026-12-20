@@ -15,12 +15,20 @@ import {
 	type DesktopAddServerResult,
 	DesktopBadgeCountSchema,
 	DesktopCallActiveSchema,
+	DesktopDownloadIdSchema,
+	type DesktopNotificationInput,
 	DesktopNotificationInputSchema,
+	type DesktopPreferences,
+	type DesktopPreferencesPatch,
+	DesktopPreferencesPatchSchema,
+	type DesktopQuickCapturePayload,
+	DesktopQuickCapturePayloadSchema,
 	type DesktopRemoveServerInput,
 	DesktopRemoveServerInputSchema,
 	DesktopServerIdSchema,
 	type DesktopServerProfile,
 	type DesktopShellState,
+	DesktopSpellcheckLocaleSchema,
 	type DesktopTitleBarTheme,
 	DesktopTitleBarThemeSchema,
 	type DesktopUpdateState,
@@ -35,6 +43,15 @@ export interface DesktopIpcDeps {
 	readonly getTrustedOrigin: () => string | null
 	readonly getChromeInsets: () => DesktopWindowChromeInsets
 	readonly setTitleBarTheme: (theme: DesktopTitleBarTheme) => void
+	readonly setBadgeCount: (count: number) => void
+	readonly showNotification: (input: DesktopNotificationInput) => void
+	readonly setCallActive: (active: boolean) => void
+	readonly openQuickCapture: () => void
+	readonly setSpellcheckLocale: (locale: string) => void
+	readonly printCurrentPage: () => void
+	readonly getPreferences: () => DesktopPreferences
+	readonly updatePreferences: (patch: DesktopPreferencesPatch) => DesktopPreferences
+	readonly revealDownload: (downloadId: string) => void
 	readonly listServers: () => readonly DesktopServerProfile[]
 	readonly switchServer: (serverId: string) => Promise<void>
 	readonly openServerSwitcher: () => void
@@ -43,6 +60,8 @@ export interface DesktopIpcDeps {
 	readonly removeServer: (input: DesktopRemoveServerInput) => Promise<void>
 	readonly retryConnection: () => Promise<void>
 	readonly dismissPicker: () => void
+	readonly submitQuickCapture: (payload: DesktopQuickCapturePayload) => void
+	readonly dismissQuickCapture: () => void
 }
 
 function handleChecked(
@@ -70,16 +89,27 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 
 	// ---------- Hosted-view bridge channels ----------
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.setBadgeCount, (arg) => {
-		assertValidPayload(DesktopBadgeCountSchema, arg, DESKTOP_IPC_CHANNELS.setBadgeCount)
+		const count = assertValidPayload<number>(DesktopBadgeCountSchema, arg, DESKTOP_IPC_CHANNELS.setBadgeCount)
+		deps.setBadgeCount(count)
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.showNotification, (arg) => {
-		assertValidPayload(DesktopNotificationInputSchema, arg, DESKTOP_IPC_CHANNELS.showNotification)
+		const input = assertValidPayload<DesktopNotificationInput>(
+			DesktopNotificationInputSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.showNotification
+		)
+		deps.showNotification(input)
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.setCallActive, (arg) => {
-		assertValidPayload(DesktopCallActiveSchema, arg, DESKTOP_IPC_CHANNELS.setCallActive)
+		const active = assertValidPayload<boolean>(
+			DesktopCallActiveSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.setCallActive
+		)
+		deps.setCallActive(active)
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.openQuickCapture, () => {
-		// Implemented in Phase 2 (Global Quick Capture).
+		deps.openQuickCapture()
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.listScreenSources, () => [])
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.getUpdateState, () => idleUpdateState)
@@ -103,6 +133,34 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 			DESKTOP_IPC_CHANNELS.setTitleBarTheme
 		)
 		deps.setTitleBarTheme(theme)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.setSpellcheckLocale, (arg) => {
+		const locale = assertValidPayload<string>(
+			DesktopSpellcheckLocaleSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.setSpellcheckLocale
+		)
+		deps.setSpellcheckLocale(locale)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.printCurrentPage, () => {
+		deps.printCurrentPage()
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.getPreferences, () => deps.getPreferences())
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.updatePreferences, (arg) => {
+		const patch = assertValidPayload<DesktopPreferencesPatch>(
+			DesktopPreferencesPatchSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.updatePreferences
+		)
+		return deps.updatePreferences(patch)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.revealDownload, (arg) => {
+		const downloadId = assertValidPayload<string>(
+			DesktopDownloadIdSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.revealDownload
+		)
+		deps.revealDownload(downloadId)
 	})
 
 	// ---------- Local-shell-only privileged channels ----------
@@ -134,5 +192,16 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.retryConnection, () => deps.retryConnection())
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissPicker, () => {
 		deps.dismissPicker()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture, (arg) => {
+		const payload = assertValidPayload<DesktopQuickCapturePayload>(
+			DesktopQuickCapturePayloadSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture
+		)
+		deps.submitQuickCapture(payload)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissQuickCapture, () => {
+		deps.dismissQuickCapture()
 	})
 }

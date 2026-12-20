@@ -24,6 +24,9 @@ export const HURIRO_CLOUD_ORIGIN = 'https://app.huriro.xyz'
 /** Hard cap on registered server profiles (keeps servers.json + partitions bounded). */
 export const DESKTOP_MAX_SERVERS = 20
 
+/** Default global shortcut for Quick Capture (remappable & disableable). */
+export const DEFAULT_QUICK_CAPTURE_SHORTCUT = 'CommandOrControl+Shift+Space'
+
 export const DesktopPlatformSchema = Type.Union([
 	Type.Literal('darwin'),
 	Type.Literal('win32'),
@@ -122,6 +125,59 @@ export const DesktopCallActiveSchema = Type.Boolean()
 export const DesktopTitleBarThemeSchema = Type.Union([Type.Literal('light'), Type.Literal('dark')])
 export type DesktopTitleBarTheme = Static<typeof DesktopTitleBarThemeSchema>
 
+export const DesktopPreferencesSchema = Type.Object({
+	launchAtLogin: Type.Boolean(),
+	closeToTray: Type.Boolean(),
+	quickCaptureEnabled: Type.Boolean(),
+	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 }),
+	quickCaptureRegistered: Type.Boolean(),
+	quickCaptureError: Type.Optional(Type.String({ maxLength: 200 }))
+})
+export type DesktopPreferences = Static<typeof DesktopPreferencesSchema>
+
+export const DesktopPreferencesPatchSchema = Type.Object({
+	launchAtLogin: Type.Optional(Type.Boolean()),
+	closeToTray: Type.Optional(Type.Boolean()),
+	quickCaptureEnabled: Type.Optional(Type.Boolean()),
+	quickCaptureShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+})
+export type DesktopPreferencesPatch = Static<typeof DesktopPreferencesPatchSchema>
+
+export const DesktopQuickCapturePayloadSchema = Type.Union([
+	Type.Object({ mode: Type.Literal('command-palette') }),
+	Type.Object({ mode: Type.Literal('task'), title: Type.String({ minLength: 1, maxLength: 240 }) })
+])
+export type DesktopQuickCapturePayload = Static<typeof DesktopQuickCapturePayloadSchema>
+
+export const DesktopDownloadStatusSchema = Type.Union([
+	Type.Literal('progressing'),
+	Type.Literal('completed'),
+	Type.Literal('cancelled'),
+	Type.Literal('interrupted')
+])
+export type DesktopDownloadStatus = Static<typeof DesktopDownloadStatusSchema>
+
+export const DesktopDownloadStateSchema = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 64 }),
+	filename: Type.String({ minLength: 1, maxLength: 255 }),
+	state: DesktopDownloadStatusSchema,
+	receivedBytes: Type.Number({ minimum: 0 }),
+	totalBytes: Type.Number({ minimum: 0 })
+})
+export type DesktopDownloadState = Static<typeof DesktopDownloadStateSchema>
+
+export const DesktopSpellcheckLocaleSchema = Type.String({
+	minLength: 2,
+	maxLength: 35,
+	pattern: '^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$'
+})
+
+export const DesktopDownloadIdSchema = Type.String({
+	minLength: 1,
+	maxLength: 64,
+	pattern: '^[A-Za-z0-9_-]+$'
+})
+
 export const DesktopAddServerInputSchema = Type.Object({
 	url: Type.String({ minLength: 1, maxLength: 256 }),
 	label: Type.Optional(Type.String({ maxLength: 80 }))
@@ -196,9 +252,16 @@ export interface HuriroDesktopBridge {
 	getChromeInsets(): Promise<DesktopWindowChromeInsets>
 	/** Syncs native window-control colors (Windows/Linux overlay) with the app theme. */
 	setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>
+	setSpellcheckLocale(locale: string): Promise<void>
+	printCurrentPage(): Promise<void>
+	getPreferences(): Promise<DesktopPreferences>
+	updatePreferences(patch: DesktopPreferencesPatch): Promise<DesktopPreferences>
+	revealDownload(downloadId: string): Promise<void>
 	onDeepLink(handler: (link: DesktopDeepLink) => void): () => void
 	onSystemResume(handler: () => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
+	onQuickCapture(handler: (payload: DesktopQuickCapturePayload) => void): () => void
+	onDownloadState(handler: (state: DesktopDownloadState) => void): () => void
 }
 
 /**
@@ -214,6 +277,8 @@ export interface HuriroDesktopShellBridge {
 	retryConnection(): Promise<void>
 	/** Closes the picker and returns to the active hosted server (if any). */
 	dismissPicker(): Promise<void>
+	submitQuickCapture(payload: DesktopQuickCapturePayload): Promise<void>
+	dismissQuickCapture(): Promise<void>
 	onShellState(handler: (state: DesktopShellState) => void): () => void
 }
 

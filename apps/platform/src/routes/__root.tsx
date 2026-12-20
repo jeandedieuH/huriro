@@ -44,7 +44,12 @@ import {
 	TasksSidebarNav
 } from '@/features/tasks/components/tasks-sidebar-nav'
 import { type SocialProviderId, signOut } from '@/lib/auth'
-import { getDesktopBridge, resolveDesktopDeepLinkPath, syncDesktopTitleBarTheme } from '@/lib/desktop-bridge'
+import {
+	getDesktopBridge,
+	resolveDesktopDeepLinkPath,
+	syncDesktopSpellcheckLocale,
+	syncDesktopTitleBarTheme
+} from '@/lib/desktop-bridge'
 import {
 	DESTINATION_PATHS,
 	destinationFromPathname,
@@ -654,6 +659,72 @@ function WorkspaceFrame() {
 			void loadChatChannels(api)
 		}
 	}, [api, chatChannels.length, loadChatChannels])
+
+	// Electron desktop Phase 2 integrations: spellcheck locale, power-resume
+	// reconnect, global Quick Capture actions, and completed download toasts.
+	useEffect(() => {
+		const bridge = getDesktopBridge()
+		if (!bridge) return
+		syncDesktopSpellcheckLocale(i18n.locale || 'en')
+
+		const unsubscribeResume = bridge.onSystemResume(() => {
+			void engine.resume({ force: true })
+		})
+
+		const unsubscribeQuickCapture = bridge.onQuickCapture((payload) => {
+			const ui = useUiStore.getState()
+			if (payload.mode === 'command-palette') {
+				ui.setCommandPaletteOpen(true)
+				return
+			}
+			const projects = engine.collections.projects.toArray
+			const projectId =
+				ui.activeProjectId && projects.some((p) => p.id === ui.activeProjectId)
+					? ui.activeProjectId
+					: projects[0]?.id
+			if (!projectId) {
+				ui.setDestination('tasks')
+				ui.setCreateTaskOpen(true)
+				return
+			}
+			void engine
+				.createTask({ projectId, title: payload.title })
+				.then((created) => {
+					useUiStore.getState().pushToast({
+						title: `Task created: ${created.title}`,
+						actionLabel: 'Open',
+						onAction: () => {
+							const store = useUiStore.getState()
+							store.setDestination('tasks')
+							store.selectTask(created.id, true)
+						}
+					})
+				})
+				.catch(() => {
+					useUiStore.getState().pushToast({
+						tone: 'danger',
+						title: 'Could not create task from Quick Capture'
+					})
+				})
+		})
+
+		const unsubscribeDownloads = bridge.onDownloadState((download) => {
+			if (download.state !== 'completed') return
+			useUiStore.getState().pushToast({
+				title: `Downloaded ${download.filename}`,
+				actionLabel: 'Show in folder',
+				onAction: () => {
+					void bridge.revealDownload(download.id).catch(() => {})
+				}
+			})
+		})
+
+		return () => {
+			unsubscribeResume()
+			unsubscribeQuickCapture()
+			unsubscribeDownloads()
+		}
+	}, [engine])
 
 	const rawDocSlug = pathname.startsWith('/docs/')
 		? (pathname.slice('/docs/'.length).split('/')[0] ?? '')

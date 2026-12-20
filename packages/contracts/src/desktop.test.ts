@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'bun:test'
-import { desktopDeepLinkToPath, normalizeServerOrigin, parseDesktopDeepLink } from './desktop'
+import { Value } from 'typebox/value'
+import {
+	DesktopDownloadIdSchema,
+	DesktopDownloadStateSchema,
+	DesktopPreferencesPatchSchema,
+	DesktopPreferencesSchema,
+	DesktopQuickCapturePayloadSchema,
+	DesktopSpellcheckLocaleSchema,
+	desktopDeepLinkToPath,
+	normalizeServerOrigin,
+	parseDesktopDeepLink
+} from './desktop'
 import { DESKTOP_IPC_CHANNELS, DESKTOP_IPC_EVENTS, DESKTOP_SHELL_IPC_CHANNELS } from './desktop-ipc'
 
 describe('normalizeServerOrigin', () => {
@@ -104,5 +115,43 @@ describe('desktop IPC channel registry', () => {
 		]
 		expect(new Set(names).size).toBe(names.length)
 		for (const name of names) expect(name.startsWith('huriro:')).toBe(true)
+	})
+})
+
+describe('desktop phase 2 schemas', () => {
+	it('validates preferences, patches, quick capture, downloads, and spellcheck locale', () => {
+		expect(
+			Value.Check(DesktopPreferencesSchema, {
+				launchAtLogin: true,
+				closeToTray: true,
+				quickCaptureEnabled: true,
+				quickCaptureShortcut: 'CommandOrControl+Shift+Space',
+				quickCaptureRegistered: true
+			})
+		).toBe(true)
+		expect(
+			Value.Check(DesktopPreferencesPatchSchema, {
+				quickCaptureEnabled: false,
+				quickCaptureShortcut: 'Alt+Shift+H'
+			})
+		).toBe(true)
+		expect(Value.Check(DesktopQuickCapturePayloadSchema, { mode: 'command-palette' })).toBe(true)
+		expect(Value.Check(DesktopQuickCapturePayloadSchema, { mode: 'task', title: 'Ship Phase 2' })).toBe(true)
+		expect(Value.Check(DesktopQuickCapturePayloadSchema, { mode: 'task', title: '' })).toBe(false)
+
+		expect(
+			Value.Check(DesktopDownloadStateSchema, {
+				id: 'dl_abc-123',
+				filename: 'report.pdf',
+				state: 'completed',
+				receivedBytes: 1024,
+				totalBytes: 1024
+			})
+		).toBe(true)
+		expect(Value.Check(DesktopDownloadIdSchema, 'dl_abc-123')).toBe(true)
+		expect(Value.Check(DesktopDownloadIdSchema, '../secret')).toBe(false)
+		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'en-US')).toBe(true)
+		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'fr')).toBe(true)
+		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'english;rm -rf')).toBe(false)
 	})
 })

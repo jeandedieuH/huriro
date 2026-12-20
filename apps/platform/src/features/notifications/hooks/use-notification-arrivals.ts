@@ -9,6 +9,7 @@ import type { NotificationDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useEffect, useRef } from 'react'
+import { getDesktopBridge, showDesktopNotificationViaBridge } from '@/lib/desktop-bridge'
 import { navigateToChat, navigateToDestination, navigateToDoc, navigateToMail } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
@@ -52,6 +53,25 @@ function deepLinkFor(n: NotificationDto, docSlug: string | undefined): (() => vo
 	return undefined
 }
 
+function routePathFor(n: NotificationDto, docSlug: string | undefined): string {
+	if (n.entityType === 'task') {
+		return `/tasks?task=${encodeURIComponent(n.entityId)}`
+	}
+	if (n.entityType === 'doc_page') {
+		const deepLink = typeof n.metadata['deepLink'] === 'string' ? (n.metadata['deepLink'] as string) : null
+		if (deepLink?.startsWith('/docs/') && !deepLink.startsWith('//')) return deepLink
+		const slug = typeof n.metadata['slug'] === 'string' ? (n.metadata['slug'] as string) : docSlug
+		return slug ? `/docs/${encodeURIComponent(slug)}` : '/docs'
+	}
+	if (n.entityType === 'mail_conversation') {
+		return `/mail?conversation=${encodeURIComponent(n.entityId)}`
+	}
+	if (n.entityType === 'channel' || n.entityType === 'chat_channel') {
+		return `/chat?channel=${encodeURIComponent(n.entityId)}`
+	}
+	return '/inbox'
+}
+
 export function useNotificationArrivals(): void {
 	const { currentUserId } = useWorkspace()
 	const engine = useSyncEngine()
@@ -77,6 +97,19 @@ export function useNotificationArrivals(): void {
 
 			const docSlug = engine.collections.docPages.get(n.entityId)?.slug
 			const onOpen = deepLinkFor(n, docSlug)
+			const isDesktop = getDesktopBridge() !== null
+			const isUnfocused = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
+
+			// Electron desktop: route through native OS Notification when hidden or unfocused.
+			if (isDesktop && isUnfocused && useDesktopNotificationsStore.getState().enabled) {
+				void showDesktopNotificationViaBridge({
+					title: n.title,
+					body: n.body,
+					routePath: routePathFor(n, docSlug),
+					urgent: n.kind === 'chat.dm' || n.kind.endsWith('.mentioned')
+				})
+				continue
+			}
 
 			// ADR-0037: tab hidden + user opted in → system notification instead
 			// of an in-app toast nobody would see. tag = notification id so the
