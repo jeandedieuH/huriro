@@ -19,9 +19,9 @@
 		}
 	},
 	"dependencies": {
-		"@lingui/core": "6.12.0",
-		"@lingui/message-utils": "6.12.0",
-		"@lingui/react": "6.12.0"
+		"@lingui/core": "6.13.0",
+		"@lingui/message-utils": "6.13.0",
+		"@lingui/react": "6.13.0"
 	},
 	"scripts": {
 		"gen": "bun src/pseudo-gen.ts",
