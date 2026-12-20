@@ -19,5 +19,17 @@ describe('createHardenedWebPreferences', () => {
 		const prefs = createHardenedWebPreferences('/tmp/preload.cjs')
 		expect(prefs).not.toBe(HARDENED_WEB_PREFERENCES)
 		expect('preload' in HARDENED_WEB_PREFERENCES).toBe(false)
+		expect('partition' in prefs).toBe(false)
+	})
+
+	it('attaches an isolated session partition when provided', () => {
+		const prefs = createHardenedWebPreferences(
+			'/app/dist/preload/index.cjs',
+			'persist:server-0123456789abcdef'
+		)
+		expect(prefs.partition).toBe('persist:server-0123456789abcdef')
+		expect(prefs.sandbox).toBe(true)
+		expect(prefs.contextIsolation).toBe(true)
+		expect(prefs.nodeIntegration).toBe(false)
 	})
 })

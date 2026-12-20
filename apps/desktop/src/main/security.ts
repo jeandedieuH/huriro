@@ -16,9 +16,10 @@ export const HARDENED_WEB_PREFERENCES = {
 	navigateOnDragDrop: false
 } as const satisfies WebPreferences
 
-export function createHardenedWebPreferences(preloadPath: string): WebPreferences {
+export function createHardenedWebPreferences(preloadPath: string, partition?: string): WebPreferences {
 	return {
 		...HARDENED_WEB_PREFERENCES,
-		preload: preloadPath
+		preload: preloadPath,
+		...(partition ? { partition } : {})
 	}
 }

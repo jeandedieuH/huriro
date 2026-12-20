@@ -7,6 +7,7 @@
 			"scripts",
 			"vite.main.config.ts",
 			"vite.preload.config.ts",
+			"vite.preload-local.config.ts",
 			"vite.renderer.config.ts",
 			"!dist",
 			"!src/renderer/styles.css"

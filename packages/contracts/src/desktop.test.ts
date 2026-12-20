@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
-import { normalizeServerOrigin, parseDesktopDeepLink } from './desktop'
+import { desktopDeepLinkToPath, normalizeServerOrigin, parseDesktopDeepLink } from './desktop'
+import { DESKTOP_IPC_CHANNELS, DESKTOP_IPC_EVENTS, DESKTOP_SHELL_IPC_CHANNELS } from './desktop-ipc'
 
 describe('normalizeServerOrigin', () => {
 	it('normalizes valid HTTPS URLs to their bare origin', () => {
@@ -68,5 +69,40 @@ describe('parseDesktopDeepLink', () => {
 		expect(parseDesktopDeepLink('huriro://auth/other?code=a&state=b')).toBeNull()
 		expect(parseDesktopDeepLink('huriro://unknown/foo')).toBeNull()
 		expect(parseDesktopDeepLink('huriro://user:pass@inbox')).toBeNull()
+	})
+})
+
+describe('desktopDeepLinkToPath', () => {
+	it('maps every routable deep link onto a relative platform path', () => {
+		expect(desktopDeepLinkToPath({ kind: 'inbox' })).toBe('/inbox')
+		expect(desktopDeepLinkToPath({ kind: 'task', key: 'ENG-142' })).toBe('/task/ENG-142')
+		expect(desktopDeepLinkToPath({ kind: 'doc', id: 'roadmap_2027' })).toBe('/docs/roadmap_2027')
+		expect(desktopDeepLinkToPath({ kind: 'chat', channelId: 'ch-1' })).toBe('/chat?channel=ch-1')
+		expect(desktopDeepLinkToPath({ kind: 'meet', code: 'abc-defg-hij' })).toBe('/meet/abc-defg-hij')
+		expect(desktopDeepLinkToPath({ kind: 'open', serverHost: 'h.example', path: '/tasks?view=board' })).toBe(
+			'/tasks?view=board'
+		)
+	})
+
+	it('never maps auth callbacks to a navigable path', () => {
+		expect(desktopDeepLinkToPath({ kind: 'auth-callback', code: 'c', state: 's' })).toBeNull()
+	})
+
+	it('produces paths that round-trip through the parser output', () => {
+		const link = parseDesktopDeepLink('huriro://task/ENG-142')
+		expect(link).not.toBeNull()
+		if (link) expect(desktopDeepLinkToPath(link)).toBe('/task/ENG-142')
+	})
+})
+
+describe('desktop IPC channel registry', () => {
+	it('keeps every channel and event name globally unique and huriro-namespaced', () => {
+		const names = [
+			...Object.values(DESKTOP_IPC_CHANNELS),
+			...Object.values(DESKTOP_SHELL_IPC_CHANNELS),
+			...Object.values(DESKTOP_IPC_EVENTS)
+		]
+		expect(new Set(names).size).toBe(names.length)
+		for (const name of names) expect(name.startsWith('huriro:')).toBe(true)
 	})
 })

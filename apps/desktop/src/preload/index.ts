@@ -1,56 +1,61 @@
 /**
- * Sandboxed preload script (ADR-0044).
+ * Sandboxed preload script for trusted hosted server origins (ADR-0044).
  *
- * Exposes a narrow typed `window.huriroDesktop` API via `contextBridge`.
- * Phase 0 provides safe no-op/stub methods until Phase 1 wires validated IPC
- * handlers in the main process. Never exposes raw `ipcRenderer`.
+ * Imports runtime constants ONLY from `@huriro/contracts/desktop-ipc` so
+ * TypeBox is never bundled here (keeps `dist/preload/index.cjs` well under
+ * the 15 KB gz budget enforced by `scripts/check-bundles.ts`).
  */
-import type { DesktopPlatform, DesktopUpdateState, HuriroDesktopBridge } from '@huriro/contracts/desktop'
-import { contextBridge } from 'electron'
+import type {
+	DesktopDeepLink,
+	DesktopPlatform,
+	DesktopUpdateState,
+	HuriroDesktopBridge
+} from '@huriro/contracts/desktop'
+import { DESKTOP_IPC_CHANNELS, DESKTOP_IPC_EVENTS } from '@huriro/contracts/desktop-ipc'
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
 
 function resolvePlatform(): DesktopPlatform {
 	if (process.platform === 'darwin' || process.platform === 'win32') return process.platform
 	return 'linux'
 }
 
-const initialUpdateState: DesktopUpdateState = {
-	status: 'idle',
-	channel: 'stable'
+function subscribe<T>(channel: string, handler: (payload: T) => void): () => void {
+	const listener = (_event: IpcRendererEvent, payload: T) => {
+		handler(payload)
+	}
+	ipcRenderer.on(channel, listener)
+	return () => {
+		ipcRenderer.removeListener(channel, listener)
+	}
 }
 
 const bridge: HuriroDesktopBridge = {
 	platform: resolvePlatform(),
 	version: '1.2.2',
-	async setBadgeCount() {},
-	async showNotification() {},
-	async setCallActive() {},
-	async openQuickCapture() {},
-	async listScreenSources() {
-		return []
+	setBadgeCount: (count) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setBadgeCount, count),
+	showNotification: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.showNotification, input),
+	setCallActive: (active) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setCallActive, active),
+	openQuickCapture: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openQuickCapture),
+	listScreenSources: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.listScreenSources),
+	getUpdateState: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getUpdateState),
+	checkForUpdates: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.checkForUpdates),
+	installUpdate: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.installUpdate),
+	listServers: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.listServers),
+	switchServer: (serverId) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.switchServer, serverId),
+	openServerSwitcher: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openServerSwitcher),
+	getChromeInsets: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getChromeInsets),
+	setTitleBarTheme: (theme) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setTitleBarTheme, theme),
+	onDeepLink: (handler) => subscribe<DesktopDeepLink>(DESKTOP_IPC_EVENTS.deepLink, handler),
+	onSystemResume: (handler) => {
+		const listener = () => {
+			handler()
+		}
+		ipcRenderer.on(DESKTOP_IPC_EVENTS.systemResume, listener)
+		return () => {
+			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.systemResume, listener)
+		}
 	},
-	async getUpdateState() {
-		return initialUpdateState
-	},
-	async checkForUpdates() {
-		return initialUpdateState
-	},
-	async installUpdate() {},
-	async listServers() {
-		return []
-	},
-	async switchServer() {},
-	async getChromeInsets() {
-		return { top: 0, left: 0, right: 0 }
-	},
-	onDeepLink() {
-		return () => {}
-	},
-	onSystemResume() {
-		return () => {}
-	},
-	onUpdateState() {
-		return () => {}
-	}
+	onUpdateState: (handler) => subscribe<DesktopUpdateState>(DESKTOP_IPC_EVENTS.updateState, handler)
 }
 
 contextBridge.exposeInMainWorld('huriroDesktop', bridge)

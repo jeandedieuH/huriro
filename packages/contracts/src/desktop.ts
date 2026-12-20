@@ -8,20 +8,21 @@
  */
 import { type Static, Type } from 'typebox'
 
-/** Allowlisted IPC channel names (single source of truth for main & preload). */
-export const DESKTOP_IPC_CHANNELS = {
-	setBadgeCount: 'huriro:badge:set',
-	showNotification: 'huriro:notify:show',
-	setCallActive: 'huriro:call:active',
-	openQuickCapture: 'huriro:capture:open',
-	listScreenSources: 'huriro:screen:sources',
-	getUpdateState: 'huriro:updater:state',
-	checkForUpdates: 'huriro:updater:check',
-	installUpdate: 'huriro:updater:install',
-	listServers: 'huriro:server:list',
-	switchServer: 'huriro:server:switch',
-	getChromeInsets: 'huriro:window:insets'
-} as const
+// Channel names live in a schema-free module so sandboxed preloads stay tiny.
+export {
+	DESKTOP_IPC_CHANNELS,
+	DESKTOP_IPC_EVENTS,
+	DESKTOP_SHELL_IPC_CHANNELS,
+	type DesktopIpcChannel,
+	type DesktopIpcEvent,
+	type DesktopShellIpcChannel
+} from './desktop-ipc'
+
+/** Huriro Cloud origin — the default (and only `isCloud`) server profile. */
+export const HURIRO_CLOUD_ORIGIN = 'https://app.huriro.xyz'
+
+/** Hard cap on registered server profiles (keeps servers.json + partitions bounded). */
+export const DESKTOP_MAX_SERVERS = 20
 
 export const DesktopPlatformSchema = Type.Union([
 	Type.Literal('darwin'),
@@ -110,6 +111,72 @@ export const DesktopDeepLinkSchema = Type.Union([
 ])
 export type DesktopDeepLink = Static<typeof DesktopDeepLinkSchema>
 
+// ---------- IPC payload schemas (validated in main for every invoke) ----------
+
+export const DesktopServerIdSchema = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9-]+$' })
+
+export const DesktopBadgeCountSchema = Type.Integer({ minimum: 0, maximum: 9999 })
+
+export const DesktopCallActiveSchema = Type.Boolean()
+
+export const DesktopTitleBarThemeSchema = Type.Union([Type.Literal('light'), Type.Literal('dark')])
+export type DesktopTitleBarTheme = Static<typeof DesktopTitleBarThemeSchema>
+
+export const DesktopAddServerInputSchema = Type.Object({
+	url: Type.String({ minLength: 1, maxLength: 256 }),
+	label: Type.Optional(Type.String({ maxLength: 80 }))
+})
+export type DesktopAddServerInput = Static<typeof DesktopAddServerInputSchema>
+
+export const DesktopAddServerFailureReasonSchema = Type.Union([
+	Type.Literal('invalid-url'),
+	Type.Literal('duplicate'),
+	Type.Literal('limit-reached')
+])
+export type DesktopAddServerFailureReason = Static<typeof DesktopAddServerFailureReasonSchema>
+
+export type DesktopAddServerResult =
+	| { readonly ok: true; readonly server: DesktopServerProfile }
+	| { readonly ok: false; readonly reason: DesktopAddServerFailureReason }
+
+export const DesktopRemoveServerInputSchema = Type.Object({
+	serverId: DesktopServerIdSchema,
+	clearData: Type.Boolean()
+})
+export type DesktopRemoveServerInput = Static<typeof DesktopRemoveServerInputSchema>
+
+/** Which surface the main window currently shows. */
+export const DesktopShellViewSchema = Type.Union([
+	Type.Literal('picker'),
+	Type.Literal('loading'),
+	Type.Literal('offline'),
+	Type.Literal('hosted')
+])
+export type DesktopShellView = Static<typeof DesktopShellViewSchema>
+
+/**
+ * Redacted connection failure surfaced on the Offline / Server Unreachable
+ * screen (§2.2): host + Chromium net error only — never full URLs, query
+ * strings, cookies, or headers.
+ */
+export const DesktopConnectionErrorSchema = Type.Object({
+	host: Type.String({ maxLength: 253 }),
+	code: Type.Integer(),
+	description: Type.String({ maxLength: 120 }),
+	isTlsError: Type.Boolean(),
+	occurredAt: Type.String({ maxLength: 64 })
+})
+export type DesktopConnectionError = Static<typeof DesktopConnectionErrorSchema>
+
+export const DesktopShellStateSchema = Type.Object({
+	view: DesktopShellViewSchema,
+	servers: Type.Array(DesktopServerProfileSchema),
+	activeServerId: Type.Union([Type.String(), Type.Null()]),
+	connectionError: Type.Union([DesktopConnectionErrorSchema, Type.Null()]),
+	allowLocalHttp: Type.Boolean()
+})
+export type DesktopShellState = Static<typeof DesktopShellStateSchema>
+
 /** Typed bridge exposed by the sandboxed preload on `window.huriroDesktop`. */
 export interface HuriroDesktopBridge {
 	readonly platform: DesktopPlatform
@@ -124,10 +191,54 @@ export interface HuriroDesktopBridge {
 	installUpdate(): Promise<void>
 	listServers(): Promise<readonly DesktopServerProfile[]>
 	switchServer(serverId: string): Promise<void>
+	/** Shows the local Server Switcher over the hosted view. */
+	openServerSwitcher(): Promise<void>
 	getChromeInsets(): Promise<DesktopWindowChromeInsets>
+	/** Syncs native window-control colors (Windows/Linux overlay) with the app theme. */
+	setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>
 	onDeepLink(handler: (link: DesktopDeepLink) => void): () => void
 	onSystemResume(handler: () => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
+}
+
+/**
+ * Privileged bridge exposed ONLY to the packaged local shell renderer
+ * (`window.huriroShell`): server registry management + recovery actions.
+ */
+export interface HuriroDesktopShellBridge {
+	readonly platform: DesktopPlatform
+	getShellState(): Promise<DesktopShellState>
+	addServer(input: DesktopAddServerInput): Promise<DesktopAddServerResult>
+	removeServer(input: DesktopRemoveServerInput): Promise<void>
+	connectServer(serverId: string): Promise<void>
+	retryConnection(): Promise<void>
+	/** Closes the picker and returns to the active hosted server (if any). */
+	dismissPicker(): Promise<void>
+	onShellState(handler: (state: DesktopShellState) => void): () => void
+}
+
+/**
+ * Map a validated deep link to the hosted platform route it should open.
+ * Returns `null` for links main handles itself (e.g. `auth-callback`).
+ * Every segment is already restricted to `[A-Za-z0-9._-]` by the parser.
+ */
+export function desktopDeepLinkToPath(link: DesktopDeepLink): string | null {
+	switch (link.kind) {
+		case 'inbox':
+			return '/inbox'
+		case 'task':
+			return `/task/${encodeURIComponent(link.key)}`
+		case 'doc':
+			return `/docs/${encodeURIComponent(link.id)}`
+		case 'chat':
+			return `/chat?channel=${encodeURIComponent(link.channelId)}`
+		case 'meet':
+			return `/meet/${encodeURIComponent(link.code)}`
+		case 'open':
+			return link.path
+		case 'auth-callback':
+			return null
+	}
 }
 
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1'])

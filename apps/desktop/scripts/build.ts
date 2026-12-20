@@ -7,7 +7,12 @@
  * Self-contained CJS outputs for main/preload prevent Bun workspace symlink
  * leakage when packaging into app.asar (desktop-app-plan.md §5.1).
  */
-const CONFIGS = ['vite.main.config.ts', 'vite.preload.config.ts', 'vite.renderer.config.ts'] as const
+const CONFIGS = [
+	'vite.main.config.ts',
+	'vite.preload.config.ts',
+	'vite.preload-local.config.ts',
+	'vite.renderer.config.ts'
+] as const
 
 for (const config of CONFIGS) {
 	const result = Bun.spawnSync(['vp', 'build', '--config', config], {

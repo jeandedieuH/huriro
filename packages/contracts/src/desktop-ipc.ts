@@ -1,0 +1,54 @@
+/**
+ * Electron desktop IPC channel names (ADR-0044, desktop-app-plan.md §4.4).
+ *
+ * Deliberately dependency-free (no TypeBox import) so the sandboxed preload
+ * bundles can import these constants without pulling schema code into the
+ * `<= 15 KB gz` preload budget enforced by `scripts/check-bundles.ts`.
+ * `./desktop.ts` re-exports everything here for main-process and web callers.
+ */
+
+/**
+ * Request/response channels callable from the hosted platform view
+ * (trusted server origin) via `window.huriroDesktop`.
+ */
+export const DESKTOP_IPC_CHANNELS = {
+	setBadgeCount: 'huriro:badge:set',
+	showNotification: 'huriro:notify:show',
+	setCallActive: 'huriro:call:active',
+	openQuickCapture: 'huriro:capture:open',
+	listScreenSources: 'huriro:screen:sources',
+	getUpdateState: 'huriro:updater:state',
+	checkForUpdates: 'huriro:updater:check',
+	installUpdate: 'huriro:updater:install',
+	listServers: 'huriro:server:list',
+	switchServer: 'huriro:server:switch',
+	openServerSwitcher: 'huriro:server:open-switcher',
+	getChromeInsets: 'huriro:window:insets',
+	setTitleBarTheme: 'huriro:window:theme'
+} as const
+
+/**
+ * Privileged channels callable ONLY from the packaged local shell renderer
+ * (server picker / offline screen). Main rejects these from hosted origins.
+ */
+export const DESKTOP_SHELL_IPC_CHANNELS = {
+	getShellState: 'huriro:shell:state',
+	addServer: 'huriro:shell:server:add',
+	removeServer: 'huriro:shell:server:remove',
+	connectServer: 'huriro:shell:server:connect',
+	retryConnection: 'huriro:shell:retry',
+	dismissPicker: 'huriro:shell:dismiss'
+} as const
+
+/** Main → renderer push events (`webContents.send`). */
+export const DESKTOP_IPC_EVENTS = {
+	deepLink: 'huriro:event:deep-link',
+	systemResume: 'huriro:event:system-resume',
+	updateState: 'huriro:event:update-state',
+	shellState: 'huriro:event:shell-state'
+} as const
+
+export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[keyof typeof DESKTOP_IPC_CHANNELS]
+export type DesktopShellIpcChannel =
+	(typeof DESKTOP_SHELL_IPC_CHANNELS)[keyof typeof DESKTOP_SHELL_IPC_CHANNELS]
+export type DesktopIpcEvent = (typeof DESKTOP_IPC_EVENTS)[keyof typeof DESKTOP_IPC_EVENTS]

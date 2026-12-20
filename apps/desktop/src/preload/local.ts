@@ -1,0 +1,34 @@
+/**
+ * Privileged preload script injected ONLY into the packaged local shell
+ * renderer (server picker / offline screen). Main rejects every shell IPC
+ * channel from hosted origins.
+ */
+import type { DesktopPlatform, DesktopShellState, HuriroDesktopShellBridge } from '@huriro/contracts/desktop'
+import { DESKTOP_IPC_EVENTS, DESKTOP_SHELL_IPC_CHANNELS } from '@huriro/contracts/desktop-ipc'
+import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
+
+function resolvePlatform(): DesktopPlatform {
+	if (process.platform === 'darwin' || process.platform === 'win32') return process.platform
+	return 'linux'
+}
+
+const shellBridge: HuriroDesktopShellBridge = {
+	platform: resolvePlatform(),
+	getShellState: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.getShellState),
+	addServer: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.addServer, input),
+	removeServer: (input) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.removeServer, input),
+	connectServer: (serverId) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.connectServer, serverId),
+	retryConnection: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.retryConnection),
+	dismissPicker: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissPicker),
+	onShellState(handler) {
+		const listener = (_event: IpcRendererEvent, state: DesktopShellState) => {
+			handler(state)
+		}
+		ipcRenderer.on(DESKTOP_IPC_EVENTS.shellState, listener)
+		return () => {
+			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.shellState, listener)
+		}
+	}
+}
+
+contextBridge.exposeInMainWorld('huriroShell', shellBridge)

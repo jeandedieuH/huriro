@@ -44,6 +44,7 @@ import {
 	TasksSidebarNav
 } from '@/features/tasks/components/tasks-sidebar-nav'
 import { type SocialProviderId, signOut } from '@/lib/auth'
+import { getDesktopBridge, resolveDesktopDeepLinkPath, syncDesktopTitleBarTheme } from '@/lib/desktop-bridge'
 import {
 	DESTINATION_PATHS,
 	destinationFromPathname,
@@ -155,6 +156,7 @@ type BootPhase =
 
 function RootComponent() {
 	const navigate = useNavigate()
+	const theme = useUiStore((s) => s.theme)
 	const [phase, setPhase] = useState<BootPhase>({ kind: 'booting' })
 	// Bumped by auth/onboarding actions to re-run bootstrap; preview bypasses the api probe.
 	const [bootAttempt, setBootAttempt] = useState(0)
@@ -258,6 +260,40 @@ function RootComponent() {
 			void navigator.serviceWorker.register('/sw.js').catch(() => {})
 		}
 	}, [])
+
+	// Electron desktop bridge: deep-link routing + custom titlebar safe insets.
+	useEffect(() => {
+		const bridge = getDesktopBridge()
+		if (!bridge) return
+		const root = document.documentElement
+		let active = true
+		const unsubscribe = bridge.onDeepLink((link) => {
+			const href = resolveDesktopDeepLinkPath(link)
+			if (href) void navigate({ href })
+		})
+		void bridge
+			.getChromeInsets()
+			.then((insets) => {
+				if (!active) return
+				root.dataset['desktop'] = 'true'
+				root.style.setProperty('--desktop-inset-top', `${insets.top}px`)
+				root.style.setProperty('--desktop-inset-left', `${insets.left}px`)
+				root.style.setProperty('--desktop-inset-right', `${insets.right}px`)
+			})
+			.catch(() => {})
+		return () => {
+			active = false
+			unsubscribe()
+			delete root.dataset['desktop']
+			root.style.removeProperty('--desktop-inset-top')
+			root.style.removeProperty('--desktop-inset-left')
+			root.style.removeProperty('--desktop-inset-right')
+		}
+	}, [navigate])
+
+	useEffect(() => {
+		syncDesktopTitleBarTheme(theme)
+	}, [theme])
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: bootAttempt is the re-run trigger bumped by auth/onboarding actions, not a referenced value
 	useEffect(() => {

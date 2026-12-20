@@ -39,10 +39,18 @@ self.addEventListener('fetch', (event) => {
 
 	if (req.mode === 'navigate') {
 		event.respondWith(
-			fetch(req).catch(async () => {
-				const cached = await caches.match('/')
-				return cached ?? Response.error()
-			})
+			fetch(req)
+				.then((res) => {
+					if (res.ok && res.type === 'basic') {
+						const copy = res.clone()
+						void caches.open(CACHE_NAME).then((cache) => cache.put('/', copy))
+					}
+					return res
+				})
+				.catch(async () => {
+					const cached = await caches.match('/')
+					return cached ?? Response.error()
+				})
 		)
 		return
 	}

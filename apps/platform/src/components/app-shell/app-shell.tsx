@@ -130,127 +130,134 @@ export function AppShell({
 	}
 
 	return (
-		<div className="flex h-dvh w-full flex-col overflow-hidden bg-sidebar md:flex-row">
-			<a
-				href="#content"
-				className="sr-only focus:not-sr-only focus:absolute focus:z-(--z-modal) focus:m-2 focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-primary-foreground"
-			>
-				{t('shell.skip-to-content')}
-			</a>
+		<div className="flex h-dvh w-full flex-col overflow-hidden bg-sidebar">
+			{/* Electron custom titlebar drag strip — hidden on browsers and PWA. */}
+			<div
+				className="huriro-desktop-drag hidden h-(--desktop-inset-top,0px) shrink-0 select-none [html[data-desktop=true]_&]:block"
+				aria-hidden
+			/>
+			<div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+				<a
+					href="#content"
+					className="sr-only focus:not-sr-only focus:absolute focus:z-(--z-modal) focus:m-2 focus:rounded-md focus:bg-primary focus:px-3 focus:py-1.5 focus:text-primary-foreground"
+				>
+					{t('shell.skip-to-content')}
+				</a>
 
-			{/* Desktop fixed dual-pane sidebar */}
-			<div className="hidden h-full shrink-0 md:flex">
-				<Sidebar
-					{...sharedSidebarProps}
-					collapsed={sidebarCollapsed}
-					width={sidebarWidth}
-					onToggleCollapsed={onToggleSidebarCollapsed}
-					onResizeWidth={onSidebarWidthChange}
-					onResetWidth={onSidebarWidthReset}
-				/>
-			</div>
-
-			{/* Compact mobile header + dual-pane slide-over drawer (WCAG 1.4.10 Reflow) */}
-			<header className="flex h-12 shrink-0 items-center justify-between border-b border-sidebar-border/80 bg-sidebar-rail px-3 text-sidebar-foreground md:hidden">
-				<div className="flex min-w-0 items-center gap-2">
-					<button
-						type="button"
-						aria-label={t('shell.sidebar.open-menu')}
-						aria-expanded={mobileOpen}
-						onClick={() => setMobileOpen(true)}
-						className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well text-sidebar-foreground hover:bg-sidebar-accent"
-					>
-						<Menu className="size-4" aria-hidden />
-					</button>
-					<img src="/images/icon.png" alt={t('app.name')} className="size-6 shrink-0" />
-					<span className="truncate text-sm font-semibold text-sidebar-foreground">{mobileTitle}</span>
+				{/* Desktop fixed dual-pane sidebar */}
+				<div className="hidden h-full shrink-0 md:flex">
+					<Sidebar
+						{...sharedSidebarProps}
+						collapsed={sidebarCollapsed}
+						width={sidebarWidth}
+						onToggleCollapsed={onToggleSidebarCollapsed}
+						onResizeWidth={onSidebarWidthChange}
+						onResetWidth={onSidebarWidthReset}
+					/>
 				</div>
 
-				<div className="flex items-center gap-1.5">
-					<button
-						type="button"
-						aria-label={t('shell.command-palette')}
-						onClick={onOpenCommandPalette}
-						className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-					>
-						<Search className="size-4" aria-hidden />
-					</button>
-					{onToggleAiAssistant ? (
+				{/* Compact mobile header + dual-pane slide-over drawer (WCAG 1.4.10 Reflow) */}
+				<header className="flex h-12 shrink-0 items-center justify-between border-b border-sidebar-border/80 bg-sidebar-rail px-3 text-sidebar-foreground md:hidden">
+					<div className="flex min-w-0 items-center gap-2">
 						<button
 							type="button"
-							aria-label={t('shell.ai-assistant')}
-							aria-pressed={aiAssistantOpen}
-							onClick={onToggleAiAssistant}
-							className={cn(
-								'flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well transition-colors',
-								aiAssistantOpen
-									? 'border-sidebar-primary/35 bg-sidebar-primary/14 text-sidebar-primary'
-									: 'text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground'
-							)}
+							aria-label={t('shell.sidebar.open-menu')}
+							aria-expanded={mobileOpen}
+							onClick={() => setMobileOpen(true)}
+							className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well text-sidebar-foreground hover:bg-sidebar-accent"
 						>
-							<Sparkles className="size-4" aria-hidden />
+							<Menu className="size-4" aria-hidden />
 						</button>
-					) : null}
-				</div>
-			</header>
+						<img src="/images/icon.png" alt={t('app.name')} className="size-6 shrink-0" />
+						<span className="truncate text-sm font-semibold text-sidebar-foreground">{mobileTitle}</span>
+					</div>
 
-			{mobileOpen ? (
-				<div className="fixed inset-0 z-(--z-overlay) flex md:hidden">
-					<button
-						type="button"
-						aria-label={t('common.close')}
-						onClick={() => setMobileOpen(false)}
-						className="fixed inset-0 bg-background/80 backdrop-blur-xs"
-					/>
-					<div ref={mobileDrawerRef} className="relative z-10 flex h-full">
-						<div className="h-full overflow-hidden rounded-e-2xl border-e border-sidebar-border bg-sidebar shadow-(--shadow-3)">
-							<Sidebar
-								{...sharedSidebarProps}
-								isMobileDrawer
-								collapsed={false}
-								onSelect={(dest) => {
-									onSelectNav?.(dest)
-									if (dest === 'home' || dest === 'meetings') setMobileOpen(false)
-								}}
-								onOpenCommandPalette={() => {
-									setMobileOpen(false)
-									onOpenCommandPalette?.()
-								}}
-								onToggleAiAssistant={
-									onToggleAiAssistant
-										? () => {
-												setMobileOpen(false)
-												onToggleAiAssistant()
-											}
-										: undefined
-								}
-							/>
-						</div>
+					<div className="flex items-center gap-1.5">
+						<button
+							type="button"
+							aria-label={t('shell.command-palette')}
+							onClick={onOpenCommandPalette}
+							className="flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+						>
+							<Search className="size-4" aria-hidden />
+						</button>
+						{onToggleAiAssistant ? (
+							<button
+								type="button"
+								aria-label={t('shell.ai-assistant')}
+								aria-pressed={aiAssistantOpen}
+								onClick={onToggleAiAssistant}
+								className={cn(
+									'flex size-8 items-center justify-center rounded-lg border border-sidebar-border bg-sidebar-icon-well transition-colors',
+									aiAssistantOpen
+										? 'border-sidebar-primary/35 bg-sidebar-primary/14 text-sidebar-primary'
+										: 'text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground'
+								)}
+							>
+								<Sparkles className="size-4" aria-hidden />
+							</button>
+						) : null}
+					</div>
+				</header>
+
+				{mobileOpen ? (
+					<div className="fixed inset-0 z-(--z-overlay) flex md:hidden">
 						<button
 							type="button"
 							aria-label={t('common.close')}
 							onClick={() => setMobileOpen(false)}
-							className="m-2 flex size-8 items-center justify-center self-start rounded-lg border border-sidebar-border bg-sidebar text-sidebar-foreground shadow-(--shadow-2)"
-						>
-							<X className="size-4" aria-hidden />
-						</button>
+							className="fixed inset-0 bg-background/80 backdrop-blur-xs"
+						/>
+						<div ref={mobileDrawerRef} className="relative z-10 flex h-full">
+							<div className="h-full overflow-hidden rounded-e-2xl border-e border-sidebar-border bg-sidebar shadow-(--shadow-3)">
+								<Sidebar
+									{...sharedSidebarProps}
+									isMobileDrawer
+									collapsed={false}
+									onSelect={(dest) => {
+										onSelectNav?.(dest)
+										if (dest === 'home' || dest === 'meetings') setMobileOpen(false)
+									}}
+									onOpenCommandPalette={() => {
+										setMobileOpen(false)
+										onOpenCommandPalette?.()
+									}}
+									onToggleAiAssistant={
+										onToggleAiAssistant
+											? () => {
+													setMobileOpen(false)
+													onToggleAiAssistant()
+												}
+											: undefined
+									}
+								/>
+							</div>
+							<button
+								type="button"
+								aria-label={t('common.close')}
+								onClick={() => setMobileOpen(false)}
+								className="m-2 flex size-8 items-center justify-center self-start rounded-lg border border-sidebar-border bg-sidebar text-sidebar-foreground shadow-(--shadow-2)"
+							>
+								<X className="size-4" aria-hidden />
+							</button>
+						</div>
 					</div>
-				</div>
-			) : null}
+				) : null}
 
-			{/* Tactile Frame inset floating main canvas on desktop */}
-			<div
-				className={cn(
-					'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:py-2 md:pe-2',
-					hasVisibleDesktopPanel ? 'md:ps-0' : 'md:ps-2'
-				)}
-			>
-				<main
-					id="content"
-					className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-sidebar-border/80 md:shadow-(--shadow-1)"
+				{/* Tactile Frame inset floating main canvas on desktop */}
+				<div
+					className={cn(
+						'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:py-2 md:pe-2',
+						hasVisibleDesktopPanel ? 'md:ps-0' : 'md:ps-2'
+					)}
 				>
-					{children}
-				</main>
+					<main
+						id="content"
+						className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:rounded-2xl md:border md:border-sidebar-border/80 md:shadow-(--shadow-1)"
+					>
+						{children}
+					</main>
+				</div>
 			</div>
 		</div>
 	)
