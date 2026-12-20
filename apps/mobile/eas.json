@@ -28,9 +28,6 @@
 		"production": {
 			"android": {
 				"track": "internal"
-			},
-			"env": {
-				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
 			}
 		}
 	}
