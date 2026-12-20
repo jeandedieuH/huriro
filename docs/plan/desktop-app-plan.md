@@ -1,6 +1,6 @@
 # Huriro Desktop App Plan (Electron — `apps/desktop`)
 
-**Status:** Draft — Ready for Review (Pre-Implementation)  
+**Status:** Phases 0–5 Implemented — Awaiting Manual OS QA Sign-Off ([desktop-qa-checklist.md](./desktop-qa-checklist.md))  
 **Scope:** macOS (`arm64` + `x64`), Windows (`x64` + `arm64`), Linux (`x64` + `arm64`) — connects to both **Huriro Cloud** (`https://app.huriro.xyz`) and **Self-Hosted** Huriro instances  
 **Planned ADR:** `ADR-0044` (supersedes the Tauri 2 preference in [18-client-platform-strategy.md](./18-client-platform-strategy.md) §18.1; retains all §18.2 acceptance targets)  
 **License:** `AGPL-3.0-only` (consistent with `apps/server` and `apps/*`)

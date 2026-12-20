@@ -9,6 +9,17 @@ bun --cwd apps/desktop run build
 bun --cwd apps/desktop test
 ```
 
+## Verification & Launch Readiness (Phase 5)
+
+```bash
+bun --cwd apps/desktop test                 # Unit tests (src/**/*.test.ts)
+bun --cwd apps/desktop run audit:security   # Security fuses, IPC guards, forbidden flags, preload bundle check
+bun --cwd apps/desktop run test:e2e         # Playwright _electron E2E suite (builds first)
+bun --cwd apps/desktop run bench -- --runs=3 # Cold-start & idle RAM benchmark (§18.2)
+```
+
+For manual cross-OS QA sign-off (macOS `arm64`/`x64`, Windows 11, Linux Wayland + X11) and the 100% feature parity checklist, see [`docs/plan/desktop-qa-checklist.md`](../../docs/plan/desktop-qa-checklist.md).
+
 Configure optional dev overrides in `apps/desktop/.env` (generated schema lives in `@huriro/env/desktop`):
 
 - `HURIRO_DESKTOP_DEFAULT_SERVER_URL` — default first-run origin (default: `https://app.huriro.xyz`).

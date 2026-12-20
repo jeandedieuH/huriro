@@ -447,6 +447,11 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		})
 		mainWindow = win
 
+		// Load an inert blank page on the container BrowserWindow so `ready-to-show`
+		// and Playwright `_electron.launch()` CDP target attachment fire deterministically
+		// even though visible UI lives inside child WebContentsViews.
+		void win.loadURL('about:blank')
+
 		const shellView = new WebContentsView({
 			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
 		})

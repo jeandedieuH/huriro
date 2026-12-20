@@ -40,6 +40,13 @@ import { createDesktopWindowManager } from './windows'
 
 const env = createDesktopEnv(process.env)
 const allowLocalHttp = !app.isPackaged
+const isE2eMode = process.env['HURIRO_DESKTOP_E2E'] === '1'
+
+// Honor an explicit isolated userData directory for E2E and benchmark runs
+// before acquiring the single-instance lock so parallel or repeated runs stay isolated.
+if (process.env['HURIRO_DESKTOP_USER_DATA']) {
+	app.setPath('userData', resolve(process.env['HURIRO_DESKTOP_USER_DATA']))
+}
 
 // Single-instance lock: secondary launches hand off argv/deep links to the primary window.
 const gotLock = app.requestSingleInstanceLock()
@@ -47,11 +54,14 @@ if (!gotLock) {
 	app.quit()
 } else {
 	// Register `huriro://` protocol handler (dev builds pass the entry path explicitly).
-	if (process.defaultApp && process.argv.length >= 2) {
-		const entry = process.argv[1]
-		if (entry) app.setAsDefaultProtocolClient('huriro', process.execPath, [resolve(entry)])
-	} else {
-		app.setAsDefaultProtocolClient('huriro')
+	// Skip in E2E/benchmark runs so automated checks never touch host OS protocol handlers.
+	if (!isE2eMode) {
+		if (process.defaultApp && process.argv.length >= 2) {
+			const entry = process.argv[1]
+			if (entry) app.setAsDefaultProtocolClient('huriro', process.execPath, [resolve(entry)])
+		} else {
+			app.setAsDefaultProtocolClient('huriro')
+		}
 	}
 
 	const userData = app.getPath('userData')
@@ -93,6 +103,7 @@ if (!gotLock) {
 	})
 
 	function syncLaunchAtLogin(openAtLogin: boolean): void {
+		if (isE2eMode) return
 		try {
 			app.setLoginItemSettings({ openAtLogin })
 		} catch {

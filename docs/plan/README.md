@@ -54,3 +54,4 @@
 
 - [Tasks and Projects v2](./tasks-and-projects-v2-plan.md) - project-first workflows, launch fixes, delivery phases and release checks.
 - [Desktop App (Electron)](./desktop-app-plan.md) - hosted-origin Electron shell, multi-server isolation, screen sharing, security hardening, and release pipeline (ADR-0044).
+- [Desktop App v2 (Electron)](./desktop-app-v2-plan.md) - multi-tab chrome, warm multi-server rail, meeting PiP & global mute, OS idle presence, offline Quick Capture queue, enterprise MDM/mTLS/app lock, and optional companion launcher spike.

@@ -4,7 +4,9 @@
 	"files": {
 		"includes": [
 			"src",
+			"e2e",
 			"scripts",
+			"playwright.config.ts",
 			"vite.main.config.ts",
 			"vite.preload.config.ts",
 			"vite.preload-local.config.ts",

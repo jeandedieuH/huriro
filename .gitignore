@@ -48,3 +48,8 @@ apps/mobile/*.jks
 apps/mobile/*.p8
 apps/mobile/*.p12
 apps/mobile/*.mobileprovision
+
+# desktop
+apps/desktop/dist/
+apps/desktop/release/
+

@@ -73,6 +73,9 @@ jobs:
           HURIRO_DESKTOP_CHANNEL: ${{ inputs.channel || (contains(github.ref_name, '-') && 'beta' || 'stable') }}
         run: bun --cwd apps/desktop run build
 
+      - name: Run desktop security audit
+        run: bun --cwd apps/desktop run audit:security
+
       - name: Package & sign installers (${{ matrix.label }})
         shell: bash
         env:
