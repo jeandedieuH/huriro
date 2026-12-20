@@ -2,20 +2,47 @@
  * System tray icon, dynamic context menu, unread badges, and urgent attention
  * (desktop-app-plan.md §3.3).
  */
+import { existsSync, readFileSync } from 'node:fs'
 import type { DesktopServerProfile, DesktopUpdateState } from '@huriro/contracts/desktop'
 import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
-import { buildTrayMenuSpec, clampBadgeCount, formatTrayTooltip } from './tray-policy'
+import {
+	buildTrayMenuSpec,
+	clampBadgeCount,
+	createFallbackTrayIconPng,
+	formatTrayTooltip,
+	resolveTrayIconPath
+} from './tray-policy'
 
-// Embedded 16x16 monochrome Huriro mark (PNG) so tray works cleanly in dev and packaged builds.
-const TRAY_ICON_DATA_URL =
-	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVR4nGNgGAWjgLKAkZGR4T8DA8M/BgYGBkZGRgZGRsZ/DAwM/xgZGRkYGRkZGBkZ//9nZGT8z8jI+J+RkfE/IyPjfwYGBkZGRgYGRkZGRgYGBgYA6r0L/2i6S7EAAAAASUVORK5CYII='
+function loadTraySourceImage(): Electron.NativeImage {
+	const iconPath = resolveTrayIconPath(__dirname, existsSync)
+	if (iconPath) {
+		try {
+			// Read into a Buffer so ASAR paths on Windows load reliably with OnlyLoadAppFromAsar enabled.
+			const loaded = nativeImage.createFromBuffer(readFileSync(iconPath))
+			if (!loaded.isEmpty()) return loaded
+		} catch {
+			// Fall back to the generated valid PNG below.
+		}
+	}
+	return nativeImage.createFromBuffer(createFallbackTrayIconPng())
+}
 
 function createTrayIcon(): Electron.NativeImage {
-	const image = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL)
+	const source = loadTraySourceImage()
 	if (process.platform === 'darwin') {
-		image.setTemplateImage(true)
+		const template = nativeImage.createEmpty()
+		template.addRepresentation({
+			scaleFactor: 1.0,
+			buffer: source.resize({ width: 16, height: 16, quality: 'best' }).toPNG()
+		})
+		template.addRepresentation({
+			scaleFactor: 2.0,
+			buffer: source.resize({ width: 32, height: 32, quality: 'best' }).toPNG()
+		})
+		template.setTemplateImage(true)
+		return template
 	}
-	return image
+	return source.resize({ width: 32, height: 32, quality: 'best' })
 }
 
 function createWindowsOverlayBadge(count: number): Electron.NativeImage {

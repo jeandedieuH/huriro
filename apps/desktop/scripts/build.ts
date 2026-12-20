@@ -1,3 +1,6 @@
+import { copyFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
 /**
  * Builds the three Electron bundles sequentially using Vite+ (`vp build`):
  *   1. Main process     -> dist/main/index.cjs
@@ -14,9 +17,11 @@ const CONFIGS = [
 	'vite.renderer.config.ts'
 ] as const
 
+const DESKTOP_ROOT = join(import.meta.dir, '..')
+
 for (const config of CONFIGS) {
 	const result = Bun.spawnSync(['vp', 'build', '--config', config], {
-		cwd: `${import.meta.dir}/..`,
+		cwd: DESKTOP_ROOT,
 		stdout: 'inherit',
 		stderr: 'inherit'
 	})
@@ -25,3 +30,8 @@ for (const config of CONFIGS) {
 		process.exit(result.exitCode || 1)
 	}
 }
+
+// Copy the real Huriro icon after vite.main.config.ts empties dist/main so it is packed inside app.asar.
+const trayAssetsDir = join(DESKTOP_ROOT, 'dist', 'main', 'assets')
+mkdirSync(trayAssetsDir, { recursive: true })
+copyFileSync(join(DESKTOP_ROOT, 'build', 'icons', 'icon.png'), join(trayAssetsDir, 'tray-icon.png'))

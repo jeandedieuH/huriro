@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'bun:test'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import {
 	aggregateServerBadges,
 	BADGE_CAP,
 	buildTrayMenuSpec,
 	clampBadgeCount,
+	createFallbackTrayIconPng,
 	formatTrayTooltip,
+	resolveTrayIconPath,
 	shouldHideToTrayOnClose
 } from './tray-policy'
 
@@ -139,5 +144,85 @@ describe('buildTrayMenuSpec', () => {
 		expect(formatTrayTooltip(5, 0)).toBe('Huriro (5 unread)')
 		expect(formatTrayTooltip(0, 2)).toBe('Huriro (2 queued)')
 		expect(formatTrayTooltip(5, 2)).toBe('Huriro (5 unread · 2 queued)')
+	})
+})
+
+function extractPngIdat(png: Buffer): {
+	width: number
+	height: number
+	bitDepth: number
+	colorType: number
+	idat: Buffer
+	hasIend: boolean
+} {
+	let offset = 8
+	let width = 0
+	let height = 0
+	let bitDepth = 0
+	let colorType = 0
+	let idat = Buffer.alloc(0)
+	let hasIend = false
+	while (offset + 8 <= png.length) {
+		const len = png.readUInt32BE(offset)
+		const type = png.toString('ascii', offset + 4, offset + 8)
+		const data = png.subarray(offset + 8, offset + 8 + len)
+		if (type === 'IHDR') {
+			width = data.readUInt32BE(0)
+			height = data.readUInt32BE(4)
+			bitDepth = data[8] ?? 0
+			colorType = data[9] ?? 0
+		} else if (type === 'IDAT') {
+			idat = Buffer.concat([idat, data])
+		} else if (type === 'IEND') {
+			hasIend = true
+		}
+		offset += 12 + len
+	}
+	return { width, height, bitDepth, colorType, idat, hasIend }
+}
+
+describe('resolveTrayIconPath & createFallbackTrayIconPng', () => {
+	it('prefers bundled assets/tray-icon.png, then ../../build/icons/icon.png, then null', () => {
+		const baseDir = join('/app', 'dist', 'main')
+		const bundled = join(baseDir, 'assets', 'tray-icon.png')
+		const source = join(baseDir, '..', '..', 'build', 'icons', 'icon.png')
+
+		expect(resolveTrayIconPath(baseDir, (p) => p === bundled || p === source)).toBe(bundled)
+		expect(resolveTrayIconPath(baseDir, (p) => p === source)).toBe(source)
+		expect(resolveTrayIconPath(baseDir, () => false)).toBeNull()
+	})
+
+	it('generates a valid 16x16 RGBA PNG fallback with opaque pixels', () => {
+		const png = createFallbackTrayIconPng()
+		expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+
+		const info = extractPngIdat(png)
+		expect(info.width).toBe(16)
+		expect(info.height).toBe(16)
+		expect(info.bitDepth).toBe(8)
+		expect(info.colorType).toBe(6)
+		expect(info.hasIend).toBe(true)
+
+		const raw = inflateSync(info.idat)
+		expect(raw.length).toBe(16 * (1 + 16 * 4))
+
+		let opaquePixels = 0
+		for (let y = 0; y < 16; y++) {
+			const rowStart = y * (1 + 16 * 4)
+			for (let x = 0; x < 16; x++) {
+				if ((raw[rowStart + 1 + x * 4 + 3] ?? 0) === 255) opaquePixels++
+			}
+		}
+		expect(opaquePixels).toBeGreaterThan(0)
+	})
+
+	it('resolves the real Huriro icon from src/main and inflates cleanly', () => {
+		const resolved = resolveTrayIconPath(import.meta.dir, existsSync)
+		expect(resolved).not.toBeNull()
+		const info = extractPngIdat(readFileSync(resolved as string))
+		expect(info.width).toBeGreaterThanOrEqual(512)
+		expect(info.height).toBeGreaterThanOrEqual(512)
+		expect(info.hasIend).toBe(true)
+		expect(inflateSync(info.idat).length).toBeGreaterThan(0)
 	})
 })

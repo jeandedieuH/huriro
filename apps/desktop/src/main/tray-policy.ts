@@ -2,9 +2,123 @@
  * Pure tray, badge, and close-to-tray policy helpers (desktop-app-plan.md §3.3).
  * Electron-free so `bun test` can verify every branch directly.
  */
+import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import type { DesktopServerProfile, DesktopUpdateState } from '@huriro/contracts/desktop'
 
 export const BADGE_CAP = 99
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const CRC32_TABLE = createCrc32Table()
+
+function createCrc32Table(): Uint32Array {
+	const table = new Uint32Array(256)
+	for (let i = 0; i < 256; i++) {
+		let c = i
+		for (let k = 0; k < 8; k++) {
+			c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+		}
+		table[i] = c >>> 0
+	}
+	return table
+}
+
+function crc32(data: Buffer): number {
+	let crc = 0xffffffff
+	for (let i = 0; i < data.length; i++) {
+		const byte = data[i] ?? 0
+		const entry = CRC32_TABLE[(crc ^ byte) & 0xff] ?? 0
+		crc = (entry ^ (crc >>> 8)) >>> 0
+	}
+	return (crc ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+	const typeBuf = Buffer.from(type, 'ascii')
+	const lenBuf = Buffer.alloc(4)
+	lenBuf.writeUInt32BE(data.length, 0)
+	const crcInput = Buffer.concat([typeBuf, data])
+	const crcBuf = Buffer.alloc(4)
+	crcBuf.writeUInt32BE(crc32(crcInput), 0)
+	return Buffer.concat([lenBuf, typeBuf, data, crcBuf])
+}
+
+/**
+ * Resolve the Huriro tray icon PNG path: prefer the bundled asset inside `dist/main/assets`,
+ * then fall back to the source icon under `build/icons` for dev/test runs.
+ */
+export function resolveTrayIconPath(
+	baseDir: string,
+	fileExists: (filePath: string) => boolean
+): string | null {
+	const bundledPath = join(baseDir, 'assets', 'tray-icon.png')
+	if (fileExists(bundledPath)) return bundledPath
+	const devSourcePath = join(baseDir, '..', '..', 'build', 'icons', 'icon.png')
+	if (fileExists(devSourcePath)) return devSourcePath
+	return null
+}
+
+/**
+ * Build a valid 16x16 RGBA PNG fallback (4-tile #e11d48 Huriro mark on transparent background)
+ * so the tray icon is never empty even if the packaged PNG asset cannot be read.
+ */
+export function createFallbackTrayIconPng(): Buffer {
+	const size = 16
+	const stride = 1 + size * 4
+	const raw = Buffer.alloc(size * stride)
+
+	// Four rounded-square tiles evoking the Huriro brand mark.
+	const tiles: readonly (readonly [number, number, number, number])[] = [
+		[2, 2, 7, 7],
+		[9, 2, 14, 7],
+		[2, 9, 7, 14],
+		[9, 9, 14, 14]
+	]
+
+	for (let y = 0; y < size; y++) {
+		const rowOffset = y * stride
+		raw[rowOffset] = 0 // Filter type 0 (None)
+		for (let x = 0; x < size; x++) {
+			let inMark = false
+			for (const [x0, y0, x1, y1] of tiles) {
+				if (x < x0 || x >= x1 || y < y0 || y >= y1) continue
+				// Round the outer four corners of the 2x2 mark by skipping single corner pixels.
+				const isOuterCorner =
+					(x === x0 || x === x1 - 1) &&
+					(y === y0 || y === y1 - 1) &&
+					(x === 2 || x === 13) &&
+					(y === 2 || y === 13)
+				if (!isOuterCorner) {
+					inMark = true
+					break
+				}
+			}
+			if (!inMark) continue
+			const px = rowOffset + 1 + x * 4
+			raw[px] = 0xe1
+			raw[px + 1] = 0x1d
+			raw[px + 2] = 0x48
+			raw[px + 3] = 0xff
+		}
+	}
+
+	const ihdr = Buffer.alloc(13)
+	ihdr.writeUInt32BE(size, 0)
+	ihdr.writeUInt32BE(size, 4)
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 6 // RGBA
+	ihdr[10] = 0 // compression
+	ihdr[11] = 0 // filter
+	ihdr[12] = 0 // interlace
+
+	const idat = deflateSync(raw)
+	return Buffer.concat([
+		PNG_SIGNATURE,
+		pngChunk('IHDR', ihdr),
+		pngChunk('IDAT', idat),
+		pngChunk('IEND', Buffer.alloc(0))
+	])
+}
 
 export function clampBadgeCount(count: number): number {
 	if (!Number.isFinite(count) || count <= 0) return 0
