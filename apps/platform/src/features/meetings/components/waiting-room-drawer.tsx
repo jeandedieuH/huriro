@@ -1,6 +1,7 @@
 import type { MeetingGuestRequestDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Check, UserPlus, X } from 'lucide-react'
+import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -11,6 +12,26 @@ export interface WaitingRoomDrawerProps {
 }
 
 export function WaitingRoomDrawer({ requests, onAdmit, onDeny }: WaitingRoomDrawerProps) {
+	const [busyKey, setBusyKey] = useState<string | null>(null)
+	const [actionError, setActionError] = useState(false)
+
+	async function runAction(
+		kind: 'admit' | 'deny',
+		requestId: string,
+		action: (requestId: string) => Promise<void> | void
+	) {
+		if (busyKey) return
+		setBusyKey(`${kind}:${requestId}`)
+		setActionError(false)
+		try {
+			await action(requestId)
+		} catch {
+			setActionError(true)
+		} finally {
+			setBusyKey(null)
+		}
+	}
+
 	return (
 		<div className="space-y-2 rounded-xl border border-border bg-card p-3">
 			<div className="flex items-center justify-between gap-2">
@@ -21,6 +42,7 @@ export function WaitingRoomDrawer({ requests, onAdmit, onDeny }: WaitingRoomDraw
 				<Badge tone={requests.length > 0 ? 'default' : 'secondary'}>{requests.length}</Badge>
 			</div>
 
+			{actionError ? <p className="text-destructive text-xs">{t('meetings.device.action-failed')}</p> : null}
 			{requests.length === 0 ? (
 				<p className="text-xs text-muted-foreground">{t('meetings.waiting-room.empty')}</p>
 			) : (
@@ -37,7 +59,9 @@ export function WaitingRoomDrawer({ requests, onAdmit, onDeny }: WaitingRoomDraw
 									size="sm"
 									tone="default"
 									aria-label={`${t('meetings.waiting-room.admit')} ${req.displayName}`}
-									onClick={() => void onAdmit(req.id)}
+									loading={busyKey === `admit:${req.id}`}
+									disabled={busyKey !== null}
+									onClick={() => void runAction('admit', req.id, onAdmit)}
 								>
 									<Check className="size-3" aria-hidden />
 									<span>{t('meetings.waiting-room.admit')}</span>
@@ -47,7 +71,9 @@ export function WaitingRoomDrawer({ requests, onAdmit, onDeny }: WaitingRoomDraw
 									size="sm"
 									tone="ghost"
 									aria-label={`${t('meetings.waiting-room.deny')} ${req.displayName}`}
-									onClick={() => void onDeny(req.id)}
+									loading={busyKey === `deny:${req.id}`}
+									disabled={busyKey !== null}
+									onClick={() => void runAction('deny', req.id, onDeny)}
 								>
 									<X className="size-3" aria-hidden />
 									<span>{t('meetings.waiting-room.deny')}</span>

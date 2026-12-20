@@ -4,6 +4,7 @@ import { useSyncEngine } from '@huriro/sync-client'
 import {
 	Bell,
 	BellOff,
+	ChevronDown,
 	Columns2,
 	FileText,
 	FolderInput,
@@ -13,7 +14,8 @@ import {
 	MessageSquare,
 	Pin,
 	Presentation,
-	Users
+	Users,
+	Video
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -86,6 +88,8 @@ export function ChatWorkspace({
 }) {
 	const { api, currentUserId, isPreview } = useWorkspace()
 	const setActiveCall = useMeetingsStore((s) => s.setActiveCall)
+	const meetingsQuota = useMeetingsStore((s) => s.quota)
+	const loadMeetingsQuota = useMeetingsStore((s) => s.loadQuota)
 	const engine = useSyncEngine()
 	const pushToast = useUiStore((s) => s.pushToast)
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
@@ -128,6 +132,9 @@ export function ChatWorkspace({
 	const scopedAiAvailability = useSharedScopedAiAvailability(api)
 	const scopedAiUnavailable = sharedScopedAiUnavailableReason(scopedAiAvailability)
 	const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberSummary[]>([])
+	const [huddleActionPending, setHuddleActionPending] = useState(false)
+	const [huddleMenuOpen, setHuddleMenuOpen] = useState(false)
+	const huddleActionPendingRef = useRef(false)
 	const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const appliedRequestedViewRef = useRef<ChatCanvasViewMode | undefined>(undefined)
 
@@ -195,6 +202,11 @@ export function ChatWorkspace({
 			setCanvasMode(api, requestedCanvasMode)
 		}
 	}, [api, requestedCanvasMode, setCanvasMode])
+
+	useEffect(() => {
+		// Calling quota is workspace-scoped, so load it once per API bridge rather than per channel.
+		void loadMeetingsQuota(api)
+	}, [api, loadMeetingsQuota])
 
 	useEffect(() => {
 		if (channels.length === 0) {
@@ -679,6 +691,87 @@ export function ChatWorkspace({
 	const savedMessageIds = new Set(savedItems.flatMap((item) => (item.messageId ? [item.messageId] : [])))
 	const activeHuddle = activeHuddleByChannel[activeChannel.id] ?? null
 	const huddleActive = activeHuddle?.status === 'active'
+
+	async function handleHuddleAction(tier: 'voice' | 'video' = 'voice', requestedId?: string) {
+		if (!activeChannel || huddleActionPendingRef.current) return
+		huddleActionPendingRef.current = true
+		setHuddleActionPending(true)
+		const joiningExisting = requestedId !== undefined || huddleActive
+		try {
+			const existingSession = huddleActive ? activeHuddle : null
+			const targetId = requestedId ?? existingSession?.id
+			const currentCall = useMeetingsStore.getState().activeCall
+			if (currentCall) {
+				if (targetId && currentCall.join.meetingId === targetId) {
+					setActiveCall({ ...currentCall, minimized: false })
+				} else {
+					pushToast({ title: t('chat.huddle.active-other'), tone: 'warning' })
+				}
+				return
+			}
+
+			// A message-card huddle id is authoritative even when channel metadata is stale.
+			const session = targetId
+				? existingSession?.id === targetId
+					? existingSession
+					: null
+				: await startHuddle(api, activeChannel.id, tier)
+			const id = targetId ?? session?.id
+			if (!id) return
+			const { huddleId, roomName: _roomName, ...media } = await api.joinChatHuddle(id)
+			const latestCall = useMeetingsStore.getState().activeCall
+			if (latestCall) {
+				if (latestCall.join.meetingId === huddleId) {
+					setActiveCall({ ...latestCall, minimized: false })
+				} else {
+					void api.leaveMeeting(huddleId).catch(() => {})
+					pushToast({ title: t('chat.huddle.active-other'), tone: 'warning' })
+				}
+				return
+			}
+			setActiveCall({
+				join: {
+					...media,
+					meetingId: huddleId,
+					expiresAt: new Date(Date.now() + media.expiresIn * 1000).toISOString()
+				},
+				title: activeChannel.name
+					? t('chat.huddle.title', { channel: `#${activeChannel.name}` })
+					: t('chat.huddle.dm-title'),
+				channelId: activeChannel.id,
+				isHost: session?.id === huddleId && session.hostUserId === currentUserId,
+				isPreview,
+				minimized: media.tier === 'voice'
+			})
+		} catch (err) {
+			await loadActiveHuddle(api, activeChannel.id)
+			const status = (err as { status?: number }).status
+			pushToast({
+				title: joiningExisting ? t('chat.huddle.join-failed') : t('chat.huddle.start-failed'),
+				description:
+					status === 503
+						? t('chat.huddle.error-stream')
+						: status === 402
+							? t('chat.huddle.error-billing')
+							: t('chat.huddle.error-generic'),
+				tone: 'danger'
+			})
+		} finally {
+			huddleActionPendingRef.current = false
+			setHuddleActionPending(false)
+		}
+	}
+
+	async function handleEndHuddle(huddleId: string) {
+		if (!activeChannel) return
+		try {
+			await endHuddle(api, activeChannel.id, huddleId)
+			if (useMeetingsStore.getState().activeCall?.join.meetingId === huddleId) setActiveCall(null)
+		} catch {
+			pushToast({ title: t('chat.huddle.end-failed'), tone: 'danger' })
+		}
+	}
+
 	const channelDraftText =
 		drafts.find((d) => d.channelId === activeChannel.id && !d.threadParentId)?.bodyText ?? ''
 	const threadDraftText = activeThread
@@ -835,63 +928,57 @@ export function ChatWorkspace({
 					</fieldset>
 
 					<div className="flex items-center gap-1">
-						<Button
-							size="sm"
-							tone={huddleActive ? 'secondary' : 'outline'}
-							type="button"
-							onClick={async () => {
-								try {
-									const session =
-										huddleActive && activeHuddle ? activeHuddle : await startHuddle(api, activeChannel.id)
-									const joined = await api.joinChatHuddle(session.id)
-									setActiveCall({
-										join: {
-											meetingId: joined.huddleId,
-											provider: joined.provider,
-											apiKey: joined.apiKey,
-											callType: joined.callType,
-											callId: joined.callId,
-											callCid: joined.callCid,
-											token: joined.token,
-											userId: joined.userId,
-											userName: joined.userName,
-											expiresAt: new Date(Date.now() + joined.expiresIn * 1000).toISOString(),
-											expiresIn: joined.expiresIn,
-											tier: joined.tier,
-											capabilities: joined.capabilities
-										},
-										title: activeChannel.name ? `#${activeChannel.name} Huddle` : 'Channel Huddle',
-										channelId: activeChannel.id,
-										isHost: true,
-										isPreview,
-										minimized: true
-									})
-									pushToast({
-										title: huddleActive ? t('chat.huddle.join') : t('chat.huddle.started'),
-										description: joined.roomName,
-										tone: 'success'
-									})
-								} catch (err) {
-									pushToast({
-										title: 'Unable to start huddle',
-										description: err instanceof Error ? err.message : 'Check GetStream BYOK or Cloud add-on',
-										tone: 'danger'
-									})
-								}
-							}}
-						>
-							<Headphones className="size-3.5" aria-hidden />
-							<span>{huddleActive ? t('chat.header.huddle-active') : t('chat.header.huddle')}</span>
-						</Button>
-						{huddleActive && activeHuddle ? (
+						<div className="flex items-center">
+							<Button
+								size="sm"
+								tone={huddleActive ? 'secondary' : 'outline'}
+								type="button"
+								loading={huddleActionPending}
+								className={cn(!huddleActive && meetingsQuota?.canStartVideo ? 'rounded-r-none' : undefined)}
+								onClick={() => void handleHuddleAction('voice')}
+							>
+								<Headphones className="size-3.5" aria-hidden />
+								<span>{huddleActive ? t('chat.header.huddle-active') : t('chat.header.huddle')}</span>
+							</Button>
+							{!huddleActive && meetingsQuota?.canStartVideo ? (
+								<Popover open={huddleMenuOpen} onOpenChange={setHuddleMenuOpen}>
+									<PopoverTrigger asChild>
+										<Button
+											size="sm"
+											tone="outline"
+											type="button"
+											disabled={huddleActionPending}
+											aria-label={t('chat.header.huddle-options')}
+											className="-ml-px rounded-l-none px-2"
+										>
+											<ChevronDown className="size-3.5" aria-hidden />
+										</Button>
+									</PopoverTrigger>
+									<PopoverContent align="end" className="w-52 p-1.5">
+										<Button
+											type="button"
+											tone="ghost"
+											size="sm"
+											className="w-full justify-start"
+											onClick={() => {
+												setHuddleMenuOpen(false)
+												void handleHuddleAction('video')
+											}}
+										>
+											<Video className="size-3.5" aria-hidden />
+											<span>{t('chat.header.huddle-video')}</span>
+										</Button>
+									</PopoverContent>
+								</Popover>
+							) : null}
+						</div>
+						{huddleActive && activeHuddle?.hostUserId === currentUserId ? (
 							<Button
 								size="sm"
 								tone="ghost"
 								type="button"
-								onClick={async () => {
-									await endHuddle(api, activeChannel.id, activeHuddle.id)
-									setActiveCall(null)
-								}}
+								disabled={huddleActionPending}
+								onClick={() => void handleEndHuddle(activeHuddle.id)}
 							>
 								{t('chat.header.huddle-end')}
 							</Button>
@@ -1061,36 +1148,14 @@ export function ChatWorkspace({
 							onJumpToMessage={handleJumpToMessage}
 							onVotePoll={(pollId, optionIds) => votePoll(api, activeChannel.id, pollId, optionIds)}
 							onClosePoll={(pollId) => closePoll(api, activeChannel.id, pollId)}
-							onJoinHuddle={async (huddleId) => {
-								const joined = await api.joinChatHuddle(huddleId)
-								setActiveCall({
-									join: {
-										meetingId: joined.huddleId,
-										provider: joined.provider,
-										apiKey: joined.apiKey,
-										callType: joined.callType,
-										callId: joined.callId,
-										callCid: joined.callCid,
-										token: joined.token,
-										userId: joined.userId,
-										userName: joined.userName,
-										expiresAt: new Date(Date.now() + joined.expiresIn * 1000).toISOString(),
-										expiresIn: joined.expiresIn,
-										tier: joined.tier,
-										capabilities: joined.capabilities
-									},
-									title: activeChannel.name ? `#${activeChannel.name} Huddle` : 'Channel Huddle',
-									channelId: activeChannel.id,
-									isHost: false,
-									isPreview,
-									minimized: true
-								})
-								pushToast({ title: t('chat.huddle.join'), description: joined.roomName, tone: 'success' })
-							}}
-							onEndHuddle={async (huddleId) => {
-								await endHuddle(api, activeChannel.id, huddleId)
-								setActiveCall(null)
-							}}
+							onJoinHuddle={(huddleId) => void handleHuddleAction('voice', huddleId)}
+							onEndHuddle={
+								activeHuddle?.hostUserId === currentUserId
+									? async (huddleId) => {
+											await handleEndHuddle(huddleId)
+										}
+									: undefined
+							}
 							onClickChannel={(channelName) => {
 								const target = channels.find((c) => c.name === channelName)
 								if (target) void selectChannel(api, target.id)

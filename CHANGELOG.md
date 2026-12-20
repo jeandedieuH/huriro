@@ -5,11 +5,24 @@ All notable changes to **Huriro** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- 🐛 Keep remote audio playing when huddles are minimized and show a retry when joining fails.
+- 🐛 Enable meeting boards by default for active Unlimited workspaces, while respecting explicit overrides.
+- 🐛 Keep mobile microphone and camera controls in sync with the actual call when a device toggle fails.
+
+### Added
+
+- ✨ Start a video huddle from the chat header’s huddle options.
+
 ## [1.0.0] - 2026-12-14
 
 First open-source GA release of Huriro (`v1.0.0`).
 
 ### Platform & Product
+
 - **Identity, Tenancy & Security Spine**: Better Auth (email/password, passkeys, TOTP, OAuth 2.1, API keys), workspace RBAC + relational ACLs, PostgreSQL 19 Row-Level Security (`ENABLE + FORCE RLS`) on every tenant table, single-transaction outbox + audit writes, and `problem+json` error contracts.
 - **Tasks & Projects**: Projects, statuses, labels, cycles, tasks, sub-tasks, relations, comments, list & board views, saved views, unified search, and Linear/GitHub Issues importers.
 - **Collaborative Docs & Whiteboards**: TipTap v3 + Yjs + Hocuspocus collaborative rooms with checkpoints, named versions, anchored comments, Markdown/Notion import/export, and an in-house headless Yjs whiteboard engine (`@huriro/whiteboard`).
@@ -19,6 +32,7 @@ First open-source GA release of Huriro (`v1.0.0`).
 - **Web, Docs, Marketing & Cloud Ops**: Vite + React 19 + Tailwind v4 web app (`apps/platform`), static Fumadocs documentation (`apps/docs`), static marketing site (`apps/marketing`), and Cloud ops console (`apps/admin`).
 
 ### Self-Hosting & Supply Chain
+
 - **Unified Multi-Arch Images**: `huriro` (`api`, `worker`, `realtime`, and `all-in-one` roles) and `huriro-postgres` (PostgreSQL 19 + `pgvector` + `pgBackRest`) for `linux/amd64` and `linux/arm64`.
 - **Deployment Blueprints**: Zero-clone Docker Compose (`deploy/compose/`), BYO reverse proxy, Coolify, Dokploy, Fly.io, Helm, Railway, and Render configurations.
 - **Open-Source Governance**: AGPL-3.0-only root license, MIT licenses on `@huriro/cli` and `@huriro/design-tokens`, DCO enforcement, `TRADEMARK.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `CONTRIBUTING.md`.

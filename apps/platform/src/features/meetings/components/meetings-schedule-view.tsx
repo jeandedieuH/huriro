@@ -42,6 +42,7 @@ export function MeetingsScheduleView() {
 	const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(true)
 	const [passcode, setPasscode] = useState('')
 	const [creating, setCreating] = useState(false)
+	const [joiningId, setJoiningId] = useState<string | null>(null)
 
 	useEffect(() => {
 		void loadMeetings(api)
@@ -52,6 +53,10 @@ export function MeetingsScheduleView() {
 	async function handleCreateMeeting(ev: React.FormEvent) {
 		ev.preventDefault()
 		if (creating || !title.trim() || (kind === 'scheduled' && !scheduledStartAt)) return
+		if (kind === 'instant' && useMeetingsStore.getState().activeCall) {
+			pushToast({ title: t('meetings.active-other'), tone: 'warning' })
+			return
+		}
 		setCreating(true)
 		try {
 			const startIso =
@@ -92,6 +97,17 @@ export function MeetingsScheduleView() {
 	}
 
 	async function handleJoin(meeting: MeetingDto) {
+		if (joiningId) return
+		const currentCall = useMeetingsStore.getState().activeCall
+		if (currentCall) {
+			if (currentCall.join.meetingId === meeting.id) {
+				useMeetingsStore.getState().setMinimized(false)
+			} else {
+				pushToast({ title: t('meetings.active-other'), tone: 'warning' })
+			}
+			return
+		}
+		setJoiningId(meeting.id)
 		try {
 			await joinWorkspaceMeeting(api, {
 				meetingId: meeting.id,
@@ -103,9 +119,16 @@ export function MeetingsScheduleView() {
 		} catch (err) {
 			pushToast({
 				title: 'Unable to join meeting',
-				description: err instanceof Error ? err.message : 'Check BYOK or add-on status',
+				description:
+					(err as { code?: string }).code === 'active_call_conflict'
+						? t('meetings.active-other')
+						: err instanceof Error
+							? err.message
+							: 'Check BYOK or add-on status',
 				tone: 'danger'
 			})
+		} finally {
+			setJoiningId(null)
 		}
 	}
 
@@ -167,20 +190,33 @@ export function MeetingsScheduleView() {
 				<Card>
 					<CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
 						<div className="flex items-center gap-2">
-							<Badge tone={quota.capped100Pct ? 'danger' : quota.warn80Pct ? 'warning' : 'secondary'}>
-								{quota.addonTier === 'none' ? 'No Calling Add-On' : `Add-on: ${quota.addonTier}`}
+							<Badge
+								tone={
+									quota.capped100Pct && !quota.limitsExempt
+										? 'danger'
+										: quota.warn80Pct && !quota.limitsExempt
+											? 'warning'
+											: 'secondary'
+								}
+							>
+								{quota.limitsExempt
+									? t('meetings.quota.unlimited')
+									: quota.addonTier === 'none'
+										? t('meetings.quota.no-addon')
+										: t('meetings.quota.addon', { tier: quota.addonTier })}
 							</Badge>
-							<span className="text-muted-foreground">
-								{quota.periodMinutesUsed.toLocaleString()} /{' '}
-								{(quota.monthlyIncludedMinutes + quota.topupMinutesBalance).toLocaleString()} participant-mins
-								used
-							</span>
+							{!quota.limitsExempt ? (
+								<span className="text-muted-foreground">
+									{t('meetings.quota.minutes-used', {
+										used: quota.periodMinutesUsed.toLocaleString(),
+										total: (quota.monthlyIncludedMinutes + quota.topupMinutesBalance).toLocaleString()
+									})}
+								</span>
+							) : null}
 						</div>
-						{quota.warn80Pct ? (
-							<span className="font-medium text-amber-600 dark:text-amber-400">
-								{quota.capped100Pct
-									? 'Quota exhausted — top up in Workspace Billing'
-									: 'Approaching monthly quota (80%+)'}
+						{quota.warn80Pct && !quota.limitsExempt ? (
+							<span className="font-medium text-warning">
+								{quota.capped100Pct ? t('meetings.quota.exhausted') : t('meetings.quota.warning')}
 							</span>
 						) : null}
 					</CardContent>
@@ -236,7 +272,13 @@ export function MeetingsScheduleView() {
 												</Button>
 											) : null}
 											{meeting.status === 'active' || meeting.status === 'scheduled' ? (
-												<Button type="button" size="sm" onClick={() => void handleJoin(meeting)}>
+												<Button
+													type="button"
+													size="sm"
+													loading={joiningId === meeting.id}
+													disabled={joiningId !== null}
+													onClick={() => void handleJoin(meeting)}
+												>
 													<span>{t('meetings.join')}</span>
 												</Button>
 											) : null}

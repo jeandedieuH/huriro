@@ -733,16 +733,17 @@ export async function applyMeetingControl(
 	}
 
 	const creds = await resolveStreamCredentials(tx, actor.workspaceId, cfg)
-	if (creds) {
-		const callIds = provider.buildCallIdentifier(actor.workspaceId, meeting.id, meeting.tier)
-		await provider.applyControl({
-			credentials: creds,
-			callType: callIds.callType,
-			callId: callIds.callId,
-			action: body.action,
-			targetUserId: body.targetUserId
-		})
+	if (!creds) {
+		throw new HttpError(503, 'internal', 'The calling service could not complete this action. Please retry.')
 	}
+	const controlCallIds = provider.buildCallIdentifier(actor.workspaceId, meeting.id, meeting.tier)
+	await provider.applyControl({
+		credentials: creds,
+		callType: controlCallIds.callType,
+		callId: controlCallIds.callId,
+		action: body.action,
+		targetUserId: body.targetUserId
+	})
 	return { applied: true }
 }
 
@@ -762,6 +763,7 @@ export async function getActiveChannelHuddleInMeetings(
 			external_call_cid AS "roomName",
 			tier,
 			status,
+			host_user_id AS "hostUserId",
 			started_at::text AS "startedAt"
 		FROM meetings
 		WHERE workspace_id = ${actor.workspaceId}
@@ -865,6 +867,7 @@ export async function startChannelHuddleInMeetings(
 		roomName: callIds.callCid,
 		tier,
 		status: 'active',
+		hostUserId: actor.userId,
 		startedAt: new Date().toISOString()
 	}
 }
@@ -914,7 +917,7 @@ export async function runIdleMeetingsSweepOnce(
 	for (const item of due) {
 		await withWorkspace(sql, { workspaceId: item.workspaceId }, async (tx) => {
 			const meeting = await getMeetingRow(tx, item.workspaceId, item.meetingId)
-			if (!meeting || meeting.status !== 'active') return
+			if (meeting?.status !== 'active') return
 			const creds = await resolveStreamCredentials(tx, item.workspaceId, cfg)
 			if (creds) {
 				const callIds = provider.buildCallIdentifier(item.workspaceId, meeting.id, meeting.tier)
@@ -943,7 +946,7 @@ export async function runIdleMeetingsSweepOnce(
 		for (const item of activePastGrace) {
 			await withWorkspace(sql, { workspaceId: item.workspaceId }, async (tx) => {
 				const meeting = await getMeetingRow(tx, item.workspaceId, item.meetingId)
-				if (!meeting || meeting.status !== 'active') return
+				if (meeting?.status !== 'active') return
 				const ent = await getAddonEntitlementRow(tx, item.workspaceId)
 				if (ent.limitsExempt) return
 				const evalResult = evaluateMeetingQuota({
@@ -988,7 +991,7 @@ export async function runMeetingRemindersOnce(sql: Sql, lookaheadMinutes = 10): 
 	for (const item of due) {
 		await withWorkspace(sql, { workspaceId: item.workspaceId }, async (tx) => {
 			const meeting = await getMeetingRow(tx, item.workspaceId, item.meetingId)
-			if (!meeting || meeting.status !== 'scheduled') return
+			if (meeting?.status !== 'scheduled') return
 			const [already] = await tx<{ id: string }[]>`
 				SELECT id
 				FROM outbox

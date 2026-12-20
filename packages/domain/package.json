@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/domain",
-	"version": "1.2.1",
+	"version": "1.2.2",
 	"private": true,
 	"description": "Pure domain logic — permissions, policy decisions, ordering. No I/O (§7.2)",
 	"type": "module",

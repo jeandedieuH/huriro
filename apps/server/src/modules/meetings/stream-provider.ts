@@ -7,6 +7,7 @@
 import { createHmac } from 'node:crypto'
 import { resolveMediaTierEntitlement } from '@huriro/domain'
 import { type DnsResolver, safeEgressFetch } from '../../api/egress'
+import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
 import type {
 	EnsureMediaCallInput,
@@ -85,12 +86,26 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 			...(opts.resolver ? { resolver: opts.resolver } : {})
 		})
 		if (res.status < 200 || res.status >= 300) {
-			const detail = new TextDecoder().decode(res.bodyBytes).slice(0, 300)
-			log.warn({ status: res.status, path, detail }, 'GetStream Video API returned non-2xx')
+			log.warn({ status: res.status, path }, 'GetStream Video API returned non-2xx')
 			return null
 		}
 		if (res.bodyBytes.byteLength === 0) return {}
 		return JSON.parse(new TextDecoder().decode(res.bodyBytes)) as Record<string, unknown>
+	}
+
+	async function requireStreamAction(
+		creds: MediaProviderCredentials,
+		path: string,
+		body: unknown
+	): Promise<void> {
+		try {
+			const result = await callStreamApi(creds, path, { method: 'POST', body })
+			if (result !== null) return
+		} catch {
+			// Sanitized below; upstream response bodies and credentials never enter logs.
+		}
+		log.warn({ path }, 'GetStream Video action failed')
+		throw new HttpError(503, 'internal', 'The calling service could not complete this action. Please retry.')
 	}
 
 	return {
@@ -135,14 +150,13 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 				}
 			}
 
-			// Best-effort sync to GetStream edge; if offline/unit-test without live Stream API,
-			// local call identifier & scoped JWT still allow deterministic execution.
+			let result: Record<string, unknown> | null
 			try {
-				await callStreamApi(input.credentials, `/video/call/${id.callType}/${id.callId}`, {
+				result = await callStreamApi(input.credentials, `/video/call/${id.callType}/${id.callId}`, {
 					method: 'POST',
 					body: {
 						data: {
-							created_by_id: input.createdByUserId,
+							created_by: { id: input.createdByUserId },
 							custom: {
 								workspace_id: input.workspaceId,
 								meeting_id: input.meetingId,
@@ -152,8 +166,17 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 						}
 					}
 				})
-			} catch (err) {
-				log.warn({ err, callCid: id.callCid }, 'GetStream ensureCall skipped (unreachable or test env)')
+			} catch {
+				result = null
+			}
+			const call = result?.['call']
+			if (!call || typeof call !== 'object' || !('cid' in call) || call.cid !== id.callCid) {
+				log.warn({ callType: id.callType }, 'Stream call provisioning failed')
+				throw new HttpError(
+					503,
+					'internal',
+					'Could not connect to the calling service. Check Stream credentials and the configured Huriro call types, then retry.'
+				)
 			}
 			return id
 		},
@@ -174,31 +197,24 @@ export function createGetStreamVideoProvider(opts: GetStreamProviderOptions = {}
 		},
 
 		async endCall(args) {
-			try {
-				await callStreamApi(args.credentials, `/video/call/${args.callType}/${args.callId}/mark_ended`, {
-					method: 'POST',
-					body: {}
-				})
-			} catch (err) {
-				log.warn({ err, callId: args.callId }, 'GetStream endCall skipped')
-			}
+			await requireStreamAction(
+				args.credentials,
+				`/video/call/${args.callType}/${args.callId}/mark_ended`,
+				{}
+			)
 		},
 
 		async applyControl(input: MediaControlInput) {
-			try {
-				if (input.action === 'mute_all') {
-					await callStreamApi(input.credentials, `/video/call/${input.callType}/${input.callId}/mute_users`, {
-						method: 'POST',
-						body: { all_users: true, audio: true }
-					})
-				} else if (input.action === 'kick' && input.targetUserId) {
-					await callStreamApi(input.credentials, `/video/call/${input.callType}/${input.callId}/kick`, {
-						method: 'POST',
-						body: { user_id: input.targetUserId }
-					})
-				}
-			} catch (err) {
-				log.warn({ err, action: input.action, callId: input.callId }, 'GetStream applyControl skipped')
+			if (input.action === 'mute_all') {
+				await requireStreamAction(
+					input.credentials,
+					`/video/call/${input.callType}/${input.callId}/mute_users`,
+					{ all_users: true, audio: true }
+				)
+			} else if (input.action === 'kick' && input.targetUserId) {
+				await requireStreamAction(input.credentials, `/video/call/${input.callType}/${input.callId}/kick`, {
+					user_id: input.targetUserId
+				})
 			}
 		},
 

@@ -154,7 +154,11 @@ export interface ChatStoreState {
 	closePoll: (api: TaskApiBridge, channelId: string, pollId: string) => Promise<void>
 	forwardMessage: (api: TaskApiBridge, messageId: string, body: ForwardMessageBody) => Promise<ChatMessageDto>
 	loadActiveHuddle: (api: TaskApiBridge, channelId: string) => Promise<void>
-	startHuddle: (api: TaskApiBridge, channelId: string) => Promise<ChatHuddleSessionDto>
+	startHuddle: (
+		api: TaskApiBridge,
+		channelId: string,
+		tier?: 'voice' | 'video'
+	) => Promise<ChatHuddleSessionDto>
 	endHuddle: (api: TaskApiBridge, channelId: string, huddleId: string) => Promise<void>
 	markUnreadFromMessage: (channelId: string, channelSeq: number) => void
 	openThread: (api: TaskApiBridge, parentId: string) => Promise<void>
@@ -859,8 +863,8 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			// Huddles might be disabled
 		}
 	},
-	startHuddle: async (api, channelId) => {
-		const huddle = await api.startChatHuddle(channelId)
+	startHuddle: async (api, channelId, tier = 'voice') => {
+		const huddle = await api.startChatHuddle(channelId, tier)
 		set((s) => ({ activeHuddleByChannel: { ...s.activeHuddleByChannel, [channelId]: huddle } }))
 		await get().syncChannelDelta(api, channelId)
 		return huddle

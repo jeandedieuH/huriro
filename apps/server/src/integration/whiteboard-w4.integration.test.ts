@@ -419,6 +419,36 @@ describe('W4 meeting boards and admitted-guest read tickets', () => {
 				body: { pageId: boardId }
 			})
 			expect(darkAttach.status).toBe(403)
+
+			// Active Unlimited exemptions participate in a dark rollout by default,
+			// but expiry immediately restores the normal feature-flag denial.
+			await db.owner`
+				UPDATE workspaces
+				SET limits_exempt = true,
+					limits_exempt_at = now(),
+					limits_exempt_expires_at = now() + interval '1 hour',
+					limits_exempt_reason = 'w4 integration coverage',
+					limits_exempt_by = ${fixture.ownerId}
+				WHERE id = ${fixture.workspaceId}
+			`
+			const exemptBoards = await apiRequest(app, {
+				path: `/api/v1/meetings/${meetingId}/boards`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId
+			})
+			expect(exemptBoards.status).toBe(200)
+			await db.owner`
+				UPDATE workspaces
+				SET limits_exempt_expires_at = now() - interval '1 minute'
+				WHERE id = ${fixture.workspaceId}
+			`
+			const expiredExemptBoards = await apiRequest(app, {
+				path: `/api/v1/meetings/${meetingId}/boards`,
+				workspaceId: fixture.workspaceId,
+				userId: fixture.memberAId
+			})
+			expect(expiredExemptBoards.status).toBe(403)
+
 			await db.owner`
 				INSERT INTO feature_flag_overrides (flag_key, scope_type, scope_id, enabled)
 				VALUES ('whiteboards_meetings', 'workspace', ${fixture.workspaceId}, true)

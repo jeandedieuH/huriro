@@ -175,6 +175,7 @@ import {
 	previewTypeConversion,
 	projectPublicRoadmap,
 	resolveEffectiveAvailability,
+	resolveMediaTierEntitlement,
 	validatePropertyValues,
 	validateWorkingHours
 } from '@huriro/domain'
@@ -7922,33 +7923,29 @@ export function createPreviewApiBridge(
 				roomName: `huriro_preview_${channelId.slice(0, 8)}`,
 				tier,
 				status: 'active',
+				hostUserId: PREVIEW_USER_ID,
 				startedAt: ts
 			}
 			previewHuddlesByChannel.set(channelId, huddle)
 			return huddle
 		},
 		async joinChatHuddle(huddleId) {
+			const huddle = [...previewHuddlesByChannel.values()].find((candidate) => candidate?.id === huddleId)
+			const tier = huddle?.tier ?? 'voice'
+			const capabilities = resolveMediaTierEntitlement(tier)
 			return {
 				huddleId,
-				roomName: 'huriro_preview',
+				roomName: huddle?.roomName ?? 'huriro_preview',
 				provider: 'getstream',
 				apiKey: 'preview_stream_key',
-				callType: 'huriro_voice',
+				callType: capabilities.callType,
 				callId: `ws_preview_${huddleId.slice(0, 8)}`,
-				callCid: `huriro_voice:ws_preview_${huddleId.slice(0, 8)}`,
+				callCid: `${capabilities.callType}:ws_preview_${huddleId.slice(0, 8)}`,
 				token: 'preview-token',
 				userId: PREVIEW_USER_ID,
 				userName: 'Hagen (Owner)',
-				tier: 'voice',
-				capabilities: {
-					callType: 'huriro_voice',
-					allowAudio: true,
-					allowCamera: false,
-					allowScreenShare: false,
-					allowExternalGuests: false,
-					maxCameraHeight: 0,
-					maxScreenShareHeight: 0
-				},
+				tier,
+				capabilities,
 				expiresIn: 900
 			}
 		},

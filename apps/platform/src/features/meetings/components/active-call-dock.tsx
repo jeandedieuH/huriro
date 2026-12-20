@@ -1,7 +1,9 @@
 import type { MeetingChatMessageDto } from '@huriro/contracts'
+import { t } from '@huriro/i18n'
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { useChatStore } from '@/features/chat/store/chat-store'
 import { useWorkspace } from '@/lib/workspace'
-import { useMeetingsStore } from '../store/meetings-store'
+import { type ActiveCallState, useMeetingsStore } from '../store/meetings-store'
 
 const StreamCallRuntime = lazy(() =>
 	import('./stream-call-runtime').then((m) => ({ default: m.StreamCallRuntime }))
@@ -15,31 +17,40 @@ const MeetingBoardPanel = lazy(() =>
  * `@stream-io/video-react-sdk` is loaded strictly on demand once a call begins.
  */
 export function ActiveCallDock() {
-	const { api, currentUserId, userDisplayName, isPreview } = useWorkspace()
 	const activeCall = useMeetingsStore((s) => s.activeCall)
+	if (!activeCall) return null
+	// Keying the stateful session prevents chat drafts, lock state, and SDK session
+	// remnants from leaking into the next meeting with the same mounted dock.
+	return <ActiveCallDockSession key={activeCall.join.meetingId} activeCall={activeCall} />
+}
+
+function ActiveCallDockSession({ activeCall }: { readonly activeCall: ActiveCallState }) {
+	const { api, currentUserId, userDisplayName, isPreview } = useWorkspace()
 	const setMinimized = useMeetingsStore((s) => s.setMinimized)
 	const leaveActiveCall = useMeetingsStore((s) => s.leaveActiveCall)
 	const waitingRoomByMeeting = useMeetingsStore((s) => s.waitingRoomByMeeting)
 	const loadWaitingRoom = useMeetingsStore((s) => s.loadWaitingRoom)
+	const loadActiveHuddle = useChatStore((s) => s.loadActiveHuddle)
 
 	const [chatMessages, setChatMessages] = useState<MeetingChatMessageDto[]>([])
 	const [isLocked, setIsLocked] = useState(false)
+	const meetingId = activeCall.join.meetingId
+	const isOfflinePreview = activeCall.isPreview || activeCall.join.token === 'preview-token'
 
 	useEffect(() => {
-		if (!activeCall || activeCall.isPreview) return
-		const meetingId = activeCall.join.meetingId
+		if (isOfflinePreview) return
 		let cancelled = false
 
 		async function refresh() {
 			if (cancelled) return
-			if (activeCall?.isHost) {
+			if (activeCall.isHost) {
 				await loadWaitingRoom(api, meetingId)
 			}
 			try {
 				const msgs = await api.listMeetingChat(meetingId)
 				if (!cancelled) setChatMessages(msgs)
 			} catch {
-				// Ignore transient chat poll errors
+				// Meeting chat is auxiliary; the next poll retries transient replica/API failures.
 			}
 		}
 
@@ -49,11 +60,17 @@ export function ActiveCallDock() {
 			cancelled = true
 			clearInterval(timer)
 		}
-	}, [activeCall, api, loadWaitingRoom])
+	}, [activeCall.isHost, api, isOfflinePreview, loadWaitingRoom, meetingId])
 
-	if (!activeCall) return null
+	async function reconcileHuddleAfterLeave() {
+		if (!activeCall.channelId) return
+		try {
+			await loadActiveHuddle(api, activeCall.channelId)
+		} catch {
+			// Huddle reconciliation is eventually refreshed by chat metadata sync.
+		}
+	}
 
-	const meetingId = activeCall.join.meetingId
 	const waitingRoomRequests = waitingRoomByMeeting[meetingId] ?? []
 
 	return (
@@ -68,17 +85,25 @@ export function ActiveCallDock() {
 				waitingRoomRequests={waitingRoomRequests}
 				chatMessages={chatMessages}
 				onToggleMinimized={setMinimized}
-				onLeave={() => leaveActiveCall(api)}
-				onEndForAll={async () => {
-					await api.endMeeting(meetingId).catch(() => {})
+				onLeave={async () => {
 					await leaveActiveCall(api)
+					await reconcileHuddleAfterLeave()
+				}}
+				onEndForAll={async () => {
+					await api.endMeeting(meetingId)
+					// End can resolve after the user already joined a replacement call.
+					// Only clear the session this dock actually ended.
+					if (useMeetingsStore.getState().activeCall?.join.meetingId === meetingId) {
+						useMeetingsStore.getState().setActiveCall(null)
+					}
+					await reconcileHuddleAfterLeave()
 				}}
 				onMuteAll={async () => {
-					await api.applyMeetingControl(meetingId, { action: 'mute_all' }).catch(() => {})
+					await api.applyMeetingControl(meetingId, { action: 'mute_all' })
 				}}
 				onToggleLock={async () => {
 					const next = !isLocked
-					await api.applyMeetingControl(meetingId, { action: next ? 'lock' : 'unlock' }).catch(() => {})
+					await api.applyMeetingControl(meetingId, { action: next ? 'lock' : 'unlock' })
 					setIsLocked(next)
 				}}
 				onAdmitGuest={async (requestId) => {
@@ -94,13 +119,23 @@ export function ActiveCallDock() {
 					setChatMessages((prev) => [...prev, sent])
 				}}
 				boardPanel={
-					<MeetingBoardPanel
-						meetingId={meetingId}
-						api={api}
-						isPreview={isPreview}
-						currentUserId={currentUserId}
-						userDisplayName={userDisplayName}
-					/>
+					api.listMeetingBoards ? (
+						<Suspense
+							fallback={
+								<div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-card p-4 text-muted-foreground text-xs">
+									{t('meetings.board.loading')}
+								</div>
+							}
+						>
+							<MeetingBoardPanel
+								meetingId={meetingId}
+								api={api}
+								isPreview={isPreview}
+								currentUserId={currentUserId}
+								userDisplayName={userDisplayName}
+							/>
+						</Suspense>
+					) : undefined
 				}
 			/>
 		</Suspense>

@@ -1,7 +1,7 @@
 import type { DocPageDetailDto, MeetingBoardDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Plus, RefreshCw, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -16,7 +16,9 @@ export interface MeetingBoardPanelProps {
 	readonly userDisplayName: string
 }
 
-/** Meeting-stage whiteboard panel: attaches/creates the meeting board and embeds the normal collaborative board surface. */
+type LoadStatus = 'loading' | 'error' | 'ready'
+
+/** Meeting-stage whiteboard panel: attaches/creates boards and embeds the collaborative board surface. */
 export function MeetingBoardPanel({
 	meetingId,
 	api,
@@ -28,18 +30,41 @@ export function MeetingBoardPanel({
 	const [selectedPageId, setSelectedPageId] = useState<string | null>(null)
 	const [detail, setDetail] = useState<DocPageDetailDto | null>(null)
 	const [attachPageId, setAttachPageId] = useState('')
-	const [error, setError] = useState<string | null>(null)
+	const [listStatus, setListStatus] = useState<LoadStatus>('loading')
+	const [listErrorStatus, setListErrorStatus] = useState<number | null>(null)
+	const [detailStatus, setDetailStatus] = useState<LoadStatus>('loading')
+	const [detailAttempt, setDetailAttempt] = useState(0)
+	const [mutationError, setMutationError] = useState(false)
 	const [busy, setBusy] = useState(false)
+	const refreshSeqRef = useRef(0)
 
 	const refresh = useCallback(async () => {
 		if (!api.listMeetingBoards) return
+		const refreshSeq = ++refreshSeqRef.current
+		setListStatus('loading')
+		setListErrorStatus(null)
+		setMutationError(false)
 		try {
 			const rows = await api.listMeetingBoards(meetingId)
+			if (refreshSeqRef.current !== refreshSeq) return
 			setBoards(rows)
-			setSelectedPageId((current) => current ?? rows[0]?.pageId ?? null)
-			setError(null)
+			setListStatus('ready')
+			setSelectedPageId((current) => {
+				if (current && rows.some((board) => board.pageId === current)) return current
+				return rows[0]?.pageId ?? null
+			})
+			if (rows.length === 0) {
+				setDetail(null)
+				setDetailStatus('ready')
+			} else {
+				setDetailAttempt((attempt) => attempt + 1)
+			}
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Unable to load meeting boards')
+			if (refreshSeqRef.current !== refreshSeq) return
+			setListErrorStatus((err as { status?: number }).status ?? null)
+			setListStatus('error')
+			setDetail(null)
+			setDetailStatus('error')
 		}
 	}, [api, meetingId])
 
@@ -47,55 +72,111 @@ export function MeetingBoardPanel({
 		void refresh()
 	}, [refresh])
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: detailAttempt intentionally retries an inaccessible board detail.
 	useEffect(() => {
-		if (!selectedPageId) {
+		if (listStatus !== 'ready' || !selectedPageId) {
 			setDetail(null)
+			setDetailStatus(listStatus === 'loading' ? 'loading' : listStatus === 'error' ? 'error' : 'ready')
 			return
 		}
 		let cancelled = false
+		setDetail(null)
+		setDetailStatus('loading')
 		api
 			.getDocDetail(selectedPageId)
 			.then((next) => {
-				if (!cancelled) setDetail(next)
+				if (cancelled) return
+				setDetail(next)
+				setDetailStatus('ready')
 			})
-			.catch((err) => {
-				if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to open board')
+			.catch(() => {
+				if (cancelled) return
+				// ACL or read-only state can change while the call is open; never keep a stale board visible.
+				setDetail(null)
+				setDetailStatus('error')
 			})
 		return () => {
 			cancelled = true
 		}
-	}, [api, selectedPageId])
+	}, [api, detailAttempt, listStatus, selectedPageId])
 
 	async function createBoard() {
-		if (!api.createMeetingBoard) return
+		if (!api.createMeetingBoard || busy) return
 		setBusy(true)
+		setMutationError(false)
 		try {
 			const created = await api.createMeetingBoard(meetingId, {})
 			setBoards((prev) => [created, ...prev.filter((board) => board.pageId !== created.pageId)])
 			setSelectedPageId(created.pageId)
-			setError(null)
-		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Unable to create board')
+		} catch {
+			setMutationError(true)
 		} finally {
 			setBusy(false)
 		}
 	}
 
+	const trimmedAttachPageId = attachPageId.trim()
+	const duplicateAttach = boards.some((board) => board.pageId === trimmedAttachPageId)
+
 	async function attachBoard() {
-		const pageId = attachPageId.trim()
-		if (!pageId || !api.attachMeetingBoard) return
+		if (!trimmedAttachPageId || duplicateAttach || !api.attachMeetingBoard || busy) return
 		setBusy(true)
+		setMutationError(false)
 		try {
-			const attached = await api.attachMeetingBoard(meetingId, pageId)
+			const attached = await api.attachMeetingBoard(meetingId, trimmedAttachPageId)
 			setBoards((prev) => [attached, ...prev.filter((board) => board.pageId !== attached.pageId)])
 			setSelectedPageId(attached.pageId)
 			setAttachPageId('')
-			setError(null)
-		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Unable to attach board')
+		} catch {
+			setMutationError(true)
 		} finally {
 			setBusy(false)
 		}
+	}
+
+	let content: React.ReactNode
+	if (listStatus === 'loading' && boards.length === 0) {
+		content = <PanelMessage>{t('meetings.board.loading')}</PanelMessage>
+	} else if (listStatus === 'error') {
+		content = (
+			<PanelMessage error>
+				<span>
+					{listErrorStatus === 403 ? t('meetings.board.access-denied') : t('meetings.board.load-error')}
+				</span>
+				<Button type="button" size="sm" tone="outline" onClick={() => void refresh()}>
+					{t('meetings.controls.retry')}
+				</Button>
+			</PanelMessage>
+		)
+	} else if (detailStatus === 'loading' && selectedPageId) {
+		content = <PanelMessage>{t('meetings.board.loading')}</PanelMessage>
+	} else if (detailStatus === 'error' && selectedPageId) {
+		content = (
+			<PanelMessage error>
+				<span>{t('meetings.board.detail-error')}</span>
+				<Button
+					type="button"
+					size="sm"
+					tone="outline"
+					onClick={() => setDetailAttempt((attempt) => attempt + 1)}
+				>
+					{t('meetings.controls.retry')}
+				</Button>
+			</PanelMessage>
+		)
+	} else if (detail) {
+		content = (
+			<BoardScreen
+				detail={detail}
+				api={api}
+				isPreview={isPreview}
+				forceReadOnly={!detail.canWrite}
+				userDisplayName={userDisplayName}
+				currentUserId={currentUserId}
+			/>
+		)
+	} else {
+		content = <PanelMessage>{t('meetings.board.empty')}</PanelMessage>
 	}
 
 	return (
@@ -107,7 +188,7 @@ export function MeetingBoardPanel({
 				<Select
 					value={selectedPageId ?? ''}
 					onValueChange={(value) => setSelectedPageId(value || null)}
-					disabled={boards.length === 0}
+					disabled={listStatus !== 'ready' || busy || boards.length === 0}
 				>
 					<SelectTrigger aria-label={t('meetings.board.open-board')} className="h-8 min-w-36 flex-1 text-xs">
 						<SelectValue placeholder={t('meetings.board.empty')} />
@@ -120,11 +201,25 @@ export function MeetingBoardPanel({
 						))}
 					</SelectContent>
 				</Select>
-				<Button type="button" size="icon" tone="ghost" className="size-8" onClick={() => void refresh()}>
+				<Button
+					type="button"
+					size="icon"
+					tone="ghost"
+					className="size-8"
+					aria-label={t('meetings.board.refresh')}
+					disabled={listStatus === 'loading' || busy}
+					onClick={() => void refresh()}
+				>
 					<RefreshCw className="size-3.5" aria-hidden />
 				</Button>
 				{api.createMeetingBoard ? (
-					<Button type="button" size="sm" tone="outline" disabled={busy} onClick={() => void createBoard()}>
+					<Button
+						type="button"
+						size="sm"
+						tone="outline"
+						disabled={busy || listStatus !== 'ready'}
+						onClick={() => void createBoard()}
+					>
 						<Plus className="size-3.5" aria-hidden />
 						{t('meetings.board.new')}
 					</Button>
@@ -143,33 +238,39 @@ export function MeetingBoardPanel({
 						value={attachPageId}
 						onChange={(ev) => setAttachPageId(ev.target.value)}
 						placeholder={t('meetings.board.attach-placeholder')}
+						aria-label={t('meetings.board.attach-placeholder')}
+						disabled={listStatus !== 'ready' || busy}
 						className="h-8 text-xs"
 					/>
-					<Button type="submit" size="sm" tone="outline" disabled={busy || attachPageId.trim().length === 0}>
+					<Button
+						type="submit"
+						size="sm"
+						tone="outline"
+						disabled={busy || listStatus !== 'ready' || trimmedAttachPageId.length === 0 || duplicateAttach}
+					>
 						{t('meetings.board.share-existing')}
 					</Button>
 				</form>
 			) : null}
 
-			{error ? <p className="border-b border-border px-3 py-1.5 text-destructive text-xs">{error}</p> : null}
-
-			<div className="min-h-0 flex-1">
-				{detail ? (
-					<BoardScreen
-						detail={detail}
-						api={api}
-						isPreview={isPreview}
-						forceReadOnly={!detail.canWrite}
-						userDisplayName={userDisplayName}
-						currentUserId={currentUserId}
-					/>
-				) : (
-					<div className="flex h-full min-h-64 items-center justify-center p-6 text-center text-muted-foreground text-xs">
-						{t('meetings.board.empty')}
-					</div>
-				)}
-			</div>
+			{mutationError ? (
+				<p className="border-b border-border px-3 py-1.5 text-destructive text-xs">
+					{t('meetings.device.action-failed')}
+				</p>
+			) : null}
+			<div className="min-h-0 flex-1">{content}</div>
 		</section>
+	)
+}
+
+function PanelMessage({ children, error }: { readonly children: React.ReactNode; readonly error?: boolean }) {
+	return (
+		<div
+			role={error ? 'alert' : undefined}
+			className={`flex h-full min-h-64 flex-col items-center justify-center gap-2 p-6 text-center text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}
+		>
+			{children}
+		</div>
 	)
 }
 

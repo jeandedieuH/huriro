@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/contracts",
-	"version": "1.2.1",
+	"version": "1.2.2",
 	"private": true,
 	"description": "Wire format: TypeBox schemas, DTOs, error codes, event payloads (§7.2)",
 	"type": "module",

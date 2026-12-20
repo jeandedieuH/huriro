@@ -60,7 +60,8 @@ describe('GetStream Video Provider', () => {
 				const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
 				const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {}
 				calls.push({ url, body })
-				return new Response(JSON.stringify({ call: { cid: 'huriro_voice:ws_test' } }), {
+				const [, type, id] = new URL(url).pathname.match(/\/video\/call\/([^/]+)\/([^/]+)$/) ?? []
+				return new Response(JSON.stringify({ call: { cid: `${type}:${id}` } }), {
 					status: 201,
 					headers: { 'content-type': 'application/json' }
 				})
@@ -84,6 +85,85 @@ describe('GetStream Video Provider', () => {
 		)?.settings_override
 		expect(settingsOverride?.limits?.['max_participants']).toBe(25)
 		expect(settingsOverride?.limits?.['max_duration_seconds']).toBe(1800)
+		const createdByData = (calls[0]?.body['data'] ?? {}) as { created_by?: { id?: string } }
+		expect(createdByData.created_by?.id).toBe('user-1')
+	})
+
+	test('ensureCall fails closed with sanitized 503 when provisioning rejects, is non-2xx, or returns a mismatched cid', async () => {
+		const input = {
+			credentials: creds,
+			workspaceId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e0f',
+			meetingId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e88',
+			tier: 'voice' as const,
+			createdByUserId: 'user-1'
+		}
+		const makeProvider = (fetchImpl: typeof fetch) =>
+			createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl
+			})
+
+		for (const fetchImpl of [
+			(async () => {
+				throw new Error('secret upstream detail')
+			}) as unknown as typeof fetch,
+			(async () => new Response('secret upstream detail', { status: 500 })) as unknown as typeof fetch,
+			(async () => Response.json({ call: { cid: 'huriro_voice:wrong' } })) as unknown as typeof fetch,
+			(async () => new Response('{not-json', { status: 200 })) as unknown as typeof fetch
+		]) {
+			await expect(makeProvider(fetchImpl).ensureCall(input)).rejects.toMatchObject({
+				status: 503,
+				code: 'internal',
+				message:
+					'Could not connect to the calling service. Check Stream credentials and the configured Huriro call types, then retry.'
+			})
+		}
+
+		const success = makeProvider((async (inputValue: string | URL | Request) => {
+			const url =
+				typeof inputValue === 'string'
+					? inputValue
+					: inputValue instanceof URL
+						? inputValue.toString()
+						: inputValue.url
+			const [, type, id] = new URL(url).pathname.match(/\/video\/call\/([^/]+)\/([^/]+)$/) ?? []
+			return Response.json({ call: { cid: `${type}:${id}` } })
+		}) as unknown as typeof fetch)
+		await expect(success.ensureCall(input)).resolves.toMatchObject({ callType: 'huriro_voice' })
+	})
+
+	test('endCall and host controls fail closed with sanitized 503 on non-2xx or transport failure', async () => {
+		const makeProvider = (fetchImpl: typeof fetch) =>
+			createGetStreamVideoProvider({
+				apiBaseUrl: 'https://video.stream-io.test',
+				resolver: async () => [{ address: '93.184.216.34', family: 4 as const }],
+				fetchImpl
+			})
+		const args = {
+			credentials: creds,
+			callType: 'huriro_video' as const,
+			callId: 'call-1'
+		}
+		for (const fetchImpl of [
+			(async () => new Response('secret upstream detail', { status: 500 })) as unknown as typeof fetch,
+			(async () => {
+				throw new Error('secret upstream detail')
+			}) as unknown as typeof fetch
+		]) {
+			const mocked = makeProvider(fetchImpl)
+			for (const action of [
+				() => mocked.endCall(args),
+				() => mocked.applyControl({ ...args, action: 'mute_all' as const }),
+				() => mocked.applyControl({ ...args, action: 'kick' as const, targetUserId: 'user-2' })
+			]) {
+				await expect(action()).rejects.toMatchObject({
+					status: 503,
+					code: 'internal',
+					message: 'The calling service could not complete this action. Please retry.'
+				})
+			}
+		}
 	})
 })
 

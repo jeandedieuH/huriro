@@ -558,6 +558,7 @@ export const ChatHuddleSessionDto = Type.Object({
 	roomName: Type.String(),
 	tier: Type.Optional(Type.Union([Type.Literal('voice'), Type.Literal('video')])),
 	status: Type.Union([Type.Literal('active'), Type.Literal('ended')]),
+	hostUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	startedAt: Type.String()
 })
 export type ChatHuddleSessionDto = Static<typeof ChatHuddleSessionDto>

@@ -1,6 +1,7 @@
 import type { MeetingBoardDto, MeetingBoardGuestTicketDto } from '@huriro/contracts'
 import { type Queryable, uuid7 } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
+import { isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import {
@@ -35,18 +36,20 @@ async function assertWhiteboardMeetingsEnabled(
 	`
 	const userOverride = overrides.find((row) => row.scopeType === 'user')?.enabled
 	const workspaceOverride = overrides.find((row) => row.scopeType === 'workspace')?.enabled
-	const bucketRows = await tx<{ bucket: number }[]>`
-		SELECT mod(abs(hashtext(${workspaceId}::text)), 100) AS bucket
-	`
-	const enabled =
-		userOverride ??
-		workspaceOverride ??
-		(Boolean(flag?.enabled) &&
-			(Number(flag?.rollout ?? 0) >= 100 ||
-				Number(bucketRows[0]?.bucket ?? 100) < Number(flag?.rollout ?? 0)))
-	if (!enabled) {
-		throw new HttpError(403, 'forbidden', 'Meeting whiteboards are not enabled for this workspace')
+	const override = userOverride ?? workspaceOverride
+	if (override === true) return
+	if (override === undefined && flag) {
+		// Unlimited workspaces participate by default, but scoped opt-outs still win.
+		if (flag.enabled && flag.rollout >= 100) return
+		if (await isWorkspaceLimitsExempt(tx, workspaceId)) return
+		if (flag.enabled && flag.rollout > 0) {
+			const [row] = await tx<{ bucket: number }[]>`
+				SELECT mod(abs(hashtext(${workspaceId}::text)::bigint), 100)::int AS bucket
+			`
+			if (row && row.bucket < flag.rollout) return
+		}
 	}
+	throw new HttpError(403, 'forbidden', 'Meeting whiteboards are not enabled for this workspace')
 }
 
 async function assertMeetingParticipant(

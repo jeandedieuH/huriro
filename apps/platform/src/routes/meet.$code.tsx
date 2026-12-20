@@ -205,10 +205,9 @@ function PublicGuestMeetingRoute() {
 								body: JSON.stringify({ bodyText })
 							}
 						)
-						if (res.ok) {
-							const msg = (await res.json()) as MeetingChatMessageDto
-							setChatMessages((prev) => [...prev, msg])
-						}
+						if (!res.ok) throw new Error('Guest meeting chat send failed')
+						const msg = (await res.json()) as MeetingChatMessageDto
+						setChatMessages((prev) => [...prev, msg])
 					}}
 					boardPanel={
 						<GuestMeetingBoardPanel

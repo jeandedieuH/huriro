@@ -121,6 +121,10 @@ describe('Cloud Entitlements, Meetings Add-on, Cloud AI Credits & 5-Provider BYO
 					{ status: 200, headers: { 'content-type': 'application/json' } }
 				)
 			}
+			const [, streamType, streamId] = new URL(url).pathname.match(/\/video\/call\/([^/]+)\/([^/]+)$/) ?? []
+			if (streamType && streamId) {
+				return Response.json({ call: { cid: `${streamType}:${streamId}` } })
+			}
 			return new Response(JSON.stringify({ ok: true }), {
 				status: 200,
 				headers: { 'content-type': 'application/json' }

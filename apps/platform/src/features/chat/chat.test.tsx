@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
+import { useMeetingsStore } from '../meetings/store/meetings-store'
 import { ChatSidebarNav } from './components/chat-sidebar-nav'
 import { ChatWorkspace } from './components/chat-workspace'
 import { useChatStore } from './store/chat-store'
@@ -38,6 +39,7 @@ async function selectTab(name: string) {
 describe('ChatWorkspace', () => {
 	beforeEach(() => {
 		useChatStore.getState().reset()
+		useMeetingsStore.getState().setActiveCall(null)
 	})
 
 	it('renders channels cleanly, switches channels, and sends messages with zero axe violations', async () => {
@@ -344,6 +346,28 @@ describe('ChatWorkspace', () => {
 			})
 			await expectNoViolations(container)
 		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('starts a video huddle through the explicit tier action with video media capabilities', async () => {
+		const { boot } = await renderChatWorkspace()
+		try {
+			useMeetingsStore.getState().setActiveCall(null)
+			await waitFor(() => {
+				expect(screen.getByRole('button', { name: 'Start huddle' })).toBeInTheDocument()
+			})
+			fireEvent.click(await screen.findByRole('button', { name: 'Huddle options' }))
+			fireEvent.click(await screen.findByRole('button', { name: 'Start video huddle' }))
+			await waitFor(() => {
+				expect(useMeetingsStore.getState().activeCall?.join.tier).toBe('video')
+			})
+			const active = useMeetingsStore.getState().activeCall
+			expect(active?.join.capabilities.allowCamera).toBe(true)
+			expect(active?.join.capabilities.callType).toBe('huriro_video')
+			expect(active?.minimized).toBe(false)
+		} finally {
+			useMeetingsStore.getState().setActiveCall(null)
 			boot.engine.dispose()
 		}
 	})

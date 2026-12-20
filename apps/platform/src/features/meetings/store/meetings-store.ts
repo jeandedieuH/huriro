@@ -8,6 +8,12 @@ import type {
 import { create } from 'zustand'
 import type { TaskApiBridge } from '@/lib/api-bridge'
 
+function activeCallConflictError(): Error & { code: string } {
+	const err = new Error('Another call is already active') as Error & { code: string }
+	err.code = 'active_call_conflict'
+	return err
+}
+
 export interface ActiveCallState {
 	readonly join: MeetingJoinTokenDto
 	readonly title: string
@@ -100,7 +106,26 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => ({
 		})),
 
 	joinWorkspaceMeeting: async (api, args) => {
+		const beforeJoin = get().activeCall
+		if (beforeJoin) {
+			if (beforeJoin.join.meetingId === args.meetingId) {
+				set({ activeCall: { ...beforeJoin, minimized: false } })
+				return beforeJoin.join
+			}
+			throw activeCallConflictError()
+		}
 		const join = await api.joinMeeting(args.meetingId)
+		const afterJoin = get().activeCall
+		if (afterJoin) {
+			if (afterJoin.join.meetingId === args.meetingId) {
+				set({ activeCall: { ...afterJoin, minimized: false } })
+				return afterJoin.join
+			}
+			// A concurrent join won while this request was in flight: back out only
+			// the call we just joined and preserve the user's current session.
+			void api.leaveMeeting(join.meetingId).catch(() => {})
+			throw activeCallConflictError()
+		}
 		set({
 			activeCall: {
 				join,

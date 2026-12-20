@@ -44,6 +44,7 @@ function StreamVideoNativeBody({ session, onLeave, onEnd, onMinimize }: LiveStre
 	const [client, setClient] = useState<StreamVideoClient | null>(null)
 	const [call, setCall] = useState<Call | null>(null)
 	const [errorText, setErrorText] = useState<string | null>(null)
+	const [deviceError, setDeviceError] = useState<string | null>(null)
 
 	useEffect(() => {
 		let cancelled = false
@@ -100,19 +101,27 @@ function StreamVideoNativeBody({ session, onLeave, onEnd, onMinimize }: LiveStre
 	])
 
 	async function handleToggleMic() {
+		if (!call) return
 		const next = !muted
-		setMuted(next)
-		if (call) {
-			await (next ? call.microphone.disable() : call.microphone.enable()).catch(() => {})
+		try {
+			// Update local state only after the SDK confirms: a rejected toggle means nothing changed.
+			await (next ? call.microphone.disable() : call.microphone.enable())
+			setMuted(next)
+			setDeviceError(null)
+		} catch {
+			setDeviceError('Microphone unavailable. Check device permissions, then retry.')
 		}
 	}
 
 	async function handleToggleCamera() {
-		if (session.tier === 'voice') return
+		if (session.tier === 'voice' || !call) return
 		const next = !cameraOff
-		setCameraOff(next)
-		if (call) {
-			await (next ? call.camera.disable() : call.camera.enable()).catch(() => {})
+		try {
+			await (next ? call.camera.disable() : call.camera.enable())
+			setCameraOff(next)
+			setDeviceError(null)
+		} catch {
+			setDeviceError('Camera unavailable. Check device permissions, then retry.')
 		}
 	}
 
@@ -189,6 +198,17 @@ function StreamVideoNativeBody({ session, onLeave, onEnd, onMinimize }: LiveStre
 							</View>
 						)}
 					</View>
+
+					{deviceError ? (
+						<View
+							className="px-4 py-2 border-t"
+							style={{ backgroundColor: colors.surface, borderTopColor: colors.border }}
+						>
+							<Text className="text-xs text-center" style={{ color: colors.danger }}>
+								{deviceError}
+							</Text>
+						</View>
+					) : null}
 
 					{/* Bottom call controls bar */}
 					<View
