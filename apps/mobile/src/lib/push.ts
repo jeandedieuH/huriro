@@ -24,7 +24,16 @@ export async function registerExpoPushDevice(args: {
 			status = req.status
 		}
 		if (status !== 'granted') return null
-		const pushToken = await Notifications.getExpoPushTokenAsync()
+
+		let projectId: string | undefined
+		try {
+			const Constants = await import('expo-constants')
+			const extra = Constants.default?.expoConfig?.extra as { eas?: { projectId?: string } } | undefined
+			projectId = extra?.eas?.projectId ?? Constants.default?.easConfig?.projectId
+		} catch {
+			// Fall back when expo-constants is unavailable in pure test runtimes.
+		}
+		const pushToken = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
 		if (!pushToken.data) return null
 		return await args.api.registerMobilePushToken({
 			token: pushToken.data,

@@ -6,16 +6,32 @@
 	"build": {
 		"development": {
 			"developmentClient": true,
-			"distribution": "internal"
+			"distribution": "internal",
+			"env": {
+				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
+			}
 		},
 		"preview": {
-			"distribution": "internal"
+			"distribution": "internal",
+			"env": {
+				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
+			}
 		},
 		"production": {
-			"autoIncrement": true
+			"autoIncrement": true,
+			"env": {
+				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
+			}
 		}
 	},
 	"submit": {
-		"production": {}
+		"production": {
+			"android": {
+				"track": "internal"
+			},
+			"env": {
+				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
+			}
+		}
 	}
 }

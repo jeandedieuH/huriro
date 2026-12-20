@@ -1,18 +1,11 @@
 import { t } from '@huriro/i18n'
 import axios from 'axios'
+import * as AppleAuthentication from 'expo-apple-authentication'
+import * as Linking from 'expo-linking'
 import { useRouter } from 'expo-router'
 import { Alert, Button, Card, FieldError, Input, Label, Separator, Spinner, TextField } from 'heroui-native'
-import {
-	CheckCircle2,
-	ChevronDown,
-	Cloud,
-	Compass,
-	KeyRound,
-	Mail,
-	Server,
-	Smartphone
-} from 'lucide-react-native'
-import { useState } from 'react'
+import { CheckCircle2, ChevronDown, Compass, Server } from 'lucide-react-native'
+import { useEffect, useState } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { z } from 'zod'
 import { Container } from '../../src/components/app/container'
@@ -30,6 +23,25 @@ const SignInSchema = z.object({
 	password: z.string().min(8, 'Password must be at least 8 characters')
 })
 
+const SignUpSchema = SignInSchema.extend({
+	name: z.string().trim().min(1, 'Enter your name').max(120, 'Name is too long')
+})
+
+const ForgotSchema = z.object({
+	email: z.email('Enter a valid email address')
+})
+
+type AuthMode = 'sign-in' | 'sign-up'
+
+interface BetterAuthUserResponse {
+	readonly token?: string
+	readonly user?: {
+		readonly id?: string
+		readonly email?: string
+		readonly name?: string
+	}
+}
+
 export default function SignInScreen() {
 	const router = useRouter()
 	const { signInWithSession, enterPreview } = useMobileRuntime()
@@ -45,19 +57,119 @@ export default function SignInScreen() {
 		| { readonly kind: 'error'; readonly message: string }
 	>({ kind: 'idle' })
 
-	const [emailFormOpen, setEmailFormOpen] = useState(false)
+	const [enabledProviders, setEnabledProviders] = useState<readonly string[]>([])
+	const [appleAvailable, setAppleAvailable] = useState(false)
+
+	const [mode, setMode] = useState<AuthMode>('sign-in')
+	const [name, setName] = useState('')
 	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [fieldErrors, setFieldErrors] = useState<{
 		readonly serverUrl?: string | undefined
+		readonly name?: string | undefined
 		readonly email?: string | undefined
 		readonly password?: string | undefined
 	}>({})
 	const [submitError, setSubmitError] = useState<string | null>(null)
-	const [providerNotice, setProviderNotice] = useState<string | null>(null)
+	const [infoNotice, setInfoNotice] = useState<string | null>(null)
+
+	const [forgotOpen, setForgotOpen] = useState(false)
+	const [forgotEmail, setForgotEmail] = useState('')
+	const [forgotBusy, setForgotBusy] = useState(false)
+	const [forgotError, setForgotError] = useState<string | null>(null)
+	const [forgotSent, setForgotSent] = useState(false)
 
 	const isCloudDefault = serverUrl.trim() === defaultServerUrl().trim()
+
+	useEffect(() => {
+		let cancelled = false
+		if (Platform.OS === 'ios') {
+			void AppleAuthentication.isAvailableAsync()
+				.then((ok) => {
+					if (!cancelled) setAppleAvailable(ok)
+				})
+				.catch(() => {
+					if (!cancelled) setAppleAvailable(false)
+				})
+		}
+		return () => {
+			cancelled = true
+		}
+	}, [])
+
+	useEffect(() => {
+		let cancelled = false
+		const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+		void axios
+			.get<{ providers?: readonly string[] }>(`${cleanUrl}/api/v1/auth/providers`, {
+				timeout: 5000,
+				validateStatus: () => true
+			})
+			.then((res) => {
+				if (cancelled) return
+				if (res.status >= 200 && res.status < 300 && Array.isArray(res.data?.providers)) {
+					setEnabledProviders(res.data.providers)
+				} else {
+					setEnabledProviders([])
+				}
+			})
+			.catch(() => {
+				if (!cancelled) setEnabledProviders([])
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [serverUrl])
+
+	async function completeAuthenticatedSession(
+		cleanUrl: string,
+		authBody: BetterAuthUserResponse,
+		fallbackEmail: string,
+		fallbackName?: string
+	) {
+		const bearer = authBody.token ?? ''
+		if (!bearer || !authBody.user?.id) {
+			throw new Error('Server did not return a mobile bearer session token')
+		}
+
+		const probeClient = new HuriroMobileApiClient({
+			serverUrl: cleanUrl,
+			workspaceId: '',
+			platform: Platform.OS === 'android' ? 'android' : 'ios',
+			getToken: () => bearer
+		})
+		const list = await probeClient.listWorkspaces()
+		const resolvedEmail = authBody.user.email ?? fallbackEmail
+		const displayName = authBody.user.name ?? fallbackName ?? fallbackEmail
+		const action = resolvePostSignInAction(list.workspaces)
+		if (action.kind === 'boot') {
+			await signInWithSession({
+				serverUrl: cleanUrl,
+				token: bearer,
+				workspaceId: action.workspaceId,
+				userId: authBody.user.id,
+				email: resolvedEmail,
+				displayName,
+				workspaceName: action.workspaceName
+			})
+			void hapticSuccess()
+			router.replace('/(tabs)/inbox' as never)
+			return
+		}
+		setPendingSignIn({
+			serverUrl: cleanUrl,
+			token: bearer,
+			userId: authBody.user.id,
+			email: resolvedEmail,
+			displayName,
+			workspaces: list.workspaces,
+			canCreateWorkspace: list.canCreateWorkspace
+		})
+		router.push(
+			action.kind === 'pick' ? ('/(auth)/pick-workspace' as never) : ('/(auth)/create-workspace' as never)
+		)
+	}
 
 	async function handleProbeServer() {
 		const candidate = serverDraft.trim().replace(/\/$/, '')
@@ -86,17 +198,22 @@ export default function SignInScreen() {
 		}
 	}
 
-	async function handleSignIn() {
-		const parsed = SignInSchema.safeParse({
+	async function handleSubmitEmailAuth() {
+		setSubmitError(null)
+		setInfoNotice(null)
+		const schema = mode === 'sign-up' ? SignUpSchema : SignInSchema
+		const parsed = schema.safeParse({
 			serverUrl: serverUrl.trim(),
+			name: name.trim(),
 			email: email.trim(),
 			password
 		})
 		if (!parsed.success) {
-			const nextErrors: { serverUrl?: string; email?: string; password?: string } = {}
+			const nextErrors: { serverUrl?: string; name?: string; email?: string; password?: string } = {}
 			for (const issue of parsed.error.issues) {
 				const key = issue.path[0]
 				if (key === 'serverUrl') nextErrors.serverUrl = issue.message
+				if (key === 'name') nextErrors.name = issue.message
 				if (key === 'email') nextErrors.email = issue.message
 				if (key === 'password') nextErrors.password = issue.message
 			}
@@ -105,14 +222,80 @@ export default function SignInScreen() {
 		}
 		setFieldErrors({})
 		setBusy(true)
-		setSubmitError(null)
 		try {
 			const cleanUrl = parsed.data.serverUrl.replace(/\/$/, '')
-			const authRes = await axios.post(
-				`${cleanUrl}/api/auth/sign-in/email`,
+			const endpoint = mode === 'sign-up' ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email'
+			const payload =
+				mode === 'sign-up'
+					? {
+							name: name.trim(),
+							email: parsed.data.email,
+							password: parsed.data.password
+						}
+					: {
+							email: parsed.data.email,
+							password: parsed.data.password
+						}
+			const authRes = await axios.post<BetterAuthUserResponse>(`${cleanUrl}${endpoint}`, payload, {
+				headers: {
+					'x-huriro-client': 'huriro-mobile',
+					'x-huriro-platform': Platform.OS
+				},
+				validateStatus: () => true
+			})
+			if (authRes.status >= 300) {
+				const errData = authRes.data as { message?: string; detail?: string } | undefined
+				throw new Error(
+					errData?.message ??
+						errData?.detail ??
+						(mode === 'sign-up'
+							? `Account creation rejected (${authRes.status})`
+							: `Sign-in rejected (${authRes.status})`)
+				)
+			}
+			const authBody = authRes.data ?? {}
+			if (mode === 'sign-up' && !authBody.token) {
+				void hapticSuccess()
+				setInfoNotice('Check your inbox to verify your email address, then sign in.')
+				setMode('sign-in')
+				return
+			}
+			await completeAuthenticatedSession(
+				cleanUrl,
+				authBody,
+				parsed.data.email,
+				mode === 'sign-up' ? name.trim() : undefined
+			)
+		} catch (err) {
+			setSubmitError(err instanceof Error ? err.message : 'Unable to authenticate')
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	async function handleAppleSignIn() {
+		if (busy) return
+		setBusy(true)
+		setSubmitError(null)
+		setInfoNotice(null)
+		try {
+			const credential = await AppleAuthentication.signInAsync({
+				requestedScopes: [
+					AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+					AppleAuthentication.AppleAuthenticationScope.EMAIL
+				]
+			})
+			if (!credential.identityToken) {
+				throw new Error('Apple did not return an identity token.')
+			}
+			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+			const authRes = await axios.post<BetterAuthUserResponse>(
+				`${cleanUrl}/api/auth/sign-in/social`,
 				{
-					email: parsed.data.email,
-					password: parsed.data.password
+					provider: 'apple',
+					idToken: {
+						token: credential.identityToken
+					}
 				},
 				{
 					headers: {
@@ -123,57 +306,53 @@ export default function SignInScreen() {
 				}
 			)
 			if (authRes.status >= 300) {
-				throw new Error(`Sign-in rejected (${authRes.status})`)
+				throw new Error(`Apple sign-in rejected (${authRes.status})`)
 			}
-			const authBody = authRes.data as {
-				token?: string
-				user?: { id?: string; email?: string; name?: string }
-			}
-			const bearer = authBody.token ?? ''
-			if (!bearer || !authBody.user?.id) {
-				throw new Error('Server did not return a mobile bearer session token')
-			}
-
-			const probeClient = new HuriroMobileApiClient({
-				serverUrl: cleanUrl,
-				workspaceId: '',
-				platform: Platform.OS === 'android' ? 'android' : 'ios',
-				getToken: () => bearer
-			})
-			const list = await probeClient.listWorkspaces()
-			const resolvedEmail = authBody.user.email ?? parsed.data.email
-			const displayName = authBody.user.name ?? parsed.data.email
-			const action = resolvePostSignInAction(list.workspaces)
-			if (action.kind === 'boot') {
-				await signInWithSession({
-					serverUrl: cleanUrl,
-					token: bearer,
-					workspaceId: action.workspaceId,
-					userId: authBody.user.id,
-					email: resolvedEmail,
-					displayName,
-					workspaceName: action.workspaceName
-				})
-				void hapticSuccess()
-				router.replace('/(tabs)/inbox' as never)
-				return
-			}
-			setPendingSignIn({
-				serverUrl: cleanUrl,
-				token: bearer,
-				userId: authBody.user.id,
-				email: resolvedEmail,
-				displayName,
-				workspaces: list.workspaces,
-				canCreateWorkspace: list.canCreateWorkspace
-			})
-			router.push(
-				action.kind === 'pick' ? ('/(auth)/pick-workspace' as never) : ('/(auth)/create-workspace' as never)
+			const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+				.filter(Boolean)
+				.join(' ')
+			await completeAuthenticatedSession(
+				cleanUrl,
+				authRes.data ?? {},
+				credential.email ?? '',
+				fullName || undefined
 			)
 		} catch (err) {
-			setSubmitError(err instanceof Error ? err.message : 'Unable to sign in')
+			const code = (err as { code?: string } | null)?.code
+			if (code === 'ERR_REQUEST_CANCELED') return
+			setSubmitError(err instanceof Error ? err.message : 'Apple sign-in failed')
 		} finally {
 			setBusy(false)
+		}
+	}
+
+	async function handleForgotPassword() {
+		const parsed = ForgotSchema.safeParse({ email: forgotEmail.trim() })
+		if (!parsed.success) {
+			setForgotError(parsed.error.issues[0]?.message ?? 'Enter a valid email address')
+			return
+		}
+		setForgotBusy(true)
+		setForgotError(null)
+		try {
+			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+			const res = await axios.post(
+				`${cleanUrl}/api/auth/request-password-reset`,
+				{
+					email: parsed.data.email,
+					redirectTo: `${cleanUrl}/reset-password`
+				},
+				{ validateStatus: () => true }
+			)
+			if (res.status >= 300) {
+				throw new Error(`Unable to send reset email (${res.status})`)
+			}
+			void hapticSuccess()
+			setForgotSent(true)
+		} catch (err) {
+			setForgotError(err instanceof Error ? err.message : 'Unable to send reset email')
+		} finally {
+			setForgotBusy(false)
 		}
 	}
 
@@ -189,18 +368,12 @@ export default function SignInScreen() {
 		}
 	}
 
-	function handleExternalAuthHint(providerName: string) {
-		void hapticSelection()
-		setProviderNotice(
-			`${providerName} sign-in opens via your workspace OAuth configuration on ${serverUrl}. Use email & password below if your server is local or previewing.`
-		)
-		setEmailFormOpen(true)
-	}
+	const showAppleButton = Platform.OS === 'ios' && appleAvailable && enabledProviders.includes('apple')
 
 	return (
 		<Container edges={['top', 'bottom']} padding="lg" gap={20} justify="center" keyboardToolbar>
-			{/* Quiet Luxury Brand Hero — zero marketing carousel */}
-			<View className="items-center pt-6 gap-3">
+			{/* Quiet Luxury Brand Hero */}
+			<View className="items-center pt-4 gap-3">
 				<View
 					className="h-16 w-16 rounded-3xl items-center justify-center border"
 					style={{ backgroundColor: colors.surface, borderColor: colors.border }}
@@ -209,7 +382,7 @@ export default function SignInScreen() {
 				</View>
 				<View className="items-center gap-1">
 					<Text className="text-3xl font-bold tracking-tight" style={{ color: colors.foreground }}>
-						{t('mobile.auth.title')}
+						{mode === 'sign-up' ? t('mobile.auth.create-account') : t('mobile.auth.title')}
 					</Text>
 					<Text className="text-sm text-center" style={{ color: colors.muted }}>
 						One local-first workspace for tasks, docs, chat, and mail.
@@ -217,123 +390,135 @@ export default function SignInScreen() {
 				</View>
 			</View>
 
-			{/* Thumb-zone Auth Stack */}
+			{/* Primary Auth Card */}
 			<View className="gap-3">
-				{!emailFormOpen ? (
-					<View className="gap-2.5">
-						{Platform.OS === 'ios' ? (
-							<Button
-								variant="primary"
-								size="lg"
-								isDisabled={busy}
-								onPress={() => handleExternalAuthHint('Apple')}
-							>
-								<Smartphone size={17} color={colors.accentForeground} />
-								<Button.Label>Continue with Apple</Button.Label>
-							</Button>
-						) : null}
+				<Card className="p-5 rounded-3xl border border-border/60 gap-4">
+					<View
+						className="flex-row rounded-2xl p-1 border"
+						style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+					>
+						{(['sign-in', 'sign-up'] as const).map((tab) => {
+							const active = mode === tab
+							return (
+								<Pressable
+									key={tab}
+									accessibilityRole="tab"
+									accessibilityState={{ selected: active }}
+									onPress={() => {
+										void hapticSelection()
+										setMode(tab)
+										setFieldErrors({})
+										setSubmitError(null)
+										setInfoNotice(null)
+									}}
+									className="flex-1 rounded-xl py-2.5 items-center justify-center min-h-10"
+									style={{
+										backgroundColor: active ? colors.surface : 'transparent'
+									}}
+								>
+									<Text
+										className="text-xs font-semibold"
+										style={{ color: active ? colors.foreground : colors.muted }}
+									>
+										{tab === 'sign-in' ? t('mobile.auth.sign-in') : t('mobile.auth.create-account')}
+									</Text>
+								</Pressable>
+							)
+						})}
+					</View>
 
-						<Button
-							variant={Platform.OS === 'ios' ? 'secondary' : 'primary'}
-							size="lg"
-							isDisabled={busy}
-							onPress={() => handleExternalAuthHint('Google')}
-						>
-							<Cloud size={17} color={Platform.OS === 'ios' ? colors.foreground : colors.accentForeground} />
-							<Button.Label>Continue with Google</Button.Label>
-						</Button>
+					{infoNotice ? (
+						<Alert status="accent">
+							<Alert.Indicator />
+							<Alert.Content>
+								<Alert.Description>{infoNotice}</Alert.Description>
+							</Alert.Content>
+						</Alert>
+					) : null}
 
-						<Button
-							variant="secondary"
-							size="lg"
-							isDisabled={busy}
-							onPress={() => handleExternalAuthHint('Passkey')}
-						>
-							<KeyRound size={17} color={colors.foreground} />
-							<Button.Label>Sign in with Passkey</Button.Label>
-						</Button>
+					{mode === 'sign-up' ? (
+						<TextField isInvalid={Boolean(fieldErrors.name)} isRequired>
+							<Label>{t('mobile.auth.full-name')}</Label>
+							<Input value={name} onChangeText={setName} autoCapitalize="words" placeholder="Aline Uwimana" />
+							<FieldError>{fieldErrors.name}</FieldError>
+						</TextField>
+					) : null}
 
+					<TextField isInvalid={Boolean(fieldErrors.email)} isRequired>
+						<Label>{t('mobile.auth.email')}</Label>
+						<Input
+							value={email}
+							onChangeText={setEmail}
+							autoCapitalize="none"
+							keyboardType="email-address"
+							placeholder="you@company.rw"
+						/>
+						<FieldError>{fieldErrors.email}</FieldError>
+					</TextField>
+
+					<TextField isInvalid={Boolean(fieldErrors.password)} isRequired>
+						<Label>{t('mobile.auth.password')}</Label>
+						<Input value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••••" />
+						<FieldError>{fieldErrors.password}</FieldError>
+					</TextField>
+
+					{mode === 'sign-in' ? (
 						<Pressable
 							accessibilityRole="button"
 							onPress={() => {
 								void hapticSelection()
-								setEmailFormOpen(true)
+								setForgotEmail(email)
+								setForgotError(null)
+								setForgotSent(false)
+								setForgotOpen(true)
 							}}
-							className="min-h-11 items-center justify-center py-2"
+							className="self-end -mt-2 py-1"
+							hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
 						>
-							<View className="flex-row items-center gap-2">
-								<Mail size={15} color={colors.accent} />
-								<Text className="text-sm font-semibold" style={{ color: colors.accent }}>
-									Continue with email & password
-								</Text>
-							</View>
-						</Pressable>
-					</View>
-				) : (
-					<Card className="p-5 rounded-3xl border border-border/60 gap-4">
-						<View className="flex-row items-center justify-between">
-							<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
-								Sign in with email
+							<Text className="text-xs font-medium" style={{ color: colors.accent }}>
+								{t('mobile.auth.forgot-password')}
 							</Text>
-							<Pressable
-								accessibilityRole="button"
-								onPress={() => {
-									setEmailFormOpen(false)
-									setProviderNotice(null)
-								}}
-								hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-							>
-								<Text className="text-xs font-medium" style={{ color: colors.muted }}>
-									All options
-								</Text>
-							</Pressable>
-						</View>
+						</Pressable>
+					) : null}
 
-						{providerNotice ? (
-							<Alert status="accent">
-								<Alert.Indicator />
-								<Alert.Content>
-									<Alert.Description>{providerNotice}</Alert.Description>
-								</Alert.Content>
-							</Alert>
-						) : null}
+					{submitError ? (
+						<Alert status="danger">
+							<Alert.Indicator />
+							<Alert.Content>
+								<Alert.Title>{mode === 'sign-up' ? 'Sign-up failed' : 'Sign-in failed'}</Alert.Title>
+								<Alert.Description>{submitError}</Alert.Description>
+							</Alert.Content>
+						</Alert>
+					) : null}
 
-						<TextField isInvalid={Boolean(fieldErrors.email)} isRequired>
-							<Label>{t('mobile.auth.email')}</Label>
-							<Input
-								value={email}
-								onChangeText={setEmail}
-								autoCapitalize="none"
-								keyboardType="email-address"
-								placeholder="you@company.rw"
+					<Button variant="primary" size="lg" isDisabled={busy} onPress={() => void handleSubmitEmailAuth()}>
+						{busy ? <Spinner size="sm" /> : null}
+						<Button.Label>
+							{mode === 'sign-up' ? t('mobile.auth.create-account') : t('mobile.auth.sign-in')}
+						</Button.Label>
+					</Button>
+
+					{showAppleButton ? (
+						<>
+							<Separator />
+							<AppleAuthentication.AppleAuthenticationButton
+								buttonType={
+									mode === 'sign-up'
+										? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+										: AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
+								}
+								buttonStyle={
+									colors.isDark
+										? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+										: AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+								}
+								cornerRadius={14}
+								style={{ width: '100%', height: 48 }}
+								onPress={() => void handleAppleSignIn()}
 							/>
-							<FieldError>{fieldErrors.email}</FieldError>
-						</TextField>
-
-						<TextField isInvalid={Boolean(fieldErrors.password)} isRequired>
-							<Label>{t('mobile.auth.password')}</Label>
-							<Input value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••••" />
-							<FieldError>{fieldErrors.password}</FieldError>
-						</TextField>
-
-						{submitError ? (
-							<Alert status="danger">
-								<Alert.Indicator />
-								<Alert.Content>
-									<Alert.Title>Sign-in failed</Alert.Title>
-									<Alert.Description>{submitError}</Alert.Description>
-								</Alert.Content>
-							</Alert>
-						) : null}
-
-						<Button variant="primary" size="lg" isDisabled={busy} onPress={() => void handleSignIn()}>
-							{busy ? <Spinner size="sm" /> : null}
-							<Button.Label>{t('mobile.auth.sign-in')}</Button.Label>
-						</Button>
-					</Card>
-				)}
-
-				<Separator />
+						</>
+					) : null}
+				</Card>
 
 				<Button variant="secondary" size="md" isDisabled={busy} onPress={() => void handlePreview()}>
 					<Compass size={16} color={colors.accentSoftForeground} />
@@ -341,8 +526,8 @@ export default function SignInScreen() {
 				</Button>
 			</View>
 
-			{/* Discreet Self-Hosted Server Target Switcher */}
-			<View className="items-center pb-2 gap-2">
+			{/* Server Target & Legal Links */}
+			<View className="items-center pb-2 gap-3">
 				<Pressable
 					accessibilityRole="button"
 					onPress={() => {
@@ -361,7 +546,72 @@ export default function SignInScreen() {
 					</Text>
 					<ChevronDown size={13} color={colors.muted} />
 				</Pressable>
+
+				<View className="flex-row items-center gap-3">
+					<Pressable
+						accessibilityRole="link"
+						onPress={() => void Linking.openURL('https://huriro.xyz/privacy')}
+					>
+						<Text className="text-xs underline" style={{ color: colors.muted }}>
+							Privacy Policy
+						</Text>
+					</Pressable>
+					<Text className="text-xs" style={{ color: colors.inkTertiary }}>
+						·
+					</Text>
+					<Pressable
+						accessibilityRole="link"
+						onPress={() => void Linking.openURL('https://huriro.xyz/terms')}
+					>
+						<Text className="text-xs underline" style={{ color: colors.muted }}>
+							Terms of Service
+						</Text>
+					</Pressable>
+				</View>
 			</View>
+
+			<ModalSheet
+				visible={forgotOpen}
+				title={t('mobile.auth.forgot-password')}
+				subtitle="We will email you a password reset link"
+				onClose={() => setForgotOpen(false)}
+			>
+				<View className="gap-3.5">
+					{forgotSent ? (
+						<Alert status="accent">
+							<Alert.Indicator />
+							<Alert.Content>
+								<Alert.Description>
+									If an account exists for {forgotEmail.trim()}, a reset link has been sent to your inbox.
+								</Alert.Description>
+							</Alert.Content>
+						</Alert>
+					) : (
+						<>
+							<TextField isInvalid={Boolean(forgotError)}>
+								<Label>{t('mobile.auth.email')}</Label>
+								<Input
+									value={forgotEmail}
+									onChangeText={setForgotEmail}
+									autoCapitalize="none"
+									keyboardType="email-address"
+									placeholder="you@company.rw"
+								/>
+								<FieldError>{forgotError}</FieldError>
+							</TextField>
+							<Button
+								variant="primary"
+								size="lg"
+								isDisabled={forgotBusy}
+								onPress={() => void handleForgotPassword()}
+							>
+								{forgotBusy ? <Spinner size="sm" /> : null}
+								<Button.Label>Send reset link</Button.Label>
+							</Button>
+						</>
+					)}
+				</View>
+			</ModalSheet>
 
 			<ModalSheet
 				visible={serverSheetOpen}

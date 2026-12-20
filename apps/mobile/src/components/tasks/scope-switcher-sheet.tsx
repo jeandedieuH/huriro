@@ -2,11 +2,22 @@ import type {
 	CycleDto,
 	InitiativeDto,
 	ProjectDto,
+	ProjectModuleDto,
 	ProjectStatusDto,
 	SavedViewDto,
 	TaskDto
 } from '@huriro/contracts'
-import { Bookmark, Check, Compass, FolderKanban, Inbox, Layers, Repeat } from 'lucide-react-native'
+import {
+	Bookmark,
+	Check,
+	Compass,
+	FolderKanban,
+	Inbox,
+	Layers,
+	Repeat,
+	Star,
+	Trash2
+} from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
@@ -17,32 +28,43 @@ interface ScopeSwitcherSheetProps {
 	readonly visible: boolean
 	readonly scope: TaskScope
 	readonly projects: readonly ProjectDto[]
+	readonly favoriteProjectIds?: ReadonlySet<string>
 	readonly cycles: readonly CycleDto[]
+	readonly modules?: readonly ProjectModuleDto[]
 	readonly initiatives: readonly InitiativeDto[]
 	readonly views: readonly SavedViewDto[]
 	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
 	readonly onSelect: (scope: TaskScope) => void
+	readonly onOpenProjectsDirectory?: () => void
+	readonly onOpenTrash?: () => void
 	readonly onClose: () => void
 }
 
 /**
  * Scope Switcher bottom sheet for Tasks: My Work, Triage Queue, All Tasks,
- * Projects, Cycles (with burnup progress bar), Initiatives, and Saved Views (§5.2).
+ * Projects (with favorite stars), Modules, Cycles (with burnup progress bar),
+ * Initiatives, Saved Views, plus quick links to Projects Directory & Trash.
  */
 export function ScopeSwitcherSheet({
 	visible,
 	scope,
 	projects,
+	favoriteProjectIds,
 	cycles,
+	modules = [],
 	initiatives,
 	views,
 	tasks,
 	statuses,
 	onSelect,
+	onOpenProjectsDirectory,
+	onOpenTrash,
 	onClose
 }: ScopeSwitcherSheetProps) {
 	const colors = useHuriroColors()
+	const activeProjects = projects.filter((p) => p.archivedAt === null)
+	const activeModules = modules.filter((m) => m.archivedAt === null)
 
 	const selectScope = (next: TaskScope) => {
 		void hapticSelection()
@@ -100,14 +122,15 @@ export function ScopeSwitcherSheet({
 					})}
 				</View>
 
-				{projects.length > 0 ? (
+				{activeProjects.length > 0 ? (
 					<View className="gap-1.5">
 						<Text className="text-xs font-semibold px-1" style={{ color: colors.muted }}>
 							Projects
 						</Text>
-						{projects.map((proj) => {
+						{activeProjects.map((proj) => {
 							const active = isSelected({ kind: 'project', id: proj.id })
 							const count = tasks.filter((i) => i.projectId === proj.id).length
+							const isFav = favoriteProjectIds?.has(proj.id) ?? false
 							return (
 								<Pressable
 									key={proj.id}
@@ -120,6 +143,7 @@ export function ScopeSwitcherSheet({
 									}}
 								>
 									<View className="flex-row items-center gap-2.5 flex-1">
+										{proj.icon ? <Text className="text-sm">{proj.icon}</Text> : null}
 										<Text className="text-xs font-mono font-bold" style={{ color: colors.accent }}>
 											{proj.key}
 										</Text>
@@ -129,6 +153,45 @@ export function ScopeSwitcherSheet({
 											style={{ color: colors.foreground }}
 										>
 											{proj.name}
+										</Text>
+										{isFav ? <Star size={12} color={colors.warning} fill={colors.warning} /> : null}
+									</View>
+									<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
+										{count}
+									</Text>
+								</Pressable>
+							)
+						})}
+					</View>
+				) : null}
+
+				{activeModules.length > 0 ? (
+					<View className="gap-1.5">
+						<Text className="text-xs font-semibold px-1" style={{ color: colors.muted }}>
+							Modules
+						</Text>
+						{activeModules.map((mod) => {
+							const active = isSelected({ kind: 'module', id: mod.id })
+							const count = tasks.filter((i) => (i.moduleIds ?? []).includes(mod.id)).length
+							return (
+								<Pressable
+									key={mod.id}
+									accessibilityRole="button"
+									onPress={() => selectScope({ kind: 'module', id: mod.id })}
+									className="flex-row items-center justify-between rounded-2xl px-4 py-3 min-h-12 border"
+									style={{
+										backgroundColor: active ? `${colors.accent}14` : colors.surface,
+										borderColor: active ? colors.accent : colors.border
+									}}
+								>
+									<View className="flex-row items-center gap-2.5 flex-1">
+										<Layers size={14} color={colors.accent} />
+										<Text
+											numberOfLines={1}
+											className="text-sm font-medium flex-1"
+											style={{ color: colors.foreground }}
+										>
+											{mod.name}
 										</Text>
 									</View>
 									<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
@@ -256,6 +319,42 @@ export function ScopeSwitcherSheet({
 								</Pressable>
 							)
 						})}
+					</View>
+				) : null}
+				{onOpenProjectsDirectory || onOpenTrash ? (
+					<View className="flex-row gap-2 pt-1">
+						{onOpenProjectsDirectory ? (
+							<Pressable
+								accessibilityRole="button"
+								onPress={() => {
+									onClose()
+									onOpenProjectsDirectory()
+								}}
+								className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 border min-h-11"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<FolderKanban size={14} color={colors.accent} />
+								<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+									All Projects
+								</Text>
+							</Pressable>
+						) : null}
+						{onOpenTrash ? (
+							<Pressable
+								accessibilityRole="button"
+								onPress={() => {
+									onClose()
+									onOpenTrash()
+								}}
+								className="flex-row items-center justify-center gap-1.5 rounded-2xl px-4 py-3 border min-h-11"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<Trash2 size={14} color={colors.muted} />
+								<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+									Trash
+								</Text>
+							</Pressable>
+						) : null}
 					</View>
 				) : null}
 			</View>

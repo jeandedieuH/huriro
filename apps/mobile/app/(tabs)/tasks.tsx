@@ -10,12 +10,23 @@ import {
 	usePendingMutations,
 	useSyncEngine
 } from '@huriro/sync-client'
-import { useRouter } from 'expo-router'
-import { Calendar, CheckSquare, ChevronDown, Kanban, List, Plus, Search } from 'lucide-react-native'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import {
+	Calendar,
+	CheckSquare,
+	ChevronDown,
+	FolderKanban,
+	Kanban,
+	List,
+	Plus,
+	Search,
+	SlidersHorizontal
+} from 'lucide-react-native'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Pressable, Text, TextInput, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
 import { BulkActionBar } from '../../src/components/tasks/bulk-action-bar'
+import { CreateTaskSheet } from '../../src/components/tasks/create-task-sheet'
 import { PriorityPickerSheet, StatusPickerSheet } from '../../src/components/tasks/property-pickers'
 import { ScopeSwitcherSheet } from '../../src/components/tasks/scope-switcher-sheet'
 import { SnapBoardView } from '../../src/components/tasks/snap-board-view'
@@ -39,13 +50,24 @@ type ListRowItem =
 
 export default function TasksTabScreen() {
 	const router = useRouter()
+	const params = useLocalSearchParams<{
+		projectId?: string
+		viewId?: string
+		moduleId?: string
+		scope?: string
+	}>()
 	const engine = useSyncEngine()
 	const colors = useHuriroColors()
 
 	const allTasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const projects = useCollectionItems(engine.collections.projects)
+	const projectFavorites = useCollectionItems(engine.collections.projectFavorites)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
+	const labels = useCollectionItems(engine.collections.labels)
+	const projectLabelLinks = useCollectionItems(engine.collections.projectLabelLinks)
 	const cycles = useCollectionItems(engine.collections.cycles)
+	const modules = useCollectionItems(engine.collections.projectModules)
+	const taskTypes = useCollectionItems(engine.collections.projectTaskTypes)
 	const initiatives = useCollectionItems(engine.collections.initiatives)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const pendingMutations = usePendingMutations()
@@ -53,7 +75,22 @@ export default function TasksTabScreen() {
 	const [scope, setScope] = useState<TaskScope>({ kind: 'my-work' })
 	const [viewMode, setViewMode] = useState<TaskViewMode>('list')
 	const [scopeSheetOpen, setScopeSheetOpen] = useState(false)
+	const [richCreateOpen, setRichCreateOpen] = useState(false)
 	const [showSearch, setShowSearch] = useState(false)
+
+	useEffect(() => {
+		if (params.projectId) {
+			setScope({ kind: 'project', id: params.projectId })
+		} else if (params.viewId) {
+			setScope({ kind: 'view', id: params.viewId })
+			const layout = savedViews.find((v) => v.id === params.viewId)?.layout
+			if (layout === 'board' || layout === 'list') setViewMode(layout)
+		} else if (params.moduleId) {
+			setScope({ kind: 'module', id: params.moduleId })
+		} else if (params.scope === 'triage') {
+			setScope({ kind: 'triage' })
+		}
+	}, [params.moduleId, params.projectId, params.scope, params.viewId, savedViews])
 	const [search, setSearch] = useState('')
 	const [draftTitle, setDraftTitle] = useState('')
 	const [creating, setCreating] = useState(false)
@@ -82,6 +119,13 @@ export default function TasksTabScreen() {
 		[pendingMutations]
 	)
 	const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
+	const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
+	const modulesById = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules])
+	const taskTypesById = useMemo(() => new Map(taskTypes.map((tt) => [tt.id, tt])), [taskTypes])
+	const favoriteProjectIds = useMemo(
+		() => new Set(projectFavorites.filter((f) => f.userId === engine.currentUserId).map((f) => f.projectId)),
+		[engine.currentUserId, projectFavorites]
+	)
 
 	const subTaskStats = useMemo(() => {
 		const map = new Map<string, { done: number; total: number }>()
@@ -139,8 +183,12 @@ export default function TasksTabScreen() {
 		return res.invalid ? ('invalid' as const) : null
 	}, [allTasks, engine.currentUserId, savedViews, scope, statuses])
 
-	const scopeLabel = resolveScopeLabel(scope, { projects, cycles, initiatives, views: savedViews })
+	const scopeLabel = resolveScopeLabel(scope, { projects, cycles, modules, initiatives, views: savedViews })
 	const activeProjects = useMemo(() => projects.filter((p) => p.archivedAt === null), [projects])
+	const scopedProject = scope.kind === 'project' ? (projects.find((p) => p.id === scope.id) ?? null) : null
+	const activeViewLayout =
+		scope.kind === 'view' ? savedViews.find((v) => v.id === scope.id)?.layout : undefined
+	const showLayoutFallbackNotice = activeViewLayout === 'table' || activeViewLayout === 'timeline'
 
 	// project scope uses the exact workflow; every other scope pools the
 	// statuses of all ACTIVE projects — never the first project's ids.
@@ -279,12 +327,36 @@ export default function TasksTabScreen() {
 			header={
 				<View className="px-4 pt-2.5 pb-2 gap-2.5 border-b" style={{ borderBottomColor: colors.border }}>
 					<View className="flex-row items-center justify-between gap-2">
-						<Pill
-							label={scopeLabel}
-							active
-							trailingIcon={<ChevronDown size={13} color={colors.accentForeground} />}
-							onPress={() => setScopeSheetOpen(true)}
-						/>
+						<View className="flex-row items-center gap-1.5 flex-1">
+							<Pill
+								label={scopeLabel}
+								active
+								trailingIcon={<ChevronDown size={13} color={colors.accentForeground} />}
+								onPress={() => setScopeSheetOpen(true)}
+							/>
+							{scopedProject ? (
+								<Pill
+									label={scopedProject.key}
+									icon={<FolderKanban size={11} color={colors.accent} />}
+									tone="primary"
+									onPress={() => router.push(`/projects/${encodeURIComponent(scopedProject.key)}` as never)}
+								/>
+							) : (
+								<Pressable
+									accessibilityRole="button"
+									accessibilityLabel="Open projects directory"
+									hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+									onPress={() => {
+										void hapticSelection()
+										router.push('/projects' as never)
+									}}
+									className="h-9 w-9 rounded-full items-center justify-center border"
+									style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+								>
+									<FolderKanban size={14} color={colors.foreground} />
+								</Pressable>
+							)}
+						</View>
 
 						<View className="flex-row items-center gap-1.5">
 							<Pill
@@ -363,6 +435,18 @@ export default function TasksTabScreen() {
 						/>
 						<Pressable
 							accessibilityRole="button"
+							accessibilityLabel="Create detailed task"
+							onPress={() => {
+								void hapticSelection()
+								setRichCreateOpen(true)
+							}}
+							className="h-11 w-11 rounded-2xl items-center justify-center border"
+							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+						>
+							<SlidersHorizontal size={15} color={colors.foreground} />
+						</Pressable>
+						<Pressable
+							accessibilityRole="button"
 							accessibilityLabel={t('mobile.tasks.add')}
 							disabled={!draftTitle.trim() || creating}
 							onPress={() => {
@@ -378,6 +462,12 @@ export default function TasksTabScreen() {
 							</Text>
 						</Pressable>
 					</View>
+
+					{showLayoutFallbackNotice ? (
+						<Text className="text-[11px] px-1" style={{ color: colors.muted }}>
+							{t('mobile.tasks.view-fallback-notice')}
+						</Text>
+					) : null}
 				</View>
 			}
 		>
@@ -409,6 +499,9 @@ export default function TasksTabScreen() {
 								<TaskRow
 									task={task}
 									status={statusById.get(task.statusId)}
+									labelsById={labelsById}
+									modulesById={modulesById}
+									taskTypesById={taskTypesById}
 									subTaskSummary={subTaskStats.get(task.id)}
 									pendingSync={pendingIds.has(task.id)}
 									selected={selectedIds.has(task.id)}
@@ -458,6 +551,7 @@ export default function TasksTabScreen() {
 				<SnapBoardView
 					tasks={scopedTasks}
 					statuses={scopedStatuses}
+					labelsById={labelsById}
 					columns={columns}
 					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 					onQuickAddInStatus={(statusId) => {
@@ -477,7 +571,9 @@ export default function TasksTabScreen() {
 				visible={scopeSheetOpen}
 				scope={scope}
 				projects={projects}
+				favoriteProjectIds={favoriteProjectIds}
 				cycles={cycles}
+				modules={modules}
 				initiatives={initiatives}
 				views={savedViews}
 				tasks={allTasks}
@@ -490,7 +586,24 @@ export default function TasksTabScreen() {
 						if (layout === 'board' || layout === 'list') setViewMode(layout)
 					}
 				}}
+				onOpenProjectsDirectory={() => router.push('/projects' as never)}
+				onOpenTrash={() => router.push('/tasks-trash' as never)}
 				onClose={() => setScopeSheetOpen(false)}
+			/>
+
+			<CreateTaskSheet
+				visible={richCreateOpen}
+				initialProjectId={resolveAddProjectId()}
+				initialCycleId={scope.kind === 'cycle' ? scope.id : null}
+				initialTriage={scope.kind === 'triage'}
+				projects={projects}
+				statuses={statuses}
+				cycles={cycles}
+				labels={labels}
+				projectLabelLinks={projectLabelLinks}
+				modules={modules}
+				taskTypes={taskTypes}
+				onClose={() => setRichCreateOpen(false)}
 			/>
 
 			<StatusPickerSheet

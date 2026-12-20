@@ -1,6 +1,18 @@
 export type HuriroDeepLinkTarget =
 	| { readonly kind: 'inbox'; readonly href: '/(tabs)/inbox' }
 	| { readonly kind: 'task'; readonly id: string; readonly href: `/task/${string}` }
+	| { readonly kind: 'tasks_trash'; readonly href: '/tasks-trash' }
+	| {
+			readonly kind: 'projects'
+			readonly archived?: boolean
+			readonly href: '/projects' | '/projects?archived=1'
+	  }
+	| {
+			readonly kind: 'project'
+			readonly key: string
+			readonly section?: string
+			readonly href: `/projects/${string}`
+	  }
 	| { readonly kind: 'chat'; readonly channelId: string; readonly href: `/chat/${string}` }
 	| { readonly kind: 'doc'; readonly slug: string; readonly href: `/doc/${string}` }
 	| { readonly kind: 'database'; readonly id: string; readonly href: `/databases/${string}` }
@@ -30,6 +42,19 @@ function isValidSegment(segment: string): boolean {
 	if (segment === '.' || segment === '..' || segment.includes('/') || segment.includes('\\')) return false
 	return /^[a-zA-Z0-9._-]+$/.test(segment)
 }
+
+const PROJECT_SECTIONS = new Set([
+	'tasks',
+	'cycles',
+	'modules',
+	'pages',
+	'views',
+	'intake',
+	'milestones',
+	'updates',
+	'analytics',
+	'settings'
+])
 
 /**
  * Parses `huriro://...` and universal `https://...` deep links into safe typed
@@ -100,6 +125,7 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	const section = parts[0]
 	if (parts.length === 1) {
 		if (section === 'inbox') return { kind: 'inbox', href: '/(tabs)/inbox' }
+		if (section === 'projects') return { kind: 'projects', href: '/projects' }
 		if (section === 'ai') return { kind: 'ai', href: '/(tabs)/inbox' }
 		if (section === 'meetings') return { kind: 'meetings', href: '/meetings' }
 		if (section === 'share') return { kind: 'share', href: '/share-intake' }
@@ -109,6 +135,20 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	const targetId = parts[1]
 	if (!section || !targetId || !isValidSegment(targetId)) return null
 
+	if (section === 'projects') {
+		if (targetId === 'archived') {
+			return { kind: 'projects', archived: true, href: '/projects?archived=1' }
+		}
+		const key = targetId.toUpperCase()
+		const sub = parts[2]
+		if (sub && PROJECT_SECTIONS.has(sub)) {
+			return { kind: 'project', key, section: sub, href: `/projects/${key}?section=${sub}` }
+		}
+		return { kind: 'project', key, href: `/projects/${key}` }
+	}
+	if (section === 'tasks' && targetId === 'trash') {
+		return { kind: 'tasks_trash', href: '/tasks-trash' }
+	}
 	if (section === 'tasks' || section === 'task') {
 		return { kind: 'task', id: targetId, href: `/task/${targetId}` }
 	}

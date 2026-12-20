@@ -7,6 +7,7 @@ import { useHuriroColors } from '../../lib/theme'
 import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { DelegateWarningBanner, resolveAssigneeWarning } from '../availability/delegate-warning-banner'
 import { ModalSheet, UserAvatar } from '../ui'
+import { resolveSwatchColor } from './color-swatch'
 import { PRIORITY_META } from './task-helpers'
 
 export function StatusPickerSheet({
@@ -47,9 +48,15 @@ export function StatusPickerSheet({
 								borderColor: active ? colors.accent : colors.border
 							}}
 						>
-							<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
-								{s.name}
-							</Text>
+							<View className="flex-row items-center gap-2.5 flex-1">
+								<View
+									className="h-2.5 w-2.5 rounded-full"
+									style={{ backgroundColor: resolveSwatchColor(s.color, colors) }}
+								/>
+								<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+									{s.name}
+								</Text>
+							</View>
 							{active ? <Check size={16} color={colors.accent} /> : null}
 						</Pressable>
 					)
@@ -341,9 +348,15 @@ export function LabelPickerSheet({
 									borderColor: active ? colors.accent : colors.border
 								}}
 							>
-								<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
-									{label.name}
-								</Text>
+								<View className="flex-row items-center gap-2.5 flex-1">
+									<View
+										className="h-2.5 w-2.5 rounded-full"
+										style={{ backgroundColor: resolveSwatchColor(label.color, colors) }}
+									/>
+									<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
+										{label.name}
+									</Text>
+								</View>
 								{active ? <Check size={16} color={colors.accent} /> : null}
 							</Pressable>
 						)

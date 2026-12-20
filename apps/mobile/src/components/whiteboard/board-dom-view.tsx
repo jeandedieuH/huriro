@@ -331,13 +331,17 @@ export default function BoardDomView({
 					})
 					ctx.fillStyle = el.color || resolved.foreground
 					if (outline.length >= 2) {
-						ctx.beginPath()
-						ctx.moveTo(el.x + outline[0]![0]!, el.y + outline[0]![1]!)
-						for (let i = 1; i < outline.length; i++) {
-							ctx.lineTo(el.x + outline[i]![0]!, el.y + outline[i]![1]!)
+						const first = outline[0]
+						if (first) {
+							ctx.beginPath()
+							ctx.moveTo(el.x + first[0], el.y + first[1])
+							for (let i = 1; i < outline.length; i++) {
+								const pt = outline[i]
+								if (pt) ctx.lineTo(el.x + pt[0], el.y + pt[1])
+							}
+							ctx.closePath()
+							ctx.fill()
 						}
-						ctx.closePath()
-						ctx.fill()
 					}
 				}
 			} else if (el.type === 'connector') {
@@ -389,13 +393,17 @@ export default function BoardDomView({
 			})
 			ctx.fillStyle = isHi ? highlighterColor : penColor
 			if (outline.length >= 2) {
-				ctx.beginPath()
-				ctx.moveTo(outline[0]![0]!, outline[0]![1]!)
-				for (let i = 1; i < outline.length; i++) {
-					ctx.lineTo(outline[i]![0]!, outline[i]![1]!)
+				const first = outline[0]
+				if (first) {
+					ctx.beginPath()
+					ctx.moveTo(first[0], first[1])
+					for (let i = 1; i < outline.length; i++) {
+						const pt = outline[i]
+						if (pt) ctx.lineTo(pt[0], pt[1])
+					}
+					ctx.closePath()
+					ctx.fill()
 				}
-				ctx.closePath()
-				ctx.fill()
 			}
 			ctx.restore()
 		}
@@ -544,12 +552,14 @@ export default function BoardDomView({
 		activePointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
 
 		if (activePointersRef.current.size === 2) {
-			const pts = Array.from(activePointersRef.current.values())
-			const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y)
-			pinchStartRef.current = { dist: Math.max(1, dist), zoom: cameraRef.current.zoom }
-			dragRef.current = null
-			liveStrokeRef.current = null
-			return
+			const [p0, p1] = Array.from(activePointersRef.current.values())
+			if (p0 && p1) {
+				const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y)
+				pinchStartRef.current = { dist: Math.max(1, dist), zoom: cameraRef.current.zoom }
+				dragRef.current = null
+				liveStrokeRef.current = null
+				return
+			}
 		}
 
 		const world = toWorld(ev.clientX, ev.clientY)
@@ -651,10 +661,12 @@ export default function BoardDomView({
 			activePointersRef.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY })
 		}
 		if (activePointersRef.current.size === 2 && pinchStartRef.current) {
-			const pts = Array.from(activePointersRef.current.values())
-			const dist = Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y)
-			const nextZoom = clampMobileZoom(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist))
-			setCamera((c) => ({ ...c, zoom: nextZoom }))
+			const [p0, p1] = Array.from(activePointersRef.current.values())
+			if (p0 && p1) {
+				const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y)
+				const nextZoom = clampMobileZoom(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist))
+				setCamera((c) => ({ ...c, zoom: nextZoom }))
+			}
 			return
 		}
 

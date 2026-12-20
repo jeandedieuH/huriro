@@ -33,12 +33,12 @@ export function CountBadge({ count, tone = 'primary', max = 99 }: CountBadgeProp
 
 interface StatusBadgeProps {
 	readonly label: string
-	readonly icon: ReactNode
+	readonly icon?: ReactNode
 	readonly tone?: 'default' | 'success' | 'warning' | 'danger' | 'ai' | 'primary'
 }
 
 /**
- * Semantic status badge — always pairs an icon with text (never color-only per §17.15).
+ * Semantic status badge — pairs an icon with text when provided.
  */
 export function StatusBadge({ label, icon, tone = 'default' }: StatusBadgeProps) {
 	const colors = useHuriroColors()

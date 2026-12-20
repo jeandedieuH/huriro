@@ -56,6 +56,7 @@ export default function DocReaderEditorScreen() {
 	const [suggestionMode, setSuggestionMode] = useState(false)
 	const [commandSignal, setCommandSignal] = useState<{ seq: number; command: string } | undefined>(undefined)
 	const [busy, setBusy] = useState(false)
+	const [saveError, setSaveError] = useState<string | null>(null)
 	const [markdownExport, setMarkdownExport] = useState<string | null>(null)
 	const [showComments, setShowComments] = useState(false)
 	const [showSuggestions, setShowSuggestions] = useState(false)
@@ -206,11 +207,33 @@ export default function DocReaderEditorScreen() {
 	}, [loadDoc])
 
 	const activePage = detail?.page ?? replicaPage
+	const childPages = useMemo(
+		() => (activePage ? pages.filter((p) => p.parentId === activePage.id && p.archivedAt === null) : []),
+		[activePage, pages]
+	)
 	useEffect(() => {
 		if (!activePage) return
 		setActiveContextLabel(`Doc: ${activePage.title}`)
 		return () => setActiveContextLabel(null)
 	}, [activePage, setActiveContextLabel])
+
+	async function handleAddSubpage() {
+		if (!activePage || busy) return
+		setBusy(true)
+		try {
+			const slug = `sub-${Date.now()}`
+			await engine.createDocPage({
+				title: 'Untitled subpage',
+				slug,
+				parentId: activePage.id,
+				...(activePage.teamspaceId ? { teamspaceId: activePage.teamspaceId } : {})
+			})
+			void hapticSuccess()
+			router.push(`/doc/${slug}` as never)
+		} finally {
+			setBusy(false)
+		}
+	}
 
 	const headings = useMemo(() => extractMarkdownHeadings(markdown), [markdown])
 	const verifMeta = verificationBadgeMeta(
@@ -226,6 +249,7 @@ export default function DocReaderEditorScreen() {
 
 	async function handleSaveMarkdown(nextMd: string) {
 		setMarkdown(nextMd)
+		setSaveError(null)
 		if (!activePage) return
 		try {
 			if (runtime && !runtime.isPreview) {
@@ -243,7 +267,7 @@ export default function DocReaderEditorScreen() {
 			}
 			void hapticSuccess()
 		} catch (err) {
-			console.warn('Failed to save document content', err)
+			setSaveError(err instanceof Error ? err.message : 'Unable to save document changes.')
 		}
 	}
 
@@ -555,6 +579,17 @@ export default function DocReaderEditorScreen() {
 						</View>
 					) : null}
 
+					{saveError ? (
+						<View
+							className="mx-4 mt-3 rounded-xl px-3.5 py-2.5 border"
+							style={{ backgroundColor: `${colors.danger}12`, borderColor: `${colors.danger}40` }}
+						>
+							<Text className="text-xs font-medium" style={{ color: colors.danger }}>
+								{saveError}
+							</Text>
+						</View>
+					) : null}
+
 					<View className="px-4 pt-3">
 						<DocDomEditor
 							dom={{ matchContents: true }}
@@ -571,6 +606,38 @@ export default function DocReaderEditorScreen() {
 							}}
 							onSaveMarkdown={(md) => void handleSaveMarkdown(md)}
 						/>
+					</View>
+
+					{/* Nested Subpages */}
+					<View className="px-4 pt-6 gap-2">
+						<View className="flex-row items-center justify-between">
+							<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
+								Subpages ({childPages.length})
+							</Text>
+							{!activePage.isLocked && detail?.canWrite !== false ? (
+								<Pill label="+ Subpage" tone="primary" onPress={() => void handleAddSubpage()} />
+							) : null}
+						</View>
+						{childPages.map((child) => (
+							<Pressable
+								key={child.id}
+								accessibilityRole="button"
+								onPress={() => router.push(`/doc/${child.slug}` as never)}
+								className="flex-row items-center gap-2.5 rounded-2xl px-3.5 py-3 border"
+								style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+							>
+								<Text className="text-sm">
+									{child.icon ?? (child.pageKind === 'whiteboard' ? '🧩' : '📄')}
+								</Text>
+								<Text
+									numberOfLines={1}
+									className="text-sm font-medium flex-1"
+									style={{ color: colors.foreground }}
+								>
+									{child.title}
+								</Text>
+							</Pressable>
+						))}
 					</View>
 				</ScrollView>
 			)}

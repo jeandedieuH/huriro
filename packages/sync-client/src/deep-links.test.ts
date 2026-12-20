@@ -79,4 +79,30 @@ describe('parseHuriroDeepLink (native)', () => {
 		expect(parseHuriroDeepLink('javascript:alert(1)')).toBeNull()
 		expect(parseHuriroDeepLink('/chat/aa-bb')?.kind).toBe('chat')
 	})
+	test('project directory, project home sections, and tasks trash parse cleanly', () => {
+		expect(parseHuriroDeepLink('https://app.huriro.xyz/projects')).toEqual({
+			kind: 'projects',
+			href: '/projects'
+		})
+		expect(parseHuriroDeepLink('/projects/archived')).toEqual({
+			kind: 'projects',
+			archived: true,
+			href: '/projects?archived=1'
+		})
+		expect(parseHuriroDeepLink('/projects/eng')).toEqual({
+			kind: 'project',
+			key: 'ENG',
+			href: '/projects/ENG'
+		})
+		expect(parseHuriroDeepLink('/projects/eng/modules')).toEqual({
+			kind: 'project',
+			key: 'ENG',
+			section: 'modules',
+			href: '/projects/ENG?section=modules'
+		})
+		expect(parseHuriroDeepLink('/tasks/trash')).toEqual({
+			kind: 'tasks_trash',
+			href: '/tasks-trash'
+		})
+	})
 })

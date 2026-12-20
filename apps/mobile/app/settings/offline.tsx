@@ -23,6 +23,8 @@ export default function OfflineSettingsScreen() {
 	const pending = usePendingMutations()
 	const conflicts = useSyncConflicts()
 	const session = useMobileUiStore((s) => s.session)
+	const isPreview = useMobileUiStore((s) => s.isPreview)
+	const showSharePreview = isPreview || (typeof __DEV__ === 'boolean' && __DEV__)
 
 	const tasks = useCollectionItems(engine.collections.tasks)
 	const docs = useCollectionItems(engine.collections.docPages)
@@ -196,23 +198,25 @@ export default function OfflineSettingsScreen() {
 						{inboxWidget.unreadCount} unread · {inboxWidget.pendingApprovalsCount} pending approvals
 					</Text>
 				</View>
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel="Preview Share Sheet Intake"
-					onPress={() => {
-						void hapticSelection()
-						router.push(
-							'/share-intake?title=Mobile%20Architecture%20Clip&url=https%3A%2F%2Fhuriro.xyz&text=Shared%20from%20OS%20Share%20Sheet' as never
-						)
-					}}
-					className="flex-row items-center justify-center gap-2 rounded-xl py-3 border min-h-11"
-					style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
-				>
-					<Share2 size={14} color={colors.accent} />
-					<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-						Preview Share Sheet Intake
-					</Text>
-				</Pressable>
+				{showSharePreview ? (
+					<Pressable
+						accessibilityRole="button"
+						accessibilityLabel="Preview Share Sheet Intake"
+						onPress={() => {
+							void hapticSelection()
+							router.push(
+								'/share-intake?title=Mobile%20Architecture%20Clip&url=https%3A%2F%2Fhuriro.xyz&text=Shared%20from%20OS%20Share%20Sheet' as never
+							)
+						}}
+						className="flex-row items-center justify-center gap-2 rounded-xl py-3 border min-h-11"
+						style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+					>
+						<Share2 size={14} color={colors.accent} />
+						<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+							Preview Share Sheet Intake
+						</Text>
+					</Pressable>
+				) : null}
 			</View>
 
 			<OutboxInspectorSheet visible={showOutbox} onClose={() => setShowOutbox(false)} />

@@ -3,11 +3,18 @@ import type { SyncSnapshotResponse } from '@huriro/contracts'
 export const MOBILE_PREVIEW_WS_ID = '0190a0b1-0000-7000-8000-000000000001'
 export const MOBILE_PREVIEW_USER_ID = '0190a0b1-0000-7000-8000-000000000002'
 export const MOBILE_PREVIEW_PROJ_ID = '0190a0b1-0000-7000-8000-000000000010'
+export const MOBILE_PREVIEW_PROJ_OPS_ID = '0190a0b1-0000-7000-8000-000000000011'
 export const MOBILE_PREVIEW_STATUS_TRIAGE_ID = '0190a0b1-0000-7000-8000-000000000101'
 export const MOBILE_PREVIEW_STATUS_TODO_ID = '0190a0b1-0000-7000-8000-000000000102'
 export const MOBILE_PREVIEW_STATUS_PROGRESS_ID = '0190a0b1-0000-7000-8000-000000000103'
 export const MOBILE_PREVIEW_STATUS_DONE_ID = '0190a0b1-0000-7000-8000-000000000104'
+export const MOBILE_PREVIEW_OPS_STATUS_TODO_ID = '0190a0b1-0000-7000-8000-000000000111'
+export const MOBILE_PREVIEW_OPS_STATUS_PROGRESS_ID = '0190a0b1-0000-7000-8000-000000000112'
+export const MOBILE_PREVIEW_OPS_STATUS_DONE_ID = '0190a0b1-0000-7000-8000-000000000113'
 export const MOBILE_PREVIEW_CYCLE_ID = '0190a0b1-0000-7000-8000-000000000150'
+export const MOBILE_PREVIEW_CYCLE_DRAFT_ID = '0190a0b1-0000-7000-8000-000000000151'
+export const MOBILE_PREVIEW_MODULE_OFFLINE_ID = '0190a0b1-0000-7000-8000-000000000171'
+export const MOBILE_PREVIEW_MODULE_RELEASE_ID = '0190a0b1-0000-7000-8000-000000000172'
 export const MOBILE_PREVIEW_INITIATIVE_ID = '0190a0b1-0000-7000-8000-000000000160'
 export const MOBILE_PREVIEW_TEAMMATE_ID = '0190a0b1-0000-7000-8000-000000000003'
 export const MOBILE_PREVIEW_TEAMSPACE_ID = '0190a0b1-0000-7000-8000-000000000501'
@@ -44,8 +51,66 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				cycleEnabled: true,
 				cycleDurationDays: 14,
 				cycleCooldownDays: 0,
-				cycleAutoRolloverMode: 'manual',
+				cycleAutoRolloverMode: 'next_cycle',
 				cycleStartWeekday: 1,
+				leadUserId: MOBILE_PREVIEW_USER_ID,
+				icon: '🛠️',
+				cover: null,
+				timezone: 'UTC',
+				goal: 'Ship offline-first mobile parity and App Store readiness.',
+				estimatePreset: 'points',
+				labelsRestricted: false,
+				features: {
+					overview: true,
+					tasks: true,
+					views: true,
+					pages: true,
+					cycles: true,
+					modules: true,
+					milestones: true,
+					intake: true,
+					updates: true
+				},
+				featuresVersion: 1,
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_PROJ_OPS_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				key: 'OPS',
+				name: 'Product Launch',
+				description: 'Store metadata, beta testing & launch comms',
+				visibility: 'workspace',
+				position: 'H',
+				archivedAt: null,
+				triageEnabled: false,
+				cycleEnabled: false,
+				cycleDurationDays: 14,
+				cycleCooldownDays: 0,
+				cycleAutoRolloverMode: 'next_cycle',
+				cycleStartWeekday: 1,
+				leadUserId: MOBILE_PREVIEW_TEAMMATE_ID,
+				icon: '🚀',
+				cover: null,
+				timezone: 'UTC',
+				goal: 'Coordinate public release across iOS App Store and Google Play.',
+				estimatePreset: 'numeric',
+				labelsRestricted: false,
+				features: {
+					overview: true,
+					tasks: true,
+					views: true,
+					pages: true,
+					cycles: false,
+					modules: true,
+					milestones: true,
+					intake: false,
+					updates: true
+				},
+				featuresVersion: 1,
 				createdBy: MOBILE_PREVIEW_USER_ID,
 				createdAt: now,
 				updatedAt: now,
@@ -104,15 +169,62 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				createdAt: now,
 				updatedAt: now,
 				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_OPS_STATUS_TODO_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_OPS_ID,
+				name: 'Planned',
+				category: 'unstarted',
+				color: 'teal',
+				position: 'F',
+				isDefault: true,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_OPS_STATUS_PROGRESS_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_OPS_ID,
+				name: 'In Review',
+				category: 'started',
+				color: 'violet',
+				position: 'H',
+				isDefault: false,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_OPS_STATUS_DONE_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_OPS_ID,
+				name: 'Launched',
+				category: 'completed',
+				color: 'success',
+				position: 'J',
+				isDefault: false,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
 			}
 		],
 		labels: [
 			{
 				id: '0190a0b1-0000-7000-8000-000000000180',
 				workspaceId: MOBILE_PREVIEW_WS_ID,
-				projectId: MOBILE_PREVIEW_PROJ_ID,
 				name: 'mobile',
 				color: 'accent',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: '0190a0b1-0000-7000-8000-000000000181',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				name: 'release',
+				color: 'teal',
 				createdAt: now,
 				updatedAt: now,
 				version: 1
@@ -126,8 +238,23 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				name: 'Cycle 14 · Mobile v2',
 				description: 'Core daily loop on phones and tablets',
 				status: 'active',
+				isDraft: false,
 				startsAt: cycleStart,
 				endsAt: cycleEnd,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_CYCLE_DRAFT_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				name: 'Cycle 15 · Store Polish',
+				description: 'Backlog draft awaiting scheduling',
+				status: 'planned',
+				isDraft: true,
+				startsAt: null,
+				endsAt: null,
 				createdAt: now,
 				updatedAt: now,
 				version: 1
@@ -144,7 +271,163 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				ownerId: MOBILE_PREVIEW_USER_ID,
 				targetDate: cycleEnd,
 				position: 'F',
-				projectIds: [MOBILE_PREVIEW_PROJ_ID],
+				projectIds: [MOBILE_PREVIEW_PROJ_ID, MOBILE_PREVIEW_PROJ_OPS_ID],
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		],
+		projectModules: [
+			{
+				id: MOBILE_PREVIEW_MODULE_OFFLINE_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				name: 'Offline Sync & Outbox',
+				description: 'Durable SQLite writes, conflict recovery, and reconnect.',
+				status: 'in_progress',
+				leadUserId: MOBILE_PREVIEW_USER_ID,
+				memberIds: [MOBILE_PREVIEW_USER_ID, MOBILE_PREVIEW_TEAMMATE_ID],
+				startDate: cycleStart,
+				endDate: cycleEnd,
+				archivedAt: null,
+				links: [],
+				position: 'F',
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: MOBILE_PREVIEW_MODULE_RELEASE_ID,
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				name: 'Public Store Release',
+				description: 'App Store icons, privacy manifest, and Play internal track.',
+				status: 'planned',
+				leadUserId: MOBILE_PREVIEW_TEAMMATE_ID,
+				memberIds: [MOBILE_PREVIEW_TEAMMATE_ID],
+				startDate: todayDate,
+				endDate: cycleEnd,
+				archivedAt: null,
+				links: [],
+				position: 'H',
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		],
+		projectMilestones: [
+			{
+				id: '0190a0b1-0000-7000-8000-000000000191',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				name: 'TestFlight & Internal Track Ready',
+				description: 'Signed production builds passing smoke checks.',
+				targetDate: cycleEnd,
+				status: 'planned',
+				position: 'F',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: '0190a0b1-0000-7000-8000-000000000192',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				name: 'Offline Parity Sign-Off',
+				description: 'Tasks & Projects v2 verified on iOS and Android.',
+				targetDate: todayDate,
+				status: 'completed',
+				position: 'D',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		],
+		projectUpdates: [
+			{
+				id: '0190a0b1-0000-7000-8000-000000000195',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				health: 'on_track',
+				body: null,
+				bodyText: 'Projects v2 directory, modules, and release blockers are now integrated on mobile.',
+				completedTasks: 1,
+				totalTasks: 4,
+				scopeChange: 0,
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			}
+		],
+		projectFavorites: [
+			{
+				id: '0190a0b1-0000-7000-8000-000000000196',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				userId: MOBILE_PREVIEW_USER_ID,
+				createdAt: now
+			}
+		],
+		projectPageLinks: [
+			{
+				id: '0190a0b1-0000-7000-8000-000000000197',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				pageId: MOBILE_PREVIEW_DOC_ROOT_ID,
+				pinned: true,
+				position: 'F',
+				createdBy: MOBILE_PREVIEW_USER_ID,
+				createdAt: now
+			}
+		],
+		projectTaskTypes: [
+			{
+				id: '0190a0b1-0000-7000-8000-0000000001a1',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				key: 'task',
+				name: 'Task',
+				description: 'Standard unit of work',
+				icon: 'check-square',
+				color: 'info',
+				isDefault: true,
+				archivedAt: null,
+				position: 'D',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: '0190a0b1-0000-7000-8000-0000000001a2',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				key: 'bug',
+				name: 'Bug',
+				description: 'Defect report or regression',
+				icon: 'bug',
+				color: 'danger',
+				isDefault: false,
+				archivedAt: null,
+				position: 'F',
+				createdAt: now,
+				updatedAt: now,
+				version: 1
+			},
+			{
+				id: '0190a0b1-0000-7000-8000-0000000001a3',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_ID,
+				key: 'feature',
+				name: 'Feature',
+				description: 'New capability or enhancement',
+				icon: 'sparkles',
+				color: 'violet',
+				isDefault: false,
+				archivedAt: null,
+				position: 'H',
 				createdAt: now,
 				updatedAt: now,
 				version: 1
@@ -178,6 +461,9 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				sourceKind: 'manual',
 				closedAt: null,
 				labelIds: ['0190a0b1-0000-7000-8000-000000000180'],
+				moduleIds: [MOBILE_PREVIEW_MODULE_OFFLINE_ID],
+				typeId: '0190a0b1-0000-7000-8000-0000000001a1',
+				secondaryAssigneeIds: [MOBILE_PREVIEW_TEAMMATE_ID],
 				createdAt: now,
 				updatedAt: now,
 				deletedAt: null,
@@ -209,7 +495,10 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				triageDeclinedReason: null,
 				sourceKind: 'manual',
 				closedAt: null,
-				labelIds: ['0190a0b1-0000-7000-8000-000000000180'],
+				labelIds: ['0190a0b1-0000-7000-8000-000000000180', '0190a0b1-0000-7000-8000-000000000181'],
+				moduleIds: [MOBILE_PREVIEW_MODULE_RELEASE_ID],
+				typeId: '0190a0b1-0000-7000-8000-0000000001a3',
+				secondaryAssigneeIds: [],
 				createdAt: now,
 				updatedAt: now,
 				deletedAt: null,
@@ -242,6 +531,43 @@ export function createMobilePreviewSnapshot(): SyncSnapshotResponse {
 				sourceKind: 'manual',
 				closedAt: null,
 				labelIds: [],
+				moduleIds: [],
+				typeId: '0190a0b1-0000-7000-8000-0000000001a2',
+				secondaryAssigneeIds: [],
+				createdAt: now,
+				updatedAt: now,
+				deletedAt: null,
+				version: 1
+			},
+			{
+				id: '0190a0b1-0000-7000-8000-000000000204',
+				workspaceId: MOBILE_PREVIEW_WS_ID,
+				projectId: MOBILE_PREVIEW_PROJ_OPS_ID,
+				projectKey: 'OPS',
+				number: 1,
+				identifier: 'OPS-1',
+				parentId: null,
+				cycleId: null,
+				title: 'Prepare App Store & Google Play screenshots',
+				description: null,
+				descriptionText: 'Capture light and dark mode frames for phone and tablet.',
+				statusId: MOBILE_PREVIEW_OPS_STATUS_TODO_ID,
+				priority: 2,
+				assigneeType: 'user',
+				assigneeId: MOBILE_PREVIEW_TEAMMATE_ID,
+				creatorId: MOBILE_PREVIEW_USER_ID,
+				position: 'F',
+				startDate: null,
+				dueDate: cycleEnd,
+				estimate: 2,
+				triageStatus: 'accepted',
+				triageSnoozedUntil: null,
+				triageDeclinedReason: null,
+				sourceKind: 'manual',
+				closedAt: null,
+				labelIds: ['0190a0b1-0000-7000-8000-000000000181'],
+				moduleIds: [],
+				secondaryAssigneeIds: [MOBILE_PREVIEW_USER_ID],
 				createdAt: now,
 				updatedAt: now,
 				deletedAt: null,

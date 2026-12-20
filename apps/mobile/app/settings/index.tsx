@@ -1,3 +1,5 @@
+import Constants from 'expo-constants'
+import * as Linking from 'expo-linking'
 import { useRouter } from 'expo-router'
 import {
 	Bell,
@@ -5,7 +7,11 @@ import {
 	CalendarClock,
 	ChevronRight,
 	Database,
+	ExternalLink,
+	FileText,
 	Globe,
+	HelpCircle,
+	Info,
 	Palette,
 	Shield,
 	Users
@@ -17,7 +23,8 @@ import { useHuriroColors } from '../../src/lib/theme'
 import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 interface SettingsRowItem {
-	readonly href: string
+	readonly href?: string
+	readonly externalUrl?: string
 	readonly title: string
 	readonly subtitle: string
 	readonly icon: React.ReactNode
@@ -48,11 +55,16 @@ function SettingsGroup({
 			>
 				{rows.map((row, idx) => (
 					<Pressable
-						key={row.href}
-						accessibilityRole="button"
+						key={row.title}
+						accessibilityRole={row.externalUrl ? 'link' : 'button'}
+						disabled={!row.href && !row.externalUrl}
 						onPress={() => {
 							void hapticSelection()
-							router.push(row.href as never)
+							if (row.externalUrl) {
+								void Linking.openURL(row.externalUrl)
+							} else if (row.href) {
+								router.push(row.href as never)
+							}
 						}}
 						className="flex-row items-center gap-3 px-4 py-3.5 min-h-13"
 						style={
@@ -75,7 +87,11 @@ function SettingsGroup({
 								{row.subtitle}
 							</Text>
 						</View>
-						<ChevronRight size={16} color={colors.muted} />
+						{row.externalUrl ? (
+							<ExternalLink size={15} color={colors.muted} />
+						) : row.href ? (
+							<ChevronRight size={16} color={colors.muted} />
+						) : null}
 					</Pressable>
 				))}
 			</View>
@@ -145,10 +161,38 @@ export default function SettingsHubScreen() {
 		}
 	]
 
+	const appVersion = Constants.expoConfig?.version ?? '1.2.2'
+	const aboutRows: readonly SettingsRowItem[] = [
+		{
+			externalUrl: 'https://huriro.xyz/privacy',
+			title: 'Privacy Policy',
+			subtitle: 'huriro.xyz/privacy',
+			icon: <Shield size={17} color={colors.foreground} />
+		},
+		{
+			externalUrl: 'https://huriro.xyz/terms',
+			title: 'Terms of Service',
+			subtitle: 'huriro.xyz/terms',
+			icon: <FileText size={17} color={colors.foreground} />
+		},
+		{
+			externalUrl: 'https://huriro.xyz',
+			title: 'Help & Docs',
+			subtitle: 'huriro.xyz',
+			icon: <HelpCircle size={17} color={colors.foreground} />
+		},
+		{
+			title: 'App Version',
+			subtitle: `Huriro Mobile v${appVersion}`,
+			icon: <Info size={17} color={colors.muted} />
+		}
+	]
+
 	return (
 		<Container padding="md" gap={18}>
 			<SettingsGroup title="Personal" rows={personalRows} />
 			<SettingsGroup title="Workspace" rows={workspaceRows} />
+			<SettingsGroup title="About & Legal" rows={aboutRows} />
 		</Container>
 	)
 }

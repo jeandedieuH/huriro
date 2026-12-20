@@ -7,6 +7,7 @@ import {
 	Database,
 	FileText,
 	FolderKanban,
+	LayoutGrid,
 	Plus,
 	Search,
 	ShieldCheck,
@@ -113,6 +114,34 @@ export default function DocsTabScreen() {
 		}
 	}
 
+	async function handleCreateBoard() {
+		if (creating) return
+		setCreating(true)
+		try {
+			if (runtime && !runtime.isPreview) {
+				const created = await runtime.api.createWhiteboard({
+					title: 'Untitled board',
+					...(selectedTeamspaceId ? { teamspaceId: selectedTeamspaceId } : {})
+				})
+				engine.collections.docPagesManaged.upsertMany([created])
+				void hapticSuccess()
+				router.push(`/doc/${created.slug}` as never)
+			} else {
+				const slug = `board-${Date.now()}`
+				const created = await engine.createDocPage({
+					title: 'Untitled board',
+					slug,
+					...(selectedTeamspaceId ? { teamspaceId: selectedTeamspaceId } : {})
+				})
+				engine.collections.docPagesManaged.upsertMany([{ ...created, pageKind: 'whiteboard' }])
+				void hapticSuccess()
+				router.push(`/doc/${slug}` as never)
+			}
+		} finally {
+			setCreating(false)
+		}
+	}
+
 	return (
 		<Container
 			scroll={false}
@@ -160,6 +189,11 @@ export default function DocsTabScreen() {
 							tabularNums
 							icon={<Database size={12} color={colors.accent} />}
 							onPress={() => router.push('/databases' as never)}
+						/>
+						<Pill
+							label="+ Board"
+							icon={<LayoutGrid size={12} color={colors.foreground} />}
+							onPress={() => void handleCreateBoard()}
 						/>
 						<Pill
 							label="All Pages"
@@ -275,7 +309,11 @@ export default function DocsTabScreen() {
 								</Pressable>
 							) : (
 								<View className="w-6 items-center justify-center me-1">
-									<FileText size={14} color={colors.muted} />
+									{item.page.pageKind === 'whiteboard' ? (
+										<LayoutGrid size={14} color={colors.accent} />
+									) : (
+										<FileText size={14} color={colors.muted} />
+									)}
 								</View>
 							)}
 

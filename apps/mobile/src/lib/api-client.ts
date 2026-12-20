@@ -36,11 +36,21 @@ import type {
 	ConvertToTaskBody,
 	CreateAvailabilityWindowBody,
 	CreateChannelBody,
+	CreateCycleBody,
 	CreateDmBody,
 	CreateDocCommentBody,
 	CreateMailNoteBody,
 	CreateMeetingBody,
 	CreateOutboundConversationBody,
+	CreateProjectModuleBody,
+	CreateTaskLinkBody,
+	CreateTaskWorklogBody,
+	CreateWhiteboardBody,
+	CycleAutoRolloverMode,
+	CycleCompleteBody,
+	CycleCompletionPreviewDto,
+	CycleCompletionResultDto,
+	CycleDto,
 	DecideApprovalBody,
 	DocCommentDto,
 	DocDatabaseDetailDto,
@@ -52,7 +62,11 @@ import type {
 	DocSuggestionDto,
 	DocVerificationDto,
 	DocVersionDto,
+	DuplicateTaskBody,
 	EnsureChannelCanvasBody,
+	EraseAccountResponse,
+	IntakeRequestDto,
+	IntakeRequestState,
 	LinkConversationBody,
 	MailAccountDto,
 	MailConversationDto,
@@ -71,25 +85,55 @@ import type {
 	MeetingQuotaDto,
 	MobilePushPlatform,
 	MobilePushTokenDto,
+	MoveTaskPreviewBody,
+	MoveTaskPreviewDto,
 	NotificationPreferencesDto,
+	ProjectAccessDto,
+	ProjectAnalyticsDto,
+	ProjectAnalyticsQuery,
+	ProjectDto,
+	ProjectModuleDetailDto,
+	ProjectModuleDto,
+	ProjectOverviewDto,
+	ProjectPageLinkDto,
+	ProjectPageSummaryDto,
 	QueryDocDatabaseRowsBody,
 	RenderedMailTemplateDto,
 	RenderMailTemplateBody,
 	RequestDraftReviewBody,
+	RestoredTaskDto,
 	SearchResponse,
 	SendMailDraftBody,
 	SendMessageBody,
 	SetDocVerificationBody,
+	SetTaskAssigneesBody,
+	SetTaskTypeBody,
+	SubmitIntakeRequestBody,
+	SubmitIntakeRequestResponse,
+	TaskActivityPage,
+	TaskAssigneesResultDto,
+	TaskAttachmentDto,
+	TaskCommentDto,
 	TaskDto,
+	TaskLinkDto,
+	TaskModulesResultDto,
+	TaskPageSummaryDto,
+	TaskSubscriptionDto,
+	TaskTrashPage,
+	TaskWorklogDto,
 	TeamspaceDto,
 	ToggleReactionBody,
 	TriageActionBody,
 	UpdateAvailabilityWindowBody,
 	UpdateConversationBody,
+	UpdateCycleBody,
 	UpdateDocContentBody,
 	UpdateDocPageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
+	UpdateProjectModuleBody,
+	UpdateTaskCommentBody,
+	UpdateTaskSubscriptionBody,
 	UpdateUserStatusBody,
 	UpsertMailDraftBody,
 	UserAvailabilityDto,
@@ -1040,5 +1084,376 @@ export class HuriroMobileApiClient {
 			if (err instanceof MobileApiError && (err.status === 404 || err.status === 403)) return null
 			throw err
 		}
+	}
+
+	/**
+	 * GDPR Art. 17 self-erasure (Apple Guideline 5.1.1(v) & Play Data Deletion).
+	 * Requires typing the exact account email; caller must sign out & wipe local replica after.
+	 */
+	async eraseMyAccount(confirmEmail: string): Promise<EraseAccountResponse> {
+		return this.request<EraseAccountResponse>('/api/v1/governance/erase-me', {
+			method: 'POST',
+			body: JSON.stringify({ confirmEmail })
+		})
+	}
+
+	// ---------- Projects v2 ----------
+
+	async listArchivedProjects(): Promise<ProjectDto[]> {
+		const res = await this.request<{ data: ProjectDto[] }>('/api/v1/projects/archived')
+		return res.data ?? []
+	}
+
+	async toggleProjectFavorite(projectId: string, favorite: boolean): Promise<void> {
+		await this.request(`/api/v1/projects/${encodeURIComponent(projectId)}/favorite`, {
+			method: favorite ? 'POST' : 'DELETE'
+		})
+	}
+
+	async getProjectOverview(projectId: string): Promise<ProjectOverviewDto> {
+		return this.request<ProjectOverviewDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/overview`)
+	}
+
+	async getProjectAccess(projectId: string): Promise<ProjectAccessDto> {
+		return this.request<ProjectAccessDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/access`)
+	}
+
+	async listProjectPages(projectId: string): Promise<ProjectPageSummaryDto[]> {
+		const res = await this.request<{ data: ProjectPageSummaryDto[] }>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/pages`
+		)
+		return res.data ?? []
+	}
+
+	async linkProjectPage(projectId: string, pageId: string, pinned?: boolean): Promise<ProjectPageLinkDto> {
+		return this.request<ProjectPageLinkDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/pages`, {
+			method: 'POST',
+			body: JSON.stringify({ pageId, ...(pinned !== undefined ? { pinned } : {}) })
+		})
+	}
+
+	async unlinkProjectPage(projectId: string, pageId: string): Promise<void> {
+		await this.request(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(pageId)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async getProjectAnalytics(projectId: string, query?: ProjectAnalyticsQuery): Promise<ProjectAnalyticsDto> {
+		const params = new URLSearchParams()
+		if (query?.from) params.set('from', query.from)
+		if (query?.to) params.set('to', query.to)
+		if (query?.cycleId) params.set('cycleId', query.cycleId)
+		const qs = params.toString()
+		return this.request<ProjectAnalyticsDto>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/analytics${qs ? `?${qs}` : ''}`
+		)
+	}
+
+	// ---------- Cycles ----------
+
+	async createCycle(body: CreateCycleBody): Promise<CycleDto> {
+		return this.request<CycleDto>('/api/v1/cycles', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async updateCycle(cycleId: string, body: UpdateCycleBody): Promise<CycleDto> {
+		return this.request<CycleDto>(`/api/v1/cycles/${encodeURIComponent(cycleId)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async getCycleCompletionPreview(
+		cycleId: string,
+		rolloverMode?: CycleAutoRolloverMode
+	): Promise<CycleCompletionPreviewDto> {
+		const qs = rolloverMode ? `?rolloverMode=${encodeURIComponent(rolloverMode)}` : ''
+		return this.request<CycleCompletionPreviewDto>(
+			`/api/v1/cycles/${encodeURIComponent(cycleId)}/completion-preview${qs}`
+		)
+	}
+
+	async completeCycle(cycleId: string, body: CycleCompleteBody): Promise<CycleCompletionResultDto> {
+		return this.request<CycleCompletionResultDto>(`/api/v1/cycles/${encodeURIComponent(cycleId)}/complete`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	// ---------- Modules ----------
+
+	async listModules(
+		projectId: string,
+		archived: 'active' | 'archived' | 'all' = 'active'
+	): Promise<ProjectModuleDto[]> {
+		const res = await this.request<{ data: ProjectModuleDto[] }>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/modules?archived=${archived}`
+		)
+		return res.data ?? []
+	}
+
+	async createModule(projectId: string, body: CreateProjectModuleBody): Promise<ProjectModuleDto> {
+		return this.request<ProjectModuleDto>(`/api/v1/projects/${encodeURIComponent(projectId)}/modules`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async getModuleDetail(projectId: string, moduleId: string): Promise<ProjectModuleDetailDto> {
+		return this.request<ProjectModuleDetailDto>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}`
+		)
+	}
+
+	async updateModule(
+		projectId: string,
+		moduleId: string,
+		body: UpdateProjectModuleBody
+	): Promise<ProjectModuleDto> {
+		return this.request<ProjectModuleDto>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/modules/${encodeURIComponent(moduleId)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		)
+	}
+
+	async setTaskModules(
+		taskId: string,
+		body: { readonly moduleIds: readonly string[]; readonly version: number }
+	): Promise<TaskModulesResultDto> {
+		return this.request<TaskModulesResultDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/modules`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	// ---------- Tasks Recovery, Intake, Collaboration & Advanced ----------
+
+	async listTrashedTasks(projectId?: string, cursor?: string): Promise<TaskTrashPage> {
+		const params = new URLSearchParams()
+		if (projectId) params.set('projectId', projectId)
+		if (cursor) params.set('cursor', cursor)
+		const qs = params.toString()
+		return this.request<TaskTrashPage>(`/api/v1/tasks/trash${qs ? `?${qs}` : ''}`)
+	}
+
+	async restoreTask(taskId: string, version: number): Promise<RestoredTaskDto> {
+		return this.request<RestoredTaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/restore`, {
+			method: 'POST',
+			body: JSON.stringify({ version })
+		})
+	}
+
+	async listTaskComments(taskId: string): Promise<TaskCommentDto[]> {
+		const data = await this.request<{ comments: TaskCommentDto[] }>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}`
+		)
+		return data.comments ?? []
+	}
+
+	async createTaskComment(
+		taskId: string,
+		bodyText: string,
+		parentCommentId?: string | null
+	): Promise<TaskCommentDto> {
+		return this.request<TaskCommentDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/comments`, {
+			method: 'POST',
+			body: JSON.stringify({
+				body: bodyText,
+				bodyText,
+				...(parentCommentId ? { parentCommentId } : {})
+			})
+		})
+	}
+
+	async updateTaskComment(
+		taskId: string,
+		commentId: string,
+		body: UpdateTaskCommentBody
+	): Promise<TaskCommentDto> {
+		return this.request<TaskCommentDto>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		)
+	}
+
+	async deleteTaskComment(taskId: string, commentId: string): Promise<void> {
+		await this.request(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async addTaskCommentReaction(taskId: string, commentId: string, emoji: string): Promise<TaskCommentDto> {
+		return this.request<TaskCommentDto>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}/reactions`,
+			{ method: 'POST', body: JSON.stringify({ emoji }) }
+		)
+	}
+
+	async removeTaskCommentReaction(taskId: string, commentId: string, emoji: string): Promise<TaskCommentDto> {
+		return this.request<TaskCommentDto>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}/reactions/${encodeURIComponent(emoji)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async listTaskActivity(taskId: string, cursor?: string, limit?: number): Promise<TaskActivityPage> {
+		const params = new URLSearchParams()
+		if (cursor) params.set('cursor', cursor)
+		if (limit) params.set('limit', String(limit))
+		const qs = params.toString()
+		return this.request<TaskActivityPage>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/activity${qs ? `?${qs}` : ''}`
+		)
+	}
+
+	async listTaskAttachments(taskId: string): Promise<TaskAttachmentDto[]> {
+		const res = await this.request<{ data: TaskAttachmentDto[] }>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments`
+		)
+		return res.data ?? []
+	}
+
+	async listTaskLinks(taskId: string): Promise<TaskLinkDto[]> {
+		const res = await this.request<{ data: TaskLinkDto[] }>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/links`
+		)
+		return res.data ?? []
+	}
+
+	async createTaskLink(taskId: string, body: CreateTaskLinkBody): Promise<TaskLinkDto> {
+		return this.request<TaskLinkDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/links`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async deleteTaskLink(taskId: string, linkId: string): Promise<void> {
+		await this.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/links/${encodeURIComponent(linkId)}`, {
+			method: 'DELETE'
+		})
+	}
+
+	async listTaskPages(taskId: string): Promise<TaskPageSummaryDto[]> {
+		const res = await this.request<{ data: TaskPageSummaryDto[] }>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/pages`
+		)
+		return res.data ?? []
+	}
+
+	async linkTaskPage(taskId: string, pageId: string): Promise<TaskPageSummaryDto> {
+		return this.request<TaskPageSummaryDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/pages`, {
+			method: 'POST',
+			body: JSON.stringify({ pageId })
+		})
+	}
+
+	async unlinkTaskPage(taskId: string, pageId: string): Promise<void> {
+		await this.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/pages/${encodeURIComponent(pageId)}`, {
+			method: 'DELETE'
+		})
+	}
+
+	async getTaskSubscription(taskId: string): Promise<TaskSubscriptionDto> {
+		return this.request<TaskSubscriptionDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/subscription`)
+	}
+
+	async updateTaskSubscription(
+		taskId: string,
+		body: UpdateTaskSubscriptionBody
+	): Promise<TaskSubscriptionDto> {
+		return this.request<TaskSubscriptionDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/subscription`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async duplicateTask(taskId: string, body: DuplicateTaskBody = {}): Promise<TaskDto> {
+		return this.request<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/duplicate`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async previewTaskMove(taskId: string, body: MoveTaskPreviewBody): Promise<MoveTaskPreviewDto> {
+		return this.request<MoveTaskPreviewDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/move-preview`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listIntakeRequests(
+		projectId: string | null,
+		state: IntakeRequestState = 'pending'
+	): Promise<IntakeRequestDto[]> {
+		const path = projectId
+			? `/api/v1/projects/${encodeURIComponent(projectId)}/intake?state=${state}`
+			: `/api/v1/intake?state=${state}`
+		return this.request<IntakeRequestDto[]>(path)
+	}
+
+	async submitIntakeRequest(
+		projectId: string,
+		body: SubmitIntakeRequestBody
+	): Promise<SubmitIntakeRequestResponse> {
+		return this.request<SubmitIntakeRequestResponse>(
+			`/api/v1/projects/${encodeURIComponent(projectId)}/intake/requests`,
+			{
+				method: 'POST',
+				body: JSON.stringify(body)
+			}
+		)
+	}
+
+	async setTaskAssignees(taskId: string, body: SetTaskAssigneesBody): Promise<TaskAssigneesResultDto> {
+		return this.request<TaskAssigneesResultDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/assignees`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async setTaskType(taskId: string, body: SetTaskTypeBody): Promise<TaskDto> {
+		return this.request<TaskDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/type`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listTaskWorklogs(taskId: string): Promise<TaskWorklogDto[]> {
+		const res = await this.request<{ data: TaskWorklogDto[] }>(
+			`/api/v1/tasks/${encodeURIComponent(taskId)}/worklogs`
+		)
+		return res.data ?? []
+	}
+
+	async createTaskWorklog(taskId: string, body: CreateTaskWorklogBody): Promise<TaskWorklogDto> {
+		return this.request<TaskWorklogDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/worklogs`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async startTaskTimer(taskId: string): Promise<TaskWorklogDto> {
+		return this.request<TaskWorklogDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/worklogs/timer/start`, {
+			method: 'POST',
+			body: JSON.stringify({})
+		})
+	}
+
+	async stopTaskTimer(taskId: string): Promise<TaskWorklogDto> {
+		return this.request<TaskWorklogDto>(`/api/v1/tasks/${encodeURIComponent(taskId)}/worklogs/timer/stop`, {
+			method: 'POST',
+			body: JSON.stringify({})
+		})
+	}
+
+	async createWhiteboard(body: CreateWhiteboardBody): Promise<DocPageDto> {
+		return this.request<DocPageDto>('/api/v1/docs/whiteboards', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
 	}
 }

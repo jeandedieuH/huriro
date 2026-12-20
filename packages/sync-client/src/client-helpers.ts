@@ -5,10 +5,16 @@ import type {
 	DocPageDto,
 	DocVerificationStatus,
 	InitiativeDto,
+	LabelDto,
 	MailAuthResultsDto,
 	ProjectDto,
+	ProjectLabelLinkDto,
+	ProjectMilestoneDto,
+	ProjectModuleDto,
 	ProjectStatusDto,
+	ProjectUpdateDto,
 	SavedViewDto,
+	TaskActivityDto,
 	TaskDto,
 	UserAvailabilityDto
 } from '@huriro/contracts'
@@ -21,6 +27,7 @@ import {
 	evaluateDatabaseFilter,
 	evaluateFormula,
 	type FormulaValue,
+	isClosedCategory,
 	isFormulaDate,
 	type LivePresenceState,
 	type ResolvedAvailability,
@@ -427,6 +434,7 @@ export type TaskScope =
 	| { readonly kind: 'all' }
 	| { readonly kind: 'project'; readonly id: string }
 	| { readonly kind: 'cycle'; readonly id: string }
+	| { readonly kind: 'module'; readonly id: string }
 	| { readonly kind: 'initiative'; readonly id: string }
 	| { readonly kind: 'view'; readonly id: string }
 
@@ -454,6 +462,7 @@ export function resolveScopeLabel(
 	data: {
 		readonly projects: readonly ProjectDto[]
 		readonly cycles: readonly CycleDto[]
+		readonly modules?: readonly ProjectModuleDto[]
 		readonly initiatives: readonly InitiativeDto[]
 		readonly views: readonly SavedViewDto[]
 	}
@@ -469,6 +478,8 @@ export function resolveScopeLabel(
 			return data.projects.find((p) => p.id === scope.id)?.name ?? 'Project'
 		case 'cycle':
 			return data.cycles.find((c) => c.id === scope.id)?.name ?? 'Cycle'
+		case 'module':
+			return data.modules?.find((m) => m.id === scope.id)?.name ?? 'Module'
 		case 'initiative':
 			return data.initiatives.find((i) => i.id === scope.id)?.name ?? 'Initiative'
 		case 'view':
@@ -491,7 +502,9 @@ export function filterTasksByScope(
 	const committed = tasks.filter(isCommittedTask)
 	switch (scope.kind) {
 		case 'my-work':
-			return committed.filter((i) => i.assigneeId === currentUserId)
+			return committed.filter(
+				(i) => i.assigneeId === currentUserId || (i.secondaryAssigneeIds ?? []).includes(currentUserId)
+			)
 		case 'triage':
 			return [...triageQueueTasks(tasks, triageEnabledProjectIds([...projects]), null).pending]
 		case 'all':
@@ -500,6 +513,8 @@ export function filterTasksByScope(
 			return committed.filter((i) => i.projectId === scope.id)
 		case 'cycle':
 			return committed.filter((i) => i.cycleId === scope.id)
+		case 'module':
+			return committed.filter((i) => (i.moduleIds ?? []).includes(scope.id))
 		case 'initiative': {
 			const init = initiatives.find((x) => x.id === scope.id)
 			const projSet = new Set(init?.projectIds ?? [])
@@ -618,4 +633,173 @@ export function buildWeekDays(anchorDate: Date, tasks: readonly TaskDto[]): Week
 		})
 	}
 	return result
+}
+
+// ---------------------------------------------------------------------------
+// Projects v2 & Task Activity Helpers
+// ---------------------------------------------------------------------------
+
+export interface ProjectSummaryStats {
+	readonly total: number
+	readonly open: number
+	readonly completed: number
+	readonly cancelled: number
+	readonly overdue: number
+	readonly denominator: number
+	readonly percentCompleted: number | null
+	readonly activeCycle: CycleDto | null
+	readonly latestUpdate: ProjectUpdateDto | null
+	readonly moduleCount: number
+	readonly milestoneCount: number
+}
+
+/**
+ * Computes offline/local project overview metrics matching server overview rules:
+ * excludes deleted and unaccepted intake tasks, and excludes cancelled tasks
+ * from the completion denominator.
+ */
+export function computeProjectSummary(args: {
+	readonly project: ProjectDto
+	readonly tasks: readonly TaskDto[]
+	readonly statuses: readonly ProjectStatusDto[]
+	readonly cycles?: readonly CycleDto[]
+	readonly modules?: readonly ProjectModuleDto[]
+	readonly milestones?: readonly ProjectMilestoneDto[]
+	readonly updates?: readonly ProjectUpdateDto[]
+	readonly todayIso?: string
+}): ProjectSummaryStats {
+	const todayIso = args.todayIso ?? new Date().toISOString().slice(0, 10)
+	const statusById = new Map(
+		args.statuses.filter((s) => s.projectId === args.project.id).map((s) => [s.id, s])
+	)
+	const eligible = args.tasks.filter((t) => t.projectId === args.project.id && isCommittedTask(t))
+
+	let open = 0
+	let completed = 0
+	let cancelled = 0
+	let overdue = 0
+
+	for (const task of eligible) {
+		const category = statusById.get(task.statusId)?.category
+		if (category === 'cancelled') {
+			cancelled += 1
+			continue
+		}
+		if (category === 'completed') {
+			completed += 1
+			continue
+		}
+		open += 1
+		if (task.dueDate && task.dueDate.slice(0, 10) < todayIso && !isClosedCategory(category)) {
+			overdue += 1
+		}
+	}
+
+	const denominator = eligible.length - cancelled
+	const percentCompleted = denominator > 0 ? Math.round((completed / denominator) * 100) : null
+	const activeCycle =
+		args.cycles?.find((c) => c.projectId === args.project.id && c.status === 'active') ?? null
+	const projectUpdates = (args.updates ?? [])
+		.filter((u) => u.projectId === args.project.id)
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+	const moduleCount = (args.modules ?? []).filter(
+		(m) => m.projectId === args.project.id && m.archivedAt === null
+	).length
+	const milestoneCount = (args.milestones ?? []).filter((m) => m.projectId === args.project.id).length
+
+	return {
+		total: eligible.length,
+		open,
+		completed,
+		cancelled,
+		overdue,
+		denominator,
+		percentCompleted,
+		activeCycle,
+		latestUpdate: projectUpdates[0] ?? null,
+		moduleCount,
+		milestoneCount
+	}
+}
+
+/**
+ * Resolves the labels selectable for a project: when `labelsRestricted` is on,
+ * only labels explicitly linked via `projectLabelLinks` are returned.
+ */
+export function resolveProjectLabels(
+	project: Pick<ProjectDto, 'id' | 'labelsRestricted'> | null | undefined,
+	labels: readonly LabelDto[],
+	projectLabelLinks: readonly ProjectLabelLinkDto[] = []
+): LabelDto[] {
+	if (!project?.labelsRestricted) return [...labels]
+	const allowed = new Set(
+		projectLabelLinks.filter((link) => link.projectId === project.id).map((link) => link.labelId)
+	)
+	return labels.filter((label) => allowed.has(label.id))
+}
+
+const ACTIVITY_KIND_LABELS: Record<string, string> = {
+	'task.created': 'Created this task',
+	'task.updated': 'Updated task details',
+	'task.moved': 'Moved task',
+	'task.deleted': 'Moved task to trash',
+	'task.restored': 'Restored task from trash',
+	'task.duplicated': 'Duplicated task',
+	'task.commented': 'Added a comment',
+	'task.comment_added': 'Added a comment',
+	'task.status_changed': 'Changed status',
+	'task.priority_changed': 'Changed priority',
+	'task.assignee_changed': 'Updated assignee',
+	'task.assignees_updated': 'Updated assignees',
+	'task.cycle_changed': 'Updated cycle',
+	'task.modules_updated': 'Updated modules',
+	'task.labels_updated': 'Updated labels',
+	'task.type_changed': 'Changed task type',
+	'task.relation_added': 'Linked a related task',
+	'task.link_added': 'Added an external link',
+	'task.page_linked': 'Linked a document',
+	'task.attachment_linked': 'Attached a file',
+	'task.triage_accepted': 'Accepted intake request',
+	'task.triage_snoozed': 'Snoozed intake request',
+	'task.triage_declined': 'Declined intake request',
+	'task.triage_merged': 'Merged intake request',
+	'task.triage_info_requested': 'Requested more info'
+}
+
+export function formatTaskActivitySummary(item: Pick<TaskActivityDto, 'kind' | 'changes'>): string {
+	const mapped = ACTIVITY_KIND_LABELS[item.kind]
+	if (mapped) {
+		const fields = Object.keys(item.changes ?? {})
+		if (item.kind === 'task.updated' && fields.length > 0) {
+			return `Updated ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ` +${fields.length - 3}` : ''}`
+		}
+		return mapped
+	}
+	const readable = item.kind
+		.replace(/^task\./, '')
+		.replace(/[_.-]+/g, ' ')
+		.trim()
+	return readable ? readable.charAt(0).toUpperCase() + readable.slice(1) : 'Updated task'
+}
+
+/**
+ * Derives a valid uppercase Huriro project key (`^[A-Z][A-Z0-9]{1,9}$`) from a name.
+ */
+export function normalizeProjectKey(name: string): string {
+	const words = name
+		.toUpperCase()
+		.replace(/[^A-Z0-9\s]/g, ' ')
+		.split(/\s+/)
+		.filter(Boolean)
+	if (words.length === 0) return 'PRJ'
+	const candidate =
+		words.length >= 2
+			? words
+					.map((w) => w[0] ?? '')
+					.join('')
+					.slice(0, 6)
+			: (words[0] ?? 'PRJ').slice(0, 4)
+	const prefixed = /^[A-Z]/.test(candidate) ? candidate : `P${candidate}`
+	const padded = prefixed.length >= 2 ? prefixed : `${prefixed}X`
+	return padded.slice(0, 10)
 }

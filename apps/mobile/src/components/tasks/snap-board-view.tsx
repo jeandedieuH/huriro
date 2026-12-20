@@ -1,16 +1,18 @@
-import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
+import type { LabelDto, ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { isSyntheticColumnId, type TaskBoardColumn, useSyncEngine } from '@huriro/sync-client'
-import { ArrowRightLeft, Check, Plus } from 'lucide-react-native'
+import { ArrowRightLeft, Calendar, Check, Plus } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { CountBadge, ModalSheet } from '../ui'
+import { resolveSwatchColor } from './color-swatch'
 import { getPriorityMeta } from './task-helpers'
 
 interface SnapBoardViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
+	readonly labelsById?: ReadonlyMap<string, LabelDto> | undefined
 	/**
 	 * Column projection : exact workflow states in project scope, or
 	 * synthetic `category:*` columns in workspace scope. When omitted the
@@ -24,6 +26,7 @@ interface SnapBoardViewProps {
 interface SnapColumnModel {
 	readonly key: string
 	readonly label: string
+	readonly color?: string | undefined
 	readonly category: ProjectStatusDto['category']
 }
 
@@ -34,6 +37,7 @@ interface SnapColumnModel {
 export function SnapBoardView({
 	tasks,
 	statuses,
+	labelsById,
 	columns,
 	onOpenTask,
 	onQuickAddInStatus
@@ -59,9 +63,10 @@ export function SnapBoardView({
 			? columns.map((c) => ({
 					key: c.id,
 					label: !isSyntheticColumnId(c.id) && c.statuses[0] ? c.statuses[0].name : c.category,
+					color: !isSyntheticColumnId(c.id) ? c.statuses[0]?.color : undefined,
 					category: c.category
 				}))
-			: sortedStatuses.map((s) => ({ key: s.id, label: s.name, category: s.category }))
+			: sortedStatuses.map((s) => ({ key: s.id, label: s.name, color: s.color, category: s.category }))
 
 	return (
 		<>
@@ -93,6 +98,12 @@ export function SnapBoardView({
 						>
 							<View className="flex-row items-center justify-between gap-2 pb-2.5 px-1">
 								<View className="flex-row items-center gap-2 flex-1">
+									{column.color ? (
+										<View
+											className="h-2.5 w-2.5 rounded-full"
+											style={{ backgroundColor: resolveSwatchColor(column.color, colors) }}
+										/>
+									) : null}
 									<Text numberOfLines={1} className="text-sm font-bold" style={{ color: colors.foreground }}>
 										{column.label}
 									</Text>
@@ -178,11 +189,45 @@ export function SnapBoardView({
 													{task.title}
 												</Text>
 
-												{task.priority > 0 ? (
-													<Text className="text-[11px] font-medium" style={{ color: colors.muted }}>
-														{priority.label}
-													</Text>
-												) : null}
+												<View className="flex-row flex-wrap items-center gap-1.5">
+													{task.priority > 0 ? (
+														<Text className="text-[11px] font-medium" style={{ color: colors.muted }}>
+															{priority.label}
+														</Text>
+													) : null}
+													{task.dueDate ? (
+														<View className="flex-row items-center gap-1">
+															<Calendar size={10} color={colors.muted} />
+															<Text
+																className="text-[10px] font-mono"
+																style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
+															>
+																{task.dueDate.slice(5, 10)}
+															</Text>
+														</View>
+													) : null}
+													{labelsById
+														? task.labelIds.slice(0, 2).map((lid) => {
+																const lbl = labelsById.get(lid)
+																if (!lbl) return null
+																return (
+																	<View
+																		key={lbl.id}
+																		className="flex-row items-center gap-1 rounded-full px-1.5 py-0.5"
+																		style={{ backgroundColor: colors.surfaceSecondary }}
+																	>
+																		<View
+																			className="h-1.5 w-1.5 rounded-full"
+																			style={{ backgroundColor: resolveSwatchColor(lbl.color, colors) }}
+																		/>
+																		<Text className="text-[10px]" style={{ color: colors.foreground }}>
+																			{lbl.name}
+																		</Text>
+																	</View>
+																)
+															})
+														: null}
+												</View>
 											</Pressable>
 										)
 									})

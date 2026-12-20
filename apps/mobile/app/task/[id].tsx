@@ -1,23 +1,35 @@
 import type { TriageActionBody } from '@huriro/contracts'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { resolveProjectLabels, useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
 	ArrowLeft,
+	Calendar,
 	Check,
 	CheckCircle2,
 	ChevronRight,
 	Clock,
 	GitBranch,
+	Layers,
+	MessageCircleQuestion,
+	MoreHorizontal,
 	Plus,
 	Sparkles,
 	Tag,
-	Trash2,
+	Users,
 	XCircle
 } from 'lucide-react-native'
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Container } from '../../src/components/app/container'
+import { resolveSwatchColor } from '../../src/components/tasks/color-swatch'
+import {
+	DatePickerSheet,
+	EstimatePickerSheet,
+	ModulePickerSheet,
+	SecondaryAssigneesPickerSheet,
+	TaskTypePickerSheet
+} from '../../src/components/tasks/extended-pickers'
 import {
 	AssigneePickerSheet,
 	CyclePickerSheet,
@@ -25,15 +37,31 @@ import {
 	PriorityPickerSheet,
 	StatusPickerSheet
 } from '../../src/components/tasks/property-pickers'
+import { TaskActionsSheet } from '../../src/components/tasks/task-actions-sheet'
+import { TaskCollaborationSection } from '../../src/components/tasks/task-collaboration-section'
 import { getPriorityMeta } from '../../src/components/tasks/task-helpers'
-import { EmptyStateView, Pill, StatusBadge } from '../../src/components/ui'
+import { TaskResourcesSection } from '../../src/components/tasks/task-resources-section'
+import { TaskWorklogsSection } from '../../src/components/tasks/task-worklogs-section'
+import { EmptyStateView, ModalSheet, Pill, StatusBadge } from '../../src/components/ui'
 import { hapticLight, hapticSelection, hapticSuccess, hapticWarning } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
 import { useMobileAvailabilityStore } from '../../src/stores/availability-store'
 import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
-type ActivePicker = 'none' | 'status' | 'priority' | 'assignee' | 'cycle' | 'labels'
+type ActivePicker =
+	| 'none'
+	| 'status'
+	| 'priority'
+	| 'assignee'
+	| 'secondary'
+	| 'cycle'
+	| 'labels'
+	| 'modules'
+	| 'type'
+	| 'start'
+	| 'due'
+	| 'estimate'
 
 export default function TaskDetailScreen() {
 	const router = useRouter()
@@ -47,9 +75,13 @@ export default function TaskDetailScreen() {
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
 
 	const tasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
+	const projects = useCollectionItems(engine.collections.projects)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const cycles = useCollectionItems(engine.collections.cycles)
 	const labels = useCollectionItems(engine.collections.labels)
+	const projectLabelLinks = useCollectionItems(engine.collections.projectLabelLinks)
+	const modules = useCollectionItems(engine.collections.projectModules)
+	const taskTypes = useCollectionItems(engine.collections.projectTaskTypes)
 
 	const task = useMemo(() => tasks.find((i) => i.id === id || i.identifier === id) ?? null, [id, tasks])
 
@@ -84,6 +116,10 @@ export default function TaskDetailScreen() {
 			cancelled = true
 		}
 	}, [task, workspaceMismatch, coldState, runtime, id, engine])
+	const project = useMemo(
+		() => (task ? (projects.find((p) => p.id === task.projectId) ?? null) : null),
+		[projects, task]
+	)
 	const projectStatuses = useMemo(
 		() => (task ? statuses.filter((s) => s.projectId === task.projectId) : []),
 		[task, statuses]
@@ -92,10 +128,25 @@ export default function TaskDetailScreen() {
 		() => (task ? cycles.filter((c) => c.projectId === task.projectId) : []),
 		[cycles, task]
 	)
-	const projectLabels = labels
+	const projectModules = useMemo(
+		() => (task ? modules.filter((m) => m.projectId === task.projectId && m.archivedAt === null) : []),
+		[modules, task]
+	)
+	const projectTaskTypes = useMemo(
+		() => (task ? taskTypes.filter((tt) => tt.projectId === task.projectId && tt.archivedAt === null) : []),
+		[task, taskTypes]
+	)
+	const projectLabels = useMemo(
+		() => resolveProjectLabels(project, labels, projectLabelLinks),
+		[labels, project, projectLabelLinks]
+	)
 	const subTasks = useMemo(() => (task ? tasks.filter((i) => i.parentId === task.id) : []), [task, tasks])
 
 	const [picker, setPicker] = useState<ActivePicker>('none')
+	const [actionsOpen, setActionsOpen] = useState(false)
+	const [infoNoteOpen, setInfoNoteOpen] = useState(false)
+	const [infoNote, setInfoNote] = useState('')
+	const [propError, setPropError] = useState<string | null>(null)
 	const [triageBusy, setTriageBusy] = useState(false)
 	const [triageError, setTriageError] = useState<string | null>(null)
 	const [editingText, setEditingText] = useState(false)
@@ -142,7 +193,86 @@ export default function TaskDetailScreen() {
 	const assigneeName =
 		assignee?.displayName ?? assignee?.handle ?? (task.assigneeId ? 'Assigned' : 'Unassigned')
 	const currentCycle = task.cycleId ? projectCycles.find((c) => c.id === task.cycleId) : null
+	const currentType = task.typeId ? projectTaskTypes.find((tt) => tt.id === task.typeId) : null
+	const taskModuleIds = task.moduleIds ?? []
+	const secondaryIds = task.secondaryAssigneeIds ?? []
 	const isTriage = task.triageStatus === 'pending'
+
+	async function handleToggleModule(moduleId: string) {
+		if (!task) return
+		const next = taskModuleIds.includes(moduleId)
+			? taskModuleIds.filter((id) => id !== moduleId)
+			: [...taskModuleIds, moduleId]
+		setPropError(null)
+		if (runtime && !runtime.isPreview) {
+			try {
+				const res = await runtime.api.setTaskModules(task.id, { moduleIds: next, version: task.version })
+				engine.collections.tasksManaged.upsertMany([res.task])
+				void hapticSelection()
+			} catch (err) {
+				setPropError(err instanceof Error ? err.message : 'Unable to update modules.')
+			}
+			return
+		}
+		engine.collections.tasksManaged.upsertMany([{ ...task, moduleIds: next }])
+	}
+
+	async function handleToggleSecondaryAssignee(userId: string) {
+		if (!task) return
+		const next = secondaryIds.includes(userId)
+			? secondaryIds.filter((id) => id !== userId)
+			: [...secondaryIds, userId]
+		setPropError(null)
+		if (runtime && !runtime.isPreview) {
+			try {
+				const res = await runtime.api.setTaskAssignees(task.id, {
+					primaryAssigneeType: task.assigneeType,
+					primaryAssigneeId: task.assigneeId,
+					secondaryUserIds: next,
+					version: task.version
+				})
+				engine.collections.tasksManaged.upsertMany([res.task])
+				void hapticSelection()
+			} catch (err) {
+				setPropError(err instanceof Error ? err.message : 'Unable to update collaborators.')
+			}
+			return
+		}
+		engine.collections.tasksManaged.upsertMany([{ ...task, secondaryAssigneeIds: next }])
+	}
+
+	async function handleSelectTaskType(typeId: string) {
+		if (!task) return
+		setPropError(null)
+		if (runtime && !runtime.isPreview) {
+			try {
+				const updated = await runtime.api.setTaskType(task.id, {
+					typeId,
+					version: task.version
+				})
+				engine.collections.tasksManaged.upsertMany([updated])
+				void hapticSelection()
+			} catch (err) {
+				setPropError(err instanceof Error ? err.message : 'Unable to change task type.')
+			}
+			return
+		}
+		engine.collections.tasksManaged.upsertMany([{ ...task, typeId }])
+	}
+
+	async function handleRequestInfoTriage() {
+		if (!task || !infoNote.trim()) return
+		const note = infoNote.trim()
+		setInfoNoteOpen(false)
+		setInfoNote('')
+		await runTriageAction(
+			{ action: 'request_info', note, version: task.version },
+			() => {
+				engine.collections.tasksManaged.upsertMany([{ ...task, triageStatus: 'snoozed' }])
+			},
+			() => void hapticSelection()
+		)
+	}
 
 	async function handleSaveText() {
 		if (!task) return
@@ -256,7 +386,7 @@ export default function TaskDetailScreen() {
 						borderBottomColor: colors.border
 					}}
 				>
-					<View className="flex-row items-center gap-2.5">
+					<View className="flex-row items-center gap-2">
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel="Back"
@@ -267,6 +397,18 @@ export default function TaskDetailScreen() {
 						>
 							<ArrowLeft size={17} color={colors.foreground} />
 						</Pressable>
+						{project ? (
+							<Pressable
+								accessibilityRole="button"
+								onPress={() => router.push(`/projects/${encodeURIComponent(project.key)}` as never)}
+								className="rounded-full px-2.5 py-1 border"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<Text className="text-[11px] font-mono font-bold" style={{ color: colors.accent }}>
+									{project.key}
+								</Text>
+							</Pressable>
+						) : null}
 						<Text
 							className="text-sm font-mono font-bold"
 							style={[TABULAR_NUMS_STYLE, { color: colors.foreground }]}
@@ -287,27 +429,16 @@ export default function TaskDetailScreen() {
 						/>
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Delete task"
+							accessibilityLabel="Task actions"
 							hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
 							onPress={() => {
-								void hapticWarning()
-								Alert.alert(
-									'Delete task',
-									`${task.identifier} moves to the trash — restorable, no scheduled expiration.`,
-									[
-										{ text: 'Cancel', style: 'cancel' },
-										{
-											text: 'Delete',
-											style: 'destructive',
-											onPress: () => void engine.deleteTask(task.id).then(() => router.back())
-										}
-									]
-								)
+								void hapticSelection()
+								setActionsOpen(true)
 							}}
 							className="h-10 w-10 rounded-full items-center justify-center"
 							style={{ backgroundColor: colors.surfaceSecondary }}
 						>
-							<Trash2 size={16} color={colors.danger} />
+							<MoreHorizontal size={17} color={colors.foreground} />
 						</Pressable>
 					</View>
 				</View>
@@ -350,6 +481,16 @@ export default function TaskDetailScreen() {
 							</Pressable>
 							<Pressable
 								accessibilityRole="button"
+								accessibilityLabel="Request info"
+								disabled={triageBusy}
+								onPress={() => setInfoNoteOpen(true)}
+								className="h-11 w-11 items-center justify-center rounded-2xl border"
+								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							>
+								<MessageCircleQuestion size={16} color={colors.foreground} />
+							</Pressable>
+							<Pressable
+								accessibilityRole="button"
 								disabled={triageBusy}
 								onPress={() => void handleDeclineTriage()}
 								className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl py-3 min-h-11 border"
@@ -375,18 +516,75 @@ export default function TaskDetailScreen() {
 					<Pill
 						label={currentStatus?.name ?? 'Status'}
 						tone={currentStatus?.category === 'started' ? 'primary' : 'default'}
+						icon={
+							currentStatus ? (
+								<View
+									className="h-2 w-2 rounded-full"
+									style={{ backgroundColor: resolveSwatchColor(currentStatus.color, colors) }}
+								/>
+							) : undefined
+						}
 						onPress={() => setPicker('status')}
 					/>
 					<Pill label={priorityMeta.label} tone={priorityMeta.tone} onPress={() => setPicker('priority')} />
+					{projectTaskTypes.length > 0 ? (
+						<Pill
+							label={currentType?.name ?? 'Type'}
+							icon={
+								currentType ? (
+									<View
+										className="h-2 w-2 rounded-full"
+										style={{ backgroundColor: resolveSwatchColor(currentType.color, colors) }}
+									/>
+								) : undefined
+							}
+							onPress={() => setPicker('type')}
+						/>
+					) : null}
 					<Pill label={assigneeName} onPress={() => setPicker('assignee')} />
+					<Pill
+						label={secondaryIds.length > 0 ? `+${secondaryIds.length} collab` : 'Collab'}
+						icon={<Users size={11} color={colors.muted} />}
+						onPress={() => setPicker('secondary')}
+					/>
+					<Pill
+						label={task.dueDate ? `Due ${task.dueDate.slice(0, 10)}` : 'Due date'}
+						icon={<Calendar size={11} color={colors.muted} />}
+						onPress={() => setPicker('due')}
+					/>
+					<Pill
+						label={task.startDate ? `Start ${task.startDate.slice(0, 10)}` : 'Start date'}
+						onPress={() => setPicker('start')}
+					/>
+					{project && project.estimatePreset !== 'none' ? (
+						<Pill
+							label={task.estimate !== null ? `${task.estimate} pts` : 'Estimate'}
+							tabularNums
+							onPress={() => setPicker('estimate')}
+						/>
+					) : task.estimate !== null ? (
+						<Pill label={`${task.estimate} pts`} tabularNums />
+					) : null}
 					<Pill label={currentCycle?.name ?? 'No cycle'} onPress={() => setPicker('cycle')} />
+					{projectModules.length > 0 ? (
+						<Pill
+							label={taskModuleIds.length > 0 ? `${taskModuleIds.length} modules` : 'Modules'}
+							icon={<Layers size={11} color={colors.muted} />}
+							onPress={() => setPicker('modules')}
+						/>
+					) : null}
 					<Pill
 						label={task.labelIds.length > 0 ? `${task.labelIds.length} labels` : 'Labels'}
 						icon={<Tag size={11} color={colors.muted} />}
 						onPress={() => setPicker('labels')}
 					/>
-					{task.estimate !== null ? <Pill label={`${task.estimate} pts`} tabularNums /> : null}
 				</ScrollView>
+
+				{propError ? (
+					<Text className="text-xs px-4" style={{ color: colors.danger }}>
+						{propError}
+					</Text>
+				) : null}
 
 				{/* Reader-first Title & Description (tap to edit) */}
 				<View className="px-4 gap-3">
@@ -535,6 +733,10 @@ export default function TaskDetailScreen() {
 						</Pressable>
 					</View>
 				</View>
+
+				<TaskResourcesSection task={task} />
+				<TaskWorklogsSection task={task} />
+				<TaskCollaborationSection task={task} />
 			</View>
 
 			<StatusPickerSheet
@@ -556,6 +758,13 @@ export default function TaskDetailScreen() {
 				onSelect={(assigneeId) => void engine.updateTask(task.id, { assigneeId })}
 				onClose={() => setPicker('none')}
 			/>
+			<SecondaryAssigneesPickerSheet
+				visible={picker === 'secondary'}
+				primaryAssigneeId={task.assigneeId}
+				selectedIds={secondaryIds}
+				onToggle={(uid) => void handleToggleSecondaryAssignee(uid)}
+				onClose={() => setPicker('none')}
+			/>
 			<CyclePickerSheet
 				visible={picker === 'cycle'}
 				cycles={projectCycles}
@@ -574,6 +783,81 @@ export default function TaskDetailScreen() {
 				}}
 				onClose={() => setPicker('none')}
 			/>
+			<ModulePickerSheet
+				visible={picker === 'modules'}
+				modules={projectModules}
+				selectedModuleIds={taskModuleIds}
+				onToggle={(mid) => void handleToggleModule(mid)}
+				onClose={() => setPicker('none')}
+			/>
+			<TaskTypePickerSheet
+				visible={picker === 'type'}
+				taskTypes={projectTaskTypes}
+				selectedTypeId={task.typeId ?? null}
+				onSelect={(tid) => void handleSelectTaskType(tid)}
+				onClose={() => setPicker('none')}
+			/>
+			<DatePickerSheet
+				visible={picker === 'due'}
+				title="Due Date"
+				selectedDate={task.dueDate}
+				onSelect={(dueDate) => void engine.updateTask(task.id, { dueDate })}
+				onClose={() => setPicker('none')}
+			/>
+			<DatePickerSheet
+				visible={picker === 'start'}
+				title="Start Date"
+				selectedDate={task.startDate}
+				onSelect={(startDate) => void engine.updateTask(task.id, { startDate })}
+				onClose={() => setPicker('none')}
+			/>
+			<EstimatePickerSheet
+				visible={picker === 'estimate'}
+				preset={project?.estimatePreset ?? 'points'}
+				selectedEstimate={task.estimate}
+				onSelect={(estimate) => void engine.updateTask(task.id, { estimate })}
+				onClose={() => setPicker('none')}
+			/>
+			<TaskActionsSheet
+				visible={actionsOpen}
+				task={task}
+				projects={projects}
+				onClose={() => setActionsOpen(false)}
+			/>
+			<ModalSheet
+				visible={infoNoteOpen}
+				title="Request More Info"
+				subtitle="Send a note back to the requester"
+				onClose={() => setInfoNoteOpen(false)}
+			>
+				<View className="gap-3">
+					<TextInput
+						value={infoNote}
+						onChangeText={setInfoNote}
+						placeholder="What details do you need to triage this?"
+						placeholderTextColor={colors.inkTertiary}
+						multiline
+						textAlignVertical="top"
+						className="text-sm px-3.5 py-3 rounded-xl border min-h-20"
+						style={{
+							color: colors.foreground,
+							backgroundColor: colors.surfaceSecondary,
+							borderColor: colors.border
+						}}
+					/>
+					<Pressable
+						accessibilityRole="button"
+						disabled={!infoNote.trim()}
+						onPress={() => void handleRequestInfoTriage()}
+						className="rounded-2xl py-3.5 items-center justify-center min-h-12"
+						style={{ backgroundColor: infoNote.trim() ? colors.accent : colors.border }}
+					>
+						<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
+							Send request
+						</Text>
+					</Pressable>
+				</View>
+			</ModalSheet>
 		</Container>
 	)
 }

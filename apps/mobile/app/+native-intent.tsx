@@ -9,7 +9,7 @@ import { parseHuriroDeepLink } from '../src/lib/deep-links'
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
 	try {
 		const target = parseHuriroDeepLink(path)
-		if (target && target.href) return target.href
+		if (target?.href) return target.href
 		return path
 	} catch {
 		// Never block app start on a malformed intent.

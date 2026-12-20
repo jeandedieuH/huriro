@@ -201,6 +201,9 @@ function RootNavigator() {
 			>
 				<Stack.Screen name="triage-deck" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="task/[id]" />
+				<Stack.Screen name="tasks-trash" />
+				<Stack.Screen name="projects/index" />
+				<Stack.Screen name="projects/[key]" />
 				<Stack.Screen name="chat/[channelId]" />
 				<Stack.Screen name="chat/thread/[messageId]" />
 				<Stack.Screen name="chat/later" />

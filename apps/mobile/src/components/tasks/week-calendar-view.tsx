@@ -1,10 +1,12 @@
 import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
+import { useSyncEngine } from '@huriro/sync-client'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { hapticSelection } from '../../lib/haptics'
+import { hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
-import { EmptyStateView, FlashList } from '../ui'
+import { EmptyStateView, FlashList, Pill } from '../ui'
+import { DatePickerSheet } from './extended-pickers'
 import { buildWeekDays } from './task-helpers'
 import { TaskRow } from './task-row'
 
@@ -20,9 +22,11 @@ interface WeekCalendarViewProps {
  */
 export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: WeekCalendarViewProps) {
 	const colors = useHuriroColors()
+	const engine = useSyncEngine()
 	const [anchorDate, setAnchorDate] = useState(() => new Date())
 	const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10))
 	const [showUnscheduled, setShowUnscheduled] = useState(false)
+	const [schedulingTask, setSchedulingTask] = useState<TaskDto | null>(null)
 
 	const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
 	const weekDays = useMemo(() => buildWeekDays(anchorDate, tasks), [anchorDate, tasks])
@@ -145,12 +149,24 @@ export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: We
 				keyExtractor={(item) => item.id}
 				contentContainerClassName="p-4 pt-3 pb-24"
 				renderItem={({ item }) => (
-					<TaskRow
-						task={item}
-						status={statusById.get(item.statusId)}
-						pendingSync={pendingIds.has(item.id)}
-						onPress={onOpenTask}
-					/>
+					<View className="gap-1">
+						<TaskRow
+							task={item}
+							status={statusById.get(item.statusId)}
+							pendingSync={pendingIds.has(item.id)}
+							onPress={onOpenTask}
+						/>
+						{showUnscheduled ? (
+							<View className="items-end -mt-2 mb-2 px-1">
+								<Pill
+									label="Schedule date"
+									tone="primary"
+									icon={<CalendarIcon size={10} color={colors.accent} />}
+									onPress={() => setSchedulingTask(item)}
+								/>
+							</View>
+						) : null}
+					</View>
 				)}
 				ListEmptyComponent={
 					<EmptyStateView
@@ -159,6 +175,18 @@ export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: We
 						description="Tap another day above or switch to Unscheduled to plan upcoming work."
 					/>
 				}
+			/>
+
+			<DatePickerSheet
+				visible={Boolean(schedulingTask)}
+				title={schedulingTask ? `Schedule ${schedulingTask.identifier}` : 'Schedule'}
+				selectedDate={schedulingTask?.dueDate ?? null}
+				onSelect={(isoDate) => {
+					if (!schedulingTask) return
+					void hapticSuccess()
+					void engine.updateTask(schedulingTask.id, { dueDate: isoDate })
+				}}
+				onClose={() => setSchedulingTask(null)}
 			/>
 		</View>
 	)
