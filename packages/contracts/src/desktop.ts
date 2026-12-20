@@ -33,6 +33,12 @@ export const DEFAULT_GLOBAL_MUTE_SHORTCUT = 'CommandOrControl+Shift+M'
 /** Default OS idle threshold before reporting `'idle'` availability (5 min). */
 export const DEFAULT_IDLE_THRESHOLD_SECONDS = 300
 
+/** Default manual App Lock shortcut (remappable & disableable). */
+export const DEFAULT_APP_LOCK_SHORTCUT = 'CommandOrControl+Shift+L'
+
+/** Supported App Lock idle timeout presets in minutes. */
+export const APP_LOCK_TIMEOUT_OPTIONS = [1, 5, 15, 30] as const
+
 export const DesktopPlatformSchema = Type.Union([
 	Type.Literal('darwin'),
 	Type.Literal('win32'),
@@ -49,7 +55,12 @@ export const DesktopServerProfileSchema = Type.Object({
 	origin: Type.String({ minLength: 1, maxLength: 256 }),
 	isCloud: Type.Boolean(),
 	lastUsedAt: Type.String({ minLength: 1, maxLength: 64 }),
-	customCaNote: Type.Optional(Type.String({ maxLength: 240 }))
+	customCaNote: Type.Optional(Type.String({ maxLength: 240 })),
+	isManaged: Type.Optional(Type.Boolean()),
+	customCaPath: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
+	customCaFingerprint: Type.Optional(
+		Type.String({ minLength: 64, maxLength: 64, pattern: '^[A-Fa-f0-9]{64}$' })
+	)
 })
 export type DesktopServerProfile = Static<typeof DesktopServerProfileSchema>
 
@@ -152,15 +163,52 @@ export type DesktopUpdateState = Static<typeof DesktopUpdateStateSchema>
 
 export const DesktopExternalReleaseUrlSchema = Type.String({ minLength: 1, maxLength: 512 })
 
+export const DesktopNotificationCategorySchema = Type.Union([
+	Type.Literal('general'),
+	Type.Literal('chat'),
+	Type.Literal('r2-approval'),
+	Type.Literal('waiting-room')
+])
+export type DesktopNotificationCategory = Static<typeof DesktopNotificationCategorySchema>
+
+export const DesktopNotificationActionButtonSchema = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 64 }),
+	label: Type.String({ minLength: 1, maxLength: 48 }),
+	destructive: Type.Optional(Type.Boolean())
+})
+export type DesktopNotificationActionButton = Static<typeof DesktopNotificationActionButtonSchema>
+
 export const DesktopNotificationInputSchema = Type.Object({
 	title: Type.String({ minLength: 1, maxLength: 140 }),
 	body: Type.String({ maxLength: 500 }),
 	silent: Type.Optional(Type.Boolean()),
 	routePath: Type.Optional(Type.String({ maxLength: 512 })),
 	serverId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-	urgent: Type.Optional(Type.Boolean())
+	urgent: Type.Optional(Type.Boolean()),
+	notificationId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+	category: Type.Optional(DesktopNotificationCategorySchema),
+	hasReply: Type.Optional(Type.Boolean()),
+	replyPlaceholder: Type.Optional(Type.String({ maxLength: 120 })),
+	actions: Type.Optional(Type.Array(DesktopNotificationActionButtonSchema, { maxItems: 3 })),
+	requireFocusForDestructive: Type.Optional(Type.Boolean())
 })
 export type DesktopNotificationInput = Static<typeof DesktopNotificationInputSchema>
+
+export const DesktopNotificationReplyEventSchema = Type.Object({
+	notificationId: Type.String({ minLength: 1, maxLength: 128 }),
+	serverId: Type.String({ minLength: 1, maxLength: 64 }),
+	targetPath: Type.Union([Type.String({ maxLength: 512 }), Type.Null()]),
+	replyText: Type.String({ minLength: 1, maxLength: 2000 })
+})
+export type DesktopNotificationReplyEvent = Static<typeof DesktopNotificationReplyEventSchema>
+
+export const DesktopNotificationActionEventSchema = Type.Object({
+	notificationId: Type.String({ minLength: 1, maxLength: 128 }),
+	serverId: Type.String({ minLength: 1, maxLength: 64 }),
+	actionId: Type.String({ minLength: 1, maxLength: 64 }),
+	targetPath: Type.Union([Type.String({ maxLength: 512 }), Type.Null()])
+})
+export type DesktopNotificationActionEvent = Static<typeof DesktopNotificationActionEventSchema>
 
 export const DesktopWindowChromeInsetsSchema = Type.Object({
 	top: Type.Number({ minimum: 0, maximum: 128 }),
@@ -346,7 +394,18 @@ export const DesktopPreferencesSchema = Type.Object({
 	globalMuteRegistered: Type.Optional(Type.Boolean()),
 	globalMuteError: Type.Optional(Type.String({ maxLength: 200 })),
 	idleSyncEnabled: Type.Optional(Type.Boolean()),
-	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 }))
+	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 })),
+	spellcheckLanguages: Type.Optional(
+		Type.Array(Type.String({ minLength: 2, maxLength: 35 }), { maxItems: 10 })
+	),
+	hardwareAcceleration: Type.Optional(Type.Boolean()),
+	showTabBar: Type.Optional(Type.Boolean()),
+	appLockEnabled: Type.Optional(Type.Boolean()),
+	appLockTimeoutMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 })),
+	appLockShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	appLockRegistered: Type.Optional(Type.Boolean()),
+	appLockError: Type.Optional(Type.String({ maxLength: 200 })),
+	includeCrashDumpsInDiagnostics: Type.Optional(Type.Boolean())
 })
 export type DesktopPreferences = Static<typeof DesktopPreferencesSchema>
 
@@ -367,15 +426,95 @@ export const DesktopPreferencesPatchSchema = Type.Object({
 	globalMuteMode: Type.Optional(DesktopGlobalMuteModeSchema),
 	globalMuteAudioCue: Type.Optional(Type.Boolean()),
 	idleSyncEnabled: Type.Optional(Type.Boolean()),
-	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 }))
+	idleThresholdSeconds: Type.Optional(Type.Integer({ minimum: 60, maximum: 3600 })),
+	spellcheckLanguages: Type.Optional(
+		Type.Array(Type.String({ minLength: 2, maxLength: 35 }), { maxItems: 10 })
+	),
+	hardwareAcceleration: Type.Optional(Type.Boolean()),
+	showTabBar: Type.Optional(Type.Boolean()),
+	appLockEnabled: Type.Optional(Type.Boolean()),
+	appLockTimeoutMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 })),
+	appLockShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	includeCrashDumpsInDiagnostics: Type.Optional(Type.Boolean())
 })
 export type DesktopPreferencesPatch = Static<typeof DesktopPreferencesPatchSchema>
 
+export const DesktopStagedFileSchema = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 64 }),
+	name: Type.String({ minLength: 1, maxLength: 255 }),
+	sizeBytes: Type.Integer({ minimum: 0 }),
+	mimeType: Type.String({ maxLength: 120 })
+})
+export type DesktopStagedFile = Static<typeof DesktopStagedFileSchema>
+
+export const DesktopQuickCaptureKindSchema = Type.Union([
+	Type.Literal('task'),
+	Type.Literal('note'),
+	Type.Literal('draft')
+])
+export type DesktopQuickCaptureKind = Static<typeof DesktopQuickCaptureKindSchema>
+
+export const DesktopQuickCaptureDraftSchema = Type.Object({
+	id: Type.String({ minLength: 1, maxLength: 64 }),
+	serverId: DesktopServerIdSchema,
+	kind: DesktopQuickCaptureKindSchema,
+	title: Type.String({ minLength: 1, maxLength: 240 }),
+	body: Type.Optional(Type.String({ maxLength: 4000 })),
+	attachments: Type.Array(DesktopStagedFileSchema, { maxItems: 10 }),
+	createdAt: Type.String({ minLength: 1, maxLength: 64 }),
+	attempts: Type.Integer({ minimum: 0 })
+})
+export type DesktopQuickCaptureDraft = Static<typeof DesktopQuickCaptureDraftSchema>
+
 export const DesktopQuickCapturePayloadSchema = Type.Union([
 	Type.Object({ mode: Type.Literal('command-palette') }),
-	Type.Object({ mode: Type.Literal('task'), title: Type.String({ minLength: 1, maxLength: 240 }) })
+	Type.Object({
+		mode: Type.Literal('task'),
+		title: Type.String({ minLength: 1, maxLength: 240 }),
+		kind: Type.Optional(DesktopQuickCaptureKindSchema),
+		body: Type.Optional(Type.String({ maxLength: 4000 })),
+		serverId: Type.Optional(DesktopServerIdSchema),
+		attachments: Type.Optional(Type.Array(DesktopStagedFileSchema, { maxItems: 10 }))
+	})
 ])
 export type DesktopQuickCapturePayload = Static<typeof DesktopQuickCapturePayloadSchema>
+
+export const DesktopCaptureQueueAckInputSchema = Type.Object({
+	draftId: Type.String({ minLength: 1, maxLength: 64 })
+})
+export type DesktopCaptureQueueAckInput = Static<typeof DesktopCaptureQueueAckInputSchema>
+
+export const DesktopCaptureQueueSummarySchema = Type.Object({
+	totalPending: Type.Integer({ minimum: 0 }),
+	byServer: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
+	drafts: Type.Array(DesktopQuickCaptureDraftSchema)
+})
+export type DesktopCaptureQueueSummary = Static<typeof DesktopCaptureQueueSummarySchema>
+
+export const DesktopStageFilesInputSchema = Type.Object({
+	filePaths: Type.Array(Type.String({ minLength: 1, maxLength: 2048 }), { maxItems: 10 })
+})
+export type DesktopStageFilesInput = Static<typeof DesktopStageFilesInputSchema>
+
+export const DesktopPartitionStorageInfoSchema = Type.Object({
+	serverId: DesktopServerIdSchema,
+	label: Type.String({ minLength: 1, maxLength: 80 }),
+	origin: Type.String({ minLength: 1, maxLength: 256 }),
+	cacheBytes: Type.Integer({ minimum: 0 }),
+	storageBytes: Type.Integer({ minimum: 0 }),
+	totalBytes: Type.Integer({ minimum: 0 })
+})
+export type DesktopPartitionStorageInfo = Static<typeof DesktopPartitionStorageInfoSchema>
+
+export const DesktopDiagnosticsExportResultSchema = Type.Object({
+	exported: Type.Boolean(),
+	cancelled: Type.Optional(Type.Boolean()),
+	filePath: Type.Optional(Type.String({ maxLength: 1024 })),
+	sizeBytes: Type.Optional(Type.Integer({ minimum: 0 })),
+	entryCount: Type.Optional(Type.Integer({ minimum: 0 })),
+	error: Type.Optional(Type.String({ maxLength: 500 }))
+})
+export type DesktopDiagnosticsExportResult = Static<typeof DesktopDiagnosticsExportResultSchema>
 
 export const DesktopDownloadStatusSchema = Type.Union([
 	Type.Literal('progressing'),
@@ -415,7 +554,9 @@ export type DesktopAddServerInput = Static<typeof DesktopAddServerInputSchema>
 export const DesktopAddServerFailureReasonSchema = Type.Union([
 	Type.Literal('invalid-url'),
 	Type.Literal('duplicate'),
-	Type.Literal('limit-reached')
+	Type.Literal('limit-reached'),
+	Type.Literal('policy-blocked'),
+	Type.Literal('cloud-disabled')
 ])
 export type DesktopAddServerFailureReason = Static<typeof DesktopAddServerFailureReasonSchema>
 
@@ -429,12 +570,163 @@ export const DesktopRemoveServerInputSchema = Type.Object({
 })
 export type DesktopRemoveServerInput = Static<typeof DesktopRemoveServerInputSchema>
 
+// ---------- V2-P4 Enterprise Policy, TLS/mTLS, Proxy & App Lock ----------
+
+export const DesktopProxyModeSchema = Type.Union([
+	Type.Literal('system'),
+	Type.Literal('direct'),
+	Type.Literal('fixed'),
+	Type.Literal('pac')
+])
+export type DesktopProxyMode = Static<typeof DesktopProxyModeSchema>
+
+export const DesktopProxyConfigSchema = Type.Object({
+	mode: DesktopProxyModeSchema,
+	proxyRules: Type.Optional(Type.String({ maxLength: 512 })),
+	proxyPacUrl: Type.Optional(Type.String({ maxLength: 512 })),
+	proxyBypassRules: Type.Optional(Type.String({ maxLength: 512 }))
+})
+export type DesktopProxyConfig = Static<typeof DesktopProxyConfigSchema>
+
+export const DesktopProxyStateSchema = Type.Object({
+	config: DesktopProxyConfigSchema,
+	lockedByPolicy: Type.Boolean(),
+	storedCredentialHosts: Type.Array(Type.String({ maxLength: 256 }))
+})
+export type DesktopProxyState = Static<typeof DesktopProxyStateSchema>
+
+export const DesktopProxyCredentialsInputSchema = Type.Object({
+	host: Type.String({ minLength: 1, maxLength: 256 }),
+	username: Type.String({ minLength: 1, maxLength: 256 }),
+	password: Type.String({ minLength: 1, maxLength: 512 })
+})
+export type DesktopProxyCredentialsInput = Static<typeof DesktopProxyCredentialsInputSchema>
+
+export const DesktopManagedServerSchema = Type.Object({
+	url: Type.String({ minLength: 1, maxLength: 256 }),
+	label: Type.Optional(Type.String({ maxLength: 80 })),
+	customCaPath: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })),
+	customCaFingerprint: Type.Optional(
+		Type.String({ minLength: 64, maxLength: 64, pattern: '^[A-Fa-f0-9]{64}$' })
+	)
+})
+export type DesktopManagedServer = Static<typeof DesktopManagedServerSchema>
+
+export const DesktopEnterprisePolicySchema = Type.Object({
+	managedServers: Type.Optional(Type.Array(DesktopManagedServerSchema, { maxItems: DESKTOP_MAX_SERVERS })),
+	disableCloudServer: Type.Optional(Type.Boolean()),
+	allowUserAddedServers: Type.Optional(Type.Boolean()),
+	lockedUpdateChannel: Type.Optional(DesktopUpdateChannelSchema),
+	disableAutoUpdate: Type.Optional(Type.Boolean()),
+	proxyMode: Type.Optional(DesktopProxyModeSchema),
+	proxyRules: Type.Optional(Type.String({ maxLength: 512 })),
+	proxyPacUrl: Type.Optional(Type.String({ maxLength: 512 })),
+	enforceAppLockMinutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 }))
+})
+export type DesktopEnterprisePolicy = Static<typeof DesktopEnterprisePolicySchema>
+
+export const DesktopPolicyLockKeySchema = Type.Union([
+	Type.Literal('managedServers'),
+	Type.Literal('disableCloudServer'),
+	Type.Literal('allowUserAddedServers'),
+	Type.Literal('updateChannel'),
+	Type.Literal('disableAutoUpdate'),
+	Type.Literal('proxy'),
+	Type.Literal('appLock')
+])
+export type DesktopPolicyLockKey = Static<typeof DesktopPolicyLockKeySchema>
+
+export const DesktopPolicySourceSchema = Type.Union([
+	Type.Literal('none'),
+	Type.Literal('macos-plist'),
+	Type.Literal('windows-registry'),
+	Type.Literal('linux-json'),
+	Type.Literal('env-override')
+])
+export type DesktopPolicySource = Static<typeof DesktopPolicySourceSchema>
+
+export const DesktopPolicyStateSchema = Type.Object({
+	source: DesktopPolicySourceSchema,
+	policy: DesktopEnterprisePolicySchema,
+	lockedKeys: Type.Array(DesktopPolicyLockKeySchema)
+})
+export type DesktopPolicyState = Static<typeof DesktopPolicyStateSchema>
+
+export const DesktopServerCustomCaInputSchema = Type.Object({
+	serverId: DesktopServerIdSchema,
+	caPath: Type.Union([Type.String({ minLength: 1, maxLength: 1024 }), Type.Null()])
+})
+export type DesktopServerCustomCaInput = Static<typeof DesktopServerCustomCaInputSchema>
+
+export const DesktopServerCustomCaResultSchema = Type.Object({
+	ok: Type.Boolean(),
+	fingerprint: Type.Optional(Type.String({ maxLength: 64 })),
+	subject: Type.Optional(Type.String({ maxLength: 256 })),
+	error: Type.Optional(Type.String({ maxLength: 500 }))
+})
+export type DesktopServerCustomCaResult = Static<typeof DesktopServerCustomCaResultSchema>
+
+export const DesktopClientCertOptionSchema = Type.Object({
+	fingerprint: Type.String({ minLength: 1, maxLength: 128 }),
+	subjectName: Type.String({ maxLength: 256 }),
+	issuerName: Type.String({ maxLength: 256 }),
+	serialNumber: Type.String({ maxLength: 128 }),
+	validStart: Type.Number(),
+	validExpiry: Type.Number()
+})
+export type DesktopClientCertOption = Static<typeof DesktopClientCertOptionSchema>
+
+export const DesktopClientCertPickerStateSchema = Type.Object({
+	origin: Type.String({ minLength: 1, maxLength: 256 }),
+	host: Type.String({ minLength: 1, maxLength: 253 }),
+	certificates: Type.Array(DesktopClientCertOptionSchema)
+})
+export type DesktopClientCertPickerState = Static<typeof DesktopClientCertPickerStateSchema>
+
+export const DesktopClientCertSelectionSchema = Type.Object({
+	fingerprint: Type.String({ minLength: 1, maxLength: 128 }),
+	remember: Type.Boolean()
+})
+export type DesktopClientCertSelection = Static<typeof DesktopClientCertSelectionSchema>
+
+export const DesktopAppLockMethodSchema = Type.Union([
+	Type.Literal('touch-id'),
+	Type.Literal('windows-hello'),
+	Type.Literal('passphrase'),
+	Type.Literal('none')
+])
+export type DesktopAppLockMethod = Static<typeof DesktopAppLockMethodSchema>
+
+export const DesktopAppLockStateSchema = Type.Object({
+	enabled: Type.Boolean(),
+	locked: Type.Boolean(),
+	timeoutMinutes: Type.Integer({ minimum: 1, maximum: 60 }),
+	enforcedByPolicy: Type.Boolean(),
+	availableMethod: DesktopAppLockMethodSchema,
+	hasPassphrase: Type.Boolean(),
+	lockedAt: Type.Optional(Type.String({ maxLength: 64 })),
+	error: Type.Optional(Type.String({ maxLength: 240 }))
+})
+export type DesktopAppLockState = Static<typeof DesktopAppLockStateSchema>
+
+export const DesktopAppLockUnlockInputSchema = Type.Object({
+	passphrase: Type.Optional(Type.String({ maxLength: 128 })),
+	useBiometric: Type.Optional(Type.Boolean())
+})
+export type DesktopAppLockUnlockInput = Static<typeof DesktopAppLockUnlockInputSchema>
+
+export const DesktopAppLockPassphraseInputSchema = Type.Object({
+	passphrase: Type.Union([Type.String({ minLength: 4, maxLength: 128 }), Type.Null()])
+})
+export type DesktopAppLockPassphraseInput = Static<typeof DesktopAppLockPassphraseInputSchema>
+
 /** Which surface the main window currently shows. */
 export const DesktopShellViewSchema = Type.Union([
 	Type.Literal('picker'),
 	Type.Literal('loading'),
 	Type.Literal('offline'),
-	Type.Literal('hosted')
+	Type.Literal('hosted'),
+	Type.Literal('locked')
 ])
 export type DesktopShellView = Static<typeof DesktopShellViewSchema>
 
@@ -466,7 +758,9 @@ export const DesktopShellStateSchema = Type.Object({
 	serverHealth: DesktopServerHealthMapSchema,
 	showServerRail: Type.Boolean(),
 	chromeInsets: DesktopWindowChromeInsetsSchema,
-	theme: DesktopTitleBarThemeSchema
+	theme: DesktopTitleBarThemeSchema,
+	allowUserAddedServers: Type.Boolean(),
+	appLockLocked: Type.Boolean()
 })
 export type DesktopShellState = Static<typeof DesktopShellStateSchema>
 
@@ -504,6 +798,12 @@ export interface HuriroDesktopBridge {
 	updateCallPipState(state: DesktopCallPipState): Promise<void>
 	/** Updates call-scoped global mute / push-to-talk shortcut preferences. */
 	setGlobalMuteShortcut(input: DesktopGlobalMuteShortcutInput): Promise<DesktopPreferences>
+	/** Lists pending offline Quick Capture drafts scoped to the calling server. */
+	listCaptureQueue(): Promise<readonly DesktopQuickCaptureDraft[]>
+	/** Acknowledges and removes a flushed Quick Capture draft owned by the calling server. */
+	ackCaptureDraft(input: DesktopCaptureQueueAckInput): Promise<void>
+	/** Opens the local Desktop Settings window. */
+	openDesktopSettings(): Promise<void>
 	onDeepLink(handler: (link: DesktopDeepLink) => void): () => void
 	onSystemResume(handler: () => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
@@ -512,6 +812,9 @@ export interface HuriroDesktopBridge {
 	onAuthCallback(handler: (payload: DesktopAuthCallbackPayload) => void): () => void
 	onCallPipAction(handler: (action: DesktopCallPipAction) => void): () => void
 	onIdleStateChange(handler: (state: DesktopIdleState) => void): () => void
+	onNotificationReply(handler: (event: DesktopNotificationReplyEvent) => void): () => void
+	onNotificationAction(handler: (event: DesktopNotificationActionEvent) => void): () => void
+	onFlushCaptureQueue(handler: (drafts: readonly DesktopQuickCaptureDraft[]) => void): () => void
 }
 
 /**
@@ -555,10 +858,40 @@ export interface HuriroDesktopShellBridge {
 	sendCallPipAction(action: DesktopCallPipAction): Promise<void>
 	setCallPipMode(mode: DesktopCallPipMode): Promise<void>
 	dismissCallPip(): Promise<void>
+	getPreferences(): Promise<DesktopPreferences>
+	updatePreferences(patch: DesktopPreferencesPatch): Promise<DesktopPreferences>
+	openSettings(): Promise<void>
+	getCaptureQueueSummary(): Promise<DesktopCaptureQueueSummary>
+	removeCaptureDraft(input: DesktopCaptureQueueAckInput): Promise<DesktopCaptureQueueSummary>
+	stageDroppedFiles(input: DesktopStageFilesInput): Promise<readonly DesktopStagedFile[]>
+	getPathForFile(file: File): string
+	getPartitionStorageUsage(): Promise<readonly DesktopPartitionStorageInfo[]>
+	clearPartitionCache(serverId: string): Promise<void>
+	resetPartitionStorage(serverId: string): Promise<void>
+	exportDiagnostics(): Promise<DesktopDiagnosticsExportResult>
+	getAvailableSpellcheckLanguages(): Promise<readonly string[]>
+	getPolicyState(): Promise<DesktopPolicyState>
+	getProxyConfig(): Promise<DesktopProxyState>
+	setProxyConfig(config: DesktopProxyConfig): Promise<DesktopProxyState>
+	setProxyCredentials(input: DesktopProxyCredentialsInput): Promise<DesktopProxyState>
+	clearProxyCredentials(host?: string): Promise<DesktopProxyState>
+	pickCustomCaFile(): Promise<string | null>
+	setServerCustomCa(input: DesktopServerCustomCaInput): Promise<DesktopServerCustomCaResult>
+	getClientCertPickerState(): Promise<DesktopClientCertPickerState | null>
+	selectClientCert(selection: DesktopClientCertSelection): Promise<void>
+	cancelClientCertPicker(): Promise<void>
+	clearRememberedClientCerts(): Promise<void>
+	getAppLockState(): Promise<DesktopAppLockState>
+	lockApp(): Promise<DesktopAppLockState>
+	unlockApp(input?: DesktopAppLockUnlockInput): Promise<DesktopAppLockState>
+	setAppLockPassphrase(input: DesktopAppLockPassphraseInput): Promise<DesktopAppLockState>
 	onShellState(handler: (state: DesktopShellState) => void): () => void
 	onScreenPickerState(handler: (state: DesktopScreenPickerState | null) => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
 	onCallPipState(handler: (state: DesktopCallPipState | null) => void): () => void
+	onCaptureQueueChanged(handler: (summary: DesktopCaptureQueueSummary) => void): () => void
+	onClientCertPickerState(handler: (state: DesktopClientCertPickerState | null) => void): () => void
+	onAppLockState(handler: (state: DesktopAppLockState) => void): () => void
 }
 
 /**

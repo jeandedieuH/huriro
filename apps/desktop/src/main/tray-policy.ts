@@ -42,7 +42,7 @@ export type TrayMenuItemSpec =
 	| { readonly kind: 'separator' }
 	| {
 			readonly kind: 'action'
-			readonly id: 'open' | 'quick-capture' | 'check-updates' | 'install-update' | 'quit'
+			readonly id: 'open' | 'quick-capture' | 'settings' | 'check-updates' | 'install-update' | 'quit'
 			readonly label: string
 			readonly sublabel?: string
 			readonly accelerator?: string
@@ -69,6 +69,15 @@ export type TrayMenuItemSpec =
 			)[]
 	  }
 
+export function formatTrayTooltip(unreadCount: number, pendingCaptureCount = 0): string {
+	const clampedUnread = clampBadgeCount(unreadCount)
+	const pending = Number.isFinite(pendingCaptureCount) ? Math.max(0, Math.floor(pendingCaptureCount)) : 0
+	const parts: string[] = []
+	if (clampedUnread > 0) parts.push(`${clampedUnread} unread`)
+	if (pending > 0) parts.push(`${pending} queued`)
+	return parts.length > 0 ? `Huriro (${parts.join(' · ')})` : 'Huriro'
+}
+
 export function buildTrayMenuSpec(input: {
 	readonly servers: readonly DesktopServerProfile[]
 	readonly activeServerId: string | null
@@ -77,6 +86,7 @@ export function buildTrayMenuSpec(input: {
 	readonly quickCaptureEnabled: boolean
 	readonly updateState?: DesktopUpdateState
 	readonly serverBadges?: Readonly<Record<string, number>>
+	readonly pendingCaptureCount?: number
 }): TrayMenuItemSpec[] {
 	const serverItems: Extract<TrayMenuItemSpec, { kind: 'submenu' }>['items'] = [
 		...input.servers.map((server) => {
@@ -104,19 +114,26 @@ export function buildTrayMenuSpec(input: {
 				}
 			: { kind: 'action', id: 'check-updates', label: 'Check for Updates…' }
 
+	const pending =
+		input.pendingCaptureCount && Number.isFinite(input.pendingCaptureCount)
+			? Math.max(0, Math.floor(input.pendingCaptureCount))
+			: 0
+	const quickCaptureSublabel =
+		pending > 0 ? `${pending} queued offline` : input.quickCaptureEnabled ? undefined : 'Shortcut disabled'
+
 	return [
 		{ kind: 'action', id: 'open', label: 'Open Huriro' },
 		{
 			kind: 'action',
 			id: 'quick-capture',
 			label: 'Quick Capture',
-			...(input.quickCaptureEnabled
-				? { accelerator: input.quickCaptureShortcut }
-				: { sublabel: 'Shortcut disabled' })
+			...(input.quickCaptureEnabled ? { accelerator: input.quickCaptureShortcut } : {}),
+			...(quickCaptureSublabel ? { sublabel: quickCaptureSublabel } : {})
 		},
 		{ kind: 'separator' },
 		{ kind: 'submenu', id: 'switch-server', label: 'Switch Server', items: serverItems },
 		{ kind: 'separator' },
+		{ kind: 'action', id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,' },
 		updateAction,
 		{
 			kind: 'checkbox',

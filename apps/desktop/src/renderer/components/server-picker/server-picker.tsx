@@ -10,6 +10,7 @@ export interface ServerPickerProps {
 	readonly servers: readonly DesktopServerProfile[]
 	readonly activeServerId: string | null
 	readonly allowLocalHttp: boolean
+	readonly allowUserAddedServers?: boolean
 	readonly canDismiss: boolean
 	readonly onConnect: (serverId: string) => Promise<void>
 	readonly onAdd: (input: DesktopAddServerInput) => Promise<DesktopAddServerResult>
@@ -20,13 +21,16 @@ export interface ServerPickerProps {
 const ERROR_MESSAGES: Record<DesktopAddServerFailureReason, string> = {
 	'invalid-url': 'Enter a valid HTTPS server URL (without credentials).',
 	duplicate: 'That server is already in your list.',
-	'limit-reached': 'Maximum number of servers reached. Remove one before adding another.'
+	'limit-reached': 'Maximum number of servers reached. Remove one before adding another.',
+	'policy-blocked': 'Adding custom servers is disabled by your organization.',
+	'cloud-disabled': 'Huriro Cloud is disabled by your organization policy.'
 }
 
 export function ServerPicker({
 	servers,
 	activeServerId,
 	allowLocalHttp,
+	allowUserAddedServers = true,
 	canDismiss,
 	onConnect,
 	onAdd,
@@ -107,6 +111,16 @@ export function ServerPicker({
 												Cloud
 											</span>
 										) : null}
+										{server.isManaged ? (
+											<span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+												Managed
+											</span>
+										) : null}
+										{server.customCaFingerprint ? (
+											<span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+												Custom CA
+											</span>
+										) : null}
 										{isActive ? (
 											<span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
 												Last used
@@ -124,14 +138,16 @@ export function ServerPicker({
 									>
 										Connect
 									</button>
-									<button
-										type="button"
-										aria-label={`Remove ${server.label}`}
-										onClick={() => setPendingRemoveId(isConfirming ? null : server.id)}
-										className="rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-									>
-										Remove
-									</button>
+									{!server.isManaged ? (
+										<button
+											type="button"
+											aria-label={`Remove ${server.label}`}
+											onClick={() => setPendingRemoveId(isConfirming ? null : server.id)}
+											className="rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+										>
+											Remove
+										</button>
+									) : null}
 								</div>
 							</div>
 
@@ -174,64 +190,70 @@ export function ServerPicker({
 				) : null}
 			</ul>
 
-			<form onSubmit={(e) => void handleAdd(e)} className="mt-5 space-y-3 border-t border-border pt-5">
-				<h2 className="text-sm font-medium">Add self-hosted server</h2>
-				<div className="space-y-2">
-					<div>
-						<label htmlFor="server-url" className="block text-xs font-medium text-muted-foreground">
-							Server URL
-						</label>
-						<input
-							id="server-url"
-							type="url"
-							required
-							value={url}
-							onChange={(e) => setUrl(e.target.value)}
-							placeholder={
-								allowLocalHttp
-									? 'https://huriro.example.com or http://127.0.0.1:3000'
-									: 'https://huriro.example.com'
-							}
-							className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-						/>
+			{allowUserAddedServers ? (
+				<form onSubmit={(e) => void handleAdd(e)} className="mt-5 space-y-3 border-t border-border pt-5">
+					<h2 className="text-sm font-medium">Add self-hosted server</h2>
+					<div className="space-y-2">
+						<div>
+							<label htmlFor="server-url" className="block text-xs font-medium text-muted-foreground">
+								Server URL
+							</label>
+							<input
+								id="server-url"
+								type="url"
+								required
+								value={url}
+								onChange={(e) => setUrl(e.target.value)}
+								placeholder={
+									allowLocalHttp
+										? 'https://huriro.example.com or http://127.0.0.1:3000'
+										: 'https://huriro.example.com'
+								}
+								className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+							/>
+						</div>
+						<div>
+							<label htmlFor="server-label" className="block text-xs font-medium text-muted-foreground">
+								Display name (optional)
+							</label>
+							<input
+								id="server-label"
+								type="text"
+								maxLength={80}
+								value={label}
+								onChange={(e) => setLabel(e.target.value)}
+								placeholder="Acme HQ"
+								className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+							/>
+						</div>
 					</div>
-					<div>
-						<label htmlFor="server-label" className="block text-xs font-medium text-muted-foreground">
-							Display name (optional)
-						</label>
-						<input
-							id="server-label"
-							type="text"
-							maxLength={80}
-							value={label}
-							onChange={(e) => setLabel(e.target.value)}
-							placeholder="Acme HQ"
-							className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-						/>
-					</div>
+
+					{error ? (
+						<p role="alert" className="text-xs font-medium text-destructive">
+							{error}
+						</p>
+					) : null}
+
+					{allowLocalHttp ? (
+						<p className="text-xs text-muted-foreground">
+							Development mode: loopback HTTP (<code className="font-mono">localhost</code> /{' '}
+							<code className="font-mono">127.0.0.1</code>) is allowed.
+						</p>
+					) : null}
+
+					<button
+						type="submit"
+						disabled={isAdding}
+						className="w-full rounded-lg border border-border bg-secondary px-3 py-2 text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent disabled:opacity-60"
+					>
+						{isAdding ? 'Adding…' : 'Add server'}
+					</button>
+				</form>
+			) : (
+				<div className="mt-5 rounded-xl border border-border bg-muted/40 p-3 text-center text-xs text-muted-foreground">
+					Server connections are managed by your organization.
 				</div>
-
-				{error ? (
-					<p role="alert" className="text-xs font-medium text-destructive">
-						{error}
-					</p>
-				) : null}
-
-				{allowLocalHttp ? (
-					<p className="text-xs text-muted-foreground">
-						Development mode: loopback HTTP (<code className="font-mono">localhost</code> /{' '}
-						<code className="font-mono">127.0.0.1</code>) is allowed.
-					</p>
-				) : null}
-
-				<button
-					type="submit"
-					disabled={isAdding}
-					className="w-full rounded-lg border border-border bg-secondary px-3 py-2 text-sm font-medium text-secondary-foreground transition-colors hover:bg-accent disabled:opacity-60"
-				>
-					{isAdding ? 'Adding…' : 'Add server'}
-				</button>
-			</form>
+			)}
 		</section>
 	)
 }

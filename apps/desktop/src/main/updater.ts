@@ -33,6 +33,7 @@ export interface DesktopUpdaterDeps {
 	readonly initialChannel: DesktopUpdateChannel
 	readonly updateUrl?: string | undefined
 	readonly isPackaged: boolean
+	readonly disabledByPolicy?: boolean
 	readonly onStateChange: (state: DesktopUpdateState) => void
 }
 
@@ -83,10 +84,14 @@ export function createDesktopUpdater(deps: DesktopUpdaterDeps): DesktopUpdaterCo
 
 	function syncAutoInstallPolicy(): void {
 		const blocked = readyVersion !== null && shouldBlockAutoUpdate(guardStore.get(), readyVersion)
-		autoUpdater.autoInstallOnAppQuit = !isCallActive && !blocked
+		autoUpdater.autoInstallOnAppQuit = !deps.disabledByPolicy && !isCallActive && !blocked
 	}
 
 	function configureFeed(): boolean {
+		if (deps.disabledByPolicy) {
+			autoUpdater.autoInstallOnAppQuit = false
+			return false
+		}
 		const feed = resolveUpdateFeedConfig({
 			updateUrl: deps.updateUrl,
 			channel,
@@ -240,7 +245,7 @@ export function createDesktopUpdater(deps: DesktopUpdaterDeps): DesktopUpdaterCo
 		getState: () => ({ ...state }),
 		checkForUpdates,
 		installUpdate() {
-			if (disposed) return
+			if (disposed || deps.disabledByPolicy) return
 			if (!canInstallUpdateNow({ status: state.status, isCallActive })) {
 				if (state.status === 'ready' && isCallActive) {
 					emit({ ...state, deferredForCall: true })

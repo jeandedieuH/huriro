@@ -36,7 +36,10 @@ export const DESKTOP_IPC_CHANNELS = {
 	startExternalAuth: 'huriro:auth:external-start',
 	setDirtyState: 'huriro:tab:dirty',
 	updateCallPipState: 'huriro:call:pip-state',
-	setGlobalMuteShortcut: 'huriro:call:mute-shortcut'
+	setGlobalMuteShortcut: 'huriro:call:mute-shortcut',
+	captureQueueList: 'huriro:capture:queue-list',
+	captureQueueAck: 'huriro:capture:queue-ack',
+	openDesktopSettings: 'huriro:settings:open'
 } as const
 
 /**
@@ -77,7 +80,33 @@ export const DESKTOP_SHELL_IPC_CHANNELS = {
 	getCallPipState: 'huriro:shell:call:pip-state',
 	callPipAction: 'huriro:shell:call:pip-action',
 	setCallPipMode: 'huriro:shell:call:pip-mode',
-	dismissCallPip: 'huriro:shell:call:pip-dismiss'
+	dismissCallPip: 'huriro:shell:call:pip-dismiss',
+	getPreferences: 'huriro:shell:prefs:get',
+	updatePreferences: 'huriro:shell:prefs:update',
+	openSettings: 'huriro:shell:settings:open',
+	captureQueueList: 'huriro:shell:capture:queue-list',
+	captureQueueRemove: 'huriro:shell:capture:queue-remove',
+	stageDroppedFiles: 'huriro:shell:capture:stage-files',
+	getPartitionStorageUsage: 'huriro:shell:storage:usage',
+	clearPartitionCache: 'huriro:shell:storage:clear-cache',
+	resetPartitionStorage: 'huriro:shell:storage:reset',
+	exportDiagnostics: 'huriro:shell:diagnostics:export',
+	getAvailableSpellcheckLanguages: 'huriro:shell:spellcheck:languages',
+	getPolicyState: 'huriro:shell:policy:state',
+	getProxyConfig: 'huriro:shell:proxy:get',
+	setProxyConfig: 'huriro:shell:proxy:set',
+	setProxyCredentials: 'huriro:shell:proxy:credentials-set',
+	clearProxyCredentials: 'huriro:shell:proxy:credentials-clear',
+	pickCustomCaFile: 'huriro:shell:tls:pick-ca',
+	setServerCustomCa: 'huriro:shell:tls:set-ca',
+	getClientCertPickerState: 'huriro:shell:tls:cert-picker-state',
+	selectClientCert: 'huriro:shell:tls:select-cert',
+	cancelClientCertPicker: 'huriro:shell:tls:cancel-cert',
+	clearRememberedClientCerts: 'huriro:shell:tls:clear-certs',
+	getAppLockState: 'huriro:shell:lock:state',
+	lockApp: 'huriro:shell:lock:lock',
+	unlockApp: 'huriro:shell:lock:unlock',
+	setAppLockPassphrase: 'huriro:shell:lock:passphrase'
 } as const
 
 /** Main → renderer push events (`webContents.send`). */
@@ -92,7 +121,13 @@ export const DESKTOP_IPC_EVENTS = {
 	authCallback: 'huriro:event:auth-callback',
 	callPipState: 'huriro:event:call-pip-state',
 	callPipAction: 'huriro:event:call-pip-action',
-	idleStateChanged: 'huriro:event:idle-state-changed'
+	idleStateChanged: 'huriro:event:idle-state-changed',
+	notificationReply: 'huriro:event:notification-reply',
+	notificationAction: 'huriro:event:notification-action',
+	captureQueueChanged: 'huriro:event:capture-queue-changed',
+	flushCaptureQueue: 'huriro:event:capture-queue-flush',
+	clientCertPickerState: 'huriro:event:cert-picker-state',
+	appLockState: 'huriro:event:app-lock-state'
 } as const
 
 export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[keyof typeof DESKTOP_IPC_CHANNELS]

@@ -3,11 +3,15 @@ import {
 	DESKTOP_IPC_CHANNELS,
 	DESKTOP_SHELL_IPC_CHANNELS,
 	DesktopAddServerInputSchema,
+	DesktopAppLockPassphraseInputSchema,
+	DesktopAppLockUnlockInputSchema,
 	DesktopAuthCallbackPayloadSchema,
 	DesktopBadgeCountSchema,
 	DesktopCallPipActionSchema,
 	DesktopCallPipModeSchema,
 	DesktopCallPipStateSchema,
+	DesktopCaptureQueueAckInputSchema,
+	DesktopClientCertSelectionSchema,
 	DesktopDownloadIdSchema,
 	DesktopExternalAuthInputSchema,
 	DesktopExternalReleaseUrlSchema,
@@ -15,11 +19,15 @@ import {
 	DesktopMediaPermissionKindSchema,
 	DesktopNotificationInputSchema,
 	DesktopPreferencesPatchSchema,
+	DesktopProxyConfigSchema,
+	DesktopProxyCredentialsInputSchema,
 	DesktopQuickCapturePayloadSchema,
 	DesktopRemoveServerInputSchema,
 	DesktopScreenPickerSelectionSchema,
+	DesktopServerCustomCaInputSchema,
 	DesktopServerIdSchema,
 	DesktopSpellcheckLocaleSchema,
+	DesktopStageFilesInputSchema,
 	DesktopTabCreateInputSchema,
 	DesktopTabNavigateInputSchema,
 	DesktopTabReorderInputSchema,
@@ -495,5 +503,162 @@ describe('assertValidPayload', () => {
 				'test'
 			).mode
 		).toBe('toggle')
+	})
+
+	it('authorizes v2-p3 settings, capture queue, storage, and diagnostics channels', () => {
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/tasks`,
+				channel: DESKTOP_IPC_CHANNELS.captureQueueList,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/tasks`,
+				channel: DESKTOP_IPC_CHANNELS.captureQueueAck,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/tasks`,
+				channel: DESKTOP_IPC_CHANNELS.openDesktopSettings,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/tasks`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.exportDiagnostics,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/tasks`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.resetPartitionStorage,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#settings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.exportDiagnostics,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#settings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.getPartitionStorageUsage,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#quick-capture`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.stageDroppedFiles,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+
+		expect(assertValidPayload(DesktopCaptureQueueAckInputSchema, { draftId: 'cap-123' }, 'test')).toEqual({
+			draftId: 'cap-123'
+		})
+		expect(() => assertValidPayload(DesktopCaptureQueueAckInputSchema, { draftId: '' }, 'test')).toThrow()
+		expect(assertValidPayload(DesktopStageFilesInputSchema, { filePaths: ['/tmp/a.png'] }, 'test')).toEqual({
+			filePaths: ['/tmp/a.png']
+		})
+		expect(() =>
+			assertValidPayload(DesktopStageFilesInputSchema, { filePaths: new Array(11).fill('/a') }, 'test')
+		).toThrow()
+		expect(
+			assertValidPayload(
+				DesktopQuickCapturePayloadSchema,
+				{
+					mode: 'task',
+					title: 'Draft note',
+					kind: 'note',
+					body: 'Offline details',
+					attachments: [{ id: 'f1', name: 'a.png', sizeBytes: 10, mimeType: 'image/png' }]
+				},
+				'test'
+			)
+		).toMatchObject({ mode: 'task', kind: 'note', title: 'Draft note' })
+	})
+
+	it('authorizes v2-p4 enterprise, proxy, TLS/mTLS, and app lock shell channels', () => {
+		const hostedDenied = [
+			DESKTOP_SHELL_IPC_CHANNELS.getPolicyState,
+			DESKTOP_SHELL_IPC_CHANNELS.setProxyConfig,
+			DESKTOP_SHELL_IPC_CHANNELS.setProxyCredentials,
+			DESKTOP_SHELL_IPC_CHANNELS.setServerCustomCa,
+			DESKTOP_SHELL_IPC_CHANNELS.selectClientCert,
+			DESKTOP_SHELL_IPC_CHANNELS.lockApp,
+			DESKTOP_SHELL_IPC_CHANNELS.unlockApp,
+			DESKTOP_SHELL_IPC_CHANNELS.setAppLockPassphrase
+		]
+		for (const channel of hostedDenied) {
+			expect(
+				authorizeIpcSender({
+					senderUrl: `${TRUSTED}/settings`,
+					channel,
+					localShellUrl: SHELL_URL,
+					trustedOrigin: TRUSTED
+				})
+			).toBe(false)
+			expect(
+				authorizeIpcSender({
+					senderUrl: `${SHELL_URL}#settings`,
+					channel,
+					localShellUrl: SHELL_URL,
+					trustedOrigin: TRUSTED
+				})
+			).toBe(true)
+		}
+
+		expect(
+			assertValidPayload(
+				DesktopProxyConfigSchema,
+				{ mode: 'fixed', proxyRules: 'http=proxy.corp:8080' },
+				'test'
+			)
+		).toMatchObject({ mode: 'fixed' })
+		expect(() => assertValidPayload(DesktopProxyConfigSchema, { mode: 'magic' }, 'test')).toThrow()
+		expect(
+			assertValidPayload(
+				DesktopProxyCredentialsInputSchema,
+				{ host: 'proxy.corp:8080', username: 'u', password: 'p' },
+				'test'
+			)
+		).toMatchObject({ host: 'proxy.corp:8080' })
+		expect(
+			assertValidPayload(
+				DesktopServerCustomCaInputSchema,
+				{ serverId: 'abc-123', caPath: '/etc/ssl/corp.pem' },
+				'test'
+			)
+		).toMatchObject({ serverId: 'abc-123' })
+		expect(
+			assertValidPayload(DesktopClientCertSelectionSchema, { fingerprint: 'AA:BB', remember: true }, 'test')
+		).toEqual({ fingerprint: 'AA:BB', remember: true })
+		expect(assertValidPayload(DesktopAppLockUnlockInputSchema, { useBiometric: true }, 'test')).toEqual({
+			useBiometric: true
+		})
+		expect(assertValidPayload(DesktopAppLockPassphraseInputSchema, { passphrase: null }, 'test')).toEqual({
+			passphrase: null
+		})
+		expect(() =>
+			assertValidPayload(DesktopAppLockPassphraseInputSchema, { passphrase: 'ab' }, 'test')
+		).toThrow()
 	})
 })

@@ -3,19 +3,25 @@
  * rail lifecycle, hibernation sweeps, geometry persistence, offline recovery,
  * and tear-off windows (desktop-app-plan.md + desktop-app-v2-plan.md V2-P1).
  */
+import { type Dirent, existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
 	DESKTOP_IPC_EVENTS,
+	type DesktopAppLockState,
 	type DesktopAuthCallbackPayload,
 	type DesktopCallPipAction,
 	type DesktopCallPipMode,
 	type DesktopCallPipState,
+	type DesktopCaptureQueueSummary,
+	type DesktopClientCertPickerState,
+	type DesktopClientCertSelection,
 	type DesktopConnectionError,
 	type DesktopConnectionStatus,
 	type DesktopDeepLink,
 	type DesktopDownloadState,
 	type DesktopIdleState,
+	type DesktopPartitionStorageInfo,
 	type DesktopQuickCapturePayload,
 	type DesktopScreenPickerSelection,
 	type DesktopScreenPickerState,
@@ -95,15 +101,20 @@ export interface DesktopWindowManagerOptions {
 	readonly registry: ServerRegistry
 	readonly geometryStore: GeometryStore
 	readonly tabsStore: TabsStateStore
+	readonly userDataPath: string
 	readonly preloadIndexPath: string
 	readonly preloadLocalPath: string
 	readonly rendererIndexPath: string
 	readonly getHibernationConfig: () => HibernationConfig
 	readonly getShowServerRailPref: () => boolean
 	readonly getCallPipEnabledPref: () => boolean
+	readonly getSpellcheckLanguagesPref?: () => readonly string[]
+	readonly getAllowUserAddedServers?: () => boolean
 	readonly onHostedReady: () => void
+	readonly onServerReady?: (serverId: string) => void
 	readonly shouldHideOnClose: () => boolean
 	readonly onSessionCreated?: (ses: Electron.Session, serverId: string) => void
+	readonly onRefreshSessionTls?: (ses: Electron.Session, serverId: string) => void
 	readonly onAggregatedBadgeChange?: (total: number) => void
 	readonly onCallStateChange?: (anyCallActive: boolean) => void
 	readonly onServerDeactivated?: () => void
@@ -134,12 +145,29 @@ export interface DesktopWindowManager {
 	sendAuthCallback(payload: DesktopAuthCallbackPayload): void
 	sendUpdateState(state: DesktopUpdateState): void
 	openUpdateDialog(): void
+	openSettingsWindow(): void
 	promptScreenPicker(state: DesktopScreenPickerState): Promise<DesktopScreenPickerSelection | null>
 	getScreenPickerState(): DesktopScreenPickerState | null
 	selectScreenSource(selection: DesktopScreenPickerSelection): void
 	cancelScreenPicker(): void
+	promptClientCertPicker(state: DesktopClientCertPickerState): Promise<DesktopClientCertSelection | null>
+	getClientCertPickerState(): DesktopClientCertPickerState | null
+	selectClientCert(selection: DesktopClientCertSelection): void
+	cancelClientCertPicker(): void
+	setAppLocked(locked: boolean): void
+	sendAppLockState(state: DesktopAppLockState): void
+	applyProxyToAllSessions(proxyConfig: Parameters<Electron.Session['setProxy']>[0]): Promise<void>
+	applyCustomCaToSession(serverId: string): void
 	printCurrentPage(webContentsId?: number): void
 	setSpellcheckLocale(locale: string): void
+	setSpellcheckLanguages(languages: readonly string[]): void
+	getAvailableSpellcheckLanguages(): string[]
+	getPartitionStorageUsage(): Promise<DesktopPartitionStorageInfo[]>
+	clearPartitionCache(serverId: string): Promise<void>
+	resetPartitionStorage(serverId: string): Promise<void>
+	isServerOnline(serverId: string): boolean
+	sendToServer(serverId: string, channel: string, payload: unknown): boolean
+	sendCaptureQueueChanged(summary: DesktopCaptureQueueSummary): void
 	setServerBadgeCount(serverId: string, count: number): void
 	setDirtyByWebContents(webContentsId: number, dirty: boolean): void
 	setCallActiveByWebContents(webContentsId: number, active: boolean): void
@@ -204,14 +232,20 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	let localView: WebContentsView | null = null
 	let quickCaptureWindow: BrowserWindow | null = null
 	let screenPickerWindow: BrowserWindow | null = null
+	let certPickerWindow: BrowserWindow | null = null
 	let updateWindow: BrowserWindow | null = null
+	let settingsWindow: BrowserWindow | null = null
 	let callPipWindow: BrowserWindow | null = null
 	let screenPickerState: DesktopScreenPickerState | null = null
 	let pendingScreenPickerResolve: ((selection: DesktopScreenPickerSelection | null) => void) | null = null
+	let certPickerState: DesktopClientCertPickerState | null = null
+	let pendingCertPickerResolve: ((selection: DesktopClientCertSelection | null) => void) | null = null
 	const pipController = createPipStateController()
 	let currentTheme: DesktopTitleBarTheme = 'light'
 	let currentSpellcheckLocale = 'en'
 	let view: DesktopShellView = 'picker'
+	let preLockView: DesktopShellView = 'picker'
+	let isAppLocked = false
 	let connectionError: DesktopConnectionError | null = null
 	let saveTimer: ReturnType<typeof setTimeout> | null = null
 	let persistTabsTimer: ReturnType<typeof setTimeout> | null = null
@@ -306,7 +340,9 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			serverHealth: getServerHealthRecord(),
 			showServerRail: shouldShowServerRail(),
 			chromeInsets,
-			theme: currentTheme
+			theme: currentTheme,
+			allowUserAddedServers: options.getAllowUserAddedServers?.() ?? options.registry.allowUserAddedServers,
+			appLockLocked: isAppLocked
 		}
 	}
 
@@ -399,7 +435,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		const callTabVisible = isCallTabVisible()
 		pipController.noteCallTabVisibility(callTabVisible)
 
-		if (!effective?.active) {
+		if (isAppLocked || !effective?.active) {
 			if (callPipWindow && !callPipWindow.isDestroyed()) {
 				callPipWindow.hide()
 			}
@@ -584,12 +620,20 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	}
 
 	function showLocal(nextView: Exclude<DesktopShellView, 'hosted'>): void {
+		if (isAppLocked && nextView !== 'locked') {
+			preLockView = nextView
+			return
+		}
 		view = nextView
 		syncAttachedViews()
 		broadcastShellState()
 	}
 
 	function showHosted(focusActive = true): void {
+		if (isAppLocked) {
+			preLockView = 'hosted'
+			return
+		}
 		view = 'hosted'
 		syncAttachedViews()
 		if (focusActive) {
@@ -600,6 +644,47 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			}
 		}
 		broadcastShellState()
+	}
+
+	function setAppLocked(locked: boolean): void {
+		if (isAppLocked === locked) return
+		isAppLocked = locked
+		if (locked) {
+			preLockView = view === 'locked' ? (tabState.getActiveTab() ? 'hosted' : 'picker') : view
+			view = 'locked'
+			if (quickCaptureWindow && !quickCaptureWindow.isDestroyed()) {
+				quickCaptureWindow.hide()
+			}
+			if (callPipWindow && !callPipWindow.isDestroyed()) {
+				callPipWindow.hide()
+			}
+			syncAttachedViews()
+			broadcastShellState()
+			return
+		}
+
+		const restoreView =
+			preLockView === 'hosted' && tabState.getActiveTab()
+				? 'hosted'
+				: preLockView === 'locked'
+					? tabState.getActiveTab()
+						? 'hosted'
+						: 'picker'
+					: preLockView
+		if (restoreView === 'hosted') {
+			showHosted()
+		} else {
+			showLocal(restoreView)
+		}
+	}
+
+	function sendAppLockState(state: DesktopAppLockState): void {
+		if (localView && !localView.webContents.isDestroyed()) {
+			localView.webContents.send(DESKTOP_IPC_EVENTS.appLockState, state)
+		}
+		if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.webContents.isDestroyed()) {
+			settingsWindow.webContents.send(DESKTOP_IPC_EVENTS.appLockState, state)
+		}
 	}
 
 	function getActiveHostedView(): WebContentsView | null {
@@ -848,6 +933,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 				broadcastShellState()
 			}
 			options.onHostedReady()
+			options.onServerReady?.(server.id)
 		})
 
 		const safeSuffix = sanitizeRestorablePath(tab.path)
@@ -920,6 +1006,157 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			updateWindow = null
 		})
 		void win.loadURL(`${localShellUrl}#updates`)
+	}
+
+	function openSettingsWindow(): void {
+		if (settingsWindow && !settingsWindow.isDestroyed()) {
+			settingsWindow.show()
+			settingsWindow.focus()
+			return
+		}
+		const palette = TITLE_BAR_COLORS[currentTheme]
+		const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+		const win = new BrowserWindow({
+			width: 720,
+			height: 580,
+			minWidth: 620,
+			minHeight: 460,
+			resizable: true,
+			minimizable: true,
+			maximizable: false,
+			fullscreenable: false,
+			modal: false,
+			...(parent ? { parent } : {}),
+			show: false,
+			title: 'Settings — Huriro Desktop',
+			backgroundColor: palette.color,
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
+		})
+		settingsWindow = win
+		attachLocalShellNavigationGuards(win.webContents, localShellUrl, safeOpenExternal)
+		win.once('ready-to-show', () => {
+			if (!win.isDestroyed()) {
+				win.show()
+				win.focus()
+			}
+		})
+		win.on('closed', () => {
+			settingsWindow = null
+		})
+		void win.loadURL(`${localShellUrl}#settings`)
+	}
+
+	function measureDirectoryBytes(dirPath: string): number {
+		if (!existsSync(dirPath)) return 0
+		let total = 0
+		const stack = [dirPath]
+		while (stack.length > 0) {
+			const current = stack.pop()
+			if (!current) continue
+			let entries: Dirent[]
+			try {
+				entries = readdirSync(current, { withFileTypes: true })
+			} catch {
+				continue
+			}
+			for (const entry of entries) {
+				const full = join(current, entry.name)
+				if (entry.isDirectory()) {
+					stack.push(full)
+				} else if (entry.isFile()) {
+					try {
+						total += statSync(full).size
+					} catch {
+						// Ignore transient files deleted mid-walk.
+					}
+				}
+			}
+		}
+		return total
+	}
+
+	function findWarmViewForServer(serverId: string): WebContentsView | null {
+		// Prefer the active tab if it belongs to `serverId`.
+		const activeTab = tabState.getActiveTab()
+		if (activeTab && activeTab.serverId === serverId) {
+			const activeView = warmViews.get(activeTab.id)
+			if (activeView && !activeView.webContents.isDestroyed()) return activeView
+		}
+		for (const tab of tabState.getTabs()) {
+			if (tab.serverId !== serverId) continue
+			const candidate = warmViews.get(tab.id)
+			if (candidate && !candidate.webContents.isDestroyed()) return candidate
+		}
+		return null
+	}
+
+	function resolveClientCertPicker(selection: DesktopClientCertSelection | null): void {
+		const resolver = pendingCertPickerResolve
+		pendingCertPickerResolve = null
+		certPickerState = null
+		if (certPickerWindow && !certPickerWindow.isDestroyed()) {
+			certPickerWindow.hide()
+		}
+		resolver?.(selection)
+	}
+
+	function ensureClientCertPickerWindow(): BrowserWindow {
+		if (certPickerWindow && !certPickerWindow.isDestroyed()) return certPickerWindow
+
+		const palette = TITLE_BAR_COLORS[currentTheme]
+		const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+		const picker = new BrowserWindow({
+			width: 560,
+			height: 440,
+			minWidth: 460,
+			minHeight: 360,
+			resizable: true,
+			minimizable: false,
+			maximizable: false,
+			fullscreenable: false,
+			modal: Boolean(parent),
+			...(parent ? { parent } : {}),
+			show: false,
+			title: 'Select Client Certificate — Huriro',
+			backgroundColor: palette.color,
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
+		})
+		certPickerWindow = picker
+		attachLocalShellNavigationGuards(picker.webContents, localShellUrl, safeOpenExternal)
+
+		picker.on('close', (event) => {
+			if (pendingCertPickerResolve) {
+				event.preventDefault()
+				resolveClientCertPicker(null)
+			}
+		})
+		picker.on('closed', () => {
+			certPickerWindow = null
+			if (pendingCertPickerResolve) {
+				resolveClientCertPicker(null)
+			}
+		})
+
+		void picker.loadURL(`${localShellUrl}#cert-picker`)
+		return picker
+	}
+
+	function promptClientCertPicker(
+		nextState: DesktopClientCertPickerState
+	): Promise<DesktopClientCertSelection | null> {
+		if (pendingCertPickerResolve) {
+			resolveClientCertPicker(null)
+		}
+		certPickerState = nextState
+		const picker = ensureClientCertPickerWindow()
+		if (!picker.webContents.isDestroyed()) {
+			picker.webContents.send(DESKTOP_IPC_EVENTS.clientCertPickerState, nextState)
+		}
+		picker.show()
+		picker.focus()
+		return new Promise((resolve) => {
+			pendingCertPickerResolve = resolve
+		})
 	}
 
 	function resolveScreenPicker(selection: DesktopScreenPickerSelection | null): void {
@@ -1013,7 +1250,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		const palette = TITLE_BAR_COLORS[currentTheme]
 		const qc = new BrowserWindow({
 			width: 560,
-			height: 188,
+			height: 300,
 			resizable: false,
 			minimizable: false,
 			maximizable: false,
@@ -1176,13 +1413,22 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			stopHibernationTimer()
 			persistTabsNow()
 			resolveScreenPicker(null)
+			resolveClientCertPicker(null)
 			if (screenPickerWindow && !screenPickerWindow.isDestroyed()) {
 				screenPickerWindow.destroy()
 				screenPickerWindow = null
 			}
+			if (certPickerWindow && !certPickerWindow.isDestroyed()) {
+				certPickerWindow.destroy()
+				certPickerWindow = null
+			}
 			if (updateWindow && !updateWindow.isDestroyed()) {
 				updateWindow.destroy()
 				updateWindow = null
+			}
+			if (settingsWindow && !settingsWindow.isDestroyed()) {
+				settingsWindow.destroy()
+				settingsWindow = null
 			}
 			destroyCallPipWindow()
 			destroyAllWarmViews()
@@ -1478,6 +1724,9 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			if (updateWindow && !updateWindow.isDestroyed()) {
 				updateWindow.setBackgroundColor(palette.color)
 			}
+			if (settingsWindow && !settingsWindow.isDestroyed()) {
+				settingsWindow.setBackgroundColor(palette.color)
+			}
 			if (callPipWindow && !callPipWindow.isDestroyed()) {
 				callPipWindow.setBackgroundColor(palette.color)
 			}
@@ -1568,6 +1817,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			}
 		},
 		openUpdateDialog,
+		openSettingsWindow,
 		promptScreenPicker,
 		getScreenPickerState: () => screenPickerState,
 		selectScreenSource(selection) {
@@ -1575,6 +1825,32 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		},
 		cancelScreenPicker() {
 			resolveScreenPicker(null)
+		},
+		promptClientCertPicker,
+		getClientCertPickerState: () => certPickerState,
+		selectClientCert(selection) {
+			resolveClientCertPicker(selection)
+		},
+		cancelClientCertPicker() {
+			resolveClientCertPicker(null)
+		},
+		setAppLocked,
+		sendAppLockState,
+		async applyProxyToAllSessions(proxyConfig) {
+			const targets = new Set<string>(securedPartitions.keys())
+			for (const server of options.registry.list()) {
+				targets.add(partitionForServer(server.id))
+			}
+			await Promise.allSettled(
+				[...targets].map((partition) => session.fromPartition(partition).setProxy(proxyConfig))
+			)
+		},
+		applyCustomCaToSession(serverId) {
+			const partition = partitionForServer(serverId)
+			const ses = session.fromPartition(partition)
+			if (options.onRefreshSessionTls) {
+				options.onRefreshSessionTls(ses, serverId)
+			}
 		},
 		printCurrentPage(webContentsId) {
 			const tabId = webContentsId !== undefined ? webContentsToTabId.get(webContentsId) : undefined
@@ -1584,8 +1860,104 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		},
 		setSpellcheckLocale(locale) {
 			currentSpellcheckLocale = locale
+			const explicit = options.getSpellcheckLanguagesPref?.() ?? []
+			if (explicit.length > 0) return
 			for (const partition of securedPartitions.keys()) {
 				applySpellcheckLocale(session.fromPartition(partition), locale)
+			}
+		},
+		setSpellcheckLanguages(languages) {
+			const cleaned = [...new Set(languages.map((l) => l.trim()).filter(Boolean))].slice(0, 10)
+			for (const partition of securedPartitions.keys()) {
+				const ses = session.fromPartition(partition)
+				try {
+					if (cleaned.length > 0) {
+						ses.setSpellCheckerLanguages(cleaned)
+					} else {
+						applySpellcheckLocale(ses, currentSpellcheckLocale)
+					}
+				} catch {
+					// Ignore unsupported dictionaries in headless environments.
+				}
+			}
+		},
+		getAvailableSpellcheckLanguages() {
+			try {
+				const base = session.defaultSession.availableSpellCheckerLanguages ?? []
+				if (base.length > 0) return [...new Set(base)].sort()
+				for (const partition of securedPartitions.keys()) {
+					const langs = session.fromPartition(partition).availableSpellCheckerLanguages ?? []
+					if (langs.length > 0) return [...new Set(langs)].sort()
+				}
+			} catch {
+				// Graceful fallback when dictionaries are absent.
+			}
+			return ['en-US', 'en-GB', 'fr-FR', 'es-ES', 'de-DE']
+		},
+		async getPartitionStorageUsage() {
+			const results: DesktopPartitionStorageInfo[] = []
+			for (const server of options.registry.list()) {
+				const partitionName = partitionForServer(server.id)
+				const ses = session.fromPartition(partitionName)
+				let cacheBytes = 0
+				try {
+					cacheBytes = Math.max(0, Math.round(await ses.getCacheSize()))
+				} catch {
+					cacheBytes = 0
+				}
+				const partitionDir = join(options.userDataPath, 'Partitions', `server-${server.id}`)
+				const diskBytes = measureDirectoryBytes(partitionDir)
+				const totalBytes = Math.max(diskBytes, cacheBytes)
+				const storageBytes = Math.max(0, totalBytes - cacheBytes)
+				results.push({
+					serverId: server.id,
+					label: server.label,
+					origin: server.origin,
+					cacheBytes,
+					storageBytes,
+					totalBytes
+				})
+			}
+			return results
+		},
+		async clearPartitionCache(serverId) {
+			if (!options.registry.get(serverId)) return
+			const ses = session.fromPartition(partitionForServer(serverId))
+			await ses.clearCache()
+		},
+		async resetPartitionStorage(serverId) {
+			if (!options.registry.get(serverId)) return
+			const ses = session.fromPartition(partitionForServer(serverId))
+			await ses.clearStorageData()
+			await ses.clearCache()
+			for (const tab of tabState.getTabs()) {
+				if (tab.serverId !== serverId) continue
+				const wcv = warmViews.get(tab.id)
+				if (wcv && !wcv.webContents.isDestroyed()) {
+					wcv.webContents.reload()
+				}
+			}
+		},
+		isServerOnline(serverId) {
+			if (serverHealth.get(serverId) !== 'online') return false
+			return findWarmViewForServer(serverId) !== null
+		},
+		sendToServer(serverId, channel, payload) {
+			const target = findWarmViewForServer(serverId)
+			if (!target) return false
+			target.webContents.send(channel, payload)
+			return true
+		},
+		sendCaptureQueueChanged(summary) {
+			if (
+				quickCaptureWindow &&
+				!quickCaptureWindow.isDestroyed() &&
+				!quickCaptureWindow.webContents.isDestroyed()
+			) {
+				quickCaptureWindow.webContents.send(DESKTOP_IPC_EVENTS.captureQueueChanged, summary)
+			}
+			if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.webContents.isDestroyed()) {
+				settingsWindow.webContents.send(DESKTOP_IPC_EVENTS.captureQueueChanged, summary)
 			}
 		},
 		setServerBadgeCount(serverId, count) {

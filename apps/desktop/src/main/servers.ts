@@ -14,6 +14,7 @@ import {
 	DESKTOP_MAX_SERVERS,
 	type DesktopAddServerInput,
 	type DesktopAddServerResult,
+	type DesktopEnterprisePolicy,
 	type DesktopServerProfile,
 	DesktopServerProfileSchema,
 	HURIRO_CLOUD_ORIGIN,
@@ -43,12 +44,16 @@ export interface ServerRegistryOptions {
 	readonly devServerUrl?: string | undefined
 	/** Dev builds only: permit `http://localhost` / `http://127.0.0.1` origins. */
 	readonly allowLocalHttp: boolean
+	/** Optional MDM managed policy overriding cloud/user-added servers. */
+	readonly enterprisePolicy?: DesktopEnterprisePolicy | undefined
 	readonly now?: () => Date
 	readonly onWarn?: (message: string) => void
 }
 
 export interface ServerRegistry {
 	readonly allowLocalHttp: boolean
+	readonly allowUserAddedServers: boolean
+	readonly disableCloudServer: boolean
 	list(): readonly DesktopServerProfile[]
 	get(serverId: string): DesktopServerProfile | undefined
 	/** Lookup by `host[:port]` (used by `huriro://open?server=`). */
@@ -56,6 +61,11 @@ export interface ServerRegistry {
 	getActive(): DesktopServerProfile | null
 	add(input: DesktopAddServerInput): DesktopAddServerResult
 	remove(serverId: string): DesktopServerProfile | null
+	/** Persist or clear an additive custom CA bundle reference on a server profile. */
+	setCustomCa(
+		serverId: string,
+		customCa: { readonly path: string; readonly fingerprint: string } | null
+	): DesktopServerProfile | null
 	/** Marks a server active and bumps `lastUsedAt`. */
 	markActive(serverId: string): DesktopServerProfile | null
 	clearActive(): void
@@ -87,24 +97,91 @@ function hostOf(origin: string): string {
 export function createServerRegistry(options: ServerRegistryOptions): ServerRegistry {
 	const now = options.now ?? (() => new Date())
 	const warn = options.onWarn ?? (() => {})
+	const policy = options.enterprisePolicy ?? {}
+	const disableCloudServer = policy.disableCloudServer === true
+	const allowUserAddedServers = policy.allowUserAddedServers !== false
+	const managedMap = new Map<
+		string,
+		{ label?: string; customCaPath?: string; customCaFingerprint?: string }
+	>()
+	for (const entry of policy.managedServers ?? []) {
+		const origin = normalizeServerOrigin(entry.url, { allowLocalHttp: options.allowLocalHttp })
+		if (!origin) continue
+		managedMap.set(origin, {
+			...(entry.label ? { label: entry.label } : {}),
+			...(entry.customCaPath ? { customCaPath: entry.customCaPath } : {}),
+			...(entry.customCaFingerprint ? { customCaFingerprint: entry.customCaFingerprint.toUpperCase() } : {})
+		})
+	}
 	const normalize = (url: string) => normalizeServerOrigin(url, { allowLocalHttp: options.allowLocalHttp })
 
-	function buildProfile(origin: string, label?: string): DesktopServerProfile {
+	function buildProfile(
+		origin: string,
+		label?: string,
+		extra?: {
+			readonly isManaged?: boolean | undefined
+			readonly customCaPath?: string | undefined
+			readonly customCaFingerprint?: string | undefined
+		}
+	): DesktopServerProfile {
 		const isCloud = origin === HURIRO_CLOUD_ORIGIN
 		return {
 			id: serverIdForOrigin(origin),
 			label: sanitizeLabel(label, isCloud ? 'Huriro Cloud' : hostOf(origin)),
 			origin,
 			isCloud,
-			lastUsedAt: now().toISOString()
+			lastUsedAt: now().toISOString(),
+			...(extra?.isManaged ? { isManaged: true } : {}),
+			...(extra?.customCaPath ? { customCaPath: extra.customCaPath } : {}),
+			...(extra?.customCaFingerprint ? { customCaFingerprint: extra.customCaFingerprint } : {})
 		}
 	}
 
 	function seed(): RegistryFile {
 		const servers: DesktopServerProfile[] = []
 		const defaultOrigin = normalize(options.defaultServerUrl) ?? HURIRO_CLOUD_ORIGIN
-		servers.push(buildProfile(defaultOrigin))
+		if (!disableCloudServer || defaultOrigin !== HURIRO_CLOUD_ORIGIN) {
+			servers.push(buildProfile(defaultOrigin))
+		}
 		return { version: 1, activeServerId: null, servers }
+	}
+
+	function applyEnterprisePolicy(file: RegistryFile): RegistryFile {
+		const servers: DesktopServerProfile[] = []
+		const seen = new Set<string>()
+
+		// Seed managed servers first so they are always present and marked non-removable.
+		for (const [origin, meta] of managedMap) {
+			if (disableCloudServer && origin === HURIRO_CLOUD_ORIGIN) continue
+			const existing = file.servers.find((s) => s.origin === origin)
+			const merged = buildProfile(origin, meta.label ?? existing?.label, {
+				isManaged: true,
+				...((meta.customCaPath ?? existing?.customCaPath)
+					? { customCaPath: meta.customCaPath ?? existing?.customCaPath }
+					: {}),
+				...((meta.customCaFingerprint ?? existing?.customCaFingerprint)
+					? { customCaFingerprint: meta.customCaFingerprint ?? existing?.customCaFingerprint }
+					: {})
+			})
+			servers.push({
+				...merged,
+				lastUsedAt: existing?.lastUsedAt ?? merged.lastUsedAt
+			})
+			seen.add(merged.id)
+		}
+
+		for (const server of file.servers) {
+			if (seen.has(server.id)) continue
+			if (disableCloudServer && server.origin === HURIRO_CLOUD_ORIGIN) continue
+			// Strip stale managed flags if a server is no longer in policy.
+			const { isManaged: _ignored, ...rest } = server
+			servers.push(rest)
+			seen.add(server.id)
+			if (servers.length >= DESKTOP_MAX_SERVERS) break
+		}
+
+		const activeServerId = servers.some((s) => s.id === file.activeServerId) ? file.activeServerId : null
+		return { version: 1, activeServerId, servers }
 	}
 
 	/** Drops any profile whose origin no longer validates or whose id was tampered with. */
@@ -150,7 +227,7 @@ export function createServerRegistry(options: ServerRegistryOptions): ServerRegi
 		renameSync(tmp, options.filePath)
 	}
 
-	let state = load()
+	let state = applyEnterprisePolicy(load())
 
 	// Dev convenience: make sure the local platform dev server is always listed.
 	if (options.allowLocalHttp && options.devServerUrl) {
@@ -163,6 +240,8 @@ export function createServerRegistry(options: ServerRegistryOptions): ServerRegi
 
 	return {
 		allowLocalHttp: options.allowLocalHttp,
+		allowUserAddedServers,
+		disableCloudServer,
 		list: () => state.servers,
 		get: (serverId) => state.servers.find((s) => s.id === serverId),
 		findByHost: (host) => {
@@ -171,8 +250,12 @@ export function createServerRegistry(options: ServerRegistryOptions): ServerRegi
 		},
 		getActive: () => state.servers.find((s) => s.id === state.activeServerId) ?? null,
 		add(input) {
+			if (!allowUserAddedServers) return { ok: false, reason: 'policy-blocked' }
 			const origin = normalize(input.url)
 			if (!origin) return { ok: false, reason: 'invalid-url' }
+			if (disableCloudServer && origin === HURIRO_CLOUD_ORIGIN) {
+				return { ok: false, reason: 'cloud-disabled' }
+			}
 			if (state.servers.some((s) => s.origin === origin)) return { ok: false, reason: 'duplicate' }
 			if (state.servers.length >= DESKTOP_MAX_SERVERS) return { ok: false, reason: 'limit-reached' }
 			const server = buildProfile(origin, input.label)
@@ -182,7 +265,7 @@ export function createServerRegistry(options: ServerRegistryOptions): ServerRegi
 		},
 		remove(serverId) {
 			const server = state.servers.find((s) => s.id === serverId) ?? null
-			if (!server) return null
+			if (!server || server.isManaged) return null
 			state = {
 				...state,
 				servers: state.servers.filter((s) => s.id !== serverId),
@@ -190,6 +273,28 @@ export function createServerRegistry(options: ServerRegistryOptions): ServerRegi
 			}
 			persist()
 			return server
+		},
+		setCustomCa(serverId, customCa) {
+			const server = state.servers.find((s) => s.id === serverId)
+			if (!server) return null
+			const policyMeta = managedMap.get(server.origin)
+			if (server.isManaged && (policyMeta?.customCaPath || policyMeta?.customCaFingerprint)) {
+				throw new Error('Custom CA for this managed server is locked by your organization.')
+			}
+			const { customCaPath: _p, customCaFingerprint: _f, ...base } = server
+			const updated: DesktopServerProfile = customCa
+				? {
+						...base,
+						customCaPath: customCa.path,
+						customCaFingerprint: customCa.fingerprint.toUpperCase()
+					}
+				: base
+			state = {
+				...state,
+				servers: state.servers.map((s) => (s.id === serverId ? updated : s))
+			}
+			persist()
+			return updated
 		},
 		markActive(serverId) {
 			const server = state.servers.find((s) => s.id === serverId)

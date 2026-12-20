@@ -7,6 +7,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import {
+	DEFAULT_APP_LOCK_SHORTCUT,
 	DEFAULT_GLOBAL_MUTE_SHORTCUT,
 	DEFAULT_IDLE_THRESHOLD_SECONDS,
 	DEFAULT_QUICK_CAPTURE_SHORTCUT,
@@ -37,6 +38,13 @@ export interface StoredDesktopPreferences {
 	readonly globalMuteAudioCue: boolean
 	readonly idleSyncEnabled: boolean
 	readonly idleThresholdSeconds: number
+	readonly spellcheckLanguages: readonly string[]
+	readonly hardwareAcceleration: boolean
+	readonly showTabBar: boolean
+	readonly appLockEnabled: boolean
+	readonly appLockTimeoutMinutes: number
+	readonly appLockShortcut: string
+	readonly includeCrashDumpsInDiagnostics: boolean
 }
 
 const DEFAULT_PREFERENCES: StoredDesktopPreferences = {
@@ -56,7 +64,14 @@ const DEFAULT_PREFERENCES: StoredDesktopPreferences = {
 	globalMuteMode: 'toggle',
 	globalMuteAudioCue: false,
 	idleSyncEnabled: true,
-	idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
+	idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS,
+	spellcheckLanguages: [],
+	hardwareAcceleration: true,
+	showTabBar: true,
+	appLockEnabled: false,
+	appLockTimeoutMinutes: 5,
+	appLockShortcut: DEFAULT_APP_LOCK_SHORTCUT,
+	includeCrashDumpsInDiagnostics: true
 }
 
 function clampInt(value: number, min: number, max: number, fallback: number): number {
@@ -83,7 +98,16 @@ const PreferencesFileSchema = Type.Object({
 	globalMuteMode: Type.Optional(DesktopGlobalMuteModeSchema),
 	globalMuteAudioCue: Type.Optional(Type.Boolean()),
 	idleSyncEnabled: Type.Optional(Type.Boolean()),
-	idleThresholdSeconds: Type.Optional(Type.Number())
+	idleThresholdSeconds: Type.Optional(Type.Number()),
+	spellcheckLanguages: Type.Optional(
+		Type.Array(Type.String({ minLength: 2, maxLength: 35 }), { maxItems: 10 })
+	),
+	hardwareAcceleration: Type.Optional(Type.Boolean()),
+	showTabBar: Type.Optional(Type.Boolean()),
+	appLockEnabled: Type.Optional(Type.Boolean()),
+	appLockTimeoutMinutes: Type.Optional(Type.Number()),
+	appLockShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	includeCrashDumpsInDiagnostics: Type.Optional(Type.Boolean())
 })
 
 const MODIFIER_TOKENS = new Set([
@@ -148,6 +172,10 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 				parsed.globalMuteShortcut && isValidDesktopAccelerator(parsed.globalMuteShortcut)
 					? parsed.globalMuteShortcut.trim()
 					: DEFAULT_GLOBAL_MUTE_SHORTCUT
+			const lockShortcut =
+				parsed.appLockShortcut && isValidDesktopAccelerator(parsed.appLockShortcut)
+					? parsed.appLockShortcut.trim()
+					: DEFAULT_APP_LOCK_SHORTCUT
 			return {
 				launchAtLogin: parsed.launchAtLogin,
 				closeToTray: parsed.closeToTray,
@@ -186,7 +214,22 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 					60,
 					3600,
 					DEFAULT_PREFERENCES.idleThresholdSeconds
-				)
+				),
+				spellcheckLanguages: Array.isArray(parsed.spellcheckLanguages)
+					? [...new Set(parsed.spellcheckLanguages.slice(0, 10))]
+					: [],
+				hardwareAcceleration: parsed.hardwareAcceleration ?? DEFAULT_PREFERENCES.hardwareAcceleration,
+				showTabBar: parsed.showTabBar ?? DEFAULT_PREFERENCES.showTabBar,
+				appLockEnabled: parsed.appLockEnabled ?? DEFAULT_PREFERENCES.appLockEnabled,
+				appLockTimeoutMinutes: clampInt(
+					parsed.appLockTimeoutMinutes ?? DEFAULT_PREFERENCES.appLockTimeoutMinutes,
+					1,
+					60,
+					DEFAULT_PREFERENCES.appLockTimeoutMinutes
+				),
+				appLockShortcut: lockShortcut,
+				includeCrashDumpsInDiagnostics:
+					parsed.includeCrashDumpsInDiagnostics ?? DEFAULT_PREFERENCES.includeCrashDumpsInDiagnostics
 			}
 		} catch {
 			return { ...DEFAULT_PREFERENCES }
@@ -218,6 +261,14 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 					throw new Error('Invalid global mute shortcut accelerator')
 				}
 				nextMuteShortcut = trimmed
+			}
+			let nextLockShortcut = current.appLockShortcut
+			if (patch.appLockShortcut !== undefined) {
+				const trimmed = patch.appLockShortcut.trim()
+				if (!isValidDesktopAccelerator(trimmed)) {
+					throw new Error('Invalid app lock shortcut accelerator')
+				}
+				nextLockShortcut = trimmed
 			}
 			const next: StoredDesktopPreferences = {
 				launchAtLogin: patch.launchAtLogin ?? current.launchAtLogin,
@@ -251,7 +302,23 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 					60,
 					3600,
 					current.idleThresholdSeconds
-				)
+				),
+				spellcheckLanguages:
+					patch.spellcheckLanguages !== undefined
+						? [...new Set(patch.spellcheckLanguages.slice(0, 10))]
+						: [...current.spellcheckLanguages],
+				hardwareAcceleration: patch.hardwareAcceleration ?? current.hardwareAcceleration,
+				showTabBar: patch.showTabBar ?? current.showTabBar,
+				appLockEnabled: patch.appLockEnabled ?? current.appLockEnabled,
+				appLockTimeoutMinutes: clampInt(
+					patch.appLockTimeoutMinutes ?? current.appLockTimeoutMinutes,
+					1,
+					60,
+					current.appLockTimeoutMinutes
+				),
+				appLockShortcut: nextLockShortcut,
+				includeCrashDumpsInDiagnostics:
+					patch.includeCrashDumpsInDiagnostics ?? current.includeCrashDumpsInDiagnostics
 			}
 			current = next
 			persist(next)

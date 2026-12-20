@@ -21,6 +21,8 @@ export interface PowerMonitorController {
 export function createPowerMonitorController(deps: {
 	readonly onSystemResume: () => void
 	readonly onIdleStateChange?: (state: DesktopIdleState) => void
+	readonly onIdleSeconds?: (idleSeconds: number) => void
+	readonly onScreenLock?: () => void
 	readonly idleSyncEnabled?: boolean
 	readonly idleThresholdSeconds?: number
 }): PowerMonitorController {
@@ -44,22 +46,26 @@ export function createPowerMonitorController(deps: {
 	})
 
 	function sampleIdle(): void {
-		if (!idleEnabled) return
+		if (!idleEnabled && !deps.onIdleSeconds) return
 		try {
 			const idleSeconds = powerMonitor.getSystemIdleTime()
-			const systemIdleState = powerMonitor.getSystemIdleState(thresholdSeconds) as OsSystemIdleState
-			idleTracker.sample(idleSeconds, systemIdleState)
+			deps.onIdleSeconds?.(idleSeconds)
+			if (idleEnabled) {
+				const systemIdleState = powerMonitor.getSystemIdleState(thresholdSeconds) as OsSystemIdleState
+				idleTracker.sample(idleSeconds, systemIdleState)
+			}
 		} catch {
 			// Headless/restricted Linux sessions may throw on idle queries.
 		}
 	}
 
 	function syncIdleTimer(): void {
-		if (idleEnabled && !idleTimer) {
+		const shouldPoll = idleEnabled || Boolean(deps.onIdleSeconds)
+		if (shouldPoll && !idleTimer) {
 			idleTimer = setInterval(sampleIdle, IDLE_POLL_INTERVAL_MS)
 			idleTimer.unref?.()
 			sampleIdle()
-		} else if (!idleEnabled && idleTimer) {
+		} else if (!shouldPoll && idleTimer) {
 			clearInterval(idleTimer)
 			idleTimer = null
 		}
@@ -67,6 +73,7 @@ export function createPowerMonitorController(deps: {
 
 	const onLockScreen = () => {
 		idleTracker.handleLock()
+		deps.onScreenLock?.()
 	}
 
 	const onUnlockScreen = () => {

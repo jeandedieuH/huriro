@@ -11,7 +11,10 @@ import {
 	type DesktopCallPipState,
 	type DesktopDeepLink,
 	type DesktopIdleState,
+	type DesktopNotificationActionEvent,
 	type DesktopNotificationInput,
+	type DesktopNotificationReplyEvent,
+	type DesktopQuickCaptureDraft,
 	type DesktopTitleBarTheme,
 	desktopDeepLinkToPath,
 	type HuriroDesktopBridge
@@ -108,6 +111,55 @@ export function subscribeDesktopIdleState(handler: (state: DesktopIdleState) => 
 	const bridge = getDesktopBridge()
 	if (!bridge) return () => {}
 	return bridge.onIdleStateChange(handler)
+}
+
+/** Subscribe to inline quick-reply submissions from native OS notifications. */
+export function subscribeDesktopNotificationReply(
+	handler: (event: DesktopNotificationReplyEvent) => void
+): () => void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return () => {}
+	return bridge.onNotificationReply(handler)
+}
+
+/** Subscribe to one-click notification actions (R2 approvals, waiting-room knocks). */
+export function subscribeDesktopNotificationAction(
+	handler: (event: DesktopNotificationActionEvent) => void
+): () => void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return () => {}
+	return bridge.onNotificationAction(handler)
+}
+
+/** Subscribe to offline Quick Capture drafts flushed by the desktop main process on reconnect. */
+export function subscribeDesktopCaptureQueueFlush(
+	handler: (drafts: readonly DesktopQuickCaptureDraft[]) => void
+): () => void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return () => {}
+	return bridge.onFlushCaptureQueue(handler)
+}
+
+/** Read pending offline Quick Capture drafts scoped to the current server (empty array on web). */
+export async function listDesktopCaptureQueue(): Promise<readonly DesktopQuickCaptureDraft[]> {
+	const bridge = getDesktopBridge()
+	if (!bridge) return []
+	try {
+		return await bridge.listCaptureQueue()
+	} catch {
+		return []
+	}
+}
+
+/** Acknowledge and remove a flushed Quick Capture draft from the encrypted local queue. */
+export async function ackDesktopCaptureDraft(draftId: string): Promise<void> {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	try {
+		await bridge.ackCaptureDraft({ draftId })
+	} catch {
+		// Safe no-op if already removed or offline.
+	}
 }
 
 /** Resolve a validated desktop deep link to an in-app relative route path. */

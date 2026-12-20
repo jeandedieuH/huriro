@@ -1,10 +1,12 @@
 import type {
+	DesktopAppLockState,
 	DesktopCallPipState,
+	DesktopClientCertPickerState,
 	DesktopScreenPickerState,
 	DesktopShellState,
 	DesktopUpdateState
 } from '@huriro/contracts/desktop'
-import { type PointerEvent as ReactPointerEvent, useEffect, useState } from 'react'
+import { lazy, type PointerEvent as ReactPointerEvent, Suspense, useEffect, useState } from 'react'
 import { CallPip } from './components/call-pip/call-pip'
 import { OfflineScreen } from './components/offline-screen/offline-screen'
 import { QuickCapture } from './components/quick-capture/quick-capture'
@@ -14,6 +16,16 @@ import { ServerRail } from './components/server-rail/server-rail'
 import { TabBar } from './components/tab-bar/tab-bar'
 import { UpdateBanner } from './components/update-banner/update-banner'
 
+const LazyDesktopSettings = lazy(() =>
+	import('./components/settings/desktop-settings').then((m) => ({ default: m.DesktopSettings }))
+)
+const LazyCertPicker = lazy(() =>
+	import('./components/cert-picker/cert-picker').then((m) => ({ default: m.CertPicker }))
+)
+const LazyAppLockOverlay = lazy(() =>
+	import('./components/app-lock/app-lock-overlay').then((m) => ({ default: m.AppLockOverlay }))
+)
+
 const SERVER_RAIL_WIDTH = 52
 const SPLIT_DIVIDER_WIDTH = 6
 
@@ -21,16 +33,20 @@ export function DesktopShellApp() {
 	const hash = typeof window !== 'undefined' ? window.location.hash : ''
 	const isQuickCapture = hash === '#quick-capture'
 	const isScreenPicker = hash === '#screen-picker'
+	const isCertPicker = hash === '#cert-picker'
 	const isUpdatesDialog = hash === '#updates'
 	const isCallPip = hash === '#call-pip'
+	const isSettings = hash === '#settings'
 	const [state, setState] = useState<DesktopShellState | null>(null)
 	const [pickerState, setPickerState] = useState<DesktopScreenPickerState | null>(null)
+	const [certPickerState, setCertPickerState] = useState<DesktopClientCertPickerState | null>(null)
+	const [appLockState, setAppLockState] = useState<DesktopAppLockState | null>(null)
 	const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
 	const [callPipState, setCallPipState] = useState<DesktopCallPipState | null>(null)
 	const [showPickerFromOffline, setShowPickerFromOffline] = useState(false)
 
 	useEffect(() => {
-		if (isQuickCapture || isScreenPicker || isCallPip) return
+		if (isQuickCapture || isScreenPicker || isCertPicker || isCallPip || isSettings) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
@@ -44,25 +60,49 @@ export function DesktopShellApp() {
 			active = false
 			unsubscribe()
 		}
-	}, [isQuickCapture, isScreenPicker, isCallPip])
+	}, [isQuickCapture, isScreenPicker, isCertPicker, isCallPip, isSettings])
 
 	useEffect(() => {
-		if (isQuickCapture || isScreenPicker || isUpdatesDialog || isCallPip) return
+		if (isQuickCapture || isScreenPicker || isCertPicker || isUpdatesDialog || isCallPip || isSettings) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
 		void bridge.getShellState().then((initial) => {
 			if (active) setState(initial)
 		})
+		void bridge.getAppLockState().then((initial) => {
+			if (active) setAppLockState(initial)
+		})
 		const unsubscribe = bridge.onShellState((next) => {
 			setState(next)
 			if (next.view !== 'offline') setShowPickerFromOffline(false)
+		})
+		const unsubLock = bridge.onAppLockState((next) => {
+			setAppLockState(next)
+		})
+		return () => {
+			active = false
+			unsubscribe()
+			unsubLock()
+		}
+	}, [isQuickCapture, isScreenPicker, isCertPicker, isUpdatesDialog, isCallPip, isSettings])
+
+	useEffect(() => {
+		if (!isCertPicker) return
+		const bridge = window.huriroShell
+		if (!bridge) return
+		let active = true
+		void bridge.getClientCertPickerState().then((initial) => {
+			if (active) setCertPickerState(initial)
+		})
+		const unsubscribe = bridge.onClientCertPickerState((next) => {
+			setCertPickerState(next)
 		})
 		return () => {
 			active = false
 			unsubscribe()
 		}
-	}, [isQuickCapture, isScreenPicker, isUpdatesDialog, isCallPip])
+	}, [isCertPicker])
 
 	useEffect(() => {
 		if (!isCallPip) return
@@ -112,6 +152,20 @@ export function DesktopShellApp() {
 		)
 	}
 
+	if (isSettings) {
+		return (
+			<Suspense
+				fallback={
+					<main className="flex h-screen w-screen items-center justify-center bg-background text-xs text-muted-foreground">
+						Loading Desktop Settings…
+					</main>
+				}
+			>
+				<LazyDesktopSettings />
+			</Suspense>
+		)
+	}
+
 	if (isQuickCapture) {
 		return (
 			<QuickCapture
@@ -136,6 +190,31 @@ export function DesktopShellApp() {
 				onChangeMode={(mode) => void bridge.setCallPipMode(mode)}
 				onDismiss={() => void bridge.dismissCallPip()}
 			/>
+		)
+	}
+
+	if (isCertPicker) {
+		if (!certPickerState) {
+			return (
+				<main className="flex h-screen w-screen items-center justify-center bg-card text-xs text-muted-foreground">
+					Loading client certificates…
+				</main>
+			)
+		}
+		return (
+			<Suspense
+				fallback={
+					<main className="flex h-screen w-screen items-center justify-center bg-card text-xs text-muted-foreground">
+						Loading certificate picker…
+					</main>
+				}
+			>
+				<LazyCertPicker
+					state={certPickerState}
+					onSelect={(selection) => bridge.selectClientCert(selection)}
+					onCancel={() => bridge.cancelClientCertPicker()}
+				/>
+			</Suspense>
 		)
 	}
 
@@ -236,6 +315,7 @@ export function DesktopShellApp() {
 							serverHealth={state.serverHealth}
 							onSwitchServer={(serverId) => void bridge.connectServer(serverId)}
 							onOpenSwitcher={() => void bridge.openServerSwitcher()}
+							onOpenSettings={() => void bridge.openSettings()}
 						/>
 					) : null}
 
@@ -256,6 +336,27 @@ export function DesktopShellApp() {
 						) : null}
 					</div>
 				</div>
+			</div>
+		)
+	}
+
+	if (view === 'locked' || state?.appLockLocked) {
+		const effectiveLock: DesktopAppLockState = appLockState ?? {
+			enabled: true,
+			locked: true,
+			timeoutMinutes: 5,
+			enforcedByPolicy: false,
+			availableMethod: 'none',
+			hasPassphrase: false
+		}
+		return (
+			<div className="flex min-h-screen flex-col bg-background text-foreground">
+				<div className="h-9 shrink-0 select-none [-webkit-app-region:drag]" aria-hidden />
+				<main className="flex flex-1 items-center justify-center p-6">
+					<Suspense fallback={<p className="text-xs text-muted-foreground">Loading lock screen…</p>}>
+						<LazyAppLockOverlay state={effectiveLock} onUnlock={(input) => bridge.unlockApp(input)} />
+					</Suspense>
+				</main>
 			</div>
 		)
 	}
@@ -286,6 +387,7 @@ export function DesktopShellApp() {
 						servers={state.servers}
 						activeServerId={state.activeServerId}
 						allowLocalHttp={state.allowLocalHttp}
+						allowUserAddedServers={state.allowUserAddedServers}
 						canDismiss={canDismiss}
 						onConnect={(id) => bridge.connectServer(id)}
 						onAdd={(input) => bridge.addServer(input)}

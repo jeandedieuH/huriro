@@ -4,6 +4,7 @@ import {
 	BADGE_CAP,
 	buildTrayMenuSpec,
 	clampBadgeCount,
+	formatTrayTooltip,
 	shouldHideToTrayOnClose
 } from './tray-policy'
 
@@ -118,5 +119,25 @@ describe('buildTrayMenuSpec', () => {
 			label: 'Restart to Update (v1.3.0)',
 			sublabel: 'Paused during active call'
 		})
+	})
+
+	it('includes Settings action, queued capture sublabel, and formatted tooltips', () => {
+		const spec = buildTrayMenuSpec({
+			servers: [],
+			activeServerId: null,
+			launchAtLogin: false,
+			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
+			quickCaptureEnabled: true,
+			pendingCaptureCount: 3
+		})
+		const qc = spec.find((item) => item.kind === 'action' && item.id === 'quick-capture')
+		expect(qc).toMatchObject({ sublabel: '3 queued offline' })
+		const settings = spec.find((item) => item.kind === 'action' && item.id === 'settings')
+		expect(settings).toBeDefined()
+
+		expect(formatTrayTooltip(0, 0)).toBe('Huriro')
+		expect(formatTrayTooltip(5, 0)).toBe('Huriro (5 unread)')
+		expect(formatTrayTooltip(0, 2)).toBe('Huriro (2 queued)')
+		expect(formatTrayTooltip(5, 2)).toBe('Huriro (5 unread · 2 queued)')
 	})
 })

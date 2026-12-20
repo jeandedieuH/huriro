@@ -1,8 +1,10 @@
 import type { HuriroDesktopBridge } from '@huriro/contracts/desktop'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+	ackDesktopCaptureDraft,
 	getDesktopBridge,
 	isDesktopApp,
+	listDesktopCaptureQueue,
 	printDesktopPage,
 	resolveDesktopDeepLinkPath,
 	setDesktopBadgeCount,
@@ -10,7 +12,10 @@ import {
 	setDesktopDirtyState,
 	showDesktopNotificationViaBridge,
 	subscribeDesktopCallPipAction,
+	subscribeDesktopCaptureQueueFlush,
 	subscribeDesktopIdleState,
+	subscribeDesktopNotificationAction,
+	subscribeDesktopNotificationReply,
 	syncDesktopSpellcheckLocale,
 	syncDesktopTitleBarTheme,
 	updateDesktopCallPipState
@@ -70,6 +75,9 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 			quickCaptureRegistered: true,
 			updateChannel: 'stable' as const
 		})),
+		listCaptureQueue: vi.fn(async () => []),
+		ackCaptureDraft: vi.fn(async () => {}),
+		openDesktopSettings: vi.fn(async () => {}),
 		onDeepLink: vi.fn(() => () => {}),
 		onSystemResume: vi.fn(() => () => {}),
 		onUpdateState: vi.fn(() => () => {}),
@@ -78,6 +86,9 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 		onAuthCallback: vi.fn(() => () => {}),
 		onCallPipAction: vi.fn(() => () => {}),
 		onIdleStateChange: vi.fn(() => () => {}),
+		onNotificationReply: vi.fn(() => () => {}),
+		onNotificationAction: vi.fn(() => () => {}),
+		onFlushCaptureQueue: vi.fn(() => () => {}),
 		...overrides
 	}
 }
@@ -108,6 +119,11 @@ describe('desktop-bridge', () => {
 		).not.toThrow()
 		expect(() => subscribeDesktopCallPipAction(() => {})()).not.toThrow()
 		expect(() => subscribeDesktopIdleState(() => {})()).not.toThrow()
+		expect(() => subscribeDesktopNotificationReply(() => {})()).not.toThrow()
+		expect(() => subscribeDesktopNotificationAction(() => {})()).not.toThrow()
+		expect(() => subscribeDesktopCaptureQueueFlush(() => {})()).not.toThrow()
+		expect(await listDesktopCaptureQueue()).toEqual([])
+		await expect(ackDesktopCaptureDraft('cap-1')).resolves.toBeUndefined()
 		expect(() => syncDesktopSpellcheckLocale('en-US')).not.toThrow()
 		expect(printDesktopPage()).toBe(false)
 		expect(await showDesktopNotificationViaBridge({ title: 'Hi', body: 'World' })).toBe(false)
@@ -153,6 +169,21 @@ describe('desktop-bridge', () => {
 		expect(bridge.onIdleStateChange).toHaveBeenCalled()
 		unsubPip()
 		unsubIdle()
+
+		const unsubReply = subscribeDesktopNotificationReply(() => {})
+		const unsubAction = subscribeDesktopNotificationAction(() => {})
+		const unsubFlush = subscribeDesktopCaptureQueueFlush(() => {})
+		expect(await listDesktopCaptureQueue()).toEqual([])
+		await ackDesktopCaptureDraft('cap-42')
+		expect(bridge.onNotificationReply).toHaveBeenCalled()
+		expect(bridge.onNotificationAction).toHaveBeenCalled()
+		expect(bridge.onFlushCaptureQueue).toHaveBeenCalled()
+		expect(bridge.listCaptureQueue).toHaveBeenCalled()
+		expect(bridge.ackCaptureDraft).toHaveBeenCalledWith({ draftId: 'cap-42' })
+		unsubReply()
+		unsubAction()
+		unsubFlush()
+
 		expect(bridge.setSpellcheckLocale).toHaveBeenCalledWith('fr-FR')
 		expect(bridge.printCurrentPage).toHaveBeenCalled()
 		expect(bridge.showNotification).toHaveBeenCalledWith({

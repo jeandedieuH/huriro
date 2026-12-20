@@ -45,8 +45,13 @@ import {
 } from '@/features/tasks/components/tasks-sidebar-nav'
 import { type SocialProviderId, signOut } from '@/lib/auth'
 import {
+	ackDesktopCaptureDraft,
 	getDesktopBridge,
+	listDesktopCaptureQueue,
 	resolveDesktopDeepLinkPath,
+	subscribeDesktopCaptureQueueFlush,
+	subscribeDesktopNotificationAction,
+	subscribeDesktopNotificationReply,
 	syncDesktopSpellcheckLocale,
 	syncDesktopTitleBarTheme
 } from '@/lib/desktop-bridge'
@@ -634,6 +639,7 @@ function GlobalShortcutsBridge() {
 }
 
 function WorkspaceFrame() {
+	const navigate = useNavigate()
 	const { api, isPreview, userDisplayName, workspaceName } = useWorkspace()
 	const engine = useSyncEngine()
 	const notifications = useCollectionItems(engine.collections.notifications)
@@ -693,21 +699,36 @@ function WorkspaceFrame() {
 			const ui = useUiStore.getState()
 			if (payload.mode === 'command-palette') {
 				ui.setCommandPaletteOpen(true)
-				return
 			}
-			const projects = engine.collections.projects.toArray
-			const projectId =
-				ui.activeProjectId && projects.some((p) => p.id === ui.activeProjectId)
-					? ui.activeProjectId
-					: projects[0]?.id
-			if (!projectId) {
-				ui.setDestination('tasks')
-				ui.setCreateTaskOpen(true)
-				return
-			}
-			void engine
-				.createTask({ projectId, title: payload.title })
-				.then((created) => {
+			// Task/note/draft creation flows exclusively through `onFlushCaptureQueue`
+			// + `ackDesktopCaptureDraft` so online captures are never duplicated.
+		})
+
+		const inFlightDrafts = new Set<string>()
+		const processQueuedDrafts = async (
+			drafts: readonly { readonly id: string; readonly title: string; readonly body?: string }[]
+		) => {
+			for (const draft of drafts) {
+				if (inFlightDrafts.has(draft.id)) continue
+				const ui = useUiStore.getState()
+				const projects = engine.collections.projects.toArray
+				const projectId =
+					ui.activeProjectId && projects.some((p) => p.id === ui.activeProjectId)
+						? ui.activeProjectId
+						: projects[0]?.id
+				if (!projectId) {
+					ui.setDestination('tasks')
+					ui.setCreateTaskOpen(true)
+					return
+				}
+				inFlightDrafts.add(draft.id)
+				try {
+					const created = await engine.createTask({
+						projectId,
+						title: draft.title,
+						...(draft.body ? { description: draft.body } : {})
+					})
+					await ackDesktopCaptureDraft(draft.id)
 					useUiStore.getState().pushToast({
 						title: `Task created: ${created.title}`,
 						actionLabel: 'Open',
@@ -717,13 +738,36 @@ function WorkspaceFrame() {
 							store.selectTask(created.id, true)
 						}
 					})
-				})
-				.catch(() => {
+				} catch {
 					useUiStore.getState().pushToast({
 						tone: 'danger',
-						title: 'Could not create task from Quick Capture'
+						title: 'Could not sync queued Quick Capture draft'
 					})
-				})
+				} finally {
+					inFlightDrafts.delete(draft.id)
+				}
+			}
+		}
+
+		void listDesktopCaptureQueue().then((pending) => {
+			if (pending.length > 0) void processQueuedDrafts(pending)
+		})
+		const unsubscribeFlushQueue = subscribeDesktopCaptureQueueFlush((drafts) => {
+			if (drafts.length > 0) void processQueuedDrafts(drafts)
+		})
+
+		const unsubscribeNotifReply = subscribeDesktopNotificationReply((event) => {
+			if (event.targetPath) {
+				void navigate({ href: event.targetPath })
+			}
+			useUiStore.getState().pushToast({ title: 'Reply received from notification' })
+		})
+
+		const unsubscribeNotifAction = subscribeDesktopNotificationAction((event) => {
+			if (event.targetPath && (event.actionId === 'review' || event.actionId === 'open')) {
+				void navigate({ href: event.targetPath })
+			}
+			useUiStore.getState().pushToast({ title: `Notification action: ${event.actionId}` })
 		})
 
 		const unsubscribeDownloads = bridge.onDownloadState((download) => {
@@ -740,9 +784,12 @@ function WorkspaceFrame() {
 		return () => {
 			unsubscribeResume()
 			unsubscribeQuickCapture()
+			unsubscribeFlushQueue()
+			unsubscribeNotifReply()
+			unsubscribeNotifAction()
 			unsubscribeDownloads()
 		}
-	}, [engine])
+	}, [engine, navigate])
 
 	const rawDocSlug = pathname.startsWith('/docs/')
 		? (pathname.slice('/docs/'.length).split('/')[0] ?? '')

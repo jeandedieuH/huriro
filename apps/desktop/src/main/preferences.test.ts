@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+	DEFAULT_APP_LOCK_SHORTCUT,
 	DEFAULT_GLOBAL_MUTE_SHORTCUT,
 	DEFAULT_IDLE_THRESHOLD_SECONDS,
 	DEFAULT_QUICK_CAPTURE_SHORTCUT
@@ -48,7 +49,14 @@ describe('createPreferencesStore', () => {
 				globalMuteMode: 'toggle',
 				globalMuteAudioCue: false,
 				idleSyncEnabled: true,
-				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
+				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS,
+				spellcheckLanguages: [],
+				hardwareAcceleration: true,
+				showTabBar: true,
+				appLockEnabled: false,
+				appLockTimeoutMinutes: 5,
+				appLockShortcut: DEFAULT_APP_LOCK_SHORTCUT,
+				includeCrashDumpsInDiagnostics: true
 			})
 
 			const updated = store.update({
@@ -63,7 +71,10 @@ describe('createPreferencesStore', () => {
 				globalMuteMode: 'push-to-talk',
 				globalMuteAudioCue: true,
 				idleSyncEnabled: false,
-				idleThresholdSeconds: 600
+				idleThresholdSeconds: 600,
+				spellcheckLanguages: ['en-US', 'fr-FR'],
+				hardwareAcceleration: false,
+				showTabBar: false
 			})
 			expect(updated.launchAtLogin).toBe(true)
 			expect(updated.quickCaptureShortcut).toBe('Alt+Shift+Space')
@@ -77,6 +88,9 @@ describe('createPreferencesStore', () => {
 			expect(updated.globalMuteAudioCue).toBe(true)
 			expect(updated.idleSyncEnabled).toBe(false)
 			expect(updated.idleThresholdSeconds).toBe(600)
+			expect(updated.spellcheckLanguages).toEqual(['en-US', 'fr-FR'])
+			expect(updated.hardwareAcceleration).toBe(false)
+			expect(updated.showTabBar).toBe(false)
 
 			const reloaded = createPreferencesStore(filePath)
 			expect(reloaded.get()).toEqual(updated)
@@ -118,7 +132,14 @@ describe('createPreferencesStore', () => {
 				globalMuteMode: 'toggle',
 				globalMuteAudioCue: false,
 				idleSyncEnabled: true,
-				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS
+				idleThresholdSeconds: DEFAULT_IDLE_THRESHOLD_SECONDS,
+				spellcheckLanguages: [],
+				hardwareAcceleration: true,
+				showTabBar: true,
+				appLockEnabled: false,
+				appLockTimeoutMinutes: 5,
+				appLockShortcut: DEFAULT_APP_LOCK_SHORTCUT,
+				includeCrashDumpsInDiagnostics: true
 			})
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
@@ -134,6 +155,7 @@ describe('createPreferencesStore', () => {
 			expect(store.get().quickCaptureShortcut).toBe(DEFAULT_QUICK_CAPTURE_SHORTCUT)
 			expect(() => store.update({ quickCaptureShortcut: 'Space' })).toThrow()
 			expect(() => store.update({ globalMuteShortcut: 'M' })).toThrow()
+			expect(() => store.update({ appLockShortcut: 'L' })).toThrow()
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}

@@ -143,4 +143,61 @@ describe('createServerRegistry', () => {
 		expect(registry.list()[0]?.origin).toBe(HURIRO_CLOUD_ORIGIN)
 		expect(JSON.parse(readFileSync(filePath, 'utf8')).version).toBe(1)
 	})
+
+	it('enforces enterprise policy managed servers, disableCloudServer, and allowUserAddedServers', () => {
+		const pinnedFp = 'A'.repeat(64)
+		const registry = makeRegistry({
+			enterprisePolicy: {
+				disableCloudServer: true,
+				allowUserAddedServers: false,
+				managedServers: [
+					{
+						url: 'https://huriro.corp.internal',
+						label: 'Corp HQ',
+						customCaPath: '/etc/ssl/corp.pem',
+						customCaFingerprint: pinnedFp
+					}
+				]
+			}
+		})
+
+		const list = registry.list()
+		expect(list).toHaveLength(1)
+		expect(list[0]).toMatchObject({
+			origin: 'https://huriro.corp.internal',
+			label: 'Corp HQ',
+			isManaged: true,
+			customCaPath: '/etc/ssl/corp.pem',
+			customCaFingerprint: pinnedFp
+		})
+		expect(registry.allowUserAddedServers).toBe(false)
+		expect(registry.disableCloudServer).toBe(true)
+		expect(registry.add({ url: 'https://other.example.com' })).toEqual({
+			ok: false,
+			reason: 'policy-blocked'
+		})
+		const managedId = list[0]?.id ?? ''
+		expect(registry.remove(managedId)).toBeNull()
+		expect(() => registry.setCustomCa(managedId, null)).toThrow(/managed server/i)
+	})
+
+	it('blocks adding Huriro Cloud when disableCloudServer is true and allows custom CA on user servers', () => {
+		const registry = makeRegistry({
+			enterprisePolicy: { disableCloudServer: true }
+		})
+		expect(registry.list()).toHaveLength(0)
+		expect(registry.add({ url: HURIRO_CLOUD_ORIGIN })).toEqual({
+			ok: false,
+			reason: 'cloud-disabled'
+		})
+		const added = registry.add({ url: 'https://selfhost.example.com' })
+		expect(added.ok).toBe(true)
+		if (added.ok) {
+			const fp = 'B'.repeat(64)
+			const updated = registry.setCustomCa(added.server.id, { path: '/tmp/ca.pem', fingerprint: fp })
+			expect(updated?.customCaFingerprint).toBe(fp)
+			const cleared = registry.setCustomCa(added.server.id, null)
+			expect(cleared?.customCaFingerprint).toBeUndefined()
+		}
+	})
 })

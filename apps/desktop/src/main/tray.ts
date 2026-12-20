@@ -4,7 +4,7 @@
  */
 import type { DesktopServerProfile, DesktopUpdateState } from '@huriro/contracts/desktop'
 import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
-import { buildTrayMenuSpec, clampBadgeCount } from './tray-policy'
+import { buildTrayMenuSpec, clampBadgeCount, formatTrayTooltip } from './tray-policy'
 
 // Embedded 16x16 monochrome Huriro mark (PNG) so tray works cleanly in dev and packaged builds.
 const TRAY_ICON_DATA_URL =
@@ -33,10 +33,12 @@ export interface DesktopTrayDeps {
 	readonly getQuickCaptureEnabled: () => boolean
 	readonly getUpdateState: () => DesktopUpdateState
 	readonly getServerBadges?: () => Readonly<Record<string, number>>
+	readonly getPendingCaptureCount?: () => number
 	readonly onOpen: () => void
 	readonly onQuickCapture: () => void
 	readonly onSwitchServer: (serverId: string) => void
 	readonly onManageServers: () => void
+	readonly onOpenSettings?: () => void
 	readonly onCheckUpdates: () => void
 	readonly onInstallUpdate: () => void
 	readonly onToggleLaunchAtLogin: (enabled: boolean) => void
@@ -52,6 +54,7 @@ export interface DesktopTrayController {
 
 export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController {
 	let tray: Tray | null = null
+	let lastBadgeCount = 0
 	try {
 		tray = new Tray(createTrayIcon())
 		tray.setToolTip('Huriro')
@@ -63,6 +66,12 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 		tray = null
 	}
 
+	function updateTooltip(): void {
+		if (!tray || tray.isDestroyed()) return
+		const pending = deps.getPendingCaptureCount?.() ?? 0
+		tray.setToolTip(formatTrayTooltip(lastBadgeCount, pending))
+	}
+
 	function buildMenu(): Menu {
 		const spec = buildTrayMenuSpec({
 			servers: deps.getServers(),
@@ -71,7 +80,8 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 			quickCaptureShortcut: deps.getQuickCaptureShortcut(),
 			quickCaptureEnabled: deps.getQuickCaptureEnabled(),
 			updateState: deps.getUpdateState(),
-			...(deps.getServerBadges ? { serverBadges: deps.getServerBadges() } : {})
+			...(deps.getServerBadges ? { serverBadges: deps.getServerBadges() } : {}),
+			...(deps.getPendingCaptureCount ? { pendingCaptureCount: deps.getPendingCaptureCount() } : {})
 		})
 
 		const template: MenuItemConstructorOptions[] = spec.map((item): MenuItemConstructorOptions => {
@@ -86,6 +96,7 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 						click: () => {
 							if (item.id === 'open') deps.onOpen()
 							else if (item.id === 'quick-capture') deps.onQuickCapture()
+							else if (item.id === 'settings') deps.onOpenSettings?.()
 							else if (item.id === 'check-updates') deps.onCheckUpdates()
 							else if (item.id === 'install-update') deps.onInstallUpdate()
 							else if (item.id === 'quit') deps.onQuit()
@@ -127,6 +138,7 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 	function refreshMenu(): void {
 		if (!tray || tray.isDestroyed()) return
 		tray.setContextMenu(buildMenu())
+		updateTooltip()
 	}
 
 	refreshMenu()
@@ -135,6 +147,7 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 		refreshMenu,
 		setBadgeCount(rawCount, mainWindow) {
 			const count = clampBadgeCount(rawCount)
+			lastBadgeCount = count
 			try {
 				if (process.platform === 'win32') {
 					if (mainWindow && !mainWindow.isDestroyed()) {
@@ -149,9 +162,7 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 			} catch {
 				// Graceful no-op on desktop environments without badge support.
 			}
-			if (tray && !tray.isDestroyed()) {
-				tray.setToolTip(count > 0 ? `Huriro (${count})` : 'Huriro')
-			}
+			updateTooltip()
 		},
 		notifyUrgent(mainWindow) {
 			if (process.platform === 'darwin') {

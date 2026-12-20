@@ -18,6 +18,7 @@ export type GlobalShortcutStatus = ShortcutRegistrationStatus
 
 export interface GlobalShortcutManager {
 	sync(config: { readonly enabled: boolean; readonly shortcut: string }): GlobalShortcutStatus
+	syncAppLock(config: { readonly enabled: boolean; readonly shortcut: string }): GlobalShortcutStatus
 	syncCallMute(config: {
 		readonly enabled: boolean
 		readonly shortcut: string
@@ -25,16 +26,20 @@ export interface GlobalShortcutManager {
 	}): GlobalShortcutStatus
 	setCallActive(active: boolean): GlobalShortcutStatus
 	getStatus(): GlobalShortcutStatus
+	getAppLockStatus(): GlobalShortcutStatus
 	getCallMuteStatus(): GlobalShortcutStatus
 	dispose(): void
 }
 
 export function createGlobalShortcutManager(deps: {
 	readonly onQuickCapture: () => void
+	readonly onAppLock?: () => void
 	readonly onCallMuteAction?: (action: CallMuteAction) => void
 }): GlobalShortcutManager {
 	let activeShortcut: string | null = null
 	let status: GlobalShortcutStatus = { registered: false }
+	let activeAppLockShortcut: string | null = null
+	let appLockStatus: GlobalShortcutStatus = { registered: false }
 
 	const callMute = createCallMuteShortcutController({
 		driver: {
@@ -56,6 +61,16 @@ export function createGlobalShortcutManager(deps: {
 			// Ignore OS errors during unregister.
 		}
 		activeShortcut = null
+	}
+
+	function unregisterAppLock(): void {
+		if (!activeAppLockShortcut) return
+		try {
+			globalShortcut.unregister(activeAppLockShortcut)
+		} catch {
+			// Ignore OS errors during unregister.
+		}
+		activeAppLockShortcut = null
 	}
 
 	return {
@@ -92,12 +107,47 @@ export function createGlobalShortcutManager(deps: {
 			}
 			return status
 		},
+		syncAppLock({ enabled, shortcut }) {
+			unregisterAppLock()
+			if (!enabled) {
+				appLockStatus = { registered: false }
+				return appLockStatus
+			}
+			const trimmed = shortcut.trim()
+			if (!isValidDesktopAccelerator(trimmed)) {
+				appLockStatus = {
+					registered: false,
+					error: 'App lock shortcut must include at least one modifier key and a single trigger key.'
+				}
+				return appLockStatus
+			}
+			try {
+				const ok = globalShortcut.register(trimmed, () => deps.onAppLock?.())
+				if (ok) {
+					activeAppLockShortcut = trimmed
+					appLockStatus = { registered: true }
+				} else {
+					appLockStatus = {
+						registered: false,
+						error: `Could not register "${trimmed}". It may already be used by another app or blocked by the desktop environment.`
+					}
+				}
+			} catch {
+				appLockStatus = {
+					registered: false,
+					error: `Global shortcut "${trimmed}" is unavailable in this environment.`
+				}
+			}
+			return appLockStatus
+		},
 		syncCallMute: (config) => callMute.sync(config),
 		setCallActive: (active) => callMute.setCallActive(active),
 		getStatus: () => ({ ...status }),
+		getAppLockStatus: () => ({ ...appLockStatus }),
 		getCallMuteStatus: () => callMute.getStatus(),
 		dispose() {
 			unregisterActive()
+			unregisterAppLock()
 			callMute.dispose()
 			try {
 				globalShortcut.unregisterAll()

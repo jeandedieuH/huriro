@@ -11,7 +11,10 @@ import type {
 	DesktopDeepLink,
 	DesktopDownloadState,
 	DesktopIdleState,
+	DesktopNotificationActionEvent,
+	DesktopNotificationReplyEvent,
 	DesktopPlatform,
+	DesktopQuickCaptureDraft,
 	DesktopQuickCapturePayload,
 	DesktopUpdateState,
 	HuriroDesktopBridge
@@ -62,6 +65,9 @@ const bridge: HuriroDesktopBridge = {
 	setDirtyState: (dirty) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setDirtyState, dirty),
 	updateCallPipState: (state) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.updateCallPipState, state),
 	setGlobalMuteShortcut: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.setGlobalMuteShortcut, input),
+	listCaptureQueue: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.captureQueueList),
+	ackCaptureDraft: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.captureQueueAck, input),
+	openDesktopSettings: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openDesktopSettings),
 	onDeepLink: (handler) => subscribe<DesktopDeepLink>(DESKTOP_IPC_EVENTS.deepLink, handler),
 	onSystemResume: (handler) => {
 		const listener = () => {
@@ -79,7 +85,13 @@ const bridge: HuriroDesktopBridge = {
 	onAuthCallback: (handler) =>
 		subscribe<DesktopAuthCallbackPayload>(DESKTOP_IPC_EVENTS.authCallback, handler),
 	onCallPipAction: (handler) => subscribe<DesktopCallPipAction>(DESKTOP_IPC_EVENTS.callPipAction, handler),
-	onIdleStateChange: (handler) => subscribe<DesktopIdleState>(DESKTOP_IPC_EVENTS.idleStateChanged, handler)
+	onIdleStateChange: (handler) => subscribe<DesktopIdleState>(DESKTOP_IPC_EVENTS.idleStateChanged, handler),
+	onNotificationReply: (handler) =>
+		subscribe<DesktopNotificationReplyEvent>(DESKTOP_IPC_EVENTS.notificationReply, handler),
+	onNotificationAction: (handler) =>
+		subscribe<DesktopNotificationActionEvent>(DESKTOP_IPC_EVENTS.notificationAction, handler),
+	onFlushCaptureQueue: (handler) =>
+		subscribe<readonly DesktopQuickCaptureDraft[]>(DESKTOP_IPC_EVENTS.flushCaptureQueue, handler)
 }
 
 contextBridge.exposeInMainWorld('huriroDesktop', bridge)

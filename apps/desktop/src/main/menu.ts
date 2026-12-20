@@ -12,6 +12,7 @@ export interface ApplicationMenuDeps {
 	readonly onReopenClosedTab?: () => void
 	readonly onToggleSplitView?: () => void
 	readonly onSwitchServer: () => void
+	readonly onOpenSettings?: () => void
 	readonly onQuickCapture: () => void
 	readonly onCheckUpdates: () => void
 	readonly onPrint: () => void
@@ -29,6 +30,15 @@ export function installApplicationMenu(deps: ApplicationMenuDeps): void {
 			submenu: [
 				{ role: 'about' },
 				{ label: 'Check for Updates…', click: () => deps.onCheckUpdates() },
+				...(deps.onOpenSettings
+					? [
+							{
+								label: 'Settings…',
+								accelerator: 'CmdOrCtrl+,',
+								click: () => deps.onOpenSettings?.()
+							}
+						]
+					: []),
 				{ type: 'separator' },
 				{ label: 'Switch Server…', accelerator: 'CmdOrCtrl+Shift+O', click: () => deps.onSwitchServer() },
 				{ type: 'separator' },

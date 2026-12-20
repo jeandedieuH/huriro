@@ -14,6 +14,7 @@ export interface ServerRailProps {
 	readonly serverHealth: Readonly<Record<string, DesktopConnectionStatus>>
 	readonly onSwitchServer: (serverId: string) => void
 	readonly onOpenSwitcher: () => void
+	readonly onOpenSettings?: () => void
 }
 
 function getInitials(label: string): string {
@@ -42,7 +43,8 @@ export function ServerRail({
 	serverBadges,
 	serverHealth,
 	onSwitchServer,
-	onOpenSwitcher
+	onOpenSwitcher,
+	onOpenSettings
 }: ServerRailProps) {
 	return (
 		<nav
@@ -87,16 +89,30 @@ export function ServerRail({
 				)
 			})}
 
-			<button
-				type="button"
-				aria-label="Manage servers"
-				title="Add or manage servers"
-				data-testid="desktop-rail-manage"
-				onClick={onOpenSwitcher}
-				className="mt-auto flex size-8 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-accent hover:text-foreground"
-			>
-				+
-			</button>
+			<div className="mt-auto flex flex-col items-center gap-1.5">
+				<button
+					type="button"
+					aria-label="Manage servers"
+					title="Add or manage servers"
+					data-testid="desktop-rail-manage"
+					onClick={onOpenSwitcher}
+					className="flex size-8 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-accent hover:text-foreground"
+				>
+					+
+				</button>
+				{onOpenSettings ? (
+					<button
+						type="button"
+						aria-label="Desktop settings"
+						title="Desktop Settings (Cmd/Ctrl+,)"
+						data-testid="desktop-rail-settings"
+						onClick={onOpenSettings}
+						className="flex size-8 items-center justify-center rounded-lg text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						⚙
+					</button>
+				) : null}
+			</div>
 		</nav>
 	)
 }

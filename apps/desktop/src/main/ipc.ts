@@ -17,6 +17,11 @@ import {
 	type DesktopAddServerInput,
 	DesktopAddServerInputSchema,
 	type DesktopAddServerResult,
+	type DesktopAppLockPassphraseInput,
+	DesktopAppLockPassphraseInputSchema,
+	type DesktopAppLockState,
+	type DesktopAppLockUnlockInput,
+	DesktopAppLockUnlockInputSchema,
 	DesktopBadgeCountSchema,
 	DesktopCallActiveSchema,
 	type DesktopCallPipAction,
@@ -25,6 +30,13 @@ import {
 	DesktopCallPipModeSchema,
 	type DesktopCallPipState,
 	DesktopCallPipStateSchema,
+	type DesktopCaptureQueueAckInput,
+	DesktopCaptureQueueAckInputSchema,
+	type DesktopCaptureQueueSummary,
+	type DesktopClientCertPickerState,
+	type DesktopClientCertSelection,
+	DesktopClientCertSelectionSchema,
+	type DesktopDiagnosticsExportResult,
 	DesktopDirtyStateSchema,
 	DesktopDownloadIdSchema,
 	type DesktopExternalAuthInput,
@@ -38,9 +50,17 @@ import {
 	type DesktopMediaPermissionsState,
 	type DesktopNotificationInput,
 	DesktopNotificationInputSchema,
+	type DesktopPartitionStorageInfo,
+	type DesktopPolicyState,
 	type DesktopPreferences,
 	type DesktopPreferencesPatch,
 	DesktopPreferencesPatchSchema,
+	type DesktopProxyConfig,
+	DesktopProxyConfigSchema,
+	type DesktopProxyCredentialsInput,
+	DesktopProxyCredentialsInputSchema,
+	type DesktopProxyState,
+	type DesktopQuickCaptureDraft,
 	type DesktopQuickCapturePayload,
 	DesktopQuickCapturePayloadSchema,
 	type DesktopRemoveServerInput,
@@ -49,10 +69,16 @@ import {
 	DesktopScreenPickerSelectionSchema,
 	type DesktopScreenPickerState,
 	type DesktopScreenSource,
+	type DesktopServerCustomCaInput,
+	DesktopServerCustomCaInputSchema,
+	type DesktopServerCustomCaResult,
 	DesktopServerIdSchema,
 	type DesktopServerProfile,
 	type DesktopShellState,
 	DesktopSpellcheckLocaleSchema,
+	type DesktopStagedFile,
+	type DesktopStageFilesInput,
+	DesktopStageFilesInputSchema,
 	type DesktopTabCreateInput,
 	DesktopTabCreateInputSchema,
 	DesktopTabIdSchema,
@@ -72,7 +98,10 @@ import {
 	type DesktopWindowChromeInsets
 } from '@huriro/contracts/desktop'
 import { ipcMain } from 'electron'
+import { Type } from 'typebox'
 import { assertValidPayload, authorizeIpcSender, resolveSenderServerId } from './ipc-policy'
+
+const ProxyHostSchema = Type.String({ minLength: 1, maxLength: 256 })
 
 export interface IpcSenderContext {
 	readonly senderUrl: string | undefined
@@ -138,6 +167,32 @@ export interface DesktopIpcDeps {
 	readonly callPipAction: (action: DesktopCallPipAction) => void
 	readonly setCallPipMode: (mode: DesktopCallPipMode) => void
 	readonly dismissCallPip: () => void
+	readonly listCaptureQueueForServer: (serverId: string | null) => readonly DesktopQuickCaptureDraft[]
+	readonly ackCaptureDraft: (input: DesktopCaptureQueueAckInput, serverId: string | null) => void
+	readonly openSettings: () => void
+	readonly getCaptureQueueSummary: () => DesktopCaptureQueueSummary
+	readonly removeCaptureDraft: (input: DesktopCaptureQueueAckInput) => DesktopCaptureQueueSummary
+	readonly stageDroppedFiles: (input: DesktopStageFilesInput) => readonly DesktopStagedFile[]
+	readonly getPartitionStorageUsage: () => Promise<readonly DesktopPartitionStorageInfo[]>
+	readonly clearPartitionCache: (serverId: string) => Promise<void>
+	readonly resetPartitionStorage: (serverId: string) => Promise<void>
+	readonly exportDiagnostics: () => Promise<DesktopDiagnosticsExportResult>
+	readonly getAvailableSpellcheckLanguages: () => readonly string[]
+	readonly getPolicyState: () => DesktopPolicyState
+	readonly getProxyConfig: () => DesktopProxyState
+	readonly setProxyConfig: (config: DesktopProxyConfig) => Promise<DesktopProxyState>
+	readonly setProxyCredentials: (input: DesktopProxyCredentialsInput) => DesktopProxyState
+	readonly clearProxyCredentials: (host?: string) => DesktopProxyState
+	readonly pickCustomCaFile: () => Promise<string | null>
+	readonly setServerCustomCa: (input: DesktopServerCustomCaInput) => DesktopServerCustomCaResult
+	readonly getClientCertPickerState: () => DesktopClientCertPickerState | null
+	readonly selectClientCert: (selection: DesktopClientCertSelection) => void
+	readonly cancelClientCertPicker: () => void
+	readonly clearRememberedClientCerts: () => void
+	readonly getAppLockState: () => DesktopAppLockState
+	readonly lockApp: () => DesktopAppLockState
+	readonly unlockApp: (input: DesktopAppLockUnlockInput) => Promise<DesktopAppLockState>
+	readonly setAppLockPassphrase: (input: DesktopAppLockPassphraseInput) => DesktopAppLockState
 }
 
 function handleChecked(
@@ -290,6 +345,20 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 			DESKTOP_IPC_CHANNELS.revealDownload
 		)
 		deps.revealDownload(downloadId)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.captureQueueList, (_arg, sender) =>
+		deps.listCaptureQueueForServer(sender.serverId)
+	)
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.captureQueueAck, (arg, sender) => {
+		const input = assertValidPayload<DesktopCaptureQueueAckInput>(
+			DesktopCaptureQueueAckInputSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.captureQueueAck
+		)
+		deps.ackCaptureDraft(input, sender.serverId)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.openDesktopSettings, () => {
+		deps.openSettings()
 	})
 
 	// ---------- Local-shell-only privileged channels ----------
@@ -462,5 +531,133 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	})
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissCallPip, () => {
 		deps.dismissCallPip()
+	})
+
+	// ---------- V2-P3 Settings, Capture Queue, Storage & Diagnostics shell channels ----------
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getPreferences, () => deps.getPreferences())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.updatePreferences, (arg) => {
+		const patch = assertValidPayload<DesktopPreferencesPatch>(
+			DesktopPreferencesPatchSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.updatePreferences
+		)
+		return deps.updatePreferences(patch)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.openSettings, () => {
+		deps.openSettings()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.captureQueueList, () => deps.getCaptureQueueSummary())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.captureQueueRemove, (arg) => {
+		const input = assertValidPayload<DesktopCaptureQueueAckInput>(
+			DesktopCaptureQueueAckInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.captureQueueRemove
+		)
+		return deps.removeCaptureDraft(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.stageDroppedFiles, (arg) => {
+		const input = assertValidPayload<DesktopStageFilesInput>(
+			DesktopStageFilesInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.stageDroppedFiles
+		)
+		return deps.stageDroppedFiles(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getPartitionStorageUsage, () =>
+		deps.getPartitionStorageUsage()
+	)
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.clearPartitionCache, (arg) => {
+		const serverId = assertValidPayload<string>(
+			DesktopServerIdSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.clearPartitionCache
+		)
+		return deps.clearPartitionCache(serverId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.resetPartitionStorage, (arg) => {
+		const serverId = assertValidPayload<string>(
+			DesktopServerIdSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.resetPartitionStorage
+		)
+		return deps.resetPartitionStorage(serverId)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.exportDiagnostics, () => deps.exportDiagnostics())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getAvailableSpellcheckLanguages, () =>
+		deps.getAvailableSpellcheckLanguages()
+	)
+
+	// ---------- V2-P4 Enterprise Policy, Proxy, TLS/mTLS & App Lock shell channels ----------
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getPolicyState, () => deps.getPolicyState())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getProxyConfig, () => deps.getProxyConfig())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setProxyConfig, (arg) => {
+		const config = assertValidPayload<DesktopProxyConfig>(
+			DesktopProxyConfigSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setProxyConfig
+		)
+		return deps.setProxyConfig(config)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setProxyCredentials, (arg) => {
+		const input = assertValidPayload<DesktopProxyCredentialsInput>(
+			DesktopProxyCredentialsInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setProxyCredentials
+		)
+		return deps.setProxyCredentials(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.clearProxyCredentials, (arg) => {
+		const host =
+			arg === undefined || arg === null
+				? undefined
+				: assertValidPayload<string>(ProxyHostSchema, arg, DESKTOP_SHELL_IPC_CHANNELS.clearProxyCredentials)
+		return deps.clearProxyCredentials(host)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.pickCustomCaFile, () => deps.pickCustomCaFile())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setServerCustomCa, (arg) => {
+		const input = assertValidPayload<DesktopServerCustomCaInput>(
+			DesktopServerCustomCaInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setServerCustomCa
+		)
+		return deps.setServerCustomCa(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getClientCertPickerState, () =>
+		deps.getClientCertPickerState()
+	)
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.selectClientCert, (arg) => {
+		const selection = assertValidPayload<DesktopClientCertSelection>(
+			DesktopClientCertSelectionSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.selectClientCert
+		)
+		deps.selectClientCert(selection)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.cancelClientCertPicker, () => {
+		deps.cancelClientCertPicker()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.clearRememberedClientCerts, () => {
+		deps.clearRememberedClientCerts()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getAppLockState, () => deps.getAppLockState())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.lockApp, () => deps.lockApp())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.unlockApp, (arg) => {
+		const input =
+			arg === undefined
+				? {}
+				: assertValidPayload<DesktopAppLockUnlockInput>(
+						DesktopAppLockUnlockInputSchema,
+						arg,
+						DESKTOP_SHELL_IPC_CHANNELS.unlockApp
+					)
+		return deps.unlockApp(input)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setAppLockPassphrase, (arg) => {
+		const input = assertValidPayload<DesktopAppLockPassphraseInput>(
+			DesktopAppLockPassphraseInputSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setAppLockPassphrase
+		)
+		return deps.setAppLockPassphrase(input)
 	})
 }
