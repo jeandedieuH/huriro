@@ -125,14 +125,26 @@ export const DesktopUpdateStatusSchema = Type.Union([
 ])
 export type DesktopUpdateStatus = Static<typeof DesktopUpdateStatusSchema>
 
+export const DesktopRollbackWarningSchema = Type.Object({
+	blockedVersion: Type.String({ minLength: 1, maxLength: 64 }),
+	previousReleaseUrl: Type.String({ minLength: 1, maxLength: 512 }),
+	consecutiveEarlyCrashes: Type.Integer({ minimum: 1 })
+})
+export type DesktopRollbackWarning = Static<typeof DesktopRollbackWarningSchema>
+
 export const DesktopUpdateStateSchema = Type.Object({
 	status: DesktopUpdateStatusSchema,
 	channel: DesktopUpdateChannelSchema,
+	currentVersion: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 	version: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 	progress: Type.Optional(Type.Number({ minimum: 0, maximum: 100 })),
-	error: Type.Optional(Type.String({ maxLength: 500 }))
+	error: Type.Optional(Type.String({ maxLength: 500 })),
+	deferredForCall: Type.Optional(Type.Boolean()),
+	rollbackWarning: Type.Optional(DesktopRollbackWarningSchema)
 })
 export type DesktopUpdateState = Static<typeof DesktopUpdateStateSchema>
+
+export const DesktopExternalReleaseUrlSchema = Type.String({ minLength: 1, maxLength: 512 })
 
 export const DesktopNotificationInputSchema = Type.Object({
 	title: Type.String({ minLength: 1, maxLength: 140 }),
@@ -187,7 +199,8 @@ export const DesktopPreferencesSchema = Type.Object({
 	quickCaptureEnabled: Type.Boolean(),
 	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 }),
 	quickCaptureRegistered: Type.Boolean(),
-	quickCaptureError: Type.Optional(Type.String({ maxLength: 200 }))
+	quickCaptureError: Type.Optional(Type.String({ maxLength: 200 })),
+	updateChannel: DesktopUpdateChannelSchema
 })
 export type DesktopPreferences = Static<typeof DesktopPreferencesSchema>
 
@@ -195,7 +208,8 @@ export const DesktopPreferencesPatchSchema = Type.Object({
 	launchAtLogin: Type.Optional(Type.Boolean()),
 	closeToTray: Type.Optional(Type.Boolean()),
 	quickCaptureEnabled: Type.Optional(Type.Boolean()),
-	quickCaptureShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+	quickCaptureShortcut: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+	updateChannel: Type.Optional(DesktopUpdateChannelSchema)
 })
 export type DesktopPreferencesPatch = Static<typeof DesktopPreferencesPatchSchema>
 
@@ -344,8 +358,14 @@ export interface HuriroDesktopShellBridge {
 	selectScreenSource(selection: DesktopScreenPickerSelection): Promise<void>
 	cancelScreenPicker(): Promise<void>
 	openScreenPermissionSettings(): Promise<void>
+	getUpdateState(): Promise<DesktopUpdateState>
+	checkForUpdates(): Promise<DesktopUpdateState>
+	installUpdate(): Promise<void>
+	setUpdateChannel(channel: DesktopUpdateChannel): Promise<DesktopUpdateState>
+	openExternalReleaseUrl(url: string): Promise<void>
 	onShellState(handler: (state: DesktopShellState) => void): () => void
 	onScreenPickerState(handler: (state: DesktopScreenPickerState | null) => void): () => void
+	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
 }
 
 /**

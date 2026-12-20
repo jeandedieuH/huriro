@@ -7,6 +7,7 @@ import type {
 	DesktopPlatform,
 	DesktopScreenPickerState,
 	DesktopShellState,
+	DesktopUpdateState,
 	HuriroDesktopShellBridge
 } from '@huriro/contracts/desktop'
 import { DESKTOP_IPC_EVENTS, DESKTOP_SHELL_IPC_CHANNELS } from '@huriro/contracts/desktop-ipc'
@@ -33,6 +34,11 @@ const shellBridge: HuriroDesktopShellBridge = {
 	cancelScreenPicker: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.cancelScreenPicker),
 	openScreenPermissionSettings: () =>
 		ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.openScreenPermissionSettings),
+	getUpdateState: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.getUpdateState),
+	checkForUpdates: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.checkForUpdates),
+	installUpdate: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.installUpdate),
+	setUpdateChannel: (channel) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel, channel),
+	openExternalReleaseUrl: (url) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl, url),
 	onShellState(handler) {
 		const listener = (_event: IpcRendererEvent, state: DesktopShellState) => {
 			handler(state)
@@ -49,6 +55,15 @@ const shellBridge: HuriroDesktopShellBridge = {
 		ipcRenderer.on(DESKTOP_IPC_EVENTS.screenPickerState, listener)
 		return () => {
 			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.screenPickerState, listener)
+		}
+	},
+	onUpdateState(handler) {
+		const listener = (_event: IpcRendererEvent, state: DesktopUpdateState) => {
+			handler(state)
+		}
+		ipcRenderer.on(DESKTOP_IPC_EVENTS.updateState, listener)
+		return () => {
+			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.updateState, listener)
 		}
 	}
 }

@@ -14,10 +14,11 @@ import { join, resolve } from 'node:path'
 import {
 	type DesktopPreferences,
 	type DesktopPreferencesPatch,
+	type DesktopUpdateChannel,
 	desktopDeepLinkToPath
 } from '@huriro/contracts/desktop'
 import { createDesktopEnv } from '@huriro/env/desktop'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, shell } from 'electron'
 import { createDeepLinkRouter, extractDeepLinkFromArgv } from './deep-links'
 import { createDownloadManager } from './downloads'
 import { createGeometryStore } from './geometry'
@@ -33,6 +34,8 @@ import { createServerRegistry } from './servers'
 import { createGlobalShortcutManager } from './shortcuts'
 import { createDesktopTray, type DesktopTrayController } from './tray'
 import { shouldHideToTrayOnClose } from './tray-policy'
+import { createDesktopUpdater, type DesktopUpdaterController } from './updater'
+import { isAllowedReleaseUrl } from './updater-policy'
 import { createDesktopWindowManager } from './windows'
 
 const env = createDesktopEnv(process.env)
@@ -66,6 +69,7 @@ if (!gotLock) {
 	let windows: ReturnType<typeof createDesktopWindowManager> | null = null
 	let tray: DesktopTrayController | null = null
 	let powerController: PowerMonitorController | null = null
+	let updater: DesktopUpdaterController | null = null
 
 	const oauth = createDesktopOAuthController({
 		allowLocalHttp,
@@ -105,8 +109,20 @@ if (!gotLock) {
 			quickCaptureEnabled: stored.quickCaptureEnabled,
 			quickCaptureShortcut: stored.quickCaptureShortcut,
 			quickCaptureRegistered: shortcutStatus.registered,
-			...(shortcutStatus.error !== undefined ? { quickCaptureError: shortcutStatus.error } : {})
+			...(shortcutStatus.error !== undefined ? { quickCaptureError: shortcutStatus.error } : {}),
+			updateChannel: stored.updateChannel
 		}
+	}
+
+	function applyUpdateChannel(channel: DesktopUpdateChannel) {
+		preferencesStore.update({ updateChannel: channel })
+		return (
+			updater?.setChannel(channel) ?? {
+				status: 'idle' as const,
+				channel,
+				currentVersion: app.getVersion()
+			}
+		)
 	}
 
 	function applyPreferencesPatch(patch: DesktopPreferencesPatch): DesktopPreferences {
@@ -119,6 +135,9 @@ if (!gotLock) {
 				enabled: next.quickCaptureEnabled,
 				shortcut: next.quickCaptureShortcut
 			})
+		}
+		if (patch.updateChannel !== undefined) {
+			updater?.setChannel(next.updateChannel)
 		}
 		tray?.refreshMenu()
 		return readPreferencesSnapshot()
@@ -164,6 +183,7 @@ if (!gotLock) {
 
 	app.on('before-quit', () => {
 		isQuitting = true
+		updater?.markCleanShutdown()
 	})
 
 	void app.whenReady().then(async () => {
@@ -200,6 +220,7 @@ if (!gotLock) {
 			onServerDeactivated: () => {
 				isCallActive = false
 				powerController?.setCallActive(false)
+				updater?.setCallActive(false)
 			}
 		})
 		windows = manager
@@ -217,12 +238,26 @@ if (!gotLock) {
 			shortcut: initialPrefs.quickCaptureShortcut
 		})
 
+		const updateController = createDesktopUpdater({
+			guardFilePath: join(userData, 'update-guard.json'),
+			currentVersion: app.getVersion(),
+			initialChannel: initialPrefs.updateChannel,
+			updateUrl: env.HURIRO_DESKTOP_UPDATE_URL,
+			isPackaged: app.isPackaged,
+			onStateChange: (nextState) => {
+				manager.sendUpdateState(nextState)
+				tray?.refreshMenu()
+			}
+		})
+		updater = updateController
+
 		tray = createDesktopTray({
 			getServers: () => registry.list(),
 			getActiveServerId: () => registry.getActive()?.id ?? null,
 			getLaunchAtLogin: () => preferencesStore.get().launchAtLogin,
 			getQuickCaptureShortcut: () => preferencesStore.get().quickCaptureShortcut,
 			getQuickCaptureEnabled: () => preferencesStore.get().quickCaptureEnabled,
+			getUpdateState: () => updateController.getState(),
 			onOpen: () => manager.focusMainWindow(),
 			onQuickCapture: () => manager.openQuickCapture(),
 			onSwitchServer: (serverId) => {
@@ -231,8 +266,11 @@ if (!gotLock) {
 			},
 			onManageServers: () => manager.openServerSwitcher(),
 			onCheckUpdates: () => {
-				// Auto-updater lands in Phase 4.
-				manager.focusMainWindow()
+				void updateController.checkForUpdates()
+				manager.openUpdateDialog()
+			},
+			onInstallUpdate: () => {
+				updateController.installUpdate()
 			},
 			onToggleLaunchAtLogin: (enabled) => {
 				applyPreferencesPatch({ launchAtLogin: enabled })
@@ -247,14 +285,26 @@ if (!gotLock) {
 			onNewWindow: () => manager.openNewWindow(),
 			onSwitchServer: () => manager.openServerSwitcher(),
 			onQuickCapture: () => manager.openQuickCapture(),
-			onCheckUpdates: () => manager.focusMainWindow(),
+			onCheckUpdates: () => {
+				void updateController.checkForUpdates()
+				manager.openUpdateDialog()
+			},
 			onPrint: () => manager.printCurrentPage()
 		})
 
 		registerDesktopIpc({
 			localShellUrl: manager.localShellUrl,
-			updateChannel: env.HURIRO_DESKTOP_CHANNEL,
 			getTrustedOrigin: () => manager.getTrustedOrigin(),
+			getUpdateState: () => updateController.getState(),
+			checkForUpdates: () => updateController.checkForUpdates(),
+			installUpdate: () => updateController.installUpdate(),
+			setUpdateChannel: (channel) => applyUpdateChannel(channel),
+			openExternalReleaseUrl: async (url) => {
+				if (!isAllowedReleaseUrl(url, env.HURIRO_DESKTOP_UPDATE_URL)) {
+					throw new Error('Release URL is not allowed')
+				}
+				await shell.openExternal(url)
+			},
 			getChromeInsets: () => manager.chromeInsets,
 			setTitleBarTheme: (theme) => manager.setTitleBarTheme(theme),
 			setBadgeCount: (count) => tray?.setBadgeCount(count, manager.getMainWindow()),
@@ -283,6 +333,7 @@ if (!gotLock) {
 			setCallActive: (active) => {
 				isCallActive = active
 				powerController?.setCallActive(active)
+				updater?.setCallActive(active)
 			},
 			openQuickCapture: () => manager.openQuickCapture(),
 			listScreenSources: () => listScreenSources(),
@@ -336,6 +387,8 @@ if (!gotLock) {
 		}
 
 		app.on('will-quit', () => {
+			updater?.dispose()
+			updater = null
 			shortcuts.dispose()
 			powerController?.dispose()
 			powerController = null

@@ -36,14 +36,16 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 			closeToTray: true,
 			quickCaptureEnabled: true,
 			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
-			quickCaptureRegistered: true
+			quickCaptureRegistered: true,
+			updateChannel: 'stable' as const
 		})),
 		updatePreferences: vi.fn(async (patch) => ({
 			launchAtLogin: patch.launchAtLogin ?? false,
 			closeToTray: patch.closeToTray ?? true,
 			quickCaptureEnabled: patch.quickCaptureEnabled ?? true,
 			quickCaptureShortcut: patch.quickCaptureShortcut ?? 'CommandOrControl+Shift+Space',
-			quickCaptureRegistered: true
+			quickCaptureRegistered: true,
+			updateChannel: patch.updateChannel ?? ('stable' as const)
 		})),
 		revealDownload: vi.fn(async () => {}),
 		getMediaPermissions: vi.fn(async () => ({

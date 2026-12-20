@@ -1,20 +1,44 @@
-import type { DesktopScreenPickerState, DesktopShellState } from '@huriro/contracts/desktop'
+import type {
+	DesktopScreenPickerState,
+	DesktopShellState,
+	DesktopUpdateState
+} from '@huriro/contracts/desktop'
 import { useEffect, useState } from 'react'
 import { OfflineScreen } from './components/offline-screen/offline-screen'
 import { QuickCapture } from './components/quick-capture/quick-capture'
 import { ScreenPicker } from './components/screen-picker/screen-picker'
 import { ServerPicker } from './components/server-picker/server-picker'
+import { UpdateBanner } from './components/update-banner/update-banner'
 
 export function DesktopShellApp() {
 	const hash = typeof window !== 'undefined' ? window.location.hash : ''
 	const isQuickCapture = hash === '#quick-capture'
 	const isScreenPicker = hash === '#screen-picker'
+	const isUpdatesDialog = hash === '#updates'
 	const [state, setState] = useState<DesktopShellState | null>(null)
 	const [pickerState, setPickerState] = useState<DesktopScreenPickerState | null>(null)
+	const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
 	const [showPickerFromOffline, setShowPickerFromOffline] = useState(false)
 
 	useEffect(() => {
 		if (isQuickCapture || isScreenPicker) return
+		const bridge = window.huriroShell
+		if (!bridge) return
+		let active = true
+		void bridge.getUpdateState().then((initial) => {
+			if (active) setUpdateState(initial)
+		})
+		const unsubscribe = bridge.onUpdateState((next) => {
+			setUpdateState(next)
+		})
+		return () => {
+			active = false
+			unsubscribe()
+		}
+	}, [isQuickCapture, isScreenPicker])
+
+	useEffect(() => {
+		if (isQuickCapture || isScreenPicker || isUpdatesDialog) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
@@ -29,7 +53,7 @@ export function DesktopShellApp() {
 			active = false
 			unsubscribe()
 		}
-	}, [isQuickCapture, isScreenPicker])
+	}, [isQuickCapture, isScreenPicker, isUpdatesDialog])
 
 	useEffect(() => {
 		if (!isScreenPicker) return
@@ -89,6 +113,26 @@ export function DesktopShellApp() {
 		)
 	}
 
+	if (isUpdatesDialog) {
+		if (!updateState) {
+			return (
+				<main className="flex h-screen w-screen items-center justify-center bg-card text-xs text-muted-foreground">
+					Loading update status…
+				</main>
+			)
+		}
+		return (
+			<UpdateBanner
+				mode="dialog"
+				state={updateState}
+				onCheck={() => bridge.checkForUpdates()}
+				onInstall={() => bridge.installUpdate()}
+				onChangeChannel={(channel) => bridge.setUpdateChannel(channel)}
+				onOpenReleaseUrl={(url) => bridge.openExternalReleaseUrl(url)}
+			/>
+		)
+	}
+
 	const view = showPickerFromOffline ? 'picker' : (state?.view ?? 'loading')
 	const canDismiss = Boolean(state?.view === 'picker' && state.activeServerId)
 
@@ -126,6 +170,17 @@ export function DesktopShellApp() {
 					/>
 				) : null}
 			</main>
+
+			{updateState ? (
+				<UpdateBanner
+					mode="banner"
+					state={updateState}
+					onCheck={() => bridge.checkForUpdates()}
+					onInstall={() => bridge.installUpdate()}
+					onChangeChannel={(channel) => bridge.setUpdateChannel(channel)}
+					onOpenReleaseUrl={(url) => bridge.openExternalReleaseUrl(url)}
+				/>
+			) : null}
 		</div>
 	)
 }

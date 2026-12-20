@@ -3,10 +3,12 @@ import { Value } from 'typebox/value'
 import {
 	DesktopDownloadIdSchema,
 	DesktopDownloadStateSchema,
+	DesktopExternalReleaseUrlSchema,
 	DesktopPreferencesPatchSchema,
 	DesktopPreferencesSchema,
 	DesktopQuickCapturePayloadSchema,
 	DesktopSpellcheckLocaleSchema,
+	DesktopUpdateStateSchema,
 	desktopDeepLinkToPath,
 	normalizeServerOrigin,
 	parseDesktopDeepLink
@@ -126,13 +128,15 @@ describe('desktop phase 2 schemas', () => {
 				closeToTray: true,
 				quickCaptureEnabled: true,
 				quickCaptureShortcut: 'CommandOrControl+Shift+Space',
-				quickCaptureRegistered: true
+				quickCaptureRegistered: true,
+				updateChannel: 'stable'
 			})
 		).toBe(true)
 		expect(
 			Value.Check(DesktopPreferencesPatchSchema, {
 				quickCaptureEnabled: false,
-				quickCaptureShortcut: 'Alt+Shift+H'
+				quickCaptureShortcut: 'Alt+Shift+H',
+				updateChannel: 'beta'
 			})
 		).toBe(true)
 		expect(Value.Check(DesktopQuickCapturePayloadSchema, { mode: 'command-palette' })).toBe(true)
@@ -153,5 +157,46 @@ describe('desktop phase 2 schemas', () => {
 		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'en-US')).toBe(true)
 		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'fr')).toBe(true)
 		expect(Value.Check(DesktopSpellcheckLocaleSchema, 'english;rm -rf')).toBe(false)
+	})
+})
+
+describe('desktop phase 4 updater schemas', () => {
+	it('validates extended update state fields, rollback warnings, and release URLs', () => {
+		expect(
+			Value.Check(DesktopUpdateStateSchema, {
+				status: 'idle',
+				channel: 'stable'
+			})
+		).toBe(true)
+		expect(
+			Value.Check(DesktopUpdateStateSchema, {
+				status: 'ready',
+				channel: 'beta',
+				currentVersion: '1.2.2',
+				version: '1.3.0-beta.1',
+				progress: 100,
+				deferredForCall: true,
+				rollbackWarning: {
+					blockedVersion: '1.2.3',
+					previousReleaseUrl: 'https://github.com/jeandedieuH/huriro/releases/tag/desktop-v1.2.2',
+					consecutiveEarlyCrashes: 2
+				}
+			})
+		).toBe(true)
+		expect(
+			Value.Check(DesktopUpdateStateSchema, {
+				status: 'idle',
+				channel: 'stable',
+				rollbackWarning: {
+					blockedVersion: '1.2.3',
+					previousReleaseUrl: 'https://github.com/jeandedieuH/huriro/releases',
+					consecutiveEarlyCrashes: 0
+				}
+			})
+		).toBe(false)
+		expect(
+			Value.Check(DesktopExternalReleaseUrlSchema, 'https://github.com/jeandedieuH/huriro/releases')
+		).toBe(true)
+		expect(Value.Check(DesktopExternalReleaseUrlSchema, '')).toBe(false)
 	})
 })

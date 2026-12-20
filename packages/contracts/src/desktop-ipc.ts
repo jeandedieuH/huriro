@@ -52,7 +52,12 @@ export const DESKTOP_SHELL_IPC_CHANNELS = {
 	getScreenPickerState: 'huriro:shell:screen-picker:state',
 	selectScreenSource: 'huriro:shell:screen-picker:select',
 	cancelScreenPicker: 'huriro:shell:screen-picker:cancel',
-	openScreenPermissionSettings: 'huriro:shell:screen-picker:open-settings'
+	openScreenPermissionSettings: 'huriro:shell:screen-picker:open-settings',
+	getUpdateState: 'huriro:shell:updater:state',
+	checkForUpdates: 'huriro:shell:updater:check',
+	installUpdate: 'huriro:shell:updater:install',
+	setUpdateChannel: 'huriro:shell:updater:channel',
+	openExternalReleaseUrl: 'huriro:shell:updater:open-release'
 } as const
 
 /** Main → renderer push events (`webContents.send`). */

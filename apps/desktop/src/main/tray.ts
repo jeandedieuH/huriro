@@ -2,7 +2,7 @@
  * System tray icon, dynamic context menu, unread badges, and urgent attention
  * (desktop-app-plan.md §3.3).
  */
-import type { DesktopServerProfile } from '@huriro/contracts/desktop'
+import type { DesktopServerProfile, DesktopUpdateState } from '@huriro/contracts/desktop'
 import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions, nativeImage, Tray } from 'electron'
 import { buildTrayMenuSpec, clampBadgeCount } from './tray-policy'
 
@@ -31,11 +31,13 @@ export interface DesktopTrayDeps {
 	readonly getLaunchAtLogin: () => boolean
 	readonly getQuickCaptureShortcut: () => string
 	readonly getQuickCaptureEnabled: () => boolean
+	readonly getUpdateState: () => DesktopUpdateState
 	readonly onOpen: () => void
 	readonly onQuickCapture: () => void
 	readonly onSwitchServer: (serverId: string) => void
 	readonly onManageServers: () => void
 	readonly onCheckUpdates: () => void
+	readonly onInstallUpdate: () => void
 	readonly onToggleLaunchAtLogin: (enabled: boolean) => void
 	readonly onQuit: () => void
 }
@@ -66,7 +68,8 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 			activeServerId: deps.getActiveServerId(),
 			launchAtLogin: deps.getLaunchAtLogin(),
 			quickCaptureShortcut: deps.getQuickCaptureShortcut(),
-			quickCaptureEnabled: deps.getQuickCaptureEnabled()
+			quickCaptureEnabled: deps.getQuickCaptureEnabled(),
+			updateState: deps.getUpdateState()
 		})
 
 		const template: MenuItemConstructorOptions[] = spec.map((item): MenuItemConstructorOptions => {
@@ -82,6 +85,7 @@ export function createDesktopTray(deps: DesktopTrayDeps): DesktopTrayController 
 							if (item.id === 'open') deps.onOpen()
 							else if (item.id === 'quick-capture') deps.onQuickCapture()
 							else if (item.id === 'check-updates') deps.onCheckUpdates()
+							else if (item.id === 'install-update') deps.onInstallUpdate()
 							else if (item.id === 'quit') deps.onQuit()
 						}
 					}

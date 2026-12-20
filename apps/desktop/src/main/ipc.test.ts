@@ -7,6 +7,7 @@ import {
 	DesktopBadgeCountSchema,
 	DesktopDownloadIdSchema,
 	DesktopExternalAuthInputSchema,
+	DesktopExternalReleaseUrlSchema,
 	DesktopMediaPermissionKindSchema,
 	DesktopNotificationInputSchema,
 	DesktopPreferencesPatchSchema,
@@ -15,7 +16,8 @@ import {
 	DesktopScreenPickerSelectionSchema,
 	DesktopServerIdSchema,
 	DesktopSpellcheckLocaleSchema,
-	DesktopTitleBarThemeSchema
+	DesktopTitleBarThemeSchema,
+	DesktopUpdateChannelSchema
 } from '@huriro/contracts/desktop'
 import { assertValidPayload, authorizeIpcSender } from './ipc-policy'
 
@@ -257,5 +259,75 @@ describe('assertValidPayload', () => {
 		expect(() =>
 			assertValidPayload(DesktopScreenPickerSelectionSchema, { sourceId: '', shareAudio: false }, 'test')
 		).toThrow()
+	})
+
+	it('authorizes phase 4 updater shell channels and validates channel/url payloads', () => {
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/settings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/settings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#updates`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.getUpdateState,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#updates`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.checkForUpdates,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#updates`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.installUpdate,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#updates`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#updates`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+
+		expect(assertValidPayload(DesktopUpdateChannelSchema, 'beta', 'test')).toBe('beta')
+		expect(() => assertValidPayload(DesktopUpdateChannelSchema, 'nightly', 'test')).toThrow()
+		expect(
+			assertValidPayload(
+				DesktopExternalReleaseUrlSchema,
+				'https://github.com/jeandedieuH/huriro/releases',
+				'test'
+			)
+		).toBe('https://github.com/jeandedieuH/huriro/releases')
+		expect(() => assertValidPayload(DesktopExternalReleaseUrlSchema, '', 'test')).toThrow()
 	})
 })

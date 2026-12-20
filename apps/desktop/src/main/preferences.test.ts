@@ -31,18 +31,49 @@ describe('createPreferencesStore', () => {
 				launchAtLogin: false,
 				closeToTray: true,
 				quickCaptureEnabled: true,
-				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT
+				quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+				updateChannel: 'stable'
 			})
 
 			const updated = store.update({
 				launchAtLogin: true,
-				quickCaptureShortcut: 'Alt+Shift+Space'
+				quickCaptureShortcut: 'Alt+Shift+Space',
+				updateChannel: 'beta'
 			})
 			expect(updated.launchAtLogin).toBe(true)
 			expect(updated.quickCaptureShortcut).toBe('Alt+Shift+Space')
+			expect(updated.updateChannel).toBe('beta')
 
 			const reloaded = createPreferencesStore(filePath)
 			expect(reloaded.get()).toEqual(updated)
+		} finally {
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
+	it('migrates legacy v1 files missing updateChannel cleanly', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'huriro-prefs-legacy-'))
+		try {
+			const filePath = join(dir, 'preferences.json')
+			writeFileSync(
+				filePath,
+				JSON.stringify({
+					version: 1,
+					launchAtLogin: true,
+					closeToTray: false,
+					quickCaptureEnabled: false,
+					quickCaptureShortcut: 'Alt+Shift+Q'
+				}),
+				'utf8'
+			)
+			const store = createPreferencesStore(filePath)
+			expect(store.get()).toEqual({
+				launchAtLogin: true,
+				closeToTray: false,
+				quickCaptureEnabled: false,
+				quickCaptureShortcut: 'Alt+Shift+Q',
+				updateChannel: 'stable'
+			})
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}

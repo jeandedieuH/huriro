@@ -72,5 +72,31 @@ describe('buildTrayMenuSpec', () => {
 			serverId: 's1',
 			checked: true
 		})
+
+		const checkItem = spec.find((item) => item.kind === 'action' && item.id === 'check-updates')
+		expect(checkItem).toBeDefined()
+	})
+
+	it('shows Restart to Update when an update is downloaded and notes active call deferral', () => {
+		const spec = buildTrayMenuSpec({
+			servers: [],
+			activeServerId: null,
+			launchAtLogin: false,
+			quickCaptureShortcut: 'CommandOrControl+Shift+Space',
+			quickCaptureEnabled: false,
+			updateState: {
+				status: 'ready',
+				channel: 'stable',
+				version: '1.3.0',
+				progress: 100,
+				deferredForCall: true
+			}
+		})
+
+		const installItem = spec.find((item) => item.kind === 'action' && item.id === 'install-update')
+		expect(installItem).toMatchObject({
+			label: 'Restart to Update (v1.3.0)',
+			sublabel: 'Paused during active call'
+		})
 	})
 })

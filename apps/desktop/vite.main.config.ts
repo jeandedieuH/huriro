@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module'
 import { defineConfig } from 'vite-plus/test/config'
 
 export default defineConfig({
@@ -12,7 +13,7 @@ export default defineConfig({
 			fileName: () => 'index.cjs'
 		},
 		rollupOptions: {
-			external: ['electron', /^node:/]
+			external: ['electron', /^node:/, ...builtinModules]
 		}
 	}
 })

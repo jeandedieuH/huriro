@@ -6,7 +6,12 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DEFAULT_QUICK_CAPTURE_SHORTCUT, type DesktopPreferencesPatch } from '@huriro/contracts/desktop'
+import {
+	DEFAULT_QUICK_CAPTURE_SHORTCUT,
+	type DesktopPreferencesPatch,
+	type DesktopUpdateChannel,
+	DesktopUpdateChannelSchema
+} from '@huriro/contracts/desktop'
 import { Type } from 'typebox'
 import { Value } from 'typebox/value'
 
@@ -15,13 +20,15 @@ export interface StoredDesktopPreferences {
 	readonly closeToTray: boolean
 	readonly quickCaptureEnabled: boolean
 	readonly quickCaptureShortcut: string
+	readonly updateChannel: DesktopUpdateChannel
 }
 
 const DEFAULT_PREFERENCES: StoredDesktopPreferences = {
 	launchAtLogin: false,
 	closeToTray: true,
 	quickCaptureEnabled: true,
-	quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT
+	quickCaptureShortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT,
+	updateChannel: 'stable'
 }
 
 const PreferencesFileSchema = Type.Object({
@@ -29,7 +36,9 @@ const PreferencesFileSchema = Type.Object({
 	launchAtLogin: Type.Boolean(),
 	closeToTray: Type.Boolean(),
 	quickCaptureEnabled: Type.Boolean(),
-	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 })
+	quickCaptureShortcut: Type.String({ minLength: 1, maxLength: 64 }),
+	// Optional on disk so existing v1 files migrate cleanly without resetting settings.
+	updateChannel: Type.Optional(DesktopUpdateChannelSchema)
 })
 
 const MODIFIER_TOKENS = new Set([
@@ -94,7 +103,8 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 				launchAtLogin: parsed.launchAtLogin,
 				closeToTray: parsed.closeToTray,
 				quickCaptureEnabled: parsed.quickCaptureEnabled,
-				quickCaptureShortcut: shortcut
+				quickCaptureShortcut: shortcut,
+				updateChannel: parsed.updateChannel ?? 'stable'
 			}
 		} catch {
 			return { ...DEFAULT_PREFERENCES }
@@ -123,7 +133,8 @@ export function createPreferencesStore(filePath: string): PreferencesStore {
 				launchAtLogin: patch.launchAtLogin ?? current.launchAtLogin,
 				closeToTray: patch.closeToTray ?? current.closeToTray,
 				quickCaptureEnabled: patch.quickCaptureEnabled ?? current.quickCaptureEnabled,
-				quickCaptureShortcut: nextShortcut
+				quickCaptureShortcut: nextShortcut,
+				updateChannel: patch.updateChannel ?? current.updateChannel
 			}
 			current = next
 			persist(next)

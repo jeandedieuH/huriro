@@ -18,6 +18,7 @@ import {
 	DesktopDownloadIdSchema,
 	type DesktopExternalAuthInput,
 	DesktopExternalAuthInputSchema,
+	DesktopExternalReleaseUrlSchema,
 	type DesktopMediaAccessStatus,
 	type DesktopMediaPermissionKind,
 	DesktopMediaPermissionKindSchema,
@@ -41,6 +42,8 @@ import {
 	DesktopSpellcheckLocaleSchema,
 	type DesktopTitleBarTheme,
 	DesktopTitleBarThemeSchema,
+	type DesktopUpdateChannel,
+	DesktopUpdateChannelSchema,
 	type DesktopUpdateState,
 	type DesktopWindowChromeInsets
 } from '@huriro/contracts/desktop'
@@ -49,8 +52,12 @@ import { assertValidPayload, authorizeIpcSender } from './ipc-policy'
 
 export interface DesktopIpcDeps {
 	readonly localShellUrl: string
-	readonly updateChannel: 'stable' | 'beta'
 	readonly getTrustedOrigin: () => string | null
+	readonly getUpdateState: () => DesktopUpdateState
+	readonly checkForUpdates: () => Promise<DesktopUpdateState>
+	readonly installUpdate: () => void
+	readonly setUpdateChannel: (channel: DesktopUpdateChannel) => DesktopUpdateState
+	readonly openExternalReleaseUrl: (url: string) => Promise<void>
 	readonly getChromeInsets: () => DesktopWindowChromeInsets
 	readonly setTitleBarTheme: (theme: DesktopTitleBarTheme) => void
 	readonly setBadgeCount: (count: number) => void
@@ -104,8 +111,6 @@ function handleChecked(
 }
 
 export function registerDesktopIpc(deps: DesktopIpcDeps): void {
-	const idleUpdateState: DesktopUpdateState = { status: 'idle', channel: deps.updateChannel }
-
 	// ---------- Hosted-view bridge channels ----------
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.setBadgeCount, (arg) => {
 		const count = assertValidPayload<number>(DesktopBadgeCountSchema, arg, DESKTOP_IPC_CHANNELS.setBadgeCount)
@@ -156,10 +161,10 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 		)
 		return deps.startExternalAuth(input)
 	})
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.getUpdateState, () => idleUpdateState)
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.checkForUpdates, () => idleUpdateState)
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.getUpdateState, () => deps.getUpdateState())
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.checkForUpdates, () => deps.checkForUpdates())
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.installUpdate, () => {
-		// Implemented in Phase 4 (auto-updater).
+		deps.installUpdate()
 	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.listServers, () => deps.listServers())
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.switchServer, (arg) => {
@@ -263,4 +268,25 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.openScreenPermissionSettings, () =>
 		deps.openScreenPermissionSettings()
 	)
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getUpdateState, () => deps.getUpdateState())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.checkForUpdates, () => deps.checkForUpdates())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.installUpdate, () => {
+		deps.installUpdate()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel, (arg) => {
+		const channel = assertValidPayload<DesktopUpdateChannel>(
+			DesktopUpdateChannelSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.setUpdateChannel
+		)
+		return deps.setUpdateChannel(channel)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl, (arg) => {
+		const url = assertValidPayload<string>(
+			DesktopExternalReleaseUrlSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.openExternalReleaseUrl
+		)
+		return deps.openExternalReleaseUrl(url)
+	})
 }

@@ -33,6 +33,7 @@
 		"check:licenses": "bun scripts/check-licenses.ts",
 		"check:bundles": "bun scripts/check-bundles.ts",
 		"check:shared-code": "bun scripts/check-shared-code.ts",
+		"desktop:package": "bun --cwd apps/desktop run package",
 		"dr:drill": "bun scripts/dr-drill.ts",
 		"chaos:smoke": "bun scripts/chaos-smoke.ts",
 		"smoke:compose": "bun scripts/compose-smoke.ts",

@@ -18,6 +18,7 @@ import {
 	type DesktopShellState,
 	type DesktopShellView,
 	type DesktopTitleBarTheme,
+	type DesktopUpdateState,
 	type DesktopWindowChromeInsets
 } from '@huriro/contracts/desktop'
 import { BrowserWindow, screen, session, shell, WebContentsView } from 'electron'
@@ -91,6 +92,8 @@ export interface DesktopWindowManager {
 	sendSystemResume(): void
 	sendDownloadState(state: DesktopDownloadState): void
 	sendAuthCallback(payload: DesktopAuthCallbackPayload): void
+	sendUpdateState(state: DesktopUpdateState): void
+	openUpdateDialog(): void
 	promptScreenPicker(state: DesktopScreenPickerState): Promise<DesktopScreenPickerSelection | null>
 	getScreenPickerState(): DesktopScreenPickerState | null
 	selectScreenSource(selection: DesktopScreenPickerSelection): void
@@ -119,6 +122,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	let hostedView: WebContentsView | null = null
 	let quickCaptureWindow: BrowserWindow | null = null
 	let screenPickerWindow: BrowserWindow | null = null
+	let updateWindow: BrowserWindow | null = null
 	let screenPickerState: DesktopScreenPickerState | null = null
 	let pendingScreenPickerResolve: ((selection: DesktopScreenPickerSelection | null) => void) | null = null
 	let activeServer: DesktopServerProfile | null = null
@@ -195,6 +199,44 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		}
 		hostedView = null
 		options.onServerDeactivated?.()
+	}
+
+	function openUpdateDialog(): void {
+		if (updateWindow && !updateWindow.isDestroyed()) {
+			updateWindow.show()
+			updateWindow.focus()
+			return
+		}
+		const palette = TITLE_BAR_COLORS[currentTheme]
+		const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+		const win = new BrowserWindow({
+			width: 480,
+			height: 360,
+			minWidth: 420,
+			minHeight: 300,
+			resizable: false,
+			minimizable: false,
+			maximizable: false,
+			fullscreenable: false,
+			modal: false,
+			...(parent ? { parent } : {}),
+			show: false,
+			title: 'About & Updates — Huriro',
+			backgroundColor: palette.color,
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
+		})
+		updateWindow = win
+		attachLocalShellNavigationGuards(win.webContents, localShellUrl, safeOpenExternal)
+		win.once('ready-to-show', () => {
+			if (!win.isDestroyed()) {
+				win.show()
+				win.focus()
+			}
+		})
+		win.on('closed', () => {
+			updateWindow = null
+		})
+		void win.loadURL(`${localShellUrl}#updates`)
 	}
 
 	function resolveScreenPicker(selection: DesktopScreenPickerSelection | null): void {
@@ -450,6 +492,10 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 				screenPickerWindow.destroy()
 				screenPickerWindow = null
 			}
+			if (updateWindow && !updateWindow.isDestroyed()) {
+				updateWindow.destroy()
+				updateWindow = null
+			}
 			destroyHostedView()
 			localView = null
 			mainWindow = null
@@ -546,6 +592,9 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			if (quickCaptureWindow && !quickCaptureWindow.isDestroyed()) {
 				quickCaptureWindow.setBackgroundColor(palette.color)
 			}
+			if (updateWindow && !updateWindow.isDestroyed()) {
+				updateWindow.setBackgroundColor(palette.color)
+			}
 			if (!mainWindow || mainWindow.isDestroyed()) return
 			mainWindow.setBackgroundColor(palette.color)
 			if (process.platform !== 'darwin') {
@@ -604,6 +653,23 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 				hostedView.webContents.send(DESKTOP_IPC_EVENTS.authCallback, payload)
 			}
 		},
+		sendUpdateState(nextState) {
+			if (hostedView && !hostedView.webContents.isDestroyed()) {
+				hostedView.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
+			}
+			if (localView && !localView.webContents.isDestroyed()) {
+				localView.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
+			}
+			if (updateWindow && !updateWindow.isDestroyed() && !updateWindow.webContents.isDestroyed()) {
+				updateWindow.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
+			}
+			for (const child of popOuts) {
+				if (!child.isDestroyed() && !child.webContents.isDestroyed()) {
+					child.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
+				}
+			}
+		},
+		openUpdateDialog,
 		promptScreenPicker,
 		getScreenPickerState: () => screenPickerState,
 		selectScreenSource(selection) {

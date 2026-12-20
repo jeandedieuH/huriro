@@ -2,7 +2,7 @@
  * Pure tray, badge, and close-to-tray policy helpers (desktop-app-plan.md §3.3).
  * Electron-free so `bun test` can verify every branch directly.
  */
-import type { DesktopServerProfile } from '@huriro/contracts/desktop'
+import type { DesktopServerProfile, DesktopUpdateState } from '@huriro/contracts/desktop'
 
 export const BADGE_CAP = 99
 
@@ -27,7 +27,7 @@ export type TrayMenuItemSpec =
 	| { readonly kind: 'separator' }
 	| {
 			readonly kind: 'action'
-			readonly id: 'open' | 'quick-capture' | 'check-updates' | 'quit'
+			readonly id: 'open' | 'quick-capture' | 'check-updates' | 'install-update' | 'quit'
 			readonly label: string
 			readonly sublabel?: string
 			readonly accelerator?: string
@@ -60,6 +60,7 @@ export function buildTrayMenuSpec(input: {
 	readonly launchAtLogin: boolean
 	readonly quickCaptureShortcut: string
 	readonly quickCaptureEnabled: boolean
+	readonly updateState?: DesktopUpdateState
 }): TrayMenuItemSpec[] {
 	const serverItems: Extract<TrayMenuItemSpec, { kind: 'submenu' }>['items'] = [
 		...input.servers.map((server) => ({
@@ -71,6 +72,18 @@ export function buildTrayMenuSpec(input: {
 		...(input.servers.length > 0 ? [{ kind: 'separator' as const }] : []),
 		{ kind: 'action' as const, id: 'manage-servers' as const, label: 'Manage Servers…' }
 	]
+
+	const updateAction: TrayMenuItemSpec =
+		input.updateState?.status === 'ready'
+			? {
+					kind: 'action',
+					id: 'install-update',
+					label: input.updateState.version
+						? `Restart to Update (v${input.updateState.version})`
+						: 'Restart to Update',
+					...(input.updateState.deferredForCall ? { sublabel: 'Paused during active call' } : {})
+				}
+			: { kind: 'action', id: 'check-updates', label: 'Check for Updates…' }
 
 	return [
 		{ kind: 'action', id: 'open', label: 'Open Huriro' },
@@ -85,7 +98,7 @@ export function buildTrayMenuSpec(input: {
 		{ kind: 'separator' },
 		{ kind: 'submenu', id: 'switch-server', label: 'Switch Server', items: serverItems },
 		{ kind: 'separator' },
-		{ kind: 'action', id: 'check-updates', label: 'Check for Updates…' },
+		updateAction,
 		{
 			kind: 'checkbox',
 			id: 'launch-at-login',
