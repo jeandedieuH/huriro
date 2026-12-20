@@ -16,6 +16,7 @@ import {
 import type { StreamCallRuntimeProps } from './stream-call-runtime-types'
 import '@stream-io/video-react-sdk/dist/css/styles.css'
 import { useEffect, useState } from 'react'
+import { setDesktopCallActive } from '@/lib/desktop-bridge'
 import { FullStageShell } from './stream-call-full-stage'
 import { ParticipantGrid } from './stream-call-participants'
 import {
@@ -53,6 +54,14 @@ export function StreamCallRuntime(props: StreamCallRuntimeProps) {
 			? document.activeElement
 			: null
 	)
+
+	// Hold OS display-sleep prevention and defer desktop auto-update restarts while in a call.
+	useEffect(() => {
+		setDesktopCallActive(true)
+		return () => {
+			setDesktopCallActive(false)
+		}
+	}, [])
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: attempt intentionally recreates the SDK session on manual retry.
 	useEffect(() => {

@@ -29,7 +29,11 @@ export const DESKTOP_IPC_CHANNELS = {
 	printCurrentPage: 'huriro:window:print',
 	getPreferences: 'huriro:prefs:get',
 	updatePreferences: 'huriro:prefs:update',
-	revealDownload: 'huriro:download:reveal'
+	revealDownload: 'huriro:download:reveal',
+	getMediaPermissions: 'huriro:media:permissions',
+	requestMediaPermission: 'huriro:media:request',
+	openMediaSettings: 'huriro:media:open-settings',
+	startExternalAuth: 'huriro:auth:external-start'
 } as const
 
 /**
@@ -44,7 +48,11 @@ export const DESKTOP_SHELL_IPC_CHANNELS = {
 	retryConnection: 'huriro:shell:retry',
 	dismissPicker: 'huriro:shell:dismiss',
 	submitQuickCapture: 'huriro:shell:capture:submit',
-	dismissQuickCapture: 'huriro:shell:capture:dismiss'
+	dismissQuickCapture: 'huriro:shell:capture:dismiss',
+	getScreenPickerState: 'huriro:shell:screen-picker:state',
+	selectScreenSource: 'huriro:shell:screen-picker:select',
+	cancelScreenPicker: 'huriro:shell:screen-picker:cancel',
+	openScreenPermissionSettings: 'huriro:shell:screen-picker:open-settings'
 } as const
 
 /** Main → renderer push events (`webContents.send`). */
@@ -54,7 +62,9 @@ export const DESKTOP_IPC_EVENTS = {
 	updateState: 'huriro:event:update-state',
 	shellState: 'huriro:event:shell-state',
 	quickCapture: 'huriro:event:quick-capture',
-	downloadState: 'huriro:event:download-state'
+	downloadState: 'huriro:event:download-state',
+	screenPickerState: 'huriro:event:screen-picker-state',
+	authCallback: 'huriro:event:auth-callback'
 } as const
 
 export type DesktopIpcChannel = (typeof DESKTOP_IPC_CHANNELS)[keyof typeof DESKTOP_IPC_CHANNELS]

@@ -6,6 +6,7 @@
  * the 15 KB gz budget enforced by `scripts/check-bundles.ts`).
  */
 import type {
+	DesktopAuthCallbackPayload,
 	DesktopDeepLink,
 	DesktopDownloadState,
 	DesktopPlatform,
@@ -52,6 +53,10 @@ const bridge: HuriroDesktopBridge = {
 	getPreferences: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getPreferences),
 	updatePreferences: (patch) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.updatePreferences, patch),
 	revealDownload: (downloadId) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.revealDownload, downloadId),
+	getMediaPermissions: () => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.getMediaPermissions),
+	requestMediaPermission: (kind) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.requestMediaPermission, kind),
+	openMediaSettings: (kind) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.openMediaSettings, kind),
+	startExternalAuth: (input) => ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.startExternalAuth, input),
 	onDeepLink: (handler) => subscribe<DesktopDeepLink>(DESKTOP_IPC_EVENTS.deepLink, handler),
 	onSystemResume: (handler) => {
 		const listener = () => {
@@ -65,7 +70,8 @@ const bridge: HuriroDesktopBridge = {
 	onUpdateState: (handler) => subscribe<DesktopUpdateState>(DESKTOP_IPC_EVENTS.updateState, handler),
 	onQuickCapture: (handler) =>
 		subscribe<DesktopQuickCapturePayload>(DESKTOP_IPC_EVENTS.quickCapture, handler),
-	onDownloadState: (handler) => subscribe<DesktopDownloadState>(DESKTOP_IPC_EVENTS.downloadState, handler)
+	onDownloadState: (handler) => subscribe<DesktopDownloadState>(DESKTOP_IPC_EVENTS.downloadState, handler),
+	onAuthCallback: (handler) => subscribe<DesktopAuthCallbackPayload>(DESKTOP_IPC_EVENTS.authCallback, handler)
 }
 
 contextBridge.exposeInMainWorld('huriroDesktop', bridge)

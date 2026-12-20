@@ -14,6 +14,7 @@ import { Elysia } from 'elysia'
 import { Type } from 'typebox'
 import { HttpError } from '../../api/error'
 import { type Auth, getEnabledSocialProviders, type SocialProviderId } from './auth'
+import { desktopAuthHandoffModule } from './desktop-handoff'
 
 export type { AgentAudience, VerifiedAgentCredential } from './agent-bearer'
 export {
@@ -25,6 +26,13 @@ export {
 } from './agent-bearer'
 export type { Auth, SocialProviderId } from './auth'
 export { createAuth, getEnabledSocialProviders, SOCIAL_PROVIDER_IDS } from './auth'
+export {
+	createDesktopHandoffStore,
+	type DesktopHandoffStore,
+	desktopAuthHandoffModule,
+	extractBetterAuthSessionCookie,
+	sanitizeDesktopRedirectPath
+} from './desktop-handoff'
 export {
 	generateScimToken,
 	hashScimToken,
@@ -43,18 +51,22 @@ export {
 } from './sso'
 
 const ProvidersResponse = Type.Object({
-	providers: Type.Array(Type.Union([Type.Literal('google'), Type.Literal('github'), Type.Literal('apple')]))
+	providers: Type.Array(Type.Union([Type.Literal('google'), Type.Literal('github'), Type.Literal('apple')])),
+	desktopHandoff: Type.Boolean()
 })
 
 /** Public auth capability discovery so the client only enables configured OAuth flows. */
 export function identityModule(auth: Auth | null) {
-	return new Elysia({ name: 'huriro.identity' }).get(
-		'/auth/providers',
-		{ response: ProvidersResponse },
-		(): { providers: SocialProviderId[] } => ({
-			providers: getEnabledSocialProviders(auth)
-		})
-	)
+	return new Elysia({ name: 'huriro.identity' })
+		.get(
+			'/auth/providers',
+			{ response: ProvidersResponse },
+			(): { providers: SocialProviderId[]; desktopHandoff: boolean } => ({
+				providers: getEnabledSocialProviders(auth),
+				desktopHandoff: Boolean(auth)
+			})
+		)
+		.use(desktopAuthHandoffModule(auth))
 }
 
 export interface AuthSession {

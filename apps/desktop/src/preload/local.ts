@@ -3,7 +3,12 @@
  * renderer (server picker / offline screen). Main rejects every shell IPC
  * channel from hosted origins.
  */
-import type { DesktopPlatform, DesktopShellState, HuriroDesktopShellBridge } from '@huriro/contracts/desktop'
+import type {
+	DesktopPlatform,
+	DesktopScreenPickerState,
+	DesktopShellState,
+	HuriroDesktopShellBridge
+} from '@huriro/contracts/desktop'
 import { DESKTOP_IPC_EVENTS, DESKTOP_SHELL_IPC_CHANNELS } from '@huriro/contracts/desktop-ipc'
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from 'electron'
 
@@ -22,6 +27,12 @@ const shellBridge: HuriroDesktopShellBridge = {
 	dismissPicker: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissPicker),
 	submitQuickCapture: (payload) => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.submitQuickCapture, payload),
 	dismissQuickCapture: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.dismissQuickCapture),
+	getScreenPickerState: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.getScreenPickerState),
+	selectScreenSource: (selection) =>
+		ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.selectScreenSource, selection),
+	cancelScreenPicker: () => ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.cancelScreenPicker),
+	openScreenPermissionSettings: () =>
+		ipcRenderer.invoke(DESKTOP_SHELL_IPC_CHANNELS.openScreenPermissionSettings),
 	onShellState(handler) {
 		const listener = (_event: IpcRendererEvent, state: DesktopShellState) => {
 			handler(state)
@@ -29,6 +40,15 @@ const shellBridge: HuriroDesktopShellBridge = {
 		ipcRenderer.on(DESKTOP_IPC_EVENTS.shellState, listener)
 		return () => {
 			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.shellState, listener)
+		}
+	},
+	onScreenPickerState(handler) {
+		const listener = (_event: IpcRendererEvent, state: DesktopScreenPickerState | null) => {
+			handler(state)
+		}
+		ipcRenderer.on(DESKTOP_IPC_EVENTS.screenPickerState, listener)
+		return () => {
+			ipcRenderer.removeListener(DESKTOP_IPC_EVENTS.screenPickerState, listener)
 		}
 	}
 }

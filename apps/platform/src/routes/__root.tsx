@@ -276,6 +276,23 @@ function RootComponent() {
 			const href = resolveDesktopDeepLinkPath(link)
 			if (href) void navigate({ href })
 		})
+		const unsubscribeAuth = bridge.onAuthCallback((payload) => {
+			void import('@/lib/auth')
+				.then(({ exchangeDesktopAuthCode }) => exchangeDesktopAuthCode(payload))
+				.then((result) => {
+					preferPreview.current = false
+					setBootAttempt((n) => n + 1)
+					const target = result.redirect.startsWith('/') ? result.redirect : '/'
+					void navigate({ href: target, replace: true })
+				})
+				.catch(() => {
+					useUiStore.getState().pushToast({
+						tone: 'danger',
+						title: 'Desktop sign-in failed. Please try again.'
+					})
+					void navigate({ to: '/sign-in', search: { error: 'oauth_failed' }, replace: true })
+				})
+		})
 		void bridge
 			.getChromeInsets()
 			.then((insets) => {
@@ -289,6 +306,7 @@ function RootComponent() {
 		return () => {
 			active = false
 			unsubscribe()
+			unsubscribeAuth()
 			delete root.dataset['desktop']
 			root.style.removeProperty('--desktop-inset-top')
 			root.style.removeProperty('--desktop-inset-left')

@@ -2,7 +2,13 @@ import { t } from '@huriro/i18n'
 import { Info, Loader2 } from 'lucide-react'
 import { type ComponentType, type SVGProps, useState } from 'react'
 import { Separator } from '@/components/ui/separator'
-import { SOCIAL_PROVIDER_IDS, type SocialProviderId, signInWithSocial } from '@/lib/auth'
+import {
+	fetchAuthCapabilities,
+	SOCIAL_PROVIDER_IDS,
+	type SocialProviderId,
+	signInWithSocial
+} from '@/lib/auth'
+import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { cn } from '@/lib/utils'
 import { AppleIcon, GitHubIcon, GoogleIcon } from './provider-icons'
 
@@ -77,6 +83,23 @@ export function SocialAuthButtons({
 		setNotice(null)
 		setPendingProvider(provider)
 		try {
+			const desktopBridge = getDesktopBridge()
+			if (desktopBridge) {
+				const capabilities = await fetchAuthCapabilities()
+				if (capabilities.desktopHandoff) {
+					await desktopBridge.startExternalAuth({
+						provider,
+						redirectPath: callbackURL
+					})
+					setNotice({
+						tone: 'info',
+						message: `Complete ${providerName} sign-in in your browser. Huriro Desktop will reopen automatically.`
+					})
+					setPendingProvider(null)
+					return
+				}
+			}
+
 			const res = await signInWithSocial(provider, {
 				callbackURL,
 				newUserCallbackURL: '/onboarding',

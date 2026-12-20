@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { normalizeServerOrigin } from '@huriro/contracts/desktop'
 import { createHardenedWebPreferences, HARDENED_WEB_PREFERENCES } from './security'
 
 describe('createHardenedWebPreferences', () => {
@@ -31,5 +32,24 @@ describe('createHardenedWebPreferences', () => {
 		expect(prefs.sandbox).toBe(true)
 		expect(prefs.contextIsolation).toBe(true)
 		expect(prefs.nodeIntegration).toBe(false)
+	})
+
+	it('preserves WebAuthn/Passkey secure-context posture for hosted server origins', () => {
+		const prefs = createHardenedWebPreferences(
+			'/app/dist/preload/index.cjs',
+			'persist:server-0123456789abcdef'
+		)
+		expect(prefs.webSecurity).toBe(true)
+		expect(prefs.allowRunningInsecureContent).toBe(false)
+		expect(prefs.contextIsolation).toBe(true)
+		expect(prefs.sandbox).toBe(true)
+
+		// Production hosted origins must be HTTPS (WebAuthn secure context).
+		expect(normalizeServerOrigin('https://app.huriro.xyz')).toBe('https://app.huriro.xyz')
+		expect(normalizeServerOrigin('http://app.huriro.xyz')).toBeNull()
+		expect(normalizeServerOrigin('http://localhost:3000', { allowLocalHttp: true })).toBe(
+			'http://localhost:3000'
+		)
+		expect(normalizeServerOrigin('http://localhost:3000', { allowLocalHttp: false })).toBeNull()
 	})
 })

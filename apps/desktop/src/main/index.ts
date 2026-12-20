@@ -24,8 +24,11 @@ import { createGeometryStore } from './geometry'
 import { registerDesktopIpc } from './ipc'
 import { installApplicationMenu } from './menu'
 import { showNativeNotification } from './notifications'
-import { createPowerMonitorController } from './power'
+import { createDesktopOAuthController } from './oauth'
+import { getMediaPermissionsStatus, openSystemMediaSettings, requestMediaPermission } from './permissions'
+import { createPowerMonitorController, type PowerMonitorController } from './power'
 import { createPreferencesStore } from './preferences'
+import { attachDisplayMediaHandler, listScreenSources } from './screen-share'
 import { createServerRegistry } from './servers'
 import { createGlobalShortcutManager } from './shortcuts'
 import { createDesktopTray, type DesktopTrayController } from './tray'
@@ -62,6 +65,22 @@ if (!gotLock) {
 	let isCallActive = false
 	let windows: ReturnType<typeof createDesktopWindowManager> | null = null
 	let tray: DesktopTrayController | null = null
+	let powerController: PowerMonitorController | null = null
+
+	const oauth = createDesktopOAuthController({
+		allowLocalHttp,
+		getActiveServer: () => windows?.getActiveServer() ?? null,
+		onDispatchCallback: async (serverId, payload) => {
+			if (!windows) return
+			windows.focusMainWindow()
+			const activeId = registry.getActive()?.id
+			if (serverId !== activeId && registry.get(serverId)) {
+				await windows.connectToServer(serverId)
+				tray?.refreshMenu()
+			}
+			windows.sendAuthCallback(payload)
+		}
+	})
 
 	const shortcuts = createGlobalShortcutManager({
 		onQuickCapture: () => {
@@ -123,8 +142,8 @@ if (!gotLock) {
 			windows?.focusMainWindow()
 			windows?.openServerSwitcher()
 		},
-		onAuthCallback: () => {
-			// Full one-time-code OAuth exchange lands in Phase 3.
+		onAuthCallback: (link) => {
+			void oauth.handleAuthCallback(link)
 		}
 	})
 
@@ -173,11 +192,19 @@ if (!gotLock) {
 				}),
 			onSessionCreated: (ses) => {
 				downloadManager.attachToSession(ses)
+				attachDisplayMediaHandler(ses, {
+					getTrustedOrigin: () => manager.getTrustedOrigin(),
+					promptUser: (state) => manager.promptScreenPicker(state)
+				})
+			},
+			onServerDeactivated: () => {
+				isCallActive = false
+				powerController?.setCallActive(false)
 			}
 		})
 		windows = manager
 
-		const powerController = createPowerMonitorController({
+		powerController = createPowerMonitorController({
 			onSystemResume: () => {
 				manager.sendSystemResume()
 			}
@@ -255,8 +282,14 @@ if (!gotLock) {
 			},
 			setCallActive: (active) => {
 				isCallActive = active
+				powerController?.setCallActive(active)
 			},
 			openQuickCapture: () => manager.openQuickCapture(),
+			listScreenSources: () => listScreenSources(),
+			getMediaPermissions: () => getMediaPermissionsStatus(),
+			requestMediaPermission: (kind) => requestMediaPermission(kind),
+			openMediaSettings: (kind) => openSystemMediaSettings(kind),
+			startExternalAuth: (input) => oauth.startExternalAuth(input),
 			setSpellcheckLocale: (locale) => manager.setSpellcheckLocale(locale),
 			printCurrentPage: () => manager.printCurrentPage(),
 			getPreferences: () => readPreferencesSnapshot(),
@@ -286,7 +319,11 @@ if (!gotLock) {
 			retryConnection: () => manager.retryConnection(),
 			dismissPicker: () => manager.dismissPicker(),
 			submitQuickCapture: (payload) => manager.sendQuickCapture(payload),
-			dismissQuickCapture: () => manager.dismissQuickCapture()
+			dismissQuickCapture: () => manager.dismissQuickCapture(),
+			getScreenPickerState: () => manager.getScreenPickerState(),
+			selectScreenSource: (selection) => manager.selectScreenSource(selection),
+			cancelScreenPicker: () => manager.cancelScreenPicker(),
+			openScreenPermissionSettings: () => openSystemMediaSettings('screen')
 		})
 
 		manager.ensureMainWindow()
@@ -300,7 +337,8 @@ if (!gotLock) {
 
 		app.on('will-quit', () => {
 			shortcuts.dispose()
-			powerController.dispose()
+			powerController?.dispose()
+			powerController = null
 			tray?.destroy()
 			tray = null
 		})

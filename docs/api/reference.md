@@ -61,6 +61,9 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/approvals`
 - `/api/v1/approvals/{id}`
 - `/api/v1/approvals/{id}/decide`
+- `/api/v1/auth/desktop/complete`
+- `/api/v1/auth/desktop/exchange`
+- `/api/v1/auth/desktop/start`
 - `/api/v1/auth/providers`
 - `/api/v1/automations/rules`
 - `/api/v1/automations/rules/import`

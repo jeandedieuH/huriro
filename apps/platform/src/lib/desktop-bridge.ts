@@ -72,6 +72,13 @@ export function printDesktopPage(): boolean {
 	return true
 }
 
+/** Notify Electron when a call starts/ends to hold display sleep prevention (no-op on web). */
+export function setDesktopCallActive(active: boolean): void {
+	const bridge = getDesktopBridge()
+	if (!bridge) return
+	void bridge.setCallActive(active).catch(() => {})
+}
+
 /** Resolve a validated desktop deep link to an in-app relative route path. */
 export function resolveDesktopDeepLinkPath(link: DesktopDeepLink): string | null {
 	return desktopDeepLinkToPath(link)

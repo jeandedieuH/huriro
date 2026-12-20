@@ -71,7 +71,7 @@ describe('api contract', () => {
 	test('GET /api/v1/auth/providers returns empty list without auth', async () => {
 		const res = await app.handle(new Request('http://t/api/v1/auth/providers'))
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ providers: [] })
+		expect(await res.json()).toEqual({ providers: [], desktopHandoff: false })
 	})
 
 	test('GET /workspaces/current without auth → 501 problem+json', async () => {

@@ -59,6 +59,62 @@ export const DesktopScreenSourceSchema = Type.Object({
 })
 export type DesktopScreenSource = Static<typeof DesktopScreenSourceSchema>
 
+export const DesktopMediaPermissionKindSchema = Type.Union([
+	Type.Literal('camera'),
+	Type.Literal('microphone'),
+	Type.Literal('screen')
+])
+export type DesktopMediaPermissionKind = Static<typeof DesktopMediaPermissionKindSchema>
+
+export const DesktopMediaAccessStatusSchema = Type.Union([
+	Type.Literal('granted'),
+	Type.Literal('denied'),
+	Type.Literal('not-determined'),
+	Type.Literal('restricted'),
+	Type.Literal('unknown')
+])
+export type DesktopMediaAccessStatus = Static<typeof DesktopMediaAccessStatusSchema>
+
+export const DesktopMediaPermissionsStateSchema = Type.Object({
+	camera: DesktopMediaAccessStatusSchema,
+	microphone: DesktopMediaAccessStatusSchema,
+	screen: DesktopMediaAccessStatusSchema
+})
+export type DesktopMediaPermissionsState = Static<typeof DesktopMediaPermissionsStateSchema>
+
+export const DesktopScreenPickerStateSchema = Type.Object({
+	sources: Type.Array(DesktopScreenSourceSchema),
+	audioRequested: Type.Boolean(),
+	systemAudioSupported: Type.Boolean(),
+	screenPermissionDenied: Type.Boolean()
+})
+export type DesktopScreenPickerState = Static<typeof DesktopScreenPickerStateSchema>
+
+export const DesktopScreenPickerSelectionSchema = Type.Object({
+	sourceId: Type.String({ minLength: 1, maxLength: 128 }),
+	shareAudio: Type.Boolean()
+})
+export type DesktopScreenPickerSelection = Static<typeof DesktopScreenPickerSelectionSchema>
+
+export const DesktopOAuthProviderSchema = Type.Union([
+	Type.Literal('google'),
+	Type.Literal('github'),
+	Type.Literal('apple')
+])
+export type DesktopOAuthProvider = Static<typeof DesktopOAuthProviderSchema>
+
+export const DesktopExternalAuthInputSchema = Type.Object({
+	provider: DesktopOAuthProviderSchema,
+	redirectPath: Type.Optional(Type.String({ minLength: 1, maxLength: 512 }))
+})
+export type DesktopExternalAuthInput = Static<typeof DesktopExternalAuthInputSchema>
+
+export const DesktopAuthCallbackPayloadSchema = Type.Object({
+	code: Type.String({ minLength: 1, maxLength: 512 }),
+	state: Type.String({ minLength: 1, maxLength: 256 })
+})
+export type DesktopAuthCallbackPayload = Static<typeof DesktopAuthCallbackPayloadSchema>
+
 export const DesktopUpdateStatusSchema = Type.Union([
 	Type.Literal('idle'),
 	Type.Literal('checking'),
@@ -257,11 +313,16 @@ export interface HuriroDesktopBridge {
 	getPreferences(): Promise<DesktopPreferences>
 	updatePreferences(patch: DesktopPreferencesPatch): Promise<DesktopPreferences>
 	revealDownload(downloadId: string): Promise<void>
+	getMediaPermissions(): Promise<DesktopMediaPermissionsState>
+	requestMediaPermission(kind: DesktopMediaPermissionKind): Promise<DesktopMediaAccessStatus>
+	openMediaSettings(kind: DesktopMediaPermissionKind): Promise<void>
+	startExternalAuth(input: DesktopExternalAuthInput): Promise<void>
 	onDeepLink(handler: (link: DesktopDeepLink) => void): () => void
 	onSystemResume(handler: () => void): () => void
 	onUpdateState(handler: (state: DesktopUpdateState) => void): () => void
 	onQuickCapture(handler: (payload: DesktopQuickCapturePayload) => void): () => void
 	onDownloadState(handler: (state: DesktopDownloadState) => void): () => void
+	onAuthCallback(handler: (payload: DesktopAuthCallbackPayload) => void): () => void
 }
 
 /**
@@ -279,7 +340,12 @@ export interface HuriroDesktopShellBridge {
 	dismissPicker(): Promise<void>
 	submitQuickCapture(payload: DesktopQuickCapturePayload): Promise<void>
 	dismissQuickCapture(): Promise<void>
+	getScreenPickerState(): Promise<DesktopScreenPickerState | null>
+	selectScreenSource(selection: DesktopScreenPickerSelection): Promise<void>
+	cancelScreenPicker(): Promise<void>
+	openScreenPermissionSettings(): Promise<void>
 	onShellState(handler: (state: DesktopShellState) => void): () => void
+	onScreenPickerState(handler: (state: DesktopScreenPickerState | null) => void): () => void
 }
 
 /**

@@ -6,6 +6,7 @@ import {
 	printDesktopPage,
 	resolveDesktopDeepLinkPath,
 	setDesktopBadgeCount,
+	setDesktopCallActive,
 	showDesktopNotificationViaBridge,
 	syncDesktopSpellcheckLocale,
 	syncDesktopTitleBarTheme
@@ -45,11 +46,20 @@ function createMockBridge(overrides: Partial<HuriroDesktopBridge> = {}): HuriroD
 			quickCaptureRegistered: true
 		})),
 		revealDownload: vi.fn(async () => {}),
+		getMediaPermissions: vi.fn(async () => ({
+			camera: 'granted' as const,
+			microphone: 'granted' as const,
+			screen: 'granted' as const
+		})),
+		requestMediaPermission: vi.fn(async () => 'granted' as const),
+		openMediaSettings: vi.fn(async () => {}),
+		startExternalAuth: vi.fn(async () => {}),
 		onDeepLink: vi.fn(() => () => {}),
 		onSystemResume: vi.fn(() => () => {}),
 		onUpdateState: vi.fn(() => () => {}),
 		onQuickCapture: vi.fn(() => () => {}),
 		onDownloadState: vi.fn(() => () => {}),
+		onAuthCallback: vi.fn(() => () => {}),
 		...overrides
 	}
 }
@@ -64,6 +74,7 @@ describe('desktop-bridge', () => {
 		expect(isDesktopApp()).toBe(false)
 		expect(() => syncDesktopTitleBarTheme('dark')).not.toThrow()
 		expect(() => setDesktopBadgeCount(5)).not.toThrow()
+		expect(() => setDesktopCallActive(true)).not.toThrow()
 		expect(() => syncDesktopSpellcheckLocale('en-US')).not.toThrow()
 		expect(printDesktopPage()).toBe(false)
 		expect(await showDesktopNotificationViaBridge({ title: 'Hi', body: 'World' })).toBe(false)
@@ -78,6 +89,7 @@ describe('desktop-bridge', () => {
 
 		syncDesktopTitleBarTheme('dark')
 		setDesktopBadgeCount(12.7)
+		setDesktopCallActive(true)
 		syncDesktopSpellcheckLocale('fr-FR')
 		expect(printDesktopPage()).toBe(true)
 		expect(
@@ -86,6 +98,7 @@ describe('desktop-bridge', () => {
 
 		expect(bridge.setTitleBarTheme).toHaveBeenCalledWith('dark')
 		expect(bridge.setBadgeCount).toHaveBeenCalledWith(12)
+		expect(bridge.setCallActive).toHaveBeenCalledWith(true)
 		expect(bridge.setSpellcheckLocale).toHaveBeenCalledWith('fr-FR')
 		expect(bridge.printCurrentPage).toHaveBeenCalled()
 		expect(bridge.showNotification).toHaveBeenCalledWith({

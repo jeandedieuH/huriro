@@ -3,12 +3,16 @@ import {
 	DESKTOP_IPC_CHANNELS,
 	DESKTOP_SHELL_IPC_CHANNELS,
 	DesktopAddServerInputSchema,
+	DesktopAuthCallbackPayloadSchema,
 	DesktopBadgeCountSchema,
 	DesktopDownloadIdSchema,
+	DesktopExternalAuthInputSchema,
+	DesktopMediaPermissionKindSchema,
 	DesktopNotificationInputSchema,
 	DesktopPreferencesPatchSchema,
 	DesktopQuickCapturePayloadSchema,
 	DesktopRemoveServerInputSchema,
+	DesktopScreenPickerSelectionSchema,
 	DesktopServerIdSchema,
 	DesktopSpellcheckLocaleSchema,
 	DesktopTitleBarThemeSchema
@@ -183,5 +187,75 @@ describe('assertValidPayload', () => {
 		).toThrow()
 		expect(() => assertValidPayload(DesktopDownloadIdSchema, '../../etc/passwd', 'test')).toThrow()
 		expect(() => assertValidPayload(DesktopSpellcheckLocaleSchema, 'en US', 'test')).toThrow()
+	})
+
+	it('authorizes phase 3 media, screen-picker, and external auth channels', () => {
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/meetings`,
+				channel: DESKTOP_IPC_CHANNELS.getMediaPermissions,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/sign-in`,
+				channel: DESKTOP_IPC_CHANNELS.startExternalAuth,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${TRUSTED}/meetings`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.selectScreenSource,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(false)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#screen-picker`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.selectScreenSource,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+		expect(
+			authorizeIpcSender({
+				senderUrl: `${SHELL_URL}#screen-picker`,
+				channel: DESKTOP_SHELL_IPC_CHANNELS.cancelScreenPicker,
+				localShellUrl: SHELL_URL,
+				trustedOrigin: TRUSTED
+			})
+		).toBe(true)
+
+		expect(assertValidPayload(DesktopMediaPermissionKindSchema, 'screen', 'test')).toBe('screen')
+		expect(
+			assertValidPayload(
+				DesktopScreenPickerSelectionSchema,
+				{ sourceId: 'screen:0:0', shareAudio: true },
+				'test'
+			)
+		).toEqual({ sourceId: 'screen:0:0', shareAudio: true })
+		expect(
+			assertValidPayload(
+				DesktopExternalAuthInputSchema,
+				{ provider: 'google', redirectPath: '/inbox' },
+				'test'
+			)
+		).toEqual({ provider: 'google', redirectPath: '/inbox' })
+		expect(
+			assertValidPayload(DesktopAuthCallbackPayloadSchema, { code: 'abc123', state: 'state123' }, 'test')
+		).toEqual({ code: 'abc123', state: 'state123' })
+
+		expect(() => assertValidPayload(DesktopMediaPermissionKindSchema, 'gps', 'test')).toThrow()
+		expect(() =>
+			assertValidPayload(DesktopExternalAuthInputSchema, { provider: 'facebook' }, 'test')
+		).toThrow()
+		expect(() =>
+			assertValidPayload(DesktopScreenPickerSelectionSchema, { sourceId: '', shareAudio: false }, 'test')
+		).toThrow()
 	})
 })

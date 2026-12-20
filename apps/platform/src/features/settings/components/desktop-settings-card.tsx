@@ -3,19 +3,43 @@
  * Global Quick Capture shortcut, Switch Server). Rendered only when running
  * inside Huriro Desktop (`isDesktopApp()`).
  */
-import type { DesktopPreferences, DesktopPreferencesPatch } from '@huriro/contracts/desktop'
+import type {
+	DesktopMediaAccessStatus,
+	DesktopMediaPermissionKind,
+	DesktopMediaPermissionsState,
+	DesktopPreferences,
+	DesktopPreferencesPatch
+} from '@huriro/contracts/desktop'
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT } from '@huriro/contracts/desktop'
 import { Monitor } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { SettingsCard, SettingsCardBody, SettingsCardHeader, SettingsRow } from './settings-primitives'
 
+const MEDIA_PERMISSION_LABELS: ReadonlyArray<{
+	readonly kind: DesktopMediaPermissionKind
+	readonly label: string
+}> = [
+	{ kind: 'camera', label: 'Camera' },
+	{ kind: 'microphone', label: 'Microphone' },
+	{ kind: 'screen', label: 'Screen recording' }
+]
+
+function mediaStatusTone(status: DesktopMediaAccessStatus): 'success' | 'warning' | 'secondary' {
+	if (status === 'granted') return 'success'
+	if (status === 'denied' || status === 'restricted') return 'warning'
+	return 'secondary'
+}
+
 export function DesktopSettingsCard() {
 	const bridge = getDesktopBridge()
 	const [prefs, setPrefs] = useState<DesktopPreferences | null>(null)
+	const [mediaPermissions, setMediaPermissions] = useState<DesktopMediaPermissionsState | null>(null)
+	const [passkeyAvailable, setPasskeyAvailable] = useState<boolean | null>(null)
 	const [shortcutDraft, setShortcutDraft] = useState(DEFAULT_QUICK_CAPTURE_SHORTCUT)
 	const [saving, setSaving] = useState(false)
 	const [shortcutError, setShortcutError] = useState<string | null>(null)
@@ -31,6 +55,26 @@ export function DesktopSettingsCard() {
 				setShortcutDraft(loaded.quickCaptureShortcut)
 			})
 			.catch(() => {})
+		void bridge
+			.getMediaPermissions()
+			.then((perms) => {
+				if (active) setMediaPermissions(perms)
+			})
+			.catch(() => {})
+		if (
+			typeof PublicKeyCredential !== 'undefined' &&
+			typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
+		) {
+			void PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+				.then((available) => {
+					if (active) setPasskeyAvailable(available)
+				})
+				.catch(() => {
+					if (active) setPasskeyAvailable(false)
+				})
+		} else {
+			setPasskeyAvailable(false)
+		}
 		return () => {
 			active = false
 		}
@@ -141,6 +185,48 @@ export function DesktopSettingsCard() {
 						Switch Server
 					</Button>
 				</SettingsRow>
+
+				{mediaPermissions ? (
+					<div className="space-y-2 py-3">
+						<div className="text-sm font-medium text-foreground">Media permissions</div>
+						<div className="space-y-2">
+							{MEDIA_PERMISSION_LABELS.map(({ kind, label }) => {
+								const status = mediaPermissions[kind]
+								const showOpenSettings =
+									bridge.platform === 'darwin' && (status === 'denied' || status === 'restricted')
+								return (
+									<div key={kind} className="flex items-center justify-between gap-2 text-xs">
+										<span className="text-muted-foreground">{label}</span>
+										<div className="flex items-center gap-2">
+											<Badge tone={mediaStatusTone(status)}>{status}</Badge>
+											{showOpenSettings ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													onClick={() => void bridge.openMediaSettings(kind)}
+												>
+													Open Settings
+												</Button>
+											) : null}
+										</div>
+									</div>
+								)
+							})}
+						</div>
+					</div>
+				) : null}
+
+				{passkeyAvailable !== null ? (
+					<SettingsRow
+						label="Passkeys (platform authenticator)"
+						description="Touch ID, Windows Hello, or system passkey support inside this desktop shell."
+					>
+						<Badge tone={passkeyAvailable ? 'success' : 'secondary'}>
+							{passkeyAvailable ? 'Available' : 'Unavailable'}
+						</Badge>
+					</SettingsRow>
+				) : null}
 			</SettingsCardBody>
 		</SettingsCard>
 	)

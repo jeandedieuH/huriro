@@ -7,10 +7,13 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
 	DESKTOP_IPC_EVENTS,
+	type DesktopAuthCallbackPayload,
 	type DesktopConnectionError,
 	type DesktopDeepLink,
 	type DesktopDownloadState,
 	type DesktopQuickCapturePayload,
+	type DesktopScreenPickerSelection,
+	type DesktopScreenPickerState,
 	type DesktopServerProfile,
 	type DesktopShellState,
 	type DesktopShellView,
@@ -66,6 +69,7 @@ export interface DesktopWindowManagerOptions {
 	readonly onHostedReady: () => void
 	readonly shouldHideOnClose: () => boolean
 	readonly onSessionCreated?: (ses: Electron.Session) => void
+	readonly onServerDeactivated?: () => void
 }
 
 export interface DesktopWindowManager {
@@ -73,6 +77,7 @@ export interface DesktopWindowManager {
 	readonly chromeInsets: DesktopWindowChromeInsets
 	ensureMainWindow(): BrowserWindow
 	getMainWindow(): BrowserWindow | null
+	getActiveServer(): DesktopServerProfile | null
 	getTrustedOrigin(): string | null
 	getShellState(): DesktopShellState
 	setTitleBarTheme(theme: DesktopTitleBarTheme): void
@@ -85,6 +90,11 @@ export interface DesktopWindowManager {
 	sendQuickCapture(payload: DesktopQuickCapturePayload): void
 	sendSystemResume(): void
 	sendDownloadState(state: DesktopDownloadState): void
+	sendAuthCallback(payload: DesktopAuthCallbackPayload): void
+	promptScreenPicker(state: DesktopScreenPickerState): Promise<DesktopScreenPickerSelection | null>
+	getScreenPickerState(): DesktopScreenPickerState | null
+	selectScreenSource(selection: DesktopScreenPickerSelection): void
+	cancelScreenPicker(): void
 	printCurrentPage(): void
 	setSpellcheckLocale(locale: string): void
 	retryConnection(): Promise<void>
@@ -108,6 +118,9 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	let localView: WebContentsView | null = null
 	let hostedView: WebContentsView | null = null
 	let quickCaptureWindow: BrowserWindow | null = null
+	let screenPickerWindow: BrowserWindow | null = null
+	let screenPickerState: DesktopScreenPickerState | null = null
+	let pendingScreenPickerResolve: ((selection: DesktopScreenPickerSelection | null) => void) | null = null
 	let activeServer: DesktopServerProfile | null = null
 	let currentTheme: DesktopTitleBarTheme = 'light'
 	let currentSpellcheckLocale = 'en'
@@ -181,6 +194,76 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			hostedView.webContents.close()
 		}
 		hostedView = null
+		options.onServerDeactivated?.()
+	}
+
+	function resolveScreenPicker(selection: DesktopScreenPickerSelection | null): void {
+		const resolver = pendingScreenPickerResolve
+		pendingScreenPickerResolve = null
+		screenPickerState = null
+		if (screenPickerWindow && !screenPickerWindow.isDestroyed()) {
+			screenPickerWindow.hide()
+		}
+		resolver?.(selection)
+	}
+
+	function ensureScreenPickerWindow(): BrowserWindow {
+		if (screenPickerWindow && !screenPickerWindow.isDestroyed()) return screenPickerWindow
+
+		const palette = TITLE_BAR_COLORS[currentTheme]
+		const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+		const picker = new BrowserWindow({
+			width: 720,
+			height: 520,
+			minWidth: 560,
+			minHeight: 400,
+			resizable: true,
+			minimizable: false,
+			maximizable: false,
+			fullscreenable: false,
+			modal: Boolean(parent),
+			...(parent ? { parent } : {}),
+			show: false,
+			title: 'Share your screen',
+			backgroundColor: palette.color,
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
+		})
+		screenPickerWindow = picker
+		attachLocalShellNavigationGuards(picker.webContents, localShellUrl, safeOpenExternal)
+
+		picker.on('close', (event) => {
+			if (pendingScreenPickerResolve) {
+				event.preventDefault()
+				resolveScreenPicker(null)
+			}
+		})
+		picker.on('closed', () => {
+			screenPickerWindow = null
+			if (pendingScreenPickerResolve) {
+				resolveScreenPicker(null)
+			}
+		})
+
+		void picker.loadURL(`${localShellUrl}#screen-picker`)
+		return picker
+	}
+
+	function promptScreenPicker(
+		nextState: DesktopScreenPickerState
+	): Promise<DesktopScreenPickerSelection | null> {
+		if (pendingScreenPickerResolve) {
+			resolveScreenPicker(null)
+		}
+		screenPickerState = nextState
+		const picker = ensureScreenPickerWindow()
+		if (!picker.webContents.isDestroyed()) {
+			picker.webContents.send(DESKTOP_IPC_EVENTS.screenPickerState, nextState)
+		}
+		picker.show()
+		picker.focus()
+		return new Promise((resolve) => {
+			pendingScreenPickerResolve = resolve
+		})
 	}
 
 	function persistGeometry(): void {
@@ -362,6 +445,11 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			}
 		})
 		win.on('closed', () => {
+			resolveScreenPicker(null)
+			if (screenPickerWindow && !screenPickerWindow.isDestroyed()) {
+				screenPickerWindow.destroy()
+				screenPickerWindow = null
+			}
 			destroyHostedView()
 			localView = null
 			mainWindow = null
@@ -449,6 +537,7 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		chromeInsets,
 		ensureMainWindow,
 		getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+		getActiveServer: () => activeServer,
 		getTrustedOrigin,
 		getShellState,
 		setTitleBarTheme(theme) {
@@ -508,6 +597,20 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			if (hostedView && !hostedView.webContents.isDestroyed()) {
 				hostedView.webContents.send(DESKTOP_IPC_EVENTS.downloadState, state)
 			}
+		},
+		sendAuthCallback(payload) {
+			if (hostedView && !hostedView.webContents.isDestroyed()) {
+				if (activeViewMode !== 'hosted') showHosted()
+				hostedView.webContents.send(DESKTOP_IPC_EVENTS.authCallback, payload)
+			}
+		},
+		promptScreenPicker,
+		getScreenPickerState: () => screenPickerState,
+		selectScreenSource(selection) {
+			resolveScreenPicker(selection)
+		},
+		cancelScreenPicker() {
+			resolveScreenPicker(null)
 		},
 		printCurrentPage() {
 			if (!hostedView || hostedView.webContents.isDestroyed()) return

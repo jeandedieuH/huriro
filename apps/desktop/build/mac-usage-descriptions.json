@@ -1,0 +1,5 @@
+{
+	"NSCameraUsageDescription": "Huriro uses your camera so you can share video during meetings and huddles.",
+	"NSMicrophoneUsageDescription": "Huriro uses your microphone so others can hear you during meetings and huddles.",
+	"NSScreenCaptureUsageDescription": "Huriro uses screen recording so you can share your screen or application windows during meetings and huddles."
+}

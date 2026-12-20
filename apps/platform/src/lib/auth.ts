@@ -78,15 +78,38 @@ export async function signInWithSocial(
 	})
 }
 
-export async function fetchAuthProviders(): Promise<readonly SocialProviderId[]> {
+export interface AuthCapabilities {
+	readonly providers: readonly SocialProviderId[]
+	readonly desktopHandoff: boolean
+}
+
+export async function fetchAuthCapabilities(): Promise<AuthCapabilities> {
 	try {
 		const res = await api.get('/api/v1/auth/providers')
-		if (res.status >= 300) return []
-		const json = res.data as { providers?: readonly SocialProviderId[] }
-		return Array.isArray(json.providers) ? json.providers : []
+		if (res.status >= 300) return { providers: [], desktopHandoff: false }
+		const json = res.data as { providers?: readonly SocialProviderId[]; desktopHandoff?: boolean }
+		return {
+			providers: Array.isArray(json.providers) ? json.providers : [],
+			desktopHandoff: json.desktopHandoff === true
+		}
 	} catch {
-		return []
+		return { providers: [], desktopHandoff: false }
 	}
+}
+
+export async function fetchAuthProviders(): Promise<readonly SocialProviderId[]> {
+	const caps = await fetchAuthCapabilities()
+	return caps.providers
+}
+
+export async function exchangeDesktopAuthCode(input: {
+	readonly code: string
+	readonly state: string
+}): Promise<{ readonly ok: true; readonly redirect: string }> {
+	return post<{ readonly ok: true; readonly redirect: string }>('/api/v1/auth/desktop/exchange', {
+		code: input.code,
+		state: input.state
+	})
 }
 
 export async function signOut(): Promise<void> {

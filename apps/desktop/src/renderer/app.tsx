@@ -1,16 +1,20 @@
-import type { DesktopShellState } from '@huriro/contracts/desktop'
+import type { DesktopScreenPickerState, DesktopShellState } from '@huriro/contracts/desktop'
 import { useEffect, useState } from 'react'
 import { OfflineScreen } from './components/offline-screen/offline-screen'
 import { QuickCapture } from './components/quick-capture/quick-capture'
+import { ScreenPicker } from './components/screen-picker/screen-picker'
 import { ServerPicker } from './components/server-picker/server-picker'
 
 export function DesktopShellApp() {
-	const isQuickCapture = typeof window !== 'undefined' && window.location.hash === '#quick-capture'
+	const hash = typeof window !== 'undefined' ? window.location.hash : ''
+	const isQuickCapture = hash === '#quick-capture'
+	const isScreenPicker = hash === '#screen-picker'
 	const [state, setState] = useState<DesktopShellState | null>(null)
+	const [pickerState, setPickerState] = useState<DesktopScreenPickerState | null>(null)
 	const [showPickerFromOffline, setShowPickerFromOffline] = useState(false)
 
 	useEffect(() => {
-		if (isQuickCapture) return
+		if (isQuickCapture || isScreenPicker) return
 		const bridge = window.huriroShell
 		if (!bridge) return
 		let active = true
@@ -25,7 +29,24 @@ export function DesktopShellApp() {
 			active = false
 			unsubscribe()
 		}
-	}, [isQuickCapture])
+	}, [isQuickCapture, isScreenPicker])
+
+	useEffect(() => {
+		if (!isScreenPicker) return
+		const bridge = window.huriroShell
+		if (!bridge) return
+		let active = true
+		void bridge.getScreenPickerState().then((initial) => {
+			if (active) setPickerState(initial)
+		})
+		const unsubscribe = bridge.onScreenPickerState((next) => {
+			setPickerState(next)
+		})
+		return () => {
+			active = false
+			unsubscribe()
+		}
+	}, [isScreenPicker])
 
 	const bridge = window.huriroShell
 	if (!bridge) {
@@ -46,6 +67,24 @@ export function DesktopShellApp() {
 			<QuickCapture
 				onSubmit={(payload) => bridge.submitQuickCapture(payload)}
 				onDismiss={() => bridge.dismissQuickCapture()}
+			/>
+		)
+	}
+
+	if (isScreenPicker) {
+		if (!pickerState) {
+			return (
+				<main className="flex h-screen w-screen items-center justify-center bg-card text-xs text-muted-foreground">
+					Loading screens and windows…
+				</main>
+			)
+		}
+		return (
+			<ScreenPicker
+				state={pickerState}
+				onSelect={(selection) => bridge.selectScreenSource(selection)}
+				onCancel={() => bridge.cancelScreenPicker()}
+				onOpenSettings={() => bridge.openScreenPermissionSettings()}
 			/>
 		)
 	}

@@ -663,7 +663,8 @@
 								"schema": {
 									"type": "object",
 									"required": [
-										"providers"
+										"providers",
+										"desktopHandoff"
 									],
 									"properties": {
 										"providers": {
@@ -676,6 +677,9 @@
 													"apple"
 												]
 											}
+										},
+										"desktopHandoff": {
+											"type": "boolean"
 										}
 									}
 								}
@@ -684,6 +688,165 @@
 					}
 				},
 				"operationId": "getApiV1AuthProviders"
+			}
+		},
+		"/api/v1/auth/desktop/start": {
+			"get": {
+				"parameters": [
+					{
+						"name": "provider",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 32
+						}
+					},
+					{
+						"name": "state",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 16,
+							"maxLength": 256
+						}
+					},
+					{
+						"name": "redirect",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"maxLength": 512
+						}
+					}
+				],
+				"operationId": "getApiV1AuthDesktopStart"
+			}
+		},
+		"/api/v1/auth/desktop/complete": {
+			"get": {
+				"parameters": [
+					{
+						"name": "state",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 16,
+							"maxLength": 256
+						}
+					},
+					{
+						"name": "redirect",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"maxLength": 512
+						}
+					}
+				],
+				"operationId": "getApiV1AuthDesktopComplete"
+			}
+		},
+		"/api/v1/auth/desktop/exchange": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 32,
+										"maxLength": 128
+									},
+									"state": {
+										"type": "string",
+										"minLength": 16,
+										"maxLength": 256
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 32,
+										"maxLength": 128
+									},
+									"state": {
+										"type": "string",
+										"minLength": 16,
+										"maxLength": 256
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"code",
+									"state"
+								],
+								"properties": {
+									"code": {
+										"type": "string",
+										"minLength": 32,
+										"maxLength": 128
+									},
+									"state": {
+										"type": "string",
+										"minLength": 16,
+										"maxLength": 256
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"ok",
+										"redirect"
+									],
+									"properties": {
+										"ok": {
+											"type": "boolean"
+										},
+										"redirect": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1AuthDesktopExchange"
 			}
 		},
 		"/api/v1/identity/sso/discover": {

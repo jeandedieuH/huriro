@@ -16,6 +16,12 @@ import {
 	DesktopBadgeCountSchema,
 	DesktopCallActiveSchema,
 	DesktopDownloadIdSchema,
+	type DesktopExternalAuthInput,
+	DesktopExternalAuthInputSchema,
+	type DesktopMediaAccessStatus,
+	type DesktopMediaPermissionKind,
+	DesktopMediaPermissionKindSchema,
+	type DesktopMediaPermissionsState,
 	type DesktopNotificationInput,
 	DesktopNotificationInputSchema,
 	type DesktopPreferences,
@@ -25,6 +31,10 @@ import {
 	DesktopQuickCapturePayloadSchema,
 	type DesktopRemoveServerInput,
 	DesktopRemoveServerInputSchema,
+	type DesktopScreenPickerSelection,
+	DesktopScreenPickerSelectionSchema,
+	type DesktopScreenPickerState,
+	type DesktopScreenSource,
 	DesktopServerIdSchema,
 	type DesktopServerProfile,
 	type DesktopShellState,
@@ -47,6 +57,11 @@ export interface DesktopIpcDeps {
 	readonly showNotification: (input: DesktopNotificationInput) => void
 	readonly setCallActive: (active: boolean) => void
 	readonly openQuickCapture: () => void
+	readonly listScreenSources: () => Promise<readonly DesktopScreenSource[]>
+	readonly getMediaPermissions: () => DesktopMediaPermissionsState
+	readonly requestMediaPermission: (kind: DesktopMediaPermissionKind) => Promise<DesktopMediaAccessStatus>
+	readonly openMediaSettings: (kind: DesktopMediaPermissionKind) => Promise<void>
+	readonly startExternalAuth: (input: DesktopExternalAuthInput) => Promise<void>
 	readonly setSpellcheckLocale: (locale: string) => void
 	readonly printCurrentPage: () => void
 	readonly getPreferences: () => DesktopPreferences
@@ -62,6 +77,10 @@ export interface DesktopIpcDeps {
 	readonly dismissPicker: () => void
 	readonly submitQuickCapture: (payload: DesktopQuickCapturePayload) => void
 	readonly dismissQuickCapture: () => void
+	readonly getScreenPickerState: () => DesktopScreenPickerState | null
+	readonly selectScreenSource: (selection: DesktopScreenPickerSelection) => void
+	readonly cancelScreenPicker: () => void
+	readonly openScreenPermissionSettings: () => Promise<void>
 }
 
 function handleChecked(
@@ -111,7 +130,32 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.openQuickCapture, () => {
 		deps.openQuickCapture()
 	})
-	handleChecked(deps, DESKTOP_IPC_CHANNELS.listScreenSources, () => [])
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.listScreenSources, () => deps.listScreenSources())
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.getMediaPermissions, () => deps.getMediaPermissions())
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.requestMediaPermission, (arg) => {
+		const kind = assertValidPayload<DesktopMediaPermissionKind>(
+			DesktopMediaPermissionKindSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.requestMediaPermission
+		)
+		return deps.requestMediaPermission(kind)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.openMediaSettings, (arg) => {
+		const kind = assertValidPayload<DesktopMediaPermissionKind>(
+			DesktopMediaPermissionKindSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.openMediaSettings
+		)
+		return deps.openMediaSettings(kind)
+	})
+	handleChecked(deps, DESKTOP_IPC_CHANNELS.startExternalAuth, (arg) => {
+		const input = assertValidPayload<DesktopExternalAuthInput>(
+			DesktopExternalAuthInputSchema,
+			arg,
+			DESKTOP_IPC_CHANNELS.startExternalAuth
+		)
+		return deps.startExternalAuth(input)
+	})
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.getUpdateState, () => idleUpdateState)
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.checkForUpdates, () => idleUpdateState)
 	handleChecked(deps, DESKTOP_IPC_CHANNELS.installUpdate, () => {
@@ -204,4 +248,19 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
 	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.dismissQuickCapture, () => {
 		deps.dismissQuickCapture()
 	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.getScreenPickerState, () => deps.getScreenPickerState())
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.selectScreenSource, (arg) => {
+		const selection = assertValidPayload<DesktopScreenPickerSelection>(
+			DesktopScreenPickerSelectionSchema,
+			arg,
+			DESKTOP_SHELL_IPC_CHANNELS.selectScreenSource
+		)
+		deps.selectScreenSource(selection)
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.cancelScreenPicker, () => {
+		deps.cancelScreenPicker()
+	})
+	handleChecked(deps, DESKTOP_SHELL_IPC_CHANNELS.openScreenPermissionSettings, () =>
+		deps.openScreenPermissionSettings()
+	)
 }
