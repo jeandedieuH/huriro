@@ -43,6 +43,7 @@ export const en = {
 	'workspaces.create.subtitle':
 		'A workspace is fully separate — its members, content, and billing do not carry over.',
 	'workspaces.create.failed': 'Could not create the workspace',
+	'workspaces.create.slug-suggestion': 'Try /{slug}',
 	'shell.workspace-settings': 'Workspace settings',
 	'shell.theme.to-dark': 'Dark mode',
 	'shell.theme.to-light': 'Light mode',
@@ -64,6 +65,12 @@ export const en = {
 	'home.empty.tasks': 'No upcoming tasks due this week.',
 	'home.empty.inbox': 'All caught up — no unread notifications.',
 	'home.empty.docs': 'No documents created yet.',
+	'home.welcome.title': 'Welcome to {workspace}',
+	'home.welcome.subtitle':
+		'Your workspace is ready. Start by setting up a project, writing a doc, or inviting teammates.',
+	'home.welcome.action.project': 'Create a project',
+	'home.welcome.action.doc': 'Write a doc',
+	'home.welcome.action.invite': 'Invite teammates',
 	'home.due.today': 'Today',
 	'home.due.tomorrow': 'Tomorrow',
 	// components & common
@@ -1308,6 +1315,19 @@ export const en = {
 	'auth.verify-email.resent-title': 'Verification email sent',
 	'auth.verify-email.resent-desc': 'Check {email} for a fresh verification link.',
 	'auth.verify-email.continue': 'Continue to sign in',
+	'auth.sign-up.verify-title': 'Check your inbox',
+	'auth.sign-up.verify-desc':
+		'We sent a verification link to {email}. Verify your email to continue setting up your workspace.',
+	'auth.sign-up.verify-resend': 'Resend verification email',
+	'auth.sign-up.verify-resent': 'Verification link sent again.',
+	'auth.sign-in.verify-action': 'Verify email address',
+	'auth.setup.created-sign-in-title': 'Workspace created',
+	'auth.setup.created-sign-in-desc':
+		'Your workspace is ready, but automatic sign-in could not complete. Sign in with your new owner credentials to continue.',
+	'auth.onboarding.creation-restricted':
+		'Workspace creation is restricted to the instance administrator. Enter an invitation token below to join an existing workspace.',
+	'auth.onboarding.suggested-name': '{name}’s Workspace',
+	'auth.onboarding.use-suggestion': 'Use "{name}"',
 	'settings.notifications.email-instant':
 		'Send instant email alerts for @mentions, DMs, assignments, and agent approvals',
 	'settings.notifications.email-instant-hint':

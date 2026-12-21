@@ -9,6 +9,7 @@ import {
 	signInWithSocial
 } from '@/lib/auth'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
+import { isOnboardingInviteUrl } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 import { AppleIcon, GitHubIcon, GoogleIcon } from './provider-icons'
 
@@ -102,7 +103,7 @@ export function SocialAuthButtons({
 
 			const res = await signInWithSocial(provider, {
 				callbackURL,
-				newUserCallbackURL: '/onboarding',
+				newUserCallbackURL: isOnboardingInviteUrl(callbackURL) ? callbackURL : '/onboarding',
 				errorCallbackURL
 			})
 			if (res.url) {

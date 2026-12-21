@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
-import { completeSetup, slugifyWorkspaceName } from '@/lib/auth'
+import { AuthApiError, completeSetup, slugifyWorkspaceName } from '@/lib/auth'
 import type { OnboardingRequired } from '@/lib/sync-bootstrap'
 import { zodResolver } from '@/lib/zod-resolver'
 import { AuthNavLink } from '../context'
@@ -51,12 +51,15 @@ export function SetupForm({
 }: SetupFormProps) {
 	const schema = useMemo(() => createSetupSchema(), [])
 	const [serverError, setServerError] = useState<string | null>(null)
+	const [setupCreatedWithoutSignIn, setSetupCreatedWithoutSignIn] = useState(false)
 	const [isSigningOut, setIsSigningOut] = useState(false)
 	const isSlugManuallyEdited = useRef(false)
 
 	const {
 		register,
 		setValue,
+		setError,
+		setFocus,
 		watch,
 		handleSubmit,
 		formState: { errors, isSubmitting, isSubmitted }
@@ -113,13 +116,51 @@ export function SetupForm({
 		}
 	}
 
+	if (setupCreatedWithoutSignIn) {
+		return (
+			<div className="flex flex-col items-center gap-4 py-2 text-center" role="status">
+				<div className="inline-flex size-11 items-center justify-center rounded-full bg-(--success)/15 text-(--success)">
+					<CheckCircle2 className="size-5" aria-hidden />
+				</div>
+				<div className="space-y-1.5">
+					<h2 className="text-base font-semibold text-foreground">{t('auth.setup.created-sign-in-title')}</h2>
+					<p className="text-xs leading-relaxed text-muted-foreground">
+						{t('auth.setup.created-sign-in-desc')}
+					</p>
+				</div>
+				<Button asChild className="w-full">
+					<AuthNavLink to="/sign-in" redirect={redirectTo}>
+						{t('auth.sign-in.title')}
+					</AuthNavLink>
+				</Button>
+			</div>
+		)
+	}
+
 	async function onSubmit(values: SetupValues) {
 		setServerError(null)
 		try {
-			await completeSetup(values)
+			const result = await completeSetup(values)
+			if (!result.signedIn) {
+				setSetupCreatedWithoutSignIn(true)
+				return
+			}
 			onComplete(redirectTo)
 		} catch (err) {
-			setServerError(err instanceof Error ? err.message : t('auth.error'))
+			const message = err instanceof Error ? err.message : t('auth.error')
+			if (err instanceof AuthApiError) {
+				if (err.status === 409 && err.code === 'conflict') {
+					setError('slug', { message })
+					setFocus('slug')
+					return
+				}
+				if (err.status === 403 && err.code === 'forbidden') {
+					setError('token', { message })
+					setFocus('token')
+					return
+				}
+			}
+			setServerError(message)
 		}
 	}
 

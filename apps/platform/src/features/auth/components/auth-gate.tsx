@@ -7,6 +7,7 @@ import { SignInForm, SignInSwitchPrompt } from './sign-in-form'
 export interface AuthGateProps {
 	readonly needsSetup: boolean
 	readonly socialProviders?: readonly SocialProviderId[] | undefined
+	readonly authError?: string | undefined
 	readonly redirectTo?: string | undefined
 	readonly onAuthenticated: (redirectTo?: string) => void
 	readonly onUsePreview: () => void
@@ -19,6 +20,7 @@ export interface AuthGateProps {
 export function AuthGate({
 	needsSetup,
 	socialProviders = [],
+	authError,
 	redirectTo,
 	onAuthenticated,
 	onUsePreview
@@ -44,6 +46,7 @@ export function AuthGate({
 					socialProviders={socialProviders}
 					needsSetup={false}
 					redirectTo={redirectTo}
+					authError={authError}
 					hideSwitchPrompt
 					onComplete={onAuthenticated}
 				/>

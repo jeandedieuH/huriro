@@ -193,7 +193,7 @@ export function tenancyModule(
 			})
 			.get('/workspaces/current', { response: WorkspaceListResponse }, async ({ request }) => {
 				if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
-				const session = await requireSession(auth, request)
+				const session = await requireSession(auth, request, sql)
 				return sql.begin(async (tx) => {
 					await tx`SELECT set_config('app.user_id', ${session.userId}, true)`
 					return {
@@ -209,7 +209,7 @@ export function tenancyModule(
 				{ body: CreateWorkspaceBody, response: CreateWorkspaceResponse },
 				async ({ body, request }) => {
 					if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
-					const session = await requireSession(auth, request)
+					const session = await requireSession(auth, request, sql)
 					const { configured } = await setupStatus(sql)
 					if (!configured) {
 						throw new HttpError(
@@ -245,7 +245,7 @@ export function tenancyModule(
 			)
 			.post('/invitations', { body: InviteBody }, async ({ body, request }) => {
 				if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
-				const session = await requireSession(auth, request)
+				const session = await requireSession(auth, request, sql)
 				const created = await sql
 					.begin(async (tx) => {
 						await tx`SELECT set_config('app.workspace_id', ${body.workspaceId}, true)`
@@ -319,7 +319,7 @@ export function tenancyModule(
 			})
 			.post('/invitations/accept', { body: AcceptBody }, async ({ body, request }) => {
 				if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
-				const session = await requireSession(auth, request)
+				const session = await requireSession(auth, request, sql)
 				try {
 					return await sql.begin((tx) =>
 						acceptInvitation(tx, {

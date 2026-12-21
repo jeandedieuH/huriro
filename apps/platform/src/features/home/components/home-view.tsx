@@ -1,10 +1,11 @@
 import type { DocPageDto, NotificationDto, ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { Bell, FileText } from 'lucide-react'
+import { Bell, FileText, FolderKanban, UserPlus } from 'lucide-react'
 import { useMemo } from 'react'
+import { Button } from '@/components/ui/button'
 import { StatusIcon } from '@/features/tasks/components/priority-status-badge'
-import { navigateToDoc, navigateToMail } from '@/lib/navigation'
+import { navigateToDoc, navigateToMail, navigateToSettingsSection } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -49,13 +50,16 @@ function formatDueLabel(dueIso: string | null, nowMs: number): string {
 }
 
 export function HomeView() {
-	const { userDisplayName } = useWorkspace()
+	const { userDisplayName, workspaceName, isPreview } = useWorkspace()
 	const engine = useSyncEngine()
 
+	const projects = useCollectionItems(engine.collections.projects)
 	const tasks = useCollectionItems(engine.collections.tasks)
 	const statuses = useCollectionItems(engine.collections.projectStatuses)
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const docPages = useCollectionItems(engine.collections.docPages)
+	const isBrandNewWorkspace =
+		!isPreview && projects.length === 0 && tasks.length === 0 && docPages.length === 0
 
 	const setDestination = useUiStore((s) => s.setDestination)
 	const setTasksPreset = useUiStore((s) => s.setTasksPreset)
@@ -141,6 +145,39 @@ export function HomeView() {
 					{t('home.summary', { tasks: dueCount, unread: unreadNotifications.length })}
 				</p>
 			</header>
+
+			{isBrandNewWorkspace ? (
+				<section
+					aria-label={t('home.welcome.title', { workspace: workspaceName })}
+					className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-5 shadow-(--shadow-1)"
+				>
+					<div className="space-y-1">
+						<h2 className="text-base font-semibold text-foreground">
+							{t('home.welcome.title', { workspace: workspaceName })}
+						</h2>
+						<p className="text-sm text-muted-foreground">{t('home.welcome.subtitle')}</p>
+					</div>
+					<div className="mt-4 flex flex-wrap gap-2">
+						<Button type="button" size="sm" onClick={() => setDestination('tasks')}>
+							<FolderKanban className="size-3.5" aria-hidden />
+							<span>{t('home.welcome.action.project')}</span>
+						</Button>
+						<Button type="button" size="sm" tone="outline" onClick={() => setDestination('docs')}>
+							<FileText className="size-3.5" aria-hidden />
+							<span>{t('home.welcome.action.doc')}</span>
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							tone="outline"
+							onClick={() => navigateToSettingsSection('members')}
+						>
+							<UserPlus className="size-3.5" aria-hidden />
+							<span>{t('home.welcome.action.invite')}</span>
+						</Button>
+					</div>
+				</section>
+			) : null}
 
 			<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 				{/* Due this week */}

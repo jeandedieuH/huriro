@@ -210,6 +210,10 @@ export async function completeSetup(
 	}
 ): Promise<SetupResult> {
 	return withSystem(sql, async (tx) => {
+		// Serialize concurrent setup requests with the same advisory lock used by
+		// bootstrap token provisioning/rotation so only one request consumes it.
+		await tx`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`
+
 		const configured = (await getSetting(tx, DONE_KEY)) === true
 		if (configured) throw new SetupError('already_configured', 'This instance is already configured')
 
@@ -234,6 +238,11 @@ export async function completeSetup(
 			displayName: args.displayName,
 			password: args.password
 		})
+
+		// First-run setup proves instance ownership via the one-time setup token;
+		// mark the owner email verified so EMAIL_REQUIRE_VERIFICATION=true cannot
+		// lock out the initial admin immediately after provisioning.
+		await tx`UPDATE users SET email_verified = true WHERE id = ${userId} AND email_verified = false`
 
 		let ws: Awaited<ReturnType<typeof seedWorkspace>>
 		try {

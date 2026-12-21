@@ -17,10 +17,19 @@ import { FormField } from './form-field'
 export interface OnboardingFormProps {
 	readonly user: OnboardingRequired['user'] | null
 	readonly needsSetup?: boolean | undefined
+	readonly canCreateWorkspace?: boolean | undefined
 	readonly redirectTo?: string | undefined
 	readonly defaultInviteToken?: string | undefined
 	readonly onComplete: (redirectTo?: string) => void
 	readonly onSignOut: () => Promise<void>
+}
+
+function deriveSuggestedWorkspaceName(user: OnboardingRequired['user'] | null): string | undefined {
+	const rawName = user?.name?.trim()
+	if (!rawName || rawName === 'User') return undefined
+	const firstName = rawName.split(/\s+/)[0]
+	if (!firstName) return undefined
+	return t('auth.onboarding.suggested-name', { name: firstName })
 }
 
 /**
@@ -30,6 +39,7 @@ export interface OnboardingFormProps {
 export function OnboardingForm({
 	user,
 	needsSetup = false,
+	canCreateWorkspace = true,
 	redirectTo,
 	defaultInviteToken,
 	onComplete,
@@ -38,6 +48,7 @@ export function OnboardingForm({
 	const inviteSchema = useMemo(() => createAcceptInviteSchema(), [])
 	const [serverError, setServerError] = useState<string | null>(null)
 	const [isSigningOut, setIsSigningOut] = useState(false)
+	const suggestedWorkspaceName = useMemo(() => deriveSuggestedWorkspaceName(user), [user])
 
 	const inviteForm = useForm<AcceptInviteValues>({
 		resolver: zodResolver(inviteSchema),
@@ -47,7 +58,8 @@ export function OnboardingForm({
 	async function onAcceptInvite(values: AcceptInviteValues) {
 		setServerError(null)
 		try {
-			await acceptInvitation(values.token)
+			const accepted = await acceptInvitation(values.token)
+			setStoredActiveWorkspaceId(accepted.workspaceId)
 			onComplete(redirectTo)
 		} catch (err) {
 			setServerError(err instanceof Error ? err.message : t('auth.error'))
@@ -62,6 +74,49 @@ export function OnboardingForm({
 			setIsSigningOut(false)
 		}
 	}
+
+	const inviteFormContent = (
+		<form
+			noValidate
+			onSubmit={(ev) => void inviteForm.handleSubmit(onAcceptInvite)(ev)}
+			className="flex flex-col gap-3.5"
+		>
+			<FormField
+				id="onboarding-invite-token"
+				label={t('auth.onboarding.invite-token')}
+				hint={t('auth.onboarding.invite-token.hint')}
+				error={inviteForm.formState.errors.token?.message}
+			>
+				<Input
+					id="onboarding-invite-token"
+					autoComplete="off"
+					placeholder={t('auth.onboarding.invite-token.placeholder')}
+					invalid={Boolean(inviteForm.formState.errors.token)}
+					aria-describedby={
+						inviteForm.formState.errors.token
+							? 'onboarding-invite-token-error'
+							: 'onboarding-invite-token-hint'
+					}
+					{...inviteForm.register('token')}
+				/>
+			</FormField>
+
+			{serverError ? (
+				<div
+					role="alert"
+					className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+				>
+					<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+					<span>{serverError}</span>
+				</div>
+			) : null}
+
+			<Button type="submit" className="mt-1 w-full" loading={inviteForm.formState.isSubmitting}>
+				{inviteForm.formState.isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+				<span>{t('auth.onboarding.invite-submit')}</span>
+			</Button>
+		</form>
+	)
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -94,6 +149,14 @@ export function OnboardingForm({
 						</AuthNavLink>
 					</Button>
 				</div>
+			) : !canCreateWorkspace ? (
+				<div className="flex flex-col gap-4">
+					<div className="flex items-start gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2.5 text-xs text-muted-foreground">
+						<KeyRound className="mt-0.5 size-3.5 shrink-0 text-foreground" aria-hidden />
+						<p className="leading-relaxed">{t('auth.onboarding.creation-restricted')}</p>
+					</div>
+					{inviteFormContent}
+				</div>
 			) : (
 				<Tabs
 					defaultValue={defaultInviteToken ? 'invite' : 'create'}
@@ -113,6 +176,7 @@ export function OnboardingForm({
 					<TabsContent value="create" className="mt-4">
 						<WorkspaceCreateForm
 							idPrefix="onboarding"
+							suggestedName={suggestedWorkspaceName}
 							onCreated={(workspace) => {
 								// Pin the fresh workspace as active so the post-onboarding boot
 								// resolves it even if a stale selection from another account lingers.
@@ -123,48 +187,7 @@ export function OnboardingForm({
 					</TabsContent>
 
 					<TabsContent value="invite" className="mt-4">
-						<form
-							noValidate
-							onSubmit={(ev) => void inviteForm.handleSubmit(onAcceptInvite)(ev)}
-							className="flex flex-col gap-3.5"
-						>
-							<FormField
-								id="onboarding-invite-token"
-								label={t('auth.onboarding.invite-token')}
-								hint={t('auth.onboarding.invite-token.hint')}
-								error={inviteForm.formState.errors.token?.message}
-							>
-								<Input
-									id="onboarding-invite-token"
-									autoComplete="off"
-									placeholder={t('auth.onboarding.invite-token.placeholder')}
-									invalid={Boolean(inviteForm.formState.errors.token)}
-									aria-describedby={
-										inviteForm.formState.errors.token
-											? 'onboarding-invite-token-error'
-											: 'onboarding-invite-token-hint'
-									}
-									{...inviteForm.register('token')}
-								/>
-							</FormField>
-
-							{serverError ? (
-								<div
-									role="alert"
-									className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-								>
-									<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-									<span>{serverError}</span>
-								</div>
-							) : null}
-
-							<Button type="submit" className="mt-1 w-full" loading={inviteForm.formState.isSubmitting}>
-								{inviteForm.formState.isSubmitting ? (
-									<Loader2 className="size-4 animate-spin" aria-hidden />
-								) : null}
-								<span>{t('auth.onboarding.invite-submit')}</span>
-							</Button>
-						</form>
+						{inviteFormContent}
 					</TabsContent>
 				</Tabs>
 			)}

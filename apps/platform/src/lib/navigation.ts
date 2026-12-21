@@ -59,14 +59,24 @@ export function isAllowedOnboardingPath(pathname: string, needsSetup: boolean): 
 	return pathname === '/onboarding' || pathname === '/verify-email' || (needsSetup && pathname === '/setup')
 }
 
+/** Return true when `raw` is an `/onboarding?invite=<non-empty>` deep link. */
+export function isOnboardingInviteUrl(raw: string): boolean {
+	if (!raw.startsWith('/onboarding?')) return false
+	const query = raw.slice('/onboarding?'.length)
+	const invite = new URLSearchParams(query).get('invite')
+	return Boolean(invite?.trim())
+}
+
 /**
  * Validate a post-auth redirect target so external URLs (`//evil.com`, `https://...`)
- * and auth-page loops are never followed.
+ * and auth-page loops are never followed. `/onboarding?invite=...` is preserved so
+ * invitation links survive sign-in / sign-up bounces.
  */
 export function sanitizeRedirectPath(raw: string | undefined): string {
 	if (!raw) return '/'
 	const trimmed = raw.trim()
 	if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/'
+	if (isOnboardingInviteUrl(trimmed)) return trimmed
 	const pathname = trimmed.split('?')[0] ?? '/'
 	if (isAuthPathname(pathname)) return '/'
 	return trimmed

@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { parseFeatureFlagsResponse } from './sync-bootstrap'
+import type { AxiosResponse } from 'axios'
+import { afterEach, describe, expect, it } from 'vitest'
+import { api } from './http'
+import { bootstrapWorkspace, parseFeatureFlagsResponse } from './sync-bootstrap'
+
+const originalAdapter = api.defaults.adapter
+
+afterEach(() => {
+	if (originalAdapter !== undefined) api.defaults.adapter = originalAdapter
+})
 
 describe('parseFeatureFlagsResponse', () => {
 	it('parses the server keyed flag map into booleans', () => {
@@ -37,5 +45,66 @@ describe('parseFeatureFlagsResponse', () => {
 		expect(parseFeatureFlagsResponse(undefined)).toEqual({})
 		expect(parseFeatureFlagsResponse({})).toEqual({})
 		expect(parseFeatureFlagsResponse('invalid')).toEqual({})
+	})
+})
+
+describe('bootstrapWorkspace auth & onboarding gates', () => {
+	it('returns OnboardingRequired with canCreateWorkspace=false when creation is restricted', async () => {
+		api.defaults.adapter = async (config): Promise<AxiosResponse> => {
+			if (config.url === '/api/v1/workspaces/current') {
+				return {
+					status: 200,
+					statusText: 'OK',
+					headers: {},
+					config,
+					data: { data: [], capabilities: { canCreateWorkspace: false } }
+				}
+			}
+			if (config.url === '/api/auth/get-session') {
+				return {
+					status: 200,
+					statusText: 'OK',
+					headers: {},
+					config,
+					data: { user: { id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada Lovelace' } }
+				}
+			}
+			if (config.url === '/api/v1/setup/status') {
+				return {
+					status: 200,
+					statusText: 'OK',
+					headers: {},
+					config,
+					data: { configured: true, mode: 'selfhost' }
+				}
+			}
+			return { status: 404, statusText: 'Not Found', headers: {}, config, data: {} }
+		}
+
+		const result = await bootstrapWorkspace()
+		expect(result).toEqual({
+			kind: 'onboarding',
+			needsSetup: false,
+			canCreateWorkspace: false,
+			user: { id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada Lovelace' }
+		})
+	})
+
+	it('returns AuthRequired with authError on 403 account_suspended instead of offline preview', async () => {
+		api.defaults.adapter = async (config): Promise<AxiosResponse> => ({
+			status: 403,
+			statusText: 'Forbidden',
+			headers: {},
+			config,
+			data: { code: 'account_suspended', detail: 'Account has been suspended' }
+		})
+
+		const result = await bootstrapWorkspace()
+		expect(result).toEqual({
+			kind: 'auth',
+			needsSetup: false,
+			socialProviders: [],
+			authError: 'Account has been suspended'
+		})
 	})
 })

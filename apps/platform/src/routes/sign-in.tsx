@@ -27,7 +27,7 @@ export const Route = createFileRoute('/sign-in')({
 
 function SignInRoute() {
 	const search = Route.useSearch()
-	const { needsSetup, socialProviders, onAuthenticated, onUsePreview } = useAuthFlow()
+	const { needsSetup, socialProviders, authError, onAuthenticated, onUsePreview } = useAuthFlow()
 
 	return (
 		<AuthLayout
@@ -41,6 +41,7 @@ function SignInRoute() {
 				needsSetup={needsSetup}
 				redirectTo={search.redirect}
 				oauthError={search.error}
+				authError={authError}
 				hideSwitchPrompt
 				onComplete={onAuthenticated}
 			/>

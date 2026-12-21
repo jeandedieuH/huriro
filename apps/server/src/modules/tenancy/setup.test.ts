@@ -14,6 +14,7 @@ interface MockDbState {
 	bootstrapTokenHash: unknown
 	existingUsers: Record<string, string>
 	advisoryLocks: number
+	emailVerifiedUserIds: string[]
 	workspaces: { id: string; slug: string; name: string }[]
 }
 
@@ -23,6 +24,7 @@ function createMockSql(initial?: Partial<MockDbState>): { sql: Sql; state: MockD
 		bootstrapTokenHash: initial?.bootstrapTokenHash,
 		existingUsers: initial?.existingUsers ?? {},
 		advisoryLocks: 0,
+		emailVerifiedUserIds: [],
 		workspaces: []
 	}
 
@@ -64,6 +66,10 @@ function createMockSql(initial?: Partial<MockDbState>): { sql: Sql; state: MockD
 		}
 		if (query.startsWith('INSERT INTO users')) {
 			return [{ id: 'inserted-user-id' }]
+		}
+		if (query.startsWith('UPDATE users SET email_verified = true')) {
+			state.emailVerifiedUserIds.push(String(values[0]))
+			return []
 		}
 		if (query.startsWith('INSERT INTO workspaces')) {
 			const row = { id: String(values[0]), slug: String(values[1]), name: String(values[2]) }
@@ -197,6 +203,8 @@ describe('tenancy setup & bootstrap tokens', () => {
 
 		expect(signInCalls).toBe(1)
 		expect(res.userId).toBe('auth-verified-user-1')
+		expect(state.advisoryLocks).toBe(1)
+		expect(state.emailVerifiedUserIds).toEqual(['auth-verified-user-1'])
 		expect(state.setupCompleted).toBe(true)
 		expect(state.bootstrapTokenHash).toBe('consumed')
 	})
@@ -237,6 +245,8 @@ describe('tenancy setup & bootstrap tokens', () => {
 
 		expect(caught).toBeInstanceOf(SetupError)
 		expect((caught as SetupError).code).toBe('auth_failed')
+		expect(state.advisoryLocks).toBe(1)
+		expect(state.emailVerifiedUserIds).toEqual([])
 		expect(state.setupCompleted).toBe(false)
 		expect(state.bootstrapTokenHash).toBe(expectedHash)
 	})

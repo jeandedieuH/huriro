@@ -27,7 +27,8 @@ export const Route = createFileRoute('/onboarding')({
 
 function OnboardingRoute() {
 	const search = Route.useSearch()
-	const { needsSetup, onboardingUser, onAuthenticated, onSignOut, onUsePreview } = useAuthFlow()
+	const { needsSetup, onboardingUser, canCreateWorkspace, onAuthenticated, onSignOut, onUsePreview } =
+		useAuthFlow()
 
 	return (
 		<AuthLayout
@@ -38,6 +39,7 @@ function OnboardingRoute() {
 			<OnboardingForm
 				user={onboardingUser}
 				needsSetup={needsSetup}
+				canCreateWorkspace={canCreateWorkspace ?? true}
 				redirectTo={search.redirect}
 				defaultInviteToken={search.invite}
 				onComplete={onAuthenticated}

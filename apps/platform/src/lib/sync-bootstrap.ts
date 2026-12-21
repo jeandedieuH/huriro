@@ -2700,6 +2700,15 @@ export async function bootstrapWorkspace(opts?: {
 			const [setupState, socialProviders] = await Promise.all([fetchSetupState(), fetchSocialProviders()])
 			return { kind: 'auth', needsSetup: setupState.needsSetup, socialProviders }
 		}
+		if (res.status === 403 && (res.data as { code?: string } | null)?.code === 'account_suspended') {
+			const body = res.data as { detail?: string; title?: string } | null
+			return {
+				kind: 'auth',
+				needsSetup: false,
+				socialProviders: [],
+				authError: body?.detail ?? body?.title ?? 'Account has been suspended'
+			}
+		}
 		if (res.status < 300) {
 			const payload = res.data as {
 				data: { id: string; slug: string; name: string; roleKey: string }[]
@@ -2709,21 +2718,19 @@ export async function bootstrapWorkspace(opts?: {
 			let userId = PREVIEW_USER_ID
 			let userEmail = ''
 			let userDisplayName = 'User'
-			try {
-				const sessionRes = await api.get('/api/auth/get-session')
-				if (sessionRes.status < 300) {
-					const sessionJson = sessionRes.data as {
-						user?: { id?: string; email?: string; name?: string }
-					}
-					if (sessionJson.user?.id) userId = sessionJson.user.id
-					if (sessionJson.user?.email) userEmail = sessionJson.user.email
-					if (sessionJson.user?.name) userDisplayName = sessionJson.user.name
+			const [sessionRes, setupState] = await Promise.all([
+				api.get('/api/auth/get-session').catch(() => null),
+				fetchSetupState()
+			])
+			if (sessionRes && sessionRes.status < 300) {
+				const sessionJson = sessionRes.data as {
+					user?: { id?: string; email?: string; name?: string }
 				}
-			} catch {
-				// Keep fallbacks
+				if (sessionJson.user?.id) userId = sessionJson.user.id
+				if (sessionJson.user?.email) userEmail = sessionJson.user.email
+				if (sessionJson.user?.name) userDisplayName = sessionJson.user.name
 			}
 
-			const setupState = await fetchSetupState()
 			// Multi-workspace: boot the stored selection when still a valid
 			// membership, otherwise fall back to the first (server sorts by name).
 			const activeId = resolveActiveWorkspaceId(payload.data)
@@ -2732,6 +2739,7 @@ export async function bootstrapWorkspace(opts?: {
 				return {
 					kind: 'onboarding',
 					needsSetup: setupState.needsSetup,
+					canCreateWorkspace: payload.capabilities?.canCreateWorkspace ?? true,
 					user: { id: userId, email: userEmail, name: userDisplayName }
 				}
 			}

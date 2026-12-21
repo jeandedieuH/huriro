@@ -7,16 +7,22 @@ export interface AuthFlowContextValue {
 	readonly needsSetup: boolean
 	readonly socialProviders: readonly SocialProviderId[]
 	readonly onboardingUser: OnboardingRequired['user'] | null
+	readonly canCreateWorkspace?: boolean | undefined
+	readonly authError?: string | undefined
 	readonly onAuthenticated: (redirectTo?: string) => void
 	readonly onUsePreview: () => void
 	readonly onSignOut: () => Promise<void>
-	readonly onNavigate: (path: AuthPath, search?: { readonly redirect?: string | undefined }) => void
+	readonly onNavigate: (
+		path: AuthPath,
+		search?: { readonly redirect?: string | undefined; readonly email?: string | undefined }
+	) => void
 }
 
 const DEFAULT_AUTH_FLOW: AuthFlowContextValue = {
 	needsSetup: false,
 	socialProviders: [],
 	onboardingUser: null,
+	canCreateWorkspace: true,
 	onAuthenticated: () => {},
 	onUsePreview: () => {},
 	onSignOut: async () => {},

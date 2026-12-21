@@ -1,10 +1,10 @@
 import { t } from '@huriro/i18n'
-import { AlertCircle, Loader2, Sparkles } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Loader2, Mail, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { type SocialProviderId, signUp } from '@/lib/auth'
+import { resendVerificationEmail, type SocialProviderId, signUp } from '@/lib/auth'
 import { sanitizeRedirectPath } from '@/lib/navigation'
 import { zodResolver } from '@/lib/zod-resolver'
 import { AuthNavLink } from '../context'
@@ -50,6 +50,10 @@ export function SignUpForm({
 	const [serverError, setServerError] = useState<string | null>(() =>
 		oauthError ? t('auth.social.error.default') : null
 	)
+	const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null)
+	const [isResending, setIsResending] = useState(false)
+	const [resentNotice, setResentNotice] = useState(false)
+	const [resendError, setResendError] = useState<string | null>(null)
 	const safeRedirect = sanitizeRedirectPath(redirectTo)
 
 	const {
@@ -95,14 +99,78 @@ export function SignUpForm({
 		)
 	}
 
+	if (pendingVerificationEmail) {
+		async function handleResend() {
+			if (!pendingVerificationEmail || isResending) return
+			setIsResending(true)
+			setResendError(null)
+			setResentNotice(false)
+			try {
+				await resendVerificationEmail({ email: pendingVerificationEmail })
+				setResentNotice(true)
+			} catch (err) {
+				setResendError(err instanceof Error ? err.message : t('auth.error'))
+			} finally {
+				setIsResending(false)
+			}
+		}
+
+		return (
+			<div className="flex flex-col items-center gap-4 py-2 text-center" role="status">
+				<div className="inline-flex size-11 items-center justify-center rounded-full bg-(--success)/15 text-(--success)">
+					<Mail className="size-5" aria-hidden />
+				</div>
+				<div className="space-y-1.5">
+					<h2 className="text-base font-semibold text-foreground">{t('auth.sign-up.verify-title')}</h2>
+					<p className="text-xs leading-relaxed text-muted-foreground">
+						{t('auth.sign-up.verify-desc', { email: pendingVerificationEmail })}
+					</p>
+				</div>
+				{resentNotice ? (
+					<p className="text-xs font-medium text-(--success)">{t('auth.sign-up.verify-resent')}</p>
+				) : null}
+				{resendError ? (
+					<div
+						role="alert"
+						className="w-full rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+					>
+						{resendError}
+					</div>
+				) : null}
+				<div className="flex w-full flex-col gap-2 pt-1">
+					<Button type="button" className="w-full" loading={isResending} onClick={() => void handleResend()}>
+						{isResending ? (
+							<Loader2 className="size-4 animate-spin" aria-hidden />
+						) : (
+							<Mail className="size-4" aria-hidden />
+						)}
+						<span>{t('auth.sign-up.verify-resend')}</span>
+					</Button>
+					<Button asChild tone="outline" className="w-full">
+						<AuthNavLink to="/sign-in" redirect={redirectTo}>
+							<ArrowLeft className="size-3.5" aria-hidden />
+							<span>{t('auth.forgot-password.back-to-sign-in')}</span>
+						</AuthNavLink>
+					</Button>
+				</div>
+			</div>
+		)
+	}
+
 	async function onSubmit(values: SignUpValues) {
 		setServerError(null)
 		try {
-			await signUp({
+			const res = await signUp({
 				name: values.displayName,
 				email: values.email,
 				password: values.password
 			})
+			// Better Auth omits a session token when EMAIL_REQUIRE_VERIFICATION=true;
+			// guide the user to verify their inbox instead of bouncing through auth gate.
+			if (res && (res.token === null || (!res.token && res.user?.emailVerified === false))) {
+				setPendingVerificationEmail(values.email.trim())
+				return
+			}
 			onComplete(redirectTo)
 		} catch (err) {
 			setServerError(err instanceof Error ? err.message : t('auth.error'))

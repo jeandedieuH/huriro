@@ -2,8 +2,9 @@ import { activateI18n, t } from '@huriro/i18n'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getStoredActiveWorkspaceId } from '@/lib/active-workspace'
 import { api } from '@/lib/http'
-import { isAllowedOnboardingPath } from '@/lib/navigation'
+import { isAllowedOnboardingPath, sanitizeRedirectPath } from '@/lib/navigation'
 import { expectNoViolations } from '@/lib/test-setup'
 import { ForgotPasswordForm } from './components/forgot-password-form'
 import { OnboardingForm } from './components/onboarding-form'
@@ -472,5 +473,145 @@ describe('auth forms', () => {
 		} finally {
 			postSpy.mockRestore()
 		}
+	})
+
+	it('SignUpForm shows verification inbox step and supports resend when email verification is required', async () => {
+		const { calls } = stubApiAdapter((config) => {
+			if (config.url === '/api/auth/sign-up/email') {
+				return {
+					data: {
+						token: null,
+						user: { id: 'u-verify', email: 'ada@huriro.xyz', emailVerified: false }
+					}
+				}
+			}
+			return { data: { status: true } }
+		})
+
+		const onComplete = vi.fn()
+		const { container } = render(<SignUpForm onComplete={onComplete} />)
+
+		fireEvent.input(screen.getByLabelText(t('auth.display-name')), { target: { value: 'Ada Lovelace' } })
+		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: 'ada@huriro.xyz' } })
+		fireEvent.input(screen.getByLabelText(t('auth.password')), { target: { value: 'CorrectHorse99!' } })
+		fireEvent.input(screen.getByLabelText(t('auth.confirm-password')), {
+			target: { value: 'CorrectHorse99!' }
+		})
+		fireEvent.click(screen.getByRole('button', { name: t('auth.sign-up.submit') }))
+
+		expect(await screen.findByText(t('auth.sign-up.verify-title'))).toBeInTheDocument()
+		expect(onComplete).not.toHaveBeenCalled()
+
+		fireEvent.click(screen.getByRole('button', { name: t('auth.sign-up.verify-resend') }))
+		expect(await screen.findByText(t('auth.sign-up.verify-resent'))).toBeInTheDocument()
+		expect(calls.some((c) => c.url === '/api/auth/send-verification-email')).toBe(true)
+
+		await expectNoViolations(container)
+	})
+
+	it('SignInForm surfaces a verification action link on 403 EMAIL_NOT_VERIFIED', async () => {
+		stubApiAdapter(() => ({
+			status: 403,
+			data: { code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' }
+		}))
+		const onNavigate = vi.fn()
+		const { container } = render(
+			<AuthFlowProvider
+				value={{
+					needsSetup: false,
+					socialProviders: [],
+					onboardingUser: null,
+					onAuthenticated: vi.fn(),
+					onUsePreview: vi.fn(),
+					onSignOut: async () => {},
+					onNavigate
+				}}
+			>
+				<SignInForm redirectTo="/tasks" onComplete={vi.fn()} />
+			</AuthFlowProvider>
+		)
+
+		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: 'ada@huriro.xyz' } })
+		fireEvent.input(screen.getByLabelText(t('auth.password')), { target: { value: 'CorrectHorse99!' } })
+		fireEvent.click(screen.getByRole('button', { name: t('auth.sign-in.submit') }))
+
+		const verifyLink = await screen.findByRole('link', { name: t('auth.sign-in.verify-action') })
+		expect(verifyLink).toHaveAttribute('href', '/verify-email?email=ada%40huriro.xyz&redirect=%2Ftasks')
+		fireEvent.click(verifyLink)
+		expect(onNavigate).toHaveBeenCalledWith('/verify-email', {
+			redirect: '/tasks',
+			email: 'ada@huriro.xyz'
+		})
+
+		await expectNoViolations(container)
+	})
+
+	it('OnboardingForm hides creation when restricted and pins workspaceId after accepting an invite', async () => {
+		window.localStorage.clear()
+		stubApiAdapter((config) => {
+			if (config.url === '/api/v1/invitations/accept') {
+				return { data: { workspaceId: 'ws-invited-1', membershipCreated: true } }
+			}
+			return { data: {} }
+		})
+		const onComplete = vi.fn()
+		const { container } = render(
+			<OnboardingForm
+				user={{ id: 'u-1', email: 'ada@huriro.xyz', name: 'Ada Lovelace' }}
+				canCreateWorkspace={false}
+				defaultInviteToken="invite_token_1234567890"
+				onComplete={onComplete}
+				onSignOut={async () => {}}
+			/>
+		)
+
+		expect(screen.getByText(t('auth.onboarding.creation-restricted'))).toBeInTheDocument()
+		expect(screen.queryByRole('tab', { name: t('auth.onboarding.tab-create') })).not.toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('auth.onboarding.invite-submit') }))
+		await waitFor(() => expect(onComplete).toHaveBeenCalled())
+		expect(getStoredActiveWorkspaceId()).toBe('ws-invited-1')
+
+		await expectNoViolations(container)
+	})
+
+	it('SetupForm shows sign-in handoff when setup succeeds but auto sign-in fails', async () => {
+		window.localStorage.clear()
+		stubApiAdapter((config) => {
+			if (config.url === '/api/v1/setup') {
+				return {
+					data: { workspaceId: 'ws-setup-1', userId: 'u-owner-1', slug: 'acme-eng' }
+				}
+			}
+			if (config.url === '/api/auth/sign-in/email') {
+				return { status: 403, data: { message: 'Sign-in blocked' } }
+			}
+			return { data: {} }
+		})
+
+		const onComplete = vi.fn()
+		const { container } = render(<SetupForm needsSetup onComplete={onComplete} />)
+
+		fireEvent.input(screen.getByLabelText(t('auth.setup-token')), { target: { value: 't'.repeat(40) } })
+		fireEvent.input(screen.getByLabelText(t('auth.workspace-name')), { target: { value: 'Acme Eng' } })
+		fireEvent.input(screen.getByLabelText(t('auth.display-name')), { target: { value: 'Ada Lovelace' } })
+		fireEvent.input(screen.getByLabelText(t('auth.email')), { target: { value: 'ada@huriro.xyz' } })
+		fireEvent.input(screen.getByLabelText(t('auth.password')), { target: { value: 'CorrectHorse99!' } })
+		fireEvent.click(screen.getByRole('button', { name: t('auth.setup.submit') }))
+
+		expect(await screen.findByText(t('auth.setup.created-sign-in-title'))).toBeInTheDocument()
+		expect(onComplete).not.toHaveBeenCalled()
+		expect(getStoredActiveWorkspaceId()).toBe('ws-setup-1')
+		expect(screen.getByRole('link', { name: t('auth.sign-in.title') })).toHaveAttribute('href', '/sign-in')
+
+		await expectNoViolations(container)
+	})
+
+	it('sanitizeRedirectPath preserves onboarding invite deep links while blocking plain auth loops', () => {
+		expect(sanitizeRedirectPath('/onboarding?invite=tok123')).toBe('/onboarding?invite=tok123')
+		expect(sanitizeRedirectPath('/onboarding')).toBe('/')
+		expect(sanitizeRedirectPath('/onboarding?invite=')).toBe('/')
+		expect(sanitizeRedirectPath('/sign-in')).toBe('/')
+		expect(sanitizeRedirectPath('//evil.com')).toBe('/')
 	})
 })

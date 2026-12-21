@@ -3,25 +3,44 @@
  *   - better-auth routes are mounted at /api/auth/* on the api service
  *   - setup, provider discovery, workspace creation, and invites live under /api/v1/*
  */
+import { setStoredActiveWorkspaceId } from './active-workspace'
 import { api } from './http'
 
 export const SOCIAL_PROVIDER_IDS = ['google', 'github', 'apple'] as const
 export type SocialProviderId = (typeof SOCIAL_PROVIDER_IDS)[number]
 
-function parseAuthErrorMessage(data: unknown, status: number): string {
+/** Structured error thrown by client auth/setup/workspace helpers so forms can branch on HTTP status/code. */
+export class AuthApiError extends Error {
+	readonly status: number
+	readonly code?: string | undefined
+
+	constructor(message: string, status: number, code?: string) {
+		super(message)
+		this.name = 'AuthApiError'
+		this.status = status
+		this.code = code
+	}
+}
+
+function parseAuthError(data: unknown, status: number): { message: string; code?: string | undefined } {
 	const parsed = (typeof data === 'object' ? data : null) as {
 		message?: string
 		detail?: string
 		title?: string
+		code?: string
 	} | null
-	return parsed?.message ?? parsed?.detail ?? parsed?.title ?? `Request failed (${status})`
+	return {
+		message: parsed?.message ?? parsed?.detail ?? parsed?.title ?? `Request failed (${status})`,
+		code: typeof parsed?.code === 'string' ? parsed.code : undefined
+	}
 }
 
 /** POST JSON and parse response; surfaces server error messages (problem+json or better-auth). */
 async function post<T = void>(path: string, body: unknown): Promise<T> {
 	const res = await api.post(path, body)
 	if (res.status >= 300) {
-		throw new Error(parseAuthErrorMessage(res.data, res.status))
+		const { message, code } = parseAuthError(res.data, res.status)
+		throw new AuthApiError(message, res.status, code)
 	}
 	if (res.status === 204) return undefined as T
 	if (!res.data) return undefined as T
@@ -50,8 +69,19 @@ export interface SignUpInput {
 	readonly password: string
 }
 
-export async function signUp(input: SignUpInput): Promise<void> {
-	await post('/api/auth/sign-up/email', input)
+export interface SignUpResult {
+	readonly token?: string | null | undefined
+	readonly user?:
+		| {
+				readonly id?: string
+				readonly email?: string
+				readonly emailVerified?: boolean
+		  }
+		| undefined
+}
+
+export async function signUp(input: SignUpInput): Promise<SignUpResult | undefined> {
+	return post<SignUpResult | undefined>('/api/auth/sign-up/email', input)
 }
 
 export interface SocialSignInOptions {
@@ -125,10 +155,30 @@ export interface SetupInput {
 	readonly password: string
 }
 
-/** First-run wizard: provisions workspace + owner, then signs the owner in. */
-export async function completeSetup(input: SetupInput): Promise<void> {
-	await post('/api/v1/setup', input)
-	await signIn({ email: input.email, password: input.password, rememberMe: true })
+export interface SetupCompleteResult {
+	readonly workspaceId: string
+	readonly userId: string
+	readonly slug: string
+	readonly signedIn: boolean
+	readonly signInError?: string | undefined
+}
+
+/** First-run wizard: provisions workspace + owner, pins the new workspace, then signs the owner in. */
+export async function completeSetup(input: SetupInput): Promise<SetupCompleteResult> {
+	const created = await post<{ workspaceId: string; userId: string; slug: string }>('/api/v1/setup', input)
+	setStoredActiveWorkspaceId(created.workspaceId)
+	try {
+		await signIn({ email: input.email, password: input.password, rememberMe: true })
+		return { ...created, signedIn: true }
+	} catch (err) {
+		// Setup token is already burned and the workspace exists — let the UI
+		// hand off cleanly to /sign-in instead of asking to resubmit setup.
+		return {
+			...created,
+			signedIn: false,
+			signInError: err instanceof Error ? err.message : undefined
+		}
+	}
 }
 
 export interface CreateWorkspaceInput {
@@ -179,7 +229,8 @@ export async function resetPassword(input: {
 export async function verifyEmailToken(token: string): Promise<void> {
 	const res = await api.get(`/api/auth/verify-email?token=${encodeURIComponent(token)}`)
 	if (res.status >= 300) {
-		throw new Error(parseAuthErrorMessage(res.data, res.status))
+		const { message, code } = parseAuthError(res.data, res.status)
+		throw new AuthApiError(message, res.status, code)
 	}
 }
 

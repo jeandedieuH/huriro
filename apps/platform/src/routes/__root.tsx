@@ -60,6 +60,7 @@ import {
 	destinationFromPathname,
 	isAllowedOnboardingPath,
 	isAuthPathname,
+	isOnboardingInviteUrl,
 	isPublicDocPathname,
 	isPublicIntakePathname,
 	isPublicMeetingPathname,
@@ -156,10 +157,12 @@ type BootPhase =
 			readonly kind: 'auth'
 			readonly needsSetup: boolean
 			readonly socialProviders: readonly SocialProviderId[]
+			readonly authError?: string | undefined
 	  }
 	| {
 			readonly kind: 'onboarding'
 			readonly needsSetup: boolean
+			readonly canCreateWorkspace: boolean
 			readonly user: OnboardingRequired['user']
 	  }
 	| { readonly kind: 'ready'; readonly boot: BootstrappedWorkspace }
@@ -180,6 +183,7 @@ function RootComponent() {
 	// OAuth pages carry server-signed query params (consent, device codes) that
 	// must survive the auth-gate bounce to /sign-in and back.
 	const locationSearch = useRouterState({ select: (s) => s.location.searchStr })
+	const isInviteOnboarding = isOnboardingInviteUrl(`${pathname}${locationSearch}`)
 	const isPublicDoc =
 		isPublicDocPathname(pathname) ||
 		isPublicMeetingPathname(pathname) ||
@@ -367,7 +371,8 @@ function RootComponent() {
 				setPhase({
 					kind: 'auth',
 					needsSetup: result.needsSetup,
-					socialProviders: result.socialProviders
+					socialProviders: result.socialProviders,
+					...(result.authError ? { authError: result.authError } : {})
 				})
 				return
 			}
@@ -375,6 +380,7 @@ function RootComponent() {
 				setPhase({
 					kind: 'onboarding',
 					needsSetup: result.needsSetup,
+					canCreateWorkspace: result.canCreateWorkspace,
 					user: result.user
 				})
 				return
@@ -399,8 +405,9 @@ function RootComponent() {
 		if (isPublicDoc) return
 		if (phase.kind === 'auth') {
 			if (!isAuthPathname(pathname) || pathname === '/onboarding') {
-				const redirectTarget =
-					pathname !== '/' && !isAuthPathname(pathname)
+				const redirectTarget = isInviteOnboarding
+					? `${pathname}${locationSearch}`
+					: pathname !== '/' && !isAuthPathname(pathname)
 						? isOAuthPagePathname(pathname)
 							? `${pathname}${locationSearch}`
 							: pathname
@@ -428,13 +435,14 @@ function RootComponent() {
 			phase.kind === 'ready' &&
 			!phase.boot.isPreview &&
 			isAuthPathname(pathname) &&
-			pathname !== '/verify-email'
+			pathname !== '/verify-email' &&
+			!isInviteOnboarding
 		) {
 			const target = pendingRedirectRef.current ?? '/'
 			pendingRedirectRef.current = null
 			void navigate({ href: target, replace: true })
 		}
-	}, [phase, pathname, locationSearch, navigate, isPublicDoc])
+	}, [phase, pathname, locationSearch, isInviteOnboarding, navigate, isPublicDoc])
 
 	function handleAuthenticated(redirectTo?: string) {
 		// OAuth authorize flow lands on /sign-in with a server-signed query.
@@ -454,8 +462,18 @@ function RootComponent() {
 			preferPreview.current = false
 			return
 		}
-		pendingRedirectRef.current = sanitizeRedirectPath(redirectTo)
+		const target = sanitizeRedirectPath(redirectTo)
+		pendingRedirectRef.current = target
 		preferPreview.current = false
+		if (phase.kind === 'ready' && isInviteOnboarding) {
+			// Already-signed-in user accepted an invite on /onboarding?invite=...;
+			// leave the invite URL so bootstrap remounts onto the newly pinned workspace.
+			const nextHref = target === `${pathname}${locationSearch}` ? '/' : target
+			pendingRedirectRef.current = null
+			setBootAttempt((n) => n + 1)
+			void navigate({ href: nextHref, replace: true })
+			return
+		}
 		setBootAttempt((n) => n + 1)
 	}
 
@@ -479,6 +497,8 @@ function RootComponent() {
 		needsSetup: phase.kind === 'auth' || phase.kind === 'onboarding' ? phase.needsSetup : false,
 		socialProviders: phase.kind === 'auth' ? phase.socialProviders : [],
 		onboardingUser: phase.kind === 'onboarding' ? phase.user : null,
+		canCreateWorkspace: phase.kind === 'onboarding' ? phase.canCreateWorkspace : true,
+		authError: phase.kind === 'auth' ? phase.authError : undefined,
 		onAuthenticated: handleAuthenticated,
 		onUsePreview: handleUsePreview,
 		onSignOut: handleSignOut,
@@ -491,11 +511,15 @@ function RootComponent() {
 				| '/forgot-password'
 				| '/reset-password'
 				| '/verify-email',
-			search?: { readonly redirect?: string | undefined }
+			search?: { readonly redirect?: string | undefined; readonly email?: string | undefined }
 		) => {
+			const nextSearch = {
+				...(search?.redirect ? { redirect: search.redirect } : {}),
+				...(path === '/verify-email' && search?.email ? { email: search.email } : {})
+			}
 			void navigate({
 				to: path,
-				...(search?.redirect ? { search: { redirect: search.redirect } } : {})
+				...(Object.keys(nextSearch).length > 0 ? { search: nextSearch } : {})
 			})
 		}
 	}
@@ -510,7 +534,7 @@ function RootComponent() {
 		)
 	}
 
-	if (phase.kind === 'ready' && pathname === '/verify-email') {
+	if (phase.kind === 'ready' && (pathname === '/verify-email' || isInviteOnboarding)) {
 		return (
 			<I18nProvider i18n={i18n}>
 				<AuthFlowProvider value={authFlowValue}>
@@ -590,6 +614,7 @@ function RootComponent() {
 							<OnboardingForm
 								user={phase.user}
 								needsSetup={phase.needsSetup}
+								canCreateWorkspace={phase.canCreateWorkspace}
 								redirectTo={pendingRedirectRef.current ?? undefined}
 								onComplete={handleAuthenticated}
 								onSignOut={handleSignOut}
@@ -613,6 +638,7 @@ function RootComponent() {
 						<AuthGate
 							needsSetup={phase.needsSetup}
 							socialProviders={phase.socialProviders}
+							authError={phase.authError}
 							redirectTo={redirectTarget}
 							onAuthenticated={handleAuthenticated}
 							onUsePreview={handleUsePreview}

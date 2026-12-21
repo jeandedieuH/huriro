@@ -5,10 +5,10 @@ import { Controller, useForm } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { type SocialProviderId, signIn } from '@/lib/auth'
+import { AuthApiError, type SocialProviderId, signIn } from '@/lib/auth'
 import { sanitizeRedirectPath } from '@/lib/navigation'
 import { zodResolver } from '@/lib/zod-resolver'
-import { AuthNavLink } from '../context'
+import { AuthNavLink, buildAuthHref, useAuthFlow } from '../context'
 import { createSignInSchema, type SignInValues } from '../schemas'
 import { FormField } from './form-field'
 import { PasswordInput } from './password-input'
@@ -19,6 +19,7 @@ export interface SignInFormProps {
 	readonly needsSetup?: boolean | undefined
 	readonly redirectTo?: string | undefined
 	readonly oauthError?: string | undefined
+	readonly authError?: string | undefined
 	readonly hideSwitchPrompt?: boolean | undefined
 	readonly onComplete: (redirectTo?: string) => void
 }
@@ -52,11 +53,16 @@ export function SignInForm({
 	needsSetup = false,
 	redirectTo,
 	oauthError,
+	authError,
 	hideSwitchPrompt = false,
 	onComplete
 }: SignInFormProps) {
+	const { onNavigate } = useAuthFlow()
 	const schema = useMemo(() => createSignInSchema(), [])
-	const [serverError, setServerError] = useState<string | null>(() => resolveOAuthErrorMessage(oauthError))
+	const [serverError, setServerError] = useState<string | null>(
+		() => resolveOAuthErrorMessage(oauthError) ?? authError ?? null
+	)
+	const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null)
 	const safeRedirect = sanitizeRedirectPath(redirectTo)
 
 	const {
@@ -75,6 +81,7 @@ export function SignInForm({
 
 	async function onSubmit(values: SignInValues) {
 		setServerError(null)
+		setNeedsVerificationEmail(null)
 		try {
 			await signIn({
 				email: values.email,
@@ -83,9 +90,23 @@ export function SignInForm({
 			})
 			onComplete(redirectTo)
 		} catch (err) {
-			setServerError(err instanceof Error ? err.message : t('auth.error'))
+			const message = err instanceof Error ? err.message : t('auth.error')
+			setServerError(message)
+			const isUnverified =
+				err instanceof AuthApiError &&
+				(err.code === 'EMAIL_NOT_VERIFIED' || (err.status === 403 && /verif/i.test(message)))
+			if (isUnverified) {
+				setNeedsVerificationEmail(values.email.trim())
+			}
 		}
 	}
+
+	const verifyHref = needsVerificationEmail
+		? `/verify-email?${new URLSearchParams({
+				email: needsVerificationEmail,
+				...(redirectTo ? { redirect: redirectTo } : {})
+			}).toString()}`
+		: buildAuthHref('/verify-email', redirectTo)
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -176,7 +197,26 @@ export function SignInForm({
 						className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
 					>
 						<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-						<span>{serverError}</span>
+						<div className="flex flex-col gap-1">
+							<span>{serverError}</span>
+							{needsVerificationEmail ? (
+								<a
+									href={verifyHref}
+									onClick={(ev) => {
+										if (ev.defaultPrevented || ev.button !== 0) return
+										if (ev.metaKey || ev.altKey || ev.ctrlKey || ev.shiftKey) return
+										ev.preventDefault()
+										onNavigate('/verify-email', {
+											...(redirectTo ? { redirect: redirectTo } : {}),
+											email: needsVerificationEmail
+										})
+									}}
+									className="w-fit font-medium underline underline-offset-4"
+								>
+									{t('auth.sign-in.verify-action')}
+								</a>
+							) : null}
+						</div>
 					</div>
 				) : null}
 

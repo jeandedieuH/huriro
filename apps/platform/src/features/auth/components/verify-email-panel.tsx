@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { resendVerificationEmail, verifyEmailToken } from '@/lib/auth'
 import { zodResolver } from '@/lib/zod-resolver'
-import { AuthNavLink } from '../context'
+import { AuthNavLink, useAuthFlow } from '../context'
 import { createForgotPasswordSchema, type ForgotPasswordValues } from '../schemas'
 import { FormField } from './form-field'
 
@@ -23,6 +23,7 @@ type VerificationState = 'idle' | 'verifying' | 'verified' | 'error'
  * allows requesting a fresh verification email if missing or expired.
  */
 export function VerifyEmailPanel({ token, defaultEmail = '', redirectTo }: VerifyEmailPanelProps) {
+	const { onAuthenticated } = useAuthFlow()
 	const trimmedToken = token?.trim() ?? ''
 	const [status, setStatus] = useState<VerificationState>(trimmedToken ? 'verifying' : 'idle')
 	const [verifyError, setVerifyError] = useState<string | null>(null)
@@ -84,11 +85,16 @@ export function VerifyEmailPanel({ token, defaultEmail = '', redirectTo }: Verif
 						{t('auth.verify-email.success-desc')}
 					</p>
 				</div>
-				<Button asChild className="w-full">
-					<AuthNavLink to="/sign-in" redirect={redirectTo}>
+				<div className="flex w-full flex-col gap-2">
+					<Button type="button" className="w-full" onClick={() => onAuthenticated(redirectTo)}>
 						{t('auth.verify-email.continue')}
-					</AuthNavLink>
-				</Button>
+					</Button>
+					<Button asChild tone="ghost" size="sm" className="w-full">
+						<AuthNavLink to="/sign-in" redirect={redirectTo}>
+							{t('auth.forgot-password.back-to-sign-in')}
+						</AuthNavLink>
+					</Button>
+				</div>
 			</div>
 		)
 	}

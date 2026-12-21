@@ -87,14 +87,27 @@ describe('WorkspaceCreateForm', () => {
 		expect(JSON.parse(String(post?.data))).toMatchObject({ name: 'Acme', slug: 'acme' })
 	})
 
-	it('surfaces server errors inline instead of throwing', async () => {
+	it('surfaces slug conflict errors on the slug field and offers a one-click alternative', async () => {
 		stubApiAdapter(() => ({ data: { detail: 'That workspace slug is already in use' }, status: 409 }))
-		render(<WorkspaceCreateForm idPrefix="test" onCreated={vi.fn()} />)
+		render(<WorkspaceCreateForm idPrefix="test" suggestedName="Ada's Workspace" onCreated={vi.fn()} />)
+
+		expect(
+			screen.getByRole('button', { name: t('auth.onboarding.use-suggestion', { name: "Ada's Workspace" }) })
+		).toBeInTheDocument()
 
 		fireEvent.change(screen.getByLabelText(t('auth.workspace-name')), { target: { value: 'Acme' } })
 		fireEvent.click(screen.getByRole('button', { name: t('auth.onboarding.create-submit') }))
 
 		expect(await screen.findByRole('alert')).toHaveTextContent('That workspace slug is already in use')
+		const slugInput = screen.getByLabelText(t('auth.workspace-slug'))
+		expect(slugInput).toHaveAttribute('aria-invalid', 'true')
+		expect(slugInput).toHaveFocus()
+
+		const suggestionBtn = screen.getByRole('button', {
+			name: t('workspaces.create.slug-suggestion', { slug: 'acme-2' })
+		})
+		fireEvent.click(suggestionBtn)
+		expect(slugInput).toHaveValue('acme-2')
 	})
 })
 

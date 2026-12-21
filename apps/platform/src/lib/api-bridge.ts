@@ -1136,12 +1136,14 @@ export interface AuthRequired {
 	readonly kind: 'auth'
 	readonly needsSetup: boolean
 	readonly socialProviders: readonly SocialProviderId[]
+	readonly authError?: string | undefined
 }
 
 /** Gate rendered when a signed-in user does not belong to any workspace yet. */
 export interface OnboardingRequired {
 	readonly kind: 'onboarding'
 	readonly needsSetup: boolean
+	readonly canCreateWorkspace: boolean
 	readonly user: {
 		readonly id: string
 		readonly email: string

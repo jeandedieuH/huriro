@@ -39,6 +39,7 @@ export const pseudo = {
 	'workspaces.create.subtitle':
 		'⟪Àà wóórkspààcéé íís fúúllýý séépààrààtéé — ííts méémbéérs, cóóntéént, àànd bííllííng dóó nóót cààrrýý óóvéér.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'workspaces.create.failed': '⟪Cóóúúld nóót crééààtéé théé wóórkspààcéé⟫ ~~~~~~~~~~~',
+	'workspaces.create.slug-suggestion': '⟪Trýý /{slúúg}⟫ ~~~~',
 	'shell.workspace-settings': '⟪Wóórkspààcéé sééttííngs⟫ ~~~~~~',
 	'shell.theme.to-dark': '⟪Dààrk móódéé⟫ ~~~',
 	'shell.theme.to-light': '⟪Lííght móódéé⟫ ~~~~',
@@ -60,6 +61,12 @@ export const pseudo = {
 	'home.empty.tasks': '⟪Nóó úúpcóómííng tààsks dúúéé thíís wéééék.⟫ ~~~~~~~~~~~',
 	'home.empty.inbox': '⟪Ààll cààúúght úúp — nóó úúnrééààd nóótíífíícààtííóóns.⟫ ~~~~~~~~~~~~~~',
 	'home.empty.docs': '⟪Nóó dóócúúméénts crééààtééd ýýéét.⟫ ~~~~~~~~~',
+	'home.welcome.title': '⟪Wéélcóóméé tóó {wóórkspààcéé}⟫ ~~~~~~~~',
+	'home.welcome.subtitle':
+		'⟪Ýýóóúúr wóórkspààcéé íís rééààdýý. Stààrt býý sééttííng úúp àà próójééct, wríítííng àà dóóc, óór íínvíítííng tééààmmààtéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'home.welcome.action.project': '⟪Crééààtéé àà próójééct⟫ ~~~~~~',
+	'home.welcome.action.doc': '⟪Wríítéé àà dóóc⟫ ~~~~',
+	'home.welcome.action.invite': '⟪Íínvíítéé tééààmmààtéés⟫ ~~~~~~',
 	'home.due.today': '⟪Tóódààýý⟫ ~~',
 	'home.due.tomorrow': '⟪Tóómóórróów⟫ ~~~',
 	'button.loading': '⟪Lóóààdííng⟫ ~~',
@@ -1397,6 +1404,19 @@ export const pseudo = {
 	'auth.verify-email.resent-desc':
 		'⟪Chééck {éémààííl} fóór àà fréésh vééríífíícààtííóón líínk.⟫ ~~~~~~~~~~~~~~~',
 	'auth.verify-email.continue': '⟪Cóóntíínúúéé tóó síígn íín⟫ ~~~~~~~',
+	'auth.sign-up.verify-title': '⟪Chééck ýýóóúúr íínbóóx⟫ ~~~~~~',
+	'auth.sign-up.verify-desc':
+		'⟪Wéé séént àà vééríífíícààtííóón líínk tóó {éémààííl}. Vééríífýý ýýóóúúr éémààííl tóó cóóntíínúúéé sééttííng úúp ýýóóúúr wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'auth.sign-up.verify-resend': '⟪Rééséénd vééríífíícààtííóón éémààííl⟫ ~~~~~~~~~',
+	'auth.sign-up.verify-resent': '⟪Vééríífíícààtííóón líínk séént ààgààíín.⟫ ~~~~~~~~~~',
+	'auth.sign-in.verify-action': '⟪Vééríífýý éémààííl ààddrééss⟫ ~~~~~~~',
+	'auth.setup.created-sign-in-title': '⟪Wóórkspààcéé crééààtééd⟫ ~~~~~~',
+	'auth.setup.created-sign-in-desc':
+		'⟪Ýýóóúúr wóórkspààcéé íís rééààdýý, búút ààúútóómààtííc síígn-íín cóóúúld nóót cóómpléétéé. Síígn íín wííth ýýóóúúr nééw óównéér créédééntííààls tóó cóóntíínúúéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'auth.onboarding.creation-restricted':
+		'⟪Wóórkspààcéé crééààtííóón íís rééstrííctééd tóó théé íínstààncéé ààdmííníístrààtóór. Ééntéér ààn íínvíítààtííóón tóókéén béélóów tóó jóóíín ààn ééxíístííng wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'auth.onboarding.suggested-name': '⟪{nààméé}’s Wóórkspààcéé⟫ ~~~~~~',
+	'auth.onboarding.use-suggestion': '⟪Úúséé "{nààméé}"⟫ ~~~~',
 	'settings.notifications.email-instant':
 		'⟪Séénd íínstàànt éémààííl ààléérts fóór @mééntííóóns, DMs, ààssíígnméénts, àànd ààgéént ààppróóvààls⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'settings.notifications.email-instant-hint':
