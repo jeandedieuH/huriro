@@ -13,9 +13,9 @@
 	"dependencies": {
 		"@huriro/contracts": "workspace:*",
 		"@huriro/domain": "workspace:*",
-		"@tanstack/db": "1.0.0-rc.1.5",
+		"@tanstack/db": "1.0.0-rc.1.10",
 		"@tanstack/offline-transactions": "1.2.1",
-		"@tanstack/react-db": "1.0.0-rc.1.5",
+		"@tanstack/react-db": "1.0.0-rc.1.10",
 		"axios": "^1.22.0"
 	},
 	"peerDependencies": {
