@@ -1,4 +1,7 @@
 # Root .easignore file for Expo / EAS Build in Huriro monorepo
+#
+# IMPORTANT: when this file exists, EAS does NOT consult .gitignore at all —
+# every security-critical exclusion from .gitignore must be mirrored here.
 
 # Ignore VCS and IDE config
 .git/
@@ -12,10 +15,10 @@
 *.swp
 *.swo
 .DS_Store
+Thumbs.db
 
 # Ignore dependencies and package manager files
 node_modules/
-**/node_modules/
 .pnp
 .pnp.js
 .cache/
@@ -23,22 +26,31 @@ yarn-error.log
 
 # Ignore build outputs and caches
 dist/
-**/dist/
 build/
-**/build/
+out/
+.output/
+.tanstack/
 .turbo/
-**/.turbo/
 .next/
-**/.next/
 web-build/
-**/web-build/
+storybook-static/
 *.tsbuildinfo
 
-# Ignore Docker files
+# EXCEPTION: packages/design-tokens/dist is committed on purpose and is
+# REQUIRED by the mobile build (@huriro/design-tokens/rn-theme + /uniwind
+# resolve into dist/). Mirrors the negation in the root .gitignore.
+!packages/design-tokens/dist/
+!packages/design-tokens/dist/**
+
+# Electron desktop release artifacts — 943 MB of packaged binaries,
+# completely irrelevant to the mobile build (the main archive-size offender)
+apps/desktop/release/
+
+# Docker files
 Dockerfile*
 docker-compose*.yml
 
-# Ignore documentation, notes, plans and local config files
+# Documentation, notes, plans and local config files
 .agent/
 .agents/
 .windsurf/
@@ -52,26 +64,48 @@ check-failures.ts
 check-recent.ts
 bts.jsonc
 
-# Ignore environment files (handled by EAS secrets/environment variables)
-.env
-.env*.local
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-apps/native/.env
+# Repo meta not needed to build the mobile app (leading slash = repo root only)
+/docs/
+/spikes/
+/deploy/
+/infra/
 
-# Ignore temporary and test files
+# Environment files & secrets — NEVER upload real values.
+# EAS injects env vars from eas.json `env` and EAS secrets instead.
+# Mirrors the root .gitignore rules (including apps/server/.env etc.).
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# Local dev data, backups and infra secrets — must never leave the machine
+/data/
+/backups/
+infra/compose/secrets/
+infra/compose/Caddyfile
+
+# Temporary and test files
 tmp/
 temp/
 coverage/
+playwright-report/
+test-results/
 .nyc_output/
 .metro-health-check*
 
-# Ignore heavy folders of other applications in the monorepo (keeping package.json and config files for workspace resolution)
-apps/web/.next/
-apps/web/node_modules/
+# Visual-regression snapshots and spec screens (test-only artifacts)
+apps/marketing/visual/
+apps/platform/visual/
 
-# Ignore local native build folders (EAS build generates them dynamically)
+# Expo / Metro local state
+.expo/
+
+# Signing-artifact folders of the mobile app (EAS generates native projects)
 apps/mobile/android/
 apps/mobile/ios/
