@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/mobile",
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"private": true,
 	"description": "Huriro Expo SDK 58 + React Native 0.88 mobile client (§18)",
 	"type": "module",

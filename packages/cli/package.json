@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/cli",
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"private": true,
 	"license": "MIT",
 	"description": "huriro — the user/agent client CLI: device-flow login, workspace API keys, generated registry commands",
