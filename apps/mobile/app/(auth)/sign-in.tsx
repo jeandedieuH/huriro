@@ -3,17 +3,20 @@ import axios from 'axios'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import * as Linking from 'expo-linking'
 import { useRouter } from 'expo-router'
-import { Alert, Button, Card, FieldError, Input, Label, Separator, Spinner, TextField } from 'heroui-native'
+import { Alert, Button, Card, FieldError, Input, Label, Spinner, TextField } from 'heroui-native'
 import { CheckCircle2, ChevronDown, Compass, Server } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { z } from 'zod'
 import { Container } from '../../src/components/app/container'
+import { SocialAuthButtons } from '../../src/components/auth/social-auth-buttons'
 import { ModalSheet, StatusBadge, TileMark } from '../../src/components/ui'
 import { HuriroMobileApiClient } from '../../src/lib/api-client'
 import { defaultServerUrl } from '../../src/lib/env'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
+import { signInWithBrowserProvider } from '../../src/lib/social-auth'
+import type { BrowserSocialProvider } from '../../src/lib/social-auth-flow'
 import { useHuriroColors } from '../../src/lib/theme'
 import { resolvePostSignInAction, setPendingSignIn } from '../../src/lib/workspace-join'
 
@@ -34,12 +37,14 @@ const ForgotSchema = z.object({
 type AuthMode = 'sign-in' | 'sign-up'
 
 interface BetterAuthUserResponse {
-	readonly token?: string
-	readonly user?: {
-		readonly id?: string
-		readonly email?: string
-		readonly name?: string
-	}
+	readonly token?: string | undefined
+	readonly user?:
+		| {
+				readonly id?: string | undefined
+				readonly email?: string | undefined
+				readonly name?: string | undefined
+		  }
+		| undefined
 }
 
 export default function SignInScreen() {
@@ -58,7 +63,7 @@ export default function SignInScreen() {
 	>({ kind: 'idle' })
 
 	const [enabledProviders, setEnabledProviders] = useState<readonly string[]>([])
-	const [appleAvailable, setAppleAvailable] = useState(false)
+	const [pendingProvider, setPendingProvider] = useState<BrowserSocialProvider | null>(null)
 
 	const [mode, setMode] = useState<AuthMode>('sign-in')
 	const [name, setName] = useState('')
@@ -81,22 +86,6 @@ export default function SignInScreen() {
 	const [forgotSent, setForgotSent] = useState(false)
 
 	const isCloudDefault = serverUrl.trim() === defaultServerUrl().trim()
-
-	useEffect(() => {
-		let cancelled = false
-		if (Platform.OS === 'ios') {
-			void AppleAuthentication.isAvailableAsync()
-				.then((ok) => {
-					if (!cancelled) setAppleAvailable(ok)
-				})
-				.catch(() => {
-					if (!cancelled) setAppleAvailable(false)
-				})
-		}
-		return () => {
-			cancelled = true
-		}
-	}, [])
 
 	useEffect(() => {
 		let cancelled = false
@@ -326,6 +315,35 @@ export default function SignInScreen() {
 		}
 	}
 
+	async function handleBrowserSocialSignIn(provider: BrowserSocialProvider) {
+		if (busy) return
+		setSubmitError(null)
+		setInfoNotice(null)
+		const serverCheck = z.url().safeParse(serverUrl.trim())
+		if (!serverCheck.success) {
+			setSubmitError('Enter a valid https:// server URL.')
+			return
+		}
+		setBusy(true)
+		setPendingProvider(provider)
+		try {
+			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+			const outcome = await signInWithBrowserProvider({ serverUrl: cleanUrl, provider })
+			if (outcome.status === 'cancelled') {
+				// Dismissed or aborted at the provider — not an error worth a red alert.
+				setInfoNotice(t('auth.social.error.access-denied'))
+				return
+			}
+			const { session } = outcome
+			await completeAuthenticatedSession(cleanUrl, session, session.user.email ?? '', session.user.name)
+		} catch (err) {
+			setSubmitError(err instanceof Error ? err.message : t('auth.social.error.default'))
+		} finally {
+			setPendingProvider(null)
+			setBusy(false)
+		}
+	}
+
 	async function handleForgotPassword() {
 		const parsed = ForgotSchema.safeParse({ email: forgotEmail.trim() })
 		if (!parsed.success) {
@@ -367,8 +385,6 @@ export default function SignInScreen() {
 			setBusy(false)
 		}
 	}
-
-	const showAppleButton = Platform.OS === 'ios' && appleAvailable && enabledProviders.includes('apple')
 
 	return (
 		<Container edges={['top', 'bottom']} padding="lg" gap={20} justify="center" keyboardToolbar>
@@ -498,26 +514,14 @@ export default function SignInScreen() {
 						</Button.Label>
 					</Button>
 
-					{showAppleButton ? (
-						<>
-							<Separator />
-							<AppleAuthentication.AppleAuthenticationButton
-								buttonType={
-									mode === 'sign-up'
-										? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
-										: AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
-								}
-								buttonStyle={
-									colors.isDark
-										? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-										: AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-								}
-								cornerRadius={14}
-								style={{ width: '100%', height: 48 }}
-								onPress={() => void handleAppleSignIn()}
-							/>
-						</>
-					) : null}
+					<SocialAuthButtons
+						enabledProviders={enabledProviders}
+						mode={mode}
+						disabled={busy}
+						pendingProvider={pendingProvider}
+						onBrowserProviderPress={(provider) => void handleBrowserSocialSignIn(provider)}
+						onApplePress={() => void handleAppleSignIn()}
+					/>
 				</Card>
 
 				<Button variant="secondary" size="md" isDisabled={busy} onPress={() => void handlePreview()}>

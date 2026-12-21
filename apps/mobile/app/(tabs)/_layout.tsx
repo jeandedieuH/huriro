@@ -12,6 +12,11 @@ import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
 import { type MobileTabKey, useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
+// On Android the tab bar is in normal layout flow (not absolute like iOS), and the FAB is
+// positioned against the full container, so it must clear the bar (~64 label+icon) plus a 16 gap.
+// Safe-area bottom inset is added separately inside QuickCaptureFab.
+const ANDROID_TAB_BAR_CLEARANCE = 80
+
 function TabletNavigationRail({
 	activeTab,
 	unreadCount
@@ -257,7 +262,7 @@ function TabLayoutInner() {
 
 				<QuickCaptureFab
 					activePillar={lastActiveTab}
-					bottomOffset={isTablet ? 20 : Platform.OS === 'ios' ? 76 : 16}
+					bottomOffset={isTablet ? 20 : Platform.OS === 'ios' ? 76 : ANDROID_TAB_BAR_CLEARANCE}
 					onPrimaryPress={() => openSheet('quick-capture')}
 				/>
 				<GlobalSheets />

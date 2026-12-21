@@ -10,6 +10,7 @@ import { useRouter } from 'expo-router'
 import { ArrowLeft, Calendar, Headphones, PhoneCall, Share2, Video } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Pressable, Share, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Container } from '../../src/components/app/container'
 import { EmptyStateView, StatusBadge } from '../../src/components/ui'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
@@ -20,6 +21,7 @@ import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 export default function MeetingsIndexScreen() {
 	const router = useRouter()
+	const insets = useSafeAreaInsets()
 	const colors = useHuriroColors()
 	const { runtime } = useMobileRuntime()
 	const session = useMobileUiStore((s) => s.session)
@@ -104,12 +106,17 @@ export default function MeetingsIndexScreen() {
 	return (
 		<Container
 			scroll
+			edges={['bottom']}
 			padding="md"
 			gap={14}
 			header={
 				<View
-					className="px-4 py-3 flex-row items-center justify-between border-b"
-					style={{ borderBottomColor: colors.border, backgroundColor: colors.surface }}
+					className="px-4 pb-3 flex-row items-center justify-between border-b"
+					style={{
+						paddingTop: Math.max(insets.top, 10) + 4,
+						borderBottomColor: colors.border,
+						backgroundColor: colors.surface
+					}}
 				>
 					<View className="flex-row items-center gap-2.5">
 						<Pressable

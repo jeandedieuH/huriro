@@ -1239,6 +1239,7 @@ export const en = {
 	'mobile.auth.create-account': 'Create account',
 	'mobile.auth.forgot-password': 'Forgot password?',
 	'mobile.auth.preview-demo': 'Explore offline demo',
+	'mobile.auth.social-divider': 'Or continue with',
 	'mobile.projects.title': 'Projects',
 	'mobile.projects.new': 'New project',
 	'mobile.projects.archived': 'Archived',

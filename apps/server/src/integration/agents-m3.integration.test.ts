@@ -496,13 +496,15 @@ describe('M3 stage 2 — agent tools + approvals', () => {
 			SELECT count(*)::int AS n FROM tasks WHERE id = ANY(${taskIds}::uuid[]) AND priority = 4
 		`
 		expect(after[0]?.n).toBe(21)
-		// Attribution: the approval execution is audited as the agent, not the approver.
-		const callRow = await db.owner<{ status: string; agentId: string }[]>`
+		// Attribution: parking and execution are separate append-only audit rows.
+		// Assert the multiset instead of row order — SQL results are unordered without ORDER BY.
+		const callRows = await db.owner<{ status: string; agentId: string }[]>`
 			SELECT status, agent_id AS "agentId" FROM agent_tool_calls
 			WHERE workspace_id = ${ws.id} AND approval_id = ${parked.approvalId}
 		`
-		expect(callRow[0]?.status).toBe('ok')
-		expect(callRow[0]?.agentId).toBeTruthy()
+		expect(callRows.map((c) => c.status).sort()).toEqual(['approval_required', 'ok'])
+		const executionCall = callRows.find((c) => c.status === 'ok')
+		expect(executionCall?.agentId).toBeTruthy()
 
 		// Double approve is a no-op/409.
 		const twice = await req(r.app, {

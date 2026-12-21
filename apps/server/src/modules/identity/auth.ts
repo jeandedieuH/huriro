@@ -14,6 +14,7 @@
 
 import { cimd } from '@better-auth/cimd'
 import { drizzleAdapter } from '@better-auth/drizzle-adapter'
+import { expo } from '@better-auth/expo'
 import { mcp } from '@better-auth/mcp'
 import { oauthDeviceAuthorization } from '@better-auth/oauth-provider'
 import { passkey } from '@better-auth/passkey'
@@ -28,6 +29,13 @@ import { createCimdFetch } from './cimd-transport'
 
 export const SOCIAL_PROVIDER_IDS = ['google', 'github', 'apple'] as const
 export type SocialProviderId = (typeof SOCIAL_PROVIDER_IDS)[number]
+
+/**
+ * Deep-link origin the Expo mobile app returns to after system-browser OAuth
+ * (matches `scheme` in apps/mobile/app.config.ts). better-auth only redirects
+ * to non-http(s) callback URLs whose origin is trusted, so this must be listed.
+ */
+export const MOBILE_APP_ORIGIN = 'huriro://'
 
 export function createAuth(config: Config, deps?: { readonly email?: EmailPipeline | undefined }) {
 	const email = deps?.email ?? createEmailPipelineFromConfig(config)
@@ -223,6 +231,10 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 				expiresIn: '15m',
 				interval: '5s'
 			}),
+			// Mobile (Expo) social sign-in: proxies the provider redirect through the
+			// system browser and hands the session back to the app via a `huriro://`
+			// deep link (Google/GitHub). Apple on iOS uses the native ID-token flow.
+			expo(),
 			passkey({ rpID, rpName: config.PASSKEY_RP_NAME, origin }),
 			twoFactor({
 				issuer: config.PASSKEY_RP_NAME,
@@ -246,6 +258,7 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 		// Apple posts form_post callbacks from https://appleid.apple.com — allow that origin only when enabled.
 		trustedOrigins: [
 			baseUrl,
+			MOBILE_APP_ORIGIN,
 			...extraAdminOrigins,
 			...(socialProviders.apple ? ['https://appleid.apple.com'] : [])
 		],

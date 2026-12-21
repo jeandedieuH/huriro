@@ -43,6 +43,12 @@ describe('createAuth', () => {
 		expect(auth.options.plugins.map((p) => p.id)).toContain('two-factor')
 	})
 
+	test('mounts the Expo plugin and trusts the mobile deep-link origin for social sign-in', () => {
+		const auth = createAuth(fakeConfig)
+		expect(auth.options.plugins.map((p) => p.id)).toContain('expo')
+		expect(auth.options.trustedOrigins).toContain('huriro://')
+	})
+
 	test('registers Google, GitHub, and Apple social providers and adds Apple origin only when Apple is enabled', () => {
 		const googleOnly = createAuth({
 			...fakeConfig,
@@ -50,7 +56,7 @@ describe('createAuth', () => {
 			googleClientSecret: 'google-client-secret'
 		})
 		expect(getEnabledSocialProviders(googleOnly)).toEqual(['google'])
-		expect(googleOnly.options.trustedOrigins).toEqual(['https://app.test.huriro.xyz'])
+		expect(googleOnly.options.trustedOrigins).toEqual(['https://app.test.huriro.xyz', 'huriro://'])
 
 		const allSocial = createAuth({
 			...fakeConfig,
@@ -65,6 +71,7 @@ describe('createAuth', () => {
 		expect(getEnabledSocialProviders(allSocial)).toEqual(['google', 'github', 'apple'])
 		expect(allSocial.options.trustedOrigins).toEqual([
 			'https://app.test.huriro.xyz',
+			'huriro://',
 			'https://appleid.apple.com'
 		])
 	})

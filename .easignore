@@ -1,4 +1,4 @@
-# Root .easignore file for Expo / EAS Build in Prestige Learning monorepo
+# Root .easignore file for Expo / EAS Build in Huriro monorepo
 
 # Ignore VCS and IDE config
 .git/
@@ -73,5 +73,5 @@ apps/web/.next/
 apps/web/node_modules/
 
 # Ignore local native build folders (EAS build generates them dynamically)
-apps/native/android/
-apps/native/ios/
+apps/mobile/android/
+apps/mobile/ios/
