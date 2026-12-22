@@ -70,7 +70,7 @@
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
 		"test": "bun test --timeout 30000",
-		"build": "bun build src/index.ts --outdir dist --target bun",
+		"build": "bun build.ts",
 		"gen": "bun src/cli/genenv.ts && bun src/cli/genapi.ts",
 		"gen:check": "bun src/cli/genenv.ts --check && bun src/cli/genapi.ts --check"
 	}

@@ -141,7 +141,7 @@ jobs:
         run: |
           COMPOSE="docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml"
           # Gate on the containers' own healthchecks first: postgres (pg_isready)
-          # and huriro (`bun src/index.ts health`) run inside their own network
+          # and huriro (`bun dist/index.js health`) run inside their own network
           # namespaces, so this never depends on cross-container DNS.
           if ! $COMPOSE up -d --wait --wait-timeout 300; then
             echo "::error::stack did not become healthy"

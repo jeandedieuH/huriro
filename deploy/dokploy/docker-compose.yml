@@ -43,7 +43,7 @@ services:
     depends_on:
       - postgres
     healthcheck:
-      test: ["CMD", "bun", "src/index.ts", "health"]
+      test: ["CMD", "bun", "dist/index.js", "health"]
       interval: 15s
       timeout: 5s
       retries: 5

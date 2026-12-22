@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 /**
  * huriro — one binary, three roles, operator CLI (ADR-0018, §19.2).
  *
@@ -9,6 +8,8 @@
  *   huriro genenv [--check]       huriro health
  */
 import { createAppPool, createOwnerPool, migrate, migrationsDir } from '@huriro/db'
+import { inAotBuild } from 'elysia'
+import { createAotBuildApp } from './api/aot-app'
 import { createApp } from './api/app'
 import { resolveRootEnvelopeSecret } from './api/crypto'
 import { log } from './api/observability'
@@ -568,7 +569,13 @@ async function serve(args: string[]) {
 	process.on('SIGTERM', () => void shutdown('SIGTERM'))
 }
 
-main().catch((err) => {
-	console.error(err instanceof Error ? err.message : err)
-	process.exit(1)
-})
+// AOT capture entry (elysia/plugin/aot/bun dry-runs this module at build time):
+// the build-time-only stub app registers the same route set as `serve`.
+export const app = inAotBuild() ? createAotBuildApp() : undefined
+
+if (import.meta.main) {
+	main().catch((err) => {
+		console.error(err instanceof Error ? err.message : err)
+		process.exit(1)
+	})
+}

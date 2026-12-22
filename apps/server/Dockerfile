@@ -1,4 +1,5 @@
-# One image, three roles (ADR-0018): `bun src/index.ts serve --role=…`.
+# One image, three roles (ADR-0018): `bun dist/index.js serve --role=…`.
+# Server bundle is built with Elysia AOT (build.ts) at image build time.
 # Bundles built `apps/platform` static SPA assets into the same image.
 # Non-root, read-only-rootfs compatible (compose sets tmpfs /tmp).
 
@@ -37,6 +38,11 @@ COPY apps/platform ./apps/platform
 RUN bun run --cwd apps/platform build \
 	&& bun -e 'import { existsSync, readFileSync } from "node:fs"; const html = readFileSync("apps/platform/.output/public/index.html", "utf8"); const refs = [...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]; if (!refs.some((r) => r.endsWith(".css"))) throw new Error("No CSS asset in index.html"); for (const r of refs) { if (!existsSync("apps/platform/.output/public" + r)) throw new Error("Missing built asset: " + r); }'
 
+FROM manifests AS server-builder
+COPY packages ./packages
+COPY apps/server ./apps/server
+RUN bun run --cwd apps/server build
+
 FROM manifests AS prod-deps
 RUN bun install --frozen-lockfile --production
 
@@ -47,6 +53,7 @@ ENV NODE_ENV=production \
 	HURIRO_STATIC_DIR=/app/apps/platform/.output/public
 COPY packages ./packages
 COPY apps/server ./apps/server
+COPY --from=server-builder /app/apps/server/dist ./apps/server/dist
 # Bun uses isolated node_modules per workspace; copy root store + workspace links.
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/packages ./packages
@@ -64,7 +71,7 @@ RUN apt-get update \
 USER bun
 WORKDIR /app/apps/server
 EXPOSE 3001 3005
-ENTRYPOINT ["bun", "src/index.ts"]
+ENTRYPOINT ["bun", "dist/index.js"]
 CMD ["serve", "--role=all"]
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s \
-	CMD ["bun", "src/index.ts", "health"]
+	CMD ["bun", "dist/index.js", "health"]

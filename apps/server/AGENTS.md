@@ -6,6 +6,10 @@ ADR-0018, §19.1. Also the operator CLI (`huriro`).
 ## Shape (§7.2)
 
 - `src/index.ts` — CLI dispatch only; `serve` keeps `.listen()` here.
+  Exports `app` (built only when `inAotBuild()`) for the Elysia AOT capture
+  via `src/api/aot-app.ts` (cloud superset + inert deps; same route set as
+  runtime). `bun build.ts` emits the compiled manifest bundle in `dist/`; the
+  production image runs `bun dist/index.js`.
 - `src/env.ts` — `_FILE` indirection + cross-field rules over @huriro/env's
   zod/t3-env schema, fail-fast boot (§7.5). `.env.example` is generated
   (`genenv`), never hand-edited.

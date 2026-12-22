@@ -10,7 +10,7 @@
  * - The server refuses to boot against a schema NEWER than itself (§19.2).
  */
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Sql } from './client'
 
@@ -169,8 +169,19 @@ export function findTopLevelTransactionControl(sql: string): string | null {
 	return null
 }
 
-/** Canonical migrations dir — resolved from this file so callers work from any cwd. */
-export const migrationsDir = join(import.meta.dir, '..', 'migrations')
+/**
+ * Canonical migrations dir — resolved from this file so callers work from any
+ * cwd. Handles both running from source (`packages/db/src`) and from the
+ * bundled server entry (`apps/server/dist`), where `import.meta.dir` is the
+ * output folder instead of the package source folder.
+ */
+function resolveMigrationsDir(): string {
+	const sourceDir = join(import.meta.dir, '..', 'migrations')
+	const bundledDir = join(import.meta.dir, '..', '..', '..', 'packages', 'db', 'migrations')
+	return existsSync(sourceDir) ? sourceDir : existsSync(bundledDir) ? bundledDir : sourceDir
+}
+
+export const migrationsDir = resolveMigrationsDir()
 
 export function listMigrationFiles(dir: string): { version: number; name: string; path: string }[] {
 	return readdirSync(dir)

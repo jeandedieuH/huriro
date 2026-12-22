@@ -5,7 +5,7 @@
 		"dockerfilePath": "apps/server/Dockerfile"
 	},
 	"deploy": {
-		"startCommand": "bun src/index.ts serve --role=all",
+		"startCommand": "bun dist/index.js serve --role=all",
 		"healthcheckPath": "/healthz",
 		"healthcheckTimeout": 30,
 		"restartPolicyType": "ON_FAILURE",
