@@ -62,7 +62,7 @@ describe('M3 agent surfaces settings UI', () => {
 			// Radix Tabs (automatic activation) switches on mousedown, not click.
 			fireEvent.mouseDown(screen.getByRole('tab', { name: 'History' }))
 			await waitFor(() => {
-				expect(screen.getByText('approved')).toBeInTheDocument()
+				expect(screen.getByText('executed')).toBeInTheDocument()
 			})
 
 			await expectNoViolations(container)

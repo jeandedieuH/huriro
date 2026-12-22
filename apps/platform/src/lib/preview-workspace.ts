@@ -8294,15 +8294,18 @@ export function createPreviewApiBridge(
 		async decideApproval(id, body) {
 			const existing = previewApprovals.find((a) => a.id === id)
 			if (!existing) throw new Error('Approval not found')
+			const approved = body.decision === 'approve'
 			const updated: AgentApprovalDto = {
 				...existing,
-				status: body.decision === 'approve' ? 'approved' : 'denied',
+				status: approved ? 'executed' : 'denied',
 				decidedBy: PREVIEW_USER_ID,
 				decidedAt: new Date().toISOString(),
 				decisionReason: body.reason ?? null
 			}
 			previewApprovals = previewApprovals.map((a) => (a.id === id ? updated : a))
-			return updated
+			return approved
+				? { status: 'executed' as const, executionResult: { preview: true } }
+				: { status: 'denied' as const }
 		},
 		async getAiSettings() {
 			const mode = opts?.mode ?? 'selfhost'

@@ -26,6 +26,19 @@ describe('AI Assistant v2 (§7.3)', () => {
 		expect(parsed.cleanText).not.toContain('<tool_call>')
 		expect(parsed.cleanText).toContain('Working on it.')
 		expect(parsed.cleanText).toContain('Done.')
+		expect(parsed.rejected.map((r) => r.reason)).toContain('unknown_tool')
+		expect(parsed.rejected.map((r) => r.reason)).toContain('limit_exceeded')
+	})
+
+	test('parseToolCallIntents reports malformed and invalid tool blocks', () => {
+		const parsed = parseToolCallIntents(
+			'<tool_call>{not json}</tool_call><tool_call>{"tool":"tasks.get","input":[]}</tool_call>'
+		)
+		expect(parsed.intents).toHaveLength(0)
+		expect(parsed.rejected).toEqual([
+			{ reason: 'malformed_json' },
+			{ reason: 'invalid_input', tool: 'tasks.get' }
+		])
 	})
 
 	test('workspaceAssistantPrompt redacts secrets and wraps untrusted citations', () => {

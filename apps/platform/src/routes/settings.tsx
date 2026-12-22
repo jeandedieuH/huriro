@@ -8,6 +8,7 @@ import { type SettingsSection, useUiStore } from '@/stores/ui-store'
 
 export interface SettingsSearchParams {
 	readonly section?: SettingsSection | undefined
+	readonly approval?: string | undefined
 	readonly billing?: 'success' | 'cancel' | undefined
 	readonly code?: string | undefined
 	readonly state?: string | undefined
@@ -18,6 +19,9 @@ export interface SettingsSearchParams {
 export const Route = createFileRoute('/settings')({
 	validateSearch: (search: Record<string, unknown>): SettingsSearchParams => ({
 		...(isSettingsSection(search['section']) ? { section: search['section'] } : {}),
+		...(typeof search['approval'] === 'string' && search['approval'].trim()
+			? { approval: search['approval'] }
+			: {}),
 		...(search['billing'] === 'success' || search['billing'] === 'cancel'
 			? { billing: search['billing'] }
 			: {}),
@@ -52,12 +56,16 @@ function SettingsRoute() {
 			if (useUiStore.getState().settingsSection !== resolved) {
 				useUiStore.setState({ settingsSection: resolved })
 			}
+		} else if (search.approval) {
+			if (useUiStore.getState().settingsSection !== 'approvals') {
+				useUiStore.setState({ settingsSection: 'approvals' })
+			}
 		} else if (search.billing && mode === 'cloud') {
 			if (useUiStore.getState().settingsSection !== 'billing') {
 				useUiStore.setState({ settingsSection: 'billing' })
 			}
 		}
-	}, [mode, search.billing, search.section, search.state])
+	}, [mode, search.approval, search.billing, search.section, search.state])
 
 	useEffect(() => {
 		const state = search.state

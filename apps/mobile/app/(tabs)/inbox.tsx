@@ -56,6 +56,7 @@ export default function InboxTabScreen() {
 	const [tab, setTab] = useState<'for-me' | 'mail'>('for-me')
 	const [filter, setFilter] = useState<ForMeFilter>('all')
 	const [approvals, setApprovals] = useState<AgentApprovalDto[]>([])
+	const [approvalError, setApprovalError] = useState<string | null>(null)
 	const [decidingId, setDecidingId] = useState<string | null>(null)
 	const [hasMailInboxes, setHasMailInboxes] = useState(true)
 	const [mailInboxes, setMailInboxes] = useState<MailInboxDto[]>([])
@@ -217,15 +218,26 @@ export default function InboxTabScreen() {
 
 	async function handleDecideApproval(id: string, decision: 'approve' | 'deny', reason?: string) {
 		setDecidingId(id)
+		setApprovalError(null)
 		try {
+			let failedCode: string | null = null
 			if (runtime && !runtime.isPreview) {
-				await runtime.api.decideApproval(id, {
+				const result = await runtime.api.decideApproval(id, {
 					decision,
 					...(reason ? { reason } : {})
 				})
+				if (result.status === 'failed') {
+					failedCode =
+						typeof result.executionResult === 'string'
+							? result.executionResult
+							: result.executionResult === undefined
+								? 'unknown'
+								: JSON.stringify(result.executionResult).slice(0, 120)
+				}
 			}
 			setApprovals((prev) => prev.filter((a) => a.id !== id))
-			if (decision === 'approve') void hapticSuccess()
+			if (failedCode) setApprovalError(`Approval failed: ${failedCode}`)
+			else if (decision === 'approve') void hapticSuccess()
 		} finally {
 			setDecidingId(null)
 		}
@@ -302,8 +314,13 @@ export default function InboxTabScreen() {
 					keyExtractor={(item) => item.id}
 					contentContainerClassName="p-4 pt-3 pb-24"
 					ListHeaderComponent={
-						visibleApprovals.length > 0 ? (
+						visibleApprovals.length > 0 || approvalError ? (
 							<View className="mb-1">
+								{approvalError ? (
+									<Text className="text-xs mb-2" style={{ color: colors.danger }}>
+										{approvalError}
+									</Text>
+								) : null}
 								{visibleApprovals.map((approval) => (
 									<AgentApprovalCard
 										key={approval.id}

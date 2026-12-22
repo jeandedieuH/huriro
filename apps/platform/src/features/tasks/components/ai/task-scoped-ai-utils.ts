@@ -11,6 +11,31 @@ import { normalizeScopedAiReferences, type ScopedAiBuildRequestInput } from '@/f
 export type TaskDetailScopedAction = 'tasks.summarize' | 'tasks.break_down'
 export type TaskListScopedAction = 'tasks.nl_filter' | 'tasks.find_blockers'
 
+export const MAX_TASK_LIST_SCOPE = 100
+
+export interface FrozenTaskListScope {
+	readonly taskIds: readonly string[]
+	readonly includedCount: number
+	readonly visibleCount: number
+	readonly truncated: boolean
+}
+
+/**
+ * Deterministic task-list scope capture: de-duplicate visible ids, sort them
+ * so sorting/filtering the same set never changes the scope, then take a
+ * bounded stable subset and report the truncation state explicitly.
+ */
+export function freezeTaskListScope(visibleTasks: readonly { readonly id: string }[]): FrozenTaskListScope {
+	const uniqueSorted = [...new Set(visibleTasks.map((task) => task.id))].sort((a, b) => a.localeCompare(b))
+	const taskIds = uniqueSorted.slice(0, MAX_TASK_LIST_SCOPE)
+	return {
+		taskIds,
+		includedCount: taskIds.length,
+		visibleCount: uniqueSorted.length,
+		truncated: uniqueSorted.length > taskIds.length
+	}
+}
+
 /** Request factories stay tiny and pure so session keys, wire scope, and tests cannot drift apart. */
 export function buildTaskDetailScopedRequest(
 	action: TaskDetailScopedAction,

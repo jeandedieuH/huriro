@@ -34,7 +34,7 @@ Auth:
 - CI/automation: workspace API keys hrk_<prefix>_<secret> (created via POST /api/v1/agents/api-keys, session + agent.manage) are REST-audience only — rejected on /mcp and on session routes.
 - Discovery: /.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server (S256 PKCE only, no dynamic registration).
 
-Agent tool calls: POST /api/v1/agent/tools/<tool.name> with {arguments…}-shaped body, X-Workspace-Id, optional Idempotency-Key. GET /api/v1/agent/tools returns the manifest. On /mcp the same tools are registered on a stateless Streamable-HTTP endpoint (POST only).
+Agent tool calls: POST /api/v1/agent/tools/<tool.name> with {arguments…}-shaped body, X-Workspace-Id (workspace UUID), optional Idempotency-Key. GET /api/v1/agent/tools returns the manifest. On /mcp the same tools are registered on a stateless Streamable-HTTP endpoint (POST only); MCP tokens are user-level, accept the optional X-Huriro-Workspace hint (workspace UUID), reject workspace API keys (hrk_) and cookie-authenticated requests, and work only on /mcp (REST tokens are audience-separated and rejected there).
 
 Markdown representations: GET /api/v1/tasks/<id-or-key>.md and /api/v1/docs/<id-or-slug>.md (agent twins under /api/v1/agent/…) return text/markdown with untrusted-content wrapping.
 
@@ -57,9 +57,7 @@ export async function buildArtifacts(): Promise<[string, string][]> {
 	})
 	const res = await app.handle(new Request('http://localhost/openapi/json'))
 	if (!res.ok) throw new Error(`openapi doc generation failed: ${res.status}`)
-	const doc = (await res.json()) as { paths?: Record<string, unknown> }
-
-	const openapi = JSON.stringify(doc, null, '\t') + '\n'
+	const doc = (await res.json()) as { paths?: Record<string, Record<string, unknown>> }
 
 	// reference.md — generated table from the registry; never hand-edited.
 	const tools = toolManifest() as readonly {
@@ -70,6 +68,34 @@ export async function buildArtifacts(): Promise<[string, string][]> {
 		kind: string
 		description: string
 	}[]
+	// Registry ↔ OpenAPI contract: every tool must have exactly one POST
+	// operation at /api/v1/agent/tools/<name> with its derived operationId.
+	for (const tool of tools) {
+		const expectedPath = `/api/v1/agent/tools/${tool.name}`
+		const matchingPaths = Object.keys(doc.paths ?? {}).filter(
+			(path) => path === expectedPath || path.toLowerCase() === expectedPath.toLowerCase()
+		)
+		if (matchingPaths.length !== 1) {
+			throw new Error(
+				`OpenAPI contract violation: tool ${tool.name} expected exactly one path ${expectedPath}, found ${matchingPaths.length}`
+			)
+		}
+		const matchedPath = matchingPaths[0]
+		if (!matchedPath) throw new Error(`OpenAPI contract violation: tool ${tool.name} path missing`)
+		const operations = doc.paths?.[matchedPath] ?? {}
+		const post = operations['post'] as { operationId?: string } | undefined
+		if (!post) {
+			throw new Error(`OpenAPI contract violation: tool ${tool.name} is missing POST ${expectedPath}`)
+		}
+		const expectedOperationId = tool.name.replaceAll('.', '_')
+		if (post.operationId !== expectedOperationId) {
+			throw new Error(
+				`OpenAPI contract violation: tool ${tool.name} operationId ${post.operationId ?? '(missing)'} != ${expectedOperationId}`
+			)
+		}
+	}
+
+	const openapi = `${JSON.stringify(doc, null, '\t')}\n`
 	const toolRows = tools
 		.map(
 			(t) =>

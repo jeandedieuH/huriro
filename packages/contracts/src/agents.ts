@@ -142,6 +142,16 @@ export const DecideApprovalBody = Type.Object(
 )
 export type DecideApprovalBody = Static<typeof DecideApprovalBody>
 
+export const DecideApprovalResult = Type.Object(
+	{
+		status: ApprovalStatus,
+		/** Executed result payload, or the failure error code when status='failed'. */
+		executionResult: Type.Optional(Type.Unknown())
+	},
+	{ $id: 'DecideApprovalResult', additionalProperties: false }
+)
+export type DecideApprovalResult = Static<typeof DecideApprovalResult>
+
 // ---------- tool calls & results ----------
 
 export const TOOL_CALL_OUTCOMES = [

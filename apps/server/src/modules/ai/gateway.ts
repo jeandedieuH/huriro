@@ -87,6 +87,9 @@ export interface GatewayChatArgs {
 
 const CACHE_TTL_SEC = 24 * 3600
 const MAX_PROMPT_CHARS = 24_000
+/** Explicit provider policy: no hidden AI SDK retries, bounded total timeout. */
+const CHAT_TIMEOUT_MS = 90_000
+const STREAM_TIMEOUT_MS = 120_000
 
 function sha256(text: string): string {
 	return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -448,6 +451,8 @@ async function runCloudChat(
 				model: gw(model),
 				system,
 				prompt: user,
+				maxRetries: 0,
+				timeout: STREAM_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
@@ -472,6 +477,8 @@ async function runCloudChat(
 				model: gw(model),
 				system,
 				prompt: user,
+				maxRetries: 0,
+				timeout: CHAT_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = genRes.text
@@ -632,6 +639,8 @@ async function runSelfHostChat(
 				model: sdkModel,
 				system,
 				prompt: user,
+				maxRetries: 0,
+				timeout: STREAM_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
@@ -646,6 +655,8 @@ async function runSelfHostChat(
 				model: sdkModel,
 				system,
 				prompt: user,
+				maxRetries: 0,
+				timeout: CHAT_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = res.text

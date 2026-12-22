@@ -12,6 +12,7 @@ import { getOAuthProviderApi } from '@better-auth/oauth-provider'
 import { aMembership, aProject, aWorkspace, getTestDb, migrationsDir, type TestDb } from '@huriro/test-utils'
 import { createApp } from '../api/app'
 import type { Config } from '../env'
+import { sweepExpiredApprovals } from '../modules/agents'
 import {
 	type Auth,
 	agentAudienceUris,
@@ -866,7 +867,7 @@ describe('M3 stage 3 — consent backend', () => {
 			(
 				await req(r.app, {
 					cookie,
-					path: `/api/v1/agents/consent/context?consent_code=${encodeURIComponent(code.slice(0, -2) + 'zz')}`
+					path: `/api/v1/agents/consent/context?consent_code=${encodeURIComponent(`${code.slice(0, -2)}zz`)}`
 				})
 			).status
 		).toBe(404)
@@ -921,5 +922,235 @@ describe('M3 stage 3 — consent backend', () => {
 			oauthClientId: string
 		}[]
 		expect(apps.some((a) => a.oauthClientId === CONSENT_CLIENT)).toBe(true)
+	})
+
+	test('undo compare-and-set: tasks, triage, availability, and docs.append stay safe', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		const { ws, userId, cookie, project } = await seedOwner(r, randomUUID().slice(0, 6))
+		const token = await mintToken(r, {
+			userId,
+			scopes: [
+				'tasks.read',
+				'tasks.write',
+				'docs.read',
+				'docs.write',
+				'availability.read',
+				'availability.write'
+			]
+		})
+		const undo = (undoId: string) =>
+			req(r.app, {
+				method: 'POST',
+				path: `/api/v1/agents/activity/${undoId}/undo`,
+				workspaceId: ws.id,
+				cookie
+			})
+
+		// tasks.update: immediate undo restores fields; later edits fail closed.
+		const created = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { projectId: project.id, title: 'undo original', priority: 1 } },
+			'tasks.create'
+		)
+		expect(created.status, JSON.stringify(created.json)).toBe(200)
+		const taskId = (created.json['data'] as { task: { id: string } }).task.id
+
+		const upd = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { task: taskId, title: 'undo renamed' } },
+			'tasks.update'
+		)
+		expect(upd.status, JSON.stringify(upd.json)).toBe(200)
+		const undo1 = await undo(String(upd.json['undoId']))
+		expect(undo1.status, JSON.stringify(undo1.json)).toBe(200)
+		const [afterUndo] = await db.owner<{ title: string; version: number }[]>`
+			SELECT title, version FROM tasks WHERE id = ${taskId}`
+		expect(afterUndo?.title).toBe('undo original')
+		expect((await undo(String(upd.json['undoId']))).status).toBe(409)
+
+		const upd2 = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { task: taskId, title: 'undo agent edit' } },
+			'tasks.update'
+		)
+		expect(upd2.status).toBe(200)
+		const [current] = await db.owner<{ version: number }[]>`
+			SELECT version FROM tasks WHERE id = ${taskId}`
+		const humanTaskEdit = await req(r.app, {
+			method: 'PATCH',
+			path: `/api/v1/tasks/${taskId}`,
+			workspaceId: ws.id,
+			cookie,
+			body: { title: 'undo human newer', version: current?.version }
+		})
+		expect(humanTaskEdit.status, JSON.stringify(humanTaskEdit.json)).toBe(200)
+		const staleTaskUndo = await undo(String(upd2.json['undoId']))
+		expect(staleTaskUndo.status).toBe(409)
+		expect(staleTaskUndo.json['code']).toBe('conflict')
+		const [kept] = await db.owner<{ title: string }[]>`SELECT title FROM tasks WHERE id = ${taskId}`
+		expect(kept?.title).toBe('undo human newer')
+
+		// tasks.triage: immediate undo succeeds; a newer edit blocks undo.
+		await db.owner`UPDATE tasks SET triage_status = 'pending' WHERE id = ${taskId}`
+		const triage = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { task: taskId, action: 'accept', priority: 4 } },
+			'tasks.triage'
+		)
+		expect(triage.status, JSON.stringify(triage.json)).toBe(200)
+		expect((await undo(String(triage.json['undoId']))).status).toBe(200)
+		const [afterTriageUndo] = await db.owner<{ priority: number }[]>`
+			SELECT priority FROM tasks WHERE id = ${taskId}`
+		expect(afterTriageUndo?.priority).toBe(1)
+
+		const triage2 = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { task: taskId, action: 'accept', priority: 4 } },
+			'tasks.triage'
+		)
+		expect(triage2.status).toBe(200)
+		const [current2] = await db.owner<{ version: number }[]>`SELECT version FROM tasks WHERE id = ${taskId}`
+		expect(
+			(
+				await req(r.app, {
+					method: 'PATCH',
+					path: `/api/v1/tasks/${taskId}`,
+					workspaceId: ws.id,
+					cookie,
+					body: { priority: 2, version: current2?.version }
+				})
+			).status
+		).toBe(200)
+		const staleTriageUndo = await undo(String(triage2.json['undoId']))
+		expect(staleTriageUndo.status).toBe(409)
+		const [keptPriority] = await db.owner<{ priority: number }[]>`
+			SELECT priority FROM tasks WHERE id = ${taskId}`
+		expect(keptPriority?.priority).toBe(2)
+
+		// availability.set_my_status: immediate undo restores; newer status blocks.
+		const status = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { manualState: 'busy', statusText: 'agent busy' } },
+			'availability.set_my_status'
+		)
+		expect(status.status, JSON.stringify(status.json)).toBe(200)
+		const statusData = status.json['data'] as { version: number }
+		expect(statusData.version).toBe(1)
+		expect((await undo(String(status.json['undoId']))).status).toBe(200)
+		const [profileAfter] = await db.owner<{ statusText: string; manualState: string; version: number }[]>`
+			SELECT status_text AS "statusText", manual_state AS "manualState", version
+			FROM user_workspace_profiles WHERE workspace_id = ${ws.id} AND user_id = ${userId}`
+		expect(profileAfter).toMatchObject({ statusText: '', manualState: 'auto', version: 2 })
+
+		const status2 = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { statusText: 'agent second' } },
+			'availability.set_my_status'
+		)
+		expect(status2.status).toBe(200)
+		const v2 = (status2.json['data'] as { version: number }).version
+		expect(
+			(
+				await req(r.app, {
+					method: 'PUT',
+					path: '/api/v1/availability/me',
+					workspaceId: ws.id,
+					cookie,
+					body: { statusText: 'human newer', expectedVersion: v2 }
+				})
+			).status
+		).toBe(200)
+		const staleStatusUndo = await undo(String(status2.json['undoId']))
+		expect(staleStatusUndo.status).toBe(409)
+		const [profileKept] = await db.owner<{ statusText: string }[]>`
+			SELECT status_text AS "statusText" FROM user_workspace_profiles
+			WHERE workspace_id = ${ws.id} AND user_id = ${userId}`
+		expect(profileKept?.statusText).toBe('human newer')
+
+		// docs.append: durable without a live collab bridge, undo restores, later edit blocks.
+		const doc = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { title: 'Undo doc', markdown: 'Hello world' } },
+			'docs.create'
+		)
+		expect(doc.status, JSON.stringify(doc.json)).toBe(200)
+		const pageId = String((doc.json['data'] as { pageId: string }).pageId)
+		const appended = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { page: pageId, markdown: 'Appended by agent' } },
+			'docs.append'
+		)
+		expect(appended.status, JSON.stringify(appended.json)).toBe(200)
+		const afterAppend = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { page: pageId } },
+			'docs.get'
+		)
+		expect(String(afterAppend.json['markdown'])).toContain('Appended by agent')
+		expect((await undo(String(appended.json['undoId']))).status).toBe(200)
+		const afterAppendUndo = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { page: pageId } },
+			'docs.get'
+		)
+		const markdownAfterUndo = String(afterAppendUndo.json['markdown'])
+		expect(markdownAfterUndo).toContain('Hello world')
+		expect(markdownAfterUndo).not.toContain('Appended by agent')
+
+		const appended2 = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { page: pageId, markdown: 'Second append' } },
+			'docs.append'
+		)
+		expect(appended2.status).toBe(200)
+		const humanDocEdit = await req(r.app, {
+			method: 'PUT',
+			path: `/api/v1/docs/${pageId}/content`,
+			workspaceId: ws.id,
+			cookie,
+			body: { markdown: 'Human replaced content' }
+		})
+		expect(humanDocEdit.status, JSON.stringify(humanDocEdit.json)).toBe(200)
+		const staleDocUndo = await undo(String(appended2.json['undoId']))
+		expect(staleDocUndo.status).toBe(409)
+		const afterStale = await toolCall(
+			r.app,
+			{ token, workspaceId: ws.id, body: { page: pageId } },
+			'docs.get'
+		)
+		expect(String(afterStale.json['markdown'])).toContain('Human replaced content')
+	})
+
+	test('stranded executing approvals reconcile to failed without re-execution', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		const { ws, userId } = await seedOwner(r, randomUUID().slice(0, 6))
+		const token = await mintToken(r, { userId, scopes: ['tasks.read', 'tasks.write'] })
+		const bulk = (ids: string[]) =>
+			toolCall(r.app, { token, workspaceId: ws.id, body: { tasks: ids, priority: 3 } }, 'tasks.bulk_update')
+		const stale = await bulk(Array.from({ length: 21 }, () => randomUUID()))
+		const fresh = await bulk(Array.from({ length: 21 }, () => randomUUID()))
+		expect(stale.status, JSON.stringify(stale.json)).toBe(200)
+		expect(fresh.status, JSON.stringify(fresh.json)).toBe(200)
+		const staleId = String((stale.json as { approvalId: string }).approvalId)
+		const freshId = String((fresh.json as { approvalId: string }).approvalId)
+		await db.owner`
+			UPDATE agent_approvals
+			SET status = 'executing', decided_at = now() - interval '10 minutes'
+			WHERE id = ${staleId}`
+		await db.owner`
+			UPDATE agent_approvals
+			SET status = 'executing', decided_at = now()
+			WHERE id = ${freshId}`
+		await sweepExpiredApprovals(db.owner, { now: () => Date.now(), staleExecutingMs: 5 * 60_000 })
+		const rows = await db.owner<{ id: string; status: string; errorCode: string | null }[]>`
+			SELECT id, status, error_code AS "errorCode" FROM agent_approvals
+			WHERE id = ANY(${[staleId, freshId]}::uuid[])`
+		expect(rows.find((row) => row.id === staleId)).toMatchObject({
+			status: 'failed',
+			errorCode: 'execution_interrupted'
+		})
+		expect(rows.find((row) => row.id === freshId)?.status).toBe('executing')
 	})
 })

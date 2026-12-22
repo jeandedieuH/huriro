@@ -762,9 +762,11 @@ export async function listChannelMessageRangeRows(
 		readonly toSeq: number
 		readonly limit: number
 	}
-): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean }> {
-	const fetched = await tx<RawMessageRow[]>`
-		SELECT ${tx.unsafe(MESSAGE_SELECT)}
+): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean; readonly total: number }> {
+	// Newest-first bounded read: a frozen range wider than the cap keeps the
+	// latest messages, then returns them in chronological order for prompts.
+	const fetched = await tx<(RawMessageRow & { total: string | number })[]>`
+		SELECT ${tx.unsafe(MESSAGE_SELECT)}, COUNT(*) OVER() AS total
 		FROM chat_messages m
 		LEFT JOIN users u ON m.author_type = 'user' AND u.id = m.author_id
 		LEFT JOIN agent_principals ap
@@ -775,11 +777,20 @@ export async function listChannelMessageRangeRows(
 			AND m.channel_seq >= ${args.fromSeq}
 			AND m.channel_seq <= ${args.toSeq}
 			AND m.deleted_at IS NULL
-		ORDER BY m.channel_seq ASC
+		ORDER BY m.channel_seq DESC
 		LIMIT ${args.limit + 1}
 	`
 	const hasMore = fetched.length > args.limit
-	return { rows: fetched.slice(0, args.limit), hasMore }
+	const rows = fetched.slice(0, args.limit).reverse()
+	return {
+		rows,
+		hasMore,
+		total: Number(fetched[0]?.total ?? fetchTotalFallback(fetched, hasMore, args.limit))
+	}
+}
+
+function fetchTotalFallback(fetched: readonly unknown[], hasMore: boolean, limit: number): number {
+	return hasMore ? Math.max(limit + 1, fetched.length) : fetched.length
 }
 
 /** Bounded thread read for scoped AI; intentionally has no read-receipt side effects. */
@@ -788,9 +799,9 @@ export async function listThreadReplyRowsBounded(
 	workspaceId: string,
 	threadParentId: string,
 	limit: number
-): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean }> {
-	const fetched = await tx<RawMessageRow[]>`
-		SELECT ${tx.unsafe(MESSAGE_SELECT)}
+): Promise<{ readonly rows: RawMessageRow[]; readonly hasMore: boolean; readonly total: number }> {
+	const fetched = await tx<(RawMessageRow & { total: string | number })[]>`
+		SELECT ${tx.unsafe(MESSAGE_SELECT)}, COUNT(*) OVER() AS total
 		FROM chat_messages m
 		LEFT JOIN users u ON m.author_type = 'user' AND u.id = m.author_id
 		LEFT JOIN agent_principals ap
@@ -798,11 +809,12 @@ export async function listThreadReplyRowsBounded(
 		WHERE m.workspace_id = ${workspaceId}
 			AND m.thread_parent_id = ${threadParentId}
 			AND m.deleted_at IS NULL
-		ORDER BY m.thread_seq ASC
+		ORDER BY m.thread_seq DESC
 		LIMIT ${limit + 1}
 	`
 	const hasMore = fetched.length > limit
-	return { rows: fetched.slice(0, limit), hasMore }
+	const rows = fetched.slice(0, limit).reverse()
+	return { rows, hasMore, total: Number(fetched[0]?.total ?? fetchTotalFallback(fetched, hasMore, limit)) }
 }
 
 export async function listChannelChangeRows(

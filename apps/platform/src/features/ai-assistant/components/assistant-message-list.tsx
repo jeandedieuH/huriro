@@ -1,7 +1,8 @@
 import type {
 	AiAssistantCitationDto,
 	AiAssistantMessageDto,
-	AiAssistantToolTraceDto
+	AiAssistantToolTraceDto,
+	DecideApprovalResult
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { ExternalLink, Sparkles } from 'lucide-react'
@@ -16,8 +17,11 @@ export interface AssistantMessageListProps {
 	readonly streamingCitations: readonly AiAssistantCitationDto[]
 	readonly streamingTools: readonly AiAssistantToolTraceDto[]
 	readonly sending: boolean
-	readonly onUndo: (undoId: string) => Promise<boolean>
-	readonly onDecideApproval: (approvalId: string, decision: 'approve' | 'deny') => Promise<boolean>
+	readonly onUndo: (undoId: string) => Promise<{ readonly ok: boolean; readonly message?: string }>
+	readonly onDecideApproval: (
+		approvalId: string,
+		decision: 'approve' | 'deny'
+	) => Promise<DecideApprovalResult>
 }
 
 export function AssistantMessageList({

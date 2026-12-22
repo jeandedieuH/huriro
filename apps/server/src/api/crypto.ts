@@ -13,8 +13,17 @@ import {
 const ENVELOPE_SALT = Buffer.from('huriro-secret-envelope-salt', 'utf8')
 const DEFAULT_DEV_ROOT_SECRET = 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
 
-export function resolveRootEnvelopeSecret(configured?: string | undefined): string {
-	return configured && configured.length >= 16 ? configured : DEFAULT_DEV_ROOT_SECRET
+export function resolveRootEnvelopeSecret(
+	configured?: string | undefined,
+	opts?: { readonly allowDevFallback?: boolean }
+): string {
+	if (configured && configured.length >= 16) return configured
+	if (opts?.allowDevFallback === false) {
+		throw new Error(
+			'HURIRO_SECRET_KEY / root envelope secret is required in production and cloud deployments'
+		)
+	}
+	return DEFAULT_DEV_ROOT_SECRET
 }
 
 export function derivePurposeKey(rootSecret: string, purpose: string): Buffer {

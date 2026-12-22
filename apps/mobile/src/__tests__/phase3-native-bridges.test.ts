@@ -150,7 +150,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 				},
 				decideApproval: async (id, body) => {
 					calls.push(`approve:${id}:${body.decision}`)
-					return {} as never
+					return { status: 'executed' as const }
 				},
 				updateMailConversation: async (id) => {
 					calls.push(`snooze:${id}`)

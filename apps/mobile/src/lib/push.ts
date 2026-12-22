@@ -156,10 +156,25 @@ export async function handleInteractivePushResponse(args: {
 					notice: 'Biometric verification required to approve R2 action'
 				}
 			}
+			let failureCode: string | null = null
 			if (!args.runtime.isPreview) {
-				await args.runtime.api.decideApproval(resolution.approvalId, { decision: 'approve' })
+				const result = await args.runtime.api.decideApproval(resolution.approvalId, {
+					decision: 'approve'
+				})
+				if (result.status === 'failed') {
+					failureCode =
+						typeof result.executionResult === 'string'
+							? result.executionResult
+							: result.executionResult === undefined
+								? 'unknown'
+								: JSON.stringify(result.executionResult).slice(0, 120)
+				}
 			}
-			return { handled: true, notice: 'Agent action approved', navigateHref: '/(tabs)/inbox' }
+			return {
+				handled: true,
+				notice: failureCode ? `Approval failed: ${failureCode}` : 'Agent action approved',
+				navigateHref: '/(tabs)/inbox'
+			}
 		}
 		case 'navigate': {
 			return { handled: true, navigateHref: resolution.target.href }

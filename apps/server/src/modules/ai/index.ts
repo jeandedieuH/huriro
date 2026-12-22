@@ -8,6 +8,7 @@ import { Elysia } from 'elysia'
 import { HttpError } from '../../api/error'
 import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
+import type { MeetingsModuleConfig } from '../meetings'
 import { workspaceDerive } from '../tenancy'
 import {
 	chatWithAssistant,
@@ -62,7 +63,17 @@ export {
 export type { GatewayDeps }
 export { processEmbeddingOutboxEvent, runEmbeddingBackfillOnce }
 
-export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabBridge?: CollabDirectBridge) {
+export function aiModule(
+	sql: Sql,
+	auth: Auth | null,
+	deps: GatewayDeps,
+	collabBridge?: CollabDirectBridge,
+	meetings?: MeetingsModuleConfig
+) {
+	const toolBridges = {
+		...(collabBridge ? { collabBridge } : {}),
+		...(meetings ? { meetings } : {})
+	}
 	return (
 		new Elysia({ name: 'huriro.ai' })
 			.derive(workspaceDerive(sql, auth))
@@ -218,27 +229,64 @@ export function aiModule(sql: Sql, auth: Auth | null, deps: GatewayDeps, collabB
 					const baseUrl = deps.baseUrl ?? new URL(request.url).origin
 					const wantsStream = request.headers.get('accept')?.includes('text/event-stream') ?? false
 					if (!wantsStream) {
-						return inWorkspace((_tx, actor) => chatWithAssistant(sql, actor, deps, body, { baseUrl }))
+						return inWorkspace((_tx, actor) =>
+							chatWithAssistant(sql, actor, deps, body, {
+								baseUrl,
+								signal: request.signal,
+								...toolBridges
+							})
+						)
 					}
 					const actorSnapshot = await inWorkspace(async (_tx, actor) => actor)
 					const encoder = new TextEncoder()
+					const runAbort = new AbortController()
+					const abortRun = (reason?: unknown) => {
+						if (runAbort.signal.aborted) return
+						runAbort.abort(reason instanceof Error ? reason : new Error('Assistant client disconnected'))
+					}
+					const onRequestAbort = () => abortRun(request.signal.reason)
+					if (request.signal.aborted) onRequestAbort()
+					else request.signal.addEventListener('abort', onRequestAbort, { once: true })
+					let streamCancelled = false
 					const stream = new ReadableStream<Uint8Array>({
 						async start(controller) {
 							const emit = (event: string, data: unknown) => {
-								controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+								if (streamCancelled || runAbort.signal.aborted) return
+								try {
+									controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+								} catch {
+									streamCancelled = true
+									abortRun()
+								}
 							}
 							try {
+								if (runAbort.signal.aborted) throw runAbort.signal.reason
 								await chatWithAssistant(sql, actorSnapshot, deps, body, {
 									baseUrl,
-									onEvent: emit
+									onEvent: emit,
+									signal: runAbort.signal,
+									...toolBridges
 								})
 							} catch (err) {
-								emit('error', {
-									message: err instanceof Error ? err.message : 'Assistant request failed'
-								})
+								if (!streamCancelled && !runAbort.signal.aborted) {
+									emit('error', {
+										message: err instanceof Error ? err.message : 'Assistant request failed'
+									})
+								}
 							} finally {
-								controller.close()
+								request.signal.removeEventListener('abort', onRequestAbort)
+								if (!streamCancelled) {
+									try {
+										controller.close()
+									} catch {
+										// A racing client disconnect may already have closed the stream.
+									}
+								}
 							}
+						},
+						cancel(reason) {
+							streamCancelled = true
+							abortRun(reason)
 						}
 					})
 					return new Response(stream, {

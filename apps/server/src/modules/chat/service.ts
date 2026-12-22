@@ -685,6 +685,7 @@ export async function listChannelMessagesReadOnlyRange(
 	readonly data: ChatMessageDto[]
 	readonly hasMore: boolean
 	readonly lastMsgSeq: number
+	readonly totalCount: number
 }> {
 	if (
 		!Number.isInteger(args.fromSeq) ||
@@ -696,7 +697,7 @@ export async function listChannelMessagesReadOnlyRange(
 	}
 	const channel = await loadAndAuthorizeChannel(tx, actor, channelId, 'channel.read')
 	const limit = Math.min(Math.max(args.limit ?? 200, 1), 200)
-	const { rows, hasMore } = await listChannelMessageRangeRows(tx, {
+	const { rows, hasMore, total } = await listChannelMessageRangeRows(tx, {
 		workspaceId: actor.workspaceId,
 		channelId: channel.id,
 		fromSeq: args.fromSeq,
@@ -706,7 +707,8 @@ export async function listChannelMessagesReadOnlyRange(
 	return {
 		data: await hydrateMessagesForViewer(tx, actor, rows),
 		hasMore,
-		lastMsgSeq: Number(channel.lastMsgSeq)
+		lastMsgSeq: Number(channel.lastMsgSeq),
+		totalCount: total
 	}
 }
 
@@ -724,6 +726,7 @@ export async function listThreadReadOnly(
 	readonly parent: ChatMessageDto
 	readonly replies: ChatMessageDto[]
 	readonly hasMore: boolean
+	readonly totalCount: number
 }> {
 	const parentRaw = await getRawMessageById(tx, actor.workspaceId, parentMessageId)
 	if (!parentRaw) throw new HttpError(404, 'not_found', 'Message not found')
@@ -734,7 +737,7 @@ export async function listThreadReadOnly(
 	const hydrated = await hydrateMessagesForViewer(tx, actor, [parentRaw, ...page.rows])
 	const parent = hydrated[0]
 	if (!parent) throw new HttpError(404, 'not_found', 'Message not found')
-	return { parent, replies: hydrated.slice(1), hasMore: page.hasMore }
+	return { parent, replies: hydrated.slice(1), hasMore: page.hasMore, totalCount: 1 + page.total }
 }
 
 export async function getChannelChanges(

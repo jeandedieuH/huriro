@@ -145,6 +145,7 @@ import type {
 	CycleCompletionResultDto,
 	CycleDailySnapshotDto,
 	CycleDto,
+	DecideApprovalResult,
 	DocAppendBody,
 	DocButtonTriggerBody,
 	DocCommentDto,
@@ -856,7 +857,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	decideApproval(
 		id: string,
 		body: { readonly decision: 'approve' | 'deny'; readonly reason?: string }
-	): Promise<AgentApprovalDto>
+	): Promise<DecideApprovalResult>
 	getAiSettings(): Promise<AiSettingsResponse>
 	updateAiSettings(body: AiSettingsPatch): Promise<AiSettingsResponse>
 	upsertAiProvider(body: AiProviderUpsert): Promise<AiProviderDto>

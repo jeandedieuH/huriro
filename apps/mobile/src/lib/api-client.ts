@@ -52,6 +52,7 @@ import type {
 	CycleCompletionResultDto,
 	CycleDto,
 	DecideApprovalBody,
+	DecideApprovalResult,
 	DocCommentDto,
 	DocDatabaseDetailDto,
 	DocDatabaseDto,
@@ -386,8 +387,8 @@ export class HuriroMobileApiClient {
 		return res.data ?? []
 	}
 
-	async decideApproval(id: string, body: DecideApprovalBody): Promise<AgentApprovalDto> {
-		const res = await this.request<{ data: AgentApprovalDto }>(
+	async decideApproval(id: string, body: DecideApprovalBody): Promise<DecideApprovalResult> {
+		const res = await this.request<{ data: DecideApprovalResult }>(
 			`/api/v1/approvals/${encodeURIComponent(id)}/decide`,
 			{
 				method: 'POST',

@@ -4,7 +4,7 @@ import { pollDeviceTokens, refreshTokens } from './device'
 import { EXIT, exitForFailure } from './http'
 import { main } from './index'
 import { testIo } from './io'
-import { credentialsPath, getCredential, redactSecret, setCredential } from './store'
+import { credentialsPath, getCredential, listCredentialServers, redactSecret, setCredential } from './store'
 
 describe('arg parser', () => {
 	it('positional + flags + value flags', () => {
@@ -78,6 +78,157 @@ describe('credential store', () => {
 		const k = 'hrk_AbCdEfGh_verylongsecretvalue1234567890'
 		expect(redactSecret(k)).not.toContain('verylongsecret')
 	})
+	it('isolates credentials by profile on the same server', () => {
+		const io = testIo()
+		setCredential(io, 'http://a', { accessToken: 'default-token', kind: 'oauth', workspaceId: 'ws-1' })
+		setCredential(io, 'http://a', { accessToken: 'work-token', kind: 'oauth', workspaceId: 'ws-2' }, 'work')
+		expect(getCredential(io, 'http://a')?.accessToken).toBe('default-token')
+		expect(getCredential(io, 'http://a', 'default')?.workspaceId).toBe('ws-1')
+		expect(getCredential(io, 'http://a', 'work')?.accessToken).toBe('work-token')
+		expect(getCredential(io, 'http://a', 'work')?.workspaceId).toBe('ws-2')
+		expect(listCredentialServers(io)).toEqual(['http://a'])
+		expect(listCredentialServers(io, 'work')).toEqual(['http://a'])
+		expect(listCredentialServers(io, 'empty')).toEqual([])
+	})
+})
+
+describe('quickstart, workspace resolution, and profiles', () => {
+	const WS_ID = '11111111-1111-7111-8111-111111111111'
+
+	it('workspace use resolves a slug to a UUID without repeating --url; queue then uses it', async () => {
+		const calls: { url: string; workspace?: string | undefined }[] = []
+		const io = testIo({
+			fetch: async (url, init) => {
+				const u = String(url)
+				const headers = ((init as RequestInit | undefined)?.headers ?? {}) as Record<string, string>
+				calls.push({ url: u, workspace: headers['x-workspace-id'] })
+				if (u.endsWith('/api/v1/agent/workspaces')) {
+					return new Response(
+						JSON.stringify({
+							data: [{ id: WS_ID, slug: 'my-workspace', name: 'My Workspace' }]
+						})
+					)
+				}
+				return new Response(JSON.stringify({ status: 'executed', data: { data: [] }, markdown: 'ok' }))
+			}
+		})
+		setCredential(io, 'http://server', {
+			accessToken: 'at',
+			kind: 'oauth',
+			workspaceId: 'old'
+		})
+		expect(await main(['workspace', 'use', 'my-workspace'], io), io.err.join()).toBe(EXIT.ok)
+		expect(getCredential(io, 'http://server')?.workspaceId).toBe(WS_ID)
+		expect(await main(['queue'], io), io.err.join()).toBe(EXIT.ok)
+		expect(calls.at(-1)?.workspace).toBe(WS_ID)
+		expect(calls.some((c) => c.url === 'http://server/api/v1/agent/workspaces')).toBe(true)
+	})
+
+	it('ambiguous servers require --url; profiles select isolated servers', async () => {
+		const seen: string[] = []
+		const io = testIo({
+			fetch: async (url) => {
+				seen.push(String(url))
+				return new Response(JSON.stringify({ status: 'executed', data: {}, markdown: 'ok' }))
+			}
+		})
+		setCredential(io, 'http://one', { accessToken: 'a', kind: 'oauth', workspaceId: 'w' })
+		setCredential(io, 'http://two', { accessToken: 'b', kind: 'oauth', workspaceId: 'w' })
+		expect(await main(['queue'], io)).toBe(EXIT.usage)
+		expect(io.err.join()).toContain('multiple servers')
+		expect(await main(['queue', '--url', 'http://two'], io)).toBe(EXIT.ok)
+		expect(seen.at(-1)).toContain('http://two/')
+
+		const pio = testIo({
+			fetch: async (url) => {
+				seen.push(String(url))
+				return new Response(JSON.stringify({ status: 'executed', data: {}, markdown: 'ok' }))
+			}
+		})
+		setCredential(pio, 'http://default', { accessToken: 'd', kind: 'oauth', workspaceId: 'w' })
+		setCredential(pio, 'http://work', { accessToken: 'w', kind: 'oauth', workspaceId: 'w2' }, 'work')
+		expect(await main(['queue', '--profile', 'work'], pio)).toBe(EXIT.ok)
+		expect(seen.at(-1)).toContain('http://work/')
+		expect(await main(['queue'], pio)).toBe(EXIT.ok)
+		expect(seen.at(-1)).toContain('http://default/')
+	})
+
+	it('login --workspace <slug> stores UUID, then queue works without --url', async () => {
+		const files = new Map<string, string>()
+		const io = testIo({
+			fetch: async (url, init) => {
+				const u = String(url)
+				if (u.endsWith('/api/auth/device/code')) {
+					return new Response(
+						JSON.stringify({
+							device_code: 'dc',
+							user_code: 'UC-1',
+							verification_uri: 'http://server/device',
+							interval: 1,
+							expires_in: 60
+						})
+					)
+				}
+				if (u.endsWith('/api/auth/oauth2/token')) {
+					const body = String((init as RequestInit).body)
+					expect(body).toContain('grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code')
+					return new Response(
+						JSON.stringify({ access_token: 'at', refresh_token: 'rt', expires_in: 3600, scope: 'tasks.read' })
+					)
+				}
+				if (u.endsWith('/api/v1/agent/workspaces')) {
+					return new Response(
+						JSON.stringify({
+							data: [
+								{ id: WS_ID, slug: 'my-workspace', name: 'My Workspace' },
+								{ id: '22222222-2222-7222-8222-222222222222', slug: 'other', name: 'Other' }
+							]
+						})
+					)
+				}
+				return new Response(JSON.stringify({ status: 'executed', data: {}, markdown: 'ok' }))
+			},
+			writeFile0600: (p, d) => void files.set(p, d)
+		})
+		const storedIo = {
+			...io,
+			readFile: (p: string) => files.get(p) ?? ''
+		}
+		expect(
+			await main(['login', '--url', 'http://server', '--workspace', 'my-workspace'], storedIo),
+			storedIo.err.join()
+		).toBe(EXIT.ok)
+		expect(getCredential(storedIo, 'http://server')?.workspaceId).toBe(WS_ID)
+		expect(await main(['queue'], storedIo), storedIo.err.join()).toBe(EXIT.ok)
+	})
+
+	it('refreshes an expired token and persists the rotated refresh token before use', async () => {
+		let seenRefresh = ''
+		const io = testIo({
+			fetch: async (url) => {
+				const u = String(url)
+				if (u.endsWith('/api/auth/oauth2/token')) {
+					return new Response(
+						JSON.stringify({ access_token: 'at-new', refresh_token: 'rt-new', expires_in: 3600 })
+					)
+				}
+				seenRefresh = getCredential(io, 'http://server')?.refreshToken ?? ''
+				return new Response(JSON.stringify({ status: 'executed', data: {}, markdown: 'ok' }))
+			}
+		})
+		setCredential(io, 'http://server', {
+			accessToken: 'at-old',
+			refreshToken: 'rt-old',
+			expiresAt: 1,
+			kind: 'oauth',
+			workspaceId: '11111111-1111-7111-8111-111111111111'
+		})
+		expect(await main(['queue'], io), io.err.join()).toBe(EXIT.ok)
+		expect(seenRefresh).toBe('rt-new')
+		const stored = getCredential(io, 'http://server')
+		expect(stored?.accessToken).toBe('at-new')
+		expect(stored?.refreshToken).toBe('rt-new')
+	})
 })
 
 describe('command dispatch', () => {
@@ -102,7 +253,7 @@ describe('command dispatch', () => {
 				)
 			}
 		})
-		expect(await main(['tool', 'tasks.update', '--id', 'i1'], io)).toBe(EXIT.approval)
+		expect(await main(['tool', 'tasks.update', '--task', 'i1', '--title', 'Renamed'], io)).toBe(EXIT.approval)
 		expect(io.err.join()).toContain('ap1')
 	})
 	it('insufficient_scope → exit 3', async () => {
@@ -122,7 +273,67 @@ describe('command dispatch', () => {
 				return new Response(JSON.stringify({ status: 'executed', data: { ok: true } }))
 			}
 		})
-		expect(await main(['tool', 'tasks.comment', '--task', 'i1', '-m', 'hi'], io)).toBe(EXIT.ok)
+		expect(await main(['tool', 'tasks.comment', '--task', 'i1', '--body', 'hi'], io)).toBe(EXIT.ok)
 		expect(sawIdem.length).toBeGreaterThan(0)
+	})
+})
+
+describe('generated flag validation (P1-8)', () => {
+	it('does not coerce numeric-looking string IDs and validates types/required fields', async () => {
+		let sawInput: Record<string, unknown> | null = null
+		const io = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' },
+			fetch: async (_u, init) => {
+				sawInput = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>
+				return new Response(JSON.stringify({ status: 'executed', data: {}, markdown: 'ok' }))
+			}
+		})
+		expect(await main(['tool', 'tasks.search', '--limit', '5', '--query', '123'], io)).toBe(EXIT.ok)
+		expect(sawInput).toMatchObject({ limit: 5, query: '123' })
+		// tasks.get `page`/`task` are strings; a numeric-looking value stays a string.
+		expect(await main(['tool', 'tasks.get', '--task', '123456'], io)).toBe(EXIT.ok)
+		expect(sawInput).toMatchObject({ task: '123456' })
+
+		const missing = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' }
+		})
+		expect(await main(['tool', 'tasks.update', '--title', 'No target'], missing)).toBe(EXIT.usage)
+		expect(missing.err.join()).toContain('task')
+
+		const badType = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' }
+		})
+		expect(await main(['tool', 'tasks.search', '--limit', 'abc'], badType)).toBe(EXIT.usage)
+
+		const badArray = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' }
+		})
+		expect(await main(['tool', 'tasks.create', '--title', 'x', '--label-ids', 'not-json'], badArray)).toBe(
+			EXIT.usage
+		)
+		expect(badArray.err.join()).toContain('--input')
+	})
+
+	it('supports boolean and JSON array flags where the schema expects them', async () => {
+		const { parseToolFlags } = await import('./validate')
+		const schema = {
+			type: 'object',
+			additionalProperties: false,
+			properties: {
+				done: { type: 'boolean' },
+				count: { type: 'integer' },
+				tags: { type: 'array', items: { type: 'string' } },
+				kind: {
+					anyOf: [
+						{ type: 'string', const: 'a' },
+						{ type: 'string', const: 'b' }
+					]
+				}
+			}
+		} as const
+		const parsed = parseToolFlags({ done: 'false', count: '42', tags: '["x","y"]', kind: 'b' }, schema)
+		expect(parsed).toEqual({
+			input: { done: false, count: 42, tags: ['x', 'y'], kind: 'b' }
+		})
 	})
 })

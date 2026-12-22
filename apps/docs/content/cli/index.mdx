@@ -11,11 +11,17 @@ huriro workspace use my-workspace
 huriro queue
 ```
 
+`login` stores the server and selected workspace UUID in the credential store (use `--workspace <id|slug>` to choose when you belong to more than one workspace). `workspace use` resolves a workspace slug to its UUID, and subsequent commands reuse the single configured server without repeating `--url`.
+
+Use `--profile <name>` to keep separate credentials/workspaces isolated (for example work and personal accounts). Commands without `--profile` use the default profile.
+
 For CI, provide `HURIRO_URL`, `HURIRO_WORKSPACE`, and a REST-audience `HURIRO_API_KEY` through your secret manager.
 
 ## Output modes
 
 Use human output interactively, `--json` for programs, and `--md` for coding agents. Global flags include `--url`, `--workspace`, `--profile`, `--json`, `--md`, `--no-input`, and `--idempotency-key`.
+
+`huriro tool <name> …` validates flags against the tool schema (including UUIDs, numbers, and booleans). Pass arrays or nested objects as JSON with `--input '{...}'` or `--input-file <path>`.
 
 ## Agent loop
 

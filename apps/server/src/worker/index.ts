@@ -190,7 +190,9 @@ export async function drainOutboxOnce(
 
 	if (rows.length === 0) return 0
 
-	const rootSecret = opts?.rootSecret ?? resolveRootEnvelopeSecret()
+	const rootSecret =
+		opts?.rootSecret ??
+		resolveRootEnvelopeSecret(undefined, { allowDevFallback: (opts?.mode ?? 'selfhost') !== 'cloud' })
 	const scanOpts = {
 		...(opts?.clamavHost ? { clamavHost: opts.clamavHost } : {}),
 		...(opts?.clamavPort ? { clamavPort: opts.clamavPort } : {})
@@ -432,7 +434,9 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 	boss.on('error', (err: Error) => log.error({ err }, 'pg-boss error'))
 	await boss.start()
 
-	const rootSecret = deps.rootSecret ?? resolveRootEnvelopeSecret()
+	const rootSecret =
+		deps.rootSecret ??
+		resolveRootEnvelopeSecret(undefined, { allowDevFallback: (deps.mode ?? 'selfhost') !== 'cloud' })
 
 	const aiGatewayDeps: GatewayDeps = {
 		sql: deps.app,
@@ -751,7 +755,9 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 
 	const meetingsCfg: MeetingsModuleConfig = deps.meetings ?? {
 		mode: deps.mode ?? 'selfhost',
-		rootSecret: resolveRootEnvelopeSecret(deps.rootSecret),
+		rootSecret: resolveRootEnvelopeSecret(deps.rootSecret, {
+			allowDevFallback: (deps.mode ?? 'selfhost') !== 'cloud'
+		}),
 		publicBaseUrl: deps.publicBaseUrl,
 		...(deps.egressFetch ? { fetchImpl: deps.egressFetch } : {}),
 		...(deps.egressResolver ? { resolver: deps.egressResolver } : {})

@@ -31,6 +31,7 @@ import { Elysia } from 'elysia'
 import type { TSchema } from 'typebox'
 import { Value } from 'typebox/value'
 import { HttpError } from '../../api/error'
+import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { agentAudienceUris, HURIRO_CLI_CLIENT_ID, type VerifiedAgentCredential } from '../identity'
 import type { MeetingsModuleConfig } from '../meetings'
@@ -43,6 +44,7 @@ export interface McpDeps {
 	readonly baseUrl: string
 	readonly requestStateSecret: string
 	readonly hasCollabBridge: boolean
+	readonly collabBridge?: CollabDirectBridge | undefined
 	readonly automations?: AutomationToolBridge | undefined
 	readonly meetings?: MeetingsModuleConfig | undefined
 }
@@ -350,6 +352,7 @@ async function invoke(
 function toolDepsOf(deps: McpDeps): ToolDeps {
 	return {
 		hasCollabBridge: deps.hasCollabBridge,
+		...(deps.collabBridge ? { collabBridge: deps.collabBridge } : {}),
 		...(deps.automations ? { automations: deps.automations } : {}),
 		...(deps.meetings ? { meetings: deps.meetings } : {})
 	}

@@ -78,12 +78,21 @@ export function ApprovalsSettingsPanel() {
 		setError(null)
 		const reason = reasons[approval.id]?.trim()
 		try {
-			await api.decideApproval(approval.id, {
+			const result = await api.decideApproval(approval.id, {
 				decision,
 				...(reason ? { reason } : {})
 			})
 			setPending((prev) => prev.filter((a) => a.id !== approval.id))
 			setHistory(null)
+			if (result.status === 'failed') {
+				const code =
+					typeof result.executionResult === 'string'
+						? result.executionResult
+						: result.executionResult === undefined
+							? 'unknown'
+							: JSON.stringify(result.executionResult).slice(0, 160)
+				setError(t('settings.approvals.failed', { code }))
+			}
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to record decision')
 		} finally {

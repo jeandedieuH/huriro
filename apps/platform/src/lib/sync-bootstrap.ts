@@ -6,7 +6,6 @@
  * local preview replica so all M1 workflows operate without blocking spinners (§9.5).
  */
 import type {
-	AgentApprovalDto,
 	AgentInspectorResponse,
 	AgentPrincipalDto,
 	AiAssistantChatResponse,
@@ -68,6 +67,7 @@ import type {
 	CycleCompletionResultDto,
 	CycleDailySnapshotDto,
 	CycleDto,
+	DecideApprovalResult,
 	DocCommentDto,
 	DocExportHtmlResponse,
 	DocExportMarkdownResponse,
@@ -1424,7 +1424,7 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 			return apiFetch<ListApprovalsResult>(`/api/v1/approvals${query}`)
 		},
 		async decideApproval(id, body) {
-			const res = await apiFetch<{ data: AgentApprovalDto }>(
+			const res = await apiFetch<{ data: DecideApprovalResult }>(
 				`/api/v1/approvals/${encodeURIComponent(id)}/decide`,
 				{ method: 'POST', body: JSON.stringify(body) }
 			)

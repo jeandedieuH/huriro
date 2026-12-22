@@ -41,6 +41,9 @@ export interface ArgsError {
 	readonly message: string
 }
 
+/** Explicit boolean flags; every other non-value flag may take a value. */
+const BOOLEAN_FLAGS = new Set(['json', 'md', 'help', 'write', 'no-input'])
+
 export function parseArgs(argv: string[]): ParsedArgs | ArgsError {
 	const positional: string[] = []
 	const flags: Record<string, string | boolean> = {}
@@ -62,8 +65,17 @@ export function parseArgs(argv: string[]): ParsedArgs | ArgsError {
 				if (next === undefined) return { message: `flag --${name} requires a value` }
 				flags[name] = next
 				i++
-			} else {
+			} else if (BOOLEAN_FLAGS.has(name)) {
 				flags[name] = true
+			} else {
+				// Generated tool flags follow the same `--flag value` convention.
+				const next = argv[i + 1]
+				if (next !== undefined && !next.startsWith('-')) {
+					flags[name] = next
+					i++
+				} else {
+					flags[name] = true
+				}
 			}
 			continue
 		}

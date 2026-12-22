@@ -71,7 +71,9 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 			})
 
 			const undoSpy = vi.spyOn(boot.api, 'undoAgentAction').mockResolvedValue({ undone: true })
-			const decideSpy = vi.spyOn(boot.api, 'decideApproval').mockResolvedValueOnce({} as never)
+			const decideSpy = vi
+				.spyOn(boot.api, 'decideApproval')
+				.mockResolvedValueOnce({ status: 'executed', executionResult: { markdown: 'Posted.' } })
 
 			const { container } = render(<AiAssistantDrawer api={boot.api} />)
 			expect(screen.getByRole('dialog', { name: 'Workspace Assistant' })).toBeInTheDocument()
@@ -95,8 +97,71 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 					decision: 'approve'
 				})
 			)
-			expect(await screen.findByText('Approved')).toBeInTheDocument()
+			expect(await screen.findByText('Executed')).toBeInTheDocument()
+			expect(await screen.findByText('Posted.')).toBeInTheDocument()
 
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('renders a failed approval distinctly with its error code instead of approved', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			vi.spyOn(boot.api, 'listAssistantThreads').mockResolvedValueOnce([])
+			vi.spyOn(boot.api, 'chatWithAssistant').mockResolvedValueOnce({
+				thread: {
+					id: '00000000-0000-7000-8000-000000000101',
+					workspaceId: boot.workspaceId,
+					title: 'Approve write',
+					contextType: null,
+					contextId: null,
+					createdAt: '2026-12-01T10:00:00Z',
+					updatedAt: '2026-12-01T10:00:01Z'
+				},
+				userMessage: {
+					id: '00000000-0000-7000-8000-000000000102',
+					threadId: '00000000-0000-7000-8000-000000000101',
+					role: 'user',
+					content: 'Post the update',
+					citations: [],
+					toolCalls: [],
+					model: null,
+					createdAt: '2026-12-01T10:00:00Z'
+				},
+				assistantMessage: {
+					id: '00000000-0000-7000-8000-000000000103',
+					threadId: '00000000-0000-7000-8000-000000000101',
+					role: 'assistant',
+					content: 'Queued for approval.',
+					citations: [],
+					toolCalls: [
+						{
+							tool: 'chat.post_message',
+							tier: 'R2',
+							status: 'approval_required',
+							summary: 'Approval required for chat.post_message',
+							approvalId: '00000000-0000-7000-8000-000000000303'
+						}
+					],
+					model: 'gpt-4o-mini',
+					createdAt: '2026-12-01T10:00:01Z'
+				}
+			})
+			vi.spyOn(boot.api, 'decideApproval').mockResolvedValueOnce({
+				status: 'failed',
+				executionResult: 'insufficient_role'
+			})
+			const { container } = render(<AiAssistantDrawer api={boot.api} />)
+			fireEvent.change(screen.getByLabelText(/Ask anything or request a workspace action/), {
+				target: { value: 'Post the update' }
+			})
+			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+			expect(await screen.findByText('Approval required for chat.post_message')).toBeInTheDocument()
+			fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+			expect(await screen.findByText('Failed: insufficient_role')).toBeInTheDocument()
+			expect(screen.queryByText('Executed')).not.toBeInTheDocument()
 			await expectNoViolations(container)
 		} finally {
 			boot.engine.dispose()

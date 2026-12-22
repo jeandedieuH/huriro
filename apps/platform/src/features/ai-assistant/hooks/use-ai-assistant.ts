@@ -5,7 +5,8 @@ import type {
 	AiAssistantThreadDto,
 	AiAssistantToolTraceDto,
 	AiCreditsSummaryDto,
-	AiModelTier
+	AiModelTier,
+	DecideApprovalResult
 } from '@huriro/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TaskApiBridge } from '@/lib/api-bridge'
@@ -30,8 +31,11 @@ export interface UseAiAssistantResult {
 	readonly startNewThread: () => void
 	readonly removeThread: (threadId: string) => Promise<void>
 	readonly sendMessage: (message: string) => Promise<void>
-	readonly undoTool: (undoId: string) => Promise<boolean>
-	readonly decideToolApproval: (approvalId: string, decision: 'approve' | 'deny') => Promise<boolean>
+	readonly undoTool: (undoId: string) => Promise<{ readonly ok: boolean; readonly message?: string }>
+	readonly decideToolApproval: (
+		approvalId: string,
+		decision: 'approve' | 'deny'
+	) => Promise<DecideApprovalResult>
 }
 
 export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistantResult {
@@ -215,23 +219,25 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 		async (undoId: string) => {
 			try {
 				const res = await api.undoAgentAction(undoId)
-				return res.undone
+				return { ok: res.undone }
 			} catch (err) {
-				setError(err instanceof Error ? err.message : 'Failed to undo tool action')
-				return false
+				const message = err instanceof Error ? err.message : 'Failed to undo tool action'
+				setError(message)
+				return { ok: false, message }
 			}
 		},
 		[api]
 	)
 
 	const decideToolApproval = useCallback(
-		async (approvalId: string, decision: 'approve' | 'deny') => {
+		async (approvalId: string, decision: 'approve' | 'deny'): Promise<DecideApprovalResult> => {
 			try {
-				await api.decideApproval(approvalId, { decision })
-				return true
+				return await api.decideApproval(approvalId, { decision })
 			} catch (err) {
-				setError(err instanceof Error ? err.message : 'Failed to record approval decision')
-				return false
+				const apiErr = err as Error & { code?: string }
+				const message = err instanceof Error ? err.message : 'Failed to record approval decision'
+				setError(message)
+				return { status: 'failed', executionResult: apiErr.code ?? 'request_failed' }
 			}
 		},
 		[api]

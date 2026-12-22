@@ -3,6 +3,7 @@ import {
 	buildTaskDetailScopedRequest,
 	buildTaskListScopedRequest,
 	combineTaskFilterWithExisting,
+	freezeTaskListScope,
 	summarizeScopedTaskResult
 } from './task-scoped-ai-utils'
 
@@ -30,8 +31,8 @@ describe('scoped task request builders', () => {
 		expect(JSON.stringify(request)).not.toMatch(/threadId|tool|cache/i)
 	})
 
-	it('preserves the frozen visible-list id order in the wire scope', () => {
-		const taskIds = ['task-c', 'task-a', 'task-b']
+	it('preserves the frozen sorted selection in the wire scope', () => {
+		const taskIds = ['task-a', 'task-b', 'task-c']
 		const request = buildTaskListScopedRequest(
 			'tasks.find_blockers',
 			{ type: 'task_list', taskIds: [...taskIds] },
@@ -40,6 +41,32 @@ describe('scoped task request builders', () => {
 		)
 
 		expect(request.scope).toEqual({ type: 'task_list', taskIds })
+	})
+
+	it('freezes a deterministic sorted selection independent of visible order/filter order', () => {
+		const visible = [{ id: 'task-c' }, { id: 'task-a' }, { id: 'task-b' }, { id: 'task-a' }]
+		const frozen = freezeTaskListScope(visible)
+		expect(frozen).toEqual({
+			taskIds: ['task-a', 'task-b', 'task-c'],
+			includedCount: 3,
+			visibleCount: 3,
+			truncated: false
+		})
+		expect(freezeTaskListScope([...visible].reverse())).toEqual(frozen)
+	})
+
+	it('deterministically caps >100 visible tasks and reports truncation', () => {
+		const visible = Array.from({ length: 137 }, (_, i) => ({
+			id: `task-${String(i).padStart(3, '0')}`
+		}))
+		const forward = freezeTaskListScope(visible)
+		const reversed = freezeTaskListScope([...visible].reverse())
+		expect(forward.includedCount).toBe(100)
+		expect(forward.visibleCount).toBe(137)
+		expect(forward.truncated).toBe(true)
+		expect(forward.taskIds).toEqual(reversed.taskIds)
+		expect(forward.taskIds[0]).toBe('task-000')
+		expect(forward.taskIds.at(-1)).toBe('task-099')
 	})
 
 	it('combines a reviewed filter with existing constraints instead of replacing them', () => {

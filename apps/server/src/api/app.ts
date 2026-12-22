@@ -120,7 +120,11 @@ function rateLimitKeyForRequest(request: Request): string {
 export function createApp(deps: AppDeps) {
 	const { sql, migrationsDir, mode, auth, pubsub, collabBridge, collabTicketSecret } = deps
 	const blobStorage = deps.blobStorage ?? new MemoryBlobStorage()
-	const rootSecret = deps.rootSecret ?? resolveRootEnvelopeSecret()
+	const rootSecret =
+		deps.rootSecret ??
+		resolveRootEnvelopeSecret(undefined, {
+			allowDevFallback: mode !== 'cloud' && deps.env !== 'production'
+		})
 	const scanOpts = {
 		...(deps.clamavHost ? { clamavHost: deps.clamavHost } : {}),
 		...(deps.clamavPort ? { clamavPort: deps.clamavPort } : {})
@@ -352,6 +356,10 @@ export function createApp(deps: AppDeps) {
 		})
 		.use(
 			openapi({
+				// Dotted agent tool names (e.g. tasks.get) look like static file
+				// paths to the OpenAPI plugin's default filter — keep them all,
+				// but exclude the non-API /llms.txt manifest route.
+				exclude: { staticFile: false, paths: ['/llms.txt'] },
 				documentation: {
 					info: { title: 'Huriro API', version: '0.1.0', description: 'Workspace platform API (v1)' },
 					tags: [
@@ -581,7 +589,8 @@ export function createApp(deps: AppDeps) {
 								? { cloudEmbeddingCharCap: deps.ai.cloudEmbeddingCharCap }
 								: {})
 						},
-						collabBridge
+						collabBridge,
+						meetingsCfg
 					)
 				)
 				.use(mailModule(sql, auth, blobStorage, mailCfg, pubsub, deps.presence))
@@ -654,6 +663,7 @@ export function createApp(deps: AppDeps) {
 					baseUrl: (auth.options?.baseURL as string | undefined) ?? deps.allowedOrigins?.[0] ?? '',
 					requestStateSecret: collabTicketSecret ?? '',
 					hasCollabBridge: collabBridge !== undefined,
+					...(collabBridge ? { collabBridge } : {}),
 					automations: {
 						listRules: listAutomationRules,
 						requirePermission: requireAutomationPermission,

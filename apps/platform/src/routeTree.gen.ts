@@ -25,6 +25,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as ApprovalsApprovalIdRouteImport } from './routes/approvals.$approvalId'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
 import { Route as IntakeTokenRouteImport } from './routes/intake.$token'
@@ -138,6 +139,11 @@ const TasksRoute = TasksRouteImport.update({
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApprovalsApprovalIdRoute = ApprovalsApprovalIdRouteImport.update({
+  id: '/approvals/$approvalId',
+  path: '/approvals/$approvalId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsIndexRoute = DocsIndexRouteImport.update({
@@ -330,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/approvals/$approvalId': typeof ApprovalsApprovalIdRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/intake/$token': typeof IntakeTokenRoute
   '/meet/$code': typeof MeetCodeRoute
@@ -381,6 +388,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/approvals/$approvalId': typeof ApprovalsApprovalIdRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/intake/$token': typeof IntakeTokenRoute
   '/meet/$code': typeof MeetCodeRoute
@@ -433,6 +441,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/tasks': typeof TasksRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/approvals/$approvalId': typeof ApprovalsApprovalIdRoute
   '/docs/$slug': typeof DocsSlugRoute
   '/intake/$token': typeof IntakeTokenRoute
   '/meet/$code': typeof MeetCodeRoute
@@ -487,6 +496,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/tasks'
     | '/verify-email'
+    | '/approvals/$approvalId'
     | '/docs/$slug'
     | '/intake/$token'
     | '/meet/$code'
@@ -538,6 +548,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/tasks'
     | '/verify-email'
+    | '/approvals/$approvalId'
     | '/docs/$slug'
     | '/intake/$token'
     | '/meet/$code'
@@ -589,6 +600,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/tasks'
     | '/verify-email'
+    | '/approvals/$approvalId'
     | '/docs/$slug'
     | '/intake/$token'
     | '/meet/$code'
@@ -642,6 +654,7 @@ export interface RootRouteChildren {
   SignUpRoute: typeof SignUpRoute
   TasksRoute: typeof TasksRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  ApprovalsApprovalIdRoute: typeof ApprovalsApprovalIdRoute
   IntakeTokenRoute: typeof IntakeTokenRoute
   MeetCodeRoute: typeof MeetCodeRoute
   OauthConsentRoute: typeof OauthConsentRoute
@@ -770,6 +783,13 @@ declare module '@tanstack/react-router' {
       path: '/verify-email'
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approvals/$approvalId': {
+      id: '/approvals/$approvalId'
+      path: '/approvals/$approvalId'
+      fullPath: '/approvals/$approvalId'
+      preLoaderRoute: typeof ApprovalsApprovalIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs/': {
@@ -1088,6 +1108,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpRoute: SignUpRoute,
   TasksRoute: TasksRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  ApprovalsApprovalIdRoute: ApprovalsApprovalIdRoute,
   IntakeTokenRoute: IntakeTokenRoute,
   MeetCodeRoute: MeetCodeRoute,
   OauthConsentRoute: OauthConsentRoute,

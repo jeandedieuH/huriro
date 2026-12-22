@@ -6,6 +6,7 @@
  * args as the agent — never as the deciding human (§13.5, confused-deputy).
  */
 
+import { createHash } from 'node:crypto'
 import { getTool } from '@huriro/agent-tools'
 import type {
 	AgentApprovalDto,
@@ -15,6 +16,7 @@ import type {
 	AgentRunSummaryDto,
 	CreateAgentBody,
 	DecideApprovalBody,
+	DecideApprovalResult,
 	UpdateAgentBody
 } from '@huriro/contracts'
 import { decodeCursor, encodeCursor } from '@huriro/contracts'
@@ -26,8 +28,9 @@ import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
+import { updateMyAvailability } from '../availability'
 import { updateDocDatabaseRow } from '../doc-databases'
-import { deleteDocPage, prepareRestoreDocVersion, writeBoardOps } from '../docs'
+import { deleteDocPage, getDocPageDetail, prepareRestoreDocVersion, writeBoardOps } from '../docs'
 import { deleteTask, deleteTaskComment, updateTask } from '../tasks'
 import { argsHashOf } from './dispatch'
 import { MAX_RESULT_BYTES, truncateBytes } from './markdown'
@@ -48,6 +51,7 @@ import {
 	listApprovals,
 	listPrincipals,
 	listToolCalls,
+	reconcileStaleExecutingApprovals,
 	updatePrincipal
 } from './repo'
 import { getToolHandler } from './tool-handlers'
@@ -482,10 +486,7 @@ export async function getWorkspaceApproval(
 	}
 }
 
-export interface DecideResult {
-	readonly status: string
-	readonly executionResult?: unknown
-}
+export type DecideResult = DecideApprovalResult
 
 /**
  * Human decision. Approve = atomic pending→executing CAS, then the STORED
@@ -516,7 +517,10 @@ export async function decideApproval(
 				if (!ok) {
 					const a = await getApproval(tx, actor.workspaceId, approvalId)
 					if (!a) throw new HttpError(404, 'not_found', 'Approval not found')
-					return { status: a.status }
+					return {
+						status: a.status as DecideResult['status'],
+						...(a.status === 'failed' && a.errorCode ? { executionResult: a.errorCode } : {})
+					}
 				}
 				// ADR-0037: hint so other approvers' queues drop the item live
 				// (last write in tx).
@@ -530,10 +534,10 @@ export async function decideApproval(
 						actorId: actor.principalId
 					}
 				])
-				return { status: 'denied' }
+				return { status: 'denied' as const }
 			}
 		)
-		return denied
+		return { ...denied, status: denied.status as DecideResult['status'] }
 	}
 
 	// approve — claim + execute
@@ -564,7 +568,15 @@ export async function decideApproval(
 	)
 
 	if (!claimed.claimedNow) {
-		return { status: claimed.approval.status }
+		const current = claimed.approval
+		return {
+			status: current.status as DecideResult['status'],
+			...(current.status === 'failed' && current.errorCode
+				? { executionResult: current.errorCode }
+				: current.result !== null && current.result !== undefined
+					? { executionResult: current.result }
+					: {})
+		}
 	}
 
 	// Execute the STORED validated args as the AGENT — fresh tx, live re-resolve.
@@ -684,13 +696,35 @@ export async function decideApproval(
 			}
 		])
 	})
-	return {
-		status: outcome.ok ? 'executed' : 'failed',
-		executionResult: outcome.ok ? outcome.result : outcome.errorCode
-	}
+	return outcome.ok
+		? { status: 'executed', executionResult: outcome.result }
+		: { status: 'failed', executionResult: outcome.errorCode }
 }
 
 // ---------- undo ----------
+
+function undoStaleError(): HttpError {
+	return new HttpError(
+		409,
+		'conflict',
+		'Undo is stale — the item changed after the agent write. Nothing was overwritten. Refresh and retry if needed.',
+		undefined
+	)
+}
+
+function throwAsUndoStale(err: unknown): never {
+	if (err instanceof HttpError && err.code === 'stale_version') throw undoStaleError()
+	throw err
+}
+
+function docFingerprint(stateBase64: string): string {
+	return createHash('sha256').update(stateBase64, 'utf8').digest('hex')
+}
+
+function expectedUndoVersion(before: Record<string, unknown>): number | undefined {
+	const raw = before['afterVersion'] ?? before['version']
+	return typeof raw === 'number' ? raw : undefined
+}
 
 /** Human undo of an R1 write (§13.5): one-shot token, ≤7d, agent attribution. */
 export async function undoAgentAction(
@@ -750,40 +784,83 @@ export async function undoAgentAction(
 			entry.entityType === 'task' &&
 			(entry.tool === 'tasks.update' || entry.tool === 'tasks.triage')
 		) {
-			await updateTask(tx, undoActor, entry.entityId, {
-				...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
-				...(before['descriptionText'] !== undefined
-					? { descriptionText: before['descriptionText'] as string }
-					: {}),
-				...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
-				...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
-				...(before['assigneeId'] !== undefined ? { assigneeId: before['assigneeId'] as string | null } : {}),
-				...(before['assigneeType'] !== undefined
-					? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
-					: {}),
-				version: (before['version'] as number | undefined) ?? 1
-			})
+			const expectedVersion = expectedUndoVersion(before)
+			if (expectedVersion === undefined) throw undoStaleError()
+			try {
+				await updateTask(tx, undoActor, entry.entityId, {
+					...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+					...(before['descriptionText'] !== undefined
+						? { descriptionText: before['descriptionText'] as string }
+						: {}),
+					...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
+					...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
+					...(before['assigneeId'] !== undefined
+						? { assigneeId: before['assigneeId'] as string | null }
+						: {}),
+					...(before['assigneeType'] !== undefined
+						? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
+						: {}),
+					version: expectedVersion
+				})
+			} catch (err) {
+				throwAsUndoStale(err)
+			}
 		} else if (entry.entityType === 'doc_database_row') {
 			const databaseId = before['databaseId'] as string | undefined
 			if (!databaseId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent database')
-			if (before['action'] === 'create') {
-				await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
-					archived: true,
-					version: (before['version'] as number | undefined) ?? 1
+			const expectedVersion = expectedUndoVersion(before)
+			if (expectedVersion === undefined) throw undoStaleError()
+			try {
+				if (before['action'] === 'create') {
+					await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+						archived: true,
+						version: expectedVersion
+					})
+				} else {
+					await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+						...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+						...(before['archived'] !== undefined ? { archived: Boolean(before['archived']) } : {}),
+						...(before['cells'] !== undefined ? { cells: before['cells'] as never } : {}),
+						version: expectedVersion
+					})
+				}
+			} catch (err) {
+				throwAsUndoStale(err)
+			}
+		} else if (entry.entityType === 'user_availability') {
+			const expectedVersion = expectedUndoVersion(before)
+			if (expectedVersion === undefined) throw undoStaleError()
+			try {
+				await updateMyAvailability(tx, undoActor, {
+					...(before['manualState'] !== undefined
+						? { manualState: before['manualState'] as 'auto' | 'available' | 'busy' | 'dnd' | 'away' | 'ooo' }
+						: {}),
+					...(before['manualStateExpiresAt'] !== undefined
+						? { manualStateExpiresAt: before['manualStateExpiresAt'] as string | null }
+						: {}),
+					...(before['statusEmoji'] !== undefined
+						? { statusEmoji: before['statusEmoji'] as string | null }
+						: {}),
+					...(before['statusText'] !== undefined ? { statusText: before['statusText'] as string } : {}),
+					...(before['statusExpiresAt'] !== undefined
+						? { statusExpiresAt: before['statusExpiresAt'] as string | null }
+						: {}),
+					...(before['dndUntil'] !== undefined ? { dndUntil: before['dndUntil'] as string | null } : {}),
+					expectedVersion
 				})
-			} else {
-				await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
-					...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
-					...(before['archived'] !== undefined ? { archived: Boolean(before['archived']) } : {}),
-					...(before['cells'] !== undefined ? { cells: before['cells'] as never } : {}),
-					version: (before['version'] as number | undefined) ?? 1
-				})
+			} catch (err) {
+				throwAsUndoStale(err)
 			}
 		} else if (entry.entityType === 'task_comment') {
 			const taskId = (before['taskId'] ?? undefined) as string | undefined
 			if (!taskId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent task')
 			await deleteTaskComment(tx, undoActor, taskId, entry.entityId)
 		} else if (entry.entityType === 'doc_page' && Array.isArray(before['boardAddedElementIds'])) {
+			const expectedHash = before['afterStateHash']
+			if (typeof expectedHash === 'string') {
+				const current = await getDocPageDetail(tx, undoActor, entry.entityId)
+				if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
+			}
 			const ids = before['boardAddedElementIds'].filter((id): id is string => typeof id === 'string')
 			if (ids.length > 0) {
 				await writeBoardOps(tx, undoActor, entry.entityId, [{ op: 'delete', ids }], {
@@ -791,7 +868,13 @@ export async function undoAgentAction(
 				})
 			}
 		} else if (entry.entityType === 'doc_page' && before['versionId']) {
-			// append → restore pre-write version checkpoint (only if no later edits)
+			// append → restore pre-write version checkpoint only when the
+			// document still matches the post-append fingerprint.
+			const expectedHash = before['afterStateHash']
+			if (typeof expectedHash === 'string') {
+				const current = await getDocPageDetail(tx, undoActor, entry.entityId)
+				if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
+			}
 			await prepareRestoreDocVersion(
 				tx,
 				undoActor,
@@ -810,11 +893,26 @@ export async function undoAgentAction(
 	})
 }
 
-/** Worker job: expire pending approvals past expires_at. */
-export async function sweepExpiredApprovals(sql: Sql): Promise<number> {
-	// System context: pending approvals across tenants — worker-safe.
+/** Grace period before an 'executing' approval is treated as interrupted. */
+export const STALE_APPROVAL_EXECUTION_MS = 5 * 60_000
+
+/**
+ * Worker job: expire pending approvals past expires_at and reconcile approvals
+ * stranded in 'executing' by an interrupted process.
+ */
+export async function sweepExpiredApprovals(
+	sql: Sql,
+	opts?: { readonly now?: () => number; readonly staleExecutingMs?: number }
+): Promise<number> {
+	// System context: approvals across tenants — worker-safe.
 	const { withSystem } = await import('@huriro/db')
-	return withSystem(sql, (tx) => expireApprovals(tx))
+	const nowMs = opts?.now?.() ?? Date.now()
+	const staleBefore = new Date(nowMs - (opts?.staleExecutingMs ?? STALE_APPROVAL_EXECUTION_MS))
+	return withSystem(sql, async (tx) => {
+		const expired = await expireApprovals(tx)
+		const reconciled = await reconcileStaleExecutingApprovals(tx, staleBefore)
+		return expired + reconciled.length
+	})
 }
 
 /** Connected apps (§13.1b): the owner's own principals — any active member may see/revoke their own. */

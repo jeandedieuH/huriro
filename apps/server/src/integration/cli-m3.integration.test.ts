@@ -553,4 +553,119 @@ describe('workspace API keys (M3 stage 4)', () => {
 			void 0
 		}
 	})
+
+	test('documented quickstart works verbatim in a fresh config dir', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		try {
+			const tag = randomUUID().slice(0, 6)
+			const { ws } = await seed(r, tag)
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
+			const files = new Map<string, string>()
+			const base = cliIo(r, {})
+			const loginIo = {
+				...base,
+				fetch: async (url: unknown, init?: unknown) => {
+					const u = String(url)
+					const res = await base.fetch(u, init as never)
+					if (u.endsWith('/api/auth/device/code')) {
+						const j = (await res.clone().json()) as { user_code?: string }
+						if (j.user_code) {
+							await r.auth.handler(
+								new Request(`${r.origin}/api/auth/device?user_code=${j.user_code}`, {
+									headers: { cookie }
+								})
+							)
+							await r.auth.handler(
+								new Request(`${r.origin}/api/auth/device/approve`, {
+									method: 'POST',
+									headers: { 'content-type': 'application/json', cookie },
+									body: JSON.stringify({ userCode: j.user_code })
+								})
+							)
+						}
+					}
+					return res
+				},
+				writeFile0600: (p: string, d: string) => void files.set(p, d)
+			}
+			// Quickstart from apps/docs/content/cli/index.mdx — no URL repeated.
+			expect(await main(['login', '--url', r.origin, '--write'], loginIo), loginIo.err.join(' | ')).toBe(0)
+			const io = {
+				...cliIo(r, {}),
+				readFile: (p: string) => files.get(p) ?? '',
+				writeFile0600: (p: string, d: string) => void files.set(p, d)
+			}
+			expect(await main(['workspace', 'use', ws.slug], io), io.err.join(' | ')).toBe(0)
+			expect(io.out.join()).toContain(ws.id)
+			expect(await main(['queue'], io), io.err.join(' | ')).toBe(0)
+		} finally {
+			void 0
+		}
+	})
+
+	test('multi-workspace login --workspace <slug> stores UUID and queue works without --url', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		try {
+			const tag = randomUUID().slice(0, 6)
+			const { ws, userId } = await seed(r, tag)
+			const wsB = await aWorkspace(db.owner, { slug: `cli-${tag}-b` })
+			const roleId = wsB.roleIds['owner']
+			if (!roleId) throw new Error('owner role missing')
+			await aMembership(db.owner, { workspaceId: wsB.id, userId, roleId })
+			const cookie = await signIn(r, `cli-${tag}@test.huriro.xyz`)
+			const files = new Map<string, string>()
+			let queueWorkspace = ''
+			const base = cliIo(r, {})
+			const loginIo = {
+				...base,
+				fetch: async (url: unknown, init?: unknown) => {
+					const u = String(url)
+					const res = await base.fetch(u, init as never)
+					if (u.endsWith('/api/auth/device/code')) {
+						const j = (await res.clone().json()) as { user_code?: string }
+						if (j.user_code) {
+							await r.auth.handler(
+								new Request(`${r.origin}/api/auth/device?user_code=${j.user_code}`, {
+									headers: { cookie }
+								})
+							)
+							await r.auth.handler(
+								new Request(`${r.origin}/api/auth/device/approve`, {
+									method: 'POST',
+									headers: { 'content-type': 'application/json', cookie },
+									body: JSON.stringify({ userCode: j.user_code })
+								})
+							)
+						}
+					}
+					return res
+				},
+				writeFile0600: (p: string, d: string) => void files.set(p, d)
+			}
+			expect(
+				await main(['login', '--url', r.origin, '--workspace', wsB.slug], loginIo),
+				loginIo.err.join(' | ')
+			).toBe(0)
+			const io = {
+				...cliIo(r, {}),
+				fetch: async (url: unknown, init?: unknown) => {
+					const u = String(url)
+					if (u.endsWith('/api/v1/agent/tools/tasks.my_queue')) {
+						const headers = ((init as RequestInit | undefined)?.headers ?? {}) as Record<string, string>
+						queueWorkspace = headers['x-workspace-id'] ?? ''
+					}
+					return base.fetch(u, init as never)
+				},
+				readFile: (p: string) => files.get(p) ?? '',
+				writeFile0600: (p: string, d: string) => void files.set(p, d)
+			}
+			expect(await main(['queue'], io), io.err.join(' | ')).toBe(0)
+			expect(queueWorkspace).toBe(wsB.id)
+			void ws
+		} finally {
+			void 0
+		}
+	})
 })

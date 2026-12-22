@@ -18,11 +18,12 @@ import type {
 import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
 import { type ActorContext, type FilterExpr, validateFilter } from '@huriro/domain'
 import { HttpError } from '../../api/error'
-import { ensureBuiltinAssistantPrincipal, invokeTool } from '../agents'
+import { ensureBuiltinAssistantPrincipal, invokeTool, resolveAgentActor } from '../agents'
 import { dryRunAutomationRuleInTx, listAutomationRules, requireAutomationPermission } from '../automations'
 import { listMessages, listThread } from '../chat'
-import { exportDocPageMarkdown, getDocPageDetail, listDocVersions } from '../docs'
+import { type CollabDirectBridge, exportDocPageMarkdown, getDocPageDetail, listDocVersions } from '../docs'
 import { getConversationTimeline } from '../mail'
+import type { MeetingsModuleConfig } from '../meetings'
 import { searchWorkspace } from '../search'
 import { getTaskDetail, getTriageSuggestions } from '../tasks'
 import { chat, chatStream, type GatewayDeps } from './gateway'
@@ -37,35 +38,48 @@ export interface ParsedToolCallIntent {
 	readonly input: Record<string, unknown>
 }
 
+export interface ParsedToolCallRejection {
+	readonly reason: 'malformed_json' | 'unknown_tool' | 'invalid_input' | 'limit_exceeded'
+	readonly tool?: string
+}
+
 export function parseToolCallIntents(rawText: string): {
 	readonly cleanText: string
 	readonly intents: readonly ParsedToolCallIntent[]
+	readonly rejected: readonly ParsedToolCallRejection[]
 } {
 	const intents: ParsedToolCallIntent[] = []
+	const rejected: ParsedToolCallRejection[] = []
 	const cleanText = rawText
 		.replace(TOOL_CALL_RE, (_m, jsonText: string) => {
-			if (intents.length >= 3) return ''
-			try {
-				const parsed = JSON.parse(jsonText) as { tool?: unknown; input?: unknown }
-				if (
-					typeof parsed.tool === 'string' &&
-					TOOLS.has(parsed.tool) &&
-					parsed.input &&
-					typeof parsed.input === 'object' &&
-					!Array.isArray(parsed.input)
-				) {
-					intents.push({
-						tool: parsed.tool,
-						input: parsed.input as Record<string, unknown>
-					})
-				}
-			} catch {
-				// Ignore malformed model tool blocks cleanly.
+			if (intents.length >= 3) {
+				rejected.push({ reason: 'limit_exceeded' })
+				return ''
 			}
+			let parsed: { tool?: unknown; input?: unknown }
+			try {
+				parsed = JSON.parse(jsonText) as { tool?: unknown; input?: unknown }
+			} catch {
+				rejected.push({ reason: 'malformed_json' })
+				return ''
+			}
+			const tool = typeof parsed.tool === 'string' ? parsed.tool : undefined
+			if (!tool || !TOOLS.has(tool)) {
+				rejected.push({ reason: 'unknown_tool', ...(tool ? { tool } : {}) })
+				return ''
+			}
+			if (!parsed.input || typeof parsed.input !== 'object' || Array.isArray(parsed.input)) {
+				rejected.push({ reason: 'invalid_input', tool })
+				return ''
+			}
+			intents.push({
+				tool,
+				input: parsed.input as Record<string, unknown>
+			})
 			return ''
 		})
 		.trim()
-	return { cleanText, intents }
+	return { cleanText, intents, rejected }
 }
 
 function mapThread(r: Record<string, unknown>): AiAssistantThreadDto {
@@ -248,6 +262,9 @@ export async function buildAssistantContextAndCitations(
 export interface AssistantStreamHooks {
 	readonly baseUrl: string
 	readonly onEvent?: (event: string, data: unknown) => void
+	readonly collabBridge?: CollabDirectBridge | undefined
+	readonly meetings?: MeetingsModuleConfig | undefined
+	readonly signal?: AbortSignal | undefined
 }
 
 export async function chatWithAssistant(
@@ -292,6 +309,9 @@ export async function chatWithAssistant(
 				ORDER BY created_at DESC LIMIT 6
 			`) as { role: string; content: string }[]
 
+			// Partial persistence policy: the user turn commits before provider
+			// execution. A provider error/abort leaves only the user row (no partial
+			// assistant text or cache write); the client surfaces the error to retry.
 			const [userMsgRow] = (await tx`
 				INSERT INTO ai_assistant_messages (workspace_id, thread_id, role, content)
 				VALUES (${actor.workspaceId}, ${thread.id}, 'user', ${body.message})
@@ -303,13 +323,30 @@ export async function chatWithAssistant(
 			const principal = allowTools
 				? await ensureBuiltinAssistantPrincipal(tx, actor.workspaceId, actor.userId)
 				: null
+			let effectiveScopes: readonly string[] = []
+			if (principal) {
+				const resolved = await resolveAgentActor(
+					tx,
+					{
+						userId: actor.userId,
+						clientId: 'builtin:assistant',
+						principalId: principal.id,
+						scopes: principal.scopeCeiling,
+						tokenId: undefined,
+						audience: 'rest'
+					},
+					actor.workspaceId
+				)
+				effectiveScopes = resolved.effectiveScopes
+			}
 
 			return {
 				thread,
 				userMessage: mapMessage(userMsgRow),
 				history: [...historyRows].reverse(),
 				citations,
-				principal
+				principal,
+				effectiveScopes
 			}
 		}
 	)
@@ -318,14 +355,21 @@ export async function chatWithAssistant(
 		for (const c of prep.citations) hooks.onEvent('citation', c)
 	}
 
+	const availableToolNames =
+		allowTools && prep.principal
+			? [...TOOLS.values()]
+					.filter((tool) => tool.scope === 'any' || prep.effectiveScopes.includes(tool.scope))
+					.map((tool) => tool.name)
+			: []
 	const prompt = workspaceAssistantPrompt({
 		message: body.message,
 		history: prep.history,
 		citations: prep.citations,
 		allowTools,
-		availableTools: [...TOOLS.keys()]
+		availableTools: availableToolNames
 	})
 
+	const gatewaySignal = hooks.signal ? { signal: hooks.signal } : {}
 	const llmRes = hooks.onEvent
 		? await chatStream(
 				deps,
@@ -333,18 +377,30 @@ export async function chatWithAssistant(
 				actor.userId,
 				provider,
 				'chat',
-				{ ...prompt, tracePrompts, modelTier: body.modelTier, defaultModelTier },
+				{ ...prompt, tracePrompts, modelTier: body.modelTier, defaultModelTier, ...gatewaySignal },
 				(delta) => hooks.onEvent?.('delta', { text: delta })
 			)
 		: await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 				...prompt,
 				tracePrompts,
 				modelTier: body.modelTier,
-				defaultModelTier
+				defaultModelTier,
+				...gatewaySignal
 			})
 
-	const { cleanText, intents } = parseToolCallIntents(llmRes.text)
+	const { cleanText, intents, rejected } = parseToolCallIntents(llmRes.text)
 	const toolTraces: AiAssistantToolTraceDto[] = []
+	for (const rejection of rejected) {
+		const trace: AiAssistantToolTraceDto = {
+			tool: rejection.tool ?? 'tool_call',
+			tier: 'R0',
+			status: 'denied',
+			summary: `Rejected tool call (${rejection.reason})`,
+			errorCode: rejection.reason
+		}
+		toolTraces.push(trace)
+		hooks.onEvent?.('tool_call', trace)
+	}
 
 	if (allowTools && prep.principal && intents.length > 0) {
 		for (const intent of intents) {
@@ -365,14 +421,17 @@ export async function chatWithAssistant(
 					rawInput: intent.input,
 					transport: 'rest',
 					deps: {
-						hasCollabBridge: false,
+						hasCollabBridge: Boolean(hooks.collabBridge),
+						...(hooks.collabBridge ? { collabBridge: hooks.collabBridge } : {}),
+						...(hooks.meetings ? { meetings: hooks.meetings } : {}),
 						automations: {
 							listRules: listAutomationRules,
 							requirePermission: requireAutomationPermission,
 							dryRunRuleInTx: dryRunAutomationRuleInTx
 						}
 					},
-					baseUrl: hooks.baseUrl
+					baseUrl: hooks.baseUrl,
+					...(hooks.signal ? { signal: hooks.signal } : {})
 				})
 				const trace: AiAssistantToolTraceDto =
 					res.status === 'ok'

@@ -403,6 +403,23 @@ export async function expireApprovals(tx: Queryable): Promise<number> {
 	return rows.length
 }
 
+/**
+ * Reconcile approvals stranded in 'executing' by a crashed/restarted process.
+ * The original execution transaction either committed or rolled back, so the
+ * only safe terminal state is 'failed' with execution_interrupted — never a
+ * blind re-execute. Rows still within the grace window are left untouched.
+ */
+export async function reconcileStaleExecutingApprovals(tx: Queryable, staleBefore: Date): Promise<string[]> {
+	const rows = await tx<{ id: string }[]>`
+		UPDATE agent_approvals
+		SET status = 'failed', error_code = 'execution_interrupted'
+		WHERE status = 'executing'
+			AND COALESCE(decided_at, created_at) <= ${staleBefore}
+		RETURNING id
+	`
+	return rows.map((row) => row.id)
+}
+
 // ---------- agent_status_reports ----------
 
 export async function insertStatusReport(

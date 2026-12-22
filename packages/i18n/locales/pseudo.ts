@@ -1106,6 +1106,7 @@ export const pseudo = {
 	'settings.approvals.expires': '⟪Ééxpííréés⟫ ~~',
 	'settings.approvals.decided': '⟪Déécíídééd⟫ ~~',
 	'settings.approvals.by': '⟪býý⟫ ~',
+	'settings.approvals.failed': '⟪Ààgéént ààctííóón fààíílééd: {cóódéé}⟫ ~~~~~~~~~',
 	'settings.ai.title': '⟪ÀàÍí fééààtúúréés⟫ ~~~~',
 	'settings.ai.desc':
 		'⟪Óóptííóónààl móódéél-póówéérééd súúmmààrííéés àànd séémààntííc sééààrch. Óóff býý dééfààúúlt.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
@@ -2666,7 +2667,12 @@ export const pseudo = {
 	'ai.assistant.approve': '⟪Ààppróóvéé⟫ ~~',
 	'ai.assistant.deny': '⟪Déénýý⟫ ~',
 	'ai.assistant.approved': '⟪Ààppróóvééd⟫ ~~~',
+	'ai.assistant.executed': '⟪Ééxéécúútééd⟫ ~~~',
 	'ai.assistant.denied': '⟪Déénííééd⟫ ~~',
+	'ai.assistant.executing': '⟪Ééxéécúútííng…⟫ ~~~~',
+	'ai.assistant.failed': '⟪Fààíílééd⟫ ~~',
+	'ai.assistant.expired': '⟪Ééxpíírééd⟫ ~~',
+	'ai.assistant.pending': '⟪Pééndííng⟫ ~~',
 	'ai.assistant.shortcut': '⟪Móód+Shííft+Àà⟫ ~~~~',
 	'settings.sidebar.sso': '⟪SSÓó & SCÍíM⟫ ~~~~',
 	'settings.desc.sso':
@@ -4437,6 +4443,10 @@ export const pseudo = {
 	'ai.scoped.tasks.nl-filter': '⟪Fííltéér wííth ÀàÍí⟫ ~~~~~',
 	'ai.scoped.tasks.nl-filter-placeholder': '⟪Dééscrííbéé théé tààsks ýýóóúú wàànt tóó séééé…⟫ ~~~~~~~~~~~~',
 	'ai.scoped.tasks.list-empty': '⟪Nóó víísííbléé tààsks ààréé ààvààíílààbléé fóór ÀàÍí.⟫ ~~~~~~~~~~~~~',
+	'ai.scoped.tasks.list-scope':
+		'⟪{íínclúúdééd} óóf {víísííbléé} víísííbléé tààsks íínclúúdééd⟫ ~~~~~~~~~~~~~~~~',
+	'ai.scoped.tasks.list-truncated':
+		'⟪{óómííttééd} víísííbléé tààsk(s) óómííttééd déétéérmííníístíícààllýý; lààúúnch fréééézéés thíís ééxààct séélééctííóón⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'ai.scoped.tasks.find-blockers': '⟪Fíínd blóóckéérs⟫ ~~~~~',
 	'ai.scoped.tasks.summary.title': '⟪Tààsk súúmmààrýý⟫ ~~~~',
 	'ai.scoped.tasks.subtasks.title': '⟪Próópóósééd súúbtààsks⟫ ~~~~~~',

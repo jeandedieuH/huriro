@@ -19,6 +19,8 @@ import { useUiStore } from '@/stores/ui-store'
 import {
 	buildTaskListScopedRequest,
 	combineTaskFilterWithExisting,
+	type FrozenTaskListScope,
+	freezeTaskListScope,
 	summarizeScopedTaskResult,
 	type TaskListScopedAction
 } from './task-scoped-ai-utils'
@@ -26,7 +28,7 @@ import { scopedAiUnavailableReason, useScopedAiAvailability } from './use-scoped
 
 interface TaskListRun {
 	readonly action: TaskListScopedAction
-	readonly taskIds: readonly string[]
+	readonly selection: FrozenTaskListScope
 	readonly nonce: number
 }
 
@@ -42,7 +44,13 @@ export function TaskListScopedAi({ visibleTasks }: TaskListScopedAiProps) {
 	const [run, setRun] = useState<TaskListRun | null>(null)
 	const [references, setReferences] = useState<readonly AiScopedLinkedReference[]>([])
 	const normalizedReferences = useMemo(() => normalizeScopedAiReferences(references), [references])
-	const visibleTaskIds = useMemo(() => visibleTasks.slice(0, 100).map((task) => task.id), [visibleTasks])
+	const visibleSelection = useMemo(() => freezeTaskListScope(visibleTasks), [visibleTasks])
+
+	const launch = (action: TaskListScopedAction) => {
+		// Freeze the exact deterministic selection at launch; later visible-list
+		// reorders/filter changes render a new explicit launch and never mutate it.
+		setRun({ action, selection: visibleSelection, nonce: Date.now() })
+	}
 
 	return (
 		<div className="border-b border-border bg-background px-4 py-2" data-testid="task-list-scoped-ai">
@@ -52,26 +60,18 @@ export function TaskListScopedAi({ visibleTasks }: TaskListScopedAiProps) {
 						{
 							id: 'tasks.nl_filter',
 							label: t('ai.scoped.tasks.nl-filter'),
-							onSelect: () =>
-								setRun({
-									action: 'tasks.nl_filter',
-									taskIds: visibleTaskIds,
-									nonce: Date.now()
-								})
+							onSelect: () => launch('tasks.nl_filter')
 						},
 						{
 							id: 'tasks.find_blockers',
 							label: t('ai.scoped.tasks.find-blockers'),
-							onSelect: () =>
-								setRun({
-									action: 'tasks.find_blockers',
-									taskIds: visibleTaskIds,
-									nonce: Date.now()
-								})
+							onSelect: () => launch('tasks.find_blockers')
 						}
 					]}
 					disabled={
-						availability.status === 'loading' || Boolean(unavailableReason) || visibleTaskIds.length === 0
+						availability.status === 'loading' ||
+						Boolean(unavailableReason) ||
+						visibleSelection.includedCount === 0
 					}
 				/>
 				<ScopedAiSourcePicker
@@ -79,13 +79,25 @@ export function TaskListScopedAi({ visibleTasks }: TaskListScopedAiProps) {
 					onChange={setReferences}
 					disabled={Boolean(unavailableReason)}
 				/>
-				{visibleTaskIds.length === 0 ? (
+				{visibleSelection.includedCount === 0 ? (
 					<span className="text-xs text-muted-foreground">{t('ai.scoped.tasks.list-empty')}</span>
-				) : null}
+				) : (
+					<span className="text-xs text-muted-foreground tnum" data-testid="task-list-scope-count">
+						{t('ai.scoped.tasks.list-scope', {
+							included: visibleSelection.includedCount,
+							visible: visibleSelection.visibleCount
+						})}
+						{visibleSelection.truncated
+							? ` — ${t('ai.scoped.tasks.list-truncated', {
+									omitted: visibleSelection.visibleCount - visibleSelection.includedCount
+								})}`
+							: ''}
+					</span>
+				)}
 			</div>
 			{run ? (
 				<TaskListScopedAiPanel
-					key={`${run.action}:${run.taskIds.join(',')}:${run.nonce}`}
+					key={`${run.action}:${run.selection.taskIds.join(',')}:${run.nonce}`}
 					run={run}
 					references={normalizedReferences}
 					unavailableReason={unavailableReason}
@@ -125,17 +137,17 @@ function TaskListScopedAiPanel({
 				userId: currentUserId,
 				module: 'tasks',
 				action: run.action,
-				item: { type: 'task_list', id: run.taskIds.join(',') },
-				selection: { taskIds: [...run.taskIds].sort() },
+				item: { type: 'task_list', id: run.selection.taskIds.join(',') },
+				selection: { taskIds: [...run.selection.taskIds] },
 				references
 			}),
-		[currentUserId, references, run.action, run.taskIds, workspaceId]
+		[currentUserId, references, run.action, run.selection.taskIds, workspaceId]
 	)
 	const buildRequest = useCallback(
 		(input: ScopedAiBuildRequestInput) =>
 			buildTaskListScopedRequest(
 				run.action,
-				{ type: 'task_list', taskIds: [...run.taskIds] },
+				{ type: 'task_list', taskIds: [...run.selection.taskIds] },
 				references,
 				input
 			),
@@ -271,6 +283,17 @@ function TaskListScopedAiPanel({
 
 	return (
 		<div className="mt-2 rounded-xl border border-border bg-card/40 p-3">
+			<p className="mb-2 text-xs text-muted-foreground tnum" data-testid="task-list-run-scope">
+				{t('ai.scoped.tasks.list-scope', {
+					included: run.selection.includedCount,
+					visible: run.selection.visibleCount
+				})}
+				{run.selection.truncated
+					? ` — ${t('ai.scoped.tasks.list-truncated', {
+							omitted: run.selection.visibleCount - run.selection.includedCount
+						})}`
+					: ''}
+			</p>
 			<ScopedAiFrame
 				scopeLabel={
 					run.action === 'tasks.nl_filter'

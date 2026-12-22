@@ -57,15 +57,19 @@ import {
 	updateAgent
 } from './service'
 import type { AutomationToolBridge } from './tool-handlers'
-import { assertRegistryCoverage } from './tool-handlers'
+import { assertRegistryCoverage, assertToolDependencies } from './tool-handlers'
 
 export { invokeTool } from './dispatch'
 export { AGENTS_EVENTS } from './events'
 export { markdownResponse, renderDocument, renderTask, splitMdParam } from './markdown'
 export { type ResolvedAgent, resolveAgentActor, resolveAutomationActor } from './principal'
 export { findActiveAutomationPrincipalByName, getPrincipalById, insertPrincipal } from './repo'
-export { ensureBuiltinAssistantPrincipal, sweepExpiredApprovals } from './service'
-export { assertRegistryCoverage }
+export {
+	ensureBuiltinAssistantPrincipal,
+	STALE_APPROVAL_EXECUTION_MS,
+	sweepExpiredApprovals
+} from './service'
+export { assertRegistryCoverage, assertToolDependencies }
 
 const AgentHeaders = Type.Object(
 	{
@@ -124,6 +128,7 @@ export function agentsModule(
 		...(opts.meetings ? { meetings: opts.meetings } : {})
 	}
 	assertRegistryCoverage()
+	assertToolDependencies(toolDeps)
 
 	const human = new Elysia({ name: 'huriro.agents' })
 		.derive(workspaceDerive(sql, auth))

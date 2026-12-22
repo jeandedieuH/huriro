@@ -2,7 +2,8 @@ import type {
 	AiAssistantCitationDto,
 	AiAssistantMessageDto,
 	AiCreditsSummaryDto,
-	AiModelTier
+	AiModelTier,
+	DecideApprovalResult
 } from '@huriro/contracts'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
@@ -46,6 +47,7 @@ export function AiAssistantSheet({
 	const [credits, setCredits] = useState<AiCreditsSummaryDto | null>(null)
 	const [quotaError, setQuotaError] = useState<string | null>(null)
 	const [expandedTraces, setExpandedTraces] = useState<Set<string>>(() => new Set())
+	const [approvalOutcomes, setApprovalOutcomes] = useState<Record<string, DecideApprovalResult>>({})
 
 	useEffect(() => {
 		if (!visible || !runtime || runtime.isPreview) return
@@ -347,26 +349,55 @@ export function AiAssistantSheet({
 																{tc.summary}
 															</Text>
 															{tc.status === 'approval_required' && tc.approvalId ? (
-																<Pressable
-																	accessibilityRole="button"
-																	onPress={() => {
-																		const approvalId = tc.approvalId
-																		if (!approvalId || !runtime || runtime.isPreview) return
-																		void runtime.api
-																			.decideApproval(approvalId, { decision: 'approve' })
-																			.then(() => hapticSuccess())
-																	}}
-																	className="self-start flex-row items-center gap-1 rounded-full px-3 py-1.5 mt-1"
-																	style={{ backgroundColor: colors.accent }}
-																>
-																	<ShieldAlert size={12} color={colors.accentForeground} />
+																approvalOutcomes[tc.approvalId] ? (
 																	<Text
-																		className="text-xs font-semibold"
-																		style={{ color: colors.accentForeground }}
+																		className="text-[11px] font-semibold mt-1"
+																		style={{
+																			color:
+																				approvalOutcomes[tc.approvalId]?.status === 'executed'
+																					? colors.success
+																					: colors.danger
+																		}}
 																	>
-																		Approve Action
+																		{approvalOutcomes[tc.approvalId]?.status === 'executed'
+																			? 'Executed'
+																			: approvalOutcomes[tc.approvalId]?.status === 'failed'
+																				? `Failed: ${
+																						typeof approvalOutcomes[tc.approvalId]?.executionResult ===
+																						'string'
+																							? approvalOutcomes[tc.approvalId]?.executionResult
+																							: 'unknown'
+																					}`
+																				: (approvalOutcomes[tc.approvalId]?.status ?? 'Pending')}
 																	</Text>
-																</Pressable>
+																) : (
+																	<Pressable
+																		accessibilityRole="button"
+																		onPress={() => {
+																			const approvalId = tc.approvalId
+																			if (!approvalId || !runtime || runtime.isPreview) return
+																			void runtime.api
+																				.decideApproval(approvalId, { decision: 'approve' })
+																				.then((result) => {
+																					setApprovalOutcomes((prev) => ({
+																						...prev,
+																						[approvalId]: result
+																					}))
+																					if (result.status === 'executed') void hapticSuccess()
+																				})
+																		}}
+																		className="self-start flex-row items-center gap-1 rounded-full px-3 py-1.5 mt-1"
+																		style={{ backgroundColor: colors.accent }}
+																	>
+																		<ShieldAlert size={12} color={colors.accentForeground} />
+																		<Text
+																			className="text-xs font-semibold"
+																			style={{ color: colors.accentForeground }}
+																		>
+																			Approve Action
+																		</Text>
+																	</Pressable>
+																)
 															) : null}
 														</View>
 													))

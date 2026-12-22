@@ -50,6 +50,26 @@ function clip(text: string, max = 1200): string {
 	return text.length > max ? `${text.slice(0, max)}â€¦` : text
 }
 
+/** Keep the newest `max` items in their original chronological order. */
+export function latestWindow<T>(items: readonly T[], max: number): { items: T[]; omitted: number } {
+	if (items.length <= max) return { items: [...items], omitted: 0 }
+	return { items: items.slice(-max), omitted: items.length - max }
+}
+
+/**
+ * Mail conversations: keep the first message for context plus the newest
+ * messages, preserving chronological order for the prompt.
+ */
+export function mailMessageWindow<T>(messages: readonly T[], max: number): { items: T[]; omitted: number } {
+	if (messages.length <= max) return { items: [...messages], omitted: 0 }
+	const first = messages[0]
+	const tail = messages.slice(-(max - 1))
+	return {
+		items: first !== undefined ? [first, ...tail] : tail,
+		omitted: messages.length - max
+	}
+}
+
 function coverage(
 	label: string,
 	sourceCount: number,
@@ -167,7 +187,7 @@ async function loadLinkedReferences(
 	for (const ref of unique.values()) {
 		if (ref.entityType === 'task') {
 			const detail = await getTaskDetail(tx, actor, ref.entityId)
-			const comments = detail.comments.slice(0, 4)
+			const comments = detail.comments.slice(-4)
 			truncated ||= detail.comments.length > comments.length || detail.task.descriptionText.length > 3000
 			const text = [
 				`Task ${detail.task.identifier}: ${detail.task.title}`,
@@ -269,7 +289,7 @@ export async function loadTaskScope(
 	input: { readonly taskId: string; readonly references?: readonly AiScopedLinkedReference[] | undefined }
 ): Promise<ScopedPrepared> {
 	const detail = await getTaskDetail(tx, actor, input.taskId)
-	const comments = detail.comments.slice(0, MAX_TASK_COMMENTS)
+	const comments = detail.comments.slice(-MAX_TASK_COMMENTS)
 	const subTasks = detail.subTasks.slice(0, MAX_TASK_SUBTASKS)
 	const evidence: ScopedTaskEvidence = {
 		task: detail.task,
@@ -347,7 +367,7 @@ export async function loadTaskListScope(
 	let contentClipped = projectHasMore || uniqueIds.length > ids.length
 	for (const taskId of ids) {
 		const detail = await getTaskDetail(tx, actor, taskId)
-		const comments = detail.comments.slice(0, 3)
+		const comments = detail.comments.slice(-3)
 		const subTasks = detail.subTasks.slice(0, 5)
 		contentClipped ||= detail.comments.length > comments.length || detail.task.descriptionText.length > 2200
 		evidence.push({
@@ -451,8 +471,9 @@ export async function loadMailConversationScope(
 	}
 ): Promise<ScopedPrepared> {
 	const full = await getConversationTimeline(tx, actor, input.conversationId)
-	const messages = full.messages.slice(0, MAX_MAIL_MESSAGES)
-	const notes = input.includeInternal ? full.notes.slice(0, MAX_MAIL_NOTES) : []
+	const messageWindow = mailMessageWindow(full.messages, MAX_MAIL_MESSAGES)
+	const messages = messageWindow.items
+	const notes = input.includeInternal ? full.notes.slice(-MAX_MAIL_NOTES) : []
 	const timeline = { ...full, messages, notes }
 	const documents: ScopedSourceDocument[] = [
 		{
@@ -482,11 +503,11 @@ export async function loadMailConversationScope(
 				1 + messages.length + notes.length,
 				truncated,
 				[
-					full.messages.length > messages.length
-						? `omitted ${full.messages.length - messages.length} older messages`
+					messageWindow.omitted > 0
+						? `kept first message + latest ${messages.length - 1}; omitted ${messageWindow.omitted} older messages`
 						: '',
 					input.includeInternal && full.notes.length > notes.length
-						? `omitted ${full.notes.length - notes.length} notes`
+						? `omitted ${full.notes.length - notes.length} older notes`
 						: '',
 					input.includeInternal ? '' : 'customer audience: internal-only timeline sections excluded'
 				]
@@ -511,8 +532,8 @@ export async function loadMailSelectionScope(
 	let truncated = false
 	for (const conversationId of input.conversationIds.slice(0, 10)) {
 		const full = await getConversationTimeline(tx, actor, conversationId)
-		const messages = full.messages.slice(0, 12)
-		const notes = full.notes.slice(0, 4)
+		const messages = mailMessageWindow(full.messages, 12).items
+		const notes = full.notes.slice(-4)
 		truncated ||= full.messages.length > messages.length || full.notes.length > notes.length
 		const availableTagNames = tags
 			.filter((tag) => tag['inboxId'] === null || tag['inboxId'] === full.conversation.inboxId)
@@ -552,7 +573,14 @@ export async function loadMailSelectionScope(
 				input.conversationIds.length,
 				evidence.length,
 				truncated || input.conversationIds.length > evidence.length,
-				['messages/notes clipped per conversation for prompt budget']
+				[
+					input.conversationIds.length > evidence.length
+						? `omitted ${input.conversationIds.length - evidence.length} selected conversations beyond the first 10`
+						: '',
+					truncated
+						? 'per conversation kept latest messages/notes; older items omitted for prompt budget'
+						: ''
+				]
 			),
 			mailConversations: evidence
 		},
@@ -569,8 +597,9 @@ export async function loadDocPageScope(
 		getDocPageDetail(tx, actor, input.pageId),
 		exportDocPageMarkdown(tx, actor, input.pageId)
 	])
-	const comments = detail.comments.filter((comment) => comment.deletedAt === null).slice(0, MAX_DOC_COMMENTS)
-	const truncated = detail.comments.length > comments.length || md.markdown.length > 9000
+	const visibleComments = detail.comments.filter((comment) => comment.deletedAt === null)
+	const comments = visibleComments.slice(-MAX_DOC_COMMENTS)
+	const truncated = visibleComments.length > comments.length || md.markdown.length > 9000
 	const text = [
 		`# ${detail.page.title}`,
 		`pageId=${detail.page.id}; slug=${detail.page.slug}`,
@@ -601,8 +630,8 @@ export async function loadDocPageScope(
 				1 + comments.length,
 				truncated,
 				[
-					detail.comments.length > comments.length
-						? `omitted ${detail.comments.length - comments.length} comments`
+					visibleComments.length > comments.length
+						? `omitted ${visibleComments.length - comments.length} older comments`
 						: '',
 					md.markdown.length > 9000 ? 'document clipped to 9000 characters' : ''
 				]
@@ -852,17 +881,18 @@ export async function loadChatScope(
 		})
 		messages = page.data
 		label = `Chat channel messages ${input.fromSeq}â€“${input.toSeq}`
-		sourceCount = Math.max(page.data.length, input.toSeq - input.fromSeq + 1)
-		truncated = page.hasMore
+		sourceCount = page.totalCount
+		truncated = sourceCount > messages.length || page.hasMore
 		channelId = input.channelId
 	} else {
 		const thread = await listThreadReadOnly(tx, actor, input.parentMessageId, { limit: MAX_CHAT_MESSAGES })
 		messages = [thread.parent, ...thread.replies]
 		label = 'Chat thread'
-		sourceCount = messages.length + (thread.hasMore ? 1 : 0)
-		truncated = thread.hasMore
+		sourceCount = thread.totalCount
+		truncated = sourceCount > messages.length || thread.hasMore
 		channelId = thread.parent.channelId
 	}
+	const omittedCount = Math.max(0, sourceCount - messages.length)
 
 	const lines = messages.map((message) =>
 		[
@@ -889,8 +919,8 @@ export async function loadChatScope(
 			],
 			citations: messages.slice(0, MAX_CITATIONS).map((message) => chatCitation(channelId, message)),
 			coverage: coverage(label, sourceCount, messages.length, truncated, [
-				truncated
-					? `frozen chat scope exceeded ${MAX_CHAT_MESSAGES} messages; oldest/newest overflow omitted by range order`
+				omittedCount > 0
+					? `omitted ${omittedCount} older message(s); kept latest ${messages.length} in chronological order`
 					: '',
 				input.type === 'chat_channel'
 					? `range frozen at seq ${input.fromSeq}â€“${input.toSeq}`

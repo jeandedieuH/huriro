@@ -179,7 +179,31 @@ export interface ToolDeps {
 	readonly meetings?: MeetingsModuleConfig | undefined
 }
 
+/** Per-tool bridges that must be present in production app construction. */
+const REQUIRED_TOOL_DEPENDENCIES: Readonly<Record<string, keyof ToolDeps>> = {
+	'meetings.schedule': 'meetings',
+	'meetings.cancel': 'meetings',
+	'automations.list': 'automations',
+	'automations.simulate': 'automations'
+}
+
+function requireMeetingsConfig(deps: ToolDeps): MeetingsModuleConfig {
+	if (!deps.meetings) {
+		throw new HttpError(
+			503,
+			'not_implemented',
+			'Meetings configuration is unavailable to agent tools on this deployment'
+		)
+	}
+	return deps.meetings
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Post-write document fingerprint used to make agent undo compare-and-set. */
+function docStateFingerprint(stateBase64: string): string {
+	return createHash('sha256').update(stateBase64, 'utf8').digest('hex')
+}
 
 /**
  * Drop `undefined`-valued keys — service seams declare exactOptional params
@@ -372,7 +396,8 @@ const HANDLERS: Record<string, ToolHandler> = {
 					priority: before.priority,
 					assigneeId: before.assigneeId,
 					assigneeType: before.assigneeType,
-					version: before.version
+					beforeVersion: before.version,
+					afterVersion: task.version
 				}
 			}
 		}
@@ -492,17 +517,39 @@ const HANDLERS: Record<string, ToolHandler> = {
 			detail.page.id,
 			'agent undo checkpoint'
 		)
-		await appendToDocPage(
+		const origin = `agent:${resolved.principal.name}`
+		// Only route through the collab bridge when a live room actually owns the
+		// document; otherwise the authoritative in-DB Y.Doc path is durable.
+		const liveBridge =
+			deps.collabBridge?.appendNodes &&
+			deps.collabBridge.isRoomLoaded?.(resolved.actor.workspaceId, detail.page.id)
+				? deps.collabBridge
+				: undefined
+		const appended = await appendToDocPage(
 			tx,
 			resolved.actor,
 			detail.page.id,
-			{ markdown: input.markdown, origin: `agent:${resolved.principal.name}` },
-			deps.hasCollabBridge
+			{ markdown: input.markdown, origin },
+			Boolean(liveBridge?.appendNodes)
 		)
+		if (!appended.appliedInDb && liveBridge?.appendNodes) {
+			await liveBridge.appendNodes(
+				resolved.actor.workspaceId,
+				detail.page.id,
+				appended.nodes,
+				origin,
+				resolved.actor.principalId
+			)
+		}
+		const postWrite = await getDocPageDetail(tx, resolved.actor, detail.page.id)
 		return {
 			data: { pageId: detail.page.id, title: detail.page.title, slug: detail.page.slug },
 			markdown: `Appended to **${detail.page.title}**.\n`,
-			undo: { entityType: 'doc_page', entityId: detail.page.id, before: { versionId: checkpoint.data.id } }
+			undo: {
+				entityType: 'doc_page',
+				entityId: detail.page.id,
+				before: { versionId: checkpoint.data.id, afterStateHash: docStateFingerprint(postWrite.stateBase64) }
+			}
 		}
 	},
 
@@ -633,7 +680,9 @@ const HANDLERS: Record<string, ToolHandler> = {
 					statusEmoji: before.statusEmoji,
 					statusText: before.statusText,
 					statusExpiresAt: before.statusExpiresAt,
-					dndUntil: before.dndUntil
+					dndUntil: before.dndUntil,
+					beforeVersion: before.version,
+					afterVersion: result.data.version
 				}
 			}
 		}
@@ -687,7 +736,8 @@ const HANDLERS: Record<string, ToolHandler> = {
 					priority: target.priority,
 					assigneeId: target.assigneeId,
 					assigneeType: target.assigneeType,
-					version: updated.version
+					beforeVersion: target.version,
+					afterVersion: updated.version
 				}
 			}
 		}
@@ -800,7 +850,11 @@ const HANDLERS: Record<string, ToolHandler> = {
 			undo: {
 				entityType: 'doc_database_row',
 				entityId: res.data.id,
-				before: { databaseId: input.databaseId, action: 'create', version: res.data.version }
+				before: {
+					databaseId: input.databaseId,
+					action: 'create',
+					afterVersion: res.data.version
+				}
 			}
 		}
 	},
@@ -828,7 +882,8 @@ const HANDLERS: Record<string, ToolHandler> = {
 					title: before.title,
 					archived: before.archivedAt !== null,
 					cells: before.cells,
-					version: res.data.version
+					beforeVersion: before.version,
+					afterVersion: res.data.version
 				}
 			}
 		}
@@ -1045,10 +1100,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'meetings.schedule': async (tx, resolved, raw, deps) => {
 		const input = raw as MeetingsScheduleToolInput
-		const cfg: MeetingsModuleConfig = deps.meetings ?? {
-			mode: 'selfhost',
-			rootSecret: 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
-		}
+		const cfg = requireMeetingsConfig(deps)
 		const created = await createMeeting(
 			tx,
 			resolved.actor,
@@ -1073,10 +1125,7 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'meetings.cancel': async (tx, resolved, raw, deps) => {
 		const input = raw as MeetingsCancelToolInput
-		const cfg: MeetingsModuleConfig = deps.meetings ?? {
-			mode: 'selfhost',
-			rootSecret: 'huriro-dev-envelope-secret-do-not-use-in-prod-0000'
-		}
+		const cfg = requireMeetingsConfig(deps)
 		const canceled = await endOrCancelMeeting(tx, resolved.actor, input.meetingId, cfg, 'cancel')
 		return {
 			data: canceled,
@@ -1173,6 +1222,11 @@ const HANDLERS: Record<string, ToolHandler> = {
 			})
 		}
 
+		let afterStateHash: string | undefined
+		if (addedElementIds.length > 0) {
+			const postWrite = await getDocPageDetail(tx, resolved.actor, board.page.id)
+			afterStateHash = docStateFingerprint(postWrite.stateBase64)
+		}
 		return {
 			data: {
 				pageId: board.page.id,
@@ -1180,12 +1234,12 @@ const HANDLERS: Record<string, ToolHandler> = {
 				opCount: opsToApply.length
 			},
 			markdown: `Applied ${opsToApply.length} whiteboard operation(s) to **${untrustedBlock(board.page.title)}** (\`${board.page.id}\`).\n`,
-			...(addedElementIds.length > 0
+			...(addedElementIds.length > 0 && afterStateHash
 				? {
 						undo: {
 							entityType: 'doc_page',
 							entityId: board.page.id,
-							before: { boardAddedElementIds: addedElementIds }
+							before: { boardAddedElementIds: addedElementIds, afterStateHash }
 						}
 					}
 				: {})
@@ -1233,6 +1287,18 @@ export function assertRegistryCoverage(): void {
 			`agent-tools registry/handler mismatch — missing handlers: [${missing.join(', ')}]; ` +
 				`handlers without specs: [${extra.join(', ')}]`
 		)
+	}
+}
+
+/** Boot-time assertion that cfg/network bridges required by handlers are wired. */
+export function assertToolDependencies(deps: ToolDeps): void {
+	const missing: string[] = []
+	for (const [tool, dep] of Object.entries(REQUIRED_TOOL_DEPENDENCIES)) {
+		if (!TOOLS.has(tool)) continue
+		if (!deps[dep]) missing.push(`${tool} requires deps.${dep}`)
+	}
+	if (missing.length > 0) {
+		throw new Error(`agent-tools dependency mismatch — ${missing.join('; ')}`)
 	}
 }
 

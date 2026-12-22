@@ -1,19 +1,23 @@
 // huriro — user/agent client CLI (ADR-0021). Dispatch only; transport lives in
 // http.ts, auth in device.ts, storage in store.ts.
 import { ALIASES } from './aliases'
-import { flagsToInput, isArgsError, parseArgs } from './args'
+import { isArgsError, parseArgs } from './args'
 import { CLI_CLIENT_ID, pollDeviceTokens, refreshTokens, revokeToken, startDeviceFlow } from './device'
 import { GENERATED_TOOLS } from './generated/commands'
 import { callTool, EXIT, getJson, type ToolResult } from './http'
 import type { Io } from './io'
 import {
+	DEFAULT_PROFILE,
 	deleteCredential,
 	getCredential,
+	listCredentialServers,
+	normalizeProfile,
 	normalizeServer,
 	redactSecret,
 	type StoredCredential,
 	setCredential
 } from './store'
+import { formatValidationErrors, type JsonSchema, parseToolFlags, validateJsonSchema } from './validate'
 
 export { EXIT }
 
@@ -24,12 +28,19 @@ interface Session {
 	readonly server: string
 	readonly token: string
 	readonly workspaceId: string
+	readonly profile: string
 	readonly cred?: StoredCredential
+}
+
+interface Membership {
+	readonly id: string
+	readonly slug: string
+	readonly name: string
 }
 
 function usage(io: Io): number {
 	io.stderr(`huriro — workspace agent CLI
-  huriro login --url <server> [--write] [--scope a,b]
+  huriro login --url <server> [--workspace <id|slug>] [--write] [--scope a,b] [--profile name]
   huriro logout | whoami
   huriro workspace list|use <id|slug>|describe
   huriro queue [--md|--json]
@@ -37,21 +48,88 @@ function usage(io: Io): number {
   huriro doc get|search|create|append …
   huriro search <query>
   huriro approvals status|wait <id> [--timeout s]
-  huriro tool <name> [--input JSON|--input-file f|flags…] [--md|--json]
+  huriro tool <name> [--input JSON|--input-file f|flags…] [--md|--json] (complex arrays/objects: use --input)
 Global: --url --workspace --profile --no-input --json --md
-Env: HURIRO_URL HURIRO_WORKSPACE HURIRO_TOKEN HURIRO_API_KEY`)
+Env: HURIRO_URL HURIRO_WORKSPACE HURIRO_PROFILE HURIRO_TOKEN HURIRO_API_KEY`)
 	return EXIT.usage
+}
+
+function profileFrom(io: Io, flags: Record<string, string | boolean>): string {
+	return normalizeProfile(String(flags['profile'] ?? io.env['HURIRO_PROFILE'] ?? ''))
+}
+
+function explicitServerFrom(io: Io, flags: Record<string, string | boolean>): string {
+	return normalizeServer(String(flags['url'] ?? io.env['HURIRO_URL'] ?? ''))
+}
+
+/**
+ * Resolve the target server: explicit --url/HURIRO_URL wins; otherwise accept
+ * the sole configured server for the selected profile and reject ambiguity.
+ */
+function resolveServer(
+	io: Io,
+	flags: Record<string, string | boolean>
+): { server: string } | { code: number } {
+	const explicit = explicitServerFrom(io, flags)
+	if (explicit) return { server: explicit }
+	const profile = profileFrom(io, flags)
+	const servers = listCredentialServers(io, profile)
+	if (servers.length === 1 && servers[0]) return { server: servers[0] }
+	if (servers.length === 0) {
+		io.stderr(
+			profile === DEFAULT_PROFILE
+				? 'no server — pass --url or set HURIRO_URL'
+				: `no server configured for profile ${profile} — pass --url or set HURIRO_URL`
+		)
+		return { code: EXIT.usage }
+	}
+	io.stderr(
+		`multiple servers configured for profile ${profile} — pass --url to choose one of: ${servers.join(', ')}`
+	)
+	return { code: EXIT.usage }
+}
+
+async function loadMemberships(
+	io: Io,
+	server: string,
+	token: string
+): Promise<{ ok: true; memberships: Membership[] } | { ok: false; status: number }> {
+	const res = await getJson(io, server, '/api/v1/agent/workspaces', {
+		authorization: `Bearer ${token}`
+	})
+	if (!res.ok) return { ok: false, status: res.status }
+	const memberships = Array.isArray(res.json['data']) ? (res.json['data'] as Membership[]) : []
+	return { ok: true, memberships }
+}
+
+async function resolveWorkspaceMembership(
+	io: Io,
+	server: string,
+	token: string,
+	target: string
+): Promise<{ ok: true; membership: Membership } | { ok: false; message: string; auth?: boolean }> {
+	const loaded = await loadMemberships(io, server, token)
+	if (!loaded.ok) {
+		return {
+			ok: false,
+			message: `workspace lookup failed (${loaded.status})`,
+			...(loaded.status === 401 || loaded.status === 403 ? { auth: true } : {})
+		}
+	}
+	const match = loaded.memberships.find((m) => m.id === target || m.slug === target)
+	if (match) return { ok: true, membership: match }
+	const available = loaded.memberships.map((m) => `${m.slug} (${m.id})`).join(', ') || '(none)'
+	return { ok: false, message: `workspace "${target}" not found — available: ${available}` }
 }
 
 async function resolveSession(
 	io: Io,
 	flags: Record<string, string | boolean>
 ): Promise<Session | { code: number }> {
-	const server = normalizeServer(String(flags['url'] ?? io.env['HURIRO_URL'] ?? ''))
-	if (!server) {
-		io.stderr('no server — pass --url or set HURIRO_URL')
-		return { code: EXIT.usage }
-	}
+	const serverRes = resolveServer(io, flags)
+	if ('code' in serverRes) return serverRes
+	const server = serverRes.server
+	const profile = profileFrom(io, flags)
 	const token = io.env['HURIRO_TOKEN'] ?? io.env['HURIRO_API_KEY']
 	const workspace = String(flags['workspace'] ?? io.env['HURIRO_WORKSPACE'] ?? '')
 	if (token) {
@@ -59,11 +137,13 @@ async function resolveSession(
 			io.stderr('HURIRO_TOKEN/API_KEY auth requires --workspace or HURIRO_WORKSPACE')
 			return { code: EXIT.usage }
 		}
-		return { server, token, workspaceId: workspace }
+		return { server, token, workspaceId: workspace, profile }
 	}
-	const cred = getCredential(io, server)
+	const cred = getCredential(io, server, profile)
 	if (!cred) {
-		io.stderr(`not logged in to ${server} — run \`huriro login --url ${server}\``)
+		io.stderr(
+			`not logged in to ${server}${profile === DEFAULT_PROFILE ? '' : ` (profile ${profile})`} — run \`huriro login --url ${server}\``
+		)
 		return { code: EXIT.auth }
 	}
 	// Refresh when expired (rotating refresh: persist new token BEFORE use).
@@ -80,10 +160,22 @@ async function resolveSession(
 			refreshToken: fresh.refreshToken ?? cred.refreshToken,
 			expiresAt: fresh.expiresIn ? io.now() + fresh.expiresIn * 1000 : cred.expiresAt
 		}
-		setCredential(io, server, next)
-		return { server, token: next.accessToken, workspaceId: workspace || (next.workspaceId ?? ''), cred: next }
+		setCredential(io, server, next, profile)
+		return {
+			server,
+			token: next.accessToken,
+			workspaceId: workspace || (next.workspaceId ?? ''),
+			profile,
+			cred: next
+		}
 	}
-	return { server, token: cred.accessToken, workspaceId: workspace || cred.workspaceId || '', cred }
+	return {
+		server,
+		token: cred.accessToken,
+		workspaceId: workspace || cred.workspaceId || '',
+		profile,
+		cred
+	}
 }
 
 function emitResult(io: Io, r: ToolResult, flags: Record<string, string | boolean>): number {
@@ -141,11 +233,12 @@ async function runTool(
 }
 
 async function cmdLogin(io: Io, flags: Record<string, string | boolean>): Promise<number> {
-	const server = normalizeServer(String(flags['url'] ?? io.env['HURIRO_URL'] ?? ''))
+	const server = explicitServerFrom(io, flags)
 	if (!server) {
 		io.stderr('login requires --url <server>')
 		return EXIT.usage
 	}
+	const profile = profileFrom(io, flags)
 	const scopes = flags['scope']
 		? String(flags['scope']).replace(/,/g, ' ')
 		: `${READ_SCOPES}${flags['write'] ? ` ${WRITE_SCOPES}` : ''}`
@@ -163,38 +256,60 @@ async function cmdLogin(io: Io, flags: Record<string, string | boolean>): Promis
 		return EXIT.auth
 	}
 	// Workspace selection: list memberships via the REST credential.
-	const wsRes = await getJson(io, server, '/api/v1/agent/workspaces', {
-		authorization: `Bearer ${tokens.accessToken}`
-	})
-	const memberships = (wsRes.json['data'] ?? []) as { id: string; slug: string; name: string }[]
-	let workspaceId = String(flags['workspace'] ?? io.env['HURIRO_WORKSPACE'] ?? '')
-	if (!workspaceId) {
-		if (memberships.length === 1) workspaceId = memberships[0]?.id ?? ''
-		else if (memberships.length === 0) {
-			io.stderr('connected, but this account has no workspaces')
-			return EXIT.error
-		} else if (io.env['HURIRO_NO_INPUT'] || flags['no-input']) {
-			io.stderr(`multiple workspaces — pass --workspace: ${memberships.map((m) => m.slug).join(', ')}`)
-			return EXIT.usage
-		} else {
-			io.stderr(`workspaces: ${memberships.map((m, i) => `${i + 1}) ${m.slug}`).join('  ')}`)
-			const answer = (await io.readStdin()).trim()
-			const pick =
-				memberships[Number(answer) - 1] ?? memberships.find((m) => m.slug === answer || m.id === answer)
-			if (!pick) return EXIT.usage
-			workspaceId = pick.id
-		}
+	const loaded = await loadMemberships(io, server, tokens.accessToken)
+	if (!loaded.ok) {
+		io.stderr(`workspace lookup failed (${loaded.status})`)
+		return EXIT.auth
 	}
-	setCredential(io, server, {
-		accessToken: tokens.accessToken,
-		refreshToken: tokens.refreshToken,
-		expiresAt: tokens.expiresIn ? io.now() + tokens.expiresIn * 1000 : undefined,
-		scopes: tokens.scope?.split(' '),
-		clientId: CLI_CLIENT_ID,
-		workspaceId,
-		kind: 'oauth'
-	})
-	io.stdout(`logged in to ${server} (workspace ${workspaceId})`)
+	const memberships = loaded.memberships
+	let workspaceId = ''
+	const requested = String(flags['workspace'] ?? io.env['HURIRO_WORKSPACE'] ?? '').trim()
+	if (requested) {
+		const match = memberships.find((m) => m.id === requested || m.slug === requested)
+		if (!match) {
+			const available = memberships.map((m) => `${m.slug} (${m.id})`).join(', ') || '(none)'
+			io.stderr(`workspace "${requested}" not found — available: ${available}`)
+			return EXIT.usage
+		}
+		workspaceId = match.id
+	} else if (memberships.length === 1) {
+		workspaceId = memberships[0]?.id ?? ''
+	} else if (memberships.length === 0) {
+		io.stderr('connected, but this account has no workspaces')
+		return EXIT.error
+	} else if (io.env['HURIRO_NO_INPUT'] || flags['no-input']) {
+		io.stderr(
+			`multiple workspaces — pass --workspace <id|slug>: ${memberships.map((m) => m.slug).join(', ')}`
+		)
+		return EXIT.usage
+	} else {
+		io.stderr(`workspaces: ${memberships.map((m, i) => `${i + 1}) ${m.slug}`).join('  ')}`)
+		const answer = (await io.readStdin()).trim()
+		const pick =
+			memberships[Number(answer) - 1] ?? memberships.find((m) => m.slug === answer || m.id === answer)
+		if (!pick) {
+			io.stderr('no matching workspace selected')
+			return EXIT.usage
+		}
+		workspaceId = pick.id
+	}
+	setCredential(
+		io,
+		server,
+		{
+			accessToken: tokens.accessToken,
+			refreshToken: tokens.refreshToken,
+			expiresAt: tokens.expiresIn ? io.now() + tokens.expiresIn * 1000 : undefined,
+			scopes: tokens.scope?.split(' '),
+			clientId: CLI_CLIENT_ID,
+			workspaceId,
+			kind: 'oauth'
+		},
+		profile
+	)
+	io.stdout(
+		`logged in to ${server} (workspace ${workspaceId}${profile === DEFAULT_PROFILE ? '' : `, profile ${profile}`})`
+	)
 	return EXIT.ok
 }
 
@@ -211,10 +326,21 @@ export async function main(argv: string[], io: Io): Promise<number> {
 		if (!cmd || flags['help'] || cmd === 'help') return usage(io)
 
 		if (cmd === 'logout') {
-			const server = normalizeServer(String(flags['url'] ?? io.env['HURIRO_URL'] ?? ''))
-			const cred = server ? getCredential(io, server) : undefined
+			const profile = profileFrom(io, flags)
+			let server = explicitServerFrom(io, flags)
+			if (!server) {
+				const servers = listCredentialServers(io, profile)
+				if (servers.length === 1) server = servers[0] ?? ''
+				else if (servers.length > 1) {
+					io.stderr(
+						`multiple servers configured for profile ${profile} — pass --url to choose one of: ${servers.join(', ')}`
+					)
+					return EXIT.usage
+				}
+			}
+			const cred = server ? getCredential(io, server, profile) : undefined
 			if (cred?.refreshToken && server) await revokeToken(io, server, cred.refreshToken)
-			if (server) deleteCredential(io, server)
+			if (server) deleteCredential(io, server, profile)
 			io.stdout('logged out')
 			return EXIT.ok
 		}
@@ -231,6 +357,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
 				JSON.stringify({
 					server: s.server,
 					workspace: s.workspaceId,
+					profile: s.profile,
 					client: s.cred?.clientId ?? 'api-key',
 					kind: s.cred?.kind ?? 'api-key',
 					scopes: s.cred?.scopes ?? []
@@ -250,12 +377,24 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			return EXIT.ok
 		}
 		if (cmd === 'workspace' && sub === 'use') {
-			const server = normalizeServer(String(flags['url'] ?? io.env['HURIRO_URL'] ?? ''))
-			const cred = server ? getCredential(io, server) : undefined
 			const target = positional[2]
-			if (!cred || !target) return EXIT.usage
-			setCredential(io, server, { ...cred, workspaceId: target })
-			io.stdout(`workspace → ${target}`)
+			if (!target) {
+				io.stderr('usage: huriro workspace use <id|slug> [--url server] [--profile name]')
+				return EXIT.usage
+			}
+			const s = await resolveSession(io, flags)
+			if ('code' in s) return s.code
+			if (!s.cred) {
+				io.stderr('workspace use requires a logged-in session')
+				return EXIT.usage
+			}
+			const resolved = await resolveWorkspaceMembership(io, s.server, s.token, target)
+			if (!resolved.ok) {
+				io.stderr(resolved.message)
+				return resolved.auth ? EXIT.auth : EXIT.usage
+			}
+			setCredential(io, s.server, { ...s.cred, workspaceId: resolved.membership.id }, s.profile)
+			io.stdout(`workspace → ${resolved.membership.slug} (${resolved.membership.id})`)
 			return EXIT.ok
 		}
 
@@ -284,7 +423,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			const s = await resolveSession(io, flags)
 			if ('code' in s) return s.code
 			const name = sub
-			if (!name || !GENERATED_TOOLS.some((t) => t.name === name)) {
+			const spec = name ? GENERATED_TOOLS.find((t) => t.name === name) : undefined
+			if (!name || !spec) {
 				io.stderr(`unknown tool "${name ?? ''}" — known: ${GENERATED_TOOLS.map((t) => t.name).join(', ')}`)
 				return EXIT.usage
 			}
@@ -292,7 +432,19 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			if (flags['input']) input = JSON.parse(String(flags['input'])) as Record<string, unknown>
 			else if (flags['input-file'])
 				input = JSON.parse(io.readFile(String(flags['input-file']))) as Record<string, unknown>
-			else input = flagsToInput(flags)
+			else {
+				const parsedFlags = parseToolFlags(flags, spec.inputSchema as JsonSchema)
+				if ('error' in parsedFlags) {
+					io.stderr(`invalid input for ${name}: ${parsedFlags.message} (use --input JSON for complex inputs)`)
+					return EXIT.usage
+				}
+				input = parsedFlags.input
+			}
+			const errors = validateJsonSchema(spec.inputSchema as JsonSchema, input)
+			if (errors.length > 0) {
+				io.stderr(`invalid input for ${name}: ${formatValidationErrors(errors)}`)
+				return EXIT.usage
+			}
 			return await runTool(io, s, name, input, flags)
 		}
 
@@ -307,6 +459,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			if (missing.length > 0) {
 				io.stderr(`usage: ${alias.usage}`)
 				return EXIT.usage
+			}
+			const spec = GENERATED_TOOLS.find((t) => t.name === alias.tool)
+			if (spec) {
+				const errors = validateJsonSchema(spec.inputSchema as JsonSchema, input)
+				if (errors.length > 0) {
+					io.stderr(`invalid input for ${alias.tool}: ${formatValidationErrors(errors)}`)
+					return EXIT.usage
+				}
 			}
 			return await runTool(io, s, alias.tool, input, flags)
 		}

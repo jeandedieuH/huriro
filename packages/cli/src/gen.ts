@@ -50,8 +50,9 @@ const aliasRows = Object.entries(ALIASES)
 const cliDoc = `${'#'} huriro CLI reference (GENERATED — do not edit)
 
 Client CLI for humans and agents (ADR-0021). Install/run: \`huriro <command>\`.
-Global flags: --url --workspace --profile --json --md --no-input --idempotency-key.
-Env: HURIRO_URL, HURIRO_WORKSPACE, HURIRO_TOKEN / HURIRO_API_KEY.
+Global flags: --url --workspace --profile <name> --json --md --no-input --idempotency-key.
+Profiles isolate credentials and selected workspaces (default profile when --profile is omitted).
+Env: HURIRO_URL, HURIRO_WORKSPACE, HURIRO_PROFILE, HURIRO_TOKEN / HURIRO_API_KEY.
 Exit codes: 0 ok, 2 usage, 3 auth, 4 approval_required, 5 rate-limited, 6 not-found.
 
 ## Commands (aliases)
@@ -69,10 +70,11 @@ ${toolRows}
 
 ## Getting started (coding agents)
 
-1. \`huriro login --url <server> [--write]\` — device flow, prints a verify URL + user code.
-2. \`huriro workspace use <id|slug>\` (auto when exactly one membership).
+1. \`huriro login --url <server> [--write] [--workspace <id|slug>] [--profile <name>]\` — device flow, prints a verify URL + user code; workspace slugs resolve to UUIDs.
+2. \`huriro workspace use <id|slug>\` (auto when exactly one membership; resolves slugs to UUIDs; --url optional when the profile has one server).
 3. \`huriro queue\` — pick up assigned work; \`huriro task status <id> --state done -m "…"\`.
-4. CI: set HURIRO_API_KEY (created via \`POST /api/v1/agents/api-keys\`, session + agent.manage; REST-audience only — never works on /mcp).
+4. \`huriro tool <name> ...\` — simple flags are validated/coerced against the tool schema; pass arrays/objects as JSON via \`--input '{...}'\` or \`--input-file <path>\`.
+5. CI: set HURIRO_URL, HURIRO_WORKSPACE, and HURIRO_API_KEY (created via \`POST /api/v1/agents/api-keys\`, session + agent.manage; REST-audience only — never works on /mcp).
 `
 
 const check = process.argv.includes('--check')
