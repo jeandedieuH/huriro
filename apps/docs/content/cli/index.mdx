@@ -3,6 +3,23 @@ title: Huriro CLI
 description: Use Huriro from a terminal, CI job, or coding agent.
 ---
 
+## Install
+
+Download the matching archive from [GitHub Releases](https://github.com/jeandedieuH/huriro/releases):
+
+| Platform | Archive |
+| -------- | ------- |
+| Linux x64 / arm64 | `huriro-cli-<tag>-linux-x64.tar.gz` / `huriro-cli-<tag>-linux-arm64.tar.gz` |
+| macOS arm64 / x64 | `huriro-cli-<tag>-darwin-arm64.tar.gz` / `huriro-cli-<tag>-darwin-x64.tar.gz` |
+| Windows x64 | `huriro-cli-<tag>-windows-x64.zip` |
+
+Each release ships `SHA256SUMS.txt`, CycloneDX + SPDX SBOMs, and GitHub build-provenance attestations. Verify before running:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+gh attestation verify huriro-cli-<tag>-linux-x64.tar.gz --repo jeandedieuH/huriro
+```
+
 ## Authenticate
 
 ```bash
@@ -19,9 +36,23 @@ For CI, provide `HURIRO_URL`, `HURIRO_WORKSPACE`, and a REST-audience `HURIRO_AP
 
 ## Output modes
 
-Use human output interactively, `--json` for programs, and `--md` for coding agents. Global flags include `--url`, `--workspace`, `--profile`, `--json`, `--md`, `--no-input`, and `--idempotency-key`.
+Use human output interactively, `--json` for programs, and `--md` for coding agents. Global flags include `--url`, `--workspace`, `--profile`, `--json`, `--md`, `--fields a,b`, `--jq .path[].field`, `--all`, `--error-format json`, `--no-input`, and `--idempotency-key`.
+
+- `--fields task.identifier,task.title` projects structured fields from tool `data` as raw JSON.
+- `--jq .data[].title` selects values with a small jq-style path subset (property, index, `[]`).
+- `--all` follows `nextCursor` (up to 50 pages) and merges list results.
+- With `--json` or `--error-format json`, failures print `{ "error": { "code", "message", "exitCode" } }` on stderr; secrets are redacted.
 
 `huriro tool <name> …` validates flags against the tool schema (including UUIDs, numbers, and booleans). Pass arrays or nested objects as JSON with `--input '{...}'` or `--input-file <path>`.
+
+## Shell completion
+
+```bash
+huriro completion bash >> ~/.bashrc
+huriro completion zsh > "${fpath[1]}/_huriro"
+huriro completion fish > ~/.config/fish/completions/huriro.fish
+huriro completion powershell | Out-String | Invoke-Expression
+```
 
 ## Agent loop
 

@@ -34,7 +34,10 @@ const VALUE_FLAGS = new Set([
 	'content',
 	'format',
 	'identifier',
-	'slug'
+	'slug',
+	'fields',
+	'jq',
+	'error-format'
 ])
 
 export interface ArgsError {
@@ -42,7 +45,7 @@ export interface ArgsError {
 }
 
 /** Explicit boolean flags; every other non-value flag may take a value. */
-const BOOLEAN_FLAGS = new Set(['json', 'md', 'help', 'write', 'no-input'])
+const BOOLEAN_FLAGS = new Set(['json', 'md', 'help', 'write', 'no-input', 'all'])
 
 export function parseArgs(argv: string[]): ParsedArgs | ArgsError {
 	const positional: string[] = []

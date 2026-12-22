@@ -45,4 +45,48 @@ describe('generated API artifacts (genapi snapshot)', () => {
 		)
 		expect(toolPaths).toHaveLength(toolNames.length)
 	})
+
+	test('OpenAPI carries contract examples for tool results, approvals, problem+json, and idempotency', async () => {
+		const artifacts = new Map(await buildArtifacts())
+		const openapi = JSON.parse(artifacts.get(resolve(API_DIR, 'openapi.json')) ?? '{}') as {
+			paths?: Record<string, Record<string, Record<string, unknown>>>
+			components?: { schemas?: Record<string, unknown> }
+			'x-problem-details'?: Record<string, unknown>
+		}
+		expect(openapi.components?.schemas?.['ProblemDetails']).toBeTruthy()
+		expect(openapi['x-problem-details']?.['mediaType']).toBe('application/problem+json')
+
+		const toolOp = openapi.paths?.['/api/v1/agent/tools/tasks.get']?.['post'] as
+			| {
+					responses?: Record<string, { content?: Record<string, { examples?: Record<string, unknown> }> }>
+					requestBody?: { content?: Record<string, { example?: unknown }> }
+					['x-idempotency']?: { header?: string; example?: unknown }
+			  }
+			| undefined
+		expect(Object.keys(toolOp?.responses?.['200']?.content?.['application/json']?.examples ?? {})).toEqual(
+			expect.arrayContaining(['tool_result', 'approval_required', 'needs_confirmation'])
+		)
+		expect(toolOp?.responses?.['401']).toBeTruthy()
+		expect(toolOp?.requestBody?.content?.['application/json']?.example).toBeTruthy()
+		expect(toolOp?.['x-idempotency']?.header).toBe('Idempotency-Key')
+		expect(toolOp?.['x-idempotency']?.example).toBeTruthy()
+
+		const decide = openapi.paths?.['/api/v1/approvals/{id}/decide']?.['post'] as
+			| {
+					responses?: Record<string, { content?: Record<string, { examples?: Record<string, unknown> }> }>
+					requestBody?: { content?: Record<string, { example?: unknown }> }
+			  }
+			| undefined
+		expect(Object.keys(decide?.responses?.['200']?.content?.['application/json']?.examples ?? {})).toEqual(
+			expect.arrayContaining(['executed', 'failed', 'denied', 'idempotent'])
+		)
+		expect(decide?.requestBody?.content?.['application/json']?.example).toBeTruthy()
+
+		const detail = openapi.paths?.['/api/v1/approvals/{id}']?.['get'] as
+			| { responses?: Record<string, { content?: Record<string, { examples?: Record<string, unknown> }> }> }
+			| undefined
+		expect(Object.keys(detail?.responses?.['200']?.content?.['application/json']?.examples ?? {})).toEqual(
+			expect.arrayContaining(['pending', 'failed'])
+		)
+	})
 })

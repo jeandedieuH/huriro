@@ -21,6 +21,7 @@ import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
+import { agentToolCallsTotal, log } from '../../api/observability'
 import { inspectChatPostRisk } from '../chat'
 import type { VerifiedAgentCredential } from '../identity'
 import { AGENTS_EVENTS, emitAgentsEvent } from './events'
@@ -279,7 +280,7 @@ async function recordFailure(
 					args.credential.clientId
 				)
 				if (tool && principal) {
-					await insertToolCall(tx, {
+					const toolCallId = await insertToolCall(tx, {
 						workspaceId: args.workspaceId,
 						agentId: principal.id,
 						ownerUserId: principal.ownerUserId,
@@ -298,6 +299,11 @@ async function recordFailure(
 						durationMs: Date.now() - started,
 						requestId: args.requestId ?? null
 					})
+					logToolOutcome(args, tool.name, status, started, {
+						toolCallId,
+						agentId: principal.id,
+						errorCode: code
+					})
 					return
 				}
 				// No principal to attribute — structured security event instead.
@@ -306,6 +312,7 @@ async function recordFailure(
 					VALUES (${args.workspaceId}, 'agent', NULL, 'agent.tool_denied', 'tool',
 						${tx.json({ clientId: args.credential.clientId, userId: args.credential.userId, tool: args.toolName, code } as never)})
 				`
+				logToolOutcome(args, args.toolName, status, started, { errorCode: code })
 			}
 		)
 	} catch {
@@ -421,7 +428,7 @@ async function invokeInTx(
 					actorId: resolved.principal.id
 				}
 			})
-			await insertToolCall(
+			const toolCallId = await insertToolCall(
 				tx,
 				toolCallArgs(resolved, args, tool, requested, effective, {
 					status: 'approval_required',
@@ -429,6 +436,11 @@ async function invokeInTx(
 					started
 				})
 			)
+			logToolOutcome(args, tool.name, 'approval_required', started, {
+				toolCallId,
+				agentId: resolved.principal.id,
+				approvalId: approval.id
+			})
 			// ADR-0037: hint for live approval-queue consumers, scoped to
 			// approval.decide holders (last write in tx — cursor allocated here).
 			// Payload is id+status only; the queue refetches details.
@@ -457,13 +469,17 @@ async function invokeInTx(
 		const elicitBlocked = args.transport === 'mcp' && args.mcpElicitation === false
 		if (args.transport === 'mcp' && tool.kind === 'write' && effective === 'R1' && !elicitBlocked) {
 			if (args.confirmation !== 'elicited') {
-				await insertToolCall(
+				const toolCallId = await insertToolCall(
 					tx,
 					toolCallArgs(resolved, args, tool, requested, effective, {
 						status: 'needs_confirmation',
 						started
 					})
 				)
+				logToolOutcome(args, tool.name, 'needs_confirmation', started, {
+					toolCallId,
+					agentId: resolved.principal.id
+				})
 				return {
 					status: 'needs_confirmation',
 					previewMd: renderApprovalPreview(tool, input),
@@ -512,6 +528,12 @@ async function invokeInTx(
 			})
 		}
 
+		logToolOutcome(args, tool.name, 'ok', started, {
+			toolCallId: callId,
+			agentId: resolved.principal.id,
+			...(undoId ? { undoId } : {})
+		})
+
 		return {
 			status: 'ok',
 			data,
@@ -556,6 +578,40 @@ function toolCallArgs(
 		approvalId: outcome.approvalId ?? null,
 		requestId: args.requestId ?? null
 	}
+}
+
+function logToolOutcome(
+	args: InvokeArgs,
+	tool: string,
+	status: string,
+	started: number,
+	ids: {
+		readonly toolCallId?: string | null
+		readonly agentId?: string
+		readonly approvalId?: string
+		readonly undoId?: string
+		readonly errorCode?: string
+	}
+): void {
+	agentToolCallsTotal.inc({ tool, status, transport: args.transport })
+	const level =
+		status === 'ok' || status === 'approval_required' || status === 'needs_confirmation' ? 'info' : 'warn'
+	log[level](
+		{
+			request_id: args.requestId ?? null,
+			workspace_id: args.workspaceId,
+			agent_id: ids.agentId ?? null,
+			tool_call_id: ids.toolCallId ?? null,
+			approval_id: ids.approvalId ?? null,
+			undo_id: ids.undoId ?? null,
+			tool,
+			transport: args.transport,
+			status,
+			...(ids.errorCode ? { error_code: ids.errorCode } : {}),
+			duration_ms: Date.now() - started
+		},
+		'agent.tool_call'
+	)
 }
 
 /** Server-rendered preview — humans see what the server will do (§13.5). */

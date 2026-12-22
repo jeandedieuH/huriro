@@ -283,6 +283,7 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 
 				let data: unknown = {}
 				if (url.startsWith('/api/v1/approvals?')) data = { data: [{ id: 'app-1', status: 'pending' }] }
+				else if (url === '/api/v1/approvals/app-1') data = { data: { id: 'app-1', status: 'pending' } }
 				else if (url.endsWith('/decide'))
 					data = { data: { status: 'executed', executionResult: { ok: true } } }
 				else if (url === '/api/v1/notifications/read-all') data = { updatedCount: 3 }
@@ -304,6 +305,7 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 		})
 
 		expect(await api.listApprovals('pending')).toHaveLength(1)
+		expect((await api.getApproval('app-1')).id).toBe('app-1')
 		expect((await api.decideApproval('app-1', { decision: 'approve' })).status).toBe('executed')
 		await api.archiveNotification('n-1')
 		expect((await api.markAllNotificationsRead()).updatedCount).toBe(3)

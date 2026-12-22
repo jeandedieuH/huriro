@@ -28,7 +28,11 @@ const GLOBAL_FLAGS = new Set([
 	'help',
 	'input',
 	'input-file',
-	'idempotency-key'
+	'idempotency-key',
+	'fields',
+	'jq',
+	'all',
+	'error-format'
 ])
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

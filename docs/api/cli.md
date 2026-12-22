@@ -1,28 +1,45 @@
 # huriro CLI reference (GENERATED — do not edit)
 
 Client CLI for humans and agents (ADR-0021). Install/run: `huriro <command>`.
-Global flags: --url --workspace --profile <name> --json --md --no-input --idempotency-key.
+Global flags: --url --workspace --profile <name> --json --md --fields <a,b> --jq <.path[].field> --all --error-format json --no-input --idempotency-key.
 Profiles isolate credentials and selected workspaces (default profile when --profile is omitted).
 Env: HURIRO_URL, HURIRO_WORKSPACE, HURIRO_PROFILE, HURIRO_TOKEN / HURIRO_API_KEY.
 Exit codes: 0 ok, 2 usage, 3 auth, 4 approval_required, 5 rate-limited, 6 not-found.
+Errors: with `--json` or `--error-format json`, failures print a machine-readable `{ "error": { "code", "message", "exitCode" } }` envelope on stderr (secrets redacted).
+Output helpers: `--fields a,b.c` projects structured fields from tool `data`; `--jq .data[].title` selects values with a small jq-style path subset (property, index, []); `--all` follows `nextCursor` up to 50 pages and merges results.
+Shell completion: `huriro completion bash|zsh|fish|powershell` prints a ready-to-source completion script.
+
+## Installation (GitHub Releases)
+
+Download the archive for your OS/architecture from GitHub Releases, verify checksums, then place `huriro` on `PATH`:
+
+| Platform | Archive |
+| -------- | ------- |
+| Linux x64 | `huriro-cli-<tag>-linux-x64.tar.gz` |
+| Linux arm64 | `huriro-cli-<tag>-linux-arm64.tar.gz` |
+| macOS arm64 (Apple Silicon) | `huriro-cli-<tag>-darwin-arm64.tar.gz` |
+| macOS x64 (Intel) | `huriro-cli-<tag>-darwin-x64.tar.gz` |
+| Windows x64 | `huriro-cli-<tag>-windows-x64.zip` |
+
+Each release also publishes `SHA256SUMS.txt`, CycloneDX and SPDX SBOMs, and GitHub build-provenance attestations for the archives. Verify with `sha256sum -c SHA256SUMS.txt` and `gh attestation verify <archive> --repo jeandedieuH/huriro`. The standalone binaries require no Node/Bun runtime; the npm ESM build in `packages/cli/dist` needs Node >= 24 or Bun >= 1.5.
 
 ## Commands (aliases)
 
 | Command | Tool | Usage |
 | ------- | ---- | ----- |
-| `huriro queue` | `tasks.my_queue` | `huriro queue [--json|--md]` |
+| `huriro queue` | `tasks.my_queue` | `huriro queue [--json|--md] [--all]` |
 | `huriro task view` | `tasks.get` | `huriro task view <identifier|id> [--md|--json]` |
-| `huriro task list` | `tasks.search` | `huriro task list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n]` |
+| `huriro task list` | `tasks.search` | `huriro task list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n] [--all]` |
 | `huriro task search` | `tasks.search` | `huriro task search <query>` |
 | `huriro task create` | `tasks.create` | `huriro task create --title T [--body B] [--project p] [--priority n]` |
 | `huriro task update` | `tasks.update` | `huriro task update <id> [--status-id s] [--title t] [--body b] [--priority n]` |
 | `huriro task comment` | `tasks.comment` | `huriro task comment <id> -m "text"` |
 | `huriro task status` | `tasks.report_status` | `huriro task status <id> --state working|needs_input|done|failed -m "..." [--link URL]` |
 | `huriro doc get` | `docs.get` | `huriro doc get <id|slug> [--md|--json]` |
-| `huriro doc search` | `docs.search` | `huriro doc search <query>` |
+| `huriro doc search` | `docs.search` | `huriro doc search <query> [--all]` |
 | `huriro doc create` | `docs.create` | `huriro doc create --title T [--content C]` |
 | `huriro doc append` | `docs.append` | `huriro doc append <id> --content C` |
-| `huriro search` | `search.unified` | `huriro search <query>` |
+| `huriro search` | `search.unified` | `huriro search <query> [--fields a,b] [--jq .path]` |
 | `huriro workspace describe` | `workspace.describe` | `huriro workspace describe` |
 | `huriro approvals status` | `approvals.status` | `huriro approvals status <approvalId>` |
 | `huriro availability` | `availability.list` | `huriro availability [--state s] [--user id] [--json|--md]` |
@@ -87,5 +104,5 @@ Exit codes: 0 ok, 2 usage, 3 auth, 4 approval_required, 5 rate-limited, 6 not-fo
 1. `huriro login --url <server> [--write] [--workspace <id|slug>] [--profile <name>]` — device flow, prints a verify URL + user code; workspace slugs resolve to UUIDs.
 2. `huriro workspace use <id|slug>` (auto when exactly one membership; resolves slugs to UUIDs; --url optional when the profile has one server).
 3. `huriro queue` — pick up assigned work; `huriro task status <id> --state done -m "…"`.
-4. `huriro tool <name> ...` — simple flags are validated/coerced against the tool schema; pass arrays/objects as JSON via `--input '{...}'` or `--input-file <path>`.
+4. `huriro tool <name> ...` — simple flags are validated/coerced against the tool schema; pass arrays/objects as JSON via `--input '{...}'` or `--input-file <path>`. Use `--fields` / `--jq` for compact JSON and `--all` to follow cursor pagination.
 5. CI: set HURIRO_URL, HURIRO_WORKSPACE, and HURIRO_API_KEY (created via `POST /api/v1/agents/api-keys`, session + agent.manage; REST-audience only — never works on /mcp).

@@ -62,6 +62,16 @@ describe('parseDesktopDeepLink', () => {
 			kind: 'meet',
 			code: 'abc-def-ghi'
 		})
+		expect(parseDesktopDeepLink('huriro://approval/0190a0b1-0000-7000-8000-000000000880')).toEqual({
+			kind: 'approval',
+			id: '0190a0b1-0000-7000-8000-000000000880'
+		})
+		expect(parseDesktopDeepLink('huriro://approvals/ap-1')).toEqual({ kind: 'approval', id: 'ap-1' })
+		expect(parseDesktopDeepLink('huriro://ai')).toEqual({ kind: 'ai' })
+		expect(parseDesktopDeepLink('huriro://assistant?prompt=Summarize+my+queue')).toEqual({
+			kind: 'ai',
+			prompt: 'Summarize my queue'
+		})
 		expect(parseDesktopDeepLink('huriro://open?server=app.huriro.xyz&path=%2Ftasks%2FENG-1')).toEqual({
 			kind: 'open',
 			serverHost: 'app.huriro.xyz',
@@ -97,6 +107,11 @@ describe('desktopDeepLinkToPath', () => {
 		expect(desktopDeepLinkToPath({ kind: 'doc', id: 'roadmap_2027' })).toBe('/docs/roadmap_2027')
 		expect(desktopDeepLinkToPath({ kind: 'chat', channelId: 'ch-1' })).toBe('/chat?channel=ch-1')
 		expect(desktopDeepLinkToPath({ kind: 'meet', code: 'abc-defg-hij' })).toBe('/meet/abc-defg-hij')
+		expect(desktopDeepLinkToPath({ kind: 'approval', id: 'ap-1' })).toBe('/approvals/ap-1')
+		expect(desktopDeepLinkToPath({ kind: 'ai' })).toBe('/inbox?ai=1')
+		expect(desktopDeepLinkToPath({ kind: 'ai', prompt: 'Summarize my queue' })).toBe(
+			'/inbox?ai=1&prompt=Summarize%20my%20queue'
+		)
 		expect(desktopDeepLinkToPath({ kind: 'open', serverHost: 'h.example', path: '/tasks?view=board' })).toBe(
 			'/tasks?view=board'
 		)

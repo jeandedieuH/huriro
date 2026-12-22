@@ -10,6 +10,7 @@ import type {
 	AddChannelMemberBody,
 	AddTeamspaceMemberBody,
 	AgentApprovalDto,
+	AgentAuditExportResponse,
 	AgentInspectorResponse,
 	AgentPrincipalDto,
 	AiAssistantChatRequest,
@@ -854,6 +855,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	createApiKey(body: CreateApiKeyBody): Promise<CreatedApiKeyDto>
 	revokeApiKey(id: string): Promise<void>
 	listApprovals(status?: ApprovalStatusFilter): Promise<ListApprovalsResult>
+	getApproval(id: string): Promise<AgentApprovalDto>
 	decideApproval(
 		id: string,
 		body: { readonly decision: 'approve' | 'deny'; readonly reason?: string }
@@ -969,6 +971,10 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		}
 	): Promise<AiScopedResponse>
 	getAgentInspector(agentId?: string): Promise<AgentInspectorResponse>
+	getAgentAuditExport(opts?: {
+		readonly agentId?: string | undefined
+		readonly limit?: number | undefined
+	}): Promise<AgentAuditExportResponse>
 	pauseAgent(id: string): Promise<AgentPrincipalDto>
 	resumeAgent(id: string): Promise<AgentPrincipalDto>
 	undoAgentAction(undoId: string): Promise<{ readonly undone: boolean }>

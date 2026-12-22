@@ -36,6 +36,7 @@ function RootNavigator() {
 	const { theme } = useUniwind()
 	const colors = useHuriroColors()
 	const openSheet = useMobileUiStore((s) => s.openSheet)
+	const openAiWithPrompt = useMobileUiStore((s) => s.openAiWithPrompt)
 	const session = useMobileUiStore((s) => s.session)
 	const biometricLockEnabled = useMobileUiStore((s) => s.biometricLockEnabled)
 	const biometricTimeout = useMobileUiStore((s) => s.biometricTimeout)
@@ -149,7 +150,8 @@ function RootNavigator() {
 			}
 			lastNavRef.current = { href: target.href, at: now }
 			if (target.kind === 'ai') {
-				openSheet('ai')
+				if (target.prompt) openAiWithPrompt(target.prompt)
+				else openSheet('ai')
 				return
 			}
 			if (target.kind === 'quick_action') {
@@ -184,7 +186,7 @@ function RootNavigator() {
 			urlSub.remove()
 			notifSub.remove()
 		}
-	}, [openSheet, router, runtime, triggerQuickAction])
+	}, [openAiWithPrompt, openSheet, router, runtime, triggerQuickAction])
 
 	return (
 		<>
@@ -202,6 +204,7 @@ function RootNavigator() {
 				<Stack.Screen name="triage-deck" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="task/[id]" />
 				<Stack.Screen name="tasks-trash" />
+				<Stack.Screen name="approval/[id]" />
 				<Stack.Screen name="projects/index" />
 				<Stack.Screen name="projects/[key]" />
 				<Stack.Screen name="chat/[channelId]" />

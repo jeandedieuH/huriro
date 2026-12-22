@@ -10,7 +10,7 @@ export interface ToolResult {
 	readonly data?: unknown
 	readonly markdown?: string
 	readonly trust?: string
-	readonly nextCursor?: string
+	readonly nextCursor?: string | null
 	readonly code?: string
 	readonly approvalId?: string
 	readonly approveUrl?: string

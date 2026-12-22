@@ -25,6 +25,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as ApprovalsIndexRouteImport } from './routes/approvals.index'
 import { Route as ApprovalsApprovalIdRouteImport } from './routes/approvals.$approvalId'
 import { Route as DocsIndexRouteImport } from './routes/docs.index'
 import { Route as DocsSlugRouteImport } from './routes/docs.$slug'
@@ -139,6 +140,11 @@ const TasksRoute = TasksRouteImport.update({
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApprovalsIndexRoute = ApprovalsIndexRouteImport.update({
+  id: '/approvals/',
+  path: '/approvals/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApprovalsApprovalIdRoute = ApprovalsApprovalIdRouteImport.update({
@@ -347,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/task/$ref': typeof TaskRefRoute
   '/tasks/intake': typeof TasksIntakeRoute
   '/tasks/trash': typeof TasksTrashRoute
+  '/approvals/': typeof ApprovalsIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -398,6 +405,7 @@ export interface FileRoutesByTo {
   '/task/$ref': typeof TaskRefRoute
   '/tasks/intake': typeof TasksIntakeRoute
   '/tasks/trash': typeof TasksTrashRoute
+  '/approvals': typeof ApprovalsIndexRoute
   '/docs': typeof DocsIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -452,6 +460,7 @@ export interface FileRoutesById {
   '/task/$ref': typeof TaskRefRoute
   '/tasks_/intake': typeof TasksIntakeRoute
   '/tasks_/trash': typeof TasksTrashRoute
+  '/approvals/': typeof ApprovalsIndexRoute
   '/docs/': typeof DocsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/docs/databases/$databaseId': typeof DocsDatabasesDatabaseIdRoute
@@ -507,6 +516,7 @@ export interface FileRouteTypes {
     | '/task/$ref'
     | '/tasks/intake'
     | '/tasks/trash'
+    | '/approvals/'
     | '/docs/'
     | '/projects/'
     | '/docs/databases/$databaseId'
@@ -558,6 +568,7 @@ export interface FileRouteTypes {
     | '/task/$ref'
     | '/tasks/intake'
     | '/tasks/trash'
+    | '/approvals'
     | '/docs'
     | '/projects'
     | '/docs/databases/$databaseId'
@@ -611,6 +622,7 @@ export interface FileRouteTypes {
     | '/task/$ref'
     | '/tasks_/intake'
     | '/tasks_/trash'
+    | '/approvals/'
     | '/docs/'
     | '/projects/'
     | '/docs/databases/$databaseId'
@@ -664,6 +676,7 @@ export interface RootRouteChildren {
   TaskRefRoute: typeof TaskRefRoute
   TasksIntakeRoute: typeof TasksIntakeRoute
   TasksTrashRoute: typeof TasksTrashRoute
+  ApprovalsIndexRoute: typeof ApprovalsIndexRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PWorkspaceSlugPublicSlugRoute: typeof PWorkspaceSlugPublicSlugRoute
   TasksTasksRefRoute: typeof TasksTasksRefRoute
@@ -783,6 +796,13 @@ declare module '@tanstack/react-router' {
       path: '/verify-email'
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approvals/': {
+      id: '/approvals/'
+      path: '/approvals'
+      fullPath: '/approvals/'
+      preLoaderRoute: typeof ApprovalsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/approvals/$approvalId': {
@@ -1118,6 +1138,7 @@ const rootRouteChildren: RootRouteChildren = {
   TaskRefRoute: TaskRefRoute,
   TasksIntakeRoute: TasksIntakeRoute,
   TasksTrashRoute: TasksTrashRoute,
+  ApprovalsIndexRoute: ApprovalsIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PWorkspaceSlugPublicSlugRoute: PWorkspaceSlugPublicSlugRoute,
   TasksTasksRefRoute: TasksTasksRefRoute,

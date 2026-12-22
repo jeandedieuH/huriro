@@ -355,7 +355,8 @@ export async function runScopedAiAction(
 		modelTier: body.modelTier,
 		defaultModelTier,
 		retention: 'ephemeral' as const,
-		...(hooks?.signal ? { signal: hooks.signal } : {})
+		...(hooks?.signal ? { signal: hooks.signal } : {}),
+		...(actor.requestId ? { requestId: actor.requestId } : {})
 	}
 	const runType = body.action.endsWith('.summarize') || body.action === 'chat.catch_up' ? 'summary' : 'chat'
 	const streamTextDeltas = hooks?.onEvent !== undefined && TEXT_DELTA_ACTIONS.has(body.action)

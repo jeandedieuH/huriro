@@ -20,9 +20,9 @@ export type HuriroDeepLinkTarget =
 	| { readonly kind: 'meetings'; readonly href: '/meetings' }
 	| { readonly kind: 'meeting'; readonly id: string; readonly href: `/meetings/${string}` }
 	| { readonly kind: 'invite'; readonly token: string; readonly href: '/(auth)/sign-in' }
-	| { readonly kind: 'ai'; readonly href: '/(tabs)/inbox' }
+	| { readonly kind: 'ai'; readonly href: '/(tabs)/inbox'; readonly prompt?: string }
 	| { readonly kind: 'share'; readonly href: '/share-intake' }
-	| { readonly kind: 'approval'; readonly id: string; readonly href: '/(tabs)/inbox' }
+	| { readonly kind: 'approval'; readonly id: string; readonly href: `/approval/${string}` }
 	| {
 			readonly kind: 'quick_action'
 			readonly action: 'new_task' | 'search' | 'voice_note' | 'toggle_dnd'
@@ -126,7 +126,11 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	if (parts.length === 1) {
 		if (section === 'inbox') return { kind: 'inbox', href: '/(tabs)/inbox' }
 		if (section === 'projects') return { kind: 'projects', href: '/projects' }
-		if (section === 'ai') return { kind: 'ai', href: '/(tabs)/inbox' }
+		if (section === 'ai' || section === 'assistant') {
+			const rawPrompt = query.get('prompt')?.trim() ?? ''
+			const prompt = rawPrompt ? rawPrompt.slice(0, 2000) : ''
+			return { kind: 'ai', href: '/(tabs)/inbox', ...(prompt ? { prompt } : {}) }
+		}
 		if (section === 'meetings') return { kind: 'meetings', href: '/meetings' }
 		if (section === 'share') return { kind: 'share', href: '/share-intake' }
 		return null
@@ -168,7 +172,7 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 		return { kind: 'meeting', id: targetId, href: `/meetings/${targetId}` }
 	}
 	if (section === 'approvals' || section === 'approval') {
-		return { kind: 'approval', id: targetId, href: '/(tabs)/inbox' }
+		return { kind: 'approval', id: targetId, href: `/approval/${targetId}${wsSuffix}` }
 	}
 	if (section === 'quick') {
 		if (targetId === 'new_task') {

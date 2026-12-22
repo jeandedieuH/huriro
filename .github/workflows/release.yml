@@ -78,12 +78,13 @@ jobs:
           mkdir -p "$OUT_DIR"
           bun build --compile --target="${{ matrix.target }}" packages/cli/src/bin.ts --outfile "${OUT_DIR}/huriro${{ matrix.ext }}"
           cp packages/cli/LICENSE "${OUT_DIR}/LICENSE"
+          cp packages/cli/README.md "${OUT_DIR}/README.md"
           mkdir -p dist/upload
           if [ "${{ matrix.archive }}" = "zip" ]; then
-            (cd "$OUT_DIR" && zip -q "../upload/huriro-cli-${TAG}-${{ matrix.label }}.zip" "huriro${{ matrix.ext }}" LICENSE)
+            (cd "$OUT_DIR" && zip -q "../upload/huriro-cli-${TAG}-${{ matrix.label }}.zip" "huriro${{ matrix.ext }}" LICENSE README.md)
           else
             chmod +x "${OUT_DIR}/huriro"
-            tar -czf "dist/upload/huriro-cli-${TAG}-${{ matrix.label }}.tar.gz" -C "$OUT_DIR" huriro LICENSE
+            tar -czf "dist/upload/huriro-cli-${TAG}-${{ matrix.label }}.tar.gz" -C "$OUT_DIR" huriro LICENSE README.md
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -144,11 +145,26 @@ jobs:
           cp LICENSE TRADEMARK.md "$STAGE/"
           tar -czf "dist/release/huriro-self-host-${TAG}.tar.gz" -C dist "huriro-self-host-${TAG}"
 
+      - name: Generate release manifest
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.tag.outputs.value }}"
+          {
+            echo "Huriro release ${TAG}"
+            echo "commit=${GITHUB_SHA}"
+            echo "repository=${GITHUB_REPOSITORY}"
+            echo "platforms=linux-x64,linux-arm64,darwin-arm64,darwin-x64,windows-x64"
+            echo "sbom=cyclonedx+spdx"
+            echo "provenance=github-attestation"
+            echo "checksums=SHA256SUMS.txt"
+          } > "dist/release/huriro-${TAG}-release-manifest.txt"
+
       - name: Generate SHA256SUMS.txt
         run: |
           set -euo pipefail
           cd dist/release
           sha256sum huriro-* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

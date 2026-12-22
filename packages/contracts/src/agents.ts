@@ -675,12 +675,15 @@ export const AgentRunSummaryDto = Type.Object(
 		id: Type.String({ format: 'uuid' }),
 		runType: Type.String(),
 		model: Type.Union([Type.String(), Type.Null()]),
+		modelTier: Type.Union([Type.String(), Type.Null()]),
 		userId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 		tokensIn: Type.Union([Type.Integer(), Type.Null()]),
 		tokensOut: Type.Union([Type.Integer(), Type.Null()]),
 		latencyMs: Type.Union([Type.Integer(), Type.Null()]),
 		outcome: Type.String(),
 		errorCode: Type.Union([Type.String(), Type.Null()]),
+		creditsCharged: Type.Union([Type.Integer(), Type.Null()]),
+		generationId: Type.Union([Type.String(), Type.Null()]),
 		createdAt: Type.String({ format: 'date-time' })
 	},
 	{ $id: 'AgentRunSummaryDto', additionalProperties: false }
@@ -699,6 +702,7 @@ export const AgentInspectorCallDto = Type.Object(
 		approvalId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 		undoId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 		undoneAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+		requestId: Type.Union([Type.String(), Type.Null()]),
 		durationMs: Type.Integer(),
 		createdAt: Type.String({ format: 'date-time' })
 	},
@@ -723,6 +727,90 @@ export const AgentInspectorResponse = Type.Object(
 	{ $id: 'AgentInspectorResponse', additionalProperties: false }
 )
 export type AgentInspectorResponse = Static<typeof AgentInspectorResponse>
+
+/**
+ * Operational audit export (§13.3): correlation ids and counts only. Raw tool
+ * arguments, approval previews, prompts, and provider output are deliberately
+ * excluded so exported files cannot leak secrets or carry untrusted content
+ * into downstream tooling as instructions.
+ */
+export const AgentAuditExportToolCallDto = Type.Object(
+	{
+		id: Type.String({ format: 'uuid' }),
+		requestId: Type.Union([Type.String(), Type.Null()]),
+		agentId: Type.String({ format: 'uuid' }),
+		agentName: Type.String(),
+		tool: Type.String(),
+		argsHash: Type.String(),
+		requestedTier: Type.String(),
+		effectiveTier: Type.String(),
+		status: ToolCallOutcome,
+		errorCode: Type.Union([Type.String(), Type.Null()]),
+		approvalId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		undoId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		durationMs: Type.Integer(),
+		createdAt: Type.String({ format: 'date-time' })
+	},
+	{ $id: 'AgentAuditExportToolCallDto', additionalProperties: false }
+)
+export type AgentAuditExportToolCallDto = Static<typeof AgentAuditExportToolCallDto>
+
+export const AgentAuditExportApprovalDto = Type.Object(
+	{
+		id: Type.String({ format: 'uuid' }),
+		requestId: Type.Union([Type.String(), Type.Null()]),
+		agentId: Type.String({ format: 'uuid' }),
+		tool: Type.String(),
+		tier: Type.String(),
+		status: ApprovalStatus,
+		decidedBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+		decidedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+		expiresAt: Type.String({ format: 'date-time' }),
+		errorCode: Type.Union([Type.String(), Type.Null()]),
+		createdAt: Type.String({ format: 'date-time' })
+	},
+	{ $id: 'AgentAuditExportApprovalDto', additionalProperties: false }
+)
+export type AgentAuditExportApprovalDto = Static<typeof AgentAuditExportApprovalDto>
+
+export const AgentAuditExportUndoDto = Type.Object(
+	{
+		id: Type.String({ format: 'uuid' }),
+		toolCallId: Type.String({ format: 'uuid' }),
+		agentId: Type.String({ format: 'uuid' }),
+		tool: Type.String(),
+		entityType: Type.String(),
+		entityId: Type.String({ format: 'uuid' }),
+		undoneAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+		expiresAt: Type.String({ format: 'date-time' }),
+		createdAt: Type.String({ format: 'date-time' })
+	},
+	{ $id: 'AgentAuditExportUndoDto', additionalProperties: false }
+)
+export type AgentAuditExportUndoDto = Static<typeof AgentAuditExportUndoDto>
+
+export const AgentAuditExportResponse = Type.Object(
+	{
+		formatVersion: Type.Literal(1),
+		generatedAt: Type.String({ format: 'date-time' }),
+		workspaceId: Type.String({ format: 'uuid' }),
+		contentPolicy: Type.Object(
+			{
+				untrustedContent: Type.Literal('excluded'),
+				secrets: Type.Literal('excluded'),
+				rawArguments: Type.Literal('hash_only')
+			},
+			{ additionalProperties: false }
+		),
+		principals: Type.Array(AgentPrincipalDto),
+		toolCalls: Type.Array(AgentAuditExportToolCallDto),
+		approvals: Type.Array(AgentAuditExportApprovalDto),
+		aiRuns: Type.Array(AgentRunSummaryDto),
+		undos: Type.Array(AgentAuditExportUndoDto)
+	},
+	{ $id: 'AgentAuditExportResponse', additionalProperties: false }
+)
+export type AgentAuditExportResponse = Static<typeof AgentAuditExportResponse>
 
 // ---------- Whiteboards MCP tools (whiteboard-plan §10) ----------
 

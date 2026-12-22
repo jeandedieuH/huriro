@@ -446,7 +446,8 @@ export async function summarize(
 		...content.prompt,
 		tracePrompts,
 		modelTier: args.modelTier,
-		defaultModelTier
+		defaultModelTier,
+		...(actor.requestId ? { requestId: actor.requestId } : {})
 	})
 
 	return {
@@ -507,7 +508,8 @@ export async function assistDocBlock(
 		...docBlockAssistPrompt(content.promptInput),
 		tracePrompts,
 		modelTier: args.modelTier,
-		defaultModelTier
+		defaultModelTier,
+		...(actor.requestId ? { requestId: actor.requestId } : {})
 	})
 	return {
 		pageId: args.pageId,

@@ -153,7 +153,7 @@ interface RpcOpts {
 	readonly token?: string | undefined
 	readonly cookie?: string | undefined
 	readonly headers?: Record<string, string>
-	readonly meta?: Record<string, unknown>
+	readonly meta?: Record<string, unknown> | undefined
 	readonly params?: Record<string, unknown>
 	readonly method?: string
 }
@@ -795,5 +795,56 @@ describe('MCP stage 3 — resources, binding, revocation, kill switch, .md', () 
 		expect(init.status === 200 && init.json['error'] === undefined && init.json['result'] !== undefined).toBe(
 			false
 		)
+	})
+
+	test('client compatibility matrix: elicitation-capable, non-elicitation, and minimal profiles', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		const { userId, project } = await seed(r, `compat${randomUUID().slice(0, 5)}`)
+		const aud = agentAudienceUris(BASE)
+		await linkMcp(r)
+		const token = await mintToken(r, {
+			userId,
+			scopes: ['tasks.read', 'tasks.write'],
+			resources: [aud.mcp]
+		})
+		const matrix = [
+			{ profile: 'elicitation-capable', meta: CAPS_ELICIT, expectInputRequired: true },
+			{
+				profile: 'no-elicitation-empty-caps',
+				meta: { 'io.modelcontextprotocol/clientCapabilities': {} },
+				expectInputRequired: false
+			},
+			{ profile: 'minimal-client-no-meta', meta: undefined, expectInputRequired: false }
+		] as const
+		for (const client of matrix) {
+			const list = await rpc(r.app, 'tools/list', {}, { token, meta: client.meta })
+			expect(list.status).toBe(200)
+			const listed = ((list.json['result'] as { tools?: { name: string }[] })?.tools ?? []).map((t) => t.name)
+			expect(listed).toContain('tasks.get')
+			expect(listed).toContain('tasks.create')
+
+			const write = await rpc(
+				r.app,
+				'tools/call',
+				{
+					name: 'tasks.create',
+					arguments: { projectId: project.id, title: `matrix-${client.profile}` }
+				},
+				{ token, meta: client.meta }
+			)
+			expect(write.status).toBe(200)
+			const result = write.json['result'] as {
+				resultType?: string
+				structuredContent?: Record<string, unknown>
+				isError?: boolean
+			}
+			if (client.expectInputRequired) {
+				expect(result?.resultType).toBe('input_required')
+			} else {
+				expect(result?.isError).toBeFalsy()
+				expect(result?.structuredContent?.['status']).toBe('approval_required')
+			}
+		}
 	})
 })

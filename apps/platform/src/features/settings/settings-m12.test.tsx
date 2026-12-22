@@ -15,12 +15,16 @@ describe('M12 Settings UI (Live Agent Inspector, SSO/SCIM & Governance Holds)', 
 		const boot = await createPreviewWorkspace()
 		try {
 			const pauseSpy = vi.spyOn(boot.api, 'pauseAgent')
+			const exportSpy = vi.spyOn(boot.api, 'getAgentAuditExport')
 			const { container } = render(<AgentRunInspector api={boot.api} />)
 
 			expect(await screen.findByText('Live Run Inspector')).toBeInTheDocument()
 			const pauseBtn = await screen.findAllByRole('button', { name: 'Pause' })
 			fireEvent.click(pauseBtn[0]!)
 			await waitFor(() => expect(pauseSpy).toHaveBeenCalled())
+			fireEvent.click(screen.getByRole('button', { name: /Export audit JSON/i }))
+			await waitFor(() => expect(exportSpy).toHaveBeenCalled())
+			expect(await screen.findByText('Recent AI runs')).toBeInTheDocument()
 			await expectNoViolations(container)
 		} finally {
 			boot.engine.dispose()

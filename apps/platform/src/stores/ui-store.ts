@@ -166,6 +166,7 @@ export interface UiState {
 	// Modals & overlays
 	commandPaletteOpen: boolean
 	aiAssistantOpen: boolean
+	aiInitialPrompt: string | null
 	shortcutsDialogOpen: boolean
 	createTaskOpen: boolean
 	createProjectOpen: boolean
@@ -222,6 +223,7 @@ export interface UiState {
 	setTaskDrilldown: (drilldown: TaskDrilldown | null) => void
 	setCommandPaletteOpen: (open: boolean) => void
 	setAiAssistantOpen: (open: boolean) => void
+	setAiInitialPrompt: (prompt: string | null) => void
 	setShortcutsDialogOpen: (open: boolean) => void
 	setCreateTaskOpen: (open: boolean) => void
 	setCreateProjectOpen: (open: boolean) => void
@@ -284,6 +286,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 
 	commandPaletteOpen: false,
 	aiAssistantOpen: false,
+	aiInitialPrompt: null,
 	shortcutsDialogOpen: false,
 	createTaskOpen: false,
 	createProjectOpen: false,
@@ -415,6 +418,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 		set({ filterExpr, filters: { ...get().filters, activeViewId: null }, selectedTaskIds: [] }),
 	setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
 	setAiAssistantOpen: (aiAssistantOpen) => set({ aiAssistantOpen }),
+	setAiInitialPrompt: (aiInitialPrompt) => set({ aiInitialPrompt }),
 	setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
 	setCreateTaskOpen: (createTaskOpen) => set({ createTaskOpen }),
 	setCreateProjectOpen: (createProjectOpen) => set({ createProjectOpen }),

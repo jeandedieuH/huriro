@@ -5,6 +5,7 @@
  */
 import type {
 	AgentApprovalDto,
+	AgentAuditExportResponse,
 	AgentPrincipalDto,
 	AiAssistantCitationDto,
 	AiAssistantThreadDto,
@@ -8291,6 +8292,11 @@ export function createPreviewApiBridge(
 			const data = status ? previewApprovals.filter((a) => a.status === status) : previewApprovals
 			return { data, nextCursor: null, hasMore: false }
 		},
+		async getApproval(id) {
+			const existing = previewApprovals.find((a) => a.id === id)
+			if (!existing) throw new Error('Approval not found')
+			return existing
+		},
 		async decideApproval(id, body) {
 			const existing = previewApprovals.find((a) => a.id === id)
 			if (!existing) throw new Error('Approval not found')
@@ -9662,6 +9668,37 @@ export function createPreviewApiBridge(
 					avgLatencyMs: 0
 				}
 			}
+		},
+		async getAgentAuditExport(opts) {
+			const limit = Math.min(Math.max(opts?.limit ?? 500, 1), 2000)
+			const principals = opts?.agentId ? previewAgents.filter((a) => a.id === opts.agentId) : previewAgents
+			return {
+				formatVersion: 1,
+				generatedAt: new Date().toISOString(),
+				workspaceId: PREVIEW_WORKSPACE_ID,
+				contentPolicy: {
+					untrustedContent: 'excluded',
+					secrets: 'excluded',
+					rawArguments: 'hash_only'
+				},
+				principals: principals.slice(0, limit),
+				toolCalls: [],
+				approvals: previewApprovals.slice(0, limit).map((a) => ({
+					id: a.id,
+					requestId: null,
+					agentId: a.agentId,
+					tool: a.tool,
+					tier: a.tier,
+					status: a.status,
+					decidedBy: a.decidedBy,
+					decidedAt: a.decidedAt,
+					expiresAt: a.expiresAt,
+					errorCode: a.errorCode,
+					createdAt: a.createdAt
+				})),
+				aiRuns: [],
+				undos: []
+			} satisfies AgentAuditExportResponse
 		},
 		async pauseAgent(id) {
 			const idx = previewAgents.findIndex((a) => a.id === id)

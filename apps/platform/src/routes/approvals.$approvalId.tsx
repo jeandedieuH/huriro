@@ -1,12 +1,14 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+import { ApprovalDetailView } from '@/features/approvals/approvals-view'
+import { useWorkspace } from '@/lib/workspace'
 
-// Agent approveUrl deep link (`/approvals/:id`) → the live approvals queue.
+// Agent approveUrl deep link (`/approvals/:id`) → dedicated approval detail.
 export const Route = createFileRoute('/approvals/$approvalId')({
-	beforeLoad: ({ params }) => {
-		throw redirect({
-			to: '/settings',
-			search: { section: 'approvals', approval: params.approvalId },
-			replace: true
-		})
-	}
+	component: ApprovalDetailRoute
 })
+
+function ApprovalDetailRoute() {
+	const { api } = useWorkspace()
+	const { approvalId } = Route.useParams()
+	return <ApprovalDetailView api={api} approvalId={approvalId} />
+}

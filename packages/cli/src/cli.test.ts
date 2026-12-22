@@ -337,3 +337,114 @@ describe('generated flag validation (P1-8)', () => {
 		})
 	})
 })
+
+describe('CLI UX polish (P2-5)', () => {
+	it('--fields projects nested paths and --jq supports path/index/iteration selectors', async () => {
+		const { evalJqPath, projectFields } = await import('./output')
+		const data = {
+			identifier: 'ENG-1',
+			task: { id: 't1', title: 'Fix it', labels: ['bug', 'ui'] },
+			items: [
+				{ id: 'a', title: 'A' },
+				{ id: 'b', title: 'B' }
+			]
+		}
+		expect(projectFields(data, 'identifier,task.id,task.title')).toEqual({
+			identifier: 'ENG-1',
+			task: { id: 't1', title: 'Fix it' }
+		})
+		expect(evalJqPath(data, '.items[].title')).toEqual(['A', 'B'])
+		expect(evalJqPath(data, '.items[1].id')).toBe('b')
+		expect(evalJqPath(data, '.task.labels[0]')).toBe('bug')
+		expect(evalJqPath(data, '.')).toBe(data)
+		expect(evalJqPath(data, '.[invalid')).toBeUndefined()
+	})
+
+	it('--fields and --jq shape tool output as raw JSON', async () => {
+		const io = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' },
+			fetch: async () =>
+				new Response(
+					JSON.stringify({
+						status: 'executed',
+						data: { task: { identifier: 'ENG-1', title: 'Fix it' } },
+						markdown: '# task'
+					})
+				)
+		})
+		expect(await main(['tool', 'tasks.get', '--task', 'ENG-1', '--fields', 'task.identifier'], io)).toBe(
+			EXIT.ok
+		)
+		expect(JSON.parse(io.out.at(-1) ?? '')).toEqual({ task: { identifier: 'ENG-1' } })
+		expect(await main(['tool', 'tasks.get', '--task', 'ENG-1', '--jq', '.task.title'], io)).toBe(EXIT.ok)
+		expect(io.out.at(-1)).toBe('"Fix it"')
+	})
+
+	it('--all follows nextCursor and merges list pages in JSON', async () => {
+		const seenCursors: unknown[] = []
+		const io = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' },
+			fetch: async (_u, init) => {
+				const body = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>
+				seenCursors.push(body['cursor'])
+				if (!body['cursor']) {
+					return new Response(
+						JSON.stringify({
+							status: 'executed',
+							data: { data: [{ id: '1' }], nextCursor: 'p2', hasMore: true },
+							markdown: 'page1',
+							nextCursor: 'p2'
+						})
+					)
+				}
+				return new Response(
+					JSON.stringify({
+						status: 'executed',
+						data: { data: [{ id: '2' }], nextCursor: null, hasMore: false },
+						markdown: 'page2',
+						nextCursor: null
+					})
+				)
+			}
+		})
+		expect(await main(['queue', '--json', '--all'], io)).toBe(EXIT.ok)
+		expect(seenCursors).toEqual([undefined, 'p2'])
+		const out = JSON.parse(io.out.at(-1) ?? '') as { data: { data: { id: string }[]; hasMore: boolean } }
+		expect(out.data.data.map((r) => r.id)).toEqual(['1', '2'])
+		expect(out.data.hasMore).toBe(false)
+	})
+
+	it('--json / --error-format json failures emit a stable machine-readable envelope', async () => {
+		const io = testIo({
+			env: { HURIRO_URL: 'http://s', HURIRO_TOKEN: 't', HURIRO_WORKSPACE: 'w' }
+		})
+		expect(await main(['tool', 'tasks.update', '--title', 'Missing target', '--json'], io)).toBe(EXIT.usage)
+		const envelope = JSON.parse(io.err.at(-1) ?? '') as {
+			error: { code: string; message: string; exitCode: number }
+		}
+		expect(envelope.error.exitCode).toBe(EXIT.usage)
+		expect(envelope.error.code).toBe('validation_failed')
+		expect(envelope.error.message).toContain('task')
+	})
+
+	it('completion emits scripts for bash, zsh, fish, and powershell', async () => {
+		const { completionScript } = await import('./completion')
+		for (const shell of ['bash', 'zsh', 'fish', 'powershell'] as const) {
+			const script = completionScript(shell)
+			expect(script).toContain('huriro')
+			expect(script).toContain('queue')
+			expect(script).toContain('tasks.get')
+		}
+		expect(completionScript('bash')).toContain('complete -F')
+		expect(completionScript('zsh')).toContain('#compdef huriro')
+		expect(completionScript('fish')).toContain('complete -c huriro')
+		expect(completionScript('powershell')).toContain('Register-ArgumentCompleter')
+
+		const io = testIo()
+		expect(await main(['completion', 'bash'], io)).toBe(EXIT.ok)
+		expect(io.out.at(-1)).toContain('complete -F')
+		const bad = testIo()
+		expect(await main(['completion', 'cmd'], bad)).toBe(EXIT.usage)
+		expect(await main(['completion'], bad)).toBe(EXIT.usage)
+	})
+})

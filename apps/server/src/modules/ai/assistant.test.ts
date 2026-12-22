@@ -5,7 +5,9 @@ import {
 	assistantAvailableToolNames,
 	compileNlFilterFallback,
 	createToolCallStreamRedactor,
-	parseToolCallIntents
+	parseToolCallIntents,
+	searchHitToCitation,
+	selectAssistantHistory
 } from './assistant'
 import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
 
@@ -127,5 +129,71 @@ describe('AI Assistant v2 (§7.3)', () => {
 			const validation = validateFilter(expr)
 			expect(validation.ok).toBe(true)
 		}
+	})
+
+	test('selectAssistantHistory keeps the newest turns within a token budget in chronological order', () => {
+		const rowsDesc = Array.from({ length: 30 }, (_, i) => ({
+			role: i % 2 === 0 ? 'assistant' : 'user',
+			content: `turn-${30 - i}`
+		}))
+		const selected = selectAssistantHistory(rowsDesc)
+		expect(selected.length).toBeLessThanOrEqual(20)
+		expect(selected.at(-1)?.content).toBe('turn-30')
+		expect(selected[0]?.content).toBe('turn-11')
+
+		const budgeted = selectAssistantHistory(rowsDesc, { maxMessages: 30, charBudget: 28 })
+		expect(budgeted.map((m) => m.content)).toEqual(['turn-27', 'turn-28', 'turn-29', 'turn-30'])
+
+		const clipped = selectAssistantHistory([{ role: 'user', content: 'x'.repeat(5000) }], {
+			messageCharCap: 1200,
+			charBudget: 10
+		})
+		expect(clipped).toHaveLength(1)
+		expect(clipped[0]?.content.length).toBe(1200)
+		expect(selectAssistantHistory([])).toEqual([])
+	})
+
+	test('searchHitToCitation drops non-citable hits and cites mail conversations by conversation id', () => {
+		const conversationId = '0190a0b1-0000-7000-8000-000000000111'
+		const messageId = '0190a0b1-0000-7000-8000-000000000222'
+		const base = {
+			projectId: null,
+			identifier: null,
+			title: 'Ticket',
+			snippet: 'body',
+			score: 1,
+			updatedAt: '2026-01-01T00:00:00Z'
+		}
+		expect(
+			searchHitToCitation({
+				...base,
+				entityType: 'mail_message',
+				entityId: messageId,
+				deepLink: `/mail?conversation=${conversationId}`
+			})
+		).toMatchObject({
+			entityType: 'mail_conversation',
+			entityId: conversationId,
+			deepLink: `/mail?conversation=${conversationId}`
+		})
+		expect(
+			searchHitToCitation({
+				...base,
+				entityType: 'message',
+				entityId: messageId,
+				deepLink: '/chat?channel=x'
+			})
+		).toMatchObject({ entityType: 'chat_message', entityId: messageId })
+		expect(
+			searchHitToCitation({
+				...base,
+				entityType: 'project',
+				entityId: messageId,
+				deepLink: '/tasks/projects/x'
+			})
+		).toBeNull()
+		expect(
+			searchHitToCitation({ ...base, entityType: 'comment', entityId: messageId, deepLink: '/tasks/x' })
+		).toBeNull()
 	})
 })

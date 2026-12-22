@@ -1199,6 +1199,64 @@ describe('M3 stage 3 — consent backend', () => {
 		expect(calls.some((c) => c.status === 'error' && c.errorCode === 'tool_timeout')).toBe(true)
 	})
 
+	test('audit export exposes correlation ids/hashes and excludes untrusted preview/content', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		const { ws, userId, cookie, project } = await seedOwner(r, randomUUID().slice(0, 6))
+		const token = await mintToken(r, { userId, scopes: ['tasks.read', 'tasks.write'] })
+		const describeRes = await toolCall(r.app, { token, workspaceId: ws.id, body: {} }, 'workspace.describe')
+		expect(describeRes.status).toBe(200)
+		const principalId = (describeRes.json['data'] as { agent: { principalId: string } }).agent.principalId
+
+		const created = await toolCall(
+			r.app,
+			{
+				token,
+				workspaceId: ws.id,
+				headers: { 'x-request-id': 'req_audit_export_1', 'idempotency-key': randomUUID() },
+				body: { projectId: project.id, title: 'AUDIT-SECRET-TITLE' }
+			},
+			'tasks.create'
+		)
+		expect(created.status).toBe(200)
+
+		const args = { task: 'AUDIT-1' }
+		const [approval] = await db.owner<{ id: string }[]>`
+			INSERT INTO agent_approvals (
+				workspace_id, agent_id, owner_user_id, tool, args, args_hash,
+				preview_md, tier, token_scopes, expires_at
+			) VALUES (
+				${ws.id}, ${principalId}, ${userId}, 'tasks.update', ${db.owner.json(args)},
+				${argsHashOf(args)}, 'AUDIT-PREVIEW-SECRET', 'R2',
+				ARRAY['tasks.write'], now() + interval '1 hour'
+			) RETURNING id`
+
+		const exported = await req(r.app, {
+			path: `/api/v1/agents/audit/export?limit=50&agentId=${principalId}`,
+			cookie,
+			workspaceId: ws.id
+		})
+		expect(exported.status, JSON.stringify(exported.json)).toBe(200)
+		const data = exported.json['data'] as {
+			contentPolicy: Record<string, string>
+			toolCalls: Record<string, unknown>[]
+			approvals: Record<string, unknown>[]
+		}
+		expect(data.contentPolicy).toEqual({
+			untrustedContent: 'excluded',
+			secrets: 'excluded',
+			rawArguments: 'hash_only'
+		})
+		expect(data.toolCalls.length).toBeGreaterThan(0)
+		expect(data.toolCalls[0]).toHaveProperty('argsHash')
+		expect(data.approvals.some((a) => a['id'] === approval?.id)).toBe(true)
+		expect(data.approvals[0]).not.toHaveProperty('previewMd')
+		expect(data.approvals[0]).not.toHaveProperty('decisionReason')
+		const serialized = JSON.stringify(exported.json)
+		expect(serialized).not.toContain('AUDIT-SECRET-TITLE')
+		expect(serialized).not.toContain('AUDIT-PREVIEW-SECRET')
+	})
+
 	test('stranded executing approvals reconcile to failed without re-execution', async () => {
 		const r = await rig()
 		if (!r || !db) return

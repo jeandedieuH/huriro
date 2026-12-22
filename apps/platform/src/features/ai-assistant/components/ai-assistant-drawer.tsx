@@ -1,7 +1,7 @@
 import type { AiModelTier } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { History, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,8 +28,16 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 	const setOpen = useUiStore((s) => s.setAiAssistantOpen)
 	const setDestination = useUiStore((s) => s.setDestination)
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
+	const initialPrompt = useUiStore((s) => s.aiInitialPrompt)
+	const setInitialPrompt = useUiStore((s) => s.setAiInitialPrompt)
 	const [draft, setDraft] = useState('')
 	const [showHistory, setShowHistory] = useState(false)
+
+	useEffect(() => {
+		if (!open || !initialPrompt) return
+		setDraft(initialPrompt)
+		setInitialPrompt(null)
+	}, [initialPrompt, open, setInitialPrompt])
 
 	const assistant = useAiAssistant(api, open)
 	const availability = useSharedScopedAiAvailability(open ? api : null)

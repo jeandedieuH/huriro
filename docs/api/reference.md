@@ -61,6 +61,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/agents/activity/{undoId}/undo`
 - `/api/v1/agents/api-keys`
 - `/api/v1/agents/api-keys/{id}`
+- `/api/v1/agents/audit/export`
 - `/api/v1/agents/consent/context`
 - `/api/v1/agents/consent/decision`
 - `/api/v1/agents/inspector`

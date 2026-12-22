@@ -6,6 +6,8 @@
  * local preview replica so all M1 workflows operate without blocking spinners (§9.5).
  */
 import type {
+	AgentApprovalDto,
+	AgentAuditExportResponse,
 	AgentInspectorResponse,
 	AgentPrincipalDto,
 	AiAssistantChatResponse,
@@ -1423,6 +1425,10 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 			const query = status ? `?status=${encodeURIComponent(status)}` : ''
 			return apiFetch<ListApprovalsResult>(`/api/v1/approvals${query}`)
 		},
+		async getApproval(id) {
+			const res = await apiFetch<{ data: AgentApprovalDto }>(`/api/v1/approvals/${encodeURIComponent(id)}`)
+			return res.data
+		},
 		async decideApproval(id, body) {
 			const res = await apiFetch<{ data: DecideApprovalResult }>(
 				`/api/v1/approvals/${encodeURIComponent(id)}/decide`,
@@ -2003,6 +2009,16 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 		async getAgentInspector(agentId) {
 			const suffix = agentId ? `?agentId=${encodeURIComponent(agentId)}` : ''
 			return apiFetch<AgentInspectorResponse>(`/api/v1/agents/inspector${suffix}`)
+		},
+		async getAgentAuditExport(opts) {
+			const params = new URLSearchParams()
+			if (opts?.agentId) params.set('agentId', opts.agentId)
+			if (opts?.limit !== undefined) params.set('limit', String(opts.limit))
+			const query = params.toString()
+			const res = await apiFetch<{ data: AgentAuditExportResponse }>(
+				`/api/v1/agents/audit/export${query ? `?${query}` : ''}`
+			)
+			return res.data
 		},
 		async pauseAgent(id) {
 			const res = await apiFetch<{ data: AgentPrincipalDto }>(

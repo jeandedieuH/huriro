@@ -194,7 +194,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 			authenticate: async () => ({ ok: true })
 		})
 		expect(failed.notice).toBe('Approval failed: tool_timeout')
-		expect(failed.navigateHref).toBe('/(tabs)/inbox')
+		expect(failed.navigateHref).toBe('/approval/app-9')
 	})
 
 	test('resolveQuickAction and parseHuriroDeepLink cover Phase 3 actions and routes', () => {

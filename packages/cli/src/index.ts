@@ -2,10 +2,12 @@
 // http.ts, auth in device.ts, storage in store.ts.
 import { ALIASES } from './aliases'
 import { isArgsError, parseArgs } from './args'
+import { completionScript, isCompletionShell } from './completion'
 import { CLI_CLIENT_ID, pollDeviceTokens, refreshTokens, revokeToken, startDeviceFlow } from './device'
 import { GENERATED_TOOLS } from './generated/commands'
 import { callTool, EXIT, getJson, type ToolResult } from './http'
 import type { Io } from './io'
+import { evalJqPath, mergePaginatedResults, projectFields } from './output'
 import {
 	DEFAULT_PROFILE,
 	deleteCredential,
@@ -13,7 +15,6 @@ import {
 	listCredentialServers,
 	normalizeProfile,
 	normalizeServer,
-	redactSecret,
 	type StoredCredential,
 	setCredential
 } from './store'
@@ -49,9 +50,34 @@ function usage(io: Io): number {
   huriro search <query>
   huriro approvals status|wait <id> [--timeout s]
   huriro tool <name> [--input JSON|--input-file f|flags…] [--md|--json] (complex arrays/objects: use --input)
-Global: --url --workspace --profile --no-input --json --md
+  huriro completion <bash|zsh|fish|powershell>
+Global: --url --workspace --profile --no-input --json --md --fields a,b --jq .path[].field --all --error-format json
 Env: HURIRO_URL HURIRO_WORKSPACE HURIRO_PROFILE HURIRO_TOKEN HURIRO_API_KEY`)
 	return EXIT.usage
+}
+
+function redactErrorText(message: string): string {
+	return message
+		.replace(/\bhrk_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{10,}/g, '[redacted]')
+		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [redacted]')
+		.replace(/\bsk-[A-Za-z0-9_-]{12,}/g, '[redacted]')
+}
+
+/** Stable machine-readable error envelope (written to stderr, secrets redacted). */
+function emitError(
+	io: Io,
+	flags: Record<string, string | boolean>,
+	exitCode: number,
+	code: string,
+	message: string
+): number {
+	const clean = redactErrorText(message)
+	if (flags['json'] || flags['error-format'] === 'json') {
+		io.stderr(JSON.stringify({ error: { code, message: clean, exitCode } }))
+	} else {
+		io.stderr(clean)
+	}
+	return exitCode
 }
 
 function profileFrom(io: Io, flags: Record<string, string | boolean>): string {
@@ -179,6 +205,14 @@ async function resolveSession(
 }
 
 function emitResult(io: Io, r: ToolResult, flags: Record<string, string | boolean>): number {
+	const fields = typeof flags['fields'] === 'string' ? flags['fields'] : undefined
+	const jq = typeof flags['jq'] === 'string' ? flags['jq'] : undefined
+	if (fields !== undefined || jq !== undefined) {
+		const shaped =
+			fields !== undefined ? projectFields(r.data, fields) : evalJqPath(r.data, jq === undefined ? '.' : jq)
+		io.stdout(JSON.stringify(shaped === undefined ? null : shaped))
+		return EXIT.ok
+	}
 	if (flags['json']) {
 		io.stdout(
 			JSON.stringify({ data: r.data, markdown: r.markdown, trust: r.trust, nextCursor: r.nextCursor })
@@ -215,21 +249,43 @@ async function runTool(
 	flags: Record<string, string | boolean>
 ): Promise<number> {
 	const spec = GENERATED_TOOLS.find((t) => t.name === tool)
-	const { result, failure } = await callTool(io, session.server, {
-		tool,
-		input,
-		token: session.token,
-		workspaceId: session.workspaceId,
-		idempotencyKey: flags['idempotency-key'] ? String(flags['idempotency-key']) : undefined,
-		isWrite: spec ? spec.kind !== 'read' : true
-	})
-	if (failure) {
-		if (!failure.message.startsWith('auth')) io.stderr(failure.message)
-		return failure.code
+	const callOnce = (pageInput: Record<string, unknown>) =>
+		callTool(io, session.server, {
+			tool,
+			input: pageInput,
+			token: session.token,
+			workspaceId: session.workspaceId,
+			idempotencyKey: flags['idempotency-key'] ? String(flags['idempotency-key']) : undefined,
+			isWrite: spec ? spec.kind !== 'read' : true
+		})
+	let call = await callOnce(input)
+	if (call.failure) {
+		if (!call.failure.message.startsWith('auth')) {
+			return emitError(io, flags, call.failure.code, 'request_failed', call.failure.message)
+		}
+		return call.failure.code
 	}
-	if (!result) return EXIT.error
-	if (result.status === 'approval_required') return approvalResult(io, result, flags)
-	return emitResult(io, result, flags)
+	if (!call.result) return emitError(io, flags, EXIT.error, 'no_result', 'no result returned')
+	if (call.result.status === 'approval_required') return approvalResult(io, call.result, flags)
+
+	// `--all` follows nextCursor (bounded to 50 pages) and merges pages.
+	if (flags['all']) {
+		const results: ToolResult[] = [call.result]
+		let cursor = call.result.nextCursor
+		for (let page = 0; cursor && page < 49; page++) {
+			const nextInput = { ...input, cursor }
+			call = await callOnce(nextInput)
+			if (call.failure) {
+				return emitError(io, flags, call.failure.code, 'request_failed', call.failure.message)
+			}
+			if (!call.result) break
+			if (call.result.status === 'approval_required') return approvalResult(io, call.result, flags)
+			results.push(call.result)
+			cursor = call.result.nextCursor
+		}
+		return emitResult(io, mergePaginatedResults(results), flags)
+	}
+	return emitResult(io, call.result, flags)
 }
 
 async function cmdLogin(io: Io, flags: Record<string, string | boolean>): Promise<number> {
@@ -316,12 +372,31 @@ async function cmdLogin(io: Io, flags: Record<string, string | boolean>): Promis
 export async function main(argv: string[], io: Io): Promise<number> {
 	const parsed = parseArgs(argv)
 	if (isArgsError(parsed)) {
-		io.stderr(parsed.message)
+		const json = argv.includes('--json') || argv.includes('--error-format=json')
+		if (json) {
+			io.stderr(JSON.stringify({ error: { code: 'usage', message: parsed.message, exitCode: EXIT.usage } }))
+		} else {
+			io.stderr(parsed.message)
+		}
 		return EXIT.usage
 	}
 	const { positional, flags } = parsed
 	const [cmd, sub] = [positional[0], positional[1]]
 	try {
+		if (cmd === 'completion') {
+			const shell = sub ?? ''
+			if (!isCompletionShell(shell)) {
+				return emitError(
+					io,
+					flags,
+					EXIT.usage,
+					'usage',
+					`usage: huriro completion <bash|zsh|fish|powershell>`
+				)
+			}
+			io.stdout(completionScript(shell))
+			return EXIT.ok
+		}
 		if (cmd === 'login') return await cmdLogin(io, flags)
 		if (!cmd || flags['help'] || cmd === 'help') return usage(io)
 
@@ -435,15 +510,25 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			else {
 				const parsedFlags = parseToolFlags(flags, spec.inputSchema as JsonSchema)
 				if ('error' in parsedFlags) {
-					io.stderr(`invalid input for ${name}: ${parsedFlags.message} (use --input JSON for complex inputs)`)
-					return EXIT.usage
+					return emitError(
+						io,
+						flags,
+						EXIT.usage,
+						parsedFlags.error,
+						`invalid input for ${name}: ${parsedFlags.message} (use --input JSON for complex inputs)`
+					)
 				}
 				input = parsedFlags.input
 			}
 			const errors = validateJsonSchema(spec.inputSchema as JsonSchema, input)
 			if (errors.length > 0) {
-				io.stderr(`invalid input for ${name}: ${formatValidationErrors(errors)}`)
-				return EXIT.usage
+				return emitError(
+					io,
+					flags,
+					EXIT.usage,
+					'validation_failed',
+					`invalid input for ${name}: ${formatValidationErrors(errors)}`
+				)
 			}
 			return await runTool(io, s, name, input, flags)
 		}
@@ -457,15 +542,19 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			const input = alias.build(pos, flags)
 			const missing = Object.entries(input).filter(([, v]) => v === '')
 			if (missing.length > 0) {
-				io.stderr(`usage: ${alias.usage}`)
-				return EXIT.usage
+				return emitError(io, flags, EXIT.usage, 'usage', `usage: ${alias.usage}`)
 			}
 			const spec = GENERATED_TOOLS.find((t) => t.name === alias.tool)
 			if (spec) {
 				const errors = validateJsonSchema(spec.inputSchema as JsonSchema, input)
 				if (errors.length > 0) {
-					io.stderr(`invalid input for ${alias.tool}: ${formatValidationErrors(errors)}`)
-					return EXIT.usage
+					return emitError(
+						io,
+						flags,
+						EXIT.usage,
+						'validation_failed',
+						`invalid input for ${alias.tool}: ${formatValidationErrors(errors)}`
+					)
 				}
 			}
 			return await runTool(io, s, alias.tool, input, flags)
@@ -474,8 +563,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
 		io.stderr(`unknown command "${cmd}"`)
 		return usage(io)
 	} catch (err) {
-		io.stderr(`error: ${redactSecret(err instanceof Error ? err.message : String(err))}`)
-		return EXIT.error
+		return emitError(
+			io,
+			flags,
+			EXIT.error,
+			'error',
+			`error: ${err instanceof Error ? err.message : String(err)}`
+		)
 	}
 }
 

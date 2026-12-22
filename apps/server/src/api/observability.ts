@@ -11,7 +11,11 @@ import client from 'prom-client'
 const SECRET_PATTERNS = [
 	/hrk_[A-Za-z0-9_-]{8}_[A-Za-z0-9_-]{10,}/g,
 	/re_[A-Za-z0-9_-]{20,}/g,
-	/em_[A-Za-z0-9_-]{20,}/g
+	/em_[A-Za-z0-9_-]{20,}/g,
+	/\bsk-[A-Za-z0-9_-]{12,}/g,
+	/\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{12,}/g,
+	/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+	/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
 ]
 
 /** Scrub credential-shaped strings (e.g. `hrk_…` API keys) from arbitrary log text. */
@@ -40,6 +44,11 @@ export const log = pino({
 			'req.headers.cookie',
 			'*.password',
 			'*.token',
+			'*.accessToken',
+			'*.refreshToken',
+			'*.idToken',
+			'*.providerToken',
+			'*.sessionToken',
 			'*.setupToken',
 			'*.setup_token',
 			'*.secret',
@@ -157,6 +166,26 @@ export const agentApiKeyAuthTotal = new client.Counter({
 	help: 'Workspace API key authentication outcomes by reason (per-instance failure throttle)',
 	labelNames: ['outcome']
 })
+export const agentToolCallsTotal = new client.Counter({
+	name: 'huriro_agent_tool_calls_total',
+	help: 'Agent tool dispatcher outcomes by tool, status, and transport (low-cardinality labels only)',
+	labelNames: ['tool', 'status', 'transport']
+})
+export const agentApprovalDecisionsTotal = new client.Counter({
+	name: 'huriro_agent_approval_decisions_total',
+	help: 'Human approval decisions and terminal execution outcomes',
+	labelNames: ['decision', 'outcome']
+})
+export const agentUndoTotal = new client.Counter({
+	name: 'huriro_agent_undo_total',
+	help: 'Agent undo token attempts by outcome',
+	labelNames: ['outcome']
+})
+export const aiRunsTotal = new client.Counter({
+	name: 'huriro_ai_runs_total',
+	help: 'AI gateway runs recorded in ai_runs by run type and outcome',
+	labelNames: ['run_type', 'outcome']
+})
 metrics.registerMetric(httpDuration)
 metrics.registerMetric(outboxLag)
 metrics.registerMetric(outboxDeadLetters)
@@ -176,6 +205,10 @@ metrics.registerMetric(wsConnectionsGauge)
 metrics.registerMetric(emailsTotal)
 metrics.registerMetric(emailRenderDurationSeconds)
 metrics.registerMetric(agentApiKeyAuthTotal)
+metrics.registerMetric(agentToolCallsTotal)
+metrics.registerMetric(agentApprovalDecisionsTotal)
+metrics.registerMetric(agentUndoTotal)
+metrics.registerMetric(aiRunsTotal)
 
 export function hashForLog(id: string | undefined): string | undefined {
 	if (!id) return undefined

@@ -2,5 +2,5 @@
 	"title": "MCP",
 	"description": "Model Context Protocol integration",
 	"root": true,
-	"pages": ["index", "tools"]
+	"pages": ["index", "compatibility", "tools"]
 }

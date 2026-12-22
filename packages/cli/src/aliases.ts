@@ -13,7 +13,7 @@ const id = (pos: string[], flags: Record<string, string | boolean>) =>
 
 export const ALIASES: Record<string, Alias> = {
 	queue: {
-		usage: 'huriro queue [--json|--md]',
+		usage: 'huriro queue [--json|--md] [--all]',
 		tool: 'tasks.my_queue',
 		build: () => ({})
 	},
@@ -24,7 +24,7 @@ export const ALIASES: Record<string, Alias> = {
 		mdSupported: true
 	},
 	'task list': {
-		usage: 'huriro task list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n]',
+		usage: 'huriro task list [--query q] [--status-id s] [--assignee u] [--project p] [--limit n] [--all]',
 		tool: 'tasks.search',
 		build: (_p, f) =>
 			stripUndef({
@@ -86,7 +86,7 @@ export const ALIASES: Record<string, Alias> = {
 		mdSupported: true
 	},
 	'doc search': {
-		usage: 'huriro doc search <query>',
+		usage: 'huriro doc search <query> [--all]',
 		tool: 'docs.search',
 		build: (pos, f) => ({ query: String(f['query'] ?? pos[0] ?? ''), limit: num(f['limit']) })
 	},
@@ -101,7 +101,7 @@ export const ALIASES: Record<string, Alias> = {
 		build: (pos, f) => ({ page: String(f['doc'] ?? pos[0] ?? ''), markdown: f['content'] ?? '' })
 	},
 	search: {
-		usage: 'huriro search <query>',
+		usage: 'huriro search <query> [--fields a,b] [--jq .path]',
 		tool: 'search.unified',
 		build: (pos, f) => ({ query: String(f['query'] ?? pos[0] ?? ''), limit: num(f['limit']) })
 	},

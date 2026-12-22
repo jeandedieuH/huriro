@@ -1,0 +1,30 @@
+---
+title: MCP client compatibility
+description: Tested MCP transport, authentication, and elicitation behavior across common clients.
+---
+
+Huriro serves the current stateless MCP Streamable HTTP contract (2026-07-28) at `/mcp`. This matrix documents what each client class should expect. The automated compatibility test in `apps/server/src/integration/mcp-m3.integration.test.ts` exercises the elicitation-capable, non-elicitation, and minimal-capability profiles against the same handler.
+
+## Compatibility matrix
+
+| Client class | Transport / version | Auth | Elicitation capability | R1 write behavior | R2 write behavior | Verified by |
+| ------------ | ------------------- | ---- | --------------------- | ----------------- | ----------------- | ----------- |
+| Claude Desktop / Claude Code (current) | Streamable HTTP 2026-07-28, POST only | OAuth bearer (MCP audience) | Declared | MRTR `input_required` confirmation, then execute once with signed requestState | `approval_required` handle | Integration test `client compatibility matrix` |
+| Cursor (current) | Streamable HTTP 2026-07-28, POST only | OAuth bearer (MCP audience) | May be absent | `approval_required` (parked for human approval; never silent) | `approval_required` handle | Integration test `no-elicitation client` + matrix |
+| VS Code / Copilot MCP clients | Streamable HTTP 2026-07-28, POST only | OAuth bearer (MCP audience) | Client-dependent; discovered per request from capabilities | Confirmation when declared, otherwise approval_required | `approval_required` handle | Matrix profile selection |
+| Minimal / custom JSON-RPC client | POST JSON-RPC with `mcp-protocol-version: 2026-07-28` and `mcp-method` headers | OAuth bearer (MCP audience) | Omitted = treated as unsupported | `approval_required` | `approval_required` handle | Matrix `minimal-client-no-meta` |
+| Legacy 2025 session client | `initialize` session handshake / GET SSE stream | n/a | n/a | Rejected (`legacy: 'reject'`) | Rejected | Integration test `2025 session-oriented initialize is rejected`; `GET`/`DELETE /mcp` return `405 Allow: POST` |
+
+## Authentication and workspace selection
+
+- MCP tokens are audience-bound; REST tokens and workspace API keys (`hrk_`) are rejected on `/mcp` with `401`.
+- Cookie + bearer in the same request returns `400 credential_type_mismatch` rather than silently choosing one.
+- User-level MCP tokens may select a workspace with the optional `X-Huriro-Workspace` UUID hint; REST uses `X-Workspace-Id`. Single-workspace users do not need a hint.
+- Legacy `initialize` handshakes are rejected; stateless per-request serving avoids session state and requires POST only.
+
+## What each client should see
+
+1. `tools/list` returns only tools allowed by the token scopes and registered tool scopes; `workspace.describe` is the recommended first call.
+2. Unknown OAuth clients without an active principal receive `403 agent_not_connected`; revoked agents and disabled workspaces (`mcp_enabled: false`) are rejected before dispatch.
+3. No-elicitation clients never silently write: R1 writes park as `approval_required` so a human decides in the approvals queue/detail route.
+4. Elicitation-capable clients receive an `input_required` result with a signed `requestState`; retrying with changed arguments or a tampered state is refused with zero writes.

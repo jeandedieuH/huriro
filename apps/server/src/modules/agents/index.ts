@@ -43,6 +43,7 @@ import {
 	createAgent,
 	decideApproval,
 	getAgent,
+	getAgentAuditExport,
 	getAgentInspector,
 	getWorkspaceApproval,
 	listAgentActivity,
@@ -154,6 +155,28 @@ export function agentsModule(
 						...(query.limit !== undefined ? { limit: query.limit } : {})
 					})
 				)
+		)
+		.get(
+			'/agents/audit/export',
+			{
+				query: Type.Object(
+					{
+						agentId: Type.Optional(Type.String({ format: 'uuid' })),
+						limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000 }))
+					},
+					{ additionalProperties: false }
+				)
+			},
+			async ({ query, inWorkspace, set }) => {
+				const data = await inWorkspace((tx, actor) =>
+					getAgentAuditExport(tx, actor, {
+						...(query.agentId !== undefined ? { agentId: query.agentId } : {}),
+						...(query.limit !== undefined ? { limit: query.limit } : {})
+					})
+				)
+				set.headers['content-disposition'] = 'attachment; filename="huriro-agent-audit.json"'
+				return { data }
+			}
 		)
 		.post('/agents', { body: CreateAgentBody }, async ({ body, inWorkspace }) => ({
 			data: await inWorkspace((tx, actor) => createAgent(tx, actor, body, opts.mode))

@@ -13,7 +13,8 @@ import type {
 	AiAssistantThreadDto,
 	AiAssistantToolTraceDto,
 	AiContextualActionRequest,
-	AiContextualActionResponse
+	AiContextualActionResponse,
+	SearchHitDto
 } from '@huriro/contracts'
 import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
 import { type ActorContext, type FilterExpr, validateFilter } from '@huriro/domain'
@@ -34,6 +35,100 @@ import { assistMail, requireAiReady } from './service'
 const TOOL_CALL_OPEN = '<tool_call>'
 const TOOL_CALL_CLOSE = '</tool_call>'
 const TOOL_CALL_RE = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
+
+/** Token-budgeted assistant history selection (≈4 chars per token). */
+export const ASSISTANT_HISTORY_MAX_MESSAGES = 20
+export const ASSISTANT_HISTORY_CHAR_BUDGET = 12_000
+export const ASSISTANT_HISTORY_MESSAGE_CHAR_CAP = 1_200
+const CONVERSATION_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+export interface AssistantHistoryTurn {
+	readonly role: string
+	readonly content: string
+}
+
+/**
+ * Select recent conversation turns within a bounded token budget. `rowsDesc`
+ * is newest-first (the DB order); the result is chronological for prompts.
+ * The newest turn is always kept, even if it alone exceeds the budget.
+ */
+export function selectAssistantHistory(
+	rowsDesc: readonly AssistantHistoryTurn[],
+	opts?: {
+		readonly maxMessages?: number | undefined
+		readonly charBudget?: number | undefined
+		readonly messageCharCap?: number | undefined
+	}
+): AssistantHistoryTurn[] {
+	const maxMessages = Math.max(1, opts?.maxMessages ?? ASSISTANT_HISTORY_MAX_MESSAGES)
+	const charBudget = Math.max(1, opts?.charBudget ?? ASSISTANT_HISTORY_CHAR_BUDGET)
+	const messageCharCap = Math.max(1, opts?.messageCharCap ?? ASSISTANT_HISTORY_MESSAGE_CHAR_CAP)
+	const selected: AssistantHistoryTurn[] = []
+	let usedChars = 0
+	for (const row of rowsDesc) {
+		if (selected.length >= maxMessages) break
+		const content = row.content.slice(0, messageCharCap)
+		const cost = content.length
+		if (selected.length > 0 && usedChars + cost > charBudget) break
+		selected.push({ role: row.role, content })
+		usedChars += cost
+	}
+	return selected.reverse()
+}
+
+function conversationIdFromDeepLink(deepLink: string): string | null {
+	try {
+		const url = new URL(deepLink, 'https://huriro.local')
+		const raw = url.searchParams.get('conversation') ?? ''
+		return CONVERSATION_UUID_RE.exec(raw)?.[0] ?? null
+	} catch {
+		return null
+	}
+}
+
+/**
+ * Map a permission-filtered workspace search hit to an assistant citation.
+ * Unsupported hit shapes (projects, comments) are dropped rather than guessed.
+ * Mail-message hits cite the parent conversation, not the message row.
+ */
+export function searchHitToCitation(hit: SearchHitDto): AiAssistantCitationDto | null {
+	switch (hit.entityType) {
+		case 'task':
+			return {
+				entityType: 'task',
+				entityId: hit.entityId,
+				label: hit.title,
+				snippet: hit.snippet,
+				deepLink: hit.deepLink
+			}
+		case 'doc_page':
+			return {
+				entityType: 'doc_page',
+				entityId: hit.entityId,
+				label: hit.title,
+				snippet: hit.snippet,
+				deepLink: hit.deepLink
+			}
+		case 'message':
+			return {
+				entityType: 'chat_message',
+				entityId: hit.entityId,
+				label: hit.title,
+				snippet: hit.snippet,
+				deepLink: hit.deepLink
+			}
+		case 'mail_message':
+			return {
+				entityType: 'mail_conversation',
+				entityId: conversationIdFromDeepLink(hit.deepLink) ?? hit.entityId,
+				label: hit.title,
+				snippet: hit.snippet,
+				deepLink: hit.deepLink
+			}
+		default:
+			return null
+	}
+}
 
 export interface ToolCallStreamRedactor {
 	/** Feed one model text delta and get only text safe to render publicly. */
@@ -206,15 +301,17 @@ export async function getAssistantThreadDetail(
 		LIMIT 1
 	`) as Record<string, unknown>[]
 	if (!threadRow) throw new HttpError(404, 'not_found', 'Assistant thread not found')
+	// Long threads: keep the newest 200 turns (DESC query then restore
+	// chronological order) so recent context is never silently dropped.
 	const messageRows = (await tx`
 		SELECT * FROM ai_assistant_messages
 		WHERE workspace_id = ${actor.workspaceId} AND thread_id = ${threadId}
-		ORDER BY created_at ASC
+		ORDER BY created_at DESC, id DESC
 		LIMIT 200
 	`) as Record<string, unknown>[]
 	return {
 		thread: mapThread(threadRow),
-		messages: messageRows.map(mapMessage)
+		messages: [...messageRows].reverse().map(mapMessage)
 	}
 }
 
@@ -308,26 +405,8 @@ export async function buildAssistantContextAndCitations(
 
 	const searchRes = await searchWorkspace(tx, actor, req.message, 8).catch(() => ({ hits: [] }))
 	for (const hit of searchRes.hits) {
-		if (
-			hit.entityType === 'task' ||
-			hit.entityType === 'doc_page' ||
-			hit.entityType === 'message' ||
-			hit.entityType === 'mail_message'
-		) {
-			const mappedType =
-				hit.entityType === 'message'
-					? 'chat_message'
-					: hit.entityType === 'mail_message'
-						? 'mail_conversation'
-						: hit.entityType
-			pushCitation({
-				entityType: mappedType,
-				entityId: hit.entityId,
-				label: hit.title,
-				snippet: hit.snippet,
-				deepLink: hit.deepLink
-			})
-		}
+		const citation = searchHitToCitation(hit)
+		if (citation) pushCitation(citation)
 	}
 	return citations
 }
@@ -391,8 +470,8 @@ export async function chatWithAssistant(
 			const historyRows = (await tx`
 				SELECT role, content FROM ai_assistant_messages
 				WHERE workspace_id = ${actor.workspaceId} AND thread_id = ${thread.id}
-				ORDER BY created_at DESC LIMIT 6
-			`) as { role: string; content: string }[]
+				ORDER BY created_at DESC, id DESC LIMIT 40
+			`) as AssistantHistoryTurn[]
 
 			// Partial persistence policy: the user turn commits before provider
 			// execution. A provider error/abort leaves only the user row (no partial
@@ -428,7 +507,7 @@ export async function chatWithAssistant(
 			return {
 				thread,
 				userMessage: mapMessage(userMsgRow),
-				history: [...historyRows].reverse(),
+				history: selectAssistantHistory(historyRows),
 				citations,
 				principal,
 				effectiveScopes
@@ -451,6 +530,7 @@ export async function chatWithAssistant(
 	})
 
 	const gatewaySignal = hooks.signal ? { signal: hooks.signal } : {}
+	const requestId = actor.requestId ? { requestId: actor.requestId } : {}
 	const streamRedactor = hooks.onEvent ? createToolCallStreamRedactor() : null
 	const llmRes = streamRedactor
 		? await chatStream(
@@ -459,7 +539,14 @@ export async function chatWithAssistant(
 				actor.userId,
 				provider,
 				'chat',
-				{ ...prompt, tracePrompts, modelTier: body.modelTier, defaultModelTier, ...gatewaySignal },
+				{
+					...prompt,
+					tracePrompts,
+					modelTier: body.modelTier,
+					defaultModelTier,
+					...gatewaySignal,
+					...requestId
+				},
 				(delta) => {
 					const visible = streamRedactor.push(delta)
 					if (visible) hooks.onEvent?.('delta', { text: visible })
@@ -470,7 +557,8 @@ export async function chatWithAssistant(
 				tracePrompts,
 				modelTier: body.modelTier,
 				defaultModelTier,
-				...gatewaySignal
+				...gatewaySignal,
+				...requestId
 			})
 	if (streamRedactor) {
 		const tail = streamRedactor.flush()
@@ -745,7 +833,8 @@ export async function runContextualAiAction(
 		...prompt,
 		tracePrompts,
 		modelTier: body.modelTier,
-		defaultModelTier
+		defaultModelTier,
+		...(actor.requestId ? { requestId: actor.requestId } : {})
 	})
 
 	if (body.action === 'tasks.nl_filter') {

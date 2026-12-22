@@ -173,7 +173,7 @@ export async function handleInteractivePushResponse(args: {
 			return {
 				handled: true,
 				notice: failureCode ? `Approval failed: ${failureCode}` : 'Agent action approved',
-				navigateHref: '/(tabs)/inbox'
+				navigateHref: `/approval/${resolution.approvalId}`
 			}
 		}
 		case 'navigate': {

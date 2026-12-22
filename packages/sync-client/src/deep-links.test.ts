@@ -79,6 +79,31 @@ describe('parseHuriroDeepLink (native)', () => {
 		expect(parseHuriroDeepLink('javascript:alert(1)')).toBeNull()
 		expect(parseHuriroDeepLink('/chat/aa-bb')?.kind).toBe('chat')
 	})
+	test('approval deep links target the dedicated native approval screen with workspace hint', () => {
+		expect(parseHuriroDeepLink(`/approvals/${UUID}?workspace=${WS}`)).toEqual({
+			kind: 'approval',
+			id: UUID,
+			href: `/approval/${UUID}?workspace=${WS}`
+		})
+		expect(parseHuriroDeepLink(`huriro://approval/${UUID}`)).toEqual({
+			kind: 'approval',
+			id: UUID,
+			href: `/approval/${UUID}`
+		})
+	})
+
+	test('assistant deep links carry an optional bounded prompt', () => {
+		expect(parseHuriroDeepLink('huriro://ai')).toEqual({ kind: 'ai', href: '/(tabs)/inbox' })
+		expect(parseHuriroDeepLink('/ai?prompt=Summarize%20my%20queue')).toEqual({
+			kind: 'ai',
+			href: '/(tabs)/inbox',
+			prompt: 'Summarize my queue'
+		})
+		expect(parseHuriroDeepLink(`/assistant?prompt=${'x'.repeat(3000)}`)).toMatchObject({
+			kind: 'ai'
+		})
+	})
+
 	test('project directory, project home sections, and tasks trash parse cleanly', () => {
 		expect(parseHuriroDeepLink('https://app.huriro.xyz/projects')).toEqual({
 			kind: 'projects',

@@ -10,6 +10,10 @@ import { createHash } from 'node:crypto'
 import { getTool } from '@huriro/agent-tools'
 import type {
 	AgentApprovalDto,
+	AgentAuditExportApprovalDto,
+	AgentAuditExportResponse,
+	AgentAuditExportToolCallDto,
+	AgentAuditExportUndoDto,
 	AgentInspectorCallDto,
 	AgentInspectorResponse,
 	AgentPrincipalDto,
@@ -28,6 +32,7 @@ import { Value } from 'typebox/value'
 import { appendChanges } from '../../api/changelog'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
+import { agentApprovalDecisionsTotal, agentUndoTotal, log, scrubSecrets } from '../../api/observability'
 import { updateMyAvailability } from '../availability'
 import { updateDocDatabaseRow } from '../doc-databases'
 import {
@@ -287,6 +292,7 @@ export async function getAgentInspector(
 			c.approval_id AS "approvalId",
 			u.id AS "undoId",
 			to_char(u.undone_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "undoneAt",
+			c.request_id AS "requestId",
 			c.duration_ms AS "durationMs",
 			to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
 		FROM agent_tool_calls c
@@ -304,12 +310,15 @@ export async function getAgentInspector(
 			id,
 			run_type AS "runType",
 			model,
+			model_tier AS "modelTier",
 			user_id AS "userId",
 			tokens_in AS "tokensIn",
 			tokens_out AS "tokensOut",
 			latency_ms AS "latencyMs",
 			outcome,
 			error_code AS "errorCode",
+			credits_charged::int AS "creditsCharged",
+			gateway_generation_id AS "generationId",
 			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
 		FROM ai_runs
 		WHERE workspace_id = ${actor.workspaceId}
@@ -357,6 +366,127 @@ export async function getAgentInspector(
 			avgLatencyMs: Number(aiStats?.avgLatencyMs ?? 0)
 		}
 	}
+}
+
+/**
+ * Operator audit export: correlation ids, hashes, tiers, and outcomes only.
+ * Raw tool arguments, approval preview markdown, prompts, and provider output
+ * are intentionally absent — an export must not leak secrets or carry
+ * untrusted content that a downstream tool could treat as instructions.
+ */
+export async function getAgentAuditExport(
+	tx: Queryable,
+	actor: ActorContext,
+	opts?: { readonly agentId?: string | undefined; readonly limit?: number | undefined }
+): Promise<AgentAuditExportResponse> {
+	requirePerm(actor, 'agent.manage')
+	const limit = Math.min(Math.max(opts?.limit ?? 500, 1), 2000)
+	const principals = (await listPrincipals(tx, actor.workspaceId)).map(toDto)
+
+	const toolCalls = await tx<AgentAuditExportToolCallDto[]>`
+		SELECT
+			c.id,
+			c.request_id AS "requestId",
+			c.agent_id AS "agentId",
+			p.name AS "agentName",
+			c.tool,
+			c.args_hash AS "argsHash",
+			c.requested_tier AS "requestedTier",
+			c.effective_tier AS "effectiveTier",
+			c.status,
+			c.error_code AS "errorCode",
+			c.approval_id AS "approvalId",
+			u.id AS "undoId",
+			c.duration_ms AS "durationMs",
+			to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM agent_tool_calls c
+		JOIN agent_principals p ON p.workspace_id = c.workspace_id AND p.id = c.agent_id
+		LEFT JOIN agent_undo_log u ON u.workspace_id = c.workspace_id AND u.tool_call_id = c.id
+		WHERE c.workspace_id = ${actor.workspaceId}
+			${opts?.agentId ? tx`AND c.agent_id = ${opts.agentId}` : tx``}
+		ORDER BY c.created_at DESC, c.id DESC
+		LIMIT ${limit}
+	`
+
+	const approvals = await tx<AgentAuditExportApprovalDto[]>`
+		SELECT
+			a.id,
+			a.request_id AS "requestId",
+			a.agent_id AS "agentId",
+			a.tool,
+			a.tier,
+			a.status,
+			a.decided_by AS "decidedBy",
+			to_char(a.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "decidedAt",
+			to_char(a.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expiresAt",
+			a.error_code AS "errorCode",
+			to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM agent_approvals a
+		WHERE a.workspace_id = ${actor.workspaceId}
+			${opts?.agentId ? tx`AND a.agent_id = ${opts.agentId}` : tx``}
+		ORDER BY a.created_at DESC, a.id DESC
+		LIMIT ${limit}
+	`
+
+	const aiRuns = await tx<AgentRunSummaryDto[]>`
+		SELECT
+			id,
+			run_type AS "runType",
+			model,
+			model_tier AS "modelTier",
+			user_id AS "userId",
+			tokens_in AS "tokensIn",
+			tokens_out AS "tokensOut",
+			latency_ms AS "latencyMs",
+			outcome,
+			error_code AS "errorCode",
+			credits_charged::int AS "creditsCharged",
+			gateway_generation_id AS "generationId",
+			to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM ai_runs
+		WHERE workspace_id = ${actor.workspaceId}
+		ORDER BY created_at DESC, id DESC
+		LIMIT ${limit}
+	`
+
+	const undos = await tx<AgentAuditExportUndoDto[]>`
+		SELECT
+			u.id,
+			u.tool_call_id AS "toolCallId",
+			u.agent_id AS "agentId",
+			u.tool,
+			u.entity_type AS "entityType",
+			u.entity_id AS "entityId",
+			to_char(u.undone_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "undoneAt",
+			to_char(u.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expiresAt",
+			to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+		FROM agent_undo_log u
+		WHERE u.workspace_id = ${actor.workspaceId}
+			${opts?.agentId ? tx`AND u.agent_id = ${opts.agentId}` : tx``}
+		ORDER BY u.created_at DESC, u.id DESC
+		LIMIT ${limit}
+	`
+
+	// Defense-in-depth: never allow a credential-shaped string through even in
+	// free-text names/reasons. Scrubbing before JSON round-trip preserves shape.
+	const payload = scrubSecrets(
+		JSON.stringify({
+			formatVersion: 1 as const,
+			generatedAt: new Date().toISOString(),
+			workspaceId: actor.workspaceId,
+			contentPolicy: {
+				untrustedContent: 'excluded' as const,
+				secrets: 'excluded' as const,
+				rawArguments: 'hash_only' as const
+			},
+			principals,
+			toolCalls,
+			approvals,
+			aiRuns,
+			undos
+		})
+	)
+	return JSON.parse(payload) as AgentAuditExportResponse
 }
 
 // ---------- activity ----------
@@ -553,10 +683,22 @@ export async function decideApproval(
 				return { status: 'denied' as const }
 			}
 		)
+		agentApprovalDecisionsTotal.inc({ decision: 'deny', outcome: denied.status })
+		log.info(
+			{
+				request_id: actor.requestId ?? null,
+				workspace_id: actor.workspaceId,
+				approval_id: approvalId,
+				decision: 'deny',
+				outcome: denied.status
+			},
+			'approval.decide'
+		)
 		return { ...denied, status: denied.status as DecideResult['status'] }
 	}
 
 	// approve — claim + execute
+	const executionStarted = Date.now()
 	const claimed = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
@@ -585,6 +727,19 @@ export async function decideApproval(
 
 	if (!claimed.claimedNow) {
 		const current = claimed.approval
+		agentApprovalDecisionsTotal.inc({ decision: 'approve', outcome: 'idempotent' })
+		log.info(
+			{
+				request_id: actor.requestId ?? null,
+				workspace_id: actor.workspaceId,
+				approval_id: approvalId,
+				tool: current.tool,
+				decision: 'approve',
+				outcome: 'idempotent',
+				status: current.status
+			},
+			'approval.decide'
+		)
 		return {
 			status: current.status as DecideResult['status'],
 			...(current.status === 'failed' && current.errorCode
@@ -642,13 +797,13 @@ export async function decideApproval(
 					...(deps.meetings ? { meetings: deps.meetings } : {}),
 					signal: executionDeadline.signal
 				}
-				const result = await tx.begin(async (sp) => {
+				const executed = await tx.begin(async (sp) => {
 					await sp`SELECT set_config('statement_timeout', ${String(executionDeadline.timeoutMs)}, true)`
 					const r = await runToolHandlerWithDeadline(sp, executionDeadline, (guarded) =>
 						handler(guarded, agent, a.args, handlerDeps)
 					)
 					await sp`SELECT set_config('statement_timeout', '0', true)`
-					await insertToolCall(sp, {
+					const toolCallId = await insertToolCall(sp, {
 						workspaceId: actor.workspaceId,
 						agentId: agent.principal.id,
 						ownerUserId: agent.actor.userId,
@@ -662,15 +817,19 @@ export async function decideApproval(
 						effectiveTier: a.tier,
 						status: 'ok',
 						errorCode: null,
-						durationMs: 0,
+						durationMs: Date.now() - executionStarted,
 						approvalId: a.id,
 						requestId: a.requestId
 					})
-					return r
+					return { result: r, toolCallId }
 				})
 				return {
 					ok: true as const,
-					result: { data: result.data, markdown: truncateBytes(result.markdown, MAX_RESULT_BYTES).text }
+					toolCallId: executed.toolCallId,
+					result: {
+						data: executed.result.data,
+						markdown: truncateBytes(executed.result.markdown, MAX_RESULT_BYTES).text
+					}
 				}
 			} catch (e) {
 				await tx`SELECT set_config('statement_timeout', '0', true)`.catch(() => {})
@@ -678,9 +837,10 @@ export async function decideApproval(
 				// Record the failed execution as a tool call — the savepoint
 				// already rolled the handler's writes back, so this row is the
 				// only trace (§13.3).
+				let toolCallId: string | undefined
 				if (resolved) {
 					const r: Awaited<ReturnType<typeof resolveAgentActor>> = resolved
-					await insertToolCall(tx, {
+					toolCallId = await insertToolCall(tx, {
 						workspaceId: actor.workspaceId,
 						agentId: r.principal.id,
 						ownerUserId: r.actor.userId,
@@ -694,12 +854,12 @@ export async function decideApproval(
 						effectiveTier: a.tier,
 						status: 'error',
 						errorCode: code,
-						durationMs: 0,
+						durationMs: Date.now() - executionStarted,
 						approvalId: a.id,
 						requestId: a.requestId
 					})
 				}
-				return { ok: false as const, errorCode: code }
+				return { ok: false as const, errorCode: code, ...(toolCallId ? { toolCallId } : {}) }
 			}
 		}
 	).finally(() => executionDeadline.dispose())
@@ -724,6 +884,22 @@ export async function decideApproval(
 			}
 		])
 	})
+	const outcomeStatus = outcome.ok ? 'executed' : 'failed'
+	agentApprovalDecisionsTotal.inc({ decision: 'approve', outcome: outcomeStatus })
+	log.info(
+		{
+			request_id: actor.requestId ?? a.requestId ?? null,
+			workspace_id: actor.workspaceId,
+			approval_id: approvalId,
+			tool_call_id: outcome.toolCallId ?? null,
+			tool: a.tool,
+			decision: 'approve',
+			outcome: outcomeStatus,
+			...(outcome.ok ? {} : { error_code: outcome.errorCode }),
+			duration_ms: Date.now() - executionStarted
+		},
+		'approval.execute'
+	)
 	return outcome.ok
 		? { status: 'executed', executionResult: outcome.result }
 		: { status: 'failed', executionResult: outcome.errorCode }
@@ -760,165 +936,210 @@ export async function undoAgentAction(
 	actor: ActorContext,
 	undoId: string
 ): Promise<{ readonly undone: boolean }> {
-	return withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
-		const entry = await getUndoEntry(tx, actor.workspaceId, undoId)
-		if (!entry) throw new HttpError(404, 'not_found', 'Undo token not found')
-		if (entry.undoneAt) throw new HttpError(409, 'conflict', 'Undo token already used')
-		if (entry.expiresAt <= new Date()) {
-			throw new HttpError(409, 'conflict', 'Undo window expired')
-		}
-
-		// Execute the inverse AS THE ORIGINAL AGENT so attribution + ACLs match
-		// the original call (§13.5).
-		const principal = await getPrincipalById(tx, actor.workspaceId, entry.agentId)
-		if (principal?.status !== 'active') {
-			throw new HttpError(403, 'agent_suspended', 'The owning agent is no longer active')
-		}
-		if (!(principal.kind === 'builtin_assistant' && principal.ownerUserId === actor.userId)) {
-			requirePerm(actor, 'agent.manage')
-		}
-		const credential: import('../identity').VerifiedAgentCredential = {
-			userId: principal.ownerUserId,
-			clientId: principal.oauthClientId ?? 'undo',
-			// API-key principals have no OAuth client — resolve by id.
-			principalId: principal.id,
-			scopes: principal.scopeCeiling,
-			tokenId: undefined,
-			audience: 'rest'
-		}
-		const resolved = await resolveAgentActor(tx, credential, actor.workspaceId, undefined)
-
-		// The inverse op (delete a created task/comment, restore a doc version)
-		// needs actions beyond the write scopes that produced it — the undo is
-		// human-authorized via agent.manage (or owner on builtin_assistant), so widen ONLY this actor's ceiling.
-		const undoActor: ActorContext = {
-			...resolved.actor,
-			agentScopeCeiling: new Set([
-				...(resolved.actor.agentScopeCeiling ?? []),
-				'task.delete',
-				'task.write',
-				'doc.write',
-				'database.write'
-			] as Action[])
-		}
-
-		const claimed = await claimUndoEntry(tx, actor.workspaceId, undoId, actor.userId)
-		if (!claimed) throw new HttpError(409, 'conflict', 'Undo token already used or expired')
-
-		const before = (entry.before ?? {}) as Record<string, unknown>
-		if (entry.entityType === 'task' && entry.tool === 'tasks.create') {
-			await deleteTask(tx, undoActor, entry.entityId)
-		} else if (
-			entry.entityType === 'task' &&
-			(entry.tool === 'tasks.update' || entry.tool === 'tasks.triage')
-		) {
-			const expectedVersion = expectedUndoVersion(before)
-			if (expectedVersion === undefined) throw undoStaleError()
-			try {
-				await updateTask(tx, undoActor, entry.entityId, {
-					...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
-					...(before['descriptionText'] !== undefined
-						? { descriptionText: before['descriptionText'] as string }
-						: {}),
-					...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
-					...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
-					...(before['assigneeId'] !== undefined
-						? { assigneeId: before['assigneeId'] as string | null }
-						: {}),
-					...(before['assigneeType'] !== undefined
-						? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
-						: {}),
-					version: expectedVersion
-				})
-			} catch (err) {
-				throwAsUndoStale(err)
-			}
-		} else if (entry.entityType === 'doc_database_row') {
-			const databaseId = before['databaseId'] as string | undefined
-			if (!databaseId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent database')
-			const expectedVersion = expectedUndoVersion(before)
-			if (expectedVersion === undefined) throw undoStaleError()
-			try {
-				if (before['action'] === 'create') {
-					await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
-						archived: true,
-						version: expectedVersion
-					})
-				} else {
-					await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
-						...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
-						...(before['archived'] !== undefined ? { archived: Boolean(before['archived']) } : {}),
-						...(before['cells'] !== undefined ? { cells: before['cells'] as never } : {}),
-						version: expectedVersion
-					})
+	const started = Date.now()
+	try {
+		const result = await withWorkspace(
+			sql,
+			{ workspaceId: actor.workspaceId, userId: actor.userId },
+			async (tx) => {
+				const entry = await getUndoEntry(tx, actor.workspaceId, undoId)
+				if (!entry) throw new HttpError(404, 'not_found', 'Undo token not found')
+				if (entry.undoneAt) throw new HttpError(409, 'conflict', 'Undo token already used')
+				if (entry.expiresAt <= new Date()) {
+					throw new HttpError(409, 'conflict', 'Undo window expired')
 				}
-			} catch (err) {
-				throwAsUndoStale(err)
+
+				// Execute the inverse AS THE ORIGINAL AGENT so attribution + ACLs match
+				// the original call (§13.5).
+				const principal = await getPrincipalById(tx, actor.workspaceId, entry.agentId)
+				if (principal?.status !== 'active') {
+					throw new HttpError(403, 'agent_suspended', 'The owning agent is no longer active')
+				}
+				if (!(principal.kind === 'builtin_assistant' && principal.ownerUserId === actor.userId)) {
+					requirePerm(actor, 'agent.manage')
+				}
+				const credential: import('../identity').VerifiedAgentCredential = {
+					userId: principal.ownerUserId,
+					clientId: principal.oauthClientId ?? 'undo',
+					// API-key principals have no OAuth client — resolve by id.
+					principalId: principal.id,
+					scopes: principal.scopeCeiling,
+					tokenId: undefined,
+					audience: 'rest'
+				}
+				const resolved = await resolveAgentActor(tx, credential, actor.workspaceId, undefined)
+
+				// The inverse op (delete a created task/comment, restore a doc version)
+				// needs actions beyond the write scopes that produced it — the undo is
+				// human-authorized via agent.manage (or owner on builtin_assistant), so widen ONLY this actor's ceiling.
+				const undoActor: ActorContext = {
+					...resolved.actor,
+					agentScopeCeiling: new Set([
+						...(resolved.actor.agentScopeCeiling ?? []),
+						'task.delete',
+						'task.write',
+						'doc.write',
+						'database.write'
+					] as Action[])
+				}
+
+				const claimed = await claimUndoEntry(tx, actor.workspaceId, undoId, actor.userId)
+				if (!claimed) throw new HttpError(409, 'conflict', 'Undo token already used or expired')
+
+				const before = (entry.before ?? {}) as Record<string, unknown>
+				if (entry.entityType === 'task' && entry.tool === 'tasks.create') {
+					await deleteTask(tx, undoActor, entry.entityId)
+				} else if (
+					entry.entityType === 'task' &&
+					(entry.tool === 'tasks.update' || entry.tool === 'tasks.triage')
+				) {
+					const expectedVersion = expectedUndoVersion(before)
+					if (expectedVersion === undefined) throw undoStaleError()
+					try {
+						await updateTask(tx, undoActor, entry.entityId, {
+							...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+							...(before['descriptionText'] !== undefined
+								? { descriptionText: before['descriptionText'] as string }
+								: {}),
+							...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
+							...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
+							...(before['assigneeId'] !== undefined
+								? { assigneeId: before['assigneeId'] as string | null }
+								: {}),
+							...(before['assigneeType'] !== undefined
+								? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
+								: {}),
+							version: expectedVersion
+						})
+					} catch (err) {
+						throwAsUndoStale(err)
+					}
+				} else if (entry.entityType === 'doc_database_row') {
+					const databaseId = before['databaseId'] as string | undefined
+					if (!databaseId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent database')
+					const expectedVersion = expectedUndoVersion(before)
+					if (expectedVersion === undefined) throw undoStaleError()
+					try {
+						if (before['action'] === 'create') {
+							await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+								archived: true,
+								version: expectedVersion
+							})
+						} else {
+							await updateDocDatabaseRow(tx, undoActor, databaseId, entry.entityId, {
+								...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+								...(before['archived'] !== undefined ? { archived: Boolean(before['archived']) } : {}),
+								...(before['cells'] !== undefined ? { cells: before['cells'] as never } : {}),
+								version: expectedVersion
+							})
+						}
+					} catch (err) {
+						throwAsUndoStale(err)
+					}
+				} else if (entry.entityType === 'user_availability') {
+					const expectedVersion = expectedUndoVersion(before)
+					if (expectedVersion === undefined) throw undoStaleError()
+					try {
+						await updateMyAvailability(tx, undoActor, {
+							...(before['manualState'] !== undefined
+								? {
+										manualState: before['manualState'] as
+											| 'auto'
+											| 'available'
+											| 'busy'
+											| 'dnd'
+											| 'away'
+											| 'ooo'
+									}
+								: {}),
+							...(before['manualStateExpiresAt'] !== undefined
+								? { manualStateExpiresAt: before['manualStateExpiresAt'] as string | null }
+								: {}),
+							...(before['statusEmoji'] !== undefined
+								? { statusEmoji: before['statusEmoji'] as string | null }
+								: {}),
+							...(before['statusText'] !== undefined ? { statusText: before['statusText'] as string } : {}),
+							...(before['statusExpiresAt'] !== undefined
+								? { statusExpiresAt: before['statusExpiresAt'] as string | null }
+								: {}),
+							...(before['dndUntil'] !== undefined ? { dndUntil: before['dndUntil'] as string | null } : {}),
+							expectedVersion
+						})
+					} catch (err) {
+						throwAsUndoStale(err)
+					}
+				} else if (entry.entityType === 'task_comment') {
+					const taskId = (before['taskId'] ?? undefined) as string | undefined
+					if (!taskId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent task')
+					await deleteTaskComment(tx, undoActor, taskId, entry.entityId)
+				} else if (entry.entityType === 'doc_page' && Array.isArray(before['boardAddedElementIds'])) {
+					const expectedHash = before['afterStateHash']
+					if (typeof expectedHash === 'string') {
+						const current = await getDocPageDetail(tx, undoActor, entry.entityId)
+						if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
+					}
+					const ids = before['boardAddedElementIds'].filter((id): id is string => typeof id === 'string')
+					if (ids.length > 0) {
+						await writeBoardOps(tx, undoActor, entry.entityId, [{ op: 'delete', ids }], {
+							origin: `agent undo ${undoId}`
+						})
+					}
+				} else if (entry.entityType === 'doc_page' && before['versionId']) {
+					// append → restore pre-write version checkpoint only when the
+					// document still matches the post-append fingerprint.
+					const expectedHash = before['afterStateHash']
+					if (typeof expectedHash === 'string') {
+						const current = await getDocPageDetail(tx, undoActor, entry.entityId)
+						if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
+					}
+					await prepareRestoreDocVersion(
+						tx,
+						undoActor,
+						entry.entityId,
+						before['versionId'] as string,
+						false,
+						`agent undo ${undoId}`
+					)
+				} else if (entry.entityType === 'doc_page') {
+					// create → archive/delete if untouched
+					await deleteDocPage(tx, undoActor, entry.entityId)
+				} else {
+					throw new HttpError(422, 'validation_failed', `No undo path for ${entry.tool}`)
+				}
+				agentUndoTotal.inc({ outcome: 'ok' })
+				log.info(
+					{
+						request_id: actor.requestId ?? null,
+						workspace_id: actor.workspaceId,
+						undo_id: undoId,
+						tool_call_id: entry.toolCallId,
+						agent_id: entry.agentId,
+						tool: entry.tool,
+						entity_type: entry.entityType,
+						entity_id: entry.entityId,
+						duration_ms: Date.now() - started
+					},
+					'agent.undo'
+				)
+				return { undone: true }
 			}
-		} else if (entry.entityType === 'user_availability') {
-			const expectedVersion = expectedUndoVersion(before)
-			if (expectedVersion === undefined) throw undoStaleError()
-			try {
-				await updateMyAvailability(tx, undoActor, {
-					...(before['manualState'] !== undefined
-						? { manualState: before['manualState'] as 'auto' | 'available' | 'busy' | 'dnd' | 'away' | 'ooo' }
-						: {}),
-					...(before['manualStateExpiresAt'] !== undefined
-						? { manualStateExpiresAt: before['manualStateExpiresAt'] as string | null }
-						: {}),
-					...(before['statusEmoji'] !== undefined
-						? { statusEmoji: before['statusEmoji'] as string | null }
-						: {}),
-					...(before['statusText'] !== undefined ? { statusText: before['statusText'] as string } : {}),
-					...(before['statusExpiresAt'] !== undefined
-						? { statusExpiresAt: before['statusExpiresAt'] as string | null }
-						: {}),
-					...(before['dndUntil'] !== undefined ? { dndUntil: before['dndUntil'] as string | null } : {}),
-					expectedVersion
-				})
-			} catch (err) {
-				throwAsUndoStale(err)
-			}
-		} else if (entry.entityType === 'task_comment') {
-			const taskId = (before['taskId'] ?? undefined) as string | undefined
-			if (!taskId) throw new HttpError(409, 'conflict', 'Undo entry lacks the parent task')
-			await deleteTaskComment(tx, undoActor, taskId, entry.entityId)
-		} else if (entry.entityType === 'doc_page' && Array.isArray(before['boardAddedElementIds'])) {
-			const expectedHash = before['afterStateHash']
-			if (typeof expectedHash === 'string') {
-				const current = await getDocPageDetail(tx, undoActor, entry.entityId)
-				if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
-			}
-			const ids = before['boardAddedElementIds'].filter((id): id is string => typeof id === 'string')
-			if (ids.length > 0) {
-				await writeBoardOps(tx, undoActor, entry.entityId, [{ op: 'delete', ids }], {
-					origin: `agent undo ${undoId}`
-				})
-			}
-		} else if (entry.entityType === 'doc_page' && before['versionId']) {
-			// append → restore pre-write version checkpoint only when the
-			// document still matches the post-append fingerprint.
-			const expectedHash = before['afterStateHash']
-			if (typeof expectedHash === 'string') {
-				const current = await getDocPageDetail(tx, undoActor, entry.entityId)
-				if (docFingerprint(current.stateBase64) !== expectedHash) throw undoStaleError()
-			}
-			await prepareRestoreDocVersion(
-				tx,
-				undoActor,
-				entry.entityId,
-				before['versionId'] as string,
-				false,
-				`agent undo ${undoId}`
-			)
-		} else if (entry.entityType === 'doc_page') {
-			// create → archive/delete if untouched
-			await deleteDocPage(tx, undoActor, entry.entityId)
-		} else {
-			throw new HttpError(422, 'validation_failed', `No undo path for ${entry.tool}`)
-		}
-		return { undone: true }
-	})
+		)
+		return result
+	} catch (err) {
+		const errorCode = err instanceof HttpError ? err.code : 'internal'
+		agentUndoTotal.inc({ outcome: 'failed' })
+		log.warn(
+			{
+				request_id: actor.requestId ?? null,
+				workspace_id: actor.workspaceId,
+				undo_id: undoId,
+				error_code: errorCode,
+				duration_ms: Date.now() - started
+			},
+			'agent.undo'
+		)
+		throw err
+	}
 }
 
 /** Grace period before an 'executing' approval is treated as interrupted. */

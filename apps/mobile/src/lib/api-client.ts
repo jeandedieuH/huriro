@@ -388,6 +388,11 @@ export class HuriroMobileApiClient {
 		return res.data ?? []
 	}
 
+	async getApproval(id: string): Promise<AgentApprovalDto> {
+		const res = await this.request<{ data: AgentApprovalDto }>(`/api/v1/approvals/${encodeURIComponent(id)}`)
+		return res.data
+	}
+
 	async decideApproval(id: string, body: DecideApprovalBody): Promise<DecideApprovalResult> {
 		const res = await this.request<{ data: DecideApprovalResult }>(
 			`/api/v1/approvals/${encodeURIComponent(id)}/decide`,

@@ -223,6 +223,11 @@ export const DesktopDeepLinkSchema = Type.Union([
 	Type.Object({ kind: Type.Literal('doc'), id: Type.String({ minLength: 1, maxLength: 128 }) }),
 	Type.Object({ kind: Type.Literal('chat'), channelId: Type.String({ minLength: 1, maxLength: 128 }) }),
 	Type.Object({ kind: Type.Literal('meet'), code: Type.String({ minLength: 1, maxLength: 64 }) }),
+	Type.Object({ kind: Type.Literal('approval'), id: Type.String({ minLength: 1, maxLength: 128 }) }),
+	Type.Object({
+		kind: Type.Literal('ai'),
+		prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 }))
+	}),
 	Type.Object({
 		kind: Type.Literal('open'),
 		serverHost: Type.String({ minLength: 1, maxLength: 253 }),
@@ -911,6 +916,10 @@ export function desktopDeepLinkToPath(link: DesktopDeepLink): string | null {
 			return `/chat?channel=${encodeURIComponent(link.channelId)}`
 		case 'meet':
 			return `/meet/${encodeURIComponent(link.code)}`
+		case 'approval':
+			return `/approvals/${encodeURIComponent(link.id)}`
+		case 'ai':
+			return link.prompt ? `/inbox?ai=1&prompt=${encodeURIComponent(link.prompt)}` : '/inbox?ai=1'
 		case 'open':
 			return link.path
 		case 'auth-callback':
@@ -1036,6 +1045,19 @@ export function parseDesktopDeepLink(rawUrl: string): DesktopDeepLink | null {
 		case 'meet': {
 			const code = readSingleSegment(parsed.pathname)
 			return code ? { kind: 'meet', code } : null
+		}
+
+		case 'approval':
+		case 'approvals': {
+			const id = readSingleSegment(parsed.pathname)
+			return id ? { kind: 'approval', id } : null
+		}
+
+		case 'ai':
+		case 'assistant': {
+			const prompt = parsed.searchParams.get('prompt')?.trim() ?? ''
+			if (prompt.length > 2000) return null
+			return prompt ? { kind: 'ai', prompt } : { kind: 'ai' }
 		}
 
 		case 'open': {

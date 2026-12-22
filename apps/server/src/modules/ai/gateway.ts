@@ -26,6 +26,7 @@ import { embedMany, generateText, type LanguageModel, streamText } from 'ai'
 import { decryptSecret } from '../../api/crypto'
 import { type DnsResolver, SsrfBlockedError, safeEgressFetch, safeEgressStreamFetch } from '../../api/egress'
 import { HttpError } from '../../api/error'
+import { aiRunsTotal, log } from '../../api/observability'
 import {
 	DEFAULT_CLOUD_EMBEDDING_MODEL_ID,
 	effectiveCostMultiplier,
@@ -86,6 +87,8 @@ export interface GatewayChatArgs {
 	readonly retention?: GatewayRetention | undefined
 	/** Client cancellation propagated into provider network I/O when supported. */
 	readonly signal?: AbortSignal | undefined
+	/** Request correlation id for structured logs (never sent to providers). */
+	readonly requestId?: string | undefined
 }
 
 const CACHE_TTL_SEC = 24 * 3600
@@ -422,6 +425,12 @@ async function executeCloudChat(
 ): Promise<ChatResult> {
 	const { ephemeral, preset, model, system, user, cacheKey, promptHash, multiplier } = context
 	const aiRunId = crypto.randomUUID()
+	const correlation = {
+		request_id: args.requestId ?? null,
+		workspace_id: workspaceId,
+		ai_run_id: aiRunId,
+		run_type: runType
+	}
 
 	// Phase 1 (short tenant tx): access check, 0-credit cache hit, or reserve lock.
 	const phase1 = await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
@@ -442,6 +451,8 @@ async function executeCloudChat(
 					providerCostUsdMicros: 0,
 					modelTier: preset.tier
 				})
+				aiRunsTotal.inc({ run_type: runType, outcome: 'cached' })
+				log.info({ ...correlation, outcome: 'cached', model }, 'ai.run')
 				return { kind: 'cached' as const, text: String(hit['text']) }
 			}
 		}
@@ -561,6 +572,7 @@ async function executeCloudChat(
 				// through a refund reason. Default assistant traffic keeps the legacy reason.
 				reason: ephemeral ? 'gateway_error' : e instanceof Error ? e.message.slice(0, 200) : 'gateway_error'
 			})
+			const errorCode = providerErrorCode(e, args.signal)
 			await insertAiRun(tx, workspaceId, {
 				id: aiRunId,
 				runType,
@@ -571,10 +583,12 @@ async function executeCloudChat(
 				outcome: 'error',
 				cacheKey,
 				promptHash,
-				errorCode: providerErrorCode(e, args.signal),
+				errorCode,
 				creditsCharged: 0,
 				modelTier: preset.tier
 			})
+			aiRunsTotal.inc({ run_type: runType, outcome: 'error' })
+			log.warn({ ...correlation, outcome: 'error', model, error_code: errorCode }, 'ai.run')
 		}).catch(() => {})
 		throwMapProviderError(e, args.signal, 'Cloud AI gateway request failed')
 	}
@@ -621,6 +635,22 @@ async function executeCloudChat(
 			gatewayGenerationId,
 			modelTier: preset.tier
 		})
+		aiRunsTotal.inc({ run_type: runType, outcome: 'ok' })
+		log.info(
+			{
+				...correlation,
+				outcome: 'ok',
+				model,
+				model_tier: preset.tier,
+				generation_id: gatewayGenerationId,
+				tokens_in: tokensIn,
+				tokens_out: tokensOut,
+				cached_tokens: cachedTokens,
+				credits_charged: res.settledCredits,
+				ephemeral
+			},
+			'ai.run'
+		)
 		return res
 	})
 
@@ -709,6 +739,13 @@ async function runSelfHostChat(
 	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
 	const cacheKey = sha256(`chat:${provider.kind}:${model}:${system}:${user}`)
 	const promptHash = sha256(`${system}:${user}`)
+	const aiRunId = crypto.randomUUID()
+	const correlation = {
+		request_id: args.requestId ?? null,
+		workspace_id: workspaceId,
+		ai_run_id: aiRunId,
+		run_type: runType
+	}
 
 	const hit = ephemeral
 		? null
@@ -716,6 +753,7 @@ async function runSelfHostChat(
 	if (hit && typeof hit['text'] === 'string') {
 		const cachedText = String(hit['text'])
 		await safeMeter(deps, workspaceId, {
+			id: aiRunId,
 			runType,
 			providerId: provider.id,
 			model,
@@ -725,6 +763,8 @@ async function runSelfHostChat(
 			promptHash,
 			creditsCharged: 0
 		})
+		aiRunsTotal.inc({ run_type: runType, outcome: 'cached' })
+		log.info({ ...correlation, outcome: 'cached', model, provider_kind: provider.kind }, 'ai.run')
 		if (onDelta && cachedText.length > 0) {
 			for (let i = 0; i < cachedText.length; i += 48) {
 				onDelta(cachedText.slice(i, i + 48))
@@ -772,7 +812,9 @@ async function runSelfHostChat(
 		}
 		if (args.signal?.aborted) throw requestCancelledError()
 	} catch (e) {
+		const errorCode = providerErrorCode(e, args.signal)
 		await safeMeter(deps, workspaceId, {
+			id: aiRunId,
 			runType,
 			providerId: provider.id,
 			model,
@@ -781,8 +823,13 @@ async function runSelfHostChat(
 			cacheKey,
 			promptHash,
 			latencyMs: Date.now() - started,
-			errorCode: providerErrorCode(e, args.signal)
+			errorCode
 		})
+		aiRunsTotal.inc({ run_type: runType, outcome: 'error' })
+		log.warn(
+			{ ...correlation, outcome: 'error', model, provider_kind: provider.kind, error_code: errorCode },
+			'ai.run'
+		)
 		throwMapProviderError(e, args.signal, 'AI provider request failed')
 	}
 
@@ -791,6 +838,7 @@ async function runSelfHostChat(
 			await setCached(tx, workspaceId, cacheKey, model, { text }, CACHE_TTL_SEC)
 		}
 		await insertAiRun(tx, workspaceId, {
+			id: aiRunId,
 			runType,
 			providerId: provider.id,
 			model,
@@ -804,6 +852,19 @@ async function runSelfHostChat(
 			promptTrace: args.tracePrompts && !ephemeral ? { system, user, response: text } : null
 		})
 	})
+	aiRunsTotal.inc({ run_type: runType, outcome: 'ok' })
+	log.info(
+		{
+			...correlation,
+			outcome: 'ok',
+			model,
+			provider_kind: provider.kind,
+			tokens_in: tokensIn,
+			tokens_out: tokensOut,
+			ephemeral
+		},
+		'ai.run'
+	)
 
 	return { text, model, tokensIn, tokensOut, cached: false, creditsCharged: 0 }
 }

@@ -1,6 +1,6 @@
 import type { AgentInspectorResponse } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { Activity, Pause, Play, RefreshCw, RotateCcw } from 'lucide-react'
+import { Activity, Download, Pause, Play, RefreshCw, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -76,6 +76,28 @@ export function AgentRunInspector({ api, onPrincipalStatusChanged }: AgentRunIns
 		}
 	}
 
+	async function handleExport() {
+		setRefreshing(true)
+		setError(null)
+		try {
+			const audit = await api.getAgentAuditExport()
+			const json = JSON.stringify(audit, null, 2)
+			if (typeof Blob !== 'undefined' && typeof URL.createObjectURL === 'function') {
+				const blob = new Blob([json], { type: 'application/json' })
+				const url = URL.createObjectURL(blob)
+				const link = document.createElement('a')
+				link.href = url
+				link.download = `huriro-agent-audit-${audit.generatedAt.slice(0, 10)}.json`
+				link.click()
+				URL.revokeObjectURL(url)
+			}
+		} catch (err) {
+			setError(err instanceof Error ? err.message : t('settings.agents.inspector.export-failed'))
+		} finally {
+			setRefreshing(false)
+		}
+	}
+
 	return (
 		<SettingsCard labelledBy="agents-inspector-heading">
 			<SettingsCardHeader
@@ -84,17 +106,23 @@ export function AgentRunInspector({ api, onPrincipalStatusChanged }: AgentRunIns
 				title={t('settings.agents.inspector.title')}
 				description={t('settings.agents.inspector.desc')}
 				action={
-					<Button
-						type="button"
-						size="sm"
-						tone="outline"
-						disabled={refreshing}
-						loading={refreshing}
-						onClick={() => void refresh()}
-					>
-						<RefreshCw className="size-3.5" aria-hidden />
-						<span>{t('settings.agents.inspector.refresh')}</span>
-					</Button>
+					<div className="flex items-center gap-1.5">
+						<Button type="button" size="sm" tone="outline" onClick={() => void handleExport()}>
+							<Download className="size-3.5" aria-hidden />
+							<span>{t('settings.agents.inspector.export')}</span>
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							tone="outline"
+							disabled={refreshing}
+							loading={refreshing}
+							onClick={() => void refresh()}
+						>
+							<RefreshCw className="size-3.5" aria-hidden />
+							<span>{t('settings.agents.inspector.refresh')}</span>
+						</Button>
+					</div>
 				}
 			/>
 			<SettingsCardBody>
@@ -203,6 +231,17 @@ export function AgentRunInspector({ api, onPrincipalStatusChanged }: AgentRunIns
 											<span className="tnum text-muted-foreground">{call.durationMs} ms</span>
 										</div>
 										<div className="flex items-center gap-2">
+											{call.requestId ? (
+												<span
+													className="max-w-32 truncate font-mono text-[10px] text-muted-foreground"
+													title={`${t('settings.agents.inspector.request-id')}: ${call.requestId}`}
+												>
+													{call.requestId}
+												</span>
+											) : null}
+											{call.errorCode ? (
+												<span className="font-mono text-[10px] text-destructive">{call.errorCode}</span>
+											) : null}
 											{call.undoId && !call.undoneAt ? (
 												<Button
 													type="button"
@@ -223,6 +262,42 @@ export function AgentRunInspector({ api, onPrincipalStatusChanged }: AgentRunIns
 								))}
 							</ul>
 						)}
+
+						<div className="space-y-2">
+							<h3 className="text-xs font-semibold text-foreground">
+								{t('settings.agents.inspector.ai-runs')}
+							</h3>
+							{data.aiRuns.length === 0 ? (
+								<p className="text-xs text-muted-foreground">{t('settings.agents.inspector.no-ai-runs')}</p>
+							) : (
+								<ul className="space-y-1.5">
+									{data.aiRuns.slice(0, 10).map((run) => (
+										<li
+											key={run.id}
+											className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/40 px-3 py-2 text-xs"
+										>
+											<div className="flex flex-wrap items-center gap-2">
+												<span className="font-mono text-primary">{run.runType}</span>
+												<span className="text-foreground">{run.model ?? 'unknown model'}</span>
+												{run.modelTier ? <Badge tone="outline">{run.modelTier}</Badge> : null}
+												<Badge tone={run.outcome === 'ok' ? 'success' : 'secondary'}>{run.outcome}</Badge>
+												{run.generationId ? (
+													<span
+														className="max-w-40 truncate font-mono text-[10px] text-muted-foreground"
+														title={`${t('settings.agents.inspector.generation')}: ${run.generationId}`}
+													>
+														{run.generationId}
+													</span>
+												) : null}
+											</div>
+											<span className="text-[11px] text-muted-foreground tnum">
+												{(run.tokensIn ?? 0) + (run.tokensOut ?? 0)} tok
+											</span>
+										</li>
+									))}
+								</ul>
+							)}
+						</div>
 					</div>
 				)}
 			</SettingsCardBody>

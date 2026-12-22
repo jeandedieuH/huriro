@@ -199,6 +199,8 @@ describe('desktop-bridge', () => {
 		expect(resolveDesktopDeepLinkPath({ kind: 'doc', id: 'spec' })).toBe('/docs/spec')
 		expect(resolveDesktopDeepLinkPath({ kind: 'chat', channelId: 'general' })).toBe('/chat?channel=general')
 		expect(resolveDesktopDeepLinkPath({ kind: 'meet', code: 'abc' })).toBe('/meet/abc')
+		expect(resolveDesktopDeepLinkPath({ kind: 'approval', id: 'ap-1' })).toBe('/approvals/ap-1')
+		expect(resolveDesktopDeepLinkPath({ kind: 'ai', prompt: 'hello' })).toBe('/inbox?ai=1&prompt=hello')
 		expect(resolveDesktopDeepLinkPath({ kind: 'auth-callback', code: 'c', state: 's' })).toBeNull()
 	})
 })
