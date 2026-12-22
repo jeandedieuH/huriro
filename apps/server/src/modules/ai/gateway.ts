@@ -54,6 +54,9 @@ export interface GatewayDeps {
 	readonly vercelAiGatewayUrl?: string | undefined
 	readonly aiCostMultiplier?: number | undefined
 	readonly cloudEmbeddingCharCap?: number | undefined
+	/** Per-request provider deadline overrides (tests / operator tuning). */
+	readonly chatTimeoutMs?: number | undefined
+	readonly streamTimeoutMs?: number | undefined
 }
 
 export interface ChatResult {
@@ -351,29 +354,73 @@ function extractGatewayCostUsdMicros(args: {
 	}
 }
 
-async function runCloudChat(
+interface CloudChatContext {
+	readonly ephemeral: boolean
+	readonly preset: ReturnType<typeof resolveCloudChatPresetForCall>
+	readonly model: string
+	readonly system: string
+	readonly user: string
+	readonly cacheKey: string
+	readonly promptHash: string
+	readonly multiplier: number
+}
+
+/** In-process singleflight for identical non-ephemeral cloud prompts. */
+const cloudChatFlights = new Map<string, Promise<void>>()
+
+function requestCancelledError(): HttpError {
+	return new HttpError(408, 'tool_cancelled', 'Request was cancelled')
+}
+
+function isTimeoutFailure(err: unknown): boolean {
+	if (!(err instanceof Error)) return false
+	return (
+		err.name === 'TimeoutError' || err.name === 'AI_TimeoutError' || /\btime(d)?\s*out\b/i.test(err.message)
+	)
+}
+
+function providerErrorCode(err: unknown, signal: AbortSignal | undefined): string {
+	if (signal?.aborted) return 'tool_cancelled'
+	if (isTimeoutFailure(err)) return 'tool_timeout'
+	return err instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error'
+}
+
+function throwMapProviderError(err: unknown, signal: AbortSignal | undefined, message: string): never {
+	if (err instanceof HttpError) throw err
+	if (signal?.aborted) throw requestCancelledError()
+	if (isTimeoutFailure(err)) throw new HttpError(504, 'tool_timeout', 'AI provider request timed out')
+	throw new HttpError(502, 'ai_provider_error', message)
+}
+
+function waitForCloudFlight(flight: Promise<void>, signal?: AbortSignal): Promise<void> {
+	if (!signal) return flight
+	if (signal.aborted) return Promise.reject(requestCancelledError())
+	return new Promise<void>((resolve, reject) => {
+		const onAbort = () => reject(requestCancelledError())
+		signal.addEventListener('abort', onAbort, { once: true })
+		flight.then(
+			() => {
+				signal.removeEventListener('abort', onAbort)
+				resolve()
+			},
+			(err) => {
+				signal.removeEventListener('abort', onAbort)
+				reject(err)
+			}
+		)
+	})
+}
+
+async function executeCloudChat(
 	deps: GatewayDeps,
 	workspaceId: string,
 	userId: string,
 	runType: 'chat' | 'summary',
 	args: GatewayChatArgs,
-	onDelta?: (delta: string) => void
+	onDelta: ((delta: string) => void) | undefined,
+	context: CloudChatContext
 ): Promise<ChatResult> {
-	const ephemeral = args.retention === 'ephemeral'
-	const cloudConfig = await loadCloudAiConfig(deps)
-	if (cloudConfig.killSwitch) {
-		throw new HttpError(503, 'ai_unavailable', 'Cloud AI is temporarily unavailable')
-	}
-	const preset = resolveCloudChatPresetForCall(cloudConfig, {
-		requestedTier: args.modelTier,
-		workspaceDefaultTier: args.defaultModelTier
-	})
-	const model = preset.gatewayModelId
-	const system = redactSecrets(args.system)
-	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
-	const cacheKey = sha256(`cloud:${model}:${system}:${user}`)
-	const promptHash = sha256(`${system}:${user}`)
-	const multiplier = effectiveCostMultiplier(cloudConfig, deps)
+	const { ephemeral, preset, model, system, user, cacheKey, promptHash, multiplier } = context
 	const aiRunId = crypto.randomUUID()
 
 	// Phase 1 (short tenant tx): access check, 0-credit cache hit, or reserve lock.
@@ -452,7 +499,7 @@ async function runCloudChat(
 				system,
 				prompt: user,
 				maxRetries: 0,
-				timeout: STREAM_TIMEOUT_MS,
+				timeout: deps.streamTimeoutMs ?? STREAM_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
@@ -478,7 +525,7 @@ async function runCloudChat(
 				system,
 				prompt: user,
 				maxRetries: 0,
-				timeout: CHAT_TIMEOUT_MS,
+				timeout: deps.chatTimeoutMs ?? CHAT_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = genRes.text
@@ -502,6 +549,7 @@ async function runCloudChat(
 				providerCostUsdMicros = Math.round(info.totalCost * 1_000_000)
 			}
 		}
+		if (args.signal?.aborted) throw requestCancelledError()
 	} catch (e) {
 		await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {
 			await refundAiCredits(tx, {
@@ -523,13 +571,12 @@ async function runCloudChat(
 				outcome: 'error',
 				cacheKey,
 				promptHash,
-				errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error',
+				errorCode: providerErrorCode(e, args.signal),
 				creditsCharged: 0,
 				modelTier: preset.tier
 			})
 		}).catch(() => {})
-		if (e instanceof HttpError) throw e
-		throw new HttpError(502, 'ai_provider_error', 'Cloud AI gateway request failed')
+		throwMapProviderError(e, args.signal, 'Cloud AI gateway request failed')
 	}
 
 	const computedCredits = computeAiCreditsFromUsdMicros(providerCostUsdMicros, multiplier)
@@ -587,6 +634,66 @@ async function runCloudChat(
 	}
 }
 
+async function runCloudChat(
+	deps: GatewayDeps,
+	workspaceId: string,
+	userId: string,
+	runType: 'chat' | 'summary',
+	args: GatewayChatArgs,
+	onDelta?: (delta: string) => void
+): Promise<ChatResult> {
+	const ephemeral = args.retention === 'ephemeral'
+	const cloudConfig = await loadCloudAiConfig(deps)
+	if (cloudConfig.killSwitch) {
+		throw new HttpError(503, 'ai_unavailable', 'Cloud AI is temporarily unavailable')
+	}
+	const preset = resolveCloudChatPresetForCall(cloudConfig, {
+		requestedTier: args.modelTier,
+		workspaceDefaultTier: args.defaultModelTier
+	})
+	const model = preset.gatewayModelId
+	const system = redactSecrets(args.system)
+	const user = redactSecrets(args.user).slice(0, MAX_PROMPT_CHARS)
+	const cacheKey = sha256(`cloud:${model}:${system}:${user}`)
+	const promptHash = sha256(`${system}:${user}`)
+	const multiplier = effectiveCostMultiplier(cloudConfig, deps)
+	const context: CloudChatContext = {
+		ephemeral,
+		preset,
+		model,
+		system,
+		user,
+		cacheKey,
+		promptHash,
+		multiplier
+	}
+	if (ephemeral) {
+		return executeCloudChat(deps, workspaceId, userId, runType, args, onDelta, context)
+	}
+	// Non-ephemeral exact-cache singleflight: a concurrent identical prompt waits
+	// for the owner to finish and then re-checks the cache instead of paying and
+	// writing the same generation twice. Ephemeral scoped calls never join.
+	const flightKey = `${workspaceId}:${cacheKey}`
+	for (;;) {
+		const existing = cloudChatFlights.get(flightKey)
+		if (existing) {
+			await waitForCloudFlight(existing, args.signal)
+			continue
+		}
+		let release!: () => void
+		const flight = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		cloudChatFlights.set(flightKey, flight)
+		try {
+			return await executeCloudChat(deps, workspaceId, userId, runType, args, onDelta, context)
+		} finally {
+			if (cloudChatFlights.get(flightKey) === flight) cloudChatFlights.delete(flightKey)
+			release()
+		}
+	}
+}
+
 async function runSelfHostChat(
 	deps: GatewayDeps,
 	workspaceId: string,
@@ -640,7 +747,7 @@ async function runSelfHostChat(
 				system,
 				prompt: user,
 				maxRetries: 0,
-				timeout: STREAM_TIMEOUT_MS,
+				timeout: deps.streamTimeoutMs ?? STREAM_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			for await (const delta of streamRes.textStream) {
@@ -656,13 +763,14 @@ async function runSelfHostChat(
 				system,
 				prompt: user,
 				maxRetries: 0,
-				timeout: CHAT_TIMEOUT_MS,
+				timeout: deps.chatTimeoutMs ?? CHAT_TIMEOUT_MS,
 				...(args.signal ? { abortSignal: args.signal } : {})
 			})
 			text = res.text
 			tokensIn = res.usage.inputTokens ?? 0
 			tokensOut = res.usage.outputTokens ?? 0
 		}
+		if (args.signal?.aborted) throw requestCancelledError()
 	} catch (e) {
 		await safeMeter(deps, workspaceId, {
 			runType,
@@ -673,10 +781,9 @@ async function runSelfHostChat(
 			cacheKey,
 			promptHash,
 			latencyMs: Date.now() - started,
-			errorCode: e instanceof SsrfBlockedError ? 'ssrf_blocked' : 'ai_provider_error'
+			errorCode: providerErrorCode(e, args.signal)
 		})
-		if (e instanceof HttpError) throw e
-		throw new HttpError(502, 'ai_provider_error', 'AI provider request failed')
+		throwMapProviderError(e, args.signal, 'AI provider request failed')
 	}
 
 	await withWorkspace(deps.sql, { workspaceId, userId }, async (tx) => {

@@ -58724,6 +58724,11 @@
 				"operationId": "getApiV1AiSearch"
 			}
 		},
+		"/api/v1/ai/availability": {
+			"get": {
+				"operationId": "getApiV1AiAvailability"
+			}
+		},
 		"/api/v1/ai/scoped/availability": {
 			"get": {
 				"operationId": "getApiV1AiScopedAvailability"

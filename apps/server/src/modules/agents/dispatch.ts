@@ -47,12 +47,132 @@ export interface InvokeArgs {
 	 * because silently executing was never an option (§13.5).
 	 */
 	readonly mcpElicitation?: boolean | undefined
-	/** Abort/cancellation signal (MCP tool timeout + client disconnect). */
+	/** Abort/cancellation signal (client disconnect). */
 	readonly signal?: AbortSignal | undefined
+	/** Overall execution deadline override in milliseconds. */
+	readonly timeoutMs?: number | undefined
 	readonly idempotencyKey?: string | undefined
 	readonly requestId?: string | undefined
 	readonly deps: ToolDeps
 	readonly baseUrl: string
+}
+
+export const REST_TOOL_TIMEOUT_MS = 60_000
+export const MCP_TOOL_TIMEOUT_MS = 30_000
+export const APPROVAL_EXECUTION_TIMEOUT_MS = 60_000
+
+/** Optional per-tool deadline overrides layered on transport defaults. */
+export const TOOL_TIMEOUT_OVERRIDES_MS: Readonly<Record<string, number>> = {}
+
+export type ToolTransport = 'rest' | 'mcp' | 'approval'
+
+export function toolExecutionTimeoutMs(transport: ToolTransport, toolName?: string): number {
+	const override = toolName ? TOOL_TIMEOUT_OVERRIDES_MS[toolName] : undefined
+	if (override !== undefined) return override
+	if (transport === 'mcp') return MCP_TOOL_TIMEOUT_MS
+	if (transport === 'approval') return APPROVAL_EXECUTION_TIMEOUT_MS
+	return REST_TOOL_TIMEOUT_MS
+}
+
+export interface ToolDeadline {
+	readonly signal: AbortSignal
+	readonly timeoutMs: number
+	timedOut(): boolean
+	dispose(): void
+}
+
+export function createToolDeadline(timeoutMs: number, parent?: AbortSignal): ToolDeadline {
+	const controller = new AbortController()
+	let timedOut = false
+	const onParentAbort = () => {
+		if (!controller.signal.aborted) controller.abort(parent?.reason)
+	}
+	if (parent?.aborted) onParentAbort()
+	else parent?.addEventListener('abort', onParentAbort, { once: true })
+	const timer = setTimeout(
+		() => {
+			if (controller.signal.aborted) return
+			timedOut = true
+			controller.abort(new Error('Tool execution timed out'))
+		},
+		Math.max(1, timeoutMs)
+	)
+	return {
+		signal: controller.signal,
+		timeoutMs,
+		timedOut: () => timedOut,
+		dispose: () => {
+			clearTimeout(timer)
+			parent?.removeEventListener('abort', onParentAbort)
+		}
+	}
+}
+
+export function toolDeadlineError(deadline: ToolDeadline): HttpError {
+	return deadline.timedOut()
+		? new HttpError(504, 'tool_timeout', 'Tool execution timed out')
+		: new HttpError(408, 'tool_cancelled', 'Tool execution was cancelled')
+}
+
+function throwIfDeadlineAborted(deadline: ToolDeadline): void {
+	if (deadline.signal.aborted) throw toolDeadlineError(deadline)
+}
+
+function isStatementTimeoutError(err: unknown): boolean {
+	if (!err || typeof err !== 'object') return false
+	const code = (err as { code?: unknown }).code
+	return code === '57014'
+}
+
+/** Every DB query through this proxy re-checks the deadline first. */
+function guardQueryable(tx: Queryable, deadline: ToolDeadline): Queryable {
+	return new Proxy(tx as unknown as object, {
+		apply(target, thisArg, argArray) {
+			throwIfDeadlineAborted(deadline)
+			return Reflect.apply(target as (...args: unknown[]) => unknown, thisArg, argArray)
+		},
+		get(target, prop, receiver) {
+			const value = Reflect.get(target, prop, receiver)
+			if (typeof value !== 'function') return value
+			if (prop === 'json' || prop === 'array' || prop === 'typed') return value.bind(target)
+			return (...args: unknown[]) => {
+				throwIfDeadlineAborted(deadline)
+				return value.apply(target, args)
+			}
+		}
+	}) as unknown as Queryable
+}
+
+/**
+ * Run a tool handler with cooperative cancellation + a hard race deadline.
+ * The transaction wrapper rolls back on rejection; after the deadline the
+ * guarded Queryable refuses further queries, so a late-resolving handler can
+ * never commit writes after the rollback.
+ */
+export async function runToolHandlerWithDeadline<T>(
+	tx: Queryable,
+	deadline: ToolDeadline,
+	run: (guardedTx: Queryable) => Promise<T>
+): Promise<T> {
+	throwIfDeadlineAborted(deadline)
+	const guardedTx = guardQueryable(tx, deadline)
+	let onAbort: (() => void) | undefined
+	const deadlinePromise = new Promise<never>((_resolve, reject) => {
+		onAbort = () => reject(toolDeadlineError(deadline))
+		if (deadline.signal.aborted) onAbort()
+		else deadline.signal.addEventListener('abort', onAbort, { once: true })
+	})
+	try {
+		return await Promise.race([run(guardedTx), deadlinePromise])
+	} catch (err) {
+		if (deadline.signal.aborted) throw toolDeadlineError(deadline)
+		if (isStatementTimeoutError(err)) {
+			throw new HttpError(504, 'tool_timeout', 'Tool execution timed out')
+		}
+		throw err
+	} finally {
+		if (onAbort) deadline.signal.removeEventListener('abort', onAbort)
+	}
 }
 
 export type InvokeResult =
@@ -90,6 +210,10 @@ function canonicalJson(value: unknown): string {
 export async function invokeTool(args: InvokeArgs): Promise<InvokeResult> {
 	const started = Date.now()
 	const tool = getTool(args.toolName)
+	const deadline = createToolDeadline(
+		args.timeoutMs ?? toolExecutionTimeoutMs(args.transport, args.toolName),
+		args.signal
+	)
 	const ctx = {
 		workspaceId: args.workspaceId,
 		userId: args.credential.userId,
@@ -106,7 +230,8 @@ export async function invokeTool(args: InvokeArgs): Promise<InvokeResult> {
 				key: args.idempotencyKey,
 				endpoint: `agent/${args.toolName}`,
 				requestBody: args.rawInput,
-				execute: () => (tool ? invokeInTx(tx, tool, args, started) : invokeUnknownTool(args.toolName))
+				execute: () =>
+					tool ? invokeInTx(tx, tool, args, started, deadline) : invokeUnknownTool(args.toolName)
 			})
 		)) as { body: InvokeResult }
 		return body
@@ -115,6 +240,8 @@ export async function invokeTool(args: InvokeArgs): Promise<InvokeResult> {
 		// SECOND short tx so denials survive (§13.3).
 		await recordFailure(args, tool, started, e)
 		throw e
+	} finally {
+		deadline.dispose()
 	}
 }
 
@@ -190,8 +317,10 @@ async function invokeInTx(
 	tx: Queryable,
 	tool: ToolSpec,
 	args: InvokeArgs,
-	started: number
+	started: number,
+	deadline: ToolDeadline
 ): Promise<InvokeResult> {
+	throwIfDeadlineAborted(deadline)
 	const resolved = await resolveAgentActor(tx, args.credential, args.workspaceId, args.requestId)
 
 	// Per-workspace kill switch (§13.1b): mcp_enabled:false in
@@ -343,9 +472,15 @@ async function invokeInTx(
 			}
 		}
 
-		args.signal?.throwIfAborted()
+		throwIfDeadlineAborted(deadline)
+		// Database-side statement timeout complements the cooperative signal so
+		// a long-running query cannot hold the tenant tx past the deadline.
+		await tx`SELECT set_config('statement_timeout', ${String(deadline.timeoutMs)}, true)`
 		const handler = getToolHandler(tool)
-		const result = await handler(tx, resolved, input, args.deps)
+		const handlerDeps: ToolDeps = { ...args.deps, signal: deadline.signal }
+		const result = await runToolHandlerWithDeadline(tx, deadline, (guardedTx) =>
+			handler(guardedTx, resolved, input, handlerDeps)
+		)
 
 		// Size cap: structured + markdown each bounded at 256 KB (§13.7).
 		const markdown = truncateBytes(result.markdown, MAX_RESULT_BYTES).text

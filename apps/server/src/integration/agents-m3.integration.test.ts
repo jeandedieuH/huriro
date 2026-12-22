@@ -9,10 +9,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { getOAuthProviderApi } from '@better-auth/oauth-provider'
+import type { Action, ActorContext } from '@huriro/domain'
 import { aMembership, aProject, aWorkspace, getTestDb, migrationsDir, type TestDb } from '@huriro/test-utils'
 import { createApp } from '../api/app'
 import type { Config } from '../env'
-import { sweepExpiredApprovals } from '../modules/agents'
+import { decideApproval, sweepExpiredApprovals } from '../modules/agents'
+import { argsHashOf } from '../modules/agents/dispatch'
 import {
 	type Auth,
 	agentAudienceUris,
@@ -1120,6 +1122,81 @@ describe('M3 stage 3 — consent backend', () => {
 			'docs.get'
 		)
 		expect(String(afterStale.json['markdown'])).toContain('Human replaced content')
+	})
+
+	test('approval execution timeout cancels a locked slow handler and rolls back its writes', async () => {
+		const r = await rig()
+		if (!r || !db) return
+		const { ws, userId, cookie, project } = await seedOwner(r, randomUUID().slice(0, 6))
+		const token = await mintToken(r, { userId, scopes: ['tasks.read', 'tasks.write'] })
+		// Prime the automation principal via a read tool.
+		const prime = await toolCall(r.app, { token, workspaceId: ws.id, body: { limit: 1 } }, 'tasks.search')
+		expect(prime.status).toBe(200)
+		const [principal] = await db.owner<{ id: string }[]>`
+			SELECT id FROM agent_principals
+			WHERE workspace_id = ${ws.id} AND owner_user_id = ${userId}
+			LIMIT 1`
+		expect(principal?.id).toBeTruthy()
+
+		const created = await req(r.app, {
+			method: 'POST',
+			path: '/api/v1/tasks',
+			workspaceId: ws.id,
+			cookie,
+			body: { projectId: project.id, title: 'Timeout original title' }
+		})
+		expect(created.status).toBe(201)
+		const taskId = String(created.json['id'])
+
+		const args = { task: taskId, title: 'Timeout should not commit' }
+		const [approval] = await db.owner<{ id: string }[]>`
+			INSERT INTO agent_approvals (
+				workspace_id, agent_id, owner_user_id, tool, args, args_hash,
+				preview_md, tier, token_scopes, expires_at
+			) VALUES (
+				${ws.id}, ${principal!.id}, ${userId}, 'tasks.update', ${db.owner.json(args)},
+				${argsHashOf(args)}, 'Update task', 'R2',
+				ARRAY['tasks.read', 'tasks.write'], now() + interval '1 hour'
+			) RETURNING id`
+		expect(approval?.id).toBeTruthy()
+
+		// Hold a row lock so the handler's UPDATE blocks past the deadline.
+		let markLocked: (() => void) | null = null
+		const lockAcquired = new Promise<void>((resolve) => {
+			markLocked = resolve
+		})
+		const lockTx = db.owner.begin(async (tx) => {
+			await tx`SELECT id FROM tasks WHERE id = ${taskId} FOR UPDATE`
+			markLocked?.()
+			await new Promise((resolve) => setTimeout(resolve, 700))
+		})
+		await lockAcquired
+		const actor: ActorContext = {
+			principalId: userId,
+			userId,
+			workspaceId: ws.id,
+			kind: 'user',
+			membership: 'active',
+			roleKey: 'owner',
+			roleRank: 100,
+			permissions: new Set(['approval.decide'] as Action[])
+		}
+		const result = await decideApproval(
+			db.app,
+			actor,
+			approval!.id,
+			{ decision: 'approve' },
+			{ baseUrl: BASE, hasCollabBridge: false, executionTimeoutMs: 120 }
+		)
+		await lockTx
+		expect(result).toEqual({ status: 'failed', executionResult: 'tool_timeout' })
+		const [row] = await db.owner<{ title: string }[]>`
+			SELECT title FROM tasks WHERE id = ${taskId}`
+		expect(row?.title).toBe('Timeout original title')
+		const calls = await db.owner<{ status: string; errorCode: string | null }[]>`
+			SELECT status, error_code AS "errorCode" FROM agent_tool_calls
+			WHERE workspace_id = ${ws.id} AND approval_id = ${approval!.id}`
+		expect(calls.some((c) => c.status === 'error' && c.errorCode === 'tool_timeout')).toBe(true)
 	})
 
 	test('stranded executing approvals reconcile to failed without re-execution', async () => {

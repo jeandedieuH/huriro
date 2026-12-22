@@ -163,9 +163,13 @@ export async function hasActiveCloudAiAccess(tx: Queryable, workspaceId: string)
 		LIMIT 1
 	`
 	if (!row) return false
-	const subOk = row.status === 'active' && row.tier !== 'none' && row.included - row.used - row.reserved > 0
-	const topupOk = row.topup - row.reserved > 0
-	return subOk || topupOk
+	// Reserved credits encumber one shared pool (monthly first, then top-up).
+	// Comparing the combined remaining balance against the total reservation
+	// avoids falsely reporting "no access" during concurrent in-flight calls.
+	const monthlyLeft =
+		row.status === 'active' && row.tier !== 'none' ? Math.max(0, row.included - row.used) : 0
+	const topupLeft = Math.max(0, row.topup)
+	return monthlyLeft + topupLeft > Math.max(0, row.reserved)
 }
 
 export async function setWorkspaceDefaultModelTier(

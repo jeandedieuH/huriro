@@ -43,6 +43,8 @@ export const ERROR_CODES = [
 	'agent_suspended',
 	'insufficient_scope',
 	'tool_rate_limited',
+	'tool_timeout',
+	'tool_cancelled',
 	'approval_expired',
 	'tool_unknown',
 	'agent_revoked',

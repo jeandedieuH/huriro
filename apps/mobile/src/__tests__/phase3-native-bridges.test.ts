@@ -179,6 +179,22 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		})
 		expect(approved.blockedByBiometric).toBeUndefined()
 		expect(calls).toContain('approve:app-9:approve')
+
+		const failedRuntime: InteractivePushRuntimeLike = {
+			...runtime,
+			api: {
+				...runtime.api,
+				decideApproval: async () => ({ status: 'failed' as const, executionResult: 'tool_timeout' })
+			}
+		}
+		const failed = await handleInteractivePushResponse({
+			actionIdentifier: PUSH_ACTION_IDS.APPROVE_R2,
+			payload: { workspaceId: WS_ID, entityType: 'agent_approval', entityId: 'app-9' },
+			runtime: failedRuntime,
+			authenticate: async () => ({ ok: true })
+		})
+		expect(failed.notice).toBe('Approval failed: tool_timeout')
+		expect(failed.navigateHref).toBe('/(tabs)/inbox')
 	})
 
 	test('resolveQuickAction and parseHuriroDeepLink cover Phase 3 actions and routes', () => {

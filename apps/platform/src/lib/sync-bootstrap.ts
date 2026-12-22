@@ -1968,7 +1968,7 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 			})
 		},
 		async getScopedAiAvailability() {
-			return apiFetch<AiScopedAvailabilityResponse>('/api/v1/ai/scoped/availability')
+			return apiFetch<AiScopedAvailabilityResponse>('/api/v1/ai/availability')
 		},
 		async runScopedAi(body, opts) {
 			if (!opts?.onEvent) {

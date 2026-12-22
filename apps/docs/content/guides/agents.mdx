@@ -23,7 +23,7 @@ For high-blast-radius operations, require approval and keep polling approval sta
 
 Review assigned tasks, comments, status reports, audit events, and approval queues. Agents should leave a durable trail of what they did and why. If behavior is incorrect, suspend or revoke the principal first, then correct the work.
 
-Rate limits and repeated scope failures are signals to fix the integration, not to retry harder.
+Rate limits and repeated scope failures are signals to fix the integration, not to retry harder. Agent tool rate limits and workspace API-key failure throttles are in-process per replica for v1 (restart clears them, and multi-replica deployments enforce them independently per replica); key-auth outcomes export via `huriro_agent_api_key_auth_total`.
 
 ## Prompt-injection boundary
 

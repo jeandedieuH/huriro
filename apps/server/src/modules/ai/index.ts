@@ -17,6 +17,7 @@ import {
 	listAssistantThreads,
 	runContextualAiAction
 } from './assistant'
+import { getAiAvailability } from './availability'
 import { processEmbeddingOutboxEvent, runEmbeddingBackfillOnce } from './embeddings'
 import type { GatewayDeps } from './gateway'
 import {
@@ -121,6 +122,14 @@ export function aiModule(
 			)
 			.get('/ai/search', { query: AiSemanticSearchQuery }, ({ inWorkspace, query }) =>
 				inWorkspace((_tx, actor) => semanticSearch(sql, actor, deps, query.q, query.limit ?? 20))
+			)
+			// Shared member-safe availability for every AI entry point (assistant,
+			// scoped panels, mobile sheet). Never exposes provider/credit internals.
+			.get('/ai/availability', ({ inWorkspace, set }) =>
+				inWorkspace(async (_tx, actor) => {
+					set.headers['cache-control'] = 'no-store'
+					return getAiAvailability(sql, actor, deps)
+				})
 			)
 			// Scoped assistance (metadata-only): one bounded action over one explicit
 			// object scope. Responses and SSE streams are never cacheable or persisted.

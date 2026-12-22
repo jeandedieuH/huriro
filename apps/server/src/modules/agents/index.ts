@@ -27,7 +27,7 @@ import type { MeetingsModuleConfig } from '../meetings'
 import { workspaceDerive } from '../tenancy'
 import { apiKeyRoutes, verifyRestAgentCredential } from './api-keys'
 import { consentRoutes } from './consent'
-import { type InvokeResult, invokeTool } from './dispatch'
+import { type InvokeResult, invokeTool, toolExecutionTimeoutMs } from './dispatch'
 import { markdownResponse, splitMdParam } from './markdown'
 import {
 	AgentIdParam,
@@ -65,6 +65,7 @@ export { markdownResponse, renderDocument, renderTask, splitMdParam } from './ma
 export { type ResolvedAgent, resolveAgentActor, resolveAutomationActor } from './principal'
 export { findActiveAutomationPrincipalByName, getPrincipalById, insertPrincipal } from './repo'
 export {
+	decideApproval,
 	ensureBuiltinAssistantPrincipal,
 	STALE_APPROVAL_EXECUTION_MS,
 	sweepExpiredApprovals
@@ -309,6 +310,8 @@ export function agentsModule(
 					transport: 'rest',
 					idempotencyKey: headers['idempotency-key'],
 					...(requestId ? { requestId } : {}),
+					signal: ctx.request.signal,
+					timeoutMs: toolExecutionTimeoutMs('rest', tool.name),
 					deps: toolDeps,
 					baseUrl: opts.baseUrl
 				})
@@ -367,6 +370,8 @@ export function agentsModule(
 					toolName,
 					rawInput: { [inputKey]: id },
 					transport: 'rest',
+					signal: ctx.request.signal,
+					timeoutMs: toolExecutionTimeoutMs('rest', toolName),
 					deps: toolDeps,
 					baseUrl: opts.baseUrl
 				})

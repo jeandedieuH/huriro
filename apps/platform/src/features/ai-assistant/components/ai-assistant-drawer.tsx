@@ -8,6 +8,11 @@ import { Input } from '@/components/ui/input'
 import type { TaskApiBridge } from '@/lib/api-bridge'
 import { useUiStore } from '@/stores/ui-store'
 import { useAiAssistant } from '../hooks/use-ai-assistant'
+import {
+	scopedAiUnavailableDescription,
+	sharedScopedAiUnavailableReason,
+	useSharedScopedAiAvailability
+} from '../scoped'
 import { AssistantMessageList } from './assistant-message-list'
 
 export interface AiAssistantDrawerProps {
@@ -27,6 +32,8 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 	const [showHistory, setShowHistory] = useState(false)
 
 	const assistant = useAiAssistant(api, open)
+	const availability = useSharedScopedAiAvailability(open ? api : null)
+	const globalUnavailableReason = sharedScopedAiUnavailableReason(availability)
 	const isCloudQuotaError =
 		assistant.errorCode === 'ai_addon_required' ||
 		assistant.errorCode === 'ai_credits_exhausted' ||
@@ -166,6 +173,16 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 				</div>
 			) : null}
 
+			{globalUnavailableReason ? (
+				<div
+					role="status"
+					className="space-y-1 border-b border-border bg-surface-2/60 px-4 py-2 text-xs text-muted-foreground"
+				>
+					<p className="font-medium text-foreground">{t('ai.scoped.unavailable.title')}</p>
+					<p>{scopedAiUnavailableDescription(globalUnavailableReason)}</p>
+				</div>
+			) : null}
+
 			{assistant.error ? (
 				<div className="space-y-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive">
 					<p>{assistant.error}</p>
@@ -203,13 +220,13 @@ export function AiAssistantDrawer({ api }: AiAssistantDrawerProps) {
 						onChange={(e) => setDraft(e.target.value)}
 						placeholder={t('ai.assistant.placeholder')}
 						aria-label={t('ai.assistant.placeholder')}
-						disabled={assistant.sending}
+						disabled={assistant.sending || globalUnavailableReason !== null}
 					/>
 					<Button
 						type="submit"
 						size="sm"
 						tone="default"
-						disabled={assistant.sending || draft.trim().length === 0}
+						disabled={assistant.sending || draft.trim().length === 0 || globalUnavailableReason !== null}
 						loading={assistant.sending}
 					>
 						<Send className="size-3.5" aria-hidden />

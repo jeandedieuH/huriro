@@ -1,6 +1,23 @@
 import type { AiScopedAvailabilityResponse } from '@huriro/contracts'
+import { t } from '@huriro/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
+
+export type AiUnavailableReason = NonNullable<AiScopedAvailabilityResponse['reason']>
+
+/** Shared member-safe reason copy for every AI entry point (drawer + scoped frames). */
+export function scopedAiUnavailableDescription(reason: AiUnavailableReason): string {
+	switch (reason) {
+		case 'ai_disabled':
+			return t('ai.scoped.unavailable.reason.ai-disabled')
+		case 'ai_provider_unconfigured':
+			return t('ai.scoped.unavailable.reason.provider-unconfigured')
+		case 'ai_credits_exhausted':
+			return t('ai.scoped.unavailable.reason.credits-exhausted')
+		case 'ai_unavailable':
+			return t('ai.scoped.unavailable.reason.generic')
+	}
+}
 
 type AvailabilityApi = Pick<TaskApiBridge, 'getScopedAiAvailability'>
 

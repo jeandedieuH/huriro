@@ -46,6 +46,7 @@ export interface MobileRuntime {
 	readonly engine: HuriroSyncEngine
 	readonly api: HuriroMobileApiClient
 	readonly storage: ReplicaStorage
+	readonly workspaceId: string
 	readonly isPreview: boolean
 	readonly dispose: () => void
 }
@@ -83,7 +84,7 @@ export async function bootstrapMobileRuntime(args: {
 			getToken: () => null,
 			httpAdapter: args.httpAdapter
 		})
-		return { engine, api, storage, isPreview: true, dispose: () => engine.dispose() }
+		return { engine, api, storage, workspaceId, isPreview: true, dispose: () => engine.dispose() }
 	}
 
 	const session = args.session
@@ -126,6 +127,7 @@ export async function bootstrapMobileRuntime(args: {
 		engine,
 		api,
 		storage,
+		workspaceId,
 		isPreview: false,
 		dispose: () => engine.dispose()
 	}

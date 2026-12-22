@@ -245,6 +245,14 @@ describe('scoped AI integration (PostgreSQL)', () => {
 		expect(initialAvailability.json).toMatchObject({ available: false, reason: 'ai_disabled' })
 		expect(initialAvailability.json['provider']).toBeUndefined()
 		expect(initialAvailability.res.headers.get('cache-control')).toBe('no-store')
+		const sharedAvailability = await apiRequest(app, {
+			path: '/api/v1/ai/availability',
+			workspaceId: ws,
+			userId: fixture.memberAId
+		})
+		expect(sharedAvailability.status).toBe(200)
+		expect(sharedAvailability.json).toEqual(initialAvailability.json)
+		expect(sharedAvailability.res.headers.get('cache-control')).toBe('no-store')
 
 		await enableAiSettings(app, fixture)
 		const beforeProvider = await apiRequest(app, {

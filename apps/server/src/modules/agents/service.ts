@@ -30,9 +30,21 @@ import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitleme
 import { HttpError } from '../../api/error'
 import { updateMyAvailability } from '../availability'
 import { updateDocDatabaseRow } from '../doc-databases'
-import { deleteDocPage, getDocPageDetail, prepareRestoreDocVersion, writeBoardOps } from '../docs'
+import {
+	type CollabDirectBridge,
+	deleteDocPage,
+	getDocPageDetail,
+	prepareRestoreDocVersion,
+	writeBoardOps
+} from '../docs'
+import type { MeetingsModuleConfig } from '../meetings'
 import { deleteTask, deleteTaskComment, updateTask } from '../tasks'
-import { argsHashOf } from './dispatch'
+import {
+	argsHashOf,
+	createToolDeadline,
+	runToolHandlerWithDeadline,
+	toolExecutionTimeoutMs
+} from './dispatch'
 import { MAX_RESULT_BYTES, truncateBytes } from './markdown'
 import { assertRaiseOnlyTierOverrides } from './policy'
 import { resolveAgentActor } from './principal'
@@ -503,7 +515,11 @@ export async function decideApproval(
 	deps: {
 		readonly baseUrl: string
 		readonly hasCollabBridge: boolean
+		readonly collabBridge?: CollabDirectBridge | undefined
 		readonly automations?: import('./tool-handlers').AutomationToolBridge | undefined
+		readonly meetings?: MeetingsModuleConfig | undefined
+		/** Test/operator override for the approval execution deadline. */
+		readonly executionTimeoutMs?: number | undefined
 	}
 ): Promise<DecideResult> {
 	requirePerm(actor, 'approval.decide')
@@ -582,6 +598,9 @@ export async function decideApproval(
 	// Execute the STORED validated args as the AGENT — fresh tx, live re-resolve.
 	const a = claimed.approval
 	const tool = getTool(a.tool)
+	const executionDeadline = createToolDeadline(
+		deps.executionTimeoutMs ?? toolExecutionTimeoutMs('approval', a.tool)
+	)
 	const outcome = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: a.ownerUserId },
@@ -616,11 +635,19 @@ export async function decideApproval(
 				const handler = getToolHandler(tool)
 				// Savepoint: a mid-handler failure must roll back EVERY domain
 				// write — the approval then lands 'failed', never half-applied.
+				const handlerDeps = {
+					hasCollabBridge: deps.hasCollabBridge,
+					...(deps.collabBridge ? { collabBridge: deps.collabBridge } : {}),
+					...(deps.automations ? { automations: deps.automations } : {}),
+					...(deps.meetings ? { meetings: deps.meetings } : {}),
+					signal: executionDeadline.signal
+				}
 				const result = await tx.begin(async (sp) => {
-					const r = await handler(sp, agent, a.args, {
-						hasCollabBridge: deps.hasCollabBridge,
-						...(deps.automations ? { automations: deps.automations } : {})
-					})
+					await sp`SELECT set_config('statement_timeout', ${String(executionDeadline.timeoutMs)}, true)`
+					const r = await runToolHandlerWithDeadline(sp, executionDeadline, (guarded) =>
+						handler(guarded, agent, a.args, handlerDeps)
+					)
+					await sp`SELECT set_config('statement_timeout', '0', true)`
 					await insertToolCall(sp, {
 						workspaceId: actor.workspaceId,
 						agentId: agent.principal.id,
@@ -646,6 +673,7 @@ export async function decideApproval(
 					result: { data: result.data, markdown: truncateBytes(result.markdown, MAX_RESULT_BYTES).text }
 				}
 			} catch (e) {
+				await tx`SELECT set_config('statement_timeout', '0', true)`.catch(() => {})
 				const code = e instanceof HttpError ? e.code : 'internal'
 				// Record the failed execution as a tool call — the savepoint
 				// already rolled the handler's writes back, so this row is the
@@ -674,7 +702,7 @@ export async function decideApproval(
 				return { ok: false as const, errorCode: code }
 			}
 		}
-	)
+	).finally(() => executionDeadline.dispose())
 
 	await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, async (tx) => {
 		await finishApprovalExecution(

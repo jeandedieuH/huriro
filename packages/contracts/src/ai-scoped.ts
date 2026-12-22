@@ -381,6 +381,10 @@ export const AiScopedAvailabilityResponse = Type.Object(
 )
 export type AiScopedAvailabilityResponse = Static<typeof AiScopedAvailabilityResponse>
 
+/** Shared member-safe availability projection used by every AI entry point. */
+export const AiAvailabilityResponse = AiScopedAvailabilityResponse
+export type AiAvailabilityResponse = AiScopedAvailabilityResponse
+
 export const AiScopedCoverageDto = Type.Object(
 	{
 		label: Type.String({ maxLength: 300 }),

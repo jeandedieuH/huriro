@@ -300,7 +300,7 @@ function DigestLinkedSection({
 	)
 }
 
-function DigestActionItems({
+export function DigestActionItems({
 	items,
 	projects,
 	preferredProjectId,

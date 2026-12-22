@@ -31,6 +31,7 @@ import { exportDocPageMarkdown, getDocPageDetail } from '../docs'
 import { getConversationTimeline, listMailTags } from '../mail'
 import { assertCanSearch, searchWorkspace } from '../search'
 import { getTaskDetail } from '../tasks'
+import { projectAiAvailability } from './availability'
 import {
 	activeCloudModelOptions,
 	CLOUD_AI_TIER_ORDER,
@@ -310,7 +311,7 @@ export async function removeMemberCreditCapForActor(
 export async function requireAiReady(
 	sql: Sql,
 	actor: ActorContext,
-	deps?: Pick<GatewayDeps, 'mode'>
+	deps?: Pick<GatewayDeps, 'mode'> & Partial<GatewayDeps>
 ): Promise<{
 	readonly provider: AiProviderRow | null
 	readonly embeddingProvider: AiProviderRow | null
@@ -318,29 +319,72 @@ export async function requireAiReady(
 	readonly defaultModelTier: AiModelTier
 }> {
 	const isCloud = deps?.mode === 'cloud'
-	const flags = await withWorkspace(
+	const cloudConfig = isCloud && deps?.sql ? await loadCloudAiConfig(deps as GatewayDeps) : null
+	const state = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },
 		async (tx) => {
 			const f = await getAiFlags(tx, actor.workspaceId)
-			if (!f.aiEnabled) return { f, provider: null, embeddingProvider: null }
-			if (isCloud) return { f, provider: null, embeddingProvider: null }
+			if (!f.aiEnabled) {
+				return { f, provider: null, embeddingProvider: null, hasCloudAccess: false, cloudAddon: false }
+			}
+			if (isCloud) {
+				const [active, subRows] = await Promise.all([
+					hasActiveCloudAiAccess(tx, actor.workspaceId),
+					tx<{ tier: string; status: string; topup: number }[]>`
+						SELECT tier, status, topup_credits_balance::float8 AS topup
+						FROM billing_ai_subscriptions
+						WHERE workspace_id = ${actor.workspaceId}
+						LIMIT 1
+					`
+				])
+				const sub = subRows[0]
+				const cloudAddon = Boolean(
+					(sub && sub.status === 'active' && sub.tier !== 'none') || (sub && sub.topup > 0)
+				)
+				return { f, provider: null, embeddingProvider: null, hasCloudAccess: active, cloudAddon }
+			}
 			const [provider, embeddingProvider] = await Promise.all([
 				getDefaultChatProvider(tx, actor.workspaceId),
 				getDefaultEmbeddingProvider(tx, actor.workspaceId)
 			])
-			return { f, provider, embeddingProvider }
+			return { f, provider, embeddingProvider, hasCloudAccess: false, cloudAddon: false }
 		}
 	)
-	if (!flags.f.aiEnabled) throw new AiDisabledError()
-	if (!isCloud && !flags.provider) {
-		throw new HttpError(503, 'ai_provider_unconfigured', 'No AI provider is configured for this workspace')
+	const availability = projectAiAvailability({
+		aiEnabled: state.f.aiEnabled,
+		mode: isCloud ? 'cloud' : 'selfhost',
+		killSwitch: cloudConfig?.killSwitch ?? false,
+		hasCloudAccess: state.hasCloudAccess,
+		hasProvider: Boolean(state.provider),
+		defaultModelTier: state.f.defaultModelTier
+	})
+	if (!availability.available) {
+		if (availability.reason === 'ai_disabled') throw new AiDisabledError()
+		if (availability.reason === 'ai_unavailable') {
+			throw new HttpError(503, 'ai_unavailable', 'Cloud AI is temporarily unavailable')
+		}
+		if (availability.reason === 'ai_provider_unconfigured') {
+			throw new HttpError(503, 'ai_provider_unconfigured', 'No AI provider is configured for this workspace')
+		}
+		if (isCloud && !state.cloudAddon) {
+			throw new HttpError(
+				402,
+				'ai_addon_required',
+				'Activate an AI add-on or purchase an AI top-up pack in Workspace Billing to use Cloud AI'
+			)
+		}
+		throw new HttpError(
+			402,
+			'ai_credits_exhausted',
+			'Workspace AI credits exhausted; upgrade AI tier or purchase a prepaid AI top-up pack in Workspace Billing'
+		)
 	}
 	return {
-		provider: flags.provider,
-		embeddingProvider: flags.embeddingProvider,
-		tracePrompts: flags.f.aiTracePrompts,
-		defaultModelTier: flags.f.defaultModelTier
+		provider: state.provider,
+		embeddingProvider: state.embeddingProvider,
+		tracePrompts: state.f.aiTracePrompts,
+		defaultModelTier: state.f.defaultModelTier
 	}
 }
 

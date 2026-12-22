@@ -47,7 +47,9 @@ export {
 	stableScopedJson
 } from './session-key'
 export {
+	type AiUnavailableReason,
 	type SharedScopedAiAvailabilityState,
+	scopedAiUnavailableDescription,
 	sharedScopedAiUnavailableReason,
 	useSharedScopedAiAvailability
 } from './use-scoped-ai-availability'

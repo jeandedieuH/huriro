@@ -177,6 +177,8 @@ export interface ToolDeps {
 	readonly collabBridge?: CollabDirectBridge | undefined
 	readonly automations?: AutomationToolBridge | undefined
 	readonly meetings?: MeetingsModuleConfig | undefined
+	/** Execution deadline/cancellation signal for long-running handlers. */
+	readonly signal?: AbortSignal | undefined
 }
 
 /** Per-tool bridges that must be present in production app construction. */

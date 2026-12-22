@@ -31,7 +31,74 @@ import { requirePerm } from './policy'
 import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
 import { assistMail, requireAiReady } from './service'
 
+const TOOL_CALL_OPEN = '<tool_call>'
+const TOOL_CALL_CLOSE = '</tool_call>'
 const TOOL_CALL_RE = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
+
+export interface ToolCallStreamRedactor {
+	/** Feed one model text delta and get only text safe to render publicly. */
+	push(delta: string): string
+	/** Drop any unterminated tool block at end of stream, return any literal tail. */
+	flush(): string
+}
+
+/**
+ * Streaming guard for prompt-based tool markup: holds back `<tool_call>` open/
+ * close boundaries and their JSON bodies so users never see raw or partial tool
+ * protocol text mid-generation.
+ */
+export function createToolCallStreamRedactor(): ToolCallStreamRedactor {
+	let buffer = ''
+	let inBlock = false
+	return {
+		push(delta: string): string {
+			buffer += delta
+			let out = ''
+			for (;;) {
+				if (inBlock) {
+					const close = buffer.indexOf(TOOL_CALL_CLOSE)
+					if (close < 0) return out
+					buffer = buffer.slice(close + TOOL_CALL_CLOSE.length)
+					inBlock = false
+					continue
+				}
+				const open = buffer.indexOf(TOOL_CALL_OPEN)
+				if (open >= 0) {
+					out += buffer.slice(0, open)
+					buffer = buffer.slice(open + TOOL_CALL_OPEN.length)
+					inBlock = true
+					continue
+				}
+				let hold = 0
+				for (let len = Math.min(buffer.length, TOOL_CALL_OPEN.length - 1); len >= 1; len--) {
+					if (TOOL_CALL_OPEN.startsWith(buffer.slice(buffer.length - len))) {
+						hold = len
+						break
+					}
+				}
+				const emitLen = buffer.length - hold
+				out += buffer.slice(0, emitLen)
+				buffer = buffer.slice(emitLen)
+				return out
+			}
+		},
+		flush(): string {
+			if (inBlock) {
+				buffer = ''
+				return ''
+			}
+			const tail = buffer
+			buffer = ''
+			return tail
+		}
+	}
+}
+
+function throwIfAssistantCancelled(signal: AbortSignal | undefined): void {
+	if (signal?.aborted) {
+		throw new HttpError(408, 'tool_cancelled', 'Request was cancelled')
+	}
+}
 
 export interface ParsedToolCallIntent {
 	readonly tool: string
@@ -50,7 +117,7 @@ export function parseToolCallIntents(rawText: string): {
 } {
 	const intents: ParsedToolCallIntent[] = []
 	const rejected: ParsedToolCallRejection[] = []
-	const cleanText = rawText
+	const cleaned = rawText
 		.replace(TOOL_CALL_RE, (_m, jsonText: string) => {
 			if (intents.length >= 3) {
 				rejected.push({ reason: 'limit_exceeded' })
@@ -79,6 +146,12 @@ export function parseToolCallIntents(rawText: string): {
 			return ''
 		})
 		.trim()
+	let cleanText = cleaned
+	const unclosed = cleanText.indexOf(TOOL_CALL_OPEN)
+	if (unclosed >= 0) {
+		rejected.push({ reason: 'malformed_json' })
+		cleanText = cleanText.slice(0, unclosed).trim()
+	}
 	return { cleanText, intents, rejected }
 }
 
@@ -259,6 +332,17 @@ export async function buildAssistantContextAndCitations(
 	return citations
 }
 
+/** Only advertise tools the assistant principal's effective scopes can execute. */
+export function assistantAvailableToolNames(
+	allowTools: boolean,
+	effectiveScopes: readonly string[]
+): string[] {
+	if (!allowTools) return []
+	return [...TOOLS.values()]
+		.filter((tool) => tool.scope === 'any' || effectiveScopes.includes(tool.scope))
+		.map((tool) => tool.name)
+}
+
 export interface AssistantStreamHooks {
 	readonly baseUrl: string
 	readonly onEvent?: (event: string, data: unknown) => void
@@ -275,6 +359,7 @@ export async function chatWithAssistant(
 	hooks: AssistantStreamHooks
 ): Promise<AiAssistantChatResponse> {
 	requirePerm(actor, 'ai.use')
+	throwIfAssistantCancelled(hooks.signal)
 	const { provider, tracePrompts, defaultModelTier } = await requireAiReady(sql, actor, deps)
 	const allowTools = body.allowTools !== false
 
@@ -356,11 +441,7 @@ export async function chatWithAssistant(
 	}
 
 	const availableToolNames =
-		allowTools && prep.principal
-			? [...TOOLS.values()]
-					.filter((tool) => tool.scope === 'any' || prep.effectiveScopes.includes(tool.scope))
-					.map((tool) => tool.name)
-			: []
+		allowTools && prep.principal ? assistantAvailableToolNames(true, prep.effectiveScopes) : []
 	const prompt = workspaceAssistantPrompt({
 		message: body.message,
 		history: prep.history,
@@ -370,7 +451,8 @@ export async function chatWithAssistant(
 	})
 
 	const gatewaySignal = hooks.signal ? { signal: hooks.signal } : {}
-	const llmRes = hooks.onEvent
+	const streamRedactor = hooks.onEvent ? createToolCallStreamRedactor() : null
+	const llmRes = streamRedactor
 		? await chatStream(
 				deps,
 				actor.workspaceId,
@@ -378,7 +460,10 @@ export async function chatWithAssistant(
 				provider,
 				'chat',
 				{ ...prompt, tracePrompts, modelTier: body.modelTier, defaultModelTier, ...gatewaySignal },
-				(delta) => hooks.onEvent?.('delta', { text: delta })
+				(delta) => {
+					const visible = streamRedactor.push(delta)
+					if (visible) hooks.onEvent?.('delta', { text: visible })
+				}
 			)
 		: await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 				...prompt,
@@ -387,6 +472,11 @@ export async function chatWithAssistant(
 				defaultModelTier,
 				...gatewaySignal
 			})
+	if (streamRedactor) {
+		const tail = streamRedactor.flush()
+		if (tail) hooks.onEvent?.('delta', { text: tail })
+	}
+	throwIfAssistantCancelled(hooks.signal)
 
 	const { cleanText, intents, rejected } = parseToolCallIntents(llmRes.text)
 	const toolTraces: AiAssistantToolTraceDto[] = []
@@ -404,6 +494,7 @@ export async function chatWithAssistant(
 
 	if (allowTools && prep.principal && intents.length > 0) {
 		for (const intent of intents) {
+			throwIfAssistantCancelled(hooks.signal)
 			const spec = TOOLS.get(intent.tool)
 			try {
 				const res = await invokeTool({
@@ -477,6 +568,9 @@ export async function chatWithAssistant(
 		cleanText ||
 		(toolTraces.length > 0 ? toolTraces.map((t) => `${t.tool}: ${t.summary}`).join('\n') : llmRes.text)
 
+	// Suppress late persistence if the client disconnected while tools/provider
+	// ran: the user turn remains and the client retries cleanly.
+	throwIfAssistantCancelled(hooks.signal)
 	const saved = await withWorkspace(
 		sql,
 		{ workspaceId: actor.workspaceId, userId: actor.userId },

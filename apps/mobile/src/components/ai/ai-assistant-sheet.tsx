@@ -3,12 +3,13 @@ import type {
 	AiAssistantMessageDto,
 	AiCreditsSummaryDto,
 	AiModelTier,
+	AiScopedAvailabilityResponse,
 	DecideApprovalResult
 } from '@huriro/contracts'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
-import { ChevronDown, ChevronRight, ShieldAlert, Sparkles } from 'lucide-react-native'
-import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, RotateCcw, ShieldAlert, Sparkles } from 'lucide-react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { parseHuriroDeepLink } from '../../lib/deep-links'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../lib/haptics'
@@ -16,6 +17,14 @@ import { useMobileRuntime } from '../../lib/runtime-context'
 import { useHuriroColors } from '../../lib/theme'
 import { useMobileUiStore } from '../../stores/mobile-ui-store'
 import { ModalSheet, Pill, StatusBadge } from '../ui'
+import {
+	approvalOutcomeLabel,
+	assistantMessageAuthorLabel,
+	isLocalReplicaMessage,
+	mobileAiUnavailableMessage,
+	mobileAssistantErrorMessage,
+	undoStaleMessage
+} from './ai-assistant-helpers'
 
 export function AiAssistantSheet({
 	visible,
@@ -45,13 +54,39 @@ export function AiAssistantSheet({
 	const [busy, setBusy] = useState(false)
 	const [modelTier, setModelTier] = useState<AiModelTier>('balanced')
 	const [credits, setCredits] = useState<AiCreditsSummaryDto | null>(null)
+	const [availability, setAvailability] = useState<AiScopedAvailabilityResponse | null>(null)
 	const [quotaError, setQuotaError] = useState<string | null>(null)
 	const [expandedTraces, setExpandedTraces] = useState<Set<string>>(() => new Set())
 	const [approvalOutcomes, setApprovalOutcomes] = useState<Record<string, DecideApprovalResult>>({})
+	const [undoOutcomes, setUndoOutcomes] = useState<
+		Record<string, { readonly ok: boolean; readonly label: string }>
+	>({})
+	const unavailableReason =
+		availability && !availability.available ? (availability.reason ?? 'ai_unavailable') : null
+	const activeWorkspaceId = runtime?.workspaceId ?? 'preview'
+	const previousWorkspaceIdRef = useRef(activeWorkspaceId)
+
+	// Workspace switch: never reuse the previous workspace's thread/outcomes.
+	useEffect(() => {
+		if (previousWorkspaceIdRef.current === activeWorkspaceId) return
+		previousWorkspaceIdRef.current = activeWorkspaceId
+		setThreadId(undefined)
+		setMessages([])
+		setApprovalOutcomes({})
+		setUndoOutcomes({})
+		setQuotaError(null)
+		setAvailability(null)
+	}, [activeWorkspaceId])
 
 	useEffect(() => {
 		if (!visible || !runtime || runtime.isPreview) return
 		let cancelled = false
+		void runtime.api
+			.getAiAvailability()
+			.then((a) => {
+				if (!cancelled) setAvailability(a)
+			})
+			.catch(() => {})
 		void runtime.api
 			.getAiCreditsReadOnly()
 			.then((c) => {
@@ -68,7 +103,7 @@ export function AiAssistantSheet({
 	const submitPrompt = useCallback(
 		async (text: string) => {
 			const trimmed = text.trim()
-			if (!trimmed || busy) return
+			if (!trimmed || busy || unavailableReason) return
 			void hapticLight()
 			setBusy(true)
 			setQuotaError(null)
@@ -144,19 +179,7 @@ export function AiAssistantSheet({
 					}
 				])
 			} catch (err) {
-				const mobileErr = err as Error & { status?: number; code?: string }
-				if (
-					mobileErr.status === 402 ||
-					mobileErr.code === 'ai_addon_required' ||
-					mobileErr.code === 'ai_credits_exhausted' ||
-					mobileErr.code === 'member_cap_exceeded'
-				) {
-					setQuotaError(
-						'Cloud AI credits are unavailable or exhausted. Workspace admins can manage the AI add-on on the Huriro web app.'
-					)
-				} else {
-					setQuotaError(err instanceof Error ? err.message : 'Unable to send prompt')
-				}
+				setQuotaError(mobileAssistantErrorMessage(err))
 			} finally {
 				setBusy(false)
 			}
@@ -170,7 +193,8 @@ export function AiAssistantSheet({
 			lastActiveTab,
 			notifications.length,
 			runtime,
-			threadId
+			threadId,
+			unavailableReason
 		]
 	)
 
@@ -223,6 +247,17 @@ export function AiAssistantSheet({
 								/>
 							}
 						/>
+					</View>
+				) : null}
+
+				{unavailableReason ? (
+					<View
+						className="rounded-2xl p-3 border"
+						style={{ backgroundColor: `${colors.warning}15`, borderColor: `${colors.warning}50` }}
+					>
+						<Text className="text-xs leading-5" style={{ color: colors.foreground }}>
+							{mobileAiUnavailableMessage(unavailableReason)}
+						</Text>
 					</View>
 				) : null}
 
@@ -280,9 +315,15 @@ export function AiAssistantSheet({
 								>
 									<Text
 										className="text-[11px] font-semibold"
-										style={{ color: isAssistant ? colors.ai : colors.muted }}
+										style={{
+											color: isLocalReplicaMessage(msg)
+												? colors.warning
+												: isAssistant
+													? colors.ai
+													: colors.muted
+										}}
 									>
-										{isAssistant ? 'Huriro AI' : 'You'}
+										{assistantMessageAuthorLabel(msg)}
 									</Text>
 									<Text className="text-sm leading-5" style={{ color: colors.foreground }}>
 										{msg.content}
@@ -348,6 +389,54 @@ export function AiAssistantSheet({
 															<Text className="text-[11px]" style={{ color: colors.muted }}>
 																{tc.summary}
 															</Text>
+															{tc.undoId ? (
+																undoOutcomes[tc.undoId] ? (
+																	<Text
+																		className="text-[11px] font-semibold mt-1"
+																		style={{
+																			color: undoOutcomes[tc.undoId]?.ok ? colors.success : colors.danger
+																		}}
+																	>
+																		{undoOutcomes[tc.undoId]?.label}
+																	</Text>
+																) : (
+																	<Pressable
+																		accessibilityRole="button"
+																		onPress={() => {
+																			const undoId = tc.undoId
+																			if (!undoId || !runtime || runtime.isPreview) return
+																			void runtime.api
+																				.undoAgentAction(undoId)
+																				.then((res) => {
+																					setUndoOutcomes((prev) => ({
+																						...prev,
+																						[undoId]: {
+																							ok: res.undone,
+																							label: res.undone ? 'Undone' : 'Undo unavailable'
+																						}
+																					}))
+																					if (res.undone) void hapticSuccess()
+																				})
+																				.catch((err) => {
+																					setUndoOutcomes((prev) => ({
+																						...prev,
+																						[undoId]: { ok: false, label: undoStaleMessage(err) }
+																					}))
+																				})
+																		}}
+																		className="self-start flex-row items-center gap-1 rounded-full px-3 py-1.5 mt-1"
+																		style={{ backgroundColor: colors.surfaceSecondary }}
+																	>
+																		<RotateCcw size={12} color={colors.foreground} />
+																		<Text
+																			className="text-xs font-semibold"
+																			style={{ color: colors.foreground }}
+																		>
+																			Undo
+																		</Text>
+																	</Pressable>
+																)
+															) : null}
 															{tc.status === 'approval_required' && tc.approvalId ? (
 																approvalOutcomes[tc.approvalId] ? (
 																	<Text
@@ -359,16 +448,9 @@ export function AiAssistantSheet({
 																					: colors.danger
 																		}}
 																	>
-																		{approvalOutcomes[tc.approvalId]?.status === 'executed'
-																			? 'Executed'
-																			: approvalOutcomes[tc.approvalId]?.status === 'failed'
-																				? `Failed: ${
-																						typeof approvalOutcomes[tc.approvalId]?.executionResult ===
-																						'string'
-																							? approvalOutcomes[tc.approvalId]?.executionResult
-																							: 'unknown'
-																					}`
-																				: (approvalOutcomes[tc.approvalId]?.status ?? 'Pending')}
+																		{approvalOutcomeLabel(
+																			approvalOutcomes[tc.approvalId] as DecideApprovalResult
+																		)}
 																	</Text>
 																) : (
 																	<Pressable
@@ -384,6 +466,16 @@ export function AiAssistantSheet({
 																						[approvalId]: result
 																					}))
 																					if (result.status === 'executed') void hapticSuccess()
+																				})
+																				.catch((err) => {
+																					const code = (err as { code?: string })?.code ?? 'request_failed'
+																					setApprovalOutcomes((prev) => ({
+																						...prev,
+																						[approvalId]: {
+																							status: 'failed',
+																							executionResult: code
+																						}
+																					}))
 																				})
 																		}}
 																		className="self-start flex-row items-center gap-1 rounded-full px-3 py-1.5 mt-1"
@@ -429,10 +521,10 @@ export function AiAssistantSheet({
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel="Send prompt"
-						disabled={!prompt.trim() || busy}
+						disabled={!prompt.trim() || busy || Boolean(unavailableReason)}
 						onPress={() => void submitPrompt(prompt)}
 						className="h-11 px-4 rounded-2xl items-center justify-center"
-						style={{ backgroundColor: colors.ai }}
+						style={{ backgroundColor: colors.ai, opacity: unavailableReason ? 0.5 : 1 }}
 					>
 						<Sparkles size={16} color="#06141a" />
 					</Pressable>

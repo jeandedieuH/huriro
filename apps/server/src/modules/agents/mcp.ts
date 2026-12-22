@@ -35,7 +35,7 @@ import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { agentAudienceUris, HURIRO_CLI_CLIENT_ID, type VerifiedAgentCredential } from '../identity'
 import type { MeetingsModuleConfig } from '../meetings'
-import { argsHashOf, type InvokeResult, invokeTool } from './dispatch'
+import { argsHashOf, type InvokeResult, invokeTool, toolExecutionTimeoutMs } from './dispatch'
 import { getPrincipalByClient, insertToolCall } from './repo'
 import { type ConfirmationState, mintRequestState, verifyRequestState } from './request-state'
 import type { AutomationToolBridge, ToolDeps } from './tool-handlers'
@@ -333,7 +333,6 @@ async function invoke(
 	confirmation: 'elicited' | undefined,
 	elicitCapable?: boolean
 ): Promise<InvokeResult> {
-	const timeout = AbortSignal.timeout(30_000)
 	return invokeTool({
 		sql,
 		credential: bound.credential,
@@ -343,9 +342,9 @@ async function invoke(
 		transport: 'mcp',
 		...(confirmation ? { confirmation } : {}),
 		...(elicitCapable === false ? { mcpElicitation: false } : {}),
+		timeoutMs: toolExecutionTimeoutMs('mcp', tool.name),
 		deps: toolDepsOf(deps),
-		baseUrl: deps.baseUrl,
-		signal: timeout
+		baseUrl: deps.baseUrl
 	})
 }
 

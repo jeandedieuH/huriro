@@ -270,7 +270,7 @@ describe('AI gateway scoped retention', () => {
 
 		await fetchStarted
 		caller.abort(new Error('client stopped'))
-		await expect(promise).rejects.toThrow('AI provider request failed')
+		await expect(promise).rejects.toMatchObject({ code: 'tool_cancelled' })
 		expect(observed.signal?.aborted).toBe(true)
 	})
 })

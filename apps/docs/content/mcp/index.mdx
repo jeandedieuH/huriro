@@ -18,9 +18,11 @@ MCP credentials are audience-separated from REST API keys. A token minted for RE
 The exact configuration UI differs by client, but the required values are stable:
 
 - **Server URL:** `https://your-instance.example.com/mcp`
-- **Transport:** streamable HTTP
+- **Transport:** stateless streamable HTTP, POST only (`GET`/`DELETE` return `405` with `Allow: POST`)
 - **Authentication:** OAuth/device authorization or an MCP-audience credential issued by the workspace
-- **Workspace:** the workspace selected during authorization
+- **Workspace:** the workspace selected during authorization; user-level MCP tokens may pass the optional `X-Huriro-Workspace` UUID hint when the owner belongs to multiple workspaces (REST uses `X-Workspace-Id`)
+
+Unauthenticated requests return `401` with a `WWW-Authenticate` challenge pointing at RFC 9728 protected-resource metadata. Discovery is available at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` (S256 PKCE, no dynamic registration, client metadata fetches refuse redirects). Legacy 2025-era session initialization is rejected. Workspace API keys (`hrk_`) and cookie-authenticated requests are not accepted on `/mcp`.
 
 After connecting, call the workspace orientation tool first. The agent should discover visible projects, its own principal, effective scopes, and member context before attempting writes.
 

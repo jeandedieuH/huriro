@@ -92,6 +92,11 @@ const specific = new Map<string, string>([
 	['agent_scope_exceeded', 'An agent attempted an action outside its granted scope ceiling.'],
 	['insufficient_scope', 'The credential lacks a scope required by this endpoint or tool.'],
 	['approval_expired', 'A high-risk action approval expired before decision or execution.'],
+	[
+		'tool_timeout',
+		'A tool or approval execution exceeded its transport or per-tool deadline and was rolled back.'
+	],
+	['tool_cancelled', 'A tool or AI request was cancelled before completion; writes were rolled back.'],
 	['token_audience_mismatch', 'A REST credential was used for MCP or an MCP credential was used for REST.'],
 	['doc_too_large', 'The document exceeds the configured collaborative-document size limit.'],
 	['file_infected', 'The file failed malware scanning and must not be used.'],

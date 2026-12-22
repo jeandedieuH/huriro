@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 import type { ScopedAiSessionStatus } from '../scoped-ai-session'
+import { scopedAiUnavailableDescription } from '../use-scoped-ai-availability'
 import { CitationList } from './citation-list'
 import { FollowupComposer } from './followup-composer'
 import { ScopeChips, type ScopedAiChip } from './scope-chips'
@@ -65,19 +66,6 @@ function statusLabel(status: ScopedAiSessionStatus): string {
 	}
 }
 
-function unavailableDescription(reason: ScopedAiUnavailableReason): string {
-	switch (reason) {
-		case 'ai_disabled':
-			return t('ai.scoped.unavailable.reason.ai-disabled')
-		case 'ai_provider_unconfigured':
-			return t('ai.scoped.unavailable.reason.provider-unconfigured')
-		case 'ai_credits_exhausted':
-			return t('ai.scoped.unavailable.reason.credits-exhausted')
-		case 'ai_unavailable':
-			return t('ai.scoped.unavailable.reason.generic')
-	}
-}
-
 interface FrameNotice {
 	readonly title: string
 	readonly description: string
@@ -89,7 +77,7 @@ function frameNotice(props: ScopedAiFrameProps): FrameNotice | null {
 	if (props.unavailableReason) {
 		return {
 			title: t('ai.scoped.unavailable.title'),
-			description: unavailableDescription(props.unavailableReason),
+			description: scopedAiUnavailableDescription(props.unavailableReason),
 			isError: false
 		}
 	}

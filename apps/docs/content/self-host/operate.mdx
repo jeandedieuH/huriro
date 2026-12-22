@@ -8,3 +8,5 @@ Monitor `/ready`, `/metrics`, container health, PostgreSQL disk/connections/WAL 
 Upgrade deliberately: read release notes, verify a restorable backup, pull the target image, run `huriro migrate`, restart services, and watch readiness plus worker health. Do not roll back casually after migrations unless the release notes support it.
 
 During incidents, contain first: enable read-only mode for data-integrity risk, revoke compromised agent credentials, or disable a failing integration. Capture request IDs, timestamps, deployment version, affected workspaces, and audit context without copying secrets or tenant content into public channels.
+
+Agent tool concurrency/read-volume limits and workspace API-key failure throttles are in-process per replica for v1. A restart clears them, and horizontally scaled deployments enforce independent windows per replica; front the instance with a shared rate limiter if strict global limits are required. Key-auth outcomes (malformed, invalid, revoked, expired, throttled) export through the `huriro_agent_api_key_auth_total` Prometheus metric.

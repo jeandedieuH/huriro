@@ -1,7 +1,9 @@
 import type { BoardOp } from '@huriro/contracts'
 import {
+	applyBoardProposalOps,
 	createElement,
 	createEmptyBoardYDoc,
+	getBoardElementsMap,
 	getElementPlainText,
 	listBoardElements,
 	listGhostProposals,
@@ -9,6 +11,7 @@ import {
 	previewBoardOps
 } from '@huriro/whiteboard'
 import { describe, expect, it } from 'vitest'
+import * as Y from 'yjs'
 import {
 	collectProposalReferences,
 	findProposalCreateCollisions,
@@ -123,6 +126,66 @@ describe('scoped board proposal guards', () => {
 		const refs = collectProposalReferences(ops)
 		expect([...refs.referencedIds].sort()).toEqual(['live-frame', 'live-frame-member', 'live-sticky'])
 		expect(refs.createdIds.has('proposal-node')).toBe(true)
+	})
+
+	it('keeps accepted proposals private until apply and reverses an accepted batch as one undo step', () => {
+		const localDoc = seedBoard()
+		const peerDoc = createEmptyBoardYDoc()
+		Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(localDoc))
+		const undoManager = new Y.UndoManager([getBoardElementsMap(localDoc)], {
+			trackedOrigins: new Set(['huriro:local']),
+			captureTimeout: 0
+		})
+		const ops: BoardOp[] = [
+			{
+				op: 'create',
+				element: {
+					id: 'accepted-sticky',
+					type: 'sticky',
+					x: 320,
+					y: 30,
+					w: 160,
+					h: 160
+				},
+				text: 'Accepted idea'
+			},
+			{ op: 'update', id: 'live-sticky', patch: { x: 200 }, text: 'Updated idea' }
+		]
+
+		// Preview runs against scratch state: neither board has shared changes yet.
+		previewBoardOps(localDoc, ops)
+		expect(listBoardElements(localDoc)).toHaveLength(1)
+		expect(listBoardElements(peerDoc)).toHaveLength(1)
+
+		// A prior local gesture is separated from the accepted proposal.
+		moveElements(localDoc, [{ id: 'live-sticky', x: 60, y: 30 }], 'huriro:local')
+		undoManager.stopCapturing()
+		applyBoardProposalOps(localDoc, ops, 'huriro:local')
+		undoManager.stopCapturing()
+
+		expect(
+			listBoardElements(localDoc)
+				.map((el) => el.id)
+				.sort()
+		).toEqual(['accepted-sticky', 'live-sticky'])
+		expect(getElementPlainText(localDoc, 'live-sticky')).toBe('Updated idea')
+		// Peers only see accepted changes after sync, not during preview.
+		expect(listBoardElements(peerDoc)).toHaveLength(1)
+		Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(localDoc))
+		expect(
+			listBoardElements(peerDoc)
+				.map((el) => el.id)
+				.sort()
+		).toEqual(['accepted-sticky', 'live-sticky'])
+
+		// One undo reverses the whole accepted batch, leaving the earlier gesture intact.
+		undoManager.undo()
+		expect(listBoardElements(localDoc).map((el) => el.id)).toEqual(['live-sticky'])
+		expect(listBoardElements(localDoc)[0]).toMatchObject({ id: 'live-sticky', x: 60 })
+		expect(getElementPlainText(localDoc, 'live-sticky')).toBe('Original idea')
+		undoManager.destroy()
+		localDoc.destroy()
+		peerDoc.destroy()
 	})
 
 	it('marks clamped or partially valid model output invalid instead of applying a reduced proposal', () => {

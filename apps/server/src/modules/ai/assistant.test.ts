@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { validateFilter } from '@huriro/domain'
+import { AGENT_SCOPES, validateFilter } from '@huriro/domain'
 import { assertRegistryCoverage } from '../agents'
-import { compileNlFilterFallback, parseToolCallIntents } from './assistant'
+import {
+	assistantAvailableToolNames,
+	compileNlFilterFallback,
+	createToolCallStreamRedactor,
+	parseToolCallIntents
+} from './assistant'
 import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
 
 describe('AI Assistant v2 (§7.3)', () => {
@@ -39,6 +44,47 @@ describe('AI Assistant v2 (§7.3)', () => {
 			{ reason: 'malformed_json' },
 			{ reason: 'invalid_input', tool: 'tasks.get' }
 		])
+	})
+
+	test('parseToolCallIntents strips and reports an unterminated tool block', () => {
+		const parsed = parseToolCallIntents('Visible answer\n<tool_call>{"tool":"tasks.get","input":')
+		expect(parsed.cleanText).toBe('Visible answer')
+		expect(parsed.rejected).toEqual([{ reason: 'malformed_json' }])
+	})
+
+	test('stream redactor holds partial <tool_call> markup across delta boundaries', () => {
+		const redactor = createToolCallStreamRedactor()
+		const deltas = [
+			'Hello <to',
+			'ol_call>{"tool":"tasks.get","input":{"task":"ENG-1"}}</tool_',
+			'call> world',
+			' and <',
+			'tool_call>{"tool":"tasks.update"}</tool_call>!'
+		]
+		let streamed = ''
+		for (const delta of deltas) streamed += redactor.push(delta)
+		streamed += redactor.flush()
+		expect(streamed).toBe('Hello  world and !')
+		expect(streamed).not.toContain('tool_call')
+		expect(streamed).not.toContain('tasks.')
+	})
+
+	test('stream redactor drops an unterminated tool block at flush', () => {
+		const redactor = createToolCallStreamRedactor()
+		expect(redactor.push('Before <tool_call>{"tool":"tasks.get"')).toBe('Before ')
+		expect(redactor.flush()).toBe('')
+	})
+
+	test('advertises only tools executable by the assistant effective scopes', () => {
+		const readOnly = assistantAvailableToolNames(true, ['tasks.read'])
+		expect(readOnly).toContain('tasks.search')
+		expect(readOnly).toContain('workspace.describe')
+		expect(readOnly).not.toContain('tasks.create')
+		expect(readOnly).not.toContain('mail.tag')
+		expect(assistantAvailableToolNames(false, ['tasks.read', 'tasks.write'])).toEqual([])
+		const full = assistantAvailableToolNames(true, [...AGENT_SCOPES])
+		expect(full).toContain('tasks.create')
+		expect(full).toContain('docs.append')
 	})
 
 	test('workspaceAssistantPrompt redacts secrets and wraps untrusted citations', () => {

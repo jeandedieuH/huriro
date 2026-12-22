@@ -107,7 +107,7 @@ interface Rig {
 	readonly calls: string[]
 }
 
-async function rig(): Promise<Rig | null> {
+async function rig(egressFetch?: typeof fetch): Promise<Rig | null> {
 	if (!db) return null
 	const auth = createAuth(config(db.url))
 	await ensureAgentOAuthSeed(auth)
@@ -120,7 +120,7 @@ async function rig(): Promise<Rig | null> {
 		pubsub: new InProcessPubSub(),
 		allowedOrigins: [BASE],
 		rootSecret: ROOT_SECRET,
-		egressFetch: fakeProvider(calls),
+		egressFetch: egressFetch ?? fakeProvider(calls),
 		egressResolver: fakeResolver
 	})
 	return { app, auth, origin: BASE, calls }
@@ -395,6 +395,115 @@ describe('AI gateway (M3 §11)', () => {
 		})
 		expect(sum2.json['cached']).toBe(true)
 		expect(r.calls.filter((c) => c.includes('chat/completions')).length).toBe(chatCallsBefore + 1)
+	})
+
+	test('assistant SSE abort reaches provider, leaves only the user turn, and writes no cache', async () => {
+		if (!db) return
+		const testDb = db
+		let markStarted: (() => void) | null = null
+		const started = new Promise<void>((resolve) => {
+			markStarted = resolve
+		})
+		let providerAborted = false
+		const hangingProvider = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+			markStarted?.()
+			return await new Promise<Response>((_resolve, reject) => {
+				const timer = setTimeout(
+					() =>
+						_resolve(
+							new Response(
+								JSON.stringify({
+									choices: [{ message: { content: 'late answer' }, finish_reason: 'stop' }],
+									usage: { prompt_tokens: 1, completion_tokens: 1 }
+								}),
+								{ status: 200, headers: { 'content-type': 'application/json' } }
+							)
+						),
+					2500
+				)
+				init?.signal?.addEventListener(
+					'abort',
+					() => {
+						clearTimeout(timer)
+						providerAborted = true
+						reject(new DOMException('provider aborted', 'AbortError'))
+					},
+					{ once: true }
+				)
+			})
+		}) as typeof fetch
+		const r = await rig(hangingProvider)
+		if (!r) return
+		const tag = randomUUID().slice(0, 6)
+		const { ws, cookie } = await seed(r, tag)
+		await req(r, {
+			method: 'PATCH',
+			path: '/api/v1/ai/settings',
+			cookie,
+			workspaceId: ws.id,
+			body: { aiEnabled: true, aiTracePrompts: true }
+		})
+		await req(r, {
+			method: 'PUT',
+			path: '/api/v1/ai/providers',
+			cookie,
+			workspaceId: ws.id,
+			body: {
+				kind: 'openai_compatible',
+				name: 'byo',
+				baseUrl: 'https://ai.example.test',
+				chatModel: 'gpt-test'
+			}
+		})
+
+		const clientAbort = new AbortController()
+		const response = await r.app.handle(
+			new Request(`${BASE}/api/v1/ai/assistant/chat`, {
+				method: 'POST',
+				signal: clientAbort.signal,
+				headers: {
+					'content-type': 'application/json',
+					accept: 'text/event-stream',
+					'x-huriro-client': 'huriro-test',
+					'x-workspace-id': ws.id,
+					cookie
+				},
+				body: JSON.stringify({ message: 'abort lifecycle prompt', allowTools: false })
+			})
+		)
+		expect(response.status).toBe(200)
+		await started
+		clientAbort.abort(new Error('test client disconnected'))
+		const deadline = Date.now() + 2000
+		while (!providerAborted && Date.now() < deadline) await new Promise((res) => setTimeout(res, 20))
+		expect(providerAborted).toBe(true)
+		if (response.body) {
+			const reader = response.body.getReader()
+			const drained = (async () => {
+				while (!(await reader.read()).done) {
+					// drain
+				}
+			})()
+			await Promise.race([drained, new Promise((resolve) => setTimeout(resolve, 1000))])
+			await reader.cancel().catch(() => {})
+		}
+		// Wait for the error ai_run to land.
+		const runDeadline = Date.now() + 2000
+		let runs: { outcome: string; promptTrace: unknown }[] = []
+		while (Date.now() < runDeadline) {
+			runs = await testDb.owner<{ outcome: string; promptTrace: unknown }[]>`
+				SELECT outcome, prompt_trace AS "promptTrace" FROM ai_runs WHERE workspace_id = ${ws.id}`
+			if (runs.some((run) => run.outcome === 'error')) break
+			await new Promise((res) => setTimeout(res, 25))
+		}
+		expect(runs.some((run) => run.outcome === 'error' && run.promptTrace === null)).toBe(true)
+		const messages = await testDb.owner<{ role: string; content: string }[]>`
+			SELECT role, content FROM ai_assistant_messages WHERE workspace_id = ${ws.id} ORDER BY created_at ASC`
+		expect(messages).toHaveLength(1)
+		expect(messages[0]?.role).toBe('user')
+		const cache = await testDb.owner<{ count: number }[]>`
+			SELECT count(*)::int AS count FROM ai_cache WHERE workspace_id = ${ws.id}`
+		expect(cache[0]?.count).toBe(0)
 	})
 
 	test('deny paths: member cannot manage providers; guest cannot use AI', async () => {

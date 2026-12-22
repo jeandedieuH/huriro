@@ -20,6 +20,7 @@ import { Elysia } from 'elysia'
 import { Type } from 'typebox'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
+import { agentApiKeyAuthTotal } from '../../api/observability'
 import type { Auth, VerifiedAgentCredential } from '../identity'
 import { verifyAgentBearer } from '../identity'
 import { workspaceDerive } from '../tenancy'
@@ -68,9 +69,14 @@ export function verifyApiKeyHash(full: string, storedHash: string): boolean {
 }
 
 // ---------- failure throttle (brute-force / enumeration, ADR-0021) ----------
+// Deliberately in-process/per-replica for v1 (documented for operators): a
+// multi-replica deployment gets independent windows until a shared counter
+// store lands. Keys remain workspace-bound so failed probes never leak tenant
+// existence across workspaces.
 const failures = new Map<string, { count: number; resetAt: number }>()
 const THROTTLE_MAX = 10
 const THROTTLE_WINDOW_MS = 60_000
+const THROTTLE_PRUNE_THRESHOLD = 4096
 
 export function apiKeyThrottled(key: string, now = Date.now()): boolean {
 	const e = failures.get(key)
@@ -78,7 +84,15 @@ export function apiKeyThrottled(key: string, now = Date.now()): boolean {
 	return e.count >= THROTTLE_MAX
 }
 
+function pruneExpiredFailures(now: number): void {
+	if (failures.size < THROTTLE_PRUNE_THRESHOLD) return
+	for (const [key, entry] of failures) {
+		if (now >= entry.resetAt) failures.delete(key)
+	}
+}
+
 export function recordApiKeyFailure(key: string, now = Date.now()): void {
+	pruneExpiredFailures(now)
 	const e = failures.get(key)
 	if (!e || now >= e.resetAt) {
 		failures.set(key, { count: 1, resetAt: now + THROTTLE_WINDOW_MS })
@@ -90,6 +104,11 @@ export function recordApiKeyFailure(key: string, now = Date.now()): void {
 /** Visible for tests. */
 export function resetApiKeyThrottle(): void {
 	failures.clear()
+}
+
+/** Visible for tests: number of tracked failure buckets (bounded memory check). */
+export function apiKeyThrottleSize(): number {
+	return failures.size
 }
 
 export async function findKeyByPrefix(
@@ -125,25 +144,31 @@ export async function verifyApiKeyBearer(
 ): Promise<{ key: ApiKeyRow }> {
 	const throttleKey = `${ip}:${bearer.slice(0, 12)}`
 	if (apiKeyThrottled(throttleKey)) {
+		agentApiKeyAuthTotal.labels('throttled').inc()
 		throw new HttpError(401, 'unauthorized', 'Invalid API key')
 	}
 	const m = KEY_RE.exec(bearer)
 	if (!m) {
 		recordApiKeyFailure(throttleKey)
+		agentApiKeyAuthTotal.labels('malformed').inc()
 		throw new HttpError(401, 'unauthorized', 'Malformed API key')
 	}
 	const row = await findKeyByPrefix(tx, workspaceId, m[1] ?? '')
 	if (!row || !verifyApiKeyHash(bearer, row.secretHash)) {
 		recordApiKeyFailure(throttleKey)
+		agentApiKeyAuthTotal.labels('invalid').inc()
 		throw new HttpError(401, 'unauthorized', 'Invalid API key')
 	}
 	if (row.revokedAt) {
+		agentApiKeyAuthTotal.labels('revoked').inc()
 		throw new HttpError(401, 'unauthorized', 'API key is revoked')
 	}
 	if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
+		agentApiKeyAuthTotal.labels('expired').inc()
 		throw new HttpError(401, 'unauthorized', 'API key has expired')
 	}
 	await touchLastUsed(tx, workspaceId, row.id)
+	agentApiKeyAuthTotal.labels('ok').inc()
 	return { key: row }
 }
 

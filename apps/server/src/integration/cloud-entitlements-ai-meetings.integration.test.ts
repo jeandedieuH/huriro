@@ -354,6 +354,34 @@ describe('Cloud Entitlements, Meetings Add-on, Cloud AI Credits & 5-Provider BYO
 		expect(creditsAfterFirst.json['periodCreditsUsed']).toBe(3)
 		expect(creditsAfterFirst.json['reservedCredits']).toBe(0)
 		expect(creditsAfterFirst.json['remainingCredits']).toBe(9997)
+		const [settleRow] = await db.owner<
+			{
+				model: string
+				generationId: string | null
+				tokensIn: number
+				tokensOut: number
+				cachedTokens: number
+				costMultiplier: number
+			}[]
+		>`
+			SELECT
+				model,
+				gateway_generation_id AS "generationId",
+				COALESCE(tokens_in, 0)::int AS "tokensIn",
+				COALESCE(tokens_out, 0)::int AS "tokensOut",
+				COALESCE(cached_tokens, 0)::int AS "cachedTokens",
+				COALESCE(cost_multiplier, 0)::float8 AS "costMultiplier"
+			FROM ai_credit_ledger
+			WHERE workspace_id = ${fx.workspaceId} AND entry_type = 'settle'
+			ORDER BY created_at DESC
+			LIMIT 1
+		`
+		expect(settleRow?.model).toBe('anthropic/claude-sonnet-4.5')
+		expect(settleRow?.generationId).toBe('gen_1')
+		expect(settleRow?.tokensIn).toBe(100)
+		expect(settleRow?.tokensOut).toBe(50)
+		expect(settleRow?.cachedTokens).toBe(0)
+		expect(settleRow?.costMultiplier).toBe(1.5)
 
 		// Second identical call -> 0-credit cache hit (gateway not called again, credits unchanged)
 		const gwCallsAfterFirst = gatewayCallCount

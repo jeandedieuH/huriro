@@ -18,11 +18,9 @@ import { withWorkspace } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { HttpError } from '../../../api/error'
 import type { CollabDirectBridge } from '../../docs'
-import { loadCloudAiConfig, resolveEffectiveDefaultTier } from '../cloud-config'
-import { hasActiveCloudAiAccess } from '../credits'
+import { getAiAvailability } from '../availability'
 import { chat, chatStream, type GatewayDeps } from '../gateway'
 import { requirePerm } from '../policy'
-import { getAiFlags, getDefaultChatProvider } from '../repo'
 import { requireAiReady } from '../service'
 import { assertWhiteboardFlagEnabled } from '../whiteboard'
 import { brainstormOps, clusterOps, makeProposal, shiftCreateOps, validateProposalOps } from './board'
@@ -401,34 +399,5 @@ export async function getScopedAiAvailability(
 	actor: ActorContext,
 	deps: GatewayDeps
 ): Promise<AiScopedAvailabilityResponse> {
-	requirePerm(actor, 'ai.use')
-	const cloudConfig = deps.mode === 'cloud' ? await loadCloudAiConfig(deps) : null
-	const state = await withWorkspace(
-		sql,
-		{ workspaceId: actor.workspaceId, userId: actor.userId },
-		async (tx) => {
-			const flags = await getAiFlags(tx, actor.workspaceId)
-			if (!flags.aiEnabled) return { flags, available: false as const, reason: 'ai_disabled' as const }
-			if (deps.mode === 'cloud') {
-				if (cloudConfig?.killSwitch) {
-					return { flags, available: false as const, reason: 'ai_unavailable' as const }
-				}
-				const active = await hasActiveCloudAiAccess(tx, actor.workspaceId)
-				return active
-					? { flags, available: true as const }
-					: { flags, available: false as const, reason: 'ai_credits_exhausted' as const }
-			}
-			const provider = await getDefaultChatProvider(tx, actor.workspaceId)
-			return provider
-				? { flags, available: true as const }
-				: { flags, available: false as const, reason: 'ai_provider_unconfigured' as const }
-		}
-	)
-	return {
-		available: state.available,
-		...('reason' in state ? { reason: state.reason } : {}),
-		defaultModelTier: cloudConfig
-			? resolveEffectiveDefaultTier(cloudConfig, state.flags.defaultModelTier)
-			: state.flags.defaultModelTier
-	}
+	return getAiAvailability(sql, actor, deps)
 }

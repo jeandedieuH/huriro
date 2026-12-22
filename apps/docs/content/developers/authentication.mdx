@@ -27,6 +27,13 @@ Never expose a server-side integration token in browser JavaScript, mobile app b
 
 Most resources are workspace-scoped. A token may have access to more than one workspace through its owner or principals. Follow the API operation's workspace resolution rules and make workspace selection explicit in your integration configuration. Do not infer tenancy from object IDs alone.
 
+- REST (`/api/v1/agent/*`) selects the workspace with `X-Workspace-Id` (UUID), including workspace API keys.
+- MCP (`/mcp`) tokens are user-level; use the optional `X-Huriro-Workspace` hint (UUID) to disambiguate multiple workspaces. The two header names are intentionally different and are not interchangeable.
+
+## Rate limits and failure throttling
+
+Agent tool limits and workspace API-key failure throttles are held in-process per replica for v1. A multi-replica deployment gets independent windows per replica; front it with a shared gateway if you need strict global limits. Malformed or invalid `hrk_` keys are throttled per client IP and key prefix and counted in the `huriro_agent_api_key_auth_total` metric. Workspace API keys are REST-only: they are rejected on `/mcp` and on session routes.
+
 ## Scopes and effective permission
 
 Agent and MCP credentials carry explicit scopes. Effective access is the intersection of:

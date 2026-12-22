@@ -152,6 +152,11 @@ export const emailRenderDurationSeconds = new client.Histogram({
 	labelNames: ['template'],
 	buckets: [0.001, 0.005, 0.02, 0.05, 0.1, 0.25, 0.5, 1]
 })
+export const agentApiKeyAuthTotal = new client.Counter({
+	name: 'huriro_agent_api_key_auth_total',
+	help: 'Workspace API key authentication outcomes by reason (per-instance failure throttle)',
+	labelNames: ['outcome']
+})
 metrics.registerMetric(httpDuration)
 metrics.registerMetric(outboxLag)
 metrics.registerMetric(outboxDeadLetters)
@@ -170,6 +175,7 @@ metrics.registerMetric(githubSyncTotal)
 metrics.registerMetric(wsConnectionsGauge)
 metrics.registerMetric(emailsTotal)
 metrics.registerMetric(emailRenderDurationSeconds)
+metrics.registerMetric(agentApiKeyAuthTotal)
 
 export function hashForLog(id: string | undefined): string | undefined {
 	if (!id) return undefined

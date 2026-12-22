@@ -106,6 +106,26 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 		}
 	})
 
+	it('shows the shared member-safe availability state and disables sending when unavailable', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			vi.spyOn(boot.api, 'getScopedAiAvailability').mockResolvedValueOnce({
+				available: false,
+				reason: 'ai_credits_exhausted',
+				defaultModelTier: 'balanced'
+			})
+			vi.spyOn(boot.api, 'listAssistantThreads').mockResolvedValueOnce([])
+			const { container } = render(<AiAssistantDrawer api={boot.api} />)
+			expect(await screen.findByText('AI assistance is unavailable')).toBeInTheDocument()
+			expect(screen.getByText(/credits are exhausted/i)).toBeInTheDocument()
+			expect(screen.getByLabelText(/Ask anything or request a workspace action/)).toBeDisabled()
+			expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
 	it('renders a failed approval distinctly with its error code instead of approved', async () => {
 		const boot = await createPreviewWorkspace()
 		try {

@@ -9,6 +9,7 @@ import type {
 	AiCreditsSummaryDto,
 	AiMailAssistRequest,
 	AiMailAssistResponse,
+	AiScopedAvailabilityResponse,
 	AiSemanticSearchResponse,
 	AiSettingsResponse,
 	ApprovalStatus,
@@ -907,6 +908,17 @@ export class HuriroMobileApiClient {
 
 	chatWithAssistant(body: AiAssistantChatRequest): Promise<AiAssistantChatResponse> {
 		return this.extrasApi().chatWithAssistant(body)
+	}
+
+	async getAiAvailability(): Promise<AiScopedAvailabilityResponse> {
+		return this.request<AiScopedAvailabilityResponse>('/api/v1/ai/availability')
+	}
+
+	async undoAgentAction(undoId: string): Promise<{ readonly undone: boolean }> {
+		return this.request<{ readonly undone: boolean }>(
+			`/api/v1/agents/activity/${encodeURIComponent(undoId)}/undo`,
+			{ method: 'POST' }
+		)
 	}
 
 	runContextualAiAction(body: AiContextualActionRequest): Promise<AiContextualActionResponse> {

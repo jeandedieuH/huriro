@@ -71,6 +71,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/ai/assistant/chat`
 - `/api/v1/ai/assistant/threads`
 - `/api/v1/ai/assistant/threads/{id}`
+- `/api/v1/ai/availability`
 - `/api/v1/ai/contextual`
 - `/api/v1/ai/credits`
 - `/api/v1/ai/credits/member-caps/{userId}`

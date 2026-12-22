@@ -233,7 +233,7 @@ interface SubtaskProposalEditorProps {
 }
 
 /** Selectable, editable child proposals. Successful creates are removed so a partial retry cannot duplicate them. */
-function SubtaskProposalEditor({
+export function SubtaskProposalEditor({
 	resultItems,
 	createSubtask,
 	setApplying,

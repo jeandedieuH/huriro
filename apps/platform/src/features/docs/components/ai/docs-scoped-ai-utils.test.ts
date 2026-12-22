@@ -89,6 +89,35 @@ describe('docs scoped selection guards', () => {
 		}
 	})
 
+	it('fails closed under concurrent edits that move, duplicate, or remove the selected target', () => {
+		const editor = createEditor()
+		try {
+			selectText(editor, 'target')
+			const capture = captureDocsScopedSelection(editor, PAGE_ID)
+			expect(capture).not.toBeNull()
+			if (!capture) return
+
+			// Collaborator removes the exact target while the proposal is reviewed.
+			editor.commands.setContent('<p data-block-id="block-1">Alpha other phrase omega</p>')
+			expect(docsScopedTargetIsCurrent(editor, capture)).toBe(false)
+			expect(applyDocsScopedReplacement(editor, capture, 'overwrite')).toBe(false)
+			expect(editor.state.doc.textContent).toBe('Alpha other phrase omega')
+
+			// Collaborator introduces a second identical occurrence -> ambiguous, fail closed.
+			editor.commands.setContent('<p data-block-id="block-1">target Alpha target omega</p>')
+			expect(docsScopedTargetIsCurrent(editor, capture)).toBe(false)
+			expect(applyDocsScopedReplacement(editor, capture, 'overwrite')).toBe(false)
+
+			// A concurrent edit elsewhere in the block leaves the exact target applicable.
+			editor.commands.setContent('<p data-block-id="block-1">Alpha target phrase omega + teammate note</p>')
+			expect(docsScopedTargetIsCurrent(editor, capture)).toBe(true)
+			expect(applyDocsScopedReplacement(editor, capture, 'better')).toBe(true)
+			expect(editor.state.doc.textContent).toBe('Alpha better phrase omega + teammate note')
+		} finally {
+			editor.destroy()
+		}
+	})
+
 	it('creates a Yjs-native replacement suggestion instead of overwriting suggestion-mode text', () => {
 		const ydoc = prosemirrorJsonToYDoc({
 			type: 'doc',
