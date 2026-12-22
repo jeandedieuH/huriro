@@ -7,10 +7,24 @@
 export const BROWSER_SOCIAL_PROVIDERS = ['google', 'github'] as const
 export type BrowserSocialProvider = (typeof BROWSER_SOCIAL_PROVIDERS)[number]
 
+/** App scheme shared by the Better Auth client and the server trusted origin. */
+export const SOCIAL_AUTH_SCHEME = 'huriro'
+
 /** Path the server deep-links back to; handled in app/+native-intent.tsx. */
 export const SOCIAL_AUTH_CALLBACK_PATH = '/oauth-callback'
 
-const CALLBACK_PATH_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/*oauth-callback(?:[/?#]|$)/i
+/**
+ * Absolute callback URL sent to the server. We pass this explicitly instead of
+ * a relative path: the Expo client rewrites relative paths via
+ * `Linking.createURL()`, which in a development build can prepend the Metro
+ * host/port (`huriro://192.168.x.x:8081/oauth-callback`).
+ */
+export const SOCIAL_AUTH_CALLBACK_URL = `${SOCIAL_AUTH_SCHEME}://${SOCIAL_AUTH_CALLBACK_PATH}`
+
+// Accepts `/oauth-callback`, `huriro://oauth-callback`, `huriro:///oauth-callback`,
+// and dev-client forms with an authority (`huriro://host:8081/oauth-callback`).
+const CALLBACK_PATH_RE =
+	/^(?:(?:[a-z][a-z0-9+.-]*:\/\/)?\/*oauth-callback|(?:[a-z][a-z0-9+.-]*:\/\/)[^/?#]+\/+oauth-callback)(?:[/?#]|$)/i
 
 /** True for the OAuth return deep link (any URL/path form the OS may hand us). */
 export function isSocialAuthCallbackPath(path: string): boolean {

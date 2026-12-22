@@ -714,7 +714,21 @@ export function createApp(deps: AppDeps) {
 				})
 			}
 		}
-		return auth.handler(request)
+		const response = await auth.handler(request)
+		// bearer() mirrors the session cookie into a JS-readable `set-auth-token`
+		// response header. Web sessions must stay HttpOnly; mobile reads the
+		// token from the auth JSON body (`token` / get-session) instead.
+		response.headers.delete('set-auth-token')
+		const exposed = response.headers.get('access-control-expose-headers')
+		if (exposed) {
+			const remaining = exposed
+				.split(',')
+				.map((h) => h.trim())
+				.filter((h) => h && h.toLowerCase() !== 'set-auth-token')
+			if (remaining.length > 0) response.headers.set('access-control-expose-headers', remaining.join(', '))
+			else response.headers.delete('access-control-expose-headers')
+		}
+		return response
 	}
 
 	return withLlms.mount(authHandler)

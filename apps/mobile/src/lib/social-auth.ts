@@ -4,7 +4,8 @@ import { Platform } from 'react-native'
 import {
 	type BrowserSocialProvider,
 	runBrowserSocialSignIn,
-	SOCIAL_AUTH_CALLBACK_PATH,
+	SOCIAL_AUTH_CALLBACK_URL,
+	SOCIAL_AUTH_SCHEME,
 	type SocialAuthTransportFactory,
 	type SocialSignInOutcome
 } from './social-auth-flow'
@@ -19,8 +20,6 @@ import {
  * returns — and hand it to the regular mobile session bootstrap, so the rest of
  * the app stays bearer-only. Apple on iOS keeps its native ID-token flow.
  */
-
-const APP_SCHEME = 'huriro'
 
 type ExpoClientStorage = Parameters<typeof expoClient>[0]['storage']
 
@@ -55,7 +54,7 @@ export const createBetterAuthTransport: SocialAuthTransportFactory = (serverUrl)
 		},
 		plugins: [
 			expoClient({
-				scheme: APP_SCHEME,
+				scheme: SOCIAL_AUTH_SCHEME,
 				storage: createMemoryStorage(),
 				storagePrefix: 'huriro-social',
 				disableCache: true
@@ -67,8 +66,7 @@ export const createBetterAuthTransport: SocialAuthTransportFactory = (serverUrl)
 		async signInSocial(provider) {
 			const { error } = await client.signIn.social({
 				provider,
-				// Relative paths are converted to a `huriro://` deep link by the Expo plugin.
-				callbackURL: SOCIAL_AUTH_CALLBACK_PATH
+				callbackURL: SOCIAL_AUTH_CALLBACK_URL
 			})
 			return { errorMessage: error ? (error.message ?? 'Sign-in was rejected by the server') : null }
 		},

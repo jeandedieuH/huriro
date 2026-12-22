@@ -393,6 +393,31 @@ describe('api contract', () => {
 		expect(handlerCalls).toBe(1)
 	})
 
+	test('auth responses strip the JS-readable set-auth-token header', async () => {
+		const exposedApp = createApp({
+			sql: createSetupSqlStub(true),
+			migrationsDir: '.',
+			mode: 'selfhost',
+			auth: {
+				options: { baseURL: 'http://localhost', socialProviders: {} },
+				handler: async () =>
+					new Response(JSON.stringify({ token: 'tok' }), {
+						status: 200,
+						headers: {
+							'content-type': 'application/json',
+							'set-auth-token': 'signed-session',
+							'access-control-expose-headers': 'set-auth-token, x-other'
+						}
+					})
+			} as unknown as Auth
+		})
+
+		const res = await exposedApp.handle(new Request('http://localhost/api/auth/get-session'))
+		expect(res.status).toBe(200)
+		expect(res.headers.get('set-auth-token')).toBeNull()
+		expect(res.headers.get('access-control-expose-headers')).toBe('x-other')
+	})
+
 	test('POST /api/auth/sign-in/email stays reachable while setup is incomplete', async () => {
 		let handlerCalls = 0
 		const gatedApp = createApp({

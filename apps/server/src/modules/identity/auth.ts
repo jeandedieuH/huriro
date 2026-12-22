@@ -21,7 +21,7 @@ import { passkey } from '@better-auth/passkey'
 import { betterAuthSchema, createAppPool, drizzlePg, uuid7 } from '@huriro/db'
 import { AGENT_SCOPES } from '@huriro/domain'
 import { betterAuth } from 'better-auth'
-import { jwt, twoFactor } from 'better-auth/plugins'
+import { bearer, jwt, twoFactor } from 'better-auth/plugins'
 import { log } from '../../api/observability'
 import { createEmailPipelineFromConfig, type EmailPipeline } from '../../email'
 import type { Config } from '../../env'
@@ -193,8 +193,13 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 			}
 		},
 		plugins: [
+			// Native clients (Expo) have no cookie jar: accept the session token as
+			// `Authorization: Bearer` (raw token from sign-in/get-session, or the
+			// signed cookie value). Agent OAuth JWTs fail the session HMAC check
+			// and remain audience-separated on /mcp and /api/v1/agent.
+			bearer(),
 			// Access-token JWTs are signed with the instance JWKS; session JWT
-			// headers stay off (sessions remain cookie-only credentials).
+			// headers stay off (sessions stay cookie or session-token bearer).
 			jwt({ disableSettingJwtHeader: true }),
 			// mcp() IS the OAuth provider (a separate oauthProvider() cannot be
 			// combined). One issuer, two audiences: the MCP resource plus the

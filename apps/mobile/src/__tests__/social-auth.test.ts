@@ -3,6 +3,7 @@ import {
 	isBrowserSocialProvider,
 	isSocialAuthCallbackPath,
 	runBrowserSocialSignIn,
+	SOCIAL_AUTH_CALLBACK_URL,
 	type SocialAuthTransport,
 	type SocialSessionBody
 } from '../lib/social-auth-flow'
@@ -72,9 +73,15 @@ describe('social auth helpers', () => {
 		expect(isSocialAuthCallbackPath('/oauth-callback?cookie=abc')).toBe(true)
 		expect(isSocialAuthCallbackPath('huriro:///oauth-callback?cookie=abc')).toBe(true)
 		expect(isSocialAuthCallbackPath('huriro://oauth-callback')).toBe(true)
+		expect(isSocialAuthCallbackPath('huriro://192.168.1.100:8081/oauth-callback?cookie=abc')).toBe(true)
 		expect(isSocialAuthCallbackPath('/tasks')).toBe(false)
 		expect(isSocialAuthCallbackPath('/oauth-callbacks')).toBe(false)
 		expect(isSocialAuthCallbackPath('/projects/oauth-callback')).toBe(false)
+		expect(isSocialAuthCallbackPath('huriro://192.168.1.100:8081/tasks')).toBe(false)
+	})
+
+	test('callback URL is an explicit scheme URL so dev builds do not embed the Metro host', () => {
+		expect(SOCIAL_AUTH_CALLBACK_URL).toBe('huriro:///oauth-callback')
 	})
 
 	test('only google and github use the browser flow (apple is native)', () => {

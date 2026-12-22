@@ -43,9 +43,10 @@ describe('createAuth', () => {
 		expect(auth.options.plugins.map((p) => p.id)).toContain('two-factor')
 	})
 
-	test('mounts the Expo plugin and trusts the mobile deep-link origin for social sign-in', () => {
+	test('mounts the Expo plugin, bearer session transport, and mobile deep-link origin', () => {
 		const auth = createAuth(fakeConfig)
 		expect(auth.options.plugins.map((p) => p.id)).toContain('expo')
+		expect(auth.options.plugins.map((p) => p.id)).toContain('bearer')
 		expect(auth.options.trustedOrigins).toContain('huriro://')
 	})
 
