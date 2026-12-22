@@ -367,6 +367,17 @@ function makeTask(overrides: Partial<TaskDto> & Pick<TaskDto, 'id' | 'identifier
 	} as TaskDto
 }
 
+/**
+ * The preview seed anchors every timestamp to 2026-11-22, so once the wall
+ * clock passes the 30-day tier-2 cutoff ENG-3 (Done) drops out of active views.
+ * Re-date its closure so selection tests stay independent of when they run.
+ */
+function refreshEng3Closure(boot: Awaited<ReturnType<typeof createPreviewWorkspace>>) {
+	const eng3 = boot.engine.collections.tasks.toArray.find((i) => i.identifier === 'ENG-3')
+	if (!eng3) throw new Error('seed task ENG-3 missing')
+	boot.engine.collections.tasksManaged.upsertMany([{ ...eng3, closedAt: new Date().toISOString() }])
+}
+
 describe('M7 board multi-select', () => {
 	beforeEach(resetStore)
 
@@ -405,6 +416,7 @@ describe('M7 board multi-select', () => {
 		useUiStore.setState({ tasksLayout: 'board' })
 		const boot = await createPreviewWorkspace()
 		try {
+			refreshEng3Closure(boot)
 			renderWithProviders(boot, <TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />)
 			await waitFor(() => {
 				expect(screen.getByText('ENG-1')).toBeInTheDocument()
@@ -460,6 +472,7 @@ describe('M7 list shift-click parity', () => {
 	it('shift-click in the list keeps the range endpoint selected', async () => {
 		const boot = await createPreviewWorkspace()
 		try {
+			refreshEng3Closure(boot)
 			renderWithProviders(boot, <TasksWorkspace api={boot.api} currentUserId={boot.currentUserId} />)
 			await waitFor(() => {
 				expect(screen.getByText('ENG-1')).toBeInTheDocument()

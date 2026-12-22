@@ -39,6 +39,7 @@ RUN bun run --cwd apps/platform build \
 	&& bun -e 'import { existsSync, readFileSync } from "node:fs"; const html = readFileSync("apps/platform/.output/public/index.html", "utf8"); const refs = [...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]; if (!refs.some((r) => r.endsWith(".css"))) throw new Error("No CSS asset in index.html"); for (const r of refs) { if (!existsSync("apps/platform/.output/public" + r)) throw new Error("Missing built asset: " + r); }'
 
 FROM manifests AS server-builder
+RUN bun install --frozen-lockfile
 COPY packages ./packages
 COPY apps/server ./apps/server
 RUN bun run --cwd apps/server build
