@@ -234,6 +234,11 @@ function taskSummary(i: {
 	identifier: string
 	title: string
 	statusName?: string | null
+	statusCategory?: string | null
+	priority?: number
+	startDate?: string | null
+	dueDate?: string | null
+	closedAt?: string | null
 	projectId: string
 	assigneeId: string | null
 }) {
@@ -242,10 +247,30 @@ function taskSummary(i: {
 		identifier: i.identifier,
 		title: i.title,
 		statusName: i.statusName ?? null,
+		...(i.statusCategory !== undefined ? { statusCategory: i.statusCategory } : {}),
+		...(i.priority !== undefined ? { priority: i.priority } : {}),
+		...(i.startDate !== undefined ? { startDate: i.startDate } : {}),
+		...(i.dueDate !== undefined ? { dueDate: i.dueDate } : {}),
+		...(i.closedAt !== undefined ? { closedAt: i.closedAt } : {}),
 		projectId: i.projectId,
 		assigneeId: i.assigneeId,
 		url: `/tasks/${i.identifier}`
 	}
+}
+
+async function resolveStatusMapForTasks(
+	tx: Queryable,
+	actor: ResolvedAgent['actor'],
+	tasks: readonly { readonly projectId: string }[]
+): Promise<Map<string, { readonly name: string; readonly category: string }>> {
+	const statusMap = new Map<string, { readonly name: string; readonly category: string }>()
+	const projectIds = [...new Set(tasks.map((task) => task.projectId))]
+	for (const projectId of projectIds) {
+		for (const status of await listProjectStatuses(tx, actor, projectId)) {
+			statusMap.set(status.id, { name: status.name, category: status.category })
+		}
+	}
+	return statusMap
 }
 
 const HANDLERS: Record<string, ToolHandler> = {
@@ -305,23 +330,41 @@ const HANDLERS: Record<string, ToolHandler> = {
 				cursor: input.cursor
 			})
 		)
+		const statusMap = await resolveStatusMapForTasks(tx, resolved.actor, res.data)
+		const enriched = res.data.map((task) => {
+			const status = statusMap.get(task.statusId)
+			return {
+				...task,
+				statusName: status?.name ?? null,
+				statusCategory: status?.category ?? null
+			}
+		})
 		const data = {
-			data: res.data.map(taskSummary),
+			data: enriched.map(taskSummary),
 			nextCursor: res.nextCursor,
 			hasMore: res.hasMore
 		}
-		return { data, markdown: renderTaskList(res.data), nextCursor: res.nextCursor }
+		return { data, markdown: renderTaskList(enriched), nextCursor: res.nextCursor }
 	},
 
 	'tasks.get': async (tx, resolved, raw) => {
 		const input = raw as TasksGetInput
 		const task = await resolveTask(tx, resolved, input.task)
-		const detail = await getTaskDetail(tx, resolved.actor, task.id)
+		const [detail, statusMap] = await Promise.all([
+			getTaskDetail(tx, resolved.actor, task.id),
+			resolveStatusMapForTasks(tx, resolved.actor, [task])
+		])
+		const status = statusMap.get(task.statusId)
+		const enriched = {
+			...task,
+			statusName: status?.name ?? null,
+			statusCategory: status?.category ?? null
+		}
 		const data = {
-			task: { ...taskSummary(task), description: task.descriptionText ?? null },
+			task: { ...taskSummary(enriched), description: task.descriptionText ?? null },
 			comments: detail.comments
 		}
-		return { data, markdown: renderTask(task) }
+		return { data, markdown: renderTask(enriched) }
 	},
 
 	'tasks.my_queue': async (tx, resolved, raw) => {
@@ -338,12 +381,23 @@ const HANDLERS: Record<string, ToolHandler> = {
 		)
 		// Exclude done tasks — statuses in completed/cancelled categories.
 		const doneStatusIds = new Set<string>()
+		const statusMap = new Map<string, { readonly name: string; readonly category: string }>()
 		for (const p of await listAccessibleProjects(tx, resolved.actor)) {
 			for (const s of await listProjectStatuses(tx, resolved.actor, p.id)) {
+				statusMap.set(s.id, { name: s.name, category: s.category })
 				if (s.category === 'completed' || s.category === 'cancelled') doneStatusIds.add(s.id)
 			}
 		}
-		const items = res.data.filter((i) => !doneStatusIds.has(i.statusId))
+		const items = res.data
+			.filter((i) => !doneStatusIds.has(i.statusId))
+			.map((task) => {
+				const status = statusMap.get(task.statusId)
+				return {
+					...task,
+					statusName: status?.name ?? null,
+					statusCategory: status?.category ?? null
+				}
+			})
 		const data = { data: items.map(taskSummary), nextCursor: res.nextCursor, hasMore: res.hasMore }
 		return { data, markdown: renderTaskList(items), nextCursor: res.nextCursor }
 	},

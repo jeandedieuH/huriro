@@ -148,7 +148,7 @@ export function QuickCapture({ onSubmit, onDismiss }: QuickCaptureProps) {
 			}`}
 		>
 			<form onSubmit={(event) => void handleSubmit(event)} className="flex flex-1 flex-col gap-2.5">
-				<div className="flex items-center justify-between gap-2">
+				<div className="flex items-center justify-between gap-2 select-none [-webkit-app-region:drag]">
 					<div className="flex items-center gap-1.5">
 						<span className="mr-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
 							Quick Capture
@@ -158,7 +158,7 @@ export function QuickCapture({ onSubmit, onDismiss }: QuickCaptureProps) {
 								key={option.id}
 								type="button"
 								onClick={() => setKind(option.id)}
-								className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+								className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors [-webkit-app-region:no-drag] ${
 									kind === option.id
 										? 'bg-primary text-primary-foreground'
 										: 'border border-border text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -176,7 +176,7 @@ export function QuickCapture({ onSubmit, onDismiss }: QuickCaptureProps) {
 							setBody('')
 							void onSubmit({ mode: 'command-palette' })
 						}}
-						className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground"
 					>
 						Command Palette (⌘/Ctrl+K)
 					</button>

@@ -536,6 +536,41 @@ test.describe('Huriro Desktop E2E', () => {
 				return count === 1
 			}, 'initial tab rendered')
 
+			// Verify mainWindow loads the local shell directly and the tab bar exposes a real drag region.
+			const mainWindowUrl = await desktop.app.evaluate(({ BrowserWindow }) => {
+				const main = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
+				return main ? main.webContents.getURL() : ''
+			})
+			expect(mainWindowUrl).toContain('/dist/renderer/index.html')
+
+			const dragCheck = await evalInWebContents<{
+				dragRegionWidth: number
+				dragRegionValue: string
+				tabValue: string
+				newTabValue: string
+			}>(
+				desktop.app,
+				'local-shell',
+				`(() => {
+					const dragEl = document.querySelector('[data-testid="desktop-tab-bar-drag-region"]');
+					const tabEl = document.querySelector('[role="tab"]');
+					const newTabEl = document.querySelector('[data-testid="desktop-new-tab"]');
+					if (!dragEl || !tabEl || !newTabEl) {
+						throw new Error('Expected tab bar drag region, tab, and new-tab button');
+					}
+					return {
+						dragRegionWidth: dragEl.getBoundingClientRect().width,
+						dragRegionValue: getComputedStyle(dragEl).webkitAppRegion,
+						tabValue: getComputedStyle(tabEl).webkitAppRegion,
+						newTabValue: getComputedStyle(newTabEl).webkitAppRegion
+					};
+				})()`
+			)
+			expect(dragCheck.dragRegionWidth).toBeGreaterThanOrEqual(40)
+			expect(dragCheck.dragRegionValue).toBe('drag')
+			expect(dragCheck.tabValue).toBe('no-drag')
+			expect(dragCheck.newTabValue).toBe('no-drag')
+
 			// Create a second tab via the `+` button.
 			await evalInWebContents(
 				desktop.app,
@@ -1262,7 +1297,7 @@ test.describe('Huriro Desktop E2E', () => {
 				const main = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
 				return main ? main.contentView.children.length : -1
 			})
-			expect(lockedChildrenCount).toBe(1)
+			expect(lockedChildrenCount).toBe(0)
 
 			// Wrong passphrase keeps shell locked with an error.
 			const wrongResult = await evalInWebContents<{ locked: boolean; error?: string }>(
@@ -1294,7 +1329,7 @@ test.describe('Huriro Desktop E2E', () => {
 				const main = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('#'))
 				return main ? main.contentView.children.length : -1
 			})
-			expect(unlockedChildrenCount).toBeGreaterThanOrEqual(2)
+			expect(unlockedChildrenCount).toBeGreaterThanOrEqual(1)
 		} finally {
 			await desktop.close()
 			await server.close()

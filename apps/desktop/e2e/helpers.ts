@@ -1,8 +1,8 @@
 /**
  * Shared Playwright `_electron` helpers for Huriro Desktop E2E tests.
  *
- * `mainWindow` hosts `localView` and `hostedView` as Electron `WebContentsView`
- * children rather than top-level `BrowserWindow`s. Targeting webContents through
+ * `mainWindow` renders the local shell in its root `webContents` while hosting
+ * remote tabs as Electron `WebContentsView` children. Targeting webContents through
  * `electronApp.evaluate(({ webContents }) => ...)` keeps these helpers reliable
  * across Electron 45 + Playwright versions whether or not child views appear in
  * `electronApp.windows()`.

@@ -185,6 +185,8 @@ export function useAiAssistant(api: TaskApiBridge, open: boolean): UseAiAssistan
 							setStreamingCitations((prev) => [...prev, data as AiAssistantCitationDto])
 						} else if (event === 'tool_call') {
 							setStreamingTools((prev) => [...prev, data as AiAssistantToolTraceDto])
+						} else if (event === 'reset') {
+							setStreamingText('')
 						}
 					}
 				})

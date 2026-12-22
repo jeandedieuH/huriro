@@ -98,7 +98,7 @@ export function TabBar({
 					// Translate standard vertical mouse-wheel scrolling into horizontal tab strip scrolling.
 					el.scrollLeft += event.deltaY
 				}}
-				className="huriro-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1 [-webkit-app-region:no-drag]"
+				className="huriro-no-scrollbar flex min-w-0 max-w-full items-center gap-1 overflow-x-auto px-1"
 			>
 				{tabs.map((tab, index) => {
 					const isActive = tab.id === activeTabId
@@ -137,7 +137,7 @@ export function TabBar({
 									onClose(tab.id)
 								}
 							}}
-							className={`group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors ${
+							className={`group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors [-webkit-app-region:no-drag] ${
 								tab.pinned ? 'max-w-[100px]' : 'max-w-[200px] min-w-[96px]'
 							} ${
 								isActive
@@ -233,11 +233,18 @@ export function TabBar({
 					title="New tab (Ctrl/Cmd+T)"
 					data-testid="desktop-new-tab"
 					onClick={onCreate}
-					className="flex size-6 shrink-0 items-center justify-center rounded text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					className="flex size-6 shrink-0 items-center justify-center rounded text-sm text-muted-foreground transition-colors [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground"
 				>
 					+
 				</button>
 			</div>
+
+			{/* Dedicated window drag handle — stays grabbable even when the tab strip overflows */}
+			<div
+				data-testid="desktop-tab-bar-drag-region"
+				className="h-full min-w-10 flex-1 [-webkit-app-region:drag]"
+				aria-hidden
+			/>
 
 			{/* Right-side chrome actions */}
 			<div className="flex shrink-0 items-center gap-1 px-1.5 [-webkit-app-region:no-drag]">

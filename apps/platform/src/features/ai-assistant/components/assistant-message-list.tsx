@@ -9,6 +9,7 @@ import { ExternalLink, Sparkles } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { navigateToDestination } from '@/lib/navigation'
 import { useUiStore } from '@/stores/ui-store'
+import { ScopedAiMarkdown } from '../scoped'
 import { AssistantActionCards } from './assistant-action-cards'
 
 export interface AssistantMessageListProps {
@@ -72,7 +73,11 @@ export function AssistantMessageList({
 								: 'w-full rounded-xl border border-border bg-surface-2/40 p-3 text-sm text-foreground'
 						}
 					>
-						<p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+						{msg.role === 'assistant' ? (
+							<ScopedAiMarkdown text={msg.content} className="text-sm" />
+						) : (
+							<p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+						)}
 						{msg.role === 'assistant' && msg.citations.length > 0 ? (
 							<div className="mt-2.5 border-t border-border/60 pt-2">
 								<p className="mb-1 text-[11px] font-medium text-muted-foreground">
@@ -109,7 +114,13 @@ export function AssistantMessageList({
 
 			{sending ? (
 				<div className="w-full rounded-xl border border-border bg-surface-2/40 p-3 text-sm text-foreground">
-					<p className="whitespace-pre-wrap leading-relaxed">{streamingText || t('ai.assistant.sending')}</p>
+					{streamingText ? (
+						<ScopedAiMarkdown text={streamingText} className="text-sm" />
+					) : (
+						<p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
+							{t('ai.assistant.sending')}
+						</p>
+					)}
 					{streamingCitations.length > 0 ? (
 						<div className="mt-2 flex flex-wrap gap-1">
 							{streamingCitations.map((c) => (

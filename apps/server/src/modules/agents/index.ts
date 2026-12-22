@@ -60,7 +60,7 @@ import {
 import type { AutomationToolBridge } from './tool-handlers'
 import { assertRegistryCoverage, assertToolDependencies } from './tool-handlers'
 
-export { invokeTool } from './dispatch'
+export { type InvokeResult, invokeTool } from './dispatch'
 export { AGENTS_EVENTS } from './events'
 export { markdownResponse, renderDocument, renderTask, splitMdParam } from './markdown'
 export { type ResolvedAgent, resolveAgentActor, resolveAutomationActor } from './principal'

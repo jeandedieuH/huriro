@@ -237,7 +237,6 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	const serverHealth = new Map<string, DesktopConnectionStatus>()
 
 	let mainWindow: BrowserWindow | null = null
-	let localView: WebContentsView | null = null
 	let quickCaptureWindow: BrowserWindow | null = null
 	let screenPickerWindow: BrowserWindow | null = null
 	let certPickerWindow: BrowserWindow | null = null
@@ -356,8 +355,8 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 
 	function broadcastShellState(): void {
 		const snapshot = getShellState()
-		if (localView && !localView.webContents.isDestroyed()) {
-			localView.webContents.send(DESKTOP_IPC_EVENTS.shellState, snapshot)
+		if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+			mainWindow.webContents.send(DESKTOP_IPC_EVENTS.shellState, snapshot)
 		}
 		if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.webContents.isDestroyed()) {
 			settingsWindow.webContents.send(DESKTOP_IPC_EVENTS.shellState, snapshot)
@@ -554,10 +553,6 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 		const width = rawWidth ?? 0
 		const height = rawHeight ?? 0
 
-		if (localView && !localView.webContents.isDestroyed()) {
-			localView.setBounds({ x: 0, y: 0, width, height })
-		}
-
 		if (view !== 'hosted') return
 
 		const visibleIds = tabState.getVisibleTabIds()
@@ -602,16 +597,6 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 					// Already detached.
 				}
 			}
-		}
-
-		// Ensure localView is always mounted at the base layer for chrome (tab strip + rail + divider).
-		if (localView && !localView.webContents.isDestroyed()) {
-			try {
-				contentView.removeChildView(localView)
-			} catch {
-				// Ignore.
-			}
-			contentView.addChildView(localView)
 		}
 
 		if (view === 'hosted') {
@@ -692,8 +677,8 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 	}
 
 	function sendAppLockState(state: DesktopAppLockState): void {
-		if (localView && !localView.webContents.isDestroyed()) {
-			localView.webContents.send(DESKTOP_IPC_EVENTS.appLockState, state)
+		if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+			mainWindow.webContents.send(DESKTOP_IPC_EVENTS.appLockState, state)
 		}
 		if (settingsWindow && !settingsWindow.isDestroyed() && !settingsWindow.webContents.isDestroyed()) {
 			settingsWindow.webContents.send(DESKTOP_IPC_EVENTS.appLockState, state)
@@ -1370,21 +1355,16 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			backgroundColor: palette.color,
 			show: false,
 			...titleBarOptions,
-			webPreferences: createHardenedWebPreferences(join(__dirname, '../preload/local.cjs'))
+			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
 		})
 		mainWindow = win
 
-		void win.loadURL('about:blank')
-
-		const shellView = new WebContentsView({
-			webPreferences: createHardenedWebPreferences(options.preloadLocalPath)
-		})
-		localView = shellView
-		attachLocalShellNavigationGuards(shellView.webContents, localShellUrl, safeOpenExternal)
-		attachKeyboardShortcuts(shellView.webContents)
-		win.contentView.addChildView(shellView)
+		// Render the local shell directly in mainWindow.webContents so Electron
+		// propagates CSS `-webkit-app-region: drag` regions to the OS window frame.
+		attachLocalShellNavigationGuards(win.webContents, localShellUrl, safeOpenExternal)
+		attachKeyboardShortcuts(win.webContents)
 		layoutViews()
-		void shellView.webContents.loadFile(options.rendererIndexPath)
+		void win.loadFile(options.rendererIndexPath)
 
 		ensureHibernationTimer()
 
@@ -1447,7 +1427,6 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 			}
 			destroyCallPipWindow()
 			destroyAllWarmViews()
-			localView = null
 			mainWindow = null
 			for (const child of popOuts) {
 				if (!child.isDestroyed()) child.close()
@@ -1819,8 +1798,8 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 					wcv.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
 				}
 			}
-			if (localView && !localView.webContents.isDestroyed()) {
-				localView.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
+			if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+				mainWindow.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)
 			}
 			if (updateWindow && !updateWindow.isDestroyed() && !updateWindow.webContents.isDestroyed()) {
 				updateWindow.webContents.send(DESKTOP_IPC_EVENTS.updateState, nextState)

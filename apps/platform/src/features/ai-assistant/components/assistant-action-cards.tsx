@@ -1,7 +1,7 @@
 import type { AiAssistantToolTraceDto, DecideApprovalResult } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Check, ChevronDown, ChevronRight, RotateCcw, ShieldAlert, Wrench, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -56,12 +56,27 @@ function executionResultSummary(result: DecideApprovalResult): string | null {
 	return String(result.executionResult).slice(0, 200)
 }
 
+function hasActionableToolCall(toolCalls: readonly AiAssistantToolTraceDto[]): boolean {
+	return toolCalls.some(
+		(call) =>
+			call.status === 'approval_required' ||
+			call.status === 'error' ||
+			call.status === 'denied' ||
+			Boolean(call.undoId)
+	)
+}
+
 export function AssistantActionCards({ toolCalls, onUndo, onDecideApproval }: AssistantActionCardsProps) {
-	const [expanded, setExpanded] = useState(true)
+	const hasActionable = hasActionableToolCall(toolCalls)
+	const [expanded, setExpanded] = useState(hasActionable)
 	const [undoneIds, setUndoneIds] = useState<Record<string, boolean>>({})
 	const [undoErrors, setUndoErrors] = useState<Record<string, string>>({})
 	const [approvalResults, setApprovalResults] = useState<Record<string, DecideApprovalResult>>({})
 	const [busyId, setBusyId] = useState<string | null>(null)
+
+	useEffect(() => {
+		if (hasActionable) setExpanded(true)
+	}, [hasActionable])
 
 	if (toolCalls.length === 0) return null
 

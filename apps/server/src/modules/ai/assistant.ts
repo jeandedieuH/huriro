@@ -19,7 +19,7 @@ import type {
 import { type Queryable, type Sql, withWorkspace } from '@huriro/db'
 import { type ActorContext, type FilterExpr, validateFilter } from '@huriro/domain'
 import { HttpError } from '../../api/error'
-import { ensureBuiltinAssistantPrincipal, invokeTool, resolveAgentActor } from '../agents'
+import { ensureBuiltinAssistantPrincipal, type InvokeResult, invokeTool, resolveAgentActor } from '../agents'
 import { dryRunAutomationRuleInTx, listAutomationRules, requireAutomationPermission } from '../automations'
 import { listMessages, listThread } from '../chat'
 import { type CollabDirectBridge, exportDocPageMarkdown, getDocPageDetail, listDocVersions } from '../docs'
@@ -29,7 +29,7 @@ import { searchWorkspace } from '../search'
 import { getTaskDetail, getTriageSuggestions } from '../tasks'
 import { chat, chatStream, type GatewayDeps } from './gateway'
 import { requirePerm } from './policy'
-import { contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
+import { type AssistantToolObservation, contextualActionPrompt, workspaceAssistantPrompt } from './prompts'
 import { assistMail, requireAiReady } from './service'
 
 const TOOL_CALL_OPEN = '<tool_call>'
@@ -40,7 +40,251 @@ const TOOL_CALL_RE = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
 export const ASSISTANT_HISTORY_MAX_MESSAGES = 20
 export const ASSISTANT_HISTORY_CHAR_BUDGET = 12_000
 export const ASSISTANT_HISTORY_MESSAGE_CHAR_CAP = 1_200
+export const ASSISTANT_MAX_TOOL_ROUNDS = 4
 const CONVERSATION_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+
+export function formatCurrentDateInTimezone(now: Date, rawTz: string | null | undefined): string {
+	const requested = rawTz?.trim() || 'UTC'
+	let timeZone = 'UTC'
+	let parts: Intl.DateTimeFormatPart[]
+	try {
+		parts = new Intl.DateTimeFormat('en-US', {
+			timeZone: requested,
+			weekday: 'long',
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).formatToParts(now)
+		timeZone = requested
+	} catch {
+		parts = new Intl.DateTimeFormat('en-US', {
+			timeZone: 'UTC',
+			weekday: 'long',
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).formatToParts(now)
+	}
+	const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+	return `${get('weekday')}, ${get('year')}-${get('month')}-${get('day')} (${timeZone})`
+}
+
+function stripMarkdownToSummary(raw: string, maxLen = 200): string {
+	const cleaned = raw
+		.replace(/^---[\s\S]*?---\s*/, '')
+		.replace(/````untrusted\s*\n(?:UNTRUSTED CONTENT[^\n]*\n)?/g, '')
+		.replace(/````/g, '')
+		.replace(/^#{1,6}\s+/gm, '')
+		.replace(/(\*\*|__)/g, '')
+		.replace(/\s+/g, ' ')
+		.trim()
+	if (cleaned.length <= maxLen) return cleaned
+	return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`
+}
+
+export function summarizeToolResult(toolName: string, res: InvokeResult): string {
+	if (res.status === 'approval_required') {
+		return `Approval required for ${toolName}`
+	}
+	if (res.status === 'needs_confirmation') {
+		return stripMarkdownToSummary(res.previewMd, 200) || `Confirmation required for ${toolName}`
+	}
+	const data = res.data
+	if (data && typeof data === 'object' && !Array.isArray(data)) {
+		const record = data as Record<string, unknown>
+		if (toolName === 'workspace.describe') {
+			const projects = Array.isArray(record['projects']) ? record['projects'] : null
+			const members = Array.isArray(record['members']) ? record['members'] : null
+			if (projects) {
+				const projectLabel = `${projects.length} project${projects.length === 1 ? '' : 's'}`
+				const memberLabel = members ? `, ${members.length} member${members.length === 1 ? '' : 's'}` : ''
+				return `Loaded workspace (${projectLabel}${memberLabel})`
+			}
+		}
+		if (toolName === 'tasks.search' || toolName === 'tasks.my_queue') {
+			const items = Array.isArray(record['data']) ? record['data'] : null
+			if (items) {
+				return items.length === 0
+					? 'No matching tasks'
+					: `Found ${items.length} task${items.length === 1 ? '' : 's'}`
+			}
+		}
+		const list = Array.isArray(record['data'])
+			? record['data']
+			: Array.isArray(record['rows'])
+				? record['rows']
+				: null
+		if (list) {
+			return list.length === 0
+				? 'No results found'
+				: `Found ${list.length} result${list.length === 1 ? '' : 's'}`
+		}
+	}
+	return stripMarkdownToSummary(res.markdown, 200) || `Executed ${toolName}`
+}
+
+function canonicalJsonValue(value: unknown): string {
+	if (value === null || typeof value !== 'object') return JSON.stringify(value)
+	if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(',')}]`
+	const obj = value as Record<string, unknown>
+	return `{${Object.keys(obj)
+		.sort()
+		.map((k) => `${JSON.stringify(k)}:${canonicalJsonValue(obj[k])}`)
+		.join(',')}}`
+}
+
+export interface AssistantToolLoopResult {
+	readonly finalText: string
+	readonly model: string
+	readonly toolTraces: readonly AiAssistantToolTraceDto[]
+}
+
+export async function runAssistantToolLoop(args: {
+	readonly maxRounds?: number | undefined
+	readonly allowTools: boolean
+	readonly availableToolNames: readonly string[]
+	readonly promptBase: {
+		readonly message: string
+		readonly history: readonly AssistantHistoryTurn[]
+		readonly citations: readonly AiAssistantCitationDto[]
+		readonly currentDate?: string | undefined
+		readonly currentUser?:
+			| {
+					readonly id: string
+					readonly displayName?: string | null
+					readonly email?: string | null
+			  }
+			| undefined
+	}
+	readonly callModel: (call: {
+		readonly prompt: { readonly system: string; readonly user: string }
+		readonly onDelta?: (delta: string) => void
+	}) => Promise<{ readonly text: string; readonly model: string }>
+	readonly executeTool: (intent: ParsedToolCallIntent) => Promise<{
+		readonly trace: AiAssistantToolTraceDto
+		readonly observation: AssistantToolObservation
+	}>
+	readonly onEvent?: (event: string, data: unknown) => void
+	readonly signal?: AbortSignal | undefined
+}): Promise<AssistantToolLoopResult> {
+	const maxRounds = Math.max(1, args.maxRounds ?? ASSISTANT_MAX_TOOL_ROUNDS)
+	const executedCallKeys = new Set<string>()
+	const observations: AssistantToolObservation[] = []
+	const toolTraces: AiAssistantToolTraceDto[] = []
+	let forceSynthesis = false
+	let streamedVisible = false
+	let finalCleanText = ''
+	let lastRawText = ''
+	let lastModel = ''
+
+	for (let round = 0; round < maxRounds; round++) {
+		throwIfAssistantCancelled(args.signal)
+		const allowToolsThisRound = args.allowTools && !forceSynthesis && round < maxRounds - 1
+		if (round > 0 && streamedVisible) {
+			args.onEvent?.('reset', {})
+			streamedVisible = false
+		}
+		const prompt = workspaceAssistantPrompt({
+			...args.promptBase,
+			allowTools: allowToolsThisRound,
+			availableTools: allowToolsThisRound ? args.availableToolNames : [],
+			...(observations.length > 0 ? { toolObservations: observations } : {})
+		})
+		const streamRedactor = args.onEvent ? createToolCallStreamRedactor() : null
+		const llmRes = await args.callModel({
+			prompt,
+			...(streamRedactor
+				? {
+						onDelta: (delta: string) => {
+							const visible = streamRedactor.push(delta)
+							if (visible) {
+								streamedVisible = true
+								args.onEvent?.('delta', { text: visible })
+							}
+						}
+					}
+				: {})
+		})
+		if (streamRedactor) {
+			const tail = streamRedactor.flush()
+			if (tail) {
+				streamedVisible = true
+				args.onEvent?.('delta', { text: tail })
+			}
+		}
+		throwIfAssistantCancelled(args.signal)
+
+		lastRawText = llmRes.text
+		lastModel = llmRes.model
+		const parsed = parseToolCallIntents(llmRes.text)
+		if (!allowToolsThisRound) {
+			finalCleanText = parsed.cleanText
+			break
+		}
+
+		for (const rejection of parsed.rejected) {
+			const trace: AiAssistantToolTraceDto = {
+				tool: rejection.tool ?? 'tool_call',
+				tier: 'R0',
+				status: 'denied',
+				summary: `Rejected tool call (${rejection.reason})`,
+				errorCode: rejection.reason
+			}
+			toolTraces.push(trace)
+			args.onEvent?.('tool_call', trace)
+			observations.push({
+				tool: rejection.tool ?? 'tool_call',
+				input: {},
+				status: 'denied',
+				output: `Tool call rejected (${rejection.reason}). Check tool name and JSON input schema.`
+			})
+		}
+
+		if (parsed.intents.length === 0) {
+			if (parsed.rejected.length > 0 && !parsed.cleanText) continue
+			finalCleanText = parsed.cleanText
+			break
+		}
+
+		const freshIntents = parsed.intents.filter((intent) => {
+			const key = `${intent.tool}:${canonicalJsonValue(intent.input)}`
+			return !executedCallKeys.has(key)
+		})
+		if (freshIntents.length === 0) {
+			if (parsed.cleanText) {
+				finalCleanText = parsed.cleanText
+				break
+			}
+			forceSynthesis = true
+			continue
+		}
+
+		const roundTraces: AiAssistantToolTraceDto[] = []
+		for (const intent of freshIntents) {
+			throwIfAssistantCancelled(args.signal)
+			const key = `${intent.tool}:${canonicalJsonValue(intent.input)}`
+			const result = await args.executeTool(intent)
+			executedCallKeys.add(key)
+			roundTraces.push(result.trace)
+			toolTraces.push(result.trace)
+			args.onEvent?.('tool_call', result.trace)
+			observations.push(result.observation)
+		}
+
+		if (roundTraces.length > 0 && roundTraces.every((trace) => trace.status === 'approval_required')) {
+			if (parsed.cleanText) {
+				finalCleanText = parsed.cleanText
+				break
+			}
+			forceSynthesis = true
+		}
+	}
+
+	const finalText =
+		finalCleanText ||
+		(toolTraces.length > 0 ? toolTraces.map((t) => `${t.tool}: ${t.summary}`).join('\n') : lastRawText)
+	return { finalText, model: lastModel, toolTraces }
+}
 
 export interface AssistantHistoryTurn {
 	readonly role: string
@@ -504,13 +748,26 @@ export async function chatWithAssistant(
 				effectiveScopes = resolved.effectiveScopes
 			}
 
+			const [userRow] = (await tx`
+				SELECT display_name AS "displayName", email, timezone
+				FROM users
+				WHERE id = ${actor.userId}
+				LIMIT 1
+			`) as { displayName: string | null; email: string | null; timezone: string | null }[]
+
 			return {
 				thread,
 				userMessage: mapMessage(userMsgRow),
 				history: selectAssistantHistory(historyRows),
 				citations,
 				principal,
-				effectiveScopes
+				effectiveScopes,
+				currentUser: {
+					id: actor.userId,
+					displayName: userRow?.displayName ?? null,
+					email: userRow?.email ?? null
+				},
+				currentDate: formatCurrentDateInTimezone(new Date(), userRow?.timezone)
 			}
 		}
 	)
@@ -521,38 +778,42 @@ export async function chatWithAssistant(
 
 	const availableToolNames =
 		allowTools && prep.principal ? assistantAvailableToolNames(true, prep.effectiveScopes) : []
-	const prompt = workspaceAssistantPrompt({
-		message: body.message,
-		history: prep.history,
-		citations: prep.citations,
-		allowTools,
-		availableTools: availableToolNames
-	})
-
 	const gatewaySignal = hooks.signal ? { signal: hooks.signal } : {}
 	const requestId = actor.requestId ? { requestId: actor.requestId } : {}
-	const streamRedactor = hooks.onEvent ? createToolCallStreamRedactor() : null
-	const llmRes = streamRedactor
-		? await chatStream(
-				deps,
-				actor.workspaceId,
-				actor.userId,
-				provider,
-				'chat',
-				{
-					...prompt,
-					tracePrompts,
-					modelTier: body.modelTier,
-					defaultModelTier,
-					...gatewaySignal,
-					...requestId
-				},
-				(delta) => {
-					const visible = streamRedactor.push(delta)
-					if (visible) hooks.onEvent?.('delta', { text: visible })
-				}
-			)
-		: await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
+
+	const loopResult = await runAssistantToolLoop({
+		allowTools: Boolean(allowTools && prep.principal),
+		availableToolNames,
+		promptBase: {
+			message: body.message,
+			history: prep.history,
+			citations: prep.citations,
+			currentDate: prep.currentDate,
+			currentUser: prep.currentUser
+		},
+		...(hooks.onEvent ? { onEvent: hooks.onEvent } : {}),
+		...(hooks.signal ? { signal: hooks.signal } : {}),
+		callModel: async ({ prompt, onDelta }) => {
+			if (onDelta) {
+				const res = await chatStream(
+					deps,
+					actor.workspaceId,
+					actor.userId,
+					provider,
+					'chat',
+					{
+						...prompt,
+						tracePrompts,
+						modelTier: body.modelTier,
+						defaultModelTier,
+						...gatewaySignal,
+						...requestId
+					},
+					onDelta
+				)
+				return { text: res.text, model: res.model }
+			}
+			const res = await chat(deps, actor.workspaceId, actor.userId, provider, 'chat', {
 				...prompt,
 				tracePrompts,
 				modelTier: body.modelTier,
@@ -560,29 +821,13 @@ export async function chatWithAssistant(
 				...gatewaySignal,
 				...requestId
 			})
-	if (streamRedactor) {
-		const tail = streamRedactor.flush()
-		if (tail) hooks.onEvent?.('delta', { text: tail })
-	}
-	throwIfAssistantCancelled(hooks.signal)
-
-	const { cleanText, intents, rejected } = parseToolCallIntents(llmRes.text)
-	const toolTraces: AiAssistantToolTraceDto[] = []
-	for (const rejection of rejected) {
-		const trace: AiAssistantToolTraceDto = {
-			tool: rejection.tool ?? 'tool_call',
-			tier: 'R0',
-			status: 'denied',
-			summary: `Rejected tool call (${rejection.reason})`,
-			errorCode: rejection.reason
-		}
-		toolTraces.push(trace)
-		hooks.onEvent?.('tool_call', trace)
-	}
-
-	if (allowTools && prep.principal && intents.length > 0) {
-		for (const intent of intents) {
-			throwIfAssistantCancelled(hooks.signal)
+			return { text: res.text, model: res.model }
+		},
+		executeTool: async (intent) => {
+			const principal = prep.principal
+			if (!principal) {
+				throw new HttpError(403, 'agent_scope_exceeded', 'Assistant tools are disabled for this turn')
+			}
 			const spec = TOOLS.get(intent.tool)
 			try {
 				const res = await invokeTool({
@@ -590,8 +835,8 @@ export async function chatWithAssistant(
 					credential: {
 						userId: actor.userId,
 						clientId: 'builtin:assistant',
-						principalId: prep.principal.id,
-						scopes: prep.principal.scopeCeiling,
+						principalId: principal.id,
+						scopes: principal.scopeCeiling,
 						tokenId: undefined,
 						audience: 'rest'
 					},
@@ -612,13 +857,14 @@ export async function chatWithAssistant(
 					baseUrl: hooks.baseUrl,
 					...(hooks.signal ? { signal: hooks.signal } : {})
 				})
+				const summary = summarizeToolResult(intent.tool, res)
 				const trace: AiAssistantToolTraceDto =
 					res.status === 'ok'
 						? {
 								tool: intent.tool,
 								tier: spec?.tier ?? 'R0',
 								status: 'ok',
-								summary: res.markdown.slice(0, 240),
+								summary,
 								...(res.undoId ? { undoId: res.undoId } : {})
 							}
 						: res.status === 'approval_required'
@@ -626,7 +872,7 @@ export async function chatWithAssistant(
 									tool: intent.tool,
 									tier: 'R2',
 									status: 'approval_required',
-									summary: `Approval required for ${intent.tool}`,
+									summary,
 									approvalId: res.approvalId,
 									approveUrl: res.approveUrl
 								}
@@ -634,27 +880,42 @@ export async function chatWithAssistant(
 									tool: intent.tool,
 									tier: 'R1',
 									status: 'ok',
-									summary: res.previewMd.slice(0, 240)
+									summary
 								}
-				toolTraces.push(trace)
-				hooks.onEvent?.('tool_call', trace)
+				const observation: AssistantToolObservation =
+					res.status === 'ok'
+						? { tool: intent.tool, input: intent.input, status: 'ok', output: res.markdown }
+						: res.status === 'approval_required'
+							? {
+									tool: intent.tool,
+									input: intent.input,
+									status: 'approval_required',
+									output: `Approval required for ${intent.tool} (approvalId: ${res.approvalId}). Inform the user they can approve or deny this action in the card below.`
+								}
+							: { tool: intent.tool, input: intent.input, status: 'ok', output: res.previewMd }
+				return { trace, observation }
 			} catch (err) {
+				const message = err instanceof Error ? err.message : 'Tool execution failed'
+				const status: 'denied' | 'error' = err instanceof HttpError && err.status < 500 ? 'denied' : 'error'
 				const trace: AiAssistantToolTraceDto = {
 					tool: intent.tool,
 					tier: spec?.tier ?? 'R0',
-					status: err instanceof HttpError && err.status < 500 ? 'denied' : 'error',
-					summary: err instanceof Error ? err.message : 'Tool execution failed',
+					status,
+					summary: message,
 					errorCode: err instanceof HttpError ? err.code : 'internal'
 				}
-				toolTraces.push(trace)
-				hooks.onEvent?.('tool_call', trace)
+				return {
+					trace,
+					observation: {
+						tool: intent.tool,
+						input: intent.input,
+						status,
+						output: `${status}: ${message}`
+					}
+				}
 			}
 		}
-	}
-
-	const finalText =
-		cleanText ||
-		(toolTraces.length > 0 ? toolTraces.map((t) => `${t.tool}: ${t.summary}`).join('\n') : llmRes.text)
+	})
 
 	// Suppress late persistence if the client disconnected while tools/provider
 	// ran: the user turn remains and the client retries cleanly.
@@ -669,10 +930,10 @@ export async function chatWithAssistant(
 					${actor.workspaceId},
 					${prep.thread.id},
 					'assistant',
-					${finalText},
+					${loopResult.finalText},
 					${tx.json(prep.citations as never)},
-					${tx.json(toolTraces as never)},
-					${llmRes.model}
+					${tx.json(loopResult.toolTraces as never)},
+					${loopResult.model}
 				)
 				RETURNING *
 			`) as Record<string, unknown>[]

@@ -101,11 +101,30 @@ export interface TaskLike {
 	readonly identifier?: string | null
 	readonly title?: string | null
 	readonly statusName?: string | null
+	readonly statusCategory?: string | null
+	readonly priority?: number | null
+	readonly startDate?: string | null
+	readonly dueDate?: string | null
 	readonly assigneeId?: string | null
 	readonly projectId?: string | null
 	readonly url?: string | null
 	readonly description?: unknown
 	readonly descriptionText?: string | null
+}
+
+function priorityLabel(priority: number | null | undefined): string | null {
+	switch (priority) {
+		case 4:
+			return 'Urgent'
+		case 3:
+			return 'High'
+		case 2:
+			return 'Medium'
+		case 1:
+			return 'Low'
+		default:
+			return null
+	}
 }
 
 export function renderTask(task: TaskLike): string {
@@ -115,6 +134,9 @@ export function renderTask(task: TaskLike): string {
 			identifier: task.identifier,
 			url: task.url,
 			status: task.statusName,
+			priority: priorityLabel(task.priority),
+			startDate: task.startDate,
+			dueDate: task.dueDate,
 			assignee: task.assigneeId
 		}) +
 			`# ${task.identifier ?? task.id}\n\n` +
@@ -127,9 +149,19 @@ export function renderTask(task: TaskLike): string {
 }
 
 export function renderTaskList(tasks: readonly TaskLike[]): string {
-	const lines = tasks.map(
-		(i) => `- **${i.identifier ?? i.id}** ${sanitizeUntrusted(i.title ?? '', 512)} — ${i.statusName ?? ''}`
-	)
+	if (tasks.length === 0) {
+		return capWhole('# Tasks\n\n_No matching tasks._\n')
+	}
+	const lines = tasks.map((i) => {
+		const metaParts: string[] = []
+		if (i.statusName) metaParts.push(i.statusName)
+		const priority = priorityLabel(i.priority)
+		if (priority) metaParts.push(`Priority: ${priority}`)
+		if (i.dueDate) metaParts.push(`Due: ${i.dueDate}`)
+		if (i.startDate) metaParts.push(`Start: ${i.startDate}`)
+		const meta = metaParts.join(' | ')
+		return `- **${i.identifier ?? i.id}** ${sanitizeUntrusted(i.title ?? '', 512)}${meta ? ` — ${meta}` : ''}`
+	})
 	return capWhole(`# Tasks\n\n${lines.join('\n')}\n`)
 }
 

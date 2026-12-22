@@ -187,4 +187,139 @@ describe('M12 AI Assistant Drawer (§7.3)', () => {
 			boot.engine.dispose()
 		}
 	})
+
+	it('renders assistant Markdown cleanly and keeps pure R0 ok tool traces collapsed by default', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			vi.spyOn(boot.api, 'listAssistantThreads').mockResolvedValueOnce([])
+			vi.spyOn(boot.api, 'chatWithAssistant').mockResolvedValueOnce({
+				thread: {
+					id: '00000000-0000-7000-8000-000000000201',
+					workspaceId: boot.workspaceId,
+					title: 'Tasks due tomorrow',
+					contextType: null,
+					contextId: null,
+					createdAt: '2026-12-22T10:00:00Z',
+					updatedAt: '2026-12-22T10:00:01Z'
+				},
+				userMessage: {
+					id: '00000000-0000-7000-8000-000000000202',
+					threadId: '00000000-0000-7000-8000-000000000201',
+					role: 'user',
+					content: 'Do I have a task due tomorrow?',
+					citations: [],
+					toolCalls: [],
+					model: null,
+					createdAt: '2026-12-22T10:00:00Z'
+				},
+				assistantMessage: {
+					id: '00000000-0000-7000-8000-000000000203',
+					threadId: '00000000-0000-7000-8000-000000000201',
+					role: 'assistant',
+					content: '### Tasks due tomorrow\n\n- **ENG-7** Ship release',
+					citations: [],
+					toolCalls: [
+						{
+							tool: 'workspace.describe',
+							tier: 'R0',
+							status: 'ok',
+							summary: 'Loaded workspace (2 projects, 3 members)'
+						},
+						{
+							tool: 'tasks.search',
+							tier: 'R0',
+							status: 'ok',
+							summary: 'Found 1 task'
+						}
+					],
+					model: 'gpt-4o-mini',
+					createdAt: '2026-12-22T10:00:01Z'
+				}
+			})
+
+			const { container } = render(<AiAssistantDrawer api={boot.api} />)
+			fireEvent.change(screen.getByLabelText(/Ask anything or request a workspace action/), {
+				target: { value: 'Do I have a task due tomorrow?' }
+			})
+			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+			expect(await screen.findByText('ENG-7')).toBeInTheDocument()
+			expect(screen.getByText('ENG-7').tagName).toBe('STRONG')
+			expect(screen.getByText('Tasks due tomorrow')).toHaveClass('font-semibold')
+			expect(container.textContent).not.toContain('**ENG-7**')
+			expect(container.textContent).not.toContain('### Tasks due tomorrow')
+
+			// Pure R0 ok traces start collapsed.
+			const toggle = screen.getByRole('button', { name: /Tool trace \(2\)/i })
+			expect(screen.queryByText('Loaded workspace (2 projects, 3 members)')).not.toBeInTheDocument()
+
+			fireEvent.click(toggle)
+			expect(await screen.findByText('Loaded workspace (2 projects, 3 members)')).toBeInTheDocument()
+			expect(screen.getByText('Found 1 task')).toBeInTheDocument()
+			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('clears pre-tool streaming preamble when an SSE reset event arrives', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			vi.spyOn(boot.api, 'listAssistantThreads').mockResolvedValueOnce([])
+			let resolveChat!: () => void
+			const pendingChat = new Promise<void>((resolve) => {
+				resolveChat = resolve
+			})
+			vi.spyOn(boot.api, 'chatWithAssistant').mockImplementationOnce(async (_body, opts) => {
+				opts?.onEvent?.('delta', { text: 'Let me check…' })
+				await pendingChat
+				opts?.onEvent?.('reset', {})
+				opts?.onEvent?.('delta', { text: '**All clear** — nothing due.' })
+				return {
+					thread: {
+						id: '00000000-0000-7000-8000-000000000301',
+						workspaceId: boot.workspaceId,
+						title: 'Check',
+						contextType: null,
+						contextId: null,
+						createdAt: '2026-12-22T10:00:00Z',
+						updatedAt: '2026-12-22T10:00:01Z'
+					},
+					userMessage: {
+						id: '00000000-0000-7000-8000-000000000302',
+						threadId: '00000000-0000-7000-8000-000000000301',
+						role: 'user',
+						content: 'Anything due?',
+						citations: [],
+						toolCalls: [],
+						model: null,
+						createdAt: '2026-12-22T10:00:00Z'
+					},
+					assistantMessage: {
+						id: '00000000-0000-7000-8000-000000000303',
+						threadId: '00000000-0000-7000-8000-000000000301',
+						role: 'assistant',
+						content: '**All clear** — nothing due.',
+						citations: [],
+						toolCalls: [],
+						model: 'gpt-4o-mini',
+						createdAt: '2026-12-22T10:00:01Z'
+					}
+				}
+			})
+
+			render(<AiAssistantDrawer api={boot.api} />)
+			fireEvent.change(screen.getByLabelText(/Ask anything or request a workspace action/), {
+				target: { value: 'Anything due?' }
+			})
+			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+			expect(await screen.findByText('Let me check…')).toBeInTheDocument()
+			resolveChat()
+			expect(await screen.findByText('All clear')).toBeInTheDocument()
+			expect(screen.queryByText('Let me check…')).not.toBeInTheDocument()
+		} finally {
+			boot.engine.dispose()
+		}
+	})
 })

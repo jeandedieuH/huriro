@@ -85,6 +85,11 @@ const TaskSummary = Type.Object({
 	identifier: Type.String(),
 	title: Type.String(),
 	statusName: Type.Union([Type.String(), Type.Null()]),
+	statusCategory: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	priority: Type.Optional(Type.Integer({ minimum: 0, maximum: 4 })),
+	startDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	dueDate: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+	closedAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	projectId: Type.String({ format: 'uuid' }),
 	assigneeId: Type.Union([Type.String(), Type.Null()]),
 	url: Type.Optional(Type.String())
