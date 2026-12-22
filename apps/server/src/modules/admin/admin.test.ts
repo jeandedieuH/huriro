@@ -141,6 +141,7 @@ function createFakeAuth(user: StubAdminUser | null): Auth {
 
 const ADMIN_ID = '01950000-0000-7000-8000-000000000001'
 const TARGET_ID = '01950000-0000-7000-8000-000000000099'
+const TEST_ROOT_SECRET = 't'.repeat(48)
 
 describe('cloud admin backoffice gates & RBAC', () => {
 	test('selfhost mode never mounts /api/v1/admin/* (returns 404)', async () => {
@@ -179,6 +180,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			auth: createFakeAuth(null)
 		})
 		const res = await app.handle(new Request('http://t/api/v1/admin/me'))
@@ -200,6 +202,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			auth: createFakeAuth(user)
 		})
 		const res = await app.handle(new Request('http://t/api/v1/admin/me'))
@@ -223,6 +226,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			auth: createFakeAuth(user)
 		})
 		const res = await app.handle(new Request('http://t/api/v1/admin/me'))
@@ -246,6 +250,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			auth: createFakeAuth(user)
 		})
 		const okRes = await app.handle(new Request('http://t/api/v1/admin/overview'))
@@ -282,6 +287,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			auth: createFakeAuth(user)
 		})
 
@@ -321,6 +327,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user, (action) => audited.push(action)),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			readOnly: true,
 			auth: createFakeAuth(user)
 		})
@@ -362,6 +369,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'development',
 			adminDevBypassMfa: true,
 			auth: createFakeAuth(user)
@@ -375,6 +383,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(user),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'production',
 			adminDevBypassMfa: true,
 			auth: createFakeAuth(user)
@@ -554,6 +563,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: customSql,
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'development',
 			adminOrigin: 'https://admin.huriro.xyz',
 			auth: authStub
@@ -700,6 +710,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: customSql,
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'development',
 			adminOrigin: 'https://admin.huriro.xyz',
 			auth: twoFactorAuthStub
@@ -756,6 +767,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 				sql: createAdminTestSql(staff),
 				migrationsDir: '.',
 				mode: 'cloud',
+				rootSecret: TEST_ROOT_SECRET,
 				env: 'production',
 				adminOrigin: 'https://admin.huriro.xyz',
 				auth: createFakeAuth(staff)
@@ -786,6 +798,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(noStepUp),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'production',
 			adminOrigin: 'https://admin.huriro.xyz',
 			auth: createFakeAuth(noStepUp)
@@ -809,6 +822,7 @@ describe('cloud admin backoffice gates & RBAC', () => {
 			sql: createAdminTestSql(superAdmin, (action) => audited.push(action)),
 			migrationsDir: '.',
 			mode: 'cloud',
+			rootSecret: TEST_ROOT_SECRET,
 			env: 'production',
 			adminOrigin: 'https://admin.huriro.xyz',
 			auth: createFakeAuth(superAdmin)

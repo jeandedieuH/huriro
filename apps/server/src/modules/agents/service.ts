@@ -995,22 +995,38 @@ export async function undoAgentAction(
 				) {
 					const expectedVersion = expectedUndoVersion(before)
 					if (expectedVersion === undefined) throw undoStaleError()
+					const restoreTriage =
+						entry.tool === 'tasks.triage' && typeof before['triageStatus'] === 'string'
+							? {
+									status: before['triageStatus'],
+									snoozedUntil:
+										typeof before['triageSnoozedUntil'] === 'string' ? before['triageSnoozedUntil'] : null,
+									declinedReason:
+										typeof before['triageDeclinedReason'] === 'string' ? before['triageDeclinedReason'] : null
+								}
+							: undefined
 					try {
-						await updateTask(tx, undoActor, entry.entityId, {
-							...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
-							...(before['descriptionText'] !== undefined
-								? { descriptionText: before['descriptionText'] as string }
-								: {}),
-							...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
-							...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
-							...(before['assigneeId'] !== undefined
-								? { assigneeId: before['assigneeId'] as string | null }
-								: {}),
-							...(before['assigneeType'] !== undefined
-								? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
-								: {}),
-							version: expectedVersion
-						})
+						await updateTask(
+							tx,
+							undoActor,
+							entry.entityId,
+							{
+								...(before['title'] !== undefined ? { title: before['title'] as string } : {}),
+								...(before['descriptionText'] !== undefined
+									? { descriptionText: before['descriptionText'] as string }
+									: {}),
+								...(before['statusId'] !== undefined ? { statusId: before['statusId'] as string } : {}),
+								...(before['priority'] !== undefined ? { priority: before['priority'] as number } : {}),
+								...(before['assigneeId'] !== undefined
+									? { assigneeId: before['assigneeId'] as string | null }
+									: {}),
+								...(before['assigneeType'] !== undefined
+									? { assigneeType: before['assigneeType'] as 'user' | 'agent' | null }
+									: {}),
+								version: expectedVersion
+							},
+							restoreTriage ? { restoreTriage } : undefined
+						)
 					} catch (err) {
 						throwAsUndoStale(err)
 					}

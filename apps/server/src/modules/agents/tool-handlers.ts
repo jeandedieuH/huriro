@@ -738,6 +738,9 @@ const HANDLERS: Record<string, ToolHandler> = {
 					priority: target.priority,
 					assigneeId: target.assigneeId,
 					assigneeType: target.assigneeType,
+					triageStatus: target.triageStatus,
+					triageSnoozedUntil: target.triageSnoozedUntil,
+					triageDeclinedReason: target.triageDeclinedReason,
 					beforeVersion: target.version,
 					afterVersion: updated.version
 				}

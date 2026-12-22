@@ -1570,7 +1570,16 @@ export async function updateTask(
 	actor: ActorContext,
 	taskId: string,
 	input: UpdateTaskBody,
-	opts?: { readonly origin?: 'github_sync'; readonly source?: TaskActivitySource }
+	opts?: {
+		readonly origin?: 'github_sync'
+		readonly source?: TaskActivitySource
+		/** Internal undo-only path: restore triage queue fields alongside task fields. */
+		readonly restoreTriage?: {
+			readonly status: string
+			readonly snoozedUntil?: string | null
+			readonly declinedReason?: string | null
+		}
+	}
 ): Promise<{ readonly data: TaskDto; readonly cursor: number }> {
 	const current = await getTaskById(tx, actor.workspaceId, taskId)
 	if (!current) throw new HttpError(404, 'not_found', 'Task not found')
@@ -1735,6 +1744,13 @@ export async function updateTask(
 		estimate: input.estimate === undefined ? current.estimate : input.estimate,
 		closedAt: nextClosedAt,
 		labelIds: nextLabelIds,
+		...(opts?.restoreTriage
+			? {
+					triageStatus: opts.restoreTriage.status,
+					triageSnoozedUntil: opts.restoreTriage.snoozedUntil ?? null,
+					triageDeclinedReason: opts.restoreTriage.declinedReason ?? null
+				}
+			: {}),
 		// Key alias (§3.6): only a cross-project move mints one — the immutable
 		// pre-move identifier keeps resolving to this task forever after.
 		previousIdentifier: scopeMovedFromProjectId ? current.identifier : undefined
@@ -1913,6 +1929,7 @@ export async function updateTask(
 		{
 			title: current.title,
 			statusId: current.statusId,
+			triageStatus: current.triageStatus,
 			priority: current.priority,
 			assigneeType: current.assigneeType,
 			assigneeId: current.assigneeId,
@@ -1928,6 +1945,7 @@ export async function updateTask(
 		{
 			title: updated.title,
 			statusId: updated.statusId,
+			triageStatus: updated.triageStatus,
 			priority: updated.priority,
 			assigneeType: updated.assigneeType,
 			assigneeId: updated.assigneeId,
@@ -1943,6 +1961,7 @@ export async function updateTask(
 		[
 			'title',
 			'statusId',
+			'triageStatus',
 			'priority',
 			'assigneeType',
 			'assigneeId',

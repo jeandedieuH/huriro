@@ -180,6 +180,83 @@ function supportsElicitation(ctx: ServerContext): boolean {
 	return Boolean(caps?.elicitation)
 }
 
+const MODERN_PROTOCOL_VERSION = '2026-07-28'
+const PROTOCOL_VERSION_META = 'io.modelcontextprotocol/protocolVersion'
+const CLIENT_CAPABILITIES_META = 'io.modelcontextprotocol/clientCapabilities'
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * MCP 2026-07-28 requires the `_meta` envelope (protocolVersion +
+ * clientCapabilities). Minimal/custom JSON-RPC clients may omit the
+ * capabilities key (docs: mcp/compatibility): default it to `{}` so they are
+ * treated as non-elicitation clients (approval path), never rejected for a
+ * missing capability declaration.
+ */
+function normalizeEnvelopeMessage(
+	message: unknown,
+	headerVersion: string | null
+): { readonly changed: boolean; readonly value: unknown } {
+	if (!isJsonObject(message) || typeof message['method'] !== 'string') {
+		return { changed: false, value: message }
+	}
+	const rawParams = message['params']
+	if (rawParams !== undefined && !isJsonObject(rawParams)) return { changed: false, value: message }
+	const params: Record<string, unknown> = rawParams ?? {}
+	const rawMeta = params['_meta']
+	if (rawMeta !== undefined && !isJsonObject(rawMeta)) return { changed: false, value: message }
+	const meta: Record<string, unknown> = rawMeta ? { ...rawMeta } : {}
+	const envelopeVersion = typeof meta[PROTOCOL_VERSION_META] === 'string' ? meta[PROTOCOL_VERSION_META] : null
+	const protocolVersion = envelopeVersion ?? headerVersion
+	if (protocolVersion !== MODERN_PROTOCOL_VERSION) return { changed: false, value: message }
+	let changed = false
+	if (meta[PROTOCOL_VERSION_META] === undefined) {
+		meta[PROTOCOL_VERSION_META] = protocolVersion
+		changed = true
+	}
+	if (meta[CLIENT_CAPABILITIES_META] === undefined) {
+		meta[CLIENT_CAPABILITIES_META] = {}
+		changed = true
+	}
+	if (!changed) return { changed: false, value: message }
+	return { changed: true, value: { ...message, params: { ...params, _meta: meta } } }
+}
+
+async function withDefaultClientCapabilities(request: Request): Promise<Request> {
+	const contentType = request.headers.get('content-type') ?? ''
+	if (!contentType.toLowerCase().includes('json')) return request
+	let parsed: unknown
+	try {
+		const raw = await request.clone().text()
+		if (!raw) return request
+		parsed = JSON.parse(raw)
+	} catch {
+		return request
+	}
+	const headerVersion = request.headers.get('mcp-protocol-version')
+	let changed = false
+	let next: unknown
+	if (Array.isArray(parsed)) {
+		next = parsed.map((message) => {
+			const result = normalizeEnvelopeMessage(message, headerVersion)
+			if (result.changed) changed = true
+			return result.value
+		})
+	} else {
+		const result = normalizeEnvelopeMessage(parsed, headerVersion)
+		changed = result.changed
+		next = result.value
+	}
+	if (!changed) return request
+	return new Request(request.url, {
+		method: request.method,
+		headers: request.headers,
+		body: JSON.stringify(next)
+	})
+}
+
 function toolAnnotations(tool: ToolSpec): ToolAnnotations {
 	return {
 		title: tool.title,
@@ -534,7 +611,7 @@ export function mcpEndpoint(sql: Sql, auth: Auth, deps: McpDeps) {
 				)
 			}
 			const bound: BoundAgent = { ...bound0, credential }
-			return handler.fetch(request, {
+			return handler.fetch(await withDefaultClientCapabilities(request), {
 				authInfo: {
 					token: '',
 					clientId: credential.clientId,

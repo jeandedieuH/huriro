@@ -35,6 +35,7 @@ function truncateValue(value: unknown): unknown {
 export type TaskDiffField =
 	| 'title'
 	| 'statusId'
+	| 'triageStatus'
 	| 'priority'
 	| 'assigneeType'
 	| 'assigneeId'

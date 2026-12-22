@@ -10,7 +10,8 @@ import {
 
 describe('observability correlation & redaction (P2-8)', () => {
 	test('scrubs workspace keys, provider keys, bearer tokens, and JWTs from log text', () => {
-		const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEifQ.signaturevalue123'
+		// Dummy fixture for the scrubber's JWT regex — not a real credential.
+		const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEifQ.signaturevalue123' // gitleaks:allow
 		const text = [
 			'key hrk_AbCdEfGh_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',
 			'sk-proj-abcdefghijklmnopqrstuv',
