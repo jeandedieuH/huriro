@@ -103,6 +103,7 @@ export default function InboxTabScreen() {
 					settings: {},
 					visibility: 'shared',
 					ownerUserId: null,
+					createdBy: engine.currentUserId,
 					openCount: 1,
 					createdAt: now
 				},
@@ -114,6 +115,7 @@ export default function InboxTabScreen() {
 					settings: {},
 					visibility: 'private',
 					ownerUserId: engine.currentUserId,
+					createdBy: engine.currentUserId,
 					openCount: 0,
 					createdAt: now
 				}

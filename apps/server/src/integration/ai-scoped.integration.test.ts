@@ -420,7 +420,8 @@ describe('scoped AI integration (PostgreSQL)', () => {
 			body: {
 				provider: 'inbound_parse',
 				address: `support-${randomUUID().slice(0, 6)}@test.huriro.xyz`,
-				displayName: 'Support'
+				displayName: 'Support',
+				visibility: 'workspace'
 			}
 		})
 		expect(account.status).toBe(201)
