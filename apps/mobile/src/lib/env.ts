@@ -6,19 +6,14 @@ const env = createMobileEnv({
 })
 
 const CLOUD_DEFAULT_SERVER_URL = 'https://app.huriro.xyz'
-const LOCAL_DEFAULT_SERVER_URL = 'http://localhost:3001'
 
-function isProductionBundle(): boolean {
-	if (typeof process !== 'undefined' && process.env['NODE_ENV'] === 'production') {
-		return true
-	}
-	const maybeDev = (globalThis as { __DEV__?: unknown }).__DEV__
-	return typeof maybeDev === 'boolean' && !maybeDev
-}
-
+/**
+ * The deployed Cloud API is the default in every build, including development
+ * builds. Local/self-hosted servers remain available through
+ * `EXPO_PUBLIC_API_URL` or the in-app server switcher.
+ */
 export function defaultServerUrl(): string {
-	if (env.EXPO_PUBLIC_API_URL) return env.EXPO_PUBLIC_API_URL
-	return isProductionBundle() ? CLOUD_DEFAULT_SERVER_URL : LOCAL_DEFAULT_SERVER_URL
+	return env.EXPO_PUBLIC_API_URL ?? CLOUD_DEFAULT_SERVER_URL
 }
 
 export function deriveWsUrl(serverUrl: string): string {
@@ -28,6 +23,7 @@ export function deriveWsUrl(serverUrl: string): string {
 		const proto = url.protocol === 'https:' ? 'wss:' : 'ws:'
 		return `${proto}//${url.host}/ws`
 	} catch {
-		return 'ws://localhost:3005/ws'
+		const cloud = new URL(CLOUD_DEFAULT_SERVER_URL)
+		return `wss://${cloud.host}/ws`
 	}
 }

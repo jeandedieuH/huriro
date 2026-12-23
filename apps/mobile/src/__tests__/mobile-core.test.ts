@@ -6,6 +6,7 @@ import { AxiosError, type AxiosRequestConfig } from 'axios'
 import { HuriroMobileApiClient } from '../lib/api-client'
 import { createMemorySecureKvStore, MobileAuthStore } from '../lib/auth-store'
 import { parseHuriroDeepLink } from '../lib/deep-links'
+import { defaultServerUrl, deriveWsUrl } from '../lib/env'
 import { resolvePushHintTarget } from '../lib/push'
 import { bootstrapMobileRuntime, MOBILE_PREVIEW_PROJ_ID } from '../lib/workspace-bootstrap'
 import { resolvePostSignInAction, slugifyWorkspaceName } from '../lib/workspace-join'
@@ -32,6 +33,11 @@ function createInMemorySqliteAdapter(): SqliteDatabaseLike {
 }
 
 describe('Huriro mobile core (§18)', () => {
+	test('defaults to the deployed Cloud API and WS origin, never localhost', () => {
+		expect(defaultServerUrl()).toBe('https://app.huriro.xyz')
+		expect(deriveWsUrl('not a valid url')).toBe('wss://app.huriro.xyz/ws')
+	})
+
 	test('parseHuriroDeepLink resolves custom scheme, universal links, and blocks unsafe URLs', () => {
 		expect(parseHuriroDeepLink('huriro://tasks/ENG-42')).toEqual({
 			kind: 'task',

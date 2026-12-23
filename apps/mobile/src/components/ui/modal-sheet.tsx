@@ -44,25 +44,19 @@ export function ModalSheet({
 	const sheetOpenedBottomPadding = isTablet ? 20 : 16
 
 	// Lift the sheet container above the keyboard while keeping tall sheets bounded below the status bar.
-	const overlayAnimatedStyle = useAnimatedStyle(
-		() => ({
-			paddingTop: overlayTopPadding,
-			paddingBottom: overlayBaseBottomPadding + Math.max(-keyboardHeight.value, 0)
-		}),
-		[overlayTopPadding, overlayBaseBottomPadding]
-	)
+	const overlayAnimatedStyle = useAnimatedStyle(() => ({
+		paddingTop: overlayTopPadding,
+		paddingBottom: overlayBaseBottomPadding + Math.max(-keyboardHeight.value, 0)
+	}))
 
 	// Collapse the home-indicator safe-area padding when the keyboard covers the bottom edge.
-	const sheetAnimatedStyle = useAnimatedStyle(
-		() => ({
-			paddingBottom: interpolate(
-				keyboardProgress.value,
-				[0, 1],
-				[sheetClosedBottomPadding, sheetOpenedBottomPadding]
-			)
-		}),
-		[sheetClosedBottomPadding, sheetOpenedBottomPadding]
-	)
+	const sheetAnimatedStyle = useAnimatedStyle(() => ({
+		paddingBottom: interpolate(
+			keyboardProgress.value,
+			[0, 1],
+			[sheetClosedBottomPadding, sheetOpenedBottomPadding]
+		)
+	}))
 
 	return (
 		<Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>

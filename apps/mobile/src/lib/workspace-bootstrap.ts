@@ -13,7 +13,7 @@ import type { AxiosRequestConfig } from 'axios'
 import { useMobileAvailabilityStore } from '../stores/availability-store'
 import { HuriroMobileApiClient } from './api-client'
 import type { MobileAuthSession } from './auth-store'
-import { deriveWsUrl } from './env'
+import { defaultServerUrl, deriveWsUrl } from './env'
 import { createMobileReplicaStorage } from './sqlite-adapter'
 
 export {
@@ -78,7 +78,7 @@ export async function bootstrapMobileRuntime(args: {
 		const myPreviewAvail = previewAvailRows.find((r) => r.userId === userId) ?? null
 		useMobileAvailabilityStore.getState().setMyAvailability(myPreviewAvail)
 		const api = new HuriroMobileApiClient({
-			serverUrl: 'http://localhost:3001',
+			serverUrl: defaultServerUrl(),
 			workspaceId,
 			platform: args.platform,
 			getToken: () => null,

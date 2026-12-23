@@ -1,11 +1,20 @@
 import { t } from '@huriro/i18n'
 import * as AppleAuthentication from 'expo-apple-authentication'
-import { Button, Separator, Spinner } from 'heroui-native'
+import { Alert, Button, Separator, Spinner } from 'heroui-native'
 import { useEffect, useState } from 'react'
 import { Platform, Text, View } from 'react-native'
 import { BROWSER_SOCIAL_PROVIDERS, type BrowserSocialProvider } from '../../lib/social-auth-flow'
 import { useHuriroColors } from '../../lib/theme'
 import { GitHubIcon, GoogleIcon } from './provider-icons'
+
+type SocialProviderId = BrowserSocialProvider | 'apple'
+
+const PROVIDER_META: Record<SocialProviderId, { readonly clientIdKey: string; readonly secretKey: string }> =
+	{
+		google: { clientIdKey: 'GOOGLE_CLIENT_ID', secretKey: 'GOOGLE_CLIENT_SECRET' },
+		github: { clientIdKey: 'GITHUB_CLIENT_ID', secretKey: 'GITHUB_CLIENT_SECRET' },
+		apple: { clientIdKey: 'APPLE_CLIENT_ID', secretKey: 'APPLE_CLIENT_SECRET' }
+	}
 
 export interface SocialAuthButtonsProps {
 	/** Providers the server reports as configured (`/api/v1/auth/providers`). */
@@ -41,10 +50,19 @@ function useAppleAuthAvailable(): boolean {
 	return available
 }
 
+function notConfiguredMessage(provider: SocialProviderId): string {
+	const meta = PROVIDER_META[provider]
+	return t('auth.social.not-configured', {
+		provider: t(`auth.social.${provider}`),
+		clientIdKey: meta.clientIdKey,
+		secretKey: meta.secretKey
+	})
+}
+
 /**
  * Google + GitHub (system-browser OAuth) and Apple (native) buttons.
- * Only providers the server has configured are rendered, so users never tap a
- * dead button; the whole section disappears when none are available.
+ * Providers the server has not configured stay visible and explain which
+ * server variables enable them (§17.15: never silent disabled UI).
  */
 export function SocialAuthButtons({
 	enabledProviders,
@@ -56,10 +74,29 @@ export function SocialAuthButtons({
 }: SocialAuthButtonsProps) {
 	const colors = useHuriroColors()
 	const appleAvailable = useAppleAuthAvailable()
+	const [unconfiguredProvider, setUnconfiguredProvider] = useState<SocialProviderId | null>(null)
+	const notice =
+		unconfiguredProvider && !enabledProviders.includes(unconfiguredProvider)
+			? notConfiguredMessage(unconfiguredProvider)
+			: null
 
-	const browserProviders = BROWSER_SOCIAL_PROVIDERS.filter((provider) => enabledProviders.includes(provider))
-	const showApple = appleAvailable && enabledProviders.includes('apple')
-	if (browserProviders.length === 0 && !showApple) return null
+	function handleBrowserProviderPress(provider: BrowserSocialProvider) {
+		if (!enabledProviders.includes(provider)) {
+			setUnconfiguredProvider(provider)
+			return
+		}
+		setUnconfiguredProvider(null)
+		onBrowserProviderPress(provider)
+	}
+
+	function handleApplePress() {
+		if (!enabledProviders.includes('apple')) {
+			setUnconfiguredProvider('apple')
+			return
+		}
+		setUnconfiguredProvider(null)
+		onApplePress()
+	}
 
 	return (
 		<View className="gap-3">
@@ -71,36 +108,36 @@ export function SocialAuthButtons({
 				<Separator className="flex-1" />
 			</View>
 
-			{browserProviders.length > 0 ? (
-				<View className="flex-row gap-2.5">
-					{browserProviders.map((provider) => {
-						const label = provider === 'google' ? t('auth.social.google') : t('auth.social.github')
-						const isPending = pendingProvider === provider
-						return (
-							<Button
-								key={provider}
-								className="flex-1"
-								variant="secondary"
-								size="lg"
-								isDisabled={disabled}
-								accessibilityLabel={t('auth.social.continue-with', { provider: label })}
-								onPress={() => onBrowserProviderPress(provider)}
-							>
-								{isPending ? (
-									<Spinner size="sm" />
-								) : provider === 'google' ? (
-									<GoogleIcon />
-								) : (
-									<GitHubIcon color={colors.foreground} />
-								)}
-								<Button.Label>{label}</Button.Label>
-							</Button>
-						)
-					})}
-				</View>
-			) : null}
+			<View className="flex-row gap-2.5">
+				{BROWSER_SOCIAL_PROVIDERS.map((provider) => {
+					const label = provider === 'google' ? t('auth.social.google') : t('auth.social.github')
+					const isPending = pendingProvider === provider
+					const isEnabled = enabledProviders.includes(provider)
+					return (
+						<Button
+							key={provider}
+							className="flex-1"
+							variant="secondary"
+							size="lg"
+							isDisabled={disabled}
+							style={{ opacity: isEnabled ? 1 : 0.75 }}
+							accessibilityLabel={t('auth.social.continue-with', { provider: label })}
+							onPress={() => handleBrowserProviderPress(provider)}
+						>
+							{isPending ? (
+								<Spinner size="sm" />
+							) : provider === 'google' ? (
+								<GoogleIcon />
+							) : (
+								<GitHubIcon color={colors.foreground} />
+							)}
+							<Button.Label>{label}</Button.Label>
+						</Button>
+					)
+				})}
+			</View>
 
-			{showApple ? (
+			{appleAvailable ? (
 				<AppleAuthentication.AppleAuthenticationButton
 					buttonType={
 						mode === 'sign-up'
@@ -113,11 +150,24 @@ export function SocialAuthButtons({
 							: AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
 					}
 					cornerRadius={14}
-					style={{ width: '100%', height: 48, opacity: disabled ? 0.5 : 1 }}
+					style={{
+						width: '100%',
+						height: 48,
+						opacity: disabled ? 0.5 : enabledProviders.includes('apple') ? 1 : 0.75
+					}}
 					onPress={() => {
-						if (!disabled) onApplePress()
+						if (!disabled) handleApplePress()
 					}}
 				/>
+			) : null}
+
+			{notice ? (
+				<Alert status="accent">
+					<Alert.Indicator />
+					<Alert.Content>
+						<Alert.Description>{notice}</Alert.Description>
+					</Alert.Content>
+				</Alert>
 			) : null}
 		</View>
 	)
