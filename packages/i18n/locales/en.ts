@@ -1275,6 +1275,8 @@ export const en = {
 	'mobile.auth.forgot-password': 'Forgot password?',
 	'mobile.auth.preview-demo': 'Explore offline demo',
 	'mobile.auth.social-divider': 'Or continue with',
+	'mobile.auth.social-check-failed':
+		'Could not load sign-in methods for this server. Check your connection and try again.',
 	'mobile.projects.title': 'Projects',
 	'mobile.projects.new': 'New project',
 	'mobile.projects.archived': 'Archived',

@@ -161,4 +161,24 @@ describe('createAuth', () => {
 		expect(auth.options.trustedOrigins).toContain('http://localhost:3300')
 		expect(auth.options.trustedOrigins).toContain('http://127.0.0.1:3300')
 	})
+
+	test('trusts Expo Go dev origins only in development mode', () => {
+		const devAuth = createAuth({
+			...fakeConfig,
+			HURIRO_ENV: 'development'
+		})
+		expect(devAuth.options.trustedOrigins).toContain('exp://')
+		expect(devAuth.options.trustedOrigins).toContain('exp://**')
+
+		const prodAuth = createAuth({
+			...fakeConfig,
+			HURIRO_ENV: 'production'
+		})
+		expect(prodAuth.options.trustedOrigins).not.toContain('exp://')
+		expect(prodAuth.options.trustedOrigins).not.toContain('exp://**')
+
+		const testAuth = createAuth(fakeConfig)
+		expect(testAuth.options.trustedOrigins).not.toContain('exp://')
+		expect(testAuth.options.trustedOrigins).not.toContain('exp://**')
+	})
 })

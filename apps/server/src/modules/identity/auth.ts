@@ -261,9 +261,12 @@ export function createAuth(config: Config, deps?: { readonly email?: EmailPipeli
 			storage: 'memory'
 		},
 		// Apple posts form_post callbacks from https://appleid.apple.com — allow that origin only when enabled.
+		// In development, trust Expo Go (`exp://`) origins per Better Auth Expo docs so local
+		// device testing works even when NODE_ENV is unset; test/production stay locked to `huriro://`.
 		trustedOrigins: [
 			baseUrl,
 			MOBILE_APP_ORIGIN,
+			...(config.HURIRO_ENV === 'development' ? ['exp://', 'exp://**'] : []),
 			...extraAdminOrigins,
 			...(socialProviders.apple ? ['https://appleid.apple.com'] : [])
 		],

@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
+import * as WebBrowser from 'expo-web-browser'
 import { HeroUINativeProvider } from 'heroui-native'
 import { ShieldCheck } from 'lucide-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -26,9 +27,13 @@ import {
 	registerInteractivePushCategories
 } from '../src/lib/push'
 import { MobileRuntimeProvider, useMobileRuntime } from '../src/lib/runtime-context'
+import { isSocialAuthCallbackPath } from '../src/lib/social-auth-flow'
 import { useHuriroColors } from '../src/lib/theme'
 import { useMobileAvailabilityStore } from '../src/stores/availability-store'
 import { useMobileUiStore } from '../src/stores/mobile-ui-store'
+
+// Required by expo-web-browser so auth sessions complete cleanly across platforms.
+WebBrowser.maybeCompleteAuthSession()
 
 function RootNavigator() {
 	const router = useRouter()
@@ -137,6 +142,8 @@ function RootNavigator() {
 
 	useEffect(() => {
 		const urlSub = Linking.addEventListener('url', ({ url }) => {
+			// OAuth return links are owned by `social-auth.ts` and `app/oauth-callback.tsx`.
+			if (isSocialAuthCallbackPath(url)) return
 			if (!runtime) return
 			const target = parseHuriroDeepLink(url)
 			if (!target) return
@@ -201,6 +208,7 @@ function RootNavigator() {
 					headerShadowVisible: false
 				}}
 			>
+				<Stack.Screen name="oauth-callback" options={{ animation: 'none' }} />
 				<Stack.Screen name="triage-deck" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="task/[id]" />
 				<Stack.Screen name="tasks-trash" />

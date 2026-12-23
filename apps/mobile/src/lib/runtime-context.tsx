@@ -3,6 +3,7 @@ import { PresenceActivityController, SyncProvider } from '@huriro/sync-client'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import { useMobileUiStore } from '../stores/mobile-ui-store'
+import { signOutBetterAuth } from './auth-client'
 import { type MobileAuthSession, MobileAuthStore } from './auth-store'
 import { bootstrapMobileRuntime, type MobileRuntime } from './workspace-bootstrap'
 
@@ -89,6 +90,10 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 	}, [boot])
 
 	const signOut = useCallback(async () => {
+		const currentSession = useMobileUiStore.getState().session ?? (await authStore.loadSession())
+		if (currentSession) {
+			await signOutBetterAuth(currentSession.serverUrl, currentSession.token)
+		}
 		await authStore.clearSession()
 		if (runtime) {
 			await runtime.engine.signOutAndWipe()

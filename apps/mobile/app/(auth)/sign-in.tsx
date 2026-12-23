@@ -2,23 +2,23 @@ import { t } from '@huriro/i18n'
 import axios from 'axios'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import * as Linking from 'expo-linking'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Alert, Button, Card, FieldError, Input, Label, Spinner, TextField } from 'heroui-native'
 import { CheckCircle2, ChevronDown, Compass, Server } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { z } from 'zod'
 import { Container } from '../../src/components/app/container'
-import { SocialAuthButtons } from '../../src/components/auth/social-auth-buttons'
+import { SocialAuthButtons, type SocialProvidersStatus } from '../../src/components/auth/social-auth-buttons'
 import { ModalSheet, StatusBadge, TileMark } from '../../src/components/ui'
-import { HuriroMobileApiClient } from '../../src/lib/api-client'
+import { fetchBetterAuthSession, getMobileAuthClient } from '../../src/lib/auth-client'
 import { defaultServerUrl } from '../../src/lib/env'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
+import { completeMobileAuthenticatedSession } from '../../src/lib/post-sign-in'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { signInWithBrowserProvider } from '../../src/lib/social-auth'
-import type { BrowserSocialProvider } from '../../src/lib/social-auth-flow'
+import { type BrowserSocialProvider, formatSocialAuthError } from '../../src/lib/social-auth-flow'
 import { useHuriroColors } from '../../src/lib/theme'
-import { resolvePostSignInAction, setPendingSignIn } from '../../src/lib/workspace-join'
 
 const SignInSchema = z.object({
 	serverUrl: z.url('Enter a valid Huriro server URL'),
@@ -49,6 +49,7 @@ interface BetterAuthUserResponse {
 
 export default function SignInScreen() {
 	const router = useRouter()
+	const { oauthError } = useLocalSearchParams<{ oauthError?: string }>()
 	const { signInWithSession, enterPreview } = useMobileRuntime()
 	const colors = useHuriroColors()
 
@@ -63,6 +64,7 @@ export default function SignInScreen() {
 	>({ kind: 'idle' })
 
 	const [enabledProviders, setEnabledProviders] = useState<readonly string[]>([])
+	const [providersStatus, setProvidersStatus] = useState<SocialProvidersStatus>('loading')
 	const [pendingProvider, setPendingProvider] = useState<BrowserSocialProvider | null>(null)
 
 	const [mode, setMode] = useState<AuthMode>('sign-in')
@@ -88,23 +90,40 @@ export default function SignInScreen() {
 	const isCloudDefault = serverUrl.trim() === defaultServerUrl().trim()
 
 	useEffect(() => {
+		if (!oauthError) return
+		setSubmitError(
+			formatSocialAuthError(oauthError, {
+				accessDenied: t('auth.social.error.access-denied'),
+				linkFailed: t('auth.social.error.link-failed'),
+				fallback: t('auth.social.error.default')
+			})
+		)
+	}, [oauthError])
+
+	useEffect(() => {
 		let cancelled = false
 		const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+		setProvidersStatus('loading')
 		void axios
 			.get<{ providers?: readonly string[] }>(`${cleanUrl}/api/v1/auth/providers`, {
-				timeout: 5000,
+				// Slow mobile networks / emulators can take ~10s for the first TLS round-trip.
+				timeout: 15000,
 				validateStatus: () => true
 			})
 			.then((res) => {
 				if (cancelled) return
 				if (res.status >= 200 && res.status < 300 && Array.isArray(res.data?.providers)) {
 					setEnabledProviders(res.data.providers)
+					setProvidersStatus('ready')
 				} else {
 					setEnabledProviders([])
+					setProvidersStatus('error')
 				}
 			})
 			.catch(() => {
-				if (!cancelled) setEnabledProviders([])
+				if (cancelled) return
+				setEnabledProviders([])
+				setProvidersStatus('error')
 			})
 		return () => {
 			cancelled = true
@@ -117,47 +136,16 @@ export default function SignInScreen() {
 		fallbackEmail: string,
 		fallbackName?: string
 	) {
-		const bearer = authBody.token ?? ''
-		if (!bearer || !authBody.user?.id) {
-			throw new Error('Server did not return a mobile bearer session token')
-		}
-
-		const probeClient = new HuriroMobileApiClient({
+		await completeMobileAuthenticatedSession({
 			serverUrl: cleanUrl,
-			workspaceId: '',
-			platform: Platform.OS === 'android' ? 'android' : 'ios',
-			getToken: () => bearer
+			token: authBody.token ?? '',
+			user: authBody.user ?? {},
+			fallbackEmail,
+			fallbackName,
+			signInWithSession,
+			router,
+			multiWorkspaceNav: 'push'
 		})
-		const list = await probeClient.listWorkspaces()
-		const resolvedEmail = authBody.user.email ?? fallbackEmail
-		const displayName = authBody.user.name ?? fallbackName ?? fallbackEmail
-		const action = resolvePostSignInAction(list.workspaces)
-		if (action.kind === 'boot') {
-			await signInWithSession({
-				serverUrl: cleanUrl,
-				token: bearer,
-				workspaceId: action.workspaceId,
-				userId: authBody.user.id,
-				email: resolvedEmail,
-				displayName,
-				workspaceName: action.workspaceName
-			})
-			void hapticSuccess()
-			router.replace('/(tabs)/inbox' as never)
-			return
-		}
-		setPendingSignIn({
-			serverUrl: cleanUrl,
-			token: bearer,
-			userId: authBody.user.id,
-			email: resolvedEmail,
-			displayName,
-			workspaces: list.workspaces,
-			canCreateWorkspace: list.canCreateWorkspace
-		})
-		router.push(
-			action.kind === 'pick' ? ('/(auth)/pick-workspace' as never) : ('/(auth)/create-workspace' as never)
-		)
 	}
 
 	async function handleProbeServer() {
@@ -213,48 +201,42 @@ export default function SignInScreen() {
 		setBusy(true)
 		try {
 			const cleanUrl = parsed.data.serverUrl.replace(/\/$/, '')
-			const endpoint = mode === 'sign-up' ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email'
-			const payload =
-				mode === 'sign-up'
-					? {
-							name: name.trim(),
-							email: parsed.data.email,
-							password: parsed.data.password
-						}
-					: {
-							email: parsed.data.email,
-							password: parsed.data.password
-						}
-			const authRes = await axios.post<BetterAuthUserResponse>(`${cleanUrl}${endpoint}`, payload, {
-				headers: {
-					'x-huriro-client': 'huriro-mobile',
-					'x-huriro-platform': Platform.OS
-				},
-				validateStatus: () => true
-			})
-			if (authRes.status >= 300) {
-				const errData = authRes.data as { message?: string; detail?: string } | undefined
-				throw new Error(
-					errData?.message ??
-						errData?.detail ??
-						(mode === 'sign-up'
-							? `Account creation rejected (${authRes.status})`
-							: `Sign-in rejected (${authRes.status})`)
+			const authClient = getMobileAuthClient(cleanUrl)
+			if (mode === 'sign-up') {
+				const { data, error } = await authClient.signUp.email({
+					name: name.trim(),
+					email: parsed.data.email,
+					password: parsed.data.password
+				})
+				if (error) {
+					throw new Error(error.message ?? 'Account creation rejected')
+				}
+				if (!data?.token) {
+					void hapticSuccess()
+					setInfoNotice('Check your inbox to verify your email address, then sign in.')
+					setMode('sign-in')
+					return
+				}
+				await completeAuthenticatedSession(
+					cleanUrl,
+					{ token: data.token, user: data.user },
+					parsed.data.email,
+					name.trim()
 				)
-			}
-			const authBody = authRes.data ?? {}
-			if (mode === 'sign-up' && !authBody.token) {
-				void hapticSuccess()
-				setInfoNotice('Check your inbox to verify your email address, then sign in.')
-				setMode('sign-in')
 				return
 			}
-			await completeAuthenticatedSession(
-				cleanUrl,
-				authBody,
-				parsed.data.email,
-				mode === 'sign-up' ? name.trim() : undefined
-			)
+
+			const { data, error } = await authClient.signIn.email({
+				email: parsed.data.email,
+				password: parsed.data.password
+			})
+			if (error) {
+				throw new Error(error.message ?? 'Sign-in rejected')
+			}
+			const resolvedSession: BetterAuthUserResponse = data?.token
+				? { token: data.token, user: data.user }
+				: ((await fetchBetterAuthSession(cleanUrl)) ?? {})
+			await completeAuthenticatedSession(cleanUrl, resolvedSession, parsed.data.email)
 		} catch (err) {
 			setSubmitError(err instanceof Error ? err.message : 'Unable to authenticate')
 		} finally {
@@ -278,34 +260,23 @@ export default function SignInScreen() {
 				throw new Error('Apple did not return an identity token.')
 			}
 			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
-			const authRes = await axios.post<BetterAuthUserResponse>(
-				`${cleanUrl}/api/auth/sign-in/social`,
-				{
-					provider: 'apple',
-					idToken: {
-						token: credential.identityToken
-					}
-				},
-				{
-					headers: {
-						'x-huriro-client': 'huriro-mobile',
-						'x-huriro-platform': Platform.OS
-					},
-					validateStatus: () => true
+			const authClient = getMobileAuthClient(cleanUrl)
+			const { data, error } = await authClient.signIn.social({
+				provider: 'apple',
+				idToken: {
+					token: credential.identityToken
 				}
-			)
-			if (authRes.status >= 300) {
-				throw new Error(`Apple sign-in rejected (${authRes.status})`)
+			})
+			if (error) {
+				throw new Error(error.message ?? 'Apple sign-in rejected')
 			}
+			const directBody: BetterAuthUserResponse =
+				data && typeof data === 'object' && 'token' in data ? (data as BetterAuthUserResponse) : {}
+			const authBody = directBody.token ? directBody : ((await fetchBetterAuthSession(cleanUrl)) ?? {})
 			const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
 				.filter(Boolean)
 				.join(' ')
-			await completeAuthenticatedSession(
-				cleanUrl,
-				authRes.data ?? {},
-				credential.email ?? '',
-				fullName || undefined
-			)
+			await completeAuthenticatedSession(cleanUrl, authBody, credential.email ?? '', fullName || undefined)
 		} catch (err) {
 			const code = (err as { code?: string } | null)?.code
 			if (code === 'ERR_REQUEST_CANCELED') return
@@ -337,7 +308,14 @@ export default function SignInScreen() {
 			const { session } = outcome
 			await completeAuthenticatedSession(cleanUrl, session, session.user.email ?? '', session.user.name)
 		} catch (err) {
-			setSubmitError(err instanceof Error ? err.message : t('auth.social.error.default'))
+			const code = err instanceof Error ? err.message : ''
+			setSubmitError(
+				formatSocialAuthError(code, {
+					accessDenied: t('auth.social.error.access-denied'),
+					linkFailed: t('auth.social.error.link-failed'),
+					fallback: t('auth.social.error.default')
+				})
+			)
 		} finally {
 			setPendingProvider(null)
 			setBusy(false)
@@ -354,16 +332,13 @@ export default function SignInScreen() {
 		setForgotError(null)
 		try {
 			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
-			const res = await axios.post(
-				`${cleanUrl}/api/auth/request-password-reset`,
-				{
-					email: parsed.data.email,
-					redirectTo: `${cleanUrl}/reset-password`
-				},
-				{ validateStatus: () => true }
-			)
-			if (res.status >= 300) {
-				throw new Error(`Unable to send reset email (${res.status})`)
+			const authClient = getMobileAuthClient(cleanUrl)
+			const { error } = await authClient.requestPasswordReset({
+				email: parsed.data.email,
+				redirectTo: `${cleanUrl}/reset-password`
+			})
+			if (error) {
+				throw new Error(error.message ?? 'Unable to send reset email')
 			}
 			void hapticSuccess()
 			setForgotSent(true)
@@ -516,6 +491,7 @@ export default function SignInScreen() {
 
 					<SocialAuthButtons
 						enabledProviders={enabledProviders}
+						providersStatus={providersStatus}
 						mode={mode}
 						disabled={busy}
 						pendingProvider={pendingProvider}

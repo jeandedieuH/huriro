@@ -1,90 +1,193 @@
-import { expoClient } from '@better-auth/expo/client'
-import { createAuthClient } from 'better-auth/client'
+import * as Linking from 'expo-linking'
 import { Platform } from 'react-native'
 import {
+	clearBetterAuthCookies,
+	clearPendingOAuthServerUrl,
+	fetchBetterAuthSession,
+	getMobileAuthClient,
+	ingestBetterAuthCookie,
+	loadPendingOAuthServerUrl,
+	normalizeServerUrl,
+	savePendingOAuthServerUrl
+} from './auth-client'
+import { defaultServerUrl } from './env'
+import {
 	type BrowserSocialProvider,
+	isSocialAuthCallbackPath,
+	parseSocialAuthCallbackUrl,
 	runBrowserSocialSignIn,
 	SOCIAL_AUTH_CALLBACK_URL,
-	SOCIAL_AUTH_SCHEME,
 	type SocialAuthTransportFactory,
+	type SocialSessionBody,
 	type SocialSignInOutcome
 } from './social-auth-flow'
 
 /**
- * better-auth Expo transport for Google/GitHub sign-in.
- *
- * The Expo client asks the server for the provider URL, opens it in an
- * ASWebAuthenticationSession / Custom Tab, and the server redirects back to
- * `huriro://…?cookie=…` (server `expo()` plugin + `huriro://` trusted origin).
- * We then read the raw session token — the same credential email sign-in
- * returns — and hand it to the regular mobile session bootstrap, so the rest of
- * the app stays bearer-only. Apple on iOS keeps its native ID-token flow.
+ * Official `@better-auth/expo` transport for Google/GitHub sign-in with Android
+ * `AppState`/`Linking` race recovery and cold-start callback support.
  */
 
-type ExpoClientStorage = Parameters<typeof expoClient>[0]['storage']
+const ANDROID_CALLBACK_GRACE_MS = 1200
 
-/**
- * Volatile storage for the Expo client. The better-auth cookie only needs to
- * survive this single sign-in; persisting it would leave a second long-lived
- * credential beside the token in `MobileAuthStore` (expo-secure-store).
- */
-function createMemoryStorage(): ExpoClientStorage {
-	const values = new Map<string, string>()
-	return {
-		getItem: (key) => values.get(key) ?? null,
-		getItemAsync: async (key) => values.get(key) ?? null,
-		setItem: (key, value) => {
-			values.set(key, value)
-		},
-		setItemAsync: async (key, value) => {
-			values.set(key, value)
-		}
-	}
+export type OAuthFlowResult =
+	| { readonly status: 'authenticated' }
+	| { readonly status: 'cancelled' }
+	| { readonly status: 'error'; readonly code: string }
+
+interface ActiveOAuthFlow {
+	capturedUrl: string | null
+	readonly waiters: Set<(url: string) => void>
+	readonly completionPromise: Promise<OAuthFlowResult>
 }
 
-/** Real transport — one throwaway client per attempt (the server URL is user-selectable). */
-export const createBetterAuthTransport: SocialAuthTransportFactory = (serverUrl) => {
-	const client = createAuthClient({
-		baseURL: serverUrl,
-		fetchOptions: {
-			headers: {
-				'x-huriro-client': 'huriro-mobile',
-				'x-huriro-platform': Platform.OS
-			}
-		},
-		plugins: [
-			expoClient({
-				scheme: SOCIAL_AUTH_SCHEME,
-				storage: createMemoryStorage(),
-				storagePrefix: 'huriro-social',
-				disableCache: true
-			})
-		]
+let activeFlow: ActiveOAuthFlow | null = null
+
+export function isBrowserSocialSignInActive(): boolean {
+	return activeFlow !== null
+}
+
+/**
+ * Deliver an incoming OS OAuth callback URL to the active in-flight sign-in
+ * attempt, if one is running. Returns `true` if handled by an active flow.
+ */
+export function deliverOAuthCallbackUrl(url: string): boolean {
+	if (!activeFlow || !isSocialAuthCallbackPath(url)) return false
+	activeFlow.capturedUrl = url
+	for (const waiter of activeFlow.waiters) {
+		waiter(url)
+	}
+	activeFlow.waiters.clear()
+	return true
+}
+
+/** Wait for the currently running warm-start OAuth flow to settle, or null if none is active. */
+export function waitForActiveOAuthFlow(): Promise<OAuthFlowResult | null> {
+	return activeFlow ? activeFlow.completionPromise : Promise.resolve(null)
+}
+
+function waitForAndroidFallbackUrl(): Promise<string | null> {
+	if (!activeFlow) return Promise.resolve(null)
+	if (activeFlow.capturedUrl) return Promise.resolve(activeFlow.capturedUrl)
+	if (Platform.OS !== 'android') return Promise.resolve(null)
+
+	const flow = activeFlow
+	return new Promise((resolve) => {
+		let settled = false
+		const timer = setTimeout(() => {
+			if (settled) return
+			settled = true
+			flow.waiters.delete(onUrl)
+			resolve(flow.capturedUrl)
+		}, ANDROID_CALLBACK_GRACE_MS)
+
+		const onUrl = (url: string) => {
+			if (settled) return
+			settled = true
+			clearTimeout(timer)
+			flow.waiters.delete(onUrl)
+			resolve(url)
+		}
+
+		flow.waiters.add(onUrl)
 	})
+}
+
+/** Real transport backed by the persistent `@better-auth/expo` client. */
+export const createBetterAuthTransport: SocialAuthTransportFactory = (serverUrl) => {
+	const client = getMobileAuthClient(serverUrl)
 
 	return {
+		clearCookies: () => clearBetterAuthCookies(),
 		async signInSocial(provider) {
+			// Let `@better-auth/expo`'s `expoClient` manage `oauthState`, Android
+			// `Browser.dismissAuthSession()`, `openAuthSessionAsync` (`createTask: false`),
+			// and SecureStore cookie persistence.
 			const { error } = await client.signIn.social({
 				provider,
-				callbackURL: SOCIAL_AUTH_CALLBACK_URL
+				callbackURL: SOCIAL_AUTH_CALLBACK_URL,
+				newUserCallbackURL: SOCIAL_AUTH_CALLBACK_URL,
+				errorCallbackURL: SOCIAL_AUTH_CALLBACK_URL
 			})
-			return { errorMessage: error ? (error.message ?? 'Sign-in was rejected by the server') : null }
+			if (error) return { errorMessage: error.message ?? 'Sign-in was rejected by the server' }
+			return { errorMessage: null }
 		},
-		async getSession() {
-			const { data } = await client.getSession()
-			if (!data?.session?.token || !data.user?.id) return null
-			return {
-				token: data.session.token,
-				user: { id: data.user.id, email: data.user.email, name: data.user.name }
-			}
-		}
+		getSession: () => fetchBetterAuthSession(serverUrl),
+		waitForFallbackCallback: () => waitForAndroidFallbackUrl(),
+		ingestCallbackCookie: (cookie) => ingestBetterAuthCookie(cookie)
 	}
 }
 
 /** Browser OAuth sign-in for Google/GitHub against the selected Huriro server. */
-export function signInWithBrowserProvider(input: {
+export async function signInWithBrowserProvider(input: {
 	readonly serverUrl: string
 	readonly provider: BrowserSocialProvider
 }): Promise<SocialSignInOutcome> {
-	return runBrowserSocialSignIn({ ...input, createTransport: createBetterAuthTransport })
+	const normalizedServerUrl = normalizeServerUrl(input.serverUrl)
+	await savePendingOAuthServerUrl(normalizedServerUrl)
+
+	let resolveCompletion!: (result: OAuthFlowResult) => void
+	const completionPromise = new Promise<OAuthFlowResult>((resolve) => {
+		resolveCompletion = resolve
+	})
+
+	const flow: ActiveOAuthFlow = {
+		capturedUrl: null,
+		waiters: new Set(),
+		completionPromise
+	}
+	activeFlow = flow
+
+	const urlSub = Linking.addEventListener('url', ({ url }) => {
+		deliverOAuthCallbackUrl(url)
+	})
+
+	try {
+		const outcome = await runBrowserSocialSignIn({
+			serverUrl: normalizedServerUrl,
+			provider: input.provider,
+			createTransport: createBetterAuthTransport
+		})
+		resolveCompletion({ status: outcome.status })
+		return outcome
+	} catch (err) {
+		const code = err instanceof Error ? err.message : ''
+		resolveCompletion({ status: 'error', code })
+		throw err
+	} finally {
+		urlSub.remove()
+		flow.waiters.clear()
+		if (activeFlow === flow) activeFlow = null
+		await clearPendingOAuthServerUrl()
+	}
+}
+
+export type ColdStartOAuthResult =
+	| { readonly status: 'authenticated'; readonly serverUrl: string; readonly session: SocialSessionBody }
+	| { readonly status: 'error'; readonly code: string }
+	| { readonly status: 'empty' }
+
+/**
+ * Recover an OAuth callback delivered on cold start (e.g. Android process death
+ * while the browser tab was open) or after the warm-start grace window elapsed.
+ */
+export async function completeColdStartOAuthCallback(callbackUrl: string): Promise<ColdStartOAuthResult> {
+	const parsed = parseSocialAuthCallbackUrl(callbackUrl)
+	if (parsed.status === 'error') {
+		await clearPendingOAuthServerUrl()
+		return { status: 'error', code: parsed.code }
+	}
+	if (parsed.status === 'empty') {
+		await clearPendingOAuthServerUrl()
+		return { status: 'empty' }
+	}
+
+	const serverUrl = (await loadPendingOAuthServerUrl()) ?? normalizeServerUrl(defaultServerUrl())
+	try {
+		await ingestBetterAuthCookie(parsed.cookie)
+		const session = await fetchBetterAuthSession(serverUrl)
+		if (!session) return { status: 'empty' }
+		return { status: 'authenticated', serverUrl, session }
+	} finally {
+		await clearPendingOAuthServerUrl()
+	}
 }

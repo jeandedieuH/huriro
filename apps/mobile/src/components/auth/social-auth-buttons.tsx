@@ -8,6 +8,7 @@ import { useHuriroColors } from '../../lib/theme'
 import { GitHubIcon, GoogleIcon } from './provider-icons'
 
 type SocialProviderId = BrowserSocialProvider | 'apple'
+export type SocialProvidersStatus = 'loading' | 'ready' | 'error'
 
 const PROVIDER_META: Record<SocialProviderId, { readonly clientIdKey: string; readonly secretKey: string }> =
 	{
@@ -19,6 +20,8 @@ const PROVIDER_META: Record<SocialProviderId, { readonly clientIdKey: string; re
 export interface SocialAuthButtonsProps {
 	/** Providers the server reports as configured (`/api/v1/auth/providers`). */
 	readonly enabledProviders: readonly string[]
+	/** Whether the provider discovery request is still pending, succeeded, or failed. */
+	readonly providersStatus: SocialProvidersStatus
 	readonly mode: 'sign-in' | 'sign-up'
 	/** Disables every button while any auth request is in flight. */
 	readonly disabled: boolean
@@ -66,6 +69,7 @@ function notConfiguredMessage(provider: SocialProviderId): string {
  */
 export function SocialAuthButtons({
 	enabledProviders,
+	providersStatus,
 	mode,
 	disabled,
 	pendingProvider,
@@ -74,27 +78,46 @@ export function SocialAuthButtons({
 }: SocialAuthButtonsProps) {
 	const colors = useHuriroColors()
 	const appleAvailable = useAppleAuthAvailable()
-	const [unconfiguredProvider, setUnconfiguredProvider] = useState<SocialProviderId | null>(null)
+	const [unavailable, setUnavailable] = useState<
+		| { readonly kind: 'not-configured'; readonly provider: SocialProviderId }
+		| { readonly kind: 'check-failed' }
+		| null
+	>(null)
 	const notice =
-		unconfiguredProvider && !enabledProviders.includes(unconfiguredProvider)
-			? notConfiguredMessage(unconfiguredProvider)
-			: null
+		unavailable?.kind === 'check-failed' && providersStatus === 'error'
+			? t('mobile.auth.social-check-failed')
+			: unavailable?.kind === 'not-configured' &&
+					providersStatus === 'ready' &&
+					!enabledProviders.includes(unavailable.provider)
+				? notConfiguredMessage(unavailable.provider)
+				: null
+	const loading = providersStatus === 'loading'
 
 	function handleBrowserProviderPress(provider: BrowserSocialProvider) {
-		if (!enabledProviders.includes(provider)) {
-			setUnconfiguredProvider(provider)
+		if (loading) return
+		if (providersStatus === 'error') {
+			setUnavailable({ kind: 'check-failed' })
 			return
 		}
-		setUnconfiguredProvider(null)
+		if (!enabledProviders.includes(provider)) {
+			setUnavailable({ kind: 'not-configured', provider })
+			return
+		}
+		setUnavailable(null)
 		onBrowserProviderPress(provider)
 	}
 
 	function handleApplePress() {
-		if (!enabledProviders.includes('apple')) {
-			setUnconfiguredProvider('apple')
+		if (loading) return
+		if (providersStatus === 'error') {
+			setUnavailable({ kind: 'check-failed' })
 			return
 		}
-		setUnconfiguredProvider(null)
+		if (!enabledProviders.includes('apple')) {
+			setUnavailable({ kind: 'not-configured', provider: 'apple' })
+			return
+		}
+		setUnavailable(null)
 		onApplePress()
 	}
 
@@ -119,7 +142,7 @@ export function SocialAuthButtons({
 							className="flex-1"
 							variant="secondary"
 							size="lg"
-							isDisabled={disabled}
+							isDisabled={disabled || loading}
 							style={{ opacity: isEnabled ? 1 : 0.75 }}
 							accessibilityLabel={t('auth.social.continue-with', { provider: label })}
 							onPress={() => handleBrowserProviderPress(provider)}
@@ -153,7 +176,7 @@ export function SocialAuthButtons({
 					style={{
 						width: '100%',
 						height: 48,
-						opacity: disabled ? 0.5 : enabledProviders.includes('apple') ? 1 : 0.75
+						opacity: disabled ? 0.5 : loading ? 0.75 : enabledProviders.includes('apple') ? 1 : 0.75
 					}}
 					onPress={() => {
 						if (!disabled) handleApplePress()

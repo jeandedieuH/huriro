@@ -1361,6 +1361,8 @@ export const pseudo = {
 	'mobile.auth.forgot-password': '⟪Fóórgóót pààsswóórd?⟫ ~~~~~~',
 	'mobile.auth.preview-demo': '⟪Ééxplóóréé óófflíínéé déémóó⟫ ~~~~~~~',
 	'mobile.auth.social-divider': '⟪Óór cóóntíínúúéé wííth⟫ ~~~~~~',
+	'mobile.auth.social-check-failed':
+		'⟪Cóóúúld nóót lóóààd síígn-íín mééthóóds fóór thíís séérvéér. Chééck ýýóóúúr cóónnééctííóón àànd trýý ààgààíín.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'mobile.projects.title': '⟪Próójéécts⟫ ~~~',
 	'mobile.projects.new': '⟪Nééw próójééct⟫ ~~~~',
 	'mobile.projects.archived': '⟪Ààrchíívééd⟫ ~~~',
