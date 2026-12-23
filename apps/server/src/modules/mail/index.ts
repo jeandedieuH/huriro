@@ -59,6 +59,7 @@ import {
 	MailDraftParam,
 	MailIdentitiesQuery,
 	MailIdParam,
+	MailImageProxyQuery,
 	MailLinkDocParam,
 	MailLinkTaskParam,
 	MailOAuthProviderParam,
@@ -77,7 +78,7 @@ export {
 	renewMailDraftRoomLease
 } from './collab'
 export { MAIL_EVENTS } from './events'
-export { runMailFollowupsOnce } from './followups'
+export { runMailFollowupsOnce, runMailSnoozeWakeupOnce } from './followups'
 // Worker seam: capture the workspace cursor a mail write allocated inside the
 // tx so it can be published post-commit (ADR-0037).
 export { readWorkspaceCursor } from './hints'
@@ -105,6 +106,7 @@ export {
 	listAccounts,
 	listConversations,
 	processMailOutboxEvent,
+	proxyMailImage,
 	requestAccountSync,
 	requireMailConversationAccess,
 	resolveInboundRoute,
@@ -230,6 +232,23 @@ export function mailModule(
 			)
 			// ---- workspace-scoped routes ----
 			.derive(workspaceDerive(sql, auth))
+			// Authenticated SSRF-safe remote image proxy for mail HTML opt-in.
+			.get('/mail/image-proxy', { query: MailImageProxyQuery }, async ({ query, inWorkspace }) => {
+				const { bytes, contentType } = await inWorkspace((_tx, actor) =>
+					svc.proxyMailImage(actor, query.url, cfg)
+				)
+				return new Response(bytes as unknown as BodyInit, {
+					status: 200,
+					headers: {
+						'content-type': contentType,
+						'content-length': String(bytes.byteLength),
+						'x-content-type-options': 'nosniff',
+						'content-security-policy': "default-src 'none'",
+						'cache-control': 'private, max-age=3600',
+						'cross-origin-resource-policy': 'same-origin'
+					}
+				})
+			})
 			// OAuth mailbox connection (Gmail & Microsoft Graph)
 			.get('/mail/oauth/providers', ({ inWorkspace }) =>
 				inWorkspace((_tx, actor) => Promise.resolve(svc.getOAuthProviderStatus(actor, cfg)))
@@ -330,36 +349,29 @@ export function mailModule(
 			.post(
 				'/mail/conversations/:id/links',
 				{ params: MailIdParam, body: LinkConversationBody },
-				async ({ params, body, inWorkspace, set }) => {
-					if (body.taskId) {
-						const taskId = body.taskId
-						await inWorkspace((tx, actor) => svc.linkTask(tx, actor, params.id, taskId))
-					} else if (body.pageId) {
-						const pageId = body.pageId
-						await inWorkspace((tx, actor) => svc.linkDoc(tx, actor, params.id, pageId))
+				async (ctx) => {
+					if (ctx.body.taskId) {
+						const taskId = ctx.body.taskId
+						await withCursorPublish(ctx, (tx, actor) => svc.linkTask(tx, actor, ctx.params.id, taskId))
+					} else if (ctx.body.pageId) {
+						const pageId = ctx.body.pageId
+						await withCursorPublish(ctx, (tx, actor) => svc.linkDoc(tx, actor, ctx.params.id, pageId))
 					} else {
 						throw new HttpError(422, 'validation_failed', 'taskId or pageId required')
 					}
-					set.status = 204
+					ctx.set.status = 204
 				}
 			)
-			.delete(
-				'/mail/conversations/:id/links/tasks/:taskId',
-				{ params: MailLinkTaskParam },
-				({ params, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.unlinkTask(tx, actor, params.id, params.taskId))
+			.delete('/mail/conversations/:id/links/tasks/:taskId', { params: MailLinkTaskParam }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => svc.unlinkTask(tx, actor, ctx.params.id, ctx.params.taskId))
 			)
-			.delete(
-				'/mail/conversations/:id/links/docs/:pageId',
-				{ params: MailLinkDocParam },
-				({ params, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.unlinkDoc(tx, actor, params.id, params.pageId))
+			.delete('/mail/conversations/:id/links/docs/:pageId', { params: MailLinkDocParam }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => svc.unlinkDoc(tx, actor, ctx.params.id, ctx.params.pageId))
 			)
 			.post(
 				'/mail/conversations/:id/convert-to-task',
 				{ params: MailIdParam, body: ConvertToTaskBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.convertToTask(tx, actor, params.id, body))
+				(ctx) => withCursorPublish(ctx, (tx, actor) => svc.convertToTask(tx, actor, ctx.params.id, ctx.body))
 			)
 			.get('/mail/conversations/:id/export', { params: MailIdParam }, async ({ params, inWorkspace }) => {
 				const { json, emls } = await inWorkspace((tx, actor) =>
@@ -413,46 +425,43 @@ export function mailModule(
 					)
 				)
 			)
-			.post(
-				'/mail/drafts/:draftId/review',
-				{ params: MailDraftParam, body: RequestDraftReviewBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.requestDraftReview(tx, actor, params.draftId, body))
+			.post('/mail/drafts/:draftId/review', { params: MailDraftParam, body: RequestDraftReviewBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => svc.requestDraftReview(tx, actor, ctx.params.draftId, ctx.body))
 			)
 			.post(
 				'/mail/drafts/:draftId/review/complete',
 				{ params: MailDraftParam, body: CompleteDraftReviewBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => svc.completeDraftReview(tx, actor, params.draftId, body))
+				(ctx) =>
+					withCursorPublish(ctx, (tx, actor) =>
+						svc.completeDraftReview(tx, actor, ctx.params.draftId, ctx.body)
+					)
 			)
 			.post('/mail/drafts/:draftId/collab-ticket', { params: MailDraftParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => svc.issueDraftCollabTicket(tx, actor, params.draftId, cfg))
 			)
-			.post('/mail/drafts/:draftId/undo', { params: MailDraftParam }, ({ params, inWorkspace }) =>
-				inWorkspace((tx, actor) => svc.undoSend(tx, actor, params.draftId))
+			.post('/mail/drafts/:draftId/undo', { params: MailDraftParam }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) => svc.undoSend(tx, actor, ctx.params.draftId))
 			)
 			.delete('/mail/drafts/:draftId', { params: MailDraftParam }, async ({ params, inWorkspace }) => {
 				await inWorkspace((tx, actor) => svc.discardDraft(tx, actor, params.draftId))
 				return { deleted: true }
 			})
 			// M11 proactive compose / forward / thread split.
-			.post(
-				'/mail/outbound',
-				{ body: CreateOutboundConversationBody },
-				async ({ body, inWorkspace, set }) => {
-					const data = await inWorkspace((tx, actor) => mailV2.createOutboundConversation(tx, actor, body))
-					set.status = 201
-					return data
-				}
-			)
+			.post('/mail/outbound', { body: CreateOutboundConversationBody }, async (ctx) => {
+				const data = await withCursorPublish(ctx, (tx, actor) =>
+					mailV2.createOutboundConversation(tx, actor, ctx.body)
+				)
+				ctx.set.status = 201
+				return data
+			})
 			.post(
 				'/mail/conversations/:id/forward',
 				{ params: MailIdParam, body: ForwardConversationBody },
-				async ({ params, body, inWorkspace, set }) => {
-					const data = await inWorkspace((tx, actor) =>
-						mailV2.forwardConversation(tx, actor, params.id, body)
+				async (ctx) => {
+					const data = await withCursorPublish(ctx, (tx, actor) =>
+						mailV2.forwardConversation(tx, actor, ctx.params.id, ctx.body)
 					)
-					set.status = 201
+					ctx.set.status = 201
 					return data
 				}
 			)
@@ -581,11 +590,10 @@ export function mailModule(
 				await inWorkspace((tx, actor) => mailV2.deleteMailMacro(tx, actor, params.id))
 				return { deleted: true }
 			})
-			.post(
-				'/mail/macros/:id/apply',
-				{ params: MailIdParam, body: ApplyMailMacroBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => mailV2.applyMailMacro(tx, actor, params.id, body.conversationIds))
+			.post('/mail/macros/:id/apply', { params: MailIdParam, body: ApplyMailMacroBody }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) =>
+					mailV2.applyMailMacro(tx, actor, ctx.params.id, ctx.body.conversationIds)
+				)
 			)
 			.post('/mail/bulk-triage', { body: MailBulkTriageBody }, (ctx) =>
 				withCursorPublish(ctx, (tx, actor) => mailV2.bulkTriageConversations(tx, actor, ctx.body))
@@ -606,8 +614,10 @@ export function mailModule(
 				({ params, body, inWorkspace }) =>
 					inWorkspace((tx, actor) => mailV2.upsertMailRoutingConfig(tx, actor, params.id, body))
 			)
-			.post('/mail/conversations/:id/route', { params: MailIdParam }, ({ params, inWorkspace }) =>
-				inWorkspace((tx, actor) => mailV2.routeConversationRoundRobin(tx, actor, params.id, presence))
+			.post('/mail/conversations/:id/route', { params: MailIdParam }, (ctx) =>
+				withCursorPublish(ctx, (tx, actor) =>
+					mailV2.routeConversationRoundRobin(tx, actor, ctx.params.id, presence)
+				)
 			)
 			.get('/mail/sla-policies', ({ inWorkspace, query }) =>
 				inWorkspace((tx, actor) =>

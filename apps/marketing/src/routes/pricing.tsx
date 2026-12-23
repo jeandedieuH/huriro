@@ -41,7 +41,7 @@ export const Route = createFileRoute('/pricing')({
 		buildHead({
 			title: 'Pricing · Huriro',
 			description:
-				'Every feature, on every plan. Self-host Huriro for free, or let us run it for $10 a workspace per month.',
+				'Self-host Huriro for free, start on Cloud Free (5 seats), or upgrade to Pro ($15/mo, 25 seats) or Business ($50/mo, unlimited seats). Guests are always free.',
 			path: '/pricing'
 		}),
 	component: PricingPage
@@ -73,7 +73,7 @@ function PricingPage() {
 					title={mt('pricing.tiers.title')}
 					lede={mt('pricing.tiers.lede')}
 				/>
-				<div className="mt-10 grid gap-5 md:grid-cols-3">
+				<div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
 					{CLOUD_TIERS.map((tier) => (
 						<div key={tier.id} className="rounded-2xl border border-hairline bg-card p-6">
 							<p className="text-sm font-medium text-muted-foreground">{mt(tier.nameId)}</p>
@@ -168,10 +168,24 @@ function PricingJsonLd() {
 			},
 			{
 				'@type': 'Offer',
-				name: 'Huriro Cloud',
-				price: '10',
+				name: 'Huriro Cloud Free',
+				price: '0',
 				priceCurrency: 'USD',
-				description: 'Managed hosting for the same code. $10 per workspace per month, unlimited members.'
+				description: 'Managed hosting for up to 5 non-guest seats and 1 GB storage. Guests are free.'
+			},
+			{
+				'@type': 'Offer',
+				name: 'Huriro Cloud Pro',
+				price: '15',
+				priceCurrency: 'USD',
+				description: 'Managed hosting for up to 25 non-guest seats and 100 GB storage. $15/mo or $150/yr.'
+			},
+			{
+				'@type': 'Offer',
+				name: 'Huriro Cloud Business',
+				price: '50',
+				priceCurrency: 'USD',
+				description: 'Managed hosting with unlimited seats and 500 GB storage. $50/mo or $500/yr.'
 			}
 		]
 	}

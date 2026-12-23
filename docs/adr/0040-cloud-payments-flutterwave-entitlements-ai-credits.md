@@ -1,6 +1,6 @@
 # ADR-0040: Cloud Payments (Polar + Flutterwave), Free-Tier Entitlements, Standalone Meetings & Cloud AI Smart Credits
 
-- **Status:** Accepted
+- **Status:** Accepted (base plan pricing & guest seat counting updated by [ADR-0046](./0046-workspace-seat-tier-pricing.md))
 - **Date:** 2026-12-13
 - **Supersedes / Extends:** [ADR-0024](file:///d:/1-Projects/Personal-projects/app-development/huriro/docs/adr/0024-mobile-and-cloud-billing-boundary.md) (replaces IremboPay with Flutterwave), [ADR-0039](file:///d:/1-Projects/Personal-projects/app-development/huriro/docs/adr/0039-getstream-huddles-meetings-billing-calendar.md) (makes Meetings standalone for Free/Pro, removes Cloud BYOK, enforces `max_duration_seconds` cutoff)
 

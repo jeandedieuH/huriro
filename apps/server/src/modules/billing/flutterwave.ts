@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type {
 	BillingPaymentMethod,
+	BillingPlan,
 	CheckoutSessionDto,
 	CreateCheckoutBody,
 	FlutterwavePaymentIntentDto,
@@ -725,17 +726,23 @@ export async function verifyAndSettleFlutterwaveIntent(
 				const paymentMethod = (locked.paymentMethod ?? 'flutterwave_hosted') as BillingPaymentMethod
 				const subRow = await getBillingSubscriptionRow(tx, args.workspaceId)
 
-				if (spec.item === 'pro_monthly' || spec.item === 'pro_annual') {
+				if (
+					spec.item === 'pro_monthly' ||
+					spec.item === 'pro_annual' ||
+					spec.item === 'business_monthly' ||
+					spec.item === 'business_annual'
+				) {
+					const targetPlan: BillingPlan = spec.item.startsWith('business_') ? 'business' : 'pro'
 					const { periodStartIso, periodEndIso } = computePassRenewalPeriod(
 						nowIso,
-						subRow?.plan === 'pro' ? subRow.currentPeriodEnd : null,
+						subRow?.plan === targetPlan ? subRow.currentPeriodEnd : null,
 						spec.interval
 					)
-					const limits = PLAN_LIMITS.pro
+					const limits = PLAN_LIMITS[targetPlan]
 					const updatedSub = await upsertBillingSubscriptionFromSettlement(tx, {
 						workspaceId: args.workspaceId,
 						provider: 'flutterwave',
-						plan: 'pro',
+						plan: targetPlan,
 						status: 'active',
 						providerCustomerId: null,
 						providerSubscriptionId: locked.txRef,
@@ -771,7 +778,12 @@ export async function verifyAndSettleFlutterwaveIntent(
 						workspaceId: args.workspaceId,
 						aggregateId: updatedSub.id,
 						eventType: BILLING_EVENTS.SubscriptionUpdated,
-						payload: { workspaceId: args.workspaceId, provider: 'flutterwave', plan: 'pro', status: 'active' }
+						payload: {
+							workspaceId: args.workspaceId,
+							provider: 'flutterwave',
+							plan: targetPlan,
+							status: 'active'
+						}
 					})
 				} else if (
 					spec.item === 'addon_voice_monthly' ||

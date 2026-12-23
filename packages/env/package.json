@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/env",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"description": "Environment validation: zod schemas + t3-env createEnv, one module per app (\u00c2\u00a77.5)",
 	"type": "module",
@@ -45,6 +45,7 @@
 	"scripts": {
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
-		"test": "bun test"
+		"test": "bun test",
+		"update": "bun update --latest"
 	}
 }

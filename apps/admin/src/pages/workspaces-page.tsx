@@ -89,7 +89,10 @@ export default function WorkspacesPage() {
 				header: 'Seats',
 				cell: ({ row }) => (
 					<span className="tnum">
-						{row.original.seatCount} / {row.original.limitsExempt ? 'Unlimited' : row.original.seatLimit}
+						{row.original.seatCount} /{' '}
+						{row.original.limitsExempt || row.original.seatLimit === null
+							? 'Unlimited'
+							: row.original.seatLimit}
 					</span>
 				)
 			},
@@ -154,6 +157,7 @@ export default function WorkspacesPage() {
 						<SelectItem value="all">All plans</SelectItem>
 						<SelectItem value="free">Free</SelectItem>
 						<SelectItem value="pro">Pro</SelectItem>
+						<SelectItem value="business">Business</SelectItem>
 						<SelectItem value="enterprise">Enterprise</SelectItem>
 					</SelectContent>
 				</Select>

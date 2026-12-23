@@ -490,6 +490,8 @@ export async function billingCmd(args: string[]): Promise<void> {
 			flutterwaveSecretKey: env.flutterwaveSecretKey,
 			workspacePriceUsdCents: env.BILLING_WORKSPACE_PRICE_USD_CENTS,
 			workspaceAnnualUsdCents: env.BILLING_WORKSPACE_ANNUAL_USD_CENTS,
+			businessPriceUsdCents: env.BILLING_BUSINESS_PRICE_USD_CENTS,
+			businessAnnualUsdCents: env.BILLING_BUSINESS_ANNUAL_USD_CENTS,
 			voiceAddonUsdCents: env.BILLING_VOICE_ADDON_USD_CENTS,
 			voiceAnnualUsdCents: env.BILLING_VOICE_ANNUAL_USD_CENTS,
 			voiceIncludedMinutes: env.BILLING_VOICE_INCLUDED_MINUTES,

@@ -14,7 +14,7 @@ export interface MeetingQuotaInput {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly byokConfigured: boolean
 	readonly limitsExempt?: boolean | undefined
-	readonly workspacePlan: 'free' | 'pro' | 'enterprise'
+	readonly workspacePlan: 'free' | 'pro' | 'business' | 'enterprise'
 	readonly workspacePlanStatus: string
 	readonly addonTier: AddonTier
 	readonly addonStatus: AddonStatus

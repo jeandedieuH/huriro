@@ -11,8 +11,8 @@ export interface PricingTeaserProps {
 
 /**
  * S10 Pricing teaser (§6.1) — shared with the features/pricing pages. Two
- * compact cards; the Cloud card gets the aurora. Truthful copy only: 14-day
- * trial, $100/yr = 2 months free vs monthly, unlimited members (Q1/Q2).
+ * compact cards; the Cloud card gets the aurora. Truthful copy only: Free up
+ * to 5 non-guest seats, Pro $15/mo (25 seats), Business $50/mo (unlimited).
  */
 export function PricingTeaser({ className }: PricingTeaserProps) {
 	return (

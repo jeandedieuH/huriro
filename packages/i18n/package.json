@@ -1,8 +1,8 @@
 {
 	"name": "@huriro/i18n",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
-	"description": "Lingui catalogs + i18n setup + pseudo-locale (\u00c2\u00a717.8)",
+	"description": "Lingui catalogs + i18n setup + pseudo-locale (Â§17.8)",
 	"type": "module",
 	"exports": {
 		".": {
@@ -19,15 +19,16 @@
 		}
 	},
 	"dependencies": {
-		"@lingui/core": "6.12.0",
-		"@lingui/message-utils": "6.12.0",
-		"@lingui/react": "6.12.0"
+		"@lingui/core": "6.13.0",
+		"@lingui/message-utils": "6.13.0",
+		"@lingui/react": "6.13.0"
 	},
 	"scripts": {
 		"gen": "bun src/pseudo-gen.ts",
 		"gen:check": "bun src/pseudo-gen.ts --check",
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
-		"test": "bun test"
+		"test": "bun test",
+		"update": "bun update --latest"
 	}
 }

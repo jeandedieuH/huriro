@@ -23,7 +23,7 @@ export const billingSubscriptions = pgTable(
 		workspaceId: uuid('workspace_id')
 			.notNull()
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
-		plan: text('plan', { enum: ['free', 'pro', 'enterprise'] })
+		plan: text('plan', { enum: ['free', 'pro', 'business', 'enterprise'] })
 			.notNull()
 			.default('free'),
 		status: text('status', { enum: ['active', 'trialing', 'past_due', 'canceled', 'incomplete'] })
@@ -42,7 +42,7 @@ export const billingSubscriptions = pgTable(
 		billingInterval: text('billing_interval', { enum: ['monthly', 'annual'] })
 			.notNull()
 			.default('monthly'),
-		seatLimit: integer('seat_limit').notNull().default(5),
+		seatLimit: integer('seat_limit').default(5),
 		storageLimitBytes: bigint('storage_limit_bytes', { mode: 'number' }).notNull().default(1_073_741_824),
 		currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
 		currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),

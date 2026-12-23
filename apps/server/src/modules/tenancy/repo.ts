@@ -166,15 +166,52 @@ export async function countSeatOccupancy(
 	tx: Queryable,
 	workspaceId: string
 ): Promise<{ readonly activeSeats: number; readonly pendingInvites: number }> {
+	// Guests are excluded from billable seat occupancy on all plans (ADR-0046).
 	const [m] = await tx<{ n: number }[]>`
-		SELECT count(*)::int AS n FROM memberships WHERE workspace_id = ${workspaceId} AND status = 'active'
+		SELECT count(*)::int AS n
+		FROM memberships m
+		JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+		WHERE m.workspace_id = ${workspaceId} AND m.status = 'active' AND r.key <> 'guest'
 	`
 	const [inv] = await tx<{ n: number }[]>`
 		SELECT count(*)::int AS n
-		FROM invitations
-		WHERE workspace_id = ${workspaceId} AND status = 'pending' AND expires_at > now()
+		FROM invitations i
+		JOIN roles r ON r.workspace_id = i.workspace_id AND r.id = i.role_id
+		WHERE i.workspace_id = ${workspaceId}
+			AND i.status = 'pending'
+			AND i.expires_at > now()
+			AND r.key <> 'guest'
 	`
 	return { activeSeats: m?.n ?? 0, pendingInvites: inv?.n ?? 0 }
+}
+
+export async function getRoleKeyById(
+	tx: Queryable,
+	workspaceId: string,
+	roleId: string
+): Promise<string | null> {
+	const [row] = await tx<{ key: string }[]>`
+		SELECT key FROM roles WHERE workspace_id = ${workspaceId} AND id = ${roleId} LIMIT 1
+	`
+	return row?.key ?? null
+}
+
+export async function getPendingInvitationRoleKeyForEmail(
+	tx: Queryable,
+	workspaceId: string,
+	email: string
+): Promise<string | null> {
+	const [row] = await tx<{ key: string }[]>`
+		SELECT r.key
+		FROM invitations i
+		JOIN roles r ON r.workspace_id = i.workspace_id AND r.id = i.role_id
+		WHERE i.workspace_id = ${workspaceId}
+			AND lower(i.email) = ${email.toLowerCase()}
+			AND i.status = 'pending'
+			AND i.expires_at > now()
+		LIMIT 1
+	`
+	return row?.key ?? null
 }
 
 export async function hasPendingInvitationForEmail(

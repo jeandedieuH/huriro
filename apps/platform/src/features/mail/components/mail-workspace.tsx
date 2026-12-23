@@ -123,9 +123,28 @@ export function MailWorkspace({
 	const [identities, setIdentities] = useState<MailIdentityDto[]>([])
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
 	const [accountsLoaded, setAccountsLoaded] = useState(false)
+	const [searchInput, setSearchInput] = useState(searchQuery)
 	const [shortcutSignal, setShortcutSignal] = useState<MailShortcutSignal | null>(null)
 	const [scopedTriageSelection, setScopedTriageSelection] = useState<readonly string[] | null>(null)
 	const scopedAiAvailability = useMailScopedAiAvailability()
+
+	// Keep local search input synced if the store clears or changes externally.
+	useEffect(() => {
+		setSearchInput(searchQuery)
+	}, [searchQuery])
+
+	// Debounce remote conversation search while clearing immediately when empty.
+	useEffect(() => {
+		if (searchInput === searchQuery) return
+		if (searchInput.length === 0) {
+			void setSearchQuery(api, '')
+			return
+		}
+		const timer = window.setTimeout(() => {
+			void setSearchQuery(api, searchInput)
+		}, 200)
+		return () => window.clearTimeout(timer)
+	}, [api, searchInput, searchQuery, setSearchQuery])
 
 	const dispatchShortcut = useCallback((kind: MailShortcutSignal['kind']) => {
 		setShortcutSignal((prev) => ({ kind, seq: (prev?.seq ?? 0) + 1 }))
@@ -487,8 +506,8 @@ export function MailWorkspace({
 				<div className="flex w-80 shrink-0 flex-col border-r border-border">
 					<div className="space-y-2 border-b border-border p-2">
 						<Input
-							value={searchQuery}
-							onChange={(e) => void setSearchQuery(api, e.target.value)}
+							value={searchInput}
+							onChange={(e) => setSearchInput(e.target.value)}
 							placeholder={t('mail.list.search-placeholder')}
 							aria-label={t('mail.list.search-placeholder')}
 						/>
@@ -615,6 +634,14 @@ export function MailWorkspace({
 							}}
 							onLinkDoc={async (pageId) => {
 								await api.linkMailConversation(activeConversationId, { pageId })
+								await refreshTimeline(api)
+							}}
+							onUnlinkTask={async (taskId) => {
+								await api.unlinkMailTask(activeConversationId, taskId)
+								await refreshTimeline(api)
+							}}
+							onUnlinkDoc={async (pageId) => {
+								await api.unlinkMailDoc(activeConversationId, pageId)
 								await refreshTimeline(api)
 							}}
 							onOpenTask={handleOpenTask}

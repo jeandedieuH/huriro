@@ -1,6 +1,7 @@
 import type { BillingCheckoutItem, BillingInterval, BillingSummaryResponse } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { CreditCard, Smartphone } from 'lucide-react'
+import { Check, CreditCard, Smartphone } from 'lucide-react'
+import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,6 +19,8 @@ export interface PlanCardProps {
 	readonly onOpenPortal: () => void
 }
 
+type PaidCheckoutTier = 'pro' | 'business'
+
 function formatBytesGiB(bytes: number): string {
 	if (bytes >= 1_073_741_824) {
 		return `${(bytes / 1_073_741_824).toFixed(2)} GB`
@@ -26,8 +29,9 @@ function formatBytesGiB(bytes: number): string {
 }
 
 /**
- * Displays Free vs Pro tier quotas, annual/monthly savings toggle, Polar Card checkout,
- * Customer Portal link, and Flutterwave Mobile Money launch action.
+ * Displays Free / Pro ($15/mo, 25 seats) / Business ($50/mo, unlimited seats) quotas,
+ * annual/monthly savings toggle, Polar Card checkout, Customer Portal link,
+ * and Flutterwave Mobile Money launch action.
  */
 export function PlanCard({
 	summary,
@@ -42,21 +46,59 @@ export function PlanCard({
 }: PlanCardProps) {
 	const { subscription: sub, entitlements: ent, usage, quote, providers } = summary
 	const isExempt = Boolean(ent.limitsExempt)
-	const seatLimit = ent.seatLimit ?? sub.seatLimit
+	const seatLimit = ent.seatLimit
+	const isUnlimitedSeats = isExempt || seatLimit === null
 	const occupiedSeats = usage.occupiedSeats ?? usage.activeSeats
 	const seatRatio =
-		!isExempt && seatLimit > 0 ? Math.min(100, Math.round((occupiedSeats / seatLimit) * 100)) : 0
-	const storageLimit = ent.storageLimitBytes ?? sub.storageLimitBytes
+		!isUnlimitedSeats && seatLimit > 0 ? Math.min(100, Math.round((occupiedSeats / seatLimit) * 100)) : 0
+	const storageLimit = ent.storageLimitBytes
+	const isUnlimitedStorage = isExempt || storageLimit === null
 	const storageRatio =
-		!isExempt && storageLimit && storageLimit > 0
+		!isUnlimitedStorage && storageLimit > 0
 			? Math.min(100, Math.round((usage.storageBytes / storageLimit) * 100))
 			: 0
 
-	const proItem: BillingCheckoutItem = interval === 'annual' ? 'pro_annual' : 'pro_monthly'
-	const proPriceDisplay =
-		interval === 'annual'
-			? `$${(quote.annualUsdCents / 100).toFixed(2)} USD / yr`
-			: `$${quote.usdAmount.toFixed(2)} USD / mo`
+	const [selectedTier, setSelectedTier] = useState<PaidCheckoutTier>(() =>
+		sub.plan === 'business' || sub.plan === 'enterprise' || occupiedSeats > 25 ? 'business' : 'pro'
+	)
+
+	const proMonthlyUsd = quote.usdAmount
+	const proAnnualUsd = quote.annualUsdCents / 100
+	const businessMonthlyUsd = quote.businessUsdAmount ?? 50
+	const businessAnnualUsd = (quote.businessAnnualUsdCents ?? 50_000) / 100
+
+	const selectedItem: BillingCheckoutItem =
+		selectedTier === 'business'
+			? interval === 'annual'
+				? 'business_annual'
+				: 'business_monthly'
+			: interval === 'annual'
+				? 'pro_annual'
+				: 'pro_monthly'
+
+	const selectedPriceLabel =
+		selectedTier === 'business'
+			? interval === 'annual'
+				? `$${businessAnnualUsd}/yr`
+				: `$${businessMonthlyUsd}/mo`
+			: interval === 'annual'
+				? `$${proAnnualUsd}/yr`
+				: `$${proMonthlyUsd}/mo`
+
+	const currentPriceDisplay =
+		sub.plan === 'business'
+			? interval === 'annual'
+				? `$${businessAnnualUsd.toFixed(2)} USD / yr`
+				: `$${businessMonthlyUsd.toFixed(2)} USD / mo`
+			: interval === 'annual'
+				? `$${proAnnualUsd.toFixed(2)} USD / yr`
+				: `$${proMonthlyUsd.toFixed(2)} USD / mo`
+
+	const isProDowngradeBlocked =
+		selectedTier === 'pro' &&
+		sub.status === 'active' &&
+		(sub.plan === 'business' || sub.plan === 'enterprise') &&
+		occupiedSeats > 25
 
 	return (
 		<SettingsCard labelledBy="settings-billing-heading">
@@ -85,7 +127,7 @@ export function PlanCard({
 							{isExempt ? 'Plan tier' : t('settings.billing.price-usd')}
 						</p>
 						<p className="mt-1 text-base font-semibold text-foreground tnum">
-							{isExempt ? 'Unlimited Plan' : proPriceDisplay}
+							{isExempt ? 'Unlimited Plan' : currentPriceDisplay}
 						</p>
 						<p className="mt-0.5 text-[11px] text-muted-foreground">
 							{isExempt ? 'All features & quotas unlocked' : 'Free tier: 5 seats · 1 GB · 10 MB/file'}
@@ -95,10 +137,10 @@ export function PlanCard({
 					<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
 						<p className="text-[11px] font-medium text-muted-foreground">{t('settings.billing.seats')}</p>
 						<p className="mt-1 text-base font-semibold text-foreground tnum">
-							{occupiedSeats} / {isExempt ? 'Unlimited' : seatLimit}
+							{occupiedSeats} / {isUnlimitedSeats ? 'Unlimited' : seatLimit}
 							{usage.pendingInvites > 0 ? ` (${usage.pendingInvites} invited)` : ''}
 						</p>
-						{!isExempt ? (
+						{!isUnlimitedSeats ? (
 							<div
 								role="progressbar"
 								aria-label={t('settings.billing.seats')}
@@ -110,15 +152,18 @@ export function PlanCard({
 								<div className="h-full rounded-full bg-primary" style={{ width: `${seatRatio}%` }} />
 							</div>
 						) : null}
+						<p className="mt-1 text-[11px] text-muted-foreground">
+							Guests don&apos;t count toward seat limits
+						</p>
 					</div>
 
 					<div className="rounded-lg border border-border bg-surface-2/40 p-3.5">
 						<p className="text-[11px] font-medium text-muted-foreground">{t('settings.billing.storage')}</p>
 						<p className="mt-1 text-base font-semibold text-foreground tnum">
 							{formatBytesGiB(usage.storageBytes)} /{' '}
-							{isExempt ? 'Unlimited' : formatBytesGiB(storageLimit ?? 0)}
+							{isUnlimitedStorage ? 'Unlimited' : formatBytesGiB(storageLimit)}
 						</p>
-						{!isExempt ? (
+						{!isUnlimitedStorage ? (
 							<div
 								role="progressbar"
 								aria-label={t('settings.billing.storage')}
@@ -136,7 +181,7 @@ export function PlanCard({
 				{!isExempt ? (
 					<>
 						<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-surface-2/30 p-3">
-							<div className="flex items-center gap-2">
+							<div className="flex flex-wrap items-center gap-2">
 								<span className="text-xs font-medium text-foreground">Billing cadence:</span>
 								<Button
 									type="button"
@@ -145,7 +190,7 @@ export function PlanCard({
 									aria-pressed={interval === 'monthly'}
 									onClick={() => onIntervalChange('monthly')}
 								>
-									Monthly ($10)
+									Monthly
 								</Button>
 								<Button
 									type="button"
@@ -154,14 +199,99 @@ export function PlanCard({
 									aria-pressed={interval === 'annual'}
 									onClick={() => onIntervalChange('annual')}
 								>
-									Annual ($100 · 2 months free)
+									Annual (2 months free)
 								</Button>
 							</div>
-							<div className="text-[11px] text-muted-foreground">
-								Pro unlocks 100 seats, 100 GB storage, 25 MB files, SSO/SCIM, Legal Holds & unlimited
-								automations.
-							</div>
+							<span className="text-[11px] text-muted-foreground">
+								Guests are free on every workspace plan.
+							</span>
 						</div>
+
+						<fieldset className="grid gap-3 sm:grid-cols-2" aria-label="Select paid plan">
+							<button
+								type="button"
+								aria-pressed={selectedTier === 'pro'}
+								onClick={() => setSelectedTier('pro')}
+								className={`rounded-lg border p-3.5 text-left transition-colors ${
+									selectedTier === 'pro'
+										? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+										: 'border-border bg-surface-2/30 hover:bg-surface-2/60'
+								}`}
+							>
+								<div className="flex items-center justify-between gap-2">
+									<span className="text-sm font-semibold text-foreground">Pro</span>
+									{sub.plan === 'pro' ? <Badge tone="success">Current</Badge> : null}
+								</div>
+								<p className="mt-1 text-lg font-semibold text-foreground tnum">
+									{interval === 'annual' ? `$${proAnnualUsd}/yr` : `$${proMonthlyUsd}/mo`}
+								</p>
+								<ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										Up to 25 team seats (guests free)
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										100 GB storage · 25 MB files
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										10k automation runs/mo · 25 webhooks · 365d audit
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										All features unlocked
+									</li>
+								</ul>
+							</button>
+
+							<button
+								type="button"
+								aria-pressed={selectedTier === 'business'}
+								onClick={() => setSelectedTier('business')}
+								className={`rounded-lg border p-3.5 text-left transition-colors ${
+									selectedTier === 'business'
+										? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+										: 'border-border bg-surface-2/30 hover:bg-surface-2/60'
+								}`}
+							>
+								<div className="flex items-center justify-between gap-2">
+									<span className="text-sm font-semibold text-foreground">Business</span>
+									{sub.plan === 'business' ? (
+										<Badge tone="success">Current</Badge>
+									) : (
+										<Badge tone="default">Unlimited seats</Badge>
+									)}
+								</div>
+								<p className="mt-1 text-lg font-semibold text-foreground tnum">
+									{interval === 'annual' ? `$${businessAnnualUsd}/yr` : `$${businessMonthlyUsd}/mo`}
+								</p>
+								<ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										Unlimited team seats &amp; guests
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										500 GB storage · 25 MB files
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										50k automation runs/mo · 100 webhooks · Unlimited audit
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										All features unlocked
+									</li>
+								</ul>
+							</button>
+						</fieldset>
+
+						{isProDowngradeBlocked ? (
+							<p role="alert" className="text-xs font-medium text-destructive">
+								Reduce active members to 25 or fewer before switching to Pro.
+							</p>
+						) : null}
 
 						<div className="space-y-1.5">
 							<label htmlFor="billing-receipt-email" className="text-xs font-medium text-foreground">
@@ -183,12 +313,12 @@ export function PlanCard({
 						<Button
 							type="button"
 							size="sm"
-							disabled={busy}
+							disabled={busy || isProDowngradeBlocked}
 							loading={busy}
-							onClick={() => onPolarCheckout(proItem)}
+							onClick={() => onPolarCheckout(selectedItem)}
 						>
 							<CreditCard className="mr-1.5 size-3.5" aria-hidden />
-							Pay Card via Polar ({interval === 'annual' ? '$100/yr' : '$10/mo'})
+							Pay Card via Polar ({selectedTier === 'business' ? 'Business' : 'Pro'} · {selectedPriceLabel})
 						</Button>
 					) : null}
 
@@ -197,8 +327,8 @@ export function PlanCard({
 							type="button"
 							size="sm"
 							tone="outline"
-							disabled={busy}
-							onClick={() => onOpenMomoDialog(proItem)}
+							disabled={busy || isProDowngradeBlocked}
+							onClick={() => onOpenMomoDialog(selectedItem)}
 						>
 							<Smartphone className="mr-1.5 size-3.5" aria-hidden />
 							Africa Mobile Money (Flutterwave)

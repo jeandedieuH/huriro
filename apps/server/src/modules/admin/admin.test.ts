@@ -76,6 +76,7 @@ function createAdminTestSql(user: StubAdminUser, onAudit?: (action: string) => v
 							totalWorkspaces: 10,
 							freeWorkspaces: 7,
 							proWorkspaces: 2,
+							businessWorkspaces: 0,
 							enterpriseWorkspaces: 1,
 							suspendedWorkspaces: 0,
 							deletedWorkspaces: 0,

@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/test-utils",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"description": "Factories, Testcontainers harness, RLS/two-tenant fixtures (§21.3)",
 	"type": "module",
@@ -18,12 +18,13 @@
 		"@huriro/db": "workspace:*",
 		"@huriro/domain": "workspace:*",
 		"postgres": "4.3.0",
-		"testcontainers": "12.2.2",
-		"@testcontainers/postgresql": "12.2.2"
+		"testcontainers": "12.2.3",
+		"@testcontainers/postgresql": "12.2.3"
 	},
 	"scripts": {
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
-		"test": "bun test --timeout 120000"
+		"test": "bun test --timeout 120000",
+		"update": "bun update --latest"
 	}
 }

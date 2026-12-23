@@ -10,6 +10,7 @@ export interface PolarCheckoutArgs {
 	readonly customerId?: string | null | undefined
 	readonly billingEmail?: string | null | undefined
 	readonly usdCents: number
+	readonly plan?: 'pro' | 'business' | undefined
 	readonly item?: string | undefined
 }
 
@@ -98,7 +99,7 @@ export function createPolarBillingProvider(opts: PolarProviderOptions): PolarBil
 				success_url: args.successUrl,
 				metadata: {
 					workspace_id: args.workspaceId,
-					plan: 'pro',
+					plan: args.plan ?? (args.item?.startsWith('business_') ? 'business' : 'pro'),
 					item: args.item ?? 'pro_monthly'
 				}
 			}

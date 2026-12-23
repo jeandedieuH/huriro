@@ -205,7 +205,7 @@ export const adminApi = {
 	overrideWorkspacePlan: (
 		id: string,
 		body: {
-			plan: 'free' | 'pro' | 'enterprise'
+			plan: 'free' | 'pro' | 'business' | 'enterprise'
 			expiresAt?: string | null
 			seatLimitOverride?: number | null
 			storageLimitBytesOverride?: number | null

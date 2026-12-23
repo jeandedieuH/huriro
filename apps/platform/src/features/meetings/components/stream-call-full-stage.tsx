@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { AudioDeviceMenu, type CallMediaDeviceOption, CameraDeviceMenu } from './call-device-menus'
 import type { StreamCallRuntimeProps } from './stream-call-runtime-types'
 import { ExpandedCallFrame } from './stream-call-shells'
 import { WaitingRoomDrawer } from './waiting-room-drawer'
@@ -38,6 +39,13 @@ interface FullStageShellProps extends StreamCallRuntimeProps {
 	readonly micPending: boolean
 	readonly cameraPending: boolean
 	readonly sharePending: boolean
+	readonly microphones?: readonly CallMediaDeviceOption[] | undefined
+	readonly selectedMicrophoneId?: string | undefined
+	readonly speakers?: readonly CallMediaDeviceOption[] | undefined
+	readonly selectedSpeakerId?: string | undefined
+	readonly speakerSelectionSupported?: boolean | undefined
+	readonly cameras?: readonly CallMediaDeviceOption[] | undefined
+	readonly selectedCameraId?: string | undefined
 	readonly participantCount: number
 	readonly callingStateLabel: string
 	readonly audioBlocked: boolean
@@ -46,6 +54,9 @@ interface FullStageShellProps extends StreamCallRuntimeProps {
 	readonly onToggleMic: () => void
 	readonly onToggleCamera: () => void
 	readonly onToggleScreenShare: () => void
+	readonly onSelectMicrophone?: ((deviceId: string | undefined) => void) | undefined
+	readonly onSelectSpeaker?: ((deviceId: string) => void) | undefined
+	readonly onSelectCamera?: ((deviceId: string | undefined) => void) | undefined
 	readonly onResumeAudio: () => void
 }
 
@@ -254,35 +265,67 @@ export function FullStageShell(props: FullStageShellProps) {
 						<span>{t('meetings.controls.enable-audio')}</span>
 					</Button>
 				) : null}
-				<Button
-					type="button"
-					size="sm"
-					tone={props.isMuted ? 'destructive' : 'outline'}
-					disabled={props.micPending}
-					onClick={props.onToggleMic}
-				>
-					{props.isMuted ? <MicOff className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />}
-					<span className="sr-only sm:not-sr-only">
-						{props.isMuted ? t('meetings.controls.unmute') : t('meetings.controls.mute')}
-					</span>
-				</Button>
-				{caps.allowCamera ? (
+				<div className="inline-flex items-center">
 					<Button
 						type="button"
 						size="sm"
-						tone={props.isCameraOn ? 'default' : 'outline'}
-						disabled={props.cameraPending}
-						onClick={props.onToggleCamera}
+						tone={props.isMuted ? 'destructive' : 'outline'}
+						disabled={props.micPending}
+						className={props.onSelectMicrophone && props.onSelectSpeaker ? 'rounded-r-none' : undefined}
+						onClick={props.onToggleMic}
 					>
-						{props.isCameraOn ? (
-							<Video className="size-4" aria-hidden />
+						{props.isMuted ? (
+							<MicOff className="size-4" aria-hidden />
 						) : (
-							<VideoOff className="size-4" aria-hidden />
+							<Mic className="size-4" aria-hidden />
 						)}
 						<span className="sr-only sm:not-sr-only">
-							{props.isCameraOn ? t('meetings.controls.camera-off') : t('meetings.controls.camera-on')}
+							{props.isMuted ? t('meetings.controls.unmute') : t('meetings.controls.mute')}
 						</span>
 					</Button>
+					{props.onSelectMicrophone && props.onSelectSpeaker ? (
+						<AudioDeviceMenu
+							microphones={props.microphones ?? []}
+							selectedMicrophoneId={props.selectedMicrophoneId}
+							speakers={props.speakers ?? []}
+							selectedSpeakerId={props.selectedSpeakerId}
+							speakerSelectionSupported={Boolean(props.speakerSelectionSupported)}
+							tone={props.isMuted ? 'destructive' : 'outline'}
+							disabled={props.micPending}
+							onSelectMicrophone={props.onSelectMicrophone}
+							onSelectSpeaker={props.onSelectSpeaker}
+						/>
+					) : null}
+				</div>
+				{caps.allowCamera ? (
+					<div className="inline-flex items-center">
+						<Button
+							type="button"
+							size="sm"
+							tone={props.isCameraOn ? 'default' : 'outline'}
+							disabled={props.cameraPending}
+							className={props.onSelectCamera ? 'rounded-r-none' : undefined}
+							onClick={props.onToggleCamera}
+						>
+							{props.isCameraOn ? (
+								<Video className="size-4" aria-hidden />
+							) : (
+								<VideoOff className="size-4" aria-hidden />
+							)}
+							<span className="sr-only sm:not-sr-only">
+								{props.isCameraOn ? t('meetings.controls.camera-off') : t('meetings.controls.camera-on')}
+							</span>
+						</Button>
+						{props.onSelectCamera ? (
+							<CameraDeviceMenu
+								cameras={props.cameras ?? []}
+								selectedCameraId={props.selectedCameraId}
+								tone={props.isCameraOn ? 'default' : 'outline'}
+								disabled={props.cameraPending}
+								onSelectCamera={props.onSelectCamera}
+							/>
+						) : null}
+					</div>
 				) : null}
 				{caps.allowScreenShare ? (
 					<Button

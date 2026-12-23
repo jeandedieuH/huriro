@@ -1,12 +1,14 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
+import axios from 'axios'
 import { encryptSecret } from '../../api/crypto'
 import type { DnsResolver } from '../../api/egress'
 import { HttpError } from '../../api/error'
 import { MemoryBlobStorage } from '../files'
+import { createGmailPoller } from './providers'
 import type { MailAccountRow } from './repo'
-import { type MailModuleConfig, requestAccountSync, syncAccount } from './service'
+import { type MailModuleConfig, proxyMailImage, requestAccountSync, syncAccount } from './service'
 
 const PUBLIC_DNS: DnsResolver = async () => [{ address: '93.184.216.34', family: 4 as const }]
 const ROOT_SECRET = 'test-root-secret-32-bytes-minimum-12345'
@@ -180,5 +182,99 @@ describe('requestAccountSync guards', () => {
 		const second = await requestAccountSync(txFresh, ACTOR, ACCOUNT_ID, BASE_CFG)
 		expect(second).toEqual({ queued: true })
 		expect(inserted).toBe(1)
+	})
+})
+
+describe('proxyMailImage security', () => {
+	test('proxies safe raster images (PNG) via safeEgressFetch', async () => {
+		const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+		const res = await proxyMailImage(ACTOR, 'https://cdn.example.com/logo.png', {
+			...BASE_CFG,
+			fetchImpl: (async () =>
+				new Response(pngBytes, {
+					status: 200,
+					headers: { 'content-type': 'image/png; charset=binary' }
+				})) as unknown as typeof fetch
+		})
+		expect(res.contentType).toBe('image/png')
+		expect(Array.from(res.bytes)).toEqual(Array.from(pngBytes))
+	})
+
+	test('rejects SVG and non-image responses', async () => {
+		await expect(
+			proxyMailImage(ACTOR, 'https://cdn.example.com/evil.svg', {
+				...BASE_CFG,
+				fetchImpl: (async () =>
+					new Response('<svg onload="alert(1)"/>', {
+						status: 200,
+						headers: { 'content-type': 'image/svg+xml' }
+					})) as unknown as typeof fetch
+			})
+		).rejects.toThrow(HttpError)
+
+		await expect(
+			proxyMailImage(ACTOR, 'https://cdn.example.com/page.html', {
+				...BASE_CFG,
+				fetchImpl: (async () =>
+					new Response('<html>nope</html>', {
+						status: 200,
+						headers: { 'content-type': 'text/html' }
+					})) as unknown as typeof fetch
+			})
+		).rejects.toThrow(HttpError)
+	})
+
+	test('blocks private IPs and non-http(s) schemes', async () => {
+		await expect(
+			proxyMailImage(ACTOR, 'http://127.0.0.1/secret.png', {
+				...BASE_CFG,
+				resolver: async () => [{ address: '127.0.0.1', family: 4 as const }]
+			})
+		).rejects.toThrow(HttpError)
+
+		await expect(proxyMailImage(ACTOR, 'file:///etc/passwd', BASE_CFG)).rejects.toThrow(HttpError)
+		await expect(proxyMailImage(ACTOR, 'https://user:pass@cdn.example.com/a.png', BASE_CFG)).rejects.toThrow(
+			HttpError
+		)
+	})
+})
+
+describe('createGmailPoller historyId recovery', () => {
+	test('falls back to inbox bootstrap when Gmail history returns 404', async () => {
+		const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
+		const seenUrls: string[] = []
+		const spy = spyOn(axios, 'get').mockImplementation(async (url: string) => {
+			seenUrls.push(url)
+			if (url.includes('/history?')) {
+				return { status: 404, data: { error: { code: 404 } } } as never
+			}
+			if (url.includes('/messages?')) {
+				return { status: 200, data: { messages: [{ id: 'gmail-msg-1' }] } } as never
+			}
+			if (url.endsWith('/profile')) {
+				return { status: 200, data: { historyId: '99999' } } as never
+			}
+			if (url.includes('/messages/gmail-msg-1')) {
+				return { status: 200, data: { raw: rawMime } } as never
+			}
+			return { status: 500, data: {} } as never
+		})
+
+		try {
+			const poller = createGmailPoller('fake-token')
+			const batch = await poller.poll({
+				accountAddress: 'support@acme.com',
+				credentials: {},
+				syncState: { historyId: '100' },
+				maxMessages: 10
+			})
+			expect(seenUrls.some((u) => u.includes('/history?startHistoryId=100'))).toBe(true)
+			expect(seenUrls.some((u) => u.includes('/messages?labelIds=INBOX'))).toBe(true)
+			expect(batch.messages).toHaveLength(1)
+			expect(batch.messages[0]?.providerMessageId).toBe('gmail-msg-1')
+			expect(batch.nextSyncState).toEqual({ historyId: '99999' })
+		} finally {
+			spy.mockRestore()
+		}
 	})
 })

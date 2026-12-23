@@ -20,6 +20,10 @@
 			"cache": false,
 			"persistent": true
 		},
+		"update": {
+			"cache": false,
+			"persistent": false
+		},
 		"gen": {
 			"dependsOn": ["^build"],
 			"outputs": [".env.example"]

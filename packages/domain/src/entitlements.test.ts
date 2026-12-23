@@ -30,6 +30,9 @@ describe('workspace entitlements', () => {
 
 		expect(checkSeatLimit(ent, 4, 1).allowed).toBe(true)
 		expect(checkSeatLimit(ent, 5, 1)).toMatchObject({ allowed: false, code: 'seat_limit_exceeded' })
+		expect(checkSeatLimit(ent, 5, 1)).toMatchObject({
+			reason: expect.stringContaining('$15/mo')
+		})
 
 		expect(checkStorageAndFileLimit(ent, 0, 11_000_000)).toMatchObject({
 			allowed: false,
@@ -61,7 +64,12 @@ describe('workspace entitlements', () => {
 		expect(grace.effectivePlan).toBe('pro')
 		expect(grace.inGracePeriod).toBe(true)
 		expect(grace.isSoftFrozen).toBe(false)
-		expect(grace.seatLimit).toBe(100)
+		expect(grace.seatLimit).toBe(25)
+		expect(checkSeatLimit(grace, 25, 1)).toMatchObject({
+			allowed: false,
+			code: 'seat_limit_exceeded',
+			reason: expect.stringContaining('Business ($50/mo)')
+		})
 
 		const frozen = resolveWorkspaceEntitlements({
 			mode: 'cloud',
@@ -72,6 +80,32 @@ describe('workspace entitlements', () => {
 		expect(frozen.effectivePlan).toBe('free')
 		expect(frozen.isSoftFrozen).toBe(true)
 		expect(frozen.seatLimit).toBe(5)
+	})
+
+	test('cloud business and enterprise provide unlimited seats and scaled quotas', () => {
+		const business = resolveWorkspaceEntitlements({
+			mode: 'cloud',
+			plan: 'business',
+			status: 'active'
+		})
+		expect(business.effectivePlan).toBe('business')
+		expect(business.seatLimit).toBeNull()
+		expect(business.storageLimitBytes).toBe(536_870_912_000)
+		expect(business.automationRunsPerMonth).toBe(50_000)
+		expect(business.webhooksLimit).toBe(100)
+		expect(business.auditLogDays).toBeNull()
+		expect(business.ssoScim).toBe(true)
+		expect(checkSeatLimit(business, 10_000, 1).allowed).toBe(true)
+
+		const enterprise = resolveWorkspaceEntitlements({
+			mode: 'cloud',
+			plan: 'enterprise',
+			status: 'active'
+		})
+		expect(enterprise.effectivePlan).toBe('enterprise')
+		expect(enterprise.seatLimit).toBeNull()
+		expect(enterprise.storageLimitBytes).toBe(10_995_116_277_760)
+		expect(checkSeatLimit(enterprise, 100_000, 1).allowed).toBe(true)
 	})
 
 	test('manual seat and storage overrides apply on active paid plans', () => {

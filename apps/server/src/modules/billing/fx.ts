@@ -132,7 +132,12 @@ export class MultiCurrencyFxConverter {
 		return this.getUsdRate('RWF', nowMs)
 	}
 
-	async quoteProPlan(usdCents: number, annualUsdCents = usdCents * 10): Promise<BillingPriceQuoteDto> {
+	async quoteProPlan(
+		usdCents: number,
+		annualUsdCents = usdCents * 10,
+		businessUsdCents = 5000,
+		businessAnnualUsdCents = businessUsdCents * 10
+	): Promise<BillingPriceQuoteDto> {
 		const fx = await this.getUsdToRwfRate()
 		return {
 			plan: 'pro',
@@ -140,6 +145,10 @@ export class MultiCurrencyFxConverter {
 			annualUsdCents,
 			usdAmount: Number((usdCents / 100).toFixed(2)),
 			rwfAmount: convertUsdCentsToRwf(usdCents, fx.rate),
+			businessUsdCents,
+			businessAnnualUsdCents,
+			businessUsdAmount: Number((businessUsdCents / 100).toFixed(2)),
+			businessRwfAmount: convertUsdCentsToRwf(businessUsdCents, fx.rate),
 			exchangeRateUsdToRwf: Number(fx.rate.toFixed(2)),
 			exchangeRateSource: fx.source,
 			exchangeRateFetchedAt: fx.fetchedAt

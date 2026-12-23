@@ -44,6 +44,7 @@ import {
 	processMailOutboxEvent,
 	readWorkspaceCursor,
 	runMailFollowupsOnce,
+	runMailSnoozeWakeupOnce,
 	runRetentionSweep,
 	sendDueDraft,
 	syncAccount
@@ -697,8 +698,16 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 		await boss.createQueue('mail-followups-due')
 		await boss.schedule('mail-followups-due', '*/30 * * * * *', {}, { tz: 'UTC' })
 		await boss.work('mail-followups-due', async () => {
-			const woken = await runMailFollowupsOnce(deps.app)
+			const woken = await runMailFollowupsOnce(deps.app, deps.pubsub)
 			if (woken > 0) log.info({ woken }, 'mail follow-ups woke conversations')
+		})
+
+		// Reopen snoozed conversations once snoozed_until passes.
+		await boss.createQueue('mail-snooze-wakeup')
+		await boss.schedule('mail-snooze-wakeup', '*/30 * * * * *', {}, { tz: 'UTC' })
+		await boss.work('mail-snooze-wakeup', async () => {
+			const woken = await runMailSnoozeWakeupOnce(deps.app, deps.pubsub)
+			if (woken > 0) log.info({ woken }, 'mail snooze wakeup reopened conversations')
 		})
 
 		// Retention sweep (§14.7): hourly, per workspace with retention configured.
@@ -804,6 +813,8 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 				'notification-email-digest',
 				'mail-account-sync',
 				'mail-outbound-due',
+				'mail-followups-due',
+				'mail-snooze-wakeup',
 				'mail-retention'
 			]
 		},

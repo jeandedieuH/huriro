@@ -96,9 +96,10 @@ test.describe('pricing specifics', () => {
 
 	test('billing + currency toggles update the rendered price', async ({ page }) => {
 		await page.goto('/pricing', { waitUntil: 'networkidle' })
-		// annual billing shows the yearly price
+		// annual billing shows the yearly prices
 		await page.getByRole('radio', { name: /Annual/ }).click()
-		await expect(page.getByText('$100', { exact: true })).toBeVisible()
+		await expect(page.getByText('$150', { exact: true })).toBeVisible()
+		await expect(page.getByText('$500', { exact: true })).toBeVisible()
 		// RWF replaces the number line with the MoMo notice
 		await page.getByRole('radio', { name: 'RWF' }).click()
 		await expect(page.getByText(/MTN MoMo or Airtel Money/).first()).toBeVisible()
@@ -107,7 +108,7 @@ test.describe('pricing specifics', () => {
 	test('FAQ accordion opens answers', async ({ page }) => {
 		await page.goto('/pricing', { waitUntil: 'networkidle' })
 		await page.getByRole('button', { name: /Is it really per workspace/ }).click()
-		await expect(page.getByText(/One price covers the whole workspace/)).toBeVisible()
+		await expect(page.getByText(/Pro is \$15\/mo for up to 25 non-guest seats/)).toBeVisible()
 	})
 })
 

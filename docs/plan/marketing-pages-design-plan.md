@@ -3,7 +3,7 @@
 > **Scope:** `apps/marketing` → **huriro.xyz** (landing, features, pricing).
 > `apps/platform` → **app.huriro.xyz** (Huriro Cloud).
 > **Status:** Draft v0.1 · 29 Nov 2026 · Owner: founder-engineer
-> **Plan refs:** §1 (positioning), §2 (personas, scope, editions), §6.3 (TanStack Start: SSR/prerender for marketing), §17 (UI/UX system), §22 (public tier, no tenant linkage), ADR-0015 (license), ADR-0016 (Lingui), ADR-0024 (cloud billing: flat $10 / workspace / month, Polar + IremboPay).
+> **Plan refs:** §1 (positioning), §2 (personas, scope, editions), §6.3 (TanStack Start: SSR/prerender for marketing), §17 (UI/UX system), §22 (public tier, no tenant linkage), ADR-0015 (license), ADR-0016 (Lingui), ADR-0024 / ADR-0046 (cloud billing: Free $0 / Pro $15 / Business $50 / Enterprise Custom, Polar + Flutterwave).
 
 ---
 
@@ -241,7 +241,7 @@ flowchart TD
   workspace, with AI agents that follow your team's rules.  ← lede, muted, max 56ch
 
      [ Start on Huriro Cloud → ]   [ $ curl -fsSL get.huriro.xyz … ⧉ ]
-            No credit card · $10/workspace/month · Free to self-host   ← micro-trust row
+            Free up to 5 seats · Pro $15/mo (25 seats) · Business $50/mo (unlimited) · Free to self-host   ← micro-trust row
 
    ┌──────────────────────── perspective-tilted app frame ─────────────────────┐
    │  sidebar │ Board: ENG  ▸ cards move, live cursor in doc peek, chat ping,   │
@@ -312,7 +312,7 @@ A bento grid with six cards: **Row-level isolation** (every query is scoped to y
 
 #### S10. Pricing teaser
 
-Two compact cards (Self-hosted **$0** · Cloud **$10 / workspace / month**) and a line: "Same features everywhere. You only pay us to run it." Then "Compare plans →" linking to `/pricing`.
+Two compact cards (Self-hosted **$0** · Cloud **From $15 / workspace / month** — Pro $15 for 25 seats, Business $50 unlimited) and a line: "Same features everywhere. You only pay us to run it." Then "Compare plans →" linking to `/pricing`.
 
 #### S11. Final CTA
 
@@ -383,7 +383,7 @@ The page ends with a pricing teaser and the final CTA (shared components).
 
 | | Self-hosted | Huriro Cloud | Support & services *(Q3)* |
 | :--- | :--- | :--- | :--- |
-| Price | **$0**, forever | **$10 / workspace / month**, flat | Custom |
+| Price | **$0**, forever | **Pro $15 / mo (25 seats)** · **Business $50 / mo (unlimited)** | Custom |
 | Features | All | All | All |
 | Who runs it | You | Us | Either |
 | Updates and backups | `docker compose pull`; you configure backups (S3 and pgBackRest supported) | Managed, automated | Assisted |

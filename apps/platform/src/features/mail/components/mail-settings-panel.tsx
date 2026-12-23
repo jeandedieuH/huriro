@@ -9,6 +9,7 @@ import { AlertCircle, Inbox, Link2, Mail, RefreshCw, ShieldCheck } from 'lucide-
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -71,10 +72,32 @@ export function MailSettingsPanel() {
 	})
 	const [loading, setLoading] = useState(true)
 	const [busy, setBusy] = useState<string | null>(null)
-	const [form, setForm] = useState<{ provider: string; address: string; displayName: string }>({
+	const [form, setForm] = useState<{
+		provider: string
+		address: string
+		displayName: string
+		imapHost: string
+		imapPort: string
+		imapUser: string
+		imapPassword: string
+		imapTls: boolean
+		smtpHost: string
+		smtpPort: string
+		smtpUser: string
+		smtpPassword: string
+	}>({
 		provider: 'inbound_parse',
 		address: '',
-		displayName: ''
+		displayName: '',
+		imapHost: '',
+		imapPort: '993',
+		imapUser: '',
+		imapPassword: '',
+		imapTls: true,
+		smtpHost: '',
+		smtpPort: '465',
+		smtpUser: '',
+		smtpPassword: ''
 	})
 	const [inboxName, setInboxName] = useState('')
 	const [inboxVisibility, setInboxVisibility] = useState<'shared' | 'private'>('shared')
@@ -152,16 +175,53 @@ export function MailSettingsPanel() {
 			return
 		}
 		if (form.address.trim().length < 3) return
+		const isImap = form.provider === 'imap'
+		if (isImap && (!form.imapHost.trim() || !form.imapUser.trim() || !form.imapPassword)) {
+			setError('IMAP host, username, and password are required.')
+			return
+		}
 		setBusy('create-account')
 		setError(null)
 		try {
+			const imapPort = Number.parseInt(form.imapPort, 10)
+			const smtpPort = Number.parseInt(form.smtpPort, 10)
 			const account = await api.createMailAccount({
 				provider: form.provider as MailAccountDto['provider'],
 				address: form.address.trim(),
-				...(form.displayName.trim() ? { displayName: form.displayName.trim() } : {})
+				...(form.displayName.trim() ? { displayName: form.displayName.trim() } : {}),
+				...(isImap
+					? {
+							config: {
+								imapHost: form.imapHost.trim(),
+								...(Number.isInteger(imapPort) && imapPort >= 1 && imapPort <= 65535 ? { imapPort } : {}),
+								imapTls: form.imapTls,
+								imapUser: form.imapUser.trim(),
+								imapPassword: form.imapPassword,
+								...(form.smtpHost.trim() ? { smtpHost: form.smtpHost.trim() } : {}),
+								...(form.smtpHost.trim() && Number.isInteger(smtpPort) && smtpPort >= 1 && smtpPort <= 65535
+									? { smtpPort }
+									: {}),
+								...(form.smtpUser.trim() ? { smtpUser: form.smtpUser.trim() } : {}),
+								...(form.smtpPassword ? { smtpPassword: form.smtpPassword } : {})
+							}
+						}
+					: {})
 			})
 			setAccounts((prev) => [...prev, account])
-			setForm((f) => ({ ...f, address: '', displayName: '' }))
+			setForm((f) => ({
+				...f,
+				address: '',
+				displayName: '',
+				imapHost: '',
+				imapPort: '993',
+				imapUser: '',
+				imapPassword: '',
+				imapTls: true,
+				smtpHost: '',
+				smtpPort: '465',
+				smtpUser: '',
+				smtpPassword: ''
+			}))
 			setNotice(t('mail.settings.account-created'))
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to create mail account')
@@ -311,6 +371,8 @@ export function MailSettingsPanel() {
 														disabled={busy === `verify-${account.id}`}
 														onClick={() => {
 															setBusy(`verify-${account.id}`)
+															setError(null)
+															setNotice(null)
 															void api
 																.verifyMailAccountDomain(account.id)
 																.then((res) => {
@@ -321,6 +383,18 @@ export function MailSettingsPanel() {
 																				: a
 																		)
 																	)
+																	if (res.verified) {
+																		setNotice(t('mail.settings.domain-verified'))
+																	} else {
+																		setError(
+																			t('mail.settings.domain-missing', {
+																				records: res.missingRecords.join('; ')
+																			})
+																		)
+																	}
+																})
+																.catch((err) => {
+																	setError(err instanceof Error ? err.message : 'Domain verification failed')
 																})
 																.finally(() => setBusy(null))
 														}}
@@ -466,12 +540,130 @@ export function MailSettingsPanel() {
 							</div>
 						) : null}
 
+						{form.provider === 'imap' ? (
+							<div className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-3">
+								<div className="grid gap-3 sm:grid-cols-3">
+									<div className="space-y-1.5 sm:col-span-2">
+										<label htmlFor="mail-imap-host" className="text-xs font-medium text-foreground">
+											{t('mail.settings.imap-host')}
+										</label>
+										<Input
+											id="mail-imap-host"
+											placeholder="imap.example.com"
+											value={form.imapHost}
+											onChange={(e) => setForm((f) => ({ ...f, imapHost: e.target.value }))}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<label htmlFor="mail-imap-port" className="text-xs font-medium text-foreground">
+											{t('mail.settings.imap-port')}
+										</label>
+										<Input
+											id="mail-imap-port"
+											type="number"
+											min={1}
+											max={65535}
+											value={form.imapPort}
+											onChange={(e) => setForm((f) => ({ ...f, imapPort: e.target.value }))}
+										/>
+									</div>
+								</div>
+								<div className="grid gap-3 sm:grid-cols-2">
+									<div className="space-y-1.5">
+										<label htmlFor="mail-imap-user" className="text-xs font-medium text-foreground">
+											{t('mail.settings.imap-user')}
+										</label>
+										<Input
+											id="mail-imap-user"
+											value={form.imapUser}
+											onChange={(e) => setForm((f) => ({ ...f, imapUser: e.target.value }))}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<label htmlFor="mail-imap-password" className="text-xs font-medium text-foreground">
+											{t('mail.settings.imap-password')}
+										</label>
+										<Input
+											id="mail-imap-password"
+											type="password"
+											autoComplete="new-password"
+											value={form.imapPassword}
+											onChange={(e) => setForm((f) => ({ ...f, imapPassword: e.target.value }))}
+										/>
+									</div>
+								</div>
+								<div className="flex items-center gap-2">
+									<Checkbox
+										id="mail-imap-tls"
+										checked={form.imapTls}
+										onCheckedChange={(checked) => setForm((f) => ({ ...f, imapTls: checked === true }))}
+									/>
+									<label htmlFor="mail-imap-tls" className="cursor-pointer text-xs text-foreground">
+										{t('mail.settings.imap-tls')}
+									</label>
+								</div>
+								<div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
+									<div className="space-y-1.5 sm:col-span-2">
+										<label htmlFor="mail-smtp-host" className="text-xs font-medium text-foreground">
+											{t('mail.settings.smtp-host')}
+										</label>
+										<Input
+											id="mail-smtp-host"
+											placeholder="smtp.example.com"
+											value={form.smtpHost}
+											onChange={(e) => setForm((f) => ({ ...f, smtpHost: e.target.value }))}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<label htmlFor="mail-smtp-port" className="text-xs font-medium text-foreground">
+											{t('mail.settings.smtp-port')}
+										</label>
+										<Input
+											id="mail-smtp-port"
+											type="number"
+											min={1}
+											max={65535}
+											value={form.smtpPort}
+											onChange={(e) => setForm((f) => ({ ...f, smtpPort: e.target.value }))}
+										/>
+									</div>
+									<div className="space-y-1.5">
+										<label htmlFor="mail-smtp-user" className="text-xs font-medium text-foreground">
+											{t('mail.settings.smtp-user')}
+										</label>
+										<Input
+											id="mail-smtp-user"
+											value={form.smtpUser}
+											onChange={(e) => setForm((f) => ({ ...f, smtpUser: e.target.value }))}
+										/>
+									</div>
+									<div className="space-y-1.5 sm:col-span-2">
+										<label htmlFor="mail-smtp-password" className="text-xs font-medium text-foreground">
+											{t('mail.settings.smtp-password')}
+										</label>
+										<Input
+											id="mail-smtp-password"
+											type="password"
+											autoComplete="new-password"
+											value={form.smtpPassword}
+											onChange={(e) => setForm((f) => ({ ...f, smtpPassword: e.target.value }))}
+										/>
+									</div>
+								</div>
+							</div>
+						) : null}
+
 						<div className="flex justify-end">
 							<Button
 								size="sm"
 								type="submit"
 								loading={busy === 'create-account'}
-								disabled={busy !== null || (!selectedOAuthProvider && form.address.trim().length < 3)}
+								disabled={
+									busy !== null ||
+									(!selectedOAuthProvider && form.address.trim().length < 3) ||
+									(form.provider === 'imap' &&
+										(!form.imapHost.trim() || !form.imapUser.trim() || !form.imapPassword))
+								}
 							>
 								{selectedOAuthProvider ? <Link2 className="size-3.5" aria-hidden /> : null}
 								<span>

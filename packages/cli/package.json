@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/cli",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"license": "MIT",
 	"description": "huriro — the user/agent client CLI: device-flow login, workspace API keys, generated registry commands",
@@ -32,6 +32,7 @@
 		"typecheck": "tsc --noEmit -p tsconfig.json",
 		"lint": "biome check .",
 		"test": "bun test",
+		"update": "bun update --latest",
 		"verify": "bun run lint && bun run typecheck && bun run test && bun run build"
 	},
 	"dependencies": {
@@ -39,6 +40,6 @@
 		"axios": "^1.22.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.11"
+		"@types/node": "^26.6.12"
 	}
 }

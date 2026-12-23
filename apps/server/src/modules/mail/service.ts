@@ -46,7 +46,7 @@ import { prosemirrorJsonToYDoc } from '@huriro/editor'
 import * as Y from 'yjs'
 import { appendChanges } from '../../api/changelog'
 import { decryptSecret, encryptSecret } from '../../api/crypto'
-import type { DnsResolver } from '../../api/egress'
+import { type DnsResolver, SsrfBlockedError, safeEgressFetch } from '../../api/egress'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { deleteEntityLinkByEndpoints, insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
@@ -56,7 +56,7 @@ import { grantAcl, resolveResourceAcl } from '../tenancy'
 import { issueMailDraftCollabTicket } from './collab'
 import { MAIL_EVENTS } from './events'
 import { appendMailConversationHint, readWorkspaceCursor } from './hints'
-import { MAIL_PARSE_LIMITS, MimeParseError, type ParsedMime, parseMime } from './mime'
+import { MAIL_PARSE_LIMITS, MimeParseError, type ParsedMime, parseMime, sanitizeMailHtml } from './mime'
 import {
 	buildGmailAuthUrl,
 	buildGraphAuthUrl,
@@ -149,9 +149,7 @@ function toInboxDto(r: repo.MailInboxRow): MailInboxDto {
 	}
 }
 
-function toConversationDto(
-	r: repo.MailConversationRow & { assigneeName?: string | null }
-): MailConversationDto {
+function toConversationDto(r: repo.MailConversationRow): MailConversationDto {
 	return {
 		id: r.id,
 		workspaceId: r.workspaceId,
@@ -172,6 +170,7 @@ function toConversationDto(
 		slaNextDueAt: r.slaNextDueAt ?? null,
 		slaBreachedAt: r.slaBreachedAt ?? null,
 		priority: r.priority ?? 'normal',
+		...(r.tagIds ? { tagIds: [...r.tagIds] } : {}),
 		snippet: r.snippet ?? '',
 		messageCount: r.messageCount ?? 0,
 		createdAt: r.createdAt,
@@ -1006,7 +1005,7 @@ export async function listConversations(
 
 	const limit = Math.min(query.limit ?? 50, 100)
 	const cursor = query.cursor ? decodeCursor(query.cursor) : undefined
-	const rows = await repo.listMailConversations(tx, actor.workspaceId, {
+	const { rows, hasMore } = await repo.listMailConversations(tx, actor.workspaceId, {
 		inboxId: query.inboxId,
 		status: query.status,
 		assigneeId:
@@ -1023,7 +1022,7 @@ export async function listConversations(
 		accountIds: accountIds ?? undefined,
 		inboxIds: inboxIds ?? undefined
 	})
-	const nextCursor = rows.length === limit ? encodeCursor(rows.at(-1)!) : null
+	const nextCursor = hasMore && rows.length > 0 ? encodeCursor(rows.at(-1)!) : null
 	return { data: rows.map(toConversationDto), nextCursor }
 }
 
@@ -1443,6 +1442,17 @@ export async function requestDraftReview(
 		VALUES (${actor.workspaceId}, ${input.reviewerId}, ${actor.kind}, ${actor.principalId}, 'mail.review_requested',
 			'mail_draft', ${draftId}, 'Mail draft review requested', ${input.note ?? draft.bodyText.slice(0, 300)}, '{}'::jsonb)
 	`
+	const [convRow] = await tx<{ inboxId: string }[]>`
+		SELECT inbox_id AS "inboxId" FROM mail_conversations
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${draft.conversationId}
+	`
+	if (convRow) {
+		await appendMailConversationHint(tx, actor.workspaceId, {
+			conversationId: draft.conversationId,
+			inboxId: convRow.inboxId,
+			actorId: actor.principalId
+		})
+	}
 	return toDraftDto(row)
 }
 
@@ -1480,6 +1490,17 @@ export async function completeDraftReview(
 			VALUES (${actor.workspaceId}, ${draft.createdBy}, ${actor.kind}, ${actor.principalId}, 'mail.review_completed',
 				'mail_draft', ${draftId}, 'Mail draft review completed', ${input.note ?? ''}, '{}'::jsonb)
 		`
+	}
+	const [convRow] = await tx<{ inboxId: string }[]>`
+		SELECT inbox_id AS "inboxId" FROM mail_conversations
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${draft.conversationId}
+	`
+	if (convRow) {
+		await appendMailConversationHint(tx, actor.workspaceId, {
+			conversationId: draft.conversationId,
+			inboxId: convRow.inboxId,
+			actorId: actor.principalId
+		})
 	}
 	return toDraftDto(row)
 }
@@ -1542,6 +1563,17 @@ export async function undoSend(tx: Queryable, actor: ActorContext, draftId: stri
 		scheduledSendAt: null
 	})
 	if (!row) throw new HttpError(404, 'not_found', 'Draft not found')
+	const [convRow] = await tx<{ inboxId: string }[]>`
+		SELECT inbox_id AS "inboxId" FROM mail_conversations
+		WHERE workspace_id = ${actor.workspaceId} AND id = ${draft.conversationId}
+	`
+	if (convRow) {
+		await appendMailConversationHint(tx, actor.workspaceId, {
+			conversationId: draft.conversationId,
+			inboxId: convRow.inboxId,
+			actorId: actor.principalId
+		})
+	}
 	return toDraftDto(row)
 }
 
@@ -2243,6 +2275,92 @@ async function ensureDefaultInbox(
 	return row.id
 }
 
+const ALLOWED_PROXY_IMAGE_TYPES = new Set([
+	'image/png',
+	'image/jpeg',
+	'image/jpg',
+	'image/gif',
+	'image/webp',
+	'image/avif'
+])
+
+/**
+ * Authenticated, SSRF-safe remote image proxy for inbound mail HTML.
+ * Blocks private/loopback/metadata IPs via `safeEgressFetch` and strictly
+ * allowlists raster image content types (SVG is explicitly rejected).
+ */
+export async function proxyMailImage(
+	actor: ActorContext,
+	rawUrl: string,
+	cfg: MailModuleConfig
+): Promise<{ readonly bytes: Uint8Array; readonly contentType: string }> {
+	authorizeMailWorkspaceAction(actor, 'mail.read')
+	let parsed: URL
+	try {
+		parsed = new URL(rawUrl)
+	} catch {
+		throw new HttpError(422, 'validation_failed', 'Invalid image URL')
+	}
+	if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+		throw new HttpError(422, 'validation_failed', 'Only http/https image URLs are allowed')
+	}
+	if (parsed.username || parsed.password) {
+		throw new HttpError(422, 'validation_failed', 'Credentials in image URLs are not allowed')
+	}
+
+	let res: Awaited<ReturnType<typeof safeEgressFetch>>
+	try {
+		res = await safeEgressFetch(parsed.toString(), {
+			method: 'GET',
+			headers: { accept: 'image/png,image/jpeg,image/gif,image/webp,image/avif;q=0.9' },
+			timeoutMs: 8_000,
+			maxBytes: 5 * 1024 * 1024,
+			maxRedirects: 3,
+			...(cfg.fetchImpl ? { fetcher: cfg.fetchImpl } : {}),
+			...(cfg.resolver ? { resolver: cfg.resolver } : {})
+		})
+	} catch (err) {
+		if (err instanceof SsrfBlockedError) {
+			throw new HttpError(403, 'forbidden', 'Image URL blocked')
+		}
+		throw new HttpError(502, 'mail_provider_unconfigured', 'Failed to fetch remote image')
+	}
+
+	if (res.status >= 300) {
+		throw new HttpError(502, 'mail_provider_unconfigured', `Remote image returned ${res.status}`)
+	}
+	const rawType = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+	if (!ALLOWED_PROXY_IMAGE_TYPES.has(rawType)) {
+		throw new HttpError(415, 'validation_failed', 'Unsupported remote image content type')
+	}
+	return { bytes: res.bodyBytes, contentType: rawType === 'image/jpg' ? 'image/jpeg' : rawType }
+}
+
+function escapeHtmlText(text: string): string {
+	return text
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;')
+}
+
+/** Render plain-text outbound email body into clean, escaped HTML paragraphs. */
+function plainTextToEmailHtml(text: string): string {
+	const blocks = text
+		.replace(/\r\n/g, '\n')
+		.trim()
+		.split(/\n{2,}/)
+		.filter((b) => b.length > 0)
+	if (blocks.length === 0) return ''
+	return blocks
+		.map(
+			(block) =>
+				`<p style="margin: 0 0 12px; line-height: 1.6">${escapeHtmlText(block).replace(/\n/g, '<br>')}</p>`
+		)
+		.join('')
+}
+
 /** Send a queued draft after its undo window (§14.5). */
 export async function sendDueDraft(
 	tx: Queryable,
@@ -2326,9 +2444,28 @@ export async function sendDueDraft(
 		void idx
 	}
 	const rfcMessageId = `<${uuid7()}@${account.address.split('@')[1]}>`
-	const inReplyToMsg = draft.inReplyToId
-		? await repo.getMailMessage(tx, workspaceId, draft.inReplyToId)
-		: null
+	let inReplyToMsg = draft.inReplyToId ? await repo.getMailMessage(tx, workspaceId, draft.inReplyToId) : null
+	// Fall back to the latest message with an RFC Message-Id so threading headers
+	// remain intact even if the draft was saved without an explicit inReplyToId.
+	if (!inReplyToMsg?.rfcMessageId) {
+		const convMessages = await repo.listConversationMessages(tx, workspaceId, conv.id)
+		const withRfc = [...convMessages].reverse().find((m) => Boolean(m.rfcMessageId))
+		if (withRfc) inReplyToMsg = withRfc
+	}
+
+	const signatureRaw = identity.signature?.['text']
+	const signatureText = typeof signatureRaw === 'string' ? signatureRaw.trim() : ''
+	const baseBodyText = draft.bodyText
+	const finalBodyText =
+		signatureText && !baseBodyText.trimEnd().endsWith(signatureText)
+			? `${baseBodyText.trimEnd()}\n\n${signatureText}`
+			: baseBodyText
+	const renderedHtml = plainTextToEmailHtml(finalBodyText)
+	const sanitizedOutboundHtml = renderedHtml ? sanitizeMailHtml(renderedHtml) : null
+
+	const referenceChain = inReplyToMsg
+		? [...new Set([...inReplyToMsg.referencesIds, inReplyToMsg.rfcMessageId ?? ''].filter(Boolean))]
+		: []
 
 	try {
 		const result = await transport.send({
@@ -2337,12 +2474,10 @@ export async function sendDueDraft(
 			cc: recipients.cc ?? [],
 			bcc: recipients.bcc ?? [],
 			subject: conv.subject,
-			textBody: draft.bodyText,
-			htmlBody: null,
+			textBody: finalBodyText,
+			htmlBody: renderedHtml || null,
 			inReplyTo: inReplyToMsg?.rfcMessageId ?? null,
-			references: inReplyToMsg
-				? [...inReplyToMsg.referencesIds, inReplyToMsg.rfcMessageId ?? ''].filter(Boolean)
-				: [],
+			references: referenceChain,
 			messageId: rfcMessageId,
 			attachments: outboundAttachments
 		})
@@ -2353,19 +2488,17 @@ export async function sendDueDraft(
 			direction: 'outbound',
 			rfcMessageId,
 			inReplyTo: inReplyToMsg?.rfcMessageId ?? null,
-			referencesIds: inReplyToMsg
-				? [...inReplyToMsg.referencesIds, inReplyToMsg.rfcMessageId ?? ''].filter(Boolean)
-				: [],
+			referencesIds: referenceChain,
 			fromAddr: { email: identity.address, name: identity.displayName },
 			toAddrs: recipients.to,
 			ccAddrs: recipients.cc ?? [],
 			subject: conv.subject,
-			snippet: draft.bodyText.slice(0, 200),
+			snippet: finalBodyText.replace(/\s+/g, ' ').trim().slice(0, 200),
 			sentAt: new Date().toISOString(),
 			receivedAt: new Date().toISOString(),
 			rawBlobKey: null,
-			bodyHtml: null,
-			bodyText: draft.bodyText,
+			bodyHtml: sanitizedOutboundHtml,
+			bodyText: finalBodyText,
 			attachments: messageAttachmentsMeta,
 			authResults: null,
 			providerRef: { provider: account.provider, providerMessageId: result.providerMessageId },
@@ -2398,7 +2531,14 @@ export async function sendDueDraft(
 		})
 		return true
 	} catch (err) {
-		await repo.updateMailDraft(tx, workspaceId, draftId, { status: 'draft' })
+		await repo.updateMailDraft(tx, workspaceId, draftId, {
+			status: 'draft',
+			scheduledSendAt: null
+		})
+		await appendMailConversationHint(tx, workspaceId, {
+			conversationId: conv.id,
+			inboxId: conv.inboxId
+		})
 		if (err instanceof MailProviderError) {
 			throw new HttpError(502, 'mail_provider_unconfigured', 'Outbound transport failed')
 		}

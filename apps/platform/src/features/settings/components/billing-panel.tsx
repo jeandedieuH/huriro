@@ -70,7 +70,7 @@ export function BillingSettingsPanel() {
 		setError(null)
 		try {
 			const res = await api.createBillingCheckout({
-				plan: 'pro',
+				plan: item.startsWith('business_') ? 'business' : 'pro',
 				item,
 				provider: 'polar',
 				paymentMethod: 'card',
@@ -113,9 +113,17 @@ export function BillingSettingsPanel() {
 					inGracePeriod={summary.entitlements.inGracePeriod}
 					gracePeriodEndsAt={summary.subscription.gracePeriodEndsAt}
 					onManageMembers={() => setSettingsSection('members')}
-					onUpgradeClick={() =>
-						void handlePolarCheckout(interval === 'annual' ? 'pro_annual' : 'pro_monthly')
-					}
+					onUpgradeClick={() => {
+						const needsBusiness = summary.usage.occupiedSeats > 25
+						const targetItem: BillingCheckoutItem = needsBusiness
+							? interval === 'annual'
+								? 'business_annual'
+								: 'business_monthly'
+							: interval === 'annual'
+								? 'pro_annual'
+								: 'pro_monthly'
+						void handlePolarCheckout(targetItem)
+					}}
 				/>
 
 				{error ? <SettingsNotice tone="danger">{error}</SettingsNotice> : null}

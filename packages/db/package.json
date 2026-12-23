@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/db",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"description": "Schema, migrations, RLS, tenant context — the single place SQL lives (§7.2)",
 	"type": "module",
@@ -22,6 +22,7 @@
 	"scripts": {
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
-		"test": "bun test"
+		"test": "bun test",
+		"update": "bun update --latest"
 	}
 }

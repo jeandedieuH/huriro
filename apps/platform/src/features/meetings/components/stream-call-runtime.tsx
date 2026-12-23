@@ -21,6 +21,7 @@ import {
 	subscribeDesktopCallPipAction,
 	updateDesktopCallPipState
 } from '@/lib/desktop-bridge'
+import { normalizeCallDevices } from './call-device-menus'
 import { FullStageShell } from './stream-call-full-stage'
 import { ParticipantGrid } from './stream-call-participants'
 import {
@@ -200,6 +201,7 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 		useRemoteParticipants,
 		useMicrophoneState,
 		useCameraState,
+		useSpeakerState,
 		useScreenShareState,
 		useIsAutoplayBlocked
 	} = useCallStateHooks()
@@ -210,8 +212,10 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 	const blocked = useIsAutoplayBlocked()
 	const mic = useMicrophoneState({ optimisticUpdates: false })
 	const camera = useCameraState({ optimisticUpdates: false })
+	const speaker = useSpeakerState()
 	const share = useScreenShareState({ optimisticUpdates: false })
 	const [deviceError, setDeviceError] = useState<string | null>(null)
+	const [deviceSwitchPending, setDeviceSwitchPending] = useState<'mic' | 'camera' | null>(null)
 	const [callStartedAtMs] = useState(() => Date.now())
 	const pipActionHandlersRef = useRef({
 		toggleMic: () => {},
@@ -261,6 +265,43 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 			setDeviceError(t('meetings.device.share-failed'))
 		}
 	}
+
+	async function selectMicrophone(deviceId: string | undefined) {
+		setDeviceError(null)
+		setDeviceSwitchPending('mic')
+		try {
+			await mic.microphone.select(deviceId)
+		} catch {
+			setDeviceError(microphoneFailureMessage())
+		} finally {
+			setDeviceSwitchPending(null)
+		}
+	}
+
+	async function selectCamera(deviceId: string | undefined) {
+		setDeviceError(null)
+		setDeviceSwitchPending('camera')
+		try {
+			await camera.camera.select(deviceId)
+		} catch {
+			setDeviceError(cameraFailureMessage())
+		} finally {
+			setDeviceSwitchPending(null)
+		}
+	}
+
+	function selectSpeaker(deviceId: string) {
+		setDeviceError(null)
+		try {
+			speaker.speaker.select(deviceId)
+		} catch {
+			setDeviceError(t('meetings.device.speaker-unavailable'))
+		}
+	}
+
+	const microphones = normalizeCallDevices(mic.devices ?? [], 'microphone')
+	const cameras = normalizeCallDevices(camera.devices ?? [], 'camera')
+	const speakers = normalizeCallDevices(speaker.devices ?? [], 'speaker')
 
 	const cameraAllowed = props.join.capabilities.allowCamera
 	const permissionError =
@@ -438,9 +479,16 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 					isMuted={mic.isMute}
 					isCameraOn={!camera.isMute}
 					isSharing={!share.isMute}
-					micPending={mic.isTogglePending}
-					cameraPending={camera.isTogglePending}
+					micPending={mic.isTogglePending || deviceSwitchPending === 'mic'}
+					cameraPending={camera.isTogglePending || deviceSwitchPending === 'camera'}
 					sharePending={share.isTogglePending}
+					microphones={microphones}
+					selectedMicrophoneId={mic.selectedDevice}
+					speakers={speakers}
+					selectedSpeakerId={speaker.selectedDevice}
+					speakerSelectionSupported={speaker.isDeviceSelectionSupported}
+					cameras={cameras}
+					selectedCameraId={camera.selectedDevice}
 					participantCount={participants.length}
 					callingStateLabel={statusLabel}
 					audioBlocked={blocked}
@@ -448,6 +496,9 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 					onToggleMic={() => void toggleMic()}
 					onToggleCamera={() => void toggleCamera()}
 					onToggleScreenShare={() => void toggleScreenShare()}
+					onSelectMicrophone={(deviceId) => void selectMicrophone(deviceId)}
+					onSelectCamera={(deviceId) => void selectCamera(deviceId)}
+					onSelectSpeaker={selectSpeaker}
 					onResumeAudio={() => call?.resumeAudio()}
 					stageContent={
 						<ParticipantGrid participants={participants} videoEnabled={props.join.capabilities.allowCamera} />

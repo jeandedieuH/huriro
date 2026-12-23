@@ -6,6 +6,8 @@ import type { PolarBillingProvider } from './provider'
 export type CanonicalCheckoutItem =
 	| 'pro_monthly'
 	| 'pro_annual'
+	| 'business_monthly'
+	| 'business_annual'
 	| 'addon_voice_monthly'
 	| 'addon_voice_annual'
 	| 'addon_video_monthly'
@@ -21,6 +23,8 @@ export interface BillingModuleConfig {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly workspacePriceUsdCents?: number | undefined
 	readonly workspaceAnnualUsdCents?: number | undefined
+	readonly businessPriceUsdCents?: number | undefined
+	readonly businessAnnualUsdCents?: number | undefined
 	readonly voiceAddonUsdCents?: number | undefined
 	readonly voiceAnnualUsdCents?: number | undefined
 	readonly voiceIncludedMinutes?: number | undefined
@@ -47,6 +51,8 @@ export interface BillingModuleConfig {
 	readonly polarWebhookSecret?: string | undefined
 	readonly polarProductId?: string | undefined
 	readonly polarProAnnualProductId?: string | undefined
+	readonly polarBusinessProductId?: string | undefined
+	readonly polarBusinessAnnualProductId?: string | undefined
 	readonly polarVoiceAddonProductId?: string | undefined
 	readonly polarVoiceAnnualProductId?: string | undefined
 	readonly polarVideoAddonProductId?: string | undefined
@@ -67,16 +73,19 @@ export interface BillingModuleConfig {
 
 export const PLAN_LIMITS: Record<
 	BillingPlan,
-	{ readonly seatLimit: number; readonly storageLimitBytes: number }
+	{ readonly seatLimit: number | null; readonly storageLimitBytes: number }
 > = {
 	free: { seatLimit: 5, storageLimitBytes: 1_073_741_824 },
-	pro: { seatLimit: 100, storageLimitBytes: 107_374_182_400 },
-	enterprise: { seatLimit: 10_000, storageLimitBytes: 10_995_116_277_760 }
+	pro: { seatLimit: 25, storageLimitBytes: 107_374_182_400 },
+	business: { seatLimit: null, storageLimitBytes: 536_870_912_000 },
+	enterprise: { seatLimit: null, storageLimitBytes: 10_995_116_277_760 }
 }
 
 export const BILLING_DEFAULTS = {
-	proMonthlyUsdCents: 1000,
-	proAnnualUsdCents: 10_000,
+	proMonthlyUsdCents: 1500,
+	proAnnualUsdCents: 15_000,
+	businessMonthlyUsdCents: 5000,
+	businessAnnualUsdCents: 50_000,
 	voiceMonthlyUsdCents: 500,
 	voiceAnnualUsdCents: 5000,
 	voiceIncludedMinutes: 2500,
@@ -99,6 +108,11 @@ export function normalizeCheckoutItem(item: BillingCheckoutItem | string | undef
 	switch (item) {
 		case 'pro_annual':
 			return 'pro_annual'
+		case 'business_plan':
+		case 'business_monthly':
+			return 'business_monthly'
+		case 'business_annual':
+			return 'business_annual'
 		case 'addon_voice':
 		case 'addon_voice_monthly':
 			return 'addon_voice_monthly'
@@ -148,6 +162,25 @@ export function resolveCheckoutItemSpec(
 				usdCents: cfg.workspaceAnnualUsdCents ?? BILLING_DEFAULTS.proAnnualUsdCents,
 				polarProductId: cfg.polarProAnnualProductId ?? cfg.polarProductId ?? 'polar_huriro_pro_annual',
 				label: 'Huriro Cloud Pro (Annual)',
+				allowance: 0
+			}
+		case 'business_monthly':
+			return {
+				item,
+				interval: 'monthly',
+				usdCents: cfg.businessPriceUsdCents ?? BILLING_DEFAULTS.businessMonthlyUsdCents,
+				polarProductId: cfg.polarBusinessProductId ?? 'polar_huriro_business',
+				label: 'Huriro Cloud Business',
+				allowance: 0
+			}
+		case 'business_annual':
+			return {
+				item,
+				interval: 'annual',
+				usdCents: cfg.businessAnnualUsdCents ?? BILLING_DEFAULTS.businessAnnualUsdCents,
+				polarProductId:
+					cfg.polarBusinessAnnualProductId ?? cfg.polarBusinessProductId ?? 'polar_huriro_business_annual',
+				label: 'Huriro Cloud Business (Annual)',
 				allowance: 0
 			}
 		case 'addon_voice_monthly':
@@ -256,4 +289,33 @@ export function resolveCheckoutItemSpec(
 				allowance: 0
 			}
 	}
+}
+
+/** Resolves a Polar product ID back to a canonical checkout item so portal plan switches stay accurate. */
+export function resolveCheckoutItemFromPolarProductId(
+	productId: string | null | undefined,
+	cfg: BillingModuleConfig
+): CanonicalCheckoutItem | null {
+	const id = productId?.trim()
+	if (!id) return null
+	const mapping: readonly [string | undefined, CanonicalCheckoutItem][] = [
+		[cfg.polarBusinessAnnualProductId, 'business_annual'],
+		[cfg.polarBusinessProductId, 'business_monthly'],
+		[cfg.polarProAnnualProductId, 'pro_annual'],
+		[cfg.polarProductId, 'pro_monthly'],
+		[cfg.polarVoiceAnnualProductId, 'addon_voice_annual'],
+		[cfg.polarVoiceAddonProductId, 'addon_voice_monthly'],
+		[cfg.polarVideoAnnualProductId, 'addon_video_annual'],
+		[cfg.polarVideoAddonProductId, 'addon_video_monthly'],
+		[cfg.polarTopupProductId, 'topup_minutes'],
+		[cfg.polarAiStarterAnnualProductId, 'addon_ai_starter_annual'],
+		[cfg.polarAiStarterProductId, 'addon_ai_starter_monthly'],
+		[cfg.polarAiProAnnualProductId, 'addon_ai_pro_annual'],
+		[cfg.polarAiProProductId, 'addon_ai_pro_monthly'],
+		[cfg.polarAiTopupProductId, 'topup_ai_credits']
+	]
+	for (const [configuredId, item] of mapping) {
+		if (configuredId && configuredId === id) return item
+	}
+	return null
 }

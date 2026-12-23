@@ -46,7 +46,7 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [allowExport, setAllowExport] = useState(false)
 
-	const [plan, setPlan] = useState<'free' | 'pro' | 'enterprise'>('pro')
+	const [plan, setPlan] = useState<'free' | 'pro' | 'business' | 'enterprise'>('pro')
 	const [seatOverride, setSeatOverride] = useState('')
 	const [storageGbOverride, setStorageGbOverride] = useState('')
 	const [expiresDate, setExpiresDate] = useState('')
@@ -159,7 +159,9 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 	}
 
 	const ws = detailQuery.data
-	const seatLimit = ws?.subscription?.manualSeatLimitOverride ?? ws?.subscription?.seatLimit ?? 5
+	const seatLimit = ws?.subscription
+		? (ws.subscription.manualSeatLimitOverride ?? ws.subscription.seatLimit)
+		: 5
 	const storageLimit =
 		ws?.subscription?.manualStorageLimitBytesOverride ?? ws?.subscription?.storageLimitBytes ?? 1_073_741_824
 
@@ -216,8 +218,8 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 									<div>
 										<p className="text-muted-foreground">Seats Occupied</p>
 										<p className="tnum mt-0.5 text-sm font-semibold">
-											{ws.seatCount} / {ws.limitsExempt ? 'Unlimited' : seatLimit} (+{ws.pendingInvitesCount}{' '}
-											pending)
+											{ws.seatCount} / {ws.limitsExempt || seatLimit === null ? 'Unlimited' : seatLimit} (+
+											{ws.pendingInvitesCount} pending)
 										</p>
 									</div>
 									<div>
@@ -391,13 +393,17 @@ export function WorkspaceDrawer({ workspaceId, role, onClose }: WorkspaceDrawerP
 											Manual Plan Comp / Quota Override
 										</h4>
 										<div className="grid grid-cols-2 gap-2">
-											<Select value={plan} onValueChange={(v) => setPlan(v as 'free' | 'pro' | 'enterprise')}>
+											<Select
+												value={plan}
+												onValueChange={(v) => setPlan(v as 'free' | 'pro' | 'business' | 'enterprise')}
+											>
 												<SelectTrigger aria-label="Override plan">
 													<SelectValue />
 												</SelectTrigger>
 												<SelectContent>
 													<SelectItem value="free">Free</SelectItem>
 													<SelectItem value="pro">Pro</SelectItem>
+													<SelectItem value="business">Business</SelectItem>
 													<SelectItem value="enterprise">Enterprise</SelectItem>
 												</SelectContent>
 											</Select>

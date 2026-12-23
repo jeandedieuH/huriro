@@ -120,6 +120,7 @@ export type {
 	WorkspaceEntitlements
 } from './entitlements'
 export {
+	CLOUD_BUSINESS_LIMITS,
 	CLOUD_ENTERPRISE_LIMITS,
 	CLOUD_EXEMPT_ENTITLEMENTS,
 	CLOUD_FREE_LIMITS,

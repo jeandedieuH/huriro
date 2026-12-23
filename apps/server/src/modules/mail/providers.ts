@@ -213,11 +213,17 @@ export function createGraphTransport(accessToken: string): MailTransport {
 export class MailProviderError extends Error {
 	readonly providerCode: string
 	readonly permanent: boolean
-	constructor(providerCode: string, message: string, opts?: { readonly permanent?: boolean | undefined }) {
+	readonly status?: number | undefined
+	constructor(
+		providerCode: string,
+		message: string,
+		opts?: { readonly permanent?: boolean | undefined; readonly status?: number | undefined }
+	) {
 		super(message)
 		this.name = 'MailProviderError'
 		this.providerCode = providerCode
 		this.permanent = opts?.permanent ?? false
+		this.status = opts?.status
 	}
 }
 
@@ -260,7 +266,7 @@ export function createImapPoller(): MailPoller {
 					const limit = Math.min(maxMessages, MAX_SYNC_MESSAGES)
 					let lastUid = startUid
 					for await (const msg of client.fetch(range, { source: true, uid: true }, { uid: true })) {
-						if (msg.uid <= startUid) continue
+						if (msg.uid < startUid) continue
 						if (out.length >= limit) break
 						if (msg.source) out.push({ raw: new Uint8Array(msg.source), providerMessageId: String(msg.uid) })
 						if (msg.uid > lastUid) lastUid = msg.uid
@@ -287,7 +293,9 @@ async function gmailApi(accessToken: string, path: string): Promise<Record<strin
 		headers: { authorization: `Bearer ${accessToken}` },
 		validateStatus: () => true
 	})
-	if (res.status >= 300) throw new MailProviderError('gmail_api_error', `Gmail API ${res.status}`)
+	if (res.status >= 300) {
+		throw new MailProviderError('gmail_api_error', `Gmail API ${res.status}`, { status: res.status })
+	}
 	return res.data as Record<string, unknown>
 }
 
@@ -300,26 +308,39 @@ export function createGmailPoller(accessToken: string): MailPoller {
 			let nextHistoryId: string | null = syncState['historyId'] ? String(syncState['historyId']) : null
 
 			const ids: string[] = []
-			if (nextHistoryId) {
-				// Incremental history sync (§14.2): list message-added records.
-				const hist = (await gmailApi(
-					accessToken,
-					`history?startHistoryId=${encodeURIComponent(nextHistoryId)}&historyTypes=messageAdded&maxResults=${limit}`
-				)) as { history?: { messagesAdded?: { message?: { id?: string } }[] }[]; historyId?: string }
-				for (const h of hist.history ?? []) {
-					for (const m of h.messagesAdded ?? []) {
-						if (m.message?.id) ids.push(m.message.id)
-					}
-				}
-				nextHistoryId = hist.historyId ?? nextHistoryId
-			} else {
-				// Bootstrap: most recent N message ids in INBOX.
+			const bootstrapFromInbox = async () => {
 				const list = (await gmailApi(accessToken, `messages?labelIds=INBOX&maxResults=${limit}`)) as {
 					messages?: { id?: string }[]
 				}
 				for (const m of list.messages ?? []) if (m.id) ids.push(m.id)
 				const profile = (await gmailApi(accessToken, 'profile')) as { historyId?: string }
 				nextHistoryId = profile.historyId ?? null
+			}
+
+			if (nextHistoryId) {
+				try {
+					// Incremental history sync (§14.2): list message-added records.
+					const hist = (await gmailApi(
+						accessToken,
+						`history?startHistoryId=${encodeURIComponent(nextHistoryId)}&historyTypes=messageAdded&maxResults=${limit}`
+					)) as { history?: { messagesAdded?: { message?: { id?: string } }[] }[]; historyId?: string }
+					for (const h of hist.history ?? []) {
+						for (const m of h.messagesAdded ?? []) {
+							if (m.message?.id) ids.push(m.message.id)
+						}
+					}
+					nextHistoryId = hist.historyId ?? nextHistoryId
+				} catch (err) {
+					// Gmail returns 404 when startHistoryId has aged out of history retention;
+					// recover cleanly by re-bootstrapping from the inbox listing.
+					if (err instanceof MailProviderError && err.status === 404) {
+						await bootstrapFromInbox()
+					} else {
+						throw err
+					}
+				}
+			} else {
+				await bootstrapFromInbox()
 			}
 
 			for (const id of ids.slice(0, limit)) {

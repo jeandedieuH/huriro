@@ -18,6 +18,9 @@ const sdk = vi.hoisted(() => {
 		}),
 		toggleCamera: vi.fn(async () => undefined),
 		toggleScreenShare: vi.fn(async () => undefined),
+		selectMic: vi.fn(async (_deviceId: string | undefined) => undefined),
+		selectCamera: vi.fn(async (_deviceId: string | undefined) => undefined),
+		selectSpeaker: vi.fn((_deviceId: string) => undefined),
 		sendReaction: vi.fn(async () => undefined),
 		resumeAudio: vi.fn(() => undefined),
 		reactionListener: null as null | ((event: { reaction: { type: string } }) => void),
@@ -40,7 +43,14 @@ const sdk = vi.hoisted(() => {
 			cameraTogglePending: false,
 			screenTogglePending: false,
 			micPermissionBlocked: false,
-			cameraPermissionBlocked: false
+			cameraPermissionBlocked: false,
+			micDevices: [] as MediaDeviceInfo[],
+			selectedMic: undefined as string | undefined,
+			cameraDevices: [] as MediaDeviceInfo[],
+			selectedCamera: undefined as string | undefined,
+			speakerDevices: [] as MediaDeviceInfo[],
+			selectedSpeaker: '',
+			speakerSelectionSupported: true
 		}
 	}
 	return state
@@ -96,16 +106,27 @@ vi.mock('@stream-io/video-react-sdk', () => {
 			useParticipants: () => sdk.hooks.participants,
 			useRemoteParticipants: () => sdk.hooks.remote,
 			useMicrophoneState: () => ({
-				microphone: { toggle: sdk.toggleMic },
+				microphone: { toggle: sdk.toggleMic, select: sdk.selectMic },
+				devices: sdk.hooks.micDevices,
+				selectedDevice: sdk.hooks.selectedMic,
 				isMute: sdk.hooks.micMuted,
 				isTogglePending: sdk.hooks.micTogglePending,
 				isBrowserPermissionBlocked: sdk.hooks.micPermissionBlocked
 			}),
 			useCameraState: () => ({
-				camera: { toggle: sdk.toggleCamera },
+				camera: { toggle: sdk.toggleCamera, select: sdk.selectCamera },
+				devices: sdk.hooks.cameraDevices,
+				selectedDevice: sdk.hooks.selectedCamera,
 				isMute: sdk.hooks.cameraMuted,
 				isTogglePending: sdk.hooks.cameraTogglePending,
 				isBrowserPermissionBlocked: sdk.hooks.cameraPermissionBlocked
+			}),
+			useSpeakerState: () => ({
+				speaker: { select: sdk.selectSpeaker },
+				devices: sdk.hooks.speakerDevices,
+				selectedDevice: sdk.hooks.selectedSpeaker,
+				isDeviceSelectionSupported: sdk.hooks.speakerSelectionSupported,
+				volume: 1
 			}),
 			useScreenShareState: () => ({
 				screenShare: { toggle: sdk.toggleScreenShare },
@@ -160,6 +181,9 @@ describe('StreamCallRuntime', () => {
 		sdk.constructorCalls = 0
 		sdk.toggleMic.mockClear()
 		sdk.toggleCamera.mockClear()
+		sdk.selectMic.mockClear()
+		sdk.selectCamera.mockClear()
+		sdk.selectSpeaker.mockClear()
 		sdk.sendReaction.mockClear()
 		sdk.resumeAudio.mockClear()
 		sdk.call = {
@@ -192,6 +216,22 @@ describe('StreamCallRuntime', () => {
 		sdk.hooks.micTogglePending = false
 		sdk.hooks.cameraTogglePending = false
 		sdk.hooks.screenTogglePending = false
+		sdk.hooks.micDevices = [
+			{ deviceId: 'mic-1', kind: 'audioinput', label: 'Built-in Mic', groupId: 'g1', toJSON: () => ({}) },
+			{ deviceId: 'mic-2', kind: 'audioinput', label: 'USB Podcast Mic', groupId: 'g2', toJSON: () => ({}) }
+		]
+		sdk.hooks.selectedMic = 'mic-1'
+		sdk.hooks.cameraDevices = [
+			{ deviceId: 'cam-1', kind: 'videoinput', label: 'FaceTime Camera', groupId: 'g1', toJSON: () => ({}) },
+			{ deviceId: 'cam-2', kind: 'videoinput', label: 'Studio Webcam', groupId: 'g3', toJSON: () => ({}) }
+		]
+		sdk.hooks.selectedCamera = 'cam-1'
+		sdk.hooks.speakerDevices = [
+			{ deviceId: 'spk-1', kind: 'audiooutput', label: 'Desk Speakers', groupId: 'g1', toJSON: () => ({}) },
+			{ deviceId: 'spk-2', kind: 'audiooutput', label: 'Headphones', groupId: 'g2', toJSON: () => ({}) }
+		]
+		sdk.hooks.selectedSpeaker = 'spk-1'
+		sdk.hooks.speakerSelectionSupported = true
 		sdk.reactionListener = null
 	})
 
@@ -331,5 +371,96 @@ describe('StreamCallRuntime', () => {
 			expect(sdk.leaveCalls).toBe(1)
 			expect(sdk.disconnectCalls).toBe(1)
 		})
+	})
+
+	it('lets users switch microphone and speaker devices from the audio menu', async () => {
+		sdk.joinReject = false
+		render(<StreamCallRuntime {...props()} />)
+		const audioTrigger = await screen.findByRole('button', { name: 'Audio device settings' })
+		fireEvent.pointerDown(audioTrigger, { button: 0, ctrlKey: false })
+
+		expect(await screen.findByText('Microphone')).toBeInTheDocument()
+		expect(screen.getByText('Speaker')).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Built-in Mic' })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Desk Speakers' })).toBeInTheDocument()
+		await expectNoViolations(screen.getByRole('menu'))
+
+		fireEvent.click(screen.getByRole('menuitem', { name: 'USB Podcast Mic' }))
+		await waitFor(() => expect(sdk.selectMic).toHaveBeenCalledWith('mic-2'))
+
+		fireEvent.pointerDown(audioTrigger, { button: 0, ctrlKey: false })
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Headphones' }))
+		expect(sdk.selectSpeaker).toHaveBeenCalledWith('spk-2')
+	})
+
+	it('lets users switch camera devices from the camera menu', async () => {
+		sdk.joinReject = false
+		render(<StreamCallRuntime {...props()} />)
+		const cameraTrigger = await screen.findByRole('button', { name: 'Camera device settings' })
+		fireEvent.pointerDown(cameraTrigger, { button: 0, ctrlKey: false })
+
+		expect(await screen.findByText('Camera')).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('menuitem', { name: 'Studio Webcam' }))
+		await waitFor(() => expect(sdk.selectCamera).toHaveBeenCalledWith('cam-2'))
+	})
+
+	it('omits the camera device menu for voice huddles while keeping the audio menu', async () => {
+		sdk.joinReject = false
+		const base = props()
+		const voice = {
+			...base,
+			join: {
+				...base.join,
+				callType: 'huriro_voice' as const,
+				callCid: 'huriro_voice:call-1',
+				tier: 'voice' as const,
+				capabilities: { ...base.join.capabilities, callType: 'huriro_voice' as const, allowCamera: false }
+			}
+		}
+		render(<StreamCallRuntime {...voice} />)
+		expect(await screen.findByRole('button', { name: 'Audio device settings' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Camera device settings' })).not.toBeInTheDocument()
+	})
+
+	it('omits the speaker section when browser output selection is unsupported', async () => {
+		sdk.joinReject = false
+		sdk.hooks.speakerSelectionSupported = false
+		render(<StreamCallRuntime {...props()} />)
+		const audioTrigger = await screen.findByRole('button', { name: 'Audio device settings' })
+		fireEvent.pointerDown(audioTrigger, { button: 0, ctrlKey: false })
+
+		expect(await screen.findByText('Microphone')).toBeInTheDocument()
+		expect(screen.queryByText('Speaker')).not.toBeInTheDocument()
+		expect(screen.queryByRole('menuitem', { name: 'Desk Speakers' })).not.toBeInTheDocument()
+	})
+
+	it('reports accessible error feedback when switching microphone, camera, or speaker fails', async () => {
+		sdk.joinReject = false
+		sdk.selectMic.mockRejectedValueOnce(new Error('mic switch failed'))
+		sdk.selectCamera.mockRejectedValueOnce(new Error('camera switch failed'))
+		sdk.selectSpeaker.mockImplementationOnce(() => {
+			throw new Error('speaker switch failed')
+		})
+		render(<StreamCallRuntime {...props()} />)
+
+		const audioTrigger = await screen.findByRole('button', { name: 'Audio device settings' })
+		fireEvent.pointerDown(audioTrigger, { button: 0, ctrlKey: false })
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'USB Podcast Mic' }))
+		expect(await screen.findByRole('status')).toHaveTextContent(
+			'Microphone is unavailable. Check that a microphone is connected, then retry.'
+		)
+
+		const cameraTrigger = screen.getByRole('button', { name: 'Camera device settings' })
+		fireEvent.pointerDown(cameraTrigger, { button: 0, ctrlKey: false })
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Studio Webcam' }))
+		expect(await screen.findByRole('status')).toHaveTextContent(
+			'Camera is unavailable. Check that a camera is connected, then retry.'
+		)
+
+		fireEvent.pointerDown(audioTrigger, { button: 0, ctrlKey: false })
+		fireEvent.click(await screen.findByRole('menuitem', { name: 'Headphones' }))
+		expect(await screen.findByRole('status')).toHaveTextContent(
+			'Audio output could not be switched. Check the device, then retry.'
+		)
 	})
 })

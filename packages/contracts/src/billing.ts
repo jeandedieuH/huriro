@@ -1,6 +1,11 @@
 import { type Static, Type } from 'typebox'
 
-export const BillingPlan = Type.Union([Type.Literal('free'), Type.Literal('pro'), Type.Literal('enterprise')])
+export const BillingPlan = Type.Union([
+	Type.Literal('free'),
+	Type.Literal('pro'),
+	Type.Literal('business'),
+	Type.Literal('enterprise')
+])
 export type BillingPlan = Static<typeof BillingPlan>
 
 export const BillingStatus = Type.Union([
@@ -54,6 +59,10 @@ export const BillingPriceQuoteDto = Type.Object({
 	annualUsdCents: Type.Integer({ minimum: 100 }),
 	usdAmount: Type.Number({ minimum: 1 }),
 	rwfAmount: Type.Integer({ minimum: 1 }),
+	businessUsdCents: Type.Optional(Type.Integer({ minimum: 100 })),
+	businessAnnualUsdCents: Type.Optional(Type.Integer({ minimum: 100 })),
+	businessUsdAmount: Type.Optional(Type.Number({ minimum: 1 })),
+	businessRwfAmount: Type.Optional(Type.Integer({ minimum: 1 })),
 	exchangeRateUsdToRwf: Type.Number({ exclusiveMinimum: 0 }),
 	exchangeRateSource: Type.Union([Type.Literal('live'), Type.Literal('cache'), Type.Literal('fallback')]),
 	exchangeRateFetchedAt: Type.String()
@@ -113,7 +122,7 @@ export const BillingSubscriptionDto = Type.Object({
 	amountCharged: Type.Integer({ minimum: 0 }),
 	paymentMethod: Type.Union([BillingPaymentMethod, Type.Null()]),
 	billingInterval: BillingInterval,
-	seatLimit: Type.Integer({ minimum: 1 }),
+	seatLimit: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
 	storageLimitBytes: Type.Number({ minimum: 0 }),
 	currentPeriodStart: Type.Union([Type.String(), Type.Null()]),
 	currentPeriodEnd: Type.Union([Type.String(), Type.Null()]),
@@ -160,6 +169,9 @@ export const BillingCheckoutItem = Type.Union([
 	Type.Literal('pro_plan'),
 	Type.Literal('pro_monthly'),
 	Type.Literal('pro_annual'),
+	Type.Literal('business_plan'),
+	Type.Literal('business_monthly'),
+	Type.Literal('business_annual'),
 	Type.Literal('addon_voice'),
 	Type.Literal('addon_voice_monthly'),
 	Type.Literal('addon_voice_annual'),
@@ -315,7 +327,7 @@ export const BillingSummaryResponse = Type.Object({
 export type BillingSummaryResponse = Static<typeof BillingSummaryResponse>
 
 export const CreateCheckoutBody = Type.Object({
-	plan: Type.Optional(Type.Literal('pro')),
+	plan: Type.Optional(Type.Union([Type.Literal('pro'), Type.Literal('business')])),
 	item: Type.Optional(BillingCheckoutItem),
 	provider: BillingCheckoutProvider,
 	successUrl: Type.String({ minLength: 1, maxLength: 2048 }),

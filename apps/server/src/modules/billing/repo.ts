@@ -134,7 +134,7 @@ export async function upsertBillingSubscriptionFromSettlement(
 		readonly amountCharged: number
 		readonly paymentMethod: BillingPaymentMethod | null
 		readonly billingInterval: BillingInterval
-		readonly seatLimit: number
+		readonly seatLimit: number | null
 		readonly storageLimitBytes: number
 		readonly currentPeriodStart: string | null
 		readonly currentPeriodEnd: string | null
@@ -227,15 +227,18 @@ export async function computeWorkspaceBillingUsage(
 		SELECT
 			(
 				SELECT count(*)::int
-				FROM memberships
-				WHERE workspace_id = ${workspaceId} AND status = 'active'
+				FROM memberships m
+				JOIN roles r ON r.workspace_id = m.workspace_id AND r.id = m.role_id
+				WHERE m.workspace_id = ${workspaceId} AND m.status = 'active' AND r.key <> 'guest'
 			) AS "activeSeats",
 			(
 				SELECT count(*)::int
-				FROM invitations
-				WHERE workspace_id = ${workspaceId}
-					AND status = 'pending'
-					AND expires_at > now()
+				FROM invitations i
+				JOIN roles r ON r.workspace_id = i.workspace_id AND r.id = i.role_id
+				WHERE i.workspace_id = ${workspaceId}
+					AND i.status = 'pending'
+					AND i.expires_at > now()
+					AND r.key <> 'guest'
 			) AS "pendingInvites",
 			(
 				SELECT COALESCE(sum(byte_size), 0)::double precision

@@ -17,5 +17,8 @@ export const InboundTokenParam = Type.Object({ token: Type.String({ minLength: 1
 export const MailIdentitiesQuery = Type.Object({
 	accountId: Type.Optional(Type.String({ format: 'uuid' }))
 })
+export const MailImageProxyQuery = Type.Object({
+	url: Type.String({ minLength: 8, maxLength: 2048 })
+})
 export const MailSyncBody = Type.Object({ force: Type.Optional(Type.Boolean()) })
 export const WebhookSyncBody = Type.Object({ accountId: Type.Optional(Type.String({ format: 'uuid' })) })

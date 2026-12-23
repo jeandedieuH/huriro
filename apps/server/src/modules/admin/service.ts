@@ -370,7 +370,7 @@ export async function overrideWorkspacePlan(
 	ctx: AdminRequestContext,
 	workspaceId: string,
 	body: {
-		readonly plan: 'free' | 'pro' | 'enterprise'
+		readonly plan: 'free' | 'pro' | 'business' | 'enterprise'
 		readonly expiresAt?: string | null | undefined
 		readonly seatLimitOverride?: number | null | undefined
 		readonly storageLimitBytesOverride?: number | null | undefined

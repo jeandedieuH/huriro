@@ -1,4 +1,5 @@
 import { mt } from '@huriro/i18n/marketing'
+import { Badge } from '@huriro/ui/badge'
 import { Slider } from '@huriro/ui/slider'
 import { ArrowUpRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -64,7 +65,7 @@ export function CostCalculator({ billing }: CostCalculatorProps) {
 	}, [team, inbox])
 
 	const stack = stackCost(team, inbox)
-	const huriro = huriroCloudCost(billing)
+	const huriro = huriroCloudCost(billing, team)
 	const savingsMonthly = Math.max(stack.monthlyUsd - huriro.monthlyUsd, 0)
 	const savingsYearly = Math.max(stack.yearlyUsd - huriro.yearlyUsd, 0)
 
@@ -146,7 +147,12 @@ export function CostCalculator({ billing }: CostCalculatorProps) {
 						</p>
 					</div>
 					<div>
-						<p className="text-sm text-brand-ink">{mt('pricing.calc.huriro')}</p>
+						<div className="flex flex-wrap items-center gap-2">
+							<p className="text-sm text-brand-ink">{mt('pricing.calc.huriro')}</p>
+							<Badge tone="info">
+								{huriro.tier === 'business' ? mt('pricing.calc.tier.business') : mt('pricing.calc.tier.pro')}
+							</Badge>
+						</div>
 						<p className="tnum mt-1 font-mono text-3xl font-semibold tracking-tight text-brand-ink">
 							{formatUsd(animatedHuriro)}
 							<span className="text-sm font-normal text-muted-foreground">
@@ -156,6 +162,9 @@ export function CostCalculator({ billing }: CostCalculatorProps) {
 						<p className="tnum mt-0.5 font-mono text-xs text-muted-foreground">
 							{formatUsd(huriro.yearlyUsd)} {mt('pricing.calc.per-year')}
 						</p>
+						{team <= 5 ? (
+							<p className="mt-1 text-xs text-muted-foreground">{mt('pricing.calc.free-note')}</p>
+						) : null}
 					</div>
 				</div>
 				<div className="mt-6 border-t border-hairline pt-5">

@@ -73,6 +73,8 @@ export interface MailConversationRow {
 	readonly slaNextDueAt?: string | null | undefined
 	readonly slaBreachedAt?: string | null | undefined
 	readonly priority?: 'low' | 'normal' | 'high' | 'urgent' | undefined
+	readonly tagIds?: readonly string[] | undefined
+	readonly assigneeName?: string | null | undefined
 	readonly snippet?: string | undefined
 	readonly messageCount?: number | undefined
 	readonly createdAt: string
@@ -461,8 +463,8 @@ export async function listMailConversations(
 		readonly accountIds?: readonly string[] | undefined
 		readonly inboxIds?: readonly string[] | undefined
 	}
-): Promise<MailConversationRow[]> {
-	if (filter.inboxIds !== undefined && filter.inboxIds.length === 0) return []
+): Promise<{ readonly rows: MailConversationRow[]; readonly hasMore: boolean }> {
+	if (filter.inboxIds !== undefined && filter.inboxIds.length === 0) return { rows: [], hasMore: false }
 	const accessible = filter.accountIds
 	const lim = filter.limit + 1
 	const rows = await tx<MailConversationRow[]>`
@@ -474,6 +476,8 @@ export async function listMailConversations(
 			c.follow_up_at AS "followUpAt", c.follow_up_condition AS "followUpCondition",
 			c.sla_next_due_at AS "slaNextDueAt", c.sla_breached_at AS "slaBreachedAt", c.priority,
 			c.created_at AS "createdAt", c.updated_at AS "updatedAt", c.version,
+			COALESCE((SELECT array_agg(ct.tag_id) FROM mail_conversation_tags ct
+			 WHERE ct.workspace_id = c.workspace_id AND ct.conversation_id = c.id), '{}'::uuid[]) AS "tagIds",
 			(SELECT m.snippet FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
 			 ORDER BY m.received_at DESC LIMIT 1) AS "snippet",
@@ -490,14 +494,26 @@ export async function listMailConversations(
 			${filter.assigneeId !== undefined && filter.assigneeId !== null ? tx`AND c.assignee_id = ${filter.assigneeId}` : tx``}
 			${filter.unassigned ? tx`AND c.assignee_id IS NULL` : tx``}
 			${filter.tagId ? tx`AND EXISTS (SELECT 1 FROM mail_conversation_tags ct WHERE ct.workspace_id = c.workspace_id AND ct.conversation_id = c.id AND ct.tag_id = ${filter.tagId})` : tx``}
-			${filter.q ? tx`AND (c.subject ILIKE ${`%${filter.q}%`} OR c.customer_email ILIKE ${`%${filter.q}%`})` : tx``}
+			${
+				filter.q
+					? tx`AND (
+						c.subject ILIKE ${`%${filter.q}%`}
+						OR c.customer_email ILIKE ${`%${filter.q}%`}
+						OR EXISTS (
+							SELECT 1 FROM mail_messages m
+							WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
+								AND (m.snippet ILIKE ${`%${filter.q}%`} OR m.from_addr->>'name' ILIKE ${`%${filter.q}%`})
+						)
+					)`
+					: tx``
+			}
 			${accessible && accessible.length > 0 ? tx`AND c.account_id = ANY(${[...accessible]}::uuid[])` : tx``}
 			${filter.inboxIds && filter.inboxIds.length > 0 ? tx`AND c.inbox_id = ANY(${[...filter.inboxIds]}::uuid[])` : tx``}
 			${filter.cursor ? tx`AND (c.last_message_at, c.id) < (${filter.cursor.lastMessageAt}, ${filter.cursor.id})` : tx``}
 		ORDER BY c.last_message_at DESC, c.id DESC
 		LIMIT ${lim}
 	`
-	return rows.slice(0, filter.limit)
+	return { rows: rows.slice(0, filter.limit), hasMore: rows.length > filter.limit }
 }
 
 export async function getMailConversation(
@@ -514,13 +530,16 @@ export async function getMailConversation(
 			c.follow_up_at AS "followUpAt", c.follow_up_condition AS "followUpCondition",
 			c.sla_next_due_at AS "slaNextDueAt", c.sla_breached_at AS "slaBreachedAt", c.priority,
 			c.created_at AS "createdAt", c.updated_at AS "updatedAt", c.version,
+			COALESCE((SELECT array_agg(ct.tag_id) FROM mail_conversation_tags ct
+			 WHERE ct.workspace_id = c.workspace_id AND ct.conversation_id = c.id), '{}'::uuid[]) AS "tagIds",
 			(SELECT m.snippet FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
 			 ORDER BY m.received_at DESC LIMIT 1) AS "snippet",
 			(SELECT COUNT(*) FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id) AS "messageCount",
 			a.provider AS "accountProvider", a.address AS "accountAddress",
-			(CASE WHEN (a.config->>'visibility') = 'private' THEN 'private' ELSE 'workspace' END) AS "accountVisibility"
+			(CASE WHEN (a.config->>'visibility') = 'private' THEN 'private' ELSE 'workspace' END) AS "accountVisibility",
+			(SELECT u.display_name FROM users u WHERE u.id = c.assignee_id) AS "assigneeName"
 		FROM mail_conversations c
 		JOIN mail_accounts a ON a.workspace_id = c.workspace_id AND a.id = c.account_id
 		WHERE c.workspace_id = ${workspaceId} AND c.id = ${conversationId}

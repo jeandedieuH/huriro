@@ -492,8 +492,10 @@ export async function applyMailMacro(
 	`
 	if (!macro) throw new HttpError(404, 'not_found', 'Macro not found')
 	let appliedCount = 0
+	const inboxByConversation = new Map<string, string>()
 	for (const conversationId of conversationIds) {
-		await requireConversation(tx, actor, conversationId, 'mail.assign')
+		const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
+		inboxByConversation.set(conversationId, conversation.inboxId)
 		for (const step of macro.steps) {
 			if (step.action === 'set_status' && step.value) {
 				await tx`UPDATE mail_conversations SET status = ${step.value}, version = version + 1 WHERE workspace_id = ${actor.workspaceId} AND id = ${conversationId}`
@@ -540,6 +542,13 @@ export async function applyMailMacro(
 		appliedCount++
 	}
 	await insertAudit(tx, actor, 'mail.macro.apply', 'mail_macro', macroId, { conversationIds, appliedCount })
+	for (const [conversationId, inboxId] of inboxByConversation) {
+		await appendMailConversationHint(tx, actor.workspaceId, {
+			conversationId,
+			inboxId,
+			actorId: actor.principalId
+		})
+	}
 	return { appliedCount }
 }
 
@@ -631,6 +640,11 @@ export async function createOutboundConversation(
 	await insertAudit(tx, actor, 'mail.outbound.create', 'mail_conversation', conversation.id, {
 		subject: input.subject
 	})
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId: conversation.id,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
+	})
 	return { conversationId: conversation.id, draft }
 }
 
@@ -686,6 +700,11 @@ export async function forwardConversation(
 		createdBy: actor.principalId
 	})
 	await insertEvent(tx, actor, shell.id, 'forwarded_from', { sourceConversationId: conversationId })
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId: shell.id,
+		inboxId: shell.inboxId,
+		actorId: actor.principalId
+	})
 	return { conversationId: shell.id, draft }
 }
 
@@ -697,9 +716,9 @@ export async function splitConversation(
 ): Promise<{ conversationId: string }> {
 	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
 	const [message] = await tx<
-		{ id: string; receivedAt: string; fromAddr: string | null; sentAt: string | null }[]
+		{ id: string; receivedAt: string; fromEmail: string | null; sentAt: string | null }[]
 	>`
-		SELECT id, received_at::text AS "receivedAt", from_addr AS "fromAddr", sent_at::text AS "sentAt"
+		SELECT id, received_at::text AS "receivedAt", from_addr->>'email' AS "fromEmail", sent_at::text AS "sentAt"
 		FROM mail_messages
 		WHERE workspace_id = ${actor.workspaceId} AND conversation_id = ${conversationId} AND id = ${input.messageId}
 	`
@@ -707,7 +726,7 @@ export async function splitConversation(
 	const shell = await createConversationShell(tx, actor, {
 		inboxId: conversation.inboxId,
 		subject: input.subject ?? conversation.subject,
-		customerEmail: conversation.customerEmail ?? message.fromAddr ?? 'unknown@example.invalid',
+		customerEmail: conversation.customerEmail ?? message.fromEmail ?? 'unknown@example.invalid',
 		assigneeId: conversation.assigneeId ?? undefined,
 		accountId: conversation.accountId
 	})
@@ -1003,6 +1022,11 @@ export async function routeConversationRoundRobin(
 		assigneeId: selected.userId,
 		routing: 'round_robin',
 		...(selected.delegatedFrom ? { delegatedFrom: selected.delegatedFrom } : {})
+	})
+	await appendMailConversationHint(tx, actor.workspaceId, {
+		conversationId,
+		inboxId: conversation.inboxId,
+		actorId: actor.principalId
 	})
 	return { assignedUserId: selected.userId }
 }

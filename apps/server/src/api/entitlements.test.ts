@@ -7,6 +7,7 @@ import {
 	reserveAiCredits,
 	settleAiCredits
 } from '../modules/ai/credits'
+import { resolveCheckoutItemFromPolarProductId, resolveCheckoutItemSpec } from '../modules/billing/catalog'
 import { createBillingCheckout } from '../modules/billing/service'
 import { getMeetingsQuotaSummary } from '../modules/meetings/service'
 import { getWorkspaceEntitlements, isWorkspaceLimitsExempt } from './entitlements'
@@ -234,5 +235,141 @@ describe('workspace limit exemption enforcement', () => {
 		expect(summary.reason).toBe('ok')
 		expect(summary.warn80Pct).toBe(false)
 		expect(summary.capped100Pct).toBe(false)
+	})
+})
+
+describe('workspace seat-tier pricing catalog & downgrade guard', () => {
+	test('resolveCheckoutItemSpec defaults to $15/$150 Pro and $50/$500 Business', () => {
+		const cfg = { mode: 'cloud' as const }
+		expect(resolveCheckoutItemSpec('pro_monthly', cfg)).toMatchObject({
+			item: 'pro_monthly',
+			interval: 'monthly',
+			usdCents: 1500
+		})
+		expect(resolveCheckoutItemSpec('pro_annual', cfg)).toMatchObject({
+			item: 'pro_annual',
+			interval: 'annual',
+			usdCents: 15_000
+		})
+		expect(resolveCheckoutItemSpec('business_monthly', cfg)).toMatchObject({
+			item: 'business_monthly',
+			interval: 'monthly',
+			usdCents: 5000
+		})
+		expect(resolveCheckoutItemSpec('business_annual', cfg)).toMatchObject({
+			item: 'business_annual',
+			interval: 'annual',
+			usdCents: 50_000
+		})
+	})
+
+	test('resolveCheckoutItemFromPolarProductId maps configured product IDs back to canonical items', () => {
+		const cfg = {
+			mode: 'cloud' as const,
+			polarProductId: 'prod_pro_mo',
+			polarProAnnualProductId: 'prod_pro_yr',
+			polarBusinessProductId: 'prod_biz_mo',
+			polarBusinessAnnualProductId: 'prod_biz_yr'
+		}
+		expect(resolveCheckoutItemFromPolarProductId('prod_biz_mo', cfg)).toBe('business_monthly')
+		expect(resolveCheckoutItemFromPolarProductId('prod_biz_yr', cfg)).toBe('business_annual')
+		expect(resolveCheckoutItemFromPolarProductId('prod_pro_mo', cfg)).toBe('pro_monthly')
+		expect(resolveCheckoutItemFromPolarProductId('prod_pro_yr', cfg)).toBe('pro_annual')
+		expect(resolveCheckoutItemFromPolarProductId('prod_unknown', cfg)).toBeNull()
+	})
+
+	test('createBillingCheckout rejects Business -> Pro downgrade with 409 seat_limit_exceeded when > 25 non-guest seats', async () => {
+		const txFn = async (strings: TemplateStringsArray): Promise<unknown[]> => {
+			const q = strings.join(' ? ').replace(/\s+/g, ' ').trim()
+			if (q.startsWith('SELECT set_config')) return []
+			if (q.includes('AS exempt FROM workspaces')) return [{ exempt: false }]
+			if (q.includes('AS "activeSeats"')) {
+				return [
+					{
+						activeSeats: 24,
+						pendingInvites: 2,
+						storageBytes: 0,
+						aiTokensUsed: 0,
+						activeAutomationRules: 0,
+						automationRunsThisMonth: 0,
+						mailInboxesCount: 0,
+						mailAccountsCount: 0
+					}
+				]
+			}
+			return []
+		}
+		const txObj = Object.assign(txFn, {
+			json: (v: unknown) => v,
+			unsafe: async (query: string) => {
+				if (query.includes('FROM billing_subscriptions')) {
+					return [
+						{
+							id: '01950000-0000-7000-8000-000000000030',
+							workspaceId: WS_ID,
+							plan: 'business',
+							status: 'active',
+							provider: 'polar',
+							providerCustomerId: 'cus_123',
+							providerSubscriptionId: 'sub_123',
+							billingEmail: 'owner@example.com',
+							billingPhone: null,
+							currency: 'USD',
+							amountCharged: 5000,
+							paymentMethod: 'card',
+							billingInterval: 'monthly',
+							seatLimit: null,
+							storageLimitBytes: 536_870_912_000,
+							currentPeriodStart: null,
+							currentPeriodEnd: null,
+							gracePeriodEndsAt: null,
+							cancelAtPeriodEnd: false,
+							createdAt: new Date().toISOString(),
+							updatedAt: new Date().toISOString(),
+							version: 1
+						}
+					]
+				}
+				return []
+			}
+		})
+		const sqlObj = Object.assign(txObj, {
+			begin: async <T>(fn: (tx: typeof txObj) => Promise<T>): Promise<T> => fn(txObj)
+		}) as unknown as Sql
+
+		const actor: ActorContext = {
+			kind: 'user',
+			workspaceId: WS_ID,
+			userId: USER_ID,
+			principalId: USER_ID,
+			membership: 'active',
+			roleRank: 100,
+			roleKey: 'owner',
+			permissions: new Set(['workspace.billing']),
+			requestId: 'req_downgrade'
+		}
+
+		let caught: unknown = null
+		try {
+			await createBillingCheckout(
+				sqlObj,
+				actor,
+				{
+					plan: 'pro',
+					item: 'pro_monthly',
+					provider: 'polar',
+					paymentMethod: 'card',
+					successUrl: 'https://app.huriro.xyz/settings',
+					cancelUrl: 'https://app.huriro.xyz/settings'
+				},
+				{ mode: 'cloud' },
+				{ clientName: 'huriro-web', platform: 'web' }
+			)
+		} catch (err) {
+			caught = err
+		}
+		expect(caught).toBeInstanceOf(HttpError)
+		expect((caught as HttpError).status).toBe(409)
+		expect((caught as HttpError).code).toBe('seat_limit_exceeded')
 	})
 })

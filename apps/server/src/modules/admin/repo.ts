@@ -252,7 +252,7 @@ export async function setWorkspacePlanOverrideTx(
 	tx: Queryable,
 	args: {
 		readonly workspaceId: string
-		readonly plan: 'free' | 'pro' | 'enterprise'
+		readonly plan: 'free' | 'pro' | 'business' | 'enterprise'
 		readonly expiresAt: string | null
 		readonly seatLimitOverride: number | null
 		readonly storageLimitBytesOverride: number | null

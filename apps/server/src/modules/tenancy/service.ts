@@ -33,8 +33,9 @@ import {
 	findPendingInvitation,
 	getActorMembershipAndPermissions,
 	getMemberTargetRoleAndStatus,
+	getPendingInvitationRoleKeyForEmail,
+	getRoleKeyById,
 	getSetting,
-	hasPendingInvitationForEmail,
 	insertAclEntry,
 	insertMembership,
 	insertRole,
@@ -189,10 +190,17 @@ export async function createInvitation(
 	if (await findMembershipByEmail(tx, args.workspaceId, email)) {
 		throw new InvitationError('already_member', 'That person is already a member of this workspace')
 	}
-	if (args.mode === 'cloud' && !(await hasPendingInvitationForEmail(tx, args.workspaceId, email))) {
-		const ent = await getWorkspaceEntitlements(tx, args.workspaceId, 'cloud')
-		const occ = await countSeatOccupancy(tx, args.workspaceId)
-		assertEntitlement(checkSeatLimit(ent, occ.activeSeats + occ.pendingInvites, 1))
+	if (args.mode === 'cloud') {
+		const targetRoleKey = await getRoleKeyById(tx, args.workspaceId, args.roleId)
+		if (targetRoleKey !== 'guest') {
+			const existingPendingRoleKey = await getPendingInvitationRoleKeyForEmail(tx, args.workspaceId, email)
+			// Only check seats for a brand-new invite or when promoting a pending guest invite to a billable role.
+			if (existingPendingRoleKey === null || existingPendingRoleKey === 'guest') {
+				const ent = await getWorkspaceEntitlements(tx, args.workspaceId, 'cloud')
+				const occ = await countSeatOccupancy(tx, args.workspaceId)
+				assertEntitlement(checkSeatLimit(ent, occ.activeSeats + occ.pendingInvites, 1))
+			}
+		}
 	}
 	const token = randomBytes(32).toString('base64url')
 	const { id, inserted } = await upsertPendingInvitation(tx, {
@@ -248,11 +256,14 @@ export async function acceptInvitation(
 
 	await tx`SELECT set_config('app.workspace_id', ${invite.workspaceId}, true)`
 	if (args.mode === 'cloud') {
-		const alreadyMember = await getMemberTargetRoleAndStatus(tx, invite.workspaceId, args.userId)
-		if (alreadyMember?.status !== 'active') {
-			const ent = await getWorkspaceEntitlements(tx, invite.workspaceId, 'cloud')
-			const occ = await countSeatOccupancy(tx, invite.workspaceId)
-			assertEntitlement(checkSeatLimit(ent, occ.activeSeats, 1))
+		const inviteRoleKey = await getRoleKeyById(tx, invite.workspaceId, invite.roleId)
+		if (inviteRoleKey !== 'guest') {
+			const alreadyMember = await getMemberTargetRoleAndStatus(tx, invite.workspaceId, args.userId)
+			if (alreadyMember?.status !== 'active' || alreadyMember.roleKey === 'guest') {
+				const ent = await getWorkspaceEntitlements(tx, invite.workspaceId, 'cloud')
+				const occ = await countSeatOccupancy(tx, invite.workspaceId)
+				assertEntitlement(checkSeatLimit(ent, occ.activeSeats, 1))
+			}
 		}
 	}
 	// Idempotent under re-acceptance: a user already seated by another path
@@ -412,7 +423,7 @@ export async function setWorkspaceMemberStatus(
 			throw new HttpError(409, 'conflict', 'Cannot suspend the last active workspace owner')
 		}
 	}
-	if (status === 'active' && target.status !== 'active' && mode === 'cloud') {
+	if (status === 'active' && target.status !== 'active' && target.roleKey !== 'guest' && mode === 'cloud') {
 		const ent = await getWorkspaceEntitlements(tx, actor.workspaceId, 'cloud')
 		const occ = await countSeatOccupancy(tx, actor.workspaceId)
 		assertEntitlement(checkSeatLimit(ent, occ.activeSeats, 1))

@@ -81,12 +81,15 @@ export function ConversationList({
 					return (
 						<li
 							key={conv.id}
-							className={`flex items-start gap-2 px-2 py-2 transition-colors ${
-								activeId === conv.id ? 'bg-accent' : 'hover:bg-accent/50'
+							className={`relative flex items-start gap-2 px-3 py-2.5 transition-colors ${
+								activeId === conv.id ? 'bg-accent/90' : 'hover:bg-accent/50'
 							}`}
 						>
+							{activeId === conv.id ? (
+								<span aria-hidden className="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+							) : null}
 							{onToggleSelect ? (
-								<div className="pt-1">
+								<div className="pt-0.5">
 									<Checkbox
 										checked={isSelected}
 										onCheckedChange={() => onToggleSelect(conv.id)}
@@ -101,15 +104,22 @@ export function ConversationList({
 								onClick={() => onSelect(conv.id)}
 							>
 								<div className="flex items-baseline justify-between gap-2">
-									<span className="truncate text-sm font-medium">
-										{conv.assigneeName ?? conv.customerEmail ?? t('mail.conv.unassigned')}
+									<span className="truncate text-sm font-medium text-foreground">
+										{conv.customerEmail ?? t('mail.conv.unassigned')}
 									</span>
-									<time className="shrink-0 text-xs text-muted-foreground">
-										{relativeTime(conv.lastMessageAt)}
-									</time>
+									<div className="flex shrink-0 items-center gap-1.5">
+										{conv.messageCount > 1 ? (
+											<span className="rounded bg-muted px-1 py-0 text-[10px] font-medium text-muted-foreground tabular-nums">
+												{conv.messageCount}
+											</span>
+										) : null}
+										<time className="text-[11px] text-muted-foreground tabular-nums">
+											{relativeTime(conv.lastMessageAt)}
+										</time>
+									</div>
 								</div>
 								<span
-									className={`truncate text-sm ${conv.status === 'open' ? 'font-medium' : 'text-muted-foreground'}`}
+									className={`truncate text-[13px] ${conv.status === 'open' ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
 								>
 									{conv.subject}
 								</span>
@@ -117,8 +127,13 @@ export function ConversationList({
 									<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
 										{conv.snippet}
 									</span>
+									{conv.assigneeName ? (
+										<span className="shrink-0 truncate rounded bg-muted px-1.5 py-0 text-[10px] font-medium text-muted-foreground">
+											{conv.assigneeName}
+										</span>
+									) : null}
 									{conv.status !== 'open' ? (
-										<span className="shrink-0 text-xs uppercase tracking-wide text-muted-foreground">
+										<span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
 											{t(STATUS_LABELS[conv.status])}
 										</span>
 									) : null}

@@ -295,6 +295,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/mail/drafts/{draftId}/send`
 - `/api/v1/mail/drafts/{draftId}/undo`
 - `/api/v1/mail/identities`
+- `/api/v1/mail/image-proxy`
 - `/api/v1/mail/inbound/{token}`
 - `/api/v1/mail/inboxes`
 - `/api/v1/mail/inboxes/{id}/routing`

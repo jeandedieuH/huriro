@@ -73593,6 +73593,23 @@
 				"operationId": "postApiV1MailWebhookByToken"
 			}
 		},
+		"/api/v1/mail/image-proxy": {
+			"get": {
+				"parameters": [
+					{
+						"name": "url",
+						"in": "query",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 8,
+							"maxLength": 2048
+						}
+					}
+				],
+				"operationId": "getApiV1MailImage-proxy"
+			}
+		},
 		"/api/v1/mail/oauth/providers": {
 			"get": {
 				"operationId": "getApiV1MailOauthProviders"
@@ -80011,7 +80028,10 @@
 								"properties": {
 									"plan": {
 										"type": "string",
-										"const": "pro"
+										"enum": [
+											"pro",
+											"business"
+										]
 									},
 									"item": {
 										"type": "string",
@@ -80019,6 +80039,9 @@
 											"pro_plan",
 											"pro_monthly",
 											"pro_annual",
+											"business_plan",
+											"business_monthly",
+											"business_annual",
 											"addon_voice",
 											"addon_voice_monthly",
 											"addon_voice_annual",
@@ -80109,7 +80132,10 @@
 								"properties": {
 									"plan": {
 										"type": "string",
-										"const": "pro"
+										"enum": [
+											"pro",
+											"business"
+										]
 									},
 									"item": {
 										"type": "string",
@@ -80117,6 +80143,9 @@
 											"pro_plan",
 											"pro_monthly",
 											"pro_annual",
+											"business_plan",
+											"business_monthly",
+											"business_annual",
 											"addon_voice",
 											"addon_voice_monthly",
 											"addon_voice_annual",
@@ -80207,7 +80236,10 @@
 								"properties": {
 									"plan": {
 										"type": "string",
-										"const": "pro"
+										"enum": [
+											"pro",
+											"business"
+										]
 									},
 									"item": {
 										"type": "string",
@@ -80215,6 +80247,9 @@
 											"pro_plan",
 											"pro_monthly",
 											"pro_annual",
+											"business_plan",
+											"business_monthly",
+											"business_annual",
 											"addon_voice",
 											"addon_voice_monthly",
 											"addon_voice_annual",

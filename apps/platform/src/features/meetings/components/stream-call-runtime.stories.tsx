@@ -69,6 +69,22 @@ function FullStageLayout() {
 			micPending={false}
 			cameraPending={false}
 			sharePending={false}
+			microphones={[
+				{ deviceId: 'mic-1', label: 'MacBook Pro Microphone' },
+				{ deviceId: 'mic-2', label: 'Studio USB Mic' }
+			]}
+			selectedMicrophoneId="mic-1"
+			speakers={[
+				{ deviceId: 'spk-1', label: 'MacBook Pro Speakers' },
+				{ deviceId: 'spk-2', label: 'AirPods Pro' }
+			]}
+			selectedSpeakerId="spk-1"
+			speakerSelectionSupported
+			cameras={[
+				{ deviceId: 'cam-1', label: 'FaceTime HD Camera' },
+				{ deviceId: 'cam-2', label: 'Desk Webcam 4K' }
+			]}
+			selectedCameraId="cam-1"
 			participantCount={3}
 			callingStateLabel={t('meetings.status.live')}
 			audioBlocked={false}
@@ -76,6 +92,9 @@ function FullStageLayout() {
 			onToggleMic={() => undefined}
 			onToggleCamera={() => undefined}
 			onToggleScreenShare={() => undefined}
+			onSelectMicrophone={() => undefined}
+			onSelectCamera={() => undefined}
+			onSelectSpeaker={() => undefined}
 			onResumeAudio={() => undefined}
 			stageContent={
 				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

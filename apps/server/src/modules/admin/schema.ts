@@ -65,7 +65,12 @@ export const AdminReasonOnlyBody = Type.Object({
 })
 
 export const AdminPlanOverrideBody = Type.Object({
-	plan: Type.Union([Type.Literal('free'), Type.Literal('pro'), Type.Literal('enterprise')]),
+	plan: Type.Union([
+		Type.Literal('free'),
+		Type.Literal('pro'),
+		Type.Literal('business'),
+		Type.Literal('enterprise')
+	]),
 	expiresAt: Type.Optional(Type.Union([Type.String({ format: 'date-time' }), Type.Null()])),
 	seatLimitOverride: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 100_000 }), Type.Null()])),
 	storageLimitBytesOverride: Type.Optional(

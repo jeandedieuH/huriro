@@ -341,9 +341,11 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 			}) as unknown as typeof fetch,
 			resolver: publicDnsResolver
 		})
-		const fallbackQuote = await fallbackFx.quoteProPlan(1000)
-		expect(fallbackQuote.usdAmount).toBe(10)
-		expect(fallbackQuote.rwfAmount).toBe(14000)
+		const fallbackQuote = await fallbackFx.quoteProPlan(1500, 15000, 5000, 50000)
+		expect(fallbackQuote.usdAmount).toBe(15)
+		expect(fallbackQuote.rwfAmount).toBe(21000)
+		expect(fallbackQuote.businessUsdAmount).toBe(50)
+		expect(fallbackQuote.businessRwfAmount).toBe(70000)
 		expect(fallbackQuote.exchangeRateSource).toBe('fallback')
 
 		const { app } = createIntegrationServer(db, {
@@ -351,19 +353,23 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 			egressFetch: fxFetch,
 			egressResolver: publicDnsResolver,
 			billing: {
-				workspacePriceUsdCents: 1000,
+				workspacePriceUsdCents: 1500,
+				workspaceAnnualUsdCents: 15000,
+				businessPriceUsdCents: 5000,
+				businessAnnualUsdCents: 50000,
 				fxApiUrl: 'https://fx.huriro.test/latest',
 				usdToRwfFallback: 1400,
 				polarApiUrl: 'https://polar.test',
 				polarAccessToken: 'polar_live_test_token',
-				polarProductId: 'prod_huriro_10_usd',
+				polarProductId: 'prod_huriro_15_usd',
+				polarBusinessProductId: 'prod_huriro_50_usd',
 				polarWebhookSecret: POLAR_WEBHOOK_SECRET,
 				flutterwaveApiUrl: 'https://api.flutterwave.test',
 				flutterwaveSecretKey: 'FLWSECK_TEST-fixture_secret'
 			}
 		})
 
-		// Cloud Free tier 5-seat limit blocks 6th seat invite before upgrading (wsA has 5 active seats)
+		// Cloud Free tier 5-seat limit blocks 6th non-guest seat invite before upgrading (wsA has 5 active seats)
 		const freeSeatBlocked = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/invitations',
@@ -379,7 +385,38 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		expect(freeSeatBlocked.status).toBe(402)
 		expect(freeSeatBlocked.json['code']).toBe('seat_limit_exceeded')
 
-		// Usage snapshot + live FX quote ($10 USD -> 14,250 RWF)
+		// Guests are excluded from seat limits on ALL plans (including Free at 5/5)
+		const guestInviteAllowed = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/invitations',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			email: fx.ownerEmail,
+			body: {
+				workspaceId: fx.workspaceId,
+				email: `guest-free-${runTag}@test.huriro.xyz`,
+				role: 'guest'
+			}
+		})
+		expect(guestInviteAllowed.status).toBe(201)
+
+		// Promoting that pending guest invite to member must re-check seat limits and fail with 402
+		const promoteGuestBlocked = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/invitations',
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			email: fx.ownerEmail,
+			body: {
+				workspaceId: fx.workspaceId,
+				email: `guest-free-${runTag}@test.huriro.xyz`,
+				role: 'member'
+			}
+		})
+		expect(promoteGuestBlocked.status).toBe(402)
+		expect(promoteGuestBlocked.json['code']).toBe('seat_limit_exceeded')
+
+		// Usage snapshot + live FX quote ($15 USD -> 21,375 RWF, $50 USD -> 71,250 RWF)
 		const count = await captureDailyBillingUsageOnce(db.app)
 		expect(count).toBeGreaterThanOrEqual(2)
 
@@ -392,10 +429,14 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		const quote = summaryRes.json['quote'] as {
 			usdAmount: number
 			rwfAmount: number
+			businessUsdAmount: number
+			businessRwfAmount: number
 			exchangeRateSource: string
 		}
-		expect(quote.usdAmount).toBe(10)
-		expect(quote.rwfAmount).toBe(14250)
+		expect(quote.usdAmount).toBe(15)
+		expect(quote.rwfAmount).toBe(21375)
+		expect(quote.businessUsdAmount).toBe(50)
+		expect(quote.businessRwfAmount).toBe(71250)
 		expect(quote.exchangeRateSource).toBe('live')
 
 		// Second call hits FX cache
@@ -406,7 +447,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		})
 		expect((summaryCached.json['quote'] as { exchangeRateSource: string }).exchangeRateSource).toBe('cache')
 
-		// Polar international $10 USD checkout + Standard Webhooks activation
+		// Polar international $15 USD checkout + Standard Webhooks activation
 		const polarCheckout = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/billing/checkout',
@@ -424,7 +465,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		expect(polarCheckout.status).toBe(201)
 		expect(polarCheckout.json['provider']).toBe('polar')
 		expect(polarCheckout.json['currency']).toBe('USD')
-		expect(polarCheckout.json['amount']).toBe(10)
+		expect(polarCheckout.json['amount']).toBe(15)
 
 		const polarPayload = JSON.stringify({
 			type: 'subscription.active',
@@ -432,8 +473,9 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 				id: `sub_polar_${runTag}`,
 				customer_id: `cus_polar_${runTag}`,
 				external_customer_id: fx.workspaceId,
+				product_id: 'prod_huriro_15_usd',
 				status: 'active',
-				amount: 1000,
+				amount: 1500,
 				metadata: { workspace_id: fx.workspaceId },
 				customer: { email: fx.ownerEmail }
 			}
@@ -537,14 +579,14 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		expect(momoCheckout.status).toBe(201)
 		expect(momoCheckout.json['provider']).toBe('flutterwave')
 		expect(momoCheckout.json['currency']).toBe('RWF')
-		expect(momoCheckout.json['amount']).toBe(14250)
+		expect(momoCheckout.json['amount']).toBe(21375)
 		expect(momoCheckout.json['mobileMoneyPromptSent']).toBe(true)
 		const momoIntentId = String(momoCheckout.json['intentId'])
 		const momoTxRef = String(momoCheckout.json['sessionId'])
 
 		verifyOverrides.set(momoTxRef, {
 			id: txOkId,
-			amount: 14250,
+			amount: 21375,
 			currency: 'RWF',
 			status: 'successful'
 		})

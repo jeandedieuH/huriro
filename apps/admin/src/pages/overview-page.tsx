@@ -99,8 +99,9 @@ export default function OverviewPage() {
 									label="14-day new workspaces trend"
 								/>
 								<p className="tnum text-xs text-muted-foreground">
-									Free {d.workspaces.freeWorkspaces} · Pro {d.workspaces.proWorkspaces} · Ent{' '}
-									{d.workspaces.enterpriseWorkspaces} · Exempt {d.workspaces.limitsExemptWorkspaces}
+									Free {d.workspaces.freeWorkspaces} · Pro {d.workspaces.proWorkspaces} · Biz{' '}
+									{d.workspaces.businessWorkspaces} · Ent {d.workspaces.enterpriseWorkspaces} · Exempt{' '}
+									{d.workspaces.limitsExemptWorkspaces}
 								</p>
 							</CardContent>
 						</Card>

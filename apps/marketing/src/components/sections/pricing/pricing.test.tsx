@@ -36,9 +36,15 @@ describe('stack cost math (§6.3)', () => {
 		expect(cost.monthlyUsd).toBeCloseTo(10 * 27.25, 2)
 	})
 
-	it('huriro cloud is per workspace: $10 monthly, $100 annual', () => {
-		expect(huriroCloudCost('monthly').monthlyUsd).toBe(10)
-		expect(huriroCloudCost('annual').yearlyUsd).toBe(100)
+	it('huriro cloud auto-tiers by team size: Pro <= 25 ($15/$150), Business > 25 ($50/$500)', () => {
+		expect(huriroCloudCost('monthly', 15)).toEqual({ tier: 'pro', monthlyUsd: 15, yearlyUsd: 180 })
+		expect(huriroCloudCost('annual', 25)).toEqual({ tier: 'pro', monthlyUsd: 150 / 12, yearlyUsd: 150 })
+		expect(huriroCloudCost('monthly', 26)).toEqual({ tier: 'business', monthlyUsd: 50, yearlyUsd: 600 })
+		expect(huriroCloudCost('annual', 100)).toEqual({
+			tier: 'business',
+			monthlyUsd: 500 / 12,
+			yearlyUsd: 500
+		})
 	})
 })
 
@@ -64,21 +70,24 @@ describe('ComparisonTable semantics', () => {
 describe('PlanCards', () => {
 	beforeEach(() => navigateMock.mockClear())
 
-	it('renders exactly two plans with truthful copy', async () => {
+	it('renders Self-hosted, Pro ($15/25 seats), and Business ($50/unlimited) with truthful copy', async () => {
 		const { container } = render(<PlanCards billing="monthly" currency="usd" />)
 		expect(screen.getByText('Self-hosted')).toBeInTheDocument()
-		expect(screen.getByText('Huriro Cloud')).toBeInTheDocument()
+		expect(screen.getByText('Huriro Cloud Pro')).toBeInTheDocument()
+		expect(screen.getByText('Huriro Cloud Business')).toBeInTheDocument()
 		expect(screen.getByText('$0')).toBeInTheDocument()
-		expect(screen.getByText('$10')).toBeInTheDocument()
-		expect(screen.getByText('14-day free trial')).toBeInTheDocument()
+		expect(screen.getByText('$15')).toBeInTheDocument()
+		expect(screen.getByText('$50')).toBeInTheDocument()
+		expect(screen.getByText('Start free up to 5 seats (Free tier)')).toBeInTheDocument()
 		// never claim SSO/SCIM or "no credit card"
 		expect(container.textContent).not.toMatch(/credit card/i)
 		expect(container.textContent).not.toMatch(/SCIM/)
 	})
 
-	it('annual billing shows $100/year with the 2-months-free badge', () => {
+	it('annual billing shows $150/year and $500/year with the 2-months-free badge', () => {
 		render(<PlanCards billing="annual" currency="usd" />)
-		expect(screen.getByText('$100')).toBeInTheDocument()
+		expect(screen.getByText('$150')).toBeInTheDocument()
+		expect(screen.getByText('$500')).toBeInTheDocument()
 		expect(screen.getAllByText('2 months free').length).toBeGreaterThanOrEqual(1)
 	})
 

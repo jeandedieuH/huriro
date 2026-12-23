@@ -4,7 +4,7 @@
  */
 
 export type DeploymentMode = 'selfhost' | 'cloud'
-export type BillingPlanKind = 'free' | 'pro' | 'enterprise'
+export type BillingPlanKind = 'free' | 'pro' | 'business' | 'enterprise'
 export type BillingStatusKind = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete'
 
 export interface WorkspaceEntitlements {
@@ -98,7 +98,7 @@ export const CLOUD_PRO_LIMITS: WorkspaceEntitlements = {
 	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
-	seatLimit: 100,
+	seatLimit: 25,
 	storageLimitBytes: 107_374_182_400, // 100 GiB
 	maxFileBytes: 26_214_400, // 25 MiB
 	mailInboxesLimit: null,
@@ -118,13 +118,39 @@ export const CLOUD_PRO_LIMITS: WorkspaceEntitlements = {
 	passwordPublicShares: true
 }
 
+export const CLOUD_BUSINESS_LIMITS: WorkspaceEntitlements = {
+	mode: 'cloud',
+	effectivePlan: 'business',
+	limitsExempt: false,
+	isSoftFrozen: false,
+	inGracePeriod: false,
+	seatLimit: null,
+	storageLimitBytes: 536_870_912_000, // 500 GiB
+	maxFileBytes: 26_214_400, // 25 MiB
+	mailInboxesLimit: null,
+	mailAccountsLimit: null,
+	mailSlasAndMacros: true,
+	automationRulesLimit: null,
+	automationRunsPerMonth: 50_000,
+	webhooksLimit: 100,
+	apiKeysLimit: null,
+	agentPrincipalsLimit: null,
+	docHistoryDays: null,
+	auditLogDays: null,
+	auditExport: true,
+	ssoScim: true,
+	customRoles: true,
+	legalHolds: true,
+	passwordPublicShares: true
+}
+
 export const CLOUD_ENTERPRISE_LIMITS: WorkspaceEntitlements = {
 	mode: 'cloud',
 	effectivePlan: 'enterprise',
 	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
-	seatLimit: 10_000,
+	seatLimit: null,
 	storageLimitBytes: 10_995_116_277_760, // 10 TiB
 	maxFileBytes: 26_214_400, // 25 MiB
 	mailInboxesLimit: null,
@@ -207,7 +233,7 @@ export function resolveWorkspaceEntitlements(input: EntitlementResolutionInput):
 
 	const inGrace = input.status === 'past_due' && Boolean(input.gracePeriodActive)
 	const paidActive =
-		(input.plan === 'pro' || input.plan === 'enterprise') &&
+		(input.plan === 'pro' || input.plan === 'business' || input.plan === 'enterprise') &&
 		(input.status === 'active' || input.status === 'trialing' || inGrace)
 
 	if (!paidActive) {
@@ -218,7 +244,12 @@ export function resolveWorkspaceEntitlements(input: EntitlementResolutionInput):
 		}
 	}
 
-	const base = input.plan === 'enterprise' ? CLOUD_ENTERPRISE_LIMITS : CLOUD_PRO_LIMITS
+	const base =
+		input.plan === 'enterprise'
+			? CLOUD_ENTERPRISE_LIMITS
+			: input.plan === 'business'
+				? CLOUD_BUSINESS_LIMITS
+				: CLOUD_PRO_LIMITS
 	return {
 		...base,
 		seatLimit:
@@ -243,10 +274,16 @@ export function checkSeatLimit(
 	if (occupiedSeats + additionalSeats <= entitlements.seatLimit) {
 		return { allowed: true }
 	}
+	const reason =
+		entitlements.effectivePlan === 'free'
+			? `Workspace seat limit (${entitlements.seatLimit}) reached. Upgrade to Pro ($15/mo for 25 seats) or Business ($50/mo for unlimited seats).`
+			: entitlements.effectivePlan === 'pro'
+				? `Workspace seat limit (${entitlements.seatLimit}) reached. Upgrade to Business ($50/mo) for unlimited seats.`
+				: `Workspace seat limit (${entitlements.seatLimit}) reached. Upgrade your plan for more seats.`
 	return {
 		allowed: false,
 		code: 'seat_limit_exceeded',
-		reason: `Workspace seat limit (${entitlements.seatLimit}) reached. Upgrade to Pro for up to 100 seats.`,
+		reason,
 		limit: entitlements.seatLimit,
 		current: occupiedSeats
 	}
@@ -276,7 +313,7 @@ export function checkStorageAndFileLimit(
 		return {
 			allowed: false,
 			code: 'storage_limit_exceeded',
-			reason: `Workspace storage limit (${limitGb} GB) reached. Upgrade to Pro for 100 GB storage.`,
+			reason: `Workspace storage limit (${limitGb} GB) reached. Upgrade to Pro (100 GB) or Business (500 GB) for more storage.`,
 			limit: entitlements.storageLimitBytes,
 			current: currentStorageBytes
 		}
@@ -300,7 +337,7 @@ export function checkNumericLimit(
 	return {
 		allowed: false,
 		code,
-		reason: `${label} limit (${limit}) reached on your current plan. Upgrade to Pro to unlock higher limits.`,
+		reason: `${label} limit (${limit}) reached on your current plan. Upgrade to Pro or Business to unlock higher limits.`,
 		limit,
 		current: currentCount
 	}
@@ -312,7 +349,7 @@ export function checkFeatureEnabled(enabled: boolean, featureName: string): Enti
 	return {
 		allowed: false,
 		code: 'plan_upgrade_required',
-		reason: `${featureName} requires an active Huriro Cloud Pro or Enterprise plan.`,
+		reason: `${featureName} requires an active Huriro Cloud Pro, Business, or Enterprise plan.`,
 		limit: false
 	}
 }

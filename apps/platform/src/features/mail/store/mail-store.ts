@@ -230,6 +230,9 @@ function resolveConversationQuery(state: MailStoreState) {
 	}
 }
 
+let listRequestSeq = 0
+let timelineRequestSeq = 0
+
 export const useMailStore = create<MailStoreState>((set, get) => ({
 	inboxes: [],
 	inboxesLoaded: false,
@@ -276,11 +279,14 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 	},
 
 	loadConversations: async (api) => {
+		const reqSeq = ++listRequestSeq
 		set({ loading: true, error: null })
 		try {
 			const res = await api.listMailConversations(resolveConversationQuery(get()))
+			if (reqSeq !== listRequestSeq) return
 			set({ conversations: res.data, nextCursor: res.nextCursor, loading: false })
 		} catch (err) {
+			if (reqSeq !== listRequestSeq) return
 			set({
 				loading: false,
 				error: err instanceof Error ? err.message : 'Failed to load mail'
@@ -288,20 +294,18 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 		}
 	},
 
-	// ADR-0037: merge-refresh the first page by id so scroll position,
-	// pagination cursor and selection survive a realtime invalidation —
-	// unlike loadConversations, which resets the list wholesale.
+	// ADR-0037: replace the first page with the fresh snapshot while preserving
+	// any cursor-loaded tail items that are not in the first page, so closed or
+	// snoozed conversations leave filtered views cleanly without resetting scroll.
 	refreshInPlace: async (api) => {
+		const reqSeq = ++listRequestSeq
 		try {
 			const res = await api.listMailConversations(resolveConversationQuery(get()))
+			if (reqSeq !== listRequestSeq) return
 			set((s) => {
-				const merged = [...s.conversations]
-				for (const item of res.data) {
-					const idx = merged.findIndex((c) => c.id === item.id)
-					if (idx >= 0) merged[idx] = item
-					else merged.unshift(item)
-				}
-				return { conversations: merged }
+				const freshIds = new Set(res.data.map((c) => c.id))
+				const loadedTail = s.nextCursor !== null ? s.conversations.filter((c) => !freshIds.has(c.id)) : []
+				return { conversations: [...res.data, ...loadedTail] }
 			})
 		} catch {
 			// Realtime refresh is best-effort — the next hint retries.
@@ -328,25 +332,31 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 	},
 
 	selectConversation: async (api, conversationId) => {
+		const reqSeq = ++timelineRequestSeq
 		set({
 			activeConversationId: conversationId,
 			timeline: null,
 			aiAssistResult: null,
 			aiAssistError: null
 		})
-		if (!conversationId) return
+		if (!conversationId) {
+			set({ loadingTimeline: false })
+			return
+		}
 		set({ loadingTimeline: true })
 		try {
 			const [timeline, convTags] = await Promise.all([
 				api.getMailTimeline(conversationId),
 				api.listConversationTags(conversationId).catch(() => [] as MailTagDto[])
 			])
+			if (reqSeq !== timelineRequestSeq) return
 			set((s) => ({
 				timeline,
 				loadingTimeline: false,
 				tagsByConversation: { ...s.tagsByConversation, [conversationId]: convTags }
 			}))
 		} catch {
+			if (reqSeq !== timelineRequestSeq) return
 			set({ loadingTimeline: false, error: 'timeline_failed' })
 		}
 	},
@@ -354,7 +364,9 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 	refreshTimeline: async (api) => {
 		const id = get().activeConversationId
 		if (!id) return
+		const reqSeq = ++timelineRequestSeq
 		const timeline = await api.getMailTimeline(id)
+		if (reqSeq !== timelineRequestSeq || get().activeConversationId !== id) return
 		set({ timeline })
 	},
 
@@ -664,7 +676,9 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 		set({ forwardOpen: open })
 	},
 
-	reset: () =>
+	reset: () => {
+		listRequestSeq++
+		timelineRequestSeq++
 		set({
 			inboxes: [],
 			inboxesLoaded: false,
@@ -700,4 +714,5 @@ export const useMailStore = create<MailStoreState>((set, get) => ({
 			lastSentDraftId: null,
 			lastSentAt: null
 		})
+	}
 }))

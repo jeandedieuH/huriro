@@ -380,15 +380,31 @@ export const serverSchemas = {
 		.int()
 		.min(100)
 		.max(1_000_000)
-		.default(1000)
-		.describe('Monthly per-workspace Pro price in USD cents (default 1000 = $10/workspace)'),
+		.default(1500)
+		.describe('Monthly per-workspace Pro price in USD cents (default 1500 = $15/workspace, up to 25 seats)'),
 	BILLING_WORKSPACE_ANNUAL_USD_CENTS: z.coerce
 		.number()
 		.int()
 		.min(100)
 		.max(10_000_000)
-		.default(10000)
-		.describe('Annual per-workspace Pro price in USD cents (default 10000 = $100/year)'),
+		.default(15000)
+		.describe('Annual per-workspace Pro price in USD cents (default 15000 = $150/year)'),
+	BILLING_BUSINESS_PRICE_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(1_000_000)
+		.default(5000)
+		.describe(
+			'Monthly per-workspace Business price in USD cents (default 5000 = $50/workspace, unlimited seats)'
+		),
+	BILLING_BUSINESS_ANNUAL_USD_CENTS: z.coerce
+		.number()
+		.int()
+		.min(100)
+		.max(10_000_000)
+		.default(50000)
+		.describe('Annual per-workspace Business price in USD cents (default 50000 = $500/year)'),
 	BILLING_FX_API_URL: z
 		.url()
 		.default('https://open.er-api.com/v6/latest/USD')
@@ -430,6 +446,14 @@ export const serverSchemas = {
 		.string()
 		.optional()
 		.describe('Polar product ID representing the annual Cloud Pro plan'),
+	POLAR_BUSINESS_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID representing the monthly Cloud Business plan'),
+	POLAR_BUSINESS_ANNUAL_PRODUCT_ID: z
+		.string()
+		.optional()
+		.describe('Polar product ID representing the annual Cloud Business plan'),
 	FLUTTERWAVE_API_URL: z
 		.url()
 		.default('https://api.flutterwave.com')

@@ -87,7 +87,17 @@ export function stackCost(teamSize: number, inboxSeats: number): StackCost {
 	return { perSeatTools, inboxPerSeat, monthlyUsd, yearlyUsd: monthlyUsd * 12 }
 }
 
-/** Huriro Cloud is per workspace, not per seat. */
-export function huriroCloudCost(billing: 'monthly' | 'annual'): { monthlyUsd: number; yearlyUsd: number } {
-	return billing === 'annual' ? { monthlyUsd: 100 / 12, yearlyUsd: 100 } : { monthlyUsd: 10, yearlyUsd: 120 }
+/** Huriro Cloud is per workspace, auto-tiering by seat limit (Pro <= 25 seats, Business unlimited). */
+export function huriroCloudCost(
+	billing: 'monthly' | 'annual',
+	teamSize = 15
+): { tier: 'pro' | 'business'; monthlyUsd: number; yearlyUsd: number } {
+	if (teamSize > 25) {
+		return billing === 'annual'
+			? { tier: 'business', monthlyUsd: 500 / 12, yearlyUsd: 500 }
+			: { tier: 'business', monthlyUsd: 50, yearlyUsd: 600 }
+	}
+	return billing === 'annual'
+		? { tier: 'pro', monthlyUsd: 150 / 12, yearlyUsd: 150 }
+		: { tier: 'pro', monthlyUsd: 15, yearlyUsd: 180 }
 }

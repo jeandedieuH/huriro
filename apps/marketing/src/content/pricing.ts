@@ -124,6 +124,12 @@ export const CLOUD_TIERS: readonly TierOfferMeta[] = [
 		descId: 'pricing.tier.pro.desc'
 	},
 	{
+		id: 'business',
+		nameId: 'pricing.tier.business.name',
+		priceId: 'pricing.tier.business.price',
+		descId: 'pricing.tier.business.desc'
+	},
+	{
 		id: 'enterprise',
 		nameId: 'pricing.tier.enterprise.name',
 		priceId: 'pricing.tier.enterprise.price',

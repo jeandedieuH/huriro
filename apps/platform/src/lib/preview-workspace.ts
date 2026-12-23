@@ -9403,10 +9403,14 @@ export function createPreviewApiBridge(
 				},
 				quote: {
 					plan: 'pro',
-					usdCents: 1000,
-					annualUsdCents: 10000,
-					usdAmount: 10,
-					rwfAmount: 14000,
+					usdCents: 1500,
+					annualUsdCents: 15000,
+					usdAmount: 15,
+					rwfAmount: 21000,
+					businessUsdCents: 5000,
+					businessAnnualUsdCents: 50000,
+					businessUsdAmount: 50,
+					businessRwfAmount: 70000,
 					exchangeRateUsdToRwf: 1400,
 					exchangeRateSource: 'fallback',
 					exchangeRateFetchedAt: now

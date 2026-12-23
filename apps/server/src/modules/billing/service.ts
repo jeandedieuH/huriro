@@ -25,7 +25,13 @@ import {
 import { withIdempotency } from '../../api/context'
 import { getWorkspaceEntitlements, isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
-import { BILLING_DEFAULTS, type BillingModuleConfig, PLAN_LIMITS, resolveCheckoutItemSpec } from './catalog'
+import {
+	BILLING_DEFAULTS,
+	type BillingModuleConfig,
+	PLAN_LIMITS,
+	resolveCheckoutItemFromPolarProductId,
+	resolveCheckoutItemSpec
+} from './catalog'
 import { BILLING_EVENTS } from './events'
 import {
 	createFlutterwaveClient,
@@ -155,7 +161,9 @@ export async function getWorkspaceBillingSummary(
 	const activeIntents = await listActivePaymentIntents(tx, actor.workspaceId)
 	const quote = await getFxConverter(cfg).quoteProPlan(
 		cfg.workspacePriceUsdCents ?? BILLING_DEFAULTS.proMonthlyUsdCents,
-		cfg.workspaceAnnualUsdCents ?? BILLING_DEFAULTS.proAnnualUsdCents
+		cfg.workspaceAnnualUsdCents ?? BILLING_DEFAULTS.proAnnualUsdCents,
+		cfg.businessPriceUsdCents ?? BILLING_DEFAULTS.businessMonthlyUsdCents,
+		cfg.businessAnnualUsdCents ?? BILLING_DEFAULTS.businessAnnualUsdCents
 	)
 
 	const quotaEval = evaluateMeetingQuota({
@@ -359,10 +367,32 @@ export async function createBillingCheckout(
 		)
 	}
 
-	const spec = resolveCheckoutItemSpec(body.item, cfg)
+	const requestedItem = body.item ?? (body.plan === 'business' ? 'business_monthly' : 'pro_monthly')
+	const spec = resolveCheckoutItemSpec(requestedItem, cfg)
 	const existing = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
 		ensureBillingSubscriptionRow(tx, actor.workspaceId, body.billingEmail ?? null)
 	)
+
+	// Block self-serve downgrades from Business/Enterprise to Pro while > 25 non-guest seats are occupied.
+	if (
+		(spec.item === 'pro_monthly' || spec.item === 'pro_annual') &&
+		existing.status === 'active' &&
+		(existing.plan === 'business' || existing.plan === 'enterprise')
+	) {
+		const usage = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
+			computeWorkspaceBillingUsage(tx, actor.workspaceId)
+		)
+		const proSeatLimit = PLAN_LIMITS.pro.seatLimit ?? 25
+		if (usage.occupiedSeats > proSeatLimit) {
+			throw new HttpError(
+				409,
+				'seat_limit_exceeded',
+				`Reduce active non-guest members and pending invites to ${proSeatLimit} or fewer before switching to Pro.`,
+				'Guests do not count toward seat limits.',
+				{ limit: proSeatLimit, current: usage.occupiedSeats }
+			)
+		}
+	}
 
 	// Top-up minute packs require an active Meetings add-on; AI top-ups work standalone!
 	if (spec.item === 'topup_minutes') {
@@ -412,6 +442,7 @@ export async function createBillingCheckout(
 		customerId: existing.provider === 'polar' ? existing.providerCustomerId : null,
 		billingEmail: body.billingEmail ?? existing.billingEmail,
 		usdCents: spec.usdCents,
+		plan: spec.item.startsWith('business_') ? 'business' : 'pro',
 		item: spec.item
 	})
 
@@ -424,7 +455,12 @@ export async function createBillingCheckout(
 			successStatus: 201,
 			execute: async () => {
 				let targetId = existing.id
-				if (spec.item === 'pro_monthly' || spec.item === 'pro_annual') {
+				if (
+					spec.item === 'pro_monthly' ||
+					spec.item === 'pro_annual' ||
+					spec.item === 'business_monthly' ||
+					spec.item === 'business_annual'
+				) {
 					const recorded = await recordPendingCheckoutInvoice(tx, {
 						workspaceId: actor.workspaceId,
 						provider: 'polar',
@@ -531,6 +567,8 @@ interface PolarWebhookPayload {
 		}
 		readonly external_customer_id?: string | null
 		readonly subscription_id?: string
+		readonly product_id?: string
+		readonly product?: { readonly id?: string }
 		readonly current_period_start?: string | null
 		readonly current_period_end?: string | null
 		readonly cancel_at_period_end?: boolean
@@ -674,9 +712,11 @@ async function applyPolarWebhookPayload(
 				: null
 
 	const isRevoked = eventType === 'subscription.revoked' || eventType === 'subscription.canceled'
-	const rawItemMeta = typeof obj.metadata?.['item'] === 'string' ? obj.metadata['item'] : 'pro_monthly'
+	const productMatchedItem = resolveCheckoutItemFromPolarProductId(obj.product_id ?? obj.product?.id, cfg)
+	const rawItemMeta =
+		productMatchedItem ?? (typeof obj.metadata?.['item'] === 'string' ? obj.metadata['item'] : 'pro_monthly')
 	const spec = resolveCheckoutItemSpec(rawItemMeta as BillingCheckoutItem, cfg)
-	const plan: BillingPlan = isRevoked ? 'free' : 'pro'
+	const plan: BillingPlan = isRevoked ? 'free' : spec.item.startsWith('business_') ? 'business' : 'pro'
 	const status: BillingStatus = isRevoked
 		? 'canceled'
 		: obj.status === 'trialing'

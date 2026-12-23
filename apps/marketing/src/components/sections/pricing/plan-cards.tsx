@@ -18,7 +18,8 @@ export interface PlanCardsProps {
 }
 
 /**
- * Plan cards (§6.3): exactly two plans. Billing and currency are search-param
+ * Plan cards (§6.3): Self-hosted ($0) + Cloud Pro ($15/mo, 25 seats) + Cloud
+ * Business ($50/mo, unlimited seats). Billing and currency are search-param
  * state (`?billing=&currency=`) so a shared link reproduces the exact view.
  * RWF never shows a hard-coded figure — conversion happens at checkout.
  */
@@ -86,12 +87,12 @@ export function PlanCards({ billing, currency }: PlanCardsProps) {
 			)}
 
 			{/* cards */}
-			<div className="mt-8 grid gap-5 lg:grid-cols-2">
+			<div className="mt-8 grid gap-5 lg:grid-cols-3">
 				{/* self-hosted */}
 				<div className="flex flex-col rounded-2xl border border-hairline bg-card p-7">
 					<p className="text-sm font-medium text-muted-foreground">{mt('pricing.selfhosted.name')}</p>
 					<p className="mt-3 flex items-baseline gap-2">
-						<span className="tnum text-5xl font-semibold tracking-tight">
+						<span className="tnum text-4xl font-semibold tracking-tight xl:text-5xl">
 							{mt('pricing.selfhosted.price')}
 						</span>
 						<span className="text-sm text-muted-foreground">{mt('pricing.selfhosted.price-caption')}</span>
@@ -112,20 +113,20 @@ export function PlanCards({ billing, currency }: PlanCardsProps) {
 					</div>
 				</div>
 
-				{/* cloud — recommended: border beam + aurora */}
+				{/* cloud pro — recommended: border beam + aurora */}
 				<div className="relative flex flex-col overflow-hidden rounded-2xl border border-brand-ink/30 bg-card p-7">
 					<AuroraGlow className="absolute inset-0 opacity-50" />
 					<BorderBeam />
 					<div className="relative flex flex-1 flex-col">
-						<div className="flex items-center justify-between">
+						<div className="flex items-center justify-between gap-2">
 							<p className="text-sm font-medium text-muted-foreground">{mt('pricing.cloud.name')}</p>
 							<Badge tone="info">{mt('pricing.cloud.recommended')}</Badge>
 						</div>
 						{currency === 'rwf' ? (
 							<p className="mt-3 text-sm leading-relaxed text-muted-foreground">{mt('pricing.rwf.notice')}</p>
 						) : (
-							<p className="mt-3 flex items-baseline gap-2">
-								<span className="tnum text-5xl font-semibold tracking-tight">
+							<p className="mt-3 flex flex-wrap items-baseline gap-2">
+								<span className="tnum text-4xl font-semibold tracking-tight xl:text-5xl">
 									{billing === 'annual'
 										? mt('pricing.cloud.price.annual')
 										: mt('pricing.cloud.price.monthly')}
@@ -138,7 +139,7 @@ export function PlanCards({ billing, currency }: PlanCardsProps) {
 										<TooltipTrigger asChild>
 											<button
 												type="button"
-												className="ms-1 rounded-full border border-hairline px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+												className="rounded-full border border-hairline px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
 											>
 												{mt('pricing.cloud.not-per-seat')}
 											</button>
@@ -161,6 +162,43 @@ export function PlanCards({ billing, currency }: PlanCardsProps) {
 							</Button>
 							<p className="mt-3 text-xs text-muted-foreground">{mt('pricing.cloud.payment')}</p>
 						</div>
+					</div>
+				</div>
+
+				{/* cloud business — unlimited seats */}
+				<div className="flex flex-col rounded-2xl border border-hairline bg-card p-7">
+					<div className="flex items-center justify-between gap-2">
+						<p className="text-sm font-medium text-muted-foreground">{mt('pricing.business.name')}</p>
+						<Badge tone="outline">{mt('pricing.business.badge')}</Badge>
+					</div>
+					{currency === 'rwf' ? (
+						<p className="mt-3 text-sm leading-relaxed text-muted-foreground">{mt('pricing.rwf.notice')}</p>
+					) : (
+						<p className="mt-3 flex flex-wrap items-baseline gap-2">
+							<span className="tnum text-4xl font-semibold tracking-tight xl:text-5xl">
+								{billing === 'annual'
+									? mt('pricing.business.price.annual')
+									: mt('pricing.business.price.monthly')}
+							</span>
+							<span className="text-sm text-muted-foreground">
+								{billing === 'annual'
+									? mt('pricing.business.per.annual')
+									: mt('pricing.business.per.monthly')}
+							</span>
+						</p>
+					)}
+					<p className="mt-1.5 text-sm text-muted-foreground">{mt('pricing.business.tagline')}</p>
+					<ul className="mt-6 flex-1 space-y-2.5">
+						<FeatureRow text={mt('pricing.business.f1')} />
+						<FeatureRow text={mt('pricing.business.f2')} />
+						<FeatureRow text={mt('pricing.business.f3')} />
+						<FeatureRow text={mt('pricing.business.f4')} />
+					</ul>
+					<div className="mt-7">
+						<Button asChild tone="outline" size="lg" className="w-full sm:w-auto">
+							<a href={signUp({ plan: 'cloud', medium: 'pricing' })}>{mt('cta.start-trial')}</a>
+						</Button>
+						<p className="mt-3 text-xs text-muted-foreground">{mt('pricing.business.payment')}</p>
 					</div>
 				</div>
 			</div>

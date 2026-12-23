@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/contracts",
-	"version": "1.2.4",
+	"version": "1.2.5",
 	"private": true,
 	"description": "Wire format: TypeBox schemas, DTOs, error codes, event payloads (§7.2)",
 	"type": "module",
@@ -15,11 +15,12 @@
 		}
 	},
 	"dependencies": {
-		"typebox": "1.4.7"
+		"typebox": "1.4.10"
 	},
 	"scripts": {
 		"lint": "biome check .",
 		"typecheck": "tsc --noEmit -p tsconfig.json",
-		"test": "bun test"
+		"test": "bun test",
+		"update": "bun update --latest"
 	}
 }

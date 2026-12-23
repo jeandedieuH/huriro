@@ -204,13 +204,13 @@ export default function WorkspaceAdminSettingsScreen() {
 					<View className="gap-1.5">
 						<Text className="text-xs" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
 							Status: {billing.subscription.status} · Seats: {billing.usage.occupiedSeats}/
-							{billing.entitlements.seatLimit ?? billing.subscription.seatLimit} · Storage:{' '}
-							{(billing.usage.storageBytes / 1_048_576).toFixed(1)} MB /{' '}
-							{(
-								(billing.entitlements.storageLimitBytes ?? billing.subscription.storageLimitBytes) /
-								1_073_741_824
-							).toFixed(1)}{' '}
-							GB
+							{billing.entitlements.limitsExempt || billing.entitlements.seatLimit === null
+								? 'Unlimited'
+								: billing.entitlements.seatLimit}{' '}
+							· Storage: {(billing.usage.storageBytes / 1_048_576).toFixed(1)} MB /{' '}
+							{billing.entitlements.limitsExempt || billing.entitlements.storageLimitBytes === null
+								? 'Unlimited'
+								: `${(billing.entitlements.storageLimitBytes / 1_073_741_824).toFixed(1)} GB`}
 						</Text>
 						{billing.entitlements.inGracePeriod ? (
 							<Text className="text-[11px]" style={{ color: colors.warning }}>
