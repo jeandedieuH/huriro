@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { Container } from '../../src/components/app/container'
 import { SocialAuthButtons, type SocialProvidersStatus } from '../../src/components/auth/social-auth-buttons'
 import { ModalSheet, StatusBadge, TileMark } from '../../src/components/ui'
-import { fetchBetterAuthSession, getMobileAuthClient } from '../../src/lib/auth-client'
+import { fetchBetterAuthSession, getMobileAuthClient, saveAuthServerUrl } from '../../src/lib/auth-client'
 import { defaultServerUrl } from '../../src/lib/env'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { completeMobileAuthenticatedSession } from '../../src/lib/post-sign-in'
@@ -222,6 +222,7 @@ export default function SignInScreen() {
 		setBusy(true)
 		try {
 			const cleanUrl = parsed.data.serverUrl.replace(/\/$/, '')
+			await saveAuthServerUrl(cleanUrl)
 			const authClient = getMobileAuthClient(cleanUrl)
 			if (mode === 'sign-up') {
 				const { data, error } = await authClient.signUp.email({
@@ -281,6 +282,7 @@ export default function SignInScreen() {
 				throw new Error('Apple did not return an identity token.')
 			}
 			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
+			await saveAuthServerUrl(cleanUrl)
 			const authClient = getMobileAuthClient(cleanUrl)
 			const { data, error } = await authClient.signIn.social({
 				provider: 'apple',
@@ -321,6 +323,9 @@ export default function SignInScreen() {
 		try {
 			const cleanUrl = serverUrl.trim().replace(/\/$/, '')
 			const outcome = await signInWithBrowserProvider({ serverUrl: cleanUrl, provider })
+			// On Android warm start, `app/oauth-callback.tsx` is mounted on top and
+			// owns workspace bootstrap + navigation so we never double-navigate.
+			if (outcome.navigationClaimed) return
 			if (outcome.status === 'cancelled') {
 				// Dismissed or aborted at the provider — not an error worth a red alert.
 				setInfoNotice(t('auth.social.error.access-denied'))

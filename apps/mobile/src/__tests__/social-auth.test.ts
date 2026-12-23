@@ -1,15 +1,20 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	buildSocialAuthCallbackUrlFromParams,
+	captureRawOAuthCallbackUrl,
+	consumeRawOAuthCallbackUrl,
 	discoverAuthProviders,
 	formatSocialAuthError,
+	hasValidSessionCookieInJar,
 	isBrowserSocialProvider,
 	isSocialAuthCallbackPath,
+	nextOAuthCallbackRouteHref,
 	parseSocialAuthCallbackUrl,
 	runBrowserSocialSignIn,
 	SOCIAL_AUTH_CALLBACK_URL,
 	type SocialAuthTransport,
 	type SocialSessionBody,
+	setActiveOAuthCallbackObserver,
 	toSocialAuthCallbackHref
 } from '../lib/social-auth-flow'
 
@@ -212,6 +217,124 @@ describe('social auth helpers', () => {
 		expect(isBrowserSocialProvider('github')).toBe(true)
 		expect(isBrowserSocialProvider('apple')).toBe(false)
 		expect(isBrowserSocialProvider('facebook')).toBe(false)
+	})
+})
+
+describe('raw OAuth callback handoff', () => {
+	test('preserves raw percent-encoded HMAC plus signs verbatim and consumes once', () => {
+		// Better Auth session cookies contain URL-encoded base64 signatures where
+		// `+` is `%2B` inside the cookie value, double-encoded as `%252B` in `?cookie=...`.
+		const rawUrl =
+			'huriro://oauth-callback?cookie=__Secure-better-auth.session_token%3Dabc.sig%252B123%253D%3B%20Path%3D%2F'
+		expect(captureRawOAuthCallbackUrl(rawUrl)).toBe(true)
+
+		const consumed = consumeRawOAuthCallbackUrl()
+		expect(consumed).toBe(rawUrl)
+		// Second consumption returns null so stale callbacks are never replayed.
+		expect(consumeRawOAuthCallbackUrl()).toBeNull()
+
+		const parsed = parseSocialAuthCallbackUrl(consumed ?? '')
+		expect(parsed).toEqual({
+			status: 'cookie',
+			cookie: '__Secure-better-auth.session_token=abc.sig%2B123%3D; Path=/'
+		})
+	})
+
+	test('ignores non-callback paths without overwriting stashed callback state', () => {
+		const rawUrl = 'huriro://oauth-callback?error=access_denied'
+		expect(captureRawOAuthCallbackUrl(rawUrl)).toBe(true)
+		expect(captureRawOAuthCallbackUrl('huriro://tasks/ENG-1')).toBe(false)
+		expect(consumeRawOAuthCallbackUrl()).toBe(rawUrl)
+	})
+
+	test('notifies active observer immediately when a raw callback URL arrives', () => {
+		const observed: string[] = []
+		setActiveOAuthCallbackObserver((url) => {
+			observed.push(url)
+		})
+		try {
+			const rawUrl = 'huriro://oauth-callback?cookie=better-auth.session_token%3Dtok'
+			expect(captureRawOAuthCallbackUrl(rawUrl)).toBe(true)
+			expect(observed).toEqual([rawUrl])
+		} finally {
+			setActiveOAuthCallbackObserver(null)
+			consumeRawOAuthCallbackUrl()
+		}
+	})
+
+	test('generates strictly increasing opaque route hrefs without leaking cookies', () => {
+		const first = nextOAuthCallbackRouteHref()
+		const second = nextOAuthCallbackRouteHref()
+		expect(first).toMatch(/^\/oauth-callback\?nonce=\d+$/)
+		expect(second).toMatch(/^\/oauth-callback\?nonce=\d+$/)
+		expect(first).not.toBe(second)
+	})
+})
+
+describe('hasValidSessionCookieInJar', () => {
+	const now = Date.UTC(2026, 6, 1, 12, 0, 0)
+
+	test('returns true for a non-expired __Secure- or unprefixed session_token cookie', () => {
+		const future = new Date(now + 60_000).toISOString()
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'__Secure-better-auth.session_token': { value: 'tok.sig', expires: future }
+				}),
+				now
+			)
+		).toBe(true)
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'better-auth.session_token': { value: 'tok.sig', expires: future }
+				}),
+				now
+			)
+		).toBe(true)
+	})
+
+	test('returns true for a session cookie without an expires timestamp', () => {
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'better-auth.session_token': { value: 'tok.sig' }
+				}),
+				now
+			)
+		).toBe(true)
+	})
+
+	test('returns false for expired, empty, malformed, or non-session jars', () => {
+		const past = new Date(now - 1_000).toISOString()
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'__Secure-better-auth.session_token': { value: 'tok.sig', expires: past }
+				}),
+				now
+			)
+		).toBe(false)
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'__Secure-better-auth.session_token': { value: '' }
+				}),
+				now
+			)
+		).toBe(false)
+		expect(
+			hasValidSessionCookieInJar(
+				JSON.stringify({
+					'better-auth.state': { value: 'abc' },
+					'better-auth.session_data': { value: 'xyz' }
+				}),
+				now
+			)
+		).toBe(false)
+		expect(hasValidSessionCookieInJar(null, now)).toBe(false)
+		expect(hasValidSessionCookieInJar('', now)).toBe(false)
+		expect(hasValidSessionCookieInJar('{not-json', now)).toBe(false)
 	})
 })
 

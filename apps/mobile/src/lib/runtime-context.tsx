@@ -1,17 +1,32 @@
 import { activateI18n } from '@huriro/i18n'
 import { PresenceActivityController, SyncProvider } from '@huriro/sync-client'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { useMobileUiStore } from '../stores/mobile-ui-store'
-import { signOutBetterAuth } from './auth-client'
+import {
+	clearBetterAuthCookies,
+	clearPendingOAuthServerUrl,
+	fetchBetterAuthSession,
+	hasStoredBetterAuthSessionCookie,
+	loadAuthServerUrl,
+	loadPendingOAuthServerUrl,
+	normalizeServerUrl,
+	signOutBetterAuth
+} from './auth-client'
 import { type MobileAuthSession, MobileAuthStore } from './auth-store'
+import { defaultServerUrl } from './env'
+import { resolveMobileAuthBootstrap } from './post-sign-in'
 import { bootstrapMobileRuntime, type MobileRuntime } from './workspace-bootstrap'
+import { setPendingSignIn } from './workspace-join'
 
 activateI18n('en')
+
+export type PendingAuthRoute = '/(auth)/pick-workspace' | '/(auth)/create-workspace' | null
 
 interface MobileRuntimeContextValue {
 	readonly runtime: MobileRuntime | null
 	readonly loading: boolean
+	readonly pendingAuthRoute: PendingAuthRoute
 	readonly signInWithSession: (session: MobileAuthSession) => Promise<void>
 	readonly enterPreview: () => Promise<void>
 	readonly signOut: () => Promise<void>
@@ -23,20 +38,30 @@ const authStore = new MobileAuthStore()
 export function MobileRuntimeProvider({ children }: { readonly children: ReactNode }) {
 	const [runtime, setRuntime] = useState<MobileRuntime | null>(null)
 	const [loading, setLoading] = useState(true)
+	const [pendingAuthRoute, setPendingAuthRoute] = useState<PendingAuthRoute>(null)
 	const setSession = useMobileUiStore((s) => s.setSession)
+	const bootEpochRef = useRef(0)
 
 	const boot = useCallback(
 		async (opts: { readonly session?: MobileAuthSession | null; readonly preview?: boolean }) => {
+			const epoch = ++bootEpochRef.current
 			setLoading(true)
+			setPendingAuthRoute(null)
 			try {
 				const rt = await bootstrapMobileRuntime(opts)
+				if (epoch !== bootEpochRef.current) {
+					rt.dispose()
+					return
+				}
 				setRuntime((prev) => {
 					prev?.dispose()
 					return rt
 				})
 				setSession(opts.session ?? null, rt.isPreview)
 			} finally {
-				setLoading(false)
+				if (epoch === bootEpochRef.current) {
+					setLoading(false)
+				}
 			}
 		},
 		[setSession]
@@ -44,14 +69,68 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 
 	useEffect(() => {
 		let cancelled = false
-		void authStore.loadSession().then(async (saved) => {
-			if (cancelled) return
-			if (saved) {
-				await boot({ session: saved })
-			} else {
+		const startupEpoch = bootEpochRef.current
+
+		void (async () => {
+			try {
+				const saved = await authStore.loadSession()
+				if (cancelled || startupEpoch !== bootEpochRef.current) return
+				if (saved) {
+					await boot({ session: saved })
+					return
+				}
+
+				// If Better Auth already persisted a valid session cookie in SecureStore
+				// (e.g. OAuth returned right before an Android reload or process restart),
+				// recover the workspace session instead of bouncing back to Sign In.
+				const hasCookie = await hasStoredBetterAuthSessionCookie()
+				if (cancelled || startupEpoch !== bootEpochRef.current) return
+				if (!hasCookie) {
+					setLoading(false)
+					return
+				}
+
+				const serverUrl =
+					(await loadPendingOAuthServerUrl()) ??
+					(await loadAuthServerUrl()) ??
+					normalizeServerUrl(defaultServerUrl())
+				const betterAuthSession = await fetchBetterAuthSession(serverUrl)
+				if (cancelled || startupEpoch !== bootEpochRef.current) return
+				if (!betterAuthSession) {
+					await clearBetterAuthCookies()
+					await clearPendingOAuthServerUrl()
+					setLoading(false)
+					return
+				}
+
+				const resolution = await resolveMobileAuthBootstrap({
+					serverUrl,
+					token: betterAuthSession.token,
+					user: betterAuthSession.user,
+					fallbackEmail: betterAuthSession.user.email,
+					fallbackName: betterAuthSession.user.name
+				})
+				if (cancelled || startupEpoch !== bootEpochRef.current) return
+				await clearPendingOAuthServerUrl()
+
+				if (resolution.kind === 'boot') {
+					await authStore.saveSession(resolution.session)
+					await boot({ session: resolution.session })
+					return
+				}
+
+				setPendingSignIn(resolution.pendingSignIn)
+				setPendingAuthRoute(resolution.target)
 				setLoading(false)
+			} catch {
+				// Offline or transient startup recovery failure: leave stored Better Auth
+				// cookies intact and allow the sign-in screen to load cleanly.
+				if (!cancelled && startupEpoch === bootEpochRef.current) {
+					setLoading(false)
+				}
 			}
-		})
+		})()
+
 		return () => {
 			cancelled = true
 		}
@@ -90,6 +169,8 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 	}, [boot])
 
 	const signOut = useCallback(async () => {
+		bootEpochRef.current += 1
+		setPendingAuthRoute(null)
 		const currentSession = useMobileUiStore.getState().session ?? (await authStore.loadSession())
 		if (currentSession) {
 			await signOutBetterAuth(currentSession.serverUrl, currentSession.token)
@@ -107,6 +188,7 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 			value={{
 				runtime,
 				loading,
+				pendingAuthRoute,
 				signInWithSession,
 				enterPreview,
 				signOut

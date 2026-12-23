@@ -6,7 +6,7 @@ import { useHuriroColors } from '../src/lib/theme'
 import { useMobileUiStore } from '../src/stores/mobile-ui-store'
 
 export default function EntryIndex() {
-	const { runtime, loading } = useMobileRuntime()
+	const { runtime, loading, pendingAuthRoute } = useMobileRuntime()
 	const colors = useHuriroColors()
 	const lastActiveTab = useMobileUiStore((s) => s.lastActiveTab)
 
@@ -23,6 +23,9 @@ export default function EntryIndex() {
 
 	if (runtime) {
 		return <Redirect href={`/(tabs)/${lastActiveTab}` as never} />
+	}
+	if (pendingAuthRoute) {
+		return <Redirect href={pendingAuthRoute as never} />
 	}
 	return <Redirect href={'/(auth)/sign-in' as never} />
 }

@@ -101,6 +101,66 @@ export function isBrowserSocialProvider(value: string): value is BrowserSocialPr
 	return (BROWSER_SOCIAL_PROVIDERS as readonly string[]).includes(value)
 }
 
+// Raw callback URL handoff between `app/+native-intent.tsx` and `app/oauth-callback.tsx`.
+// Expo Router's `extractPathFromURL` double-decodes query params, which turns
+// `%2B` (`+`) inside Better Auth HMAC cookie signatures into spaces. Stashing
+// the raw OS URL before routing preserves the exact cookie string verbatim.
+let stashedRawCallbackUrl: string | null = null
+let activeCallbackObserver: ((url: string) => void) | null = null
+let callbackNavigationNonce = 0
+
+export function setActiveOAuthCallbackObserver(observer: ((url: string) => void) | null): void {
+	activeCallbackObserver = observer
+}
+
+/** Capture an incoming OS OAuth callback URL before Expo Router rewrites/decodes it. */
+export function captureRawOAuthCallbackUrl(url: string): boolean {
+	if (!isSocialAuthCallbackPath(url)) return false
+	stashedRawCallbackUrl = url
+	activeCallbackObserver?.(url)
+	return true
+}
+
+/** Consume and clear the most recently captured raw OAuth callback URL, if any. */
+export function consumeRawOAuthCallbackUrl(): string | null {
+	const url = stashedRawCallbackUrl
+	stashedRawCallbackUrl = null
+	return url
+}
+
+/** Build an opaque `/oauth-callback?nonce=...` href that keeps sensitive cookies out of router state. */
+export function nextOAuthCallbackRouteHref(): string {
+	callbackNavigationNonce += 1
+	return `${SOCIAL_AUTH_CALLBACK_PATH}?nonce=${callbackNavigationNonce}`
+}
+
+/**
+ * Pure check for whether a serialized `@better-auth/expo` cookie jar JSON string
+ * currently holds a non-expired `session_token` cookie.
+ */
+export function hasValidSessionCookieInJar(cookieJson: string | null, nowMs = Date.now()): boolean {
+	if (!cookieJson) return false
+	try {
+		const parsed = JSON.parse(cookieJson) as Record<
+			string,
+			{ readonly value?: unknown; readonly expires?: unknown } | undefined
+		>
+		if (!parsed || typeof parsed !== 'object') return false
+		for (const [name, entry] of Object.entries(parsed)) {
+			if (!name.includes('session_token')) continue
+			if (typeof entry?.value !== 'string' || entry.value.length === 0) continue
+			if (typeof entry.expires === 'string' && entry.expires.length > 0) {
+				const expiresAtMs = new Date(entry.expires).getTime()
+				if (Number.isFinite(expiresAtMs) && expiresAtMs <= nowMs) continue
+			}
+			return true
+		}
+		return false
+	} catch {
+		return false
+	}
+}
+
 /** Session body shape shared with the email/Apple flows in sign-in.tsx. */
 export interface SocialSessionBody {
 	readonly token: string
