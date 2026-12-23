@@ -10,12 +10,7 @@ import { type AclLevel, type ActorContext, aclSatisfies, can } from '@huriro/dom
 import { HttpError } from './error'
 
 export type DocPageAuthAction =
-	| 'doc.read'
-	| 'doc.comment'
-	| 'doc.write'
-	| 'doc.share'
-	| 'doc.verify'
-	| 'doc.publish'
+	'doc.read' | 'doc.comment' | 'doc.write' | 'doc.share' | 'doc.verify' | 'doc.publish'
 
 type ChannelAuthAction = 'channel.read' | 'channel.post' | 'channel.manage'
 

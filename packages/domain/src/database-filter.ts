@@ -6,17 +6,7 @@
 export const DATABASE_FILTER_LIMITS = { maxDepth: 8, maxNodes: 128, maxInList: 100 } as const
 
 export type DatabaseFilterOp =
-	| 'eq'
-	| 'neq'
-	| 'in'
-	| 'nin'
-	| 'lt'
-	| 'lte'
-	| 'gt'
-	| 'gte'
-	| 'contains'
-	| 'is_null'
-	| 'is_not_null'
+	'eq' | 'neq' | 'in' | 'nin' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains' | 'is_null' | 'is_not_null'
 
 export type DatabaseFilterExpr =
 	| {

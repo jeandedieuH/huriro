@@ -40,15 +40,7 @@ export interface Hotspot {
 }
 
 export type FeatureVisual =
-	| 'tasks'
-	| 'docs'
-	| 'chat'
-	| 'inbox'
-	| 'agents'
-	| 'search'
-	| 'automations'
-	| 'mobile'
-	| 'security'
+	'tasks' | 'docs' | 'chat' | 'inbox' | 'agents' | 'search' | 'automations' | 'mobile' | 'security'
 
 export interface FeatureSection {
 	readonly id: string

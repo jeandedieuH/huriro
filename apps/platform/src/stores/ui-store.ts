@@ -7,14 +7,7 @@ import { navigateToDestination, navigateToSettingsSection } from '@/lib/navigati
 export type AppDestination = 'home' | 'inbox' | 'tasks' | 'docs' | 'chat' | 'meetings' | 'settings'
 export type SidebarLevel = 'root' | 'feature'
 export type TasksPreset =
-	| 'all'
-	| 'my-tasks'
-	| 'this-week'
-	| 'my-week'
-	| 'overdue'
-	| 'due-soon'
-	| 'trash'
-	| 'triage'
+	'all' | 'my-tasks' | 'this-week' | 'my-week' | 'overdue' | 'due-soon' | 'trash' | 'triage'
 export type InboxFilter = 'unread' | 'all' | 'assigned' | 'mentions' | 'archived'
 export type InboxPane = 'notifications' | 'mail'
 export type SettingsSection =

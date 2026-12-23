@@ -26,17 +26,7 @@
  */
 
 export type FilterOp =
-	| 'eq'
-	| 'neq'
-	| 'in'
-	| 'nin'
-	| 'lt'
-	| 'lte'
-	| 'gt'
-	| 'gte'
-	| 'contains'
-	| 'is_null'
-	| 'is_not_null'
+	'eq' | 'neq' | 'in' | 'nin' | 'lt' | 'lte' | 'gt' | 'gte' | 'contains' | 'is_null' | 'is_not_null'
 
 export type FilterScalar = string | number | boolean
 

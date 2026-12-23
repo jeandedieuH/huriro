@@ -535,10 +535,7 @@ export function resolveEffectiveAvailability(input: ResolveAvailabilityInput): R
 // ---------- Notification suppression ----------
 
 export type NotificationSuppressionReason =
-	| 'skipped_ooo'
-	| 'skipped_dnd'
-	| 'skipped_off_hours'
-	| 'skipped_quiet_hours'
+	'skipped_ooo' | 'skipped_dnd' | 'skipped_off_hours' | 'skipped_quiet_hours'
 
 export interface NotificationSuppressionInput {
 	readonly availability: Pick<ResolvedAvailability, 'state' | 'isAcceptingNotifications'>

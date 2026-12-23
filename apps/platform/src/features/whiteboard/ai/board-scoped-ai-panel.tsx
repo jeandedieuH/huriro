@@ -35,10 +35,7 @@ import {
 } from './scoped/board-proposal-guards'
 
 export type BoardScopedAiAction =
-	| 'whiteboard.brainstorm'
-	| 'whiteboard.generate_diagram'
-	| 'whiteboard.cluster'
-	| 'whiteboard.summarize'
+	'whiteboard.brainstorm' | 'whiteboard.generate_diagram' | 'whiteboard.cluster' | 'whiteboard.summarize'
 
 const EMPTY_BOARD_OPS: readonly BoardOp[] = []
 

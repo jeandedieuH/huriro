@@ -427,13 +427,7 @@ export interface CreateApiKeyBody {
 }
 
 export type ApprovalStatusFilter =
-	| 'pending'
-	| 'approved'
-	| 'denied'
-	| 'expired'
-	| 'executing'
-	| 'executed'
-	| 'failed'
+	'pending' | 'approved' | 'denied' | 'expired' | 'executing' | 'executed' | 'failed'
 
 export interface ListApprovalsResult {
 	readonly data: readonly AgentApprovalDto[]

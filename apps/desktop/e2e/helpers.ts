@@ -182,12 +182,7 @@ export async function launchDesktopApp(options?: {
 }
 
 export type WebContentsMatcher =
-	| 'local-shell'
-	| 'quick-capture'
-	| 'call-pip'
-	| 'settings'
-	| 'cert-picker'
-	| { readonly origin: string }
+	'local-shell' | 'quick-capture' | 'call-pip' | 'settings' | 'cert-picker' | { readonly origin: string }
 
 /** Evaluate JavaScript inside a matching Electron `WebContents` (supports `WebContentsView`). */
 export async function evalInWebContents<T>(

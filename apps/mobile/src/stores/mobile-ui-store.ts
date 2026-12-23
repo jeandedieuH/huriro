@@ -8,13 +8,7 @@ export type MobileTabKey = 'inbox' | 'tasks' | 'chat' | 'docs'
 export type BiometricTimeoutMode = 'immediate' | '1m' | '5m'
 
 export type MobileGlobalSheet =
-	| 'none'
-	| 'quick-capture'
-	| 'search'
-	| 'ai'
-	| 'account'
-	| 'workspace'
-	| 'outbox'
+	'none' | 'quick-capture' | 'search' | 'ai' | 'account' | 'workspace' | 'outbox'
 
 export interface MobileUiState {
 	readonly session: MobileAuthSession | null

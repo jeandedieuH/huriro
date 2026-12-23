@@ -14,13 +14,7 @@ export const SCOPED_AI_MAX_FOLLOW_UPS = 6
 const MAX_TURN_CONTENT_LENGTH = 1200
 
 export type ScopedAiSessionStatus =
-	| 'idle'
-	| 'loading'
-	| 'streaming'
-	| 'ready'
-	| 'error'
-	| 'cancelled'
-	| 'applying'
+	'idle' | 'loading' | 'streaming' | 'ready' | 'error' | 'cancelled' | 'applying'
 
 export interface ScopedAiTurn {
 	readonly id: string

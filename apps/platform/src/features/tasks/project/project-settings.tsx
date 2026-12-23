@@ -35,15 +35,7 @@ import {
 } from './project-shared'
 
 export type ProjectSettingsSection =
-	| 'general'
-	| 'members'
-	| 'features'
-	| 'states'
-	| 'labels'
-	| 'estimates'
-	| 'cycles'
-	| 'intake'
-	| 'archive'
+	'general' | 'members' | 'features' | 'states' | 'labels' | 'estimates' | 'cycles' | 'intake' | 'archive'
 
 function colorPickerLabels(): ColorPickerLabels {
 	return {

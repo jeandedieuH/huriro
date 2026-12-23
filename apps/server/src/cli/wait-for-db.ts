@@ -10,8 +10,7 @@
 import type { Sql } from '@huriro/db'
 
 export type PingableSql =
-	| Sql
-	| ((strings: TemplateStringsArray, ...values: readonly unknown[]) => PromiseLike<unknown>)
+	Sql | ((strings: TemplateStringsArray, ...values: readonly unknown[]) => PromiseLike<unknown>)
 
 export interface WaitForDatabaseOptions {
 	readonly timeoutMs?: number

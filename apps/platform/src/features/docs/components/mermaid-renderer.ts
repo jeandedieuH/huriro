@@ -5,8 +5,7 @@
  */
 
 export type MermaidRenderResult =
-	| { readonly ok: true; readonly svg: string }
-	| { readonly ok: false; readonly error: string }
+	{ readonly ok: true; readonly svg: string } | { readonly ok: false; readonly error: string }
 
 let renderSequence = 0
 let initialized = false

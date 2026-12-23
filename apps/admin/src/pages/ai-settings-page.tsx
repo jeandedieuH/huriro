@@ -17,10 +17,7 @@ import { useAdminUiStore } from '@/stores/admin-ui-store'
 
 type Tier = 'fast' | 'balanced' | 'deep'
 type SettingKey =
-	| 'ai_kill_switch'
-	| 'ai_default_model_tier'
-	| 'ai_cost_multiplier'
-	| 'ai_embedding_monthly_char_cap'
+	'ai_kill_switch' | 'ai_default_model_tier' | 'ai_cost_multiplier' | 'ai_embedding_monthly_char_cap'
 
 type ConfirmTarget =
 	| { readonly kind: 'kill'; readonly next: boolean }

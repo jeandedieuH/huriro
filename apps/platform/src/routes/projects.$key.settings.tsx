@@ -4,15 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ProjectSection } from '@/features/tasks/project/project-route-utils'
 
 type ProjectSettingsSection =
-	| 'general'
-	| 'members'
-	| 'features'
-	| 'estimates'
-	| 'states'
-	| 'labels'
-	| 'cycles'
-	| 'intake'
-	| 'archive'
+	'general' | 'members' | 'features' | 'estimates' | 'states' | 'labels' | 'cycles' | 'intake' | 'archive'
 
 const SECTIONS: readonly ProjectSettingsSection[] = [
 	'general',

@@ -9,8 +9,7 @@ export interface MessageBodyProps {
 }
 
 type BlockSegment =
-	| { readonly kind: 'code'; readonly content: string }
-	| { readonly kind: 'text'; readonly content: string }
+	{ readonly kind: 'code'; readonly content: string } | { readonly kind: 'text'; readonly content: string }
 
 function splitFencedCodeBlocks(input: string): BlockSegment[] {
 	const segments: BlockSegment[] = []

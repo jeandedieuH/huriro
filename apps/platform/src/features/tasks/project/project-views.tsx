@@ -24,8 +24,7 @@ import { applySavedViewToUi, savedViewHref } from '../view-state'
 import { formatShortDateTime, useProjectCanWrite, useWorkspaceMembers } from './project-shared'
 
 export type ViewsScope =
-	| { readonly kind: 'workspace' }
-	| { readonly kind: 'project'; readonly project: ProjectDto }
+	{ readonly kind: 'workspace' } | { readonly kind: 'project'; readonly project: ProjectDto }
 
 export interface ViewsManagerProps {
 	readonly scope: ViewsScope
