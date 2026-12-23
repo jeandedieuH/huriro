@@ -1,12 +1,11 @@
 import { t } from '@huriro/i18n'
-import axios from 'axios'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import * as Linking from 'expo-linking'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Alert, Button, Card, FieldError, Input, Label, Spinner, TextField } from 'heroui-native'
 import { CheckCircle2, ChevronDown, Compass, Server } from 'lucide-react-native'
-import { useEffect, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, Pressable, Text, View } from 'react-native'
 import { z } from 'zod'
 import { Container } from '../../src/components/app/container'
 import { SocialAuthButtons, type SocialProvidersStatus } from '../../src/components/auth/social-auth-buttons'
@@ -17,7 +16,11 @@ import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { completeMobileAuthenticatedSession } from '../../src/lib/post-sign-in'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { signInWithBrowserProvider } from '../../src/lib/social-auth'
-import { type BrowserSocialProvider, formatSocialAuthError } from '../../src/lib/social-auth-flow'
+import {
+	type BrowserSocialProvider,
+	discoverAuthProviders,
+	formatSocialAuthError
+} from '../../src/lib/social-auth-flow'
 import { useHuriroColors } from '../../src/lib/theme'
 
 const SignInSchema = z.object({
@@ -88,6 +91,25 @@ export default function SignInScreen() {
 	const [forgotSent, setForgotSent] = useState(false)
 
 	const isCloudDefault = serverUrl.trim() === defaultServerUrl().trim()
+	const providerReqRef = useRef(0)
+
+	const loadProviders = useCallback(
+		async (targetUrl: string, signal?: AbortSignal): Promise<readonly string[] | null> => {
+			const reqId = ++providerReqRef.current
+			setProvidersStatus('loading')
+			const result = await discoverAuthProviders({ serverUrl: targetUrl, signal })
+			if (signal?.aborted || reqId !== providerReqRef.current) return null
+			if (result.status === 'ready') {
+				setEnabledProviders(result.providers)
+				setProvidersStatus('ready')
+				return result.providers
+			}
+			setEnabledProviders([])
+			setProvidersStatus('error')
+			return null
+		},
+		[]
+	)
 
 	useEffect(() => {
 		if (!oauthError) return
@@ -101,34 +123,24 @@ export default function SignInScreen() {
 	}, [oauthError])
 
 	useEffect(() => {
-		let cancelled = false
-		const cleanUrl = serverUrl.trim().replace(/\/$/, '')
-		setProvidersStatus('loading')
-		void axios
-			.get<{ providers?: readonly string[] }>(`${cleanUrl}/api/v1/auth/providers`, {
-				// Slow mobile networks / emulators can take ~10s for the first TLS round-trip.
-				timeout: 15000,
-				validateStatus: () => true
-			})
-			.then((res) => {
-				if (cancelled) return
-				if (res.status >= 200 && res.status < 300 && Array.isArray(res.data?.providers)) {
-					setEnabledProviders(res.data.providers)
-					setProvidersStatus('ready')
-				} else {
-					setEnabledProviders([])
-					setProvidersStatus('error')
-				}
-			})
-			.catch(() => {
-				if (cancelled) return
-				setEnabledProviders([])
-				setProvidersStatus('error')
-			})
+		const controller = new AbortController()
+		void loadProviders(serverUrl, controller.signal)
 		return () => {
-			cancelled = true
+			controller.abort()
 		}
-	}, [serverUrl])
+	}, [loadProviders, serverUrl])
+
+	useEffect(() => {
+		if (providersStatus !== 'error') return
+		const sub = AppState.addEventListener('change', (nextState) => {
+			if (nextState === 'active') {
+				void loadProviders(serverUrl)
+			}
+		})
+		return () => {
+			sub.remove()
+		}
+	}, [loadProviders, providersStatus, serverUrl])
 
 	async function completeAuthenticatedSession(
 		cleanUrl: string,
@@ -155,10 +167,17 @@ export default function SignInScreen() {
 			return
 		}
 		setHealthState({ kind: 'checking' })
+		const controller = new AbortController()
+		const timer = setTimeout(() => controller.abort(), 10000)
 		try {
-			const res = await axios.get(`${candidate}/api/v1/health`, {
-				timeout: 6000,
-				validateStatus: () => true
+			const res = await fetch(`${candidate}/health`, {
+				method: 'GET',
+				headers: {
+					accept: 'application/json',
+					'x-huriro-client': 'huriro-mobile'
+				},
+				credentials: 'omit',
+				signal: controller.signal
 			})
 			if (res.status >= 200 && res.status < 300) {
 				void hapticSuccess()
@@ -172,6 +191,8 @@ export default function SignInScreen() {
 				kind: 'error',
 				message: err instanceof Error ? err.message : 'Unable to reach server'
 			})
+		} finally {
+			clearTimeout(timer)
 		}
 	}
 
@@ -495,6 +516,7 @@ export default function SignInScreen() {
 						mode={mode}
 						disabled={busy}
 						pendingProvider={pendingProvider}
+						onRetryProviders={() => loadProviders(serverUrl)}
 						onBrowserProviderPress={(provider) => void handleBrowserSocialSignIn(provider)}
 						onApplePress={() => void handleAppleSignIn()}
 					/>

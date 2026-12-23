@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
 	buildSocialAuthCallbackUrlFromParams,
+	discoverAuthProviders,
 	formatSocialAuthError,
 	isBrowserSocialProvider,
 	isSocialAuthCallbackPath,
@@ -211,5 +212,101 @@ describe('social auth helpers', () => {
 		expect(isBrowserSocialProvider('github')).toBe(true)
 		expect(isBrowserSocialProvider('apple')).toBe(false)
 		expect(isBrowserSocialProvider('facebook')).toBe(false)
+	})
+})
+
+describe('discoverAuthProviders', () => {
+	test('succeeds on the first 200 response', async () => {
+		let calls = 0
+		const fetchImpl = (async () => {
+			calls += 1
+			return new Response(JSON.stringify({ providers: ['google', 'github'] }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		}) as unknown as typeof fetch
+
+		const result = await discoverAuthProviders({
+			serverUrl: 'https://app.huriro.xyz/',
+			fetchImpl,
+			retryDelayMs: 0
+		})
+		expect(result).toEqual({ status: 'ready', providers: ['google', 'github'] })
+		expect(calls).toBe(1)
+	})
+
+	test('retries transient network errors and 5xx responses before succeeding', async () => {
+		let calls = 0
+		const fetchImpl = (async () => {
+			calls += 1
+			if (calls === 1) throw new Error('Network request failed')
+			if (calls === 2) return new Response('unavailable', { status: 503 })
+			return new Response(JSON.stringify({ providers: ['google'] }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		}) as unknown as typeof fetch
+
+		const result = await discoverAuthProviders({
+			serverUrl: 'https://app.huriro.xyz',
+			fetchImpl,
+			attempts: 3,
+			retryDelayMs: 0
+		})
+		expect(result).toEqual({ status: 'ready', providers: ['google'] })
+		expect(calls).toBe(3)
+	})
+
+	test('fails fast without retrying on 4xx responses', async () => {
+		let calls = 0
+		const fetchImpl = (async () => {
+			calls += 1
+			return new Response('not found', { status: 404 })
+		}) as unknown as typeof fetch
+
+		const result = await discoverAuthProviders({
+			serverUrl: 'https://app.huriro.xyz',
+			fetchImpl,
+			attempts: 3,
+			retryDelayMs: 0
+		})
+		expect(result).toEqual({ status: 'error', message: 'Server returned HTTP 404' })
+		expect(calls).toBe(1)
+	})
+
+	test('stops immediately when aborted via AbortSignal', async () => {
+		const controller = new AbortController()
+		controller.abort()
+		let calls = 0
+		const fetchImpl = (async () => {
+			calls += 1
+			return new Response(JSON.stringify({ providers: ['google'] }), { status: 200 })
+		}) as unknown as typeof fetch
+
+		const result = await discoverAuthProviders({
+			serverUrl: 'https://app.huriro.xyz',
+			fetchImpl,
+			signal: controller.signal,
+			retryDelayMs: 0
+		})
+		expect(result).toEqual({ status: 'error', message: 'aborted' })
+		expect(calls).toBe(0)
+	})
+
+	test('returns error after exhausting retry attempts', async () => {
+		let calls = 0
+		const fetchImpl = (async () => {
+			calls += 1
+			throw new Error('offline')
+		}) as unknown as typeof fetch
+
+		const result = await discoverAuthProviders({
+			serverUrl: 'https://app.huriro.xyz',
+			fetchImpl,
+			attempts: 3,
+			retryDelayMs: 0
+		})
+		expect(result).toEqual({ status: 'error', message: 'offline' })
+		expect(calls).toBe(3)
 	})
 })

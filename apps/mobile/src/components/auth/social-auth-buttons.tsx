@@ -27,6 +27,8 @@ export interface SocialAuthButtonsProps {
 	readonly disabled: boolean
 	/** Provider whose browser flow is currently running (shows a spinner). */
 	readonly pendingProvider: BrowserSocialProvider | null
+	/** Re-runs provider discovery when a user taps a button after a failed check. */
+	readonly onRetryProviders?: (() => Promise<readonly string[] | null>) | undefined
 	readonly onBrowserProviderPress: (provider: BrowserSocialProvider) => void
 	readonly onApplePress: () => void
 }
@@ -73,16 +75,25 @@ export function SocialAuthButtons({
 	mode,
 	disabled,
 	pendingProvider,
+	onRetryProviders,
 	onBrowserProviderPress,
 	onApplePress
 }: SocialAuthButtonsProps) {
 	const colors = useHuriroColors()
 	const appleAvailable = useAppleAuthAvailable()
+	const [retryingProvider, setRetryingProvider] = useState<SocialProviderId | null>(null)
 	const [unavailable, setUnavailable] = useState<
 		| { readonly kind: 'not-configured'; readonly provider: SocialProviderId }
 		| { readonly kind: 'check-failed' }
 		| null
 	>(null)
+
+	useEffect(() => {
+		if (providersStatus === 'ready') {
+			setUnavailable((prev) => (prev?.kind === 'check-failed' ? null : prev))
+		}
+	}, [providersStatus])
+
 	const notice =
 		unavailable?.kind === 'check-failed' && providersStatus === 'error'
 			? t('mobile.auth.social-check-failed')
@@ -92,11 +103,32 @@ export function SocialAuthButtons({
 				? notConfiguredMessage(unavailable.provider)
 				: null
 	const loading = providersStatus === 'loading'
+	const retrying = retryingProvider !== null
+
+	async function retryAndProceed(provider: SocialProviderId, proceed: () => void) {
+		if (!onRetryProviders) {
+			setUnavailable({ kind: 'check-failed' })
+			return
+		}
+		setUnavailable(null)
+		setRetryingProvider(provider)
+		const refreshed = await onRetryProviders()
+		setRetryingProvider(null)
+		if (refreshed === null) {
+			setUnavailable({ kind: 'check-failed' })
+			return
+		}
+		if (!refreshed.includes(provider)) {
+			setUnavailable({ kind: 'not-configured', provider })
+			return
+		}
+		proceed()
+	}
 
 	function handleBrowserProviderPress(provider: BrowserSocialProvider) {
-		if (loading) return
+		if (loading || retrying) return
 		if (providersStatus === 'error') {
-			setUnavailable({ kind: 'check-failed' })
+			void retryAndProceed(provider, () => onBrowserProviderPress(provider))
 			return
 		}
 		if (!enabledProviders.includes(provider)) {
@@ -108,9 +140,9 @@ export function SocialAuthButtons({
 	}
 
 	function handleApplePress() {
-		if (loading) return
+		if (loading || retrying) return
 		if (providersStatus === 'error') {
-			setUnavailable({ kind: 'check-failed' })
+			void retryAndProceed('apple', onApplePress)
 			return
 		}
 		if (!enabledProviders.includes('apple')) {
@@ -134,7 +166,7 @@ export function SocialAuthButtons({
 			<View className="flex-row gap-2.5">
 				{BROWSER_SOCIAL_PROVIDERS.map((provider) => {
 					const label = provider === 'google' ? t('auth.social.google') : t('auth.social.github')
-					const isPending = pendingProvider === provider
+					const isPending = pendingProvider === provider || retryingProvider === provider
 					const isEnabled = enabledProviders.includes(provider)
 					return (
 						<Button
@@ -142,7 +174,7 @@ export function SocialAuthButtons({
 							className="flex-1"
 							variant="secondary"
 							size="lg"
-							isDisabled={disabled || loading}
+							isDisabled={disabled || loading || retrying}
 							style={{ opacity: isEnabled ? 1 : 0.75 }}
 							accessibilityLabel={t('auth.social.continue-with', { provider: label })}
 							onPress={() => handleBrowserProviderPress(provider)}
@@ -176,10 +208,16 @@ export function SocialAuthButtons({
 					style={{
 						width: '100%',
 						height: 48,
-						opacity: disabled ? 0.5 : loading ? 0.75 : enabledProviders.includes('apple') ? 1 : 0.75
+						opacity: disabled
+							? 0.5
+							: loading || retrying
+								? 0.75
+								: enabledProviders.includes('apple')
+									? 1
+									: 0.75
 					}}
 					onPress={() => {
-						if (!disabled) handleApplePress()
+						if (!disabled && !retrying) handleApplePress()
 					}}
 				/>
 			) : null}

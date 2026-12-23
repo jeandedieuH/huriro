@@ -171,3 +171,103 @@ export async function runBrowserSocialSignIn(input: {
 
 	return { status: 'cancelled' }
 }
+
+export type AuthProvidersDiscoveryResult =
+	| { readonly status: 'ready'; readonly providers: readonly string[] }
+	| { readonly status: 'error'; readonly message: string }
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+	if (ms <= 0 || signal?.aborted) return Promise.resolve()
+	return new Promise((resolve) => {
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', onAbort)
+			resolve()
+		}, ms)
+		const onAbort = () => {
+			clearTimeout(timer)
+			signal?.removeEventListener('abort', onAbort)
+			resolve()
+		}
+		signal?.addEventListener('abort', onAbort, { once: true })
+	})
+}
+
+/**
+ * Discover configured social OAuth providers from `/api/v1/auth/providers`
+ * using native `fetch` with per-attempt timeout and retry for transient errors.
+ */
+export async function discoverAuthProviders(input: {
+	readonly serverUrl: string
+	readonly fetchImpl?: typeof fetch | undefined
+	readonly signal?: AbortSignal | undefined
+	readonly attempts?: number | undefined
+	readonly timeoutMs?: number | undefined
+	readonly retryDelayMs?: number | undefined
+}): Promise<AuthProvidersDiscoveryResult> {
+	const cleanUrl = input.serverUrl.trim().replace(/\/+$/, '')
+	const fetchFn = input.fetchImpl ?? fetch
+	const attempts = Math.max(1, input.attempts ?? 3)
+	const timeoutMs = input.timeoutMs ?? 15000
+	const retryDelayMs = input.retryDelayMs ?? 600
+	let lastMessage = 'Unable to reach server'
+
+	for (let attempt = 0; attempt < attempts; attempt += 1) {
+		if (input.signal?.aborted) {
+			return { status: 'error', message: 'aborted' }
+		}
+
+		const controller = new AbortController()
+		const onOuterAbort = () => controller.abort()
+		input.signal?.addEventListener('abort', onOuterAbort, { once: true })
+		const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+		try {
+			const res = await fetchFn(`${cleanUrl}/api/v1/auth/providers`, {
+				method: 'GET',
+				headers: {
+					accept: 'application/json',
+					'x-huriro-client': 'huriro-mobile'
+				},
+				credentials: 'omit',
+				signal: controller.signal
+			})
+
+			if (res.status >= 200 && res.status < 300) {
+				let data: unknown
+				try {
+					data = await res.json()
+				} catch {
+					return { status: 'error', message: 'Invalid provider list from server' }
+				}
+				const providers = (data as { providers?: unknown } | null)?.providers
+				if (!Array.isArray(providers)) {
+					return { status: 'error', message: 'Invalid provider list from server' }
+				}
+				return {
+					status: 'ready',
+					providers: providers.filter((item): item is string => typeof item === 'string')
+				}
+			}
+
+			if (res.status >= 400 && res.status < 500) {
+				return { status: 'error', message: `Server returned HTTP ${res.status}` }
+			}
+
+			lastMessage = `Server returned HTTP ${res.status}`
+		} catch (err) {
+			if (input.signal?.aborted) {
+				return { status: 'error', message: 'aborted' }
+			}
+			lastMessage = err instanceof Error ? err.message : 'Unable to reach server'
+		} finally {
+			clearTimeout(timer)
+			input.signal?.removeEventListener('abort', onOuterAbort)
+		}
+
+		if (attempt < attempts - 1 && !input.signal?.aborted) {
+			await sleepAbortable(retryDelayMs * (attempt + 1), input.signal)
+		}
+	}
+
+	return { status: 'error', message: lastMessage }
+}
