@@ -135,6 +135,11 @@ export class WsSignalClient {
 				this.reconnectTimer = null
 			}
 			this.reconnectAttempt = 0
+			// Drop the dead socket's connection state and heartbeat watchdog before
+			// dialing a replacement — otherwise the watchdog can observe the stale
+			// `lastActivityAt` and force-reconnect the fresh socket mid-handshake.
+			this.stopHeartbeatWatchdog()
+			this.setConnected(false)
 			void this.connect()
 			return
 		}

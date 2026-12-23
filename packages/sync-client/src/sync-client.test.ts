@@ -2723,7 +2723,10 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			transport,
 			wsUrl: 'wss://huriro.example/ws',
 			pollIntervalMs: 60_000,
-			wsHeartbeatTimeoutMs: 60,
+			// Long enough that the heartbeat watchdog cannot race the resume/focus
+			// assertions below under a slow CI worker. Zombie-socket detection is
+			// covered by the dedicated WsSignalClient test above.
+			wsHeartbeatTimeoutMs: 5_000,
 			webSocketFactory: (url) => {
 				const ws = new MockWebSocket(url)
 				sockets.push(ws)
@@ -2740,7 +2743,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			const s0 = sockets[0]
 			if (!s0) throw new Error('expected initial socket')
 			s0.simulateOpen()
-			s0.simulateMessage({ t: 'ready', serverCursor: 1, heartbeatMs: 30 })
+			s0.simulateMessage({ t: 'ready', serverCursor: 1, heartbeatMs: 5_000 })
 
 			// Simulate socket closed during laptop sleep.
 			s0.readyState = 3
@@ -2754,7 +2757,16 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			// Becoming visible triggers resume(), revives socket, fires onResume, and pulls deltas.
 			mockDoc.visibilityState = 'visible'
 			for (const fn of docListeners.get('visibilitychange') ?? []) fn()
-			await new Promise((r) => setTimeout(r, 20))
+			const visibleDeadline = Date.now() + 500
+			while (
+				(resumeCallbacks < 1 ||
+					sockets.length < 2 ||
+					changeCalls <= callsBeforeResume ||
+					engine.getStatus().cursor < 4) &&
+				Date.now() < visibleDeadline
+			) {
+				await new Promise((r) => setTimeout(r, 10))
+			}
 			expect(resumeCallbacks).toBe(1)
 			expect(sockets).toHaveLength(2)
 			expect(changeCalls).toBeGreaterThan(callsBeforeResume)
@@ -2773,7 +2785,7 @@ describe('Self-healing sync & WsSignalClient resilience', () => {
 			const s1 = sockets[1]
 			if (!s1) throw new Error('expected reconnected socket')
 			s1.simulateOpen()
-			s1.simulateMessage({ t: 'ready', serverCursor: 4, heartbeatMs: 30 })
+			s1.simulateMessage({ t: 'ready', serverCursor: 4, heartbeatMs: 5_000 })
 			// Reconnect handling is asynchronous; poll briefly instead of relying on
 			// a fixed 20 ms timer, which is flaky while the full monorepo test fan-out runs.
 			for (let attempt = 0; attempt < 50 && resumeCallbacks < 3; attempt++) {
