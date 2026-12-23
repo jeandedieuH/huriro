@@ -120,7 +120,12 @@ function MermaidNodeView(props: NodeViewProps) {
 						) : (
 							<div
 								ref={(el) => {
-									if (el && el.innerHTML !== svgHtml) el.innerHTML = svgHtml
+									if (!el) return
+									if (el.innerHTML !== svgHtml) el.innerHTML = svgHtml
+									const svg = el.querySelector('svg')
+									if (!svg) return
+									const label = alt.trim() || t('docs.mermaid.alt-placeholder')
+									if (svg.getAttribute('aria-label') !== label) svg.setAttribute('aria-label', label)
 								}}
 								className="max-w-full"
 							/>
