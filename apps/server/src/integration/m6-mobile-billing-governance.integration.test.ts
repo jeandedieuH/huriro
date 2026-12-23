@@ -1,7 +1,7 @@
 /**
  * Real PostgreSQL 19 M6 integration tests:
  *   - Mobile push token CRUD + Expo hint dispatch + DeviceNotRegistered auto-revoke + RLS
- *   - Cloud Billing (mode='cloud'): Polar ($10 USD) + Flutterwave African Mobile Money (zero-webhook pull verification)
+ *   - Cloud Billing (mode='cloud'): Polar ($15 USD) + Flutterwave African Mobile Money (zero-webhook pull verification)
  *   - Live/cache/fallback USD->local currency conversion, Cloud Free tier 5-seat cap, anti-replay & web-only billing guard (`403 web_only_billing`)
  *   - Governance: GDPR JSON workspace export + download CSP headers + `erase_user_identity`
  */
@@ -252,7 +252,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 		expect(memberSub.status).toBe(403)
 	})
 
-	it('supports Polar ($10 USD) + Flutterwave (African MoMo pull verification), Free seat cap, and anti-replay invariants', async () => {
+	it('supports Polar ($15 USD) + Flutterwave (African MoMo pull verification), Free seat cap, and anti-replay invariants', async () => {
 		if (!db) return
 		const runTag = randomUUID().slice(0, 8)
 		const runTxBase = (randomBytes(3).readUIntBE(0, 3) + 100_000) * 10
@@ -369,7 +369,19 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 			}
 		})
 
-		// Cloud Free tier 5-seat limit blocks 6th non-guest seat invite before upgrading (wsA has 5 active seats)
+		// ADR-0046 excludes guests from seat counts, so wsA starts with 4 active
+		// non-guest seats (owner, admin, memberA, memberB) + 1 guest + 1 suspended.
+		// Reactivating the suspended member fills the 5th Free seat.
+		const reactivateFifth = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/members/${fx.suspendedId}/status`,
+			workspaceId: fx.workspaceId,
+			userId: fx.ownerId,
+			body: { status: 'active' }
+		})
+		expect(reactivateFifth.status).toBe(200)
+
+		// Cloud Free tier 5-seat limit blocks 6th non-guest seat invite before upgrading (wsA now has 5 active seats)
 		const freeSeatBlocked = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/invitations',
@@ -398,7 +410,7 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 				role: 'guest'
 			}
 		})
-		expect(guestInviteAllowed.status).toBe(201)
+		expect(guestInviteAllowed.status).toBe(200)
 
 		// Promoting that pending guest invite to member must re-check seat limits and fail with 402
 		const promoteGuestBlocked = await apiRequest(app, {

@@ -1,6 +1,5 @@
 import { View } from 'react-native'
-import Svg, { Path } from 'react-native-svg'
-import { useHuriroColors } from '../../lib/theme'
+import Svg, { G, Path } from 'react-native-svg'
 
 export type HuriroPillarKey = 'inbox' | 'docs' | 'chat' | 'tasks'
 
@@ -9,46 +8,70 @@ interface TileMarkProps {
 	readonly activePillar?: HuriroPillarKey
 }
 
+// The artwork is authored in a 500x500 space; the tight square crop keeps
+// the mark visually large at small render sizes while preserving the exact shapes.
+const VIEW_BOX = '20 20 460 460'
+const OUTER_TRANSFORM = 'matrix(0.682623,0,0,0.682623,-91.311463,-9.221282)'
+
+// The two base tile silhouettes — the official artwork reuses each twice under different matrices.
+const TILE_PATH_TALL =
+	'M331.68,288.362C336.648,280.889 349.642,274.702 349.642,274.702L480.191,211.082C480.191,211.082 491.923,205.978 500,210.665C509.73,216.31 509.944,227.316 509.944,227.316L505.2,324.946C505.2,324.946 503.015,347.383 495.824,355.005C482.095,369.556 462.246,378.541 462.246,378.541L363.956,421.592C363.956,421.592 347.523,429.366 336.457,426.525C327.062,424.112 325.943,408.73 325.943,408.73L326.901,306.837C326.901,306.837 328.081,293.775 331.68,288.362Z'
+const TILE_PATH_WIDE =
+	'M331.68,288.362C337.463,278.859 347.786,273.112 347.786,273.112L439.639,229.046C439.639,229.046 465.965,218.265 489.213,231.12C512.728,244.123 509.348,276.072 509.348,276.072L504.667,323.098C504.667,323.098 502.335,338.301 496.742,344.802C489.052,353.74 475.902,358.142 475.902,358.142L357.493,412.313C357.493,412.313 346.363,417.104 337.617,413.6C328.613,409.992 327.435,398.622 327.435,398.622L326.901,306.837C326.901,306.837 327.461,295.294 331.68,288.362Z'
+
+interface TileShape {
+	readonly d: string
+	readonly transform: string
+	// Exact rgb values of the official brand artwork — static brand asset, not UI chrome.
+	readonly fill: string
+}
+
+const TILE_SHAPES: Record<HuriroPillarKey, TileShape> = {
+	inbox: {
+		d: TILE_PATH_TALL,
+		transform: 'matrix(1.692691,-0.021841,0.021841,1.692691,-374.640963,-288.285287)',
+		fill: 'rgb(227,175,190)'
+	},
+	docs: {
+		d: TILE_PATH_WIDE,
+		transform: 'matrix(-1.692832,0.001414,-0.001414,-1.692832,1369.295558,756.047911)',
+		fill: 'rgb(211,97,130)'
+	},
+	chat: {
+		d: TILE_PATH_WIDE,
+		transform: 'matrix(1.692832,-0.001414,0.001414,1.692832,-369.407247,3.4381)',
+		fill: 'rgb(211,97,130)'
+	},
+	tasks: {
+		d: TILE_PATH_TALL,
+		transform: 'matrix(-1.692786,0.012538,-0.012538,-1.692786,1372.46284,1052.367842)',
+		fill: 'rgb(217,31,86)'
+	}
+}
+
+// Paint order matches the source artwork exactly.
+const ORDER: readonly HuriroPillarKey[] = ['inbox', 'tasks', 'chat', 'docs']
+
 /**
- * Huriro's four-tile geometric brand mark (-12deg skew parallelograms).
- * Each tile corresponds to one of the four workspace pillars:
- * top-left = Inbox, top-right = Docs, bottom-left = Chat, bottom-right = Tasks.
+ * Huriro's official four-tile brand mark (ported from marketing's TileMark /
+ * public/brand/icon.svg). Each tile corresponds to one of the four workspace
+ * pillars: top-left = Inbox, top-right = Docs, bottom-left = Chat, bottom-right = Tasks.
  */
 export function TileMark({ size = 28, activePillar }: TileMarkProps) {
-	const colors = useHuriroColors()
-	const mutedFill = colors.isDark ? 'rgba(255,255,255,0.22)' : 'rgba(29,31,36,0.18)'
-	const primaryFill = colors.accent
-
-	const tileColor = (pillar: HuriroPillarKey, defaultPrimary = false) => {
-		if (activePillar) {
-			return activePillar === pillar ? primaryFill : mutedFill
-		}
-		return defaultPrimary ? primaryFill : colors.foreground
-	}
-
 	return (
 		<View accessibilityRole="image" accessibilityLabel="Huriro" style={{ width: size, height: size }}>
-			<Svg width={size} height={size} viewBox="0 0 32 32" fill="none">
-				{/* Top-Left: Inbox */}
-				<Path
-					d="M5.2 4.5C5.5 3.6 6.3 3 7.2 3H14.5C15.5 3 16.2 3.9 15.9 4.9L14.2 12.1C13.9 13 13.1 13.6 12.2 13.6H4.9C3.9 13.6 3.2 12.7 3.5 11.7L5.2 4.5Z"
-					fill={tileColor('inbox')}
-				/>
-				{/* Top-Right: Docs */}
-				<Path
-					d="M18.6 4.5C18.9 3.6 19.7 3 20.6 3H27.9C28.9 3 29.6 3.9 29.3 4.9L27.6 12.1C27.3 13 26.5 13.6 25.6 13.6H18.3C17.3 13.6 16.6 12.7 16.9 11.7L18.6 4.5Z"
-					fill={tileColor('docs')}
-				/>
-				{/* Bottom-Left: Chat */}
-				<Path
-					d="M2.6 18.4C2.9 17.5 3.7 16.9 4.6 16.9H11.9C12.9 16.9 13.6 17.8 13.3 18.8L11.6 26C11.3 26.9 10.5 27.5 9.6 27.5H2.3C1.3 27.5 0.6 26.6 0.9 25.6L2.6 18.4Z"
-					fill={tileColor('chat')}
-				/>
-				{/* Bottom-Right: Tasks (Brand Crimson by default) */}
-				<Path
-					d="M16 18.4C16.3 17.5 17.1 16.9 18 16.9H25.3C26.3 16.9 27 17.8 26.7 18.8L25 26C24.7 26.9 23.9 27.5 23 27.5H15.7C14.7 27.5 14 26.6 14.3 25.6L16 18.4Z"
-					fill={tileColor('tasks', true)}
-				/>
+			<Svg width={size} height={size} viewBox={VIEW_BOX} fill="none">
+				<G transform={OUTER_TRANSFORM}>
+					{ORDER.map((key) => {
+						const shape = TILE_SHAPES[key]
+						const dimmed = activePillar !== undefined && activePillar !== key
+						return (
+							<G key={key} transform={shape.transform} opacity={dimmed ? 0.35 : 1}>
+								<Path d={shape.d} fill={shape.fill} />
+							</G>
+						)
+					})}
+				</G>
 			</Svg>
 		</View>
 	)

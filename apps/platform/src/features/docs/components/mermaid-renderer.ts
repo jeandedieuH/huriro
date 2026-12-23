@@ -27,7 +27,6 @@ export async function renderMermaidSvg(rawCode: string): Promise<MermaidRenderRe
 				startOnLoad: false,
 				securityLevel: 'strict',
 				theme: 'neutral',
-				flowchart: { htmlLabels: false },
 				sequence: { useMaxWidth: true }
 			})
 			initialized = true
