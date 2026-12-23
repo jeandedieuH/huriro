@@ -25,7 +25,12 @@ describe('M11 mail parity (PostgreSQL 19)', () => {
 
 		const acct = await asA('/api/v1/mail/accounts', {
 			method: 'POST',
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
+			body: {
+				provider: 'inbound_parse',
+				address: 'support@test.huriro.xyz',
+				displayName: 'Support',
+				visibility: 'workspace'
+			}
 		})
 		expect(acct.status).toBe(201)
 		const accountId = String(acct.json['id'])

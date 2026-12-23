@@ -861,6 +861,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	listMailAccounts(): Promise<MailAccountDto[]>
 	createMailAccount(body: CreateMailAccountBody): Promise<MailAccountDto>
 	updateMailAccount(id: string, body: UpdateMailAccountBody): Promise<MailAccountDto>
+	deleteMailAccount(id: string): Promise<void>
 	verifyMailAccountDomain(
 		id: string
 	): Promise<{ readonly verified: boolean; readonly missingRecords: readonly string[] }>
@@ -872,6 +873,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	createMailIdentity(body: CreateMailIdentityBody): Promise<MailIdentityDto>
 	listMailInboxes(): Promise<MailInboxDto[]>
 	createMailInbox(body: CreateMailInboxBody): Promise<MailInboxDto>
+	deleteMailInbox(id: string): Promise<void>
 	listMailConversations(filter: {
 		readonly inboxId?: string | undefined
 		readonly status?: MailConversationStatus | undefined

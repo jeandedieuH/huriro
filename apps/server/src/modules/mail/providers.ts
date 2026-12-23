@@ -12,9 +12,60 @@
  * never log them.
  */
 import { createHash } from 'node:crypto'
-import axios from 'axios'
-import { type DnsResolver, safeEgressFetch } from '../../api/egress'
+import { type DnsResolver, type SafeEgressOptions, safeEgressFetch } from '../../api/egress'
 import { resolveSmtpConnectionTarget } from '../../email'
+
+export interface MailProviderRequestOptions {
+	readonly fetchImpl?: typeof fetch | undefined
+	readonly resolver?: DnsResolver | undefined
+}
+
+const textDecoder = new TextDecoder()
+
+function providerErrorMessage(provider: string, status: number, bodyBytes: Uint8Array): string {
+	let detail = ''
+	try {
+		const parsed = JSON.parse(textDecoder.decode(bodyBytes)) as {
+			error?: string | { message?: string; code?: string }
+			error_description?: string
+			message?: string
+		}
+		if (typeof parsed.error === 'string') detail = parsed.error
+		else if (parsed.error && typeof parsed.error === 'object' && typeof parsed.error.message === 'string') {
+			detail = parsed.error.message
+		} else if (typeof parsed.error_description === 'string') {
+			detail = parsed.error_description
+		} else if (typeof parsed.message === 'string') {
+			detail = parsed.message
+		}
+	} catch {
+		// Non-JSON error body — fall back to the status line.
+	}
+	const base = `${provider} API ${status}`
+	return detail ? `${base}: ${detail.replace(/\s+/g, ' ').trim().slice(0, 240)}` : base
+}
+
+async function safeProviderFetch(
+	provider: string,
+	code: string,
+	url: string,
+	opts: SafeEgressOptions,
+	requestOpts?: MailProviderRequestOptions
+): Promise<Awaited<ReturnType<typeof safeEgressFetch>>> {
+	try {
+		return await safeEgressFetch(url, {
+			...opts,
+			...(requestOpts?.fetchImpl ? { fetcher: requestOpts.fetchImpl } : {}),
+			...(requestOpts?.resolver ? { resolver: requestOpts.resolver } : {})
+		})
+	} catch (err) {
+		const detail = err instanceof Error ? err.message : 'network error'
+		throw new MailProviderError(
+			code,
+			`${provider} request failed: ${detail.replace(/\s+/g, ' ').trim().slice(0, 200)}`
+		)
+	}
+}
 
 export interface MailAddress {
 	readonly email: string
@@ -172,38 +223,63 @@ export function createSmtpTransport(cfg: SmtpTransportConfig): MailTransport {
 }
 
 /** Gmail API sender (users.messages.send with raw RFC 822). */
-export function createGmailTransport(accessToken: string): MailTransport {
+export function createGmailTransport(accessToken: string, opts?: MailProviderRequestOptions): MailTransport {
 	return {
 		async send(mail) {
 			const raw = await buildRfc822(mail)
-			const res = await axios.post(
+			const res = await safeProviderFetch(
+				'Gmail',
+				'gmail_send_failed',
 				'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
-				{ raw: raw.toString('base64url') },
 				{
-					headers: { authorization: `Bearer ${accessToken}` },
-					// Resolve on any status (fetch semantics) — status is checked below.
-					validateStatus: () => true
-				}
+					method: 'POST',
+					headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+					body: JSON.stringify({ raw: raw.toString('base64url') }),
+					timeoutMs: 20_000,
+					maxBytes: 65_536
+				},
+				opts
 			)
-			if (res.status >= 300)
-				throw new MailProviderError('gmail_send_failed', `Gmail send failed (${res.status})`)
-			const body = res.data as { id?: string }
+			if (res.status >= 300) {
+				throw new MailProviderError(
+					'gmail_send_failed',
+					providerErrorMessage('Gmail', res.status, res.bodyBytes)
+				)
+			}
+			let body: { id?: string } = {}
+			try {
+				body = JSON.parse(textDecoder.decode(res.bodyBytes)) as { id?: string }
+			} catch {
+				// Empty/non-JSON success body is still a sent message.
+			}
 			return { providerMessageId: body.id ?? null, accepted: mail.to.map((a) => a.email), rejected: [] }
 		}
 	}
 }
 
 /** Microsoft Graph sender (POST /me/sendMail with MIME item). */
-export function createGraphTransport(accessToken: string): MailTransport {
+export function createGraphTransport(accessToken: string, opts?: MailProviderRequestOptions): MailTransport {
 	return {
 		async send(mail) {
 			const raw = await buildRfc822(mail)
-			const res = await axios.post('https://graph.microsoft.com/v1.0/me/sendMail', raw.toString('utf8'), {
-				headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'text/plain' },
-				validateStatus: () => true
-			})
+			const res = await safeProviderFetch(
+				'Microsoft Graph',
+				'graph_send_failed',
+				'https://graph.microsoft.com/v1.0/me/sendMail',
+				{
+					method: 'POST',
+					headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'text/plain' },
+					body: raw.toString('utf8'),
+					timeoutMs: 20_000,
+					maxBytes: 65_536
+				},
+				opts
+			)
 			if (res.status >= 300 && res.status !== 202) {
-				throw new MailProviderError('graph_send_failed', `Graph send failed (${res.status})`)
+				throw new MailProviderError(
+					'graph_send_failed',
+					providerErrorMessage('Microsoft Graph', res.status, res.bodyBytes)
+				)
 			}
 			return { providerMessageId: null, accepted: mail.to.map((a) => a.email), rejected: [] }
 		}
@@ -288,19 +364,39 @@ export function createImapPoller(): MailPoller {
 	}
 }
 
-async function gmailApi(accessToken: string, path: string): Promise<Record<string, unknown>> {
-	const res = await axios.get(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
-		headers: { authorization: `Bearer ${accessToken}` },
-		validateStatus: () => true
-	})
+async function gmailApi(
+	accessToken: string,
+	path: string,
+	opts?: MailProviderRequestOptions,
+	maxBytes = 2_000_000
+): Promise<Record<string, unknown>> {
+	const res = await safeProviderFetch(
+		'Gmail',
+		'gmail_api_error',
+		`https://gmail.googleapis.com/gmail/v1/users/me/${path}`,
+		{
+			method: 'GET',
+			headers: { authorization: `Bearer ${accessToken}` },
+			timeoutMs: 20_000,
+			maxBytes
+		},
+		opts
+	)
 	if (res.status >= 300) {
-		throw new MailProviderError('gmail_api_error', `Gmail API ${res.status}`, { status: res.status })
+		throw new MailProviderError('gmail_api_error', providerErrorMessage('Gmail', res.status, res.bodyBytes), {
+			status: res.status,
+			permanent: res.status === 401
+		})
 	}
-	return res.data as Record<string, unknown>
+	try {
+		return JSON.parse(textDecoder.decode(res.bodyBytes)) as Record<string, unknown>
+	} catch {
+		throw new MailProviderError('gmail_api_error', 'Gmail API returned an invalid JSON response')
+	}
 }
 
 /** Gmail poller — history.list delta when we hold a historyId, else recent list. */
-export function createGmailPoller(accessToken: string): MailPoller {
+export function createGmailPoller(accessToken: string, opts?: MailProviderRequestOptions): MailPoller {
 	return {
 		async poll({ syncState, maxMessages }) {
 			const out: FetchedInbound[] = []
@@ -309,11 +405,11 @@ export function createGmailPoller(accessToken: string): MailPoller {
 
 			const ids: string[] = []
 			const bootstrapFromInbox = async () => {
-				const list = (await gmailApi(accessToken, `messages?labelIds=INBOX&maxResults=${limit}`)) as {
+				const list = (await gmailApi(accessToken, `messages?labelIds=INBOX&maxResults=${limit}`, opts)) as {
 					messages?: { id?: string }[]
 				}
 				for (const m of list.messages ?? []) if (m.id) ids.push(m.id)
-				const profile = (await gmailApi(accessToken, 'profile')) as { historyId?: string }
+				const profile = (await gmailApi(accessToken, 'profile', opts)) as { historyId?: string }
 				nextHistoryId = profile.historyId ?? null
 			}
 
@@ -322,7 +418,8 @@ export function createGmailPoller(accessToken: string): MailPoller {
 					// Incremental history sync (§14.2): list message-added records.
 					const hist = (await gmailApi(
 						accessToken,
-						`history?startHistoryId=${encodeURIComponent(nextHistoryId)}&historyTypes=messageAdded&maxResults=${limit}`
+						`history?startHistoryId=${encodeURIComponent(nextHistoryId)}&historyTypes=messageAdded&maxResults=${limit}`,
+						opts
 					)) as { history?: { messagesAdded?: { message?: { id?: string } }[] }[]; historyId?: string }
 					for (const h of hist.history ?? []) {
 						for (const m of h.messagesAdded ?? []) {
@@ -344,7 +441,9 @@ export function createGmailPoller(accessToken: string): MailPoller {
 			}
 
 			for (const id of ids.slice(0, limit)) {
-				const msg = (await gmailApi(accessToken, `messages/${id}?format=raw`)) as { raw?: string }
+				const msg = (await gmailApi(accessToken, `messages/${id}?format=raw`, opts, 80_000_000)) as {
+					raw?: string
+				}
 				if (msg.raw) {
 					out.push({ raw: Buffer.from(msg.raw, 'base64url'), providerMessageId: id })
 				}
@@ -358,17 +457,60 @@ export function createGmailPoller(accessToken: string): MailPoller {
 	}
 }
 
-async function graphApi(accessToken: string, url: string): Promise<Record<string, unknown>> {
-	const res = await axios.get(url, {
-		headers: { authorization: `Bearer ${accessToken}` },
-		validateStatus: () => true
-	})
-	if (res.status >= 300) throw new MailProviderError('graph_api_error', `Graph API ${res.status}`)
-	return res.data as Record<string, unknown>
+async function graphApi(
+	accessToken: string,
+	url: string,
+	opts?: MailProviderRequestOptions
+): Promise<Record<string, unknown>> {
+	const res = await safeProviderFetch(
+		'Microsoft Graph',
+		'graph_api_error',
+		url,
+		{
+			method: 'GET',
+			headers: { authorization: `Bearer ${accessToken}` },
+			timeoutMs: 20_000,
+			maxBytes: 5_000_000
+		},
+		opts
+	)
+	if (res.status >= 300) {
+		throw new MailProviderError(
+			'graph_api_error',
+			providerErrorMessage('Microsoft Graph', res.status, res.bodyBytes),
+			{ status: res.status, permanent: res.status === 401 }
+		)
+	}
+	try {
+		return JSON.parse(textDecoder.decode(res.bodyBytes)) as Record<string, unknown>
+	} catch {
+		throw new MailProviderError('graph_api_error', 'Microsoft Graph returned an invalid JSON response')
+	}
+}
+
+async function graphMessageMime(
+	accessToken: string,
+	messageId: string,
+	opts?: MailProviderRequestOptions
+): Promise<Uint8Array | null> {
+	const res = await safeProviderFetch(
+		'Microsoft Graph',
+		'graph_api_error',
+		`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(messageId)}/$value`,
+		{
+			method: 'GET',
+			headers: { authorization: `Bearer ${accessToken}` },
+			timeoutMs: 20_000,
+			maxBytes: 80_000_000
+		},
+		opts
+	)
+	if (res.status >= 300) return null
+	return res.bodyBytes
 }
 
 /** Microsoft Graph poller — delta query on the Inbox folder. */
-export function createGraphPoller(accessToken: string): MailPoller {
+export function createGraphPoller(accessToken: string, opts?: MailProviderRequestOptions): MailPoller {
 	return {
 		async poll({ syncState, maxMessages }) {
 			const limit = Math.min(maxMessages, MAX_SYNC_MESSAGES)
@@ -380,23 +522,16 @@ export function createGraphPoller(accessToken: string): MailPoller {
 			let more = false
 
 			while (url && out.length < limit) {
-				const page = (await graphApi(accessToken, url)) as {
+				const page = (await graphApi(accessToken, url, opts)) as {
 					value?: { id?: string }[]
 					'@odata.nextLink'?: string
 					'@odata.deltaLink'?: string
 				}
 				for (const m of page.value ?? []) {
 					if (!m.id || out.length >= limit) continue
-					const mimeRes = await axios.get(
-						`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(m.id)}/$value`,
-						{
-							headers: { authorization: `Bearer ${accessToken}` },
-							responseType: 'arraybuffer',
-							validateStatus: () => true
-						}
-					)
-					if (mimeRes.status < 300) {
-						out.push({ raw: new Uint8Array(mimeRes.data as ArrayBuffer), providerMessageId: m.id })
+					const mime = await graphMessageMime(accessToken, m.id, opts)
+					if (mime) {
+						out.push({ raw: mime, providerMessageId: m.id })
 					}
 				}
 				if (page['@odata.deltaLink']) {
@@ -478,15 +613,19 @@ export async function refreshOAuthToken(
 				}
 			: {})
 	})
-	const res = await safeEgressFetch(url, {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded' },
-		body: body.toString(),
-		timeoutMs: 8_000,
-		maxBytes: 65_536,
-		...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
-		...(opts?.resolver ? { resolver: opts.resolver } : {})
-	})
+	const res = await safeProviderFetch(
+		provider === 'gmail' ? 'Gmail' : 'Microsoft Graph',
+		'oauth_refresh_failed',
+		url,
+		{
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: body.toString(),
+			timeoutMs: 8_000,
+			maxBytes: 65_536
+		},
+		opts
+	)
 	if (res.status >= 300) {
 		if (res.status === 400 || res.status === 401 || res.status === 403) {
 			throw new MailProviderError(
@@ -495,12 +634,20 @@ export async function refreshOAuthToken(
 				{ permanent: true }
 			)
 		}
-		throw new MailProviderError('oauth_refresh_failed', `Token refresh failed (${res.status})`)
+		throw new MailProviderError(
+			'oauth_refresh_failed',
+			providerErrorMessage(provider === 'gmail' ? 'Gmail' : 'Microsoft Graph', res.status, res.bodyBytes)
+		)
 	}
-	const json = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
-		access_token?: string
-		refresh_token?: string
-		expires_in?: number
+	let json: { access_token?: string; refresh_token?: string; expires_in?: number }
+	try {
+		json = JSON.parse(textDecoder.decode(res.bodyBytes)) as {
+			access_token?: string
+			refresh_token?: string
+			expires_in?: number
+		}
+	} catch {
+		throw new MailProviderError('oauth_refresh_failed', 'Token refresh returned an invalid response')
 	}
 	if (!json.access_token) {
 		throw new MailProviderError('oauth_refresh_failed', 'Token refresh returned no access token')

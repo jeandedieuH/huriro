@@ -1162,6 +1162,17 @@ export const en = {
 		'Authorize your mailbox with {provider} to start syncing messages. Callback URL: {redirectUri}',
 	'mail.settings.sync-queued': 'Sync queued.',
 	'mail.settings.sync-already-queued': 'Sync is already queued for this account.',
+	'mail.settings.account-deleted': 'Mail account deleted.',
+	'mail.settings.inbox-deleted': 'Inbox deleted.',
+	'mail.settings.delete-failed': 'Could not delete. Please try again.',
+	'mail.settings.delete-account-aria': 'Delete account {account}',
+	'mail.settings.delete-inbox-aria': 'Delete inbox {name}',
+	'mail.settings.delete-account-title': 'Delete mail account?',
+	'mail.settings.delete-account-description':
+		'This permanently deletes {account}, its synced conversations, and its messages.',
+	'mail.settings.delete-inbox-title': 'Delete inbox {name}?',
+	'mail.settings.delete-inbox-description':
+		'This permanently deletes the inbox and all conversations inside it.',
 	'mail.tasks.none': 'No linked tasks or docs yet.',
 	'mail.converted': 'Created task {identifier}',
 

@@ -52,7 +52,7 @@ import { deleteEntityLinkByEndpoints, insertEntityLink } from '../../api/entity-
 import { HttpError } from '../../api/error'
 import { type BlobStorage, getFilesByIdsForAttachment, ingestInboundAttachmentFile } from '../files'
 import { createTask } from '../tasks'
-import { grantAcl, resolveResourceAcl } from '../tenancy'
+import { grantAcl } from '../tenancy'
 import { issueMailDraftCollabTicket } from './collab'
 import { MAIL_EVENTS } from './events'
 import { appendMailConversationHint, readWorkspaceCursor } from './hints'
@@ -71,8 +71,10 @@ import {
 	authorizeMailAccountAction,
 	authorizeMailInboxAction,
 	authorizeMailWorkspaceAction,
+	canAccessMailAccount,
 	canAccessMailInbox,
-	isAdminMailBypass
+	isAdminMailBypass,
+	isWorkspaceAdminBypass
 } from './policy'
 import {
 	buildDomainRecords,
@@ -115,6 +117,8 @@ function toAccountDto(
 		status: r.status,
 		statusDetail: r.statusDetail,
 		lastSyncedAt: r.lastSyncedAt,
+		createdBy: r.createdBy,
+		needsReconnect: r.config['oauthNeedsReconnect'] === true,
 		createdAt: r.createdAt,
 		updatedAt: r.updatedAt,
 		version: r.version,
@@ -143,6 +147,7 @@ function toInboxDto(r: repo.MailInboxRow): MailInboxDto {
 		settings: r.settings,
 		visibility: r.visibility ?? 'shared',
 		ownerUserId: r.ownerUserId ?? null,
+		createdBy: r.createdBy,
 		openCount: r.openCount ?? 0,
 		version: r.version,
 		createdAt: r.createdAt
@@ -255,30 +260,30 @@ function toNoteDto(r: repo.MailCommentRow): MailNoteDto {
 
 // ---------- helpers ----------
 
-/** Accounts the actor may read — workspace-visible ones, plus ACL-granted private ones. */
-async function accessibleAccountIds(tx: Queryable, actor: ActorContext): Promise<string[] | null> {
-	if (isAdminMailBypass(actor)) return null // admin sees all
+/** Connected accounts are owner-scoped: only their creator (or an explicit ACL grant) can read them. */
+async function accessibleAccountIds(tx: Queryable, actor: ActorContext): Promise<string[]> {
 	const accounts = await repo.listMailAccounts(tx, actor.workspaceId)
 	const out: string[] = []
 	for (const a of accounts) {
-		const vis = (a.config['visibility'] as string | undefined) === 'private' ? 'private' : 'workspace'
-		if (vis === 'workspace') {
-			out.push(a.id)
-			continue
-		}
-		const acl = await resolveResourceAcl(tx, {
-			workspaceId: actor.workspaceId,
-			resourceType: 'mail_account',
-			resourceId: a.id,
-			userId: actor.userId
-		})
-		if (acl !== null) out.push(a.id)
+		if (await canAccessMailAccount(tx, actor, 'mail.read', accountAccessTarget(a))) out.push(a.id)
 	}
 	return out
 }
 
 function accountVisibility(account: repo.MailAccountRow): 'workspace' | 'private' {
 	return (account.config['visibility'] as string | undefined) === 'private' ? 'private' : 'workspace'
+}
+
+function accountAccessTarget(account: repo.MailAccountRow): {
+	readonly id: string
+	readonly visibility: 'workspace' | 'private'
+	readonly ownerUserId: string | null
+} {
+	return {
+		id: account.id,
+		visibility: accountVisibility(account),
+		ownerUserId: account.createdBy
+	}
 }
 
 /**
@@ -305,10 +310,7 @@ async function requireConversation(
 	if (!conversation) throw new HttpError(404, 'not_found', 'Conversation not found')
 	const account = await repo.getMailAccount(tx, actor.workspaceId, conversation.accountId)
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, action, {
-		id: account.id,
-		visibility: accountVisibility(account)
-	})
+	await authorizeMailAccountAction(tx, actor, action, accountAccessTarget(account))
 	const inbox = await repo.getMailInbox(tx, actor.workspaceId, conversation.inboxId)
 	if (!inbox) throw new HttpError(404, 'not_found', 'Mail inbox not found')
 	await authorizeMailInboxAction(tx, actor, action, inbox)
@@ -430,10 +432,7 @@ export async function startMailOAuth(
 	if (body.accountId) {
 		const existing = await repo.getMailAccount(tx, actor.workspaceId, body.accountId)
 		if (!existing) throw new HttpError(404, 'not_found', 'Mail account not found')
-		await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-			id: existing.id,
-			visibility: accountVisibility(existing)
-		})
+		await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(existing))
 		if (existing.provider !== provider) {
 			throw new HttpError(422, 'validation_failed', 'Mail account provider does not match OAuth provider')
 		}
@@ -523,10 +522,7 @@ export async function completeMailOAuth(
 		if (verified.accountId) {
 			target = await repo.getMailAccount(tx, actor.workspaceId, verified.accountId)
 			if (!target) throw new HttpError(404, 'not_found', 'Mail account not found')
-			await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-				id: target.id,
-				visibility: accountVisibility(target)
-			})
+			await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(target))
 			if (target.provider !== verified.provider) {
 				throw new HttpError(422, 'validation_failed', 'Mail account provider does not match OAuth provider')
 			}
@@ -539,10 +535,7 @@ export async function completeMailOAuth(
 				if (existing.provider !== verified.provider) {
 					throw new HttpError(409, 'conflict', 'A mail account already uses this address')
 				}
-				await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-					id: existing.id,
-					visibility: accountVisibility(existing)
-				})
+				await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(existing))
 				target = existing
 			}
 		}
@@ -603,7 +596,7 @@ export async function completeMailOAuth(
 				address,
 				displayName: verified.displayName ?? exchanged.displayName ?? null,
 				credentialsEncrypted,
-				config: { visibility: 'workspace' },
+				config: { visibility: 'private' },
 				defaultInboxId: verified.defaultInboxId ?? null,
 				createdBy: actor.userId,
 				status: 'active'
@@ -702,9 +695,9 @@ export async function listAccounts(
 ): Promise<MailAccountDto[]> {
 	authorizeMailWorkspaceAction(actor, 'mail.read')
 	const rows = await repo.listMailAccounts(tx, actor.workspaceId)
-	const allowed = await accessibleAccountIds(tx, actor)
+	const allowed = new Set(await accessibleAccountIds(tx, actor))
 	return rows
-		.filter((r) => allowed === null || allowed.includes(r.id))
+		.filter((r) => allowed.has(r.id))
 		.map((r) =>
 			toAccountDto(r, {
 				inboundUrl: inboundUrlFor(r, cfg)
@@ -740,7 +733,9 @@ export async function createAccount(
 		)
 	}
 
-	const config: Record<string, unknown> = { visibility: 'workspace' }
+	const config: Record<string, unknown> = {
+		visibility: body.visibility === 'workspace' ? 'workspace' : 'private'
+	}
 	let credentialsEncrypted: string | null = null
 	let status: repo.MailAccountRow['status'] = 'active'
 
@@ -809,13 +804,46 @@ export async function getAccount(
 ): Promise<MailAccountDto> {
 	const row = await repo.getMailAccount(tx, actor.workspaceId, accountId)
 	if (!row) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, 'mail.read', {
-		id: row.id,
-		visibility: accountVisibility(row)
-	})
+	await authorizeMailAccountAction(tx, actor, 'mail.read', accountAccessTarget(row))
 	return toAccountDto(row, {
 		inboundUrl: inboundUrlFor(row, cfg)
 	})
+}
+
+export async function deleteAccount(
+	tx: Queryable,
+	actor: ActorContext,
+	accountId: string
+): Promise<{ readonly deleted: true }> {
+	authorizeMailWorkspaceAction(actor, 'mail.assign')
+	const account = await repo.getMailAccount(tx, actor.workspaceId, accountId)
+	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
+	await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(account))
+	if (account.createdBy !== null ? account.createdBy !== actor.userId : !isWorkspaceAdminBypass(actor)) {
+		throw new HttpError(403, 'insufficient_role', 'Only the account owner can delete this account')
+	}
+	await tx`
+		DELETE FROM acl_entries
+		WHERE workspace_id = ${actor.workspaceId}
+			AND resource_type = 'mail_account'
+			AND resource_id = ${accountId}
+	`
+	const deleted = await repo.deleteMailAccount(tx, actor.workspaceId, accountId)
+	if (!deleted) throw new HttpError(404, 'not_found', 'Mail account not found')
+	const { actorType, actorId } = attributionOf(actor)
+	await tx`
+		INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES (
+			${actor.workspaceId},
+			${actorType},
+			${actorId},
+			'mail.account.delete',
+			'mail_account',
+			${accountId},
+			${tx.json({ provider: account.provider, address: account.address } as never)}
+		)
+	`
+	return { deleted: true }
 }
 
 export async function updateAccount(
@@ -826,10 +854,7 @@ export async function updateAccount(
 ): Promise<MailAccountDto> {
 	const existing = await repo.getMailAccount(tx, actor.workspaceId, accountId)
 	if (!existing) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-		id: existing.id,
-		visibility: accountVisibility(existing)
-	})
+	await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(existing))
 	const row = await repo.updateMailAccount(tx, actor.workspaceId, accountId, {
 		displayName: body.displayName,
 		defaultInboxId: body.defaultInboxId,
@@ -848,10 +873,7 @@ export async function verifyAccountDomain(
 ): Promise<{ verified: boolean; missingRecords: string[] }> {
 	const account = await repo.getMailAccount(tx, actor.workspaceId, accountId)
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-		id: account.id,
-		visibility: accountVisibility(account)
-	})
+	await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(account))
 	const domain = account.address.split('@')[1]!
 	const records = buildDomainRecords({
 		domain,
@@ -877,8 +899,14 @@ export async function listIdentities(
 	accountId?: string
 ): Promise<MailIdentityDto[]> {
 	authorizeMailWorkspaceAction(actor, 'mail.read')
+	if (accountId) {
+		const account = await repo.getMailAccount(tx, actor.workspaceId, accountId)
+		if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
+		await authorizeMailAccountAction(tx, actor, 'mail.read', accountAccessTarget(account))
+	}
 	const rows = await repo.listMailIdentities(tx, actor.workspaceId, accountId)
-	return rows.map(toIdentityDto)
+	const allowed = new Set(await accessibleAccountIds(tx, actor))
+	return rows.filter((r) => allowed.has(r.accountId)).map(toIdentityDto)
 }
 
 export async function createIdentity(
@@ -888,10 +916,7 @@ export async function createIdentity(
 ): Promise<MailIdentityDto> {
 	const account = await repo.getMailAccount(tx, actor.workspaceId, body.accountId)
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, 'mail.assign', {
-		id: account.id,
-		visibility: accountVisibility(account)
-	})
+	await authorizeMailAccountAction(tx, actor, 'mail.assign', accountAccessTarget(account))
 	const address = normalizeEmail(body.address)
 	if (!isPlausibleEmail(address)) {
 		throw new HttpError(422, 'validation_failed', 'Invalid identity address')
@@ -981,6 +1006,41 @@ export async function createInbox(
 	return { data: toInboxDto(row), cursor }
 }
 
+export async function deleteInbox(
+	tx: Queryable,
+	actor: ActorContext,
+	inboxId: string
+): Promise<{ readonly deleted: true }> {
+	const inbox = await repo.getMailInbox(tx, actor.workspaceId, inboxId)
+	if (!inbox) throw new HttpError(404, 'not_found', 'Mail inbox not found')
+	await authorizeMailInboxAction(tx, actor, 'mail.assign', inbox)
+	if (inbox.createdBy !== null ? inbox.createdBy !== actor.userId : !isWorkspaceAdminBypass(actor)) {
+		throw new HttpError(403, 'insufficient_role', 'Only the inbox creator can delete this inbox')
+	}
+	await tx`
+		DELETE FROM acl_entries
+		WHERE workspace_id = ${actor.workspaceId}
+			AND resource_type = 'mail_inbox'
+			AND resource_id = ${inboxId}
+	`
+	const deleted = await repo.deleteMailInbox(tx, actor.workspaceId, inboxId)
+	if (!deleted) throw new HttpError(404, 'not_found', 'Mail inbox not found')
+	const { actorType, actorId } = attributionOf(actor)
+	await tx`
+		INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
+		VALUES (
+			${actor.workspaceId},
+			${actorType},
+			${actorId},
+			'mail.inbox.delete',
+			'mail_inbox',
+			${inboxId},
+			${tx.json({ name: inbox.name } as never)}
+		)
+	`
+	return { deleted: true }
+}
+
 // ---------- conversations ----------
 
 export async function listConversations(
@@ -999,7 +1059,7 @@ export async function listConversations(
 		accessibleAccountIds(tx, actor),
 		accessibleInboxIds(tx, actor)
 	])
-	if ((accountIds !== null && accountIds.length === 0) || (inboxIds !== null && inboxIds.length === 0)) {
+	if (accountIds.length === 0 || (inboxIds !== null && inboxIds.length === 0)) {
 		return { data: [], nextCursor: null }
 	}
 
@@ -1019,7 +1079,7 @@ export async function listConversations(
 		q: query.q,
 		cursor,
 		limit,
-		accountIds: accountIds ?? undefined,
+		accountIds,
 		inboxIds: inboxIds ?? undefined
 	})
 	const nextCursor = hasMore && rows.length > 0 ? encodeCursor(rows.at(-1)!) : null
@@ -2119,8 +2179,9 @@ function transportFor(
 	cfg: MailModuleConfig,
 	accessToken?: string
 ): MailTransport {
-	if (account.provider === 'gmail' && accessToken) return createGmailTransport(accessToken)
-	if (account.provider === 'graph' && accessToken) return createGraphTransport(accessToken)
+	const requestOpts = { fetchImpl: cfg.fetchImpl, resolver: cfg.resolver }
+	if (account.provider === 'gmail' && accessToken) return createGmailTransport(accessToken, requestOpts)
+	if (account.provider === 'graph' && accessToken) return createGraphTransport(accessToken, requestOpts)
 	if (account.provider === 'imap' && creds['smtpHost']) {
 		return createSmtpTransport({
 			host: String(creds['smtpHost']),
@@ -2200,10 +2261,11 @@ export async function syncAccount(
 					})
 				)
 			}
+			const requestOpts = { fetchImpl: deps.cfg.fetchImpl, resolver: deps.cfg.resolver }
 			poller =
 				account.provider === 'gmail'
-					? createGmailPoller(token.accessToken)
-					: createGraphPoller(token.accessToken)
+					? createGmailPoller(token.accessToken, requestOpts)
+					: createGraphPoller(token.accessToken, requestOpts)
 		} else {
 			return { ingested: 0, cursor: null } // inbound_parse accounts have no poller
 		}
@@ -2246,11 +2308,11 @@ export async function syncAccount(
 		})
 		return { ingested, cursor: maxCursor }
 	} catch (err) {
-		if (err instanceof MailProviderError && err.permanent) {
+		if (err instanceof MailProviderError) {
 			await repo.updateMailAccount(tx, workspaceId, accountId, {
 				status: 'error',
-				statusDetail: err.message,
-				config: { ...account.config, oauthNeedsReconnect: true }
+				statusDetail: err.message.slice(0, 500),
+				...(err.permanent ? { config: { ...account.config, oauthNeedsReconnect: true } } : {})
 			})
 			return { ingested: 0, cursor: null }
 		}

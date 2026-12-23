@@ -78,7 +78,9 @@ export function MailWorkflowSettingsSection({
 	const [busy, setBusy] = useState<string | null>(null)
 
 	useEffect(() => {
-		if (!selectedInboxId && inboxes[0]) {
+		if (selectedInboxId && !inboxes.some((inbox) => inbox.id === selectedInboxId)) {
+			setSelectedInboxId(inboxes[0]?.id ?? '')
+		} else if (!selectedInboxId && inboxes[0]) {
 			setSelectedInboxId(inboxes[0].id)
 		}
 		setSplitTabsByInbox((prev) => {

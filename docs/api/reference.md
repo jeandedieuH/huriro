@@ -298,6 +298,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/mail/image-proxy`
 - `/api/v1/mail/inbound/{token}`
 - `/api/v1/mail/inboxes`
+- `/api/v1/mail/inboxes/{id}`
 - `/api/v1/mail/inboxes/{id}/routing`
 - `/api/v1/mail/inboxes/{id}/settings`
 - `/api/v1/mail/macros`

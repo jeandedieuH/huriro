@@ -154,6 +154,31 @@ async function authorizeResourceAclManagement(
 			}
 		}
 	}
+	if (resourceType === 'mail_account') {
+		const [account] = await tx<{ createdBy: string | null; visibility: string }[]>`
+			SELECT created_by AS "createdBy",
+				COALESCE(config ->> 'visibility', 'workspace') AS visibility
+			FROM mail_accounts
+			WHERE workspace_id = ${workspaceId} AND id = ${resourceId}
+		`
+		if (!account) {
+			throw new HttpError(404, 'not_found', 'Mail account not found')
+		}
+		if (account.visibility === 'private') {
+			if (actor.kind === 'agent' && actor.agentScopeCeiling && !actor.agentScopeCeiling.has('mail.assign')) {
+				throw new HttpError(403, 'insufficient_role', denyMessage)
+			}
+			const isActiveNonGuest = actor.membership === 'active' && actor.roleKey !== 'guest'
+			const isOwner = isActiveNonGuest && account.createdBy === actor.userId
+			const hasManageAcl = acl === 'manage' && actor.membership === 'active'
+			// Connected accounts are strictly owner-scoped: even workspace admins
+			// need an explicit ACL grant from the account owner.
+			auditedBypass = false
+			if (!isOwner && !hasManageAcl) {
+				throw new HttpError(403, 'resource_private', denyMessage)
+			}
+		}
+	}
 	if (auditedBypass) {
 		await audit(tx, {
 			workspaceId,

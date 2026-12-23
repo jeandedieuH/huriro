@@ -1,7 +1,6 @@
-import { describe, expect, spyOn, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import type { Queryable } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
-import axios from 'axios'
 import { encryptSecret } from '../../api/crypto'
 import type { DnsResolver } from '../../api/egress'
 import { HttpError } from '../../api/error'
@@ -138,6 +137,45 @@ describe('syncAccount guards', () => {
 		expect(flat).toContain('error')
 		expect(flat).toContain('oauthNeedsReconnect')
 	})
+
+	test('records a readable provider error for Gmail API failures without forcing reconnect', async () => {
+		const encrypted = encryptSecret(
+			ROOT_SECRET,
+			`mail-account:${WORKSPACE_ID}`,
+			JSON.stringify({
+				accessToken: 'still-valid-token',
+				refreshToken: 'refresh-token',
+				expiresAt: Date.now() + 3_600_000
+			})
+		)
+		const account = makeAccount({ status: 'active', credentialsEncrypted: encrypted })
+		const updates: unknown[][] = []
+		const tx = createFakeQueryable({
+			account,
+			onUpdate: (_sql, values) => updates.push(values)
+		})
+
+		const res = await syncAccount(tx, WORKSPACE_ID, ACCOUNT_ID, {
+			storage: new MemoryBlobStorage(),
+			cfg: {
+				...BASE_CFG,
+				fetchImpl: (async () =>
+					new Response(
+						JSON.stringify({
+							error: { message: 'Gmail API has not been used in project 123 before or it is disabled.' }
+						}),
+						{ status: 403 }
+					)) as unknown as typeof fetch
+			}
+		})
+
+		expect(res).toEqual({ ingested: 0, cursor: null })
+		expect(updates).toHaveLength(1)
+		const flat = JSON.stringify(updates[0])
+		expect(flat).toContain('Gmail API 403')
+		expect(flat).toContain('Gmail API has not been used')
+		expect(flat).not.toContain('oauthNeedsReconnect')
+	})
 })
 
 describe('requestAccountSync guards', () => {
@@ -243,38 +281,35 @@ describe('createGmailPoller historyId recovery', () => {
 	test('falls back to inbox bootstrap when Gmail history returns 404', async () => {
 		const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
 		const seenUrls: string[] = []
-		const spy = spyOn(axios, 'get').mockImplementation(async (url: string) => {
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 			seenUrls.push(url)
 			if (url.includes('/history?')) {
-				return { status: 404, data: { error: { code: 404 } } } as never
+				return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 })
 			}
 			if (url.includes('/messages?')) {
-				return { status: 200, data: { messages: [{ id: 'gmail-msg-1' }] } } as never
+				return new Response(JSON.stringify({ messages: [{ id: 'gmail-msg-1' }] }), { status: 200 })
 			}
 			if (url.endsWith('/profile')) {
-				return { status: 200, data: { historyId: '99999' } } as never
+				return new Response(JSON.stringify({ historyId: '99999' }), { status: 200 })
 			}
 			if (url.includes('/messages/gmail-msg-1')) {
-				return { status: 200, data: { raw: rawMime } } as never
+				return new Response(JSON.stringify({ raw: rawMime }), { status: 200 })
 			}
-			return { status: 500, data: {} } as never
-		})
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
 
-		try {
-			const poller = createGmailPoller('fake-token')
-			const batch = await poller.poll({
-				accountAddress: 'support@acme.com',
-				credentials: {},
-				syncState: { historyId: '100' },
-				maxMessages: 10
-			})
-			expect(seenUrls.some((u) => u.includes('/history?startHistoryId=100'))).toBe(true)
-			expect(seenUrls.some((u) => u.includes('/messages?labelIds=INBOX'))).toBe(true)
-			expect(batch.messages).toHaveLength(1)
-			expect(batch.messages[0]?.providerMessageId).toBe('gmail-msg-1')
-			expect(batch.nextSyncState).toEqual({ historyId: '99999' })
-		} finally {
-			spy.mockRestore()
-		}
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+		const batch = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: { historyId: '100' },
+			maxMessages: 10
+		})
+		expect(seenUrls.some((u) => u.includes('/history?startHistoryId=100'))).toBe(true)
+		expect(seenUrls.some((u) => u.includes('/messages?labelIds=INBOX'))).toBe(true)
+		expect(batch.messages).toHaveLength(1)
+		expect(batch.messages[0]?.providerMessageId).toBe('gmail-msg-1')
+		expect(batch.nextSyncState).toEqual({ historyId: '99999' })
 	})
 })

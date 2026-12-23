@@ -73832,6 +73832,13 @@
 										"type": "string",
 										"format": "uuid"
 									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"private",
+											"workspace"
+										]
+									},
 									"config": {
 										"type": "object",
 										"properties": {
@@ -73901,6 +73908,13 @@
 									"defaultInboxId": {
 										"type": "string",
 										"format": "uuid"
+									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"private",
+											"workspace"
+										]
 									},
 									"config": {
 										"type": "object",
@@ -73972,6 +73986,13 @@
 										"type": "string",
 										"format": "uuid"
 									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"private",
+											"workspace"
+										]
+									},
 									"config": {
 										"type": "object",
 										"properties": {
@@ -74030,6 +74051,20 @@
 					}
 				],
 				"operationId": "getApiV1MailAccountsById"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1MailAccountsById"
 			},
 			"patch": {
 				"parameters": [
@@ -74429,6 +74464,22 @@
 					}
 				},
 				"operationId": "postApiV1MailInboxes"
+			}
+		},
+		"/api/v1/mail/inboxes/{id}": {
+			"delete": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1MailInboxesById"
 			}
 		},
 		"/api/v1/mail/conversations": {

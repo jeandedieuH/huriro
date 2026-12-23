@@ -106,7 +106,12 @@ async function setupMail(testDb: TestDb): Promise<MailFixture> {
 
 	const acct = await asA('/api/v1/mail/accounts', {
 		method: 'POST',
-		body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
+		body: {
+			provider: 'inbound_parse',
+			address: 'support@test.huriro.xyz',
+			displayName: 'Support',
+			visibility: 'workspace'
+		}
 	})
 	expect(acct.status).toBe(201)
 	const accountId = String(acct.json['id'])
@@ -583,5 +588,80 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 		const actions = auditRows.map((r) => r.action)
 		expect(actions).toContain('policy.admin_bypass.mail.read')
 		expect(actions).toContain('acl.admin_bypass.read')
+	})
+
+	test('connected accounts are owner-scoped and creators can delete their accounts and inboxes', async () => {
+		if (!db) return
+		const fx = await setupMail(db)
+
+		// New accounts default to private: only member A (the creator) can see it.
+		const created = await fx.asA('/api/v1/mail/accounts', {
+			method: 'POST',
+			body: {
+				provider: 'inbound_parse',
+				address: `private-${Date.now()}@test.huriro.xyz`,
+				displayName: 'Private'
+			}
+		})
+		expect(created.status).toBe(201)
+		const accountId = String(created.json['id'])
+		expect(created.json['createdBy']).toBe(fx.a)
+		const identity = await fx.asA('/api/v1/mail/identities', {
+			method: 'POST',
+			body: { accountId, address: `private-${Date.now()}@test.huriro.xyz` }
+		})
+		expect(identity.status).toBe(201)
+
+		const listA = await fx.asA('/api/v1/mail/accounts')
+		expect(
+			((listA.json['data'] ?? listA.json) as Record<string, unknown>[]).some((r) => r['id'] === accountId)
+		).toBe(true)
+		for (const caller of [fx.asB, fx.asOwner, fx.asAdmin]) {
+			const list = await caller('/api/v1/mail/accounts')
+			expect(
+				((list.json['data'] ?? list.json) as Record<string, unknown>[]).some((r) => r['id'] === accountId)
+			).toBe(false)
+			expect((await caller(`/api/v1/mail/accounts/${accountId}`)).status).toBe(403)
+			expect(
+				(await caller(`/api/v1/mail/accounts/${accountId}/sync`, { method: 'POST', body: {} })).status
+			).toBe(403)
+			const identities = await caller('/api/v1/mail/identities')
+			expect(
+				((identities.json['data'] ?? identities.json) as Record<string, unknown>[]).some(
+					(r) => r['accountId'] === accountId
+				)
+			).toBe(false)
+		}
+		expect((await fx.asB(`/api/v1/mail/accounts/${accountId}`, { method: 'DELETE' })).status).toBe(403)
+		expect((await fx.asOwner(`/api/v1/mail/accounts/${accountId}`, { method: 'DELETE' })).status).toBe(403)
+		expect((await fx.asAdmin(`/api/v1/acl?resourceType=mail_account&resourceId=${accountId}`)).status).toBe(
+			403
+		)
+
+		// Creator can delete their own account (cascading identities/conversations).
+		const deletedAccount = await fx.asA(`/api/v1/mail/accounts/${accountId}`, { method: 'DELETE' })
+		expect(deletedAccount.status).toBe(200)
+		expect(deletedAccount.json['deleted']).toBe(true)
+		expect((await fx.asA(`/api/v1/mail/accounts/${accountId}`)).status).toBe(404)
+
+		// Inbox deletion is equally creator-scoped.
+		const inbox = await fx.asA('/api/v1/mail/inboxes', {
+			method: 'POST',
+			body: { name: `Temp ${Date.now()}` }
+		})
+		expect(inbox.status).toBe(201)
+		const inboxId = String(inbox.json['id'])
+		expect(inbox.json['createdBy']).toBe(fx.a)
+		expect((await fx.asB(`/api/v1/mail/inboxes/${inboxId}`, { method: 'DELETE' })).status).toBe(403)
+		expect((await fx.asOwner(`/api/v1/mail/inboxes/${inboxId}`, { method: 'DELETE' })).status).toBe(403)
+		const deletedInbox = await fx.asA(`/api/v1/mail/inboxes/${inboxId}`, { method: 'DELETE' })
+		expect(deletedInbox.status).toBe(200)
+		expect(deletedInbox.json['deleted']).toBe(true)
+		const inboxesAfter = await fx.asA('/api/v1/mail/inboxes')
+		expect(
+			((inboxesAfter.json['data'] ?? inboxesAfter.json) as Record<string, unknown>[]).some(
+				(i) => i['id'] === inboxId
+			)
+		).toBe(false)
 	})
 })

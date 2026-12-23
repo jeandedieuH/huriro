@@ -159,60 +159,73 @@ export async function accessibleInboxIds(tx: Queryable, actor: ActorContext): Pr
 	return out
 }
 
+export interface MailAccountAccessTarget {
+	readonly id: string
+	readonly visibility: 'workspace' | 'private'
+	/** The user who connected/created the account (`mail_accounts.created_by`). */
+	readonly ownerUserId?: string | null | undefined
+}
+
+/**
+ * Connected accounts are owner-scoped. Unlike other private resources, workspace
+ * admins and `mail.assign` holders do NOT bypass account ownership — members
+ * only ever see accounts they connected themselves (or were explicitly granted
+ * via an ACL entry). This mirrors the product privacy contract for personal
+ * connected inboxes.
+ */
+export async function canAccessMailAccount(
+	tx: Queryable,
+	actor: ActorContext,
+	action: Action,
+	account: MailAccountAccessTarget
+): Promise<boolean> {
+	if (actor.membership !== 'active' || actor.roleKey === null) return false
+	if (actor.kind === 'agent' && actor.agentScopeCeiling && !actor.agentScopeCeiling.has(action)) {
+		return false
+	}
+	const requiredAction = action as keyof typeof MAIL_ACTION_ACL_LEVEL
+	const requiredLevel = MAIL_ACTION_ACL_LEVEL[requiredAction] ?? 'write'
+	const isGuest = actor.roleKey === 'guest'
+
+	if (account.visibility !== 'private' && !isGuest) {
+		return actor.permissions.has(action)
+	}
+	if (!isGuest && account.ownerUserId && account.ownerUserId === actor.userId) {
+		return actor.permissions.has(action)
+	}
+	const acl = await resolveResourceAcl(tx, {
+		workspaceId: actor.workspaceId,
+		resourceType: 'mail_account',
+		resourceId: account.id,
+		userId: actor.userId
+	})
+	return acl !== null && ACL_RANK[acl] >= ACL_RANK[requiredLevel]
+}
+
 /**
  * Authorize an action against a mail account (or a conversation → its account).
- * `account` must carry `id` + `visibility`; pass visibility 'workspace' when the
- * account is shared with all members, 'private' when ACL-gated.
+ * `account` must carry `id` + `visibility` (+ `ownerUserId` for private
+ * accounts).
  */
 export async function authorizeMailAccountAction(
 	tx: Queryable,
 	actor: ActorContext,
 	action: Action,
-	account: { readonly id: string; readonly visibility: 'workspace' | 'private' }
+	account: MailAccountAccessTarget
 ): Promise<void> {
-	const acl: AclLevel | null =
-		account.visibility === 'private' || actor.roleKey === 'guest'
-			? await resolveResourceAcl(tx, {
-					workspaceId: actor.workspaceId,
-					resourceType: 'mail_account',
-					resourceId: account.id,
-					userId: actor.userId
-				})
-			: null
-
-	const decision = can(actor, action, {
-		type: 'mail_account',
-		id: account.id,
-		visibility: account.visibility,
-		acl
-	})
-	if (decision.effect === 'deny') {
-		if (decision.reason === 'not_member' || decision.reason === 'suspended') {
-			throw new HttpError(403, 'not_workspace_member', 'Active workspace membership is required')
-		}
-		if (decision.reason === 'no_acl') {
-			throw new HttpError(403, 'resource_private', 'Mail account access denied')
-		}
-		if (decision.reason === 'agent_scope') {
-			throw new HttpError(403, 'agent_scope_exceeded', 'Action exceeds agent scope ceiling')
-		}
+	if (actor.membership === 'none' || actor.roleKey === null || actor.membership === 'suspended') {
+		throw new HttpError(403, 'not_workspace_member', 'Active workspace membership is required')
+	}
+	if (actor.kind === 'agent' && actor.agentScopeCeiling && !actor.agentScopeCeiling.has(action)) {
+		throw new HttpError(403, 'agent_scope_exceeded', 'Action exceeds agent scope ceiling')
+	}
+	const allowed = await canAccessMailAccount(tx, actor, action, account)
+	if (allowed) return
+	const isGuest = actor.roleKey === 'guest'
+	if (account.visibility !== 'private' && !isGuest) {
 		throw new HttpError(403, 'insufficient_role', `Missing permission for ${action}`)
 	}
-
-	if (decision.auditedBypass) {
-		await tx`
-			INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, metadata)
-			VALUES (
-				${actor.workspaceId},
-				${actor.kind === 'agent' ? 'agent' : 'user'},
-				${actor.principalId},
-				${`policy.admin_bypass.${action}`},
-				'mail_account',
-				${account.id},
-				${tx.json({ reason: 'admin_bypass', requestId: actor.requestId ?? null })}
-			)
-		`
-	}
+	throw new HttpError(403, 'resource_private', 'Mail account access denied')
 }
 
 /** Workspace-wide mail actions (list inboxes, read any account's mail when accounts are workspace-visible). */

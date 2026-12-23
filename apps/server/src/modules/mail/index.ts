@@ -275,6 +275,9 @@ export function mailModule(
 			.get('/mail/accounts/:id', { params: MailIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => svc.getAccount(tx, actor, params.id, cfg))
 			)
+			.delete('/mail/accounts/:id', { params: MailIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => svc.deleteAccount(tx, actor, params.id))
+			)
 			.patch(
 				'/mail/accounts/:id',
 				{ params: MailIdParam, body: UpdateMailAccountBody },
@@ -315,6 +318,9 @@ export function mailModule(
 					if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
 					return res.data
 				}
+			)
+			.delete('/mail/inboxes/:id', { params: MailIdParam }, ({ params, inWorkspace }) =>
+				inWorkspace((tx, actor) => svc.deleteInbox(tx, actor, params.id))
 			)
 			// Conversations
 			.get('/mail/conversations', { query: ListConversationsQuery }, ({ query, inWorkspace }) =>

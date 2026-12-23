@@ -5,11 +5,19 @@ import type {
 	MailOAuthProvidersDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { AlertCircle, Inbox, Link2, Mail, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Inbox, Link2, Mail, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -63,7 +71,7 @@ function statusTone(status: MailAccountDto['status']): 'success' | 'warning' | '
 }
 
 export function MailSettingsPanel() {
-	const { api } = useWorkspace()
+	const { api, currentUserId } = useWorkspace()
 	const [accounts, setAccounts] = useState<MailAccountDto[]>([])
 	const [inboxes, setInboxes] = useState<MailInboxDto[]>([])
 	const [oauthProviders, setOauthProviders] = useState<MailOAuthProvidersDto>({
@@ -103,6 +111,11 @@ export function MailSettingsPanel() {
 	const [inboxVisibility, setInboxVisibility] = useState<'shared' | 'private'>('shared')
 	const [notice, setNotice] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
+	const [pendingDelete, setPendingDelete] = useState<{
+		readonly kind: 'account' | 'inbox'
+		readonly id: string
+		readonly label: string
+	} | null>(null)
 
 	useEffect(() => {
 		let cancelled = false
@@ -244,6 +257,32 @@ export function MailSettingsPanel() {
 		}
 	}
 
+	const confirmDelete = async () => {
+		if (!pendingDelete || busy !== null) return
+		const target = pendingDelete
+		const busyKey = `delete-${target.kind}-${target.id}`
+		setBusy(busyKey)
+		setError(null)
+		setNotice(null)
+		try {
+			if (target.kind === 'account') {
+				await api.deleteMailAccount(target.id)
+				setAccounts((prev) => prev.filter((account) => account.id !== target.id))
+				setNotice(t('mail.settings.account-deleted'))
+			} else {
+				await api.deleteMailInbox(target.id)
+				setInboxes((prev) => prev.filter((inbox) => inbox.id !== target.id))
+				setNotice(t('mail.settings.inbox-deleted'))
+			}
+			setPendingDelete(null)
+		} catch (err) {
+			setPendingDelete(null)
+			setError(err instanceof Error ? err.message : t('mail.settings.delete-failed'))
+		} finally {
+			setBusy(null)
+		}
+	}
+
 	const createInbox = async (ev: React.FormEvent) => {
 		ev.preventDefault()
 		if (busy || inboxName.trim().length === 0) return
@@ -309,7 +348,7 @@ export function MailSettingsPanel() {
 									isPollableProvider(account.provider) &&
 									account.status !== 'pending_verification' &&
 									account.status !== 'disconnected' &&
-									!(oauthProvider !== null && account.status === 'error')
+									!account.needsReconnect
 								return (
 									<li
 										key={account.id}
@@ -333,7 +372,9 @@ export function MailSettingsPanel() {
 													<Button
 														size="sm"
 														tone={
-															account.status === 'pending_verification' || account.status === 'error'
+															account.needsReconnect ||
+															account.status === 'pending_verification' ||
+															account.status === 'error'
 																? 'default'
 																: 'outline'
 														}
@@ -401,6 +442,27 @@ export function MailSettingsPanel() {
 													>
 														<ShieldCheck className="size-3.5" aria-hidden />
 														<span>{t('mail.settings.verify-domain')}</span>
+													</Button>
+												) : null}
+												{account.createdBy === currentUserId ? (
+													<Button
+														size="sm"
+														tone="outline"
+														type="button"
+														disabled={busy !== null}
+														aria-label={t('mail.settings.delete-account-aria', {
+															account: account.address
+														})}
+														onClick={() =>
+															setPendingDelete({
+																kind: 'account',
+																id: account.id,
+																label: account.displayName ?? account.address
+															})
+														}
+													>
+														<Trash2 className="size-3.5" aria-hidden />
+														<span>{t('common.delete')}</span>
 													</Button>
 												) : null}
 											</div>
@@ -700,10 +762,23 @@ export function MailSettingsPanel() {
 						) : (
 							<ul className="flex flex-wrap gap-2">
 								{inboxes.map((inbox) => (
-									<li key={inbox.id}>
+									<li key={inbox.id} className="flex items-center gap-1">
 										<Badge tone="outline" className="px-2.5 py-1 text-xs">
 											{inbox.name}
 										</Badge>
+										{inbox.createdBy === currentUserId ? (
+											<Button
+												size="sm"
+												tone="ghost"
+												type="button"
+												className="h-6 px-2"
+												disabled={busy !== null}
+												aria-label={t('mail.settings.delete-inbox-aria', { name: inbox.name })}
+												onClick={() => setPendingDelete({ kind: 'inbox', id: inbox.id, label: inbox.name })}
+											>
+												<Trash2 className="size-3" aria-hidden />
+											</Button>
+										) : null}
 									</li>
 								))}
 							</ul>
@@ -755,6 +830,49 @@ export function MailSettingsPanel() {
 			</SettingsCard>
 
 			<MailWorkflowSettingsSection inboxes={inboxes} onNotice={setNotice} onError={setError} />
+
+			<Dialog
+				open={pendingDelete !== null}
+				onOpenChange={(open) => {
+					if (!open && !busy?.startsWith('delete-')) setPendingDelete(null)
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							{pendingDelete?.kind === 'inbox'
+								? t('mail.settings.delete-inbox-title', { name: pendingDelete.label })
+								: t('mail.settings.delete-account-title')}
+						</DialogTitle>
+						<DialogDescription>
+							{pendingDelete?.kind === 'inbox'
+								? t('mail.settings.delete-inbox-description')
+								: t('mail.settings.delete-account-description', {
+										account: pendingDelete?.label ?? ''
+									})}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							tone="outline"
+							type="button"
+							disabled={busy !== null}
+							onClick={() => setPendingDelete(null)}
+						>
+							{t('common.cancel')}
+						</Button>
+						<Button
+							tone="destructive"
+							type="button"
+							loading={pendingDelete !== null && busy === `delete-${pendingDelete.kind}-${pendingDelete.id}`}
+							disabled={busy !== null}
+							onClick={() => void confirmDelete()}
+						>
+							{t('common.delete')}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }

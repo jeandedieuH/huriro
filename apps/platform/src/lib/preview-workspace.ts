@@ -2129,6 +2129,8 @@ export function createPreviewApiBridge(
 			status: 'active',
 			statusDetail: null,
 			lastSyncedAt: '2026-11-22T11:00:00Z',
+			createdBy: PREVIEW_USER_ID,
+			needsReconnect: false,
 			createdAt: '2026-11-22T09:00:00Z',
 			updatedAt: '2026-11-22T09:00:00Z',
 			version: 1,
@@ -2154,6 +2156,7 @@ export function createPreviewApiBridge(
 			settings: {},
 			visibility: 'shared',
 			ownerUserId: null,
+			createdBy: PREVIEW_USER_ID,
 			openCount: 1,
 			version: 1,
 			createdAt: '2026-11-22T09:00:00Z'
@@ -8468,6 +8471,8 @@ export function createPreviewApiBridge(
 				status: 'pending_verification',
 				statusDetail: null,
 				lastSyncedAt: null,
+				createdBy: PREVIEW_USER_ID,
+				needsReconnect: false,
 				createdAt: new Date().toISOString(),
 				updatedAt: new Date().toISOString(),
 				version: 1,
@@ -8482,6 +8487,19 @@ export function createPreviewApiBridge(
 			const updated = { ...existing, ...body, updatedAt: new Date().toISOString() }
 			previewMailAccounts = previewMailAccounts.map((a) => (a.id === id ? updated : a))
 			return updated
+		},
+		async deleteMailAccount(id) {
+			previewMailAccounts = previewMailAccounts.filter((a) => a.id !== id)
+			previewMailIdentities = previewMailIdentities.filter((i) => i.accountId !== id)
+			const removedConversationIds = new Set(
+				previewMailConversations.filter((c) => c.accountId === id).map((c) => c.id)
+			)
+			previewMailConversations = previewMailConversations.filter((c) => !removedConversationIds.has(c.id))
+			previewMailMessages.splice(
+				0,
+				previewMailMessages.length,
+				...previewMailMessages.filter((m) => !removedConversationIds.has(m.conversationId))
+			)
 		},
 		async verifyMailAccountDomain() {
 			return { verified: false, missingRecords: ['MX huriro.in'] }
@@ -8526,12 +8544,25 @@ export function createPreviewApiBridge(
 				settings: body.settings ?? {},
 				visibility,
 				ownerUserId: visibility === 'private' ? (body.ownerUserId ?? PREVIEW_USER_ID) : null,
+				createdBy: PREVIEW_USER_ID,
 				openCount: 0,
 				version: 1,
 				createdAt: new Date().toISOString()
 			}
 			previewMailInboxes = [...previewMailInboxes, inbox]
 			return inbox
+		},
+		async deleteMailInbox(id) {
+			previewMailInboxes = previewMailInboxes.filter((i) => i.id !== id)
+			const removedConversationIds = new Set(
+				previewMailConversations.filter((c) => c.inboxId === id).map((c) => c.id)
+			)
+			previewMailConversations = previewMailConversations.filter((c) => !removedConversationIds.has(c.id))
+			previewMailMessages.splice(
+				0,
+				previewMailMessages.length,
+				...previewMailMessages.filter((m) => !removedConversationIds.has(m.conversationId))
+			)
 		},
 		async listMailConversations(filter) {
 			const assigneeTarget =

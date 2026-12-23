@@ -645,13 +645,14 @@ export async function startWorker(deps: WorkerDeps): Promise<{ stop(): Promise<v
 					return syncAccount(tx, acct.workspaceId, acct.id, md)
 				}).catch(async (err) => {
 					log.warn({ err, accountId: acct.id }, 'mail account sync failed')
+					const detail = 'Mailbox sync failed. Check the connection in Mail settings and try again.'
 					await withWorkspace(
 						deps.app,
 						{ workspaceId: acct.workspaceId },
 						(tx) =>
 							tx`
 							UPDATE mail_accounts
-							SET status = 'error', status_detail = ${'sync failed'}
+							SET status = 'error', status_detail = ${detail}
 							WHERE workspace_id = ${acct.workspaceId} AND id = ${acct.id}
 						`
 					).catch(() => {})

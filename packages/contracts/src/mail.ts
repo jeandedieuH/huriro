@@ -43,6 +43,9 @@ export const MailAccountDto = Type.Object({
 	status: MailAccountStatus,
 	statusDetail: Type.Union([Type.String(), Type.Null()]),
 	lastSyncedAt: Type.Union([Type.String(), Type.Null()]),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	/** OAuth account needs the owner to reconnect before sync can succeed. */
+	needsReconnect: Type.Boolean(),
 	createdAt: Type.String(),
 	updatedAt: Type.String(),
 	version: Type.Integer({ minimum: 1 }),
@@ -57,6 +60,8 @@ export const CreateMailAccountBody = Type.Object({
 	address: Type.String({ minLength: 3, maxLength: 320 }),
 	displayName: Type.Optional(Type.String({ maxLength: 200 })),
 	defaultInboxId: Type.Optional(Type.String({ format: 'uuid' })),
+	/** Connected accounts default to owner-only (`private`); `workspace` shares it with members. */
+	visibility: Type.Optional(Type.Union([Type.Literal('private'), Type.Literal('workspace')])),
 	/** IMAP/SMTP connection settings (imap provider). */
 	config: Type.Optional(
 		Type.Object({
@@ -108,6 +113,7 @@ export const MailInboxDto = Type.Object({
 	settings: Type.Record(Type.String(), Type.Unknown()),
 	visibility: Type.Union([Type.Literal('shared'), Type.Literal('private')]),
 	ownerUserId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	openCount: Type.Integer({ minimum: 0 }),
 	version: Type.Optional(Type.Integer({ minimum: 1 })),
 	createdAt: Type.String()

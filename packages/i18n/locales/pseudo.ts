@@ -1240,6 +1240,17 @@ export const pseudo = {
 	'mail.settings.sync-queued': '⟪Sýýnc qúúééúúééd.⟫ ~~~~',
 	'mail.settings.sync-already-queued':
 		'⟪Sýýnc íís ààlrééààdýý qúúééúúééd fóór thíís ààccóóúúnt.⟫ ~~~~~~~~~~~~~~',
+	'mail.settings.account-deleted': '⟪Mààííl ààccóóúúnt dééléétééd.⟫ ~~~~~~~',
+	'mail.settings.inbox-deleted': '⟪Íínbóóx dééléétééd.⟫ ~~~~~',
+	'mail.settings.delete-failed': '⟪Cóóúúld nóót dééléétéé. Plééààséé trýý ààgààíín.⟫ ~~~~~~~~~~~~',
+	'mail.settings.delete-account-aria': '⟪Dééléétéé ààccóóúúnt {ààccóóúúnt}⟫ ~~~~~~~~',
+	'mail.settings.delete-inbox-aria': '⟪Dééléétéé íínbóóx {nààméé}⟫ ~~~~~~~',
+	'mail.settings.delete-account-title': '⟪Dééléétéé mààííl ààccóóúúnt?⟫ ~~~~~~~',
+	'mail.settings.delete-account-description':
+		'⟪Thíís péérmàànééntlýý dééléétéés {ààccóóúúnt}, ííts sýýncééd cóónvéérsààtííóóns, àànd ííts mééssààgéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'mail.settings.delete-inbox-title': '⟪Dééléétéé íínbóóx {nààméé}?⟫ ~~~~~~~',
+	'mail.settings.delete-inbox-description':
+		'⟪Thíís péérmàànééntlýý dééléétéés théé íínbóóx àànd ààll cóónvéérsààtííóóns íínsíídéé íít.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'mail.tasks.none': '⟪Nóó líínkééd tààsks óór dóócs ýýéét.⟫ ~~~~~~~~~~',
 	'mail.converted': '⟪Crééààtééd tààsk {íídééntíífííéér}⟫ ~~~~~~~~~',
 	'settings.notifications.mobile-push':

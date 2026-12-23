@@ -309,6 +309,19 @@ export async function updateMailAccount(
 	return row ?? null
 }
 
+export async function deleteMailAccount(
+	tx: Queryable,
+	workspaceId: string,
+	accountId: string
+): Promise<boolean> {
+	const rows = await tx<{ id: string }[]>`
+		DELETE FROM mail_accounts
+		WHERE workspace_id = ${workspaceId} AND id = ${accountId}
+		RETURNING id
+	`
+	return rows.length > 0
+}
+
 /** Check if an active (un-published, non-dead-lettered) sync event is already queued. */
 export async function hasPendingAccountSync(
 	tx: Queryable,
@@ -445,6 +458,15 @@ export async function insertMailInbox(
 			0 AS "openCount"
 	`
 	return row!
+}
+
+export async function deleteMailInbox(tx: Queryable, workspaceId: string, inboxId: string): Promise<boolean> {
+	const rows = await tx<{ id: string }[]>`
+		DELETE FROM mail_inboxes
+		WHERE workspace_id = ${workspaceId} AND id = ${inboxId}
+		RETURNING id
+	`
+	return rows.length > 0
 }
 
 // ---------- conversations ----------

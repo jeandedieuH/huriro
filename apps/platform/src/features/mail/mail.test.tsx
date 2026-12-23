@@ -283,6 +283,8 @@ describe('MailWorkspace & Mail v2 parity', () => {
 							status: 'error' as const,
 							statusDetail: 'OAuth token expired or revoked — reconnect this account.',
 							lastSyncedAt: null,
+							createdBy: boot.currentUserId,
+							needsReconnect: true,
 							createdAt: '2026-12-14T15:00:00.000Z',
 							updatedAt: '2026-12-14T15:00:00.000Z',
 							version: 1,
@@ -334,6 +336,38 @@ describe('MailWorkspace & Mail v2 parity', () => {
 			expect(screen.getByRole('button', { name: 'Connect Microsoft 365' })).toBeInTheDocument()
 
 			await expectNoViolations(container)
+		} finally {
+			boot.engine.dispose()
+		}
+	}, 30_000)
+
+	it('confirms and deletes accounts and inboxes created by the current user', async () => {
+		const { boot, container } = await renderMailSettings()
+		try {
+			const deleteAccountBtn = await screen.findByRole('button', {
+				name: 'Delete account support@preview.huriro.xyz'
+			})
+			fireEvent.click(deleteAccountBtn)
+			const accountDialog = await screen.findByRole('dialog')
+			expect(within(accountDialog).getByText('Delete mail account?')).toBeInTheDocument()
+			await expectNoViolations(container)
+			fireEvent.click(within(accountDialog).getByRole('button', { name: 'Delete' }))
+			await waitFor(() => {
+				expect(
+					screen.queryByRole('button', { name: 'Delete account support@preview.huriro.xyz' })
+				).not.toBeInTheDocument()
+			})
+			expect(screen.getByText('Mail account deleted.')).toBeInTheDocument()
+
+			const deleteInboxBtn = await screen.findByRole('button', { name: 'Delete inbox Support' })
+			fireEvent.click(deleteInboxBtn)
+			const inboxDialog = await screen.findByRole('dialog')
+			expect(within(inboxDialog).getByText('Delete inbox Support?')).toBeInTheDocument()
+			fireEvent.click(within(inboxDialog).getByRole('button', { name: 'Delete' }))
+			await waitFor(() => {
+				expect(screen.queryByRole('button', { name: 'Delete inbox Support' })).not.toBeInTheDocument()
+			})
+			expect(screen.getByText('Inbox deleted.')).toBeInTheDocument()
 		} finally {
 			boot.engine.dispose()
 		}

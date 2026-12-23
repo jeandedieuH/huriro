@@ -104,7 +104,12 @@ describe('M5 shared inbox (PostgreSQL 19)', () => {
 			path: '/api/v1/mail/accounts',
 			workspaceId: fixture.workspaceId,
 			userId: fixture.memberAId,
-			body: { provider: 'inbound_parse', address: 'support@test.huriro.xyz', displayName: 'Support' }
+			body: {
+				provider: 'inbound_parse',
+				address: 'support@test.huriro.xyz',
+				displayName: 'Support',
+				visibility: 'workspace'
+			}
 		})
 		expect(acctRes.status).toBe(201)
 		const accountId = String(acctRes.json['id'])

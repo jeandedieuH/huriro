@@ -1514,6 +1514,9 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 				body: JSON.stringify(body)
 			})
 		},
+		async deleteMailAccount(id) {
+			await apiFetch(`/api/v1/mail/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' })
+		},
 		async verifyMailAccountDomain(id) {
 			return apiFetch<{ verified: boolean; missingRecords: string[] }>(
 				`/api/v1/mail/accounts/${encodeURIComponent(id)}/verify-domain`,
@@ -1561,6 +1564,9 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 				method: 'POST',
 				body: JSON.stringify(body)
 			})
+		},
+		async deleteMailInbox(id) {
+			await apiFetch(`/api/v1/mail/inboxes/${encodeURIComponent(id)}`, { method: 'DELETE' })
 		},
 		async listMailConversations(filter) {
 			const qs = new URLSearchParams()
