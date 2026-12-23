@@ -44,7 +44,7 @@
 		"lucide-react-native": "1.94.0",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
-		"react-native": "0.89.1",
+		"react-native": "0.88.2",
 		"react-native-gesture-handler": "~3.5.1",
 		"react-native-keyboard-controller": "1.25.1",
 		"react-native-mmkv": "^4.3.2",
