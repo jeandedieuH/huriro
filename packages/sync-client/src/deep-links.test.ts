@@ -125,6 +125,12 @@ describe('parseHuriroDeepLink (native)', () => {
 			section: 'modules',
 			href: '/projects/ENG?section=modules'
 		})
+		expect(parseHuriroDeepLink('/projects/eng/settings')).toEqual({
+			kind: 'project',
+			key: 'ENG',
+			section: 'settings',
+			href: '/projects/ENG/settings'
+		})
 		expect(parseHuriroDeepLink('/tasks/trash')).toEqual({
 			kind: 'tasks_trash',
 			href: '/tasks-trash'

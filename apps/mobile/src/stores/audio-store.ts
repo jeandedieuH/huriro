@@ -7,6 +7,7 @@ export interface ActiveVoiceClip {
 	readonly channelName: string
 	readonly authorName: string
 	readonly audioUrl: string
+	readonly headers?: Record<string, string> | undefined
 	readonly durationSec: number
 	readonly waveform: readonly number[]
 	readonly transcript: string | null
@@ -64,16 +65,18 @@ export const useMobileAudioStore = create<MobileAudioState>((set, get) => ({
 		const speed = get().speed
 		set({ activeClip: clip, isPlaying: true, positionSec: 0 })
 		startProgressTicker()
-		void createVoicePlayer(clip.audioUrl).then((controller) => {
-			if (!controller) return
-			if (get().activeClip?.messageId !== clip.messageId) {
-				controller.release()
-				return
+		void createVoicePlayer(clip.headers ? { uri: clip.audioUrl, headers: clip.headers } : clip.audioUrl).then(
+			(controller) => {
+				if (!controller) return
+				if (get().activeClip?.messageId !== clip.messageId) {
+					controller.release()
+					return
+				}
+				activeController = controller
+				controller.setRate(speed)
+				if (get().isPlaying) controller.play()
 			}
-			activeController = controller
-			controller.setRate(speed)
-			if (get().isPlaying) controller.play()
-		})
+		)
 	},
 	togglePlay: () => {
 		const { activeClip, isPlaying } = get()

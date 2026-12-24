@@ -1,9 +1,8 @@
 import type { ProjectPageSummaryDto } from '@huriro/contracts'
 import { computeBlockedTaskIds } from '@huriro/domain'
 import { isCommittedTask, useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import * as Linking from 'expo-linking'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ArrowLeft, Bookmark, CheckSquare, ExternalLink, Plus, Star } from 'lucide-react-native'
+import { ArrowLeft, Bookmark, CheckSquare, Plus, Settings, Star } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -19,7 +18,6 @@ import { EmptyStateView, Pill } from '../../src/components/ui'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
-import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 type ProjectSection = 'overview' | 'tasks' | 'cycles' | 'modules' | 'pages' | 'views' | 'intake'
 
@@ -30,7 +28,6 @@ export default function ProjectHomeScreen() {
 	const engine = useSyncEngine()
 	const { runtime } = useMobileRuntime()
 	const colors = useHuriroColors()
-	const session = useMobileUiStore((s) => s.session)
 
 	const projects = useCollectionItems(engine.collections.projects)
 	const favorites = useCollectionItems(engine.collections.projectFavorites)
@@ -150,7 +147,6 @@ export default function ProjectHomeScreen() {
 	const projectTasks = tasks.filter((t) => t.projectId === project.id && isCommittedTask(t))
 	const statusById = new Map(statuses.map((s) => [s.id, s]))
 	const projectViews = savedViews.filter((v) => v.projectId === project.id)
-	const webBaseUrl = (session?.serverUrl ?? 'https://app.huriro.xyz').replace(/\/$/, '')
 
 	async function handleToggleFavorite() {
 		if (!project) return
@@ -245,15 +241,13 @@ export default function ProjectHomeScreen() {
 								/>
 							</Pressable>
 							<Pressable
-								accessibilityRole="link"
-								accessibilityLabel="Open project settings on web"
-								onPress={() =>
-									void Linking.openURL(`${webBaseUrl}/projects/${encodeURIComponent(project.key)}/settings`)
-								}
+								accessibilityRole="button"
+								accessibilityLabel="Project settings"
+								onPress={() => router.push(`/projects/${encodeURIComponent(project.key)}/settings` as never)}
 								className="h-9 px-3 rounded-full flex-row items-center gap-1 border"
 								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 							>
-								<ExternalLink size={12} color={colors.foreground} />
+								<Settings size={12} color={colors.foreground} />
 								<Text className="text-[11px] font-semibold" style={{ color: colors.foreground }}>
 									Settings
 								</Text>

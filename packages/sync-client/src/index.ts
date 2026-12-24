@@ -15,6 +15,88 @@ export {
 	resolveAvailabilityDurationIso
 } from './availability-ui'
 export {
+	type ChatDraftDeleted,
+	type ChatJsonRequester,
+	createSharedChatApi,
+	isDeletedChatDraft,
+	type SharedChatApi
+} from './chat-api'
+export {
+	type AppliedChatComposerSuggestion,
+	applyChatComposerSuggestion,
+	buildChatComposerSuggestions,
+	buildChatDraftRoute,
+	buildChatMessagePermalink,
+	buildChatSavedItemRoute,
+	type ChatChannelPartitions,
+	type ChatComposerSuggestion,
+	type ChatComposerSuggestionInput,
+	type ChatPollViewState,
+	type ChatSchedulePreset,
+	findChatDraft,
+	formatChatAttachmentStatus,
+	formatChatPollTotalLabel,
+	formatChatSavedStatusLabel,
+	formatChatTimestamp,
+	formatChatTypingLabel,
+	getChatSchedulePresets,
+	isRenderableChatImageAttachment,
+	parseChatCustomSchedule,
+	partitionChatChannels,
+	QUICK_CHAT_EMOJIS,
+	QUICK_CHAT_REACTIONS,
+	resolveChatPollViewState,
+	resolveChatPollVoteOptions,
+	resolveChatRemindPreset,
+	resolveChatTypingNames,
+	safeHttpUrl
+} from './chat-helpers'
+export {
+	createPreviewChatApi,
+	PREVIEW_CHAT_GENERAL_CHANNEL_ID,
+	type PreviewChatApiOptions
+} from './chat-preview-api'
+export {
+	type ChatPageMeta,
+	ChatSession,
+	type ChatSessionOptions,
+	type ChatSessionState,
+	createEmptyChatSessionState
+} from './chat-session'
+export {
+	applyChatDeltaToMessages,
+	applyChatSignalToChannel,
+	applyComposerInsertion,
+	type ChatBodyToken,
+	type ChatChannelReadResult,
+	type ChatCodeSegment,
+	type ChatForwardedFromMeta,
+	type ChatSignal,
+	type ChatThreadState,
+	type ChatTypingEvent,
+	clearChannelUnreadInList,
+	detectComposerTrigger,
+	extractForwardedFrom,
+	extractHuddleMeta,
+	extractPollIdFromMessage,
+	extractQuoteOfMessageId,
+	formatByteSize,
+	formatChatChannelLabel,
+	formatChatDayLabel,
+	isSameChatDay,
+	mergeChatMessageIntoList,
+	mergeChatMessageIntoThread,
+	mergedHuddleForMessage,
+	patchChannelRead,
+	replaceChannelInList,
+	resolvePollForMessage,
+	shouldGroupChatMessages,
+	sortChatMessages,
+	splitChatCodeBlocks,
+	tokenizeChatBody,
+	wrapComposerSelection
+} from './chat-state'
+export {
 	type AssigneeAvailabilityWarning,
 	buildDocTree,
 	buildWeekDays,

@@ -145,6 +145,9 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 		}
 		const key = targetId.toUpperCase()
 		const sub = parts[2]
+		if (sub === 'settings') {
+			return { kind: 'project', key, section: sub, href: `/projects/${key}/settings` }
+		}
 		if (sub && PROJECT_SECTIONS.has(sub)) {
 			return { kind: 'project', key, section: sub, href: `/projects/${key}?section=${sub}` }
 		}

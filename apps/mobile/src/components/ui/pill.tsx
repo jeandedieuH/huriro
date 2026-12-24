@@ -12,8 +12,8 @@ interface PillProps {
 	readonly icon?: ReactNode
 	readonly trailingIcon?: ReactNode
 	readonly tabularNums?: boolean
-	readonly onPress?: () => void
-	readonly accessibilityLabel?: string
+	readonly onPress?: (() => void) | undefined
+	readonly accessibilityLabel?: string | undefined
 }
 
 /**

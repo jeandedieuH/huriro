@@ -1,11 +1,13 @@
 import type { ChatDraftDto, ChatScheduledMessageDto } from '@huriro/contracts'
+import { buildChatDraftRoute, formatChatChannelLabel, formatChatTimestamp } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, CalendarClock, FileEdit, Trash2, X } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Container } from '../../src/components/app/container'
-import { EmptyStateView, FlashList, Pill } from '../../src/components/ui'
+import { EmptyStateView, ErrorStateView, FlashList, Pill, SkeletonList } from '../../src/components/ui'
+import { useMobileChatState } from '../../src/lib/chat-hooks'
 import { hapticLight, hapticSelection } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
@@ -15,45 +17,60 @@ export default function ChatDraftsScreen() {
 	const insets = useSafeAreaInsets()
 	const colors = useHuriroColors()
 	const { runtime } = useMobileRuntime()
+	const chatState = useMobileChatState()
+	const session = runtime?.chat ?? null
 
 	const [tab, setTab] = useState<'drafts' | 'scheduled'>('drafts')
-	const [drafts, setDrafts] = useState<ChatDraftDto[]>([])
-	const [scheduled, setScheduled] = useState<ChatScheduledMessageDto[]>([])
+	const [loading, setLoading] = useState(true)
+	const [error, setError] = useState<string | null>(null)
 
 	useEffect(() => {
-		if (!runtime || runtime.isPreview) return
+		if (!session) {
+			setLoading(false)
+			return
+		}
 		let cancelled = false
-		void runtime.api
-			.listDrafts()
-			.then((rows) => {
-				if (!cancelled) setDrafts(rows)
-			})
-			.catch(() => {})
-		void runtime.api
-			.listScheduledMessages()
-			.then((rows) => {
-				if (!cancelled) setScheduled(rows)
-			})
-			.catch(() => {})
+		setLoading(true)
+		void session.loadChatV2Metadata().finally(() => {
+			if (!cancelled) setLoading(false)
+		})
 		return () => {
 			cancelled = true
 		}
-	}, [runtime])
+	}, [session])
+
+	const drafts = chatState.drafts
+	const scheduled = chatState.scheduledMessages
+
+	function channelLabel(channelId: string): string {
+		const channel = chatState.channels.find((c) => c.id === channelId)
+		return channel ? formatChatChannelLabel(channel, session?.currentUserIdValue ?? '') : 'channel'
+	}
 
 	async function handleDeleteDraft(id: string) {
 		void hapticLight()
-		setDrafts((prev) => prev.filter((d) => d.id !== id))
-		if (runtime && !runtime.isPreview) {
-			await runtime.api.deleteDraft(id).catch(() => {})
+		if (!session) return
+		setError(null)
+		try {
+			await session.discardDraft(id)
+		} catch (err) {
+			setError(err instanceof Error && err.message ? err.message : 'Unable to discard draft')
 		}
 	}
 
 	async function handleCancelScheduled(item: ChatScheduledMessageDto) {
 		void hapticLight()
-		setScheduled((prev) => prev.filter((s) => s.id !== item.id))
-		if (runtime && !runtime.isPreview) {
-			await runtime.api.cancelScheduledMessage(item.id, item.version).catch(() => {})
+		if (!session) return
+		setError(null)
+		try {
+			await session.cancelScheduledMessage(item.id, item.version)
+		} catch (err) {
+			setError(err instanceof Error && err.message ? err.message : 'Unable to cancel scheduled message')
 		}
+	}
+
+	function resumeDraft(draft: ChatDraftDto) {
+		router.push(buildChatDraftRoute(draft, channelLabel(draft.channelId)) as never)
 	}
 
 	return (
@@ -91,29 +108,42 @@ export default function ChatDraftsScreen() {
 							label={`Drafts (${drafts.length})`}
 							tabularNums
 							active={tab === 'drafts'}
-							onPress={() => setTab('drafts')}
+							onPress={() => {
+								void hapticSelection()
+								setTab('drafts')
+							}}
 						/>
 						<Pill
 							label={`Scheduled (${scheduled.length})`}
 							tabularNums
 							active={tab === 'scheduled'}
-							onPress={() => setTab('scheduled')}
+							onPress={() => {
+								void hapticSelection()
+								setTab('scheduled')
+							}}
 						/>
 					</View>
 				</View>
 			}
 		>
-			{tab === 'drafts' ? (
+			{error ? (
+				<View className="px-4 pt-3">
+					<ErrorStateView title="Action failed" message={error} />
+				</View>
+			) : null}
+			{loading && drafts.length === 0 && scheduled.length === 0 ? (
+				<SkeletonList rows={4} />
+			) : tab === 'drafts' ? (
 				<FlashList
 					data={drafts}
 					keyExtractor={(item) => item.id}
-					contentContainerClassName="p-4"
+					contentContainerStyle={{ padding: 16 }}
 					renderItem={({ item }) => (
 						<Pressable
 							accessibilityRole="button"
 							onPress={() => {
 								void hapticSelection()
-								router.push(`/chat/${item.channelId}` as never)
+								resumeDraft(item)
 							}}
 							className="mb-2.5 rounded-2xl p-4 flex-row items-center justify-between gap-3"
 							style={{
@@ -127,7 +157,9 @@ export default function ChatDraftsScreen() {
 									{item.bodyText || 'Empty draft'}
 								</Text>
 								<Text className="text-[11px] font-mono" style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}>
-									{item.createdAt.slice(0, 16).replace('T', ' ')}
+									{channelLabel(item.channelId)}
+									{item.threadParentId ? ' · thread' : ''} ·{' '}
+									{formatChatTimestamp(item.updatedAt ?? item.createdAt)}
 								</Text>
 							</View>
 							<Pressable
@@ -154,39 +186,58 @@ export default function ChatDraftsScreen() {
 				<FlashList
 					data={scheduled}
 					keyExtractor={(item) => item.id}
-					contentContainerClassName="p-4"
-					renderItem={({ item }) => (
-						<View
-							className="mb-2.5 rounded-2xl p-4 flex-row items-center justify-between gap-3"
-							style={{
-								backgroundColor: colors.surface,
-								borderWidth: StyleSheet.hairlineWidth,
-								borderColor: colors.border
-							}}
-						>
-							<View className="flex-1 gap-1">
-								<Text numberOfLines={2} className="text-sm font-medium" style={{ color: colors.foreground }}>
-									{item.bodyText}
-								</Text>
-								<Text className="text-xs font-mono" style={[TABULAR_NUMS_STYLE, { color: colors.accent }]}>
-									Sends {item.scheduledFor.slice(0, 16).replace('T', ' ')}
-								</Text>
-							</View>
-							<Pressable
-								accessibilityRole="button"
-								accessibilityLabel="Cancel scheduled message"
-								hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-								onPress={() => void handleCancelScheduled(item)}
-								className="h-10 px-3 rounded-xl flex-row items-center gap-1 border"
-								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+					contentContainerStyle={{ padding: 16 }}
+					renderItem={({ item }) => {
+						const canCancel = item.status === 'scheduled'
+						return (
+							<View
+								className="mb-2.5 rounded-2xl p-4 gap-2 border"
+								style={{
+									backgroundColor: colors.surface,
+									borderWidth: StyleSheet.hairlineWidth,
+									borderColor: colors.border,
+									opacity: item.status === 'cancelled' || item.status === 'sent' ? 0.65 : 1
+								}}
 							>
-								<X size={14} color={colors.danger} />
-								<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
-									Cancel
-								</Text>
-							</Pressable>
-						</View>
-					)}
+								<View className="flex-row items-center justify-between gap-3">
+									<View className="flex-1 gap-1">
+										<Text
+											numberOfLines={2}
+											className="text-sm font-medium"
+											style={{ color: colors.foreground }}
+										>
+											{item.bodyText}
+										</Text>
+										<Text
+											className="text-xs font-mono"
+											style={[TABULAR_NUMS_STYLE, { color: colors.accent }]}
+										>
+											Sends {formatChatTimestamp(item.scheduledFor)}
+										</Text>
+										<Text className="text-[11px]" style={{ color: colors.muted }}>
+											{channelLabel(item.channelId)}
+											{item.threadParentId ? ' · thread' : ''} · {item.status}
+										</Text>
+									</View>
+									{canCancel ? (
+										<Pressable
+											accessibilityRole="button"
+											accessibilityLabel="Cancel scheduled message"
+											hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+											onPress={() => void handleCancelScheduled(item)}
+											className="h-10 px-3 rounded-xl flex-row items-center gap-1 border"
+											style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+										>
+											<X size={14} color={colors.danger} />
+											<Text className="text-xs font-semibold" style={{ color: colors.foreground }}>
+												Cancel
+											</Text>
+										</Pressable>
+									) : null}
+								</View>
+							</View>
+						)
+					}}
 					ListEmptyComponent={
 						<EmptyStateView
 							icon={<CalendarClock size={22} color={colors.muted} />}

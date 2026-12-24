@@ -21,6 +21,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { useUniwind } from 'uniwind'
+import { ChatRealtimeBridge } from '../src/components/chat/chat-realtime-bridge'
 import { VoiceNoteMiniPlayer } from '../src/components/chat/voice-note-mini-player'
 import { MobileCallSheet } from '../src/components/meetings/mobile-call-sheet'
 import { MobileHuddleMiniBar } from '../src/components/meetings/mobile-huddle-mini-bar'
@@ -201,6 +202,7 @@ function RootNavigator() {
 	return (
 		<>
 			<StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+			<ChatRealtimeBridge />
 			<Stack
 				screenOptions={{
 					headerShown: false,
@@ -218,10 +220,15 @@ function RootNavigator() {
 				<Stack.Screen name="approval/[id]" />
 				<Stack.Screen name="projects/index" />
 				<Stack.Screen name="projects/[key]" />
+				<Stack.Screen
+					name="projects/[key]/settings"
+					options={{ headerShown: true, title: 'Project Settings' }}
+				/>
 				<Stack.Screen name="chat/[channelId]" />
 				<Stack.Screen name="chat/thread/[messageId]" />
 				<Stack.Screen name="chat/later" />
 				<Stack.Screen name="chat/drafts" />
+				<Stack.Screen name="chat/groups" />
 				<Stack.Screen name="mail/[conversationId]" />
 				<Stack.Screen name="mail/compose" options={{ presentation: 'modal' }} />
 				<Stack.Screen name="doc/[slug]" />

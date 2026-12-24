@@ -20,7 +20,7 @@ export interface SharedWorkspaceExtrasApi {
 	listAiThreads(): Promise<AiAssistantThreadDto[]>
 	chatWithAssistant(body: AiAssistantChatRequest): Promise<AiAssistantChatResponse>
 	runContextualAiAction(body: AiContextualActionRequest): Promise<AiContextualActionResponse>
-	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse>
+	getChannelCanvas(channelId: string, kind?: 'doc' | 'whiteboard'): Promise<ChatChannelCanvasResponse>
 	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto>
 }
 
@@ -52,9 +52,10 @@ export function createSharedWorkspaceExtrasApi(request: ExtrasJsonRequester): Sh
 				body: JSON.stringify(body)
 			})
 		},
-		getChannelCanvas(channelId) {
+		getChannelCanvas(channelId, kind) {
+			const suffix = kind ? `?kind=${encodeURIComponent(kind)}` : ''
 			return request<ChatChannelCanvasResponse>(
-				`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas`
+				`/api/v1/chat/channels/${encodeURIComponent(channelId)}/canvas${suffix}`
 			)
 		},
 		ensureChannelCanvas(channelId, body) {

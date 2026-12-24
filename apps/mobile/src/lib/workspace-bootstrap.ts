@@ -1,7 +1,10 @@
 import './crypto-polyfill'
 import {
+	ChatSession,
 	createMobilePreviewDatabaseRows,
 	createMobilePreviewSnapshot,
+	createPreviewChatApi,
+	createSharedChatApi,
 	HttpSyncTransport,
 	HuriroSyncEngine,
 	MOBILE_PREVIEW_USER_ID,
@@ -45,6 +48,7 @@ export {
 export interface MobileRuntime {
 	readonly engine: HuriroSyncEngine
 	readonly api: HuriroMobileApiClient
+	readonly chat: ChatSession
 	readonly storage: ReplicaStorage
 	readonly workspaceId: string
 	readonly isPreview: boolean
@@ -65,11 +69,27 @@ export async function bootstrapMobileRuntime(args: {
 
 	if (args.preview || !args.session) {
 		await storage.set('huriro:replica:v1', JSON.stringify(createMobilePreviewSnapshot()))
+		const chatApi = createPreviewChatApi({
+			workspaceId,
+			currentUserId: userId,
+			currentDisplayName: 'Owner'
+		})
+		const chat = new ChatSession({ api: chatApi, currentUserId: userId, refreshDebounceMs: 40 })
 		const engine = new HuriroSyncEngine({
 			workspaceId,
 			currentUserId: userId,
 			storage,
-			onPresence: (users) => useMobileAvailabilityStore.getState().setPresence(users)
+			onPresence: (users) => useMobileAvailabilityStore.getState().setPresence(users),
+			onChatSignal: (ev) => {
+				void chat.handleChatSignal(ev)
+			},
+			onTyping: (ev) => chat.applyTyping(ev),
+			onDegradedPoll: () => {
+				void chat.handleDegradedPoll()
+			},
+			onResume: () => {
+				void chat.handleResume()
+			}
 		})
 		await engine.bootstrap({ skipNetwork: true })
 		engine.collections.applyDatabaseScopeRows(createMobilePreviewDatabaseRows())
@@ -88,10 +108,12 @@ export async function bootstrapMobileRuntime(args: {
 		return {
 			engine,
 			api,
+			chat,
 			storage,
 			workspaceId,
 			isPreview: true,
 			dispose: () => {
+				chat.dispose()
 				unsubscribeAvailability()
 				engine.dispose()
 			}
@@ -111,6 +133,16 @@ export async function bootstrapMobileRuntime(args: {
 		httpAdapter: args.httpAdapter
 	})
 
+	const api = new HuriroMobileApiClient({
+		serverUrl: session.serverUrl,
+		workspaceId: session.workspaceId,
+		platform: args.platform,
+		getToken: () => session.token,
+		httpAdapter: args.httpAdapter
+	})
+	const chatApi = createSharedChatApi((path, init) => api.request(path, init))
+	const chat = new ChatSession({ api: chatApi, currentUserId: session.userId })
+
 	const engine = new HuriroSyncEngine({
 		workspaceId: session.workspaceId,
 		currentUserId: session.userId,
@@ -118,7 +150,19 @@ export async function bootstrapMobileRuntime(args: {
 		transport,
 		wsUrl: deriveWsUrl(session.serverUrl),
 		useRealtimeTicket: true,
-		onPresence: (users) => useMobileAvailabilityStore.getState().setPresence(users)
+		onPresence: (users) => useMobileAvailabilityStore.getState().setPresence(users),
+		// ADR-0037: chat messages ride the per-channel rev feed, never the
+		// workspace change log — signals + degraded poll + resume are the live path.
+		onChatSignal: (ev) => {
+			void chat.handleChatSignal(ev)
+		},
+		onTyping: (ev) => chat.applyTyping(ev),
+		onDegradedPoll: () => {
+			void chat.handleDegradedPoll()
+		},
+		onResume: () => {
+			void chat.handleResume()
+		}
 	})
 	await engine.bootstrap()
 	const availRows = engine.collections.userAvailability.toArray
@@ -127,21 +171,15 @@ export async function bootstrapMobileRuntime(args: {
 	useMobileAvailabilityStore.getState().setMyAvailability(myAvail)
 	const unsubscribeAvailability = watchAvailabilityCollection(engine, session.userId)
 
-	const api = new HuriroMobileApiClient({
-		serverUrl: session.serverUrl,
-		workspaceId: session.workspaceId,
-		platform: args.platform,
-		getToken: () => session.token,
-		httpAdapter: args.httpAdapter
-	})
-
 	return {
 		engine,
 		api,
+		chat,
 		storage,
 		workspaceId,
 		isPreview: false,
 		dispose: () => {
+			chat.dispose()
 			unsubscribeAvailability()
 			engine.dispose()
 		}

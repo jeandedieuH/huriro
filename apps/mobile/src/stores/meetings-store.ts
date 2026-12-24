@@ -39,6 +39,15 @@ interface MobileMeetingsState {
 			readonly isPreview?: boolean | undefined
 		}
 	) => Promise<void>
+	joinChannelHuddleById: (
+		api: HuriroMobileApiClient,
+		args: {
+			readonly huddleId: string
+			readonly title: string
+			readonly tier?: 'voice' | 'video' | undefined
+			readonly isPreview?: boolean | undefined
+		}
+	) => Promise<void>
 	leaveActiveCall: (api: HuriroMobileApiClient) => Promise<void>
 	endActiveCall: (api: HuriroMobileApiClient) => Promise<void>
 	setMinimized: (minimized: boolean) => void
@@ -95,6 +104,23 @@ export const useMobileMeetingsStore = create<MobileMeetingsState>((set, get) => 
 					canManage: true
 				})
 			: toActiveCallSessionFromHuddle(await api.joinChannelHuddle(args.channelId, { audioOnly }), args.title)
+		set({
+			activeCall: session,
+			minimized: false,
+			muted: false,
+			cameraOff: session.tier === 'voice',
+			speakerOn: session.tier !== 'voice'
+		})
+	},
+	joinChannelHuddleById: async (api, args) => {
+		const session = args.isPreview
+			? buildPreviewCallSession({
+					meetingId: args.huddleId,
+					title: args.title,
+					tier: args.tier ?? 'voice',
+					canManage: true
+				})
+			: toActiveCallSessionFromHuddle(await api.joinChatHuddle(args.huddleId), args.title)
 		set({
 			activeCall: session,
 			minimized: false,

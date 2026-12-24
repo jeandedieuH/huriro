@@ -1,4 +1,5 @@
 import type {
+	AddChannelMemberBody,
 	AgentApprovalDto,
 	AgentPrincipalDto,
 	AiAssistantChatRequest,
@@ -17,19 +18,27 @@ import type {
 	AvailabilityWindowDto,
 	BillingSummaryResponse,
 	BoardOp,
+	ChannelChangesResponse,
+	ChatBookmarkBody,
 	ChatCanvasDto,
+	ChatChannelBookmarkDto,
 	ChatChannelCanvasResponse,
 	ChatChannelDto,
+	ChatChannelMemberDto,
 	ChatDraftBody,
 	ChatDraftDto,
 	ChatHuddleJoinDto,
+	ChatHuddleSessionDto,
 	ChatMessageDto,
 	ChatPinnedMessageDto,
+	ChatPollDto,
 	ChatSavedItemBody,
 	ChatSavedItemDto,
 	ChatScheduledMessageDto,
 	ChatScheduleMessageBody,
+	ChatSidebarSectionBody,
 	ChatSidebarSectionDto,
+	ChatSidebarSectionItemDto,
 	ChatThreadSummaryDto,
 	CompleteDraftReviewBody,
 	ContactDto,
@@ -43,10 +52,13 @@ import type {
 	CreateMailNoteBody,
 	CreateMeetingBody,
 	CreateOutboundConversationBody,
+	CreatePollBody,
 	CreateProjectModuleBody,
 	CreateTaskLinkBody,
 	CreateTaskWorklogBody,
+	CreateUserGroupBody,
 	CreateWhiteboardBody,
+	CreateWorkspaceEmojiBody,
 	CycleAutoRolloverMode,
 	CycleCompleteBody,
 	CycleCompletionPreviewDto,
@@ -67,9 +79,12 @@ import type {
 	DuplicateTaskBody,
 	EnsureChannelCanvasBody,
 	EraseAccountResponse,
+	FileDto,
+	ForwardMessageBody,
 	IntakeRequestDto,
 	IntakeRequestState,
 	LinkConversationBody,
+	ListMessagesResponse,
 	MailAccountDto,
 	MailConversationDto,
 	MailDraftDto,
@@ -127,10 +142,14 @@ import type {
 	ToggleReactionBody,
 	TriageActionBody,
 	UpdateAvailabilityWindowBody,
+	UpdateChannelBody,
+	UpdateChatSavedItemBody,
+	UpdateChatSidebarSectionBody,
 	UpdateConversationBody,
 	UpdateCycleBody,
 	UpdateDocContentBody,
 	UpdateDocPageBody,
+	UpdateMessageBody,
 	UpdateMyAvailabilityBody,
 	UpdateNotificationPreferencesBody,
 	UpdateProjectModuleBody,
@@ -139,13 +158,17 @@ import type {
 	UpdateUserStatusBody,
 	UpsertMailDraftBody,
 	UserAvailabilityDto,
+	UserGroupDto,
 	UserWorkspaceProfileDto,
+	VotePollBody,
 	WorkspaceEmojiDto
 } from '@huriro/contracts'
 import {
+	type ChatDraftDeleted,
 	createSharedMeetingsApi,
 	createSharedNotificationsApi,
-	createSharedWorkspaceExtrasApi
+	createSharedWorkspaceExtrasApi,
+	generateUuidV7
 } from '@huriro/sync-client'
 import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios'
 
@@ -195,16 +218,18 @@ export class MobileApiError extends Error {
  */
 export class HuriroMobileApiClient {
 	private readonly workspaceId: string
+	private readonly serverUrl: string
 	private readonly platform: 'ios' | 'android' | 'web'
 	private readonly getToken: () => string | null
 	private readonly http: AxiosInstance
 
 	constructor(opts: MobileApiClientOptions) {
 		this.workspaceId = opts.workspaceId
+		this.serverUrl = opts.serverUrl.replace(/\/$/, '')
 		this.platform = opts.platform ?? 'ios'
 		this.getToken = opts.getToken
 		this.http = axios.create({
-			baseURL: opts.serverUrl.replace(/\/$/, ''),
+			baseURL: this.serverUrl,
 			// Mobile auth is bearer-only — never send cookies (fetch `credentials: 'omit'`).
 			withCredentials: false,
 			// Resolve on any HTTP status (fetch semantics); handlers branch on res.status.
@@ -249,6 +274,35 @@ export class HuriroMobileApiClient {
 		}
 		if (res.status === 204) return undefined as T
 		return res.data as T
+	}
+
+	/** Absolute URL for a server-relative path (e.g. `/api/v1/files/:id/download`). */
+	absoluteUrl(pathOrUrl: string): string {
+		if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl
+		if (/^[a-z][a-z0-9+.-]*:\/\//i.test(pathOrUrl)) return pathOrUrl
+		const normalized = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`
+		return `${this.serverUrl}${normalized}`
+	}
+
+	/** Auth headers for native image/audio sources that cannot use the axios instance. */
+	authHeaders(): Record<string, string> {
+		const headers: Record<string, string> = {
+			'x-huriro-client': 'huriro-mobile',
+			'x-huriro-platform': this.platform
+		}
+		if (this.workspaceId) headers['x-workspace-id'] = this.workspaceId
+		const token = this.getToken()
+		if (token) headers['authorization'] = `Bearer ${token}`
+		return headers
+	}
+
+	/**
+	 * Resolve a file download URL into an absolute URI + auth headers suitable
+	 * for React Native `Image`/`expo-audio` sources. Local device URIs pass through.
+	 */
+	resolveFileSource(pathOrUrl: string): { readonly uri: string; readonly headers?: Record<string, string> } {
+		if (/^(file|content|ph|huriro-voice):/i.test(pathOrUrl)) return { uri: pathOrUrl }
+		return { uri: this.absoluteUrl(pathOrUrl), headers: this.authHeaders() }
 	}
 
 	async listWorkspaces(): Promise<MobileWorkspaceListResult> {
@@ -314,10 +368,89 @@ export class HuriroMobileApiClient {
 	}
 
 	async listMessages(channelId: string): Promise<ChatMessageDto[]> {
-		const res = await this.request<{ data: ChatMessageDto[]; nextBeforeSeq?: number | null }>(
-			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/messages?limit=50`
-		)
+		const res = await this.listMessagesPage(channelId)
 		return res.data ?? []
+	}
+
+	async listMessagesPage(
+		channelId: string,
+		opts?: { readonly beforeSeq?: number | undefined; readonly limit?: number | undefined }
+	): Promise<ListMessagesResponse> {
+		const params = new URLSearchParams()
+		params.set('limit', String(opts?.limit ?? 50))
+		if (opts?.beforeSeq !== undefined) params.set('beforeSeq', String(opts.beforeSeq))
+		return this.request<ListMessagesResponse>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/messages?${params.toString()}`
+		)
+	}
+
+	async listChannelChanges(
+		channelId: string,
+		sinceRev: number,
+		limit?: number
+	): Promise<ChannelChangesResponse> {
+		const params = new URLSearchParams({ since: String(sinceRev) })
+		if (limit !== undefined) params.set('limit', String(limit))
+		return this.request<ChannelChangesResponse>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/changes?${params.toString()}`
+		)
+	}
+
+	async getChannel(channelId: string): Promise<ChatChannelDto> {
+		return this.request<ChatChannelDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}`)
+	}
+
+	async updateChannel(channelId: string, body: UpdateChannelBody): Promise<ChatChannelDto> {
+		return this.request<ChatChannelDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async updateMessage(messageId: string, body: UpdateMessageBody): Promise<ChatMessageDto> {
+		return this.request<ChatMessageDto>(`/api/v1/chat/messages/${encodeURIComponent(messageId)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async deleteMessage(messageId: string): Promise<ChatMessageDto> {
+		return this.request<ChatMessageDto>(`/api/v1/chat/messages/${encodeURIComponent(messageId)}`, {
+			method: 'DELETE'
+		})
+	}
+
+	async addChannelMember(channelId: string, body: AddChannelMemberBody): Promise<ChatChannelMemberDto> {
+		return this.request<ChatChannelMemberDto>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/members`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		)
+	}
+
+	async removeChannelMember(channelId: string, principalId: string): Promise<void> {
+		await this.request(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/members/${encodeURIComponent(principalId)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async updateChannelMute(
+		channelId: string,
+		muted: boolean,
+		opts?: {
+			readonly notifyLevel?: 'default' | 'all' | 'mentions' | 'none' | undefined
+			readonly mutedUntil?: string | null | undefined
+		}
+	): Promise<{
+		readonly channelId: string
+		readonly muted: boolean
+		readonly notifyLevel: 'default' | 'all' | 'mentions' | 'none'
+		readonly mutedUntil: string | null
+	}> {
+		return this.request(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/mute`, {
+			method: 'PATCH',
+			body: JSON.stringify({ muted, ...opts })
+		})
 	}
 
 	async sendMessage(channelId: string, body: SendMessageBody): Promise<ChatMessageDto> {
@@ -364,11 +497,14 @@ export class HuriroMobileApiClient {
 		return res.data ?? []
 	}
 
-	async upsertDraft(channelId: string, body: ChatDraftBody): Promise<ChatDraftDto> {
-		return this.request<ChatDraftDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/draft`, {
-			method: 'PUT',
-			body: JSON.stringify(body)
-		})
+	async upsertDraft(channelId: string, body: ChatDraftBody): Promise<ChatDraftDto | ChatDraftDeleted> {
+		return this.request<ChatDraftDto | ChatDraftDeleted>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/draft`,
+			{
+				method: 'PUT',
+				body: JSON.stringify(body)
+			}
+		)
 	}
 
 	async deleteDraft(draftId: string): Promise<void> {
@@ -390,15 +526,21 @@ export class HuriroMobileApiClient {
 		)
 	}
 
-	async cancelScheduledMessage(id: string, version: number): Promise<void> {
-		await this.request(`/api/v1/chat/scheduled/${encodeURIComponent(id)}/cancel`, {
+	async cancelScheduledMessage(
+		id: string,
+		version: number
+	): Promise<{ readonly id: string; readonly status: string; readonly version: number }> {
+		return this.request(`/api/v1/chat/scheduled/${encodeURIComponent(id)}/cancel`, {
 			method: 'POST',
 			body: JSON.stringify({ version })
 		})
 	}
 
-	async markChannelRead(channelId: string, seq: number): Promise<void> {
-		await this.request(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/read`, {
+	async markChannelRead(
+		channelId: string,
+		seq: number
+	): Promise<{ readonly channelId: string; readonly lastReadSeq: number; readonly unreadCount: number }> {
+		return this.request(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/read`, {
 			method: 'POST',
 			body: JSON.stringify({ seq })
 		})
@@ -407,6 +549,163 @@ export class HuriroMobileApiClient {
 	async listSidebarSections(): Promise<ChatSidebarSectionDto[]> {
 		const res = await this.request<{ data: ChatSidebarSectionDto[] }>('/api/v1/chat/sidebar/sections')
 		return res.data ?? []
+	}
+
+	async createSidebarSection(body: ChatSidebarSectionBody): Promise<ChatSidebarSectionDto> {
+		return this.request<ChatSidebarSectionDto>('/api/v1/chat/sidebar/sections', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async updateSidebarSection(id: string, body: UpdateChatSidebarSectionBody): Promise<ChatSidebarSectionDto> {
+		return this.request<ChatSidebarSectionDto>(`/api/v1/chat/sidebar/sections/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async deleteSidebarSection(id: string): Promise<void> {
+		await this.request(`/api/v1/chat/sidebar/sections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+	}
+
+	async addSidebarSectionItem(
+		sectionId: string,
+		body: { readonly channelId: string; readonly position?: string | undefined }
+	): Promise<ChatSidebarSectionItemDto> {
+		return this.request<ChatSidebarSectionItemDto>(
+			`/api/v1/chat/sidebar/sections/${encodeURIComponent(sectionId)}/items`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		)
+	}
+
+	async removeSidebarSectionItem(sectionId: string, channelId: string): Promise<void> {
+		await this.request(
+			`/api/v1/chat/sidebar/sections/${encodeURIComponent(sectionId)}/items/${encodeURIComponent(channelId)}`,
+			{ method: 'DELETE' }
+		)
+	}
+
+	async listChannelBookmarks(channelId: string): Promise<ChatChannelBookmarkDto[]> {
+		const res = await this.request<{ data: ChatChannelBookmarkDto[] }>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/bookmarks`
+		)
+		return res.data ?? []
+	}
+
+	async createChannelBookmark(channelId: string, body: ChatBookmarkBody): Promise<ChatChannelBookmarkDto> {
+		return this.request<ChatChannelBookmarkDto>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/bookmarks`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		)
+	}
+
+	async deleteChannelBookmark(id: string): Promise<void> {
+		await this.request(`/api/v1/chat/bookmarks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+	}
+
+	async listChannelPolls(channelId: string): Promise<ChatPollDto[]> {
+		const res = await this.request<{ data: ChatPollDto[] }>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/polls`
+		)
+		return res.data ?? []
+	}
+
+	async createChatPoll(channelId: string, body: CreatePollBody): Promise<ChatPollDto> {
+		return this.request<ChatPollDto>(`/api/v1/chat/channels/${encodeURIComponent(channelId)}/polls`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async getChatPoll(pollId: string): Promise<ChatPollDto> {
+		return this.request<ChatPollDto>(`/api/v1/chat/polls/${encodeURIComponent(pollId)}`)
+	}
+
+	async voteChatPoll(pollId: string, body: VotePollBody): Promise<unknown> {
+		return this.request(`/api/v1/chat/polls/${encodeURIComponent(pollId)}/vote`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async closeChatPoll(
+		pollId: string
+	): Promise<{ readonly id: string; readonly status: string; readonly version: number }> {
+		return this.request(`/api/v1/chat/polls/${encodeURIComponent(pollId)}/close`, { method: 'POST' })
+	}
+
+	async forwardChatMessage(messageId: string, body: ForwardMessageBody): Promise<ChatMessageDto> {
+		return this.request<ChatMessageDto>(`/api/v1/chat/messages/${encodeURIComponent(messageId)}/forward`, {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async listUserGroups(): Promise<UserGroupDto[]> {
+		const res = await this.request<{ data: UserGroupDto[] }>('/api/v1/chat/user-groups')
+		return res.data ?? []
+	}
+
+	async createUserGroup(body: CreateUserGroupBody): Promise<UserGroupDto> {
+		return this.request<UserGroupDto>('/api/v1/chat/user-groups', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async setUserGroupMembers(
+		groupId: string,
+		memberIds: readonly string[]
+	): Promise<{ readonly memberIds: readonly string[] }> {
+		return this.request(`/api/v1/chat/user-groups/${encodeURIComponent(groupId)}/members`, {
+			method: 'PUT',
+			body: JSON.stringify({ memberIds })
+		})
+	}
+
+	async createWorkspaceEmoji(body: CreateWorkspaceEmojiBody): Promise<WorkspaceEmojiDto> {
+		return this.request<WorkspaceEmojiDto>('/api/v1/chat/emojis', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async deleteWorkspaceEmoji(id: string): Promise<void> {
+		await this.request(`/api/v1/chat/emojis/${encodeURIComponent(id)}`, { method: 'DELETE' })
+	}
+
+	async updateSavedChatItem(id: string, body: UpdateChatSavedItemBody): Promise<ChatSavedItemDto> {
+		return this.request<ChatSavedItemDto>(`/api/v1/chat/saved/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async getActiveChannelHuddle(channelId: string): Promise<ChatHuddleSessionDto | null> {
+		const res = await this.request<{ huddle: ChatHuddleSessionDto | null }>(
+			`/api/v1/chat/channels/${encodeURIComponent(channelId)}/huddle`
+		)
+		return res.huddle ?? null
+	}
+
+	async startChatHuddle(channelId: string, tier?: 'voice' | 'video'): Promise<ChatHuddleSessionDto> {
+		return this.request<ChatHuddleSessionDto>('/api/v1/chat/huddles', {
+			method: 'POST',
+			body: JSON.stringify(tier ? { channelId, tier } : { channelId })
+		})
+	}
+
+	async joinChatHuddle(huddleId: string): Promise<ChatHuddleJoinDto> {
+		return this.request<ChatHuddleJoinDto>(`/api/v1/chat/huddles/${encodeURIComponent(huddleId)}/join`, {
+			method: 'POST'
+		})
+	}
+
+	async endChatHuddle(huddleId: string): Promise<{ readonly id: string; readonly status: string }> {
+		return this.request(`/api/v1/chat/huddles/${encodeURIComponent(huddleId)}/end`, {
+			method: 'POST'
+		})
 	}
 
 	async listApprovals(status?: ApprovalStatus): Promise<AgentApprovalDto[]> {
@@ -1004,12 +1303,78 @@ export class HuriroMobileApiClient {
 		}
 	}
 
-	getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {
-		return this.extrasApi().getChannelCanvas(channelId)
+	getChannelCanvas(channelId: string, kind?: 'doc' | 'whiteboard'): Promise<ChatChannelCanvasResponse> {
+		return this.extrasApi().getChannelCanvas(channelId, kind)
 	}
 
 	ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody): Promise<ChatCanvasDto> {
 		return this.extrasApi().ensureChannelCanvas(channelId, body)
+	}
+
+	appendDocPage(pageId: string, markdown: string): Promise<DocPageDetailDto> {
+		return this.request<DocPageDetailDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/append`, {
+			method: 'POST',
+			headers: { 'idempotency-key': generateUuidV7() },
+			body: JSON.stringify({ markdown })
+		})
+	}
+
+	/**
+	 * Upload a local device file (e.g. a recorded voice note) through the
+	 * three-step files flow: init → raw bytes PUT → finalize.
+	 */
+	async uploadFile(args: {
+		readonly uri: string
+		readonly name: string
+		readonly contentType: string
+		readonly bytes?: Uint8Array | undefined
+	}): Promise<FileDto> {
+		let bytes: Uint8Array
+		try {
+			if (args.bytes) {
+				bytes = args.bytes
+			} else if (/^(file|content):/i.test(args.uri)) {
+				const modName = 'expo-file-system'
+				const fs = (await import(modName)) as {
+					readonly File?: new (
+						uri: string
+					) => {
+						readonly bytes?: () => Uint8Array | Promise<Uint8Array>
+					}
+				}
+				const local = fs.File ? await Promise.resolve(new fs.File(args.uri).bytes?.()) : undefined
+				if (!local) throw new Error('Unable to read local file')
+				bytes = local
+			} else {
+				const res = await fetch(args.uri)
+				bytes = new Uint8Array(await res.arrayBuffer())
+			}
+		} catch {
+			throw new MobileApiError(0, 'file_read_failed', `Unable to read ${args.name}`)
+		}
+		const init = await this.request<{ file: FileDto; uploadUrl: string }>('/api/v1/files/uploads', {
+			method: 'POST',
+			body: JSON.stringify({
+				filename: args.name,
+				contentType: args.contentType || 'application/octet-stream',
+				byteSize: bytes.byteLength
+			})
+		})
+		const res = await this.http.request({
+			url: init.uploadUrl,
+			method: 'PUT',
+			data: bytes,
+			headers: {
+				...this.authHeaders(),
+				'content-type': args.contentType || 'application/octet-stream'
+			}
+		})
+		if (res.status >= 300) {
+			throw new MobileApiError(res.status, 'upload_failed', `Upload content failed (${res.status})`)
+		}
+		return this.request<FileDto>(`/api/v1/files/${encodeURIComponent(init.file.id)}/finalize`, {
+			method: 'POST'
+		})
 	}
 
 	async applyBoardOps(

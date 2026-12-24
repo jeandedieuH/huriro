@@ -41,6 +41,7 @@ export function VoiceNoteRecorder({
 	const [liveBars, setLiveBars] = useState<number[]>(() => normalizeWaveformSamples([], 16))
 	const [transcript, setTranscript] = useState('')
 	const [sending, setSending] = useState(false)
+	const [error, setError] = useState<string | null>(null)
 
 	const sessionRef = useRef<VoiceRecorderSession | null>(null)
 	const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -100,6 +101,7 @@ export function VoiceNoteRecorder({
 	async function handleFinishAndSend() {
 		if (!sessionRef.current || sending) return
 		setSending(true)
+		setError(null)
 		try {
 			if (timerRef.current) {
 				clearInterval(timerRef.current)
@@ -120,6 +122,10 @@ export function VoiceNoteRecorder({
 			setRecording(false)
 			setLocked(false)
 			setTranscript('')
+		} catch (err) {
+			setError(err instanceof Error && err.message ? err.message : 'Unable to send voice note')
+			setRecording(false)
+			setLocked(false)
 		} finally {
 			setSending(false)
 		}
@@ -127,22 +133,35 @@ export function VoiceNoteRecorder({
 
 	if (!recording) {
 		return (
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel="Record voice note"
-				disabled={disabled}
-				hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-				onPress={() => void beginRecording(true)}
-				onLongPress={() => void beginRecording(false)}
-				className="h-11 w-11 rounded-2xl items-center justify-center border"
-				style={{
-					backgroundColor: colors.surfaceSecondary,
-					borderColor: colors.border,
-					opacity: disabled ? 0.45 : 1
-				}}
-			>
-				<Mic size={17} color={colors.accent} />
-			</Pressable>
+			<View className="items-end gap-1">
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel="Record voice note"
+					disabled={disabled}
+					hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+					onPress={() => {
+						setError(null)
+						void beginRecording(true)
+					}}
+					onLongPress={() => {
+						setError(null)
+						void beginRecording(false)
+					}}
+					className="h-11 w-11 rounded-2xl items-center justify-center border"
+					style={{
+						backgroundColor: colors.surfaceSecondary,
+						borderColor: error ? colors.danger : colors.border,
+						opacity: disabled ? 0.45 : 1
+					}}
+				>
+					<Mic size={17} color={error ? colors.danger : colors.accent} />
+				</Pressable>
+				{error ? (
+					<Text className="text-[10px] max-w-[140px]" style={{ color: colors.danger }}>
+						{error}
+					</Text>
+				) : null}
+			</View>
 		)
 	}
 

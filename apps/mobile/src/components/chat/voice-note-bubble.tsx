@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Pause, Play } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { hapticLight, hapticSelection } from '../../lib/haptics'
+import { useMobileRuntime } from '../../lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { useMobileAudioStore } from '../../stores/audio-store'
 
@@ -21,6 +22,7 @@ interface VoiceNoteBubbleProps {
  */
 export function VoiceNoteBubble({ messageId, channelName, authorName, voice }: VoiceNoteBubbleProps) {
 	const colors = useHuriroColors()
+	const { runtime } = useMobileRuntime()
 	const activeClip = useMobileAudioStore((s) => s.activeClip)
 	const isPlaying = useMobileAudioStore((s) => s.isPlaying)
 	const positionSec = useMobileAudioStore((s) => s.positionSec)
@@ -51,11 +53,13 @@ export function VoiceNoteBubble({ messageId, channelName, authorName, voice }: V
 					hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
 					onPress={() => {
 						void hapticLight()
+						const source = runtime?.api.resolveFileSource(voice.audioUrl) ?? { uri: voice.audioUrl }
 						playClip({
 							messageId,
 							channelName,
 							authorName,
-							audioUrl: voice.audioUrl,
+							audioUrl: source.uri,
+							headers: source.headers,
 							durationSec: voice.durationSec,
 							waveform: voice.waveform,
 							transcript: voice.transcript

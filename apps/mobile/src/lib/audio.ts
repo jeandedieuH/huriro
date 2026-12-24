@@ -21,6 +21,8 @@ export interface VoicePlaybackController {
 	readonly release: () => void
 }
 
+export type VoiceAudioSource = string | { readonly uri: string; readonly headers?: Record<string, string> }
+
 type ExpoAudioLike = {
 	requestRecordingPermissionsAsync?: () => Promise<{ granted?: boolean }>
 	setAudioModeAsync?: (opts: Record<string, unknown>) => Promise<void>
@@ -35,7 +37,7 @@ type ExpoAudioLike = {
 		currentTime?: number
 		getStatus?: () => { metering?: number; durationMillis?: number }
 	}
-	createAudioPlayer?: (source: string) => {
+	createAudioPlayer?: (source: VoiceAudioSource) => {
 		play?: () => void
 		pause?: () => void
 		seekTo?: (seconds: number) => Promise<void> | void
@@ -126,12 +128,12 @@ export async function startVoiceRecording(): Promise<VoiceRecorderSession> {
 /**
  * Creates a lightweight playback controller backed by `expo-audio` when present.
  */
-export async function createVoicePlayer(audioUrl: string): Promise<VoicePlaybackController | null> {
+export async function createVoicePlayer(source: VoiceAudioSource): Promise<VoicePlaybackController | null> {
 	const audio = await getExpoAudio()
 	if (!audio?.createAudioPlayer) return null
 	try {
 		await audio.setAudioModeAsync?.({ allowsRecording: false, playsInSilentMode: true })
-		const player = audio.createAudioPlayer(audioUrl)
+		const player = audio.createAudioPlayer(source)
 		return {
 			play: () => player.play?.(),
 			pause: () => player.pause?.(),
