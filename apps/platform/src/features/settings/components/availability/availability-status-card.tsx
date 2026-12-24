@@ -3,7 +3,19 @@ import type {
 	UpdateMyAvailabilityBody,
 	UserAvailabilityDto
 } from '@huriro/contracts'
+import { MANUAL_AVAILABILITY_STATES } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
+import {
+	AVAILABILITY_DURATION_CHOICES,
+	AVAILABILITY_MANUAL_STATE_LABEL_KEYS,
+	AVAILABILITY_QUICK_EMOJIS,
+	AVAILABILITY_STATUS_PRESETS,
+	type AvailabilityDurationChoice,
+	buildDndPatch,
+	formatAvailabilityDateTime,
+	isDndActive,
+	resolveAvailabilityDurationIso
+} from '@huriro/sync-client'
 import { BellOff, Check, Sparkles } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -29,86 +41,28 @@ export interface AvailabilityStatusCardProps {
 	readonly onSave: (patch: UpdateMyAvailabilityBody) => Promise<void>
 }
 
-type DurationChoice = 'forever' | '30m' | '1h' | '4h' | 'today' | 'tomorrow'
-
-const MANUAL_STATES: readonly {
-	readonly value: ManualAvailabilityState
-	readonly dot: 'available' | 'busy' | 'dnd' | 'away' | 'ooo'
-	readonly labelId: MessageId
-}[] = [
-	{ value: 'auto', dot: 'available', labelId: 'availability.manual.auto' },
-	{ value: 'available', dot: 'available', labelId: 'availability.manual.available' },
-	{ value: 'busy', dot: 'busy', labelId: 'availability.manual.busy' },
-	{ value: 'dnd', dot: 'dnd', labelId: 'availability.manual.dnd' },
-	{ value: 'away', dot: 'away', labelId: 'availability.manual.away' },
-	{ value: 'ooo', dot: 'ooo', labelId: 'availability.manual.ooo' }
-]
-
-const DURATION_OPTIONS: readonly { readonly value: DurationChoice; readonly labelId: MessageId }[] = [
-	{ value: 'forever', labelId: 'availability.settings.duration.forever' },
-	{ value: '30m', labelId: 'availability.settings.duration.30m' },
-	{ value: '1h', labelId: 'availability.settings.duration.1h' },
-	{ value: '4h', labelId: 'availability.settings.duration.4h' },
-	{ value: 'today', labelId: 'availability.settings.duration.today' },
-	{ value: 'tomorrow', labelId: 'availability.settings.duration.tomorrow' }
-]
-
-const STATUS_PRESETS: readonly { readonly emoji: string; readonly labelId: MessageId }[] = [
-	{ emoji: '📅', labelId: 'availability.preset.meeting' },
-	{ emoji: '🎯', labelId: 'availability.preset.focus' },
-	{ emoji: '🚗', labelId: 'availability.preset.commuting' },
-	{ emoji: '🤒', labelId: 'availability.preset.sick' },
-	{ emoji: '🌴', labelId: 'availability.preset.vacation' }
-]
-
-const QUICK_EMOJIS = ['💻', '🎯', '📅', '🌴', '☕', '🚀'] as const
-
-function resolveDurationIso(choice: DurationChoice): string | null {
-	const now = new Date()
-	switch (choice) {
-		case 'forever':
-			return null
-		case '30m':
-			return new Date(now.getTime() + 30 * 60_000).toISOString()
-		case '1h':
-			return new Date(now.getTime() + 60 * 60_000).toISOString()
-		case '4h':
-			return new Date(now.getTime() + 4 * 60 * 60_000).toISOString()
-		case 'today': {
-			const end = new Date(now)
-			end.setHours(23, 59, 59, 0)
-			return end.toISOString()
-		}
-		case 'tomorrow': {
-			const next = new Date(now)
-			next.setDate(next.getDate() + 1)
-			next.setHours(9, 0, 0, 0)
-			return next.toISOString()
-		}
-	}
+const MANUAL_STATE_DOT: Record<ManualAvailabilityState, 'available' | 'busy' | 'dnd' | 'away' | 'ooo'> = {
+	auto: 'available',
+	available: 'available',
+	busy: 'busy',
+	dnd: 'dnd',
+	away: 'away',
+	ooo: 'ooo'
 }
 
-function formatExpiryLabel(iso: string | null): string | null {
-	if (!iso) return null
-	const parsed = Date.parse(iso)
-	if (Number.isNaN(parsed) || parsed <= Date.now()) return null
-	return new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit'
-	}).format(new Date(parsed))
+function labelId(key: string): MessageId {
+	return key as MessageId
 }
 
 /** Card 1: presence override, custom status message, DND timers, and notification behavior. */
 export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCardProps) {
 	const pushToast = useUiStore((s) => s.pushToast)
 	const [manualState, setManualState] = useState<ManualAvailabilityState>(profile.manualState)
-	const [overrideDuration, setOverrideDuration] = useState<DurationChoice>('forever')
+	const [overrideDuration, setOverrideDuration] = useState<AvailabilityDurationChoice>('forever')
 	const [overrideExpiryDirty, setOverrideExpiryDirty] = useState(false)
 	const [statusEmoji, setStatusEmoji] = useState(profile.statusEmoji ?? '')
 	const [statusText, setStatusText] = useState(profile.statusText)
-	const [statusDuration, setStatusDuration] = useState<DurationChoice>('forever')
+	const [statusDuration, setStatusDuration] = useState<AvailabilityDurationChoice>('forever')
 	const [statusExpiryDirty, setStatusExpiryDirty] = useState(false)
 	const [suppressOffHours, setSuppressOffHours] = useState(profile.suppressNotificationsOffHours)
 	const [allowUrgent, setAllowUrgent] = useState(profile.allowUrgentOverride)
@@ -135,9 +89,10 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 		profile.suppressNotificationsOffHours
 	])
 
-	const dndUntilLabel = formatExpiryLabel(profile.dndUntil)
-	const manualExpiryLabel = formatExpiryLabel(profile.manualStateExpiresAt)
-	const statusExpiryLabel = formatExpiryLabel(profile.statusExpiresAt)
+	const dndActive = isDndActive(profile)
+	const dndUntilLabel = formatAvailabilityDateTime(profile.dndUntil)
+	const manualExpiryLabel = formatAvailabilityDateTime(profile.manualStateExpiresAt)
+	const statusExpiryLabel = formatAvailabilityDateTime(profile.statusExpiresAt)
 	const effectiveTone = availabilityStateTone(profile.effectiveState)
 
 	const isDirty =
@@ -167,12 +122,12 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 				...(manualState === 'auto'
 					? { manualStateExpiresAt: null }
 					: overrideExpiryDirty || manualState !== profile.manualState
-						? { manualStateExpiresAt: resolveDurationIso(overrideDuration) }
+						? { manualStateExpiresAt: resolveAvailabilityDurationIso(overrideDuration) }
 						: {}),
 				...(statusExpiryDirty || nextEmoji !== profile.statusEmoji || nextText !== profile.statusText
 					? {
 							statusExpiresAt:
-								nextEmoji === null && nextText === '' ? null : resolveDurationIso(statusDuration)
+								nextEmoji === null && nextText === '' ? null : resolveAvailabilityDurationIso(statusDuration)
 						}
 					: {})
 			}
@@ -187,14 +142,14 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 		}
 	}
 
-	async function applyDnd(choice: DurationChoice | 'off') {
+	async function applyDnd(choice: AvailabilityDurationChoice | 'off') {
 		if (dndBusy || saving) return
 		setDndBusy(true)
 		setError(null)
 		try {
 			await onSave({
 				expectedVersion: profile.version,
-				dndUntil: choice === 'off' ? null : resolveDurationIso(choice)
+				...buildDndPatch(profile, choice === 'off' ? null : resolveAvailabilityDurationIso(choice))
 			})
 			pushToast({ tone: 'success', title: t('availability.settings.saved') })
 		} catch (err) {
@@ -211,9 +166,9 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 		setStatusExpiryDirty(true)
 	}
 
-	function handlePreset(emoji: string, labelId: MessageId) {
+	function handlePreset(emoji: string, labelKey: string) {
 		setStatusEmoji(emoji)
-		setStatusText(t(labelId))
+		setStatusText(t(labelId(labelKey)))
 		setStatusExpiryDirty(true)
 	}
 
@@ -265,15 +220,15 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 						</div>
 
 						<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-							{MANUAL_STATES.map((item) => {
-								const selected = manualState === item.value
+							{MANUAL_AVAILABILITY_STATES.map((state) => {
+								const selected = manualState === state
 								return (
 									<button
-										key={item.value}
+										key={state}
 										type="button"
 										aria-pressed={selected}
 										onClick={() => {
-											setManualState(item.value)
+											setManualState(state)
 											setOverrideExpiryDirty(true)
 										}}
 										className={cn(
@@ -283,8 +238,10 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 												: 'border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground'
 										)}
 									>
-										<AvailabilityDot state={item.dot} size="sm" />
-										<span className="min-w-0 flex-1 truncate">{t(item.labelId)}</span>
+										<AvailabilityDot state={MANUAL_STATE_DOT[state]} size="sm" />
+										<span className="min-w-0 flex-1 truncate">
+											{t(labelId(AVAILABILITY_MANUAL_STATE_LABEL_KEYS[state]))}
+										</span>
 										{selected ? <Check className="size-3.5 shrink-0 text-primary" aria-hidden /> : null}
 									</button>
 								)
@@ -302,7 +259,7 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 								<Select
 									value={overrideDuration}
 									onValueChange={(value) => {
-										setOverrideDuration(value as DurationChoice)
+										setOverrideDuration(value as AvailabilityDurationChoice)
 										setOverrideExpiryDirty(true)
 									}}
 								>
@@ -314,9 +271,9 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
-										{DURATION_OPTIONS.map((option) => (
+										{AVAILABILITY_DURATION_CHOICES.map((option) => (
 											<SelectItem key={option.value} value={option.value}>
-												{t(option.labelId)}
+												{t(labelId(option.labelKey))}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -331,7 +288,7 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 								<BellOff className="size-4 text-muted-foreground" aria-hidden />
 								<span className="text-sm font-medium text-foreground">{t('availability.dnd.title')}</span>
 							</div>
-							{dndUntilLabel ? (
+							{dndActive && dndUntilLabel ? (
 								<Badge tone="warning">{t('availability.dnd.active-until', { until: dndUntilLabel })}</Badge>
 							) : null}
 						</div>
@@ -363,7 +320,7 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 							>
 								{t('availability.dnd.today')}
 							</Button>
-							{dndUntilLabel ? (
+							{dndActive ? (
 								<Button
 									type="button"
 									tone="ghost"
@@ -393,7 +350,7 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 							<Input
 								id="avail-status-emoji"
 								value={statusEmoji}
-								maxLength={16}
+								maxLength={32}
 								placeholder="💬"
 								aria-label={t('availability.settings.emoji')}
 								onChange={(e) => setStatusEmoji(e.target.value)}
@@ -401,14 +358,14 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 							<Input
 								id="avail-status-text"
 								value={statusText}
-								maxLength={140}
+								maxLength={200}
 								placeholder={t('availability.status.placeholder')}
 								onChange={(e) => setStatusText(e.target.value)}
 							/>
 							<Select
 								value={statusDuration}
 								onValueChange={(value) => {
-									setStatusDuration(value as DurationChoice)
+									setStatusDuration(value as AvailabilityDurationChoice)
 									setStatusExpiryDirty(true)
 								}}
 							>
@@ -416,9 +373,9 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									{DURATION_OPTIONS.map((option) => (
+									{AVAILABILITY_DURATION_CHOICES.map((option) => (
 										<SelectItem key={option.value} value={option.value}>
-											{t(option.labelId)}
+											{t(labelId(option.labelKey))}
 										</SelectItem>
 									))}
 								</SelectContent>
@@ -438,7 +395,7 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 							<span className="me-1 text-xs text-muted-foreground">
 								{t('availability.settings.presets')}:
 							</span>
-							{QUICK_EMOJIS.map((emoji) => (
+							{AVAILABILITY_QUICK_EMOJIS.map((emoji) => (
 								<Button
 									key={emoji}
 									type="button"
@@ -446,22 +403,25 @@ export function AvailabilityStatusCard({ profile, onSave }: AvailabilityStatusCa
 									size="sm"
 									className="h-7 px-2"
 									aria-label={`${t('availability.settings.emoji')} ${emoji}`}
-									onClick={() => setStatusEmoji(emoji)}
+									onClick={() => {
+										setStatusEmoji(emoji)
+										setStatusExpiryDirty(true)
+									}}
 								>
 									{emoji}
 								</Button>
 							))}
-							{STATUS_PRESETS.map((preset) => (
+							{AVAILABILITY_STATUS_PRESETS.map((preset) => (
 								<Button
-									key={preset.labelId}
+									key={preset.labelKey}
 									type="button"
 									tone="outline"
 									size="sm"
 									className="h-7 px-2.5 text-xs"
-									onClick={() => handlePreset(preset.emoji, preset.labelId)}
+									onClick={() => handlePreset(preset.emoji, preset.labelKey)}
 								>
 									<span aria-hidden>{preset.emoji}</span>
-									<span>{t(preset.labelId)}</span>
+									<span>{t(labelId(preset.labelKey))}</span>
 								</Button>
 							))}
 						</div>

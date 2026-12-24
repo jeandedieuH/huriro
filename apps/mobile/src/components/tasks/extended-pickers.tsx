@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
-import { useMobileAvailabilityStore } from '../../stores/availability-store'
+import { resolveMobileAvailability, useMobileAvailabilityStore } from '../../stores/availability-store'
 import { ModalSheet, Pill, UserAvatar } from '../ui'
 import { resolveSwatchColor } from './color-swatch'
 
@@ -320,6 +320,7 @@ export function SecondaryAssigneesPickerSheet({
 }) {
 	const colors = useHuriroColors()
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
+	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
 	const selected = new Set(selectedIds)
 	const members = Object.values(byUser).filter((m) => m.userId !== primaryAssigneeId)
 
@@ -354,7 +355,14 @@ export function SecondaryAssigneesPickerSheet({
 								}}
 							>
 								<View className="flex-row items-center gap-2.5 flex-1">
-									<UserAvatar name={name} size={26} availability={member.effectiveState} />
+									<UserAvatar
+										name={name}
+										size={26}
+										availability={resolveMobileAvailability(
+											member,
+											livePresence[member.userId]?.status ?? 'offline'
+										)}
+									/>
 									<Text className="text-sm font-medium" style={{ color: colors.foreground }}>
 										{name}
 									</Text>

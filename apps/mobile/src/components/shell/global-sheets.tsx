@@ -291,7 +291,7 @@ function AccountHubSheet({ visible, onClose }: { readonly visible: boolean; read
 				livePresence: livePresence[myAvailability.userId]?.status ?? 'offline',
 				nowUtcIso: new Date().toISOString()
 			}).state
-		: 'available'
+		: 'offline'
 
 	return (
 		<ModalSheet

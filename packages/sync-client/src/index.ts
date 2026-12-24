@@ -1,4 +1,20 @@
 export {
+	AVAILABILITY_DND_TIMERS,
+	AVAILABILITY_DURATION_CHOICES,
+	AVAILABILITY_MANUAL_STATE_LABEL_KEYS,
+	AVAILABILITY_QUICK_EMOJIS,
+	AVAILABILITY_STATE_LABEL_KEYS,
+	AVAILABILITY_STATUS_PRESETS,
+	type AvailabilityDurationChoice,
+	availabilityWindowTemporalStatus,
+	buildDndPatch,
+	buildManualOverridePatch,
+	formatAvailabilityDateTime,
+	formatAvailabilityWindowRange,
+	isDndActive,
+	resolveAvailabilityDurationIso
+} from './availability-ui'
+export {
 	type AssigneeAvailabilityWarning,
 	buildDocTree,
 	buildWeekDays,
@@ -208,6 +224,16 @@ export {
 	type SqliteDatabaseLike,
 	SqliteReplicaStorage
 } from './storage'
+export {
+	createTaskMetaData,
+	EMPTY_TASK_META_DATA,
+	formatTaskDate,
+	resolveTaskLabels,
+	resolveTaskModules,
+	resolveTaskType,
+	type TaskMetaData,
+	type TaskMetaDataInput
+} from './task-meta'
 export {
 	addDaysToYmd,
 	boardColumns,

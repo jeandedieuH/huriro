@@ -77,6 +77,7 @@ export async function bootstrapMobileRuntime(args: {
 		useMobileAvailabilityStore.getState().setWorkspaceAvailability(previewAvailRows)
 		const myPreviewAvail = previewAvailRows.find((r) => r.userId === userId) ?? null
 		useMobileAvailabilityStore.getState().setMyAvailability(myPreviewAvail)
+		const unsubscribeAvailability = watchAvailabilityCollection(engine, userId)
 		const api = new HuriroMobileApiClient({
 			serverUrl: defaultServerUrl(),
 			workspaceId,
@@ -84,7 +85,17 @@ export async function bootstrapMobileRuntime(args: {
 			getToken: () => null,
 			httpAdapter: args.httpAdapter
 		})
-		return { engine, api, storage, workspaceId, isPreview: true, dispose: () => engine.dispose() }
+		return {
+			engine,
+			api,
+			storage,
+			workspaceId,
+			isPreview: true,
+			dispose: () => {
+				unsubscribeAvailability()
+				engine.dispose()
+			}
+		}
 	}
 
 	const session = args.session
@@ -114,6 +125,7 @@ export async function bootstrapMobileRuntime(args: {
 	useMobileAvailabilityStore.getState().setWorkspaceAvailability(availRows)
 	const myAvail = availRows.find((r) => r.userId === session.userId) ?? null
 	useMobileAvailabilityStore.getState().setMyAvailability(myAvail)
+	const unsubscribeAvailability = watchAvailabilityCollection(engine, session.userId)
 
 	const api = new HuriroMobileApiClient({
 		serverUrl: session.serverUrl,
@@ -129,6 +141,23 @@ export async function bootstrapMobileRuntime(args: {
 		storage,
 		workspaceId,
 		isPreview: false,
-		dispose: () => engine.dispose()
+		dispose: () => {
+			unsubscribeAvailability()
+			engine.dispose()
+		}
 	}
+}
+
+/** Keep the Zustand availability view in lockstep with replica changes (WS deltas + outbox). */
+function watchAvailabilityCollection(engine: HuriroSyncEngine, userId: string): () => void {
+	const sync = () => {
+		const rows = engine.collections.userAvailability.toArray
+		const store = useMobileAvailabilityStore.getState()
+		store.setWorkspaceAvailability(rows)
+		store.setMyAvailability(rows.find((row) => row.userId === userId) ?? null)
+	}
+	const subscription = engine.collections.userAvailability.subscribeChanges(sync, {
+		includeInitialState: false
+	})
+	return () => subscription.unsubscribe()
 }

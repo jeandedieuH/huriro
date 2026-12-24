@@ -1,6 +1,12 @@
 import '../global.css'
 import '../src/lib/crypto-polyfill'
-import { type MobileQuickActionId, shouldRequireBiometricUnlock } from '@huriro/sync-client'
+import {
+	buildDndPatch,
+	isDndActive,
+	type MobileQuickActionId,
+	resolveAvailabilityDurationIso,
+	shouldRequireBiometricUnlock
+} from '@huriro/sync-client'
 import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import { Stack, useRouter } from 'expo-router'
@@ -18,6 +24,7 @@ import { useUniwind } from 'uniwind'
 import { VoiceNoteMiniPlayer } from '../src/components/chat/voice-note-mini-player'
 import { MobileCallSheet } from '../src/components/meetings/mobile-call-sheet'
 import { MobileHuddleMiniBar } from '../src/components/meetings/mobile-huddle-mini-bar'
+import { updateMobileAvailability } from '../src/lib/availability-actions'
 import { authenticateWithBiometrics } from '../src/lib/biometrics'
 import { parseHuriroDeepLink } from '../src/lib/deep-links'
 import { publishWidgetSnapshots, registerAppQuickActions } from '../src/lib/os-bridges'
@@ -71,15 +78,11 @@ function RootNavigator() {
 			}
 			if (actionId === 'toggle_dnd') {
 				const cur = useMobileAvailabilityStore.getState().myAvailability
-				const nextState = cur?.manualState === 'dnd' ? 'available' : 'dnd'
-				if (!runtime.isPreview) {
-					void runtime.api
-						.updateMyAvailability({ manualState: nextState })
-						.then((updated) => {
-							useMobileAvailabilityStore.getState().setMyAvailability(updated)
-						})
-						.catch(() => {})
-				}
+				const active = isDndActive(cur)
+				const patch = cur
+					? buildDndPatch(cur, active ? null : resolveAvailabilityDurationIso('1h'))
+					: { dndUntil: active ? null : resolveAvailabilityDurationIso('1h') }
+				void updateMobileAvailability(runtime.engine, runtime, patch).catch(() => {})
 				router.push('/settings/availability' as never)
 			}
 		},

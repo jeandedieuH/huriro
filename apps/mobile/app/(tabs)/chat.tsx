@@ -1,4 +1,5 @@
 import type { ChatChannelDto, ChatThreadSummaryDto } from '@huriro/contracts'
+import { resolveEffectiveAvailability } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -20,6 +21,7 @@ import { CountBadge, EmptyStateView, ModalSheet, Pill, UserAvatar } from '../../
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
+import { useMobileAvailabilityStore } from '../../src/stores/availability-store'
 import { ChatRoomView } from '../chat/[channelId]'
 
 function makePreviewChannel(workspaceId: string, userId: string): ChatChannelDto {
@@ -55,6 +57,8 @@ export default function ChatTabScreen() {
 	const colors = useHuriroColors()
 	const { width } = useWindowDimensions()
 	const isTablet = width >= 768
+	const byUser = useMobileAvailabilityStore((s) => s.byUser)
+	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
 
 	const [channels, setChannels] = useState<ChatChannelDto[]>(() => [
 		makePreviewChannel(engine.workspaceId, engine.currentUserId)
@@ -360,6 +364,18 @@ export default function ChatTabScreen() {
 					) : (
 						dmChannels.map((dm) => {
 							const active = isTablet && dm.id === selectedChannelId
+							const peerId = dm.members?.find(
+								(member) => member.principalId !== engine.currentUserId
+							)?.principalId
+							const peerProfile = peerId ? byUser[peerId] : undefined
+							const peerAvailability = peerProfile
+								? resolveEffectiveAvailability({
+										profile: peerProfile,
+										windows: peerProfile.windows,
+										livePresence: peerId ? (livePresence[peerId]?.status ?? 'offline') : 'offline',
+										nowUtcIso: new Date().toISOString()
+									}).state
+								: undefined
 							return (
 								<Pressable
 									key={dm.id}
@@ -373,7 +389,7 @@ export default function ChatTabScreen() {
 									}}
 								>
 									<View className="flex-row items-center gap-2.5 flex-1">
-										<UserAvatar name={dm.name ?? 'DM'} size={28} availability="available" />
+										<UserAvatar name={dm.name ?? 'DM'} size={28} availability={peerAvailability} />
 										<Text
 											numberOfLines={1}
 											className="text-sm font-medium flex-1"

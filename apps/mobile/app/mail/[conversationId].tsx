@@ -52,7 +52,7 @@ import { EmptyStateView, ModalSheet, Pill, SkeletonList, StatusBadge } from '../
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
-import { useMobileAvailabilityStore } from '../../src/stores/availability-store'
+import { resolveMobileAvailability, useMobileAvailabilityStore } from '../../src/stores/availability-store'
 import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 function createPreviewTimeline(conversationId: string, workspaceId: string, userId: string): MailTimelineDto {
@@ -1029,7 +1029,7 @@ export default function MailThreadScreen() {
 										{member.displayName ?? member.handle ?? member.userId.slice(0, 8)}
 									</Text>
 									<Text className="text-xs" style={{ color: colors.muted }}>
-										{member.effectiveState}
+										{resolveMobileAvailability(member, livePresence[member.userId]?.status ?? 'offline')}
 									</Text>
 								</Pressable>
 								{warn ? (

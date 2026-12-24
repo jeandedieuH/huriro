@@ -1,5 +1,6 @@
 import type { EffectiveAvailabilityState, UserAvailabilityDto } from '@huriro/contracts'
 import { lightTheme } from '@huriro/design-tokens/rn-theme'
+import { type LivePresenceState, resolveEffectiveAvailability } from '@huriro/domain'
 import { create } from 'zustand'
 
 interface MobileAvailabilityState {
@@ -24,6 +25,20 @@ export const useMobileAvailabilityStore = create<MobileAvailabilityState>((set) 
 		set({ byUser: Object.fromEntries(rows.map((row) => [row.userId, row])) }),
 	setPresence: (users) => set({ livePresence: Object.fromEntries(users.map((user) => [user.userId, user])) })
 }))
+
+/** Resolve effective availability from a replicated row + ephemeral presence. */
+export function resolveMobileAvailability(
+	row: UserAvailabilityDto,
+	livePresence: LivePresenceState = 'offline',
+	nowUtcIso: string = new Date().toISOString()
+): EffectiveAvailabilityState {
+	return resolveEffectiveAvailability({
+		profile: row,
+		windows: row.windows,
+		livePresence,
+		nowUtcIso
+	}).state
+}
 
 export interface AvailabilityColorPalette {
 	readonly success: string

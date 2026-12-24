@@ -1,4 +1,5 @@
 import type { ProjectPageSummaryDto } from '@huriro/contracts'
+import { computeBlockedTaskIds } from '@huriro/domain'
 import { isCommittedTask, useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import * as Linking from 'expo-linking'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -12,6 +13,7 @@ import { ProjectIntakeTab } from '../../src/components/projects/project-intake-t
 import { ProjectModulesTab } from '../../src/components/projects/project-modules-tab'
 import { ProjectOverviewTab } from '../../src/components/projects/project-overview-tab'
 import { ProjectPagesTab } from '../../src/components/projects/project-pages-tab'
+import { createTaskMetaData } from '../../src/components/tasks/task-helpers'
 import { TaskRow } from '../../src/components/tasks/task-row'
 import { EmptyStateView, Pill } from '../../src/components/ui'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
@@ -37,6 +39,9 @@ export default function ProjectHomeScreen() {
 	const cycles = useCollectionItems(engine.collections.cycles)
 	const modules = useCollectionItems(engine.collections.projectModules)
 	const milestones = useCollectionItems(engine.collections.projectMilestones)
+	const labels = useCollectionItems(engine.collections.labels)
+	const taskTypes = useCollectionItems(engine.collections.projectTaskTypes)
+	const taskRelations = useCollectionItems(engine.collections.taskRelations)
 	const updates = useCollectionItems(engine.collections.projectUpdates)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const docPages = useCollectionItems(engine.collections.docPages)
@@ -102,6 +107,22 @@ export default function ProjectHomeScreen() {
 	}, [docPages, project, projectPageLinks])
 
 	const pages = remotePages ?? localPages
+	const blockedTaskIds = useMemo(() => {
+		const categoryByStatusId = new Map(statuses.map((s) => [s.id, s.category]))
+		return computeBlockedTaskIds(tasks, categoryByStatusId, taskRelations)
+	}, [tasks, statuses, taskRelations])
+	const taskLookups = useMemo(
+		() =>
+			createTaskMetaData({
+				labels,
+				taskTypes,
+				cycles,
+				milestones,
+				modules,
+				blockedTaskIds
+			}),
+		[blockedTaskIds, cycles, labels, milestones, modules, taskTypes]
+	)
 
 	if (!project) {
 		return (
@@ -322,6 +343,7 @@ export default function ProjectHomeScreen() {
 									key={task.id}
 									task={task}
 									status={statusById.get(task.statusId)}
+									lookups={taskLookups}
 									onPress={(pressed) => router.push(`/task/${pressed.id}` as never)}
 								/>
 							))

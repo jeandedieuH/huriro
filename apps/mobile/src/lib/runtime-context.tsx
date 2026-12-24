@@ -1,5 +1,10 @@
 import { activateI18n } from '@huriro/i18n'
-import { PresenceActivityController, SyncProvider } from '@huriro/sync-client'
+import {
+	type HuriroSyncEngine,
+	PresenceActivityController,
+	SyncProvider,
+	useSyncStatus
+} from '@huriro/sync-client'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { useMobileUiStore } from '../stores/mobile-ui-store'
@@ -34,6 +39,48 @@ interface MobileRuntimeContextValue {
 
 const MobileRuntimeContext = createContext<MobileRuntimeContextValue | null>(null)
 const authStore = new MobileAuthStore()
+
+/**
+ * Mirrors web `usePresenceAutoIdle`: AppState background/foreground drives the
+ * shared controller, and the current presence state is replayed after a signal
+ * socket reconnect (the server drops ephemeral presence on disconnect).
+ */
+function MobilePresenceBridge({ engine }: { readonly engine: HuriroSyncEngine }) {
+	const status = useSyncStatus()
+	const controllerRef = useRef<PresenceActivityController | null>(null)
+
+	useEffect(() => {
+		const presence = new PresenceActivityController({
+			sendPresence: (presenceState) => engine.sendPresence(presenceState)
+		})
+		controllerRef.current = presence
+		presence.setHidden(AppState.currentState !== 'active')
+		presence.start()
+		const sub = AppState.addEventListener('change', (nextState) => {
+			presence.setHidden(nextState !== 'active')
+			if (nextState === 'active') {
+				void engine.resume()
+				presence.onReconnect()
+			}
+		})
+		return () => {
+			sub.remove()
+			presence.stop()
+			controllerRef.current = null
+		}
+	}, [engine])
+
+	useEffect(() => {
+		if (!status.wsConnected) return
+		if (controllerRef.current) {
+			controllerRef.current.onReconnect()
+		} else {
+			engine.sendPresence('online')
+		}
+	}, [engine, status.wsConnected])
+
+	return null
+}
 
 export function MobileRuntimeProvider({ children }: { readonly children: ReactNode }) {
 	const [runtime, setRuntime] = useState<MobileRuntime | null>(null)
@@ -136,25 +183,6 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 		}
 	}, [boot])
 
-	useEffect(() => {
-		if (!runtime) return
-		const presence = new PresenceActivityController({
-			sendPresence: (status) => runtime.engine.sendPresence(status)
-		})
-		presence.setHidden(AppState.currentState !== 'active')
-		presence.start()
-		const sub = AppState.addEventListener('change', (nextState) => {
-			presence.setHidden(nextState !== 'active')
-			if (nextState === 'active') {
-				void runtime.engine.resume()
-			}
-		})
-		return () => {
-			sub.remove()
-			presence.stop()
-		}
-	}, [runtime])
-
 	const signInWithSession = useCallback(
 		async (session: MobileAuthSession) => {
 			await authStore.saveSession(session)
@@ -194,7 +222,14 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 				signOut
 			}}
 		>
-			{runtime ? <SyncProvider engine={runtime.engine}>{children}</SyncProvider> : children}
+			{runtime ? (
+				<SyncProvider engine={runtime.engine}>
+					<MobilePresenceBridge engine={runtime.engine} />
+					{children}
+				</SyncProvider>
+			) : (
+				children
+			)}
 		</MobileRuntimeContext.Provider>
 	)
 }

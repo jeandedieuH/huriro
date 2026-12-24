@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
-import { useMobileAvailabilityStore } from '../../stores/availability-store'
+import { resolveMobileAvailability, useMobileAvailabilityStore } from '../../stores/availability-store'
 import { DelegateWarningBanner, resolveAssigneeWarning } from '../availability/delegate-warning-banner'
 import { ModalSheet, UserAvatar } from '../ui'
 import { resolveSwatchColor } from './color-swatch'
@@ -223,7 +223,14 @@ export function AssigneePickerSheet({
 							}}
 						>
 							<View className="flex-row items-center gap-3 flex-1">
-								<UserAvatar name={name} size={28} availability={member.effectiveState} />
+								<UserAvatar
+									name={name}
+									size={28}
+									availability={resolveMobileAvailability(
+										member,
+										livePresence[member.userId]?.status ?? 'offline'
+									)}
+								/>
 								<View className="flex-1">
 									<Text className="text-sm font-semibold" style={{ color: colors.foreground }}>
 										{name}

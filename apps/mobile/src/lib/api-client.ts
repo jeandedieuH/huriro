@@ -168,6 +168,14 @@ export interface MobileWorkspaceListResult {
 	readonly canCreateWorkspace: boolean
 }
 
+export interface MobileWorkspaceMemberSummary {
+	readonly userId: string
+	readonly displayName: string
+	readonly email: string
+	readonly role: string
+	readonly status?: 'active' | 'suspended' | undefined
+}
+
 export class MobileApiError extends Error {
 	readonly status: number
 	readonly code: string
@@ -265,6 +273,25 @@ export class HuriroMobileApiClient {
 			method: 'POST',
 			body: JSON.stringify({ name: input.name, slug: input.slug })
 		})
+	}
+
+	async listMembers(): Promise<MobileWorkspaceMemberSummary[]> {
+		const res = await this.request<{
+			data: Array<{
+				userId: string
+				displayName: string
+				email: string
+				roleKey: string
+				status?: 'active' | 'suspended'
+			}>
+		}>('/api/v1/members')
+		return res.data.map((member) => ({
+			userId: member.userId,
+			displayName: member.displayName,
+			email: member.email,
+			role: member.roleKey,
+			...(member.status ? { status: member.status } : {})
+		}))
 	}
 
 	async listChannels(): Promise<ChatChannelDto[]> {

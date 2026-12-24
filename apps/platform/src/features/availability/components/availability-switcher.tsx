@@ -1,5 +1,15 @@
-import type { ManualAvailabilityState, UpdateMyAvailabilityBody } from '@huriro/contracts'
+import type { UpdateMyAvailabilityBody } from '@huriro/contracts'
+import { MANUAL_AVAILABILITY_STATES } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
+import {
+	AVAILABILITY_DND_TIMERS,
+	AVAILABILITY_MANUAL_STATE_LABEL_KEYS,
+	AVAILABILITY_STATUS_PRESETS,
+	buildDndPatch,
+	buildManualOverridePatch,
+	isDndActive,
+	resolveAvailabilityDurationIso
+} from '@huriro/sync-client'
 import { Check, ChevronUp, RefreshCw, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -13,29 +23,10 @@ import { AVAILABILITY_STATE_LABEL_ID, availabilityStateTone } from '../availabil
 import { useWorkspaceAvailability } from '../hooks/use-availability'
 import { AvailabilityDot } from './availability-dot'
 
-const MANUAL_STATES: readonly ManualAvailabilityState[] = ['auto', 'available', 'busy', 'dnd', 'away', 'ooo']
+const MANUAL_STATES = MANUAL_AVAILABILITY_STATES
 
-const MANUAL_LABEL: Record<ManualAvailabilityState, MessageId> = {
-	auto: 'availability.manual.auto',
-	available: 'availability.manual.available',
-	busy: 'availability.manual.busy',
-	dnd: 'availability.manual.dnd',
-	away: 'availability.manual.away',
-	ooo: 'availability.manual.ooo'
-}
-
-const QUICK_PRESETS: readonly { readonly emoji: string; readonly labelId: MessageId }[] = [
-	{ emoji: '📅', labelId: 'availability.preset.meeting' },
-	{ emoji: '🎯', labelId: 'availability.preset.focus' },
-	{ emoji: '🚗', labelId: 'availability.preset.commuting' },
-	{ emoji: '🌴', labelId: 'availability.preset.vacation' }
-]
-
-function tomorrowNineAmIso(): string {
-	const next = new Date()
-	next.setDate(next.getDate() + 1)
-	next.setHours(9, 0, 0, 0)
-	return next.toISOString()
+function labelId(key: string): MessageId {
+	return key as MessageId
 }
 
 export interface AvailabilityControlsProps {
@@ -59,7 +50,7 @@ function AvailabilityControlsInner({ onNavigateSettings }: AvailabilityControlsP
 			Date.parse(window.startsAt) <= Date.now() &&
 			Date.parse(window.endsAt) > Date.now()
 	)
-	const dndActive = Boolean(row?.dndUntil && Date.parse(row.dndUntil) > Date.now())
+	const dndActive = isDndActive(row)
 
 	async function commit(patch: UpdateMyAvailabilityBody, onSuccess?: () => void) {
 		if (busy) return
@@ -134,14 +125,14 @@ function AvailabilityControlsInner({ onNavigateSettings }: AvailabilityControlsP
 								tone={row.manualState === state ? 'secondary' : 'ghost'}
 								className="justify-start gap-2"
 								disabled={busy}
-								onClick={() => void commit({ manualState: state })}
+								onClick={() => void commit(buildManualOverridePatch(state))}
 							>
 								{row.manualState === state ? (
 									<Check className="size-3.5 text-primary" aria-hidden />
 								) : (
 									<span className="size-3.5" aria-hidden />
 								)}
-								{t(MANUAL_LABEL[state])}
+								{t(labelId(AVAILABILITY_MANUAL_STATE_LABEL_KEYS[state]))}
 							</Button>
 						))}
 					</div>
@@ -151,7 +142,14 @@ function AvailabilityControlsInner({ onNavigateSettings }: AvailabilityControlsP
 						onSubmit={(event) => {
 							event.preventDefault()
 							const trimmed = draft.trim()
-							void commit({ statusText: trimmed, statusEmoji: trimmed ? '💬' : null }, () => setDraft(''))
+							void commit(
+								{
+									statusText: trimmed,
+									statusEmoji: trimmed ? '💬' : null,
+									statusExpiresAt: null
+								},
+								() => setDraft('')
+							)
 						}}
 					>
 						<Input
@@ -167,14 +165,20 @@ function AvailabilityControlsInner({ onNavigateSettings }: AvailabilityControlsP
 					</form>
 
 					<div className="mt-2 flex flex-wrap gap-1">
-						{QUICK_PRESETS.map((preset) => {
-							const label = t(preset.labelId)
+						{AVAILABILITY_STATUS_PRESETS.map((preset) => {
+							const label = t(labelId(preset.labelKey))
 							return (
 								<button
-									key={preset.labelId}
+									key={preset.labelKey}
 									type="button"
 									disabled={busy}
-									onClick={() => void commit({ statusEmoji: preset.emoji, statusText: label })}
+									onClick={() =>
+										void commit({
+											statusEmoji: preset.emoji,
+											statusText: label,
+											statusExpiresAt: null
+										})
+									}
 									className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-2/60 px-2 py-0.5 text-[11px] text-foreground transition-colors hover:bg-accent"
 								>
 									<span aria-hidden>{preset.emoji}</span>
@@ -192,43 +196,26 @@ function AvailabilityControlsInner({ onNavigateSettings }: AvailabilityControlsP
 								tone="outline"
 								className="h-7 text-xs"
 								disabled={busy}
-								onClick={() => void commit({ dndUntil: null })}
+								onClick={() => void commit(buildDndPatch(row, null))}
 							>
 								{t('availability.dnd.off')}
 							</Button>
 						) : (
-							<>
+							AVAILABILITY_DND_TIMERS.map((timer) => (
 								<Button
+									key={timer.choice}
 									type="button"
 									size="sm"
 									tone="outline"
 									className="h-7 text-xs"
 									disabled={busy}
-									onClick={() => void commit({ dndUntil: new Date(Date.now() + 1_800_000).toISOString() })}
+									onClick={() =>
+										void commit(buildDndPatch(row, resolveAvailabilityDurationIso(timer.choice)))
+									}
 								>
-									{t('availability.dnd.30m')}
+									{t(labelId(timer.labelKey))}
 								</Button>
-								<Button
-									type="button"
-									size="sm"
-									tone="outline"
-									className="h-7 text-xs"
-									disabled={busy}
-									onClick={() => void commit({ dndUntil: new Date(Date.now() + 3_600_000).toISOString() })}
-								>
-									{t('availability.dnd.1h')}
-								</Button>
-								<Button
-									type="button"
-									size="sm"
-									tone="outline"
-									className="h-7 text-xs"
-									disabled={busy}
-									onClick={() => void commit({ dndUntil: tomorrowNineAmIso() })}
-								>
-									{t('availability.dnd.today')}
-								</Button>
-							</>
+							))
 						)}
 						{row.statusText || dndActive || row.manualState !== 'auto' ? (
 							<Button

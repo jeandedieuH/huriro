@@ -41,10 +41,11 @@ export function TopChrome({ activePillar = 'inbox', showWorkspacePill = true }: 
 	const effectiveState = myAvailability
 		? resolveEffectiveAvailability({
 				profile: myAvailability,
+				windows: myAvailability.windows,
 				livePresence: livePresence[myAvailability.userId]?.status ?? 'offline',
 				nowUtcIso: new Date().toISOString()
 			}).state
-		: 'available'
+		: 'offline'
 
 	const content = (
 		<View

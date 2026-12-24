@@ -24,7 +24,7 @@ import { Container } from '../../src/components/app/container'
 import { StatusBadge, UserAvatar } from '../../src/components/ui'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
-import { useMobileAvailabilityStore } from '../../src/stores/availability-store'
+import { resolveMobileAvailability, useMobileAvailabilityStore } from '../../src/stores/availability-store'
 import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 export default function WorkspaceAdminSettingsScreen() {
@@ -33,6 +33,7 @@ export default function WorkspaceAdminSettingsScreen() {
 	const session = useMobileUiStore((s) => s.session)
 	const openTeammatePeek = useMobileUiStore((s) => s.openTeammatePeek)
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
+	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
 
 	const [accounts, setAccounts] = useState<MailAccountDto[]>([])
 	const [agents, setAgents] = useState<AgentPrincipalDto[]>([])
@@ -65,7 +66,10 @@ export default function WorkspaceAdminSettingsScreen() {
 		}
 	}, [runtime])
 
-	const members = Object.values(byUser)
+	const members = Object.values(byUser).map((member) => ({
+		...member,
+		effectiveState: resolveMobileAvailability(member, livePresence[member.userId]?.status ?? 'offline')
+	}))
 	const webBaseUrl = (session?.serverUrl ?? 'https://app.huriro.xyz').replace(/\/$/, '')
 
 	return (

@@ -1,6 +1,12 @@
 import type { SearchHitDto } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import {
+	buildDndPatch,
+	isDndActive,
+	resolveAvailabilityDurationIso,
+	useCollectionItems,
+	useSyncEngine
+} from '@huriro/sync-client'
 import {
 	Command,
 	Download,
@@ -274,10 +280,10 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 				onRun: () => {
 					setOpen(false)
 					if (!myAvailability) return
-					const active = myAvailability.dndUntil !== null && Date.parse(myAvailability.dndUntil) > Date.now()
+					const active = isDndActive(myAvailability)
 					void updateMyAvailability({
-						dndUntil: active ? null : new Date(Date.now() + 3_600_000).toISOString(),
-						expectedVersion: myAvailability.version
+						expectedVersion: myAvailability.version,
+						...buildDndPatch(myAvailability, active ? null : resolveAvailabilityDurationIso('1h'))
 					})
 				}
 			},

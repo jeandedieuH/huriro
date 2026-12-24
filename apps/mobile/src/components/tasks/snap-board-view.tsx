@@ -1,18 +1,27 @@
-import type { LabelDto, ProjectStatusDto, TaskDto } from '@huriro/contracts'
+import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { isSyntheticColumnId, type TaskBoardColumn, useSyncEngine } from '@huriro/sync-client'
-import { ArrowRightLeft, Calendar, Check, Plus } from 'lucide-react-native'
+import { ArrowRightLeft, Check, Clock, Plus } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { CountBadge, ModalSheet } from '../ui'
 import { resolveSwatchColor } from './color-swatch'
-import { getPriorityMeta } from './task-helpers'
+import { resolveTaskLabels, resolveTaskModules, resolveTaskType, type TaskMetaData } from './task-helpers'
+import {
+	EMPTY_TASK_META_DATA,
+	TaskLabelChips,
+	TaskMetaItems,
+	TaskModuleChips,
+	TaskPriorityBadge,
+	TaskTypeChip
+} from './task-meta'
 
 interface SnapBoardViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
-	readonly labelsById?: ReadonlyMap<string, LabelDto> | undefined
+	readonly lookups?: TaskMetaData | undefined
+	readonly pendingIds?: ReadonlySet<string> | undefined
 	/**
 	 * Column projection : exact workflow states in project scope, or
 	 * synthetic `category:*` columns in workspace scope. When omitted the
@@ -37,7 +46,8 @@ interface SnapColumnModel {
 export function SnapBoardView({
 	tasks,
 	statuses,
-	labelsById,
+	lookups,
+	pendingIds,
 	columns,
 	onOpenTask,
 	onQuickAddInStatus
@@ -48,6 +58,7 @@ export function SnapBoardView({
 	const isTablet = width >= 768
 	const columnWidth = isTablet ? 310 : Math.max(260, Math.round(width * 0.84))
 	const [moveTarget, setMoveTarget] = useState<TaskDto | null>(null)
+	const metaLookups = lookups ?? EMPTY_TASK_META_DATA
 
 	const sortedStatuses = [...statuses].sort((a, b) =>
 		a.position < b.position ? -1 : a.position > b.position ? 1 : 0
@@ -135,7 +146,11 @@ export function SnapBoardView({
 									</View>
 								) : (
 									columnTasks.map((task) => {
-										const priority = getPriorityMeta(task.priority)
+										const taskType = resolveTaskType(task, metaLookups)
+										const hasLabelsOrModules =
+											resolveTaskLabels(task, metaLookups).length > 0 ||
+											resolveTaskModules(task, metaLookups).length > 0
+										const isPending = pendingIds?.has(task.id) ?? false
 										return (
 											<Pressable
 												key={task.id}
@@ -156,12 +171,16 @@ export function SnapBoardView({
 												}}
 											>
 												<View className="flex-row items-center justify-between gap-2">
-													<Text
-														className="text-xs font-mono font-semibold"
-														style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
-													>
-														{task.identifier}
-													</Text>
+													<View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+														<Text
+															className="text-xs font-mono font-semibold"
+															style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
+														>
+															{task.identifier}
+														</Text>
+														{taskType ? <TaskTypeChip taskType={taskType} /> : null}
+														{isPending ? <Clock size={12} color={colors.warning} /> : null}
+													</View>
 													<Pressable
 														accessibilityRole="button"
 														accessibilityLabel={`Move ${task.identifier} to column`}
@@ -189,44 +208,19 @@ export function SnapBoardView({
 													{task.title}
 												</Text>
 
-												<View className="flex-row flex-wrap items-center gap-1.5">
-													{task.priority > 0 ? (
-														<Text className="text-[11px] font-medium" style={{ color: colors.muted }}>
-															{priority.label}
-														</Text>
-													) : null}
-													{task.dueDate ? (
-														<View className="flex-row items-center gap-1">
-															<Calendar size={10} color={colors.muted} />
-															<Text
-																className="text-[10px] font-mono"
-																style={[TABULAR_NUMS_STYLE, { color: colors.muted }]}
-															>
-																{task.dueDate.slice(5, 10)}
-															</Text>
-														</View>
-													) : null}
-													{labelsById
-														? task.labelIds.slice(0, 2).map((lid) => {
-																const lbl = labelsById.get(lid)
-																if (!lbl) return null
-																return (
-																	<View
-																		key={lbl.id}
-																		className="flex-row items-center gap-1 rounded-full px-1.5 py-0.5"
-																		style={{ backgroundColor: colors.surfaceSecondary }}
-																	>
-																		<View
-																			className="h-1.5 w-1.5 rounded-full"
-																			style={{ backgroundColor: resolveSwatchColor(lbl.color, colors) }}
-																		/>
-																		<Text className="text-[10px]" style={{ color: colors.foreground }}>
-																			{lbl.name}
-																		</Text>
-																	</View>
-																)
-															})
-														: null}
+												{hasLabelsOrModules ? (
+													<View className="flex-row flex-wrap items-center gap-1">
+														<TaskLabelChips task={task} lookups={metaLookups} />
+														<TaskModuleChips task={task} lookups={metaLookups} />
+													</View>
+												) : null}
+
+												<View
+													className="flex-row flex-wrap items-center border-t pt-2"
+													style={{ borderTopColor: colors.border, columnGap: 10, rowGap: 6 }}
+												>
+													<TaskPriorityBadge priority={task.priority} showBars />
+													<TaskMetaItems task={task} lookups={metaLookups} />
 												</View>
 											</Pressable>
 										)

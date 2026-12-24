@@ -1,6 +1,12 @@
 import type { SearchHitDto } from '@huriro/contracts'
 import { parseSearchQuery } from '@huriro/domain'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import {
+	buildDndPatch,
+	isDndActive,
+	resolveAvailabilityDurationIso,
+	useCollectionItems,
+	useSyncEngine
+} from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import {
 	ArrowRight,
@@ -22,8 +28,9 @@ import { parseHuriroDeepLink } from '../../lib/deep-links'
 import { hapticSelection } from '../../lib/haptics'
 import { useMobileRuntime } from '../../lib/runtime-context'
 import { useHuriroColors } from '../../lib/theme'
-import { useMobileAvailabilityStore } from '../../stores/availability-store'
+import { resolveMobileAvailability, useMobileAvailabilityStore } from '../../stores/availability-store'
 import { useMobileUiStore } from '../../stores/mobile-ui-store'
+import { useMobileAvailabilityActions } from '../availability/use-availability-actions'
 import { ModalSheet, Pill } from '../ui'
 
 type SearchScope = 'all' | 'tasks' | 'docs' | 'chat' | 'mail' | 'people'
@@ -41,7 +48,9 @@ export function UniversalSearchSheet({
 	const colors = useHuriroColors()
 	const openAiWithPrompt = useMobileUiStore((s) => s.openAiWithPrompt)
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
-	const setMyAvailability = useMobileAvailabilityStore((s) => s.setMyAvailability)
+	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
+	const myAvailability = useMobileAvailabilityStore((s) => s.myAvailability)
+	const { updateMyAvailability } = useMobileAvailabilityActions()
 
 	const tasks = useCollectionItems(engine.collections.tasks).filter((i) => i.deletedAt === null)
 	const docs = useCollectionItems(engine.collections.docPages).filter((d) => d.archivedAt === null)
@@ -111,13 +120,18 @@ export function UniversalSearchSheet({
 				label: 'Set DND for 1h',
 				icon: <Moon size={15} color={colors.danger} />,
 				run: () => {
-					const dndUntil = new Date(Date.now() + 3_600_000).toISOString()
-					void engine.updateMyAvailability({ manualState: 'dnd', dndUntil }).then(setMyAvailability)
+					const active = isDndActive(myAvailability)
+					void updateMyAvailability(
+						buildDndPatch(
+							myAvailability ?? { manualState: 'auto' },
+							active ? null : resolveAvailabilityDurationIso('1h')
+						)
+					).catch(() => {})
 					onClose()
 				}
 			}
 		],
-		[colors.accent, colors.danger, colors.foreground, engine, onClose, router, setMyAvailability]
+		[colors.accent, colors.danger, colors.foreground, myAvailability, onClose, router, updateMyAvailability]
 	)
 
 	const localResults = useMemo(() => {
@@ -195,7 +209,7 @@ export function UniversalSearchSheet({
 						id: `person-${person.userId}`,
 						kind: 'person',
 						title: name || 'Teammate',
-						subtitle: `@${person.handle ?? 'member'} · ${person.effectiveState}`,
+						subtitle: `@${person.handle ?? 'member'} · ${resolveMobileAvailability(person, livePresence[person.userId]?.status ?? 'offline')}`,
 						href: '/settings/availability',
 						userId: person.userId
 					})
@@ -241,7 +255,7 @@ export function UniversalSearchSheet({
 		}
 
 		return items.slice(0, 18)
-	}, [byUser, databases, docs, tasks, notifications, parsed, remoteHits, scope])
+	}, [byUser, databases, docs, tasks, notifications, parsed, remoteHits, scope, livePresence])
 
 	return (
 		<ModalSheet

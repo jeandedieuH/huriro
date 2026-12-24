@@ -6,6 +6,7 @@ import type {
 	UserAvailabilityDto
 } from '@huriro/contracts'
 import { type MessageId, t } from '@huriro/i18n'
+import { availabilityWindowTemporalStatus, formatAvailabilityWindowRange } from '@huriro/sync-client'
 import { CalendarOff, Pencil, Trash2 } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -71,25 +72,13 @@ function defaultRangeLocal(): { readonly startsAt: string; readonly endsAt: stri
 	}
 }
 
-function formatRange(startsAt: string, endsAt: string): string {
-	const fmt = new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit'
-	})
-	return `${fmt.format(new Date(startsAt))} – ${fmt.format(new Date(endsAt))}`
-}
-
 function windowTemporalStatus(window: AvailabilityWindowDto): {
 	readonly labelId: MessageId
 	readonly tone: 'success' | 'info' | 'outline'
 } {
-	const now = Date.now()
-	const start = Date.parse(window.startsAt)
-	const end = Date.parse(window.endsAt)
-	if (end <= now) return { labelId: 'availability.windows.status.ended', tone: 'outline' }
-	if (start <= now) return { labelId: 'availability.windows.status.active', tone: 'success' }
+	const status = availabilityWindowTemporalStatus(window)
+	if (status === 'ended') return { labelId: 'availability.windows.status.ended', tone: 'outline' }
+	if (status === 'active') return { labelId: 'availability.windows.status.active', tone: 'success' }
 	return { labelId: 'availability.windows.status.upcoming', tone: 'info' }
 }
 
@@ -261,7 +250,7 @@ export function AvailabilityWindowsCard({
 												</span>
 											</div>
 											<p className="text-xs text-muted-foreground tabular-nums">
-												{formatRange(window.startsAt, window.endsAt)}
+												{formatAvailabilityWindowRange(window.startsAt, window.endsAt)}
 											</p>
 											{window.message ? (
 												<p className="text-xs text-muted-foreground">{window.message}</p>

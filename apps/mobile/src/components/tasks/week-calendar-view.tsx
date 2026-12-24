@@ -7,12 +7,13 @@ import { hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
 import { EmptyStateView, FlashList, Pill } from '../ui'
 import { DatePickerSheet } from './extended-pickers'
-import { buildWeekDays } from './task-helpers'
+import { buildWeekDays, type TaskMetaData } from './task-helpers'
 import { TaskRow } from './task-row'
 
 interface WeekCalendarViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly statuses: readonly ProjectStatusDto[]
+	readonly lookups?: TaskMetaData | undefined
 	readonly pendingIds: ReadonlySet<string>
 	readonly onOpenTask: (task: TaskDto) => void
 }
@@ -20,7 +21,13 @@ interface WeekCalendarViewProps {
 /**
  * Interactive 7-day horizontal Week Calendar strip + daily agenda FlashList of due tasks (§5.2).
  */
-export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: WeekCalendarViewProps) {
+export function WeekCalendarView({
+	tasks,
+	statuses,
+	lookups,
+	pendingIds,
+	onOpenTask
+}: WeekCalendarViewProps) {
 	const colors = useHuriroColors()
 	const engine = useSyncEngine()
 	const [anchorDate, setAnchorDate] = useState(() => new Date())
@@ -153,6 +160,7 @@ export function WeekCalendarView({ tasks, statuses, pendingIds, onOpenTask }: We
 						<TaskRow
 							task={item}
 							status={statusById.get(item.statusId)}
+							lookups={lookups}
 							pendingSync={pendingIds.has(item.id)}
 							onPress={onOpenTask}
 						/>

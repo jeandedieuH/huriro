@@ -1,14 +1,15 @@
-import type {
-	CycleDto,
-	LabelDto,
-	ProjectMilestoneDto,
-	ProjectModuleDto,
-	ProjectTaskTypeDto,
-	TaskDto
-} from '@huriro/contracts'
+import type { ProjectTaskTypeDto, TaskDto } from '@huriro/contracts'
 import { isTaskOverdue } from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { localDateYmd } from '@huriro/sync-client'
+import {
+	createTaskMetaData,
+	formatTaskDate,
+	resolveTaskLabels,
+	resolveTaskModules,
+	resolveTaskType,
+	type TaskMetaData,
+	type TaskMetaDataInput
+} from '@huriro/sync-client'
 import { Ban, Bot, CalendarClock, CalendarDays, Flag, Gauge, Layers, RefreshCw, Users } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -16,93 +17,31 @@ import { ColorSwatch } from '@/components/ui/color-picker'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 
+export { formatTaskDate, resolveTaskLabels, resolveTaskModules, resolveTaskType }
+
 /**
  * Everything a task row/card needs to render its metadata without prop
  * drilling individual maps. Built once per view and shared across rows.
  */
-export interface TaskMetaLookups {
+export interface TaskMetaLookups extends TaskMetaData {
 	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
-	readonly labelsById: ReadonlyMap<string, LabelDto>
-	readonly typesById: ReadonlyMap<string, ProjectTaskTypeDto>
-	readonly defaultTypeByProjectId: ReadonlyMap<string, ProjectTaskTypeDto>
-	readonly cyclesById: ReadonlyMap<string, CycleDto>
-	readonly milestonesById: ReadonlyMap<string, ProjectMilestoneDto>
-	readonly modulesById: ReadonlyMap<string, ProjectModuleDto>
-	readonly blockedTaskIds: ReadonlySet<string>
-	readonly todayYmd: string
 }
 
-export interface TaskMetaLookupInput {
-	readonly members?: readonly WorkspaceMemberSummary[]
-	readonly membersById?: ReadonlyMap<string, WorkspaceMemberSummary>
-	readonly labels?: readonly LabelDto[]
-	readonly taskTypes?: readonly ProjectTaskTypeDto[]
-	readonly cycles?: readonly CycleDto[]
-	readonly milestones?: readonly ProjectMilestoneDto[]
-	readonly modules?: readonly ProjectModuleDto[]
-	readonly blockedTaskIds?: ReadonlySet<string>
-	readonly todayYmd?: string
+export interface TaskMetaLookupInput extends TaskMetaDataInput {
+	readonly members?: readonly WorkspaceMemberSummary[] | undefined
+	readonly membersById?: ReadonlyMap<string, WorkspaceMemberSummary> | undefined
 }
 
 export function createTaskMetaLookups(input: TaskMetaLookupInput = {}): TaskMetaLookups {
-	const taskTypes = input.taskTypes ?? []
-	const defaultTypeByProjectId = new Map<string, ProjectTaskTypeDto>()
-	// Prefer an active default type, then any active type as fallback.
-	for (const type of taskTypes) {
-		if (type.archivedAt !== null || !type.isDefault) continue
-		if (!defaultTypeByProjectId.has(type.projectId)) defaultTypeByProjectId.set(type.projectId, type)
-	}
-	for (const type of taskTypes) {
-		if (type.archivedAt !== null) continue
-		if (!defaultTypeByProjectId.has(type.projectId)) defaultTypeByProjectId.set(type.projectId, type)
-	}
 	return {
-		membersById: input.membersById ?? new Map((input.members ?? []).map((m) => [m.userId, m])),
-		labelsById: new Map((input.labels ?? []).map((label) => [label.id, label])),
-		typesById: new Map(taskTypes.map((type) => [type.id, type])),
-		defaultTypeByProjectId,
-		cyclesById: new Map((input.cycles ?? []).map((cycle) => [cycle.id, cycle])),
-		milestonesById: new Map((input.milestones ?? []).map((milestone) => [milestone.id, milestone])),
-		modulesById: new Map((input.modules ?? []).map((module) => [module.id, module])),
-		blockedTaskIds: input.blockedTaskIds ?? new Set(),
-		todayYmd: input.todayYmd ?? localDateYmd(new Date())
+		...createTaskMetaData(input),
+		membersById: input.membersById ?? new Map((input.members ?? []).map((m) => [m.userId, m]))
 	}
-}
-
-/** Short date label (`Nov 20`, plus the year when it is not the current one). */
-export function formatTaskDate(ymd: string): string {
-	const [year, month, day] = ymd.slice(0, 10).split('-').map(Number)
-	if (!year || !month || !day) return ymd
-	const date = new Date(year, month - 1, day)
-	return new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		...(year !== new Date().getFullYear() ? { year: 'numeric' } : {})
-	}).format(date)
 }
 
 function initialsOf(name: string): string {
 	const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
 	return parts.map((part) => part[0]?.toUpperCase() ?? '').join('') || '?'
-}
-
-export function resolveTaskType(task: TaskDto, lookups: TaskMetaLookups): ProjectTaskTypeDto | undefined {
-	return (
-		(task.typeId ? lookups.typesById.get(task.typeId) : undefined) ??
-		lookups.defaultTypeByProjectId.get(task.projectId)
-	)
-}
-
-export function resolveTaskLabels(task: TaskDto, lookups: TaskMetaLookups): LabelDto[] {
-	return task.labelIds
-		.map((id) => lookups.labelsById.get(id))
-		.filter((label): label is LabelDto => label !== undefined)
-}
-
-export function resolveTaskModules(task: TaskDto, lookups: TaskMetaLookups): ProjectModuleDto[] {
-	return (task.moduleIds ?? [])
-		.map((id) => lookups.modulesById.get(id))
-		.filter((module): module is ProjectModuleDto => module !== undefined)
 }
 
 export function resolveTaskAssigneeLabel(task: TaskDto, lookups: TaskMetaLookups): string | null {

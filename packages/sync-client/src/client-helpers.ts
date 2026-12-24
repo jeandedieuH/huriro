@@ -447,10 +447,10 @@ export interface PriorityMeta {
 
 export const PRIORITY_META: Record<number, PriorityMeta> = {
 	0: { priority: 0, label: 'No priority', shortLabel: 'None', tone: 'default' },
-	1: { priority: 1, label: 'Urgent', shortLabel: 'Urgent', tone: 'danger' },
-	2: { priority: 2, label: 'High', shortLabel: 'High', tone: 'warning' },
-	3: { priority: 3, label: 'Medium', shortLabel: 'Med', tone: 'primary' },
-	4: { priority: 4, label: 'Low', shortLabel: 'Low', tone: 'default' }
+	1: { priority: 1, label: 'Low', shortLabel: 'Low', tone: 'default' },
+	2: { priority: 2, label: 'Medium', shortLabel: 'Med', tone: 'primary' },
+	3: { priority: 3, label: 'High', shortLabel: 'High', tone: 'warning' },
+	4: { priority: 4, label: 'Urgent', shortLabel: 'Urgent', tone: 'danger' }
 }
 
 export function getPriorityMeta(priority: number): PriorityMeta {

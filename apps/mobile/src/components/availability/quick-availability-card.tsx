@@ -1,38 +1,66 @@
-import type { ManualAvailabilityState } from '@huriro/contracts'
-import { resolveEffectiveAvailability } from '@huriro/domain'
-import { useSyncEngine } from '@huriro/sync-client'
+import type { ManualAvailabilityState, UpdateMyAvailabilityBody } from '@huriro/contracts'
+import { MANUAL_AVAILABILITY_STATES, resolveEffectiveAvailability } from '@huriro/domain'
+import { type MessageId, t } from '@huriro/i18n'
+import {
+	AVAILABILITY_DND_TIMERS,
+	AVAILABILITY_MANUAL_STATE_LABEL_KEYS,
+	AVAILABILITY_STATE_LABEL_KEYS,
+	AVAILABILITY_STATUS_PRESETS,
+	buildDndPatch,
+	buildManualOverridePatch,
+	formatAvailabilityDateTime,
+	isDndActive,
+	resolveAvailabilityDurationIso
+} from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { Check } from 'lucide-react-native'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection, hapticSuccess } from '../../lib/haptics'
-import { useMobileRuntime } from '../../lib/runtime-context'
 import { useHuriroColors } from '../../lib/theme'
 import { useMobileAvailabilityStore } from '../../stores/availability-store'
-import { Pill } from '../ui'
+import { AvailabilityErrorText } from './availability-ui'
+import { MobileAvailabilityDot } from './mobile-availability-dot'
+import { useMobileAvailabilityActions } from './use-availability-actions'
 
 interface QuickAvailabilityCardProps {
 	readonly onNavigate?: () => void
+	readonly showSettingsLink?: boolean | undefined
 }
 
-const STATUS_EMOJIS = ['📱', '🎯', '🔕', '☕', '✈️'] as const
+const MANUAL_STATE_DOT: Record<ManualAvailabilityState, 'available' | 'busy' | 'dnd' | 'away' | 'ooo'> = {
+	auto: 'available',
+	available: 'available',
+	busy: 'busy',
+	dnd: 'dnd',
+	away: 'away',
+	ooo: 'ooo'
+}
+
+function labelId(key: string): MessageId {
+	return key as MessageId
+}
 
 /**
  * 1-tap Availability & Custom Status card surfaced at the top of the Avatar Account Hub
- * and in Availability Settings (§6.3).
+ * and in Availability Settings (§6.3). Mirrors the web availability switcher exactly.
  */
-export function QuickAvailabilityCard({ onNavigate }: QuickAvailabilityCardProps) {
+export function QuickAvailabilityCard({ onNavigate, showSettingsLink = true }: QuickAvailabilityCardProps) {
 	const router = useRouter()
 	const colors = useHuriroColors()
-	const engine = useSyncEngine()
-	const { runtime } = useMobileRuntime()
 	const myAvailability = useMobileAvailabilityStore((s) => s.myAvailability)
-	const setMyAvailability = useMobileAvailabilityStore((s) => s.setMyAvailability)
 	const livePresence = useMobileAvailabilityStore((s) => s.livePresence)
+	const { updateMyAvailability } = useMobileAvailabilityActions()
 
-	const [statusEmoji, setStatusEmoji] = useState(myAvailability?.statusEmoji ?? '📱')
+	const [statusEmoji, setStatusEmoji] = useState(myAvailability?.statusEmoji ?? '')
 	const [statusText, setStatusText] = useState(myAvailability?.statusText ?? '')
 	const [saving, setSaving] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+
+	useEffect(() => {
+		setStatusEmoji(myAvailability?.statusEmoji ?? '')
+		setStatusText(myAvailability?.statusText ?? '')
+	}, [myAvailability?.statusEmoji, myAvailability?.statusText])
 
 	const effectiveState = myAvailability
 		? resolveEffectiveAvailability({
@@ -41,36 +69,35 @@ export function QuickAvailabilityCard({ onNavigate }: QuickAvailabilityCardProps
 				livePresence: livePresence[myAvailability.userId]?.status ?? 'offline',
 				nowUtcIso: new Date().toISOString()
 			}).state
-		: 'available'
+		: 'offline'
 
-	async function applyAvailabilityPatch(patch: {
-		readonly manualState?: ManualAvailabilityState
-		readonly dndUntil?: string | null
-		readonly statusEmoji?: string | null
-		readonly statusText?: string
-		readonly statusExpiresAt?: string | null
-	}) {
+	const activeOoo = myAvailability?.windows.find(
+		(window) =>
+			window.kind === 'ooo' &&
+			Date.parse(window.startsAt) <= Date.now() &&
+			Date.parse(window.endsAt) > Date.now()
+	)
+	const dndActive = isDndActive(myAvailability)
+	const dndUntilLabel = formatAvailabilityDateTime(myAvailability?.dndUntil)
+
+	async function commit(patch: UpdateMyAvailabilityBody) {
+		if (saving) return
 		setSaving(true)
+		setError(null)
 		try {
-			const updated = await engine.updateMyAvailability(patch)
-			setMyAvailability(updated)
-			if (runtime && !runtime.isPreview) {
-				await runtime.api
-					.updateMyAvailability(patch)
-					.then(setMyAvailability)
-					.catch(() => {})
-			}
+			await updateMyAvailability(patch)
 			void hapticSuccess()
+		} catch (err) {
+			setError(err instanceof Error ? err.message : 'Could not update availability')
 		} finally {
 			setSaving(false)
 		}
 	}
 
-	function nextTomorrowMorningIso(): string {
-		const d = new Date()
-		d.setDate(d.getDate() + 1)
-		d.setHours(9, 0, 0, 0)
-		return d.toISOString()
+	function openSettings() {
+		void hapticSelection()
+		onNavigate?.()
+		router.push('/settings/availability' as never)
 	}
 
 	return (
@@ -78,126 +105,246 @@ export function QuickAvailabilityCard({ onNavigate }: QuickAvailabilityCardProps
 			className="rounded-2xl p-3.5 gap-3 border"
 			style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 		>
-			<View className="flex-row items-center justify-between">
+			<View className="flex-row items-center justify-between gap-2">
 				<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
-					Quick Availability
+					{t('availability.title')}
 				</Text>
-				<Pressable
-					accessibilityRole="button"
-					hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-					onPress={() => {
-						void hapticSelection()
-						onNavigate?.()
-						router.push('/settings/availability' as never)
-					}}
-				>
-					<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
-						Working Hours & OOO
-					</Text>
-				</Pressable>
-			</View>
-
-			<View className="flex-row flex-wrap gap-2">
-				<Pill
-					label="Active"
-					active={effectiveState === 'available'}
-					onPress={() => void applyAvailabilityPatch({ manualState: 'available', dndUntil: null })}
-				/>
-				<Pill
-					label="Busy"
-					active={effectiveState === 'busy'}
-					onPress={() => void applyAvailabilityPatch({ manualState: 'busy', dndUntil: null })}
-				/>
-				<Pill
-					label="DND 30m"
-					onPress={() =>
-						void applyAvailabilityPatch({
-							manualState: 'dnd',
-							dndUntil: new Date(Date.now() + 1_800_000).toISOString()
-						})
-					}
-				/>
-				<Pill
-					label="DND 1h"
-					active={effectiveState === 'dnd'}
-					onPress={() =>
-						void applyAvailabilityPatch({
-							manualState: 'dnd',
-							dndUntil: new Date(Date.now() + 3_600_000).toISOString()
-						})
-					}
-				/>
-				<Pill
-					label="Until tomorrow"
-					onPress={() =>
-						void applyAvailabilityPatch({
-							manualState: 'dnd',
-							dndUntil: nextTomorrowMorningIso()
-						})
-					}
-				/>
-			</View>
-
-			<View className="flex-row items-center gap-1.5">
-				{STATUS_EMOJIS.map((emoji) => (
-					<Pressable
-						key={emoji}
-						accessibilityRole="button"
-						accessibilityLabel={`Select ${emoji} status icon`}
-						onPress={() => {
-							void hapticSelection()
-							setStatusEmoji(emoji)
-						}}
-						className="h-9 w-9 rounded-xl items-center justify-center border"
-						style={{
-							backgroundColor: statusEmoji === emoji ? `${colors.accent}18` : colors.surface,
-							borderColor: statusEmoji === emoji ? colors.accent : colors.border
-						}}
+				<View className="flex-row items-center gap-2">
+					<View
+						className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1 border"
+						style={{ borderColor: colors.border, backgroundColor: colors.surface }}
 					>
-						<Text className="text-sm">{emoji}</Text>
-					</Pressable>
-				))}
+						<MobileAvailabilityDot state={effectiveState} size={8} />
+						<Text className="text-[11px] font-medium" style={{ color: colors.foreground }}>
+							{t(labelId(AVAILABILITY_STATE_LABEL_KEYS[effectiveState]))}
+						</Text>
+					</View>
+					{showSettingsLink ? (
+						<Pressable
+							accessibilityRole="button"
+							hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+							onPress={openSettings}
+						>
+							<Text className="text-xs font-semibold" style={{ color: colors.accent }}>
+								{t('availability.sidebar')}
+							</Text>
+						</Pressable>
+					) : null}
+				</View>
 			</View>
 
-			<View className="flex-row items-center gap-2">
-				<TextInput
-					value={statusText}
-					onChangeText={setStatusText}
-					placeholder="Set a custom status..."
-					placeholderTextColor={colors.inkTertiary}
-					returnKeyType="done"
-					onSubmitEditing={() =>
-						void applyAvailabilityPatch({
-							statusEmoji,
-							statusText: statusText.trim(),
-							statusExpiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString()
-						})
-					}
-					className="flex-1 text-xs py-2.5 px-3 rounded-xl"
-					style={{
-						color: colors.foreground,
-						backgroundColor: colors.surface,
-						borderWidth: 1,
-						borderColor: colors.border
-					}}
-				/>
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel="Save custom status"
-					disabled={saving}
-					onPress={() =>
-						void applyAvailabilityPatch({
-							statusEmoji,
-							statusText: statusText.trim(),
-							statusExpiresAt: statusText.trim() ? new Date(Date.now() + 4 * 3_600_000).toISOString() : null
-						})
-					}
-					className="h-11 px-3.5 rounded-xl items-center justify-center"
-					style={{ backgroundColor: colors.accent }}
+			{activeOoo ? (
+				<Text
+					className="rounded-lg px-2.5 py-1.5 text-[11px]"
+					style={{ backgroundColor: `${colors.info}14`, color: colors.info }}
 				>
-					<Check size={16} color={colors.accentForeground} />
-				</Pressable>
-			</View>
+					{activeOoo.title || t('availability.state.ooo')} · {new Date(activeOoo.endsAt).toLocaleDateString()}
+				</Text>
+			) : null}
+
+			{!myAvailability ? (
+				<Text className="text-xs" style={{ color: colors.muted }}>
+					{t('availability.settings.load-error')}
+				</Text>
+			) : (
+				<>
+					<View className="flex-row flex-wrap gap-2">
+						{MANUAL_AVAILABILITY_STATES.map((state) => {
+							const selected = myAvailability.manualState === state
+							return (
+								<Pressable
+									key={state}
+									accessibilityRole="button"
+									accessibilityState={{ selected }}
+									disabled={saving}
+									onPress={() => {
+										void hapticSelection()
+										void commit(buildManualOverridePatch(state))
+									}}
+									className="flex-row items-center gap-1.5 rounded-full px-3 py-2 border min-h-10"
+									style={{
+										width: '48%',
+										backgroundColor: selected ? colors.accent : colors.surface,
+										borderColor: selected ? colors.accent : colors.border,
+										opacity: saving ? 0.6 : 1
+									}}
+								>
+									<MobileAvailabilityDot state={MANUAL_STATE_DOT[state]} size={8} />
+									<Text
+										numberOfLines={1}
+										className="text-[11px] font-medium flex-1"
+										style={{ color: selected ? colors.accentForeground : colors.foreground }}
+									>
+										{t(labelId(AVAILABILITY_MANUAL_STATE_LABEL_KEYS[state]))}
+									</Text>
+									{selected ? <Check size={12} color={colors.accentForeground} /> : null}
+								</Pressable>
+							)
+						})}
+					</View>
+
+					<View className="flex-row items-center gap-2">
+						<TextInput
+							value={statusEmoji}
+							onChangeText={setStatusEmoji}
+							maxLength={16}
+							placeholder="💬"
+							placeholderTextColor={colors.inkTertiary}
+							accessibilityLabel={t('availability.settings.emoji')}
+							className="text-xs py-2.5 px-2 rounded-xl text-center"
+							style={{
+								width: 46,
+								color: colors.foreground,
+								backgroundColor: colors.surface,
+								borderWidth: 1,
+								borderColor: colors.border
+							}}
+						/>
+						<TextInput
+							value={statusText}
+							onChangeText={setStatusText}
+							placeholder={t('availability.status.placeholder')}
+							placeholderTextColor={colors.inkTertiary}
+							maxLength={200}
+							returnKeyType="done"
+							onSubmitEditing={() => {
+								const trimmed = statusText.trim()
+								void commit({
+									statusText: trimmed,
+									statusEmoji: trimmed ? statusEmoji.trim() || '💬' : null,
+									statusExpiresAt: null
+								})
+							}}
+							className="flex-1 text-xs py-2.5 px-3 rounded-xl"
+							style={{
+								color: colors.foreground,
+								backgroundColor: colors.surface,
+								borderWidth: 1,
+								borderColor: colors.border
+							}}
+						/>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={t('common.save')}
+							disabled={saving}
+							onPress={() => {
+								const trimmed = statusText.trim()
+								void commit({
+									statusText: trimmed,
+									statusEmoji: trimmed ? statusEmoji.trim() || '💬' : null,
+									statusExpiresAt: null
+								})
+							}}
+							className="h-11 px-3.5 rounded-xl items-center justify-center"
+							style={{ backgroundColor: colors.accent, opacity: saving ? 0.6 : 1 }}
+						>
+							<Check size={16} color={colors.accentForeground} />
+						</Pressable>
+					</View>
+
+					<View className="flex-row flex-wrap gap-2">
+						{AVAILABILITY_STATUS_PRESETS.map((preset) => {
+							const label = t(labelId(preset.labelKey))
+							return (
+								<Pressable
+									key={preset.labelKey}
+									accessibilityRole="button"
+									disabled={saving}
+									onPress={() => {
+										void hapticSelection()
+										void commit({
+											statusEmoji: preset.emoji,
+											statusText: label,
+											statusExpiresAt: null
+										})
+									}}
+									className="flex-row items-center gap-1 rounded-full px-2.5 py-1.5 border min-h-9"
+									style={{
+										backgroundColor: colors.surface,
+										borderColor: colors.border,
+										opacity: saving ? 0.6 : 1
+									}}
+								>
+									<Text className="text-xs">{preset.emoji}</Text>
+									<Text className="text-[11px] font-medium" style={{ color: colors.foreground }}>
+										{label}
+									</Text>
+								</Pressable>
+							)
+						})}
+					</View>
+
+					<View
+						className="flex-row flex-wrap items-center gap-2 border-t pt-2.5"
+						style={{ borderColor: colors.border }}
+					>
+						{dndActive ? (
+							<Pressable
+								accessibilityRole="button"
+								disabled={saving}
+								onPress={() => {
+									void hapticSelection()
+									void commit(buildDndPatch(myAvailability, null))
+								}}
+								className="rounded-full px-3 py-2 border min-h-10 justify-center"
+								style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+							>
+								<Text className="text-[11px] font-medium" style={{ color: colors.danger }}>
+									{t('availability.dnd.off')}
+								</Text>
+							</Pressable>
+						) : (
+							AVAILABILITY_DND_TIMERS.map((timer) => (
+								<Pressable
+									key={timer.choice}
+									accessibilityRole="button"
+									disabled={saving}
+									onPress={() => {
+										void hapticSelection()
+										void commit(buildDndPatch(myAvailability, resolveAvailabilityDurationIso(timer.choice)))
+									}}
+									className="rounded-full px-3 py-2 border min-h-10 justify-center"
+									style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+								>
+									<Text className="text-[11px] font-medium" style={{ color: colors.foreground }}>
+										{t(labelId(timer.labelKey))}
+									</Text>
+								</Pressable>
+							))
+						)}
+						{myAvailability.statusText || dndActive || myAvailability.manualState !== 'auto' ? (
+							<Pressable
+								accessibilityRole="button"
+								disabled={saving}
+								onPress={() => {
+									void hapticSelection()
+									void commit({
+										statusText: '',
+										statusEmoji: null,
+										statusExpiresAt: null,
+										dndUntil: null,
+										manualState: 'auto',
+										manualStateExpiresAt: null
+									})
+								}}
+								className="rounded-full px-3 py-2 border min-h-10 justify-center"
+								style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+							>
+								<Text className="text-[11px] font-medium" style={{ color: colors.foreground }}>
+									{t('availability.status.clear')}
+								</Text>
+							</Pressable>
+						) : null}
+					</View>
+
+					{dndUntilLabel && dndActive ? (
+						<Text className="text-[11px]" style={{ color: colors.warning }}>
+							{t('availability.dnd.active-until', { until: dndUntilLabel })}
+						</Text>
+					) : null}
+					<AvailabilityErrorText message={error} />
+				</>
+			)}
 		</View>
 	)
 }

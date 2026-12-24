@@ -1,4 +1,5 @@
 import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
+import { computeBlockedTaskIds } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import {
 	boardColumns,
@@ -31,6 +32,7 @@ import { PriorityPickerSheet, StatusPickerSheet } from '../../src/components/tas
 import { ScopeSwitcherSheet } from '../../src/components/tasks/scope-switcher-sheet'
 import { SnapBoardView } from '../../src/components/tasks/snap-board-view'
 import {
+	createTaskMetaData,
 	filterTasksByScope,
 	groupMyWorkTasks,
 	resolveScopeLabel,
@@ -67,7 +69,9 @@ export default function TasksTabScreen() {
 	const projectLabelLinks = useCollectionItems(engine.collections.projectLabelLinks)
 	const cycles = useCollectionItems(engine.collections.cycles)
 	const modules = useCollectionItems(engine.collections.projectModules)
+	const milestones = useCollectionItems(engine.collections.projectMilestones)
 	const taskTypes = useCollectionItems(engine.collections.projectTaskTypes)
+	const taskRelations = useCollectionItems(engine.collections.taskRelations)
 	const initiatives = useCollectionItems(engine.collections.initiatives)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const pendingMutations = usePendingMutations()
@@ -119,9 +123,22 @@ export default function TasksTabScreen() {
 		[pendingMutations]
 	)
 	const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses])
-	const labelsById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
-	const modulesById = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules])
-	const taskTypesById = useMemo(() => new Map(taskTypes.map((tt) => [tt.id, tt])), [taskTypes])
+	const blockedTaskIds = useMemo(() => {
+		const categoryByStatusId = new Map(statuses.map((s) => [s.id, s.category]))
+		return computeBlockedTaskIds(allTasks, categoryByStatusId, taskRelations)
+	}, [allTasks, statuses, taskRelations])
+	const taskLookups = useMemo(
+		() =>
+			createTaskMetaData({
+				labels,
+				taskTypes,
+				cycles,
+				milestones,
+				modules,
+				blockedTaskIds
+			}),
+		[blockedTaskIds, cycles, labels, milestones, modules, taskTypes]
+	)
 	const favoriteProjectIds = useMemo(
 		() => new Set(projectFavorites.filter((f) => f.userId === engine.currentUserId).map((f) => f.projectId)),
 		[engine.currentUserId, projectFavorites]
@@ -499,9 +516,7 @@ export default function TasksTabScreen() {
 								<TaskRow
 									task={task}
 									status={statusById.get(task.statusId)}
-									labelsById={labelsById}
-									modulesById={modulesById}
-									taskTypesById={taskTypesById}
+									lookups={taskLookups}
 									subTaskSummary={subTaskStats.get(task.id)}
 									pendingSync={pendingIds.has(task.id)}
 									selected={selectedIds.has(task.id)}
@@ -551,7 +566,8 @@ export default function TasksTabScreen() {
 				<SnapBoardView
 					tasks={scopedTasks}
 					statuses={scopedStatuses}
-					labelsById={labelsById}
+					lookups={taskLookups}
+					pendingIds={pendingIds}
 					columns={columns}
 					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 					onQuickAddInStatus={(statusId) => {
@@ -562,6 +578,7 @@ export default function TasksTabScreen() {
 				<WeekCalendarView
 					tasks={scopedTasks}
 					statuses={statuses}
+					lookups={taskLookups}
 					pendingIds={pendingIds}
 					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
 				/>
