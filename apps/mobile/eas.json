@@ -7,18 +7,27 @@
 		"development": {
 			"developmentClient": true,
 			"distribution": "internal",
+			"android": {
+				"gradleCommand": ":app:assembleDebug --no-parallel --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process"
+			},
 			"env": {
 				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
 			}
 		},
 		"preview": {
 			"distribution": "internal",
+			"android": {
+				"gradleCommand": ":app:bundleRelease --no-parallel --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process"
+			},
 			"env": {
 				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
 			}
 		},
 		"production": {
 			"autoIncrement": true,
+			"android": {
+				"gradleCommand": ":app:bundleRelease --no-parallel --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process"
+			},
 			"env": {
 				"EXPO_PUBLIC_API_URL": "https://app.huriro.xyz"
 			}

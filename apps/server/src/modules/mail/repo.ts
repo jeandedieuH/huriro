@@ -406,13 +406,21 @@ export async function insertMailIdentity(
 }
 
 // ---------- inboxes ----------
-export async function listMailInboxes(tx: Queryable, workspaceId: string): Promise<MailInboxRow[]> {
+export async function listMailInboxes(
+	tx: Queryable,
+	workspaceId: string,
+	opts?: { readonly accountIds?: readonly string[] | undefined }
+): Promise<MailInboxRow[]> {
+	const accountIds = opts?.accountIds
 	return tx<MailInboxRow[]>`
 		SELECT i.id, i.workspace_id AS "workspaceId", i.name, i.position, i.settings,
 			i.visibility, i.owner_user_id AS "ownerUserId",
 			i.created_by AS "createdBy", i.created_at AS "createdAt", i.updated_at AS "updatedAt", i.version,
-			(SELECT COUNT(*) FROM mail_conversations c
-			 WHERE c.workspace_id = i.workspace_id AND c.inbox_id = i.id AND c.status = 'open') AS "openCount"
+			(SELECT COUNT(*)::int FROM mail_conversations c
+			 WHERE c.workspace_id = i.workspace_id AND c.inbox_id = i.id AND c.status = 'open'
+			 ${
+					accountIds !== undefined ? tx`AND c.account_id = ANY(${[...accountIds]}::uuid[])` : tx``
+				}) AS "openCount"
 		FROM mail_inboxes i
 		WHERE i.workspace_id = ${workspaceId}
 		ORDER BY i.position ASC
@@ -428,7 +436,7 @@ export async function getMailInbox(
 		SELECT i.id, i.workspace_id AS "workspaceId", i.name, i.position, i.settings,
 			i.visibility, i.owner_user_id AS "ownerUserId",
 			i.created_by AS "createdBy", i.created_at AS "createdAt", i.updated_at AS "updatedAt", i.version,
-			(SELECT COUNT(*) FROM mail_conversations c
+			(SELECT COUNT(*)::int FROM mail_conversations c
 			 WHERE c.workspace_id = i.workspace_id AND c.inbox_id = i.id AND c.status = 'open') AS "openCount"
 		FROM mail_inboxes i
 		WHERE i.workspace_id = ${workspaceId} AND i.id = ${inboxId}
@@ -503,7 +511,7 @@ export async function listMailConversations(
 			(SELECT m.snippet FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
 			 ORDER BY m.received_at DESC LIMIT 1) AS "snippet",
-			(SELECT COUNT(*) FROM mail_messages m
+			(SELECT COUNT(*)::int FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id) AS "messageCount",
 			a.provider AS "accountProvider", a.address AS "accountAddress",
 			(CASE WHEN (a.config->>'visibility') = 'private' THEN 'private' ELSE 'workspace' END) AS "accountVisibility",
@@ -557,7 +565,7 @@ export async function getMailConversation(
 			(SELECT m.snippet FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
 			 ORDER BY m.received_at DESC LIMIT 1) AS "snippet",
-			(SELECT COUNT(*) FROM mail_messages m
+			(SELECT COUNT(*)::int FROM mail_messages m
 			 WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id) AS "messageCount",
 			a.provider AS "accountProvider", a.address AS "accountAddress",
 			(CASE WHEN (a.config->>'visibility') = 'private' THEN 'private' ELSE 'workspace' END) AS "accountVisibility",

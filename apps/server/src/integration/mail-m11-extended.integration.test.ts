@@ -419,6 +419,12 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 		const rowsB = (listB.json['data'] ?? listB.json) as Record<string, unknown>[]
 		expect(rowsB.some((r) => r['id'] === privId)).toBe(false)
 
+		// Workspace admins likewise do not list other users' private inboxes;
+		// their audited bypass remains a direct-access path (asserted below).
+		const listAdmin = await fx.asAdmin('/api/v1/mail/inboxes')
+		const rowsAdmin = (listAdmin.json['data'] ?? listAdmin.json) as Record<string, unknown>[]
+		expect(rowsAdmin.some((r) => r['id'] === privId)).toBe(false)
+
 		const convListB = await fx.asB('/api/v1/mail/conversations')
 		const convRowsB = (convListB.json['data'] ?? convListB.json) as Record<string, unknown>[]
 		expect(convRowsB.some((r) => r['id'] === privConvId)).toBe(false)
@@ -663,5 +669,57 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 				(i) => i['id'] === inboxId
 			)
 		).toBe(false)
+	})
+
+	test('inbox open counts only include conversations from accounts the actor can read', async () => {
+		if (!db) return
+		const fx = await setupMail(db)
+		const addressB = `private-b-${Date.now()}@test.huriro.xyz`
+		const accountB = await fx.asB('/api/v1/mail/accounts', {
+			method: 'POST',
+			body: { provider: 'inbound_parse', address: addressB, displayName: 'B private' }
+		})
+		expect(accountB.status).toBe(201)
+		const identityB = await fx.asB('/api/v1/mail/identities', {
+			method: 'POST',
+			body: { accountId: accountB.json['id'], address: addressB, displayName: 'B private', isDefault: true }
+		})
+		expect(identityB.status).toBe(201)
+		const subject = `Private conversation ${Date.now()}`
+		const outbound = await fx.asB('/api/v1/mail/outbound', {
+			method: 'POST',
+			body: {
+				inboxId: fx.inboxId,
+				identityId: identityB.json['id'],
+				subject,
+				recipients: { to: [{ email: 'customer@acme.example', name: 'Customer' }] },
+				bodyText: 'Only the connecting user should count this thread.'
+			}
+		})
+		expect(outbound.status).toBe(201)
+
+		const inboxesA = await fx.asA('/api/v1/mail/inboxes')
+		const sharedA = ((inboxesA.json['data'] ?? inboxesA.json) as Record<string, unknown>[]).find(
+			(i) => i['id'] === fx.inboxId
+		)
+		expect(sharedA?.['openCount']).toBe(0)
+		const convsA = await fx.asA('/api/v1/mail/conversations')
+		expect(
+			((convsA.json['data'] ?? convsA.json) as Record<string, unknown>[]).some(
+				(c) => c['subject'] === subject
+			)
+		).toBe(false)
+
+		const inboxesB = await fx.asB('/api/v1/mail/inboxes')
+		const sharedB = ((inboxesB.json['data'] ?? inboxesB.json) as Record<string, unknown>[]).find(
+			(i) => i['id'] === fx.inboxId
+		)
+		expect(sharedB?.['openCount']).toBe(1)
+		const convsB = await fx.asB('/api/v1/mail/conversations')
+		expect(
+			((convsB.json['data'] ?? convsB.json) as Record<string, unknown>[]).some(
+				(c) => c['subject'] === subject
+			)
+		).toBe(true)
 	})
 })

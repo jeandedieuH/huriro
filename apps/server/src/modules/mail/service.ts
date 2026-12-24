@@ -937,11 +937,15 @@ export async function createIdentity(
 
 export async function listInboxes(tx: Queryable, actor: ActorContext): Promise<MailInboxDto[]> {
 	authorizeMailWorkspaceAction(actor, 'mail.read')
-	const rows = await repo.listMailInboxes(tx, actor.workspaceId)
+	const accountIds = await accessibleAccountIds(tx, actor)
+	const rows = await repo.listMailInboxes(tx, actor.workspaceId, { accountIds })
 	const visible: repo.MailInboxRow[] = []
 	for (const row of rows) {
 		const decision = await canAccessMailInbox(tx, actor, 'mail.read', row)
-		if (decision.allowed) visible.push(row)
+		// Workspace admins keep an audited access path for private inboxes, but
+		// the inbox list shows only shared inboxes plus inboxes the actor owns or
+		// was explicitly granted access to.
+		if (decision.allowed && !decision.auditedBypass) visible.push(row)
 	}
 	return visible.map(toInboxDto)
 }

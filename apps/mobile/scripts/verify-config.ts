@@ -35,8 +35,19 @@ if (!hasProjectsFilter) {
 }
 
 const eas = JSON.parse(readFileSync(resolve(root, 'eas.json'), 'utf8')) as {
-	build?: Record<string, { env?: Record<string, string> }>
+	build?: Record<
+		string,
+		{
+			env?: Record<string, string>
+			android?: { gradleCommand?: string }
+		}
+	>
 }
+const requiredAndroidGradleFlags = [
+	'--no-parallel',
+	'--max-workers=1',
+	'-Pkotlin.compiler.execution.strategy=in-process'
+]
 for (const profile of ['development', 'preview', 'production']) {
 	const entry = eas.build?.[profile]
 	if (!entry) {
@@ -47,6 +58,15 @@ for (const profile of ['development', 'preview', 'production']) {
 	}
 	if (entry.env?.['EXPO_PUBLIC_SERVER_URL']) {
 		throw new Error(`EAS profile "${profile}" uses deprecated EXPO_PUBLIC_SERVER_URL`)
+	}
+	const gradleArgs = entry.android?.gradleCommand?.split(/\s+/)
+	if (!gradleArgs) {
+		throw new Error(`EAS profile "${profile}" must set android.gradleCommand for the Android memory guard`)
+	}
+	for (const flag of requiredAndroidGradleFlags) {
+		if (!gradleArgs.includes(flag)) {
+			throw new Error(`EAS profile "${profile}" android.gradleCommand is missing ${flag}`)
+		}
 	}
 }
 
