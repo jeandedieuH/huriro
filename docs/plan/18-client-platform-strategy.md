@@ -42,7 +42,7 @@ If and when we ship a native shell, it must provide:
 | Contracts, validation schemas, domain logic                                                                     | Layout and navigation shells            |
 | API client, sync cursor logic, mutation queue                                                                   | Platform-specific gestures and controls |
 | Design tokens (compiled per platform)                                                                           | Chat/mail composers (native on mobile)  |
-| The TipTap editor build (`packages/editor`), run natively on web and inside an **Expo DOM component** on mobile | —                                       |
+| The TipTap editor build (`packages/editor`) on web; native Markdown rendering/editing (`react-native-enriched-markdown`) on mobile (ADR-0047) | —                                       |
 | Auth session hooks                                                                                              | Storage backends (IndexedDB vs SQLite)  |
 
 Target: **≥ 60% of non-UI application code shared** between web and mobile, measured in CI so the monorepo actually delivers on its promise.

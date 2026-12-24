@@ -1,5 +1,6 @@
 import * as Y from 'yjs'
 import type { SuggestionAuthorType, SuggestionMarkAttrs } from './extensions'
+import { createRandomId } from './random-id'
 
 export interface ExtractedSuggestionSummary {
 	readonly groupId: string
@@ -319,10 +320,10 @@ export function proposeSuggestionOnYDoc(
 	origin = 'huriro:suggestion:propose',
 	field = 'default'
 ): { readonly applied: boolean; readonly groupId: string; readonly anchorBlockId: string | null } {
-	const groupId = input.groupId ?? crypto.randomUUID()
+	const groupId = input.groupId ?? createRandomId()
 	const nowIso = new Date().toISOString()
 	const baseAttrs: SuggestionMarkAttrs = {
-		suggestionId: crypto.randomUUID(),
+		suggestionId: createRandomId(),
 		groupId,
 		authorType: input.authorType,
 		authorId: input.authorId,
@@ -354,7 +355,7 @@ export function proposeSuggestionOnYDoc(
 			match.leaf.xmlText.format(match.index, needle.length, { suggestionDelete: baseAttrs })
 			if (input.kind === 'replace' && input.replacementText) {
 				match.leaf.xmlText.insert(match.index + needle.length, input.replacementText, {
-					suggestionInsert: { ...baseAttrs, suggestionId: crypto.randomUUID() }
+					suggestionInsert: { ...baseAttrs, suggestionId: createRandomId() }
 				})
 			}
 			resolvedBlockId = match.leaf.blockId
@@ -388,7 +389,7 @@ export function proposeSuggestionOnYDoc(
 		}
 
 		const para = new Y.XmlElement('paragraph')
-		const newBlockId = crypto.randomUUID()
+		const newBlockId = createRandomId()
 		para.setAttribute('blockId', newBlockId)
 		const xmlText = new Y.XmlText()
 		xmlText.insert(0, text, { suggestionInsert: baseAttrs })

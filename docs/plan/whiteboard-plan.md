@@ -23,8 +23,8 @@ built into the rest of the platform, comparable to FigJam or Miro.
     hit-testing, connector routing, snapping, converters, text extraction and SVG export.
     It runs on server, web and mobile.
   - **PixiJS v8 (WebGL2, optional WebGPU)** draws the board in `apps/platform`.
-  - Mobile reuses the web renderer through **Expo DOM**, the same pattern as
-    `doc-dom-editor.tsx`.
+  - Mobile renders natively with **React Native Skia** (`@shopify/react-native-skia`)
+    driven by the same headless core (ADR-0047), replacing the former Expo DOM wrapper.
 - It integrates with the rest of Huriro: docs embed block, live entity cards
   (`entity_links`), sticky → task, search, a chat-channel board tab, a meeting/huddle
   board, AI diagramming in a preview "ghost" layer, MCP tools, Excalidraw/Miro import,
@@ -67,7 +67,7 @@ built into the rest of the platform, comparable to FigJam or Miro.
 | Q19 | Reuse the `doc_page` room kind and the docs persistence, versions and restore; branch on `page_kind`. Server-side SVG thumbnail stored with each version.                                                                                                                                                        |
 | Q20 | `doc_comments` gains `anchor_kind = 'text' \| 'board'`, `board_element_id`, `board_x`, `board_y`; deleting the element orphans the comment, which falls back to its last absolute position.                                                                                                                             |
 | Q21 | Export: PNG (client), SVG (core, client or server), PDF = print HTML with one frame per page. Paste handling for images, URLs, text and Mermaid. **Importers in v1** through the `imports` module.                                                                                                              |
-| Q22 | Mobile via Expo DOM with native gestures, Apple Pencil pressure and haptics. A11y outline panel and keyboard navigation; reduced motion respected; shortcuts registered with `features/keyboard` and the command palette.                                                                                      |
+| Q22 | Mobile via a native Skia renderer (`@shopify/react-native-skia`, ADR-0047) driven by `packages/whiteboard`, with native gestures, Apple Pencil pressure and haptics. A11y outline panel and keyboard navigation; reduced motion respected; shortcuts registered with `features/keyboard` and the command palette.                                                                                      |
 | Q23 | **PixiJS v8** (MIT) in a lazy-loaded chunk; the core never imports Pixi.                                                                                                                                                                                                                                       |
 | Q24 | Pixi `Text` rasterized through the canvas at fixed zoom-level resolutions, with a texture cache.                                                                                                                                                                                                                   |
 | Q25 | WebGL context loss → restore automatically and rebuild textures. No WebGL2 → read-only SVG view plus a banner.                                                                                                                                                                                                      |
@@ -102,11 +102,11 @@ built into the rest of the platform, comparable to FigJam or Miro.
 └───────────────▲───────────────────────▲─────────────────────────▲───────────────────┘
                 │                       │                         │
   apps/platform │ features/whiteboard   │ apps/server             │ apps/mobile
-  PixiJS v8 renderer (lazy chunk)       │ realtime/collab.ts      │ Expo DOM component
-  DOM overlay: TipTap text editor,      │ (page_kind branch)      │ wrapping the platform
-  live entity cards, comment pins       │ modules/docs (+board    │ renderer + native
-  HocuspocusProvider + y-indexeddb      │ services), imports,     │ gesture/haptic bridge
-                                        │ agents, ai, meetings,   │
+  PixiJS v8 renderer (lazy chunk)       │ realtime/collab.ts      │ Native Skia renderer
+  DOM overlay: TipTap text editor,      │ (page_kind branch)      │ (board-skia-view) from
+  live entity cards, comment pins       │ modules/docs (+board    │ @huriro/whiteboard +
+  HocuspocusProvider + y-indexeddb      │ services), imports,     │ gestures/haptics +
+                                        │ agents, ai, meetings,   │ expo-sqlite cache
                                         │ chat, search, graph     │
 ```
 
@@ -501,19 +501,18 @@ laser?: point[], editingElementId? }`. Throttled to 30 Hz for cursors and 10 Hz 
 
 ## 13. Mobile (W5; view-only can move up to W3)
 
-- `apps/mobile/src/components/whiteboard/board-dom-view.tsx` (`'use dom'`) mounts the
-  platform renderer and tool subset in Expo DOM, the same pattern as `doc-dom-editor.tsx`.
-- Light editing toolset: pan/zoom, select/move, sticky, pen and highlighter (Apple Pencil
-  pressure through pointer events), comment, react. Full editing parity comes in v2.
-- Native bridge: haptics on snap, select and timer end (`expo-haptics`); the native header
-  shows presence avatars and a follow toggle; native sheets hold the style picker and
-  comments.
-- Offline-first: the Y.Doc is persisted locally (verify y-indexeddb inside Expo DOM on
-  iOS and Android; otherwise bridge updates to `expo-sqlite`).
+- `apps/mobile/src/components/whiteboard/board-skia-view.tsx` renders natively with
+  `@shopify/react-native-skia` (ADR-0047), driven by the shared `@huriro/whiteboard`
+  geometry/op core. The Skia import stays in `apps/mobile` to keep the core pure.
+- Light editing toolset: pan/pinch-zoom, select/move, sticky, pen and highlighter
+  (Apple Pencil pressure through Gesture Handler `stylusData`), comment, react, and inline
+  text editing via a native `TextInput` overlay. Full editing parity comes in v2.
+- Native chrome: haptics on select/stroke/snap via `expo-haptics`; the native header shows
+  presence avatars and a follow toggle; native sheets hold the style picker and comments.
+- Offline-first: the board Y.Doc is cached in `expo-sqlite` (`board_state_cache`) alongside
+  the app replica, replacing the former WebView IndexedDB store.
 - Routes: `app/doc/[id]` switches to the board view by `page_kind`, and chat channels show
   the board tab.
-- Verify that WebGL2 works in the WKWebView and Android WebView versions we target. Below
-  that, fall back to the read-only SVG view.
 
 ---
 
@@ -556,7 +555,7 @@ laser?: point[], editingElementId? }`. Throttled to 30 Hz for cursors and 10 Hz 
 
 | Area           | Target / gate                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rendering      | 60 fps pan/zoom at 20k elements on a mid-range laptop; 30 fps on a mid-range phone (Expo DOM)                                                     |
+| Rendering      | 60 fps pan/zoom at 20k elements on a mid-range laptop; 30 fps on a mid-range phone (native Skia)                                                     |
 | Load           | 20k-element board interactive in under 1.5 s from local cache; first network load measured and reported                                                            |
 | Latency        | p95 under 100 ms for a remote change to appear (same region)                                                                                             |
 | Bundle         | Initial shell stays at or under 200 KB gzip; whiteboard and Pixi are lazy chunks (`check:bundles` asserts the chunk is lazy)                                                  |
@@ -674,8 +673,9 @@ Each stage = one or more PRs, flagged, with `bun run verify` green and its exit 
 
 - The newest `pixi.js` v8 release that is at least 7 days old when installing; check
   Pixi's bundle size against the lazy-chunk budget.
-- Whether y-indexeddb works inside Expo DOM on iOS and Android, and WebGL2 availability
-  in the WebViews we target.
+- ~~Whether y-indexeddb works inside Expo DOM on iOS and Android, and WebGL2 availability
+  in the WebViews we target.~~ Resolved by ADR-0047: mobile uses the native Skia renderer
+  and `expo-sqlite` cache; verify the frame budget on target devices.
 - That the drizzle `collab_tickets.room_kind` enum matches the SQL CHECK (drizzle lacks
   `mail_draft` today).
 - Miro REST API v2 item coverage and rate limits at build time.

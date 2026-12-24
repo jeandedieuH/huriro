@@ -1,4 +1,5 @@
 import type { BoardArrowhead, BoardConnectorRoute, BoardOp, BoardShapeKind } from '@huriro/contracts'
+import { createRandomId } from '@huriro/editor'
 
 export interface MermaidToBoardOptions {
 	readonly offsetX?: number | undefined
@@ -44,7 +45,7 @@ export function isMermaidText(text: string): boolean {
 }
 
 function makeUuid(): string {
-	return crypto.randomUUID()
+	return createRandomId()
 }
 
 function unquote(text: string): string {

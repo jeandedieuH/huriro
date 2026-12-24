@@ -13,6 +13,10 @@
 		"url": "https://github.com/jeandedieuH/huriro/issues"
 	},
 	"type": "module",
+	"enriched-markdown": {
+		"enableCodeHighlight": true,
+		"enableMath": true
+	},
 	"workspaces": [
 		"apps/*",
 		"packages/*"

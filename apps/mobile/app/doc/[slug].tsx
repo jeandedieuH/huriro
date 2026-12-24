@@ -11,11 +11,16 @@ import {
 	ShieldCheck,
 	Sparkles
 } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
+import type { StyleState } from 'react-native-enriched-markdown'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import DocDomEditor from '../../src/components/docs/doc-dom-editor'
 import { extractMarkdownHeadings, verificationBadgeMeta } from '../../src/components/docs/doc-helpers'
+import {
+	DocMarkdownEditor,
+	type DocMarkdownEditorHandle,
+	DocMarkdownReader
+} from '../../src/components/docs/doc-native-editor'
 import {
 	DocCommentsSheet,
 	DocOverflowSheet,
@@ -53,8 +58,9 @@ export default function DocReaderEditorScreen() {
 
 	// Reader-first default (§1.3): keyboard closed until user taps Edit or content.
 	const [isEditing, setIsEditing] = useState(false)
-	const [suggestionMode, setSuggestionMode] = useState(false)
 	const [commandSignal, setCommandSignal] = useState<{ seq: number; command: string } | undefined>(undefined)
+	const [editorStyleState, setEditorStyleState] = useState<StyleState | null>(null)
+	const editorRef = useRef<DocMarkdownEditorHandle>(null)
 	const [busy, setBusy] = useState(false)
 	const [saveError, setSaveError] = useState<string | null>(null)
 	const [markdownExport, setMarkdownExport] = useState<string | null>(null)
@@ -245,6 +251,15 @@ export default function DocReaderEditorScreen() {
 
 	function sendEditorCommand(command: string) {
 		setCommandSignal((prev) => ({ seq: (prev?.seq ?? 0) + 1, command }))
+	}
+
+	async function handleDoneEditing() {
+		try {
+			await editorRef.current?.save()
+		} finally {
+			setIsEditing(false)
+			setEditorStyleState(null)
+		}
 	}
 
 	async function handleSaveMarkdown(nextMd: string) {
@@ -570,7 +585,12 @@ export default function DocReaderEditorScreen() {
 					description="This page may not be synced yet."
 				/>
 			) : (
-				<ScrollView className="flex-1" contentContainerClassName="pb-28">
+				<ScrollView
+					className="flex-1"
+					contentContainerClassName="pb-28"
+					keyboardShouldPersistTaps="handled"
+					automaticallyAdjustKeyboardInsets
+				>
 					{activePage.coverGradient ? (
 						<View className="h-16 px-4 justify-end pb-2" style={{ backgroundColor: `${colors.accent}1a` }}>
 							<Text className="text-[11px] font-mono uppercase" style={{ color: colors.accent }}>
@@ -590,22 +610,19 @@ export default function DocReaderEditorScreen() {
 						</View>
 					) : null}
 
-					<View className="px-4 pt-3">
-						<DocDomEditor
-							dom={{ matchContents: true }}
-							docId={activePage.id}
-							initialMarkdown={markdown}
-							readOnly={!isEditing || Boolean(activePage.isLocked) || detail?.canWrite === false}
-							suggestionMode={suggestionMode}
-							commandSignal={commandSignal}
-							themeColors={{
-								background: colors.background,
-								foreground: colors.foreground,
-								primary: colors.accent,
-								primaryForeground: colors.accentForeground
-							}}
-							onSaveMarkdown={(md) => void handleSaveMarkdown(md)}
-						/>
+					<View className="pt-3">
+						{isEditing && !activePage.isLocked && detail?.canWrite !== false ? (
+							<DocMarkdownEditor
+								ref={editorRef}
+								docId={activePage.id}
+								initialMarkdown={markdown}
+								commandSignal={commandSignal}
+								onStyleStateChange={setEditorStyleState}
+								onSaveMarkdown={handleSaveMarkdown}
+							/>
+						) : (
+							<DocMarkdownReader markdown={markdown} />
+						)}
 					</View>
 
 					{/* Nested Subpages */}
@@ -646,10 +663,9 @@ export default function DocReaderEditorScreen() {
 			{activePage && !activePage.isLocked && detail?.canWrite !== false ? (
 				isEditing ? (
 					<NativeEditorToolbar
-						suggestionMode={suggestionMode}
-						onToggleSuggestionMode={() => setSuggestionMode((v) => !v)}
+						styleState={editorStyleState}
 						onCommand={sendEditorCommand}
-						onDone={() => setIsEditing(false)}
+						onDone={() => void handleDoneEditing()}
 					/>
 				) : (
 					<Pressable

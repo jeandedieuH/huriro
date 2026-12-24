@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { createRandomId } from '../random-id'
 
 const BLOCK_ID_TYPES = [
 	'heading',
@@ -21,10 +22,6 @@ const BLOCK_ID_TYPES = [
 ]
 
 const blockIdPluginKey = new PluginKey('huriroBlockId')
-
-function nextBlockId(): string {
-	return crypto.randomUUID()
-}
 
 export const BlockIdExtension = Extension.create({
 	name: 'blockId',
@@ -71,7 +68,7 @@ export const BlockIdExtension = Extension.create({
 							seen.add(current)
 							return
 						}
-						const fresh = nextBlockId()
+						const fresh = createRandomId()
 						seen.add(fresh)
 						tr.setNodeMarkup(pos, undefined, { ...node.attrs, blockId: fresh })
 						modified = true

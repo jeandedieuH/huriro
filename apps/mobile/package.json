@@ -4,6 +4,10 @@
 	"private": true,
 	"description": "Huriro Expo SDK 58 + React Native 0.88 mobile client (§18)",
 	"type": "module",
+	"enriched-markdown": {
+		"enableCodeHighlight": false,
+		"enableMath": false
+	},
 	"main": "expo-router/entry",
 	"dependencies": {
 		"@better-auth/expo": "1.7.30",
@@ -19,6 +23,7 @@
 		"@huriro/whiteboard": "workspace:*",
 		"@react-native-community/netinfo": "^12.1.2",
 		"@shopify/flash-list": "2.3.3",
+		"@shopify/react-native-skia": "2.14.0",
 		"@stream-io/react-native-webrtc": "^156.0.2",
 		"@stream-io/video-react-native-sdk": "^1.49.1",
 		"@tiptap/core": "3.35.2",
@@ -45,6 +50,7 @@
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"react-native": "0.88.2",
+		"react-native-enriched-markdown": "1.2.0",
 		"react-native-gesture-handler": "~3.5.1",
 		"react-native-keyboard-controller": "1.25.1",
 		"react-native-mmkv": "^4.3.2",

@@ -416,7 +416,7 @@ On iPad, Android tablets, and unfolded foldables (e.g., Galaxy Z Fold), the shel
   - **Inline Anchored Comments:** Highlighted passages show compact comment pill badges; tapping opens the **Comment Thread Bottom Sheet** (reply, resolve, `@mention`).
   - **Suggestion Mode Diffs:** Inline additions (green) / deletions (strikethrough) can be tapped to **Accept / Reject** or preview author attribution.
 - **Seamless Editing Mode:**
-  - Tapping the body text or the floating **`Edit`** pill engages `@huriro/editor` (TipTap v3 + Yjs inside an Expo DOM component seamlessly matched to `--background` and `--foreground` tokens — zero jarring WebView flash).
+  - Tapping the body text or the floating **`Edit`** pill engages the native Markdown editor (`react-native-enriched-markdown`, ADR-0047), styled from the same `--background` / `--foreground` tokens — zero WebView flash. Reader mode uses the native Markdown renderer with GFM tables, task lists, code blocks, admonitions and LaTeX.
   - **Native Keyboard-Docked Editor Toolbar:** Sits cleanly above the soft keyboard via `react-native-keyboard-controller`: **`/` Block Insert** · `H1–H3` · `Checklist` · `Callout` · `Toggle` · `Code` · `Table` · `@Mention` · `Undo/Redo` · `Suggestion Mode Toggle` · `Done`.
   - **Mermaid & KaTeX:** Rendered cleanly inside the reader/editor DOM bridge with pinch-to-zoom modal support for complex diagrams.
 - **Page Overflow Sheet (`•••`):** Table of Contents (`TocRail` jump list), **Backlinks & `entity_links` Graph list**, **Version History** (named checkpoints + diff preview + restore), Page Lock toggle, Duplicate, and **Export Markdown**.
@@ -567,7 +567,7 @@ apps/mobile/app/
 │   ├── later.tsx                   # Saved for Later reminders queue
 │   └── drafts.tsx                  # Cross-device synced drafts list
 ├── doc/
-│   └── [slug].tsx                  # Reader-first Doc + TipTap/Yjs Expo DOM editor + native keyboard toolbar
+│   └── [slug].tsx                  # Reader-first Doc + native Markdown editor (enriched-markdown) + native keyboard toolbar
 ├── databases/
 │   ├── index.tsx                   # Workspace Databases directory
 │   └── [id].tsx                    # Native Database views (List/Board/Gallery/Tablet Table) + Record Property sheet
@@ -627,7 +627,7 @@ apps/mobile/src/
 | `@huriro/contracts`: All API & sync TypeBox schemas, RFC 9457 `problem+json` types                                                             | Native navigation (`expo-router`), Adaptive Tablet Split-Pane shell                    |
 | `@huriro/domain`: `can()` RBAC policy, `resolveEffectiveAvailability()`, `FilterExpr` AST, Formula evaluator, Search query DSL, SLA calculator | Swipe gestures, Snap-paging Board, Touch pickers, Haptics, Biometrics                  |
 | `@huriro/sync-client`: `HuriroSyncEngine`, `ScopedSyncManager`, `HuriroMutationOutbox`, `PresenceActivityController`, `WsSignalClient`         | `SqliteReplicaStorage` adapter (`expo-sqlite`) & `SecureKvStore` (`expo-secure-store`) |
-| `@huriro/editor`: TipTap v3 extensions, Markdown/Yjs converters, HTML/URL sanitizer                                                            | Expo DOM host wrapper + native keyboard-docked toolbar                                 |
+| `@huriro/editor`: TipTap v3 extensions, Markdown/Yjs converters, HTML/URL sanitizer                                                            | Native Markdown host (`react-native-enriched-markdown`) + native keyboard-docked toolbar + Skia whiteboard renderer |
 | `@huriro/design-tokens` & `@huriro/i18n`: OKLCH tokens + compiled Uniwind/RN themes + EN/FR/RW Lingui catalogs                                 | OS-native Sheet, Context Menu, Voice Note Recorder, Push & Share Extension bridges     |
 
 ### 8.4 Planned Native Capability Additions
@@ -676,7 +676,7 @@ All additions must pass `bun run verify` license allowlist (MIT/Apache-2.0 compa
 
 - **Deliverables:**
   - `Inbox → Mail` split inboxes, sandboxed HTML reader, SPF/DKIM pill, SLA countdown, Internal Notes, Yjs collaborative drafts + Draft Approval gate, `;Snippets`, Macros, Contact/Org context sheet, Convert to Task.
-  - Reader-first `Docs` shell + `@huriro/editor` TipTap/Yjs Expo DOM host + native keyboard-docked Formatting & `/` Block Toolbar + Comments + Suggestion Mode accept/reject + Version History.
+  - Reader-first `Docs` shell + native Markdown reader/editor (`react-native-enriched-markdown`, ADR-0047) + native keyboard-docked Formatting toolbar + Comments + Suggestion Mode accept/reject sheet + Version History.
   - **100% Native Structured Databases** (List/Board/Gallery/Tablet Table, Filter/Sort sheets, 16-type Record Property Editor with `@huriro/domain` formulas/rollups).
   - Local-first Universal Search & Command Sheet + Context-Aware Cyan AI Assistant Sheet.
   - Personal + Workspace Settings split (including read-only Billing → `"Manage on web"`).

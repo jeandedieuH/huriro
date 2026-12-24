@@ -67,6 +67,11 @@ export {
 	ydocToMarkdown
 } from './markdown'
 export {
+	createRandomId,
+	type RandomIdCryptoLike,
+	type RandomIdGlobalLike
+} from './random-id'
+export {
 	type NormalizedProseMirrorDocument,
 	normalizeProseMirrorDocument,
 	plainTextToProseMirrorDocument,

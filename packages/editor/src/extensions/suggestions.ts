@@ -1,5 +1,6 @@
 import { Extension, Mark, mergeAttributes } from '@tiptap/core'
 import { type EditorState, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { createRandomId } from '../random-id'
 
 export type SuggestionAuthorType = 'user' | 'agent'
 
@@ -106,12 +107,9 @@ declare module '@tiptap/core' {
 
 const suggestionModePluginKey = new PluginKey('huriroSuggestionMode')
 
-function buildAttrs(
-	storage: SuggestionModeStorage,
-	groupId: string = crypto.randomUUID()
-): SuggestionMarkAttrs {
+function buildAttrs(storage: SuggestionModeStorage, groupId: string = createRandomId()): SuggestionMarkAttrs {
 	return {
-		suggestionId: crypto.randomUUID(),
+		suggestionId: createRandomId(),
 		groupId,
 		authorType: storage.authorType,
 		authorId: storage.authorId,
@@ -204,7 +202,7 @@ export const SuggestionModeExtension = Extension.create<
 						const insertType = view.state.schema.marks['suggestionInsert']
 						if (!insertType) return false
 
-						const groupId = crypto.randomUUID()
+						const groupId = createRandomId()
 						const attrs = buildAttrs(storage, groupId)
 						const tr =
 							from < to
@@ -223,7 +221,7 @@ export const SuggestionModeExtension = Extension.create<
 						if (!storage.enabled || !view.editable) return false
 						if (event.key !== 'Backspace' && event.key !== 'Delete') return false
 						const { from, to, $from } = view.state.selection
-						const groupId = crypto.randomUUID()
+						const groupId = createRandomId()
 
 						if (from < to) {
 							const tr = applySuggestedDelete(view.state, from, to, groupId)

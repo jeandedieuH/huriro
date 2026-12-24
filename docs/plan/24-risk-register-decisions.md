@@ -42,7 +42,7 @@ All owners are the founder until the team grows. "Decided" rows still get an ADR
 | 0008 | Mail provider phasing and Gmail/Graph compliance path   | Open                                                                                                       | M3 (submissions) |
 | 0009 | Desktop shell: Tauri 2 vs Electron vs PWA only          | **Decided for v1:** PWA only                                                                               | post-GA          |
 | 0010 | AI providers + default embedding model                  | Open (default must run locally for self-host)                                                              | M3               |
-| 0011 | Mobile doc editing: DOM component vs read-only native   | Leaning DOM component (shared editor)                                                                      | M6               |
+| 0011 | Mobile doc editing: DOM component vs read-only native   | **Decided:** native Markdown reader/editor (`react-native-enriched-markdown`, ADR-0047); no DOM WebView on mobile | M6               |
 | 0012 | Cloud billing provider                                  | Open                                                                                                       | M5               |
 | 0013 | Feature flags                                           | **Decided:** in-house, server-evaluated, typed (no third-party service — self-host must not depend on one) | M0               |
 | 0014 | Observability default for self-host                     | **Decided (v1.1):** logs + `/metrics`; OTLP optional                                                       | M0               |

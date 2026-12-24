@@ -1,26 +1,25 @@
 import type { DocCommentDto, DocSuggestionDto, DocVerificationStatus, DocVersionDto } from '@huriro/contracts'
 import {
+	Bold,
 	Check,
-	CheckSquare,
-	Code,
 	FileDown,
 	GitCommit,
 	Heading1,
 	Heading2,
 	Heading3,
+	Italic,
 	List,
+	ListOrdered,
 	Lock,
 	MessageSquare,
-	Quote,
-	Redo2,
 	ShieldCheck,
 	Sparkles,
-	Undo2,
 	Unlock,
 	X
 } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { StyleState } from 'react-native-enriched-markdown'
 import { KeyboardStickyView } from 'react-native-keyboard-controller'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
@@ -31,13 +30,11 @@ import type { MarkdownTocHeading } from './doc-helpers'
  * Keyboard-docked native formatting & `/` block toolbar for mobile Docs editing.
  */
 export function NativeEditorToolbar({
-	suggestionMode,
-	onToggleSuggestionMode,
+	styleState,
 	onCommand,
 	onDone
 }: {
-	readonly suggestionMode: boolean
-	readonly onToggleSuggestionMode: () => void
+	readonly styleState: StyleState | null
 	readonly onCommand: (command: string) => void
 	readonly onDone: () => void
 }) {
@@ -45,17 +42,51 @@ export function NativeEditorToolbar({
 	const buttons: ReadonlyArray<{
 		readonly cmd: string
 		readonly label: string
-		readonly icon: React.ReactNode
+		readonly active: boolean
+		readonly icon: (color: string) => React.ReactNode
 	}> = [
-		{ cmd: 'h1', label: 'H1', icon: <Heading1 size={15} color={colors.foreground} /> },
-		{ cmd: 'h2', label: 'H2', icon: <Heading2 size={15} color={colors.foreground} /> },
-		{ cmd: 'h3', label: 'H3', icon: <Heading3 size={15} color={colors.foreground} /> },
-		{ cmd: 'taskList', label: 'Checklist', icon: <CheckSquare size={15} color={colors.foreground} /> },
-		{ cmd: 'bulletList', label: 'List', icon: <List size={15} color={colors.foreground} /> },
-		{ cmd: 'blockquote', label: 'Quote', icon: <Quote size={15} color={colors.foreground} /> },
-		{ cmd: 'codeBlock', label: 'Code', icon: <Code size={15} color={colors.foreground} /> },
-		{ cmd: 'undo', label: 'Undo', icon: <Undo2 size={15} color={colors.foreground} /> },
-		{ cmd: 'redo', label: 'Redo', icon: <Redo2 size={15} color={colors.foreground} /> }
+		{
+			cmd: 'h1',
+			label: 'Heading 1',
+			active: Boolean(styleState?.heading.isActive && styleState.heading.level === 1),
+			icon: (color) => <Heading1 size={15} color={color} />
+		},
+		{
+			cmd: 'h2',
+			label: 'Heading 2',
+			active: Boolean(styleState?.heading.isActive && styleState.heading.level === 2),
+			icon: (color) => <Heading2 size={15} color={color} />
+		},
+		{
+			cmd: 'h3',
+			label: 'Heading 3',
+			active: Boolean(styleState?.heading.isActive && styleState.heading.level === 3),
+			icon: (color) => <Heading3 size={15} color={color} />
+		},
+		{
+			cmd: 'bold',
+			label: 'Bold',
+			active: Boolean(styleState?.bold.isActive),
+			icon: (color) => <Bold size={15} color={color} />
+		},
+		{
+			cmd: 'italic',
+			label: 'Italic',
+			active: Boolean(styleState?.italic.isActive),
+			icon: (color) => <Italic size={15} color={color} />
+		},
+		{
+			cmd: 'bulletList',
+			label: 'Bullet list',
+			active: Boolean(styleState?.unorderedList.isActive),
+			icon: (color) => <List size={15} color={color} />
+		},
+		{
+			cmd: 'orderedList',
+			label: 'Numbered list',
+			active: Boolean(styleState?.orderedList.isActive),
+			icon: (color) => <ListOrdered size={15} color={color} />
+		}
 	]
 
 	return (
@@ -77,22 +108,20 @@ export function NativeEditorToolbar({
 							key={btn.cmd}
 							accessibilityRole="button"
 							accessibilityLabel={btn.label}
+							accessibilityState={{ selected: btn.active }}
 							onPress={() => {
 								void hapticSelection()
 								onCommand(btn.cmd)
 							}}
 							className="h-9 min-w-9 px-2.5 rounded-xl items-center justify-center border"
-							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+							style={{
+								backgroundColor: btn.active ? colors.accent : colors.surfaceSecondary,
+								borderColor: btn.active ? colors.accent : colors.border
+							}}
 						>
-							{btn.icon}
+							{btn.icon(btn.active ? colors.accentForeground : colors.foreground)}
 						</Pressable>
 					))}
-					<Pill
-						label="Suggest"
-						active={suggestionMode}
-						icon={<Sparkles size={11} color={suggestionMode ? colors.accentForeground : colors.muted} />}
-						onPress={onToggleSuggestionMode}
-					/>
 				</ScrollView>
 
 				<Pressable
@@ -100,7 +129,6 @@ export function NativeEditorToolbar({
 					accessibilityLabel="Done editing"
 					onPress={() => {
 						void hapticSuccess()
-						onCommand('save')
 						onDone()
 					}}
 					className="h-9 px-3.5 rounded-xl items-center justify-center"

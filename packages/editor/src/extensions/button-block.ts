@@ -1,4 +1,5 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import { createRandomId } from '../random-id'
 
 export type ButtonBlockActionKind = 'append_template' | 'run_automation'
 export type ButtonBlockTone = 'primary' | 'secondary' | 'outline'
@@ -84,7 +85,7 @@ export const ButtonBlockExtension = Node.create({
 					commands.insertContent({
 						type: this.name,
 						attrs: {
-							buttonId: attrs?.buttonId ?? crypto.randomUUID(),
+							buttonId: attrs?.buttonId ?? createRandomId(),
 							label: attrs?.label ?? 'Add section',
 							actionKind: attrs?.actionKind ?? 'append_template',
 							templateMarkdown: attrs?.templateMarkdown ?? '### Action item\n\n- [ ] Follow up',

@@ -31,8 +31,8 @@ import {
 	MOBILE_PEN_COLORS,
 	MOBILE_QUICK_REACTIONS,
 	type MobileBoardTool
-} from './board-dom-helpers'
-import BoardDomView, { type BoardDomCommandSignal } from './board-dom-view'
+} from './board-helpers'
+import { type BoardCommandSignal, BoardSkiaView } from './board-skia-view'
 
 export interface MobileBoardScreenProps {
 	readonly page: DocPageDto
@@ -61,8 +61,8 @@ const TOOL_ITEMS: ReadonlyArray<{
 ]
 
 /**
- * Mobile whiteboard screen wrapping `BoardDomView` with native navigation,
- * tool dock, style picker sheet, comments drawer, and `expo-haptics`.
+ * Mobile whiteboard screen wrapping the native Skia `BoardSkiaView` with native
+ * navigation, tool dock, style picker sheet, comments drawer, and haptics.
  */
 export function MobileBoardScreen({
 	page,
@@ -85,7 +85,7 @@ export function MobileBoardScreen({
 	const [reactEmoji, setReactEmoji] = useState<string>(MOBILE_QUICK_REACTIONS[0])
 	const [canUndo, setCanUndo] = useState(false)
 	const [canRedo, setCanRedo] = useState(false)
-	const [commandSignal, setCommandSignal] = useState<BoardDomCommandSignal | undefined>(undefined)
+	const [commandSignal, setCommandSignal] = useState<BoardCommandSignal | undefined>(undefined)
 	const [showStyleSheet, setShowStyleSheet] = useState(false)
 	const [showComments, setShowComments] = useState(false)
 	const [followingPeer, setFollowingPeer] = useState(false)
@@ -96,7 +96,7 @@ export function MobileBoardScreen({
 
 	const activeCommentsCount = comments.filter((c) => c.deletedAt === null && c.resolvedAt === null).length
 
-	function dispatchCommand(command: BoardDomCommandSignal['command']) {
+	function dispatchCommand(command: BoardCommandSignal['command']) {
 		setCommandSignal((prev) => ({ seq: (prev?.seq ?? 0) + 1, command }))
 	}
 
@@ -135,7 +135,7 @@ export function MobileBoardScreen({
 	function handleStateChange(_stateBase64: string, ops: readonly BoardOp[]) {
 		if (!runtime || runtime.isPreview || isReadOnly || ops.length === 0) return
 		void runtime.api.applyBoardOps(page.id, ops).catch(() => {
-			// Offline edits remain safely cached in the DOM view IndexedDB store
+			// Offline edits remain safely cached in the native expo-sqlite board store
 		})
 	}
 
@@ -242,10 +242,9 @@ export function MobileBoardScreen({
 				</ScrollView>
 			</View>
 
-			{/* DOM Canvas Body */}
+			{/* Native Skia Canvas Body */}
 			<View className="flex-1">
-				<BoardDomView
-					dom={{ matchContents: false, scrollEnabled: false }}
+				<BoardSkiaView
 					pageId={page.id}
 					initialStateBase64={detail?.stateBase64 ?? ''}
 					tool={tool}

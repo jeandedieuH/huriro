@@ -5,6 +5,7 @@ import type {
 	BoardOp,
 	ExcalidrawImportPayload
 } from '@huriro/contracts'
+import { createRandomId } from '@huriro/editor'
 import { encodeStrokePoints, type StrokePoint } from '../strokes/codec'
 
 export interface ImportedEmbeddedImage {
@@ -125,7 +126,7 @@ export function excalidrawToBoard(
 	for (const el of active) {
 		const remoteId = str(el['id'])
 		if (remoteId && !boundTextIds.has(remoteId)) {
-			idMap.set(remoteId, crypto.randomUUID())
+			idMap.set(remoteId, createRandomId())
 		}
 	}
 
@@ -141,10 +142,10 @@ export function excalidrawToBoard(
 	const embeddedImages: ImportedEmbeddedImage[] = []
 
 	for (const el of ordered) {
-		const remoteId = str(el['id']) || crypto.randomUUID()
+		const remoteId = str(el['id']) || createRandomId()
 		if (boundTextIds.has(remoteId)) continue
 
-		const localId = idMap.get(remoteId) ?? crypto.randomUUID()
+		const localId = idMap.get(remoteId) ?? createRandomId()
 		const type = str(el['type'])
 		const x = num(el['x'], 0)
 		const y = num(el['y'], 0)
@@ -333,7 +334,7 @@ export function excalidrawToBoard(
 			const fileRec = remoteFileId ? filesMap[remoteFileId] : undefined
 			const dataUrl = fileRec && typeof fileRec['dataURL'] === 'string' ? fileRec['dataURL'] : ''
 			const mimeType = fileRec && typeof fileRec['mimeType'] === 'string' ? fileRec['mimeType'] : 'image/png'
-			const placeholderFileId = crypto.randomUUID()
+			const placeholderFileId = createRandomId()
 			if (dataUrl) {
 				embeddedImages.push({
 					remoteFileId: remoteFileId || localId,

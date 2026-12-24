@@ -6,6 +6,7 @@ import type {
 	BoardOp
 } from '@huriro/contracts'
 import { comparePositions, generateKeyBetween, isValidPositionKey, rebalanceKeys } from '@huriro/domain'
+import { createRandomId } from '@huriro/editor'
 import * as Y from 'yjs'
 import { isBoundConnectorEnd, type Point, type Rect, resolveConnectorEndPoint } from '../geometry/bounds'
 import {
@@ -67,7 +68,7 @@ export interface CreateBoardElementInput {
 }
 
 function generateId(): string {
-	return crypto.randomUUID()
+	return createRandomId()
 }
 
 function lastZKey(doc: Y.Doc): string | null {

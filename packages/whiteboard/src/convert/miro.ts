@@ -6,6 +6,7 @@ import type {
 	BoardShapeKind,
 	MiroImportPayload
 } from '@huriro/contracts'
+import { createRandomId } from '@huriro/editor'
 import type { ImportedRemoteItemRef } from './excalidraw'
 
 export interface ImportedRemoteImageUrl {
@@ -127,11 +128,11 @@ export function miroToBoard(
 	const idMap = new Map<string, string>()
 	for (const item of items) {
 		const rid = str(item['id'])
-		if (rid) idMap.set(rid, crypto.randomUUID())
+		if (rid) idMap.set(rid, createRandomId())
 	}
 	for (const conn of connectors) {
 		const rid = str(conn['id'])
-		if (rid) idMap.set(rid, crypto.randomUUID())
+		if (rid) idMap.set(rid, createRandomId())
 	}
 
 	// Calculate frame top-left coordinates first so child items with `relativeTo: 'parent_top_left'` resolve accurately
@@ -160,8 +161,8 @@ export function miroToBoard(
 	const remoteImages: ImportedRemoteImageUrl[] = []
 
 	for (const item of orderedItems) {
-		const remoteId = str(item['id']) || crypto.randomUUID()
-		const localId = idMap.get(remoteId) ?? crypto.randomUUID()
+		const remoteId = str(item['id']) || createRandomId()
+		const localId = idMap.get(remoteId) ?? createRandomId()
 		const type = str(item['type'])
 		const data = (item['data'] as Record<string, unknown> | undefined) ?? {}
 		const styleRaw = (item['style'] as Record<string, unknown> | undefined) ?? {}
@@ -307,7 +308,7 @@ export function miroToBoard(
 		if (type === 'image') {
 			const imageUrl =
 				str(data['imageUrl']) || str((item['links'] as Record<string, unknown> | undefined)?.['self'])
-			const placeholderFileId = crypto.randomUUID()
+			const placeholderFileId = createRandomId()
 			if (imageUrl.startsWith('https://') || imageUrl.startsWith('http://')) {
 				remoteImages.push({
 					remoteItemId: remoteId,
@@ -373,10 +374,10 @@ export function miroToBoard(
 
 	const seenConnectorIds = new Set<string>()
 	for (const conn of connectors) {
-		const remoteId = str(conn['id']) || crypto.randomUUID()
+		const remoteId = str(conn['id']) || createRandomId()
 		if (seenConnectorIds.has(remoteId)) continue
 		seenConnectorIds.add(remoteId)
-		const localId = idMap.get(remoteId) ?? crypto.randomUUID()
+		const localId = idMap.get(remoteId) ?? createRandomId()
 		const startRec = (conn['startItem'] as Record<string, unknown> | undefined) ?? {}
 		const endRec = (conn['endItem'] as Record<string, unknown> | undefined) ?? {}
 		const startMapped = typeof startRec['id'] === 'string' ? idMap.get(startRec['id']) : undefined

@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { DocDatabasePropertyDto, DocDatabaseRowDto, DocPageDto } from '@huriro/contracts'
 import {
 	filterAndSortDatabaseRows,
@@ -289,5 +291,18 @@ describe('Huriro Mobile Phase 2 Rich Collaboration', () => {
 		await api.listAiThreads()
 		await api.listWorkspaceAgents()
 		expect(seen.length).toBeGreaterThanOrEqual(13)
+	})
+
+	test('mobile docs use the native enriched-markdown renderer instead of a DOM WebView', () => {
+		const docsRoot = join(import.meta.dir, '../components/docs')
+		const nativeSource = readFileSync(join(docsRoot, 'doc-native-editor.tsx'), 'utf8')
+		expect(nativeSource).toContain('react-native-enriched-markdown')
+		expect(nativeSource).toContain('EnrichedMarkdownText')
+		expect(nativeSource).toContain('EnrichedMarkdownTextInput')
+		expect(nativeSource).not.toContain("'use dom'")
+		const screenSource = readFileSync(join(import.meta.dir, '../../app/doc/[slug].tsx'), 'utf8')
+		expect(screenSource).toContain('DocMarkdownReader')
+		expect(screenSource).toContain('DocMarkdownEditor')
+		expect(screenSource).not.toContain('doc-dom-editor')
 	})
 })

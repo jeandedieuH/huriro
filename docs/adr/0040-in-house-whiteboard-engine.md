@@ -30,5 +30,5 @@ Huriro needs real-time collaborative whiteboards integrated directly with Docs, 
 
 ## Consequences
 
-- **Positive:** Complete ownership of the CRDT data model, per-viewer entity-card security, server-side SVG/text extraction without a headless browser, and clean mobile reuse via Expo DOM.
+- **Positive:** Complete ownership of the CRDT data model, per-viewer entity-card security, server-side SVG/text extraction without a headless browser, and clean mobile reuse of the shared core via the native Skia renderer (superseding the original Expo DOM plan — see [ADR-0047](./0047-native-mobile-docs-and-whiteboard-renderers.md)).
 - **Negative:** We own interaction tooling, connector routing, and importers in-house, mitigated by gated stage delivery (`W1 → W5`) and convergence fuzz tests in CI.

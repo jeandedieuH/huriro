@@ -1,4 +1,5 @@
 import { generateKeyBetween } from '@huriro/domain'
+import { createRandomId } from '@huriro/editor'
 import type * as Y from 'yjs'
 import { type CreateBoardElementInput, createElement } from '../ops/mutations'
 import { getBoardMetaMap, listBoardElements } from '../schema/board-doc'
@@ -765,7 +766,7 @@ export function applyBoardTemplate(
 
 	const idMap = new Map<string, string>()
 	for (const spec of tpl.elements) {
-		idMap.set(spec.ref, crypto.randomUUID())
+		idMap.set(spec.ref, createRandomId())
 	}
 
 	const createdIds: string[] = []
