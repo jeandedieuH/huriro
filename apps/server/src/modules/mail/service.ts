@@ -287,6 +287,37 @@ function accountAccessTarget(account: repo.MailAccountRow): {
 }
 
 /**
+ * Accounts whose identity must be usable by the actor to reply inside inboxes
+ * they can access (shared inboxes, ACL-granted private inboxes). This is
+ * additive to account ownership and never widens settings/account listing.
+ */
+async function accountsInAccessibleInboxes(tx: Queryable, actor: ActorContext): Promise<Set<string>> {
+	const inboxIds = await accessibleInboxIds(tx, actor)
+	if (inboxIds === null) {
+		const rows = await tx<{ id: string }[]>`
+			SELECT id FROM mail_accounts WHERE workspace_id = ${actor.workspaceId}
+		`
+		return new Set(rows.map((r) => r.id))
+	}
+	if (inboxIds.length === 0) return new Set()
+	const rows = await tx<{ id: string }[]>`
+		SELECT DISTINCT a.id
+		FROM mail_accounts a
+		WHERE a.workspace_id = ${actor.workspaceId}
+			AND (
+				a.default_inbox_id = ANY(${inboxIds}::uuid[])
+				OR EXISTS (
+					SELECT 1 FROM mail_conversations c
+					WHERE c.workspace_id = a.workspace_id
+						AND c.account_id = a.id
+						AND c.inbox_id = ANY(${inboxIds}::uuid[])
+				)
+			)
+	`
+	return new Set(rows.map((r) => r.id))
+}
+
+/**
  * Inbound-parse webhook URL. The webhook resolves by the raw token (hash in
  * config), never the account id — the token stays in config so self-host
  * operators can re-copy the URL from settings. config is never in the DTO.
@@ -310,10 +341,14 @@ async function requireConversation(
 	if (!conversation) throw new HttpError(404, 'not_found', 'Conversation not found')
 	const account = await repo.getMailAccount(tx, actor.workspaceId, conversation.accountId)
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, action, accountAccessTarget(account))
 	const inbox = await repo.getMailInbox(tx, actor.workspaceId, conversation.inboxId)
 	if (!inbox) throw new HttpError(404, 'not_found', 'Mail inbox not found')
 	await authorizeMailInboxAction(tx, actor, action, inbox)
+	// Shared inboxes are collaborative: any member with inbox access can read
+	// and respond even when the underlying account is owner-scoped in settings.
+	if ((inbox.visibility ?? 'shared') !== 'shared') {
+		await authorizeMailAccountAction(tx, actor, action, accountAccessTarget(account))
+	}
 	return { conversation, account }
 }
 
@@ -899,13 +934,16 @@ export async function listIdentities(
 	accountId?: string
 ): Promise<MailIdentityDto[]> {
 	authorizeMailWorkspaceAction(actor, 'mail.read')
+	const inboxAccounts = await accountsInAccessibleInboxes(tx, actor)
 	if (accountId) {
 		const account = await repo.getMailAccount(tx, actor.workspaceId, accountId)
 		if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-		await authorizeMailAccountAction(tx, actor, 'mail.read', accountAccessTarget(account))
+		if (!inboxAccounts.has(accountId)) {
+			await authorizeMailAccountAction(tx, actor, 'mail.read', accountAccessTarget(account))
+		}
 	}
 	const rows = await repo.listMailIdentities(tx, actor.workspaceId, accountId)
-	const allowed = new Set(await accessibleAccountIds(tx, actor))
+	const allowed = new Set([...(await accessibleAccountIds(tx, actor)), ...inboxAccounts])
 	return rows.filter((r) => allowed.has(r.accountId)).map(toIdentityDto)
 }
 
@@ -937,8 +975,7 @@ export async function createIdentity(
 
 export async function listInboxes(tx: Queryable, actor: ActorContext): Promise<MailInboxDto[]> {
 	authorizeMailWorkspaceAction(actor, 'mail.read')
-	const accountIds = await accessibleAccountIds(tx, actor)
-	const rows = await repo.listMailInboxes(tx, actor.workspaceId, { accountIds })
+	const rows = await repo.listMailInboxes(tx, actor.workspaceId)
 	const visible: repo.MailInboxRow[] = []
 	for (const row of rows) {
 		const decision = await canAccessMailInbox(tx, actor, 'mail.read', row)
@@ -1059,11 +1096,8 @@ export async function listConversations(
 			await authorizeMailInboxAction(tx, actor, 'mail.read', targetInbox)
 		}
 	}
-	const [accountIds, inboxIds] = await Promise.all([
-		accessibleAccountIds(tx, actor),
-		accessibleInboxIds(tx, actor)
-	])
-	if (accountIds.length === 0 || (inboxIds !== null && inboxIds.length === 0)) {
+	const inboxIds = await accessibleInboxIds(tx, actor)
+	if (inboxIds !== null && inboxIds.length === 0) {
 		return { data: [], nextCursor: null }
 	}
 
@@ -1083,7 +1117,6 @@ export async function listConversations(
 		q: query.q,
 		cursor,
 		limit,
-		accountIds,
 		inboxIds: inboxIds ?? undefined
 	})
 	const nextCursor = hasMore && rows.length > 0 ? encodeCursor(rows.at(-1)!) : null

@@ -195,11 +195,19 @@ export function ConversationView({
 	const [error, setError] = useState<string | null>(null)
 	const scopedAiAvailability = useMailScopedAiAvailability()
 
-	const defaultIdentity = identities.find((i) => i.isDefault) ?? identities[0] ?? null
-	const effectiveIdentityId = identityId || defaultIdentity?.id || ''
-
 	const items = useMemo(() => (timeline ? mergeTimeline(timeline) : []), [timeline])
 	const conversation = timeline?.conversation ?? null
+	// Replies must leave from the conversation's own account; other identities
+	// are valid for new mail but not for this thread.
+	const conversationIdentities = useMemo(
+		() => (conversation ? identities.filter((i) => i.accountId === conversation.accountId) : []),
+		[conversation, identities]
+	)
+	const defaultIdentity = conversationIdentities.find((i) => i.isDefault) ?? conversationIdentities[0] ?? null
+	const effectiveIdentityId =
+		identityId && conversationIdentities.some((i) => i.id === identityId)
+			? identityId
+			: (defaultIdentity?.id ?? '')
 	const lastMessageId = timeline?.messages.at(-1)?.id ?? null
 	const messageIndexById = useMemo(
 		() => new Map((timeline?.messages ?? []).map((m, idx) => [m.id, idx])),
@@ -231,6 +239,7 @@ export function ConversationView({
 			setScopedRun(null)
 			setComposerTab('reply')
 			setReplyMode('reply')
+			setIdentityId('')
 			setComposerText('')
 			setShowCcBcc(false)
 			setCcRecipients([])
@@ -625,7 +634,7 @@ export function ConversationView({
 			<ReplyComposer
 				conversation={conversation}
 				activeDraft={activeDraft}
-				identities={identities}
+				identities={conversationIdentities}
 				effectiveIdentityId={effectiveIdentityId}
 				members={members}
 				contacts={contacts}

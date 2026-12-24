@@ -70,10 +70,14 @@ async function requireConversation(
 	if (!conversation) throw new HttpError(404, 'not_found', 'Conversation not found')
 	const account = await repo.getMailAccount(tx, actor.workspaceId, conversation.accountId)
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, action, accountAccessTarget(account))
 	const inbox = await repo.getMailInbox(tx, actor.workspaceId, conversation.inboxId)
 	if (!inbox) throw new HttpError(404, 'not_found', 'Mail inbox not found')
 	await authorizeMailInboxAction(tx, actor, action, inbox)
+	// Shared inboxes are collaborative: inbox access wins over account-owner
+	// scoping, which only governs account settings/management.
+	if ((inbox.visibility ?? 'shared') !== 'shared') {
+		await authorizeMailAccountAction(tx, actor, action, accountAccessTarget(account))
+	}
 	return { conversation, account }
 }
 
@@ -586,7 +590,9 @@ async function createConversationShell(
 			? await repo.getMailAccount(tx, actor.workspaceId, input.accountId)
 			: null
 	if (!account) throw new HttpError(404, 'not_found', 'Mail account not found')
-	await authorizeMailAccountAction(tx, actor, 'mail.send', accountAccessTarget(account))
+	if ((inbox.visibility ?? 'shared') !== 'shared') {
+		await authorizeMailAccountAction(tx, actor, 'mail.send', accountAccessTarget(account))
+	}
 	const normalized = normalizeMailSubject(input.subject)
 	const [row] = await tx<repo.MailConversationRow[]>`
 		INSERT INTO mail_conversations (

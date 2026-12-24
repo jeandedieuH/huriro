@@ -142,19 +142,17 @@ export async function authorizeMailInboxAction(
 	}
 }
 
-/** Inbox IDs the actor can read (`null` only when workspace admin bypass applies across all inboxes). */
+/**
+ * Inbox IDs the actor can list/read: every shared inbox plus private inboxes
+ * they own or were explicitly granted via ACL. Audited admin bypass is a
+ * direct-access path only — it never widens list/conversation scopes.
+ */
 export async function accessibleInboxIds(tx: Queryable, actor: ActorContext): Promise<string[] | null> {
-	if (
-		isWorkspaceAdminBypass(actor) &&
-		(actor.kind !== 'agent' || !actor.agentScopeCeiling || actor.agentScopeCeiling.has('mail.read'))
-	) {
-		return null
-	}
 	const inboxes = await repo.listMailInboxes(tx, actor.workspaceId)
 	const out: string[] = []
 	for (const inbox of inboxes) {
 		const decision = await canAccessMailInbox(tx, actor, 'mail.read', inbox)
-		if (decision.allowed) out.push(inbox.id)
+		if (decision.allowed && !decision.auditedBypass) out.push(inbox.id)
 	}
 	return out
 }

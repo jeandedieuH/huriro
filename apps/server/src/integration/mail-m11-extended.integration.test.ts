@@ -671,7 +671,7 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 		).toBe(false)
 	})
 
-	test('inbox open counts only include conversations from accounts the actor can read', async () => {
+	test('shared inbox conversations are readable and replyable by every member even when the account is private', async () => {
 		if (!db) return
 		const fx = await setupMail(db)
 		const addressB = `private-b-${Date.now()}@test.huriro.xyz`
@@ -685,7 +685,7 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 			body: { accountId: accountB.json['id'], address: addressB, displayName: 'B private', isDefault: true }
 		})
 		expect(identityB.status).toBe(201)
-		const subject = `Private conversation ${Date.now()}`
+		const subject = `Shared conversation ${Date.now()}`
 		const outbound = await fx.asB('/api/v1/mail/outbound', {
 			method: 'POST',
 			body: {
@@ -693,33 +693,52 @@ describe('M11 mail extended parity (PostgreSQL 19)', () => {
 				identityId: identityB.json['id'],
 				subject,
 				recipients: { to: [{ email: 'customer@acme.example', name: 'Customer' }] },
-				bodyText: 'Only the connecting user should count this thread.'
+				bodyText: 'A shared inbox thread must be reachable by every member.'
 			}
 		})
 		expect(outbound.status).toBe(201)
+		const conversationId = String(outbound.json['conversationId'])
 
+		// Member A still does not see B's private account in account settings.
+		const accountsA = await fx.asA('/api/v1/mail/accounts')
+		expect(
+			((accountsA.json['data'] ?? accountsA.json) as Record<string, unknown>[]).some(
+				(a) => a['id'] === accountB.json['id']
+			)
+		).toBe(false)
+
+		// But the shared inbox count, list, timeline, identity and reply all work for A.
 		const inboxesA = await fx.asA('/api/v1/mail/inboxes')
 		const sharedA = ((inboxesA.json['data'] ?? inboxesA.json) as Record<string, unknown>[]).find(
 			(i) => i['id'] === fx.inboxId
 		)
-		expect(sharedA?.['openCount']).toBe(0)
+		expect(sharedA?.['openCount']).toBe(1)
 		const convsA = await fx.asA('/api/v1/mail/conversations')
 		expect(
 			((convsA.json['data'] ?? convsA.json) as Record<string, unknown>[]).some(
-				(c) => c['subject'] === subject
-			)
-		).toBe(false)
-
-		const inboxesB = await fx.asB('/api/v1/mail/inboxes')
-		const sharedB = ((inboxesB.json['data'] ?? inboxesB.json) as Record<string, unknown>[]).find(
-			(i) => i['id'] === fx.inboxId
-		)
-		expect(sharedB?.['openCount']).toBe(1)
-		const convsB = await fx.asB('/api/v1/mail/conversations')
-		expect(
-			((convsB.json['data'] ?? convsB.json) as Record<string, unknown>[]).some(
-				(c) => c['subject'] === subject
+				(c) => c['id'] === conversationId && c['subject'] === subject
 			)
 		).toBe(true)
+		expect((await fx.asA(`/api/v1/mail/conversations/${conversationId}/timeline`)).status).toBe(200)
+		const identitiesA = await fx.asA('/api/v1/mail/identities')
+		expect(
+			((identitiesA.json['data'] ?? identitiesA.json) as Record<string, unknown>[]).some(
+				(i) => i['id'] === identityB.json['id']
+			)
+		).toBe(true)
+		const draft = await fx.asA(`/api/v1/mail/conversations/${conversationId}/drafts`, {
+			method: 'POST',
+			body: {
+				identityId: identityB.json['id'],
+				recipients: { to: [{ email: 'customer@acme.example', name: 'Customer' }] },
+				bodyText: 'Following up from the shared inbox.'
+			}
+		})
+		expect(draft.status).toBe(201)
+		const send = await fx.asA(`/api/v1/mail/drafts/${draft.json['id']}/send`, {
+			method: 'POST',
+			body: { undoSeconds: 0 }
+		})
+		expect(send.status).toBe(200)
 	})
 })

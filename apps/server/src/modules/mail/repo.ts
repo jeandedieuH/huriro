@@ -406,21 +406,13 @@ export async function insertMailIdentity(
 }
 
 // ---------- inboxes ----------
-export async function listMailInboxes(
-	tx: Queryable,
-	workspaceId: string,
-	opts?: { readonly accountIds?: readonly string[] | undefined }
-): Promise<MailInboxRow[]> {
-	const accountIds = opts?.accountIds
+export async function listMailInboxes(tx: Queryable, workspaceId: string): Promise<MailInboxRow[]> {
 	return tx<MailInboxRow[]>`
 		SELECT i.id, i.workspace_id AS "workspaceId", i.name, i.position, i.settings,
 			i.visibility, i.owner_user_id AS "ownerUserId",
 			i.created_by AS "createdBy", i.created_at AS "createdAt", i.updated_at AS "updatedAt", i.version,
 			(SELECT COUNT(*)::int FROM mail_conversations c
-			 WHERE c.workspace_id = i.workspace_id AND c.inbox_id = i.id AND c.status = 'open'
-			 ${
-					accountIds !== undefined ? tx`AND c.account_id = ANY(${[...accountIds]}::uuid[])` : tx``
-				}) AS "openCount"
+			 WHERE c.workspace_id = i.workspace_id AND c.inbox_id = i.id AND c.status = 'open') AS "openCount"
 		FROM mail_inboxes i
 		WHERE i.workspace_id = ${workspaceId}
 		ORDER BY i.position ASC
@@ -490,12 +482,10 @@ export async function listMailConversations(
 		readonly q?: string | undefined
 		readonly cursor?: { readonly lastMessageAt: string; readonly id: string } | undefined
 		readonly limit: number
-		readonly accountIds?: readonly string[] | undefined
 		readonly inboxIds?: readonly string[] | undefined
 	}
 ): Promise<{ readonly rows: MailConversationRow[]; readonly hasMore: boolean }> {
 	if (filter.inboxIds !== undefined && filter.inboxIds.length === 0) return { rows: [], hasMore: false }
-	const accessible = filter.accountIds
 	const lim = filter.limit + 1
 	const rows = await tx<MailConversationRow[]>`
 		SELECT c.id, c.workspace_id AS "workspaceId", c.inbox_id AS "inboxId", c.account_id AS "accountId",
@@ -537,7 +527,6 @@ export async function listMailConversations(
 					)`
 					: tx``
 			}
-			${accessible && accessible.length > 0 ? tx`AND c.account_id = ANY(${[...accessible]}::uuid[])` : tx``}
 			${filter.inboxIds && filter.inboxIds.length > 0 ? tx`AND c.inbox_id = ANY(${[...filter.inboxIds]}::uuid[])` : tx``}
 			${filter.cursor ? tx`AND (c.last_message_at, c.id) < (${filter.cursor.lastMessageAt}, ${filter.cursor.id})` : tx``}
 		ORDER BY c.last_message_at DESC, c.id DESC
