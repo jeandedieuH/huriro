@@ -2466,6 +2466,9 @@ export const en = {
 	'mail.settings.domain-missing': 'Missing DNS records: {records}',
 	'mail.security.remote-images-hidden': 'Remote images hidden to protect your privacy ({count}).',
 	'mail.security.load-remote-images': 'Load remote images',
+	'mail.security.loading-remote-images': 'Loading remote images…',
+	'mail.security.remote-images-load-failed':
+		'Could not load remote images. Check your connection and try again.',
 	'mail.link-warning.title': 'External link warning',
 	'mail.link-warning.desc': 'You are about to open an external website outside Huriro.',
 	'mail.link-warning.punycode':

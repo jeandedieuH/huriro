@@ -2589,6 +2589,9 @@ export const pseudo = {
 	'mail.security.remote-images-hidden':
 		'⟪Réémóótéé íímààgéés hííddéén tóó próótééct ýýóóúúr príívààcýý ({cóóúúnt}).⟫ ~~~~~~~~~~~~~~~~~~~',
 	'mail.security.load-remote-images': '⟪Lóóààd réémóótéé íímààgéés⟫ ~~~~~~',
+	'mail.security.loading-remote-images': '⟪Lóóààdííng réémóótéé íímààgéés…⟫ ~~~~~~~~',
+	'mail.security.remote-images-load-failed':
+		'⟪Cóóúúld nóót lóóààd réémóótéé íímààgéés. Chééck ýýóóúúr cóónnééctííóón àànd trýý ààgààíín.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'mail.link-warning.title': '⟪Ééxtéérnààl líínk wààrnííng⟫ ~~~~~~~',
 	'mail.link-warning.desc':
 		'⟪Ýýóóúú ààréé ààbóóúút tóó óópéén ààn ééxtéérnààl wéébsíítéé óóúútsíídéé Húúrííróó.⟫ ~~~~~~~~~~~~~~~~~~~~',

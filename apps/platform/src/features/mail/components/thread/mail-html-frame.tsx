@@ -2,11 +2,13 @@ import { t } from '@huriro/i18n'
 import { ChevronDown, ChevronRight, ImageOff } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useOptionalWorkspace } from '@/lib/workspace'
 import { ExternalLinkDialog } from './external-link-dialog'
 import {
 	buildMailSrcDoc,
 	countRemoteImages,
 	type ExternalUrlInspection,
+	extractRemoteImageUrls,
 	inspectExternalUrl,
 	splitPlainTextQuotes
 } from './mail-format-utils'
@@ -34,6 +36,12 @@ function useIsDarkTheme(): boolean {
 export interface MailHtmlFrameProps {
 	readonly html: string
 	readonly senderLabel: string
+	/**
+	 * Optional remote-image resolver. Defaults to the booted workspace's
+	 * authenticated image proxy — a bare `<img>` request cannot send the
+	 * session cookie + X-Workspace-Id header the API requires.
+	 */
+	readonly fetchRemoteImage?: ((url: string) => Promise<Blob>) | undefined
 }
 
 /**
@@ -41,18 +49,101 @@ export interface MailHtmlFrameProps {
  * auto-resizing height (zero nested scrollbar), remote image privacy banner
  * wired to the authenticated image proxy, and link interstitial interception.
  */
-export function MailHtmlFrame({ html, senderLabel }: MailHtmlFrameProps) {
+export function MailHtmlFrame({ html, senderLabel, fetchRemoteImage }: MailHtmlFrameProps) {
 	const iframeRef = useRef<HTMLIFrameElement | null>(null)
-	const [loadRemoteImages, setLoadRemoteImages] = useState(false)
+	const workspace = useOptionalWorkspace()
+	const [loadState, setLoadState] = useState<'blocked' | 'loading' | 'loaded'>('blocked')
+	const [loadFailed, setLoadFailed] = useState(false)
+	const [resolvedImages, setResolvedImages] = useState<ReadonlyMap<string, string> | null>(null)
 	const [frameHeight, setFrameHeight] = useState<number>(120)
 	const [pendingLink, setPendingLink] = useState<ExternalUrlInspection | null>(null)
 	const isDark = useIsDarkTheme()
+	const loadGenerationRef = useRef(0)
+	const objectUrlsRef = useRef<string[]>([])
 
+	const loadRemoteImages = loadState === 'loaded'
 	const remoteImageCount = useMemo(() => countRemoteImages(html), [html])
 	const srcDoc = useMemo(
-		() => buildMailSrcDoc({ html, loadRemoteImages, dark: isDark }),
-		[html, isDark, loadRemoteImages]
+		() =>
+			buildMailSrcDoc({
+				html,
+				loadRemoteImages,
+				dark: isDark,
+				...(loadRemoteImages && resolvedImages ? { resolvedImages } : {})
+			}),
+		[html, isDark, loadRemoteImages, resolvedImages]
 	)
+
+	const revokeObjectUrls = useCallback(() => {
+		for (const url of objectUrlsRef.current) URL.revokeObjectURL(url)
+		objectUrlsRef.current = []
+	}, [])
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: reset opt-in image state and revoke blob URLs whenever the sanitized body html changes
+	useEffect(() => {
+		loadGenerationRef.current += 1
+		setLoadState('blocked')
+		setLoadFailed(false)
+		setResolvedImages(null)
+		revokeObjectUrls()
+	}, [html, revokeObjectUrls])
+
+	useEffect(
+		() => () => {
+			loadGenerationRef.current += 1
+			revokeObjectUrls()
+		},
+		[revokeObjectUrls]
+	)
+
+	const handleLoadRemoteImages = useCallback(async () => {
+		if (loadState === 'loading') return
+		const urls = extractRemoteImageUrls(html)
+		const resolver =
+			fetchRemoteImage ?? (workspace ? (url: string) => workspace.api.fetchMailImage(url) : undefined)
+		if (urls.length === 0) {
+			setResolvedImages(new Map())
+			setLoadState('loaded')
+			return
+		}
+		if (!resolver) {
+			// Standalone contexts (stories/tests) fall back to direct proxy URLs.
+			setResolvedImages(null)
+			setLoadState('loaded')
+			return
+		}
+		const generation = loadGenerationRef.current
+		setLoadState('loading')
+		setLoadFailed(false)
+		const results = await Promise.allSettled(
+			urls.map(async (url) => {
+				const blob = await resolver(url)
+				return { url, objectUrl: URL.createObjectURL(blob) }
+			})
+		)
+		if (loadGenerationRef.current !== generation) {
+			for (const result of results) {
+				if (result.status === 'fulfilled') URL.revokeObjectURL(result.value.objectUrl)
+			}
+			return
+		}
+		const next = new Map<string, string>()
+		const created: string[] = []
+		for (const result of results) {
+			if (result.status !== 'fulfilled') continue
+			next.set(result.value.url, result.value.objectUrl)
+			created.push(result.value.objectUrl)
+		}
+		if (next.size === 0) {
+			setLoadFailed(true)
+			setLoadState('blocked')
+			return
+		}
+		revokeObjectUrls()
+		objectUrlsRef.current = created
+		setResolvedImages(next)
+		setLoadState('loaded')
+	}, [fetchRemoteImage, html, loadState, revokeObjectUrls, workspace])
 
 	const measureHeight = useCallback(() => {
 		const doc = iframeRef.current?.contentDocument
@@ -124,19 +215,36 @@ export function MailHtmlFrame({ html, senderLabel }: MailHtmlFrameProps) {
 					data-testid="remote-images-banner"
 					className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
 				>
-					<span className="inline-flex items-center gap-1.5">
-						<ImageOff className="size-3.5 shrink-0" aria-hidden />
-						<span>{t('mail.security.remote-images-hidden', { count: remoteImageCount })}</span>
-					</span>
-					<Button size="sm" tone="outline" type="button" onClick={() => setLoadRemoteImages(true)}>
-						{t('mail.security.load-remote-images')}
+					<div className="flex min-w-0 flex-col gap-1">
+						<span className="inline-flex items-center gap-1.5">
+							<ImageOff className="size-3.5 shrink-0" aria-hidden />
+							<span>{t('mail.security.remote-images-hidden', { count: remoteImageCount })}</span>
+						</span>
+						{loadFailed ? (
+							<span role="alert" className="text-destructive">
+								{t('mail.security.remote-images-load-failed')}
+							</span>
+						) : null}
+					</div>
+					<Button
+						size="sm"
+						tone="outline"
+						type="button"
+						disabled={loadState === 'loading'}
+						aria-busy={loadState === 'loading'}
+						onClick={() => {
+							void handleLoadRemoteImages()
+						}}
+					>
+						{loadState === 'loading'
+							? t('mail.security.loading-remote-images')
+							: t('mail.security.load-remote-images')}
 					</Button>
 				</div>
 			) : null}
 
 			{/* Strictly no allow-scripts, allow-forms, allow-popups, or allow-top-navigation. */}
 			<iframe
-				key={loadRemoteImages ? 'images-on' : 'images-off'}
 				ref={iframeRef}
 				sandbox="allow-same-origin"
 				title={`Email body from ${senderLabel}`}

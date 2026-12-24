@@ -364,6 +364,110 @@ describe('createGmailPoller historyId recovery', () => {
 	})
 })
 
+describe('createGmailPoller Primary-only category filter', () => {
+	const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
+
+	test('backfill query excludes other tabs and post-fetch labels filter non-primary mail', async () => {
+		const labelsById: Record<string, string[]> = {
+			p1: ['INBOX', 'CATEGORY_PERSONAL'],
+			p2: ['INBOX', 'CATEGORY_PROMOTIONS'],
+			p3: ['INBOX', 'CATEGORY_SOCIAL'],
+			p4: ['INBOX', 'CATEGORY_UPDATES'],
+			p5: ['INBOX', 'CATEGORY_FORUMS'],
+			p6: ['INBOX']
+		}
+		const listUrls: string[] = []
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			if (url.endsWith('/profile')) return new Response(JSON.stringify({ historyId: '700' }), { status: 200 })
+			if (url.includes('/messages?')) {
+				listUrls.push(url)
+				return new Response(JSON.stringify({ messages: Object.keys(labelsById).map((id) => ({ id })) }), {
+					status: 200
+				})
+			}
+			const match = /\/messages\/([^?]+)\?format=raw/.exec(url)
+			if (match) {
+				const id = match[1] ?? ''
+				return new Response(JSON.stringify({ raw: rawMime, labelIds: labelsById[id] ?? [] }), {
+					status: 200
+				})
+			}
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
+
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+		const batch = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: {},
+			maxMessages: 100
+		})
+
+		expect(listUrls).toHaveLength(1)
+		const listUrl = listUrls[0]
+		if (!listUrl) throw new Error('expected messages.list request')
+		const params = new URL(listUrl).searchParams
+		expect(params.get('labelIds')).toBe('INBOX')
+		expect(params.get('q')).toBe('-category:promotions -category:social -category:updates -category:forums')
+		expect(batch.messages.map((m) => m.providerMessageId)).toEqual(['p1', 'p6'])
+		expect(batch.nextSyncState).toEqual({ historyId: '700' })
+		expect(batch.more).toBe(false)
+	})
+
+	test('history skips labeled non-primary mail before fetch and filters unlabeled entries after fetch', async () => {
+		const fetched: string[] = []
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			if (url.includes('/history?')) {
+				return new Response(
+					JSON.stringify({
+						history: [
+							{
+								messagesAdded: [
+									{ message: { id: 'm-promo', labelIds: ['INBOX', 'CATEGORY_PROMOTIONS'] } },
+									{ message: { id: 'm-social', labelIds: ['INBOX', 'CATEGORY_SOCIAL'] } },
+									{ message: { id: 'm-unlabeled' } },
+									{ message: { id: 'm-primary', labelIds: ['INBOX', 'CATEGORY_PERSONAL'] } },
+									{ message: { id: 'm-tabless' } }
+								]
+							}
+						],
+						historyId: '800'
+					}),
+					{ status: 200 }
+				)
+			}
+			const match = /\/messages\/([^?]+)\?format=raw/.exec(url)
+			if (match) {
+				const id = match[1] ?? ''
+				fetched.push(id)
+				const labelIds =
+					id === 'm-unlabeled'
+						? ['INBOX', 'CATEGORY_UPDATES']
+						: id === 'm-primary'
+							? ['INBOX', 'CATEGORY_PERSONAL']
+							: ['INBOX']
+				return new Response(JSON.stringify({ raw: rawMime, labelIds }), { status: 200 })
+			}
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
+
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+		const batch = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: { historyId: '100' },
+			maxMessages: 100
+		})
+
+		expect(fetched).toEqual(['m-unlabeled', 'm-primary', 'm-tabless'])
+		expect(batch.messages.map((m) => m.providerMessageId)).toEqual(['m-primary', 'm-tabless'])
+		expect(batch.nextSyncState).toEqual({ historyId: '800' })
+		expect(batch.more).toBe(false)
+	})
+})
+
 describe('createGmailPoller quota-safe batching', () => {
 	const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
 

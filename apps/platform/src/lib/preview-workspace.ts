@@ -8594,6 +8594,17 @@ export function createPreviewApiBridge(
 				linkedDocs: previewMailLinkedDocs.get(id) ?? []
 			}
 		},
+		async fetchMailImage() {
+			// Offline preview mode has no server-side proxy; return a 1×1 transparent
+			// PNG so the opt-in flow still completes without making a network call.
+			const bytes = Uint8Array.from(
+				atob(
+					'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+				),
+				(char) => char.charCodeAt(0)
+			)
+			return new Blob([bytes], { type: 'image/png' })
+		},
 		async updateMailConversation(id, body) {
 			const existing = previewMailConversations.find((c) => c.id === id)
 			if (!existing) throw new Error('conversation not found')

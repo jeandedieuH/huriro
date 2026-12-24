@@ -79,6 +79,10 @@ function decodeHtmlAttrEntities(value: string): string {
 		.replace(/&gt;/g, '>')
 }
 
+function escapeHtmlAttr(value: string): string {
+	return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 /** Count remote image markers emitted by the server email sanitizer. */
 export function countRemoteImages(sanitizedHtml: string): number {
 	let count = 0
@@ -87,6 +91,23 @@ export function countRemoteImages(sanitizedHtml: string): number {
 		count++
 	}
 	return count
+}
+
+/** Extract unique, decoded http(s) remote image URLs from sanitized email HTML. */
+export function extractRemoteImageUrls(sanitizedHtml: string): string[] {
+	const urls: string[] = []
+	const seen = new Set<string>()
+	REMOTE_IMAGE_ATTR_RE.lastIndex = 0
+	let match = REMOTE_IMAGE_ATTR_RE.exec(sanitizedHtml)
+	while (match !== null) {
+		const raw = decodeHtmlAttrEntities(match[1] ?? match[2] ?? '').trim()
+		if (/^https?:\/\//i.test(raw) && !seen.has(raw)) {
+			seen.add(raw)
+			urls.push(raw)
+		}
+		match = REMOTE_IMAGE_ATTR_RE.exec(sanitizedHtml)
+	}
+	return urls
 }
 
 /**
@@ -181,12 +202,26 @@ export function buildMailSrcDoc(args: {
 	readonly html: string
 	readonly loadRemoteImages: boolean
 	readonly dark: boolean
+	/**
+	 * Decoded remote URL → object URL resolved through the authenticated image
+	 * proxy. When provided, only resolved images get a `src` (unresolved markers
+	 * stay hidden by the stylesheet). Omit only in non-workspace contexts
+	 * (stories/tests), which fall back to direct proxy URLs.
+	 */
+	readonly resolvedImages?: ReadonlyMap<string, string> | undefined
 }): string {
-	const imgSrc = args.loadRemoteImages ? "data: 'self'" : 'data:'
+	const useResolved = args.loadRemoteImages && args.resolvedImages !== undefined
+	const imgSrc = !args.loadRemoteImages ? 'data:' : useResolved ? 'data: blob:' : "data: 'self'"
+	const resolvedImages = args.resolvedImages
 	const bodyHtml = args.loadRemoteImages
-		? args.html.replace(REMOTE_IMAGE_ATTR_RE, (_full, dq?: string, sq?: string) => {
+		? args.html.replace(REMOTE_IMAGE_ATTR_RE, (full, dq?: string, sq?: string) => {
 				const raw = decodeHtmlAttrEntities(dq ?? sq ?? '')
 				if (!/^https?:\/\//i.test(raw)) return ''
+				if (resolvedImages) {
+					const resolved = resolvedImages.get(raw)
+					if (!resolved) return full
+					return `src="${escapeHtmlAttr(resolved)}"`
+				}
 				return `src="/api/v1/mail/image-proxy?url=${encodeURIComponent(raw)}" loading="lazy"`
 			})
 		: args.html

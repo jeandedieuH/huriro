@@ -883,6 +883,8 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		readonly cursor?: string | undefined
 	}): Promise<{ readonly data: MailConversationDto[]; readonly nextCursor: string | null }>
 	getMailTimeline(id: string): Promise<MailTimelineDto>
+	/** Fetch a remote email image through the authenticated SSRF-safe proxy. */
+	fetchMailImage(url: string): Promise<Blob>
 	updateMailConversation(id: string, body: UpdateConversationBody): Promise<MailConversationDto>
 	createMailNote(conversationId: string, body: CreateMailNoteBody): Promise<MailNoteDto>
 	linkMailConversation(id: string, body: LinkConversationBody): Promise<void>

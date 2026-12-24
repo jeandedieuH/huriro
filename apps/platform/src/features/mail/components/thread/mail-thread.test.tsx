@@ -9,6 +9,7 @@ import { ConversationView } from '../conversation-view'
 import {
 	buildMailSrcDoc,
 	countRemoteImages,
+	extractRemoteImageUrls,
 	inspectExternalUrl,
 	splitPlainTextQuotes
 } from './mail-format-utils'
@@ -106,6 +107,7 @@ describe('mail thread format utilities', () => {
 	it('builds strict CSP srcDoc and rewrites remote images only after opt-in', () => {
 		const html = '<p>Hi</p><img data-remote-image="https://cdn.example.com/a.png?x=1&amp;y=2" alt="Logo">'
 		expect(countRemoteImages(html)).toBe(1)
+		expect(extractRemoteImageUrls(html)).toEqual(['https://cdn.example.com/a.png?x=1&y=2'])
 
 		const blocked = buildMailSrcDoc({ html, loadRemoteImages: false, dark: false })
 		expect(blocked).toContain("script-src 'none'")
@@ -117,6 +119,16 @@ describe('mail thread format utilities', () => {
 		expect(allowed).toContain(
 			'src="/api/v1/mail/image-proxy?url=https%3A%2F%2Fcdn.example.com%2Fa.png%3Fx%3D1%26y%3D2"'
 		)
+
+		const resolved = buildMailSrcDoc({
+			html,
+			loadRemoteImages: true,
+			dark: true,
+			resolvedImages: new Map([['https://cdn.example.com/a.png?x=1&y=2', 'blob:huriro-test-9']])
+		})
+		expect(resolved).toContain('img-src data: blob:;')
+		expect(resolved).toContain('src="blob:huriro-test-9"')
+		expect(resolved).not.toContain('/api/v1/mail/image-proxy')
 	})
 })
 
@@ -125,20 +137,36 @@ describe('MailHtmlFrame & MessageCard', () => {
 		vi.restoreAllMocks()
 	})
 
-	it('blocks remote images behind a privacy banner until opted in and never allows scripts', () => {
+	it('blocks remote images behind a privacy banner until opted in and never allows scripts', async () => {
 		const html = '<p>Welcome</p><img data-remote-image="https://cdn.example.com/logo.png" alt="Logo">'
-		render(<MailHtmlFrame html={html} senderLabel="Huriro" />)
+		const fetchRemoteImage = vi.fn(async () => new Blob(['png'], { type: 'image/png' }))
+		render(<MailHtmlFrame html={html} senderLabel="Huriro" fetchRemoteImage={fetchRemoteImage} />)
 
 		const iframe = screen.getByTitle('Email body from Huriro')
 		expect(iframe.getAttribute('sandbox')).toBe('allow-same-origin')
 		expect(iframe.getAttribute('sandbox')).not.toContain('allow-scripts')
+		expect(iframe.getAttribute('srcdoc')).not.toContain('blob:huriro-test-')
 
 		expect(screen.getByTestId('remote-images-banner')).toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: 'Load remote images' }))
-		expect(screen.queryByTestId('remote-images-banner')).not.toBeInTheDocument()
+		await waitFor(() => expect(screen.queryByTestId('remote-images-banner')).not.toBeInTheDocument())
+		expect(fetchRemoteImage).toHaveBeenCalledWith('https://cdn.example.com/logo.png')
 		expect(screen.getByTitle('Email body from Huriro').getAttribute('srcdoc')).toContain(
-			'/api/v1/mail/image-proxy?url='
+			'src="blob:huriro-test-'
 		)
+	})
+
+	it('keeps the privacy banner with a retry message when remote image loading fails', async () => {
+		const html = '<p>Welcome</p><img data-remote-image="https://cdn.example.com/logo.png" alt="Logo">'
+		const fetchRemoteImage = vi.fn(async () => {
+			throw new Error('proxy failed')
+		})
+		render(<MailHtmlFrame html={html} senderLabel="Huriro" fetchRemoteImage={fetchRemoteImage} />)
+
+		fireEvent.click(screen.getByRole('button', { name: 'Load remote images' }))
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load remote images')
+		expect(screen.getByTestId('remote-images-banner')).toBeInTheDocument()
+		expect(screen.getByTitle('Email body from Huriro').getAttribute('srcdoc')).not.toContain('src="blob:')
 	})
 
 	it('renders collapsible older messages, auth shields, and downloadable vs pending attachments', () => {

@@ -443,6 +443,26 @@ async function gmailApi(
 const GMAIL_MESSAGES_PER_POLL = 40
 const GMAIL_HISTORY_MAX_PAGES = 50
 
+/**
+ * Gmail delivers non-Primary inbox tabs with a CATEGORY_* label; Primary mail
+ * carries CATEGORY_PERSONAL (or no category label when tabs are disabled).
+ * Huriro's shared inbox only ingests Primary, so the backfill listing excludes
+ * the other tabs server-side and every fetched message is re-checked against
+ * its labelIds (also covering incremental history and label races).
+ */
+const GMAIL_NON_PRIMARY_CATEGORY_LABELS = new Set([
+	'CATEGORY_PROMOTIONS',
+	'CATEGORY_SOCIAL',
+	'CATEGORY_UPDATES',
+	'CATEGORY_FORUMS'
+])
+const GMAIL_PRIMARY_ONLY_QUERY = '-category:promotions -category:social -category:updates -category:forums'
+
+function isGmailPrimaryMessage(labelIds: readonly string[] | undefined): boolean {
+	if (!labelIds || labelIds.length === 0) return true
+	return !labelIds.some((label) => GMAIL_NON_PRIMARY_CATEGORY_LABELS.has(label))
+}
+
 function pushUniqueGmailIds(target: string[], seen: Set<string>, ids: readonly string[]): void {
 	for (const id of ids) {
 		if (!id || seen.has(id)) continue
@@ -479,7 +499,12 @@ export function createGmailPoller(accessToken: string, opts?: MailProviderReques
 				// that arrive while the backfill drains across several polls are
 				// replayed by the next history sync instead of being skipped.
 				const profile = (await gmailApi(accessToken, 'profile', opts)) as { historyId?: string }
-				const list = (await gmailApi(accessToken, `messages?labelIds=INBOX&maxResults=${limit}`, opts)) as {
+				const listParams = new URLSearchParams({
+					labelIds: 'INBOX',
+					maxResults: String(limit),
+					q: GMAIL_PRIMARY_ONLY_QUERY
+				})
+				const list = (await gmailApi(accessToken, `messages?${listParams.toString()}`, opts)) as {
 					messages?: { id?: string }[]
 				}
 				const ids: string[] = []
@@ -509,13 +534,17 @@ export function createGmailPoller(accessToken: string, opts?: MailProviderReques
 							})
 							if (pageToken) qs.set('pageToken', pageToken)
 							const hist = (await gmailApi(accessToken, `history?${qs.toString()}`, opts)) as {
-								history?: { messagesAdded?: { message?: { id?: string } }[] }[]
+								history?: {
+									messagesAdded?: { message?: { id?: string; labelIds?: string[] } }[]
+								}[]
 								historyId?: string
 								nextPageToken?: string
 							}
 							for (const h of hist.history ?? []) {
 								for (const m of h.messagesAdded ?? []) {
-									pushUniqueGmailIds(ids, seen, [m.message?.id ?? ''])
+									const msg = m.message
+									if (!msg?.id || !isGmailPrimaryMessage(msg.labelIds)) continue
+									pushUniqueGmailIds(ids, seen, [msg.id])
 								}
 							}
 							if (hist.historyId) latestHistoryId = hist.historyId
@@ -552,8 +581,8 @@ export function createGmailPoller(accessToken: string, opts?: MailProviderReques
 						`messages/${encodeURIComponent(id)}?format=raw`,
 						opts,
 						80_000_000
-					)) as { raw?: string }
-					if (msg.raw) {
+					)) as { raw?: string; labelIds?: string[] }
+					if (isGmailPrimaryMessage(msg.labelIds) && msg.raw) {
 						out.push({ raw: Buffer.from(msg.raw, 'base64url'), providerMessageId: id })
 					}
 					pending.shift()

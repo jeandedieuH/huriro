@@ -248,7 +248,7 @@ export function parseFeatureFlagsResponse(res: unknown): Record<string, boolean>
 	return map
 }
 
-function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof TaskAdvancedApiBridge> {
+export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof TaskAdvancedApiBridge> {
 	// `init` keeps a fetch-shaped surface (method/headers/body-string) so bridge
 	// call sites stay unchanged; transport is the shared axios client.
 	async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1583,6 +1583,22 @@ function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, keyof Tas
 		},
 		async getMailTimeline(id) {
 			return apiFetch<MailTimelineDto>(`/api/v1/mail/conversations/${encodeURIComponent(id)}/timeline`)
+		},
+		async fetchMailImage(url) {
+			// Native <img> requests cannot carry X-Workspace-Id, so remote images
+			// must be fetched through the authenticated axios client and surfaced
+			// to the sandboxed iframe as blob: object URLs.
+			const res = await api.request<Blob>({
+				url: '/api/v1/mail/image-proxy',
+				method: 'GET',
+				params: { url },
+				responseType: 'blob',
+				headers: { 'x-workspace-id': workspaceId }
+			})
+			if (res.status >= 300) {
+				throw new Error(`Mail image proxy failed (${res.status})`)
+			}
+			return res.data
 		},
 		async updateMailConversation(id, body) {
 			return apiFetch<MailConversationDto>(`/api/v1/mail/conversations/${encodeURIComponent(id)}`, {
