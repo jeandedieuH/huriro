@@ -2346,6 +2346,19 @@ export async function syncAccount(
 		return { ingested, cursor: maxCursor }
 	} catch (err) {
 		if (err instanceof MailProviderError) {
+			if (err.rateLimited) {
+				// Provider per-minute quota window exhausted — transient and self-recovers.
+				// Keep the account active (never surface a scary `error` badge for a
+				// throttle), stamp last_synced_at so the next scheduled tick retries,
+				// and preserve any refreshed OAuth token.
+				await repo.updateMailAccount(tx, workspaceId, accountId, {
+					status: 'active',
+					statusDetail: null,
+					lastSyncedAt: new Date().toISOString(),
+					...(refreshedCredentialsEncrypted ? { credentialsEncrypted: refreshedCredentialsEncrypted } : {})
+				})
+				return { ingested: 0, cursor: null }
+			}
 			await repo.updateMailAccount(tx, workspaceId, accountId, {
 				status: 'error',
 				statusDetail: err.message.slice(0, 500),

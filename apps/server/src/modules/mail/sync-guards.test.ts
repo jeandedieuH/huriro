@@ -176,6 +176,56 @@ describe('syncAccount guards', () => {
 		expect(flat).toContain('Gmail API has not been used')
 		expect(flat).not.toContain('oauthNeedsReconnect')
 	})
+
+	test('treats Gmail per-minute quota throttling as transient and keeps the account active', async () => {
+		const encrypted = encryptSecret(
+			ROOT_SECRET,
+			`mail-account:${WORKSPACE_ID}`,
+			JSON.stringify({
+				accessToken: 'still-valid-token',
+				refreshToken: 'refresh-token',
+				expiresAt: Date.now() + 3_600_000
+			})
+		)
+		const account = makeAccount({
+			status: 'error',
+			statusDetail: "Gmail API 403: Quota exceeded for quota metric 'Total Query Cost'",
+			credentialsEncrypted: encrypted
+		})
+		const updates: unknown[][] = []
+		const tx = createFakeQueryable({
+			account,
+			onUpdate: (_sql, values) => updates.push(values)
+		})
+
+		const res = await syncAccount(tx, WORKSPACE_ID, ACCOUNT_ID, {
+			storage: new MemoryBlobStorage(),
+			cfg: {
+				...BASE_CFG,
+				fetchImpl: (async () =>
+					new Response(
+						JSON.stringify({
+							error: {
+								code: 403,
+								status: 'PERMISSION_DENIED',
+								message:
+									"Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com'.",
+								errors: [{ domain: 'usageLimits', reason: 'rateLimitExceeded' }]
+							}
+						}),
+						{ status: 403 }
+					)) as unknown as typeof fetch
+			}
+		})
+
+		expect(res).toEqual({ ingested: 0, cursor: null })
+		expect(updates).toHaveLength(1)
+		const flat = JSON.stringify(updates[0])
+		expect(flat).toContain('"active"')
+		expect(flat).not.toContain('"error"')
+		expect(flat).not.toContain('oauthNeedsReconnect')
+		expect(flat).not.toContain('Quota exceeded')
+	})
 })
 
 describe('requestAccountSync guards', () => {
@@ -311,5 +361,135 @@ describe('createGmailPoller historyId recovery', () => {
 		expect(batch.messages).toHaveLength(1)
 		expect(batch.messages[0]?.providerMessageId).toBe('gmail-msg-1')
 		expect(batch.nextSyncState).toEqual({ historyId: '99999' })
+	})
+})
+
+describe('createGmailPoller quota-safe batching', () => {
+	const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
+
+	test('drains a large inbox bootstrap across polls without re-fetching messages', async () => {
+		const total = 65
+		const ids = Array.from({ length: total }, (_, i) => `msg-${i + 1}`)
+		const fetched: string[] = []
+		let listCalls = 0
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			if (url.endsWith('/profile')) return new Response(JSON.stringify({ historyId: '500' }), { status: 200 })
+			if (url.includes('/messages?')) {
+				listCalls++
+				return new Response(JSON.stringify({ messages: ids.map((id) => ({ id })) }), { status: 200 })
+			}
+			const match = /\/messages\/([^?]+)\?format=raw/.exec(url)
+			if (match) {
+				const id = match[1] ?? ''
+				if (id) fetched.push(id)
+				return new Response(JSON.stringify({ raw: rawMime }), { status: 200 })
+			}
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+
+		const first = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: {},
+			maxMessages: 500
+		})
+		expect(first.messages).toHaveLength(40)
+		expect(first.more).toBe(true)
+		expect(first.nextSyncState['historyId']).toBeUndefined()
+		expect(first.nextSyncState['pendingHistoryId']).toBe('500')
+		expect(first.nextSyncState['pendingMessageIds']).toHaveLength(25)
+		expect(fetched).toHaveLength(40)
+
+		const second = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: first.nextSyncState,
+			maxMessages: 500
+		})
+		expect(second.messages).toHaveLength(25)
+		expect(second.more).toBe(false)
+		expect(second.nextSyncState).toEqual({ historyId: '500' })
+		expect(listCalls).toBe(1)
+		expect(fetched).toHaveLength(total)
+		expect(new Set(fetched).size).toBe(total)
+		expect(new Set([...first.messages, ...second.messages].map((m) => m.providerMessageId)).size).toBe(total)
+	})
+
+	test('keeps remaining messages queued when Gmail returns a per-minute quota error mid-batch', async () => {
+		let historyCalls = 0
+		const fetched: string[] = []
+		let quotaExhausted = true
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			if (url.includes('/history?')) {
+				historyCalls++
+				return new Response(
+					JSON.stringify({
+						history: [
+							{
+								messagesAdded: [
+									{ message: { id: 'm1' } },
+									{ message: { id: 'm2' } },
+									{ message: { id: 'm3' } }
+								]
+							}
+						],
+						historyId: '200'
+					}),
+					{ status: 200 }
+				)
+			}
+			const match = /\/messages\/([^?]+)\?format=raw/.exec(url)
+			if (match) {
+				const id = match[1] ?? ''
+				if (quotaExhausted && id === 'm2') {
+					return new Response(
+						JSON.stringify({
+							error: {
+								code: 403,
+								status: 'PERMISSION_DENIED',
+								message:
+									"Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com'.",
+								errors: [{ domain: 'usageLimits', reason: 'rateLimitExceeded' }]
+							}
+						}),
+						{ status: 403 }
+					)
+				}
+				fetched.push(id)
+				return new Response(JSON.stringify({ raw: rawMime }), { status: 200 })
+			}
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+
+		const first = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: { historyId: '100' },
+			maxMessages: 500
+		})
+		expect(first.messages.map((m) => m.providerMessageId)).toEqual(['m1'])
+		expect(first.more).toBe(true)
+		expect(first.nextSyncState).toEqual({
+			historyId: '100',
+			pendingMessageIds: ['m2', 'm3'],
+			pendingHistoryId: '200'
+		})
+
+		quotaExhausted = false
+		const second = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: first.nextSyncState,
+			maxMessages: 500
+		})
+		expect(second.messages.map((m) => m.providerMessageId)).toEqual(['m2', 'm3'])
+		expect(second.more).toBe(false)
+		expect(second.nextSyncState).toEqual({ historyId: '200' })
+		expect(historyCalls).toBe(1)
+		expect(fetched).toEqual(['m1', 'm2', 'm3'])
 	})
 })

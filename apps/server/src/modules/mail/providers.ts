@@ -289,16 +289,23 @@ export function createGraphTransport(accessToken: string, opts?: MailProviderReq
 export class MailProviderError extends Error {
 	readonly providerCode: string
 	readonly permanent: boolean
+	/** True for per-minute quota / rate-limit refusals — transient, retry later. */
+	readonly rateLimited: boolean
 	readonly status?: number | undefined
 	constructor(
 		providerCode: string,
 		message: string,
-		opts?: { readonly permanent?: boolean | undefined; readonly status?: number | undefined }
+		opts?: {
+			readonly permanent?: boolean | undefined
+			readonly status?: number | undefined
+			readonly rateLimited?: boolean | undefined
+		}
 	) {
 		super(message)
 		this.name = 'MailProviderError'
 		this.providerCode = providerCode
 		this.permanent = opts?.permanent ?? false
+		this.rateLimited = opts?.rateLimited ?? false
 		this.status = opts?.status
 	}
 }
@@ -364,6 +371,35 @@ export function createImapPoller(): MailPoller {
 	}
 }
 
+const GMAIL_RATE_LIMIT_REASONS = new Set([
+	'rateLimitExceeded',
+	'userRateLimitExceeded',
+	'quotaExceeded',
+	'dailyLimitExceeded'
+])
+
+function gmailBodyIsRateLimited(bodyBytes: Uint8Array): boolean {
+	try {
+		const parsed = JSON.parse(textDecoder.decode(bodyBytes)) as {
+			error?: {
+				message?: string
+				status?: string
+				errors?: { reason?: string }[]
+				details?: { reason?: string }[]
+			}
+		}
+		const err = parsed.error
+		if (!err) return false
+		if (err.status === 'RESOURCE_EXHAUSTED') return true
+		if (err.errors?.some((e) => e.reason && GMAIL_RATE_LIMIT_REASONS.has(e.reason))) return true
+		if (err.details?.some((d) => d.reason === 'RATE_LIMIT_EXCEEDED')) return true
+		const message = (err.message ?? '').toLowerCase()
+		return message.includes('quota exceeded') || message.includes('rate limit exceeded')
+	} catch {
+		return false
+	}
+}
+
 async function gmailApi(
 	accessToken: string,
 	path: string,
@@ -385,7 +421,8 @@ async function gmailApi(
 	if (res.status >= 300) {
 		throw new MailProviderError('gmail_api_error', providerErrorMessage('Gmail', res.status, res.bodyBytes), {
 			status: res.status,
-			permanent: res.status === 401
+			permanent: res.status === 401,
+			rateLimited: res.status === 429 || (res.status === 403 && gmailBodyIsRateLimited(res.bodyBytes))
 		})
 	}
 	try {
@@ -395,64 +432,163 @@ async function gmailApi(
 	}
 }
 
+/**
+ * Gmail `messages.get?format=raw` costs 60 quota units under the May-2026 quota
+ * model (6,000 units/minute/user), so a 500-message cold fetch (30,000 units)
+ * trips `403 rateLimitExceeded` before completing. Cap each poll well below the
+ * per-user minute budget (40 × 60 = 2,400 units, leaving room for sends at 100
+ * units and other Gmail clients) and persist the remaining ids in `sync_state`
+ * so progress survives across polls instead of restarting the batch.
+ */
+const GMAIL_MESSAGES_PER_POLL = 40
+const GMAIL_HISTORY_MAX_PAGES = 50
+
+function pushUniqueGmailIds(target: string[], seen: Set<string>, ids: readonly string[]): void {
+	for (const id of ids) {
+		if (!id || seen.has(id)) continue
+		seen.add(id)
+		target.push(id)
+	}
+}
+
+function readGmailPendingIds(syncState: Record<string, unknown>): {
+	ids: string[]
+	historyId: string | null
+} {
+	const rawIds = syncState['pendingMessageIds']
+	const ids = Array.isArray(rawIds)
+		? rawIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+		: []
+	const rawHistoryId = syncState['pendingHistoryId']
+	const historyId = typeof rawHistoryId === 'string' && rawHistoryId.length > 0 ? rawHistoryId : null
+	return { ids, historyId }
+}
+
 /** Gmail poller — history.list delta when we hold a historyId, else recent list. */
 export function createGmailPoller(accessToken: string, opts?: MailProviderRequestOptions): MailPoller {
 	return {
 		async poll({ syncState, maxMessages }) {
-			const out: FetchedInbound[] = []
 			const limit = Math.min(maxMessages, MAX_SYNC_MESSAGES)
-			let nextHistoryId: string | null = syncState['historyId'] ? String(syncState['historyId']) : null
+			const committedHistoryId = syncState['historyId'] ? String(syncState['historyId']) : null
+			const pendingState = readGmailPendingIds(syncState)
+			let pendingIds = pendingState.ids
+			let pendingHistoryId = pendingState.historyId
 
-			const ids: string[] = []
 			const bootstrapFromInbox = async () => {
+				// Capture the mailbox history id BEFORE listing the inbox so messages
+				// that arrive while the backfill drains across several polls are
+				// replayed by the next history sync instead of being skipped.
+				const profile = (await gmailApi(accessToken, 'profile', opts)) as { historyId?: string }
 				const list = (await gmailApi(accessToken, `messages?labelIds=INBOX&maxResults=${limit}`, opts)) as {
 					messages?: { id?: string }[]
 				}
-				for (const m of list.messages ?? []) if (m.id) ids.push(m.id)
-				const profile = (await gmailApi(accessToken, 'profile', opts)) as { historyId?: string }
-				nextHistoryId = profile.historyId ?? null
+				const ids: string[] = []
+				const seen = new Set<string>()
+				pushUniqueGmailIds(
+					ids,
+					seen,
+					(list.messages ?? []).map((m) => m.id ?? '')
+				)
+				pendingIds = ids
+				pendingHistoryId = profile.historyId ?? null
 			}
 
-			if (nextHistoryId) {
-				try {
-					// Incremental history sync (§14.2): list message-added records.
-					const hist = (await gmailApi(
-						accessToken,
-						`history?startHistoryId=${encodeURIComponent(nextHistoryId)}&historyTypes=messageAdded&maxResults=${limit}`,
-						opts
-					)) as { history?: { messagesAdded?: { message?: { id?: string } }[] }[]; historyId?: string }
-					for (const h of hist.history ?? []) {
-						for (const m of h.messagesAdded ?? []) {
-							if (m.message?.id) ids.push(m.message.id)
+			if (pendingIds.length === 0) {
+				if (committedHistoryId) {
+					try {
+						// Incremental history sync (§14.2): list message-added records.
+						const ids: string[] = []
+						const seen = new Set<string>()
+						let latestHistoryId = committedHistoryId
+						let pageToken: string | undefined
+						for (let page = 0; page < GMAIL_HISTORY_MAX_PAGES; page++) {
+							const qs = new URLSearchParams({
+								startHistoryId: committedHistoryId,
+								historyTypes: 'messageAdded',
+								maxResults: String(Math.min(limit, 500))
+							})
+							if (pageToken) qs.set('pageToken', pageToken)
+							const hist = (await gmailApi(accessToken, `history?${qs.toString()}`, opts)) as {
+								history?: { messagesAdded?: { message?: { id?: string } }[] }[]
+								historyId?: string
+								nextPageToken?: string
+							}
+							for (const h of hist.history ?? []) {
+								for (const m of h.messagesAdded ?? []) {
+									pushUniqueGmailIds(ids, seen, [m.message?.id ?? ''])
+								}
+							}
+							if (hist.historyId) latestHistoryId = hist.historyId
+							if (!hist.nextPageToken) break
+							pageToken = hist.nextPageToken
+						}
+						pendingIds = ids
+						pendingHistoryId = latestHistoryId
+					} catch (err) {
+						// Gmail returns 404 when startHistoryId has aged out of history retention;
+						// recover cleanly by re-bootstrapping from the inbox listing.
+						if (err instanceof MailProviderError && err.status === 404) {
+							await bootstrapFromInbox()
+						} else {
+							throw err
 						}
 					}
-					nextHistoryId = hist.historyId ?? nextHistoryId
-				} catch (err) {
-					// Gmail returns 404 when startHistoryId has aged out of history retention;
-					// recover cleanly by re-bootstrapping from the inbox listing.
-					if (err instanceof MailProviderError && err.status === 404) {
-						await bootstrapFromInbox()
-					} else {
-						throw err
-					}
+				} else {
+					await bootstrapFromInbox()
 				}
-			} else {
-				await bootstrapFromInbox()
 			}
 
-			for (const id of ids.slice(0, limit)) {
-				const msg = (await gmailApi(accessToken, `messages/${id}?format=raw`, opts, 80_000_000)) as {
-					raw?: string
-				}
-				if (msg.raw) {
-					out.push({ raw: Buffer.from(msg.raw, 'base64url'), providerMessageId: id })
+			const out: FetchedInbound[] = []
+			const pending = [...pendingIds]
+			const batchCap = Math.min(limit, GMAIL_MESSAGES_PER_POLL)
+			let attempts = 0
+			while (pending.length > 0 && attempts < batchCap && out.length < limit) {
+				const id = pending[0]
+				if (!id) break
+				attempts++
+				try {
+					const msg = (await gmailApi(
+						accessToken,
+						`messages/${encodeURIComponent(id)}?format=raw`,
+						opts,
+						80_000_000
+					)) as { raw?: string }
+					if (msg.raw) {
+						out.push({ raw: Buffer.from(msg.raw, 'base64url'), providerMessageId: id })
+					}
+					pending.shift()
+				} catch (err) {
+					if (err instanceof MailProviderError && err.status === 404) {
+						// Message vanished between listing and fetch — drop it and move on.
+						pending.shift()
+						continue
+					}
+					if (err instanceof MailProviderError && err.rateLimited) {
+						// Quota window exhausted: leave this id queued and return whatever
+						// was fetched so the next poll resumes instead of re-fetching.
+						break
+					}
+					if (out.length > 0 && err instanceof MailProviderError && !err.permanent) {
+						// Transient failure mid-batch: persist partial progress so the
+						// next poll resumes at this id rather than the start of the queue.
+						break
+					}
+					throw err
 				}
 			}
-			return {
-				messages: out,
-				nextSyncState: { ...(nextHistoryId ? { historyId: nextHistoryId } : {}) },
-				more: ids.length >= limit
-			}
+
+			const hasMore = pending.length > 0
+			const resolvedHistoryId = pendingHistoryId ?? committedHistoryId
+			const nextSyncState: Record<string, unknown> = hasMore
+				? {
+						...(committedHistoryId ? { historyId: committedHistoryId } : {}),
+						pendingMessageIds: pending,
+						...(pendingHistoryId ? { pendingHistoryId } : {})
+					}
+				: resolvedHistoryId
+					? { historyId: resolvedHistoryId }
+					: {}
+			return { messages: out, nextSyncState, more: hasMore }
 		}
 	}
 }
