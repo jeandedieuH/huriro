@@ -1,8 +1,28 @@
+import { type ConfigPlugin, withGradleProperties } from 'expo/config-plugins'
 import pkg from './package.json'
 
 export interface ExpoConfigContext {
 	readonly config?: Record<string, unknown>
 }
+
+/**
+ * EAS Build's medium Android worker sets `-Dorg.gradle.parallel=true` with 4
+ * workers. When every native module (Skia, Worklets, Nitro, Screens, ...) runs
+ * its CMake build for all 4 ABIs concurrently, the 16 GB worker runs out of
+ * memory and the kernel kills the Gradle daemon ("Gradle build daemon
+ * disappeared unexpectedly"). Serialising Gradle task execution keeps one
+ * native module/ABI compiling at a time so the build fits in the worker.
+ */
+const withAndroidGradleMemoryGuard: ConfigPlugin = (config) =>
+	withGradleProperties(config, (gradleConfig) => {
+		const key = 'org.gradle.workers.max'
+		const properties = gradleConfig.modResults.filter(
+			(item) => !(item.type === 'property' && item.key === key)
+		)
+		properties.push({ type: 'property', key, value: '1' })
+		gradleConfig.modResults = properties
+		return gradleConfig
+	})
 
 const DEFAULT_UNIVERSAL_HOST = 'app.huriro.xyz'
 
@@ -100,6 +120,7 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 			]
 		},
 		plugins: [
+			withAndroidGradleMemoryGuard,
 			'expo-router',
 			'expo-sqlite',
 			'expo-secure-store',
