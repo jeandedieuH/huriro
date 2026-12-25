@@ -304,9 +304,9 @@ describe('Whiteboard W2 interactive panels & a11y', () => {
 			await expectNoViolations(container)
 			expect(screen.getByText('Target element deleted')).toBeInTheDocument()
 			const insertButtons = screen.getAllByRole('button', { name: 'Insert on board' })
-			expect(insertButtons.length).toBe(10)
+			expect(insertButtons.length).toBe(20)
 			fireEvent.click(insertButtons[0]!)
-			expect(onInsertBuiltin).toHaveBeenCalledWith('flowchart')
+			expect(onInsertBuiltin).toHaveBeenCalledWith('flowchart', true)
 		} finally {
 			ydoc.destroy()
 			boot.engine.dispose()

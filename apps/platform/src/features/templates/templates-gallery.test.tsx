@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'vitest'
 import { buildTemplateCatalog, filterTemplateCatalog } from './catalog-index'
 
 describe('unified template gallery catalog', () => {

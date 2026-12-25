@@ -71,7 +71,7 @@ describe('M2 docs integration (PostgreSQL 19 + FORCE RLS)', () => {
 				workspaceId: fixture.workspaceId,
 				userId: fixture.memberAId
 			})
-			expect(String(rfcDetail.json['plainText'])).toContain('Rollout & rollback')
+			expect(String(rfcDetail.json['plainText'])).toContain('Rollout & Rollback Plan')
 
 			// Favorite + Unfavorite
 			const favRes = await apiRequest(app, {
