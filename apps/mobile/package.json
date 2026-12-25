@@ -5,8 +5,8 @@
 	"description": "Huriro Expo SDK 58 + React Native 0.88 mobile client (§18)",
 	"type": "module",
 	"enriched-markdown": {
-		"enableCodeHighlight": false,
-		"enableMath": false
+		"enableCodeHighlight": true,
+		"enableMath": true
 	},
 	"main": "expo-router/entry",
 	"dependencies": {
