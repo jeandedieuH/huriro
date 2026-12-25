@@ -22,10 +22,10 @@ const LEGACY_IDS = [
 ] as const
 
 describe('built-in whiteboard templates', () => {
-	test('contains 20 unique templates preserving all 10 legacy IDs', () => {
-		expect(BUILTIN_BOARD_TEMPLATES.length).toBe(20)
+	test('contains 35 unique templates preserving all 10 legacy IDs', () => {
+		expect(BUILTIN_BOARD_TEMPLATES.length).toBe(35)
 		const ids = new Set(BUILTIN_BOARD_TEMPLATES.map((t) => t.id))
-		expect(ids.size).toBe(20)
+		expect(ids.size).toBe(35)
 		for (const id of LEGACY_IDS) {
 			expect(getBuiltinBoardTemplate(id)).not.toBeNull()
 		}

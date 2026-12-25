@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoViolations } from '@/lib/test-setup'
-import { ColorPicker, type ColorPickerLabels, ColorPickerPanel } from './color-picker'
+import { ColorPicker, type ColorPickerLabels, ColorPickerPanel, colorTokenChipClass } from './color-picker'
 
 const LABELS: ColorPickerLabels = {
 	label: 'Choose a color',
@@ -79,5 +79,12 @@ describe('ColorPicker', () => {
 	it('renders the standalone panel with no axe violations', async () => {
 		const { container } = render(<ColorPickerPanel value="warning" labels={LABELS} onSelect={vi.fn()} />)
 		await expectNoViolations(container)
+	})
+
+	it('maps semantic tokens to tinted chip classes with a neutral fallback', () => {
+		expect(colorTokenChipClass('neutral')).toBe('border-border/70 bg-surface-2/70 text-muted-foreground')
+		expect(colorTokenChipClass('unknown-token')).toBe(colorTokenChipClass('neutral'))
+		expect(colorTokenChipClass('danger')).toBe('border-destructive/25 bg-destructive/10 text-foreground')
+		expect(colorTokenChipClass('violet')).toBe('border-(--violet)/25 bg-(--violet)/10 text-foreground')
 	})
 })

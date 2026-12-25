@@ -1,5 +1,5 @@
 import type { DocTemplate } from '@huriro/editor/templates'
-import { getCoverGradient } from '@/features/docs/components/cover-gradients'
+import { getCoverStyle } from '@/components/ui/cover-presets'
 import { cn } from '@/lib/utils'
 
 export interface DocTemplateThumbnailProps {
@@ -13,7 +13,7 @@ export interface DocTemplateThumbnailProps {
  * gradient, emoji icon, typography mode, and block structure wireframe.
  */
 export function DocTemplateThumbnail({ template, size = 'sm', className }: DocTemplateThumbnailProps) {
-	const gradient = getCoverGradient(template.coverGradient)
+	const coverStyle = getCoverStyle(template.coverGradient)
 	const isLg = size === 'lg'
 	const blocks = [...new Set(template.previewBlocks.filter((b) => b !== 'cover'))].slice(0, isLg ? 6 : 4)
 
@@ -28,7 +28,7 @@ export function DocTemplateThumbnail({ template, size = 'sm', className }: DocTe
 			{/* Cover strip */}
 			<div
 				className={cn('relative w-full shrink-0', isLg ? 'h-12' : 'h-8')}
-				style={gradient ? { background: gradient.background } : { background: 'var(--muted)' }}
+				style={coverStyle ?? { backgroundColor: 'var(--muted)' }}
 			>
 				<span
 					className={cn(

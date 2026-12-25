@@ -40,6 +40,9 @@ const TeamspaceManagerDialog = lazy(() =>
 const DocPublishDialog = lazy(() =>
 	import('./doc-publish-dialog').then((m) => ({ default: m.DocPublishDialog }))
 )
+const DocExportDialog = lazy(() =>
+	import('./doc-export-dialog').then((m) => ({ default: m.DocExportDialog }))
+)
 const KnowledgeGraphView = lazy(() =>
 	import('./knowledge-graph-view').then((m) => ({ default: m.KnowledgeGraphView }))
 )
@@ -95,6 +98,7 @@ export function DocsWorkspace({
 	const [loadError, setLoadError] = useState<string | null>(null)
 	const [draftAnchor, setDraftAnchor] = useState<EncodedAnchor | null>(null)
 	const [draftQuote, setDraftQuote] = useState<string | null>(null)
+	const [exportDialogOpen, setExportDialogOpen] = useState(false)
 	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(isPreview)
 
 	useEffect(() => {
@@ -354,10 +358,27 @@ export function DocsWorkspace({
 		pushToast({ tone: 'success', title: `${res.slug}.html` })
 	}
 
-	async function handleExportZip() {
+	async function handleExportDocx() {
+		if (!detail || !api.exportDocDocx) return
+		try {
+			const blob = await api.exportDocDocx(detail.page.id)
+			triggerBlobDownload(blob, `${detail.page.slug}.docx`)
+			pushToast({ tone: 'success', title: `${detail.page.slug}.docx` })
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		}
+	}
+
+	async function handleExportZip(opts?: {
+		readonly includeChildren?: boolean
+		readonly includeAssets?: boolean
+	}) {
 		if (!detail) return
 		try {
-			const blob = await api.exportDocZip(detail.page.id, true)
+			const blob = await api.exportDocZip(
+				detail.page.id,
+				opts ?? { includeChildren: true, includeAssets: true }
+			)
 			triggerBlobDownload(blob, `${detail.page.slug}.zip`)
 			pushToast({ tone: 'success', title: `${detail.page.slug}.zip` })
 		} catch (err) {
@@ -705,7 +726,9 @@ export function DocsWorkspace({
 								}}
 								onExportMarkdown={handleExportMarkdown}
 								onExportHtml={handleExportHtml}
-								onExportZip={handleExportZip}
+								onExportDocx={handleExportDocx}
+								onExportZip={() => handleExportZip()}
+								onOpenExportDialog={() => setExportDialogOpen(true)}
 								onUpdatePageMeta={handleUpdatePageMeta}
 								onVerifyPage={handleVerifyPage}
 								onClearVerification={handleClearVerification}
@@ -888,10 +911,31 @@ export function DocsWorkspace({
 					selectSlug(page.slug)
 				}}
 			/>
-			<DocShareDialog api={api} page={activePageSummary ?? detail?.page ?? null} members={members} />
+			<DocShareDialog
+				api={api}
+				page={activePageSummary ?? detail?.page ?? null}
+				members={members}
+				workspaceSlug={workspaceSlug}
+				canPublish={detail?.canPublish ?? detail?.canShare ?? false}
+				publicShare={detail?.publicShare ?? null}
+				onShareChange={(share) => setDetail((prev) => (prev ? { ...prev, publicShare: share } : prev))}
+			/>
 			<DocImportDialog api={api} onImported={() => void engine.syncNow()} />
 
 			<Suspense fallback={null}>
+				{exportDialogOpen ? (
+					<DocExportDialog
+						open={exportDialogOpen}
+						onOpenChange={setExportDialogOpen}
+						onExport={async ({ format, includeChildren, includeAssets }) => {
+							if (format === 'markdown') return handleExportMarkdown()
+							if (format === 'html') return handleExportHtml(false)
+							if (format === 'pdf') return handleExportHtml(true)
+							if (format === 'docx') return handleExportDocx()
+							return handleExportZip({ includeChildren, includeAssets })
+						}}
+					/>
+				) : null}
 				{teamspaceManagerOpen ? (
 					<TeamspaceManagerDialog api={api} members={members} currentUserId={currentUserId} />
 				) : null}
@@ -900,6 +944,7 @@ export function DocsWorkspace({
 						api={api}
 						page={activePageSummary ?? detail?.page ?? null}
 						workspaceSlug={workspaceSlug}
+						onShareChange={(share) => setDetail((prev) => (prev ? { ...prev, publicShare: share } : prev))}
 					/>
 				) : null}
 				{docsGraphOpen ? <KnowledgeGraphView api={api} onSelectSlug={selectSlug} /> : null}

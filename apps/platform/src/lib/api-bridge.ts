@@ -283,6 +283,7 @@ import type {
 	SendMailDraftBody,
 	SendMessageBody,
 	SendTestEmailResponse,
+	SendTestWebPushResponse,
 	SetDocVerificationBody,
 	SetProjectLabelsBody,
 	SetReleaseTasksBody,
@@ -674,7 +675,14 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		readonly principalId: string | null
 		readonly permission: 'read' | 'comment' | 'write' | 'manage'
 	}): Promise<ResourceAclItemDto>
+	updateResourceAcl?(
+		aclId: string,
+		permission: 'read' | 'comment' | 'write' | 'manage'
+	): Promise<ResourceAclItemDto>
 	revokeResourceAcl(aclId: string): Promise<void>
+	listRoles?(): Promise<
+		Array<{ readonly id: string; readonly key: string; readonly name: string; readonly rank: number }>
+	>
 	// M4 Chat, Files, Notification Preferences, Web Push, Webhooks & GitHub Sync
 	listChannels(): Promise<ChatChannelDto[]>
 	getChannel(channelId: string): Promise<ChatChannelDto>
@@ -829,6 +837,7 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	listWebPushSubscriptions(): Promise<WebPushSubscriptionDto[]>
 	registerWebPushSubscription(body: CreateWebPushSubscriptionBody): Promise<WebPushSubscriptionDto>
 	deleteWebPushSubscription(id: string): Promise<void>
+	sendTestWebPush(): Promise<SendTestWebPushResponse>
 	listWebhooks(): Promise<WebhookEndpointDto[]>
 	createWebhook(body: CreateWebhookBody): Promise<CreateWebhookResponse>
 	updateWebhook(
@@ -1081,7 +1090,11 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	upsertDocPublicShare(pageId: string, body: UpsertDocPublicShareBody): Promise<DocPublicShareDto>
 	revokeDocPublicShare(pageId: string): Promise<void>
 	exportDocHtml(pageId: string, print?: boolean): Promise<DocExportHtmlResponse>
-	exportDocZip(pageId: string, includeChildren?: boolean): Promise<Blob>
+	exportDocDocx?(pageId: string): Promise<Blob>
+	exportDocZip(
+		pageId: string,
+		includeChildrenOrOpts?: boolean | { readonly includeChildren?: boolean; readonly includeAssets?: boolean }
+	): Promise<Blob>
 	unfurlBookmark(url: string): Promise<BookmarkMetadataDto>
 	triggerDocButton(pageId: string, body: DocButtonTriggerBody): Promise<void>
 	getKnowledgeGraph(teamspaceId?: string): Promise<KnowledgeGraphResponse>

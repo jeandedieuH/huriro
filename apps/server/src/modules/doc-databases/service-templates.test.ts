@@ -5,7 +5,7 @@ import { getBuiltinBoardTemplate } from '@huriro/whiteboard'
 
 describe('starter kits cross-surface integrity', () => {
 	test('every starter kit resolves to valid Doc, Whiteboard, and Database templates', () => {
-		expect(BUILTIN_STARTER_KITS.length).toBe(8)
+		expect(BUILTIN_STARTER_KITS.length).toBe(16)
 		for (const kit of BUILTIN_STARTER_KITS) {
 			const docTpl = getBuiltinDocTemplate(kit.docTemplateId)
 			const boardTpl = getBuiltinBoardTemplate(kit.boardTemplateId)

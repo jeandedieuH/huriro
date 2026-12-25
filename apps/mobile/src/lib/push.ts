@@ -1,5 +1,10 @@
-import type { MobilePushPlatform, MobilePushTokenDto } from '@huriro/contracts'
 import {
+	ANDROID_NOTIFICATION_CHANNELS,
+	type MobilePushPlatform,
+	type MobilePushTokenDto
+} from '@huriro/contracts'
+import {
+	generateUuidV7,
 	MOBILE_PUSH_CATEGORIES,
 	type PushNotificationHintPayload,
 	resolveInteractivePushAction
@@ -9,13 +14,125 @@ import { authenticateWithBiometrics, type BiometricAuthResult } from './biometri
 
 export { type PushNotificationHintPayload, resolvePushHintTarget } from '@huriro/sync-client'
 
+const DEVICE_ID_STORAGE_KEY = 'huriro_mobile_push_device_id_v1'
+let cachedDeviceId: string | null = null
+let notificationsConfigured = false
+
+/**
+ * Generates and persists a stable per-install device ID in SecureStore so
+ * rotated Expo push tokens cleanly revoke the previous token for the same
+ * device without colliding across multiple phones on the same account.
+ */
+export async function getOrCreateMobileDeviceId(): Promise<string> {
+	if (cachedDeviceId) return cachedDeviceId
+	try {
+		const SecureStore = await import('expo-secure-store')
+		const existing = await SecureStore.getItemAsync(DEVICE_ID_STORAGE_KEY)
+		if (existing && existing.trim().length > 0) {
+			cachedDeviceId = existing.trim()
+			return cachedDeviceId
+		}
+		const created = generateUuidV7()
+		await SecureStore.setItemAsync(DEVICE_ID_STORAGE_KEY, created)
+		cachedDeviceId = created
+		return created
+	} catch {
+		if (!cachedDeviceId) cachedDeviceId = generateUuidV7()
+		return cachedDeviceId
+	}
+}
+
+async function resolveDeviceDisplayName(fallbackPlatform: string): Promise<string> {
+	try {
+		const Constants = await import('expo-constants')
+		const name = Constants.default?.deviceName
+		if (typeof name === 'string' && name.trim()) return name.trim().slice(0, 120)
+	} catch {
+		// Fall back when expo-constants is unavailable in pure test runtimes.
+	}
+	return `Huriro ${fallbackPlatform}`
+}
+
+async function resolveEasProjectId(): Promise<string | undefined> {
+	try {
+		const Constants = await import('expo-constants')
+		const extra = Constants.default?.expoConfig?.extra as { eas?: { projectId?: string } } | undefined
+		return extra?.eas?.projectId ?? Constants.default?.easConfig?.projectId
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * Configures foreground notification presentation (required by Expo SDK 58)
+ * and registers Android 8+/13+ notification channels (`default`, `chat`, `urgent`).
+ * Safe & idempotent in pure Bun test runtimes.
+ */
+export async function configureMobileNotifications(): Promise<void> {
+	if (notificationsConfigured) return
+	try {
+		const Notifications = await import('expo-notifications')
+		if (typeof Notifications.setNotificationHandler === 'function') {
+			Notifications.setNotificationHandler({
+				handleNotification: async () => ({
+					shouldShowBanner: true,
+					shouldShowList: true,
+					shouldPlaySound: true,
+					shouldSetBadge: true
+				})
+			})
+		}
+		if (typeof Notifications.setNotificationChannelAsync === 'function') {
+			const { Platform } = await import('react-native')
+			if (Platform.OS === 'android') {
+				const importance = Notifications.AndroidImportance
+				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.DEFAULT, {
+					name: 'General',
+					importance: importance.DEFAULT,
+					sound: 'default'
+				})
+				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.CHAT, {
+					name: 'Chat & Direct Messages',
+					importance: importance.HIGH,
+					sound: 'default',
+					vibrationPattern: [0, 200, 100, 200]
+				})
+				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.URGENT, {
+					name: 'Mentions, Approvals & Meetings',
+					importance: importance.MAX,
+					sound: 'default',
+					vibrationPattern: [0, 250, 150, 250],
+					enableLights: true
+				})
+			}
+		}
+		notificationsConfigured = true
+	} catch {
+		// Fail-safe in non-native test runtimes.
+	}
+}
+
+export async function getMobilePushPermissionStatus(): Promise<'granted' | 'denied' | 'undetermined'> {
+	try {
+		const Notifications = await import('expo-notifications')
+		const perm = await Notifications.getPermissionsAsync()
+		if (perm.status === 'granted') return 'granted'
+		if (perm.status === 'denied') return 'denied'
+		return 'undetermined'
+	} catch {
+		return 'undetermined'
+	}
+}
+
 export async function registerExpoPushDevice(args: {
 	readonly api: HuriroMobileApiClient
 	readonly platform: MobilePushPlatform
-	readonly deviceId: string
-	readonly deviceName: string
+	readonly deviceId?: string
+	readonly deviceName?: string
+	readonly rawToken?: string | undefined
 }): Promise<MobilePushTokenDto | null> {
 	try {
+		await configureMobileNotifications()
 		const Notifications = await import('expo-notifications')
 		const existing = await Notifications.getPermissionsAsync()
 		let status = existing.status
@@ -25,21 +142,55 @@ export async function registerExpoPushDevice(args: {
 		}
 		if (status !== 'granted') return null
 
-		let projectId: string | undefined
-		try {
-			const Constants = await import('expo-constants')
-			const extra = Constants.default?.expoConfig?.extra as { eas?: { projectId?: string } } | undefined
-			projectId = extra?.eas?.projectId ?? Constants.default?.easConfig?.projectId
-		} catch {
-			// Fall back when expo-constants is unavailable in pure test runtimes.
+		let tokenValue = args.rawToken?.trim()
+		if (!tokenValue) {
+			const projectId = await resolveEasProjectId()
+			const pushToken = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
+			tokenValue = pushToken.data
 		}
-		const pushToken = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
-		if (!pushToken.data) return null
+		if (!tokenValue) return null
+
+		const deviceId = args.deviceId?.trim() || (await getOrCreateMobileDeviceId())
+		const deviceName = args.deviceName?.trim() || (await resolveDeviceDisplayName(args.platform))
 		return await args.api.registerMobilePushToken({
-			token: pushToken.data,
+			token: tokenValue,
 			platform: args.platform,
-			deviceId: args.deviceId,
-			deviceName: args.deviceName
+			deviceId,
+			deviceName
+		})
+	} catch {
+		return null
+	}
+}
+
+/**
+ * Silently refreshes this device's push token registration on app boot when OS
+ * notification permission has already been granted (never triggers a prompt).
+ */
+export async function syncPushRegistrationIfPermitted(args: {
+	readonly api: HuriroMobileApiClient
+	readonly platform: MobilePushPlatform
+	readonly rawToken?: string | undefined
+}): Promise<MobilePushTokenDto | null> {
+	try {
+		await configureMobileNotifications()
+		const status = await getMobilePushPermissionStatus()
+		if (status !== 'granted') return null
+		let tokenValue = args.rawToken?.trim()
+		if (!tokenValue) {
+			const Notifications = await import('expo-notifications')
+			const projectId = await resolveEasProjectId()
+			const pushToken = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)
+			tokenValue = pushToken.data
+		}
+		if (!tokenValue) return null
+		const deviceId = await getOrCreateMobileDeviceId()
+		const deviceName = await resolveDeviceDisplayName(args.platform)
+		return await args.api.registerMobilePushToken({
+			token: tokenValue,
+			platform: args.platform,
+			deviceId,
+			deviceName
 		})
 	} catch {
 		return null
@@ -82,7 +233,9 @@ export interface InteractivePushRuntimeLike {
 	readonly api: Pick<
 		HuriroMobileApiClient,
 		'sendMessage' | 'archiveNotification' | 'decideApproval' | 'updateMailConversation'
-	>
+	> & {
+		readonly markNotificationRead?: (id: string) => Promise<unknown>
+	}
 }
 
 export interface InteractivePushOutcome {
@@ -103,7 +256,9 @@ export async function handleInteractivePushResponse(args: {
 	readonly payload: PushNotificationHintPayload | null | undefined
 	readonly runtime: InteractivePushRuntimeLike
 	readonly authenticate?: () => Promise<BiometricAuthResult>
-	readonly switchWorkspace?: (workspaceId: string) => Promise<void>
+	readonly switchWorkspace?:
+		| ((workspaceId: string) => Promise<InteractivePushRuntimeLike | undefined>)
+		| undefined
 }): Promise<InteractivePushOutcome> {
 	const resolution = resolveInteractivePushAction({
 		actionIdentifier: args.actionIdentifier,
@@ -112,35 +267,53 @@ export async function handleInteractivePushResponse(args: {
 	})
 	if (!resolution) return { handled: false }
 
-	if (resolution.workspaceId && resolution.workspaceId !== args.runtime.workspaceId && args.switchWorkspace) {
-		await args.switchWorkspace(resolution.workspaceId)
+	let activeRuntime = args.runtime
+	if (
+		resolution.workspaceId &&
+		resolution.workspaceId !== activeRuntime.workspaceId &&
+		args.switchWorkspace
+	) {
+		const switched = await args.switchWorkspace(resolution.workspaceId)
+		if (switched) activeRuntime = switched
 	}
 
 	switch (resolution.kind) {
 		case 'quick_reply': {
-			if (!args.runtime.isPreview) {
-				await args.runtime.api.sendMessage(resolution.channelId, {
+			if (!activeRuntime.isPreview) {
+				await activeRuntime.api.sendMessage(resolution.channelId, {
 					body: resolution.text,
-					bodyText: resolution.text
+					bodyText: resolution.text,
+					...(resolution.threadParentId ? { threadParentId: resolution.threadParentId } : {})
 				})
+				if (resolution.notificationId && activeRuntime.api.markNotificationRead) {
+					await activeRuntime.api.markNotificationRead(resolution.notificationId).catch(() => {})
+				}
 			}
 			return { handled: true, notice: 'Reply sent' }
 		}
 		case 'mark_read': {
-			if (!args.runtime.isPreview && resolution.notificationId) {
-				await args.runtime.api.archiveNotification(resolution.notificationId)
+			if (!activeRuntime.isPreview && resolution.notificationId) {
+				if (activeRuntime.api.markNotificationRead) {
+					await activeRuntime.api.markNotificationRead(resolution.notificationId)
+				} else {
+					await activeRuntime.api.archiveNotification(resolution.notificationId)
+				}
 			}
 			return { handled: true, notice: 'Marked as read' }
 		}
 		case 'snooze': {
-			if (!args.runtime.isPreview) {
+			if (!activeRuntime.isPreview) {
 				if (resolution.entityType === 'mail_conversation' && resolution.entityId) {
-					await args.runtime.api.updateMailConversation(resolution.entityId, {
+					await activeRuntime.api.updateMailConversation(resolution.entityId, {
 						status: 'snoozed',
 						snoozedUntil: resolution.snoozeUntilIso
 					})
 				} else if (resolution.notificationId) {
-					await args.runtime.api.archiveNotification(resolution.notificationId)
+					if (activeRuntime.api.markNotificationRead) {
+						await activeRuntime.api.markNotificationRead(resolution.notificationId)
+					} else {
+						await activeRuntime.api.archiveNotification(resolution.notificationId)
+					}
 				}
 			}
 			return { handled: true, notice: 'Snoozed for 1 hour' }
@@ -157,8 +330,8 @@ export async function handleInteractivePushResponse(args: {
 				}
 			}
 			let failureCode: string | null = null
-			if (!args.runtime.isPreview) {
-				const result = await args.runtime.api.decideApproval(resolution.approvalId, {
+			if (!activeRuntime.isPreview) {
+				const result = await activeRuntime.api.decideApproval(resolution.approvalId, {
 					decision: 'approve'
 				})
 				if (result.status === 'failed') {

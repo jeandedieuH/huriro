@@ -78,7 +78,8 @@ export const BoardVoteElementParam = Type.Object({
 
 export const ExportDocQuery = Type.Object({
 	format: Type.Optional(DocExportFormat),
-	includeChildren: Type.Optional(Type.Boolean())
+	includeChildren: Type.Optional(Type.Boolean()),
+	includeAssets: Type.Optional(Type.Boolean())
 })
 
 export const TeamspaceIdParam = Type.Object({
@@ -102,6 +103,12 @@ export const SuggestionGroupParam = Type.Object({
 export const PublicDocParam = Type.Object({
 	workspaceSlug: Type.String({ minLength: 1, maxLength: 80 }),
 	publicSlug: Type.String({ minLength: 1, maxLength: 163 })
+})
+
+export const PublicDocAssetParam = Type.Object({
+	workspaceSlug: Type.String({ minLength: 1, maxLength: 80 }),
+	publicSlug: Type.String({ minLength: 1, maxLength: 163 }),
+	fileId: Type.String({ format: 'uuid' })
 })
 
 export const PublicWorkspaceParam = Type.Object({

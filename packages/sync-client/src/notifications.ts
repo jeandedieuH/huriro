@@ -1,6 +1,7 @@
 import type {
 	MobilePushPlatform,
 	MobilePushTokenDto,
+	NotificationDto,
 	NotificationPreferencesDto,
 	UpdateNotificationPreferencesBody
 } from '@huriro/contracts'
@@ -10,6 +11,7 @@ export type NotificationsJsonRequester = <T>(path: string, init?: RequestInit) =
 export interface SharedNotificationsApi {
 	getNotificationPreferences(): Promise<NotificationPreferencesDto>
 	updateNotificationPreferences(body: UpdateNotificationPreferencesBody): Promise<NotificationPreferencesDto>
+	listMobilePushTokens(): Promise<MobilePushTokenDto[]>
 	registerMobilePushToken(args: {
 		readonly token: string
 		readonly platform: MobilePushPlatform
@@ -17,6 +19,8 @@ export interface SharedNotificationsApi {
 		readonly deviceName?: string
 	}): Promise<MobilePushTokenDto>
 	revokeMobilePushToken(id: string): Promise<void>
+	markNotificationRead(id: string): Promise<NotificationDto>
+	archiveNotification(id: string): Promise<void>
 }
 
 export function createSharedNotificationsApi(request: NotificationsJsonRequester): SharedNotificationsApi {
@@ -30,6 +34,9 @@ export function createSharedNotificationsApi(request: NotificationsJsonRequester
 				body: JSON.stringify(body)
 			})
 		},
+		listMobilePushTokens() {
+			return request<MobilePushTokenDto[]>('/api/v1/notifications/push/mobile-tokens')
+		},
 		registerMobilePushToken(args) {
 			return request<MobilePushTokenDto>('/api/v1/notifications/push/mobile-tokens', {
 				method: 'POST',
@@ -39,6 +46,16 @@ export function createSharedNotificationsApi(request: NotificationsJsonRequester
 		async revokeMobilePushToken(id) {
 			await request<unknown>(`/api/v1/notifications/push/mobile-tokens/${encodeURIComponent(id)}`, {
 				method: 'DELETE'
+			})
+		},
+		markNotificationRead(id) {
+			return request<NotificationDto>(`/api/v1/notifications/${encodeURIComponent(id)}/read`, {
+				method: 'POST'
+			})
+		},
+		async archiveNotification(id) {
+			await request<unknown>(`/api/v1/notifications/${encodeURIComponent(id)}/archive`, {
+				method: 'POST'
 			})
 		}
 	}

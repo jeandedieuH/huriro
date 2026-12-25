@@ -381,6 +381,29 @@ export async function loadFileForDownload(
 	return { file: toPublicFileDto(row), bytes }
 }
 
+/**
+ * Narrow cross-module seam for serving clean files referenced by active public
+ * docs or authenticated rich exports. Callers are responsible for verifying
+ * access (e.g. active public share reference or authenticated doc.read).
+ */
+export async function loadCleanFileForPublicAsset(
+	tx: Queryable,
+	workspaceId: string,
+	fileId: string,
+	storage: BlobStorage
+): Promise<{ readonly file: FileDto; readonly bytes: Uint8Array }> {
+	const row = await getFileRowById(tx, workspaceId, fileId)
+	if (!row) throw new HttpError(404, 'not_found', 'File not found')
+	if (row.scanStatus === 'pending') {
+		throw new HttpError(409, 'file_pending_scan', 'Attachment is still scanning in quarantine')
+	}
+	if (row.scanStatus !== 'clean') {
+		throw new HttpError(403, 'file_infected', 'Attachment is not available for download')
+	}
+	const bytes = await storage.readFile(row.storageKey)
+	return { file: toPublicFileDto(row), bytes }
+}
+
 export async function getFilesByIdsForAttachment(
 	tx: Queryable,
 	workspaceId: string,

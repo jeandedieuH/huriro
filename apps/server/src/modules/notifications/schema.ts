@@ -7,6 +7,7 @@ export {
 	RegisterMobilePushTokenBody,
 	SendTestEmailBody,
 	SendTestEmailResponse,
+	SendTestWebPushResponse,
 	UpdateNotificationPreferencesBody
 } from '@huriro/contracts'
 

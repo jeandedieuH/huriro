@@ -32,9 +32,11 @@ export type HuriroDeepLinkTarget =
 export interface PushNotificationHintPayload {
 	readonly notificationId?: unknown
 	readonly workspaceId?: unknown
+	readonly kind?: unknown
 	readonly entityType?: unknown
 	readonly entityId?: unknown
 	readonly deepLink?: unknown
+	readonly metadata?: Readonly<Record<string, unknown>> | undefined
 }
 
 function isValidSegment(segment: string): boolean {
@@ -207,26 +209,74 @@ export function resolvePushHintTarget(
 	data: PushNotificationHintPayload | null | undefined
 ): HuriroDeepLinkTarget | null {
 	if (!data || typeof data !== 'object') return null
-	if (typeof data.deepLink === 'string') {
-		const fromDeepLink = parseHuriroDeepLink(data.deepLink)
+	const meta = data.metadata && typeof data.metadata === 'object' ? data.metadata : undefined
+	const directDeepLink =
+		typeof data.deepLink === 'string'
+			? data.deepLink
+			: typeof meta?.['deepLink'] === 'string'
+				? (meta['deepLink'] as string)
+				: null
+	if (directDeepLink) {
+		const fromDeepLink = parseHuriroDeepLink(directDeepLink)
 		if (fromDeepLink) return fromDeepLink
 	}
 	const entityType = typeof data.entityType === 'string' ? data.entityType : ''
 	const entityId = typeof data.entityId === 'string' ? data.entityId : ''
-	if (!entityId) return null
+	if (!entityId && entityType !== 'project' && entityType !== 'chat_saved_item') return null
 
 	if (entityType === 'task') return parseHuriroDeepLink(`/tasks/${entityId}`)
-	if (entityType === 'chat_message' || entityType === 'chat_channel') {
+	if (entityType === 'channel' || entityType === 'chat_channel') {
 		return parseHuriroDeepLink(`/chat/${entityId}`)
 	}
-	if (entityType === 'doc_page') return parseHuriroDeepLink(`/docs/${entityId}`)
+	if (entityType === 'chat_message') {
+		const channelId =
+			typeof meta?.['channelId'] === 'string' && meta['channelId'].trim()
+				? (meta['channelId'] as string).trim()
+				: entityId
+		return parseHuriroDeepLink(`/chat/${channelId}`)
+	}
+	if (entityType === 'chat_saved_item') {
+		const channelId =
+			typeof meta?.['channelId'] === 'string' && meta['channelId'].trim()
+				? (meta['channelId'] as string).trim()
+				: null
+		return channelId ? parseHuriroDeepLink(`/chat/${channelId}`) : { kind: 'inbox', href: '/(tabs)/inbox' }
+	}
+	if (entityType === 'doc_page') {
+		const slug =
+			typeof meta?.['slug'] === 'string' && meta['slug'].trim() ? (meta['slug'] as string).trim() : entityId
+		return parseHuriroDeepLink(`/docs/${slug}`)
+	}
 	if (entityType === 'doc_database') return parseHuriroDeepLink(`/databases/${entityId}`)
 	if (entityType === 'mail_conversation') return parseHuriroDeepLink(`/mail/${entityId}`)
+	if (entityType === 'mail_draft') {
+		const conversationId =
+			typeof meta?.['conversationId'] === 'string' && meta['conversationId'].trim()
+				? (meta['conversationId'] as string).trim()
+				: entityId
+		return parseHuriroDeepLink(`/mail/${conversationId}`)
+	}
 	if (entityType === 'meeting' || entityType === 'chat_huddle') {
 		return parseHuriroDeepLink(`/meetings/${entityId}`)
 	}
+	if (entityType === 'meeting_guest_request') {
+		const meetingId =
+			typeof meta?.['meetingId'] === 'string' && meta['meetingId'].trim()
+				? (meta['meetingId'] as string).trim()
+				: entityId
+		return parseHuriroDeepLink(`/meetings/${meetingId}`)
+	}
 	if (entityType === 'agent_approval') {
 		return parseHuriroDeepLink(`/approvals/${entityId}`)
+	}
+	if (entityType === 'project') {
+		const projectKey =
+			typeof meta?.['projectKey'] === 'string' && meta['projectKey'].trim()
+				? (meta['projectKey'] as string).trim()
+				: null
+		return projectKey
+			? parseHuriroDeepLink(`/projects/${projectKey}`)
+			: { kind: 'projects', href: '/projects' }
 	}
 	return null
 }

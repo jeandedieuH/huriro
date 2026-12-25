@@ -4,8 +4,8 @@ import { extractDocumentContent, prosemirrorJsonToYDoc } from '../yjs-utils'
 import { BUILTIN_DOC_TEMPLATES, getBuiltinDocTemplate } from './index'
 
 describe('built-in doc templates', () => {
-	test('contains blank + 24 unique rich structured templates', () => {
-		expect(BUILTIN_DOC_TEMPLATES.length).toBe(25)
+	test('contains blank + 40 unique rich structured templates', () => {
+		expect(BUILTIN_DOC_TEMPLATES.length).toBe(41)
 		const ids = new Set(BUILTIN_DOC_TEMPLATES.map((t) => t.id))
 		expect(ids.size).toBe(BUILTIN_DOC_TEMPLATES.length)
 		for (const legacyId of [

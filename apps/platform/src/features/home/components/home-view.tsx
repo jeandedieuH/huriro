@@ -4,9 +4,10 @@ import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { Bell, FileText, FolderKanban, UserPlus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { openNotificationTarget } from '@/features/notifications/notification-routing'
 import { StatusIcon } from '@/features/tasks/components/priority-status-badge'
 import { InlineTemplateStrip } from '@/features/templates/components/inline-template-strip'
-import { navigateToDoc, navigateToMail, navigateToSettingsSection } from '@/lib/navigation'
+import { navigateToDoc, navigateToSettingsSection } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -146,28 +147,7 @@ export function HomeView() {
 
 	function handleOpenNotification(n: NotificationDto) {
 		void engine.markNotificationRead(n.id)
-		if (n.entityType === 'task') {
-			setDestination('tasks')
-			selectTask(n.entityId, true)
-			return
-		}
-		if (n.entityType === 'doc_page') {
-			const slug =
-				typeof n.metadata['slug'] === 'string'
-					? n.metadata['slug']
-					: engine.collections.docPages.get(n.entityId)?.slug
-			if (slug) {
-				navigateToDoc(slug)
-				return
-			}
-			setDestination('docs')
-			return
-		}
-		if (n.entityType === 'mail_conversation') {
-			navigateToMail(n.entityId)
-			return
-		}
-		setDestination('inbox')
+		openNotificationTarget(n, engine)
 	}
 
 	const starterKitChips = FEATURED_STARTER_KIT_CHIPS

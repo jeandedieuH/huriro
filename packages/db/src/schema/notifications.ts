@@ -43,11 +43,20 @@ export const notifications = pgTable(
 				'chat.dm',
 				'chat.reply',
 				'chat.message',
+				'chat.reminder_due',
+				'chat.keyword_match',
 				'channel.access_granted',
 				'approval.requested',
 				'mail.assigned',
 				'mail.mentioned',
-				'mail.reply_needed'
+				'mail.reply_needed',
+				'mail.review_requested',
+				'mail.review_completed',
+				'mail.follow_up_due',
+				'mail.sla_breached',
+				'mail.linked_task_reopened',
+				'meeting.reminder_due',
+				'meeting.waiting_room_knock'
 			]
 		}).notNull(),
 		entityType: text('entity_type').notNull(),

@@ -135,7 +135,13 @@ import {
 	updateDocPageRow,
 	updateDocPositionOnly
 } from './repo'
-import { getDocPublicShareByPageId, getDocVerificationRow, listDocSuggestionRows } from './repo-wiki'
+import {
+	getDocPublicShareByPageId,
+	getDocVerificationRow,
+	getTeamspaceById,
+	listDocSuggestionRows,
+	revokeDocPublicShareRow
+} from './repo-wiki'
 import { reconcileBoardEntityLinks } from './service-board-links'
 import { syncDocSuggestionsFromYDoc } from './service-suggestions'
 import { applyTeamspaceDefaultAcls, requireTeamspaceWriteAccess } from './service-teamspaces'
@@ -793,6 +799,46 @@ export async function updateDocPage(
 	})
 
 	const isNewlyArchived = page.archivedAt === null && updated.archivedAt !== null
+	const becamePrivate = page.visibility === 'workspace' && updated.visibility === 'private'
+	let movedIntoPrivateTeamspace = false
+	if (updated.teamspaceId && updated.teamspaceId !== (page.teamspaceId ?? null)) {
+		const nextTs = await getTeamspaceById(tx, actor.workspaceId, updated.teamspaceId)
+		if (nextTs?.visibility === 'private') {
+			movedIntoPrivateTeamspace = true
+		}
+	}
+	if (isNewlyArchived || becamePrivate || movedIntoPrivateTeamspace) {
+		const revokedShare = await revokeDocPublicShareRow(tx, actor.workspaceId, updated.id)
+		if (revokedShare) {
+			const reason = isNewlyArchived
+				? 'page_archived'
+				: becamePrivate
+					? 'visibility_private'
+					: 'teamspace_private'
+			await emitDocsEvent(tx, {
+				workspaceId: actor.workspaceId,
+				aggregate: 'doc_public_share',
+				aggregateId: revokedShare.id,
+				eventType: DOCS_EVENTS.PublicShareRevoked,
+				payload: {
+					pageId: updated.id,
+					shareId: revokedShare.id,
+					publicSlug: revokedShare.publicSlug,
+					reason,
+					actorId: actor.principalId
+				}
+			})
+			await auditDocsAction(tx, {
+				workspaceId: actor.workspaceId,
+				actorType: actor.kind === 'agent' ? 'agent' : 'user',
+				actorId: actor.principalId,
+				action: 'doc.public_share.auto_revoked',
+				targetType: 'doc_page',
+				targetId: updated.id,
+				metadata: { publicSlug: revokedShare.publicSlug, reason }
+			})
+		}
+	}
 	if (isNewlyArchived && updated.canvasChannelId) {
 		await tx`
 			UPDATE chat_channels
@@ -1175,6 +1221,31 @@ export async function deleteDocPage(
 	}
 	const archivedIds = archived.map((r) => r.id)
 	for (const row of archived) {
+		const revokedShare = await revokeDocPublicShareRow(tx, actor.workspaceId, row.id)
+		if (revokedShare) {
+			await emitDocsEvent(tx, {
+				workspaceId: actor.workspaceId,
+				aggregate: 'doc_public_share',
+				aggregateId: revokedShare.id,
+				eventType: DOCS_EVENTS.PublicShareRevoked,
+				payload: {
+					pageId: row.id,
+					shareId: revokedShare.id,
+					publicSlug: revokedShare.publicSlug,
+					reason: 'page_deleted',
+					actorId: actor.principalId
+				}
+			})
+			await auditDocsAction(tx, {
+				workspaceId: actor.workspaceId,
+				actorType: actor.kind === 'agent' ? 'agent' : 'user',
+				actorId: actor.principalId,
+				action: 'doc.public_share.auto_revoked',
+				targetType: 'doc_page',
+				targetId: row.id,
+				metadata: { publicSlug: revokedShare.publicSlug, reason: 'page_deleted' }
+			})
+		}
 		await emitDocsEvent(tx, {
 			workspaceId: actor.workspaceId,
 			aggregate: 'doc_page',

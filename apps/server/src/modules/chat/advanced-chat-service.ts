@@ -423,15 +423,33 @@ export async function runChatSavedRemindersOnce(sql: Sql): Promise<number> {
 				SET reminded_at = now(), version = version + 1
 				WHERE workspace_id = ${item.workspaceId} AND id = ${item.id}
 					AND remind_at <= now() AND reminded_at IS NULL
-				RETURNING user_id AS "userId", COALESCE(custom_text, note, 'Saved item') AS title
+				RETURNING user_id AS "userId", message_id AS "messageId", COALESCE(custom_text, note, 'Saved item') AS title
 			`
 			const row = rows[0]
 			if (!row) return 0
-			await tx`
+			let channelId: string | null = null
+			const messageId = typeof row['messageId'] === 'string' ? row['messageId'] : null
+			if (messageId) {
+				const [msg] = await tx<{ channelId: string }[]>`
+					SELECT channel_id AS "channelId" FROM chat_messages
+					WHERE workspace_id = ${item.workspaceId} AND id = ${messageId}
+				`
+				channelId = msg?.channelId ?? null
+			}
+			const [notif] = await tx<{ id: string }[]>`
 				INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 				VALUES (${item.workspaceId}, ${String(row['userId'])}, 'system', NULL, 'chat.reminder_due', 'chat_saved_item', ${item.id},
-					'Saved item reminder', ${String(row['title']).slice(0, 300)}, '{}'::jsonb)
+					'Saved item reminder', ${String(row['title']).slice(0, 300)},
+					${tx.json({ messageId, channelId } as never)})
+				RETURNING id
 			`
+			if (notif) {
+				await tx`
+					INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+					VALUES (${item.workspaceId}, 'notification', ${notif.id}, 'notifications.deliver.v1',
+						${tx.json({ notificationIds: [notif.id] } as never)})
+				`
+			}
 			return 1
 		})
 	}

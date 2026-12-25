@@ -1,11 +1,12 @@
 import type { TeamspaceDto, TeamspaceMemberDto, TeamspaceRole, TeamspaceVisibility } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { Plus, Trash2, Users } from 'lucide-react'
+import { Plus, Smile, Trash2, Users } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
@@ -27,6 +28,7 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 	const activeTeamspaces = teamspaces.filter((ts) => ts.archivedAt === null)
 
 	const [name, setName] = useState('')
+	const [icon, setIcon] = useState<string | null>(null)
 	const [description, setDescription] = useState('')
 	const [visibility, setVisibility] = useState<TeamspaceVisibility>('open')
 	const [selectedId, setSelectedId] = useState<string>('')
@@ -74,12 +76,14 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 		try {
 			const created = await api.createTeamspace({
 				name: cleanName,
+				icon,
 				description: description.trim(),
 				visibility
 			})
 			engine.collections.teamspacesManaged.upsertMany([created])
 			setSelectedId(created.id)
 			setName('')
+			setIcon(null)
 			setDescription('')
 			pushToast({ tone: 'success', title: created.name })
 		} catch (err) {
@@ -139,6 +143,25 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 		}
 	}
 
+	async function handleUpdateIcon(ts: TeamspaceDto, nextIcon: string | null) {
+		setBusy(true)
+		try {
+			const updated = await api.updateTeamspace(ts.id, { icon: nextIcon, version: ts.version })
+			engine.collections.teamspacesManaged.upsertMany([updated])
+		} catch (err) {
+			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
+		} finally {
+			setBusy(false)
+		}
+	}
+
+	const teamspaceIconLabels = {
+		label: t('docs.teamspaces.icon'),
+		remove: t('docs.icon.remove'),
+		customPlaceholder: t('docs.icon.custom-placeholder'),
+		save: t('common.save')
+	}
+
 	const membersById = new Map(members.map((m) => [m.userId, m]))
 	const selectedTeamspace = activeTeamspaces.find((ts) => ts.id === selectedId) ?? null
 	const currentWorkspaceRole = membersById.get(currentUserId)?.role
@@ -171,13 +194,37 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 					>
 						<p className="text-xs font-semibold">{t('docs.teamspaces.create')}</p>
 						<div className="grid gap-2 sm:grid-cols-2">
-							<Input
-								aria-label={t('docs.teamspaces.name')}
-								value={name}
-								onChange={(ev) => setName(ev.target.value)}
-								placeholder={t('docs.teamspaces.name')}
-								className="h-8 text-xs"
-							/>
+							<div className="flex items-center gap-1.5">
+								<IconPicker
+									icon={icon}
+									labels={teamspaceIconLabels}
+									onSelect={setIcon}
+									trigger={
+										<Button
+											type="button"
+											size="icon"
+											tone="outline"
+											aria-label={t('docs.teamspaces.icon')}
+											className="size-8 shrink-0"
+										>
+											{icon ? (
+												<span aria-hidden className="text-sm leading-none">
+													{icon}
+												</span>
+											) : (
+												<Smile className="size-3.5 text-muted-foreground" aria-hidden />
+											)}
+										</Button>
+									}
+								/>
+								<Input
+									aria-label={t('docs.teamspaces.name')}
+									value={name}
+									onChange={(ev) => setName(ev.target.value)}
+									placeholder={t('docs.teamspaces.name')}
+									className="h-8 flex-1 text-xs"
+								/>
+							</div>
 							<Select value={visibility} onValueChange={(v) => setVisibility(v as TeamspaceVisibility)}>
 								<SelectTrigger aria-label={t('docs.teamspaces.visibility')} className="h-8 text-xs">
 									<SelectValue />
@@ -242,6 +289,25 @@ export function TeamspaceManagerDialog({ api, members, currentUserId }: Teamspac
 						{selectedTeamspace ? (
 							<div className="space-y-2 rounded-md border border-border p-2.5">
 								<div className="flex items-center gap-1.5 text-xs font-semibold">
+									{canManageSelectedTeamspace ? (
+										<IconPicker
+											icon={selectedTeamspace.icon}
+											disabled={busy}
+											labels={teamspaceIconLabels}
+											onSelect={(nextIcon) => void handleUpdateIcon(selectedTeamspace, nextIcon)}
+											trigger={
+												<button
+													type="button"
+													aria-label={t('docs.teamspaces.icon')}
+													className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-sm hover:bg-accent"
+												>
+													<span aria-hidden>{selectedTeamspace.icon ?? '📁'}</span>
+												</button>
+											}
+										/>
+									) : (
+										<span aria-hidden>{selectedTeamspace.icon ?? '📁'}</span>
+									)}
 									<Users className="size-3.5" aria-hidden />
 									<span>
 										{selectedTeamspace.name} — {t('docs.teamspaces.members')}

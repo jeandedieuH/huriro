@@ -522,9 +522,30 @@ export async function insertAclEntry(
 			AND principal_type = ${args.principalType}
 			AND COALESCE(principal_id, '00000000-0000-7000-8000-000000000000'::uuid) =
 				COALESCE(${args.principalId}::uuid, '00000000-0000-7000-8000-000000000000'::uuid)
-			AND permission = ${args.permission}
+		ORDER BY created_at ASC
+		LIMIT 1
 	`
-	if (existing) return existing
+	if (existing) {
+		if (existing.permission === args.permission) return existing
+		const updated = await updateAclEntryPermission(tx, {
+			workspaceId: args.workspaceId,
+			aclId: existing.id,
+			permission: args.permission,
+			grantedBy: args.grantedBy
+		})
+		// Collapse any legacy duplicate rows for the same principal to keep one grant per principal.
+		await tx`
+			DELETE FROM acl_entries
+			WHERE workspace_id = ${args.workspaceId}
+				AND resource_type = ${args.resourceType}
+				AND resource_id = ${args.resourceId}
+				AND principal_type = ${args.principalType}
+				AND COALESCE(principal_id, '00000000-0000-7000-8000-000000000000'::uuid) =
+					COALESCE(${args.principalId}::uuid, '00000000-0000-7000-8000-000000000000'::uuid)
+				AND id <> ${existing.id}
+		`
+		return updated ?? existing
+	}
 
 	const [row] = await tx<AclEntryRow[]>`
 		INSERT INTO acl_entries (
@@ -547,6 +568,48 @@ export async function insertAclEntry(
 	`
 	if (!row) throw new Error('Failed to insert acl_entries row')
 	return row
+}
+
+export async function updateAclEntryPermission(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly aclId: string
+		readonly permission: 'read' | 'comment' | 'write' | 'manage'
+		readonly grantedBy: string
+	}
+): Promise<AclEntryRow | null> {
+	const [row] = await tx<AclEntryRow[]>`
+		UPDATE acl_entries
+		SET permission = ${args.permission},
+			granted_by = ${args.grantedBy}
+		WHERE workspace_id = ${args.workspaceId} AND id = ${args.aclId}
+		RETURNING
+			id,
+			workspace_id AS "workspaceId",
+			resource_type AS "resourceType",
+			resource_id AS "resourceId",
+			principal_type AS "principalType",
+			principal_id AS "principalId",
+			permission,
+			granted_by AS "grantedBy",
+			created_at::text AS "createdAt"
+	`
+	return row ?? null
+}
+
+export async function listWorkspaceRoles(
+	tx: Queryable,
+	workspaceId: string
+): Promise<
+	Array<{ readonly id: string; readonly key: string; readonly name: string; readonly rank: number }>
+> {
+	return tx`
+		SELECT id, key, name, rank
+		FROM roles
+		WHERE workspace_id = ${workspaceId}
+		ORDER BY rank DESC, name ASC
+	`
 }
 
 export async function listResourceAclEntries(

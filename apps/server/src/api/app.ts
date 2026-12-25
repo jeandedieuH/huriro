@@ -430,7 +430,7 @@ export function createApp(deps: AppDeps) {
 				.use(billingWebhookPublicModule(sql, billingCfg))
 				.use(streamWebhookPublicModule(sql, meetingsCfg))
 				.use(meetingsPublicModule(sql, meetingsCfg))
-				.use(docsPublicModule(sql))
+				.use(docsPublicModule(sql, { blobStorage, collabBridge, rootSecret }))
 				.use(tasksPublicModule(sql))
 				// Global read-only maintenance guard, rate limiting, and CSRF gate (§12.6, §20.3).
 				.onBeforeHandle(async ({ request, set }) => {
@@ -520,7 +520,8 @@ export function createApp(deps: AppDeps) {
 						{
 							resolveBoardCards: resolveEntityCards,
 							mode,
-							tasksSeam: { createTask, deleteTask }
+							tasksSeam: { createTask, deleteTask },
+							blobStorage
 						}
 					)
 				)

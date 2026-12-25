@@ -93,6 +93,13 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 			const cp = within(dialog)
 			fireEvent.change(cp.getByLabelText(t('tasks.project.key')), { target: { value: 'OPS' } })
 			fireEvent.change(cp.getByLabelText(t('tasks.project.name')), { target: { value: 'Operations' } })
+			fireEvent.click(cp.getByRole('button', { name: t('projects.fields.icon') }))
+			const createIconDialog = await screen.findByRole('dialog', { name: t('projects.icon-picker.label') })
+			fireEvent.click(within(createIconDialog).getByRole('button', { name: '🛠️' }))
+			fireEvent.click(cp.getByRole('button', { name: t('projects.fields.cover') }))
+			const createCoverDialog = await screen.findByRole('dialog', { name: t('projects.fields.cover') })
+			fireEvent.click(within(createCoverDialog).getByRole('button', { name: 'Patterns' }))
+			fireEvent.click(within(createCoverDialog).getByRole('button', { name: 'Blueprint' }))
 			fireEvent.click(cp.getByRole('button', { name: t('projects.create.next') }))
 			fireEvent.click(cp.getByRole('checkbox', { name: t('tasks.project.cycle-enabled') }))
 			fireEvent.click(cp.getByRole('button', { name: t('tasks.project.submit') }))
@@ -100,6 +107,8 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 			await waitFor(() => {
 				const ops = boot.engine.collections.projects.toArray.find((p) => p.key === 'OPS')
 				expect(ops).toBeDefined()
+				expect(ops?.icon).toBe('🛠️')
+				expect(ops?.cover).toBe('blueprint')
 				expect(ops?.cycleEnabled).toBe(true)
 				expect(ops?.features.cycles).toBe(true)
 				expect(ops?.features.overview).toBe(true)
@@ -272,6 +281,13 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 			fireEvent.click(within(iconDialog).getByRole('button', { name: '🚀' }))
 			await waitFor(() => expect(iconTrigger).toHaveTextContent('🚀'))
 
+			// Cover picker supports gradients, patterns, and minimal presets.
+			const coverTrigger = screen.getByRole('button', { name: t('projects.fields.cover') })
+			fireEvent.click(coverTrigger)
+			const coverDialog = await screen.findByRole('dialog', { name: t('projects.fields.cover') })
+			fireEvent.click(within(coverDialog).getByRole('button', { name: 'Aurora' }))
+			await waitFor(() => expect(coverTrigger).toHaveTextContent('Aurora'))
+
 			// Timezone is a selector over IANA zones.
 			const timezoneSelect = screen.getByRole('combobox', { name: t('projects.fields.timezone') })
 			expect(timezoneSelect).toHaveTextContent('UTC')
@@ -287,6 +303,7 @@ describe('Phase 2 project-first beta (T2.1–T2.7)', () => {
 			await waitFor(() => {
 				const saved = boot.engine.collections.projects.get(eng.id)
 				expect(saved?.icon).toBe('🚀')
+				expect(saved?.cover).toBe('aurora')
 				expect(saved?.timezone).toBe('Europe/Berlin')
 			})
 			await expectNoViolations(container)

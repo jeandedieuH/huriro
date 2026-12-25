@@ -13,6 +13,7 @@ export interface MobileAuthSession {
 	readonly displayName: string
 	/** Denormalized for the settings UI — absent on sessions saved before multi-workspace support. */
 	readonly workspaceName?: string | undefined
+	readonly workspaceSlug?: string | undefined
 }
 
 const SESSION_KEY = 'huriro_mobile_session_v1'

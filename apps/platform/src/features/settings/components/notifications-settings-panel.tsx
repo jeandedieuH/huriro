@@ -6,13 +6,22 @@ import type {
 	WebPushSubscriptionDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { Bell, Globe, Mail, Smartphone, Trash2 } from 'lucide-react'
+import { Bell, Globe, Mail, Send, Smartphone, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { isDesktopApp } from '@/lib/desktop-bridge'
+import {
+	type BrowserNotificationPermission,
+	getBrowserNotificationPermission,
+	getCurrentBrowserPushEndpoint,
+	isWebPushSupported,
+	subscribeCurrentBrowserToWebPush,
+	unsubscribeCurrentBrowserFromWebPush
+} from '@/lib/web-push'
 import { useWorkspace } from '@/lib/workspace'
 import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
 import { useUiStore } from '@/stores/ui-store'
@@ -27,9 +36,26 @@ import {
 	SettingsSkeleton
 } from './settings-primitives'
 
+function parseAlertKeywords(raw: string): string[] {
+	const seen = new Set<string>()
+	const out: string[] = []
+	for (const part of raw.split(',')) {
+		const cleaned = part.trim()
+		if (!cleaned) continue
+		const key = cleaned.toLowerCase()
+		if (seen.has(key)) continue
+		seen.add(key)
+		out.push(cleaned.slice(0, 80))
+		if (out.length >= 50) break
+	}
+	return out
+}
+
 export function NotificationsSettingsPanel() {
-	const { api } = useWorkspace()
+	const { api, workspaceId } = useWorkspace()
 	const pushToast = useUiStore((s) => s.pushToast)
+	const desktopApp = isDesktopApp()
+	const webPushSupported = isWebPushSupported()
 	// ADR-0037: per-device desktop-notification opt-in — independent of the
 	// server-side prefs form (local only, never POSTed).
 	const desktopEnabled = useDesktopNotificationsStore((s) => s.enabled)
@@ -37,8 +63,17 @@ export function NotificationsSettingsPanel() {
 
 	const [prefs, setPrefs] = useState<NotificationPreferencesDto | null>(null)
 	const [savedPrefs, setSavedPrefs] = useState<NotificationPreferencesDto | null>(null)
+	const [keywordsInput, setKeywordsInput] = useState('')
 	const [subs, setSubs] = useState<WebPushSubscriptionDto[]>([])
 	const [vapidPublicKey, setVapidPublicKey] = useState<string | null>(null)
+	const [browserEndpoint, setBrowserEndpoint] = useState<string | null>(null)
+	const [browserPermission, setBrowserPermission] = useState<BrowserNotificationPermission>('default')
+	const [togglingBrowserPush, setTogglingBrowserPush] = useState(false)
+	const [sendingTestPush, setSendingTestPush] = useState(false)
+	const [pushTestNotice, setPushTestNotice] = useState<{
+		readonly tone: 'success' | 'danger' | 'warning'
+		readonly message: string
+	} | null>(null)
 	const [emailStatus, setEmailStatus] = useState<EmailPipelineStatusDto | null>(null)
 	const [testRecipient, setTestRecipient] = useState('')
 	const [sendingTest, setSendingTest] = useState(false)
@@ -53,18 +88,22 @@ export function NotificationsSettingsPanel() {
 	const loadPreferences = useCallback(() => {
 		setLoading(true)
 		setError(null)
+		setBrowserPermission(getBrowserNotificationPermission())
 		void Promise.all([
 			api.getNotificationPreferences(),
 			api.listWebPushSubscriptions(),
 			api.getVapidPublicKey(),
-			api.getEmailStatus().catch(() => null)
+			api.getEmailStatus().catch(() => null),
+			getCurrentBrowserPushEndpoint().catch(() => null)
 		])
-			.then(([p, list, key, mailStatus]) => {
+			.then(([p, list, key, mailStatus, currentEp]) => {
 				setPrefs(p)
 				setSavedPrefs(p)
+				setKeywordsInput((p.alertKeywords ?? []).join(', '))
 				setSubs(list)
 				setVapidPublicKey(key)
 				setEmailStatus(mailStatus)
+				setBrowserEndpoint(currentEp)
 				setLoading(false)
 			})
 			.catch((err) => {
@@ -83,6 +122,7 @@ export function NotificationsSettingsPanel() {
 		setSaving(true)
 		setError(null)
 		try {
+			const nextKeywords = parseAlertKeywords(keywordsInput)
 			const updated = await api.updateNotificationPreferences({
 				chatLevel: prefs.chatLevel,
 				emailDigestFrequency: prefs.emailDigestFrequency,
@@ -91,15 +131,94 @@ export function NotificationsSettingsPanel() {
 				quietHoursEnd: prefs.quietHoursEnd || null,
 				timezone: prefs.timezone.trim() || 'UTC',
 				webPushEnabled: prefs.webPushEnabled,
-				mobilePushEnabled: prefs.mobilePushEnabled
+				mobilePushEnabled: prefs.mobilePushEnabled,
+				alertKeywords: nextKeywords
 			})
 			setPrefs(updated)
 			setSavedPrefs(updated)
+			setKeywordsInput((updated.alertKeywords ?? []).join(', '))
 			pushToast({ tone: 'success', title: t('settings.notifications.saved') })
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to save preferences')
 		} finally {
 			setSaving(false)
+		}
+	}
+
+	async function handleEnableBrowserPush() {
+		if (!vapidPublicKey || togglingBrowserPush) return
+		setTogglingBrowserPush(true)
+		setPushTestNotice(null)
+		try {
+			const result = await subscribeCurrentBrowserToWebPush(api, vapidPublicKey, workspaceId)
+			setBrowserPermission(getBrowserNotificationPermission())
+			if (result.status === 'subscribed') {
+				setBrowserEndpoint(result.subscription.endpoint)
+				setSubs((prev) => [result.subscription, ...prev.filter((s) => s.id !== result.subscription.id)])
+				if (prefs && !prefs.webPushEnabled) {
+					const updated = await api.updateNotificationPreferences({ webPushEnabled: true })
+					setPrefs(updated)
+					setSavedPrefs(updated)
+				}
+				pushToast({ tone: 'success', title: t('settings.notifications.push-browser-enabled') })
+			} else if (result.status === 'denied') {
+				setPushTestNotice({
+					tone: 'warning',
+					message: t('settings.notifications.push-browser-denied-hint')
+				})
+			} else if (result.status === 'unsupported') {
+				setPushTestNotice({
+					tone: 'warning',
+					message: t('settings.notifications.desktop.unsupported')
+				})
+			} else {
+				setPushTestNotice({ tone: 'danger', message: result.reason })
+			}
+		} finally {
+			setTogglingBrowserPush(false)
+		}
+	}
+
+	async function handleDisableBrowserPush() {
+		if (togglingBrowserPush) return
+		setTogglingBrowserPush(true)
+		setPushTestNotice(null)
+		try {
+			await unsubscribeCurrentBrowserFromWebPush(api, workspaceId)
+			setSubs((prev) => (browserEndpoint ? prev.filter((s) => s.endpoint !== browserEndpoint) : prev))
+			setBrowserEndpoint(null)
+			pushToast({ tone: 'success', title: t('settings.notifications.push-browser-disabled') })
+		} finally {
+			setTogglingBrowserPush(false)
+		}
+	}
+
+	async function handleSendTestPush() {
+		if (sendingTestPush) return
+		setSendingTestPush(true)
+		setPushTestNotice(null)
+		try {
+			const res = await api.sendTestWebPush()
+			if (res.revoked > 0) {
+				const list = await api.listWebPushSubscriptions().catch(() => subs)
+				setSubs(list)
+			}
+			const baseMsg = t('settings.notifications.push-test-sent', {
+				sent: res.sent,
+				attempted: res.attempted
+			})
+			const message =
+				res.revoked > 0
+					? `${baseMsg} ${t('settings.notifications.push-revoked-note', { count: res.revoked })}`
+					: baseMsg
+			setPushTestNotice({ tone: res.sent > 0 ? 'success' : 'warning', message })
+		} catch (err) {
+			setPushTestNotice({
+				tone: 'danger',
+				message: err instanceof Error ? err.message : t('settings.notifications.push-test-failed')
+			})
+		} finally {
+			setSendingTestPush(false)
 		}
 	}
 
@@ -130,8 +249,13 @@ export function NotificationsSettingsPanel() {
 	async function handleRevokeSub(id: string) {
 		setError(null)
 		try {
+			const target = subs.find((s) => s.id === id)
 			await api.deleteWebPushSubscription(id)
 			setSubs((prev) => prev.filter((s) => s.id !== id))
+			if (target && browserEndpoint && target.endpoint === browserEndpoint) {
+				await unsubscribeCurrentBrowserFromWebPush(api, workspaceId).catch(() => {})
+				setBrowserEndpoint(null)
+			}
 		} catch (err) {
 			setError(err instanceof Error ? err.message : 'Failed to revoke push subscription')
 		}
@@ -166,6 +290,7 @@ export function NotificationsSettingsPanel() {
 		)
 	}
 
+	const savedKeywordsJoined = (savedPrefs?.alertKeywords ?? []).join(', ')
 	const isDirty =
 		savedPrefs !== null &&
 		(prefs.chatLevel !== savedPrefs.chatLevel ||
@@ -175,7 +300,20 @@ export function NotificationsSettingsPanel() {
 			(prefs.quietHoursEnd ?? '') !== (savedPrefs.quietHoursEnd ?? '') ||
 			prefs.timezone !== savedPrefs.timezone ||
 			prefs.webPushEnabled !== savedPrefs.webPushEnabled ||
-			prefs.mobilePushEnabled !== savedPrefs.mobilePushEnabled)
+			prefs.mobilePushEnabled !== savedPrefs.mobilePushEnabled ||
+			parseAlertKeywords(keywordsInput).join(', ') !== savedKeywordsJoined)
+
+	const isCurrentBrowserRegistered =
+		browserEndpoint !== null && subs.some((sub) => sub.endpoint === browserEndpoint)
+
+	const permissionBadgeLabel =
+		browserPermission === 'granted'
+			? t('settings.notifications.push-browser-permission-granted')
+			: browserPermission === 'denied'
+				? t('settings.notifications.push-browser-permission-denied')
+				: browserPermission === 'unsupported'
+					? t('settings.notifications.push-browser-permission-unsupported')
+					: t('settings.notifications.push-browser-permission-default')
 
 	return (
 		<div className="space-y-5">
@@ -238,6 +376,21 @@ export function NotificationsSettingsPanel() {
 										</SelectContent>
 									</Select>
 								</SettingsRow>
+							</div>
+
+							<div className="space-y-1.5">
+								<label htmlFor="notif-alert-keywords" className="text-xs font-medium text-foreground">
+									{t('settings.notifications.alert-keywords')}
+								</label>
+								<Input
+									id="notif-alert-keywords"
+									placeholder={t('settings.notifications.alert-keywords-placeholder')}
+									value={keywordsInput}
+									onChange={(ev) => setKeywordsInput(ev.target.value)}
+								/>
+								<p className="text-[11px] text-muted-foreground">
+									{t('settings.notifications.alert-keywords-hint')}
+								</p>
 							</div>
 
 							<label
@@ -342,8 +495,8 @@ export function NotificationsSettingsPanel() {
 								</label>
 							</div>
 
-							{/* ADR-0037: per-device opt-in — clicking Enable requests the
-								browser permission immediately (must be a user gesture). */}
+							{/* ADR-0037: per-device opt-in. Inside Electron Desktop native OS
+								notifications run via IPC — never call browser Notification.requestPermission(). */}
 							<div className="mt-2.5">
 								<label
 									htmlFor="notif-desktop"
@@ -357,11 +510,16 @@ export function NotificationsSettingsPanel() {
 												setDesktopEnabled(false)
 												return
 											}
+											if (desktopApp) {
+												setDesktopEnabled(true)
+												return
+											}
 											if (typeof Notification === 'undefined') {
 												pushToast({ tone: 'warning', title: t('settings.notifications.desktop.unsupported') })
 												return
 											}
 											void Notification.requestPermission().then((perm) => {
+												setBrowserPermission(perm)
 												if (perm === 'granted') {
 													setDesktopEnabled(true)
 												} else {
@@ -476,9 +634,88 @@ export function NotificationsSettingsPanel() {
 					headingId="notif-push-devices-heading"
 					icon={<Smartphone className="size-4" />}
 					title={t('settings.notifications.push-devices', { count: subs.length })}
-					badge={vapidPublicKey ? <Badge tone="secondary">VAPID</Badge> : null}
+					badge={
+						<div className="flex items-center gap-1.5">
+							{!desktopApp ? (
+								<Badge
+									tone={
+										browserPermission === 'granted'
+											? 'success'
+											: browserPermission === 'denied'
+												? 'warning'
+												: 'secondary'
+									}
+								>
+									{permissionBadgeLabel}
+								</Badge>
+							) : null}
+							{vapidPublicKey ? <Badge tone="secondary">VAPID</Badge> : null}
+						</div>
+					}
 				/>
-				<SettingsCardBody>
+				<SettingsCardBody className="space-y-3">
+					{!desktopApp ? (
+						<div className="flex flex-wrap items-center gap-2">
+							{isCurrentBrowserRegistered ? (
+								<Button
+									type="button"
+									size="sm"
+									tone="outline"
+									loading={togglingBrowserPush}
+									onClick={() => void handleDisableBrowserPush()}
+								>
+									{t('settings.notifications.push-browser-disable')}
+								</Button>
+							) : (
+								<Button
+									type="button"
+									size="sm"
+									tone="outline"
+									loading={togglingBrowserPush}
+									disabled={!vapidPublicKey || !webPushSupported || browserPermission === 'denied'}
+									onClick={() => void handleEnableBrowserPush()}
+								>
+									<Bell className="size-3.5" aria-hidden />
+									<span>
+										{togglingBrowserPush
+											? t('settings.notifications.push-browser-enabling')
+											: t('settings.notifications.push-browser-enable')}
+									</span>
+								</Button>
+							)}
+							{vapidPublicKey && subs.length > 0 ? (
+								<Button
+									type="button"
+									size="sm"
+									tone="outline"
+									loading={sendingTestPush}
+									onClick={() => void handleSendTestPush()}
+								>
+									<Send className="size-3.5" aria-hidden />
+									<span>
+										{sendingTestPush
+											? t('settings.notifications.push-test-sending')
+											: t('settings.notifications.push-test-send')}
+									</span>
+								</Button>
+							) : null}
+						</div>
+					) : null}
+
+					{!desktopApp && !vapidPublicKey ? (
+						<SettingsNotice tone="warning">
+							{t('settings.notifications.push-browser-vapid-missing')}
+						</SettingsNotice>
+					) : null}
+					{!desktopApp && browserPermission === 'denied' ? (
+						<SettingsNotice tone="warning">
+							{t('settings.notifications.push-browser-denied-hint')}
+						</SettingsNotice>
+					) : null}
+					{pushTestNotice ? (
+						<SettingsNotice tone={pushTestNotice.tone}>{pushTestNotice.message}</SettingsNotice>
+					) : null}
+
 					{subs.length === 0 ? (
 						<SettingsEmptyState
 							icon={<Smartphone className="size-4" />}
@@ -486,23 +723,31 @@ export function NotificationsSettingsPanel() {
 						/>
 					) : (
 						<div className="space-y-2">
-							{subs.map((sub) => (
-								<div
-									key={sub.id}
-									className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2.5 text-xs"
-								>
-									<span className="truncate font-mono text-foreground">{sub.endpoint}</span>
-									<Button
-										size="icon"
-										tone="ghost"
-										type="button"
-										aria-label={t('settings.notifications.push-revoke')}
-										onClick={() => void handleRevokeSub(sub.id)}
+							{subs.map((sub) => {
+								const isThisBrowser = browserEndpoint !== null && sub.endpoint === browserEndpoint
+								return (
+									<div
+										key={sub.id}
+										className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2.5 text-xs"
 									>
-										<Trash2 className="size-3.5 text-destructive" aria-hidden />
-									</Button>
-								</div>
-							))}
+										<div className="flex min-w-0 flex-1 items-center gap-2">
+											<span className="truncate font-mono text-foreground">{sub.endpoint}</span>
+											{isThisBrowser ? (
+												<Badge tone="info">{t('settings.notifications.push-browser-this')}</Badge>
+											) : null}
+										</div>
+										<Button
+											size="icon"
+											tone="ghost"
+											type="button"
+											aria-label={t('settings.notifications.push-revoke')}
+											onClick={() => void handleRevokeSub(sub.id)}
+										>
+											<Trash2 className="size-3.5 text-destructive" aria-hidden />
+										</Button>
+									</div>
+								)
+							})}
 						</div>
 					)}
 				</SettingsCardBody>

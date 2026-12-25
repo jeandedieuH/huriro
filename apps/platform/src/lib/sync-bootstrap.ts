@@ -145,6 +145,7 @@ import type {
 	ScimTokenDto,
 	SearchResponse,
 	SendTestEmailResponse,
+	SendTestWebPushResponse,
 	SsoProviderDto,
 	StartMailOAuthResponseDto,
 	SubmitIntakeRequestResponse,
@@ -905,8 +906,25 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				body: JSON.stringify(input)
 			})
 		},
+		async updateResourceAcl(aclId, permission) {
+			return apiFetch<ResourceAclItemDto>(`/api/v1/acl/${encodeURIComponent(aclId)}`, {
+				method: 'PATCH',
+				body: JSON.stringify({ permission })
+			})
+		},
 		async revokeResourceAcl(aclId) {
 			await apiFetch(`/api/v1/acl/${encodeURIComponent(aclId)}`, { method: 'DELETE' })
+		},
+		async listRoles() {
+			const res = await apiFetch<{
+				data: Array<{
+					readonly id: string
+					readonly key: string
+					readonly name: string
+					readonly rank: number
+				}>
+			}>('/api/v1/roles')
+			return res.data ?? []
 		},
 		async listChannels() {
 			const res = await apiFetch<{ data: ChatChannelDto[] }>('/api/v1/chat/channels')
@@ -1326,6 +1344,11 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 		async deleteWebPushSubscription(id) {
 			await apiFetch(`/api/v1/notifications/push/subscriptions/${encodeURIComponent(id)}`, {
 				method: 'DELETE'
+			})
+		},
+		async sendTestWebPush() {
+			return apiFetch<SendTestWebPushResponse>('/api/v1/notifications/push/test', {
+				method: 'POST'
 			})
 		},
 		async listWebhooks() {
@@ -2476,8 +2499,29 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				`/api/v1/docs/${encodeURIComponent(pageId)}/export?format=${format}`
 			)
 		},
-		async exportDocZip(pageId, includeChildren = true) {
-			const url = `${API_BASE}/api/v1/docs/${encodeURIComponent(pageId)}/export?format=zip${includeChildren ? '&includeChildren=true' : ''}`
+		async exportDocDocx(pageId) {
+			const url = `${API_BASE}/api/v1/docs/${encodeURIComponent(pageId)}/export?format=docx`
+			const res = await fetch(url, {
+				method: 'GET',
+				credentials: 'include',
+				headers: { 'x-workspace-id': workspaceId }
+			})
+			if (!res.ok) {
+				throw new Error(`Export DOCX failed (${res.status})`)
+			}
+			return res.blob()
+		},
+		async exportDocZip(pageId, includeChildrenOrOpts = true) {
+			const includeChildren =
+				typeof includeChildrenOrOpts === 'boolean'
+					? includeChildrenOrOpts
+					: (includeChildrenOrOpts.includeChildren ?? true)
+			const includeAssets =
+				typeof includeChildrenOrOpts === 'boolean' ? false : (includeChildrenOrOpts.includeAssets ?? false)
+			const params = new URLSearchParams({ format: 'zip' })
+			if (includeChildren) params.set('includeChildren', 'true')
+			if (includeAssets) params.set('includeAssets', 'true')
+			const url = `${API_BASE}/api/v1/docs/${encodeURIComponent(pageId)}/export?${params.toString()}`
 			const res = await fetch(url, {
 				method: 'GET',
 				credentials: 'include',

@@ -35,11 +35,13 @@ import {
 	InviteBody,
 	MemberUserIdParam,
 	SetupStatusResponse,
+	UpdateAclBody,
 	UpdateMemberStatusBody,
 	WorkspaceListResponse
 } from './schema'
 import {
 	acceptInvitation,
+	assertNotLastPrivateManager,
 	canCreateWorkspace,
 	createInvitation,
 	createWorkspace,
@@ -48,12 +50,14 @@ import {
 	listAclEntriesForResource,
 	listWorkspaceInvitations,
 	listWorkspaceMembers,
+	listWorkspaceRoles,
 	removeWorkspaceMember,
 	resolveActor,
 	resolveResourceAcl,
 	revokeAcl,
 	revokeWorkspaceInvitation,
-	setWorkspaceMemberStatus
+	setWorkspaceMemberStatus,
+	updateAcl
 } from './service'
 import {
 	type BootstrapTokenEnsureResult,
@@ -114,7 +118,11 @@ async function authorizeResourceAclManagement(
 	userId: string,
 	resourceType: AclResourceType,
 	resourceId: string,
-	auditAction: 'acl.admin_bypass.read' | 'acl.admin_bypass.grant' | 'acl.admin_bypass.revoke',
+	auditAction:
+		| 'acl.admin_bypass.read'
+		| 'acl.admin_bypass.grant'
+		| 'acl.admin_bypass.update'
+		| 'acl.admin_bypass.revoke',
 	denyMessage: string
 ): Promise<void> {
 	const acl = await resolveResourceAcl(tx, {
@@ -429,6 +437,14 @@ export function tenancyModule(
 						return { mcpEnabled: body.mcpEnabled }
 					})
 			)
+			.get('/roles', ({ workspaceCtx, inWorkspace }) =>
+				inWorkspace(async (tx, actor) => {
+					if (!canReadMembers(actor)) {
+						throw new HttpError(403, 'forbidden', 'Cannot read workspace roles')
+					}
+					return { data: await listWorkspaceRoles(tx, workspaceCtx.workspaceId) }
+				})
+			)
 			.get('/acl', { query: AclListQuery }, ({ query, workspaceCtx, inWorkspace }) =>
 				inWorkspace(async (tx, actor) => {
 					await authorizeResourceAclManagement(
@@ -476,6 +492,45 @@ export function tenancyModule(
 				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
 				return result.entry
 			})
+			.patch(
+				'/acl/:id',
+				{ params: AclIdParam, body: UpdateAclBody },
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					let updatedResourceType: AclResourceType | null = null
+					const result = await inWorkspace(async (tx, actor) => {
+						const [target] = await tx<{ resourceType: AclResourceType; resourceId: string }[]>`
+						SELECT resource_type AS "resourceType", resource_id AS "resourceId"
+						FROM acl_entries
+						WHERE workspace_id = ${workspaceCtx.workspaceId} AND id = ${params.id}
+					`
+						if (!target) throw new HttpError(404, 'not_found', 'ACL entry not found')
+						updatedResourceType = target.resourceType
+						await authorizeResourceAclManagement(
+							tx,
+							actor,
+							workspaceCtx.workspaceId,
+							workspaceCtx.session.userId,
+							target.resourceType,
+							target.resourceId,
+							'acl.admin_bypass.update',
+							'Cannot manage ACLs for this resource'
+						)
+						return updateAcl(tx, {
+							workspaceId: workspaceCtx.workspaceId,
+							aclId: params.id,
+							permission: body.permission,
+							updatedBy: workspaceCtx.session.userId
+						})
+					})
+					if (pubsub) {
+						await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					}
+					if (updatedResourceType === 'doc_page' || updatedResourceType === 'teamspace') {
+						await pubsub?.publishCollabReauth?.(workspaceCtx.workspaceId, { reason: 'acl_updated' })
+					}
+					return result.entry
+				}
+			)
 			.delete('/acl/:id', { params: AclIdParam }, async ({ params, workspaceCtx, inWorkspace }) => {
 				let revokedResourceType: AclResourceType | null = null
 				const result = await inWorkspace(async (tx, actor) => {
@@ -492,50 +547,14 @@ export function tenancyModule(
 						`
 					if (!target) throw new HttpError(404, 'not_found', 'ACL entry not found')
 					revokedResourceType = target.resourceType
-					// T2.2: never leave a private project without a valid manager. A
-					// workspace admin's audited bypass is not a substitute for an explicit
-					// manager grant — removing the last one requires granting another first.
-					if (target.resourceType === 'project' && target.permission === 'manage') {
-						const [project] = await tx<{ visibility: string }[]>`
-							SELECT visibility FROM projects
-							WHERE workspace_id = ${workspaceCtx.workspaceId} AND id = ${target.resourceId}
-						`
-						if (project?.visibility === 'private') {
-							const [others] = await tx<{ n: number }[]>`
-								SELECT count(*)::int AS n
-								FROM acl_entries a
-								WHERE a.workspace_id = ${workspaceCtx.workspaceId}
-									AND a.resource_type = 'project'
-									AND a.resource_id = ${target.resourceId}
-									AND a.permission = 'manage'
-									AND a.id <> ${params.id}
-									AND (
-										a.principal_type = 'workspace'
-										OR (
-											a.principal_type = 'user' AND EXISTS (
-												SELECT 1 FROM memberships m
-												WHERE m.workspace_id = ${workspaceCtx.workspaceId}
-													AND m.user_id = a.principal_id AND m.status = 'active'
-											)
-										)
-										OR (
-											a.principal_type = 'role' AND EXISTS (
-												SELECT 1 FROM memberships m
-												JOIN roles r ON r.id = m.role_id
-												WHERE m.workspace_id = ${workspaceCtx.workspaceId}
-													AND m.status = 'active' AND r.id = a.principal_id
-											)
-										)
-									)
-							`
-							if ((others?.n ?? 0) === 0) {
-								throw new HttpError(
-									409,
-									'conflict',
-									'A project must keep at least one manager. Grant another manager before removing this one.'
-								)
-							}
-						}
+					if (target.permission === 'manage') {
+						await assertNotLastPrivateManager(
+							tx,
+							workspaceCtx.workspaceId,
+							target.resourceType,
+							target.resourceId,
+							params.id
+						)
 					}
 
 					await authorizeResourceAclManagement(

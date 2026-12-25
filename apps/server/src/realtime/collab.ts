@@ -816,6 +816,11 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 			return liveDoc ? Y.encodeStateAsUpdate(liveDoc) : null
 		},
 
+		readSyncedBlockSnapshot(workspaceId, syncedBlockId) {
+			const liveDoc = hocuspocus.documents.get(`synced_block:${workspaceId}:${syncedBlockId}`)
+			return liveDoc ? Y.encodeStateAsUpdate(liveDoc) : null
+		},
+
 		async replaceDocument(workspaceId, pageId, snapshotState, origin, actorId) {
 			const targetDoc = new Y.Doc()
 			let isBoard = false

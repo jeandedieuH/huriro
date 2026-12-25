@@ -25,11 +25,13 @@ import { ChatRealtimeBridge } from '../src/components/chat/chat-realtime-bridge'
 import { VoiceNoteMiniPlayer } from '../src/components/chat/voice-note-mini-player'
 import { MobileCallSheet } from '../src/components/meetings/mobile-call-sheet'
 import { MobileHuddleMiniBar } from '../src/components/meetings/mobile-huddle-mini-bar'
+import { MobileNotificationsBridge } from '../src/components/notifications/mobile-notifications-bridge'
 import { updateMobileAvailability } from '../src/lib/availability-actions'
 import { authenticateWithBiometrics } from '../src/lib/biometrics'
 import { parseHuriroDeepLink } from '../src/lib/deep-links'
 import { publishWidgetSnapshots, registerAppQuickActions } from '../src/lib/os-bridges'
 import {
+	configureMobileNotifications,
 	handleInteractivePushResponse,
 	type PushNotificationHintPayload,
 	registerInteractivePushCategories
@@ -45,7 +47,7 @@ WebBrowser.maybeCompleteAuthSession()
 
 function RootNavigator() {
 	const router = useRouter()
-	const { runtime } = useMobileRuntime()
+	const { runtime, signInWithSession } = useMobileRuntime()
 	const { theme } = useUniwind()
 	const colors = useHuriroColors()
 	const openSheet = useMobileUiStore((s) => s.openSheet)
@@ -102,6 +104,7 @@ function RootNavigator() {
 	}, [unlocking])
 
 	useEffect(() => {
+		void configureMobileNotifications()
 		void registerInteractivePushCategories()
 		return registerAppQuickActions(triggerQuickAction)
 	}, [triggerQuickAction])
@@ -140,9 +143,61 @@ function RootNavigator() {
 		return () => sub.remove()
 	}, [biometricLockEnabled, biometricTimeout, runtime, unlockWithBiometrics])
 
-	// Warm-start dedupe: the same notification/link can deliver twice (resume +
-	// listener replay). Within 2s an identical href is treated as one intent.
+	// Warm-start & notification response dedupe: the same notification/link can
+	// deliver twice (resume + listener replay + cold-start getLastNotificationResponseAsync).
 	const lastNavRef = useRef<{ href: string; at: number } | null>(null)
+	const handledResponseIdsRef = useRef<Set<string>>(new Set())
+
+	const processNotificationResponse = useCallback(
+		(response: Notifications.NotificationResponse) => {
+			if (!runtime) return
+			const key = `${response.notification.request.identifier}:${response.actionIdentifier}`
+			if (handledResponseIdsRef.current.has(key)) return
+			handledResponseIdsRef.current.add(key)
+
+			const data = response.notification.request.content.data as PushNotificationHintPayload
+			const userText =
+				'userText' in response && typeof response.userText === 'string' ? response.userText : undefined
+			let activeEngine = runtime.engine
+			void handleInteractivePushResponse({
+				actionIdentifier: response.actionIdentifier,
+				userText,
+				payload: data,
+				runtime: {
+					isPreview: runtime.isPreview,
+					workspaceId: runtime.engine.workspaceId,
+					api: runtime.api
+				},
+				switchWorkspace:
+					!runtime.isPreview && session
+						? async (targetWorkspaceId) => {
+								const list = await runtime.api.listWorkspaces().catch(() => null)
+								const match = list?.workspaces.find((ws) => ws.id === targetWorkspaceId)
+								if (!match) return undefined
+								const nextRt = await signInWithSession({
+									...session,
+									workspaceId: match.id,
+									workspaceName: match.name
+								})
+								if (!nextRt) return undefined
+								activeEngine = nextRt.engine
+								return {
+									isPreview: nextRt.isPreview,
+									workspaceId: nextRt.engine.workspaceId,
+									api: nextRt.api
+								}
+							}
+						: undefined
+			}).then((outcome) => {
+				void Notifications.dismissNotificationAsync(response.notification.request.identifier).catch(() => {})
+				void activeEngine.syncNow()
+				if (outcome.navigateHref) {
+					router.push(outcome.navigateHref as never)
+				}
+			})
+		},
+		[router, runtime, session, signInWithSession]
+	)
 
 	useEffect(() => {
 		const urlSub = Linking.addEventListener('url', ({ url }) => {
@@ -172,37 +227,32 @@ function RootNavigator() {
 			router.push(target.href as never)
 		})
 
-		const notifSub = Notifications.addNotificationResponseReceivedListener((response) => {
-			if (!runtime) return
-			const data = response.notification.request.content.data as PushNotificationHintPayload
-			const userText =
-				'userText' in response && typeof response.userText === 'string' ? response.userText : undefined
-			void handleInteractivePushResponse({
-				actionIdentifier: response.actionIdentifier,
-				userText,
-				payload: data,
-				runtime: {
-					isPreview: runtime.isPreview,
-					workspaceId: runtime.engine.workspaceId,
-					api: runtime.api
-				}
-			}).then((outcome) => {
-				if (outcome.navigateHref) {
-					router.push(outcome.navigateHref as never)
-				}
-			})
-		})
+		const notifSub = Notifications.addNotificationResponseReceivedListener(processNotificationResponse)
+
+		// Cold-start launch from tapping a notification while app was killed.
+		if (runtime) {
+			void Notifications.getLastNotificationResponseAsync()
+				.then((last) => {
+					if (last) processNotificationResponse(last)
+				})
+				.catch(() => {})
+		}
 
 		return () => {
 			urlSub.remove()
 			notifSub.remove()
 		}
-	}, [openAiWithPrompt, openSheet, router, runtime, triggerQuickAction])
+	}, [openAiWithPrompt, openSheet, processNotificationResponse, router, runtime, triggerQuickAction])
 
 	return (
 		<>
 			<StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-			<ChatRealtimeBridge />
+			{runtime ? (
+				<>
+					<ChatRealtimeBridge />
+					<MobileNotificationsBridge />
+				</>
+			) : null}
 			<Stack
 				screenOptions={{
 					headerShown: false,

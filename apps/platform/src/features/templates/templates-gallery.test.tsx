@@ -4,15 +4,15 @@ import { buildTemplateCatalog, filterTemplateCatalog } from './catalog-index'
 describe('unified template gallery catalog', () => {
 	const catalog = buildTemplateCatalog()
 
-	test('aggregates exactly 70 built-in templates across all 4 surfaces', () => {
-		expect(catalog.length).toBe(70)
-		expect(catalog.filter((i) => i.kind === 'kit').length).toBe(8)
-		expect(catalog.filter((i) => i.kind === 'doc').length).toBe(24)
-		expect(catalog.filter((i) => i.kind === 'board').length).toBe(20)
-		expect(catalog.filter((i) => i.kind === 'database').length).toBe(18)
+	test('aggregates exactly 125 built-in templates across all 4 surfaces', () => {
+		expect(catalog.length).toBe(125)
+		expect(catalog.filter((i) => i.kind === 'kit').length).toBe(16)
+		expect(catalog.filter((i) => i.kind === 'doc').length).toBe(40)
+		expect(catalog.filter((i) => i.kind === 'board').length).toBe(35)
+		expect(catalog.filter((i) => i.kind === 'database').length).toBe(34)
 	})
 
-	test('filters accurately by surface tab', () => {
+	test('filters accurately by surface tab and new vertical categories', () => {
 		expect(
 			filterTemplateCatalog({
 				items: catalog,
@@ -21,7 +21,7 @@ describe('unified template gallery catalog', () => {
 				query: '',
 				capability: null
 			}).length
-		).toBe(8)
+		).toBe(16)
 		expect(
 			filterTemplateCatalog({
 				items: catalog,
@@ -30,7 +30,7 @@ describe('unified template gallery catalog', () => {
 				query: '',
 				capability: null
 			}).length
-		).toBe(24)
+		).toBe(40)
 		expect(
 			filterTemplateCatalog({
 				items: catalog,
@@ -39,7 +39,7 @@ describe('unified template gallery catalog', () => {
 				query: '',
 				capability: null
 			}).length
-		).toBe(20)
+		).toBe(35)
 		expect(
 			filterTemplateCatalog({
 				items: catalog,
@@ -48,7 +48,18 @@ describe('unified template gallery catalog', () => {
 				query: '',
 				capability: null
 			}).length
-		).toBe(18)
+		).toBe(34)
+		for (const cat of ['agency', 'creator', 'education', 'finance-legal'] as const) {
+			expect(
+				filterTemplateCatalog({
+					items: catalog,
+					tab: 'all',
+					category: cat,
+					query: '',
+					capability: null
+				}).length
+			).toBeGreaterThanOrEqual(4)
+		}
 	})
 
 	test('searches across capability badges like mermaid, formula, rollup, and voting', () => {

@@ -1,8 +1,7 @@
 /**
  * ADR-0037 Phase 4: unread count in the browser tab title and the installed
- * PWA's app badge. Count = unread notifications + total chat unread (muted
- * channels excluded, matching the sidebar). `navigator.setAppBadge` is only
- * available on installed PWAs in Chromium — everything degrades to no-op.
+ * PWA's app badge. Avoids double-counting chat unreads (which appear in both
+ * chat channel counters and `chat.*` notification rows) and ignores archived rows.
  */
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useEffect } from 'react'
@@ -16,8 +15,14 @@ export function useUnreadBadge(baseTitle: string): void {
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const chatUnread = useChatStore(selectTotalChatUnread)
 
-	const unreadNotifications = notifications.filter((n) => n.readAt === null).length
-	const total = Math.min(unreadNotifications + chatUnread, BADGE_CAP)
+	let nonChatUnread = 0
+	let chatNotifUnread = 0
+	for (const n of notifications) {
+		if (n.archivedAt !== null || n.readAt !== null) continue
+		if (n.kind.startsWith('chat.')) chatNotifUnread += 1
+		else nonChatUnread += 1
+	}
+	const total = Math.min(nonChatUnread + Math.max(chatUnread, chatNotifUnread), BADGE_CAP)
 
 	useEffect(() => {
 		document.title = total > 0 ? `(${total}) ${baseTitle}` : baseTitle

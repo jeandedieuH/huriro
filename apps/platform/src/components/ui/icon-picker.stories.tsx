@@ -1,8 +1,11 @@
+import { activateI18n } from '@huriro/i18n'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
 import { Button } from './button'
 import { IconPicker, type IconPickerLabels } from './icon-picker'
+
+activateI18n('en')
 
 const LABELS: IconPickerLabels = {
 	label: 'Choose project icon',

@@ -34,6 +34,8 @@ export interface CollabDirectBridge {
 	) => Promise<boolean>
 	/** Snapshot a loaded room without opening a mutation/direct-persistence path. */
 	readonly readYDocSnapshot?: (workspaceId: string, pageId: string) => Uint8Array | null
+	/** Snapshot a loaded synced-block room without opening a mutation path. */
+	readonly readSyncedBlockSnapshot?: (workspaceId: string, syncedBlockId: string) => Uint8Array | null
 	readonly applySyncedBlockTransform?: (
 		workspaceId: string,
 		syncedBlockId: string,

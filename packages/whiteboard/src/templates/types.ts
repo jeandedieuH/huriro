@@ -1,7 +1,8 @@
 import type { BoardBackgroundKind } from '@huriro/contracts'
 import type { CreateBoardElementInput } from '../ops/mutations'
 
-export type BoardTemplateCategory = 'diagram' | 'planning' | 'workshop' | 'product' | 'strategy'
+export type BoardTemplateCategory =
+	'diagram' | 'planning' | 'workshop' | 'product' | 'strategy' | 'creative' | 'education'
 
 export interface BoardTemplateElementSpec
 	extends Omit<CreateBoardElementInput, 'id' | 'parentId' | 'start' | 'end'> {

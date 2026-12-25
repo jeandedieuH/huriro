@@ -52,6 +52,7 @@ const SURFACES = {
 			'workspaces',
 			'members',
 			'invitations',
+			'roles',
 			'teamspaces',
 			'settings',
 			'me',

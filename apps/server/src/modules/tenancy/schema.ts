@@ -112,6 +112,15 @@ export const GrantAclBody = Type.Object({
 	])
 })
 
+export const UpdateAclBody = Type.Object({
+	permission: Type.Union([
+		Type.Literal('read'),
+		Type.Literal('comment'),
+		Type.Literal('write'),
+		Type.Literal('manage')
+	])
+})
+
 export const AgentsSettingsBody = Type.Object({
 	mcpEnabled: Type.Boolean({
 		description: 'Enable the /mcp + /api/v1/agent surfaces for this workspace (A13.1b)'

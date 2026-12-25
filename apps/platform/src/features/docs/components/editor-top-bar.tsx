@@ -1,4 +1,4 @@
-import type { DocFontStyle, DocPageDto, UpdateDocPageBody } from '@huriro/contracts'
+import type { DocFontStyle, DocPageDto, DocPublicShareDto, UpdateDocPageBody } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	Download,
@@ -34,6 +34,7 @@ export interface EditorTopBarProps {
 	readonly canShare: boolean
 	readonly canWrite: boolean
 	readonly canPublish: boolean
+	readonly publicShare?: DocPublicShareDto | null | undefined
 	readonly isPreview: boolean
 	readonly connStatus: string
 	readonly peers?: readonly DocPeer[] | undefined
@@ -54,7 +55,9 @@ export interface EditorTopBarProps {
 	readonly onSplitPage: () => void
 	readonly onExportMarkdown: () => Promise<void>
 	readonly onExportHtml: (print: boolean) => Promise<void>
+	readonly onExportDocx?: (() => Promise<void>) | undefined
 	readonly onExportZip: () => Promise<void>
+	readonly onOpenExportDialog?: (() => void) | undefined
 	readonly onOpenPublish: () => void
 }
 
@@ -93,6 +96,7 @@ export function EditorTopBar({
 	canShare,
 	canWrite,
 	canPublish,
+	publicShare = null,
 	isPreview,
 	connStatus,
 	peers = [],
@@ -113,7 +117,9 @@ export function EditorTopBar({
 	onSplitPage,
 	onExportMarkdown,
 	onExportHtml,
+	onExportDocx,
 	onExportZip,
+	onOpenExportDialog,
 	onOpenPublish
 }: EditorTopBarProps) {
 	const [moreOpen, setMoreOpen] = useState(false)
@@ -215,16 +221,25 @@ export function EditorTopBar({
 					</Button>
 				) : null}
 
-				{canShare ? (
+				{canShare || canPublish ? (
 					<Button
 						type="button"
 						size="sm"
 						tone="outline"
-						onClick={onOpenShare}
-						className="h-7 gap-1 px-2.5 text-xs"
+						onClick={canShare ? onOpenShare : onOpenPublish}
+						className="h-7 gap-1.5 px-2.5 text-xs"
 					>
 						<Share2 className="size-3.5" aria-hidden />
 						<span>{t('docs.editor.share')}</span>
+						{publicShare &&
+						!publicShare.isExpired &&
+						(!publicShare.expiresAt || Date.parse(publicShare.expiresAt) > Date.now()) ? (
+							<span
+								className="inline-flex size-1.5 rounded-full bg-(--success)"
+								title={t('docs.publish.live-badge')}
+								aria-hidden
+							/>
+						) : null}
 					</Button>
 				) : null}
 
@@ -497,6 +512,34 @@ export function EditorTopBar({
 								>
 									{t('docs.export.zip')}
 								</Button>
+								{onExportDocx ? (
+									<Button
+										type="button"
+										size="sm"
+										tone="ghost"
+										className="h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs leading-snug"
+										onClick={() => {
+											void onExportDocx()
+											setMoreOpen(false)
+										}}
+									>
+										{t('docs.export.docx')}
+									</Button>
+								) : null}
+								{onOpenExportDialog ? (
+									<Button
+										type="button"
+										size="sm"
+										tone="ghost"
+										className="col-span-2 h-auto min-h-7 justify-start whitespace-normal px-2 py-1 text-left text-xs font-medium text-primary leading-snug"
+										onClick={() => {
+											onOpenExportDialog()
+											setMoreOpen(false)
+										}}
+									>
+										{t('docs.export.dialog-title')}…
+									</Button>
+								) : null}
 							</div>
 						</div>
 

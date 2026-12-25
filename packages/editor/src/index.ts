@@ -10,6 +10,7 @@ export {
 	resolveProseMirrorAnchor,
 	resolveTextAnchor
 } from './anchors'
+export { type DocxExportOptions, proseMirrorJsonToDocxParts } from './docx'
 export {
 	BlockIdExtension,
 	BlockStyleExtension,
@@ -55,10 +56,20 @@ export {
 	ToggleHeadingExtension,
 	WhiteboardEmbedExtension
 } from './extensions'
-export { type HtmlDocFontStyle, proseMirrorJsonToSafeHtml, renderStandaloneHtmlDocument } from './html'
+export {
+	type HtmlDocFontStyle,
+	proseMirrorJsonToSafeHtml,
+	type RenderHeadingItem,
+	type ResolvedEntityLabel,
+	type ResolvedLinkedView,
+	type ResolvedWhiteboardEmbed,
+	renderStandaloneHtmlDocument,
+	type SafeHtmlRenderOptions
+} from './html'
 export {
 	type DocVersionDiffHunk,
 	diffVersionText,
+	type MarkdownSerializeOptions,
 	markdownToProseMirrorJson,
 	markdownToYDocUpdate,
 	type ProseMirrorMarkJson,

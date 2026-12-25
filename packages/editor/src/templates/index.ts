@@ -5,6 +5,8 @@ import { MEETINGS_DOC_TEMPLATES } from './meetings'
 import { PRODUCT_DOC_TEMPLATES } from './product'
 import { STRATEGY_SALES_DOC_TEMPLATES } from './strategy-sales'
 import type { ChannelCanvasTemplate, DocTemplate } from './types'
+import { VERTICAL_BUSINESS_DOC_TEMPLATES } from './verticals-business'
+import { VERTICAL_CREATIVE_DOC_TEMPLATES } from './verticals-creative'
 
 export type {
 	BuiltDocDocument,
@@ -37,14 +39,16 @@ export const BLANK_DOC_TEMPLATE: DocTemplate = {
 	buildDocument: (opts) => buildDoc('blank', opts, () => [{ type: 'paragraph' }])
 }
 
-/** All built-in document templates (blank + 24 rich structured templates). */
+/** All built-in document templates (blank + 40 rich structured templates). */
 export const BUILTIN_DOC_TEMPLATES: readonly DocTemplate[] = [
 	BLANK_DOC_TEMPLATE,
 	...ENGINEERING_DOC_TEMPLATES,
 	...PRODUCT_DOC_TEMPLATES,
 	...MEETINGS_DOC_TEMPLATES,
 	...STRATEGY_SALES_DOC_TEMPLATES,
-	...MARKETING_OPS_PERSONAL_DOC_TEMPLATES
+	...MARKETING_OPS_PERSONAL_DOC_TEMPLATES,
+	...VERTICAL_BUSINESS_DOC_TEMPLATES,
+	...VERTICAL_CREATIVE_DOC_TEMPLATES
 ]
 
 export const CHANNEL_CANVAS_TEMPLATES: readonly ChannelCanvasTemplate[] = [

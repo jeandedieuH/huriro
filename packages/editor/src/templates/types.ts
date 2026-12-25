@@ -4,9 +4,38 @@
  */
 
 export type DocTemplateCategory =
-	'engineering' | 'product' | 'meetings' | 'strategy' | 'sales' | 'marketing' | 'hr-ops' | 'personal'
+	| 'engineering'
+	| 'product'
+	| 'meetings'
+	| 'strategy'
+	| 'sales'
+	| 'marketing'
+	| 'hr-ops'
+	| 'agency'
+	| 'creator'
+	| 'education'
+	| 'finance-legal'
+	| 'personal'
 
-export type DocTemplateCoverGradient = 'sunrise' | 'ocean' | 'forest' | 'slate' | 'plum'
+export type DocTemplateCoverGradient =
+	| 'sunrise'
+	| 'ocean'
+	| 'forest'
+	| 'plum'
+	| 'aurora'
+	| 'sunset'
+	| 'lagoon'
+	| 'ember'
+	| 'blueprint'
+	| 'dots'
+	| 'stripes'
+	| 'topo'
+	| 'mesh'
+	| 'prism'
+	| 'slate'
+	| 'linen'
+	| 'sage'
+	| 'midnight'
 export type DocTemplateFontStyle = 'sans' | 'serif' | 'mono'
 
 export type DocPreviewBlockKind =

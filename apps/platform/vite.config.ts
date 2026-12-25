@@ -48,10 +48,11 @@ export default defineConfig({
 					) {
 						return 'vendor-react'
 					}
+					// Exclude `@tanstack/react-start` because it owns `default-entry/client.tsx`;
+					// grouping it here coalesces `vendor-tanstack` back into the `index-*.js` entry bundle.
 					if (
 						id.includes('/node_modules/@tanstack/react-router') ||
 						id.includes('/node_modules/@tanstack/router-core') ||
-						id.includes('/node_modules/@tanstack/react-start') ||
 						id.includes('/node_modules/@tanstack/history') ||
 						id.includes('/node_modules/@tanstack/react-store') ||
 						id.includes('/node_modules/@tanstack/store') ||

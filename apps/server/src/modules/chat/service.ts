@@ -943,23 +943,42 @@ export async function sendMessage(
 	// Keyword alerts (M11): notify channel members whose alert_keywords match the
 	// message body. Word-substring match via position() — never LIKE interpolation.
 	if (!input.threadParentId) {
-		await tx`
+		const keywordRows = await tx<{ id: string }[]>`
 			INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 			SELECT DISTINCT cm.workspace_id, cm.principal_id, 'user', ${actor.principalId}::uuid, 'chat.keyword_match', 'chat_message', ${inserted.id}::uuid,
-				${`#${channel.name ?? 'channel'}`}, ${bodyText.slice(0, 300)}, '{}'::jsonb
+				${`#${channel.name ?? 'channel'}`}, ${bodyText.slice(0, 300)},
+				${tx.json({ channelId: channel.id, channelName: channel.name, messageId: inserted.id } as never)}
 			FROM chat_channel_members cm
 			JOIN notification_preferences np ON np.workspace_id = cm.workspace_id AND np.user_id = cm.principal_id
+			LEFT JOIN chat_read_state rs
+				ON rs.workspace_id = cm.workspace_id AND rs.channel_id = cm.channel_id AND rs.user_id = cm.principal_id
 			WHERE cm.workspace_id = ${actor.workspaceId}
 				AND cm.channel_id = ${channel.id}
 				AND cm.principal_type = 'user'
 				AND cm.principal_id <> ${actor.principalId}
 				AND np.chat_level <> 'none'
+				AND COALESCE(rs.notify_level, 'default') <> 'none'
+				AND COALESCE(rs.muted, false) = false
+				AND (rs.muted_until IS NULL OR rs.muted_until <= now())
 				AND cardinality(np.alert_keywords) > 0
 				AND EXISTS (
 					SELECT 1 FROM unnest(np.alert_keywords) kw
 					WHERE position(lower(kw) in lower(${bodyText})) > 0
 				)
+			RETURNING id
 		`
+		if (keywordRows.length > 0) {
+			await emitChatEvent(tx, {
+				workspaceId: actor.workspaceId,
+				aggregate: 'notification',
+				aggregateId: inserted.id,
+				eventType: 'notifications.deliver.v1',
+				payload: {
+					notificationIds: keywordRows.map((r) => r.id),
+					actorId: actor.principalId
+				}
+			})
+		}
 	}
 
 	chatMessagesTotal.inc({ kind: channel.kind })

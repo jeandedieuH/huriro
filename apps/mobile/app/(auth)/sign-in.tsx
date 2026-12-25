@@ -154,7 +154,9 @@ export default function SignInScreen() {
 			user: authBody.user ?? {},
 			fallbackEmail,
 			fallbackName,
-			signInWithSession,
+			signInWithSession: async (nextSession) => {
+				await signInWithSession(nextSession)
+			},
 			router,
 			multiWorkspaceNav: 'push'
 		})

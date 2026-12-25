@@ -1,18 +1,19 @@
 import type { ProjectDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { ArchiveRestore, Globe, Lock, Star } from 'lucide-react'
+import { ArchiveRestore, Globe, Image as ImageIcon, Lock, Star } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CoverPicker, getCoverPreset, getCoverStyle } from '@/components/ui/cover-picker'
 import { EmptyState } from '@/components/ui/empty-state'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Skeleton } from '@/components/ui/skeleton'
 import { switchActiveWorkspace } from '@/lib/active-workspace'
 import { navigateToAppPath, navigateToProject, type ProjectSection, projectPath } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
-	coverClass,
 	formatShortDateTime,
 	memberDisplayName,
 	ProjectAccessProvider,
@@ -230,7 +231,10 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 	const project = activeProject
 	const features = project.features
 	const canManage = access?.canManage === true
+	const canEditMeta = access?.canWrite === true || canManage
 	const workspaceSlug = currentWorkspaceSlug
+	const activeCoverPreset = getCoverPreset(project.cover)
+	const activeCoverStyle = activeCoverPreset ? getCoverStyle(activeCoverPreset.id) : undefined
 
 	const tabs: ProjectSection[] = ['overview', 'tasks']
 	if (features.views) tabs.push('views')
@@ -260,21 +264,66 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 		}
 	}
 
+	async function updateProjectMeta(patch: { icon?: string | null; cover?: string | null }) {
+		if (!project) return
+		try {
+			await api.patchProject(project.id, { ...patch, version: project.version })
+			await engine.syncNow().catch(() => {})
+		} catch (err) {
+			pushToast({
+				tone: 'danger',
+				title: t('error.title'),
+				description: err instanceof Error ? err.message : undefined
+			})
+		}
+	}
+
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<header className="border-b border-border">
 				<div
-					className={`flex flex-wrap items-start gap-4 px-6 pt-5 pb-3 ${coverClass(project.cover)}`}
+					className="group/project-header relative flex flex-wrap items-start gap-4 overflow-hidden px-6 pt-5 pb-3"
+					style={activeCoverStyle}
 					data-cover={project.cover ?? undefined}
 				>
-					<div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-xl shadow-(--shadow-1)">
-						{project.icon ? <span aria-hidden>{project.icon}</span> : <span aria-hidden>📁</span>}
+					{activeCoverStyle ? (
+						<div
+							aria-hidden
+							className="pointer-events-none absolute inset-0 bg-gradient-to-b from-background/10 via-background/45 to-background/90"
+						/>
+					) : null}
+					<div className="relative z-10">
+						{canEditMeta ? (
+							<IconPicker
+								icon={project.icon}
+								labels={{
+									label: t('projects.icon-picker.label'),
+									remove: t('projects.icon-picker.remove'),
+									customPlaceholder: t('projects.icon-picker.custom-placeholder'),
+									save: t('common.save')
+								}}
+								onSelect={(nextIcon) => void updateProjectMeta({ icon: nextIcon })}
+								trigger={
+									<button
+										type="button"
+										aria-label={t('projects.icon-picker.change')}
+										className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background/95 text-xl shadow-(--shadow-1) transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									>
+										<span aria-hidden>{project.icon || '📁'}</span>
+									</button>
+								}
+							/>
+						) : (
+							<div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background/95 text-xl shadow-(--shadow-1)">
+								{project.icon ? <span aria-hidden>{project.icon}</span> : <span aria-hidden>📁</span>}
+							</div>
+						)}
 					</div>
-					<div className="min-w-0 flex-1">
+					<div className="relative z-10 min-w-0 flex-1">
 						<div className="flex flex-wrap items-center gap-2">
 							<h1 className="truncate text-xl font-semibold text-foreground">{project.name}</h1>
 							<span className="font-mono text-xs text-muted-foreground">{project.key}</span>
-							<Badge tone="outline" className="gap-1">
+							<Badge tone="outline" className="gap-1 bg-background/70 backdrop-blur-xs">
 								{project.visibility === 'private' ? (
 									<Lock className="size-3" aria-hidden />
 								) : (
@@ -292,13 +341,39 @@ export function ProjectShell({ projectKey, workspaceHint, activeSection, childre
 							{t('projects.fields.lead-value', { name: leadName })}
 						</p>
 					</div>
-					<div className="flex items-center gap-1">
+					<div className="relative z-10 flex items-center gap-1.5">
+						{canEditMeta ? (
+							<CoverPicker
+								value={activeCoverPreset?.id ?? null}
+								align="end"
+								labels={{
+									label: t('projects.fields.cover'),
+									remove: t('docs.cover.remove'),
+									none: t('projects.fields.cover-none')
+								}}
+								onSelect={(nextCover) => void updateProjectMeta({ cover: nextCover })}
+								trigger={
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										aria-label={activeCoverPreset ? t('docs.cover.change') : t('docs.cover.add')}
+										className="h-8 gap-1.5 border-border bg-background/90 px-2.5 text-xs backdrop-blur-xs hover:bg-accent"
+									>
+										<ImageIcon className="size-3.5" aria-hidden />
+										<span className="hidden sm:inline">
+											{activeCoverPreset ? t('docs.cover.change') : t('docs.cover.add')}
+										</span>
+									</Button>
+								}
+							/>
+						) : null}
 						<button
 							type="button"
 							aria-label={favorite ? t('projects.favorite.remove') : t('projects.favorite.add')}
 							aria-pressed={favorite}
 							onClick={() => void toggleFavorite()}
-							className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+							className="flex size-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground outline-none backdrop-blur-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 						>
 							<Star className={favorite ? 'size-4 fill-warning text-warning' : 'size-4'} aria-hidden />
 						</button>

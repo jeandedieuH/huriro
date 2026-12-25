@@ -1,4 +1,11 @@
-import type { ChatMessageDto, MeetingQuotaDto, NotificationDto, TaskDto } from '@huriro/contracts'
+import {
+	type ChatMessageDto,
+	type MeetingQuotaDto,
+	type NotificationDto,
+	PUSH_CATEGORY_IDS,
+	resolvePushCategoryAndChannel,
+	type TaskDto
+} from '@huriro/contracts'
 import {
 	type HuriroDeepLinkTarget,
 	type PushNotificationHintPayload,
@@ -146,11 +153,7 @@ export function buildVoiceNoteMessagePayload(input: {
 // Interactive Push Notification Categories & Dispatcher
 // ---------------------------------------------------------------------------
 
-export const PUSH_CATEGORY_IDS = {
-	CHAT_MESSAGE: 'HURIRO_CHAT_MESSAGE',
-	INBOX_ITEM: 'HURIRO_INBOX_ITEM',
-	AGENT_APPROVAL: 'HURIRO_AGENT_APPROVAL'
-} as const
+export { PUSH_CATEGORY_IDS, resolvePushCategoryAndChannel }
 
 export const PUSH_ACTION_IDS = {
 	QUICK_REPLY: 'QUICK_REPLY',
@@ -234,6 +237,8 @@ export type InteractivePushResolution =
 	| {
 			readonly kind: 'quick_reply'
 			readonly channelId: string
+			readonly notificationId: string | null
+			readonly threadParentId: string | null
 			readonly text: string
 			readonly workspaceId: string | null
 	  }
@@ -282,12 +287,27 @@ export function resolveInteractivePushAction(input: {
 	const entityType = typeof payload.entityType === 'string' ? payload.entityType.trim() : ''
 	const entityId = typeof payload.entityId === 'string' ? payload.entityId.trim() : ''
 
+	const meta = payload.metadata && typeof payload.metadata === 'object' ? payload.metadata : undefined
 	if (input.actionIdentifier === PUSH_ACTION_IDS.QUICK_REPLY) {
 		const trimmed = typeof input.userText === 'string' ? input.userText.trim() : ''
-		if (trimmed && entityId && (entityType === 'chat_channel' || entityType === 'chat_message')) {
+		const isChatEntity =
+			entityType === 'channel' || entityType === 'chat_channel' || entityType === 'chat_message'
+		const resolvedChannelId =
+			entityType === 'chat_message'
+				? typeof meta?.['channelId'] === 'string' && meta['channelId'].trim()
+					? (meta['channelId'] as string).trim()
+					: entityId
+				: entityId
+		const threadParentId =
+			typeof meta?.['threadParentId'] === 'string' && meta['threadParentId'].trim()
+				? (meta['threadParentId'] as string).trim()
+				: null
+		if (trimmed && resolvedChannelId && isChatEntity) {
 			return {
 				kind: 'quick_reply',
-				channelId: entityId,
+				channelId: resolvedChannelId,
+				notificationId,
+				threadParentId,
 				text: trimmed,
 				workspaceId
 			}

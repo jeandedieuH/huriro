@@ -187,6 +187,27 @@ const CASES: Case[] = [
 		expect: { effect: 'deny', reason: 'insufficient_role' }
 	},
 	{
+		name: 'member with manage ACL can share a workspace doc',
+		actor: actor(),
+		action: 'doc.share',
+		resource: { type: 'doc_page', id: 'doc-1', visibility: 'workspace', acl: 'manage' },
+		expect: { effect: 'allow', via: 'acl' }
+	},
+	{
+		name: 'member with manage ACL can publish a workspace doc',
+		actor: actor(),
+		action: 'doc.publish',
+		resource: { type: 'doc_page', id: 'doc-1', visibility: 'workspace', acl: 'manage' },
+		expect: { effect: 'allow', via: 'acl' }
+	},
+	{
+		name: 'member with write ACL cannot share a workspace doc',
+		actor: actor(),
+		action: 'doc.share',
+		resource: { type: 'doc_page', id: 'doc-1', visibility: 'workspace', acl: 'write' },
+		expect: { effect: 'deny', reason: 'insufficient_role' }
+	},
+	{
 		name: 'admin shares a doc',
 		actor: adminActor(),
 		action: 'doc.share',

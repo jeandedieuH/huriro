@@ -73,6 +73,7 @@ import type {
 	DocExportMarkdownResponse,
 	DocPageDetailDto,
 	DocPageDto,
+	DocPublicShareDto,
 	DocSuggestionDto,
 	DocVerificationDto,
 	DocVersionDto,
@@ -156,6 +157,7 @@ import type {
 	UpdateTaskCommentBody,
 	UpdateTaskSubscriptionBody,
 	UpdateUserStatusBody,
+	UpsertDocPublicShareBody,
 	UpsertMailDraftBody,
 	UserAvailabilityDto,
 	UserGroupDto,
@@ -236,6 +238,10 @@ export class HuriroMobileApiClient {
 			validateStatus: () => true,
 			...(opts.httpAdapter ? { adapter: opts.httpAdapter } : {})
 		})
+	}
+
+	getServerUrl(): string {
+		return this.serverUrl
 	}
 
 	// `init` keeps a fetch-shaped surface (method/headers/body-string) for the
@@ -1189,6 +1195,24 @@ export class HuriroMobileApiClient {
 		)
 	}
 
+	async getDocPublicShare(pageId: string): Promise<DocPublicShareDto | null> {
+		const res = await this.request<{ share: DocPublicShareDto | null }>(
+			`/api/v1/docs/${encodeURIComponent(pageId)}/public-share`
+		)
+		return res.share
+	}
+
+	async upsertDocPublicShare(pageId: string, body: UpsertDocPublicShareBody): Promise<DocPublicShareDto> {
+		return this.request<DocPublicShareDto>(`/api/v1/docs/${encodeURIComponent(pageId)}/public-share`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async revokeDocPublicShare(pageId: string): Promise<void> {
+		await this.request(`/api/v1/docs/${encodeURIComponent(pageId)}/public-share`, { method: 'DELETE' })
+	}
+
 	async listDocDatabases(): Promise<DocDatabaseDto[]> {
 		const res = await this.request<{ data: DocDatabaseDto[] }>('/api/v1/docs/databases')
 		return res.data ?? []
@@ -1412,6 +1436,10 @@ export class HuriroMobileApiClient {
 		return this.notificationsApi().updateNotificationPreferences(body)
 	}
 
+	listMobilePushTokens(): Promise<MobilePushTokenDto[]> {
+		return this.notificationsApi().listMobilePushTokens()
+	}
+
 	registerMobilePushToken(args: {
 		readonly token: string
 		readonly platform: MobilePushPlatform
@@ -1423,6 +1451,10 @@ export class HuriroMobileApiClient {
 
 	revokeMobilePushToken(id: string): Promise<void> {
 		return this.notificationsApi().revokeMobilePushToken(id)
+	}
+
+	markNotificationRead(id: string): Promise<unknown> {
+		return this.notificationsApi().markNotificationRead(id)
 	}
 
 	/** Read-only workspace billing summary — checkout is strictly web-only. */

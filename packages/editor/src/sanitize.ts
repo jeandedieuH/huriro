@@ -57,6 +57,8 @@ const ALLOWED_TAGS = new Set([
 	'span',
 	'div',
 	'img',
+	'video',
+	'audio',
 	'nav'
 ])
 
@@ -95,8 +97,20 @@ const GLOBAL_ATTRS = new Set([
 	'data-bookmark-site',
 	'data-toc',
 	'data-mermaid-block',
+	'data-mermaid-source',
 	'data-math',
 	'data-alt',
+	'data-language',
+	'data-type',
+	'data-checked',
+	'data-task-checkbox',
+	'data-embed',
+	'data-embed-kind',
+	'data-whiteboard-embed',
+	'data-linked-view',
+	'data-redacted',
+	'aria-hidden',
+	'aria-label',
 	'class',
 	'id'
 ])
@@ -104,6 +118,8 @@ const GLOBAL_ATTRS = new Set([
 const TAG_ATTRS: Record<string, ReadonlySet<string>> = {
 	a: new Set(['href', 'title']),
 	img: new Set(['src', 'alt', 'title']),
+	video: new Set(['src', 'controls', 'preload']),
+	audio: new Set(['src', 'controls', 'preload']),
 	th: new Set(['colspan', 'rowspan', 'align']),
 	td: new Set(['colspan', 'rowspan', 'align']),
 	details: new Set(['open'])
@@ -208,6 +224,17 @@ function sanitizeAttributes(tag: string, rawAttrs: string): string {
 		if (attrName === 'align') {
 			const v = attrVal.toLowerCase().trim()
 			if (v === 'left' || v === 'center' || v === 'right') out.push(`align="${v}"`)
+			continue
+		}
+
+		if (attrName === 'controls') {
+			out.push('controls=""')
+			continue
+		}
+
+		if (attrName === 'preload') {
+			const v = attrVal.toLowerCase().trim()
+			if (v === 'none' || v === 'metadata' || v === 'auto') out.push(`preload="${v}"`)
 			continue
 		}
 

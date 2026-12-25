@@ -8,7 +8,7 @@ import type {
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
-import { BellOff, Layers, Mail, Sparkles } from 'lucide-react-native'
+import { BellOff, CheckCheck, Layers, Mail, Sparkles } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Container } from '../../src/components/app/container'
@@ -204,10 +204,27 @@ export default function InboxTabScreen() {
 	async function handleOpenNotification(item: NotificationDto) {
 		await engine.markNotificationRead(item.id)
 		const target = resolvePushHintTarget({
+			notificationId: item.id,
+			workspaceId: item.workspaceId,
+			kind: item.kind,
 			entityType: item.entityType,
-			entityId: item.entityId
+			entityId: item.entityId,
+			metadata: item.metadata
 		})
 		if (target) router.push(target.href as never)
+	}
+
+	async function handleMarkAllRead() {
+		if (unreadCount === 0) return
+		if (runtime && !runtime.isPreview) {
+			await runtime.api.markAllNotificationsRead().catch(() => {})
+			await engine.syncNow()
+		} else {
+			for (const n of allNotifications) {
+				if (n.readAt === null) await engine.markNotificationRead(n.id)
+			}
+		}
+		void hapticSuccess()
 	}
 
 	async function handleDoneNotification(item: NotificationDto) {
@@ -265,11 +282,20 @@ export default function InboxTabScreen() {
 						</View>
 
 						{tab === 'for-me' ? (
-							<Pill
-								label="Deck"
-								icon={<Layers size={12} color={colors.accent} />}
-								onPress={() => router.push('/triage-deck' as never)}
-							/>
+							<View className="flex-row items-center gap-1.5">
+								{unreadCount > 0 ? (
+									<Pill
+										label="Mark read"
+										icon={<CheckCheck size={12} color={colors.accent} />}
+										onPress={() => void handleMarkAllRead()}
+									/>
+								) : null}
+								<Pill
+									label="Deck"
+									icon={<Layers size={12} color={colors.accent} />}
+									onPress={() => router.push('/triage-deck' as never)}
+								/>
+							</View>
 						) : null}
 					</View>
 

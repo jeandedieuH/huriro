@@ -10,11 +10,12 @@ import type {
 import { PROJECT_PROPERTY_TYPES } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Smile, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ColorPicker, ColorSwatch } from '@/components/ui/color-picker'
 import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
@@ -25,12 +26,13 @@ import {
 	DialogTitle
 } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
-import { useProjectAccessContext } from './project-shared'
+import { ColorTokenBadge, colorPickerLabels, useProjectAccessContext } from './project-shared'
 
 type TemplateTab = 'types' | 'templates' | 'recurrences'
 
@@ -579,15 +581,36 @@ function TypesTab({
 }) {
 	const [propertyOpen, setPropertyOpen] = useState(false)
 	const [typeOpen, setTypeOpen] = useState(false)
+	const [editingType, setEditingType] = useState<ProjectTaskTypeDto | null>(null)
 	const [propName, setPropName] = useState('')
 	const [propType, setPropType] = useState<ProjectPropertyType>('text')
 	const [propOptions, setPropOptions] = useState('')
 	const [propRequired, setPropRequired] = useState(false)
 	const [typeName, setTypeName] = useState('')
+	const [typeIcon, setTypeIcon] = useState<string | null>(null)
+	const [typeColor, setTypeColor] = useState('neutral')
 	const [typeProps, setTypeProps] = useState<string[]>([])
 	const [busy, setBusy] = useState(false)
 
 	const propertyById = useMemo(() => new Map(properties.map((p) => [p.id, p])), [properties])
+
+	function openCreateType() {
+		setEditingType(null)
+		setTypeName('')
+		setTypeIcon(null)
+		setTypeColor('neutral')
+		setTypeProps([])
+		setTypeOpen(true)
+	}
+
+	function openEditType(type: ProjectTaskTypeDto) {
+		setEditingType(type)
+		setTypeName(type.name)
+		setTypeIcon(type.icon)
+		setTypeColor(type.color || 'neutral')
+		setTypeProps([...type.propertyIds])
+		setTypeOpen(true)
+	}
 
 	async function createProperty() {
 		if (!propName.trim() || busy) return
@@ -621,20 +644,48 @@ function TypesTab({
 		}
 	}
 
-	async function createType() {
+	async function saveType() {
 		if (!typeName.trim() || busy) return
 		setBusy(true)
 		try {
-			const created = await api.createProjectTaskType(project.id, {
-				name: typeName.trim(),
-				properties: typeProps.map((propertyId) => ({ propertyId }))
-			})
-			engine.collections.projectTaskTypesManaged.upsertMany([created])
-			await engine.syncNow().catch(() => {})
-			setTypeOpen(false)
-			setTypeName('')
-			setTypeProps([])
-			pushToast({ tone: 'success', title: t('projects.types.type-created') })
+			if (editingType) {
+				const updated = await api.updateProjectTaskType(project.id, editingType.id, {
+					name: typeName.trim(),
+					icon: typeIcon,
+					color: typeColor || 'neutral',
+					// Preserve per-type required flags so updating color/name does not wipe them.
+					properties: typeProps.map((propertyId) => ({
+						propertyId,
+						...(editingType.requiredPropertyIds.includes(propertyId) ? { required: true } : {})
+					})),
+					version: editingType.version
+				})
+				engine.collections.projectTaskTypesManaged.upsertMany([updated])
+				await engine.syncNow().catch(() => {})
+				setTypeOpen(false)
+				setEditingType(null)
+				setTypeName('')
+				setTypeIcon(null)
+				setTypeColor('neutral')
+				setTypeProps([])
+				pushToast({ tone: 'success', title: t('projects.types.type-updated') })
+			} else {
+				const created = await api.createProjectTaskType(project.id, {
+					name: typeName.trim(),
+					icon: typeIcon,
+					color: typeColor || 'neutral',
+					properties: typeProps.map((propertyId) => ({ propertyId }))
+				})
+				engine.collections.projectTaskTypesManaged.upsertMany([created])
+				await engine.syncNow().catch(() => {})
+				setTypeOpen(false)
+				setEditingType(null)
+				setTypeName('')
+				setTypeIcon(null)
+				setTypeColor('neutral')
+				setTypeProps([])
+				pushToast({ tone: 'success', title: t('projects.types.type-created') })
+			}
 		} catch (err) {
 			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
 		} finally {
@@ -724,7 +775,7 @@ function TypesTab({
 						<p className="text-xs text-muted-foreground">{t('projects.types.types-hint')}</p>
 					</div>
 					{canManage ? (
-						<Button type="button" size="sm" className="gap-1.5" onClick={() => setTypeOpen(true)}>
+						<Button type="button" size="sm" className="gap-1.5" onClick={openCreateType}>
 							<Plus className="size-3.5" aria-hidden />
 							{t('projects.types.new-type')}
 						</Button>
@@ -739,13 +790,10 @@ function TypesTab({
 								className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
 							>
 								<div className="min-w-0">
-									<p className="text-sm font-medium">
-										{type.name}
-										{type.isDefault ? (
-											<Badge tone="info" className="ml-2">
-												{t('projects.types.default')}
-											</Badge>
-										) : null}
+									<p className="flex items-center gap-2 text-sm font-medium">
+										<ColorSwatch value={type.color} className="size-2.5" />
+										<span>{type.name}</span>
+										{type.isDefault ? <Badge tone="info">{t('projects.types.default')}</Badge> : null}
 									</p>
 									<p className="text-xs text-muted-foreground">
 										{type.propertyIds.length === 0
@@ -756,24 +804,54 @@ function TypesTab({
 													.join(', ')}
 									</p>
 								</div>
-								{canManage ? (
-									<div className="flex gap-1.5">
-										{!type.isDefault ? (
+								<div className="flex flex-wrap items-center gap-1.5">
+									<ColorTokenBadge color={type.color} />
+									{canManage ? (
+										<>
+											<Button type="button" size="sm" tone="ghost" onClick={() => openEditType(type)}>
+												{t('projects.types.edit')}
+											</Button>
+											{!type.isDefault ? (
+												<Button
+													type="button"
+													size="sm"
+													tone="outline"
+													onClick={() => {
+														void api
+															.updateProjectTaskType(project.id, type.id, {
+																isDefault: true,
+																version: type.version
+															})
+															.then(async (updated) => {
+																const siblings = engine.collections.projectTaskTypes.toArray
+																	.filter((row) => row.projectId === project.id && row.id !== updated.id)
+																	.map((row) => ({ ...row, isDefault: false }))
+																engine.collections.projectTaskTypesManaged.upsertMany([...siblings, updated])
+																await engine.syncNow().catch(() => {})
+															})
+															.catch((err) =>
+																pushToast({
+																	tone: 'danger',
+																	title: err instanceof Error ? err.message : t('error.title')
+																})
+															)
+													}}
+												>
+													{t('projects.types.make-default')}
+												</Button>
+											) : null}
 											<Button
 												type="button"
 												size="sm"
-												tone="outline"
+												tone="ghost"
 												onClick={() => {
 													void api
 														.updateProjectTaskType(project.id, type.id, {
-															isDefault: true,
+															archived: true,
 															version: type.version
 														})
 														.then(async (updated) => {
-															const siblings = engine.collections.projectTaskTypes.toArray
-																.filter((row) => row.projectId === project.id && row.id !== updated.id)
-																.map((row) => ({ ...row, isDefault: false }))
-															engine.collections.projectTaskTypesManaged.upsertMany([...siblings, updated])
+															engine.collections.projectTaskTypesManaged.upsertMany([updated])
 															await engine.syncNow().catch(() => {})
 														})
 														.catch((err) =>
@@ -784,35 +862,11 @@ function TypesTab({
 														)
 												}}
 											>
-												{t('projects.types.make-default')}
+												{t('projects.types.archive')}
 											</Button>
-										) : null}
-										<Button
-											type="button"
-											size="sm"
-											tone="ghost"
-											onClick={() => {
-												void api
-													.updateProjectTaskType(project.id, type.id, {
-														archived: true,
-														version: type.version
-													})
-													.then(async (updated) => {
-														engine.collections.projectTaskTypesManaged.upsertMany([updated])
-														await engine.syncNow().catch(() => {})
-													})
-													.catch((err) =>
-														pushToast({
-															tone: 'danger',
-															title: err instanceof Error ? err.message : t('error.title')
-														})
-													)
-											}}
-										>
-											{t('projects.types.archive')}
-										</Button>
-									</div>
-								) : null}
+										</>
+									) : null}
+								</div>
 							</li>
 						))}
 				</ul>
@@ -888,18 +942,69 @@ function TypesTab({
 				</DialogContent>
 			</Dialog>
 
-			<Dialog open={typeOpen} onOpenChange={setTypeOpen}>
+			<Dialog
+				open={typeOpen}
+				onOpenChange={(open) => {
+					setTypeOpen(open)
+					if (!open) setEditingType(null)
+				}}
+			>
 				<DialogContent className="max-w-md">
 					<DialogHeader>
-						<DialogTitle>{t('projects.types.new-type')}</DialogTitle>
+						<DialogTitle>
+							{editingType ? t('projects.types.edit-type') : t('projects.types.new-type')}
+						</DialogTitle>
 						<DialogDescription>{t('projects.types.new-type-hint')}</DialogDescription>
 					</DialogHeader>
 					<div className="space-y-3">
+						<div className="flex items-end gap-2">
+							<div className="space-y-1">
+								<span className="text-xs font-medium">{t('projects.types.icon')}</span>
+								<IconPicker
+									icon={typeIcon}
+									labels={{
+										label: t('projects.types.icon-placeholder'),
+										remove: t('projects.icon-picker.remove'),
+										customPlaceholder: t('projects.icon-picker.custom-placeholder'),
+										save: t('common.save')
+									}}
+									onSelect={setTypeIcon}
+									trigger={
+										<Button
+											type="button"
+											size="icon"
+											tone="outline"
+											aria-label={t('projects.types.icon-placeholder')}
+											className="size-9 shrink-0"
+										>
+											{typeIcon ? (
+												<span aria-hidden className="text-base leading-none">
+													{typeIcon}
+												</span>
+											) : (
+												<Smile className="size-4 text-muted-foreground" aria-hidden />
+											)}
+										</Button>
+									}
+								/>
+							</div>
+							<div className="flex-1 space-y-1">
+								<label htmlFor="new-type-name" className="text-xs font-medium">
+									{t('projects.types.type-name')}
+								</label>
+								<Input id="new-type-name" value={typeName} onChange={(ev) => setTypeName(ev.target.value)} />
+							</div>
+						</div>
 						<div className="space-y-1">
-							<label htmlFor="new-type-name" className="text-xs font-medium">
-								{t('projects.types.type-name')}
+							<label htmlFor="type-color" className="text-xs font-medium">
+								{t('projects.types.color')}
 							</label>
-							<Input id="new-type-name" value={typeName} onChange={(ev) => setTypeName(ev.target.value)} />
+							<ColorPicker
+								id="type-color"
+								value={typeColor}
+								onSelect={setTypeColor}
+								labels={colorPickerLabels()}
+							/>
 						</div>
 						<fieldset className="space-y-1">
 							<legend className="text-xs font-medium">{t('projects.types.type-properties')}</legend>
@@ -936,12 +1041,7 @@ function TypesTab({
 						<Button type="button" tone="outline" onClick={() => setTypeOpen(false)}>
 							{t('common.cancel')}
 						</Button>
-						<Button
-							type="button"
-							loading={busy}
-							disabled={!typeName.trim()}
-							onClick={() => void createType()}
-						>
+						<Button type="button" loading={busy} disabled={!typeName.trim()} onClick={() => void saveType()}>
 							{t('common.save')}
 						</Button>
 					</DialogFooter>

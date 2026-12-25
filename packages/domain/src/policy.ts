@@ -196,8 +196,10 @@ export function can(actor: ActorContext, action: Action, resource: ResourceRef):
 		return deny('no_acl')
 	}
 
-	// 6. Workspace-visible resources: ordinary role permission check.
-	return actor.permissions.has(action) ? allow('role') : deny('insufficient_role')
+	// 6. Workspace-visible resources: role permission first, then explicit object-level ACL elevation.
+	if (actor.permissions.has(action)) return allow('role')
+	if (resource.acl !== null && aclSatisfies(resource.acl, requiredLevel)) return allow('acl')
+	return deny('insufficient_role')
 }
 
 /**

@@ -6,12 +6,12 @@ import { BUILTIN_STARTER_KITS, getStarterKit } from '../starter-kits'
 import { BUILTIN_DATABASE_TEMPLATES, getBuiltinDatabaseTemplate } from './index'
 
 describe('built-in database templates & starter kits', () => {
-	test('contains 18 unique database templates (3 paired relational + 15 single-table)', () => {
-		expect(BUILTIN_DATABASE_TEMPLATES.length).toBe(18)
+	test('contains 34 unique database templates (6 paired relational + 28 single-table)', () => {
+		expect(BUILTIN_DATABASE_TEMPLATES.length).toBe(34)
 		const ids = new Set(BUILTIN_DATABASE_TEMPLATES.map((t) => t.id))
-		expect(ids.size).toBe(18)
+		expect(ids.size).toBe(34)
 		const paired = BUILTIN_DATABASE_TEMPLATES.filter((t) => t.tables.length === 2)
-		expect(paired.length).toBe(3)
+		expect(paired.length).toBe(6)
 		for (const tpl of BUILTIN_DATABASE_TEMPLATES) {
 			expect(tpl.tables.some((tbl) => tbl.key === tpl.primaryTableKey)).toBe(true)
 			expect(getBuiltinDatabaseTemplate(tpl.id)?.id).toBe(tpl.id)
@@ -134,10 +134,10 @@ describe('built-in database templates & starter kits', () => {
 		}
 	})
 
-	test('contains 8 valid cross-surface starter kits referencing real DB templates', () => {
-		expect(BUILTIN_STARTER_KITS.length).toBe(8)
+	test('contains 16 valid cross-surface starter kits referencing real DB templates', () => {
+		expect(BUILTIN_STARTER_KITS.length).toBe(16)
 		const ids = new Set(BUILTIN_STARTER_KITS.map((k) => k.id))
-		expect(ids.size).toBe(8)
+		expect(ids.size).toBe(16)
 		for (const kit of BUILTIN_STARTER_KITS) {
 			expect(getStarterKit(kit.id)?.id).toBe(kit.id)
 			expect(getBuiltinDatabaseTemplate(kit.databaseTemplateId)).not.toBeNull()

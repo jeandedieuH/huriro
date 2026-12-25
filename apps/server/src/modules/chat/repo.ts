@@ -1395,6 +1395,12 @@ export async function listSubscribedThreadParents(
 	}))
 }
 
+export interface ChannelMemberNotificationOverride {
+	readonly muted: boolean
+	readonly mutedUntil: string | null
+	readonly notifyLevel: 'default' | 'all' | 'mentions' | 'none'
+}
+
 export async function getChannelNotificationContextRows(
 	tx: Queryable,
 	workspaceId: string,
@@ -1405,6 +1411,7 @@ export async function getChannelNotificationContextRows(
 	readonly channelName: string | null
 	readonly candidateUserIds: string[]
 	readonly mutedUserIds: string[]
+	readonly channelOverrides: Record<string, ChannelMemberNotificationOverride>
 	readonly threadSubscriberIds: string[]
 	readonly threadParentAuthorId: string | null
 } | null> {
@@ -1448,13 +1455,37 @@ export async function getChannelNotificationContextRows(
 		candidateUserIds = members.map((r) => r.userId)
 	}
 
-	const mutedRows = await tx<{ userId: string }[]>`
-		SELECT user_id AS "userId"
+	const overrideRows = await tx<
+		{
+			userId: string
+			muted: boolean
+			mutedUntil: string | null
+			notifyLevel: 'default' | 'all' | 'mentions' | 'none'
+		}[]
+	>`
+		SELECT
+			user_id AS "userId",
+			muted,
+			muted_until::text AS "mutedUntil",
+			COALESCE(notify_level, 'default') AS "notifyLevel"
 		FROM chat_read_state
 		WHERE workspace_id = ${workspaceId}
 			AND channel_id = ${channelId}
-			AND muted = true
 	`
+	const nowMs = Date.now()
+	const channelOverrides: Record<string, ChannelMemberNotificationOverride> = {}
+	const mutedUserIds: string[] = []
+	for (const row of overrideRows) {
+		channelOverrides[row.userId] = {
+			muted: row.muted,
+			mutedUntil: row.mutedUntil,
+			notifyLevel: row.notifyLevel
+		}
+		const timedMuteActive = row.mutedUntil !== null && Date.parse(row.mutedUntil) > nowMs
+		if (row.muted || timedMuteActive) {
+			mutedUserIds.push(row.userId)
+		}
+	}
 
 	let threadSubscriberIds: string[] = []
 	let threadParentAuthorId: string | null = null
@@ -1479,7 +1510,8 @@ export async function getChannelNotificationContextRows(
 		channelKind: channel.kind,
 		channelName: channel.name,
 		candidateUserIds,
-		mutedUserIds: mutedRows.map((r) => r.userId),
+		mutedUserIds,
+		channelOverrides,
 		threadSubscriberIds,
 		threadParentAuthorId
 	}

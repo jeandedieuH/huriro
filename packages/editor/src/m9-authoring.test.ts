@@ -13,6 +13,7 @@ import {
 	markdownToProseMirrorJson,
 	normalizeColumnWidths,
 	proposeSuggestionOnYDoc,
+	proseMirrorJsonToDocxParts,
 	proseMirrorJsonToMarkdown,
 	proseMirrorJsonToSafeHtml,
 	prosemirrorJsonToYDoc,
@@ -806,5 +807,250 @@ describe('@huriro/editor inline-embed offset accuracy', () => {
 			expect(resolved.text).toBe('quick')
 		}
 		ydoc.destroy()
+	})
+})
+
+describe('@huriro/editor rich HTML, Markdown, redaction & DOCX exports', () => {
+	test('renders uploaded embeds, remapped images, synced blocks, whiteboard SVG splice, linked views, code highlight, spans, tasks, and TOC', () => {
+		const fileId = '0190a0b1-0000-7000-8000-000000000055'
+		const syncId = '0190a0b1-0000-7000-8000-000000000066'
+		const wbId = '0190a0b1-0000-7000-8000-000000000077'
+		const dbId = '0190a0b1-0000-7000-8000-000000000088'
+		const secretId = '0190a0b1-0000-7000-8000-000000000099'
+
+		const doc = {
+			type: 'doc',
+			content: [
+				{ type: 'tocBlock' },
+				{
+					type: 'codeBlock',
+					attrs: { language: 'ts' },
+					content: [{ type: 'text', text: 'const x = 1' }]
+				},
+				{
+					type: 'taskList',
+					content: [
+						{
+							type: 'taskItem',
+							attrs: { checked: true },
+							content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ship it' }] }]
+						}
+					]
+				},
+				{
+					type: 'table',
+					content: [
+						{
+							type: 'tableRow',
+							content: [
+								{
+									type: 'tableHeader',
+									attrs: { colspan: 2, rowspan: 1, textAlign: 'center' },
+									content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Merged Header' }] }]
+								}
+							]
+						}
+					]
+				},
+				{
+					type: 'paragraph',
+					content: [
+						{ type: 'image', attrs: { src: `/api/v1/files/${fileId}/download`, alt: 'Banner' } },
+						{
+							type: 'entityMention',
+							attrs: { entityType: 'task', entityId: secretId, label: 'Secret Task' }
+						}
+					]
+				},
+				{
+					type: 'embed',
+					attrs: { url: '', fileId, kind: 'image', title: 'Shot.png' }
+				},
+				{
+					type: 'embed',
+					attrs: { url: '', fileId, kind: 'video', title: 'Demo.mp4' }
+				},
+				{
+					type: 'embed',
+					attrs: { url: '', fileId, kind: 'audio', title: 'Clip.mp3' }
+				},
+				{
+					type: 'embed',
+					attrs: { url: '', fileId, kind: 'pdf', title: 'Spec.pdf' }
+				},
+				{
+					type: 'syncedBlock',
+					attrs: { syncedBlockId: syncId, title: 'Shared', fallbackText: 'Fallback' }
+				},
+				{
+					type: 'whiteboardEmbed',
+					attrs: { pageId: wbId }
+				},
+				{
+					type: 'linkedViewBlock',
+					attrs: { sourceType: 'database', sourceId: dbId }
+				},
+				{
+					type: 'referenceBlock',
+					attrs: { entityType: 'task', entityId: secretId, identifier: 'SEC-1', title: 'Internal Bug' }
+				}
+			]
+		}
+
+		// Public mode redacts private entities/linked views and splices trusted SVG post-sanitize.
+		const publicHtml = proseMirrorJsonToSafeHtml(doc, {
+			publicMode: true,
+			headings: [{ blockId: 'h1', level: 2, text: 'Overview' }],
+			resolveFileUrl: (id) => `/assets/${id}`,
+			resolveSyncedBlock: (id) =>
+				id === syncId
+					? {
+							type: 'doc',
+							content: [
+								{
+									type: 'paragraph',
+									content: [{ type: 'text', text: 'Synced live text' }]
+								},
+								// Self-reference cycle must not infinite-loop.
+								{ type: 'syncedBlock', attrs: { syncedBlockId: syncId, fallbackText: 'Loop' } }
+							]
+						}
+					: null,
+			resolveWhiteboardEmbed: () => ({
+				title: 'Arch',
+				svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
+			})
+		})
+
+		expect(publicHtml).toContain('<nav data-toc="true"')
+		expect(publicHtml).toContain('href="#block-h1"')
+		expect(publicHtml).toContain('class="language-ts"')
+		expect(publicHtml).toContain('hljs-keyword')
+		expect(publicHtml).toContain('data-type="taskList"')
+		expect(publicHtml).toContain('data-checked="true"')
+		expect(publicHtml).toContain('colspan="2"')
+		expect(publicHtml).toContain('align="center"')
+		expect(publicHtml).toContain(`<img src="/assets/${fileId}" alt="Banner">`)
+		expect(publicHtml).toContain(`<video controls="" preload="metadata" src="/assets/${fileId}"></video>`)
+		expect(publicHtml).toContain(`<audio controls="" preload="metadata" src="/assets/${fileId}"></audio>`)
+		expect(publicHtml).toContain('Synced live text')
+		expect(publicHtml).toContain('<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>')
+		expect(publicHtml).toContain('Linked view (private)')
+		expect(publicHtml).toContain('Private task')
+		expect(publicHtml).toContain('Private item')
+		expect(publicHtml).not.toContain(secretId)
+		expect(publicHtml).not.toContain('Secret Task')
+		expect(publicHtml).not.toContain('Internal Bug')
+		expect(publicHtml).not.toContain('data-entity-id=')
+
+		// Raw user <svg> inside paragraph text must still be stripped/escaped.
+		const hostile = proseMirrorJsonToSafeHtml({
+			type: 'doc',
+			content: [{ type: 'paragraph', content: [{ type: 'text', text: '<svg onload=alert(1)>' }] }]
+		})
+		expect(hostile).not.toContain('<svg')
+
+		// Authenticated mode renders linkedViewBlock table.
+		const authHtml = proseMirrorJsonToSafeHtml(doc, {
+			publicMode: false,
+			resolveLinkedView: () => ({
+				title: 'Roadmap',
+				headers: ['Title', 'Status'],
+				rows: [['Launch', 'Done']]
+			})
+		})
+		expect(authHtml).toContain('<table><thead><tr><th>Title</th><th>Status</th></tr></thead>')
+		expect(authHtml).toContain('<td>Launch</td>')
+
+		// Markdown serializer handles fileId embeds, synced blocks, linked views, and public redaction.
+		const publicMd = proseMirrorJsonToMarkdown(doc, {
+			publicMode: true,
+			resolveFileUrl: (id) => `assets/${id}`,
+			resolveSyncedBlock: () => ({
+				type: 'doc',
+				content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Synced live text' }] }]
+			})
+		})
+		expect(publicMd).toContain(`![Banner](assets/${fileId})`)
+		expect(publicMd).toContain(`![Shot.png](assets/${fileId})`)
+		expect(publicMd).toContain('Synced live text')
+		expect(publicMd).toContain('Linked view (private)')
+		expect(publicMd).not.toContain(secretId)
+		expect(publicMd).not.toContain('Internal Bug')
+
+		// Standalone HTML honors printAuto without inline scripts and includes dark-mode CSS.
+		const standalone = renderStandaloneHtmlDocument({
+			title: 'Standalone <Test>',
+			html: publicHtml,
+			printAuto: true,
+			trustedHtml: true
+		})
+		expect(standalone).toContain('data-print-auto="true"')
+		expect(standalone).toContain('name="huriro-print-auto" content="true"')
+		expect(standalone).toContain('@media (prefers-color-scheme: dark)')
+		expect(standalone).toContain('@media print')
+		expect(standalone).not.toContain('<script')
+	})
+
+	test('proseMirrorJsonToDocxParts emits valid OOXML parts with escaped XML', () => {
+		const parts = proseMirrorJsonToDocxParts({
+			title: 'Q4 Plan & <Review>',
+			subtitle: 'Draft',
+			doc: {
+				type: 'doc',
+				content: [
+					{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Goals' }] },
+					{
+						type: 'paragraph',
+						content: [
+							{ type: 'text', text: 'Read ', marks: [{ type: 'bold' }] },
+							{
+								type: 'text',
+								text: 'docs',
+								marks: [{ type: 'link', attrs: { href: 'https://huriro.xyz' } }]
+							}
+						]
+					},
+					{
+						type: 'bulletList',
+						content: [
+							{
+								type: 'listItem',
+								content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Item 1' }] }]
+							}
+						]
+					},
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableHeader',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Col A' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		})
+
+		expect(Object.keys(parts).sort()).toEqual([
+			'[Content_Types].xml',
+			'_rels/.rels',
+			'word/_rels/document.xml.rels',
+			'word/document.xml',
+			'word/numbering.xml',
+			'word/styles.xml'
+		])
+		expect(parts['word/document.xml']).toContain('Q4 Plan &amp; &lt;Review&gt;')
+		expect(parts['word/document.xml']).toContain('Heading2')
+		expect(parts['word/document.xml']).toContain('<w:b/>')
+		expect(parts['word/document.xml']).toContain('<w:hyperlink r:id="rId3">')
+		expect(parts['word/document.xml']).toContain('<w:tbl>')
+		expect(parts['word/_rels/document.xml.rels']).toContain('Target="https://huriro.xyz"')
 	})
 })

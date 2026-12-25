@@ -32,12 +32,29 @@ const COLOR_SWATCH_CLASS: Record<ColorToken, string> = {
 	pink: 'bg-(--pink)'
 }
 
+const COLOR_CHIP_CLASS: Record<ColorToken, string> = {
+	neutral: 'border-border/70 bg-surface-2/70 text-muted-foreground',
+	primary: 'border-primary/25 bg-primary/10 text-foreground',
+	danger: 'border-destructive/25 bg-destructive/10 text-foreground',
+	orange: 'border-(--orange)/25 bg-(--orange)/10 text-foreground',
+	warning: 'border-(--warning)/25 bg-(--warning)/10 text-foreground',
+	success: 'border-(--success)/25 bg-(--success)/10 text-foreground',
+	teal: 'border-(--teal)/25 bg-(--teal)/10 text-foreground',
+	info: 'border-(--info)/25 bg-(--info)/10 text-foreground',
+	violet: 'border-(--violet)/25 bg-(--violet)/10 text-foreground',
+	pink: 'border-(--pink)/25 bg-(--pink)/10 text-foreground'
+}
+
 export function isColorToken(value: string): value is ColorToken {
 	return (COLOR_TOKENS as readonly string[]).includes(value)
 }
 
 export function colorTokenSwatchClass(value: string): string {
 	return isColorToken(value) ? COLOR_SWATCH_CLASS[value] : 'bg-muted-foreground/40'
+}
+
+export function colorTokenChipClass(value: string): string {
+	return isColorToken(value) ? COLOR_CHIP_CLASS[value] : COLOR_CHIP_CLASS.neutral
 }
 
 export function ColorSwatch({ value, className }: { readonly value: string; readonly className?: string }) {

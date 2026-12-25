@@ -354,6 +354,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/notifications/push/mobile-tokens/{id}`
 - `/api/v1/notifications/push/subscriptions`
 - `/api/v1/notifications/push/subscriptions/{id}`
+- `/api/v1/notifications/push/test`
 - `/api/v1/notifications/push/vapid-key`
 - `/api/v1/notifications/read-all`
 - `/api/v1/notifications/{id}/archive`
@@ -399,6 +400,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/projects/{projectId}/updates`
 - `/api/v1/public/docs/{workspaceSlug}/llms.txt`
 - `/api/v1/public/docs/{workspaceSlug}/{publicSlug}`
+- `/api/v1/public/docs/{workspaceSlug}/{publicSlug}/assets/{fileId}`
 - `/api/v1/public/docs/{workspaceSlug}/{publicSlug}/unlock`
 - `/api/v1/public/intake/forms/{token}`
 - `/api/v1/public/intake/forms/{token}/submissions`
@@ -419,6 +421,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/reports/{id}/run`
 - `/api/v1/roadmap-publications/{id}/publish`
 - `/api/v1/roadmap-publications/{id}/revoke`
+- `/api/v1/roles`
 - `/api/v1/scim/v2/{workspaceId}/Groups`
 - `/api/v1/scim/v2/{workspaceId}/Groups/{id}`
 - `/api/v1/scim/v2/{workspaceId}/ServiceProviderConfig`

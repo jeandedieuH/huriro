@@ -34,6 +34,7 @@ import { createEmailPipelineFromConfig } from './email'
 import { loadEnv } from './env'
 import { resolveStaticDir, startUnifiedServer } from './http-server'
 import { ensureAdminBootstrapToken } from './modules/admin'
+import { resolvePublicDocHeadMetadata } from './modules/docs'
 import { FilesystemBlobStorage, S3BlobStorage } from './modules/files'
 import { createAuth, ensureAgentOAuthSeed } from './modules/identity'
 import { ensureBootstrapSetupToken } from './modules/tenancy'
@@ -495,7 +496,9 @@ async function serve(args: string[]) {
 			port: env.PORT,
 			app: apiApp,
 			staticDir,
-			realtime: role === 'all' ? realtimeHandler : undefined
+			realtime: role === 'all' ? realtimeHandler : undefined,
+			resolvePublicDocHead: (workspaceSlug, publicSlug) =>
+				resolvePublicDocHeadMetadata(app, workspaceSlug, publicSlug)
 		})
 		stoppers.push(() => httpServer.stop())
 		log.info({ port: httpServer.port, staticServed: Boolean(staticDir) }, 'api listening')

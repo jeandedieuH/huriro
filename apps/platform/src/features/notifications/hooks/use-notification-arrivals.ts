@@ -1,146 +1,160 @@
 /**
- * ADR-0037 Phase 4: arrival feedback for notifications. The notifications
- * collection is already replicated live — this hook diffs it and surfaces a
- * toast (with deep link) when a mention/assignment/DM arrives from someone
- * else. The initial hydrate is the baseline, never toasted; self-authored
- * events are skipped via actorId.
+ * ADR-0037 Phase 4: arrival feedback for notifications.
+ *
+ * Subscribes to the sync engine's entity-change bus instead of diffing
+ * `useCollectionItems` so initial hydration and 410 resyncs (`batch.resync`)
+ * never trigger a toast storm. Suppresses alerts when:
+ *   - the notification is already read/archived or self-authored
+ *   - the user is actively viewing that open chat channel in a focused tab
+ *   - the user's availability state is DND or OOO (honoring urgent overrides
+ *     except suppressing OOO windows)
  */
 import type { NotificationDto } from '@huriro/contracts'
+import { evaluateNotificationSuppression, resolveEffectiveAvailability } from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useSyncEngine } from '@huriro/sync-client'
 import { useEffect, useRef } from 'react'
+import { useChatStore } from '@/features/chat/store/chat-store'
+import {
+	ARRIVAL_ALERT_KINDS,
+	desktopCategoryForNotification,
+	isUrgentNotification,
+	notificationChatChannelId,
+	notificationRoutePath,
+	openNotificationTarget
+} from '@/features/notifications/notification-routing'
 import { getDesktopBridge, showDesktopNotificationViaBridge } from '@/lib/desktop-bridge'
-import { navigateToChat, navigateToDestination, navigateToDoc, navigateToMail } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
 import { useUiStore } from '@/stores/ui-store'
 
-/** Kinds worth an immediate toast — everything else stays silent in the inbox. */
-const TOASTED_KINDS = new Set([
-	'task.assigned',
-	'task.mentioned',
-	'doc.mentioned',
-	'chat.mentioned',
-	'chat.dm',
-	'mail.assigned',
-	'mail.mentioned'
-])
+const MAX_SEEN_KEYS = 500
 
-function deepLinkFor(n: NotificationDto, docSlug: string | undefined): (() => void) | undefined {
-	const selectTask = useUiStore.getState().selectTask
-	if (n.entityType === 'task') {
-		return () => {
-			navigateToDestination('tasks')
-			selectTask(n.entityId, true)
-		}
+function trackSeenKey(seen: Set<string>, key: string): boolean {
+	if (seen.has(key)) return false
+	seen.add(key)
+	if (seen.size > MAX_SEEN_KEYS) {
+		const oldest = seen.values().next().value
+		if (oldest !== undefined) seen.delete(oldest)
 	}
-	if (n.entityType === 'doc_page') {
-		const deepLink = typeof n.metadata['deepLink'] === 'string' ? (n.metadata['deepLink'] as string) : null
-		if (deepLink?.startsWith('/docs/')) {
-			const rest = deepLink.slice('/docs/'.length)
-			const [slug, hash] = rest.split('#', 2)
-			return () => navigateToDoc(slug ?? '', hash)
-		}
-		const slug = typeof n.metadata['slug'] === 'string' ? (n.metadata['slug'] as string) : docSlug
-		return slug ? () => navigateToDoc(slug) : () => navigateToDestination('docs')
-	}
-	if (n.entityType === 'mail_conversation') {
-		return () => navigateToMail(n.entityId)
-	}
-	if (n.entityType === 'channel' || n.entityType === 'chat_channel') {
-		return () => navigateToChat(n.entityId)
-	}
-	return undefined
+	return true
 }
 
-function routePathFor(n: NotificationDto, docSlug: string | undefined): string {
-	if (n.entityType === 'task') {
-		return `/tasks?task=${encodeURIComponent(n.entityId)}`
-	}
-	if (n.entityType === 'doc_page') {
-		const deepLink = typeof n.metadata['deepLink'] === 'string' ? (n.metadata['deepLink'] as string) : null
-		if (deepLink?.startsWith('/docs/') && !deepLink.startsWith('//')) return deepLink
-		const slug = typeof n.metadata['slug'] === 'string' ? (n.metadata['slug'] as string) : docSlug
-		return slug ? `/docs/${encodeURIComponent(slug)}` : '/docs'
-	}
-	if (n.entityType === 'mail_conversation') {
-		return `/mail?conversation=${encodeURIComponent(n.entityId)}`
-	}
-	if (n.entityType === 'channel' || n.entityType === 'chat_channel') {
-		return `/chat?channel=${encodeURIComponent(n.entityId)}`
-	}
-	return '/inbox'
+function isActivelyViewingNotificationChannel(n: NotificationDto): boolean {
+	if (typeof window === 'undefined' || typeof document === 'undefined') return false
+	if (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())) return false
+	const channelId = notificationChatChannelId(n)
+	if (!channelId) return false
+	return window.location.pathname === '/chat' && useChatStore.getState().activeChannelId === channelId
 }
 
 export function useNotificationArrivals(): void {
 	const { currentUserId } = useWorkspace()
 	const engine = useSyncEngine()
-	const notifications = useCollectionItems(engine.collections.notifications)
-	const seenIdsRef = useRef<Set<string> | null>(null)
+	const seenKeysRef = useRef<Set<string>>(new Set())
 
 	useEffect(() => {
-		const unread = notifications.filter((n) => n.readAt === null && n.archivedAt === null)
+		const unsub = engine.subscribeEntityChanges((batch) => {
+			// Skip full/410 resyncs & initial snapshot hydration completely.
+			if (batch.resync) return
 
-		// First non-empty observation is the hydrate baseline — never toast it.
-		if (seenIdsRef.current === null) {
-			seenIdsRef.current = new Set(unread.map((n) => n.id))
-			return
-		}
-		const seen = seenIdsRef.current
-		const arrivals = unread.filter((n) => !seen.has(n.id))
-		for (const n of unread) seen.add(n.id)
+			for (const change of batch.changes) {
+				if (change.entity !== 'notification' || change.action !== 'upsert') continue
+				const n = engine.collections.notifications.get(change.id)
+				if (!n || n.readAt !== null || n.archivedAt !== null) continue
+				if (!ARRIVAL_ALERT_KINDS.has(n.kind)) continue
+				if (n.actorId !== null && n.actorId === currentUserId) continue
 
-		for (const n of arrivals) {
-			if (!TOASTED_KINDS.has(n.kind)) continue
-			// Self-echo: my own action caused this (e.g. self-assign) — skip.
-			if (n.actorId !== null && n.actorId === currentUserId) continue
+				const dedupeKey = `${n.id}:${String(n.metadata['collapsedCount'] ?? 1)}`
+				if (!trackSeenKey(seenKeysRef.current, dedupeKey)) continue
 
-			const docSlug = engine.collections.docPages.get(n.entityId)?.slug
-			const onOpen = deepLinkFor(n, docSlug)
-			const isDesktop = getDesktopBridge() !== null
-			const isUnfocused = document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
+				if (isActivelyViewingNotificationChannel(n)) continue
 
-			// Electron desktop: route through native OS Notification when hidden or unfocused.
-			if (isDesktop && isUnfocused && useDesktopNotificationsStore.getState().enabled) {
-				void showDesktopNotificationViaBridge({
+				const myAvail = engine.collections.userAvailability.get(currentUserId)
+				if (myAvail) {
+					const resolved = resolveEffectiveAvailability({
+						profile: myAvail,
+						livePresence: 'online',
+						nowUtcIso: new Date().toISOString()
+					})
+					const suppressed = evaluateNotificationSuppression({
+						availability: {
+							state: resolved.state,
+							isAcceptingNotifications: resolved.isAcceptingNotifications
+						},
+						nowUtcIso: new Date().toISOString(),
+						allowUrgentOverride: myAvail.allowUrgentOverride,
+						isUrgent: isUrgentNotification(n)
+					})
+					if (suppressed) continue
+				}
+
+				const routePath = notificationRoutePath(n, engine)
+				const onOpen = () => openNotificationTarget(n, engine)
+				const isDesktop = getDesktopBridge() !== null
+				const isUnfocused =
+					document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
+				const desktopOptIn = useDesktopNotificationsStore.getState().enabled
+				const urgent = isUrgentNotification(n)
+
+				// Electron desktop: route through native OS Notification when hidden or unfocused.
+				if (isDesktop && isUnfocused && desktopOptIn) {
+					const category = desktopCategoryForNotification(n)
+					const hasReply = category === 'chat' && notificationChatChannelId(n) !== null
+					void showDesktopNotificationViaBridge({
+						notificationId: n.id,
+						title: n.title,
+						body: n.body,
+						routePath,
+						urgent,
+						category,
+						...(hasReply ? { hasReply: true, replyPlaceholder: 'Reply…' } : {})
+					})
+					continue
+				}
+
+				// Hidden browser tab + user opted in → system notification via SW (preferred)
+				// so clicking focuses the tab and opens `data.url`.
+				if (document.hidden && desktopOptIn) {
+					void showBrowserNotification(n, routePath, urgent, onOpen)
+					continue
+				}
+
+				useUiStore.getState().pushToast({
+					tone: urgent ? 'warning' : 'default',
 					title: n.title,
-					body: n.body,
-					routePath: routePathFor(n, docSlug),
-					urgent: n.kind === 'chat.dm' || n.kind.endsWith('.mentioned')
+					description: n.body || undefined,
+					actionLabel: t('notifications.arrival.open'),
+					onAction: onOpen
 				})
-				continue
 			}
+		})
 
-			// ADR-0037: tab hidden + user opted in → system notification instead
-			// of an in-app toast nobody would see. tag = notification id so the
-			// browser dedupes across tabs; the toast still fires when visible.
-			if (document.hidden && useDesktopNotificationsStore.getState().enabled) {
-				void showDesktopNotification(n, onOpen)
-				continue
-			}
-
-			useUiStore.getState().pushToast({
-				tone: 'default',
-				title: n.title,
-				description: n.body || undefined,
-				...(onOpen ? { actionLabel: t('notifications.arrival.open'), onAction: onOpen } : {})
-			})
+		return () => {
+			unsub()
 		}
-	}, [notifications, currentUserId, engine])
+	}, [currentUserId, engine])
 }
 
 /**
  * Show a system notification for an arrival. Prefers the service-worker
  * registration (required on Android Chrome, better tab-dedupe behavior) and
- * falls back to the plain Notification constructor. Clicking focuses the tab
- * and runs the deep link.
+ * falls back to the plain Notification constructor.
  */
-async function showDesktopNotification(n: NotificationDto, onOpen: (() => void) | undefined): Promise<void> {
+async function showBrowserNotification(
+	n: NotificationDto,
+	routePath: string,
+	urgent: boolean,
+	onOpen: (() => void) | undefined
+): Promise<void> {
 	if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
 	const options: NotificationOptions = {
 		body: n.body,
-		tag: n.id,
-		icon: '/favicon.svg'
+		tag: `${n.kind}:${n.entityId}`,
+		icon: '/images/icon.png',
+		badge: '/images/icon.png',
+		requireInteraction: urgent,
+		data: { url: routePath, notificationId: n.id }
 	}
 	try {
 		const reg = await navigator.serviceWorker?.getRegistration()

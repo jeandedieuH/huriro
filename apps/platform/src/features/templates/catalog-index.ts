@@ -22,6 +22,10 @@ export type TemplateCategoryKey =
 	| 'sales'
 	| 'marketing'
 	| 'hr-ops'
+	| 'agency'
+	| 'creator'
+	| 'education'
+	| 'finance-legal'
 	| 'workshop'
 	| 'personal'
 
@@ -40,6 +44,10 @@ export const TEMPLATE_CATEGORIES: readonly TemplateCategoryMeta[] = [
 	{ key: 'sales', label: 'Sales' },
 	{ key: 'marketing', label: 'Marketing' },
 	{ key: 'hr-ops', label: 'HR & Ops' },
+	{ key: 'agency', label: 'Agency' },
+	{ key: 'creator', label: 'Creator' },
+	{ key: 'education', label: 'Education' },
+	{ key: 'finance-legal', label: 'Finance & Legal' },
 	{ key: 'workshop', label: 'Workshops' },
 	{ key: 'personal', label: 'Personal' }
 ]
@@ -79,6 +87,8 @@ function normalizeBoardCategory(cat: BoardTemplateDef['category']): CatalogTempl
 	if (cat === 'planning') return 'product'
 	if (cat === 'strategy') return 'strategy'
 	if (cat === 'workshop') return 'workshop'
+	if (cat === 'creative') return 'creator'
+	if (cat === 'education') return 'education'
 	return 'product'
 }
 

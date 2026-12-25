@@ -16,11 +16,20 @@ export const NotificationKind = Type.Union([
 	Type.Literal('chat.dm'),
 	Type.Literal('chat.reply'),
 	Type.Literal('chat.message'),
+	Type.Literal('chat.reminder_due'),
+	Type.Literal('chat.keyword_match'),
 	Type.Literal('channel.access_granted'),
 	Type.Literal('approval.requested'),
 	Type.Literal('mail.assigned'),
 	Type.Literal('mail.mentioned'),
-	Type.Literal('mail.reply_needed')
+	Type.Literal('mail.reply_needed'),
+	Type.Literal('mail.review_requested'),
+	Type.Literal('mail.review_completed'),
+	Type.Literal('mail.follow_up_due'),
+	Type.Literal('mail.sla_breached'),
+	Type.Literal('mail.linked_task_reopened'),
+	Type.Literal('meeting.reminder_due'),
+	Type.Literal('meeting.waiting_room_knock')
 ])
 export type NotificationKind = Static<typeof NotificationKind>
 
@@ -209,3 +218,62 @@ export const SendTestEmailResponse = Type.Object({
 	to: Type.String()
 })
 export type SendTestEmailResponse = Static<typeof SendTestEmailResponse>
+
+export const SendTestWebPushResponse = Type.Object({
+	attempted: Type.Integer({ minimum: 0 }),
+	sent: Type.Integer({ minimum: 0 }),
+	revoked: Type.Integer({ minimum: 0 })
+})
+export type SendTestWebPushResponse = Static<typeof SendTestWebPushResponse>
+
+/** Shared mobile interactive push category IDs (server dispatch + mobile registration). */
+export const PUSH_CATEGORY_IDS = {
+	CHAT_MESSAGE: 'HURIRO_CHAT_MESSAGE',
+	INBOX_ITEM: 'HURIRO_INBOX_ITEM',
+	AGENT_APPROVAL: 'HURIRO_AGENT_APPROVAL'
+} as const
+
+/** Shared Android notification channel IDs (server dispatch + mobile channel setup). */
+export const ANDROID_NOTIFICATION_CHANNELS = {
+	DEFAULT: 'default',
+	CHAT: 'chat',
+	URGENT: 'urgent'
+} as const
+
+export const URGENT_NOTIFICATION_KINDS: ReadonlySet<string> = new Set([
+	'approval.requested',
+	'task.mentioned',
+	'doc.mentioned',
+	'chat.mentioned',
+	'chat.dm',
+	'chat.keyword_match',
+	'mail.mentioned',
+	'meeting.waiting_room_knock',
+	'meeting.reminder_due'
+])
+
+export function resolvePushCategoryAndChannel(
+	kind: string,
+	entityType: string
+): { readonly categoryId: string; readonly channelId: string; readonly isUrgent: boolean } {
+	const isUrgent = URGENT_NOTIFICATION_KINDS.has(kind)
+	if (kind === 'approval.requested' || entityType === 'agent_approval') {
+		return {
+			categoryId: PUSH_CATEGORY_IDS.AGENT_APPROVAL,
+			channelId: ANDROID_NOTIFICATION_CHANNELS.URGENT,
+			isUrgent: true
+		}
+	}
+	if (kind.startsWith('chat.') || entityType === 'channel' || entityType === 'chat_channel') {
+		return {
+			categoryId: PUSH_CATEGORY_IDS.CHAT_MESSAGE,
+			channelId: isUrgent ? ANDROID_NOTIFICATION_CHANNELS.URGENT : ANDROID_NOTIFICATION_CHANNELS.CHAT,
+			isUrgent
+		}
+	}
+	return {
+		categoryId: PUSH_CATEGORY_IDS.INBOX_ITEM,
+		channelId: isUrgent ? ANDROID_NOTIFICATION_CHANNELS.URGENT : ANDROID_NOTIFICATION_CHANNELS.DEFAULT,
+		isUrgent
+	}
+}

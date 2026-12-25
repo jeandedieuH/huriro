@@ -45,10 +45,12 @@ import {
 	listPendingInvitations,
 	listResourceAclEntries,
 	listResourceAclLevelsForUser,
+	listWorkspaceRoles,
 	type MembershipSummaryRow,
 	markInvitationAccepted,
 	type PendingInvitationSummary,
 	revokePendingInvitation,
+	updateAclEntryPermission,
 	updateMembershipStatus,
 	upsertPendingInvitation
 } from './repo'
@@ -508,6 +510,158 @@ const ACL_RESOURCE_TO_SYNC_ENTITY = {
 	mail_account: 'project'
 } as const satisfies Record<AclResourceType, SyncEntityType>
 
+export async function assertNotLastPrivateManager(
+	tx: Queryable,
+	workspaceId: string,
+	resourceType: AclResourceType,
+	resourceId: string,
+	excludeAclId: string
+): Promise<void> {
+	if (resourceType !== 'project' && resourceType !== 'doc_page') return
+	const [resource] =
+		resourceType === 'project'
+			? await tx<{ visibility: string }[]>`
+				SELECT visibility FROM projects
+				WHERE workspace_id = ${workspaceId} AND id = ${resourceId}
+			`
+			: await tx<{ visibility: string }[]>`
+				SELECT visibility FROM doc_pages
+				WHERE workspace_id = ${workspaceId} AND id = ${resourceId}
+			`
+	if (resource?.visibility !== 'private') return
+	const [others] = await tx<{ n: number }[]>`
+		SELECT count(*)::int AS n
+		FROM acl_entries a
+		WHERE a.workspace_id = ${workspaceId}
+			AND a.resource_type = ${resourceType}
+			AND a.resource_id = ${resourceId}
+			AND a.permission = 'manage'
+			AND a.id <> ${excludeAclId}
+			AND (
+				a.principal_type = 'workspace'
+				OR (
+					a.principal_type = 'user' AND EXISTS (
+						SELECT 1 FROM memberships m
+						WHERE m.workspace_id = ${workspaceId}
+							AND m.user_id = a.principal_id AND m.status = 'active'
+					)
+				)
+				OR (
+					a.principal_type = 'role' AND EXISTS (
+						SELECT 1 FROM memberships m
+						JOIN roles r ON r.id = m.role_id
+						WHERE m.workspace_id = ${workspaceId}
+							AND m.status = 'active' AND r.id = a.principal_id
+					)
+				)
+			)
+	`
+	if ((others?.n ?? 0) === 0) {
+		const label = resourceType === 'project' ? 'project' : 'document'
+		throw new HttpError(
+			409,
+			'conflict',
+			`A private ${label} must keep at least one manager. Grant another manager before removing this one.`
+		)
+	}
+}
+
+export async function updateAcl(
+	tx: Queryable,
+	args: {
+		readonly workspaceId: string
+		readonly aclId: string
+		readonly permission: AclLevel
+		readonly updatedBy: string
+	}
+): Promise<{ readonly entry: AclEntryRow; readonly cursor: number }> {
+	const [current] = await tx<AclEntryRow[]>`
+		SELECT
+			id,
+			workspace_id AS "workspaceId",
+			resource_type AS "resourceType",
+			resource_id AS "resourceId",
+			principal_type AS "principalType",
+			principal_id AS "principalId",
+			permission,
+			granted_by AS "grantedBy",
+			created_at::text AS "createdAt"
+		FROM acl_entries
+		WHERE workspace_id = ${args.workspaceId} AND id = ${args.aclId}
+	`
+	if (!current) {
+		throw new HttpError(404, 'not_found', 'ACL entry not found')
+	}
+	if (current.permission === 'manage' && args.permission !== 'manage') {
+		await assertNotLastPrivateManager(
+			tx,
+			args.workspaceId,
+			current.resourceType,
+			current.resourceId,
+			current.id
+		)
+	}
+	const entry = await updateAclEntryPermission(tx, {
+		workspaceId: args.workspaceId,
+		aclId: args.aclId,
+		permission: args.permission,
+		grantedBy: args.updatedBy
+	})
+	if (!entry) {
+		throw new HttpError(404, 'not_found', 'ACL entry not found')
+	}
+
+	await emitEvent(tx, {
+		aggregate: 'acl',
+		aggregateId: entry.id,
+		eventType: TENANCY_EVENTS.AclGranted,
+		workspaceId: args.workspaceId,
+		payload: {
+			aclId: entry.id,
+			resourceType: entry.resourceType,
+			resourceId: entry.resourceId,
+			principalType: entry.principalType,
+			principalId: entry.principalId,
+			permission: entry.permission,
+			grantedBy: args.updatedBy
+		}
+	})
+
+	await audit(tx, {
+		workspaceId: args.workspaceId,
+		actorType: 'user',
+		actorId: args.updatedBy,
+		action: 'acl.update',
+		targetType: entry.resourceType,
+		targetId: entry.resourceId,
+		metadata: {
+			aclId: entry.id,
+			previousPermission: current.permission,
+			permission: entry.permission
+		}
+	})
+
+	const syncEntityType = ACL_RESOURCE_TO_SYNC_ENTITY[entry.resourceType]
+	const cursor = await appendChange(tx, args.workspaceId, {
+		entityType: syncEntityType,
+		entityId: entry.resourceId,
+		action: 'grant',
+		scope: [`${entry.resourceType}:${entry.resourceId}`],
+		payload: {
+			resourceType: entry.resourceType,
+			resourceId: entry.resourceId,
+			principalType: entry.principalType,
+			principalId: entry.principalId,
+			permission: entry.permission
+		},
+		actorId: args.updatedBy
+	})
+
+	return { entry, cursor }
+}
+
+export { listWorkspaceRoles }
+
 export async function grantAcl(
 	tx: Queryable,
 	args: {
@@ -525,6 +679,30 @@ export async function grantAcl(
 	}
 	if (args.principalType !== 'workspace' && !args.principalId) {
 		throw new HttpError(422, 'validation_failed', 'principalId is required for user/role ACL')
+	}
+
+	// Prevent silently downgrading the last manager on a private project or doc via upsert.
+	if (args.permission !== 'manage') {
+		const [existingManage] = await tx<{ id: string }[]>`
+			SELECT id FROM acl_entries
+			WHERE workspace_id = ${args.workspaceId}
+				AND resource_type = ${args.resourceType}
+				AND resource_id = ${args.resourceId}
+				AND principal_type = ${args.principalType}
+				AND COALESCE(principal_id, '00000000-0000-7000-8000-000000000000'::uuid) =
+					COALESCE(${args.principalId}::uuid, '00000000-0000-7000-8000-000000000000'::uuid)
+				AND permission = 'manage'
+			LIMIT 1
+		`
+		if (existingManage) {
+			await assertNotLastPrivateManager(
+				tx,
+				args.workspaceId,
+				args.resourceType,
+				args.resourceId,
+				existingManage.id
+			)
+		}
 	}
 
 	const entry = await insertAclEntry(tx, args)

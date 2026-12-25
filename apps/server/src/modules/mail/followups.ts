@@ -84,11 +84,20 @@ export async function runMailFollowupsOnce(sql: Sql, pubsub?: RealtimePubSub): P
 				VALUES (${item.workspaceId}, ${item.id}, 'follow_up_due', NULL, '{}'::jsonb)
 			`
 			if (conv.assigneeId) {
-				await tx`
+				const [notif] = await tx<{ id: string }[]>`
 					INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 					VALUES (${item.workspaceId}, ${conv.assigneeId}, 'system', NULL, 'mail.follow_up_due',
-						'mail_conversation', ${item.id}, 'Mail follow-up due', ${conv.subject}, '{}'::jsonb)
+						'mail_conversation', ${item.id}, 'Mail follow-up due', ${conv.subject},
+						${tx.json({ conversationId: item.id, inboxId: conv.inboxId } as never)})
+					RETURNING id
 				`
+				if (notif) {
+					await tx`
+						INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+						VALUES (${item.workspaceId}, 'notification', ${notif.id}, 'notifications.deliver.v1',
+							${tx.json({ notificationIds: [notif.id] } as never)})
+					`
+				}
 			}
 			const cursor = await appendMailConversationHint(tx, item.workspaceId, {
 				conversationId: item.id,

@@ -22,6 +22,70 @@ export interface DocVersionDiffHunk {
 	readonly text: string
 }
 
+export interface MarkdownSerializeOptions {
+	readonly publicMode?: boolean | undefined
+	readonly resolveFileUrl?: ((fileId: string, kind: string, title: string) => string | null) | undefined
+	readonly resolveSyncedBlock?: ((syncedBlockId: string) => Record<string, unknown> | null) | undefined
+	readonly resolveWhiteboardEmbed?:
+		| ((
+				pageId: string,
+				frameId?: string
+		  ) => { readonly title?: string | undefined; readonly href?: string | undefined } | null)
+		| undefined
+	readonly resolveLinkedView?:
+		| ((
+				sourceType: string,
+				sourceId: string,
+				viewId?: string
+		  ) => {
+				readonly title?: string | undefined
+				readonly headers: readonly string[]
+				readonly rows: readonly (readonly string[])[]
+				readonly redacted?: boolean | undefined
+		  } | null)
+		| undefined
+	readonly resolveEntityMention?:
+		| ((
+				entityType: string,
+				entityId: string,
+				label: string
+		  ) => {
+				readonly label: string
+				readonly href?: string | undefined
+				readonly redacted?: boolean | undefined
+		  } | null)
+		| undefined
+	readonly resolveReferenceBlock?:
+		| ((
+				entityType: string,
+				entityId: string,
+				identifier: string,
+				title: string
+		  ) => {
+				readonly label: string
+				readonly href?: string | undefined
+				readonly redacted?: boolean | undefined
+		  } | null)
+		| undefined
+}
+
+const WORKSPACE_FILE_URL_RE = /^\/api\/v1\/files\/([0-9a-f-]{36})\/download(?:\?.*)?$/i
+
+function resolveMdFileUrl(
+	rawUrl: string,
+	fileId: string | null,
+	kind: string,
+	title: string,
+	opts?: MarkdownSerializeOptions
+): string {
+	const matchedId = fileId || WORKSPACE_FILE_URL_RE.exec(rawUrl.trim())?.[1] || null
+	if (matchedId && opts?.resolveFileUrl) {
+		const mapped = opts.resolveFileUrl(matchedId, kind, title)
+		return mapped && isSafeUrl(mapped) ? mapped : ''
+	}
+	return isSafeUrl(rawUrl) ? rawUrl : ''
+}
+
 function hash32Hex(input: string, init: number): string {
 	let h = init >>> 0
 	for (let i = 0; i < input.length; i++) {
@@ -435,7 +499,10 @@ export function markdownToProseMirrorJson(
 	}
 }
 
-function serializeInline(nodes: readonly ProseMirrorNodeJson[] | undefined): string {
+function serializeInline(
+	nodes: readonly ProseMirrorNodeJson[] | undefined,
+	opts?: MarkdownSerializeOptions
+): string {
 	if (!nodes || nodes.length === 0) return ''
 	return nodes
 		.map((node) => {
@@ -444,16 +511,25 @@ function serializeInline(nodes: readonly ProseMirrorNodeJson[] | undefined): str
 				return `$${String(node.attrs?.['latex'] ?? '')}$`
 			}
 			if (node.type === 'entityMention') {
-				const label = String(node.attrs?.['label'] ?? '')
+				const rawLabel = String(node.attrs?.['label'] ?? '')
 				const rawEntityType = String(node.attrs?.['entityType'] ?? 'person')
 				const entityType = rawEntityType === 'issue' ? 'task' : rawEntityType
 				const entityId = String(node.attrs?.['entityId'] ?? '')
-				return `@[${label}](${entityType}:${entityId})`
+				if (opts?.publicMode) {
+					const resolved = opts.resolveEntityMention?.(entityType, entityId, rawLabel) ?? null
+					if (resolved?.href && isSafeUrl(resolved.href) && !resolved.redacted) {
+						return `[${resolved.label}](${resolved.href})`
+					}
+					if (entityType === 'person') return `@${resolved?.label || rawLabel || 'Member'}`
+					return resolved?.label || (entityType === 'doc' ? 'Private page' : 'Private task')
+				}
+				return `@[${rawLabel}](${entityType}:${entityId})`
 			}
 			if (node.type === 'image') {
-				const src = String(node.attrs?.['src'] ?? '')
+				const rawSrc = String(node.attrs?.['src'] ?? '')
 				const alt = String(node.attrs?.['alt'] ?? '')
-				return isSafeUrl(src) ? `![${alt}](${src})` : ''
+				const src = resolveMdFileUrl(rawSrc, null, 'image', alt, opts)
+				return src ? `![${alt}](${src})` : ''
 			}
 			if (node.type !== 'text') return ''
 			const marks = node.marks ?? []
@@ -488,7 +564,12 @@ function toneToGithubAlert(tone: string): string {
 	}
 }
 
-function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, indent = ''): string {
+function serializeBlocks(
+	nodes: readonly ProseMirrorNodeJson[] | undefined,
+	indent = '',
+	opts?: MarkdownSerializeOptions,
+	visitedSyncedBlocks: Set<string> = new Set()
+): string {
 	if (!nodes || nodes.length === 0) return ''
 	const parts: string[] = []
 
@@ -497,11 +578,11 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			case 'heading': {
 				const level = Number(node.attrs?.['level'] ?? 1)
 				const hashes = '#'.repeat(Math.max(1, Math.min(6, level)))
-				parts.push(`${hashes} ${serializeInline(node.content)}`)
+				parts.push(`${hashes} ${serializeInline(node.content, opts)}`)
 				break
 			}
 			case 'paragraph': {
-				parts.push(serializeInline(node.content))
+				parts.push(serializeInline(node.content, opts))
 				break
 			}
 			case 'codeBlock': {
@@ -511,7 +592,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 				break
 			}
 			case 'blockquote': {
-				const inner = serializeBlocks(node.content)
+				const inner = serializeBlocks(node.content, '', opts, visitedSyncedBlocks)
 				parts.push(
 					inner
 						.split('\n')
@@ -522,7 +603,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			}
 			case 'callout': {
 				const tone = toneToGithubAlert(String(node.attrs?.['tone'] ?? 'info'))
-				const inner = serializeBlocks(node.content)
+				const inner = serializeBlocks(node.content, '', opts, visitedSyncedBlocks)
 				const lines = inner.split('\n')
 				const firstLine = `> [!${tone}] ${lines[0] ?? ''}`.trimEnd()
 				const rest = lines.slice(1).map((line) => (line ? `> ${line}` : '>'))
@@ -531,7 +612,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			}
 			case 'toggle': {
 				const summary = String(node.attrs?.['summary'] ?? 'Details')
-				const inner = serializeBlocks(node.content)
+				const inner = serializeBlocks(node.content, '', opts, visitedSyncedBlocks)
 				parts.push(`<details>\n<summary>${summary}</summary>\n\n${inner}\n\n</details>`)
 				break
 			}
@@ -539,17 +620,19 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 				const level = Number(node.attrs?.['level'] ?? 2)
 				const hashes = '#'.repeat(Math.max(1, Math.min(3, level)))
 				const summary = String(node.attrs?.['summary'] ?? 'Toggle heading')
-				const inner = serializeBlocks(node.content)
+				const inner = serializeBlocks(node.content, '', opts, visitedSyncedBlocks)
 				parts.push(`<details>\n<summary>${hashes} ${summary}</summary>\n\n${inner}\n\n</details>`)
 				break
 			}
 			case 'columns': {
-				const colTexts = (node.content ?? []).map((col) => serializeBlocks(col.content)).filter(Boolean)
+				const colTexts = (node.content ?? [])
+					.map((col) => serializeBlocks(col.content, '', opts, visitedSyncedBlocks))
+					.filter(Boolean)
 				if (colTexts.length > 0) parts.push(colTexts.join('\n\n'))
 				break
 			}
 			case 'column': {
-				const inner = serializeBlocks(node.content)
+				const inner = serializeBlocks(node.content, '', opts, visitedSyncedBlocks)
 				if (inner) parts.push(inner)
 				break
 			}
@@ -574,8 +657,55 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 				break
 			}
 			case 'syncedBlock': {
+				const syncedBlockId = String(node.attrs?.['syncedBlockId'] ?? '')
+				if (syncedBlockId && opts?.resolveSyncedBlock && !visitedSyncedBlocks.has(syncedBlockId)) {
+					visitedSyncedBlocks.add(syncedBlockId)
+					try {
+						const resolvedDoc = opts.resolveSyncedBlock(syncedBlockId)
+						const content = Array.isArray(resolvedDoc?.['content'])
+							? (resolvedDoc['content'] as ProseMirrorNodeJson[])
+							: null
+						if (content && content.length > 0) {
+							parts.push(serializeBlocks(content, indent, opts, visitedSyncedBlocks))
+							break
+						}
+					} finally {
+						visitedSyncedBlocks.delete(syncedBlockId)
+					}
+				}
 				const fallback = String(node.attrs?.['fallbackText'] ?? node.attrs?.['title'] ?? 'Synced block')
 				parts.push(`> ${fallback}`)
+				break
+			}
+			case 'whiteboardEmbed': {
+				const pageId = String(node.attrs?.['pageId'] ?? '')
+				const frameId = String(node.attrs?.['frameId'] ?? '') || undefined
+				const resolved = pageId ? opts?.resolveWhiteboardEmbed?.(pageId, frameId) : null
+				if (resolved?.href && isSafeUrl(resolved.href)) {
+					parts.push(`[${resolved.title || 'Embedded whiteboard'}](${resolved.href})`)
+				} else {
+					parts.push(
+						`> ${opts?.publicMode ? 'Private whiteboard' : resolved?.title || 'Embedded whiteboard'}`
+					)
+				}
+				break
+			}
+			case 'linkedViewBlock': {
+				const sourceType = String(node.attrs?.['sourceType'] ?? 'database')
+				const sourceId = String(node.attrs?.['sourceId'] ?? '')
+				const viewId = String(node.attrs?.['viewId'] ?? '') || undefined
+				const resolved = sourceId ? opts?.resolveLinkedView?.(sourceType, sourceId, viewId) : null
+				if (resolved && !resolved.redacted && resolved.headers.length > 0) {
+					const header = `| ${resolved.headers.join(' | ')} |`
+					const sep = `| ${resolved.headers.map(() => '---').join(' | ')} |`
+					const body = resolved.rows.map((r) => `| ${r.map((c) => c.replace(/\n+/g, ' ')).join(' | ')} |`)
+					const titlePrefix = resolved.title ? `**${resolved.title}**\n\n` : ''
+					parts.push(`${titlePrefix}${[header, sep, ...body].join('\n')}`)
+				} else {
+					parts.push(
+						`> ${opts?.publicMode || resolved?.redacted ? 'Linked view (private)' : resolved?.title || 'Linked view'}`
+					)
+				}
 				break
 			}
 			case 'buttonBlock': {
@@ -585,7 +715,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			}
 			case 'bulletList': {
 				const items = (node.content ?? []).map((item) => {
-					const inner = serializeBlocks(item.content, `${indent}  `)
+					const inner = serializeBlocks(item.content, `${indent}  `, opts, visitedSyncedBlocks)
 					const [first, ...rest] = inner.split('\n')
 					return [`${indent}- ${first ?? ''}`, ...rest.map((r) => (r ? `${indent}  ${r}` : ''))].join('\n')
 				})
@@ -594,7 +724,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			}
 			case 'orderedList': {
 				const items = (node.content ?? []).map((item, idx) => {
-					const inner = serializeBlocks(item.content, `${indent}   `)
+					const inner = serializeBlocks(item.content, `${indent}   `, opts, visitedSyncedBlocks)
 					const [first, ...rest] = inner.split('\n')
 					return [
 						`${indent}${idx + 1}. ${first ?? ''}`,
@@ -607,7 +737,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 			case 'taskList': {
 				const items = (node.content ?? []).map((item) => {
 					const checked = item.attrs?.['checked'] === true ? 'x' : ' '
-					const inner = serializeBlocks(item.content, `${indent}  `)
+					const inner = serializeBlocks(item.content, `${indent}  `, opts, visitedSyncedBlocks)
 					const [first, ...rest] = inner.split('\n')
 					return [
 						`${indent}- [${checked}] ${first ?? ''}`,
@@ -622,7 +752,7 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 				if (rows.length === 0) break
 				const renderedRows = rows.map((row) => {
 					const cells = (row.content ?? []).map((cell) =>
-						serializeBlocks(cell.content).replace(/\n+/g, ' ').trim()
+						serializeBlocks(cell.content, '', opts, visitedSyncedBlocks).replace(/\n+/g, ' ').trim()
 					)
 					return `| ${cells.join(' | ')} |`
 				})
@@ -636,15 +766,33 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 				break
 			}
 			case 'referenceBlock': {
+				const rawEntityType = String(node.attrs?.['entityType'] ?? 'doc')
+				const entityType = rawEntityType === 'issue' ? 'task' : rawEntityType
+				const entityId = String(node.attrs?.['entityId'] ?? '')
 				const idf = String(node.attrs?.['identifier'] ?? '')
 				const title = String(node.attrs?.['title'] ?? '')
+				if (opts?.publicMode) {
+					const resolved = opts.resolveReferenceBlock?.(entityType, entityId, idf, title) ?? null
+					if (resolved?.href && isSafeUrl(resolved.href) && !resolved.redacted) {
+						parts.push(`> Reference: [${resolved.label}](${resolved.href})`)
+					} else {
+						parts.push(`> ${resolved?.label || 'Private item'}`)
+					}
+					break
+				}
 				parts.push(`> Reference: ${idf ? `${idf} — ` : ''}${title}`)
 				break
 			}
 			case 'embed': {
-				const url = String(node.attrs?.['url'] ?? '')
-				const title = String(node.attrs?.['title'] ?? '') || url
-				if (isSafeUrl(url)) parts.push(`[${title}](${url})`)
+				const rawUrl = String(node.attrs?.['url'] ?? '')
+				const fileId =
+					typeof node.attrs?.['fileId'] === 'string' && node.attrs['fileId'] ? node.attrs['fileId'] : null
+				const kind = String(node.attrs?.['kind'] ?? 'link')
+				const rawTitle = String(node.attrs?.['title'] ?? '')
+				const url = resolveMdFileUrl(rawUrl, fileId, kind, rawTitle, opts)
+				if (!url) break
+				const title = rawTitle || url
+				parts.push(kind === 'image' ? `![${title}](${url})` : `[${title}](${url})`)
 				break
 			}
 			default:
@@ -655,9 +803,12 @@ function serializeBlocks(nodes: readonly ProseMirrorNodeJson[] | undefined, inde
 	return parts.join('\n\n')
 }
 
-export function proseMirrorJsonToMarkdown(doc: Record<string, unknown>): string {
+export function proseMirrorJsonToMarkdown(
+	doc: Record<string, unknown>,
+	opts?: MarkdownSerializeOptions
+): string {
 	const content = Array.isArray(doc['content']) ? (doc['content'] as ProseMirrorNodeJson[]) : []
-	return serializeBlocks(content)
+	return serializeBlocks(content, '', opts)
 }
 
 export function markdownToYDocUpdate(markdown: string, seed = 'md'): Uint8Array {
@@ -666,9 +817,9 @@ export function markdownToYDocUpdate(markdown: string, seed = 'md'): Uint8Array 
 	return Y.encodeStateAsUpdate(ydoc)
 }
 
-export function ydocToMarkdown(ydoc: Y.Doc): string {
+export function ydocToMarkdown(ydoc: Y.Doc, opts?: MarkdownSerializeOptions): string {
 	const json = ydocToProseMirrorJson(ydoc)
-	return proseMirrorJsonToMarkdown(json)
+	return proseMirrorJsonToMarkdown(json, opts)
 }
 
 /**

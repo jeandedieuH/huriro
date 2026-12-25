@@ -6,6 +6,7 @@ import { Archive, FolderKanban, Globe, Grid2x2, List, Lock, Plus, Search, Star }
 import { useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { getCoverStyle } from '@/components/ui/cover-presets'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { navigateToAppPath, navigateToProject } from '@/lib/navigation'
@@ -294,11 +295,18 @@ function FavoriteButton({
 }
 
 function ProjectRow({ project, favorite, leadName, onOpen, onToggleFavorite }: ProjectItemProps) {
+	const coverStyle = getCoverStyle(project.cover)
 	return (
-		<div className="flex items-center gap-3 px-3 py-2.5">
-			<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-base">
+		<div className="relative flex items-center gap-3 overflow-hidden px-3 py-2.5">
+			{coverStyle ? <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={coverStyle} /> : null}
+			<div
+				className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-accent text-base"
+				style={coverStyle}
+			>
 				{project.icon ? (
-					<span aria-hidden>{project.icon}</span>
+					<span aria-hidden className="drop-shadow-xs">
+						{project.icon}
+					</span>
 				) : (
 					<FolderKanban className="size-4 text-muted-foreground" aria-hidden />
 				)}
@@ -325,36 +333,46 @@ function ProjectRow({ project, favorite, leadName, onOpen, onToggleFavorite }: P
 }
 
 function ProjectCard({ project, favorite, leadName, onOpen, onToggleFavorite }: ProjectItemProps) {
+	const coverStyle = getCoverStyle(project.cover)
 	return (
-		<article className="flex h-full flex-col rounded-xl border border-border bg-card p-3">
-			<div className="flex items-start gap-2">
-				<div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-base">
-					{project.icon ? (
-						<span aria-hidden>{project.icon}</span>
-					) : (
-						<FolderKanban className="size-4 text-muted-foreground" aria-hidden />
-					)}
-				</div>
-				<div className="min-w-0 flex-1">
-					<button
-						type="button"
-						onClick={onOpen}
-						className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+		<article className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card">
+			{coverStyle ? (
+				<div className="h-14 w-full shrink-0 border-b border-border/50" style={coverStyle} aria-hidden />
+			) : null}
+			<div className="flex flex-1 flex-col p-3">
+				<div className="flex items-start gap-2">
+					<div
+						className={`flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card text-base shadow-(--shadow-1) ${
+							coverStyle ? '-mt-7' : 'bg-accent'
+						}`}
 					>
-						<span className="block truncate text-sm font-medium text-foreground">{project.name}</span>
-						<span className="mt-0.5 flex items-center gap-2">
-							<ProjectBadges project={project} />
-						</span>
-					</button>
+						{project.icon ? (
+							<span aria-hidden>{project.icon}</span>
+						) : (
+							<FolderKanban className="size-4 text-muted-foreground" aria-hidden />
+						)}
+					</div>
+					<div className="min-w-0 flex-1">
+						<button
+							type="button"
+							onClick={onOpen}
+							className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						>
+							<span className="block truncate text-sm font-medium text-foreground">{project.name}</span>
+							<span className="mt-0.5 flex items-center gap-2">
+								<ProjectBadges project={project} />
+							</span>
+						</button>
+					</div>
+					<FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
 				</div>
-				<FavoriteButton favorite={favorite} onToggle={onToggleFavorite} />
+				<p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+					{project.description || project.goal || t('projects.directory.no-description')}
+				</p>
+				<p className="mt-auto pt-3 text-[11px] text-muted-foreground">
+					{t('projects.fields.lead-value', { name: leadName })}
+				</p>
 			</div>
-			<p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-				{project.description || project.goal || t('projects.directory.no-description')}
-			</p>
-			<p className="mt-auto pt-3 text-[11px] text-muted-foreground">
-				{t('projects.fields.lead-value', { name: leadName })}
-			</p>
 		</article>
 	)
 }

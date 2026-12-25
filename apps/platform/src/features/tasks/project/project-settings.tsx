@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ColorPicker, type ColorPickerLabels, ColorSwatch } from '@/components/ui/color-picker'
+import { ColorPicker, ColorSwatch } from '@/components/ui/color-picker'
+import { CoverPicker } from '@/components/ui/cover-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -27,6 +28,8 @@ import { detectBrowserTimezone, listTimezoneOptions } from '@/lib/timezones'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
+	ColorTokenBadge,
+	colorPickerLabels,
 	formatShortDateTime,
 	memberDisplayName,
 	PROJECT_COVER_OPTIONS,
@@ -36,61 +39,6 @@ import {
 
 export type ProjectSettingsSection =
 	'general' | 'members' | 'features' | 'states' | 'labels' | 'estimates' | 'cycles' | 'intake' | 'archive'
-
-function colorPickerLabels(): ColorPickerLabels {
-	return {
-		label: t('projects.color.label'),
-		options: {
-			neutral: t('projects.color.neutral'),
-			primary: t('projects.color.primary'),
-			info: t('projects.color.info'),
-			success: t('projects.color.success'),
-			warning: t('projects.color.warning'),
-			danger: t('projects.color.danger'),
-			teal: t('projects.color.teal'),
-			violet: t('projects.color.violet'),
-			pink: t('projects.color.pink'),
-			orange: t('projects.color.orange')
-		}
-	}
-}
-
-function colorBadgeTone(
-	color: string
-): 'outline' | 'default' | 'info' | 'success' | 'warning' | 'danger' | 'teal' | 'violet' | 'pink' | 'orange' {
-	switch (color) {
-		case 'primary':
-			return 'default'
-		case 'info':
-			return 'info'
-		case 'success':
-			return 'success'
-		case 'warning':
-			return 'warning'
-		case 'danger':
-			return 'danger'
-		case 'teal':
-			return 'teal'
-		case 'violet':
-			return 'violet'
-		case 'pink':
-			return 'pink'
-		case 'orange':
-			return 'orange'
-		default:
-			return 'outline'
-	}
-}
-
-function ColorTokenBadge({ color }: { readonly color: string }) {
-	const labels = colorPickerLabels()
-	return (
-		<Badge tone={colorBadgeTone(color)}>
-			<ColorSwatch value={color} className="size-2" />
-			{labels.options[color] ?? color}
-		</Badge>
-	)
-}
 
 const SECTIONS: readonly ProjectSettingsSection[] = [
 	'general',
@@ -336,23 +284,17 @@ function GeneralSection({
 				</div>
 				<div className="space-y-1">
 					<span className="text-xs font-medium">{t('projects.fields.cover')}</span>
-					<Select
-						value={cover}
+					<CoverPicker
+						value={cover === 'none' ? null : cover}
 						disabled={!editable}
-						onValueChange={(v) => setCover(v as ProjectCoverOption | 'none')}
-					>
-						<SelectTrigger aria-label={t('projects.fields.cover')}>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="none">{t('projects.fields.cover-none')}</SelectItem>
-							{PROJECT_COVER_OPTIONS.map((option) => (
-								<SelectItem key={option} value={option}>
-									{t(`projects.cover.${option}` as never)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+						ariaLabel={t('projects.fields.cover')}
+						labels={{
+							label: t('projects.fields.cover'),
+							remove: t('docs.cover.remove'),
+							none: t('projects.fields.cover-none')
+						}}
+						onSelect={(nextCover) => setCover(nextCover ?? 'none')}
+					/>
 				</div>
 			</div>
 

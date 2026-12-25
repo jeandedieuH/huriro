@@ -84,13 +84,42 @@ describe('Phase 4 advanced releases (T4.1-T4.8)', () => {
 			fireEvent.change(within(typeDialog).getByLabelText('Type name'), {
 				target: { value: 'Incident' }
 			})
+			fireEvent.click(within(typeDialog).getByRole('button', { name: 'Choose a color: Neutral' }))
+			const createColorPopover = await screen.findByRole('dialog', { name: 'Choose a color' })
+			fireEvent.click(within(createColorPopover).getByRole('button', { name: 'Orange' }))
+			await waitFor(() =>
+				expect(screen.queryByRole('dialog', { name: 'Choose a color' })).not.toBeInTheDocument()
+			)
 			fireEvent.click(within(typeDialog).getByRole('checkbox', { name: 'Customer tier' }))
 			fireEvent.click(within(typeDialog).getByRole('button', { name: 'Save' }))
-			await waitFor(() =>
-				expect(boot.engine.collections.projectTaskTypes.toArray.some((row) => row.name === 'Incident')).toBe(
-					true
+			const customerTierId = boot.engine.collections.projectProperties.toArray.find(
+				(p) => p.name === 'Customer tier'
+			)!.id
+			await waitFor(() => {
+				const incident = boot.engine.collections.projectTaskTypes.toArray.find(
+					(row) => row.name === 'Incident'
 				)
+				expect(incident?.color).toBe('orange')
+				expect(incident?.propertyIds).toContain(customerTierId)
+			})
+
+			const incidentRow = screen.getByText('Incident').closest('li')!
+			fireEvent.click(within(incidentRow).getByRole('button', { name: 'Edit' }))
+			const editTypeDialog = await screen.findByRole('dialog')
+			fireEvent.click(within(editTypeDialog).getByRole('button', { name: 'Choose a color: Orange' }))
+			const editColorPopover = await screen.findByRole('dialog', { name: 'Choose a color' })
+			fireEvent.click(within(editColorPopover).getByRole('button', { name: 'Violet' }))
+			await waitFor(() =>
+				expect(screen.queryByRole('dialog', { name: 'Choose a color' })).not.toBeInTheDocument()
 			)
+			fireEvent.click(within(editTypeDialog).getByRole('button', { name: 'Save' }))
+			await waitFor(() => {
+				const incident = boot.engine.collections.projectTaskTypes.toArray.find(
+					(row) => row.name === 'Incident'
+				)
+				expect(incident?.color).toBe('violet')
+				expect(incident?.propertyIds).toContain(customerTierId)
+			})
 
 			fireEvent.click(screen.getByRole('tab', { name: 'Templates' }))
 			expect(await screen.findByText('Bug template')).toBeInTheDocument()

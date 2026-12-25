@@ -15,6 +15,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 	uuid
 } from 'drizzle-orm/pg-core'
 import { files } from './files'
@@ -387,7 +388,9 @@ export const docPublicShares = pgTable(
 	(t) => [
 		unique('uq_doc_public_shares_ws_id').on(t.workspaceId, t.id),
 		unique('uq_doc_public_shares_page').on(t.workspaceId, t.pageId),
-		unique('uq_doc_public_shares_slug').on(t.workspaceId, t.publicSlug),
+		uniqueIndex('uq_doc_public_shares_active_slug')
+			.on(t.workspaceId, t.publicSlug)
+			.where(sql`${t.revokedAt} IS NULL`),
 		foreignKey({
 			columns: [t.workspaceId, t.pageId],
 			foreignColumns: [docPages.workspaceId, docPages.id],

@@ -6920,8 +6920,31 @@ export function createPreviewApiBridge(
 				principalId: input.principalId,
 				permission: input.permission
 			}
+			const existingIdx = (docAclsByResource.get(key) ?? []).findIndex(
+				(i) => i.principalType === input.principalType && i.principalId === input.principalId
+			)
+			if (existingIdx >= 0) {
+				const list = [...(docAclsByResource.get(key) ?? [])]
+				const updated = { ...list[existingIdx]!, permission: input.permission }
+				list[existingIdx] = updated
+				docAclsByResource.set(key, list)
+				return updated
+			}
 			docAclsByResource.set(key, [...(docAclsByResource.get(key) ?? []), item])
 			return item
+		},
+		async updateResourceAcl(aclId, permission) {
+			for (const [k, list] of docAclsByResource.entries()) {
+				const idx = list.findIndex((i) => i.id === aclId)
+				if (idx >= 0) {
+					const next = [...list]
+					const updated = { ...next[idx]!, permission }
+					next[idx] = updated
+					docAclsByResource.set(k, next)
+					return updated
+				}
+			}
+			throw new Error('ACL entry not found')
 		},
 		async revokeResourceAcl(aclId) {
 			for (const [k, list] of docAclsByResource.entries()) {
@@ -6930,6 +6953,14 @@ export function createPreviewApiBridge(
 					list.filter((i) => i.id !== aclId)
 				)
 			}
+		},
+		async listRoles() {
+			return [
+				{ id: '00000000-0000-7000-8000-000000000101', key: 'owner', name: 'Owner', rank: 100 },
+				{ id: '00000000-0000-7000-8000-000000000102', key: 'admin', name: 'Admin', rank: 80 },
+				{ id: '00000000-0000-7000-8000-000000000103', key: 'member', name: 'Member', rank: 50 },
+				{ id: '00000000-0000-7000-8000-000000000104', key: 'guest', name: 'Guest', rank: 10 }
+			]
 		},
 		async listChannels() {
 			return previewChannels.filter((c) => c.archivedAt === null)
@@ -8209,6 +8240,7 @@ export function createPreviewApiBridge(
 				...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
 				...(body.webPushEnabled !== undefined ? { webPushEnabled: body.webPushEnabled } : {}),
 				...(body.mobilePushEnabled !== undefined ? { mobilePushEnabled: body.mobilePushEnabled } : {}),
+				...(body.alertKeywords !== undefined ? { alertKeywords: [...body.alertKeywords] } : {}),
 				updatedAt: new Date().toISOString()
 			}
 			return previewNotifPrefs
@@ -8264,6 +8296,13 @@ export function createPreviewApiBridge(
 		},
 		async deleteWebPushSubscription(id) {
 			previewPushSubs = previewPushSubs.filter((s) => s.id !== id)
+		},
+		async sendTestWebPush() {
+			return {
+				attempted: previewPushSubs.length,
+				sent: previewPushSubs.length,
+				revoked: 0
+			}
 		},
 		async listWebhooks() {
 			return previewWebhooks
@@ -11395,7 +11434,29 @@ export function createPreviewApiBridge(
 			})
 			return { pageId: page.id, slug: page.slug, title: page.title, html }
 		},
-		async exportDocZip(pageId, includeChildren) {
+		async exportDocDocx(pageId) {
+			const page = findPreviewPage(pageId)
+			if (!page) throw new Error('Document not found')
+			const { proseMirrorJsonToDocxParts } = await import('@huriro/editor')
+			const { zipSync, strToU8 } = await import('fflate')
+			const st = ensurePreviewDocState(page)
+			const ydoc = new Y.Doc()
+			if (st.state.byteLength > 0) Y.applyUpdate(ydoc, st.state)
+			const parts = proseMirrorJsonToDocxParts({
+				title: page.title,
+				doc: ydocToProseMirrorJson(ydoc)
+			})
+			const entries: Record<string, Uint8Array> = {}
+			for (const [name, xml] of Object.entries(parts)) entries[name] = strToU8(xml)
+			return new Blob([Uint8Array.from(zipSync(entries))], {
+				type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+			})
+		},
+		async exportDocZip(pageId, includeChildrenOrOpts) {
+			const includeChildren =
+				typeof includeChildrenOrOpts === 'boolean'
+					? includeChildrenOrOpts
+					: (includeChildrenOrOpts?.includeChildren ?? true)
 			const page = findPreviewPage(pageId)
 			if (!page) throw new Error('Document not found')
 			const { zipSync, strToU8 } = await import('fflate')

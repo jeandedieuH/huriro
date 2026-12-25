@@ -1,6 +1,17 @@
-import type { PlanningHealth, ProjectAccessDto } from '@huriro/contracts'
+import type { DocCoverGradient, PlanningHealth, ProjectAccessDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
+import {
+	type CSSProperties,
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useState
+} from 'react'
+import { Badge } from '@/components/ui/badge'
+import { type ColorPickerLabels, ColorSwatch } from '@/components/ui/color-picker'
+import { COVER_PRESET_IDS, getCoverStyle } from '@/components/ui/cover-presets'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 
 /**
@@ -119,8 +130,67 @@ export function formatShortDate(iso: string | null | undefined): string {
 	return iso.slice(0, 10)
 }
 
-export const PROJECT_COVER_OPTIONS = ['sunrise', 'ocean', 'forest', 'slate', 'plum'] as const
-export type ProjectCoverOption = (typeof PROJECT_COVER_OPTIONS)[number]
+export function colorPickerLabels(): ColorPickerLabels {
+	return {
+		label: t('projects.color.label'),
+		options: {
+			neutral: t('projects.color.neutral'),
+			primary: t('projects.color.primary'),
+			info: t('projects.color.info'),
+			success: t('projects.color.success'),
+			warning: t('projects.color.warning'),
+			danger: t('projects.color.danger'),
+			teal: t('projects.color.teal'),
+			violet: t('projects.color.violet'),
+			pink: t('projects.color.pink'),
+			orange: t('projects.color.orange')
+		}
+	}
+}
+
+export function colorBadgeTone(
+	color: string
+): 'outline' | 'default' | 'info' | 'success' | 'warning' | 'danger' | 'teal' | 'violet' | 'pink' | 'orange' {
+	switch (color) {
+		case 'primary':
+			return 'default'
+		case 'info':
+			return 'info'
+		case 'success':
+			return 'success'
+		case 'warning':
+			return 'warning'
+		case 'danger':
+			return 'danger'
+		case 'teal':
+			return 'teal'
+		case 'violet':
+			return 'violet'
+		case 'pink':
+			return 'pink'
+		case 'orange':
+			return 'orange'
+		default:
+			return 'outline'
+	}
+}
+
+export function ColorTokenBadge({ color }: { readonly color: string }) {
+	const labels = colorPickerLabels()
+	return (
+		<Badge tone={colorBadgeTone(color)}>
+			<ColorSwatch value={color} className="size-2" />
+			{labels.options[color] ?? color}
+		</Badge>
+	)
+}
+
+export const PROJECT_COVER_OPTIONS = COVER_PRESET_IDS
+export type ProjectCoverOption = DocCoverGradient
+
+export function projectCoverStyle(cover: string | null | undefined): CSSProperties | undefined {
+	return getCoverStyle(cover)
+}
 
 export function coverClass(cover: string | null | undefined): string {
 	switch (cover) {

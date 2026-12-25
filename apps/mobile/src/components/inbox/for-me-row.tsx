@@ -1,5 +1,16 @@
 import type { NotificationDto } from '@huriro/contracts'
-import { AtSign, Bell, Check, CheckSquare, Clock, FileText, Mail, MessageSquare } from 'lucide-react-native'
+import {
+	AtSign,
+	Bell,
+	Check,
+	CheckSquare,
+	Clock,
+	FileText,
+	Mail,
+	MessageSquare,
+	ShieldCheck,
+	Video
+} from 'lucide-react-native'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { hapticLight, hapticSelection } from '../../lib/haptics'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../lib/theme'
@@ -27,8 +38,19 @@ export function ForMeRow({ notification, snoozedLabel, onOpen, onDone, onSnooze 
 		if (notification.entityType === 'task') return <CheckSquare size={15} color={colors.foreground} />
 		if (notification.entityType === 'doc_page') return <FileText size={15} color={colors.foreground} />
 		if (notification.entityType.startsWith('mail')) return <Mail size={15} color={colors.foreground} />
-		if (notification.entityType.startsWith('chat'))
+		if (notification.entityType === 'agent_approval') {
+			return <ShieldCheck size={15} color={colors.ai} />
+		}
+		if (
+			notification.entityType === 'meeting' ||
+			notification.entityType === 'meeting_guest_request' ||
+			notification.entityType === 'chat_huddle'
+		) {
+			return <Video size={15} color={colors.accent} />
+		}
+		if (notification.entityType === 'channel' || notification.entityType.startsWith('chat')) {
 			return <MessageSquare size={15} color={colors.foreground} />
+		}
 		return <Bell size={15} color={colors.muted} />
 	}
 

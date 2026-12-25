@@ -91,14 +91,18 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 			actionIdentifier: PUSH_ACTION_IDS.QUICK_REPLY,
 			userText: 'On it!',
 			payload: {
+				notificationId: 'n-chat-1',
 				workspaceId: WS_OTHER,
-				entityType: 'chat_channel',
-				entityId: '0190a0b1-0000-7000-8000-000000000501'
+				entityType: 'channel',
+				entityId: '0190a0b1-0000-7000-8000-000000000501',
+				metadata: { threadParentId: '0190a0b1-0000-7000-8000-000000000555' }
 			}
 		})
 		expect(quickReply).toEqual({
 			kind: 'quick_reply',
 			channelId: '0190a0b1-0000-7000-8000-000000000501',
+			notificationId: 'n-chat-1',
+			threadParentId: '0190a0b1-0000-7000-8000-000000000555',
 			text: 'On it!',
 			workspaceId: WS_OTHER
 		})
@@ -165,6 +169,7 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 			runtime,
 			switchWorkspace: async (wsId) => {
 				calls.push(`switch:${wsId}`)
+				return undefined
 			},
 			authenticate: async () => ({ ok: false, reason: 'user_cancel' })
 		})
@@ -197,6 +202,88 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		expect(failed.navigateHref).toBe('/approval/app-9')
 	})
 
+	test('handleInteractivePushResponse marks read without archiving and switches runtime for cross-workspace quick reply', async () => {
+		const ws1Calls: string[] = []
+		const ws2Calls: string[] = []
+
+		const ws1Runtime: InteractivePushRuntimeLike = {
+			isPreview: false,
+			workspaceId: WS_ID,
+			api: {
+				sendMessage: async (channelId, body) => {
+					ws1Calls.push(`send:${channelId}:${body.bodyText}:${body.threadParentId ?? ''}`)
+					return {} as ChatMessageDto
+				},
+				markNotificationRead: async (id) => {
+					ws1Calls.push(`read:${id}`)
+				},
+				archiveNotification: async (id) => {
+					ws1Calls.push(`archive:${id}`)
+				},
+				decideApproval: async () => ({ status: 'executed' as const }),
+				updateMailConversation: async () => ({}) as never
+			}
+		}
+
+		const ws2Runtime: InteractivePushRuntimeLike = {
+			isPreview: false,
+			workspaceId: WS_OTHER,
+			api: {
+				sendMessage: async (channelId, body) => {
+					ws2Calls.push(`send:${channelId}:${body.bodyText}:${body.threadParentId ?? ''}`)
+					return {} as ChatMessageDto
+				},
+				markNotificationRead: async (id) => {
+					ws2Calls.push(`read:${id}`)
+				},
+				archiveNotification: async (id) => {
+					ws2Calls.push(`archive:${id}`)
+				},
+				decideApproval: async () => ({ status: 'executed' as const }),
+				updateMailConversation: async () => ({}) as never
+			}
+		}
+
+		await handleInteractivePushResponse({
+			actionIdentifier: PUSH_ACTION_IDS.MARK_READ,
+			payload: { notificationId: 'n-read-1', entityType: 'task', entityId: 't-1' },
+			runtime: ws1Runtime
+		})
+		expect(ws1Calls).toEqual(['read:n-read-1'])
+
+		ws1Calls.length = 0
+		await handleInteractivePushResponse({
+			actionIdentifier: PUSH_ACTION_IDS.QUICK_REPLY,
+			userText: 'Sounds good',
+			payload: {
+				notificationId: 'n-chat-1',
+				workspaceId: WS_ID,
+				entityType: 'channel',
+				entityId: 'ch-1',
+				metadata: { threadParentId: 'msg-parent-1' }
+			},
+			runtime: ws1Runtime
+		})
+		expect(ws1Calls).toEqual(['send:ch-1:Sounds good:msg-parent-1', 'read:n-chat-1'])
+
+		ws1Calls.length = 0
+		await handleInteractivePushResponse({
+			actionIdentifier: PUSH_ACTION_IDS.QUICK_REPLY,
+			userText: 'On ws2!',
+			payload: {
+				notificationId: 'n-chat-2',
+				workspaceId: WS_OTHER,
+				entityType: 'channel',
+				entityId: 'ch-2',
+				metadata: { threadParentId: 'msg-parent-2' }
+			},
+			runtime: ws1Runtime,
+			switchWorkspace: async () => ws2Runtime
+		})
+		expect(ws1Calls).toEqual([])
+		expect(ws2Calls).toEqual(['send:ch-2:On ws2!:msg-parent-2', 'read:n-chat-2'])
+	})
+
 	test('resolveQuickAction and parseHuriroDeepLink cover Phase 3 actions and routes', () => {
 		expect(resolveQuickAction('new_task')).toEqual({ kind: 'open_sheet', sheet: 'quick-capture' })
 		expect(resolveQuickAction('search')).toEqual({ kind: 'open_sheet', sheet: 'search' })
@@ -210,6 +297,42 @@ describe('Huriro Mobile Phase 3 Native Polish, Voice/Huddles & OS Bridges', () =
 		expect(resolvePushHintTarget({ entityType: 'agent_approval', entityId: 'app-123' })?.kind).toBe(
 			'approval'
 		)
+		expect(resolvePushHintTarget({ entityType: 'channel', entityId: 'ch-123' })?.href).toBe('/chat/ch-123')
+		expect(
+			resolvePushHintTarget({
+				entityType: 'chat_message',
+				entityId: 'msg-1',
+				metadata: { channelId: 'ch-789' }
+			})?.href
+		).toBe('/chat/ch-789')
+		expect(
+			resolvePushHintTarget({
+				entityType: 'doc_page',
+				entityId: 'doc-uuid-1',
+				metadata: { slug: 'launch-plan' }
+			})?.href
+		).toBe('/doc/launch-plan')
+		expect(
+			resolvePushHintTarget({
+				entityType: 'mail_draft',
+				entityId: 'draft-1',
+				metadata: { conversationId: 'conv-9' }
+			})?.href
+		).toBe('/mail/conv-9')
+		expect(
+			resolvePushHintTarget({
+				entityType: 'meeting_guest_request',
+				entityId: 'req-1',
+				metadata: { meetingId: 'meet-5' }
+			})?.href
+		).toBe('/meetings/meet-5')
+		expect(
+			resolvePushHintTarget({
+				entityType: 'project',
+				entityId: 'proj-1',
+				metadata: { projectKey: 'eng' }
+			})?.href
+		).toBe('/projects/ENG')
 	})
 
 	test('normalizeSharedPayload rejects unsafe URLs and builds Task/Doc/Chat drafts', () => {

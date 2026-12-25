@@ -1,9 +1,11 @@
 import type { CreateProjectBody, ProjectEstimatePreset, ProjectFeaturesPatch } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { ChevronDown, Smile } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { CoverPicker } from '@/components/ui/cover-picker'
 import {
 	Dialog,
 	DialogContent,
@@ -12,12 +14,13 @@ import {
 	DialogHeader,
 	DialogTitle
 } from '@/components/ui/dialog'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
-import { PROJECT_COVER_OPTIONS, type ProjectCoverOption } from '../project/project-shared'
+import type { ProjectCoverOption } from '../project/project-shared'
 import {
 	DEFAULT_PROJECT_WORKFLOW_POLICY,
 	ProjectWorkflowFields,
@@ -207,12 +210,36 @@ export function CreateProjectDialog({ onSubmit, members = [] }: CreateProjectDia
 									<label htmlFor="create-proj-icon" className="text-xs font-medium">
 										{t('projects.fields.icon')}
 									</label>
-									<Input
-										id="create-proj-icon"
-										value={icon}
-										onChange={(ev) => setIcon(ev.target.value)}
-										placeholder="🚀"
-										maxLength={16}
+									<IconPicker
+										icon={icon || null}
+										onSelect={(nextIcon) => setIcon(nextIcon ?? '')}
+										labels={{
+											label: t('projects.icon-picker.label'),
+											remove: t('projects.icon-picker.remove'),
+											customPlaceholder: t('projects.icon-picker.custom-placeholder'),
+											save: t('common.save')
+										}}
+										trigger={
+											<Button
+												id="create-proj-icon"
+												type="button"
+												tone="outline"
+												aria-label={t('projects.fields.icon')}
+												className="h-9 w-full justify-start gap-2 px-3 font-normal"
+											>
+												{icon ? (
+													<span className="text-base leading-none" aria-hidden>
+														{icon}
+													</span>
+												) : (
+													<Smile className="size-4 text-muted-foreground" aria-hidden />
+												)}
+												<span className="min-w-0 flex-1 truncate text-left text-sm text-muted-foreground">
+													{icon ? t('projects.icon-picker.change') : t('projects.icon-picker.placeholder')}
+												</span>
+												<ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+											</Button>
+										}
 									/>
 								</div>
 								<div className="space-y-1">
@@ -251,19 +278,16 @@ export function CreateProjectDialog({ onSubmit, members = [] }: CreateProjectDia
 								</div>
 								<div className="space-y-1">
 									<span className="text-xs font-medium">{t('projects.fields.cover')}</span>
-									<Select value={cover} onValueChange={(v) => setCover(v as ProjectCoverOption | 'none')}>
-										<SelectTrigger aria-label={t('projects.fields.cover')}>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="none">{t('projects.fields.cover-none')}</SelectItem>
-											{PROJECT_COVER_OPTIONS.map((option) => (
-												<SelectItem key={option} value={option}>
-													{t(`projects.cover.${option}` as never)}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
+									<CoverPicker
+										value={cover === 'none' ? null : cover}
+										ariaLabel={t('projects.fields.cover')}
+										labels={{
+											label: t('projects.fields.cover'),
+											remove: t('docs.cover.remove'),
+											none: t('projects.fields.cover-none')
+										}}
+										onSelect={(nextCover) => setCover(nextCover ?? 'none')}
+									/>
 								</div>
 							</div>
 

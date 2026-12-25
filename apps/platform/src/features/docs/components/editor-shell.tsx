@@ -78,7 +78,9 @@ export interface EditorShellProps {
 	readonly onToggleFavorite: (favorite: boolean) => Promise<void>
 	readonly onExportMarkdown: () => Promise<void>
 	readonly onExportHtml?: ((print: boolean) => Promise<void>) | undefined
+	readonly onExportDocx?: (() => Promise<void>) | undefined
 	readonly onExportZip?: (() => Promise<void>) | undefined
+	readonly onOpenExportDialog?: (() => void) | undefined
 	readonly onUpdatePageMeta?: ((patch: Omit<UpdateDocPageBody, 'version'>) => Promise<void>) | undefined
 	readonly onVerifyPage?: ((body: SetDocVerificationBody) => Promise<void>) | undefined
 	readonly onClearVerification?: (() => Promise<void>) | undefined
@@ -134,7 +136,9 @@ export function EditorShell({
 	onToggleFavorite,
 	onExportMarkdown,
 	onExportHtml,
+	onExportDocx,
 	onExportZip,
+	onOpenExportDialog,
 	onUpdatePageMeta,
 	onVerifyPage,
 	onClearVerification,
@@ -578,6 +582,7 @@ export function EditorShell({
 					canShare={detail.canShare}
 					canWrite={detail.canWrite}
 					canPublish={detail.canPublish ?? detail.canShare}
+					publicShare={detail.publicShare ?? null}
 					isPreview={isPreview}
 					connStatus={connStatus}
 					peers={peers}
@@ -598,7 +603,9 @@ export function EditorShell({
 					onSplitPage={handleSplitPage}
 					onExportMarkdown={onExportMarkdown}
 					onExportHtml={onExportHtml ?? (async () => {})}
+					onExportDocx={onExportDocx}
 					onExportZip={onExportZip ?? (async () => {})}
+					onOpenExportDialog={onOpenExportDialog}
 					onOpenPublish={() => setPublishOpen(true)}
 				/>
 			) : null}
@@ -711,7 +718,7 @@ export function EditorShell({
 							className="mb-8"
 							compact
 							title="Quick-start templates"
-							subtitle="Apply a structured layout to this empty page or browse all 24 document templates."
+							subtitle="Apply a structured layout to this empty page or browse all 40 document templates."
 							items={[
 								{ id: 'rfc', title: 'Engineering RFC', subtitle: 'Mermaid · Columns', emoji: '🧭' },
 								{ id: 'product-spec', title: 'Product Spec (PRD)', subtitle: 'KaTeX · Mermaid', emoji: '✨' },

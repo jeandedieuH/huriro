@@ -14,6 +14,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ColorSwatch } from '@/components/ui/color-picker'
 import { DatePicker } from '@/components/ui/date-picker'
 import {
 	Dialog,
@@ -291,7 +292,10 @@ export function CreateTaskDialog({
 									<SelectContent>
 										{projectTaskTypes.map((type) => (
 											<SelectItem key={type.id} value={type.id}>
-												{type.name}
+												<span className="inline-flex items-center gap-1.5">
+													<ColorSwatch value={type.color} className="size-2 border-0 shadow-none" />
+													<span>{type.name}</span>
+												</span>
 											</SelectItem>
 										))}
 									</SelectContent>

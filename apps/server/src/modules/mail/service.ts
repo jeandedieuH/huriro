@@ -1534,11 +1534,20 @@ export async function requestDraftReview(
 		actorId: actor.principalId,
 		payload: { draftId, reviewerId: input.reviewerId }
 	})
-	await tx`
+	const [notif] = await tx<{ id: string }[]>`
 		INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 		VALUES (${actor.workspaceId}, ${input.reviewerId}, ${actor.kind}, ${actor.principalId}, 'mail.review_requested',
-			'mail_draft', ${draftId}, 'Mail draft review requested', ${input.note ?? draft.bodyText.slice(0, 300)}, '{}'::jsonb)
+			'mail_draft', ${draftId}, 'Mail draft review requested', ${input.note ?? draft.bodyText.slice(0, 300)},
+			${tx.json({ conversationId: draft.conversationId, draftId } as never)})
+		RETURNING id
 	`
+	if (notif) {
+		await tx`
+			INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+			VALUES (${actor.workspaceId}, 'notification', ${notif.id}, 'notifications.deliver.v1',
+				${tx.json({ notificationIds: [notif.id], actorId: actor.principalId } as never)})
+		`
+	}
 	const [convRow] = await tx<{ inboxId: string }[]>`
 		SELECT inbox_id AS "inboxId" FROM mail_conversations
 		WHERE workspace_id = ${actor.workspaceId} AND id = ${draft.conversationId}
@@ -1582,11 +1591,20 @@ export async function completeDraftReview(
 		payload: { draftId, note: input.note ?? null }
 	})
 	if (draft.createdBy !== actor.userId) {
-		await tx`
+		const [notif] = await tx<{ id: string }[]>`
 			INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 			VALUES (${actor.workspaceId}, ${draft.createdBy}, ${actor.kind}, ${actor.principalId}, 'mail.review_completed',
-				'mail_draft', ${draftId}, 'Mail draft review completed', ${input.note ?? ''}, '{}'::jsonb)
+				'mail_draft', ${draftId}, 'Mail draft review completed', ${input.note ?? ''},
+				${tx.json({ conversationId: draft.conversationId, draftId } as never)})
+			RETURNING id
 		`
+		if (notif) {
+			await tx`
+				INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+				VALUES (${actor.workspaceId}, 'notification', ${notif.id}, 'notifications.deliver.v1',
+					${tx.json({ notificationIds: [notif.id], actorId: actor.principalId } as never)})
+			`
+		}
 	}
 	const [convRow] = await tx<{ inboxId: string }[]>`
 		SELECT inbox_id AS "inboxId" FROM mail_conversations
@@ -2862,11 +2880,20 @@ export async function processMailOutboxEvent(
 					payload: { taskId, taskTitle: p['title'] ?? null }
 				})
 				if (conv.assigneeId) {
-					await tx`
+					const [notif] = await tx<{ id: string }[]>`
 						INSERT INTO notifications (workspace_id, recipient_user_id, actor_type, actor_id, kind, entity_type, entity_id, title, body, metadata)
 						VALUES (${event.workspaceId}, ${conv.assigneeId}, 'system', NULL, 'mail.linked_task_reopened',
-							'mail_conversation', ${conv.id}, 'Linked task reopened', ${conv.subject}, '{}'::jsonb)
+							'mail_conversation', ${conv.id}, 'Linked task reopened', ${conv.subject},
+							${tx.json({ conversationId: conv.id, inboxId: conv.inboxId, taskId } as never)})
+						RETURNING id
 					`
+					if (notif) {
+						await tx`
+							INSERT INTO outbox (workspace_id, aggregate, aggregate_id, event_type, payload)
+							VALUES (${event.workspaceId}, 'notification', ${notif.id}, 'notifications.deliver.v1',
+								${tx.json({ notificationIds: [notif.id] } as never)})
+						`
+					}
 				}
 			}
 		}

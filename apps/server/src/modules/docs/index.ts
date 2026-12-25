@@ -12,6 +12,7 @@ import { HttpError } from '../../api/error'
 import { renderDocument, splitMdParam } from '../../api/markdown'
 import { ApiRateLimiter } from '../../api/rate-limit'
 import type { RealtimePubSub } from '../../realtime/pubsub'
+import type { BlobStorage } from '../files'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import { authorizeWorkspaceDocAction } from './page-access'
@@ -49,6 +50,7 @@ import {
 	PageIdParam,
 	PageSlugParam,
 	ProposeDocSuggestionBody,
+	PublicDocAssetParam,
 	PublicDocParam,
 	PublicDocUnlockBody,
 	PublicWorkspaceParam,
@@ -117,11 +119,17 @@ import {
 	updateBoardVoteSessionStatus
 } from './service-board-votes'
 import {
+	buildPublicDocSetCookieHeader,
 	exportDocRich,
+	extractPublicDocCookie,
 	getDocPublicShare,
 	resolvePublicDoc,
+	resolvePublicDocAsset,
+	resolvePublicDocHeadMetadata,
+	resolvePublicDocWithMeta,
 	resolvePublicWorkspaceLlmsTxt,
 	revokeDocPublicShare,
+	signPublicDocUnlockToken,
 	upsertDocPublicShare
 } from './service-publish-export'
 import {
@@ -226,6 +234,7 @@ export {
 	renewSyncedBlockRoomLease,
 	replaceDocPageContent,
 	requireDocPageAccess,
+	resolvePublicDocHeadMetadata,
 	runDocMaintenanceOnce,
 	runDocVerificationExpiryCheckOnce,
 	updateBoardVoteSessionStatus,
@@ -267,28 +276,58 @@ function markdownWithRobotsResponse(markdown: string, allowSearchIndexing: boole
 }
 
 /** Unauthenticated public docs endpoints (§4.5 Publish to Web). */
-export function docsPublicModule(sql: Sql) {
-	// Brute-force protection for password-protected public docs: 10 attempts
-	// per minute per IP+workspace+slug (§12.6).
-	const unlockRateLimiter = new ApiRateLimiter({ limitPerMinute: 10 })
-	const unlockKey = (request: Request, workspaceSlug: string, slug: string) => {
-		const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-		const realIp = request.headers.get('x-real-ip')?.trim()
-		return `${fwd || realIp || 'local'}:${workspaceSlug}:${slug}`
+export function docsPublicModule(
+	sql: Sql,
+	opts?: {
+		readonly blobStorage?: BlobStorage | undefined
+		readonly collabBridge?: CollabDirectBridge | undefined
+		readonly rootSecret?: string | undefined
+	}
+) {
+	// Brute-force protection for password-protected public docs:
+	// 10 attempts/min per trusted proxy IP+workspace+slug AND
+	// 60 attempts/min aggregate per workspace+slug (§12.6).
+	const unlockIpLimiter = new ApiRateLimiter({ limitPerMinute: 10 })
+	const unlockSlugLimiter = new ApiRateLimiter({ limitPerMinute: 60 })
+	const trustedClientIp = (request: Request): string => {
+		const fwdParts = request.headers
+			.get('x-forwarded-for')
+			?.split(',')
+			.map((p) => p.trim())
+			.filter(Boolean)
+		// Use the rightmost entry (appended by our edge reverse proxy) rather than
+		// the spoofable leftmost client-supplied value.
+		if (fwdParts && fwdParts.length > 0) {
+			return fwdParts[fwdParts.length - 1] ?? 'local'
+		}
+		return request.headers.get('x-real-ip')?.trim() || 'local'
 	}
 	const assertUnlockAllowed = (request: Request, workspaceSlug: string, slug: string) => {
-		const rl = unlockRateLimiter.check(unlockKey(request, workspaceSlug, slug))
-		if (!rl.allowed) {
+		const ipKey = `${trustedClientIp(request)}:${workspaceSlug}:${slug}`
+		const ipRl = unlockIpLimiter.check(ipKey)
+		if (!ipRl.allowed) {
 			throw new HttpError(
 				429,
 				'rate_limited',
 				'Too many unlock attempts',
 				'Public document unlock rate limit exceeded; retry after the window resets.',
 				undefined,
-				{ 'retry-after': String(rl.resetSeconds) }
+				{ 'retry-after': String(ipRl.resetSeconds) }
+			)
+		}
+		const slugRl = unlockSlugLimiter.check(`${workspaceSlug}:${slug}`)
+		if (!slugRl.allowed) {
+			throw new HttpError(
+				429,
+				'rate_limited',
+				'Too many unlock attempts',
+				'Too many unlock attempts for this document; retry after the window resets.',
+				undefined,
+				{ 'retry-after': String(slugRl.resetSeconds) }
 			)
 		}
 	}
+	const unlockSecret = opts?.rootSecret ?? 'huriro-dev-public-doc-cookie'
 	return new Elysia({ name: 'huriro.docs.public' })
 		.get(
 			'/public/docs/:workspaceSlug/llms.txt',
@@ -309,6 +348,39 @@ export function docsPublicModule(sql: Sql) {
 			}
 		)
 		.get(
+			'/public/docs/:workspaceSlug/:publicSlug/assets/:fileId',
+			{ params: PublicDocAssetParam },
+			async ({ params, headers, request }) => {
+				if (!opts?.blobStorage) {
+					throw new HttpError(404, 'not_found', 'Asset storage is not configured')
+				}
+				const headerPassword = headers['x-public-doc-password']
+				if (headerPassword) {
+					assertUnlockAllowed(request, params.workspaceSlug, params.publicSlug)
+				}
+				const unlockCookie = extractPublicDocCookie(request.headers.get('cookie'))
+				const asset = await resolvePublicDocAsset(sql, {
+					workspaceSlug: params.workspaceSlug,
+					publicSlug: params.publicSlug,
+					fileId: params.fileId,
+					blobStorage: opts.blobStorage,
+					password: headerPassword,
+					unlockCookie,
+					secret: unlockSecret,
+					collabBridge: opts.collabBridge
+				})
+				const isProtected = Boolean(headerPassword || unlockCookie)
+				const responseHeaders: Record<string, string> = {
+					'content-type': asset.contentType,
+					'content-disposition': `${asset.inline ? 'inline' : 'attachment'}; filename="${asset.filename}"`,
+					'x-content-type-options': 'nosniff',
+					'cache-control': isProtected ? 'private, no-store' : 'public, max-age=300',
+					...(!asset.inline ? { 'content-security-policy': "default-src 'none'; sandbox" } : {})
+				}
+				return new Response(Buffer.from(asset.bytes), { status: 200, headers: responseHeaders })
+			}
+		)
+		.get(
 			'/public/docs/:workspaceSlug/:publicSlug',
 			{ params: PublicDocParam },
 			async ({ params, headers, set, request }) => {
@@ -317,9 +389,15 @@ export function docsPublicModule(sql: Sql) {
 				if (headerPassword) {
 					assertUnlockAllowed(request, params.workspaceSlug, cleanSlug)
 				}
-				const doc = await resolvePublicDoc(sql, params.workspaceSlug, cleanSlug, headerPassword)
+				const unlockCookie = extractPublicDocCookie(request.headers.get('cookie'))
+				const doc = await resolvePublicDoc(sql, params.workspaceSlug, cleanSlug, {
+					password: headerPassword,
+					unlockCookie,
+					secret: unlockSecret,
+					collabBridge: opts?.collabBridge
+				})
 
-				const isProtected = doc.passwordRequired || Boolean(headerPassword)
+				const isProtected = doc.passwordRequired || Boolean(headerPassword) || Boolean(unlockCookie)
 				if (!doc.allowSearchIndexing) {
 					set.headers['x-robots-tag'] = 'noindex, nofollow'
 				}
@@ -339,12 +417,22 @@ export function docsPublicModule(sql: Sql) {
 			{ params: PublicDocParam, body: PublicDocUnlockBody },
 			async ({ params, body, set, request }) => {
 				assertUnlockAllowed(request, params.workspaceSlug, params.publicSlug)
-				const doc = await resolvePublicDoc(sql, params.workspaceSlug, params.publicSlug, body.password)
-				if (!doc.allowSearchIndexing) {
+				const resolved = await resolvePublicDocWithMeta(sql, params.workspaceSlug, params.publicSlug, {
+					password: body.password,
+					secret: unlockSecret,
+					collabBridge: opts?.collabBridge
+				})
+				if (!resolved.doc.allowSearchIndexing) {
 					set.headers['x-robots-tag'] = 'noindex, nofollow'
 				}
 				set.headers['cache-control'] = 'private, no-store'
-				return doc
+				const token = signPublicDocUnlockToken(unlockSecret, {
+					workspaceId: resolved.workspaceId,
+					pageId: resolved.pageId,
+					shareVersion: resolved.shareVersion
+				})
+				set.headers['set-cookie'] = buildPublicDocSetCookieHeader(token, request.url)
+				return resolved.doc
 			}
 		)
 }
@@ -360,6 +448,7 @@ export function docsModule(
 		readonly resolveBoardCards?: BoardCardBatchResolver | undefined
 		readonly mode?: DeploymentMode | undefined
 		readonly tasksSeam?: import('./service-whiteboards').DocsTaskSeam | undefined
+		readonly blobStorage?: BlobStorage | undefined
 	}
 ) {
 	const mode = integrations?.mode ?? 'selfhost'
@@ -944,14 +1033,30 @@ export function docsModule(
 				{ params: PageIdParam, query: ExportDocQuery },
 				async ({ params, query, inWorkspace }) => {
 					const result = await inWorkspace((tx, actor) =>
-						exportDocRich(tx, actor, params.id, query.format ?? 'markdown', query.includeChildren ?? false)
+						exportDocRich(tx, actor, params.id, query.format ?? 'markdown', query.includeChildren ?? false, {
+							includeAssets: query.includeAssets ?? false,
+							blobStorage: integrations?.blobStorage,
+							collabBridge
+						})
 					)
+					if (result.kind === 'docx') {
+						return new Response(Buffer.from(result.bytes), {
+							status: 200,
+							headers: {
+								'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+								'content-disposition': `attachment; filename="${result.filename}"`,
+								'cache-control': 'private, no-store'
+							}
+						})
+					}
 					if (result.kind === 'zip') {
 						return new Response(Buffer.from(result.bytes), {
 							status: 200,
 							headers: {
 								'content-type': 'application/zip',
-								'content-disposition': `attachment; filename="${result.filename}"`
+								'content-disposition': `attachment; filename="${result.filename}"`,
+								'cache-control': 'private, no-store',
+								...(result.truncated ? { 'x-huriro-export-truncated': 'true' } : {})
 							}
 						})
 					}

@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { navigateToDoc, navigateToMail } from '@/lib/navigation'
+import { openNotificationTarget } from '@/features/notifications/notification-routing'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
 
@@ -16,11 +16,10 @@ export interface InboxViewProps {
 export function InboxView({ api }: InboxViewProps) {
 	const engine = useSyncEngine()
 	const notifications = useCollectionItems(engine.collections.notifications)
-	const setDestination = useUiStore((s) => s.setDestination)
-	const selectTask = useUiStore((s) => s.selectTask)
 
 	const inboxFilter = useUiStore((s) => s.inboxFilter)
 	const setInboxFilter = useUiStore((s) => s.setInboxFilter)
+	const pushToast = useUiStore((s) => s.pushToast)
 
 	const visible = useMemo(() => {
 		return notifications
@@ -75,7 +74,18 @@ export function InboxView({ api }: InboxViewProps) {
 						size="sm"
 						tone="outline"
 						disabled={unreadCount === 0}
-						onClick={() => void api.markAllNotificationsRead()}
+						onClick={() => {
+							void api
+								.markAllNotificationsRead()
+								.then(() => engine.syncNow())
+								.catch((err) =>
+									pushToast({
+										tone: 'danger',
+										title: t('shell.sidebar.action-failed'),
+										description: err instanceof Error ? err.message : undefined
+									})
+								)
+						}}
 					>
 						<CheckCheck className="size-3.5" aria-hidden />
 						<span>{t('inbox.mark-all-read')}</span>
@@ -96,30 +106,7 @@ export function InboxView({ api }: InboxViewProps) {
 								type="button"
 								onClick={() => {
 									void engine.markNotificationRead(n.id)
-									if (n.entityType === 'task') {
-										setDestination('tasks')
-										selectTask(n.entityId, true)
-									} else if (n.entityType === 'doc_page') {
-										// Board/comment notifications carry a server-computed deep
-										// link (`/docs/:slug#el-...`); honor it before falling back
-										// to the replicated page row.
-										const deepLink =
-											typeof n.metadata['deepLink'] === 'string' ? n.metadata['deepLink'] : null
-										if (deepLink?.startsWith('/docs/')) {
-											const [slug, hash] = deepLink.slice('/docs/'.length).split('#', 2)
-											if (slug) navigateToDoc(slug, hash)
-											else setDestination('docs')
-											return
-										}
-										const slug =
-											typeof n.metadata['slug'] === 'string'
-												? n.metadata['slug']
-												: engine.collections.docPages.get(n.entityId)?.slug
-										if (slug) navigateToDoc(slug)
-										else setDestination('docs')
-									} else if (n.entityType === 'mail_conversation') {
-										navigateToMail(n.entityId)
-									}
+									openNotificationTarget(n, engine)
 								}}
 								className="min-w-0 flex-1 text-left"
 							>
@@ -149,7 +136,18 @@ export function InboxView({ api }: InboxViewProps) {
 									size="icon"
 									tone="ghost"
 									aria-label={t('inbox.archive')}
-									onClick={() => void api.archiveNotification(n.id)}
+									onClick={() => {
+										void api
+											.archiveNotification(n.id)
+											.then(() => engine.syncNow())
+											.catch((err) =>
+												pushToast({
+													tone: 'danger',
+													title: t('shell.sidebar.action-failed'),
+													description: err instanceof Error ? err.message : undefined
+												})
+											)
+									}}
 								>
 									<Archive className="size-3.5" aria-hidden />
 								</Button>

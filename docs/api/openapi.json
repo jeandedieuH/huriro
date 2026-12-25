@@ -394,6 +394,42 @@
 				"operationId": "getApiV1PublicDocsByWorkspaceSlugLlms.txt"
 			}
 		},
+		"/api/v1/public/docs/{workspaceSlug}/{publicSlug}/assets/{fileId}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "workspaceSlug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 80
+						}
+					},
+					{
+						"name": "publicSlug",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 163
+						}
+					},
+					{
+						"name": "fileId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1PublicDocsByWorkspaceSlugByPublicSlugAssetsByFileId"
+			}
+		},
 		"/api/v1/public/docs/{workspaceSlug}/{publicSlug}": {
 			"get": {
 				"parameters": [
@@ -2717,6 +2753,11 @@
 				"operationId": "patchApiV1SettingsAgents"
 			}
 		},
+		"/api/v1/roles": {
+			"get": {
+				"operationId": "getApiV1Roles"
+			}
+		},
 		"/api/v1/acl": {
 			"get": {
 				"parameters": [
@@ -2918,6 +2959,82 @@
 			}
 		},
 		"/api/v1/acl/{id}": {
+			"patch": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"permission"
+								],
+								"properties": {
+									"permission": {
+										"type": "string",
+										"enum": [
+											"read",
+											"comment",
+											"write",
+											"manage"
+										]
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"permission"
+								],
+								"properties": {
+									"permission": {
+										"type": "string",
+										"enum": [
+											"read",
+											"comment",
+											"write",
+											"manage"
+										]
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"permission"
+								],
+								"properties": {
+									"permission": {
+										"type": "string",
+										"enum": [
+											"read",
+											"comment",
+											"write",
+											"manage"
+										]
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "patchApiV1AclById"
+			},
 			"delete": {
 				"parameters": [
 					{
@@ -24194,8 +24311,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"fontStyle": {
@@ -24298,8 +24428,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"fontStyle": {
@@ -24402,8 +24545,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"fontStyle": {
@@ -26550,8 +26706,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"coverPositionY": {
@@ -26649,8 +26818,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"coverPositionY": {
@@ -26748,8 +26930,21 @@
 											"sunrise",
 											"ocean",
 											"forest",
+											"plum",
+											"aurora",
+											"sunset",
+											"lagoon",
+											"ember",
+											"blueprint",
+											"dots",
+											"stripes",
+											"topo",
+											"mesh",
+											"prism",
 											"slate",
-											"plum"
+											"linen",
+											"sage",
+											"midnight"
 										]
 									},
 									"coverPositionY": {
@@ -27358,12 +27553,21 @@
 								"markdown",
 								"html",
 								"pdf-html",
+								"docx",
 								"zip"
 							]
 						}
 					},
 					{
 						"name": "includeChildren",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "boolean"
+						}
+					},
+					{
+						"name": "includeAssets",
 						"in": "query",
 						"required": false,
 						"schema": {
@@ -28037,7 +28241,7 @@
 											"string",
 											"null"
 										],
-										"minLength": 4,
+										"minLength": 8,
 										"maxLength": 128
 									},
 									"expiresAt": {
@@ -28068,7 +28272,7 @@
 											"string",
 											"null"
 										],
-										"minLength": 4,
+										"minLength": 8,
 										"maxLength": 128
 									},
 									"expiresAt": {
@@ -28099,7 +28303,7 @@
 											"string",
 											"null"
 										],
-										"minLength": 4,
+										"minLength": 8,
 										"maxLength": 128
 									},
 									"expiresAt": {
@@ -36519,6 +36723,42 @@
 		"/api/v1/notifications/push/vapid-key": {
 			"get": {
 				"operationId": "getApiV1NotificationsPushVapid-key"
+			}
+		},
+		"/api/v1/notifications/push/test": {
+			"post": {
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"attempted",
+										"sent",
+										"revoked"
+									],
+									"properties": {
+										"attempted": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"sent": {
+											"type": "integer",
+											"minimum": 0
+										},
+										"revoked": {
+											"type": "integer",
+											"minimum": 0
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1NotificationsPushTest"
 			}
 		},
 		"/api/v1/notifications/push/subscriptions": {

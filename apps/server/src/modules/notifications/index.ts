@@ -15,6 +15,7 @@ import {
 } from './digest'
 import {
 	dispatchMobilePushNotifications,
+	dispatchTestWebPushForUser,
 	dispatchWebPushNotifications,
 	type ExpoPushConfig,
 	sendWebPushToUser,
@@ -30,6 +31,7 @@ import {
 	RegisterMobilePushTokenBody,
 	SendTestEmailBody,
 	SendTestEmailResponse,
+	SendTestWebPushResponse,
 	SubscriptionIdParam,
 	UpdateNotificationPreferencesBody
 } from './schema'
@@ -54,6 +56,7 @@ import {
 export {
 	dispatchInstantNotificationEmails,
 	dispatchMobilePushNotifications,
+	dispatchTestWebPushForUser,
 	dispatchWebPushNotifications,
 	type EmailMessage,
 	type EmailTransport,
@@ -203,6 +206,25 @@ export function notificationsModule(
 		.get('/notifications/push/vapid-key', () => ({
 			publicKey: opts?.vapid?.publicKey ?? null
 		}))
+		.post(
+			'/notifications/push/test',
+			{ response: SendTestWebPushResponse },
+			async ({ workspaceCtx, inWorkspace }) => {
+				if (!opts?.vapid) {
+					throw new HttpError(
+						503,
+						'internal',
+						'Web Push is not configured',
+						'Configure VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY on the server before sending test push notifications.'
+					)
+				}
+				const userId = await inWorkspace(async (_tx, actor) => actor.principalId)
+				return dispatchTestWebPushForUser(sql, workspaceCtx.workspaceId, userId, {
+					vapid: opts.vapid,
+					resolver: opts.resolver
+				})
+			}
+		)
 		.get('/notifications/push/subscriptions', ({ inWorkspace }) =>
 			inWorkspace((tx, actor) => listMyWebPushSubscriptions(tx, actor))
 		)

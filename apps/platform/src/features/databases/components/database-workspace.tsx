@@ -17,6 +17,7 @@ import {
 	List,
 	Plus,
 	Settings2,
+	Smile,
 	Table2,
 	Timeline,
 	Trash2
@@ -33,6 +34,7 @@ import {
 	DialogTitle,
 	DialogTrigger
 } from '@/components/ui/dialog'
+import { IconPicker } from '@/components/ui/icon-picker'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -479,7 +481,31 @@ export function DatabaseWorkspace({
 								</h2>
 							) : (
 								<>
-									{database.icon ? <span aria-hidden>{database.icon}</span> : null}
+									<IconPicker
+										icon={database.icon}
+										labels={{
+											label: t('databases.icon.label'),
+											remove: t('docs.icon.remove'),
+											customPlaceholder: t('docs.icon.custom-placeholder'),
+											save: t('common.save')
+										}}
+										onSelect={(nextIcon) => {
+											void engine.updateDocDatabase(database.id, { icon: nextIcon })
+										}}
+										trigger={
+											<button
+												type="button"
+												aria-label={t('databases.icon.label')}
+												className="flex size-8 shrink-0 items-center justify-center rounded-md border border-transparent text-lg hover:border-border hover:bg-accent"
+											>
+												{database.icon ? (
+													<span aria-hidden>{database.icon}</span>
+												) : (
+													<Smile className="size-4 text-muted-foreground" aria-hidden />
+												)}
+											</button>
+										}
+									/>
 									<Input
 										aria-label={t('databases.rename')}
 										value={titleDraft}

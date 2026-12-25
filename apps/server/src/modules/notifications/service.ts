@@ -11,9 +11,13 @@ import type {
 	UpdateNotificationPreferencesBody,
 	WebPushSubscriptionDto
 } from '@huriro/contracts'
-import { decodeCursor, encodeCursor } from '@huriro/contracts'
+import { decodeCursor, encodeCursor, URGENT_NOTIFICATION_KINDS } from '@huriro/contracts'
 import type { Queryable } from '@huriro/db'
-import { type ActorContext, evaluateNotificationSuppression, isWithinQuietHours } from '@huriro/domain'
+import {
+	type ActorContext,
+	evaluateNotificationSuppression,
+	type NotificationSuppressionReason
+} from '@huriro/domain'
 import { appendChange, appendChanges, type ChangeLogEntry } from '../../api/changelog'
 import {
 	updateChannelChatNotificationsRead,
@@ -24,6 +28,7 @@ import { HttpError } from '../../api/error'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
 import { getUsersAvailabilityMap } from '../availability'
 import { getChannelNotificationContext, hasUserReadChatMessage, incrementChannelMentionCount } from '../chat'
+import { getMeetingNotificationContext } from '../meetings'
 import { NOTIFICATIONS_CONSUMER } from './events'
 import { assertActiveWorkspaceMember } from './policy'
 import {
@@ -36,6 +41,7 @@ import {
 	insertNotificationRow,
 	listMobilePushTokensForUser,
 	listNotificationDeliveryLogs,
+	listNotificationsByIds,
 	listNotificationsForUser,
 	listWebPushSubscriptionsForUser,
 	markAllNotificationsReadRows,
@@ -48,6 +54,7 @@ import {
 	upsertNotificationPreferences,
 	upsertWebPushSubscription
 } from './repo'
+import { validateWebPushSubscriptionKeys } from './web-push-crypto'
 
 export interface OutboxNotificationEvent {
 	readonly id: string
@@ -70,6 +77,9 @@ const INSTANT_EMAIL_KINDS = new Set<NotificationKind>([
 	'approval.requested',
 	'mail.assigned',
 	'mail.mentioned',
+	'mail.review_requested',
+	'mail.follow_up_due',
+	'meeting.reminder_due',
 	'project.access_granted',
 	'doc.access_granted',
 	'channel.access_granted'
@@ -134,7 +144,7 @@ export async function processNotificationOutboxEvent(
 	const pendingWebPush: PendingWebPushDispatch[] = []
 	const pendingMobilePush: PendingWebPushDispatch[] = []
 	const pendingEmail: PendingWebPushDispatch[] = []
-	const chatMobileHandled = new Set<string>()
+	const collapsedNotificationIds = new Set<string>()
 
 	if (event.eventType === 'tasks.task.assigned.v1') {
 		const recipient = typeof p['assigneeUserId'] === 'string' ? p['assigneeUserId'] : null
@@ -431,7 +441,6 @@ export async function processNotificationOutboxEvent(
 				const mutedSet = new Set(ctx.mutedUserIds)
 				const threadSubSet = new Set(ctx.threadSubscriberIds)
 				const prefsMap = await getNotificationPreferencesMap(tx, event.workspaceId, [...candidateSet])
-				const nowIso = new Date().toISOString()
 
 				const channelLabel = ctx.channelKind === 'dm' ? 'direct message' : `#${ctx.channelName ?? 'channel'}`
 				const authorName =
@@ -442,11 +451,16 @@ export async function processNotificationOutboxEvent(
 
 				for (const uid of candidateSet) {
 					const pref = prefsMap.get(uid)!
+					const channelOverride = ctx.channelOverrides?.[uid]
 					const isDirectMention = directMentionSet.has(uid)
 					const isMuted = mutedSet.has(uid)
+					const effectiveChatLevel =
+						!channelOverride || channelOverride.notifyLevel === 'default'
+							? pref.chatLevel
+							: channelOverride.notifyLevel
 
+					if (effectiveChatLevel === 'none') continue
 					if (isMuted && !isDirectMention) continue
-					if (pref.chatLevel === 'none') continue
 
 					let kind: NotificationKind | null = null
 					let title = ''
@@ -460,7 +474,7 @@ export async function processNotificationOutboxEvent(
 					} else if (threadParentId !== null && (threadSubSet.has(uid) || ctx.threadParentAuthorId === uid)) {
 						kind = 'chat.reply'
 						title = `${authorName} replied in ${channelLabel}`
-					} else if (pref.chatLevel === 'all') {
+					} else if (effectiveChatLevel === 'all') {
 						kind = 'chat.message'
 						title = `${authorName} posted in ${channelLabel}`
 					}
@@ -539,44 +553,9 @@ export async function processNotificationOutboxEvent(
 						})
 					}
 					createdNotifications.push(notif)
-
-					await insertNotificationDeliveryLog(tx, {
-						workspaceId: event.workspaceId,
-						notificationId: notif.id,
-						userId: uid,
-						channel: 'in_app',
-						status: 'sent',
-						dedupeKey: `in_app:${notif.id}`
-					})
-
-					if (
-						pref.webPushEnabled &&
-						!isWithinQuietHours(nowIso, pref.quietHoursStart, pref.quietHoursEnd, pref.timezone)
-					) {
-						pendingWebPush.push({ userId: uid, notification: notif })
+					if (existing) {
+						collapsedNotificationIds.add(notif.id)
 					}
-					if (
-						pref.mobilePushEnabled &&
-						!isWithinQuietHours(nowIso, pref.quietHoursStart, pref.quietHoursEnd, pref.timezone)
-					) {
-						pendingMobilePush.push({ userId: uid, notification: notif })
-					}
-					if (!existing && pref.emailInstantEnabled && INSTANT_EMAIL_KINDS.has(kind)) {
-						if (isWithinQuietHours(nowIso, pref.quietHoursStart, pref.quietHoursEnd, pref.timezone)) {
-							await insertNotificationDeliveryLog(tx, {
-								workspaceId: event.workspaceId,
-								notificationId: notif.id,
-								userId: uid,
-								channel: 'email_instant',
-								status: 'skipped_quiet_hours',
-								dedupeKey: `email_instant:${notif.id}`,
-								detail: `Quiet hours (${pref.quietHoursStart}-${pref.quietHoursEnd} ${pref.timezone})`
-							})
-						} else {
-							pendingEmail.push({ userId: uid, notification: notif })
-						}
-					}
-					chatMobileHandled.add(notif.id)
 				}
 
 				// Sending also advances the author's read cursor. Keep that projection
@@ -742,78 +721,166 @@ export async function processNotificationOutboxEvent(
 				})
 			)
 		}
+	} else if (event.eventType === 'meetings.reminder.due.v1') {
+		const meetingId = typeof p['meetingId'] === 'string' ? p['meetingId'] : null
+		if (meetingId) {
+			const ctx = await getMeetingNotificationContext(tx, event.workspaceId, meetingId)
+			if (ctx) {
+				const recipients = new Set<string>(ctx.participantUserIds)
+				if (ctx.hostUserId) recipients.add(ctx.hostUserId)
+				const title = ctx.title || String(p['title'] ?? 'Meeting')
+				const scheduledStartAt =
+					ctx.scheduledStartAt ?? (typeof p['scheduledStartAt'] === 'string' ? p['scheduledStartAt'] : null)
+				for (const uid of recipients) {
+					createdNotifications.push(
+						await insertNotificationRow(tx, {
+							workspaceId: event.workspaceId,
+							recipientUserId: uid,
+							actorType: 'system',
+							actorId: null,
+							kind: 'meeting.reminder_due',
+							entityType: 'meeting',
+							entityId: meetingId,
+							title: `Meeting starting soon: ${title}`,
+							body: scheduledStartAt ? `Starts at ${scheduledStartAt}` : '',
+							metadata: { meetingId, scheduledStartAt }
+						})
+					)
+				}
+			}
+		}
+	} else if (event.eventType === 'meetings.guest.knocked.v1') {
+		const meetingId = typeof p['meetingId'] === 'string' ? p['meetingId'] : null
+		const requestId = typeof p['requestId'] === 'string' ? p['requestId'] : null
+		if (meetingId && requestId) {
+			const ctx = await getMeetingNotificationContext(tx, event.workspaceId, meetingId)
+			if (ctx) {
+				const hosts = new Set<string>(ctx.cohostUserIds)
+				if (ctx.hostUserId) hosts.add(ctx.hostUserId)
+				const guestName =
+					typeof p['displayName'] === 'string' && p['displayName'] ? p['displayName'] : 'A guest'
+				for (const uid of hosts) {
+					createdNotifications.push(
+						await insertNotificationRow(tx, {
+							workspaceId: event.workspaceId,
+							recipientUserId: uid,
+							actorType: 'system',
+							actorId: null,
+							kind: 'meeting.waiting_room_knock',
+							entityType: 'meeting_guest_request',
+							entityId: requestId,
+							title: `${guestName} is waiting to join ${ctx.title || 'your meeting'}`,
+							body: 'Open the waiting room to admit or deny.',
+							metadata: { meetingId, requestId, displayName: guestName }
+						})
+					)
+				}
+			}
+		}
+	} else if (event.eventType === 'notifications.deliver.v1') {
+		const ids = Array.isArray(p['notificationIds'])
+			? p['notificationIds'].filter((id): id is string => typeof id === 'string')
+			: []
+		if (ids.length > 0) {
+			const loaded = await listNotificationsByIds(tx, event.workspaceId, ids)
+			createdNotifications.push(...loaded)
+		}
 	}
 
 	if (createdNotifications.length === 0 && readProjectedNotifications.length === 0) {
 		return { cursor: null, pendingWebPush, pendingMobilePush, pendingEmail }
 	}
 
-	const extraRecipientIds = [
-		...new Set(createdNotifications.filter((n) => !chatMobileHandled.has(n.id)).map((n) => n.recipientUserId))
-	]
-	if (extraRecipientIds.length > 0) {
-		const extraPrefs = await getNotificationPreferencesMap(tx, event.workspaceId, extraRecipientIds)
-		const nowIso = new Date().toISOString()
+	// Unified fan-out across ALL created/delivered notifications (chat, tasks,
+	// docs, mail, approvals, meetings, and direct-inserted alerts).
+	if (createdNotifications.length > 0) {
+		const recipientIds = [...new Set(createdNotifications.map((n) => n.recipientUserId))]
+		const prefsMap = await getNotificationPreferencesMap(tx, event.workspaceId, recipientIds)
+		const availability = await getUsersAvailabilityMap(tx, event.workspaceId, recipientIds, presence)
+		const atIso = new Date().toISOString()
+
 		for (const notif of createdNotifications) {
-			if (chatMobileHandled.has(notif.id)) continue
-			const pref = extraPrefs.get(notif.recipientUserId)
-			if (
-				pref?.mobilePushEnabled &&
-				!isWithinQuietHours(nowIso, pref.quietHoursStart, pref.quietHoursEnd, pref.timezone)
-			) {
-				pendingMobilePush.push({ userId: notif.recipientUserId, notification: notif })
-			}
-			if (pref?.emailInstantEnabled && INSTANT_EMAIL_KINDS.has(notif.kind)) {
-				if (isWithinQuietHours(nowIso, pref.quietHoursStart, pref.quietHoursEnd, pref.timezone)) {
+			const uid = notif.recipientUserId
+			const pref = prefsMap.get(uid)
+			const isCollapsedUpdate = collapsedNotificationIds.has(notif.id)
+
+			await insertNotificationDeliveryLog(tx, {
+				workspaceId: event.workspaceId,
+				notificationId: notif.id,
+				userId: uid,
+				channel: 'in_app',
+				status: 'sent',
+				dedupeKey: `in_app:${notif.id}`
+			})
+
+			const resolved = availability.get(uid)
+			const suppressionReason: NotificationSuppressionReason | null = evaluateNotificationSuppression({
+				availability: resolved
+					? {
+							state: resolved.state,
+							isAcceptingNotifications: resolved.isAcceptingNotifications
+						}
+					: { state: 'available', isAcceptingNotifications: true },
+				nowUtcIso: atIso,
+				quietHoursStart: pref?.quietHoursStart ?? null,
+				quietHoursEnd: pref?.quietHoursEnd ?? null,
+				quietHoursTimezone: pref?.timezone ?? 'UTC',
+				allowUrgentOverride: resolved?.allowUrgentOverride ?? false,
+				isUrgent: URGENT_NOTIFICATION_KINDS.has(notif.kind)
+			})
+			const detail =
+				suppressionReason === 'skipped_quiet_hours'
+					? `Quiet hours (${pref?.quietHoursStart}-${pref?.quietHoursEnd} ${pref?.timezone})`
+					: `Suppressed by availability (${resolved?.state ?? 'unknown'})`
+
+			if (pref?.webPushEnabled) {
+				if (suppressionReason) {
 					await insertNotificationDeliveryLog(tx, {
 						workspaceId: event.workspaceId,
 						notificationId: notif.id,
-						userId: notif.recipientUserId,
-						channel: 'email_instant',
-						status: 'skipped_quiet_hours',
-						dedupeKey: `email_instant:${notif.id}`,
-						detail: `Quiet hours (${pref.quietHoursStart}-${pref.quietHoursEnd} ${pref.timezone})`
+						userId: uid,
+						channel: 'web_push',
+						status: suppressionReason,
+						dedupeKey: `web_push:${notif.id}`,
+						detail
 					})
 				} else {
-					pendingEmail.push({ userId: notif.recipientUserId, notification: notif })
+					pendingWebPush.push({ userId: uid, notification: notif })
+				}
+			}
+
+			if (pref?.mobilePushEnabled) {
+				if (suppressionReason) {
+					await insertNotificationDeliveryLog(tx, {
+						workspaceId: event.workspaceId,
+						notificationId: notif.id,
+						userId: uid,
+						channel: 'mobile_push',
+						status: suppressionReason,
+						dedupeKey: `mobile_push:${notif.id}`,
+						detail
+					})
+				} else {
+					pendingMobilePush.push({ userId: uid, notification: notif })
+				}
+			}
+
+			if (!isCollapsedUpdate && pref?.emailInstantEnabled && INSTANT_EMAIL_KINDS.has(notif.kind)) {
+				if (suppressionReason) {
+					await insertNotificationDeliveryLog(tx, {
+						workspaceId: event.workspaceId,
+						notificationId: notif.id,
+						userId: uid,
+						channel: 'email_instant',
+						status: suppressionReason,
+						dedupeKey: `email_instant:${notif.id}`,
+						detail
+					})
+				} else {
+					pendingEmail.push({ userId: uid, notification: notif })
 				}
 			}
 		}
-	}
-
-	if (pendingWebPush.length > 0 || pendingMobilePush.length > 0 || pendingEmail.length > 0) {
-		const recipients = [
-			...new Set([...pendingWebPush, ...pendingMobilePush, ...pendingEmail].map((item) => item.userId))
-		]
-		const availability = await getUsersAvailabilityMap(tx, event.workspaceId, recipients, presence)
-		const atIso = new Date().toISOString()
-		const webKept = await filterAvailabilitySuppressed(
-			tx,
-			event.workspaceId,
-			pendingWebPush,
-			'web_push',
-			availability,
-			atIso
-		)
-		const mobileKept = await filterAvailabilitySuppressed(
-			tx,
-			event.workspaceId,
-			pendingMobilePush,
-			'mobile_push',
-			availability,
-			atIso
-		)
-		const emailKept = await filterAvailabilitySuppressed(
-			tx,
-			event.workspaceId,
-			pendingEmail,
-			'email_instant',
-			availability,
-			atIso
-		)
-		pendingWebPush.splice(0, pendingWebPush.length, ...webKept)
-		pendingMobilePush.splice(0, pendingMobilePush.length, ...mobileKept)
-		pendingEmail.splice(0, pendingEmail.length, ...emailKept)
 	}
 
 	const changedNotifications = [...createdNotifications, ...readProjectedNotifications]
@@ -827,56 +894,6 @@ export async function processNotificationOutboxEvent(
 	}))
 	const cursor = await appendChanges(tx, event.workspaceId, changes)
 	return { cursor, pendingWebPush, pendingMobilePush, pendingEmail }
-}
-
-const URGENT_NOTIFICATION_KINDS = new Set<NotificationKind>([
-	'approval.requested',
-	'task.mentioned',
-	'doc.mentioned',
-	'chat.mentioned',
-	'mail.mentioned'
-])
-
-async function filterAvailabilitySuppressed(
-	tx: Queryable,
-	workspaceId: string,
-	list: readonly PendingWebPushDispatch[],
-	channel: 'web_push' | 'mobile_push' | 'email_instant',
-	availability: Awaited<ReturnType<typeof getUsersAvailabilityMap>>,
-	atIso: string
-): Promise<PendingWebPushDispatch[]> {
-	const kept: PendingWebPushDispatch[] = []
-	for (const item of list) {
-		const resolved = availability.get(item.userId)
-		if (!resolved) {
-			// No durable row → no basis to suppress (safe default).
-			kept.push(item)
-			continue
-		}
-		const reason = evaluateNotificationSuppression({
-			availability: {
-				state: resolved.state,
-				isAcceptingNotifications: resolved.isAcceptingNotifications
-			},
-			nowUtcIso: atIso,
-			allowUrgentOverride: resolved.allowUrgentOverride,
-			isUrgent: URGENT_NOTIFICATION_KINDS.has(item.notification.kind)
-		})
-		if (!reason) {
-			kept.push(item)
-			continue
-		}
-		await insertNotificationDeliveryLog(tx, {
-			workspaceId,
-			notificationId: item.notification.id,
-			userId: item.userId,
-			channel,
-			status: reason,
-			dedupeKey: `${channel}:${item.notification.id}`,
-			detail: `Suppressed by availability (${resolved.state})`
-		})
-	}
-	return kept
 }
 
 export async function listMyNotifications(
@@ -1016,6 +1033,10 @@ export async function registerWebPushSubscription(
 	resolver?: Parameters<typeof validateAndResolveEgressUrl>[1]
 ): Promise<WebPushSubscriptionDto> {
 	assertActiveWorkspaceMember(actor)
+	const keyCheck = validateWebPushSubscriptionKeys(input.keys.p256dh, input.keys.auth)
+	if (!keyCheck.ok) {
+		throw new HttpError(422, 'validation_failed', keyCheck.reason)
+	}
 	await validateAndResolveEgressUrl(input.endpoint, resolver)
 	return upsertWebPushSubscription(tx, {
 		workspaceId: actor.workspaceId,

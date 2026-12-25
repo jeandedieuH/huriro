@@ -51,6 +51,7 @@ export interface MobileRuntime {
 	readonly chat: ChatSession
 	readonly storage: ReplicaStorage
 	readonly workspaceId: string
+	readonly workspaceSlug?: string | undefined
 	readonly isPreview: boolean
 	readonly dispose: () => void
 }
@@ -177,6 +178,7 @@ export async function bootstrapMobileRuntime(args: {
 		chat,
 		storage,
 		workspaceId,
+		workspaceSlug: args.session.workspaceSlug,
 		isPreview: false,
 		dispose: () => {
 			chat.dispose()

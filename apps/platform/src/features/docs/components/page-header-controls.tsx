@@ -23,6 +23,7 @@ import {
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CoverPicker, getCoverPreset, getCoverStyle } from '@/components/ui/cover-picker'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -33,7 +34,6 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { COVER_GRADIENTS, getCoverGradient } from './cover-gradients'
 import { PageIconPicker } from './page-icon-picker'
 
 export interface PageHeaderControlsProps {
@@ -111,7 +111,7 @@ export function PageHeaderControls({
 		void onUpdateMeta({ coverPositionY: nextPos })
 	}
 
-	const activeGradient = getCoverGradient(page.coverGradient)
+	const activeCover = getCoverPreset(page.coverGradient)
 	const verificationStatus = verification?.status ?? page.verificationStatus ?? 'unverified'
 	const effectiveEditable = canWrite && !page.isLocked
 	const lockAllowed = canShare || canWrite
@@ -127,89 +127,47 @@ export function PageHeaderControls({
 	}
 
 	const coverSwatchPicker = (
-		<Popover open={coverPickerOpen} onOpenChange={setCoverPickerOpen}>
-			<PopoverTrigger asChild>
+		<CoverPicker
+			value={activeCover?.id ?? null}
+			open={coverPickerOpen}
+			onOpenChange={setCoverPickerOpen}
+			align={activeCover ? 'end' : 'start'}
+			labels={{
+				label: t('docs.cover.choose'),
+				remove: t('docs.cover.remove')
+			}}
+			onSelect={(nextCover) => {
+				void onUpdateMeta({ coverGradient: nextCover })
+				if (!nextCover) setRepositioningCover(false)
+			}}
+			trigger={
 				<Button
 					type="button"
 					size="sm"
-					tone={activeGradient ? 'outline' : 'ghost'}
+					tone={activeCover ? 'outline' : 'ghost'}
 					className={cn(
 						'h-7 gap-1.5 px-2 text-xs',
-						activeGradient
+						activeCover
 							? 'border-border/80 bg-popover/85 backdrop-blur-md hover:bg-popover'
 							: 'text-muted-foreground hover:text-foreground'
 					)}
 				>
 					<ImageIcon className="size-3.5" aria-hidden />
-					<span>{activeGradient ? t('docs.cover.change') : t('docs.cover.add')}</span>
+					<span>{activeCover ? t('docs.cover.change') : t('docs.cover.add')}</span>
 				</Button>
-			</PopoverTrigger>
-			<PopoverContent
-				align={activeGradient ? 'end' : 'start'}
-				className="w-64 space-y-2 rounded-xl border-border/90 bg-popover/98 p-2.5 shadow-(--shadow-3) backdrop-blur-md"
-			>
-				<div className="flex items-center justify-between gap-2 px-1">
-					<span className="text-xs font-medium text-muted-foreground">{t('docs.cover.choose')}</span>
-					{activeGradient ? (
-						<Button
-							type="button"
-							size="sm"
-							tone="ghost"
-							className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
-							onClick={() => {
-								void onUpdateMeta({ coverGradient: null })
-								setCoverPickerOpen(false)
-								setRepositioningCover(false)
-							}}
-						>
-							{t('docs.cover.remove')}
-						</Button>
-					) : null}
-				</div>
-				<div className="grid grid-cols-1 gap-1.5">
-					{COVER_GRADIENTS.map((g) => {
-						const selected = activeGradient?.id === g.id
-						return (
-							<button
-								key={g.id}
-								type="button"
-								onClick={() => {
-									void onUpdateMeta({ coverGradient: g.id })
-									setCoverPickerOpen(false)
-								}}
-								className={cn(
-									'flex items-center gap-2.5 rounded-lg border p-1.5 text-left text-xs transition-colors',
-									selected
-										? 'border-primary bg-accent/60 font-medium text-foreground'
-										: 'border-border/60 hover:bg-accent/50'
-								)}
-							>
-								<span
-									aria-hidden
-									className="h-6 w-12 shrink-0 rounded-md border border-border/40"
-									style={{ backgroundImage: g.background }}
-								/>
-								<span>{g.label()}</span>
-							</button>
-						)
-					})}
-				</div>
-			</PopoverContent>
-		</Popover>
+			}
+		/>
 	)
 
 	return (
 		<div className="w-full">
-			{activeGradient ? (
+			{activeCover ? (
 				<div className="group/cover relative h-40 w-full overflow-hidden border-b border-border/40 sm:h-48">
 					<div
 						role="img"
-						aria-label={activeGradient.label()}
+						aria-label={t(activeCover.labelKey)}
 						className="absolute inset-0 transition-[background-position] duration-(--motion-duration-fast)"
-						style={{
-							backgroundImage: activeGradient.background,
-							backgroundPositionY: `${coverPosDraft}%`
-						}}
+						style={getCoverStyle(activeCover.id, coverPosDraft)}
 					/>
 					<div
 						aria-hidden
@@ -324,11 +282,11 @@ export function PageHeaderControls({
 				className={cn(
 					'group/hero mx-auto px-12 pb-3 sm:px-16',
 					articleMaxWidth,
-					activeGradient ? 'pt-0' : 'pt-8 sm:pt-10'
+					activeCover ? 'pt-0' : 'pt-8 sm:pt-10'
 				)}
 			>
 				{page.icon ? (
-					<div className={cn('relative z-10 inline-flex', activeGradient ? '-mt-9 mb-2' : 'mb-2')}>
+					<div className={cn('relative z-10 inline-flex', activeCover ? '-mt-9 mb-2' : 'mb-2')}>
 						<PageIconPicker
 							icon={page.icon}
 							disabled={!effectiveEditable}
@@ -372,7 +330,7 @@ export function PageHeaderControls({
 							/>
 						) : null}
 
-						{!activeGradient && effectiveEditable ? coverSwatchPicker : null}
+						{!activeCover && effectiveEditable ? coverSwatchPicker : null}
 
 						<Popover open={verifyOpen} onOpenChange={setVerifyOpen}>
 							<PopoverTrigger asChild>

@@ -224,4 +224,72 @@ describe('Channel Canvas redesign', () => {
 			boot.engine.dispose()
 		}
 	})
+
+	it('adds, changes, and removes a cover on the channel canvas and adds a bookmark with an icon', async () => {
+		const { boot, container } = await renderChatWithDocsTree()
+		try {
+			await waitFor(() => {
+				expect(screen.getByText(/Welcome to Huriro M4!/)).toBeInTheDocument()
+			})
+
+			// Add a channel bookmark with a chosen icon.
+			const bookmarksNav = screen.getByRole('navigation', { name: 'Channel bookmarks' })
+			fireEvent.click(within(bookmarksNav).getByRole('button', { name: 'Add bookmark' }))
+			const bmDialog = await screen.findByRole('dialog')
+			fireEvent.click(within(bmDialog).getByRole('button', { name: 'Bookmark icon' }))
+			const bmIconDialog = await screen.findByRole('dialog', { name: 'Choose icon' })
+			fireEvent.click(within(bmIconDialog).getByRole('button', { name: '🚀' }))
+			fireEvent.change(within(bmDialog).getByLabelText('Title'), { target: { value: 'Launch Guide' } })
+			fireEvent.change(within(bmDialog).getByLabelText('URL or path'), {
+				target: { value: 'https://huriro.xyz/launch' }
+			})
+			fireEvent.click(within(bmDialog).getByRole('button', { name: 'Add bookmark' }))
+			await waitFor(() => {
+				expect(within(bookmarksNav).getByText('Launch Guide')).toBeInTheDocument()
+				expect(within(bookmarksNav).getByText('🚀')).toBeInTheDocument()
+			})
+
+			// Open Split canvas and create from Channel Hub template.
+			const switcher = screen.getByRole('group', { name: 'Canvas' })
+			fireEvent.click(within(switcher).getByRole('button', { name: /Split/ }))
+			await waitFor(() => {
+				expect(screen.getByText('Channel Hub')).toBeInTheDocument()
+			})
+			fireEvent.click(screen.getByRole('button', { name: /Channel Hub/ }))
+			await waitFor(
+				() => {
+					expect(screen.getByDisplayValue('#general Canvas')).toBeInTheDocument()
+				},
+				{ timeout: 5000 }
+			)
+
+			// Add a cover via the Canvas header bar.
+			fireEvent.click(screen.getByRole('button', { name: 'Add cover' }))
+			const coverDialog = await screen.findByRole('dialog', { name: 'Choose cover' })
+			fireEvent.click(within(coverDialog).getByRole('button', { name: 'Patterns' }))
+			fireEvent.click(within(coverDialog).getByRole('button', { name: 'Blueprint' }))
+			await waitFor(() => {
+				expect(screen.getByRole('img', { name: 'Blueprint' })).toBeInTheDocument()
+			})
+			await expectNoViolations(container)
+
+			// Change cover to Aurora.
+			fireEvent.click(screen.getByRole('button', { name: 'Change canvas cover' }))
+			const reopenCoverDialog = await screen.findByRole('dialog', { name: 'Choose cover' })
+			fireEvent.click(within(reopenCoverDialog).getByRole('button', { name: 'Aurora' }))
+			await waitFor(() => {
+				expect(screen.getByRole('img', { name: 'Aurora' })).toBeInTheDocument()
+			})
+
+			// Remove cover from the canvas.
+			fireEvent.click(screen.getByRole('button', { name: 'Change canvas cover' }))
+			const removeCoverDialog = await screen.findByRole('dialog', { name: 'Choose cover' })
+			fireEvent.click(within(removeCoverDialog).getByRole('button', { name: 'Remove cover' }))
+			await waitFor(() => {
+				expect(screen.queryByRole('img', { name: 'Aurora' })).not.toBeInTheDocument()
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
 })

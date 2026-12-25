@@ -13,7 +13,7 @@ import {
 import { Ban, Bot, CalendarClock, CalendarDays, Flag, Gauge, Layers, RefreshCw, Users } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { ColorSwatch } from '@/components/ui/color-picker'
+import { ColorSwatch, colorTokenChipClass } from '@/components/ui/color-picker'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 
@@ -61,7 +61,8 @@ export function TaskTypeChip({
 	return (
 		<span
 			className={cn(
-				'inline-flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-surface-2/70 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground',
+				'inline-flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium',
+				colorTokenChipClass(taskType.color),
 				className
 			)}
 		>

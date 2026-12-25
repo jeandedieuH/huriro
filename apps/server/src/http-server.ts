@@ -16,11 +16,23 @@ export interface HttpFetchApp {
 	fetch(request: Request): Response | Promise<Response>
 }
 
+export interface PublicDocHeadMetadata {
+	readonly found: boolean
+	readonly title: string
+	readonly description: string
+	readonly workspaceName: string
+	readonly allowSearchIndexing: boolean
+	readonly coverUrl?: string | null
+}
+
 export interface UnifiedServerOptions {
 	readonly port: number
 	readonly app: HttpFetchApp
 	readonly staticDir?: string | undefined
 	readonly realtime?: RealtimeHandler | undefined
+	readonly resolvePublicDocHead?:
+		| ((workspaceSlug: string, publicSlug: string) => Promise<PublicDocHeadMetadata | null>)
+		| undefined
 }
 
 const BACKEND_EXACT_PATHS = new Set([
@@ -92,7 +104,44 @@ function cacheControlFor(pathname: string): string {
 	return 'public, max-age=3600'
 }
 
-export function createStaticAssetHandler(staticDir: string): (request: Request) => Promise<Response> {
+function escapeHeadAttr(val: string): string {
+	return val
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;')
+}
+
+const PUBLIC_DOC_ROUTE_RE = /^\/p\/([^/]+)\/([^/]+)\/?$/
+
+function injectPublicDocHead(html: string, meta: PublicDocHeadMetadata, origin: string): string {
+	const fullTitle = meta.found ? `${meta.title} — ${meta.workspaceName}` : 'Not found — Huriro'
+	const robots = meta.found && meta.allowSearchIndexing ? 'index, follow' : 'noindex, nofollow'
+	const tags = [
+		`<meta name="robots" content="${robots}" />`,
+		`<meta property="og:type" content="article" />`,
+		`<meta property="og:title" content="${escapeHeadAttr(meta.title)}" />`,
+		`<meta property="og:site_name" content="${escapeHeadAttr(meta.workspaceName)}" />`
+	]
+	if (meta.description) {
+		tags.push(`<meta name="description" content="${escapeHeadAttr(meta.description)}" />`)
+		tags.push(`<meta property="og:description" content="${escapeHeadAttr(meta.description)}" />`)
+	}
+	if (meta.found && meta.coverUrl) {
+		const absoluteCover = meta.coverUrl.startsWith('/') ? `${origin}${meta.coverUrl}` : meta.coverUrl
+		tags.push(`<meta property="og:image" content="${escapeHeadAttr(absoluteCover)}" />`)
+	}
+	const withTitle = /<title>[\s\S]*?<\/title>/i.test(html)
+		? html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHeadAttr(fullTitle)}</title>`)
+		: html.replace(/<\/head>/i, `<title>${escapeHeadAttr(fullTitle)}</title></head>`)
+	return withTitle.replace(/<\/head>/i, `${tags.join('\n')}\n</head>`)
+}
+
+export function createStaticAssetHandler(
+	staticDir: string,
+	opts?: Pick<UnifiedServerOptions, 'resolvePublicDocHead'>
+): (request: Request) => Promise<Response> {
 	const rootDir = resolve(staticDir)
 	const indexFilePath = join(rootDir, 'index.html')
 
@@ -101,7 +150,8 @@ export function createStaticAssetHandler(staticDir: string): (request: Request) 
 			return new Response('Method Not Allowed', { status: 405, headers: SECURITY_HEADERS })
 		}
 		const isHead = request.method === 'HEAD'
-		const { pathname } = new URL(request.url)
+		const url = new URL(request.url)
+		const { pathname } = url
 
 		if (pathname !== '/') {
 			const candidate = safeStaticFilePath(rootDir, pathname)
@@ -128,6 +178,32 @@ export function createStaticAssetHandler(staticDir: string): (request: Request) 
 		if (!(await indexFile.exists())) {
 			return new Response('Not found', { status: 404, headers: SECURITY_HEADERS })
 		}
+
+		// Server-inject SEO/OpenGraph tags and real 404 status for published doc routes (/p/:ws/:slug).
+		const pubMatch = PUBLIC_DOC_ROUTE_RE.exec(pathname)
+		if (pubMatch && opts?.resolvePublicDocHead) {
+			try {
+				const wsSlug = decodeURIComponent(pubMatch[1] ?? '')
+				const pubSlug = decodeURIComponent(pubMatch[2] ?? '')
+				const meta = await opts.resolvePublicDocHead(wsSlug, pubSlug)
+				if (meta) {
+					const baseHtml = await indexFile.text()
+					const rendered = injectPublicDocHead(baseHtml, meta, url.origin)
+					return new Response(isHead ? null : rendered, {
+						status: meta.found ? 200 : 404,
+						headers: {
+							...SECURITY_HEADERS,
+							'content-type': 'text/html; charset=utf-8',
+							'cache-control': 'no-cache',
+							...(meta.found && meta.allowSearchIndexing ? {} : { 'x-robots-tag': 'noindex, nofollow' })
+						}
+					})
+				}
+			} catch {
+				// Fall through to standard SPA shell if metadata resolution fails transiently.
+			}
+		}
+
 		return new Response(isHead ? null : indexFile, {
 			status: 200,
 			headers: {
@@ -140,9 +216,11 @@ export function createStaticAssetHandler(staticDir: string): (request: Request) 
 }
 
 export function createUnifiedFetchHandler(
-	opts: Pick<UnifiedServerOptions, 'app' | 'staticDir' | 'realtime'>
+	opts: Pick<UnifiedServerOptions, 'app' | 'staticDir' | 'realtime' | 'resolvePublicDocHead'>
 ): (req: Request, srv?: Server<SocketData>) => Promise<Response | undefined> {
-	const staticHandler = opts.staticDir ? createStaticAssetHandler(opts.staticDir) : undefined
+	const staticHandler = opts.staticDir
+		? createStaticAssetHandler(opts.staticDir, { resolvePublicDocHead: opts.resolvePublicDocHead })
+		: undefined
 
 	return async (req: Request, srv?: Server<SocketData>): Promise<Response | undefined> => {
 		const url = new URL(req.url)
@@ -160,7 +238,9 @@ export function startUnifiedServer(opts: UnifiedServerOptions): {
 	readonly port: number
 	stop(): Promise<void>
 } {
-	const staticHandler = opts.staticDir ? createStaticAssetHandler(opts.staticDir) : undefined
+	const staticHandler = opts.staticDir
+		? createStaticAssetHandler(opts.staticDir, { resolvePublicDocHead: opts.resolvePublicDocHead })
+		: undefined
 
 	const server = opts.realtime
 		? Bun.serve<SocketData>({

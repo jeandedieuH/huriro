@@ -1,4 +1,4 @@
-import type { Sql } from '@huriro/db'
+import type { Queryable, Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
 import { Elysia } from 'elysia'
 import { HttpError } from '../../api/error'
@@ -95,6 +95,45 @@ export {
 	startChannelHuddleInMeetings,
 	terminateCloudStreamCall,
 	updateMeeting
+}
+
+/** Narrow read helper for the notifications worker (stays behind `meetings/index.ts`). */
+export async function getMeetingNotificationContext(
+	tx: Queryable,
+	workspaceId: string,
+	meetingId: string
+): Promise<{
+	readonly title: string
+	readonly hostUserId: string | null
+	readonly cohostUserIds: readonly string[]
+	readonly participantUserIds: readonly string[]
+	readonly scheduledStartAt: string | null
+} | null> {
+	const [meeting] = await tx<{ title: string; hostUserId: string | null; scheduledStartAt: string | null }[]>`
+		SELECT title, host_user_id AS "hostUserId", scheduled_start_at::text AS "scheduledStartAt"
+		FROM meetings
+		WHERE workspace_id = ${workspaceId} AND id = ${meetingId}
+	`
+	if (!meeting) return null
+	const participants = await tx<{ userId: string; role: string; rsvpStatus: string }[]>`
+		SELECT user_id AS "userId", role, rsvp_status AS "rsvpStatus"
+		FROM meeting_participants
+		WHERE workspace_id = ${workspaceId}
+			AND meeting_id = ${meetingId}
+			AND principal_type = 'user'
+			AND user_id IS NOT NULL
+	`
+	const cohostUserIds = participants
+		.filter((p) => p.role === 'host' || p.role === 'cohost')
+		.map((p) => p.userId)
+	const participantUserIds = participants.filter((p) => p.rsvpStatus !== 'declined').map((p) => p.userId)
+	return {
+		title: meeting.title,
+		hostUserId: meeting.hostUserId,
+		cohostUserIds,
+		participantUserIds,
+		scheduledStartAt: meeting.scheduledStartAt
+	}
 }
 
 export function streamWebhookPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {

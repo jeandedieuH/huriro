@@ -7,12 +7,49 @@ export type DocVisibility = Static<typeof DocVisibility>
 export const DocFontStyle = Type.Union([Type.Literal('sans'), Type.Literal('serif'), Type.Literal('mono')])
 export type DocFontStyle = Static<typeof DocFontStyle>
 
+export const DOC_COVER_GRADIENTS = [
+	// Gradients
+	'sunrise',
+	'ocean',
+	'forest',
+	'plum',
+	'aurora',
+	'sunset',
+	'lagoon',
+	'ember',
+	// Patterns & textures
+	'blueprint',
+	'dots',
+	'stripes',
+	'topo',
+	'mesh',
+	'prism',
+	// Minimal & tonal solids
+	'slate',
+	'linen',
+	'sage',
+	'midnight'
+] as const
+
 export const DocCoverGradient = Type.Union([
 	Type.Literal('sunrise'),
 	Type.Literal('ocean'),
 	Type.Literal('forest'),
+	Type.Literal('plum'),
+	Type.Literal('aurora'),
+	Type.Literal('sunset'),
+	Type.Literal('lagoon'),
+	Type.Literal('ember'),
+	Type.Literal('blueprint'),
+	Type.Literal('dots'),
+	Type.Literal('stripes'),
+	Type.Literal('topo'),
+	Type.Literal('mesh'),
+	Type.Literal('prism'),
 	Type.Literal('slate'),
-	Type.Literal('plum')
+	Type.Literal('linen'),
+	Type.Literal('sage'),
+	Type.Literal('midnight')
 ])
 export type DocCoverGradient = Static<typeof DocCoverGradient>
 
@@ -55,6 +92,7 @@ export const DocExportFormat = Type.Union([
 	Type.Literal('markdown'),
 	Type.Literal('html'),
 	Type.Literal('pdf-html'),
+	Type.Literal('docx'),
 	Type.Literal('zip')
 ])
 export type DocExportFormat = Static<typeof DocExportFormat>
@@ -157,6 +195,7 @@ export const DocPublicShareDto = Type.Object({
 	allowSearchIndexing: Type.Boolean(),
 	hasPassword: Type.Boolean(),
 	expiresAt: Type.Union([Type.String(), Type.Null()]),
+	isExpired: Type.Optional(Type.Boolean()),
 	revokedAt: Type.Union([Type.String(), Type.Null()]),
 	createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
 	createdAt: Type.String(),
@@ -503,7 +542,7 @@ export const UpsertDocPublicShareBody = Type.Object({
 	publicSlug: Type.Optional(Type.String({ pattern: '^[a-z0-9][a-z0-9-]{0,118}[a-z0-9]$|^[a-z0-9]$' })),
 	includeChildren: Type.Optional(Type.Boolean()),
 	allowSearchIndexing: Type.Optional(Type.Boolean()),
-	password: Type.Optional(Type.Union([Type.String({ minLength: 4, maxLength: 128 }), Type.Null()])),
+	password: Type.Optional(Type.Union([Type.String({ minLength: 8, maxLength: 128 }), Type.Null()])),
 	expiresAt: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 })
 export type UpsertDocPublicShareBody = Static<typeof UpsertDocPublicShareBody>
@@ -513,6 +552,10 @@ export const PublicDocChildDto = Type.Object({
 	title: Type.String(),
 	slug: Type.String(),
 	icon: Type.Union([Type.String(), Type.Null()]),
+	parentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	depth: Type.Optional(Type.Integer({ minimum: 0 })),
+	path: Type.Optional(Type.String()),
+	updatedAt: Type.Optional(Type.String()),
 	html: Type.String(),
 	markdown: Type.String(),
 	headings: Type.Array(DocHeadingDto),
@@ -529,8 +572,10 @@ export const PublicDocResponse = Type.Object({
 	publicSlug: Type.String(),
 	pageId: Type.String({ format: 'uuid' }),
 	title: Type.String(),
+	description: Type.Optional(Type.String()),
 	icon: Type.Union([Type.String(), Type.Null()]),
 	coverGradient: Type.Union([Type.String(), Type.Null()]),
+	coverUrl: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 	fontStyle: DocFontStyle,
 	fullWidth: Type.Boolean(),
 	smallText: Type.Boolean(),
@@ -540,6 +585,7 @@ export const PublicDocResponse = Type.Object({
 	markdown: Type.String(),
 	headings: Type.Array(DocHeadingDto),
 	children: Type.Array(PublicDocChildDto),
+	truncatedChildren: Type.Optional(Type.Boolean()),
 	updatedAt: Type.String(),
 	pageKind: Type.Optional(DocPageKind),
 	boardSvg: Type.Optional(Type.String()),

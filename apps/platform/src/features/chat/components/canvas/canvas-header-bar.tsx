@@ -1,9 +1,10 @@
-import type { DocPageDto } from '@huriro/contracts'
+import type { DocCoverGradient, DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	Download,
 	ExternalLink,
 	History,
+	Image as ImageIcon,
 	ListTree,
 	Lock,
 	Maximize2,
@@ -15,6 +16,7 @@ import {
 import { type KeyboardEvent, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CoverPicker } from '@/components/ui/cover-picker'
 import { Input } from '@/components/ui/input'
 import { PageIconPicker } from '@/features/docs/components/page-icon-picker'
 import { cn } from '@/lib/utils'
@@ -32,6 +34,7 @@ export interface CanvasHeaderBarProps {
 	readonly metaBusy: boolean
 	readonly onUpdateTitle: (title: string) => Promise<void>
 	readonly onUpdateIcon: (icon: string | null) => Promise<void>
+	readonly onUpdateCover: (coverGradient: DocCoverGradient | null) => Promise<void>
 	readonly onToggleLock: () => Promise<void>
 	readonly onToggleDrawer: (drawer: CanvasDrawerTab) => void
 	readonly onExportMarkdown: () => Promise<void>
@@ -52,6 +55,7 @@ export function CanvasHeaderBar({
 	metaBusy,
 	onUpdateTitle,
 	onUpdateIcon,
+	onUpdateCover,
 	onToggleLock,
 	onToggleDrawer,
 	onExportMarkdown,
@@ -133,6 +137,31 @@ export function CanvasHeaderBar({
 			</div>
 
 			<div className="flex shrink-0 items-center gap-1">
+				{editableMeta ? (
+					<CoverPicker
+						value={page.coverGradient ?? null}
+						disabled={metaBusy}
+						align="end"
+						labels={{
+							label: t('docs.cover.choose'),
+							remove: t('docs.cover.remove')
+						}}
+						onSelect={(cover) => void onUpdateCover(cover)}
+						trigger={
+							<Button
+								size="icon"
+								tone={page.coverGradient ? 'secondary' : 'ghost'}
+								type="button"
+								disabled={metaBusy}
+								aria-label={page.coverGradient ? t('chat.canvas.cover-label') : t('chat.canvas.cover-add')}
+								title={page.coverGradient ? t('chat.canvas.cover-label') : t('chat.canvas.cover-add')}
+							>
+								<ImageIcon className="size-3.5" aria-hidden />
+							</Button>
+						}
+					/>
+				) : null}
+
 				{canVerify ? (
 					<Button
 						size="icon"

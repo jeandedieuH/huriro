@@ -33,6 +33,7 @@ import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useR
 import * as Y from 'yjs'
 import { Button } from '@/components/ui/button'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
+import { useUiStore } from '@/stores/ui-store'
 import { BoardGhostBar } from './ai/board-ghost-bar'
 import { BoardScopedAiPanel } from './ai/board-scoped-ai-panel'
 import { LOCAL_BOARD_ORIGIN, useBoardProvider } from './collab/use-board-provider'
@@ -957,6 +958,17 @@ export function BoardScreen({
 					whiteboardsEnabled={whiteboardsEnabled}
 					onAddSubpage={onAddChildPage}
 					onAddWhiteboard={onAddChildWhiteboard}
+					canShare={detail.canShare || Boolean(detail.canPublish)}
+					hasLivePublicShare={Boolean(
+						detail.publicShare &&
+							!detail.publicShare.isExpired &&
+							(!detail.publicShare.expiresAt || Date.parse(detail.publicShare.expiresAt) > Date.now())
+					)}
+					onOpenShare={() => {
+						const ui = useUiStore.getState()
+						if (detail.canShare) ui.setDocShareOpen(true)
+						else ui.setDocPublishOpen(true)
+					}}
 				/>
 
 				<BoardFacilitationPanel

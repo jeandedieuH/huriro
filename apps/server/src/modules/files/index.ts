@@ -11,6 +11,7 @@ import {
 	getFilesByIdsForAttachment,
 	ingestInboundAttachmentFile,
 	initiateFileUpload,
+	loadCleanFileForPublicAsset,
 	loadFileForDownload,
 	processFileQuarantineOutboxEvent,
 	sanitizeDisplayFilename,
@@ -23,9 +24,11 @@ export {
 	FilesystemBlobStorage,
 	getFilesByIdsForAttachment,
 	ingestInboundAttachmentFile,
+	loadCleanFileForPublicAsset,
 	MemoryBlobStorage,
 	processFileQuarantineOutboxEvent,
-	S3BlobStorage
+	S3BlobStorage,
+	sanitizeDisplayFilename
 }
 
 export function filesModule(

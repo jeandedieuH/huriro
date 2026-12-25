@@ -19,7 +19,9 @@ const BOARD_CATS: readonly { readonly key: 'all' | BoardTemplateCategory; readon
 	{ key: 'planning', label: 'Planning' },
 	{ key: 'product', label: 'Product' },
 	{ key: 'strategy', label: 'Strategy' },
-	{ key: 'workshop', label: 'Workshops' }
+	{ key: 'workshop', label: 'Workshops' },
+	{ key: 'creative', label: 'Creative' },
+	{ key: 'education', label: 'Education' }
 ]
 
 export interface BoardTemplatesDialogProps {

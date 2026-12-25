@@ -5,6 +5,7 @@ import {
 	SyncProvider,
 	useSyncStatus
 } from '@huriro/sync-client'
+import * as Notifications from 'expo-notifications'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { useMobileUiStore } from '../stores/mobile-ui-store'
@@ -32,7 +33,7 @@ interface MobileRuntimeContextValue {
 	readonly runtime: MobileRuntime | null
 	readonly loading: boolean
 	readonly pendingAuthRoute: PendingAuthRoute
-	readonly signInWithSession: (session: MobileAuthSession) => Promise<void>
+	readonly signInWithSession: (session: MobileAuthSession) => Promise<MobileRuntime | null>
 	readonly enterPreview: () => Promise<void>
 	readonly signOut: () => Promise<void>
 }
@@ -90,7 +91,10 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 	const bootEpochRef = useRef(0)
 
 	const boot = useCallback(
-		async (opts: { readonly session?: MobileAuthSession | null; readonly preview?: boolean }) => {
+		async (opts: {
+			readonly session?: MobileAuthSession | null
+			readonly preview?: boolean
+		}): Promise<MobileRuntime | null> => {
 			const epoch = ++bootEpochRef.current
 			setLoading(true)
 			setPendingAuthRoute(null)
@@ -98,13 +102,14 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 				const rt = await bootstrapMobileRuntime(opts)
 				if (epoch !== bootEpochRef.current) {
 					rt.dispose()
-					return
+					return null
 				}
 				setRuntime((prev) => {
 					prev?.dispose()
 					return rt
 				})
 				setSession(opts.session ?? null, rt.isPreview)
+				return rt
 			} finally {
 				if (epoch === bootEpochRef.current) {
 					setLoading(false)
@@ -184,9 +189,9 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 	}, [boot])
 
 	const signInWithSession = useCallback(
-		async (session: MobileAuthSession) => {
+		async (session: MobileAuthSession): Promise<MobileRuntime | null> => {
 			await authStore.saveSession(session)
-			await boot({ session })
+			return await boot({ session })
 		},
 		[boot]
 	)
@@ -200,6 +205,12 @@ export function MobileRuntimeProvider({ children }: { readonly children: ReactNo
 		bootEpochRef.current += 1
 		setPendingAuthRoute(null)
 		const currentSession = useMobileUiStore.getState().session ?? (await authStore.loadSession())
+		const registeredPush = useMobileUiStore.getState().registeredPush
+		if (runtime && !runtime.isPreview && registeredPush?.id) {
+			await runtime.api.revokeMobilePushToken(registeredPush.id).catch(() => {})
+		}
+		useMobileUiStore.getState().setRegisteredPush(null)
+		await Notifications.setBadgeCountAsync(0).catch(() => {})
 		if (currentSession) {
 			await signOutBetterAuth(currentSession.serverUrl, currentSession.token)
 		}

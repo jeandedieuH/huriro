@@ -69,7 +69,9 @@ export default function OAuthCallbackScreen() {
 							user: result.session.user,
 							fallbackEmail: result.session.user.email,
 							fallbackName: result.session.user.name,
-							signInWithSession,
+							signInWithSession: async (nextSession) => {
+								await signInWithSession(nextSession)
+							},
 							router,
 							multiWorkspaceNav: 'replace'
 						})
@@ -98,7 +100,9 @@ export default function OAuthCallbackScreen() {
 						user: recovered.session.user,
 						fallbackEmail: recovered.session.user.email,
 						fallbackName: recovered.session.user.name,
-						signInWithSession,
+						signInWithSession: async (nextSession) => {
+							await signInWithSession(nextSession)
+						},
 						router,
 						multiWorkspaceNav: 'replace'
 					})

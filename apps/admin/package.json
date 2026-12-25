@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/admin",
-	"version": "1.2.6",
+	"version": "1.2.7",
 	"private": true,
 	"description": "Huriro Cloud internal operations console (HURIRO_MODE=cloud only, ADR-0041)",
 	"type": "module",
@@ -10,7 +10,7 @@
 		"@huriro/domain": "workspace:*",
 		"@huriro/env": "workspace:*",
 		"@huriro/ui": "workspace:*",
-		"@tanstack/react-query": "5.108.8",
+		"@tanstack/react-query": "5.108.9",
 		"@tanstack/react-router": "1.171.0",
 		"@tanstack/react-table": "9.3.1",
 		"lucide-react": "1.94.0",

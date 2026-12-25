@@ -4,7 +4,18 @@
  */
 
 export type DatabaseTemplateCategory =
-	'engineering' | 'product' | 'meetings' | 'strategy' | 'sales' | 'marketing' | 'hr-ops' | 'personal'
+	| 'engineering'
+	| 'product'
+	| 'meetings'
+	| 'strategy'
+	| 'sales'
+	| 'marketing'
+	| 'hr-ops'
+	| 'agency'
+	| 'creator'
+	| 'education'
+	| 'finance-legal'
+	| 'personal'
 
 export type DatabaseTemplatePropType =
 	| 'title'

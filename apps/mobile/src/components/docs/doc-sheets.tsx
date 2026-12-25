@@ -1,9 +1,16 @@
-import type { DocCommentDto, DocSuggestionDto, DocVerificationStatus, DocVersionDto } from '@huriro/contracts'
+import type {
+	DocCommentDto,
+	DocPublicShareDto,
+	DocSuggestionDto,
+	DocVerificationStatus,
+	DocVersionDto
+} from '@huriro/contracts'
 import {
 	Bold,
 	Check,
 	FileDown,
 	GitCommit,
+	Globe,
 	Heading1,
 	Heading2,
 	Heading3,
@@ -12,6 +19,7 @@ import {
 	ListOrdered,
 	Lock,
 	MessageSquare,
+	Share2,
 	ShieldCheck,
 	Sparkles,
 	Unlock,
@@ -365,11 +373,16 @@ export function DocOverflowSheet({
 	verificationStatus,
 	isLocked,
 	markdownPreview,
+	publicShare,
+	canPublish = false,
 	onVerify,
 	onToggleLock,
 	onCreateCheckpoint,
 	onRestoreVersion,
 	onExportMarkdown,
+	onShareMarkdown,
+	onTogglePublish,
+	onSharePublicLink,
 	onClose
 }: {
 	readonly visible: boolean
@@ -378,21 +391,31 @@ export function DocOverflowSheet({
 	readonly verificationStatus: DocVerificationStatus | null | undefined
 	readonly isLocked: boolean
 	readonly markdownPreview: string | null
+	readonly publicShare?: DocPublicShareDto | null | undefined
+	readonly canPublish?: boolean | undefined
 	readonly onVerify: () => void
 	readonly onToggleLock: () => void
 	readonly onCreateCheckpoint: (label: string) => void
 	readonly onRestoreVersion: (versionId: string) => void
 	readonly onExportMarkdown: () => void
+	readonly onShareMarkdown?: (() => void) | undefined
+	readonly onTogglePublish?: (() => void) | undefined
+	readonly onSharePublicLink?: (() => void) | undefined
 	readonly onClose: () => void
 }) {
 	const colors = useHuriroColors()
 	const [checkpointLabel, setCheckpointLabel] = useState('')
+	const hasLiveShare = Boolean(
+		publicShare &&
+			!publicShare.isExpired &&
+			(!publicShare.expiresAt || Date.parse(publicShare.expiresAt) > Date.now())
+	)
 
 	return (
 		<ModalSheet
 			visible={visible}
 			title="Document Tools"
-			subtitle="TOC · Verification · Versions · Export"
+			subtitle="TOC · Verification · Share · Export"
 			onClose={onClose}
 		>
 			<View className="gap-4">
@@ -425,6 +448,29 @@ export function DocOverflowSheet({
 						icon={<FileDown size={12} color={colors.foreground} />}
 						onPress={onExportMarkdown}
 					/>
+					{onShareMarkdown ? (
+						<Pill
+							label="Share Markdown"
+							icon={<Share2 size={12} color={colors.foreground} />}
+							onPress={onShareMarkdown}
+						/>
+					) : null}
+					{canPublish && onTogglePublish ? (
+						<Pill
+							label={hasLiveShare ? 'Unpublish' : 'Publish to Web'}
+							tone={hasLiveShare ? 'success' : 'default'}
+							icon={<Globe size={12} color={hasLiveShare ? colors.success : colors.foreground} />}
+							onPress={onTogglePublish}
+						/>
+					) : null}
+					{hasLiveShare && onSharePublicLink ? (
+						<Pill
+							label="Share Public Link"
+							tone="success"
+							icon={<Share2 size={12} color={colors.success} />}
+							onPress={onSharePublicLink}
+						/>
+					) : null}
 				</View>
 
 				{markdownPreview ? (

@@ -982,7 +982,13 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 		expect((afterMute.json['data'] as unknown[]).length).toBe(0)
 
-		// Web Push subscription auto-revokes on 410 Gone
+		// Web Push subscription auto-revokes on 410 Gone and sends RFC 8291 encrypted payload
+		const { createECDH, randomBytes } = await import('node:crypto')
+		const { decryptWebPushPayload } = await import('../modules/notifications/web-push-crypto')
+		const uaEcdh = createECDH('prime256v1')
+		const uaPub = uaEcdh.generateKeys()
+		const uaPriv = uaEcdh.getPrivateKey()
+		const uaAuth = randomBytes(16)
 		const subRes = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/notifications/push/subscriptions',
@@ -991,22 +997,36 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			body: {
 				endpoint: 'https://fcm.push.example.org/wp/send/abc123',
 				keys: {
-					p256dh: 'test-p256dh-key-material-000001',
-					auth: 'test-auth-secret-000001'
+					p256dh: uaPub.toString('base64url'),
+					auth: uaAuth.toString('base64url')
 				},
 				userAgent: 'TestAgent/1.0'
 			}
 		})
 		expect(subRes.status).toBe(201)
 
+		let capturedHeaders: Headers | null = null
+		let capturedBody: Uint8Array | null = null
 		const pushOutcome = await withWorkspace(db.app, { workspaceId: fixture.workspaceId }, (tx) =>
 			sendWebPushToUser(tx, fixture.workspaceId, fixture.memberBId, collapsed as never, {
 				vapid,
 				resolver,
-				fetchImpl: (async () => new Response('Gone', { status: 410 })) as unknown as typeof fetch
+				fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+					capturedHeaders = new Headers(init?.headers)
+					capturedBody = init?.body ? new Uint8Array(init.body as Uint8Array) : null
+					return new Response('Gone', { status: 410 })
+				}) as unknown as typeof fetch
 			})
 		)
 		expect(pushOutcome.revoked).toBe(1)
+		expect(capturedHeaders?.get('content-encoding')).toBe('aes128gcm')
+		expect(capturedHeaders?.get('authorization')).toContain('vapid t=')
+		expect(capturedBody).not.toBeNull()
+		const decrypted = JSON.parse(
+			decryptWebPushPayload(capturedBody!, uaPriv, uaPub, uaAuth).toString('utf8')
+		) as { id: string; url: string }
+		expect(decrypted.id).toBe(collapsed!.id)
+		expect(decrypted.url).toBe(`/chat?channel=${encodeURIComponent(channelId)}`)
 
 		const listSubsAfter = await apiRequest(app, {
 			path: '/api/v1/notifications/push/subscriptions',

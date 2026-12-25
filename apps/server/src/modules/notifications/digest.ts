@@ -20,6 +20,7 @@ import {
 } from '../../email'
 import type { PresenceRegistry } from '../../realtime/presence-registry'
 import { getUsersAvailabilityMap } from '../availability'
+import { buildNotificationRoutePath } from './push'
 import {
 	insertNotificationDeliveryLog,
 	listUnreadNotificationsSince,
@@ -60,22 +61,7 @@ export function createDefaultEmailTransport(smtp?: SmtpConfig): EmailTransport {
 }
 
 function buildActionPath(notification: NotificationDto): string {
-	const meta = notification.metadata ?? {}
-	if (notification.entityType === 'task') return '/tasks'
-	if (notification.entityType === 'doc_page') {
-		const slug = typeof meta['slug'] === 'string' && meta['slug'] ? meta['slug'] : null
-		return slug ? `/docs/${encodeURIComponent(slug)}` : '/docs'
-	}
-	if (notification.entityType === 'channel') {
-		return `/chat?channel=${encodeURIComponent(notification.entityId)}`
-	}
-	if (notification.entityType === 'mail_conversation') {
-		return `/mail?conversation=${encodeURIComponent(notification.entityId)}`
-	}
-	if (notification.entityType === 'agent_approval') {
-		return '/settings?section=approvals'
-	}
-	return '/inbox'
+	return buildNotificationRoutePath(notification)
 }
 
 function resolveContextLabel(notification: NotificationDto): string | undefined {

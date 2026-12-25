@@ -2,7 +2,7 @@ import type { DocSuggestionDto } from '@huriro/contracts'
 import { createHuriroExtensions } from '@huriro/editor'
 import { activateI18n } from '@huriro/i18n'
 import { MemoryReplicaStorage, SyncProvider } from '@huriro/sync-client'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
 import { EditorContent } from '@tiptap/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -470,6 +470,15 @@ describe('M9 Docs Notion authoring & wiki surfaces', () => {
 					expect(onUpdateMeta).toHaveBeenCalledTimes(2)
 				})
 				expect(onUpdateMeta).toHaveBeenLastCalledWith({ coverPositionY: 65 })
+
+				// Switch cover to a new pattern preset via the upgraded CoverPicker.
+				fireEvent.click(screen.getByRole('button', { name: 'Change cover' }))
+				const picker = await screen.findByRole('dialog', { name: 'Choose cover' })
+				fireEvent.click(within(picker).getByRole('button', { name: 'Patterns' }))
+				fireEvent.click(within(picker).getByRole('button', { name: 'Blueprint' }))
+				await waitFor(() => {
+					expect(onUpdateMeta).toHaveBeenLastCalledWith({ coverGradient: 'blueprint' })
+				})
 			} finally {
 				unmount()
 			}

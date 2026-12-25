@@ -4,7 +4,10 @@ import type * as Y from 'yjs'
 import { getElementBounds } from '../geometry/bounds'
 import { createElement } from '../ops/mutations'
 import { getBoardMetaMap, listBoardElements } from '../schema/board-doc'
+import { BUSINESS_EXTRA_BOARD_TEMPLATES } from './business-extra'
+import { CREATIVE_BOARD_TEMPLATES } from './creative'
 import { DIAGRAM_BOARD_TEMPLATES } from './diagrams'
+import { ENGINEERING_EXTRA_BOARD_TEMPLATES } from './engineering-extra'
 import { PLANNING_BOARD_TEMPLATES } from './planning'
 import { PRODUCT_BOARD_TEMPLATES } from './product'
 import type { ApplyBoardTemplateOptions, BoardTemplateDef } from './types'
@@ -18,12 +21,15 @@ export type {
 	BoardTemplateElementSpec
 } from './types'
 
-/** All 20 built-in modern whiteboard templates (10 upgraded legacy IDs + 10 new). */
+/** All 35 built-in modern whiteboard templates (10 upgraded legacy IDs + 25 new). */
 export const BUILTIN_BOARD_TEMPLATES: readonly BoardTemplateDef[] = [
 	...DIAGRAM_BOARD_TEMPLATES,
+	...ENGINEERING_EXTRA_BOARD_TEMPLATES,
 	...PLANNING_BOARD_TEMPLATES,
 	...PRODUCT_BOARD_TEMPLATES,
-	...WORKSHOP_BOARD_TEMPLATES
+	...BUSINESS_EXTRA_BOARD_TEMPLATES,
+	...WORKSHOP_BOARD_TEMPLATES,
+	...CREATIVE_BOARD_TEMPLATES
 ]
 
 export function getBuiltinBoardTemplate(id: string): BoardTemplateDef | null {

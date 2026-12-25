@@ -12,7 +12,7 @@ import {
 	Sparkles
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, Share, Text, View } from 'react-native'
 import type { StyleState } from 'react-native-enriched-markdown'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { extractMarkdownHeadings, verificationBadgeMeta } from '../../src/components/docs/doc-helpers'
@@ -472,6 +472,51 @@ export default function DocReaderEditorScreen() {
 		}
 	}
 
+	async function handleShareMarkdown() {
+		if (!activePage) return
+		let content = markdownExport ?? markdown
+		if (runtime && !runtime.isPreview) {
+			const res = await runtime.api.exportDocMarkdown(activePage.id).catch(() => null)
+			if (res?.markdown) {
+				content = res.markdown
+				setMarkdownExport(res.markdown)
+			}
+		}
+		await Share.share({ title: activePage.title, message: content }).catch(() => {})
+	}
+
+	async function handleTogglePublish() {
+		if (!activePage || !runtime || runtime.isPreview) return
+		const current = detail?.publicShare ?? null
+		if (current && !current.isExpired) {
+			await runtime.api.revokeDocPublicShare(activePage.id).catch(() => {})
+			setDetail((prev) => (prev ? { ...prev, publicShare: null } : prev))
+			void hapticSuccess()
+			return
+		}
+		const share = await runtime.api
+			.upsertDocPublicShare(activePage.id, { publicSlug: activePage.slug })
+			.catch(() => null)
+		if (share) {
+			setDetail((prev) => (prev ? { ...prev, publicShare: share } : prev))
+			void hapticSuccess()
+		}
+	}
+
+	async function handleSharePublicLink() {
+		const share = detail?.publicShare
+		if (!activePage || !share || !runtime) return
+		let wsSlug = runtime.workspaceSlug
+		if (!wsSlug && !runtime.isPreview) {
+			const wsList = await runtime.api.listWorkspaces().catch(() => null)
+			wsSlug = wsList?.workspaces.find((w) => w.id === runtime.workspaceId)?.slug
+		}
+		const resolvedSlug = wsSlug ?? 'default'
+		const base = runtime.api.getServerUrl().replace(/\/+$/, '')
+		const url = `${base}/p/${encodeURIComponent(resolvedSlug)}/${encodeURIComponent(share.publicSlug)}`
+		await Share.share({ title: activePage.title, message: url, url }).catch(() => {})
+	}
+
 	if (!loading && activePage?.pageKind === 'whiteboard') {
 		return (
 			<MobileBoardScreen
@@ -715,11 +760,16 @@ export default function DocReaderEditorScreen() {
 				verificationStatus={detail?.verification?.status ?? activePage?.verificationStatus}
 				isLocked={Boolean(activePage?.isLocked)}
 				markdownPreview={markdownExport}
+				publicShare={detail?.publicShare ?? null}
+				canPublish={Boolean(detail?.canPublish && runtime && !runtime.isPreview)}
 				onVerify={() => void handleVerifyPage()}
 				onToggleLock={() => void handleToggleLock()}
 				onCreateCheckpoint={(lbl) => void handleCreateCheckpoint(lbl)}
 				onRestoreVersion={(vid) => void handleRestoreVersion(vid)}
 				onExportMarkdown={() => void handleExportMarkdown()}
+				onShareMarkdown={() => void handleShareMarkdown()}
+				onTogglePublish={() => void handleTogglePublish()}
+				onSharePublicLink={() => void handleSharePublicLink()}
 				onClose={() => setShowOverflow(false)}
 			/>
 		</View>

@@ -26,6 +26,7 @@ import {
 	Plus,
 	Pointer,
 	Redo2,
+	Share2,
 	Smile,
 	Sparkles,
 	Square,
@@ -74,6 +75,9 @@ export interface BoardToolbarProps {
 	readonly whiteboardsEnabled?: boolean | undefined
 	readonly onAddSubpage?: (() => void) | undefined
 	readonly onAddWhiteboard?: (() => void) | undefined
+	readonly canShare?: boolean | undefined
+	readonly hasLivePublicShare?: boolean | undefined
+	readonly onOpenShare?: (() => void) | undefined
 }
 
 const REACTION_EMOJIS = ['👍', '🎉', '❤️', '🔥', '👀', '❓'] as const
@@ -187,7 +191,10 @@ export function BoardToolbar({
 	canAddSubpage = false,
 	whiteboardsEnabled = false,
 	onAddSubpage,
-	onAddWhiteboard
+	onAddWhiteboard,
+	canShare = false,
+	hasLivePublicShare = false,
+	onOpenShare
 }: BoardToolbarProps) {
 	const fileInputRef = useRef<HTMLInputElement>(null)
 	const [shapePopoverOpen, setShapePopoverOpen] = useState(false)
@@ -392,6 +399,21 @@ export function BoardToolbar({
 							</span>
 						) : null}
 					</Button>
+					{canShare && onOpenShare ? (
+						<Button
+							type="button"
+							size="sm"
+							tone="outline"
+							onClick={onOpenShare}
+							className="h-7 gap-1 px-2 text-xs"
+						>
+							<Share2 className="size-3.5" aria-hidden />
+							<span className="hidden sm:inline">{t('docs.editor.share')}</span>
+							{hasLivePublicShare ? (
+								<span className="inline-flex size-1.5 rounded-full bg-(--success)" aria-hidden />
+							) : null}
+						</Button>
+					) : null}
 					<Button
 						type="button"
 						size="icon"

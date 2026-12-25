@@ -76,6 +76,12 @@ const env = createDesktopEnv(process.env)
 const allowLocalHttp = !app.isPackaged
 const isE2eMode = process.env['HURIRO_DESKTOP_E2E'] === '1'
 
+// Windows 10/11 Action Center silently drops native toast notifications unless
+// AppUserModelId matches `appId` in electron-builder.yml.
+if (process.platform === 'win32') {
+	app.setAppUserModelId('xyz.huriro.desktop')
+}
+
 // Honor an explicit isolated userData directory for E2E and benchmark runs
 // before acquiring the single-instance lock so parallel or repeated runs stay isolated.
 if (process.env['HURIRO_DESKTOP_USER_DATA']) {
@@ -803,8 +809,10 @@ if (!gotLock) {
 			},
 			showNotification: (input, sender) => {
 				const originatingServerId = sender.serverId ?? input.serverId
+				const originatingServer = originatingServerId ? registry.get(originatingServerId) : undefined
 				showNativeNotification(input, {
 					serverId: originatingServerId,
+					serverLabel: originatingServer?.label,
 					isAppLocked: appLockController.getState().locked,
 					onUrgent: () => tray?.notifyUrgent(manager.getMainWindow()),
 					onActivate: ({ serverId, routePath }) => {

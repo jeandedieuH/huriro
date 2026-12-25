@@ -298,6 +298,58 @@ export async function archiveNotificationRow(
 	return row ?? null
 }
 
+export async function listNotificationsByIds(
+	tx: Queryable,
+	workspaceId: string,
+	ids: readonly string[]
+): Promise<NotificationDto[]> {
+	if (ids.length === 0) return []
+	return tx<NotificationDto[]>`
+		SELECT
+			id,
+			workspace_id AS "workspaceId",
+			recipient_user_id AS "recipientUserId",
+			actor_type AS "actorType",
+			actor_id AS "actorId",
+			kind,
+			entity_type AS "entityType",
+			entity_id AS "entityId",
+			title,
+			body,
+			metadata,
+			read_at::text AS "readAt",
+			archived_at::text AS "archivedAt",
+			created_at::text AS "createdAt"
+		FROM notifications
+		WHERE workspace_id = ${workspaceId}
+			AND id = ANY(${[...ids]}::uuid[])
+			AND archived_at IS NULL
+	`
+}
+
+export async function countUnreadNotificationsMap(
+	tx: Queryable,
+	workspaceId: string,
+	userIds: readonly string[]
+): Promise<Map<string, number>> {
+	const map = new Map<string, number>()
+	if (userIds.length === 0) return map
+	const rows = await tx<{ userId: string; n: number }[]>`
+		SELECT recipient_user_id AS "userId", count(*)::int AS n
+		FROM notifications
+		WHERE workspace_id = ${workspaceId}
+			AND recipient_user_id = ANY(${[...userIds]}::uuid[])
+			AND read_at IS NULL
+			AND archived_at IS NULL
+		GROUP BY recipient_user_id
+	`
+	for (const r of rows) map.set(r.userId, r.n)
+	for (const uid of userIds) {
+		if (!map.has(uid)) map.set(uid, 0)
+	}
+	return map
+}
+
 // ---------- Preferences, Delivery Log & Web Push (§15.2) ----------
 
 export function defaultPreferencesDto(workspaceId: string, userId: string): NotificationPreferencesDto {
@@ -748,6 +800,16 @@ export async function upsertMobilePushToken(
 			created_at::text AS "createdAt"
 	`
 	if (!row) throw new Error('Failed to save mobile push token')
+	// Revoke stale rotated tokens for the same device so pushes never duplicate.
+	await tx`
+		UPDATE mobile_push_tokens
+		SET revoked_at = now()
+		WHERE workspace_id = ${args.workspaceId}
+			AND user_id = ${args.userId}
+			AND device_id = ${args.deviceId}
+			AND token <> ${args.token}
+			AND revoked_at IS NULL
+	`
 	return row
 }
 

@@ -1,15 +1,17 @@
 import type { ChatChannelDto, DocHeadingDto, DocPageDetailDto } from '@huriro/contracts'
 import { type EncodedAnchor, extractDocumentContent } from '@huriro/editor'
 import { t } from '@huriro/i18n'
-import { Lock, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Lock, MoveVertical, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as Y from 'yjs'
 import { Button } from '@/components/ui/button'
+import { CoverPicker, getCoverPreset, getCoverStyle } from '@/components/ui/cover-picker'
 import { ErrorState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EditorShell } from '@/features/docs/components/editor-shell'
 import { navigateToDoc } from '@/lib/navigation'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
+import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/lib/workspace'
 import type { DocSidePanel } from '@/stores/ui-store'
 import { useUiStore } from '@/stores/ui-store'
@@ -52,6 +54,8 @@ export function ChannelCanvasPanel({
 	const [metaBusy, setMetaBusy] = useState(false)
 	const [draftAnchor, setDraftAnchor] = useState<EncodedAnchor | null>(null)
 	const [draftQuote, setDraftQuote] = useState<string | null>(null)
+	const [repositioningCover, setRepositioningCover] = useState(false)
+	const pointerDraggingRef = useRef(false)
 
 	useEffect(() => {
 		setDraftAnchor(null)
@@ -62,6 +66,14 @@ export function ChannelCanvasPanel({
 	}, [api, canvasError, channel.id, entry, loadChannelCanvas, loadingCanvas])
 
 	const detail: DocPageDetailDto | null = entry?.status === 'ready' ? entry.detail : null
+	const persistedCoverPos = detail?.page.coverPositionY ?? 50
+	const [coverPosDraft, setCoverPosDraft] = useState(persistedCoverPos)
+	const [syncedCoverPos, setSyncedCoverPos] = useState(persistedCoverPos)
+
+	if (syncedCoverPos !== persistedCoverPos) {
+		setSyncedCoverPos(persistedCoverPos)
+		setCoverPosDraft(persistedCoverPos)
+	}
 
 	useEffect(() => {
 		if (detail) {
@@ -220,6 +232,16 @@ export function ChannelCanvasPanel({
 	if (!detail) return null
 
 	const openCommentCount = detail.comments.filter((c) => c.deletedAt === null && c.resolvedAt === null).length
+	const activeCover = getCoverPreset(detail.page.coverGradient)
+	const editableMeta = detail.canWrite && !(detail.page.isLocked ?? false)
+
+	function commitCoverPosition(nextPos: number) {
+		if (!detail || nextPos === persistedCoverPos) return
+		void updateChannelCanvasMeta(api, channel.id, detail.page.id, {
+			coverPositionY: nextPos,
+			version: detail.page.version
+		})
+	}
 
 	return (
 		<section
@@ -257,6 +279,18 @@ export function ChannelCanvasPanel({
 						setMetaBusy(false)
 					}
 				}}
+				onUpdateCover={async (coverGradient) => {
+					setMetaBusy(true)
+					try {
+						await updateChannelCanvasMeta(api, channel.id, detail.page.id, {
+							coverGradient,
+							version: detail.page.version
+						})
+						if (!coverGradient) setRepositioningCover(false)
+					} finally {
+						setMetaBusy(false)
+					}
+				}}
 				onToggleLock={async () => {
 					setMetaBusy(true)
 					try {
@@ -274,6 +308,136 @@ export function ChannelCanvasPanel({
 				onToggleLayout={() => onSetLayout(layout === 'split' ? 'canvas' : 'split')}
 				onClose={() => onSetLayout('messages')}
 			/>
+
+			{activeCover ? (
+				<div
+					className={cn(
+						'group/canvas-cover relative w-full shrink-0 overflow-hidden border-b border-border/50',
+						layout === 'split' ? 'h-24' : 'h-32'
+					)}
+				>
+					<div
+						role="img"
+						aria-label={t(activeCover.labelKey)}
+						className="absolute inset-0 transition-[background-position] duration-(--motion-duration-fast)"
+						style={getCoverStyle(activeCover.id, coverPosDraft)}
+					/>
+					<div
+						aria-hidden
+						className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background/45 to-transparent"
+					/>
+					{editableMeta ? (
+						<div
+							className={cn(
+								'absolute right-3 bottom-2 flex flex-wrap items-center gap-1.5 transition-opacity duration-(--motion-duration-fast)',
+								repositioningCover
+									? 'opacity-100'
+									: 'opacity-0 group-hover/canvas-cover:opacity-100 focus-within:opacity-100'
+							)}
+						>
+							<CoverPicker
+								value={activeCover.id}
+								disabled={metaBusy}
+								align="end"
+								labels={{
+									label: t('docs.cover.choose'),
+									remove: t('docs.cover.remove')
+								}}
+								onSelect={(nextCover) => {
+									setMetaBusy(true)
+									void updateChannelCanvasMeta(api, channel.id, detail.page.id, {
+										coverGradient: nextCover,
+										version: detail.page.version
+									})
+										.then(() => {
+											if (!nextCover) setRepositioningCover(false)
+										})
+										.finally(() => setMetaBusy(false))
+								}}
+								trigger={
+									<Button
+										type="button"
+										size="sm"
+										tone="outline"
+										className="h-6 border-border/80 bg-popover/85 px-2 text-xs backdrop-blur-md hover:bg-popover"
+									>
+										{t('docs.cover.change')}
+									</Button>
+								}
+							/>
+
+							{repositioningCover ? (
+								<div className="flex items-center gap-2 rounded-lg border border-border/80 bg-popover/90 px-2 py-0.5 backdrop-blur-md">
+									<label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+										<span>{t('docs.cover.position', { pct: coverPosDraft })}</span>
+										<input
+											type="range"
+											min={0}
+											max={100}
+											value={coverPosDraft}
+											onPointerDown={() => {
+												pointerDraggingRef.current = true
+											}}
+											onChange={(ev) => setCoverPosDraft(Number(ev.target.value))}
+											onPointerUp={(ev) => {
+												pointerDraggingRef.current = false
+												const next = Number((ev.target as HTMLInputElement).value)
+												setCoverPosDraft(next)
+												commitCoverPosition(next)
+											}}
+											onBlur={(ev) => {
+												if (!pointerDraggingRef.current) {
+													const next = Number((ev.target as HTMLInputElement).value)
+													commitCoverPosition(next)
+												}
+											}}
+											className="w-16 accent-primary"
+										/>
+									</label>
+									<Button
+										type="button"
+										size="sm"
+										tone="secondary"
+										className="h-5 px-1.5 text-[11px]"
+										onClick={() => setRepositioningCover(false)}
+									>
+										{t('docs.cover.done')}
+									</Button>
+								</div>
+							) : (
+								<Button
+									type="button"
+									size="sm"
+									tone="outline"
+									className="h-6 gap-1 border-border/80 bg-popover/85 px-2 text-xs backdrop-blur-md hover:bg-popover"
+									onClick={() => setRepositioningCover(true)}
+								>
+									<MoveVertical className="size-3" aria-hidden />
+									<span>{t('docs.cover.reposition')}</span>
+								</Button>
+							)}
+
+							<Button
+								type="button"
+								size="sm"
+								tone="outline"
+								className="h-6 border-border/80 bg-popover/85 px-2 text-xs backdrop-blur-md hover:bg-popover"
+								onClick={() => {
+									setMetaBusy(true)
+									void updateChannelCanvasMeta(api, channel.id, detail.page.id, {
+										coverGradient: null,
+										version: detail.page.version
+									})
+										.then(() => setRepositioningCover(false))
+										.finally(() => setMetaBusy(false))
+								}}
+							>
+								{t('docs.cover.remove')}
+							</Button>
+						</div>
+					) : null}
+				</div>
+			) : null}
 
 			{detail.page.isLocked ? (
 				<div

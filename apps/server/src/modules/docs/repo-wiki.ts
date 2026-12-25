@@ -1050,6 +1050,7 @@ export async function getDocPublicShareByPageId(
 			allow_search_indexing AS "allowSearchIndexing",
 			(password_hash IS NOT NULL) AS "hasPassword",
 			expires_at::text AS "expiresAt",
+			(expires_at IS NOT NULL AND expires_at <= now()) AS "isExpired",
 			revoked_at::text AS "revokedAt",
 			created_by AS "createdBy",
 			created_at::text AS "createdAt",
@@ -1072,12 +1073,14 @@ export async function publicShareSlugExists(
 				SELECT id FROM doc_public_shares
 				WHERE workspace_id = ${workspaceId}
 					AND public_slug = ${publicSlug}
+					AND revoked_at IS NULL
 					AND page_id <> ${excludePageId}
 			`
 		: await tx<{ id: string }[]>`
 				SELECT id FROM doc_public_shares
 				WHERE workspace_id = ${workspaceId}
 					AND public_slug = ${publicSlug}
+					AND revoked_at IS NULL
 			`
 	return rows.length > 0
 }
@@ -1135,6 +1138,7 @@ export async function upsertDocPublicShareRow(
 			allow_search_indexing AS "allowSearchIndexing",
 			(password_hash IS NOT NULL) AS "hasPassword",
 			expires_at::text AS "expiresAt",
+			(expires_at IS NOT NULL AND expires_at <= now()) AS "isExpired",
 			revoked_at::text AS "revokedAt",
 			created_by AS "createdBy",
 			created_at::text AS "createdAt",
@@ -1164,6 +1168,7 @@ export async function revokeDocPublicShareRow(
 			allow_search_indexing AS "allowSearchIndexing",
 			(password_hash IS NOT NULL) AS "hasPassword",
 			expires_at::text AS "expiresAt",
+			(expires_at IS NOT NULL AND expires_at <= now()) AS "isExpired",
 			revoked_at::text AS "revokedAt",
 			created_by AS "createdBy",
 			created_at::text AS "createdAt",
@@ -1177,17 +1182,23 @@ export async function listDocDescendantsWithState(
 	tx: Queryable,
 	workspaceId: string,
 	rootPath: string,
-	opts?: { readonly publicOnly?: boolean | undefined }
+	opts?: { readonly publicOnly?: boolean | undefined; readonly limit?: number | undefined }
 ): Promise<
 	Array<{
 		readonly id: string
+		readonly parentId: string | null
+		readonly depth: number
+		readonly path: string
 		readonly title: string
 		readonly slug: string
 		readonly icon: string | null
+		readonly coverFileId: string | null
 		readonly pageKind: 'doc' | 'whiteboard'
+		readonly updatedAt: string
 		readonly state: Buffer | null
 	}>
 > {
+	const limit = Math.max(1, Math.min(250, opts?.limit ?? 100))
 	const publicOnlyFilter = opts?.publicOnly
 		? tx`AND dp.visibility = 'workspace'
 			AND (
@@ -1204,10 +1215,15 @@ export async function listDocDescendantsWithState(
 	return tx`
 		SELECT
 			dp.id,
+			dp.parent_id AS "parentId",
+			dp.depth,
+			dp.path,
 			dp.title,
 			dp.slug,
 			dp.icon,
+			dp.cover_file_id AS "coverFileId",
 			dp.page_kind AS "pageKind",
+			dp.updated_at::text AS "updatedAt",
 			ds.state
 		FROM doc_pages dp
 		LEFT JOIN doc_state ds ON ds.workspace_id = dp.workspace_id AND ds.page_id = dp.id
@@ -1218,6 +1234,6 @@ export async function listDocDescendantsWithState(
 			AND dp.path LIKE ${`${rootPath}/%`}
 			${publicOnlyFilter}
 		ORDER BY dp.depth ASC, dp.position COLLATE "C" ASC, dp.id ASC
-		LIMIT 50
+		LIMIT ${limit + 1}
 	`
 }

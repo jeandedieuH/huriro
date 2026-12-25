@@ -123,4 +123,67 @@ describe('http-server static SPA and single-port multiplexing', () => {
 		expect(wsRes?.status).toBe(501)
 		expect(await wsRes?.text()).toContain('Realtime signal server requires database configuration')
 	})
+
+	it('injects SEO/OpenGraph metadata and returns HTTP 404 for missing /p/:ws/:slug routes', async () => {
+		tempDir = await mkdtemp(join(tmpdir(), 'huriro-pub-head-'))
+		await writeFile(
+			join(tempDir, 'index.html'),
+			'<!doctype html><html><head><title>Huriro</title></head><body><div id="root"></div></body></html>'
+		)
+
+		const handler = createStaticAssetHandler(tempDir, {
+			resolvePublicDocHead: async (ws, slug) => {
+				if (ws === 'acme' && slug === 'handbook') {
+					return {
+						found: true,
+						title: 'Engineering Handbook',
+						description: 'How we ship reliably.',
+						workspaceName: 'Acme Corp',
+						allowSearchIndexing: true,
+						coverUrl: '/api/v1/public/docs/acme/handbook/assets/cover-1'
+					}
+				}
+				if (ws === 'acme' && slug === 'secret') {
+					return {
+						found: true,
+						title: 'Protected document',
+						description: 'Enter password.',
+						workspaceName: 'Acme Corp',
+						allowSearchIndexing: false,
+						coverUrl: null
+					}
+				}
+				return {
+					found: false,
+					title: 'Not found',
+					description: '',
+					workspaceName: 'Huriro',
+					allowSearchIndexing: false,
+					coverUrl: null
+				}
+			}
+		})
+
+		const okRes = await handler(new Request('https://app.example.com/p/acme/handbook'))
+		expect(okRes.status).toBe(200)
+		expect(okRes.headers.get('x-robots-tag')).toBeNull()
+		const okHtml = await okRes.text()
+		expect(okHtml).toContain('<title>Engineering Handbook — Acme Corp</title>')
+		expect(okHtml).toContain('property="og:title" content="Engineering Handbook"')
+		expect(okHtml).toContain('property="og:description" content="How we ship reliably."')
+		expect(okHtml).toContain(
+			'property="og:image" content="https://app.example.com/api/v1/public/docs/acme/handbook/assets/cover-1"'
+		)
+		expect(okHtml).toContain('<meta name="robots" content="index, follow" />')
+
+		const privRes = await handler(new Request('https://app.example.com/p/acme/secret'))
+		expect(privRes.status).toBe(200)
+		expect(privRes.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+		expect(await privRes.text()).toContain('<meta name="robots" content="noindex, nofollow" />')
+
+		const missingRes = await handler(new Request('https://app.example.com/p/acme/nope'))
+		expect(missingRes.status).toBe(404)
+		expect(missingRes.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+		expect(await missingRes.text()).toContain('<title>Not found — Huriro</title>')
+	})
 })

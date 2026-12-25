@@ -144,7 +144,8 @@ export default function defineAppConfig({ config }: ExpoConfigContext = {}) {
 				'android.permission.CAMERA',
 				'android.permission.RECORD_AUDIO',
 				'android.permission.MODIFY_AUDIO_SETTINGS',
-				'android.permission.ACCESS_NETWORK_STATE'
+				'android.permission.ACCESS_NETWORK_STATE',
+				'android.permission.POST_NOTIFICATIONS'
 			],
 			intentFilters: [
 				{

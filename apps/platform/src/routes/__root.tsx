@@ -33,6 +33,10 @@ import {
 	InboxSidebarHeaderAction,
 	InboxSidebarNav
 } from '@/features/notifications/components/inbox-sidebar-nav'
+import {
+	executeDesktopNotificationAction,
+	executeDesktopNotificationReply
+} from '@/features/notifications/desktop-notification-actions'
 import { useNotificationArrivals } from '@/features/notifications/hooks/use-notification-arrivals'
 import { SettingsSidebarNav } from '@/features/settings/components/settings-sidebar-nav'
 import { isSettingsSection } from '@/features/settings/settings-sections'
@@ -49,6 +53,7 @@ import {
 	getDesktopBridge,
 	listDesktopCaptureQueue,
 	resolveDesktopDeepLinkPath,
+	setDesktopBadgeCount,
 	subscribeDesktopCaptureQueueFlush,
 	subscribeDesktopNotificationAction,
 	subscribeDesktopNotificationReply,
@@ -85,6 +90,7 @@ import {
 	type OnboardingRequired
 } from '@/lib/sync-bootstrap'
 import { useUnreadBadge } from '@/lib/use-unread-badge'
+import { syncExistingWebPushSubscription, unsubscribeCurrentBrowserFromWebPush } from '@/lib/web-push'
 import { startWebVitalsRum } from '@/lib/web-vitals'
 import { useWorkspace, WorkspaceProvider } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -529,6 +535,16 @@ function RootComponent() {
 		}
 	}
 
+	// Public share/meeting/intake/roadmap routes always render standalone, even
+	// when the visitor navigated from an already-booted authenticated session.
+	if (isPublicDoc) {
+		return (
+			<I18nProvider i18n={i18n}>
+				<Outlet />
+			</I18nProvider>
+		)
+	}
+
 	// Consent + device pages are auth-flow screens, not workspace screens —
 	// render them without the app shell even when a workspace is booted.
 	if (phase.kind === 'ready' && isOAuthPagePathname(pathname)) {
@@ -569,14 +585,6 @@ function RootComponent() {
 						<WorkspaceFrame />
 					</WorkspaceProvider>
 				</SyncProvider>
-			</I18nProvider>
-		)
-	}
-
-	if (isPublicDoc) {
-		return (
-			<I18nProvider i18n={i18n}>
-				<Outlet />
 			</I18nProvider>
 		)
 	}
@@ -716,6 +724,54 @@ function WorkspaceFrame() {
 		}
 	}, [api, chatChannels.length, loadChatChannels])
 
+	// Web Push: keep rotated browser subscriptions in sync and route SW clicks.
+	useEffect(() => {
+		if (isPreview || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+		const workspaceId = engine.workspaceId
+		let cancelled = false
+		if (!getDesktopBridge()) {
+			void api
+				.getVapidPublicKey()
+				.then((publicKey) => {
+					if (!cancelled && publicKey) {
+						void syncExistingWebPushSubscription(api, publicKey, workspaceId)
+					}
+				})
+				.catch(() => {})
+		}
+		const handleSwMessage = (event: MessageEvent) => {
+			const data = event.data as {
+				readonly type?: string
+				readonly url?: string
+				readonly notificationId?: string | null
+				readonly subscription?: PushSubscriptionJSON
+			} | null
+			if (!data || typeof data !== 'object') return
+			if (data.type === 'huriro:notification-click') {
+				if (data.notificationId) void engine.markNotificationRead(data.notificationId)
+				if (typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//')) {
+					void navigate({ href: data.url })
+				}
+				return
+			}
+			if (data.type === 'huriro:push-subscription-changed' && data.subscription && !getDesktopBridge()) {
+				void api
+					.getVapidPublicKey()
+					.then((publicKey) => {
+						if (publicKey) {
+							void syncExistingWebPushSubscription(api, publicKey, workspaceId, data.subscription)
+						}
+					})
+					.catch(() => {})
+			}
+		}
+		navigator.serviceWorker.addEventListener('message', handleSwMessage)
+		return () => {
+			cancelled = true
+			navigator.serviceWorker.removeEventListener('message', handleSwMessage)
+		}
+	}, [api, engine, isPreview, navigate])
+
 	// Electron desktop Phase 2 integrations: spellcheck locale, power-resume
 	// reconnect, global Quick Capture actions, and completed download toasts.
 	useEffect(() => {
@@ -789,17 +845,21 @@ function WorkspaceFrame() {
 		})
 
 		const unsubscribeNotifReply = subscribeDesktopNotificationReply((event) => {
-			if (event.targetPath) {
-				void navigate({ href: event.targetPath })
-			}
-			useUiStore.getState().pushToast({ title: 'Reply received from notification' })
+			void executeDesktopNotificationReply(event, {
+				api,
+				engine,
+				navigate: (href) => void navigate({ href }),
+				pushToast: (toast) => useUiStore.getState().pushToast(toast)
+			})
 		})
 
 		const unsubscribeNotifAction = subscribeDesktopNotificationAction((event) => {
-			if (event.targetPath && (event.actionId === 'review' || event.actionId === 'open')) {
-				void navigate({ href: event.targetPath })
-			}
-			useUiStore.getState().pushToast({ title: `Notification action: ${event.actionId}` })
+			void executeDesktopNotificationAction(event, {
+				api,
+				engine,
+				navigate: (href) => void navigate({ href }),
+				pushToast: (toast) => useUiStore.getState().pushToast(toast)
+			})
 		})
 
 		const unsubscribeDownloads = bridge.onDownloadState((download) => {
@@ -821,7 +881,7 @@ function WorkspaceFrame() {
 			unsubscribeNotifAction()
 			unsubscribeDownloads()
 		}
-	}, [engine, navigate])
+	}, [api, engine, navigate])
 
 	const rawDocSlug = pathname.startsWith('/docs/')
 		? (pathname.slice('/docs/'.length).split('/')[0] ?? '')
@@ -902,6 +962,10 @@ function WorkspaceFrame() {
 						: async () => {
 								// Reload after sign-out: the boot gate re-probes and lands on sign-in.
 								try {
+									setDesktopBadgeCount(0)
+									if (!getDesktopBridge()) {
+										await unsubscribeCurrentBrowserFromWebPush(api, engine.workspaceId).catch(() => {})
+									}
 									await signOut()
 								} finally {
 									window.location.reload()
