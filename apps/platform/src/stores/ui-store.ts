@@ -31,6 +31,17 @@ export type TasksLayout = 'list' | 'board' | 'my-work' | 'timeline' | 'calendar'
 /** Project overview drill-down; every value uses the same predicate as the overview count. */
 export type TaskDrilldown = 'overdue' | 'blocked' | 'open' | 'completed' | 'cancelled' | 'unestimated'
 export type DocSidePanel = 'comments' | 'suggestions' | 'versions' | 'toc' | null
+export type TemplateGalleryTab = 'all' | 'kits' | 'docs' | 'whiteboards' | 'databases' | 'workspace'
+export interface TemplateGalleryContext {
+	readonly parentId?: string | null
+	readonly teamspaceId?: string | null
+	readonly boardPageId?: string | null
+	readonly onInsertBoardTemplate?: ((templateId: string, includeSampleContent: boolean) => void) | null
+	readonly onInsertWorkspaceBoardTemplate?: ((pageId: string) => Promise<void>) | null
+	readonly isBoardReadOnly?: boolean
+	readonly isCurrentBoardTemplate?: boolean
+	readonly onSaveCurrentBoardAsTemplate?: (() => Promise<void>) | null
+}
 export type DisplayDensity = 'compact' | 'comfortable'
 export type ThemeMode = 'light' | 'dark'
 
@@ -185,6 +196,9 @@ export interface UiState {
 	docPublishOpen: boolean
 	teamspaceManagerOpen: boolean
 	docsGraphOpen: boolean
+	templateGalleryOpen: boolean
+	templateGalleryTab: TemplateGalleryTab
+	templateGalleryContext: TemplateGalleryContext | null
 	activeTeamspaceId: string | null
 	selectedCommentThreadId: string | null
 
@@ -241,6 +255,11 @@ export interface UiState {
 	setDocPublishOpen: (open: boolean) => void
 	setTeamspaceManagerOpen: (open: boolean) => void
 	setDocsGraphOpen: (open: boolean) => void
+	openTemplateGallery: (opts?: {
+		readonly tab?: TemplateGalleryTab
+		readonly context?: TemplateGalleryContext | null
+	}) => void
+	closeTemplateGallery: () => void
 	setActiveTeamspaceId: (teamspaceId: string | null) => void
 	setSelectedCommentThreadId: (commentId: string | null) => void
 	pushToast: (toast: {
@@ -306,6 +325,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 	docPublishOpen: false,
 	teamspaceManagerOpen: false,
 	docsGraphOpen: false,
+	templateGalleryOpen: false,
+	templateGalleryTab: 'all',
+	templateGalleryContext: null,
 	activeTeamspaceId: null,
 	selectedCommentThreadId: null,
 
@@ -443,6 +465,13 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setDocPublishOpen: (docPublishOpen) => set({ docPublishOpen }),
 	setTeamspaceManagerOpen: (teamspaceManagerOpen) => set({ teamspaceManagerOpen }),
 	setDocsGraphOpen: (docsGraphOpen) => set({ docsGraphOpen }),
+	openTemplateGallery: (opts) =>
+		set({
+			templateGalleryOpen: true,
+			templateGalleryTab: opts?.tab ?? 'all',
+			templateGalleryContext: opts?.context ?? null
+		}),
+	closeTemplateGallery: () => set({ templateGalleryOpen: false, templateGalleryContext: null }),
 	setActiveTeamspaceId: (activeTeamspaceId) => set({ activeTeamspaceId }),
 	setSelectedCommentThreadId: (selectedCommentThreadId) => set({ selectedCommentThreadId }),
 	pushToast: (toast) => {

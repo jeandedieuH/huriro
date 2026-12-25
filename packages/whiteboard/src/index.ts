@@ -164,11 +164,15 @@ export {
 	type StrokePoint
 } from './strokes/codec'
 export {
+	type ApplyBoardTemplateOptions,
 	applyBoardTemplate,
+	type BoardTemplateCategory,
 	type BoardTemplateDef,
 	type BoardTemplateElementSpec,
 	BUILTIN_BOARD_TEMPLATES,
-	getBuiltinBoardTemplate
+	computeNonOverlappingTemplateOffset,
+	getBuiltinBoardTemplate,
+	renderBoardTemplatePreviewSvg
 } from './templates/index'
 export {
 	createBoardMiniExtensions,

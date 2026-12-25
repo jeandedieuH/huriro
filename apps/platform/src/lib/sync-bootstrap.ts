@@ -91,6 +91,8 @@ import type {
 	ImportDocDatabaseRowsResultDto,
 	ImportDryRunPreviewDto,
 	ImportJobDto,
+	InstantiateDatabaseTemplateResponse,
+	InstantiateStarterKitResponse,
 	IntakeConfigDto,
 	IntakeRequestDto,
 	KnowledgeGraphResponse,
@@ -651,6 +653,20 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 		},
 		async createWhiteboard(body) {
 			return apiFetch<DocPageDto>('/api/v1/docs/whiteboards', {
+				method: 'POST',
+				headers: { 'idempotency-key': generateUuidV7() },
+				body: JSON.stringify(body)
+			})
+		},
+		async instantiateDatabaseTemplate(body) {
+			return apiFetch<InstantiateDatabaseTemplateResponse>('/api/v1/docs/databases/from-template', {
+				method: 'POST',
+				headers: { 'idempotency-key': generateUuidV7() },
+				body: JSON.stringify(body)
+			})
+		},
+		async instantiateStarterKit(body) {
+			return apiFetch<InstantiateStarterKitResponse>('/api/v1/docs/starter-kits/instantiate', {
 				method: 'POST',
 				headers: { 'idempotency-key': generateUuidV7() },
 				body: JSON.stringify(body)

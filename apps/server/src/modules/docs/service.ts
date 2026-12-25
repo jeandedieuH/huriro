@@ -40,6 +40,7 @@ import {
 import {
 	appendProseMirrorNodesToYDoc,
 	createEmptyYDocState,
+	type DocTemplateEmbedRefs,
 	diffVersionText,
 	extractDocumentContent,
 	extractPersonHandleMentions,
@@ -379,6 +380,7 @@ export async function createDocPage(
 		readonly canvasChannelId?: string | null
 		readonly bypassWorkspaceDocWriteAuth?: boolean
 		readonly boardBackground?: BoardBackgroundKind | undefined
+		readonly docEmbeds?: DocTemplateEmbedRefs | undefined
 	}
 ): Promise<{ readonly data: DocPageDto; readonly cursor: number }> {
 	assertValidClientId(input.id, 'doc_page.id')
@@ -411,14 +413,28 @@ export async function createDocPage(
 	const lastPos = await getLastSiblingDocPosition(tx, actor.workspaceId, input.parentId ?? null)
 	const position = input.position ?? generateKeyBetween(lastPos, null)
 
+	let tplIcon: string | null = null
+	let tplCoverGradient: DocCoverGradient | null = null
+	let tplFontStyle: DocPageDto['fontStyle']
+	let tplFullWidth: boolean | undefined
+
 	const pageKind: DocPageKind = input.pageKind === 'whiteboard' ? 'whiteboard' : 'doc'
 	let ydoc = new Y.Doc()
 	if (pageKind === 'whiteboard') {
-		ydoc = createEmptyBoardYDoc(opts?.boardBackground ? { background: opts.boardBackground } : undefined)
+		const builtinBoardTpl = input.templateId ? getBuiltinBoardTemplate(input.templateId) : null
+		const resolvedBg = opts?.boardBackground ?? builtinBoardTpl?.recommendedBackground
+		ydoc = createEmptyBoardYDoc(resolvedBg ? { background: resolvedBg } : undefined)
 		if (input.templateId) {
-			const builtinBoardTpl = getBuiltinBoardTemplate(input.templateId)
 			if (builtinBoardTpl) {
-				applyBoardTemplate(ydoc, builtinBoardTpl.id, `tpl:${builtinBoardTpl.id}`)
+				applyBoardTemplate(
+					ydoc,
+					builtinBoardTpl.id,
+					`tpl:${builtinBoardTpl.id}`,
+					{ x: 0, y: 0 },
+					{
+						includeSampleContent: input.includeSampleContent ?? true
+					}
+				)
 			} else {
 				const tplPage = await getDocPageById(tx, actor.workspaceId, input.templateId, actor.userId)
 				if (
@@ -443,8 +459,15 @@ export async function createDocPage(
 	} else if (input.templateId) {
 		const builtin = getBuiltinDocTemplate(input.templateId)
 		if (builtin) {
-			const pmJson = markdownToProseMirrorJson(builtin.markdown, `tpl:${builtin.id}`)
-			ydoc = prosemirrorJsonToYDoc(pmJson)
+			const pmJson = builtin.buildDocument({
+				includeSampleContent: input.includeSampleContent ?? true,
+				...(opts?.docEmbeds ? { embeds: opts.docEmbeds } : {})
+			})
+			ydoc = prosemirrorJsonToYDoc(pmJson as unknown as Record<string, unknown>)
+			tplIcon = builtin.emoji
+			tplCoverGradient = builtin.coverGradient
+			tplFontStyle = builtin.fontStyle
+			tplFullWidth = builtin.fullWidth
 		} else {
 			const tplPage = await getDocPageById(tx, actor.workspaceId, input.templateId, actor.userId)
 			if (!tplPage || tplPage.archivedAt !== null || !tplPage.isTemplate) {
@@ -503,10 +526,10 @@ export async function createDocPage(
 		depth,
 		slug,
 		title: input.title,
-		icon: input.icon ?? null,
-		coverGradient: input.coverGradient ?? null,
-		fontStyle: input.fontStyle ?? 'sans',
-		fullWidth: input.fullWidth ?? false,
+		icon: input.icon !== undefined ? input.icon : tplIcon,
+		coverGradient: input.coverGradient !== undefined ? input.coverGradient : tplCoverGradient,
+		fontStyle: input.fontStyle ?? tplFontStyle ?? 'sans',
+		fullWidth: input.fullWidth ?? tplFullWidth ?? false,
 		smallText: input.smallText ?? false,
 		visibility,
 		pageKind,

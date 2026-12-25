@@ -2,9 +2,10 @@ import type { DocPageDto, NotificationDto, ProjectStatusDto, TaskDto } from '@hu
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { Bell, FileText, FolderKanban, UserPlus } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusIcon } from '@/features/tasks/components/priority-status-badge'
+import { InlineTemplateStrip } from '@/features/templates/components/inline-template-strip'
 import { navigateToDoc, navigateToMail, navigateToSettingsSection } from '@/lib/navigation'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
@@ -49,9 +50,43 @@ function formatDueLabel(dueIso: string | null, nowMs: number): string {
 	}).format(dueDate)
 }
 
+const FEATURED_STARTER_KIT_CHIPS = [
+	{
+		id: 'kit-product-launch',
+		title: 'Product Launch OS',
+		subtitle: 'Product Launch Hub (PRD) · Board · DB',
+		emoji: '🚀',
+		badge: 'Kit'
+	},
+	{
+		id: 'kit-engineering-sprint',
+		title: 'Engineering Delivery Kit',
+		subtitle: 'Engineering Delivery Hub (RFC) · Board · DB',
+		emoji: '⚙️',
+		badge: 'Kit'
+	},
+	{
+		id: 'kit-sales-engine',
+		title: 'Revenue & Sales CRM Kit',
+		subtitle: 'Revenue & Sales Hub · Board · DB',
+		emoji: '💼',
+		badge: 'Kit'
+	},
+	{
+		id: 'kit-quarterly-planning',
+		title: 'Quarterly Strategy & OKR Kit',
+		subtitle: 'Quarterly Strategy & OKRs · Board · DB',
+		emoji: '🎯',
+		badge: 'Kit'
+	}
+] as const
+
 export function HomeView() {
-	const { userDisplayName, workspaceName, isPreview } = useWorkspace()
+	const { userDisplayName, workspaceName, isPreview, api } = useWorkspace()
 	const engine = useSyncEngine()
+	const [launchingKitId, setLaunchingKitId] = useState<string | null>(null)
+	const openTemplateGallery = useUiStore((s) => s.openTemplateGallery)
+	const pushToast = useUiStore((s) => s.pushToast)
 
 	const projects = useCollectionItems(engine.collections.projects)
 	const tasks = useCollectionItems(engine.collections.tasks)
@@ -135,6 +170,30 @@ export function HomeView() {
 		setDestination('inbox')
 	}
 
+	const starterKitChips = FEATURED_STARTER_KIT_CHIPS
+
+	async function handleLaunchKit(kitId: string) {
+		if (launchingKitId || !api.instantiateStarterKit) return
+		setLaunchingKitId(kitId)
+		try {
+			const res = await api.instantiateStarterKit({ kitId, includeSampleContent: true })
+			engine.collections.docPagesManaged.upsertMany(res.pages)
+			engine.collections.docDatabasesManaged.upsertMany(res.databases.map((d) => d.database))
+			engine.collections.docDatabasePropertiesManaged.upsertMany(res.databases.flatMap((d) => d.properties))
+			engine.collections.docDatabaseViewsManaged.upsertMany(res.databases.flatMap((d) => d.views))
+			pushToast({ tone: 'success', title: `Created "${res.hubPage.title}"` })
+			navigateToDoc(res.hubPage.slug)
+		} catch (err) {
+			pushToast({
+				tone: 'danger',
+				title: 'Could not launch starter kit',
+				description: err instanceof Error ? err.message : undefined
+			})
+		} finally {
+			setLaunchingKitId(null)
+		}
+	}
+
 	return (
 		<div className="mx-auto w-full max-w-5xl px-6 py-8 md:px-10 md:py-12">
 			<header className="mb-8 space-y-1">
@@ -178,6 +237,17 @@ export function HomeView() {
 					</div>
 				</section>
 			) : null}
+
+			<div className="mb-6">
+				<InlineTemplateStrip
+					title={t('templates.home.title')}
+					subtitle={t('templates.home.subtitle')}
+					items={starterKitChips}
+					browseLabel={t('templates.home.browse-all')}
+					onSelect={(kitId) => void handleLaunchKit(kitId)}
+					onBrowseAll={() => openTemplateGallery({ tab: 'kits' })}
+				/>
+			</div>
 
 			<div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
 				{/* Due this week */}

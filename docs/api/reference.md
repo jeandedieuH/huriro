@@ -169,6 +169,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/docs/bookmarks/unfurl`
 - `/api/v1/docs/by-slug/{slug}`
 - `/api/v1/docs/databases`
+- `/api/v1/docs/databases/from-template`
 - `/api/v1/docs/databases/{databaseId}`
 - `/api/v1/docs/databases/{databaseId}/properties`
 - `/api/v1/docs/databases/{databaseId}/properties/{propertyId}`
@@ -193,6 +194,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/actions`
 - `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/votes`
 - `/api/v1/docs/pages/{id}/board/vote-sessions/{sessionId}/votes/{elementId}`
+- `/api/v1/docs/starter-kits/instantiate`
 - `/api/v1/docs/synced-blocks`
 - `/api/v1/docs/synced-blocks/{id}`
 - `/api/v1/docs/synced-blocks/{id}/collab-ticket`

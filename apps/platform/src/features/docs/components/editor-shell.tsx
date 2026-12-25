@@ -10,7 +10,8 @@ import {
 	DOCUMENT_SIZE_WARN_BYTES,
 	type EncodedAnchor,
 	encodeProseMirrorAnchor,
-	extractDocumentContent
+	extractDocumentContent,
+	getBuiltinDocTemplate
 } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import type { Editor as TiptapEditor, Range as TiptapRange } from '@tiptap/core'
@@ -20,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 import { useSharedScopedAiAvailability } from '@/features/ai-assistant/scoped'
+import { InlineTemplateStrip } from '@/features/templates/components/inline-template-strip'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useHocuspocusProvider } from '@/lib/use-hocuspocus-provider'
 import { cn } from '@/lib/utils'
@@ -698,6 +700,53 @@ export function EditorShell({
 
 					{/* Bottom canvas hit target lets writers click below the last block to continue writing. */}
 					<div ref={bottomSpacerRef} className={cn('cursor-text', compact ? 'min-h-12' : 'min-h-24')} />
+
+					{effectiveEditable &&
+					!compact &&
+					!detail.page.isTemplate &&
+					!detail.page.canvasChannelId &&
+					editor &&
+					editor.getText().trim().length === 0 ? (
+						<InlineTemplateStrip
+							className="mb-8"
+							compact
+							title="Quick-start templates"
+							subtitle="Apply a structured layout to this empty page or browse all 24 document templates."
+							items={[
+								{ id: 'rfc', title: 'Engineering RFC', subtitle: 'Mermaid · Columns', emoji: '🧭' },
+								{ id: 'product-spec', title: 'Product Spec (PRD)', subtitle: 'KaTeX · Mermaid', emoji: '✨' },
+								{ id: 'meeting-notes', title: 'Meeting Notes', subtitle: 'Action button', emoji: '📅' },
+								{ id: 'company-wiki-home', title: 'Company Wiki', subtitle: '3-col · TOC', emoji: '🏛️' },
+								{
+									id: 'personal-dashboard',
+									title: 'Weekly Planner',
+									subtitle: 'Habits · Daily btn',
+									emoji: '☀️'
+								}
+							]}
+							browseLabel={t('templates.docs.browse-gallery')}
+							onSelect={(tplId) => {
+								const tpl = getBuiltinDocTemplate(tplId)
+								if (!tpl) return
+								const docJson = tpl.buildDocument({ includeSampleContent: true })
+								editor.commands.setContent(docJson as unknown as Record<string, unknown>)
+								if (onUpdatePageMeta) {
+									void onUpdatePageMeta({
+										icon: tpl.emoji,
+										coverGradient: tpl.coverGradient,
+										fontStyle: tpl.fontStyle,
+										fullWidth: tpl.fullWidth
+									})
+								}
+							}}
+							onBrowseAll={() =>
+								useUiStore.getState().openTemplateGallery({
+									tab: 'docs',
+									context: { parentId: detail.page.parentId ?? null }
+								})
+							}
+						/>
+					) : null}
 
 					{!hideBacklinks ? (
 						<ChildPagesSection

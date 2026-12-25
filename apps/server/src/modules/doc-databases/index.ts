@@ -16,6 +16,8 @@ import {
 	DatabaseViewParam,
 	ExportDocDatabaseRowsQuery,
 	ImportDocDatabaseRowsBody,
+	InstantiateDatabaseTemplateBody,
+	InstantiateStarterKitBody,
 	QueryDocDatabaseRowsBody,
 	UpdateDocDatabaseBody,
 	UpdateDocDatabasePropertyBody,
@@ -41,6 +43,7 @@ import {
 	updateDocDatabaseRow,
 	updateDocDatabaseView
 } from './service'
+import { instantiateDatabaseTemplate, instantiateStarterKit } from './service-templates'
 
 export {
 	createDocDatabase,
@@ -60,6 +63,11 @@ export {
 	updateDocDatabaseRow,
 	updateDocDatabaseView
 } from './service'
+
+export {
+	instantiateDatabaseTemplate,
+	instantiateStarterKit
+} from './service-templates'
 
 export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub) {
 	return new Elysia({ name: 'huriro.doc-databases' })
@@ -84,6 +92,48 @@ export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: Realtim
 				set.status = res.status
 				if (!res.replayed && res.body.cursor !== null && pubsub)
 					await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+				return res.body.data
+			}
+		)
+		.post(
+			'/docs/databases/from-template',
+			{ body: InstantiateDatabaseTemplateBody },
+			async ({ body, headers, workspaceCtx, inWorkspace, set }) => {
+				const res = await inWorkspace((tx, actor) =>
+					withIdempotency(tx, {
+						workspaceId: workspaceCtx.workspaceId,
+						key: headers['idempotency-key'],
+						endpoint: 'POST /api/v1/docs/databases/from-template',
+						requestBody: body,
+						successStatus: 201,
+						execute: () => instantiateDatabaseTemplate(tx, actor, body)
+					})
+				)
+				set.status = res.status
+				if (!res.replayed && res.body.cursor !== null && pubsub) {
+					await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+				}
+				return res.body.data
+			}
+		)
+		.post(
+			'/docs/starter-kits/instantiate',
+			{ body: InstantiateStarterKitBody },
+			async ({ body, headers, workspaceCtx, inWorkspace, set }) => {
+				const res = await inWorkspace((tx, actor) =>
+					withIdempotency(tx, {
+						workspaceId: workspaceCtx.workspaceId,
+						key: headers['idempotency-key'],
+						endpoint: 'POST /api/v1/docs/starter-kits/instantiate',
+						requestBody: body,
+						successStatus: 201,
+						execute: () => instantiateStarterKit(tx, actor, body)
+					})
+				)
+				set.status = res.status
+				if (!res.replayed && res.body.cursor !== null && pubsub) {
+					await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
+				}
 				return res.body.data
 			}
 		)

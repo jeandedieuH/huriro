@@ -2992,6 +2992,28 @@ export const pseudo = {
 	'whiteboard.templates.save-current': '⟪Sààvéé bóóààrd ààs téémplààtéé⟫ ~~~~~~~~',
 	'whiteboard.templates.saved': '⟪Sààvééd ààs wóórkspààcéé téémplààtéé⟫ ~~~~~~~~~',
 	'whiteboard.templates.none-workspace': '⟪Nóó wóórkspààcéé bóóààrd téémplààtéés ýýéét.⟫ ~~~~~~~~~~~~',
+	'templates.gallery.title': '⟪Téémplààtéé Gààlléérýý⟫ ~~~~~~',
+	'templates.gallery.subtitle':
+		'⟪Stààrt fààstéér wííth 70 hààndcrààftééd Dóócs, Whíítéébóóààrds, Dààtààbààséés, àànd líívéé Stààrtéér Kííts.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'templates.gallery.board-subtitle':
+		'⟪Pííck àà víísúúààl lààýýóóúút tóó íínséért óóntóó ýýóóúúr càànvààs wííth nóón-óóvéérlààppííng plààcééméént.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'templates.gallery.search-placeholder': '⟪Sééààrch téémplààtéés óór fééààtúúréés…⟫ ~~~~~~~~~~',
+	'templates.gallery.empty-title': '⟪Nóó téémplààtéés mààtch ýýóóúúr fííltéérs⟫ ~~~~~~~~~~~',
+	'templates.gallery.empty-description':
+		'⟪Trýý clééààrííng ýýóóúúr sééààrch óór swíítchííng cààtéégóórííéés óór cààpààbíílíítýý fííltéérs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'templates.sidebar.open': '⟪Téémplààtéés⟫ ~~~',
+	'templates.docs.browse-gallery': '⟪Bróówséé víísúúààl téémplààtéé gààlléérýý⟫ ~~~~~~~~~~~',
+	'templates.home.title': '⟪Júúmpstààrt wííth àà Stààrtéér Kíít⟫ ~~~~~~~~~~',
+	'templates.home.subtitle':
+		'⟪Ééààch kíít crééààtéés àà líínkééd Húúb Dóóc, éémbééddééd Whíítéébóóààrd, àànd Dààtààbààséé íín óónéé clííck.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'templates.home.browse-all': '⟪Ééxplóóréé ààll 70 téémplààtéés⟫ ~~~~~~~~',
+	'databases.template.browse': '⟪Stààrt fróóm téémplààtéé⟫ ~~~~~~~',
+	'databases.template.save': '⟪Sààvéé ààs téémplààtéé⟫ ~~~~~~',
+	'databases.template.saved': '⟪Sààvééd ààs téémplààtéé⟫ ~~~~~~',
+	'databases.template.workspace-title': '⟪Wóórkspààcéé téémplààtéés⟫ ~~~~~~~',
+	'databases.template.popular-title': '⟪Póópúúlààr dààtààbààséé téémplààtéés⟫ ~~~~~~~~~',
+	'databases.template.browse-all': '⟪Bróówséé ààll 18 téémplààtéés⟫ ~~~~~~~~',
+	'databases.template.use': '⟪Úúséé téémplààtéé⟫ ~~~~',
 	'whiteboard.comments.title': '⟪Cóómméénts⟫ ~~~',
 	'whiteboard.comments.empty':
 		'⟪Clííck àànýýwhééréé wííth théé Cóómméént tóóóól (M) tóó píín féééédbààck.⟫ ~~~~~~~~~~~~~~~~~~~~',

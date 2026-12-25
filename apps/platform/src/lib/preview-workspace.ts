@@ -165,6 +165,8 @@ import {
 	evaluateIntakeSla,
 	extractRichLinks,
 	generateKeyBetween,
+	getBuiltinDatabaseTemplate,
+	getStarterKit,
 	isTaskOverdue,
 	isValidIanaTimezone,
 	isValidIsoCalendarDate,
@@ -188,6 +190,7 @@ import {
 	diffVersionText,
 	extractDocumentContent,
 	extractSuggestionsFromYDoc,
+	getBuiltinDocTemplate,
 	getChannelCanvasTemplate,
 	markdownToProseMirrorJson,
 	proposeSuggestionOnYDoc,
@@ -204,10 +207,12 @@ import {
 	type ReplicaStorage
 } from '@huriro/sync-client'
 import {
+	applyBoardTemplate,
 	createElement,
 	createEmptyBoardState,
 	createEmptyBoardYDoc,
 	extractBoardText,
+	getBuiltinBoardTemplate,
 	replaceBoardContent
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
@@ -6236,6 +6241,7 @@ export function createPreviewApiBridge(
 			return buildPreviewDocDetail(page, st)
 		},
 		async createWhiteboard(body) {
+			const tpl = body.templateId ? getBuiltinBoardTemplate(body.templateId) : null
 			const created = await engine.createDocPage({
 				...(body.id !== undefined ? { id: body.id } : {}),
 				...(body.parentId !== undefined ? { parentId: body.parentId } : {}),
@@ -6247,14 +6253,198 @@ export function createPreviewApiBridge(
 				...(body.position !== undefined ? { position: body.position } : {}),
 				pageKind: 'whiteboard'
 			})
-			const empty = createEmptyBoardState(body.background ? { background: body.background } : undefined)
-			docStatesByPage.set(created.id, {
-				state: empty.state,
-				stateVector: empty.stateVector,
-				plainText: '',
-				headings: []
-			})
+			const boardDoc = createEmptyBoardYDoc(
+				body.background || tpl?.recommendedBackground
+					? { background: body.background ?? tpl?.recommendedBackground }
+					: undefined
+			)
+			try {
+				if (tpl) {
+					applyBoardTemplate(
+						boardDoc,
+						tpl.id,
+						`tpl:${tpl.id}`,
+						{ x: 0, y: 0 },
+						{
+							includeSampleContent: body.includeSampleContent ?? true
+						}
+					)
+				}
+				const state = Y.encodeStateAsUpdate(boardDoc)
+				const stateVector = Y.encodeStateVector(boardDoc)
+				const extracted = extractBoardText(boardDoc)
+				docStatesByPage.set(created.id, {
+					state,
+					stateVector,
+					plainText: extracted.plainText,
+					headings: extracted.headings
+				})
+			} finally {
+				boardDoc.destroy()
+			}
 			return created
+		},
+		async instantiateDatabaseTemplate(body) {
+			const tpl = getBuiltinDatabaseTemplate(body.templateId)
+			const nowIso = new Date().toISOString()
+			if (!tpl) {
+				// Workspace DB template clone in preview mode
+				const srcDb = engine.collections.docDatabases.get(body.templateId)
+				if (!srcDb) throw new Error(`Template "${body.templateId}" not found`)
+				const created = await engine.createDocDatabase({
+					title: body.title?.trim() || srcDb.title,
+					icon: srcDb.icon,
+					isInline: body.isInline ?? false,
+					isTemplate: false
+				})
+				return { primaryDatabaseId: created.database.id, databases: [created] }
+			}
+			const dbIdByKey = new Map<string, string>()
+			const propIdByTable = new Map<string, Map<string, string>>()
+			for (const table of tpl.tables) {
+				dbIdByKey.set(table.key, generateUuidV7())
+				const m = new Map<string, string>()
+				for (const p of table.properties) m.set(p.key, generateUuidV7())
+				propIdByTable.set(table.key, m)
+			}
+			const createdDetails = tpl.tables.map((table) => {
+				const dbId = dbIdByKey.get(table.key)!
+				const pMap = propIdByTable.get(table.key)!
+				const isPrimary = table.key === tpl.primaryTableKey
+				const database = {
+					id: dbId,
+					workspaceId: engine.workspaceId,
+					teamspaceId: body.teamspaceId ?? null,
+					parentPageId: body.parentPageId ?? null,
+					title: isPrimary && body.title?.trim() ? body.title.trim() : table.title,
+					icon: table.icon,
+					isInline: body.isInline ?? false,
+					isTemplate: false,
+					createdBy: engine.currentUserId,
+					createdAt: nowIso,
+					updatedAt: nowIso,
+					version: 1
+				}
+				let pos: string | null = null
+				const properties = table.properties.map((spec) => {
+					pos = generateKeyBetween(pos, null)
+					const cfg: Record<string, unknown> = { ...(spec.config ?? {}) }
+					if (spec.propType === 'relation') {
+						const targetKey = String(cfg['targetTableKey'] ?? '')
+						delete cfg['targetTableKey']
+						cfg['targetType'] = 'database'
+						cfg['targetDatabaseId'] = targetKey === 'self' ? dbId : (dbIdByKey.get(targetKey) ?? dbId)
+					}
+					return {
+						id: pMap.get(spec.key)!,
+						workspaceId: engine.workspaceId,
+						databaseId: dbId,
+						name: spec.name,
+						propType: spec.propType,
+						config: cfg,
+						position: pos,
+						createdAt: nowIso,
+						updatedAt: nowIso,
+						version: 1
+					}
+				})
+				let vPos: string | null = null
+				const views = table.views.map((v) => {
+					vPos = generateKeyBetween(vPos, null)
+					const cfg: Record<string, unknown> = {}
+					if (v.groupByPropertyKey) cfg['groupByPropertyId'] = pMap.get(v.groupByPropertyKey)
+					if (v.datePropertyKey) cfg['datePropertyId'] = pMap.get(v.datePropertyKey)
+					if (v.dependencyPropertyKey) cfg['dependencyPropertyId'] = pMap.get(v.dependencyPropertyKey)
+					return {
+						id: generateUuidV7(),
+						workspaceId: engine.workspaceId,
+						databaseId: dbId,
+						name: v.name,
+						viewType: v.viewType,
+						config: cfg,
+						position: vPos,
+						createdAt: nowIso,
+						updatedAt: nowIso,
+						version: 1
+					}
+				})
+				engine.collections.docDatabasesManaged.upsertMany([database])
+				engine.collections.docDatabasePropertiesManaged.upsertMany(properties)
+				engine.collections.docDatabaseViewsManaged.upsertMany(views)
+				return { database, properties, views }
+			})
+			return {
+				primaryDatabaseId: dbIdByKey.get(tpl.primaryTableKey)!,
+				databases: createdDetails
+			}
+		},
+		async instantiateStarterKit(body) {
+			const kit = getStarterKit(body.kitId)
+			if (!kit) throw new Error(`Starter kit "${body.kitId}" not found`)
+			const includeSample = body.includeSampleContent !== false
+			const dbRes = await this.instantiateDatabaseTemplate!({
+				templateId: kit.databaseTemplateId,
+				title: kit.databaseTitle,
+				teamspaceId: body.teamspaceId ?? null,
+				includeSampleContent: includeSample
+			})
+			const primaryDb = dbRes.databases.find((d) => d.database.id === dbRes.primaryDatabaseId)
+			const docTpl = getBuiltinDocTemplate(kit.docTemplateId)
+			const boardPage = await this.createWhiteboard({
+				title: kit.boardTitle,
+				parentId: body.parentId ?? null,
+				teamspaceId: body.teamspaceId ?? null,
+				visibility: body.visibility ?? 'workspace',
+				templateId: kit.boardTemplateId,
+				includeSampleContent: includeSample
+			})
+			const hubPage = await engine.createDocPage({
+				title: body.title?.trim() || kit.docTitle,
+				parentId: body.parentId ?? null,
+				teamspaceId: body.teamspaceId ?? null,
+				visibility: body.visibility ?? 'workspace',
+				icon: docTpl?.emoji ?? kit.emoji,
+				coverGradient: docTpl?.coverGradient ?? null,
+				fontStyle: docTpl?.fontStyle ?? 'sans',
+				fullWidth: docTpl?.fullWidth ?? false
+			})
+			if (docTpl) {
+				const json = docTpl.buildDocument({
+					includeSampleContent: includeSample,
+					embeds: {
+						whiteboardPageId: boardPage.id,
+						whiteboardTitle: kit.boardTitle,
+						databaseId: primaryDb?.database.id ?? dbRes.primaryDatabaseId,
+						databaseViewId: primaryDb?.views[0]?.id ?? '',
+						databaseTitle: primaryDb?.database.title ?? kit.databaseTitle
+					}
+				})
+				const ydoc = prosemirrorJsonToYDoc(json as unknown as Record<string, unknown>)
+				try {
+					const extracted = extractDocumentContent(ydoc)
+					docStatesByPage.set(hubPage.id, {
+						state: Y.encodeStateAsUpdate(ydoc),
+						stateVector: Y.encodeStateVector(ydoc),
+						plainText: extracted.plainText,
+						headings: extracted.headings
+					})
+				} finally {
+					ydoc.destroy()
+				}
+			}
+			const nestedBoard = {
+				...boardPage,
+				parentId: hubPage.id,
+				path: `${hubPage.path}/${boardPage.id}`,
+				depth: hubPage.depth + 1
+			}
+			engine.collections.docPagesManaged.upsertMany([nestedBoard])
+			return {
+				kitId: kit.id,
+				hubPage,
+				pages: [hubPage, nestedBoard],
+				databases: dbRes.databases
+			}
 		},
 		async listFeatureFlags() {
 			return {

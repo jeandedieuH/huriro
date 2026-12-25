@@ -13,6 +13,7 @@ import {
 	type BoardElement,
 	type BoardOpsPreviewState,
 	clearBoardSummon,
+	computeNonOverlappingTemplateOffset,
 	createElement,
 	createEmptyBoardState,
 	deleteElements,
@@ -813,6 +814,34 @@ export function BoardScreen({
 										<LayoutTemplate className="size-3.5 text-primary" aria-hidden />
 										<span>{t('whiteboard.empty.start-template')}</span>
 									</Button>
+									{(
+										[
+											{ id: 'flowchart', label: 'Flowchart' },
+											{ id: 'architecture', label: 'Architecture' },
+											{ id: 'kanban', label: 'Kanban' },
+											{ id: 'retrospective', label: 'Sprint Retro' },
+											{ id: 'lean-canvas', label: 'Lean Canvas' }
+										] as const
+									).map((quick) => (
+										<Button
+											key={quick.id}
+											type="button"
+											size="sm"
+											tone="ghost"
+											onClick={() => {
+												const offset = computeNonOverlappingTemplateOffset(ydoc)
+												const createdIds = applyBoardTemplate(ydoc, quick.id, LOCAL_BOARD_ORIGIN, offset, {
+													includeSampleContent: true
+												})
+												stopUndoCapture()
+												setSelectedIds(createdIds)
+												fitToElements(listBoardElements(ydoc))
+											}}
+											className="h-8 text-xs"
+										>
+											{quick.label}
+										</Button>
+									))}
 									<Button
 										type="button"
 										size="sm"
@@ -1072,15 +1101,16 @@ export function BoardScreen({
 					onOpenChange={setTemplatesOpen}
 					isReadOnly={isReadOnly}
 					isCurrentTemplate={Boolean(detail.page.isTemplate)}
-					onInsertBuiltin={(tplId) => {
-						const wx = (viewportSize.width / 2 - camera.x) / camera.zoom - 360
-						const wy = (viewportSize.height / 2 - camera.y) / camera.zoom - 220
-						const createdIds = applyBoardTemplate(ydoc, tplId, LOCAL_BOARD_ORIGIN, {
-							x: Math.round(wx),
-							y: Math.round(wy)
+					onInsertBuiltin={(tplId, includeSampleContent = true) => {
+						const offset = computeNonOverlappingTemplateOffset(ydoc)
+						const createdIds = applyBoardTemplate(ydoc, tplId, LOCAL_BOARD_ORIGIN, offset, {
+							includeSampleContent
 						})
 						stopUndoCapture()
 						setSelectedIds(createdIds)
+						if (elements.length === 0) {
+							fitToElements(listBoardElements(ydoc))
+						}
 					}}
 					onInsertWorkspace={async (tplPageId) => {
 						const tplDetail = await api.getDocDetail(tplPageId)

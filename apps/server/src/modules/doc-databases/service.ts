@@ -110,7 +110,7 @@ function isSafePgNumeric(value: number): boolean {
 	return Number.isFinite(value) && Math.abs(value) < NUMERIC_COLUMN_ABS_LIMIT
 }
 
-async function emitEvent(
+export async function emitEvent(
 	tx: Queryable,
 	workspaceId: string,
 	aggregateId: string,
@@ -123,7 +123,7 @@ async function emitEvent(
 	`
 }
 
-async function audit(
+export async function audit(
 	tx: Queryable,
 	actor: ActorContext,
 	action: string,
@@ -147,7 +147,7 @@ function nullableIsoTimestamp(value: unknown): string | null {
 	return value == null ? null : isoTimestamp(value)
 }
 
-function mapDatabase(r: Record<string, unknown>): DocDatabaseDto {
+export function mapDatabase(r: Record<string, unknown>): DocDatabaseDto {
 	return {
 		id: String(r['id']),
 		workspaceId: String(r['workspace_id']),
@@ -156,6 +156,7 @@ function mapDatabase(r: Record<string, unknown>): DocDatabaseDto {
 		title: String(r['title']),
 		icon: r['icon'] ? String(r['icon']) : null,
 		isInline: Boolean(r['is_inline']),
+		isTemplate: Boolean(r['is_template']),
 		createdBy: String(r['created_by']),
 		createdAt: isoTimestamp(r['created_at']),
 		updatedAt: isoTimestamp(r['updated_at']),
@@ -163,7 +164,7 @@ function mapDatabase(r: Record<string, unknown>): DocDatabaseDto {
 	}
 }
 
-function mapProperty(r: Record<string, unknown>): DocDatabasePropertyDto {
+export function mapProperty(r: Record<string, unknown>): DocDatabasePropertyDto {
 	return {
 		id: String(r['id']),
 		workspaceId: String(r['workspace_id']),
@@ -178,7 +179,7 @@ function mapProperty(r: Record<string, unknown>): DocDatabasePropertyDto {
 	}
 }
 
-function mapView(r: Record<string, unknown>): DocDatabaseViewDto {
+export function mapView(r: Record<string, unknown>): DocDatabaseViewDto {
 	return {
 		id: String(r['id']),
 		workspaceId: String(r['workspace_id']),
@@ -250,7 +251,7 @@ async function teamspaceAccess(
 	return best ?? (ts.visibility === 'open' ? 'read' : null)
 }
 
-async function requireTeamspaceDatabaseWrite(
+export async function requireTeamspaceDatabaseWrite(
 	tx: Queryable,
 	actor: ActorContext,
 	teamspaceId: string | null
@@ -293,14 +294,14 @@ async function authorizeDatabase(
 	}
 }
 
-async function loadAccessibleDatabase(
+export async function loadAccessibleDatabase(
 	tx: Queryable,
 	actor: ActorContext,
 	databaseId: string,
 	action: Action
 ) {
 	const [row] = (await tx`
-		SELECT id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by, created_at, updated_at, version
+		SELECT id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by, created_at, updated_at, version
 		FROM doc_databases
 		WHERE workspace_id=${actor.workspaceId} AND id=${databaseId}
 		LIMIT 1
@@ -315,7 +316,7 @@ async function loadAccessibleDatabase(
 	return row
 }
 
-async function listPropertyRows(tx: Queryable, workspaceId: string, databaseId: string) {
+export async function listPropertyRows(tx: Queryable, workspaceId: string, databaseId: string) {
 	return tx<Record<string, unknown>[]>`
 		SELECT id, workspace_id, database_id, name, prop_type, config, position, created_at, updated_at, version
 		FROM doc_database_properties
@@ -324,7 +325,7 @@ async function listPropertyRows(tx: Queryable, workspaceId: string, databaseId: 
 	`
 }
 
-async function listViewRows(tx: Queryable, workspaceId: string, databaseId: string) {
+export async function listViewRows(tx: Queryable, workspaceId: string, databaseId: string) {
 	return tx<Record<string, unknown>[]>`
 		SELECT id, workspace_id, database_id, name, view_type, config, position, created_at, updated_at, version
 		FROM doc_database_views
@@ -346,14 +347,14 @@ export async function createDocDatabase(
 	if (input.teamspaceId) await requireTeamspaceDatabaseWrite(tx, actor, input.teamspaceId)
 	const inserted = input.id
 		? ((await tx`
-			INSERT INTO doc_databases (id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by)
-			VALUES (${input.id}, ${actor.workspaceId}, ${input.teamspaceId ?? null}, ${input.parentPageId ?? null}, ${input.title}, ${input.icon ?? null}, ${input.isInline ?? false}, ${actor.userId})
-			RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by, created_at, updated_at, version
+			INSERT INTO doc_databases (id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by)
+			VALUES (${input.id}, ${actor.workspaceId}, ${input.teamspaceId ?? null}, ${input.parentPageId ?? null}, ${input.title}, ${input.icon ?? null}, ${input.isInline ?? false}, ${input.isTemplate ?? false}, ${actor.userId})
+			RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by, created_at, updated_at, version
 		`) as Record<string, unknown>[])
 		: ((await tx`
-			INSERT INTO doc_databases (workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by)
-			VALUES (${actor.workspaceId}, ${input.teamspaceId ?? null}, ${input.parentPageId ?? null}, ${input.title}, ${input.icon ?? null}, ${input.isInline ?? false}, ${actor.userId})
-			RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by, created_at, updated_at, version
+			INSERT INTO doc_databases (workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by)
+			VALUES (${actor.workspaceId}, ${input.teamspaceId ?? null}, ${input.parentPageId ?? null}, ${input.title}, ${input.icon ?? null}, ${input.isInline ?? false}, ${input.isTemplate ?? false}, ${actor.userId})
+			RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by, created_at, updated_at, version
 		`) as Record<string, unknown>[])
 	const db = inserted[0]
 	if (!db) throw new Error('failed to create database')
@@ -446,7 +447,7 @@ async function queryAccessibleDocDatabases(
 	return (await tx`
 		SELECT
 			d.id, d.workspace_id, d.teamspace_id, d.parent_page_id, d.title, d.icon,
-			d.is_inline, d.created_by, d.created_at, d.updated_at, d.version
+			d.is_inline, d.is_template, d.created_by, d.created_at, d.updated_at, d.version
 		FROM doc_databases d
 		LEFT JOIN teamspaces ts
 			ON ts.workspace_id = d.workspace_id AND ts.id = d.teamspace_id AND ts.archived_at IS NULL
@@ -511,14 +512,16 @@ export async function updateDocDatabase(
 				? null
 				: String(existing['teamspace_id'])
 			: input.teamspaceId
+	const nextIsTemplate = input.isTemplate === undefined ? Boolean(existing['is_template']) : input.isTemplate
 	const [row] = (await tx`
 		UPDATE doc_databases
 		SET title=COALESCE(${input.title ?? null}, title),
 			icon=${nextIcon},
 			teamspace_id=${nextTeamspaceId},
+			is_template=${nextIsTemplate},
 			version=version+1
 		WHERE workspace_id=${actor.workspaceId} AND id=${databaseId}
-		RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, created_by, created_at, updated_at, version
+		RETURNING id, workspace_id, teamspace_id, parent_page_id, title, icon, is_inline, is_template, created_by, created_at, updated_at, version
 	`) as Record<string, unknown>[]
 	if (!row) throw new HttpError(404, 'not_found', 'Database not found')
 	await emitEvent(tx, actor.workspaceId, databaseId, 'docs.database.updated.v1', {
@@ -626,7 +629,7 @@ function normalizeAndValidatePropertyConfig(
 	return config
 }
 
-async function recalculateDatabaseComputedProperties(
+export async function recalculateDatabaseComputedProperties(
 	tx: Queryable,
 	actor: ActorContext,
 	databaseId: string,
@@ -1031,7 +1034,7 @@ async function upsertCell(
 	`
 }
 
-async function loadCells(tx: Queryable, workspaceId: string, rowIds: readonly string[]) {
+export async function loadCells(tx: Queryable, workspaceId: string, rowIds: readonly string[]) {
 	if (rowIds.length === 0) return new Map<string, DocDatabaseRowDto['cells']>()
 	const rows = (await tx`
 		SELECT row_id, property_id, val_text, val_number, val_bool, val_date_start, val_date_end, val_json

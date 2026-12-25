@@ -475,6 +475,7 @@ export const docDatabases = pgTable(
 		title: text('title').notNull(),
 		icon: text('icon'),
 		isInline: boolean('is_inline').notNull().default(false),
+		isTemplate: boolean('is_template').notNull().default(false),
 		createdBy: uuid('created_by')
 			.notNull()
 			.references(() => users.id),

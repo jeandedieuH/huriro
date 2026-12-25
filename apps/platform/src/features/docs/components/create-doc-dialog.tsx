@@ -1,7 +1,8 @@
 import type { DocPageDto, DocVisibility } from '@huriro/contracts'
-import { BUILTIN_DOC_TEMPLATES } from '@huriro/editor'
+import { BUILTIN_DOC_TEMPLATES } from '@huriro/editor/templates'
 import { t } from '@huriro/i18n'
 import { useSyncEngine } from '@huriro/sync-client'
+import { LayoutTemplate } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -19,6 +20,7 @@ export function CreateDocDialog({ pages, defaultParentId = null, onCreated }: Cr
 	const engine = useSyncEngine()
 	const open = useUiStore((s) => s.createDocOpen)
 	const setOpen = useUiStore((s) => s.setCreateDocOpen)
+	const openTemplateGallery = useUiStore((s) => s.openTemplateGallery)
 	const pushToast = useUiStore((s) => s.pushToast)
 
 	const [title, setTitle] = useState('')
@@ -117,7 +119,23 @@ export function CreateDocDialog({ pages, defaultParentId = null, onCreated }: Cr
 					</div>
 
 					<div className="space-y-1.5">
-						<span className="text-xs font-medium">{t('docs.create.template-label')}</span>
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-xs font-medium">{t('docs.create.template-label')}</span>
+							<button
+								type="button"
+								onClick={() => {
+									setOpen(false)
+									openTemplateGallery({
+										tab: 'docs',
+										context: { parentId: parentId === 'root' ? null : parentId }
+									})
+								}}
+								className="inline-flex items-center gap-1 font-medium text-[11px] text-primary hover:underline"
+							>
+								<LayoutTemplate className="size-3" aria-hidden />
+								{t('templates.docs.browse-gallery')}
+							</button>
+						</div>
 						<Select value={templateId} onValueChange={setTemplateId}>
 							<SelectTrigger aria-label={t('docs.create.template-label')}>
 								<SelectValue />

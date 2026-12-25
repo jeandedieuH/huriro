@@ -5,6 +5,7 @@ import { useNavigate } from '@tanstack/react-router'
 import {
 	Database as DatabaseIcon,
 	FileText,
+	LayoutTemplate,
 	Network,
 	PenTool,
 	Plus,
@@ -67,6 +68,7 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 	const setTeamspaceManagerOpen = useUiStore((s) => s.setTeamspaceManagerOpen)
 	const setDocsGraphOpen = useUiStore((s) => s.setDocsGraphOpen)
 	const setCreateDocOpen = useUiStore((s) => s.setCreateDocOpen)
+	const openTemplateGallery = useUiStore((s) => s.openTemplateGallery)
 	const activeUsersByPage = useDocPresenceStore((s) => s.activeUsersByPage)
 	const currentUserId = useOptionalWorkspace()?.currentUserId ?? engine.currentUserId
 
@@ -537,6 +539,11 @@ export function DocsSidebarNav({ activeSlug, collapsed, onSelectSlug }: DocsSide
 						active={activeSlug === 'databases'}
 						isCurrentPage={activeSlug === 'databases'}
 						onClick={() => void navigate({ to: '/docs/databases' })}
+					/>
+					<SidebarActionRow
+						icon={<LayoutTemplate className="size-4" />}
+						label={t('templates.sidebar.open')}
+						onClick={() => openTemplateGallery({ tab: 'all' })}
 					/>
 					<SidebarActionRow
 						icon={<Network className="size-4" />}

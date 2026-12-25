@@ -9,6 +9,7 @@ import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncScope } from '@huriro/sync-client'
 import { useNavigate } from '@tanstack/react-router'
 import {
+	BookmarkPlus,
 	Calendar,
 	GalleryVertical,
 	Import,
@@ -500,6 +501,33 @@ export function DatabaseWorkspace({
 						{!compact ? <p className="text-muted-foreground text-xs">{t('databases.subtitle')}</p> : null}
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5">
+						{!readOnly ? (
+							<Button
+								type="button"
+								size="sm"
+								tone="outline"
+								onClick={() => {
+									const next = !database.isTemplate
+									void engine
+										.updateDocDatabase(database.id, { isTemplate: next })
+										.then(() =>
+											pushToast({
+												tone: 'success',
+												title: next ? t('databases.template.saved') : database.title
+											})
+										)
+										.catch((err: unknown) =>
+											pushToast({
+												tone: 'danger',
+												title: err instanceof Error ? err.message : 'Failed to update template'
+											})
+										)
+								}}
+							>
+								<BookmarkPlus className="size-3.5" aria-hidden />
+								{database.isTemplate ? t('databases.template.saved') : t('databases.template.save')}
+							</Button>
+						) : null}
 						{!readOnly ? (
 							<Dialog open={importOpen} onOpenChange={setImportOpen}>
 								<DialogTrigger asChild>

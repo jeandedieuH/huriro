@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { DocPageDto, DocVisibility } from './docs'
 
 export const DocDatabasePropertyType = Type.Union([
 	Type.Literal('title'),
@@ -46,6 +47,7 @@ export const DocDatabaseDto = Type.Object({
 	title: Type.String(),
 	icon: Type.Union([Type.String(), Type.Null()]),
 	isInline: Type.Boolean(),
+	isTemplate: Type.Optional(Type.Boolean()),
 	createdBy: Type.String({ format: 'uuid' }),
 	createdAt: Type.String({ format: 'date-time' }),
 	updatedAt: Type.String({ format: 'date-time' }),
@@ -118,7 +120,10 @@ export const CreateDocDatabaseBody = Type.Object({
 	parentPageId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	title: Type.String({ minLength: 1, maxLength: 300 }),
 	icon: Type.Optional(Type.Union([Type.String({ maxLength: 64 }), Type.Null()])),
-	isInline: Type.Optional(Type.Boolean())
+	isInline: Type.Optional(Type.Boolean()),
+	isTemplate: Type.Optional(Type.Boolean()),
+	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+	includeSampleContent: Type.Optional(Type.Boolean())
 })
 export type CreateDocDatabaseBody = Static<typeof CreateDocDatabaseBody>
 
@@ -126,6 +131,7 @@ export const UpdateDocDatabaseBody = Type.Object({
 	title: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
 	icon: Type.Optional(Type.Union([Type.String({ maxLength: 64 }), Type.Null()])),
 	teamspaceId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	isTemplate: Type.Optional(Type.Boolean()),
 	version: Type.Integer({ minimum: 1 })
 })
 export type UpdateDocDatabaseBody = Static<typeof UpdateDocDatabaseBody>
@@ -230,3 +236,37 @@ export const ExportDocDatabaseRowsQuery = Type.Object({
 	viewId: Type.Optional(Type.String({ format: 'uuid' }))
 })
 export type ExportDocDatabaseRowsQuery = Static<typeof ExportDocDatabaseRowsQuery>
+
+export const InstantiateDatabaseTemplateBody = Type.Object({
+	templateId: Type.String({ minLength: 1, maxLength: 100 }),
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 300 })),
+	teamspaceId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	parentPageId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	isInline: Type.Optional(Type.Boolean()),
+	includeSampleContent: Type.Optional(Type.Boolean())
+})
+export type InstantiateDatabaseTemplateBody = Static<typeof InstantiateDatabaseTemplateBody>
+
+export const InstantiateDatabaseTemplateResponse = Type.Object({
+	primaryDatabaseId: Type.String({ format: 'uuid' }),
+	databases: Type.Array(DocDatabaseDetailDto)
+})
+export type InstantiateDatabaseTemplateResponse = Static<typeof InstantiateDatabaseTemplateResponse>
+
+export const InstantiateStarterKitBody = Type.Object({
+	kitId: Type.String({ minLength: 1, maxLength: 100 }),
+	title: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+	parentId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	teamspaceId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	visibility: Type.Optional(DocVisibility),
+	includeSampleContent: Type.Optional(Type.Boolean())
+})
+export type InstantiateStarterKitBody = Static<typeof InstantiateStarterKitBody>
+
+export const InstantiateStarterKitResponse = Type.Object({
+	kitId: Type.String(),
+	hubPage: DocPageDto,
+	pages: Type.Array(DocPageDto),
+	databases: Type.Array(DocDatabaseDetailDto)
+})
+export type InstantiateStarterKitResponse = Static<typeof InstantiateStarterKitResponse>

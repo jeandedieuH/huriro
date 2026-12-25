@@ -2942,6 +2942,7 @@ export class HuriroSyncEngine {
 			title: input.title,
 			icon: input.icon ?? null,
 			isInline: input.isInline ?? false,
+			isTemplate: input.isTemplate ?? false,
 			createdBy: this.currentUserId,
 			createdAt: nowIso,
 			updatedAt: nowIso,

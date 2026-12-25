@@ -183,6 +183,10 @@ import type {
 	ImportDryRunPreviewDto,
 	ImportExecuteBody,
 	ImportJobDto,
+	InstantiateDatabaseTemplateBody,
+	InstantiateDatabaseTemplateResponse,
+	InstantiateStarterKitBody,
+	InstantiateStarterKitResponse,
 	InstantiateTaskTemplateBody,
 	IntakeConfigDto,
 	IntakeFormDto,
@@ -598,6 +602,10 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	getDocBySlug(slug: string): Promise<DocPageDetailDto>
 	getDocDetail(pageId: string): Promise<DocPageDetailDto>
 	createWhiteboard(body: CreateWhiteboardBody): Promise<DocPageDto>
+	instantiateDatabaseTemplate?(
+		body: InstantiateDatabaseTemplateBody
+	): Promise<InstantiateDatabaseTemplateResponse>
+	instantiateStarterKit?(body: InstantiateStarterKitBody): Promise<InstantiateStarterKitResponse>
 	getBoardCards?(
 		pageId: string,
 		refs: readonly { readonly entityType: string; readonly entityId: string }[]

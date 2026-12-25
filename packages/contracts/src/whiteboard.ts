@@ -302,6 +302,7 @@ export const CreateWhiteboardBody = Type.Object({
 	visibility: Type.Optional(Type.Union([Type.Literal('workspace'), Type.Literal('private')])),
 	background: Type.Optional(BoardBackgroundKind),
 	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+	includeSampleContent: Type.Optional(Type.Boolean()),
 	position: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
 })
 export type CreateWhiteboardBody = Static<typeof CreateWhiteboardBody>

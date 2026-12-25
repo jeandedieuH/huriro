@@ -108,6 +108,9 @@ export async function createWhiteboardPage(
 			...(input.icon !== undefined ? { icon: input.icon } : {}),
 			...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
 			...(input.templateId !== undefined ? { templateId: input.templateId } : {}),
+			...(input.includeSampleContent !== undefined
+				? { includeSampleContent: input.includeSampleContent }
+				: {}),
 			...(input.position !== undefined ? { position: input.position } : {}),
 			pageKind: 'whiteboard'
 		},

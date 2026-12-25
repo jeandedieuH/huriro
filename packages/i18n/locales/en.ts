@@ -2870,6 +2870,28 @@ export const en = {
 	'whiteboard.templates.save-current': 'Save board as template',
 	'whiteboard.templates.saved': 'Saved as workspace template',
 	'whiteboard.templates.none-workspace': 'No workspace board templates yet.',
+	'templates.gallery.title': 'Template Gallery',
+	'templates.gallery.subtitle':
+		'Start faster with 70 handcrafted Docs, Whiteboards, Databases, and live Starter Kits.',
+	'templates.gallery.board-subtitle':
+		'Pick a visual layout to insert onto your canvas with non-overlapping placement.',
+	'templates.gallery.search-placeholder': 'Search templates or features…',
+	'templates.gallery.empty-title': 'No templates match your filters',
+	'templates.gallery.empty-description':
+		'Try clearing your search or switching categories or capability filters.',
+	'templates.sidebar.open': 'Templates',
+	'templates.docs.browse-gallery': 'Browse visual template gallery',
+	'templates.home.title': 'Jumpstart with a Starter Kit',
+	'templates.home.subtitle':
+		'Each kit creates a linked Hub Doc, embedded Whiteboard, and Database in one click.',
+	'templates.home.browse-all': 'Explore all 70 templates',
+	'databases.template.browse': 'Start from template',
+	'databases.template.save': 'Save as template',
+	'databases.template.saved': 'Saved as template',
+	'databases.template.workspace-title': 'Workspace templates',
+	'databases.template.popular-title': 'Popular database templates',
+	'databases.template.browse-all': 'Browse all 18 templates',
+	'databases.template.use': 'Use template',
 	'whiteboard.comments.title': 'Comments',
 	'whiteboard.comments.empty': 'Click anywhere with the Comment tool (M) to pin feedback.',
 	'whiteboard.comments.placeholder': 'Add a comment…',

@@ -172,8 +172,8 @@ describe('W2 pro tooling core', () => {
 		doc.destroy()
 	})
 
-	test('all 10 built-in templates instantiate cleanly with valid unique z-keys and pass invariants', () => {
-		expect(BUILTIN_BOARD_TEMPLATES.length).toBe(10)
+	test('all 20 built-in templates instantiate cleanly with valid unique z-keys and pass invariants', () => {
+		expect(BUILTIN_BOARD_TEMPLATES.length).toBe(20)
 		for (const tpl of BUILTIN_BOARD_TEMPLATES) {
 			expect(getBuiltinBoardTemplate(tpl.id)?.id).toBe(tpl.id)
 			const doc = createEmptyBoardYDoc()

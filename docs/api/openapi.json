@@ -24234,6 +24234,9 @@
 										"minLength": 1,
 										"maxLength": 100
 									},
+									"includeSampleContent": {
+										"type": "boolean"
+									},
 									"markdown": {
 										"type": "string"
 									},
@@ -24335,6 +24338,9 @@
 										"minLength": 1,
 										"maxLength": 100
 									},
+									"includeSampleContent": {
+										"type": "boolean"
+									},
 									"markdown": {
 										"type": "string"
 									},
@@ -24435,6 +24441,9 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 100
+									},
+									"includeSampleContent": {
+										"type": "boolean"
 									},
 									"markdown": {
 										"type": "string"
@@ -24518,6 +24527,9 @@
 										"minLength": 1,
 										"maxLength": 100
 									},
+									"includeSampleContent": {
+										"type": "boolean"
+									},
 									"position": {
 										"type": "string",
 										"minLength": 1,
@@ -24587,6 +24599,9 @@
 										"minLength": 1,
 										"maxLength": 100
 									},
+									"includeSampleContent": {
+										"type": "boolean"
+									},
 									"position": {
 										"type": "string",
 										"minLength": 1,
@@ -24655,6 +24670,9 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 100
+									},
+									"includeSampleContent": {
+										"type": "boolean"
 									},
 									"position": {
 										"type": "string",
@@ -28772,6 +28790,17 @@
 									},
 									"isInline": {
 										"type": "boolean"
+									},
+									"isTemplate": {
+										"type": "boolean"
+									},
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"includeSampleContent": {
+										"type": "boolean"
 									}
 								}
 							}
@@ -28822,6 +28851,17 @@
 										"maxLength": 64
 									},
 									"isInline": {
+										"type": "boolean"
+									},
+									"isTemplate": {
+										"type": "boolean"
+									},
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"includeSampleContent": {
 										"type": "boolean"
 									}
 								}
@@ -28874,6 +28914,17 @@
 									},
 									"isInline": {
 										"type": "boolean"
+									},
+									"isTemplate": {
+										"type": "boolean"
+									},
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"includeSampleContent": {
+										"type": "boolean"
 									}
 								}
 							}
@@ -28881,6 +28932,278 @@
 					}
 				},
 				"operationId": "postApiV1DocsDatabases"
+			}
+		},
+		"/api/v1/docs/databases/from-template": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"templateId"
+								],
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 300
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"parentPageId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"isInline": {
+										"type": "boolean"
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"templateId"
+								],
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 300
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"parentPageId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"isInline": {
+										"type": "boolean"
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"templateId"
+								],
+								"properties": {
+									"templateId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 300
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"parentPageId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"isInline": {
+										"type": "boolean"
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1DocsDatabasesFrom-template"
+			}
+		},
+		"/api/v1/docs/starter-kits/instantiate": {
+			"post": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"kitId"
+								],
+								"properties": {
+									"kitId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"parentId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"workspace",
+											"private"
+										]
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"kitId"
+								],
+								"properties": {
+									"kitId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"parentId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"workspace",
+											"private"
+										]
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"kitId"
+								],
+								"properties": {
+									"kitId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 200
+									},
+									"parentId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"teamspaceId": {
+										"type": [
+											"string",
+											"null"
+										],
+										"format": "uuid"
+									},
+									"visibility": {
+										"type": "string",
+										"enum": [
+											"workspace",
+											"private"
+										]
+									},
+									"includeSampleContent": {
+										"type": "boolean"
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "postApiV1DocsStarter-kitsInstantiate"
 			}
 		},
 		"/api/v1/docs/databases/{databaseId}": {
@@ -28939,6 +29262,9 @@
 										],
 										"format": "uuid"
 									},
+									"isTemplate": {
+										"type": "boolean"
+									},
 									"version": {
 										"type": "integer",
 										"minimum": 1
@@ -28972,6 +29298,9 @@
 										],
 										"format": "uuid"
 									},
+									"isTemplate": {
+										"type": "boolean"
+									},
 									"version": {
 										"type": "integer",
 										"minimum": 1
@@ -29004,6 +29333,9 @@
 											"null"
 										],
 										"format": "uuid"
+									},
+									"isTemplate": {
+										"type": "boolean"
 									},
 									"version": {
 										"type": "integer",

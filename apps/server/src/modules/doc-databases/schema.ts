@@ -7,6 +7,8 @@ export {
 	CreateDocDatabaseViewBody,
 	ExportDocDatabaseRowsQuery,
 	ImportDocDatabaseRowsBody,
+	InstantiateDatabaseTemplateBody,
+	InstantiateStarterKitBody,
 	QueryDocDatabaseRowsBody,
 	UpdateDocDatabaseBody,
 	UpdateDocDatabasePropertyBody,

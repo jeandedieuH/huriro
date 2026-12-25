@@ -306,6 +306,7 @@ export const CreateDocPageBody = Type.Object({
 	pageKind: Type.Optional(DocPageKind),
 	isTemplate: Type.Optional(Type.Boolean()),
 	templateId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+	includeSampleContent: Type.Optional(Type.Boolean()),
 	markdown: Type.Optional(Type.String()),
 	position: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
 })

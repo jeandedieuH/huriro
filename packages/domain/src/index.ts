@@ -113,6 +113,23 @@ export {
 	serializeCsv
 } from './database-portability'
 export type {
+	DatabaseTemplateCategory,
+	DatabaseTemplateCellSpec,
+	DatabaseTemplateDef,
+	DatabaseTemplateFilterPredicate,
+	DatabaseTemplatePropertySpec,
+	DatabaseTemplatePropType,
+	DatabaseTemplateRollupAgg,
+	DatabaseTemplateRowSpec,
+	DatabaseTemplateTableSpec,
+	DatabaseTemplateViewSpec,
+	DatabaseTemplateViewType
+} from './database-templates'
+export {
+	BUILTIN_DATABASE_TEMPLATES,
+	getBuiltinDatabaseTemplate
+} from './database-templates'
+export type {
 	BillingPlanKind,
 	BillingStatusKind,
 	DeploymentMode,
@@ -358,6 +375,8 @@ export {
 } from './project-rules'
 export type { ParsedSearchQuery, SearchMode } from './search-query'
 export { parseSearchQuery } from './search-query'
+export type { StarterKitDef } from './starter-kits'
+export { BUILTIN_STARTER_KITS, getStarterKit } from './starter-kits'
 export type {
 	AvailabilityWindowForCapacity,
 	CapacityAllocationLike,

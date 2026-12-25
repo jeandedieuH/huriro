@@ -114,6 +114,11 @@ const ActiveCallDock = lazy(() =>
 		default: m.ActiveCallDock
 	}))
 )
+const TemplateGalleryDialog = lazy(() =>
+	import('@/features/templates/components/template-gallery-dialog').then((m) => ({
+		default: m.TemplateGalleryDialog
+	}))
+)
 
 activateI18n('en')
 
@@ -690,6 +695,7 @@ function WorkspaceFrame() {
 	const conflictDialogOpen = useUiStore((s) => s.conflictDialogOpen)
 	const shortcutsDialogOpen = useUiStore((s) => s.shortcutsDialogOpen)
 	const importDialogOpen = useUiStore((s) => s.importDialogOpen)
+	const templateGalleryOpen = useUiStore((s) => s.templateGalleryOpen)
 	const serverReadOnly = useUiStore((s) => s.serverReadOnly)
 	const setCommandPaletteOpen = useUiStore((s) => s.setCommandPaletteOpen)
 	const setShortcutsDialogOpen = useUiStore((s) => s.setShortcutsDialogOpen)
@@ -924,6 +930,7 @@ function WorkspaceFrame() {
 				{conflictDialogOpen ? <ConflictResolverDialog /> : null}
 				{shortcutsDialogOpen ? <ShortcutsDialog /> : null}
 				{importDialogOpen ? <ImportDialog api={api} /> : null}
+				{templateGalleryOpen ? <TemplateGalleryDialog /> : null}
 				<ActiveCallDock />
 			</Suspense>
 
