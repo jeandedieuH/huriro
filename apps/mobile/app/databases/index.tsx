@@ -4,7 +4,7 @@ import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, ChevronRight, Database, Plus, Search } from 'lucide-react-native'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { EmptyStateView, FlashList } from '../../src/components/ui'
 import { hapticSelection, hapticSuccess } from '../../src/lib/haptics'
@@ -52,6 +52,11 @@ export default function DatabasesDirectoryScreen() {
 			const detail = await engine.createDocDatabase({ title: 'Untitled Database' })
 			void hapticSuccess()
 			router.push(`/databases/${detail.database.id}` as never)
+		} catch (error) {
+			Alert.alert(
+				t('databases.error.create-database'),
+				error instanceof Error ? error.message : 'Please try again.'
+			)
 		} finally {
 			setCreating(false)
 		}

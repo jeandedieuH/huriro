@@ -105,20 +105,41 @@ export interface SelectOption {
 export function getSelectOptions(prop: DocDatabasePropertyDto): SelectOption[] {
 	const raw = prop.config['options']
 	if (!Array.isArray(raw)) return []
-	return raw
-		.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-		.map((item, idx) => ({
-			id: typeof item['id'] === 'string' ? item['id'] : `opt-${idx}`,
-			name: typeof item['name'] === 'string' ? item['name'] : String(item['id'] ?? idx),
-			color: typeof item['color'] === 'string' ? item['color'] : undefined
-		}))
+	return raw.flatMap((item, idx): SelectOption[] => {
+		if (typeof item === 'string') {
+			const clean = item.trim()
+			return clean ? [{ id: clean, name: clean }] : []
+		}
+		if (typeof item !== 'object' || item === null) return []
+		const record = item as Record<string, unknown>
+		const name =
+			typeof record['name'] === 'string'
+				? record['name']
+				: typeof record['value'] === 'string'
+					? record['value']
+					: String(record['id'] ?? idx)
+		const id = typeof record['id'] === 'string' ? record['id'] : name
+		return [{ id, name, color: typeof record['color'] === 'string' ? record['color'] : undefined }]
+	})
+}
+
+function recordDisplayLabel(item: unknown): string {
+	if (item === null || item === undefined) return ''
+	if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') return String(item)
+	if (typeof item === 'object') {
+		const record = item as Record<string, unknown>
+		return String(
+			record['name'] ?? record['title'] ?? record['filename'] ?? record['subject'] ?? record['id'] ?? ''
+		)
+	}
+	return String(item)
 }
 
 function toFormulaValue(raw: unknown): FormulaValue {
 	if (raw === null || raw === undefined) return null
 	if (typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean') return raw
-	if (Array.isArray(raw)) return raw.map((item) => String(item))
-	return String(raw)
+	if (Array.isArray(raw)) return raw.map(recordDisplayLabel)
+	return recordDisplayLabel(raw)
 }
 
 export function formatFormulaOutput(value: FormulaValue): string {
@@ -127,7 +148,22 @@ export function formatFormulaOutput(value: FormulaValue): string {
 	if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(2)
 	if (typeof value === 'string') return value || '—'
 	if (isFormulaDate(value)) return value.iso.slice(0, 10)
-	if (Array.isArray(value)) return value.map((v) => String(v)).join(', ')
+	if (Array.isArray(value)) return value.map(recordDisplayLabel).filter(Boolean).join(', ')
+	return recordDisplayLabel(value)
+}
+
+function extractFormulaExpr(config: Record<string, unknown>): string {
+	if (typeof config['formulaSource'] === 'string') return config['formulaSource']
+	if (typeof config['formula'] === 'string') return config['formula']
+	if (typeof config['expression'] === 'string') return config['expression']
+	return ''
+}
+
+function formatNumberByConfig(value: number, config: Record<string, unknown>): string {
+	const format = typeof config['format'] === 'string' ? config['format'] : 'number'
+	if (format === 'percent') return `${value}%`
+	if (format === 'currency')
+		return `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 	return String(value)
 }
 
@@ -142,25 +178,36 @@ export function formatPropertyValue(
 	now: Date = new Date()
 ): string {
 	if (prop.propType === 'formula') {
-		const expr = typeof prop.config['expression'] === 'string' ? prop.config['expression'] : ''
-		if (!expr.trim()) return '—'
-		try {
-			const val = evaluateFormula(expr, {
-				now,
-				prop: (name) => {
-					const target = allProps.find((p) => p.name === name)
-					if (!target) return undefined
-					return toFormulaValue(databaseCellValue(row, target))
-				}
-			})
-			return formatFormulaOutput(val)
-		} catch {
-			return 'Err'
+		const expr = extractFormulaExpr(prop.config)
+		if (expr.trim()) {
+			try {
+				const val = evaluateFormula(expr, {
+					now,
+					prop: (name) => {
+						const target = allProps.find((p) => p.name === name)
+						if (!target) return undefined
+						if (target.propType === 'created_time') return { kind: 'date', iso: row.createdAt }
+						if (target.propType === 'updated_time') return { kind: 'date', iso: row.updatedAt }
+						return toFormulaValue(databaseCellValue(row, target))
+					}
+				})
+				return formatFormulaOutput(val)
+			} catch {
+				return 'Err'
+			}
 		}
+		// Fall back to server-materialized cell value when source expression is absent.
+		const cached = databaseCellValue(row, prop)
+		if (cached === null || cached === undefined || cached === '') return '—'
+		if (typeof cached === 'boolean') return cached ? 'Yes' : 'No'
+		if (typeof cached === 'number') return Number.isInteger(cached) ? String(cached) : cached.toFixed(2)
+		if (Array.isArray(cached)) return cached.map(recordDisplayLabel).filter(Boolean).join(', ')
+		return recordDisplayLabel(cached)
 	}
 
 	const raw = databaseCellValue(row, prop)
 	if (raw === null || raw === undefined || raw === '') return '—'
+	if (prop.propType === 'number' && typeof raw === 'number') return formatNumberByConfig(raw, prop.config)
 	if (prop.propType === 'checkbox' || typeof raw === 'boolean') return raw ? 'Yes' : 'No'
 	if (prop.propType === 'date') {
 		if (Array.isArray(raw)) return `${String(raw[0]).slice(0, 10)} → ${String(raw[1]).slice(0, 10)}`
@@ -169,8 +216,8 @@ export function formatPropertyValue(
 	if (prop.propType === 'created_time' || prop.propType === 'updated_time') {
 		return String(raw).slice(0, 10)
 	}
-	if (Array.isArray(raw)) return raw.map(String).join(', ')
-	return String(raw)
+	if (Array.isArray(raw)) return raw.map(recordDisplayLabel).filter(Boolean).join(', ')
+	return recordDisplayLabel(raw)
 }
 
 /**
@@ -187,7 +234,9 @@ export function filterAndSortDatabaseRows(
 		return filter ? evaluateDatabaseFilter(filter, r, props) : true
 	})
 	if (sorts.length === 0) {
-		return [...visible].sort((a, b) => a.position.localeCompare(b.position))
+		return [...visible].sort((a, b) =>
+			a.position < b.position ? -1 : a.position > b.position ? 1 : a.id.localeCompare(b.id)
+		)
 	}
 	return [...visible].sort((a, b) => compareDatabaseRows(a, b, sorts, props))
 }

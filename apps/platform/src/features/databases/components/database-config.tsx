@@ -12,6 +12,7 @@ import { DatabaseFilterBuilder } from './filter-builder'
 import { FormulaEditor } from './formula-editor'
 
 const AGGREGATIONS = ['count', 'unique_values', 'sum', 'avg', 'min', 'max', 'percent_checked'] as const
+const NONE_SENTINEL = '__none__'
 
 function csvOptions(value: unknown): string {
 	if (!Array.isArray(value)) return ''
@@ -43,6 +44,7 @@ function textConfig(config: Record<string, unknown>, key: string): string {
 
 export interface PropertyConfigFormProps {
 	readonly propType: DocDatabasePropertyDto['propType']
+	readonly propertyName?: string | undefined
 	readonly config: Record<string, unknown>
 	readonly properties: readonly DocDatabasePropertyDto[]
 	readonly allProperties?: readonly DocDatabasePropertyDto[] | undefined
@@ -55,6 +57,7 @@ export interface PropertyConfigFormProps {
  * config as JSON; this form is the typed editor over the server's known keys. */
 export function PropertyConfigForm({
 	propType,
+	propertyName,
 	config,
 	properties,
 	allProperties,
@@ -65,8 +68,14 @@ export function PropertyConfigForm({
 	const setKey = (key: string, value: unknown) => onChange({ ...config, [key]: value })
 	const relationProperties = properties.filter((property) => property.propType === 'relation')
 	const targetDatabaseId = textConfig(config, 'targetDatabaseId')
+	const selectedRelation = relationProperties.find(
+		(property) => property.id === textConfig(config, 'relationPropertyId')
+	)
+	const rollupTargetDatabaseId = selectedRelation
+		? textConfig(selectedRelation.config, 'targetDatabaseId')
+		: targetDatabaseId
 	const targetDatabaseProperties = (allProperties ?? properties).filter(
-		(property) => property.databaseId === targetDatabaseId
+		(property) => property.databaseId === rollupTargetDatabaseId
 	)
 
 	if (propType === 'formula') {
@@ -74,6 +83,7 @@ export function PropertyConfigForm({
 			<FormulaEditor
 				value={textConfig(config, 'formulaSource')}
 				properties={properties}
+				currentPropertyName={propertyName}
 				sampleRow={sampleRow}
 				onChange={(value) => setKey('formulaSource', value)}
 			/>
@@ -150,6 +160,7 @@ export function PropertyConfigForm({
 						<SelectContent>
 							<SelectItem value="database">Database</SelectItem>
 							<SelectItem value="task">Task</SelectItem>
+							<SelectItem value="project">Project</SelectItem>
 							<SelectItem value="mail">Mail</SelectItem>
 						</SelectContent>
 					</Select>
@@ -157,7 +168,12 @@ export function PropertyConfigForm({
 				{targetType === 'database' ? (
 					<div className="space-y-1.5">
 						<span className="font-medium text-xs">{t('databases.config.target-database')}</span>
-						<Select value={targetDatabaseId} onValueChange={(value) => setKey('targetDatabaseId', value)}>
+						<Select
+							value={targetDatabaseId}
+							onValueChange={(value) =>
+								onChange({ ...config, targetType: 'database', targetDatabaseId: value })
+							}
+						>
 							<SelectTrigger className="h-8 text-xs">
 								<SelectValue />
 							</SelectTrigger>
@@ -182,7 +198,14 @@ export function PropertyConfigForm({
 					<span className="font-medium text-xs">{t('databases.config.relation-property')}</span>
 					<Select
 						value={textConfig(config, 'relationPropertyId')}
-						onValueChange={(value) => setKey('relationPropertyId', value)}
+						onValueChange={(value) =>
+							onChange({
+								...config,
+								relationPropertyId: value,
+								aggregation: textConfig(config, 'aggregation') || 'count',
+								targetPropertyId: undefined
+							})
+						}
 					>
 						<SelectTrigger className="h-8 text-xs">
 							<SelectValue />
@@ -279,8 +302,15 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 		const candidate = initial['filter']
 		return typeof candidate === 'object' && candidate !== null ? (candidate as DatabaseFilterExpr) : undefined
 	})
-	const [sortPropertyId, setSortPropertyId] = useState('')
-	const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+	const initialSort = Array.isArray(initial['sorts'])
+		? (initial['sorts'][0] as { propertyId?: unknown; direction?: unknown } | undefined)
+		: undefined
+	const [sortPropertyId, setSortPropertyId] = useState(
+		typeof initialSort?.propertyId === 'string' ? initialSort.propertyId : ''
+	)
+	const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>(
+		initialSort?.direction === 'desc' ? 'desc' : 'asc'
+	)
 	const [hidden, setHidden] = useState<Set<string>>(
 		() =>
 			new Set(Array.isArray(initial['hiddenPropertyIds']) ? (initial['hiddenPropertyIds'] as string[]) : [])
@@ -306,8 +336,9 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 			}
 		}
 		setError('')
+		const { filter: _previousFilter, ...restInitial } = initial
 		await onSave({
-			...initial,
+			...restInitial,
 			...(filter ? { filter } : {}),
 			sorts: sortPropertyId ? [{ propertyId: sortPropertyId, direction: sortDirection }] : [],
 			groupByPropertyId: groupBy || undefined,
@@ -322,11 +353,15 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 	return (
 		<div className="space-y-4">
 			<div className="grid gap-3 sm:grid-cols-2">
-				<Select value={groupBy} onValueChange={setGroupBy}>
+				<Select
+					value={groupBy || NONE_SENTINEL}
+					onValueChange={(v) => setGroupBy(v === NONE_SENTINEL ? '' : v)}
+				>
 					<SelectTrigger aria-label={t('databases.config.group-by')} className="h-8 text-xs">
 						<SelectValue placeholder={t('databases.config.group-by')} />
 					</SelectTrigger>
 					<SelectContent>
+						<SelectItem value={NONE_SENTINEL}>{t('databases.config.none')}</SelectItem>
 						{properties
 							.filter((p) => ['select', 'status', 'person'].includes(p.propType))
 							.map((p) => (
@@ -336,11 +371,15 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 							))}
 					</SelectContent>
 				</Select>
-				<Select value={datePropertyId} onValueChange={setDatePropertyId}>
+				<Select
+					value={datePropertyId || NONE_SENTINEL}
+					onValueChange={(v) => setDatePropertyId(v === NONE_SENTINEL ? '' : v)}
+				>
 					<SelectTrigger aria-label={t('databases.config.date-property')} className="h-8 text-xs">
 						<SelectValue placeholder={t('databases.config.date-property')} />
 					</SelectTrigger>
 					<SelectContent>
+						<SelectItem value={NONE_SENTINEL}>{t('databases.config.none')}</SelectItem>
 						{properties
 							.filter((p) => ['date', 'created_time', 'updated_time'].includes(p.propType))
 							.map((p) => (
@@ -350,11 +389,15 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 							))}
 					</SelectContent>
 				</Select>
-				<Select value={dependencyPropertyId} onValueChange={setDependencyPropertyId}>
+				<Select
+					value={dependencyPropertyId || NONE_SENTINEL}
+					onValueChange={(v) => setDependencyPropertyId(v === NONE_SENTINEL ? '' : v)}
+				>
 					<SelectTrigger aria-label={t('databases.config.dependency-property')} className="h-8 text-xs">
 						<SelectValue placeholder={t('databases.config.dependency-property')} />
 					</SelectTrigger>
 					<SelectContent>
+						<SelectItem value={NONE_SENTINEL}>{t('databases.config.none')}</SelectItem>
 						{properties
 							.filter((p) => p.propType === 'relation')
 							.map((p) => (
@@ -365,11 +408,15 @@ export function ViewConfigForm({ view, properties, onSave }: ViewConfigFormProps
 					</SelectContent>
 				</Select>
 				<div className="flex gap-1.5">
-					<Select value={sortPropertyId} onValueChange={setSortPropertyId}>
+					<Select
+						value={sortPropertyId || NONE_SENTINEL}
+						onValueChange={(v) => setSortPropertyId(v === NONE_SENTINEL ? '' : v)}
+					>
 						<SelectTrigger aria-label={t('databases.config.sort')} className="h-8 flex-1 text-xs">
 							<SelectValue placeholder={t('databases.config.sort')} />
 						</SelectTrigger>
 						<SelectContent>
+							<SelectItem value={NONE_SENTINEL}>{t('databases.config.none')}</SelectItem>
 							{properties.map((p) => (
 								<SelectItem key={p.id} value={p.id}>
 									{p.name}

@@ -20,6 +20,7 @@ const FUNCTION_HINTS = [
 export interface FormulaEditorProps {
 	readonly value: string
 	readonly properties: readonly DocDatabasePropertyDto[]
+	readonly currentPropertyName?: string | undefined
 	readonly sampleRow?: DocDatabaseRowDto | undefined
 	readonly onChange: (value: string) => void
 }
@@ -31,6 +32,8 @@ function formulaCellValue(
 	if (property.propType === 'title') return row.title
 	if (property.propType === 'created_time') return { kind: 'date', iso: row.createdAt }
 	if (property.propType === 'updated_time') return { kind: 'date', iso: row.updatedAt }
+	if (property.propType === 'created_by') return row.createdBy
+	if (property.propType === 'updated_by') return row.updatedBy
 	const cell = row.cells[property.id]
 	if (!cell) return null
 	if (cell.text !== null) return cell.text
@@ -60,7 +63,13 @@ function formatFormulaPreview(value: FormulaValue): string {
 }
 
 /** Sandboxed formula authoring surface: validation is pure/domain-owned and output previews are text-only. */
-export function FormulaEditor({ value, properties, sampleRow, onChange }: FormulaEditorProps) {
+export function FormulaEditor({
+	value,
+	properties,
+	currentPropertyName,
+	sampleRow,
+	onChange
+}: FormulaEditorProps) {
 	const validation = useMemo(() => validateFormulaSource(value), [value])
 	const preview = useMemo(() => {
 		if (!validation.ok || !sampleRow) return null
@@ -92,7 +101,7 @@ export function FormulaEditor({ value, properties, sampleRow, onChange }: Formul
 			/>
 			<div className="flex flex-wrap gap-1.5">
 				{properties
-					.filter((p) => !['formula', 'rollup'].includes(p.propType))
+					.filter((p) => !currentPropertyName || p.name !== currentPropertyName)
 					.slice(0, 12)
 					.map((property) => (
 						<Button

@@ -122,6 +122,15 @@ function parseScalar(raw: string, propType: string): PortableCellInput {
 	return { ...emptyCell(), text: value }
 }
 
+const READ_ONLY_PROP_TYPES = new Set([
+	'formula',
+	'rollup',
+	'created_time',
+	'created_by',
+	'updated_time',
+	'updated_by'
+])
+
 function propertyByHeader(
 	properties: readonly PortableDatabaseProperty[]
 ): Map<string, PortableDatabaseProperty> {
@@ -129,6 +138,8 @@ function propertyByHeader(
 	for (const prop of properties) {
 		map.set(prop.id.toLowerCase(), prop)
 		map.set(prop.name.toLowerCase(), prop)
+		// `databaseRowsToCsv`/`databaseRowsToJson` emit the canonical header `title`.
+		if (prop.propType === 'title' && !map.has('title')) map.set('title', prop)
 	}
 	return map
 }
@@ -150,7 +161,11 @@ export function databaseRowsFromCsv(
 				.trim()
 				.toLowerCase()
 			const prop = byHeader.get(key)
-			if (!prop) continue
+			if (!prop) {
+				if (key === 'title') title = String(values[i] ?? '')
+				continue
+			}
+			if (READ_ONLY_PROP_TYPES.has(prop.propType)) continue
 			const raw = String(values[i] ?? '')
 			if (prop.propType === 'title') title = raw
 			else cells[prop.id] = parseScalar(raw, prop.propType)
@@ -174,22 +189,35 @@ export function databaseRowsFromJson(
 		for (const [key, value] of Object.entries(record)) {
 			const prop = byHeader.get(key.toLowerCase())
 			if (!prop) continue
+			if (READ_ONLY_PROP_TYPES.has(prop.propType)) continue
 			if (prop.propType === 'title') {
 				title = typeof value === 'string' ? value : title
 				continue
 			}
 			if (value === null || value === undefined) cells[prop.id] = emptyCell()
 			else if (prop.propType === 'number' && typeof value === 'number')
-				cells[prop.id] = { ...emptyCell(), number: value }
+				cells[prop.id] = Number.isFinite(value) ? { ...emptyCell(), number: value } : emptyCell()
 			else if (prop.propType === 'checkbox' && typeof value === 'boolean')
 				cells[prop.id] = { ...emptyCell(), boolean: value }
-			else if (prop.propType === 'date' && typeof value === 'string')
-				cells[prop.id] = { ...emptyCell(), dateStart: value }
-			else if (typeof value === 'object') cells[prop.id] = { ...emptyCell(), json: value }
+			else if (prop.propType === 'date' && typeof value === 'string') {
+				const ms = Date.parse(value)
+				cells[prop.id] = Number.isFinite(ms)
+					? { ...emptyCell(), dateStart: new Date(ms).toISOString() }
+					: emptyCell()
+			} else if (typeof value === 'object') cells[prop.id] = { ...emptyCell(), json: value }
 			else cells[prop.id] = { ...emptyCell(), text: String(value) }
 		}
 		return { title, cells }
 	})
+}
+
+export interface PortableExportRow {
+	readonly title: string
+	readonly createdAt?: string | undefined
+	readonly updatedAt?: string | undefined
+	readonly createdBy?: string | undefined
+	readonly updatedBy?: string | null | undefined
+	readonly cells: Record<string, PortableCellInput>
 }
 
 export function portableCellDisplay(cell: PortableCellInput | undefined): unknown {
@@ -197,20 +225,29 @@ export function portableCellDisplay(cell: PortableCellInput | undefined): unknow
 	return cell.text ?? cell.number ?? cell.boolean ?? cell.dateStart ?? cell.json ?? ''
 }
 
+function portablePropertyDisplay(row: PortableExportRow, prop: PortableDatabaseProperty): unknown {
+	if (prop.propType === 'title') return row.title
+	if (prop.propType === 'created_time') return row.createdAt ?? ''
+	if (prop.propType === 'updated_time') return row.updatedAt ?? ''
+	if (prop.propType === 'created_by') return row.createdBy ?? ''
+	if (prop.propType === 'updated_by') return row.updatedBy ?? ''
+	return portableCellDisplay(row.cells[prop.id])
+}
+
 /** Serialize rows to CSV using property names as stable human-readable headers. */
 export function databaseRowsToCsv(
-	rows: readonly { title: string; cells: Record<string, PortableCellInput> }[],
+	rows: readonly PortableExportRow[],
 	properties: readonly PortableDatabaseProperty[]
 ): string {
 	const visible = properties.filter((p) => p.propType !== 'title')
 	return serializeCsv([
 		['title', ...visible.map((p) => p.name)],
-		...rows.map((row) => [row.title, ...visible.map((p) => portableCellDisplay(row.cells[p.id]))])
+		...rows.map((row) => [row.title, ...visible.map((p) => portablePropertyDisplay(row, p))])
 	])
 }
 
 export function databaseRowsToJson(
-	rows: readonly { title: string; cells: Record<string, PortableCellInput> }[],
+	rows: readonly PortableExportRow[],
 	properties: readonly PortableDatabaseProperty[]
 ): string {
 	return JSON.stringify(
@@ -218,7 +255,7 @@ export function databaseRowsToJson(
 			const out: Record<string, unknown> = { title: row.title }
 			for (const prop of properties) {
 				if (prop.propType === 'title') continue
-				out[prop.name] = portableCellDisplay(row.cells[prop.id])
+				out[prop.name] = portablePropertyDisplay(row, prop)
 			}
 			return out
 		}),

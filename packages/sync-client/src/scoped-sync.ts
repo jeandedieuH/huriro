@@ -259,6 +259,27 @@ export class ScopedSyncManager {
 		this.notifyRegistryChange()
 	}
 
+	/** Re-fetch an existing scope in place without dropping its refs or pin. */
+	refresh(scope: string): Promise<void> {
+		let entry = this.entries.get(scope)
+		if (!entry) {
+			entry = this.makeEntry(scope)
+			this.entries.set(scope, entry)
+		}
+		entry.lastAccess = this.now()
+		return this.startHydration(entry)
+	}
+
+	/** Drop and purge a scope regardless of refCount/pin (used on ACL revocation). */
+	forceDrop(scope: string): void {
+		const entry = this.entries.get(scope)
+		if (!entry) {
+			this.purgeRows(scope, [])
+			return
+		}
+		this.dropEntry(entry, { purge: true })
+	}
+
 	/** Drop every entry without purging — used after the collections are wiped. */
 	reset(): void {
 		for (const entry of this.entries.values()) {
@@ -284,6 +305,7 @@ export class ScopedSyncManager {
 	}
 
 	private startHydration(entry: MutableEntry): Promise<void> {
+		entry.generation += 1
 		entry.state = 'hydrating'
 		entry.error = null
 		entry.byteSize = 0

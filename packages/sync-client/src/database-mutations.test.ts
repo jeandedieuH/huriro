@@ -7,7 +7,13 @@ import type {
 	MutationEnvelope,
 	SyncSnapshotResponse
 } from '@huriro/contracts'
-import { HuriroSyncEngine, MemoryReplicaStorage, type SyncTransport } from './index'
+import {
+	formatPropertyValue,
+	getSelectOptions,
+	HuriroSyncEngine,
+	MemoryReplicaStorage,
+	type SyncTransport
+} from './index'
 
 const WS_ID = '0190a0b1-9a9a-7000-8000-00000000d001'
 const USER_ID = '0190a0b1-9a9a-7000-8000-00000000d002'
@@ -148,6 +154,8 @@ describe('M10 database optimistic mutations', () => {
 		const restarted = new HuriroSyncEngine({ workspaceId: WS_ID, currentUserId: USER_ID, storage, transport })
 		await restarted.bootstrap({ skipNetwork: true })
 		expect(restarted.collections.docDatabases.get(detail.database.id)?.title).toBe('Roadmap')
+		expect(restarted.collections.docDatabaseProperties.get(detail.properties[0]!.id)?.propType).toBe('title')
+		expect(restarted.collections.docDatabaseViews.get(detail.views[0]!.id)?.viewType).toBe('table')
 		expect(restarted.collections.docDatabaseRows.get(row.id)?.title).toBe('Alpha')
 
 		restarted.setOnline(true)
@@ -234,6 +242,109 @@ describe('M10 database optimistic mutations', () => {
 		expect(engine.collections.docDatabaseProperties.get(detail.properties[0]!.id)).toBeUndefined()
 		expect(engine.collections.docDatabaseViews.get(detail.views[0]!.id)).toBeUndefined()
 		expect(engine.collections.docDatabaseRows.get(row.id)).toBeUndefined()
+		engine.dispose()
+	})
+
+	test('doc_database revoke purges local database scope and delete mutations replay cleanly', async () => {
+		const { storage, sent, transport } = makeHarness()
+		const engine = new HuriroSyncEngine({ workspaceId: WS_ID, currentUserId: USER_ID, storage, transport })
+		await engine.bootstrap()
+		const detail = await engine.createDocDatabase({ title: 'Revoke test' })
+		const prop = await engine.createDocDatabaseProperty(detail.database.id, {
+			name: 'Notes',
+			propType: 'text'
+		})
+		const view2 = await engine.createDocDatabaseView(detail.database.id, {
+			name: 'Board',
+			viewType: 'board'
+		})
+		await engine.createDocDatabaseRow(detail.database.id, { title: 'Row 1' })
+
+		// Delete property & view via outbox
+		await engine.deleteDocDatabaseProperty(detail.database.id, prop.id)
+		await engine.deleteDocDatabaseView(detail.database.id, view2.id)
+		expect(engine.collections.docDatabaseProperties.get(prop.id)).toBeUndefined()
+		expect(engine.collections.docDatabaseViews.get(view2.id)).toBeUndefined()
+
+		// Simulate ACL revoke arriving on change feed
+		const applied = engine.collections.applyChanges([
+			{
+				cursor: 99,
+				entity: 'doc_database',
+				id: detail.database.id,
+				action: 'revoke',
+				scope: [`doc_database:${detail.database.id}`],
+				data: null,
+				changedAt: NOW
+			}
+		])
+		expect(applied.revokedDatabaseIds).toContain(detail.database.id)
+		expect(engine.collections.docDatabases.get(detail.database.id)).toBeUndefined()
+		expect(
+			engine.collections.docDatabaseRows.toArray.filter((r) => r.databaseId === detail.database.id)
+		).toHaveLength(0)
+
+		const ops = sent.flat().map((m) => `${m.entity}.${m.op}`)
+		expect(ops).toContain('doc_database_property.delete')
+		expect(ops).toContain('doc_database_view.delete')
+		engine.dispose()
+	})
+
+	test('client helpers support web string options, formulaSource, object arrays, and server snapshots preserve hydrated databases', async () => {
+		const { storage, transport } = makeHarness()
+		const engine = new HuriroSyncEngine({ workspaceId: WS_ID, currentUserId: USER_ID, storage, transport })
+		await engine.bootstrap()
+		const detail = await engine.createDocDatabase({ title: 'Helpers' })
+		// Server core snapshots omit database fields — applying one must not wipe hydrated DBs.
+		engine.collections.applyFullSnapshot(snapshot())
+		expect(engine.collections.docDatabases.get(detail.database.id)?.title).toBe('Helpers')
+
+		const statusProp: DocDatabasePropertyDto = {
+			id: '0190a0b1-9a9a-7000-8000-00000000d101',
+			workspaceId: WS_ID,
+			databaseId: detail.database.id,
+			name: 'Status',
+			propType: 'select',
+			config: { options: ['Todo', 'Done'] },
+			position: 'a',
+			createdAt: NOW,
+			updatedAt: NOW,
+			version: 1
+		}
+		expect(getSelectOptions(statusProp).map((o) => o.name)).toEqual(['Todo', 'Done'])
+
+		const numProp: DocDatabasePropertyDto = {
+			...statusProp,
+			id: '0190a0b1-9a9a-7000-8000-00000000d102',
+			name: 'Points',
+			propType: 'number',
+			config: { format: 'percent' }
+		}
+		const formulaProp: DocDatabasePropertyDto = {
+			...statusProp,
+			id: '0190a0b1-9a9a-7000-8000-00000000d103',
+			name: 'Hours',
+			propType: 'formula',
+			config: { formulaSource: 'prop("Points") * 2' }
+		}
+		const personProp: DocDatabasePropertyDto = {
+			...statusProp,
+			id: '0190a0b1-9a9a-7000-8000-00000000d104',
+			name: 'Owners',
+			propType: 'person',
+			config: {}
+		}
+		const sampleRow: DocDatabaseRowDto = {
+			...baseRow('0190a0b1-9a9a-7000-8000-00000000d200', detail.database.id),
+			cells: {
+				[numProp.id]: cell({ number: 5 }),
+				[personProp.id]: cell({ json: [{ id: USER_ID, name: 'Ada' }] })
+			}
+		}
+		const allProps = [statusProp, numProp, formulaProp, personProp]
+		expect(formatPropertyValue(sampleRow, numProp, allProps)).toBe('5%')
+		expect(formatPropertyValue(sampleRow, formulaProp, allProps)).toBe('10')
+		expect(formatPropertyValue(sampleRow, personProp, allProps)).toBe('Ada')
 		engine.dispose()
 	})
 })

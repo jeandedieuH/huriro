@@ -8,8 +8,13 @@
  * values are bound parameters, so view config can never inject SQL.
  */
 import type { Queryable } from '@huriro/db'
-import type { DatabaseFilterExpr, DatabasePropertyMeta, DatabaseSortSpec } from '@huriro/domain'
-import { validateDatabaseFilter } from '@huriro/domain'
+import {
+	type DatabaseFilterExpr,
+	type DatabasePropertyMeta,
+	type DatabaseSortSpec,
+	isIsoDateString,
+	validateDatabaseFilter
+} from '@huriro/domain'
 import { HttpError } from '../../api/error'
 
 function emptySql(tx: Queryable) {
@@ -223,7 +228,8 @@ function compileInList(
 	}
 	if (prop.propType === 'date' || prop.propType === 'created_time' || prop.propType === 'updated_time') {
 		const isos = values
-			.map((v) => (typeof v === 'string' ? Date.parse(v) : Number.NaN))
+			.filter((v): v is string => typeof v === 'string' && isIsoDateString(v))
+			.map((v) => Date.parse(v))
 			.filter(Number.isFinite)
 			.map((ms) => new Date(ms).toISOString())
 		return isos.length === 0 ? tx`FALSE` : tx`${col} = ANY(${isos}::timestamptz[])`
@@ -342,7 +348,7 @@ function compilePredicate(
 	}
 
 	if (prop.propType === 'date' || prop.propType === 'created_time' || prop.propType === 'updated_time') {
-		const ms = typeof value === 'string' ? Date.parse(value) : Number.NaN
+		const ms = typeof value === 'string' && isIsoDateString(value) ? Date.parse(value) : Number.NaN
 		if (!Number.isFinite(ms)) return op === 'neq' ? tx`TRUE` : tx`FALSE`
 		return dateComparison(tx, col, op, new Date(ms).toISOString())
 	}
@@ -363,7 +369,7 @@ function compilePredicate(
 			if (op === 'neq') return tx`${alias}.val_bool IS DISTINCT FROM ${value}`
 			return tx`FALSE`
 		}
-		if (typeof value === 'string' && value.includes('-')) {
+		if (typeof value === 'string' && isIsoDateString(value)) {
 			const ms = Date.parse(value)
 			if (Number.isFinite(ms)) {
 				return dateComparison(tx, tx`${alias}.val_date_start`, op, new Date(ms).toISOString())
@@ -469,7 +475,15 @@ export function buildDatabaseRowQuerySql(
 	for (const sort of limitedSorts) {
 		const prop = propsById.get(sort.propertyId)
 		if (!prop) continue
-		const expr = sortExpr(tx, prop, aliasByPropId.get(sort.propertyId) ?? null)
+		const alias = aliasByPropId.get(sort.propertyId) ?? null
+		if (COMPUTED_TYPES.has(prop.propType) && alias) {
+			const dir = sort.direction === 'asc' ? tx`ASC NULLS LAST` : tx`DESC NULLS LAST`
+			orderParts.push(
+				tx`${alias}.val_number ${dir}, ${alias}.val_date_start ${dir}, ${alias}.val_bool ${dir}, LOWER(${alias}.val_text) COLLATE "C" ${dir}, ${alias}.val_json::text ${dir}`
+			)
+			continue
+		}
+		const expr = sortExpr(tx, prop, alias)
 		orderParts.push(sort.direction === 'asc' ? tx`${expr} ASC NULLS LAST` : tx`${expr} DESC NULLS LAST`)
 	}
 	orderParts.push(tx`r.id ASC`)

@@ -550,3 +550,51 @@ export function detectFormulaDependencyCycle(
 	}
 	return null
 }
+
+/**
+ * Topologically order formula properties so every formula evaluates AFTER any
+ * other formula it references via `prop("...")`. Cycles fall back to input
+ * order for the involved nodes so callers remain total.
+ */
+export function topologicalSortFormulas(
+	properties: readonly {
+		readonly id: string
+		readonly name: string
+		readonly formulaSource?: string | undefined
+	}[]
+): string[] {
+	const byName = new Map<string, { readonly id: string; readonly name: string; readonly deps: string[] }>()
+	for (const prop of properties) {
+		if (!prop.formulaSource) continue
+		const parsed = validateFormulaSource(prop.formulaSource)
+		byName.set(prop.name, {
+			id: prop.id,
+			name: prop.name,
+			deps: parsed.ok ? [...parsed.dependencies] : []
+		})
+	}
+	const visited = new Set<string>()
+	const visiting = new Set<string>()
+	const orderedIds: string[] = []
+	const visit = (name: string): void => {
+		if (visited.has(name) || visiting.has(name)) return
+		const entry = byName.get(name)
+		if (!entry) return
+		visiting.add(name)
+		for (const dep of entry.deps) {
+			if (byName.has(dep)) visit(dep)
+		}
+		visiting.delete(name)
+		visited.add(name)
+		orderedIds.push(entry.id)
+	}
+	for (const prop of properties) {
+		if (byName.has(prop.name)) visit(prop.name)
+	}
+	// Append any formula entries that lacked a formulaSource or were shadowed by duplicate names.
+	const seenIds = new Set(orderedIds)
+	for (const prop of properties) {
+		if (!seenIds.has(prop.id)) orderedIds.push(prop.id)
+	}
+	return orderedIds
+}

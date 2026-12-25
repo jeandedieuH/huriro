@@ -2,7 +2,7 @@ import { t } from '@huriro/i18n'
 import { useCollectionItems } from '@huriro/sync-client'
 import { useNavigate } from '@tanstack/react-router'
 import { Database, Plus, Rows3 } from 'lucide-react'
-import { type FormEvent, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -21,7 +21,7 @@ import { useUiStore } from '@/stores/ui-store'
 /** Standalone database index: full-page databases are first-class docs surfaces,
  * not only blocks embedded inside another page. */
 export function DatabaseHome() {
-	const { engine } = useWorkspace()
+	const { engine, api } = useWorkspace()
 	const navigate = useNavigate()
 	const pushToast = useUiStore((state) => state.pushToast)
 	const databases = useCollectionItems(engine.collections.docDatabases)
@@ -29,6 +29,33 @@ export function DatabaseHome() {
 	const [open, setOpen] = useState(false)
 	const [title, setTitle] = useState('')
 	const [busy, setBusy] = useState(false)
+	const [loading, setLoading] = useState(false)
+	const [loadError, setLoadError] = useState<string | null>(null)
+
+	useEffect(() => {
+		if (!api.listDocDatabases) return
+		let cancelled = false
+		setLoading(true)
+		setLoadError(null)
+		void api
+			.listDocDatabases()
+			.then((items) => {
+				if (!cancelled && items.length > 0) {
+					engine.collections.docDatabasesManaged.upsertMany(items)
+				}
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) {
+					setLoadError(error instanceof Error ? error.message : t('databases.error.load'))
+				}
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [api, engine])
 
 	const sortedDatabases = useMemo(
 		() => [...databases].sort((a, b) => a.title.localeCompare(b.title)),
@@ -100,7 +127,17 @@ export function DatabaseHome() {
 				</Dialog>
 			</header>
 
-			{sortedDatabases.length === 0 ? (
+			{loadError ? (
+				<Card className="border-destructive/40 bg-destructive/5 p-3 text-destructive text-sm" role="alert">
+					{loadError}
+				</Card>
+			) : null}
+
+			{loading && sortedDatabases.length === 0 ? (
+				<Card className="flex flex-col items-center gap-2 border-dashed p-10 text-center text-muted-foreground text-sm">
+					{t('databases.home.title')}…
+				</Card>
+			) : sortedDatabases.length === 0 ? (
 				<Card className="flex flex-col items-center gap-2 border-dashed p-10 text-center">
 					<Database className="size-8 text-muted-foreground" aria-hidden />
 					<h2 className="font-medium">{t('databases.home.empty-title')}</h2>

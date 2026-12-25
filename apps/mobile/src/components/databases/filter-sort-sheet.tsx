@@ -1,6 +1,6 @@
 import type { DocDatabasePropertyDto } from '@huriro/contracts'
 import type { DatabaseFilterExpr, DatabaseFilterOp, DatabaseSortSpec } from '@huriro/domain'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
@@ -13,6 +13,20 @@ const OPS: ReadonlyArray<{ readonly op: DatabaseFilterOp; readonly label: string
 	{ op: 'is_not_null', label: 'Not empty' },
 	{ op: 'is_null', label: 'Empty' }
 ]
+
+function coerceMobileFilterValue(raw: string, propType: string | undefined): unknown {
+	const trimmed = raw.trim()
+	if (propType === 'number') {
+		const num = Number(trimmed)
+		return Number.isFinite(num) ? num : trimmed
+	}
+	if (propType === 'checkbox') {
+		const lower = trimmed.toLowerCase()
+		if (['true', '1', 'yes', 'y'].includes(lower)) return true
+		if (['false', '0', 'no', 'n'].includes(lower)) return false
+	}
+	return trimmed
+}
 
 export function FilterSortSheet({
 	visible,
@@ -30,14 +44,24 @@ export function FilterSortSheet({
 	readonly onClose: () => void
 }) {
 	const colors = useHuriroColors()
-	const firstPred = filter?.kind === 'predicate' ? filter : null
-	const [propId, setPropId] = useState(firstPred?.propertyId ?? properties[0]?.id ?? '')
-	const [op, setOp] = useState<DatabaseFilterOp>(firstPred?.op ?? 'contains')
-	const [value, setValue] = useState(typeof firstPred?.value === 'string' ? firstPred.value : '')
-	const [sortPropId, setSortPropId] = useState(sorts[0]?.propertyId ?? '')
-	const [sortDir, setSortDir] = useState<'asc' | 'desc'>(sorts[0]?.direction ?? 'asc')
+	const [propId, setPropId] = useState('')
+	const [op, setOp] = useState<DatabaseFilterOp>('contains')
+	const [value, setValue] = useState('')
+	const [sortPropId, setSortPropId] = useState('')
+	const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+
+	useEffect(() => {
+		if (!visible) return
+		const firstPred = filter?.kind === 'predicate' ? filter : null
+		setPropId(firstPred?.propertyId ?? properties[0]?.id ?? '')
+		setOp(firstPred?.op ?? 'contains')
+		setValue(firstPred?.value !== undefined && firstPred?.value !== null ? String(firstPred.value) : '')
+		setSortPropId(sorts[0]?.propertyId ?? '')
+		setSortDir(sorts[0]?.direction ?? 'asc')
+	}, [visible, filter, sorts, properties])
 
 	const activePropId = propId || properties[0]?.id || ''
+	const activeProp = properties.find((p) => p.id === activePropId)
 
 	return (
 		<ModalSheet
@@ -134,7 +158,9 @@ export function FilterSortSheet({
 											kind: 'predicate',
 											propertyId: activePropId,
 											op,
-											...(op === 'is_null' || op === 'is_not_null' ? {} : { value: value.trim() })
+											...(op === 'is_null' || op === 'is_not_null'
+												? {}
+												: { value: coerceMobileFilterValue(value, activeProp?.propType) })
 										}
 									: null
 							const nextSorts: DatabaseSortSpec[] = sortPropId

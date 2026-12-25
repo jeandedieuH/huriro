@@ -1117,8 +1117,11 @@ export class HuriroSyncEngine {
 					}
 				}
 			} else if (envelope.entity === 'doc_database') {
-				if (envelope.op === 'create') {
+				if (envelope.op === 'delete') {
+					this.collections.purgeDatabaseScope(envelope.entityId)
+				} else if (envelope.op === 'create') {
 					const nowIso = envelope.queuedAt ?? new Date().toISOString()
+					const pos = generateKeyBetween(null, null)
 					this.collections.docDatabasesManaged.upsertMany([
 						{
 							id: envelope.entityId,
@@ -1134,6 +1137,40 @@ export class HuriroSyncEngine {
 							version: 1
 						}
 					])
+					const titlePropertyId = envelope.patch['titlePropertyId']
+					if (typeof titlePropertyId === 'string' && titlePropertyId.length > 0) {
+						this.collections.docDatabasePropertiesManaged.upsertMany([
+							{
+								id: titlePropertyId,
+								workspaceId: this.workspaceId,
+								databaseId: envelope.entityId,
+								name: 'Name',
+								propType: 'title',
+								config: {},
+								position: pos,
+								createdAt: nowIso,
+								updatedAt: nowIso,
+								version: 1
+							}
+						])
+					}
+					const tableViewId = envelope.patch['tableViewId']
+					if (typeof tableViewId === 'string' && tableViewId.length > 0) {
+						this.collections.docDatabaseViewsManaged.upsertMany([
+							{
+								id: tableViewId,
+								workspaceId: this.workspaceId,
+								databaseId: envelope.entityId,
+								name: 'Table',
+								viewType: 'table',
+								config: {},
+								position: pos,
+								createdAt: nowIso,
+								updatedAt: nowIso,
+								version: 1
+							}
+						])
+					}
 				} else {
 					const existing = this.collections.docDatabases.get(envelope.entityId)
 					if (existing)
@@ -1143,7 +1180,9 @@ export class HuriroSyncEngine {
 				}
 			} else if (envelope.entity === 'doc_database_property') {
 				const databaseId = String(envelope.patch['databaseId'] ?? '')
-				if (envelope.op === 'create') {
+				if (envelope.op === 'delete') {
+					this.collections.docDatabasePropertiesManaged.deleteMany([envelope.entityId])
+				} else if (envelope.op === 'create') {
 					const nowIso = envelope.queuedAt ?? new Date().toISOString()
 					this.collections.docDatabasePropertiesManaged.upsertMany([
 						{
@@ -1170,7 +1209,9 @@ export class HuriroSyncEngine {
 				}
 			} else if (envelope.entity === 'doc_database_view') {
 				const databaseId = String(envelope.patch['databaseId'] ?? '')
-				if (envelope.op === 'create') {
+				if (envelope.op === 'delete') {
+					this.collections.docDatabaseViewsManaged.deleteMany([envelope.entityId])
+				} else if (envelope.op === 'create') {
 					const nowIso = envelope.queuedAt ?? new Date().toISOString()
 					this.collections.docDatabaseViewsManaged.upsertMany([
 						{
@@ -1485,7 +1526,10 @@ export class HuriroSyncEngine {
 					activeScopes.length > 0 ? activeScopes.join(',') : undefined
 				)
 				if (page.changes.length > 0) {
-					const { grantScopes } = this.collections.applyChanges(page.changes)
+					const { grantScopes, revokedDatabaseIds } = this.collections.applyChanges(page.changes)
+					for (const dbId of revokedDatabaseIds) {
+						this.scopedSync.forceDrop(`db:${dbId}`)
+					}
 					// ADR-0037: fan every change — replicated or hint — out to the
 					// bus so non-replicated surfaces invalidate live.
 					this.emitEntityChanges({ changes: page.changes, resync: false })
@@ -1676,8 +1720,11 @@ export class HuriroSyncEngine {
 			this.collections.projectUpdatesManaged.deleteMany([entityId])
 		} else if (entity === 'doc_database') {
 			if (op === 'create') this.collections.purgeDatabaseScope(entityId)
-			else if (item.base)
+			else if (item.base) {
 				this.collections.docDatabasesManaged.upsertMany([item.base as unknown as DocDatabaseDto])
+				// Re-hydrate properties/views/rows after a rejected delete purged the scope.
+				if (op === 'delete') void this.scopedSync.refresh(`db:${entityId}`).catch(() => {})
+			}
 		} else if (entity === 'doc_database_property') {
 			if (op === 'create') this.collections.docDatabasePropertiesManaged.deleteMany([entityId])
 			else if (item.base)
@@ -1751,6 +1798,54 @@ export class HuriroSyncEngine {
 						rebased.patch as Omit<UpdateProjectBody, 'version'>,
 						nowIso
 					)
+				])
+			}
+		} else if (conflict.entity === 'doc_database') {
+			if (rebased === null) {
+				this.collections.docDatabasesManaged.upsertMany([conflict.serverValues as unknown as DocDatabaseDto])
+			} else {
+				this.collections.docDatabasesManaged.upsertMany([
+					{ ...(conflict.serverValues as unknown as DocDatabaseDto), ...rebased.patch }
+				])
+			}
+		} else if (conflict.entity === 'doc_database_property') {
+			const { databaseId: _databaseId, ...rebasedPatch } = rebased?.patch ?? {}
+			if (rebased === null) {
+				this.collections.docDatabasePropertiesManaged.upsertMany([
+					conflict.serverValues as unknown as DocDatabasePropertyDto
+				])
+			} else {
+				this.collections.docDatabasePropertiesManaged.upsertMany([
+					{ ...(conflict.serverValues as unknown as DocDatabasePropertyDto), ...rebasedPatch }
+				])
+			}
+		} else if (conflict.entity === 'doc_database_view') {
+			const { databaseId: _databaseId, ...rebasedPatch } = rebased?.patch ?? {}
+			if (rebased === null) {
+				this.collections.docDatabaseViewsManaged.upsertMany([
+					conflict.serverValues as unknown as DocDatabaseViewDto
+				])
+			} else {
+				this.collections.docDatabaseViewsManaged.upsertMany([
+					{ ...(conflict.serverValues as unknown as DocDatabaseViewDto), ...rebasedPatch }
+				])
+			}
+		} else if (conflict.entity === 'doc_database_row') {
+			const serverRow = conflict.serverValues as unknown as DocDatabaseRowDto
+			if (rebased === null) {
+				this.collections.docDatabaseRowsManaged.upsertMany([serverRow])
+			} else {
+				const { databaseId: _databaseId, cells, archived, ...rebasedPatch } = rebased.patch
+				const nowIso = rebased.queuedAt ?? new Date().toISOString()
+				this.collections.docDatabaseRowsManaged.upsertMany([
+					{
+						...serverRow,
+						...rebasedPatch,
+						cells: mergeDatabaseCells(serverRow.cells ?? {}, cells as DocDatabaseRowDto['cells'] | undefined),
+						...(archived !== undefined ? { archivedAt: archived ? nowIso : null } : {}),
+						updatedBy: this.currentUserId,
+						updatedAt: nowIso
+					}
 				])
 			}
 		} else if (conflict.entity === 'user_availability') {
@@ -3132,6 +3227,72 @@ export class HuriroSyncEngine {
 		})
 	}
 
+	async deleteDocDatabase(databaseId: string): Promise<void> {
+		const current = this.collections.docDatabases.get(databaseId)
+		if (!current) return
+		await this.enqueueDatabaseMutation({
+			envelope: {
+				mutationId: generateUuidV7(),
+				workspaceId: this.workspaceId,
+				entity: 'doc_database',
+				entityId: databaseId,
+				op: 'delete',
+				patch: {},
+				baseVersion: current.version,
+				queuedAt: new Date().toISOString()
+			},
+			base: current as unknown as Record<string, unknown>,
+			title: current.title,
+			applyOptimistic: () => {
+				this.scopedSync.forceDrop(`db:${databaseId}`)
+			}
+		})
+	}
+
+	async deleteDocDatabaseProperty(databaseId: string, propertyId: string): Promise<void> {
+		const current = this.collections.docDatabaseProperties.get(propertyId)
+		if (!current) return
+		await this.enqueueDatabaseMutation({
+			envelope: {
+				mutationId: generateUuidV7(),
+				workspaceId: this.workspaceId,
+				entity: 'doc_database_property',
+				entityId: propertyId,
+				op: 'delete',
+				patch: { databaseId },
+				baseVersion: current.version,
+				queuedAt: new Date().toISOString()
+			},
+			base: current as unknown as Record<string, unknown>,
+			title: current.name,
+			applyOptimistic: () => {
+				this.collections.docDatabasePropertiesManaged.deleteMany([propertyId])
+			}
+		})
+	}
+
+	async deleteDocDatabaseView(databaseId: string, viewId: string): Promise<void> {
+		const current = this.collections.docDatabaseViews.get(viewId)
+		if (!current) return
+		await this.enqueueDatabaseMutation({
+			envelope: {
+				mutationId: generateUuidV7(),
+				workspaceId: this.workspaceId,
+				entity: 'doc_database_view',
+				entityId: viewId,
+				op: 'delete',
+				patch: { databaseId },
+				baseVersion: current.version,
+				queuedAt: new Date().toISOString()
+			},
+			base: current as unknown as Record<string, unknown>,
+			title: current.name,
+			applyOptimistic: () => {
+				this.collections.docDatabaseViewsManaged.deleteMany([viewId])
+			}
+		})
+	}
+
 	async archiveDocDatabaseRow(databaseId: string, rowId: string): Promise<void> {
 		const current = this.collections.docDatabaseRows.get(rowId)
 		if (!current || current.archivedAt !== null) return
@@ -3234,6 +3395,12 @@ export class HuriroSyncEngine {
 	releaseScope(scope: string): void {
 		this.scopedSync.release(scope)
 		void this.persistReplica()
+	}
+
+	refreshScope(scope: string): Promise<void> {
+		const promise = this.scopedSync.refresh(scope)
+		void promise.then(() => this.persistReplica()).catch(() => {})
+		return promise
 	}
 
 	pinScope(scope: string): void {

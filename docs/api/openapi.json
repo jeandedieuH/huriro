@@ -29015,6 +29015,20 @@
 					}
 				},
 				"operationId": "patchApiV1DocsDatabasesByDatabaseId"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "databaseId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1DocsDatabasesByDatabaseId"
 			}
 		},
 		"/api/v1/docs/databases/{databaseId}/properties": {
@@ -29324,6 +29338,29 @@
 					}
 				},
 				"operationId": "patchApiV1DocsDatabasesByDatabaseIdPropertiesByPropertyId"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "databaseId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "propertyId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1DocsDatabasesByDatabaseIdPropertiesByPropertyId"
 			}
 		},
 		"/api/v1/docs/databases/{databaseId}/views": {
@@ -29591,6 +29628,29 @@
 					}
 				},
 				"operationId": "patchApiV1DocsDatabasesByDatabaseIdViewsByViewId"
+			},
+			"delete": {
+				"parameters": [
+					{
+						"name": "databaseId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					},
+					{
+						"name": "viewId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "deleteApiV1DocsDatabasesByDatabaseIdViewsByViewId"
 			}
 		},
 		"/api/v1/docs/databases/{databaseId}/rows": {

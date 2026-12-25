@@ -94,12 +94,14 @@ export {
 	DATABASE_FILTER_LIMITS,
 	databaseCellValue,
 	evaluateDatabaseFilter,
+	isIsoDateString,
 	validateDatabaseFilter
 } from './database-filter'
 export type {
 	PortableCellInput,
 	PortableDatabaseProperty,
-	PortableDatabaseRowInput
+	PortableDatabaseRowInput,
+	PortableExportRow
 } from './database-portability'
 export {
 	databaseRowsFromCsv,
@@ -212,6 +214,7 @@ export {
 	isFormulaDate,
 	isFormulaLambda,
 	parseFormula,
+	topologicalSortFormulas,
 	validateFormulaSource
 } from './formula'
 export {

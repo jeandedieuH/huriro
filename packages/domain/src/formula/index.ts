@@ -3,6 +3,7 @@ export {
 	detectFormulaDependencyCycle,
 	evaluateFormula,
 	evaluateFormulaAst,
+	topologicalSortFormulas,
 	validateFormulaSource
 } from './evaluator'
 export { countFormulaAstNodes, extractFormulaPropDependencies, parseFormula } from './parser'

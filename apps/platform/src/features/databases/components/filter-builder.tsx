@@ -32,7 +32,21 @@ function asPredicateDrafts(filter: DatabaseFilterExpr | undefined): {
 	mode: 'and' | 'or'
 	predicates: PredicateDraft[]
 } {
-	if (!filter || (filter.kind !== 'and' && filter.kind !== 'or')) return { mode: 'and', predicates: [] }
+	if (!filter) return { mode: 'and', predicates: [] }
+	if (filter.kind === 'predicate') {
+		return {
+			mode: 'and',
+			predicates: [
+				{
+					key: `${filter.propertyId}-${filter.op}-0`,
+					propertyId: filter.propertyId,
+					op: filter.op,
+					value: Array.isArray(filter.value) ? filter.value.join(', ') : String(filter.value ?? '')
+				}
+			]
+		}
+	}
+	if (filter.kind !== 'and' && filter.kind !== 'or') return { mode: 'and', predicates: [] }
 	const predicates = filter.children.flatMap((child, index) => {
 		if (child.kind !== 'predicate') return []
 		return [
@@ -47,31 +61,51 @@ function asPredicateDrafts(filter: DatabaseFilterExpr | undefined): {
 	return { mode: filter.kind, predicates }
 }
 
-function predicateValue(op: DatabaseFilterOp, value: string): unknown {
+function coerceScalarValue(raw: string, propType: string | undefined): unknown {
+	if (propType === 'number') {
+		const trimmed = raw.trim()
+		if (trimmed === '') return raw
+		const parsed = Number(trimmed)
+		return Number.isFinite(parsed) ? parsed : raw
+	}
+	if (propType === 'checkbox') {
+		const lower = raw.trim().toLowerCase()
+		if (['true', '1', 'yes', 'y'].includes(lower)) return true
+		if (['false', '0', 'no', 'n'].includes(lower)) return false
+	}
+	return raw
+}
+
+function predicateValue(op: DatabaseFilterOp, value: string, propType: string | undefined): unknown {
 	if (op === 'is_null' || op === 'is_not_null') return undefined
 	if (op === 'in' || op === 'nin') {
 		return value
 			.split(',')
 			.map((part) => part.trim())
 			.filter(Boolean)
+			.map((part) => coerceScalarValue(part, propType))
 	}
-	return value
+	return coerceScalarValue(value, propType)
 }
 
 function buildFilter(
 	mode: 'and' | 'or',
-	predicates: readonly PredicateDraft[]
+	predicates: readonly PredicateDraft[],
+	properties: readonly DocDatabasePropertyDto[]
 ): DatabaseFilterExpr | undefined {
+	const propById = new Map(properties.map((p) => [p.id, p]))
 	const children = predicates
 		.filter((predicate) => predicate.propertyId)
-		.map((predicate) => ({
-			kind: 'predicate' as const,
-			propertyId: predicate.propertyId,
-			op: predicate.op,
-			...(predicateValue(predicate.op, predicate.value) !== undefined
-				? { value: predicateValue(predicate.op, predicate.value) }
-				: {})
-		}))
+		.map((predicate) => {
+			const propType = propById.get(predicate.propertyId)?.propType
+			const coerced = predicateValue(predicate.op, predicate.value, propType)
+			return {
+				kind: 'predicate' as const,
+				propertyId: predicate.propertyId,
+				op: predicate.op,
+				...(coerced !== undefined ? { value: coerced } : {})
+			}
+		})
 	if (children.length === 0) return undefined
 	return { kind: mode, children }
 }
@@ -93,7 +127,7 @@ export function DatabaseFilterBuilder({ properties, value, onChange }: DatabaseF
 	const commit = (nextMode: 'and' | 'or', nextPredicates: readonly PredicateDraft[]) => {
 		setMode(nextMode)
 		setPredicates(nextPredicates)
-		onChange(buildFilter(nextMode, nextPredicates))
+		onChange(buildFilter(nextMode, nextPredicates, properties))
 	}
 	const updatePredicate = (index: number, patch: Partial<PredicateDraft>) => {
 		commit(

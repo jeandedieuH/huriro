@@ -239,6 +239,40 @@ describe('Huriro Mobile Phase 2 Rich Collaboration', () => {
 		expect(filtered.map((r) => r.id)).toEqual(['r1'])
 		const cols = groupRowsForBoard(rows, props[1])
 		expect(cols.map((c) => `${c.label}:${c.rows.length}`)).toEqual(['Todo:1', 'Done:1'])
+
+		// Web-format string[] options, formulaSource key, and object-array person cells work identically on mobile.
+		const webSelectProp: DocDatabasePropertyDto = {
+			...props[1]!,
+			config: { options: ['Open', 'Closed'] }
+		}
+		const webFormulaProp: DocDatabasePropertyDto = {
+			...props[3]!,
+			config: { formulaSource: 'prop("Points") * 3' }
+		}
+		const webPersonProp: DocDatabasePropertyDto = {
+			...props[0]!,
+			id: 'pr-person',
+			name: 'Owner',
+			propType: 'person',
+			config: {}
+		}
+		const webRow: DocDatabaseRowDto = {
+			...rows[0]!,
+			cells: {
+				...rows[0]!.cells,
+				'pr-person': {
+					text: null,
+					number: null,
+					boolean: null,
+					dateStart: null,
+					dateEnd: null,
+					json: [{ id: USER_1, type: 'person', name: 'Grace' }]
+				}
+			}
+		}
+		expect(groupRowsForBoard([webRow], webSelectProp).map((c) => c.label)).toEqual(['Open', 'Closed', 'Todo'])
+		expect(formatPropertyValue(webRow, webFormulaProp, [...props, webPersonProp])).toBe('15')
+		expect(formatPropertyValue(webRow, webPersonProp, [...props, webPersonProp])).toBe('Grace')
 	})
 
 	test('parseHuriroDeepLink resolves Phase 2 databases, inbox, invite, and ai routes', () => {

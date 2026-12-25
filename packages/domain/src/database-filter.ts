@@ -112,6 +112,13 @@ function scalar(value: unknown): string | number | boolean | null {
 	return null
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
+
+/** Strict ISO-8601 date/datetime check — avoids V8/Bun `Date.parse('PROJ-1')` false positives. */
+export function isIsoDateString(value: string): boolean {
+	return ISO_DATE_RE.test(value)
+}
+
 function isUtcIso24(value: string): boolean {
 	return (
 		value.length === 24 &&
@@ -161,12 +168,10 @@ function compareScalar(a: unknown, b: unknown): number | null {
 	if (typeof av === 'string' && typeof bv === 'string') {
 		// Fast path for canonical 24-char UTC ISO timestamps avoids repeated Date.parse calls.
 		if (isUtcIso24(av) && isUtcIso24(bv)) return av < bv ? -1 : av > bv ? 1 : 0
-		if (av.includes('-')) {
+		if (isIsoDateString(av) && isIsoDateString(bv)) {
 			const ad = Date.parse(av)
-			if (Number.isFinite(ad)) {
-				const bd = Date.parse(bv)
-				if (Number.isFinite(bd)) return ad - bd
-			}
+			const bd = Date.parse(bv)
+			if (Number.isFinite(ad) && Number.isFinite(bd)) return ad - bd
 		}
 		const an = av.trim() !== '' ? Number(av) : Number.NaN
 		if (Number.isFinite(an)) {
@@ -178,12 +183,11 @@ function compareScalar(a: unknown, b: unknown): number | null {
 		return as < bs ? -1 : as > bs ? 1 : 0
 	}
 	const avStr = String(av)
-	if (avStr.includes('-')) {
+	const bvStr = String(bv)
+	if (isIsoDateString(avStr) && isIsoDateString(bvStr)) {
 		const ad = Date.parse(avStr)
-		if (Number.isFinite(ad)) {
-			const bd = Date.parse(String(bv))
-			if (Number.isFinite(bd)) return ad - bd
-		}
+		const bd = Date.parse(bvStr)
+		if (Number.isFinite(ad) && Number.isFinite(bd)) return ad - bd
 	}
 	const an =
 		typeof av === 'number' ? av : typeof av === 'string' && av.trim() !== '' ? Number(av) : Number.NaN
@@ -191,7 +195,7 @@ function compareScalar(a: unknown, b: unknown): number | null {
 		typeof bv === 'number' ? bv : typeof bv === 'string' && bv.trim() !== '' ? Number(bv) : Number.NaN
 	if (Number.isFinite(an) && Number.isFinite(bn)) return an - bn
 	const as = avStr.toLowerCase()
-	const bs = String(bv).toLowerCase()
+	const bs = bvStr.toLowerCase()
 	return as < bs ? -1 : as > bs ? 1 : 0
 }
 
@@ -206,7 +210,13 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 function arrayContainsValue(haystack: readonly unknown[], needle: unknown): boolean {
 	for (let i = 0; i < haystack.length; i++) {
-		if (sameValue(haystack[i], needle)) return true
+		const item = haystack[i]
+		if (sameValue(item, needle)) return true
+		// Match relation/person/file object payloads by id or targetId for SQL `@>` parity.
+		if (typeof needle === 'string' && typeof item === 'object' && item !== null && !Array.isArray(item)) {
+			const record = item as Record<string, unknown>
+			if (record['id'] === needle || record['targetId'] === needle) return true
+		}
 	}
 	return false
 }

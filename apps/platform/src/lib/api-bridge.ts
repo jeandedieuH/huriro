@@ -150,6 +150,8 @@ import type {
 	DocAppendBody,
 	DocButtonTriggerBody,
 	DocCommentDto,
+	DocDatabaseDetailDto,
+	DocDatabaseDto,
 	DocExportHtmlResponse,
 	DocExportMarkdownResponse,
 	DocHeadingDto,
@@ -1075,7 +1077,9 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	unfurlBookmark(url: string): Promise<BookmarkMetadataDto>
 	triggerDocButton(pageId: string, body: DocButtonTriggerBody): Promise<void>
 	getKnowledgeGraph(teamspaceId?: string): Promise<KnowledgeGraphResponse>
-	// M10: structured document database import/export + row-page allocation. Row/property CRUD goes through HuriroSyncEngine.
+	// M10: structured document database discovery, import/export + row-page allocation. Row/property CRUD goes through HuriroSyncEngine.
+	listDocDatabases?(): Promise<DocDatabaseDto[]>
+	getDocDatabaseDetail?(databaseId: string): Promise<DocDatabaseDetailDto>
 	importDocDatabaseRows(
 		databaseId: string,
 		body: ImportDocDatabaseRowsBody

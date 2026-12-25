@@ -51,7 +51,11 @@ import {
 	createDocDatabaseProperty,
 	createDocDatabaseRow,
 	createDocDatabaseView,
+	deleteDocDatabase,
+	deleteDocDatabaseProperty,
+	deleteDocDatabaseView,
 	getDocDatabaseDetail,
+	listAccessibleDocDatabaseIds,
 	queryDocDatabaseRows,
 	updateDocDatabase,
 	updateDocDatabaseProperty,
@@ -136,6 +140,21 @@ function extractChatChannelIdFromScope(scope: readonly string[]): string | null 
 	}
 	return null
 }
+
+function extractDatabaseIdFromScope(scope: readonly string[]): string | null {
+	for (const s of scope) {
+		if (s.startsWith('db:')) return s.slice('db:'.length)
+		if (s.startsWith('doc_database:')) return s.slice('doc_database:'.length)
+	}
+	return null
+}
+
+const DOC_DATABASE_ENTITIES = new Set([
+	'doc_database',
+	'doc_database_property',
+	'doc_database_row',
+	'doc_database_view'
+])
 
 // ---------- Tier-2 scope protocol (§8.1, ADR-0031) ----------
 
@@ -315,6 +334,8 @@ interface HintAccessSets {
 	readonly chatChannelAccess?: ReadonlyMap<string, boolean>
 	/** domain `can(actor, 'approval.decide')` — pure, no DB cost. */
 	readonly canDecideApprovals?: boolean
+	/** Database ids the actor can read (ADR-0026 #5). */
+	readonly accessibleDatabases?: ReadonlySet<string>
 }
 
 function filterRowForActor(
@@ -599,6 +620,43 @@ function filterRowForActor(
 		return null
 	}
 
+	if (row.entityType === 'doc_database' && (row.action === 'revoke' || row.action === 'grant')) {
+		const dbId = extractDatabaseIdFromScope(row.scope) ?? row.entityId
+		const accessibleDatabases = hintAccess.accessibleDatabases
+		if (row.action === 'revoke') {
+			const p = row.payload ?? {}
+			const isWorkspaceRevoke = p['principalType'] === 'workspace'
+			const isUserRevoke = p['principalType'] === 'user' && p['principalId'] === actor.principalId
+			if (!isWorkspaceRevoke && !isUserRevoke && (!dbId || accessibleDatabases?.has(dbId))) {
+				return null
+			}
+			return {
+				cursor: row.cursor,
+				entity: row.entityType,
+				id: row.entityId,
+				action: 'revoke',
+				scope: row.scope,
+				data: null,
+				changedAt: row.changedAt
+			}
+		}
+		if (!dbId || !accessibleDatabases?.has(dbId)) return null
+		return {
+			cursor: row.cursor,
+			entity: row.entityType,
+			id: row.entityId,
+			action: 'grant',
+			scope: row.scope,
+			data: row.payload,
+			changedAt: row.changedAt
+		}
+	}
+
+	if (DOC_DATABASE_ENTITIES.has(row.entityType)) {
+		// Database data rows are delivered exclusively through authorized `db:<id>` scope intersection.
+		return null
+	}
+
 	if (row.entityType === 'teamspace') {
 		const tsId = extractTeamspaceIdFromScope(row.scope) ?? row.entityId
 		if (row.action === 'delete') {
@@ -796,11 +854,16 @@ export async function getSyncChanges(
 	)
 	const pageHasChatRows = rows.some((r) => r.entityType === 'chat_channel')
 	const pageHasApprovalRows = rows.some((r) => r.entityType === 'agent_approval')
+	const pageHasDatabaseRows = rows.some((r) => DOC_DATABASE_ENTITIES.has(r.entityType))
 
 	let mailInboxIds: ReadonlySet<string> | null | undefined
 	if (pageHasMailRows) {
 		const inboxIds = await accessibleInboxIds(tx, actor)
 		mailInboxIds = inboxIds === null ? null : new Set(inboxIds)
+	}
+	let accessibleDatabases: ReadonlySet<string> | undefined
+	if (pageHasDatabaseRows) {
+		accessibleDatabases = await listAccessibleDocDatabaseIds(tx, actor)
 	}
 	let chatChannelAccess: ReadonlyMap<string, boolean> | undefined
 	if (pageHasChatRows) {
@@ -821,6 +884,7 @@ export async function getSyncChanges(
 	const hintAccess: HintAccessSets = {
 		...(mailInboxIds !== undefined ? { mailInboxIds } : {}),
 		...(chatChannelAccess !== undefined ? { chatChannelAccess } : {}),
+		...(accessibleDatabases !== undefined ? { accessibleDatabases } : {}),
 		...(pageHasApprovalRows
 			? { canDecideApprovals: can(actor, 'approval.decide', { type: 'workspace' }).effect === 'allow' }
 			: {})
@@ -843,8 +907,29 @@ export async function getSyncChanges(
 			continue
 		}
 		// Scope-intersected delivery: core filtering dropped the row, but the
-		// client explicitly subscribed one of its scopes — ship it raw.
+		// client explicitly subscribed one of its scopes. Database entities MUST
+		// still pass ADR-0026 ACL authorization — never leak private db rows raw.
 		if (requestedScopes.size > 0 && row.scope.some((s) => requestedScopes.has(s))) {
+			if (DOC_DATABASE_ENTITIES.has(row.entityType)) {
+				const dbId = extractDatabaseIdFromScope(row.scope)
+				if (!dbId) continue
+				const isDatabaseDeleteTombstone =
+					row.entityType === 'doc_database' &&
+					row.action === 'delete' &&
+					actor.permissions.has('database.read')
+				if (!accessibleDatabases?.has(dbId) && !isDatabaseDeleteTombstone) continue
+				filtered.push({
+					cursor: row.cursor,
+					entity: row.entityType,
+					id: row.entityId,
+					action: row.action,
+					scope: row.scope,
+					data: row.action === 'delete' ? null : row.payload,
+					changedAt: row.changedAt,
+					actorId: row.actorId
+				})
+				continue
+			}
 			filtered.push({
 				cursor: row.cursor,
 				entity: row.entityType,
@@ -1116,6 +1201,10 @@ async function runSingleMutation(
 			const res = await updateDocDatabase(tx, actor, m.entityId, input)
 			return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 		}
+		if (m.op === 'delete') {
+			const res = await deleteDocDatabase(tx, actor, m.entityId)
+			return { data: { id: res.id, deleted: true }, cursor: res.cursor }
+		}
 	}
 
 	if (
@@ -1147,6 +1236,10 @@ async function runSingleMutation(
 				const res = await updateDocDatabaseProperty(tx, actor, rawDatabaseId, m.entityId, input)
 				return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
 			}
+			if (m.op === 'delete') {
+				const res = await deleteDocDatabaseProperty(tx, actor, rawDatabaseId, m.entityId)
+				return { data: { id: res.id, deleted: true }, cursor: res.cursor }
+			}
 		}
 		if (m.entity === 'doc_database_view') {
 			if (m.op === 'create') {
@@ -1167,6 +1260,10 @@ async function runSingleMutation(
 				)
 				const res = await updateDocDatabaseView(tx, actor, rawDatabaseId, m.entityId, input)
 				return { data: res.data as unknown as Record<string, unknown>, cursor: res.cursor }
+			}
+			if (m.op === 'delete') {
+				const res = await deleteDocDatabaseView(tx, actor, rawDatabaseId, m.entityId)
+				return { data: { id: res.id, deleted: true }, cursor: res.cursor }
 			}
 		}
 		if (m.entity === 'doc_database_row') {

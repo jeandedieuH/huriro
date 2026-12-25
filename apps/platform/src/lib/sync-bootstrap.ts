@@ -71,6 +71,8 @@ import type {
 	CycleDto,
 	DecideApprovalResult,
 	DocCommentDto,
+	DocDatabaseDetailDto,
+	DocDatabaseDto,
 	DocExportHtmlResponse,
 	DocExportMarkdownResponse,
 	DocPageDetailDto,
@@ -2482,6 +2484,13 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				body: JSON.stringify(body)
 			})
 		},
+		async listDocDatabases() {
+			const res = await apiFetch<{ data: DocDatabaseDto[] }>('/api/v1/docs/databases')
+			return res.data ?? []
+		},
+		async getDocDatabaseDetail(databaseId) {
+			return apiFetch<DocDatabaseDetailDto>(`/api/v1/docs/databases/${encodeURIComponent(databaseId)}`)
+		},
 		async importDocDatabaseRows(databaseId, body) {
 			return apiFetch<ImportDocDatabaseRowsResultDto>(
 				`/api/v1/docs/databases/${encodeURIComponent(databaseId)}/rows/import`,
@@ -2494,10 +2503,17 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 		},
 		async exportDocDatabaseRows(databaseId, format, viewId) {
 			const suffix = viewId ? `&viewId=${encodeURIComponent(viewId)}` : ''
-			const res = await apiFetch<{ format: 'csv' | 'json'; data: string }>(
-				`/api/v1/docs/databases/${encodeURIComponent(databaseId)}/rows/export?format=${format}${suffix}`
-			)
-			return res.data
+			const res = await api.request<string>({
+				url: `/api/v1/docs/databases/${encodeURIComponent(databaseId)}/rows/export?format=${format}${suffix}`,
+				method: 'GET',
+				responseType: 'text',
+				transformResponse: [(data: unknown) => (typeof data === 'string' ? data : String(data ?? ''))],
+				headers: { 'x-workspace-id': workspaceId }
+			})
+			if (res.status >= 300) {
+				throw new Error(`Export failed (${res.status})`)
+			}
+			return typeof res.data === 'string' ? res.data : String(res.data ?? '')
 		},
 		async ensureDocDatabaseRowPage(databaseId, rowId) {
 			return apiFetch<{ pageId: string; created: boolean }>(

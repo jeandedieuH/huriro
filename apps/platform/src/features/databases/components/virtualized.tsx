@@ -20,9 +20,10 @@ export function useVirtualWindow(
 	const [scrollTop, setScrollTop] = useState(0)
 	const [viewportHeight, setViewportHeight] = useState(480)
 
+	const hasItems = count > 0
 	useEffect(() => {
 		const el = containerRef.current
-		if (!el) return
+		if (!el || !hasItems) return
 		const update = () => {
 			setScrollTop(el.scrollTop)
 			setViewportHeight(el.clientHeight || 480)
@@ -35,7 +36,7 @@ export function useVirtualWindow(
 			el.removeEventListener('scroll', update)
 			observer.disconnect()
 		}
-	}, [containerRef])
+	}, [containerRef, hasItems])
 
 	return useMemo(() => {
 		const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan)

@@ -66,7 +66,13 @@ import {
 	updateMyAvailability
 } from '../availability'
 import { listChannels, listThread, sendMessage } from '../chat'
-import { createDocDatabaseRow, queryDocDatabaseRows, updateDocDatabaseRow } from '../doc-databases'
+import {
+	createDocDatabaseRow,
+	getDocDatabaseDetail,
+	getDocDatabaseRowById,
+	queryDocDatabaseRows,
+	updateDocDatabaseRow
+} from '../doc-databases'
 import {
 	appendToDocPage,
 	type CollabDirectBridge,
@@ -874,18 +880,22 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'docs.query_database': async (tx, resolved, raw) => {
 		const input = raw as DocsQueryDatabaseToolInput
+		let filter: unknown
+		if (input.query) {
+			const detail = await getDocDatabaseDetail(tx, resolved.actor, input.databaseId)
+			const titleProp = detail.properties.find((p) => p.propType === 'title')
+			if (!titleProp) throw new HttpError(422, 'validation_failed', 'Database has no title property')
+			filter = {
+				kind: 'predicate',
+				propertyId: titleProp.id,
+				op: 'contains',
+				value: input.query
+			}
+		}
 		const page = await queryDocDatabaseRows(tx, resolved.actor, input.databaseId, {
 			...(input.limit !== undefined ? { limit: input.limit } : {}),
 			...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-			...(input.query
-				? {
-						filter: {
-							op: 'contains',
-							propertyId: 'title',
-							value: input.query
-						} as never
-					}
-				: {})
+			...(filter ? { filter } : {})
 		})
 		return {
 			data: page,
@@ -920,9 +930,9 @@ const HANDLERS: Record<string, ToolHandler> = {
 
 	'docs.update_db_row': async (tx, resolved, raw) => {
 		const input = raw as DocsUpdateDbRowToolInput
-		const currentPage = await queryDocDatabaseRows(tx, resolved.actor, input.databaseId, { limit: 100 })
-		const before = currentPage.rows.find((r) => r.id === input.rowId)
-		if (!before) throw new HttpError(404, 'not_found', 'Database row not found')
+		const before = await getDocDatabaseRowById(tx, resolved.actor, input.databaseId, input.rowId, {
+			includeArchived: true
+		})
 		const res = await updateDocDatabaseRow(tx, resolved.actor, input.databaseId, input.rowId, {
 			...(input.title !== undefined ? { title: input.title } : {}),
 			...(input.archived !== undefined ? { archived: input.archived } : {}),

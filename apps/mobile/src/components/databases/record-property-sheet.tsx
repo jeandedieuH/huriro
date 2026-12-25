@@ -1,6 +1,5 @@
 import type { DocDatabaseCellValueDto, DocDatabasePropertyDto, DocDatabaseRowDto } from '@huriro/contracts'
-import { databaseCellValue } from '@huriro/domain'
-import { Check, ExternalLink } from 'lucide-react-native'
+import { Check, ExternalLink, Trash2 } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection, hapticSuccess } from '../../lib/haptics'
@@ -9,8 +8,29 @@ import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { ModalSheet, Pill } from '../ui'
 import { formatPropertyValue, getSelectOptions } from './database-helpers'
 
+const READ_ONLY_PROP_TYPES = new Set([
+	'title',
+	'formula',
+	'rollup',
+	'created_time',
+	'updated_time',
+	'created_by',
+	'updated_by'
+])
+
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+
 function emptyCell(): DocDatabaseCellValueDto {
 	return { text: null, number: null, boolean: null, dateStart: null, dateEnd: null, json: null }
+}
+
+function personItemId(item: unknown): string {
+	if (typeof item === 'string') return item
+	if (typeof item === 'object' && item !== null) {
+		const record = item as Record<string, unknown>
+		return typeof record['id'] === 'string' ? record['id'] : ''
+	}
+	return ''
 }
 
 /**
@@ -22,6 +42,7 @@ export function RecordPropertySheet({
 	properties,
 	busy,
 	onSave,
+	onArchive,
 	onOpenPage,
 	onClose
 }: {
@@ -30,6 +51,7 @@ export function RecordPropertySheet({
 	readonly properties: readonly DocDatabasePropertyDto[]
 	readonly busy: boolean
 	readonly onSave: (title: string, cells: Record<string, DocDatabaseCellValueDto>) => void
+	readonly onArchive?: ((row: DocDatabaseRowDto) => void) | undefined
 	readonly onOpenPage: (row: DocDatabaseRowDto) => void
 	readonly onClose: () => void
 }) {
@@ -37,12 +59,21 @@ export function RecordPropertySheet({
 	const byUser = useMobileAvailabilityStore((s) => s.byUser)
 	const [title, setTitle] = useState('')
 	const [cells, setCells] = useState<Record<string, DocDatabaseCellValueDto>>({})
+	const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({})
 
 	useEffect(() => {
 		if (!row) return
 		setTitle(row.title)
 		setCells({ ...row.cells })
-	}, [row])
+		const initialDates: Record<string, string> = {}
+		for (const prop of properties) {
+			if (prop.propType === 'date') {
+				const raw = row.cells[prop.id]?.dateStart
+				initialDates[prop.id] = raw ? raw.slice(0, 10) : ''
+			}
+		}
+		setDateDrafts(initialDates)
+	}, [row, properties])
 
 	if (!row) return null
 	const members = Object.values(byUser)
@@ -52,6 +83,17 @@ export function RecordPropertySheet({
 			...prev,
 			[propId]: { ...(prev[propId] ?? emptyCell()), ...patch }
 		}))
+	}
+
+	function handleSave() {
+		const editableCells: Record<string, DocDatabaseCellValueDto> = {}
+		for (const prop of properties) {
+			if (READ_ONLY_PROP_TYPES.has(prop.propType)) continue
+			if (prop.propType === 'file' || prop.propType === 'relation') continue
+			if (cells[prop.id] !== undefined) editableCells[prop.id] = cells[prop.id]!
+		}
+		void hapticSuccess()
+		onSave(title.trim() || 'Untitled', editableCells)
 	}
 
 	return (
@@ -73,14 +115,6 @@ export function RecordPropertySheet({
 				{properties.map((prop) => {
 					const cell = cells[prop.id] ?? emptyCell()
 					const currentDraftRow: DocDatabaseRowDto = { ...row, title, cells }
-					const readOnlyTypes = new Set([
-						'formula',
-						'rollup',
-						'created_time',
-						'updated_time',
-						'created_by',
-						'updated_by'
-					])
 
 					if (prop.propType === 'title') {
 						return (
@@ -104,17 +138,25 @@ export function RecordPropertySheet({
 						)
 					}
 
-					if (readOnlyTypes.has(prop.propType)) {
+					if (
+						READ_ONLY_PROP_TYPES.has(prop.propType) ||
+						prop.propType === 'file' ||
+						prop.propType === 'relation'
+					) {
 						return (
 							<View
 								key={prop.id}
-								className="flex-row items-center justify-between rounded-xl px-3 py-2.5 border"
+								className="flex-row items-center justify-between gap-2 rounded-xl px-3 py-2.5 border"
 								style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
 							>
 								<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
 									{prop.name}
 								</Text>
-								<Text className="text-xs font-medium" style={{ color: colors.foreground }}>
+								<Text
+									className="text-xs font-medium flex-1 text-right"
+									style={{ color: colors.foreground }}
+									numberOfLines={2}
+								>
 									{formatPropertyValue(currentDraftRow, prop, properties)}
 								</Text>
 							</View>
@@ -203,7 +245,8 @@ export function RecordPropertySheet({
 					}
 
 					if (prop.propType === 'person') {
-						const selected = Array.isArray(cell.json) ? cell.json.map(String) : []
+						const existingItems = Array.isArray(cell.json) ? cell.json : []
+						const selectedIds = new Set(existingItems.map(personItemId).filter(Boolean))
 						return (
 							<View key={prop.id} className="gap-1.5">
 								<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
@@ -211,7 +254,7 @@ export function RecordPropertySheet({
 								</Text>
 								<View className="flex-row flex-wrap gap-1.5">
 									{members.map((m) => {
-										const active = selected.includes(m.userId)
+										const active = selectedIds.has(m.userId)
 										return (
 											<Pill
 												key={m.userId}
@@ -219,8 +262,15 @@ export function RecordPropertySheet({
 												active={active}
 												onPress={() => {
 													const next = active
-														? selected.filter((id) => id !== m.userId)
-														: [...selected, m.userId]
+														? existingItems.filter((item) => personItemId(item) !== m.userId)
+														: [
+																...existingItems,
+																{
+																	id: m.userId,
+																	type: 'person',
+																	name: m.displayName ?? m.handle ?? m.userId
+																}
+															]
 													patchCell(prop.id, { json: next })
 												}}
 											/>
@@ -260,16 +310,29 @@ export function RecordPropertySheet({
 					}
 
 					if (prop.propType === 'date') {
+						const draft = dateDrafts[prop.id] ?? (cell.dateStart ? cell.dateStart.slice(0, 10) : '')
 						return (
 							<View key={prop.id} className="gap-1">
 								<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
 									{prop.name} (YYYY-MM-DD)
 								</Text>
 								<TextInput
-									value={cell.dateStart ? cell.dateStart.slice(0, 10) : ''}
-									onChangeText={(txt) =>
-										patchCell(prop.id, { dateStart: txt.trim() ? `${txt.trim()}T00:00:00Z` : null })
-									}
+									value={draft}
+									onChangeText={(txt) => {
+										setDateDrafts((prev) => ({ ...prev, [prop.id]: txt }))
+										const trimmed = txt.trim()
+										if (!trimmed) {
+											patchCell(prop.id, { dateStart: null, dateEnd: null })
+										} else if (ISO_DATE_ONLY_RE.test(trimmed)) {
+											const ms = Date.parse(`${trimmed}T00:00:00.000Z`)
+											if (Number.isFinite(ms)) {
+												patchCell(prop.id, {
+													dateStart: new Date(ms).toISOString(),
+													dateEnd: cell.dateEnd
+												})
+											}
+										}
+									}}
 									placeholder="2026-12-01"
 									placeholderTextColor={colors.inkTertiary}
 									className="rounded-xl px-3 py-2.5 text-sm border"
@@ -283,18 +346,14 @@ export function RecordPropertySheet({
 						)
 					}
 
-					// text, url, email, phone, file, relation fallback
-					const fallbackVal = databaseCellValue(currentDraftRow, prop)
-					const textValue =
-						cell.text ??
-						(Array.isArray(fallbackVal) ? fallbackVal.join(', ') : fallbackVal ? String(fallbackVal) : '')
+					// text, url, email, phone
 					return (
 						<View key={prop.id} className="gap-1">
 							<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
 								{prop.name}
 							</Text>
 							<TextInput
-								value={textValue}
+								value={cell.text ?? ''}
 								onChangeText={(txt) => patchCell(prop.id, { text: txt || null })}
 								placeholder={`Enter ${prop.propType}...`}
 								placeholderTextColor={colors.inkTertiary}
@@ -309,20 +368,31 @@ export function RecordPropertySheet({
 					)
 				})}
 
-				<Pressable
-					accessibilityRole="button"
-					disabled={busy}
-					onPress={() => {
-						void hapticSuccess()
-						onSave(title.trim() || 'Untitled', cells)
-					}}
-					className="rounded-2xl py-3.5 items-center justify-center min-h-12 mt-1"
-					style={{ backgroundColor: colors.accent }}
-				>
-					<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
-						{busy ? 'Saving…' : 'Save Changes'}
-					</Text>
-				</Pressable>
+				<View className="flex-row gap-2 mt-1">
+					{onArchive ? (
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel="Archive Record"
+							disabled={busy}
+							onPress={() => onArchive(row)}
+							className="rounded-2xl px-4 py-3.5 items-center justify-center border min-h-12"
+							style={{ backgroundColor: colors.surfaceSecondary, borderColor: colors.border }}
+						>
+							<Trash2 size={16} color={colors.danger} />
+						</Pressable>
+					) : null}
+					<Pressable
+						accessibilityRole="button"
+						disabled={busy}
+						onPress={handleSave}
+						className="flex-1 rounded-2xl py-3.5 items-center justify-center min-h-12"
+						style={{ backgroundColor: colors.accent }}
+					>
+						<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
+							{busy ? 'Saving…' : 'Save Changes'}
+						</Text>
+					</Pressable>
+				</View>
 			</View>
 		</ModalSheet>
 	)

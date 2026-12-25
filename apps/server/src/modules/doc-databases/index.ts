@@ -27,6 +27,9 @@ import {
 	createDocDatabaseProperty,
 	createDocDatabaseRow,
 	createDocDatabaseView,
+	deleteDocDatabase,
+	deleteDocDatabaseProperty,
+	deleteDocDatabaseView,
 	ensureDocDatabaseRowPage,
 	exportDocDatabaseRows,
 	getDocDatabaseDetail,
@@ -44,7 +47,12 @@ export {
 	createDocDatabaseProperty,
 	createDocDatabaseRow,
 	createDocDatabaseView,
+	deleteDocDatabase,
+	deleteDocDatabaseProperty,
+	deleteDocDatabaseView,
 	getDocDatabaseDetail,
+	getDocDatabaseRowById,
+	listAccessibleDocDatabaseIds,
 	listDocDatabases,
 	queryDocDatabaseRows,
 	updateDocDatabase,
@@ -91,6 +99,15 @@ export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: Realtim
 				return res.data
 			}
 		)
+		.delete(
+			'/docs/databases/:databaseId',
+			{ params: DatabaseIdParam },
+			async ({ params, workspaceCtx, inWorkspace }) => {
+				const res = await inWorkspace((tx, actor) => deleteDocDatabase(tx, actor, params.databaseId))
+				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
+				return { id: res.id, deleted: res.deleted }
+			}
+		)
 		.post(
 			'/docs/databases/:databaseId/properties',
 			{ params: DatabaseIdParam, body: CreateDocDatabasePropertyBody },
@@ -114,6 +131,17 @@ export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: Realtim
 				return res.data
 			}
 		)
+		.delete(
+			'/docs/databases/:databaseId/properties/:propertyId',
+			{ params: DatabasePropertyParam },
+			async ({ params, workspaceCtx, inWorkspace }) => {
+				const res = await inWorkspace((tx, actor) =>
+					deleteDocDatabaseProperty(tx, actor, params.databaseId, params.propertyId)
+				)
+				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
+				return { id: res.id, deleted: res.deleted }
+			}
+		)
 		.post(
 			'/docs/databases/:databaseId/views',
 			{ params: DatabaseIdParam, body: CreateDocDatabaseViewBody },
@@ -135,6 +163,17 @@ export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: Realtim
 				)
 				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
 				return res.data
+			}
+		)
+		.delete(
+			'/docs/databases/:databaseId/views/:viewId',
+			{ params: DatabaseViewParam },
+			async ({ params, workspaceCtx, inWorkspace }) => {
+				const res = await inWorkspace((tx, actor) =>
+					deleteDocDatabaseView(tx, actor, params.databaseId, params.viewId)
+				)
+				if (pubsub) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
+				return { id: res.id, deleted: res.deleted }
 			}
 		)
 		.post(
@@ -172,12 +211,13 @@ export function docDatabasesModule(sql: Sql, auth: Auth | null, pubsub?: Realtim
 		.post(
 			'/docs/databases/:databaseId/rows/import',
 			{ params: DatabaseIdParam, body: ImportDocDatabaseRowsBody },
-			async ({ params, body, inWorkspace, set }) => {
+			async ({ params, body, workspaceCtx, inWorkspace, set }) => {
 				const res = await inWorkspace((tx, actor) =>
 					importDocDatabaseRows(tx, actor, params.databaseId, body)
 				)
 				set.status = 201
-				return res
+				if (pubsub && res.cursor !== null) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
+				return res.data
 			}
 		)
 		.get(

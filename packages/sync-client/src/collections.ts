@@ -491,6 +491,21 @@ export class HuriroSyncCollections {
 		this.docPagesManaged.replaceAll((snap.docPages ?? []) as unknown as DocPageDto[])
 		this.teamspacesManaged.replaceAll((snap.teamspaces ?? []) as unknown as TeamspaceDto[])
 		this.userAvailabilityManaged.replaceAll((snap.userAvailability ?? []) as unknown as UserAvailabilityDto[])
+		// Persisted replicas include tier-2 database collections; server core
+		// snapshots omit them so existing hydrated databases are preserved.
+		const maybePersisted = snap as PersistedReplicaState
+		if (maybePersisted.docDatabases !== undefined) {
+			this.docDatabasesManaged.replaceAll(maybePersisted.docDatabases)
+		}
+		if (maybePersisted.docDatabaseProperties !== undefined) {
+			this.docDatabasePropertiesManaged.replaceAll(maybePersisted.docDatabaseProperties)
+		}
+		if (maybePersisted.docDatabaseRows !== undefined) {
+			this.docDatabaseRowsManaged.replaceAll(maybePersisted.docDatabaseRows)
+		}
+		if (maybePersisted.docDatabaseViews !== undefined) {
+			this.docDatabaseViewsManaged.replaceAll(maybePersisted.docDatabaseViews)
+		}
 	}
 
 	applyScopedSnapshot(snap: SyncSnapshotResponse): void {
@@ -720,10 +735,12 @@ export class HuriroSyncCollections {
 		readonly grantScopes: string[]
 		readonly revokedProjectIds: string[]
 		readonly revokedDocPageIds: string[]
+		readonly revokedDatabaseIds: string[]
 	} {
 		const grantScopes = new Set<string>()
 		const revokedProjectIds = new Set<string>()
 		const revokedDocPageIds = new Set<string>()
+		const revokedDatabaseIds = new Set<string>()
 
 		const projectUpserts: ProjectDto[] = []
 		const projectDeletes: string[] = []
@@ -795,9 +812,12 @@ export class HuriroSyncCollections {
 				for (const s of c.scope) {
 					if (s.startsWith('project:')) revokedProjectIds.add(s.slice('project:'.length))
 					if (s.startsWith('doc_page:')) revokedDocPageIds.add(s.slice('doc_page:'.length))
+					if (s.startsWith('doc_database:')) revokedDatabaseIds.add(s.slice('doc_database:'.length))
+					if (s.startsWith('db:')) revokedDatabaseIds.add(s.slice('db:'.length))
 				}
 				if (c.entity === 'project') revokedProjectIds.add(c.id)
 				if (c.entity === 'doc_page') revokedDocPageIds.add(c.id)
+				if (c.entity === 'doc_database') revokedDatabaseIds.add(c.id)
 				continue
 			}
 
@@ -998,11 +1018,15 @@ export class HuriroSyncCollections {
 		for (const pageId of revokedDocPageIds) {
 			this.purgeDocPageScope(pageId)
 		}
+		for (const dbId of revokedDatabaseIds) {
+			this.purgeDatabaseScope(dbId)
+		}
 
 		return {
 			grantScopes: [...grantScopes],
 			revokedProjectIds: [...revokedProjectIds],
-			revokedDocPageIds: [...revokedDocPageIds]
+			revokedDocPageIds: [...revokedDocPageIds],
+			revokedDatabaseIds: [...revokedDatabaseIds]
 		}
 	}
 

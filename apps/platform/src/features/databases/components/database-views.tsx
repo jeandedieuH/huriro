@@ -1,11 +1,17 @@
 import type { DocDatabasePropertyDto, DocDatabaseRowDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ExternalLink, Trash2, ZoomIn, ZoomOut } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { DatabaseCellEditor, type DatabaseCellValue, emptyCell, formatDatabaseCell } from './cell-editor'
+import {
+	DatabaseCellEditor,
+	type DatabaseCellValue,
+	emptyCell,
+	formatDatabaseCell,
+	optionValues
+} from './cell-editor'
 import { useDatabaseWorkspaceContext } from './database-context'
 import { useVirtualWindow } from './virtualized'
 
@@ -18,12 +24,15 @@ export interface DatabaseViewRendererProps {
 	readonly config?: Record<string, unknown> | undefined
 	readonly onCellCommit: (rowId: string, propertyId: string, cell: DatabaseCellValue, title?: string) => void
 	readonly onOpenRow?: ((row: DocDatabaseRowDto) => void) | undefined
+	readonly onArchiveRow?: ((row: DocDatabaseRowDto) => void) | undefined
 	readonly onConfigChange?: ((patch: Record<string, unknown>) => void) | undefined
 	readonly propertyActions?: ((property: DocDatabasePropertyDto) => ReactNode) | undefined
 }
 
 function dateValue(row: DocDatabaseRowDto, property?: DocDatabasePropertyDto): string | null {
 	if (!property) return null
+	if (property.propType === 'created_time') return row.createdAt
+	if (property.propType === 'updated_time') return row.updatedAt
 	return row.cells[property.id]?.dateStart ?? null
 }
 
@@ -93,7 +102,9 @@ function aggregateRows(
 		.map((row) => {
 			const cell = row.cells[property.id]
 			if (typeof cell?.number === 'number') return cell.number
-			const parsed = Number(cell?.text ?? '')
+			const trimmed = cell?.text?.trim()
+			if (!trimmed) return null
+			const parsed = Number(trimmed)
 			return Number.isFinite(parsed) ? parsed : null
 		})
 		.filter((value): value is number => value !== null)
@@ -115,7 +126,7 @@ function EmptyRows() {
 }
 
 export function DatabaseTableView(props: DatabaseViewRendererProps) {
-	const { rows, properties, readOnly, compact, onCellCommit, onOpenRow } = props
+	const { rows, properties, readOnly, compact, onCellCommit, onOpenRow, onArchiveRow } = props
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const rowHeight = compact ? 34 : 40
 	const windowed = useVirtualWindow(rows.length, rowHeight, scrollRef)
@@ -283,16 +294,38 @@ export function DatabaseTableView(props: DatabaseViewRendererProps) {
 									index === 0 && 'sticky left-0 z-5 bg-card'
 								)}
 							>
-								{index === 0 && onOpenRow ? (
-									<button type="button" className="w-full text-left" onClick={() => onOpenRow(row)}>
-										<DatabaseCellEditor
-											row={row}
-											property={property}
-											readOnly={readOnly}
-											compact
-											onCommit={(pid, cell, title) => onCellCommit(row.id, pid, cell, title)}
-										/>
-									</button>
+								{index === 0 && (onOpenRow || (onArchiveRow && !readOnly)) ? (
+									<div className="flex items-center gap-1">
+										<div className="min-w-0 flex-1">
+											<DatabaseCellEditor
+												row={row}
+												property={property}
+												readOnly={readOnly}
+												compact
+												onCommit={(pid, cell, title) => onCellCommit(row.id, pid, cell, title)}
+											/>
+										</div>
+										{onOpenRow ? (
+											<button
+												type="button"
+												aria-label={t('databases.row.open')}
+												className="shrink-0 rounded p-1 text-muted-foreground opacity-60 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+												onClick={() => onOpenRow(row)}
+											>
+												<ExternalLink className="size-3.5" aria-hidden />
+											</button>
+										) : null}
+										{onArchiveRow && !readOnly ? (
+											<button
+												type="button"
+												aria-label={t('databases.row.delete')}
+												className="shrink-0 rounded p-1 text-muted-foreground opacity-60 hover:bg-destructive/10 hover:text-destructive hover:opacity-100 focus-visible:opacity-100"
+												onClick={() => onArchiveRow(row)}
+											>
+												<Trash2 className="size-3.5" aria-hidden />
+											</button>
+										) : null}
+									</div>
 								) : (
 									<DatabaseCellEditor
 										row={row}
@@ -358,6 +391,10 @@ export function DatabaseBoardView(props: DatabaseViewRendererProps) {
 	])
 	const groups = useMemo(() => {
 		const out = new Map<string, DocDatabaseRowDto[]>()
+		if (groupProperty && (groupProperty.propType === 'select' || groupProperty.propType === 'status')) {
+			// Pre-seed configured options so empty columns stay valid drag targets.
+			for (const opt of optionValues(groupProperty.config)) out.set(opt, [])
+		}
 		for (const row of rows) {
 			const keys =
 				groupProperty?.propType === 'person'
@@ -770,9 +807,10 @@ export function DatabaseTimelineView(props: DatabaseViewRendererProps) {
 		})
 		.sort((a, b) => a.date.localeCompare(b.date))
 	const windowed = useVirtualWindow(datedRows.length, 34, ref)
-	const times = datedRows.map((item) => Date.parse(item.date)).filter(Number.isFinite)
-	const min = Math.min(...times, Date.now())
-	const max = Math.max(...times, min + 86_400_000)
+	const startTimes = datedRows.map((item) => Date.parse(item.date)).filter(Number.isFinite)
+	const endTimes = datedRows.map((item) => Date.parse(item.end)).filter(Number.isFinite)
+	const min = Math.min(...startTimes, Date.now())
+	const max = Math.max(...startTimes, ...endTimes, min + 86_400_000)
 	const span = Math.max(1, max - min)
 	const rowIndexById = new Map(datedRows.map((item, index) => [item.row.id, index]))
 	const laneHeight = windowed.paddingTop + windowed.paddingBottom + (windowed.end - windowed.start) * 34

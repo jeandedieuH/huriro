@@ -18,7 +18,7 @@ export function emptyCell(): DatabaseCellValue {
 	return { text: null, number: null, boolean: null, dateStart: null, dateEnd: null, json: null }
 }
 
-function optionValues(config: Record<string, unknown>): string[] {
+export function optionValues(config: Record<string, unknown>): string[] {
 	const options = config['options']
 	if (!Array.isArray(options)) return []
 	return options
@@ -62,16 +62,32 @@ function jsonArrayText(value: unknown): string {
 	return jsonArray(value).map(recordLabel).filter(Boolean).join(', ')
 }
 
-export function formatDatabaseCell(row: DocDatabaseRowDto, property: DocDatabasePropertyDto): string {
+function formatNumberValue(value: number, config: Record<string, unknown>): string {
+	const format = typeof config['format'] === 'string' ? config['format'] : 'number'
+	if (format === 'percent') return `${value}%`
+	if (format === 'currency') {
+		return `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+	}
+	return String(value)
+}
+
+export function formatDatabaseCell(
+	row: DocDatabaseRowDto,
+	property: DocDatabasePropertyDto,
+	memberNames?: ReadonlyMap<string, string>
+): string {
 	if (property.propType === 'title') return row.title
 	if (property.propType === 'created_time') return new Date(row.createdAt).toLocaleDateString()
 	if (property.propType === 'updated_time') return new Date(row.updatedAt).toLocaleDateString()
-	if (property.propType === 'created_by') return row.createdBy.slice(0, 8)
-	if (property.propType === 'updated_by') return row.updatedBy?.slice(0, 8) ?? ''
+	if (property.propType === 'created_by') return memberNames?.get(row.createdBy) ?? row.createdBy.slice(0, 8)
+	if (property.propType === 'updated_by') {
+		if (!row.updatedBy) return ''
+		return memberNames?.get(row.updatedBy) ?? row.updatedBy.slice(0, 8)
+	}
 	const cell = row.cells[property.id]
 	if (!cell) return ''
 	if (cell.text) return cell.text
-	if (cell.number !== null) return String(cell.number)
+	if (cell.number !== null) return formatNumberValue(cell.number, property.config)
 	if (cell.boolean !== null) return cell.boolean ? '✓' : ''
 	if (cell.dateStart) return new Date(cell.dateStart).toLocaleDateString()
 	if (cell.json !== null && cell.json !== undefined) return jsonArrayText(cell.json) || String(cell.json)
@@ -243,6 +259,16 @@ function relationOptions(
 				payload: { id: task.id, type: 'task', title: task.title, identifier: task.identifier }
 			}))
 	}
+	if (targetType === 'project') {
+		return context.projects
+			.filter((project) => project.archivedAt === null)
+			.map((project) => ({
+				id: project.id,
+				label: project.name,
+				description: project.key,
+				payload: { id: project.id, type: 'project', title: project.name, key: project.key }
+			}))
+	}
 	if (targetType === 'mail') {
 		return context.mailConversations.map((conversation) => ({
 			id: conversation.id,
@@ -285,13 +311,17 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
 	useEffect(() => setDraft(initial), [initial])
 
+	const memberNames = useMemo(
+		() => new Map(context.members.map((m) => [m.userId, m.displayName || m.email])),
+		[context.members]
+	)
 	if (
 		readOnly ||
 		['formula', 'rollup', 'created_time', 'created_by', 'updated_time', 'updated_by'].includes(
 			property.propType
 		)
 	) {
-		return <span className="block truncate text-sm">{formatDatabaseCell(row, property)}</span>
+		return <span className="block truncate text-sm">{formatDatabaseCell(row, property, memberNames)}</span>
 	}
 
 	if (property.propType === 'checkbox') {
@@ -305,11 +335,14 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 	}
 
 	if (property.propType === 'select' || property.propType === 'status') {
-		const options = optionValues(property.config)
+		const configured = optionValues(property.config)
+		const options = cell.text && !configured.includes(cell.text) ? [cell.text, ...configured] : configured
 		return (
 			<Select
-				value={cell.text ?? ''}
-				onValueChange={(value) => onCommit(property.id, { ...emptyCell(), text: value })}
+				value={cell.text ?? '__none__'}
+				onValueChange={(value) =>
+					onCommit(property.id, { ...emptyCell(), text: value === '__none__' ? null : value })
+				}
 			>
 				<SelectTrigger
 					aria-label={property.name}
@@ -318,6 +351,7 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 					<SelectValue placeholder={t('databases.cell.select-placeholder')} />
 				</SelectTrigger>
 				<SelectContent>
+					<SelectItem value="__none__">{t('common.clear')}</SelectItem>
 					{options.map((option) => (
 						<SelectItem key={option} value={option}>
 							{option}
@@ -409,6 +443,9 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 									]
 								})
 							})
+							.catch((error: unknown) => {
+								context.onUploadError?.(error instanceof Error ? error.message : t('databases.error.upload'))
+							})
 							.finally(() => setUploading(false))
 					}}
 				/>
@@ -442,7 +479,11 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 				ariaLabel={property.name}
 				value={cell.dateStart ? cell.dateStart.slice(0, 10) : ''}
 				onChange={(value) => {
-					onCommit(property.id, { ...emptyCell(), dateStart: value ? `${value}T00:00:00.000Z` : null })
+					onCommit(property.id, {
+						...emptyCell(),
+						dateStart: value ? `${value}T00:00:00.000Z` : null,
+						dateEnd: value ? cell.dateEnd : null
+					})
 				}}
 				className={cn('h-8 border-0 px-1 shadow-none', compact && 'h-7 text-xs')}
 			/>
@@ -450,6 +491,7 @@ export function DatabaseCellEditor({ row, property, readOnly, compact, onCommit 
 	}
 
 	const commitText = () => {
+		if (draft === initial) return
 		if (isTitle) {
 			onCommit(property.id, cell, draft)
 			return

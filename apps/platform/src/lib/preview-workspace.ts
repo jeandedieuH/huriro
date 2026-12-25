@@ -160,6 +160,8 @@ import {
 	computeProgress,
 	computeWorklogDurationSeconds,
 	DEFAULT_INTAKE_CONFIG,
+	databaseRowsToCsv,
+	databaseRowsToJson,
 	evaluateIntakeSla,
 	extractRichLinks,
 	generateKeyBetween,
@@ -11239,6 +11241,20 @@ export function createPreviewApiBridge(
 			}
 		},
 		async triggerDocButton() {},
+		async listDocDatabases() {
+			return engine.collections.docDatabases.toArray
+		},
+		async getDocDatabaseDetail(databaseId) {
+			const database = engine.collections.docDatabases.get(databaseId)
+			if (!database) throw new Error('Database not found')
+			const properties = engine.collections.docDatabaseProperties.toArray.filter(
+				(property) => property.databaseId === databaseId
+			)
+			const views = engine.collections.docDatabaseViews.toArray.filter(
+				(view) => view.databaseId === databaseId
+			)
+			return { database, properties, views }
+		},
 		async importDocDatabaseRows(databaseId, body) {
 			// Preview mode intentionally keeps import simple: create title-only rows in
 			// the local engine so offline behavior and change ordering stay realistic.
@@ -11253,11 +11269,14 @@ export function createPreviewApiBridge(
 			const result: ImportDocDatabaseRowsResultDto = { created, skipped: 0, errors: [] }
 			return result
 		},
-		async exportDocDatabaseRows(databaseId) {
+		async exportDocDatabaseRows(databaseId, format) {
+			const properties = engine.collections.docDatabaseProperties.toArray.filter(
+				(property) => property.databaseId === databaseId
+			)
 			const rows = engine.collections.docDatabaseRows.toArray.filter(
 				(row) => row.databaseId === databaseId && row.archivedAt === null
 			)
-			return ['Name', ...rows.map((row) => row.title.replaceAll('"', '""'))].join('\n')
+			return format === 'csv' ? databaseRowsToCsv(rows, properties) : databaseRowsToJson(rows, properties)
 		},
 		async ensureDocDatabaseRowPage(_databaseId, rowId) {
 			const row = engine.collections.docDatabaseRows.get(rowId)

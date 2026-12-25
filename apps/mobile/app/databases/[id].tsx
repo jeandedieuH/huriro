@@ -20,7 +20,7 @@ import {
 	Table2
 } from 'lucide-react-native'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Alert, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { filterAndSortDatabaseRows } from '../../src/components/databases/database-helpers'
 import {
@@ -53,9 +53,9 @@ export default function NativeDatabaseDetailScreen() {
 	const replicaDb = useCollectionItems(engine.collections.docDatabases).find((d) => d.id === id) ?? null
 	const replicaProps = useCollectionItems(engine.collections.docDatabaseProperties)
 		.filter((p) => p.databaseId === id)
-		.sort((a, b) => a.position.localeCompare(b.position))
+		.sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.id.localeCompare(b.id)))
 	const replicaRows = useCollectionItems(engine.collections.docDatabaseRows).filter(
-		(r) => r.databaseId === id
+		(r) => r.databaseId === id && r.archivedAt === null
 	)
 
 	const [remoteDetail, setRemoteDetail] = useState<DocDatabaseDetailDto | null>(null)
@@ -100,6 +100,8 @@ export default function NativeDatabaseDetailScreen() {
 			const created = await engine.createDocDatabaseRow(id, { title: 'New entry' })
 			void hapticSuccess()
 			setEditingRow(created)
+		} catch (error) {
+			Alert.alert(t('databases.error.add-row'), error instanceof Error ? error.message : 'Please try again.')
 		} finally {
 			setSaving(false)
 		}
@@ -116,6 +118,22 @@ export default function NativeDatabaseDetailScreen() {
 			await engine.updateDocDatabaseRow(id, row.id, { title, cells })
 			setEditingRow(null)
 			void hapticSuccess()
+		} catch (error) {
+			Alert.alert(t('databases.error.save'), error instanceof Error ? error.message : 'Please try again.')
+		} finally {
+			setSaving(false)
+		}
+	}
+
+	async function handleArchiveRow(row: DocDatabaseRowDto) {
+		if (!id || saving) return
+		setSaving(true)
+		try {
+			await engine.archiveDocDatabaseRow(id, row.id)
+			setEditingRow(null)
+			void hapticSuccess()
+		} catch (error) {
+			Alert.alert(t('databases.error.save'), error instanceof Error ? error.message : 'Please try again.')
 		} finally {
 			setSaving(false)
 		}
@@ -127,37 +145,45 @@ export default function NativeDatabaseDetailScreen() {
 		optionName: string | null
 	) {
 		if (!id) return
-		await engine.updateDocDatabaseRow(id, row.id, {
-			cells: {
-				[groupPropId]: {
-					text: optionName,
-					number: null,
-					boolean: null,
-					dateStart: null,
-					dateEnd: null,
-					json: null
+		try {
+			await engine.updateDocDatabaseRow(id, row.id, {
+				cells: {
+					[groupPropId]: {
+						text: optionName,
+						number: null,
+						boolean: null,
+						dateStart: null,
+						dateEnd: null,
+						json: null
+					}
 				}
-			}
-		})
+			})
+		} catch (error) {
+			Alert.alert(t('databases.error.save'), error instanceof Error ? error.message : 'Please try again.')
+		}
 	}
 
 	async function handleOpenRowPage(row: DocDatabaseRowDto) {
 		if (!id) return
 		setEditingRow(null)
-		if (row.pageId) {
-			router.push(`/doc/${row.pageId}` as never)
-			return
-		}
-		if (runtime && !runtime.isPreview) {
-			const ensured = await runtime.api.ensureDocDatabaseRowPage(id, row.id).catch(() => null)
-			if (ensured?.pageId) {
-				router.push(`/doc/${ensured.pageId}` as never)
+		try {
+			if (row.pageId) {
+				router.push(`/doc/${row.pageId}` as never)
 				return
 			}
+			if (runtime && !runtime.isPreview) {
+				const ensured = await runtime.api.ensureDocDatabaseRowPage(id, row.id)
+				if (ensured.pageId) {
+					router.push(`/doc/${ensured.pageId}` as never)
+					return
+				}
+			}
+			const slug = `row-${row.id.slice(0, 8)}`
+			await engine.createDocPage({ title: row.title || 'Database entry', slug })
+			router.push(`/doc/${slug}` as never)
+		} catch (error) {
+			Alert.alert(t('databases.error.open-row'), error instanceof Error ? error.message : 'Please try again.')
 		}
-		const slug = `row-${row.id.slice(0, 8)}`
-		await engine.createDocPage({ title: row.title || 'Database entry', slug })
-		router.push(`/doc/${slug}` as never)
 	}
 
 	const availableViews: ReadonlyArray<{
@@ -317,6 +343,7 @@ export default function NativeDatabaseDetailScreen() {
 				onSave={(title, cells) => {
 					if (editingRow) void handleSaveRow(editingRow, title, cells)
 				}}
+				onArchive={(row) => void handleArchiveRow(row)}
 				onOpenPage={(row) => void handleOpenRowPage(row)}
 				onClose={() => setEditingRow(null)}
 			/>

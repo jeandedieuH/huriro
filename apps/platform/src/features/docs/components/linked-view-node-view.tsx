@@ -3,11 +3,12 @@ import { t } from '@huriro/i18n'
 import { useCollectionItems } from '@huriro/sync-client'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { Database, Plus } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useWorkspace } from '@/lib/workspace'
+import { useUiStore } from '@/stores/ui-store'
 import { TaskSavedViewEmbed } from './task-saved-view'
 
 const LazyDatabaseWorkspace = lazy(() =>
@@ -21,12 +22,30 @@ export interface LinkedViewNodeViewOptions {
 }
 
 function DatabasePicker(props: NodeViewProps) {
-	const { engine } = useWorkspace()
+	const { engine, api } = useWorkspace()
+	const pushToast = useUiStore((state) => state.pushToast)
 	const databases = useCollectionItems(engine.collections.docDatabases)
 	const savedViews = useCollectionItems(engine.collections.savedViews)
 	const [busy, setBusy] = useState(false)
 	const [sourceKind, setSourceKind] = useState<'database' | 'task_saved_view'>('database')
 	const pageId = (props.extension.options as LinkedViewNodeViewOptions).pageId
+
+	useEffect(() => {
+		if (!api.listDocDatabases) return
+		let cancelled = false
+		void api
+			.listDocDatabases()
+			.then((items) => {
+				if (!cancelled && items.length > 0) {
+					engine.collections.docDatabasesManaged.upsertMany(items)
+				}
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [api, engine])
+
 	const chooseDatabase = (sourceId: string) => {
 		if (!sourceId) return
 		props.updateAttributes({ sourceType: 'database', sourceId, viewId: '' })
@@ -48,6 +67,13 @@ function DatabasePicker(props: NodeViewProps) {
 					sourceType: 'database',
 					sourceId: detail.database.id,
 					viewId: detail.views[0]?.id ?? ''
+				})
+			})
+			.catch((error: unknown) => {
+				pushToast({
+					tone: 'danger',
+					title: t('databases.error.create-database'),
+					description: error instanceof Error ? error.message : undefined
 				})
 			})
 			.finally(() => setBusy(false))

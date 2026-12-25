@@ -17,7 +17,8 @@ import {
 	Plus,
 	Settings2,
 	Table2,
-	Timeline
+	Timeline,
+	Trash2
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -91,6 +92,13 @@ export interface DatabaseWorkspaceProps {
 	readonly readOnly?: boolean
 }
 
+function defaultPropertyConfig(propType: (typeof PROPERTY_TYPES)[number]): Record<string, unknown> {
+	if (propType === 'relation') return { targetType: 'database' }
+	if (propType === 'rollup') return { aggregation: 'count' }
+	if (propType === 'number') return { format: 'number' }
+	return {}
+}
+
 export function DatabaseWorkspace({
 	databaseId,
 	viewId,
@@ -106,8 +114,20 @@ export function DatabaseWorkspace({
 	const allViews = useCollectionItems(engine.collections.docDatabaseViews)
 	const allRows = useCollectionItems(engine.collections.docDatabaseRows)
 	const tasks = useCollectionItems(engine.collections.tasks)
+	const projects = useCollectionItems(engine.collections.projects)
 	const [members, setMembers] = useState<WorkspaceMemberSummary[]>([])
 	const [mailConversations, setMailConversations] = useState<MailConversationDto[]>([])
+	const properties = useMemo(
+		() => sortedByPosition(allProperties.filter((item) => item.databaseId === databaseId)),
+		[allProperties, databaseId]
+	)
+	const hasMailRelation = useMemo(
+		() =>
+			properties.some(
+				(property) => property.propType === 'relation' && property.config['targetType'] === 'mail'
+			),
+		[properties]
+	)
 	useEffect(() => {
 		let cancelled = false
 		void api
@@ -116,6 +136,21 @@ export function DatabaseWorkspace({
 				if (!cancelled) setMembers(list)
 			})
 			.catch(() => {})
+		if (api.listDocDatabases) {
+			void api
+				.listDocDatabases()
+				.then((list) => {
+					if (!cancelled && list.length > 0) engine.collections.docDatabasesManaged.upsertMany(list)
+				})
+				.catch(() => {})
+		}
+		return () => {
+			cancelled = true
+		}
+	}, [api, engine])
+	useEffect(() => {
+		if (!hasMailRelation) return
+		let cancelled = false
 		void api
 			.listMailConversations({})
 			.then((page) => {
@@ -125,22 +160,22 @@ export function DatabaseWorkspace({
 		return () => {
 			cancelled = true
 		}
-	}, [api])
+	}, [api, hasMailRelation])
 	const databaseContext = useMemo(
 		() => ({
 			allRows,
 			tasks,
+			projects,
 			mailConversations,
 			members,
-			uploadFile: api.uploadFile ? api.uploadFile.bind(api) : null
+			uploadFile: api.uploadFile ? api.uploadFile.bind(api) : null,
+			onUploadError: (message: string | undefined) => {
+				pushToast({ tone: 'danger', title: t('databases.error.upload'), description: message })
+			}
 		}),
-		[allRows, api, tasks, mailConversations, members]
+		[allRows, api, tasks, projects, mailConversations, members, pushToast]
 	)
 	const database = databases.find((item) => item.id === databaseId)
-	const properties = useMemo(
-		() => sortedByPosition(allProperties.filter((item) => item.databaseId === databaseId)),
-		[allProperties, databaseId]
-	)
 	const relationTargetDatabaseIds = useMemo(
 		() => [
 			...new Set(
@@ -189,7 +224,7 @@ export function DatabaseWorkspace({
 			const ar = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER
 			const br = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER
 			if (ar !== br) return ar - br
-			return a.position.localeCompare(b.position)
+			return a.position < b.position ? -1 : a.position > b.position ? 1 : a.id.localeCompare(b.id)
 		})
 		return ordered.filter((property) => !hiddenPropertyIds.has(property.id))
 	}, [hiddenPropertyIds, properties, viewConfig])
@@ -205,8 +240,23 @@ export function DatabaseWorkspace({
 	const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv')
 	const [importData, setImportData] = useState('')
 	const [busy, setBusy] = useState(false)
+	const databaseTitle = database?.title
+	const [titleDraft, setTitleDraft] = useState(databaseTitle ?? '')
+	useEffect(() => {
+		if (databaseTitle !== undefined) setTitleDraft(databaseTitle)
+	}, [databaseTitle])
 
 	if (!database) {
+		if (scope.state === 'error') {
+			return (
+				<div
+					role="alert"
+					className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-destructive text-sm"
+				>
+					{t('databases.error.load')}
+				</div>
+			)
+		}
 		return scope.ready ? (
 			<div className="rounded-lg border border-border/70 p-4 text-muted-foreground text-sm">
 				{t('databases.not-found')}
@@ -215,7 +265,8 @@ export function DatabaseWorkspace({
 			<Skeleton className="h-48 w-full" />
 		)
 	}
-	if (!scope.ready && rows.length === 0) return <Skeleton className="h-56 w-full" />
+	if (!scope.ready && scope.state !== 'error' && rows.length === 0)
+		return <Skeleton className="h-56 w-full" />
 
 	const commitCell = (rowId: string, propertyId: string, cell: DatabaseCellValue, title?: string) => {
 		if (readOnly) return
@@ -235,8 +286,14 @@ export function DatabaseWorkspace({
 
 	const openRow = async (rowId: string) => {
 		try {
-			const allocated = await api.ensureDocDatabaseRowPage(databaseId, rowId)
-			const detail = await api.getDocDetail(allocated.pageId)
+			const row = rows.find((item) => item.id === rowId)
+			let pageId = row?.pageId ?? null
+			if (!pageId) {
+				if (readOnly) return
+				const allocated = await api.ensureDocDatabaseRowPage(databaseId, rowId)
+				pageId = allocated.pageId
+			}
+			const detail = await api.getDocDetail(pageId)
 			void navigate({ to: '/docs/$slug', params: { slug: detail.page.slug } })
 		} catch (error) {
 			pushToast({
@@ -245,6 +302,63 @@ export function DatabaseWorkspace({
 				tone: 'danger'
 			})
 		}
+	}
+
+	const archiveRow = (rowId: string) => {
+		if (readOnly) return
+		void engine.archiveDocDatabaseRow(databaseId, rowId).catch((error: unknown) =>
+			pushToast({
+				title: t('databases.error.save'),
+				description: error instanceof Error ? error.message : undefined,
+				tone: 'danger'
+			})
+		)
+	}
+
+	const commitRename = () => {
+		const next = titleDraft.trim()
+		if (!next || next === database.title) {
+			setTitleDraft(database.title)
+			return
+		}
+		void engine.updateDocDatabase(databaseId, { title: next }).catch((error: unknown) => {
+			setTitleDraft(database.title)
+			pushToast({
+				title: t('databases.error.rename'),
+				description: error instanceof Error ? error.message : undefined,
+				tone: 'danger'
+			})
+		})
+	}
+
+	const deleteDatabase = () => {
+		if (readOnly || !window.confirm(t('databases.delete.confirm'))) return
+		void engine
+			.deleteDocDatabase(databaseId)
+			.then(() => {
+				if (!compact) void navigate({ to: '/docs/databases' })
+			})
+			.catch((error: unknown) =>
+				pushToast({
+					title: t('databases.error.delete'),
+					description: error instanceof Error ? error.message : undefined,
+					tone: 'danger'
+				})
+			)
+	}
+
+	const deleteView = (targetViewId: string) => {
+		if (readOnly || views.length <= 1) return
+		void engine
+			.deleteDocDatabaseView(databaseId, targetViewId)
+			.then(() => setSelectedViewId(undefined))
+			.catch((error: unknown) =>
+				pushToast({
+					title: t('databases.error.delete-view'),
+					description: error instanceof Error ? error.message : undefined,
+					tone: 'danger'
+				})
+			)
 	}
 
 	const addRow = () => {
@@ -303,11 +417,17 @@ export function DatabaseWorkspace({
 		setBusy(true)
 		void api
 			.importDocDatabaseRows(databaseId, { format: importFormat, data: importData })
-			.then((result) => {
+			.then(async (result) => {
 				setImportOpen(false)
 				setImportData('')
-				pushToast({ title: t('databases.import.complete', { count: result.created }), tone: 'success' })
-				void engine.resyncSnapshot()
+				pushToast({
+					title:
+						result.skipped > 0
+							? t('databases.import.partial', { created: result.created, skipped: result.skipped })
+							: t('databases.import.complete', { count: result.created }),
+					tone: result.skipped > 0 ? 'warning' : 'success'
+				})
+				await engine.refreshScope(`db:${databaseId}`).catch(() => engine.syncNow())
 			})
 			.catch((error: unknown) =>
 				pushToast({
@@ -329,7 +449,7 @@ export function DatabaseWorkspace({
 				link.href = url
 				link.download = `${database.title || 'database'}.${format}`
 				link.click()
-				URL.revokeObjectURL(url)
+				setTimeout(() => URL.revokeObjectURL(url), 1000)
 			})
 			.catch((error: unknown) =>
 				pushToast({
@@ -352,58 +472,91 @@ export function DatabaseWorkspace({
 				<header className="flex flex-wrap items-center justify-between gap-2">
 					<div className="min-w-0">
 						<div className="flex items-center gap-2">
-							<h2 className="truncate font-semibold text-lg">
-								{database.icon} {database.title}
-							</h2>
+							{readOnly ? (
+								<h2 className="truncate font-semibold text-lg">
+									{database.icon} {database.title}
+								</h2>
+							) : (
+								<>
+									{database.icon ? <span aria-hidden>{database.icon}</span> : null}
+									<Input
+										aria-label={t('databases.rename')}
+										value={titleDraft}
+										onChange={(event) => setTitleDraft(event.target.value)}
+										onBlur={commitRename}
+										onKeyDown={(event) => {
+											if (event.key === 'Enter') event.currentTarget.blur()
+											if (event.key === 'Escape') {
+												setTitleDraft(database.title)
+												event.currentTarget.blur()
+											}
+										}}
+										className="h-8 max-w-xs border-transparent bg-transparent px-1 font-semibold text-lg shadow-none hover:border-border focus-visible:border-border"
+									/>
+								</>
+							)}
 							<Badge tone="secondary">{rows.length}</Badge>
 						</div>
 						{!compact ? <p className="text-muted-foreground text-xs">{t('databases.subtitle')}</p> : null}
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5">
-						<Dialog open={importOpen} onOpenChange={setImportOpen}>
-							<DialogTrigger asChild>
-								<Button type="button" size="sm" tone="outline">
-									<Import className="size-3.5" aria-hidden />
-									{t('databases.import.action')}
-								</Button>
-							</DialogTrigger>
-							<DialogContent>
-								<DialogHeader>
-									<DialogTitle>{t('databases.import.title')}</DialogTitle>
-									<DialogDescription>{t('databases.import.description')}</DialogDescription>
-								</DialogHeader>
-								<Select
-									value={importFormat}
-									onValueChange={(value) => setImportFormat(value === 'json' ? 'json' : 'csv')}
-								>
-									<SelectTrigger aria-label={t('databases.import.format')}>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="csv">CSV</SelectItem>
-										<SelectItem value="json">JSON</SelectItem>
-									</SelectContent>
-								</Select>
-								<Textarea
-									aria-label={t('databases.import.data')}
-									value={importData}
-									onChange={(event) => setImportData(event.target.value)}
-									rows={9}
-									className="font-mono text-xs"
-								/>
-								<DialogFooter>
-									<Button type="button" disabled={busy || !importData.trim()} onClick={runImport}>
-										{t('databases.import.run')}
+						{!readOnly ? (
+							<Dialog open={importOpen} onOpenChange={setImportOpen}>
+								<DialogTrigger asChild>
+									<Button type="button" size="sm" tone="outline">
+										<Import className="size-3.5" aria-hidden />
+										{t('databases.import.action')}
 									</Button>
-								</DialogFooter>
-							</DialogContent>
-						</Dialog>
+								</DialogTrigger>
+								<DialogContent>
+									<DialogHeader>
+										<DialogTitle>{t('databases.import.title')}</DialogTitle>
+										<DialogDescription>{t('databases.import.description')}</DialogDescription>
+									</DialogHeader>
+									<Select
+										value={importFormat}
+										onValueChange={(value) => setImportFormat(value === 'json' ? 'json' : 'csv')}
+									>
+										<SelectTrigger aria-label={t('databases.import.format')}>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="csv">CSV</SelectItem>
+											<SelectItem value="json">JSON</SelectItem>
+										</SelectContent>
+									</Select>
+									<Textarea
+										aria-label={t('databases.import.data')}
+										value={importData}
+										onChange={(event) => setImportData(event.target.value)}
+										rows={9}
+										className="font-mono text-xs"
+									/>
+									<DialogFooter>
+										<Button type="button" disabled={busy || !importData.trim()} onClick={runImport}>
+											{t('databases.import.run')}
+										</Button>
+									</DialogFooter>
+								</DialogContent>
+							</Dialog>
+						) : null}
 						<Button type="button" size="sm" tone="outline" onClick={() => runExport('csv')}>
 							{t('databases.export.csv')}
 						</Button>
 						<Button type="button" size="sm" tone="outline" onClick={() => runExport('json')}>
 							{t('databases.export.json')}
 						</Button>
+						{!readOnly ? (
+							<Button
+								type="button"
+								size="sm"
+								tone="ghost"
+								aria-label={t('databases.delete')}
+								onClick={deleteDatabase}
+							>
+								<Trash2 className="size-3.5" aria-hidden />
+							</Button>
+						) : null}
 						{!readOnly ? (
 							<Button type="button" size="sm" onClick={addRow}>
 								<Plus className="size-3.5" aria-hidden />
@@ -486,7 +639,11 @@ export function DatabaseWorkspace({
 								/>
 								<Select
 									value={propertyType}
-									onValueChange={(value) => setPropertyType(value as (typeof PROPERTY_TYPES)[number])}
+									onValueChange={(value) => {
+										const nextType = value as (typeof PROPERTY_TYPES)[number]
+										setPropertyType(nextType)
+										setPropertyConfig(defaultPropertyConfig(nextType))
+									}}
 								>
 									<SelectTrigger aria-label={t('databases.property.type')}>
 										<SelectValue />
@@ -501,6 +658,7 @@ export function DatabaseWorkspace({
 								</Select>
 								<PropertyConfigForm
 									propType={propertyType}
+									propertyName={propertyName}
 									config={propertyConfig}
 									properties={properties}
 									allProperties={allProperties}
@@ -513,7 +671,9 @@ export function DatabaseWorkspace({
 										type="button"
 										disabled={
 											!propertyName.trim() ||
-											(propertyType === 'formula' && typeof propertyConfig['formulaSource'] !== 'string')
+											(propertyType === 'formula' &&
+												(typeof propertyConfig['formulaSource'] !== 'string' ||
+													!propertyConfig['formulaSource'].trim()))
 										}
 										onClick={createProperty}
 									>
@@ -523,7 +683,7 @@ export function DatabaseWorkspace({
 							</DialogContent>
 						</Dialog>
 					) : null}
-					{activeView ? (
+					{!readOnly && activeView ? (
 						<Dialog open={viewConfigOpen} onOpenChange={setViewConfigOpen}>
 							<DialogTrigger asChild>
 								<Button
@@ -549,6 +709,21 @@ export function DatabaseWorkspace({
 										setViewConfigOpen(false)
 									}}
 								/>
+								{views.length > 1 ? (
+									<div className="border-border/70 border-t pt-3">
+										<Button
+											type="button"
+											size="sm"
+											tone="outline"
+											onClick={() => {
+												setViewConfigOpen(false)
+												deleteView(activeView.id)
+											}}
+										>
+											{t('databases.view.delete')}
+										</Button>
+									</div>
+								) : null}
 							</DialogContent>
 						</Dialog>
 					) : null}
@@ -563,7 +738,7 @@ export function DatabaseWorkspace({
 					compact={compact}
 					config={viewConfig}
 					onConfigChange={
-						activeView
+						!readOnly && activeView
 							? (patch) => {
 									void engine.updateDocDatabaseView(databaseId, activeView.id, {
 										config: { ...viewConfig, ...patch }
@@ -578,16 +753,25 @@ export function DatabaseWorkspace({
 									<PropertyEditorDialog
 										property={property}
 										properties={properties}
+										allProperties={allProperties}
 										sampleRow={rows[0]}
 										databases={databases}
 										onSave={async (patch) => {
 											await engine.updateDocDatabaseProperty(databaseId, property.id, patch)
 										}}
+										onDelete={
+											property.propType !== 'title'
+												? async () => {
+														await engine.deleteDocDatabaseProperty(databaseId, property.id)
+													}
+												: undefined
+										}
 									/>
 								)
 					}
 					onCellCommit={commitCell}
 					onOpenRow={(row) => void openRow(row.id)}
+					onArchiveRow={readOnly ? undefined : (row) => archiveRow(row.id)}
 				/>
 			</section>
 		</DatabaseWorkspaceContextProvider>
