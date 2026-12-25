@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/test-utils",
-	"version": "1.2.5",
+	"version": "1.2.6",
 	"private": true,
 	"description": "Factories, Testcontainers harness, RLS/two-tenant fixtures (§21.3)",
 	"type": "module",

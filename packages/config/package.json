@@ -1,6 +1,6 @@
 {
 	"name": "@huriro/config",
-	"version": "1.2.5",
+	"version": "1.2.6",
 	"private": true,
 	"description": "Shared tsconfig, Biome, and dependency-cruiser presets (§7.1)",
 	"exports": {
