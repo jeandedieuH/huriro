@@ -5,6 +5,7 @@ import type { TasksDisplayOptions } from '@/stores/ui-store'
 import type { TaskMetaLookups } from '../task-meta'
 
 export const TIMELINE_ROW_HEIGHT = 44
+export const TIMELINE_BAR_HALF_HEIGHT = 16
 export const TIMELINE_GROUP_HEADER_HEIGHT = 34
 export const TIMELINE_LEFT_COL_WIDTH = 256
 export const TIMELINE_TRACK_MIN_WIDTH = 760
@@ -49,6 +50,60 @@ export interface TimelineDragPreview {
 
 export function compareTimelinePos(a: string, b: string): number {
 	return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * Reorder timeline entries so subtasks appear directly under their parent while preserving
+ * relative sibling order. Guards against circular parentId chains so no entry is dropped.
+ */
+export function orderTimelineEntriesHierarchically<T extends { readonly task: TaskDto }>(
+	entries: readonly T[]
+): T[] {
+	if (entries.length <= 1) return [...entries]
+
+	const entryById = new Map<string, T>()
+	for (const entry of entries) {
+		entryById.set(entry.task.id, entry)
+	}
+
+	const childrenByParentId = new Map<string, T[]>()
+	const roots: T[] = []
+
+	for (const entry of entries) {
+		const parentId = entry.task.parentId
+		if (parentId && parentId !== entry.task.id && entryById.has(parentId)) {
+			const children = childrenByParentId.get(parentId)
+			if (children) children.push(entry)
+			else childrenByParentId.set(parentId, [entry])
+		} else {
+			roots.push(entry)
+		}
+	}
+
+	const ordered: T[] = []
+	const visited = new Set<string>()
+
+	function visit(entry: T) {
+		if (visited.has(entry.task.id)) return
+		visited.add(entry.task.id)
+		ordered.push(entry)
+		const children = childrenByParentId.get(entry.task.id)
+		if (!children) return
+		for (const child of children) {
+			visit(child)
+		}
+	}
+
+	for (const root of roots) {
+		visit(root)
+	}
+
+	// Append any entries trapped in a parentId cycle so they remain visible.
+	for (const entry of entries) {
+		visit(entry)
+	}
+
+	return ordered
 }
 
 /** Extract normalized visual span metadata from a task, preserving single-dated flags. */

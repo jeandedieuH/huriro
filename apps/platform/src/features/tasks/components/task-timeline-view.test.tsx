@@ -60,7 +60,8 @@ describe('TaskTimelineView', () => {
 	it('renders inverted date ranges without crashing and offers one-click fix', async () => {
 		boot = await createPreviewWorkspace()
 		const engine = boot.engine
-		const base = engine.collections.tasks.toArray[0]!
+		const base = engine.collections.tasks.toArray[0]
+		if (!base) throw new Error('missing preview task')
 		const inverted: TaskDto = { ...base, startDate: '2026-11-26', dueDate: '2026-11-22' }
 		const onPatchTask = vi.fn(async () => {})
 
@@ -97,7 +98,8 @@ describe('TaskTimelineView', () => {
 	it('uses the full track width for pointer dragging instead of the bar width', async () => {
 		boot = await createPreviewWorkspace()
 		const engine = boot.engine
-		const base = engine.collections.tasks.toArray[0]!
+		const base = engine.collections.tasks.toArray[0]
+		if (!base) throw new Error('missing preview task')
 		const singleDay: TaskDto = { ...base, startDate: '2026-11-22', dueDate: '2026-11-22' }
 		const onPatchTask = vi.fn(async () => {})
 
@@ -183,7 +185,8 @@ describe('TaskTimelineView', () => {
 	it('opens the unscheduled drawer and schedules an undated task', async () => {
 		boot = await createPreviewWorkspace()
 		const engine = boot.engine
-		const base = engine.collections.tasks.toArray[0]!
+		const base = engine.collections.tasks.toArray[0]
+		if (!base) throw new Error('missing preview task')
 		const undated: TaskDto = {
 			...base,
 			id: '0190a0b1-0000-7000-8000-000000000999',
@@ -248,5 +251,82 @@ describe('TaskTimelineView', () => {
 				toasts.some((toast) => toast.tone === 'danger' && toast.title === 'Could not update task dates')
 			).toBe(true)
 		})
+	})
+
+	it('renders parent-subtask connecting links independent of the Dependencies toggle', async () => {
+		boot = await createPreviewWorkspace()
+		const engine = boot.engine
+		const base = engine.collections.tasks.toArray[0]
+		if (!base) throw new Error('missing preview task')
+		const parent: TaskDto = {
+			...base,
+			id: '0190a0b1-0000-7000-8000-000000000101',
+			identifier: 'SOFT-1',
+			title: 'Content correction',
+			parentId: null,
+			startDate: '2026-11-17',
+			dueDate: '2026-12-06',
+			position: 'a'
+		}
+		const offsetSubtask: TaskDto = {
+			...base,
+			id: '0190a0b1-0000-7000-8000-000000000102',
+			identifier: 'SOFT-2',
+			title: 'Adding graphics',
+			parentId: parent.id,
+			startDate: '2026-11-25',
+			dueDate: '2026-11-30',
+			position: 'b'
+		}
+		const alignedSubtask: TaskDto = {
+			...base,
+			id: '0190a0b1-0000-7000-8000-000000000103',
+			identifier: 'SOFT-3',
+			title: 'Outline pass',
+			parentId: parent.id,
+			startDate: '2026-11-17',
+			dueDate: '2026-11-20',
+			position: 'c'
+		}
+
+		const { container } = render(
+			<SyncProvider engine={engine}>
+				<TaskTimelineView
+					tasks={[alignedSubtask, offsetSubtask, parent]}
+					projects={engine.collections.projects.toArray}
+					initiatives={[]}
+					milestones={[]}
+					relations={[]}
+					statusesById={new Map(engine.collections.projectStatuses.toArray.map((s) => [s.id, s]))}
+					canManageInitiatives={false}
+					canWriteProjects={false}
+					initialAnchorDate="2026-11-25"
+					onPatchTask={async () => {}}
+				/>
+			</SyncProvider>
+		)
+
+		const hierarchyPaths = container.querySelectorAll('svg path[data-connector-kind="hierarchy"]')
+		expect(hierarchyPaths).toHaveLength(2)
+
+		const offsetPath = container.querySelector(
+			`svg path[data-connector-kind="hierarchy"][data-parent-id="${parent.id}"][data-child-id="${offsetSubtask.id}"]`
+		)
+		const alignedPath = container.querySelector(
+			`svg path[data-connector-kind="hierarchy"][data-parent-id="${parent.id}"][data-child-id="${alignedSubtask.id}"]`
+		)
+		expect(offsetPath).not.toBeNull()
+		expect(alignedPath).not.toBeNull()
+
+		// Offset subtask path starts from the parent bar bottom edge (centerY 22 + half-height 16 = 38)
+		// and turns smoothly into the subtask bar with a quadratic bezier elbow.
+		const offsetD = offsetPath?.getAttribute('d') ?? ''
+		expect(offsetD).toMatch(/^M [\d.]+ 38 V [\d.]+ Q [\d.]+ [\d.]+ [\d.]+ [\d.]+ H [\d.]+$/)
+
+		// Turning off Dependencies should not hide structural parent-subtask hierarchy links.
+		fireEvent.click(screen.getByRole('button', { name: 'Dependencies' }))
+		expect(container.querySelectorAll('svg path[data-connector-kind="hierarchy"]')).toHaveLength(2)
+
+		await expectNoViolations(container)
 	})
 })

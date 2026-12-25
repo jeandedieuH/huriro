@@ -32,11 +32,13 @@ import type { TaskMetaLookups } from './task-meta'
 import { TimelineBar } from './timeline/timeline-bar'
 import { TimelineDependencies } from './timeline/timeline-dependencies'
 import { TimelineHeader } from './timeline/timeline-header'
+import { TimelineHierarchyLinks } from './timeline/timeline-hierarchy-links'
 import { TimelineInitiativesBand } from './timeline/timeline-initiatives-band'
 import { TimelineToolbar } from './timeline/timeline-toolbar'
 import {
 	compareTimelinePos,
 	getTaskTimelineSpan,
+	orderTimelineEntriesHierarchically,
 	resolveTimelineGroup,
 	TIMELINE_GROUP_HEADER_HEIGHT,
 	TIMELINE_LEFT_COL_WIDTH,
@@ -201,7 +203,7 @@ export function TaskTimelineView({
 			}
 			const blockRows: TimelineRenderRow[] = []
 			if (!collapsed) {
-				for (const entry of bucket.entries) {
+				for (const entry of orderTimelineEntriesHierarchically(bucket.entries)) {
 					const row: TimelineRenderRow = {
 						task: entry.task,
 						span: entry.span,
@@ -563,6 +565,15 @@ export function TaskTimelineView({
 											</div>
 										) : null}
 									</div>
+
+									{/* SVG parent-subtask hierarchy links (independent of blocks dependencies toggle) */}
+									<TimelineHierarchyLinks
+										rows={positionedRows}
+										range={range}
+										totalHeight={totalBodyHeight}
+										hoveredTaskId={hoveredTaskId}
+										dragPreview={dragPreview}
+									/>
 
 									{/* SVG Dependency overlay aligned to exact row centers */}
 									{showDependencies ? (
