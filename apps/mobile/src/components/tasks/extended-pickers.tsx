@@ -1,7 +1,8 @@
 import type { ProjectEstimatePreset, ProjectModuleDto, ProjectTaskTypeDto } from '@huriro/contracts'
-import { ESTIMATE_POINTS } from '@huriro/domain'
+import { ESTIMATE_POINTS, isValidIsoDate, localIsoDate } from '@huriro/domain'
+import { t } from '@huriro/i18n'
 import { Calendar, Check } from 'lucide-react-native'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import { hapticSelection } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
@@ -12,10 +13,7 @@ import { resolveSwatchColor } from './color-swatch'
 function addDaysIso(days: number): string {
 	const d = new Date()
 	d.setDate(d.getDate() + days)
-	const y = d.getFullYear()
-	const m = String(d.getMonth() + 1).padStart(2, '0')
-	const day = String(d.getDate()).padStart(2, '0')
-	return `${y}-${m}-${day}`
+	return localIsoDate(d)
 }
 
 export function DatePickerSheet({
@@ -32,7 +30,18 @@ export function DatePickerSheet({
 	readonly onClose: () => void
 }) {
 	const colors = useHuriroColors()
-	const [draft, setDraft] = useState(selectedDate ?? '')
+	const [draft, setDraft] = useState(selectedDate?.slice(0, 10) ?? '')
+
+	// Always reset draft when switching tasks or reopening the sheet.
+	useEffect(() => {
+		if (visible) {
+			setDraft(selectedDate?.slice(0, 10) ?? '')
+		}
+	}, [visible, selectedDate])
+
+	const trimmedDraft = draft.trim()
+	const isDraftValid = isValidIsoDate(trimmedDraft)
+	const showDraftError = trimmedDraft.length >= 10 && !isDraftValid
 
 	const presets = [
 		{ label: 'Today', value: addDaysIso(0) },
@@ -65,35 +74,42 @@ export function DatePickerSheet({
 					))}
 				</View>
 
-				<View className="flex-row gap-2">
-					<TextInput
-						value={draft}
-						onChangeText={setDraft}
-						placeholder="YYYY-MM-DD"
-						placeholderTextColor={colors.inkTertiary}
-						className="flex-1 text-sm font-mono px-3.5 py-2.5 rounded-xl border"
-						style={{
-							color: colors.foreground,
-							backgroundColor: colors.surfaceSecondary,
-							borderColor: colors.border
-						}}
-					/>
-					<Pressable
-						accessibilityRole="button"
-						disabled={!/^\d{4}-\d{2}-\d{2}$/.test(draft.trim())}
-						onPress={() => {
-							onSelect(draft.trim())
-							onClose()
-						}}
-						className="rounded-xl px-4 items-center justify-center min-h-11"
-						style={{
-							backgroundColor: /^\d{4}-\d{2}-\d{2}$/.test(draft.trim()) ? colors.accent : colors.border
-						}}
-					>
-						<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
-							Set
+				<View className="gap-1.5">
+					<View className="flex-row gap-2">
+						<TextInput
+							value={draft}
+							onChangeText={setDraft}
+							placeholder="YYYY-MM-DD"
+							placeholderTextColor={colors.inkTertiary}
+							className="flex-1 text-sm font-mono px-3.5 py-2.5 rounded-xl border"
+							style={{
+								color: colors.foreground,
+								backgroundColor: colors.surfaceSecondary,
+								borderColor: showDraftError ? colors.danger : colors.border
+							}}
+						/>
+						<Pressable
+							accessibilityRole="button"
+							disabled={!isDraftValid}
+							onPress={() => {
+								onSelect(trimmedDraft)
+								onClose()
+							}}
+							className="rounded-xl px-4 items-center justify-center min-h-11"
+							style={{
+								backgroundColor: isDraftValid ? colors.accent : colors.border
+							}}
+						>
+							<Text className="text-xs font-semibold" style={{ color: colors.accentForeground }}>
+								Set
+							</Text>
+						</Pressable>
+					</View>
+					{showDraftError ? (
+						<Text className="text-[11px] px-1" style={{ color: colors.danger }}>
+							{t('mobile.tasks.calendar.invalid-date')}
 						</Text>
-					</Pressable>
+					) : null}
 				</View>
 
 				<Pressable

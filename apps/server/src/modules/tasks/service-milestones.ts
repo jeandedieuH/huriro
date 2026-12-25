@@ -23,7 +23,13 @@ import {
 	listProjectMilestoneRows,
 	updateProjectMilestoneRow
 } from './repo-planning'
-import { assertValidClientId, requireProjectRead, requireProjectWrite, throwStaleVersion } from './service'
+import {
+	assertValidCalendarDate,
+	assertValidClientId,
+	requireProjectRead,
+	requireProjectWrite,
+	throwStaleVersion
+} from './service'
 
 export async function listProjectMilestones(
 	tx: Queryable,
@@ -57,6 +63,7 @@ export async function createProjectMilestone(
 ): Promise<{ data: ProjectMilestoneDto; cursor: number }> {
 	await requireProjectWrite(tx, actor, projectId)
 	assertValidClientId(input.id, 'milestone id')
+	assertValidCalendarDate(input.targetDate, 'targetDate')
 	const position =
 		input.position ??
 		generateKeyBetween(await getLastMilestonePosition(tx, actor.workspaceId, projectId), null)
@@ -98,6 +105,7 @@ export async function updateProjectMilestone(
 	input: UpdateProjectMilestoneBody
 ): Promise<{ data: ProjectMilestoneDto; cursor: number }> {
 	await requireProjectWrite(tx, actor, projectId)
+	assertValidCalendarDate(input.targetDate, 'targetDate')
 	const current = await getProjectMilestoneRow(tx, actor.workspaceId, milestoneId)
 	if (!current || current.projectId !== projectId)
 		throw new HttpError(404, 'not_found', 'Milestone not found')

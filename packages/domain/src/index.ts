@@ -418,15 +418,30 @@ export {
 	worklogSeconds,
 	worklogSecondsInRange
 } from './task-advanced'
-export type { TimelineBarGeometry, TimelineRange, TimelineZoom } from './timeline'
+export type {
+	TimelineAxisCell,
+	TimelineAxisGroup,
+	TimelineAxisTicks,
+	TimelineBarGeometry,
+	TimelineRange,
+	TimelineSafeBarGeometry,
+	TimelineZoom
+} from './timeline'
 export {
 	addDaysIso,
 	calendarMonthGrid,
+	calendarWeekDays,
 	diffDaysIso,
 	formatIsoDate,
+	isValidIsoDate,
+	localIsoDate,
+	moveCalendarTaskDate,
 	resizeDateSpan,
 	shiftDateSpan,
+	timelineAxisTicks,
 	timelineBarGeometry,
+	timelineBarGeometrySafe,
+	timelineFitWindow,
 	timelineRangeForZoom,
 	todayIsoFromDate
 } from './timeline'

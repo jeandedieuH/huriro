@@ -1,5 +1,7 @@
 export {
+	type BuildWeekDaysOptions,
 	buildWeekDays,
+	buildWeekDaysFromIso,
 	type CycleBurnupStats,
 	computeCycleBurnup,
 	createTaskMetaData,

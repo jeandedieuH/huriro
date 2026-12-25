@@ -125,6 +125,12 @@ function writeStorageItem(key: string, value: string): void {
 	}
 }
 
+export interface CreateTaskDefaults {
+	readonly projectId?: string | null
+	readonly startDate?: string
+	readonly dueDate?: string
+}
+
 export interface UiState {
 	// Primary navigation & workspace view — `destination` mirrors the current
 	// URL (router is the source of truth; __root syncs pathname → store)
@@ -162,6 +168,7 @@ export interface UiState {
 	aiInitialPrompt: string | null
 	shortcutsDialogOpen: boolean
 	createTaskOpen: boolean
+	createTaskDefaults: CreateTaskDefaults | null
 	createProjectOpen: boolean
 	projectSettingsOpen: boolean
 	conflictDialogOpen: boolean
@@ -219,6 +226,7 @@ export interface UiState {
 	setAiInitialPrompt: (prompt: string | null) => void
 	setShortcutsDialogOpen: (open: boolean) => void
 	setCreateTaskOpen: (open: boolean) => void
+	openCreateTask: (defaults?: CreateTaskDefaults | null) => void
 	setCreateProjectOpen: (open: boolean) => void
 	setProjectSettingsOpen: (open: boolean) => void
 	setConflictDialogOpen: (conflictDialogOpen: boolean) => void
@@ -282,6 +290,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	aiInitialPrompt: null,
 	shortcutsDialogOpen: false,
 	createTaskOpen: false,
+	createTaskDefaults: null,
 	createProjectOpen: false,
 	projectSettingsOpen: false,
 	conflictDialogOpen: false,
@@ -413,7 +422,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setAiAssistantOpen: (aiAssistantOpen) => set({ aiAssistantOpen }),
 	setAiInitialPrompt: (aiInitialPrompt) => set({ aiInitialPrompt }),
 	setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
-	setCreateTaskOpen: (createTaskOpen) => set({ createTaskOpen }),
+	setCreateTaskOpen: (createTaskOpen) =>
+		set((s) => ({ createTaskOpen, createTaskDefaults: createTaskOpen ? s.createTaskDefaults : null })),
+	openCreateTask: (defaults) => set({ createTaskOpen: true, createTaskDefaults: defaults ?? null }),
 	setCreateProjectOpen: (createProjectOpen) => set({ createProjectOpen }),
 	setProjectSettingsOpen: (projectSettingsOpen) => set({ projectSettingsOpen }),
 	setConflictDialogOpen: (conflictDialogOpen) => set({ conflictDialogOpen }),

@@ -50,6 +50,7 @@ import {
 	generateKeyBetween,
 	generateNKeysBetween,
 	isValidIanaTimezone,
+	isValidIsoDate,
 	needsRebalance,
 	normalizeProjectFeatures,
 	rebalanceKeys,
@@ -201,6 +202,14 @@ export function assertValidClientId(id: string | undefined, label: string): void
 			'validation_failed',
 			`Invalid client-supplied ${label}: must be UUIDv7 within ±24h window`
 		)
+	}
+}
+
+/** Reject malformed or rolled-over calendar dates (e.g. 2026-02-31) with 422 before hitting Postgres. */
+export function assertValidCalendarDate(value: string | null | undefined, fieldLabel: string): void {
+	if (value === undefined || value === null) return
+	if (!isValidIsoDate(value)) {
+		throw new HttpError(422, 'validation_failed', `Invalid ${fieldLabel}: expected valid YYYY-MM-DD date`)
 	}
 }
 
@@ -1323,6 +1332,8 @@ export async function createTask(
 
 	await assertEstimateAllowed(project.estimatePreset, input.estimate, null)
 	await assertLabelsAvailableForProject(tx, project, input.labelIds ?? [], [])
+	assertValidCalendarDate(input.startDate, 'startDate')
+	assertValidCalendarDate(input.dueDate, 'dueDate')
 
 	const assigneeType = input.assigneeId ? (input.assigneeType ?? 'user') : null
 	const assigneeId = input.assigneeId ?? null
@@ -1693,6 +1704,8 @@ export async function updateTask(
 		nextAssigneeId === null ? null : (input.assigneeType ?? current.assigneeType ?? 'user')
 
 	await assertEstimateAllowed(targetProject.estimatePreset, input.estimate, current.estimate)
+	assertValidCalendarDate(input.startDate, 'startDate')
+	assertValidCalendarDate(input.dueDate, 'dueDate')
 
 	const nextLabelIds = input.labelIds ?? current.labelIds
 	if (input.labelIds !== undefined) {

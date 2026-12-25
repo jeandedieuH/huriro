@@ -10,6 +10,7 @@ import { resolveAssigneeWarning } from '../components/availability/availability-
 import { formatConflictFieldValue } from '../components/sync/sync-helpers'
 import {
 	buildWeekDays,
+	buildWeekDaysFromIso,
 	computeCycleBurnup,
 	filterTasksByScope,
 	groupMyWorkTasks
@@ -194,6 +195,41 @@ describe('Huriro Mobile Phase 1 Core Daily Loop', () => {
 		expect(week).toHaveLength(7)
 		expect(week.find((d) => d.isoDate === '2026-12-01')?.dueCount).toBe(1)
 		expect(week.find((d) => d.isoDate === '2026-12-02')?.dueCount).toBe(1)
+
+		const isoWeek = buildWeekDaysFromIso(
+			'2026-12-02',
+			[
+				...tasks,
+				{
+					...tasks[0]!,
+					id: 'start-only',
+					startDate: '2026-12-03',
+					dueDate: null
+				}
+			],
+			{
+				todayIso: '2026-12-02',
+				weekStartsOn: 1,
+				milestones: [
+					{
+						id: 'ms-1',
+						workspaceId: 'ws-1',
+						projectId: PROJ_1,
+						name: 'Beta',
+						description: '',
+						targetDate: '2026-12-04',
+						status: 'planned',
+						position: 'a',
+						createdAt: '2026-12-01T00:00:00Z',
+						updatedAt: '2026-12-01T00:00:00Z',
+						version: 1
+					}
+				]
+			}
+		)
+		expect(isoWeek.find((d) => d.isoDate === '2026-12-02')?.isToday).toBe(true)
+		expect(isoWeek.find((d) => d.isoDate === '2026-12-03')?.dueCount).toBe(1)
+		expect(isoWeek.find((d) => d.isoDate === '2026-12-04')?.milestoneCount).toBe(1)
 	})
 
 	test('resolveAssigneeWarning detects OOO window and delegate recommendation', () => {

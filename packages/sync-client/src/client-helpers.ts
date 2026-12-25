@@ -20,6 +20,7 @@ import type {
 } from '@huriro/contracts'
 import {
 	buildAvailabilityWarning,
+	calendarWeekDays,
 	compareDatabaseRows,
 	type DatabaseFilterExpr,
 	type DatabaseSortSpec,
@@ -650,38 +651,60 @@ export interface WeekDayBucket {
 	readonly weekdayLabel: string
 	readonly dayNumber: number
 	readonly dueCount: number
+	readonly milestoneCount?: number
+	readonly isToday?: boolean
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
-export function buildWeekDays(anchorDate: Date, tasks: readonly TaskDto[]): WeekDayBucket[] {
-	const start = new Date(
-		Date.UTC(anchorDate.getUTCFullYear(), anchorDate.getUTCMonth(), anchorDate.getUTCDate())
-	)
-	const dayOfWeek = start.getUTCDay()
-	const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
-	start.setUTCDate(start.getUTCDate() + diffToMonday)
+export interface BuildWeekDaysOptions {
+	readonly milestones?: readonly ProjectMilestoneDto[] | undefined
+	readonly todayIso?: string | undefined
+	readonly weekStartsOn?: 0 | 1 | undefined
+}
+
+/**
+ * Timezone-safe week bucket builder driven by an ISO calendar date (`YYYY-MM-DD`).
+ * Places tasks on `dueDate`, or on `startDate` when `dueDate` is absent.
+ */
+export function buildWeekDaysFromIso(
+	anchorIso: string,
+	tasks: readonly TaskDto[],
+	opts?: BuildWeekDaysOptions
+): WeekDayBucket[] {
+	const weekDates = calendarWeekDays(anchorIso, opts?.weekStartsOn ?? 1)
 
 	const countsByDate = new Map<string, number>()
 	for (const task of tasks) {
-		if (!task.dueDate) continue
-		const key = task.dueDate.slice(0, 10)
+		if (task.deletedAt !== null) continue
+		const key = task.dueDate?.slice(0, 10) ?? task.startDate?.slice(0, 10)
+		if (!key) continue
 		countsByDate.set(key, (countsByDate.get(key) ?? 0) + 1)
 	}
 
-	const result: WeekDayBucket[] = []
-	for (let i = 0; i < 7; i++) {
-		const d = new Date(start)
-		d.setUTCDate(start.getUTCDate() + i)
-		const isoDate = d.toISOString().slice(0, 10)
-		result.push({
+	const milestoneCounts = new Map<string, number>()
+	for (const milestone of opts?.milestones ?? []) {
+		const key = milestone.targetDate?.slice(0, 10)
+		if (!key) continue
+		milestoneCounts.set(key, (milestoneCounts.get(key) ?? 0) + 1)
+	}
+
+	return weekDates.map((isoDate) => {
+		const d = new Date(`${isoDate}T00:00:00Z`)
+		return {
 			isoDate,
 			weekdayLabel: WEEKDAY_SHORT[d.getUTCDay()] ?? 'Mon',
 			dayNumber: d.getUTCDate(),
-			dueCount: countsByDate.get(isoDate) ?? 0
-		})
-	}
-	return result
+			dueCount: countsByDate.get(isoDate) ?? 0,
+			milestoneCount: milestoneCounts.get(isoDate) ?? 0,
+			isToday: opts?.todayIso !== undefined && isoDate === opts.todayIso
+		}
+	})
+}
+
+export function buildWeekDays(anchorDate: Date, tasks: readonly TaskDto[]): WeekDayBucket[] {
+	const anchorIso = anchorDate.toISOString().slice(0, 10)
+	return buildWeekDaysFromIso(anchorIso, tasks, { weekStartsOn: 1 })
 }
 
 // ---------------------------------------------------------------------------

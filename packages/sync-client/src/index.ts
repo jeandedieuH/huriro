@@ -98,8 +98,10 @@ export {
 } from './chat-state'
 export {
 	type AssigneeAvailabilityWarning,
+	type BuildWeekDaysOptions,
 	buildDocTree,
 	buildWeekDays,
+	buildWeekDaysFromIso,
 	type CycleBurnupStats,
 	computeCycleBurnup,
 	computeProjectSummary,

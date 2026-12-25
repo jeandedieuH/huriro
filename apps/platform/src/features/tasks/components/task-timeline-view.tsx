@@ -1,4 +1,5 @@
 import type {
+	CycleDto,
 	InitiativeDto,
 	ProjectDto,
 	ProjectMilestoneDto,
@@ -8,19 +9,45 @@ import type {
 	UpdateTaskBody
 } from '@huriro/contracts'
 import {
-	resizeDateSpan,
-	shiftDateSpan,
+	addDaysIso,
+	isValidIsoDate,
+	localIsoDate,
 	type TimelineZoom,
+	timelineAxisTicks,
 	timelineBarGeometry,
-	timelineRangeForZoom,
-	todayIsoFromDate
+	timelineBarGeometrySafe,
+	timelineFitWindow,
+	timelineRangeForZoom
 } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
-import { type KeyboardEvent, useMemo, useRef, useState } from 'react'
+import { CalendarSearch, ChevronDown, ChevronRight } from 'lucide-react'
+import { type DragEvent, useCallback, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { useUiStore } from '@/stores/ui-store'
+import { type TasksDisplayOptions, useUiStore } from '@/stores/ui-store'
 import { InitiativeDialog, MilestoneDialog, ProjectUpdateDialog } from './planning-dialogs'
+import { StatusIcon } from './priority-status-badge'
+import type { TaskMetaLookups } from './task-meta'
+import { TimelineBar } from './timeline/timeline-bar'
+import { TimelineDependencies } from './timeline/timeline-dependencies'
+import { TimelineHeader } from './timeline/timeline-header'
+import { TimelineInitiativesBand } from './timeline/timeline-initiatives-band'
+import { TimelineToolbar } from './timeline/timeline-toolbar'
+import {
+	compareTimelinePos,
+	getTaskTimelineSpan,
+	resolveTimelineGroup,
+	TIMELINE_GROUP_HEADER_HEIGHT,
+	TIMELINE_LEFT_COL_WIDTH,
+	TIMELINE_ROW_HEIGHT,
+	TIMELINE_TASK_DRAG_MIME,
+	TIMELINE_TRACK_MIN_WIDTH,
+	type TimelineDragPreview,
+	type TimelineGroupBlock,
+	type TimelineRenderRow
+} from './timeline/timeline-types'
+import { TimelineUnscheduledDrawer } from './timeline/timeline-unscheduled-drawer'
 
 export interface TaskTimelineViewProps {
 	readonly tasks: readonly TaskDto[]
@@ -32,24 +59,17 @@ export interface TaskTimelineViewProps {
 	readonly canManageInitiatives: boolean
 	readonly canWriteProjects: boolean
 	readonly initialAnchorDate?: string | undefined
-	/** Preferred project for new milestones/updates — the scoped project, never a blind first-project fallback . */
+	/** Preferred project for new milestones/updates — the scoped project, never a blind first-project fallback. */
 	readonly preferredProjectId?: string | null | undefined
-	readonly onPatchTask: (id: string, patch: UpdateTaskBody) => Promise<unknown>
+	readonly lookups?: TaskMetaLookups | undefined
+	readonly pendingEntityIds?: ReadonlySet<string> | undefined
+	readonly cycles?: readonly CycleDto[] | undefined
+	readonly groupBy?: TasksDisplayOptions['groupBy'] | undefined
+	readonly activeProjectId?: string | null | undefined
+	readonly onPatchTask: (id: string, patch: Omit<UpdateTaskBody, 'version'>) => Promise<unknown>
 }
 
-function comparePos(a: string, b: string): number {
-	return a < b ? -1 : a > b ? 1 : 0
-}
-
-function taskSpan(task: TaskDto): { startDate: string; dueDate: string } | null {
-	if (!task.startDate && !task.dueDate) return null
-	const startDate = task.startDate ?? task.dueDate
-	const dueDate = task.dueDate ?? task.startDate
-	if (!startDate || !dueDate) return null
-	return { startDate, dueDate }
-}
-
-/** Zoomable roadmap/timeline canvas. Bars expose keyboard date controls (§3.2). */
+/** Zoomable roadmap/timeline canvas with live drag, resize, dependencies, cycles, and keyboard controls (§3.2). */
 export function TaskTimelineView({
 	tasks,
 	projects,
@@ -61,38 +81,47 @@ export function TaskTimelineView({
 	canWriteProjects,
 	initialAnchorDate,
 	preferredProjectId,
+	lookups,
+	pendingEntityIds,
+	cycles = [],
+	groupBy = 'none',
+	activeProjectId,
 	onPatchTask
 }: TaskTimelineViewProps) {
 	const engine = useSyncEngine()
 	const selectTask = useUiStore((s) => s.selectTask)
+	const pushToast = useUiStore((s) => s.pushToast)
 	const projectUpdates = useCollectionItems(engine.collections.projectUpdates)
-	const dragRef = useRef<{
-		task: TaskDto
-		mode: 'move' | 'start' | 'end'
-		startX: number
-		width: number
-		moved: boolean
-		deltaDays: number
-	} | null>(null)
+	const trackRef = useRef<HTMLElement>(null)
+
+	const todayIso = useMemo(() => localIsoDate(new Date()), [])
 	const [zoom, setZoom] = useState<TimelineZoom>('month')
-	const [anchorDate, setAnchorDate] = useState(() => initialAnchorDate ?? todayIsoFromDate(new Date()))
+	const [anchorDate, setAnchorDate] = useState(() =>
+		initialAnchorDate && isValidIsoDate(initialAnchorDate) ? initialAnchorDate : todayIso
+	)
+	const [showDependencies, setShowDependencies] = useState(true)
+	const [showCycles, setShowCycles] = useState(true)
+	const [unscheduledOpen, setUnscheduledOpen] = useState(false)
+	const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+	const [dragPreview, setDragPreview] = useState<TimelineDragPreview | null>(null)
+	const [hoveredTaskId, setHoveredTaskId] = useState<string | null>(null)
+	const [dropTargetActive, setDropTargetActive] = useState(false)
+	const [announcement, setAnnouncement] = useState('')
 	const [initiativeEditor, setInitiativeEditor] = useState<{
 		open: boolean
 		initiative: InitiativeDto | null
-	}>({
-		open: false,
-		initiative: null
-	})
+	}>({ open: false, initiative: null })
 	const [milestoneEditor, setMilestoneEditor] = useState<{
 		open: boolean
 		milestone: ProjectMilestoneDto | null
-	}>({
-		open: false,
-		milestone: null
-	})
+	}>({ open: false, milestone: null })
 	const [updateEditorOpen, setUpdateEditorOpen] = useState(false)
+
 	const range = useMemo(() => timelineRangeForZoom(zoom, anchorDate), [zoom, anchorDate])
-	const projectsById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects])
+	const ticks = useMemo(() => timelineAxisTicks(zoom, range, todayIso), [zoom, range, todayIso])
+	const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+	const cyclesById = useMemo(() => new Map(cycles.map((c) => [c.id, c])), [cycles])
+
 	const relationCountByTask = useMemo(() => {
 		const counts = new Map<string, number>()
 		for (const relation of relations) {
@@ -102,407 +131,517 @@ export function TaskTimelineView({
 		}
 		return counts
 	}, [relations])
-	const rows = useMemo(() => {
-		return tasks
-			.map((task) => ({ task, span: taskSpan(task) }))
+
+	const liveTasks = useMemo(() => tasks.filter((task) => task.deletedAt === null), [tasks])
+
+	const datedEntries = useMemo(() => {
+		return liveTasks
+			.map((task) => ({ task, span: getTaskTimelineSpan(task) }))
 			.filter(
-				(row): row is { task: TaskDto; span: { startDate: string; dueDate: string } } => row.span !== null
+				(entry): entry is { task: TaskDto; span: NonNullable<ReturnType<typeof getTaskTimelineSpan>> } =>
+					entry.span !== null
 			)
 			.sort(
 				(a, b) =>
-					comparePos(
+					compareTimelinePos(
 						projectsById.get(a.task.projectId)?.position ?? '',
 						projectsById.get(b.task.projectId)?.position ?? ''
-					) || comparePos(a.task.position, b.task.position)
+					) || compareTimelinePos(a.task.position, b.task.position)
 			)
-	}, [tasks, projectsById])
-	const renderRows = useMemo(
-		() =>
-			rows
-				.map((row) => ({
-					...row,
-					geometry: timelineBarGeometry(row.span.startDate, row.span.dueDate, range)
-				}))
-				.filter(
-					(row): row is typeof row & { geometry: NonNullable<ReturnType<typeof timelineBarGeometry>> } =>
-						row.geometry !== null
-				),
-		[rows, range]
+	}, [liveTasks, projectsById])
+
+	const unscheduledTasks = useMemo(
+		() => liveTasks.filter((task) => getTaskTimelineSpan(task) === null),
+		[liveTasks]
 	)
-	const rowIndexByTaskId = useMemo(
-		() => new Map(renderRows.map((row, index) => [row.task.id, index] as const)),
-		[renderRows]
-	)
-	// Dependency connectors are meaningful only when both endpoints are visible in
-	// the current zoom window; clipped bars still expose their visible edge.
-	const connectors = useMemo(() => {
-		return relations.flatMap((relation) => {
-			if (relation.kind !== 'blocks') return []
-			const sourceIndex = rowIndexByTaskId.get(relation.sourceTaskId)
-			const targetIndex = rowIndexByTaskId.get(relation.targetTaskId)
-			if (sourceIndex === undefined || targetIndex === undefined) return []
-			const source = renderRows[sourceIndex]
-			const target = renderRows[targetIndex]
-			if (!source || !target) return []
+
+	const visibleEntries = useMemo(() => {
+		return datedEntries
+			.map((entry) => ({
+				...entry,
+				geometry: timelineBarGeometrySafe(entry.span.startDate, entry.span.dueDate, range)
+			}))
+			.filter(
+				(
+					entry
+				): entry is typeof entry & { geometry: NonNullable<ReturnType<typeof timelineBarGeometrySafe>> } =>
+					entry.geometry !== null
+			)
+	}, [datedEntries, range])
+
+	const effectiveGroupBy = groupBy === 'due_date' ? 'none' : groupBy
+	const isGrouped = effectiveGroupBy !== 'none'
+
+	const { groupBlocks, positionedRows, totalBodyHeight } = useMemo(() => {
+		const buckets = new Map<string, { label: string; entries: typeof visibleEntries }>()
+		for (const entry of visibleEntries) {
+			const status = statusesById.get(entry.task.statusId)
+			const group = resolveTimelineGroup(
+				entry.task,
+				effectiveGroupBy,
+				projectsById,
+				status,
+				cyclesById,
+				lookups
+			)
+			const existing = buckets.get(group.key)
+			if (existing) existing.entries.push(entry)
+			else buckets.set(group.key, { label: group.label, entries: [entry] })
+		}
+
+		const blocks: TimelineGroupBlock[] = []
+		const rows: TimelineRenderRow[] = []
+		let cursorY = 0
+
+		for (const [key, bucket] of buckets.entries()) {
+			const collapsed = isGrouped && collapsedGroups.has(key)
+			const topY = cursorY
+			if (isGrouped) {
+				cursorY += TIMELINE_GROUP_HEADER_HEIGHT
+			}
+			const blockRows: TimelineRenderRow[] = []
+			if (!collapsed) {
+				for (const entry of bucket.entries) {
+					const row: TimelineRenderRow = {
+						task: entry.task,
+						span: entry.span,
+						geometry: entry.geometry,
+						status: statusesById.get(entry.task.statusId),
+						project: projectsById.get(entry.task.projectId),
+						groupKey: key,
+						groupLabel: bucket.label,
+						centerY: cursorY + TIMELINE_ROW_HEIGHT / 2
+					}
+					blockRows.push(row)
+					rows.push(row)
+					cursorY += TIMELINE_ROW_HEIGHT
+				}
+			}
+			blocks.push({ key, label: bucket.label, rows: blockRows, collapsed, topY })
+		}
+
+		return {
+			groupBlocks: blocks,
+			positionedRows: rows,
+			totalBodyHeight: Math.max(cursorY, TIMELINE_ROW_HEIGHT * 3)
+		}
+	}, [
+		collapsedGroups,
+		cyclesById,
+		effectiveGroupBy,
+		isGrouped,
+		lookups,
+		projectsById,
+		statusesById,
+		visibleEntries
+	])
+
+	const visibleCycles = useMemo(() => {
+		if (!showCycles) return []
+		return cycles.flatMap((cycle) => {
+			if (!cycle.startsAt || !cycle.endsAt) return []
+			if (activeProjectId && cycle.projectId !== activeProjectId) return []
+			const geometry = timelineBarGeometrySafe(cycle.startsAt, cycle.endsAt, range)
+			if (!geometry) return []
+			return [{ cycle, geometry }]
+		})
+	}, [activeProjectId, cycles, range, showCycles])
+
+	const milestoneGuideLines = useMemo(() => {
+		return milestones.flatMap((milestone) => {
+			if (!milestone.targetDate) return []
+			const marker = timelineBarGeometry(milestone.targetDate, milestone.targetDate, range)
+			if (!marker) return []
 			return [
 				{
-					id: relation.id,
-					x1: (source.geometry.leftPercent + source.geometry.widthPercent) * 10,
-					y1: sourceIndex * 40 + 18,
-					x2: target.geometry.leftPercent * 10,
-					y2: targetIndex * 40 + 18
+					id: milestone.id,
+					status: milestone.status,
+					leftPercent: marker.leftPercent + marker.widthPercent / 2
 				}
 			]
 		})
-	}, [relations, renderRows, rowIndexByTaskId])
+	}, [milestones, range])
 
-	function shiftRange(days: number) {
-		setAnchorDate((current) => {
-			const [year, month, day] = current.split('-').map(Number)
-			return todayIsoFromDate(new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, (day ?? 1) + days)))
-		})
-	}
+	const hasAnyCycles = useMemo(
+		() =>
+			cycles.some(
+				(cycle) =>
+					Boolean(cycle.startsAt && cycle.endsAt) && (!activeProjectId || cycle.projectId === activeProjectId)
+			),
+		[activeProjectId, cycles]
+	)
 
-	function beginDrag(task: TaskDto, mode: 'move' | 'start' | 'end', event: React.PointerEvent<HTMLElement>) {
-		const span = taskSpan(task)
-		if (!span) return
-		const laneWidth = event.currentTarget.parentElement?.clientWidth ?? 600
-		event.preventDefault()
-		event.stopPropagation()
-		dragRef.current = {
-			task,
-			mode,
-			startX: event.clientX,
-			width: Math.max(1, laneWidth),
-			moved: false,
-			deltaDays: 0
-		}
-		const onMove = (moveEvent: PointerEvent) => {
-			const active = dragRef.current
-			if (!active) return
-			const dx = moveEvent.clientX - active.startX
-			if (Math.abs(dx) > 3) active.moved = true
-			active.deltaDays = Math.round((dx / active.width) * range.days)
-		}
-		const onUp = () => {
-			window.removeEventListener('pointermove', onMove)
-			window.removeEventListener('pointerup', onUp)
-			const active = dragRef.current
-			dragRef.current = null
-			if (!active) return
-			if (!active.moved) {
-				selectTask(active.task.id, true)
-				return
+	const commitPatch = useCallback(
+		async (task: TaskDto, patch: Omit<UpdateTaskBody, 'version'>, nextStart: string, nextDue: string) => {
+			try {
+				await onPatchTask(task.id, patch)
+				setAnnouncement(
+					t('tasks.timeline.moved-announcement', {
+						identifier: task.identifier,
+						start: nextStart,
+						due: nextDue
+					})
+				)
+			} catch (err) {
+				pushToast({
+					tone: 'danger',
+					title: t('tasks.timeline.update-failed'),
+					description: err instanceof Error ? err.message : undefined
+				})
 			}
-			if (active.deltaDays === 0) return
-			const currentSpan = taskSpan(active.task)
-			if (!currentSpan) return
-			const patch =
-				active.mode === 'move'
-					? shiftDateSpan(currentSpan, active.deltaDays)
-					: resizeDateSpan(currentSpan, active.mode, active.deltaDays)
-			void onPatchTask(active.task.id, { ...patch, version: active.task.version })
-		}
-		window.addEventListener('pointermove', onMove)
-		window.addEventListener('pointerup', onUp)
-	}
+		},
+		[onPatchTask, pushToast]
+	)
 
-	async function handleDateKey(task: TaskDto, event: KeyboardEvent<HTMLButtonElement>) {
-		const current = { startDate: task.startDate ?? null, dueDate: task.dueDate ?? null }
-		if (!current.startDate && !current.dueDate) return
-		// Linear-style resize shortcuts: [ extends/moves the start edge, ] the end
-		// edge. Shift reverses the direction so both extension and contraction are
-		// possible without leaving the keyboard.
-		let bracketEdge: 'start' | 'end' | null = null
-		if (event.code === 'BracketLeft' || event.key === '[' || event.key === '{') bracketEdge = 'start'
-		else if (event.code === 'BracketRight' || event.key === ']' || event.key === '}') bracketEdge = 'end'
-		if (bracketEdge && current.startDate && current.dueDate) {
-			event.preventDefault()
-			const edge = bracketEdge
-			const days = event.shiftKey ? 1 : -1
-			const resizeDays = edge === 'end' ? -days : days
-			await onPatchTask(task.id, {
-				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, edge, resizeDays),
-				version: task.version
-			})
-			return
-		}
-		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+	const handleFitAll = useCallback(() => {
+		const fit = timelineFitWindow(
+			datedEntries.map((e) => ({ startDate: e.span.startDate, dueDate: e.span.dueDate })),
+			todayIso
+		)
+		setZoom(fit.zoom)
+		setAnchorDate(fit.anchorDate)
+	}, [datedEntries, todayIso])
+
+	const shiftRange = useCallback((days: number) => {
+		setAnchorDate((current) => addDaysIso(current, days))
+	}, [])
+
+	const toggleGroup = useCallback((groupKey: string) => {
+		setCollapsedGroups((current) => {
+			const next = new Set(current)
+			if (next.has(groupKey)) next.delete(groupKey)
+			else next.add(groupKey)
+			return next
+		})
+	}, [])
+
+	const handleTrackDragOver = useCallback((event: DragEvent<HTMLElement>) => {
+		if (!event.dataTransfer.types.includes(TIMELINE_TASK_DRAG_MIME)) return
 		event.preventDefault()
-		const days = event.key === 'ArrowLeft' ? -1 : 1
-		if (event.shiftKey && current.startDate && current.dueDate) {
-			await onPatchTask(task.id, {
-				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, 'end', days),
-				version: task.version
-			})
-			return
-		}
-		if (event.altKey && current.startDate && current.dueDate) {
-			await onPatchTask(task.id, {
-				...resizeDateSpan({ startDate: current.startDate, dueDate: current.dueDate }, 'start', days),
-				version: task.version
-			})
-			return
-		}
-		await onPatchTask(task.id, { ...shiftDateSpan(current, days), version: task.version })
-	}
+		event.dataTransfer.dropEffect = 'move'
+		setDropTargetActive(true)
+	}, [])
+
+	const handleTrackDragLeave = useCallback(() => {
+		setDropTargetActive(false)
+	}, [])
+
+	const handleTrackDrop = useCallback(
+		(event: DragEvent<HTMLElement>) => {
+			setDropTargetActive(false)
+			const taskId = event.dataTransfer.getData(TIMELINE_TASK_DRAG_MIME)
+			if (!taskId) return
+			event.preventDefault()
+			const task = liveTasks.find((item) => item.id === taskId)
+			const rect = trackRef.current?.getBoundingClientRect()
+			if (!task || !rect || rect.width <= 0) return
+			const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+			const dayOffset = Math.min(range.days - 1, Math.floor(ratio * range.days))
+			const dropDate = addDaysIso(range.startDate, dayOffset)
+			void commitPatch(task, { startDate: dropDate, dueDate: dropDate }, dropDate, dropDate)
+		},
+		[commitPatch, liveTasks, range.days, range.startDate]
+	)
 
 	return (
-		<section aria-label={t('tasks.timeline.title')} className="flex h-full min-h-0 flex-col">
-			<div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-				<div className="inline-flex rounded-md bg-muted p-0.5">
-					{(['week', 'month', 'quarter', 'year'] as const).map((option) => (
-						<button
-							key={option}
-							type="button"
-							onClick={() => setZoom(option)}
-							className={cn(
-								'rounded-sm px-2 py-1 text-xs',
-								zoom === option
-									? 'bg-background text-foreground shadow-(--shadow-1)'
-									: 'text-muted-foreground'
-							)}
-						>
-							{t(`tasks.timeline.zoom.${option}` as never)}
-						</button>
-					))}
-				</div>
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => shiftRange(-range.days)}
-				>
-					{t('tasks.timeline.previous')}
-				</button>
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => setAnchorDate(todayIsoFromDate(new Date()))}
-				>
-					{t('tasks.timeline.today')}
-				</button>
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => shiftRange(range.days)}
-				>
-					{t('tasks.timeline.next')}
-				</button>
-				<span className="text-xs text-muted-foreground">
-					{range.startDate} — {range.endDate}
-				</span>
-				{canManageInitiatives ? (
-					<button
-						type="button"
-						className="rounded-md border border-border px-2 py-1 text-xs"
-						onClick={() => setInitiativeEditor({ open: true, initiative: null })}
-					>
-						{t('tasks.planning.new-initiative')}
-					</button>
-				) : null}
-				{canWriteProjects ? (
-					<>
-						<button
-							type="button"
-							className="rounded-md border border-border px-2 py-1 text-xs"
-							onClick={() => setMilestoneEditor({ open: true, milestone: null })}
-						>
-							{t('tasks.planning.new-milestone')}
-						</button>
-						<button
-							type="button"
-							className="rounded-md border border-border px-2 py-1 text-xs"
-							onClick={() => setUpdateEditorOpen(true)}
-						>
-							{t('tasks.planning.new-update')}
-						</button>
-					</>
-				) : null}
-				<span className="ml-auto text-xs text-muted-foreground">{t('tasks.timeline.keyboard-help')}</span>
+		<section aria-label={t('tasks.timeline.title')} className="flex h-full min-h-0 flex-col bg-background">
+			<div aria-live="polite" className="sr-only">
+				{announcement}
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-auto p-4">
-				<div className="min-w-190 space-y-4">
-					{initiatives.length > 0 ? (
-						<div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-							<h2 className="text-xs font-semibold text-muted-foreground uppercase">
-								{t('tasks.timeline.initiatives')}
-							</h2>
-							{initiatives.map((initiative) => (
-								<div key={initiative.id} className="grid grid-cols-[180px_1fr] items-center gap-3 text-sm">
-									{canManageInitiatives ? (
-										<button
-											type="button"
-											className="truncate rounded-sm text-left font-medium focus-visible:outline-2 focus-visible:outline-ring"
-											onClick={() => setInitiativeEditor({ open: true, initiative })}
-										>
-											{initiative.name}
-										</button>
-									) : (
-										<span className="truncate font-medium">{initiative.name}</span>
-									)}
-									<div className="relative h-5 rounded bg-background">
-										{initiative.targetDate ? (
-											<span
-												className="absolute top-1/2 size-2.5 -translate-y-1/2 rotate-45 rounded-xs bg-primary"
-												style={{
-													left: `${timelineBarGeometry(initiative.targetDate, initiative.targetDate, range)?.leftPercent ?? 0}%`
-												}}
-												title={initiative.targetDate}
-											/>
-										) : null}
-									</div>
-								</div>
-							))}
-						</div>
-					) : null}
+			<TimelineToolbar
+				zoom={zoom}
+				range={range}
+				unscheduledCount={unscheduledTasks.length}
+				unscheduledOpen={unscheduledOpen}
+				showDependencies={showDependencies}
+				showCycles={showCycles}
+				hasCycles={hasAnyCycles}
+				canFit={datedEntries.length > 0}
+				canManageInitiatives={canManageInitiatives}
+				canWriteProjects={canWriteProjects}
+				onZoomChange={setZoom}
+				onPrevious={() => shiftRange(-range.days)}
+				onToday={() => setAnchorDate(todayIso)}
+				onNext={() => shiftRange(range.days)}
+				onFit={handleFitAll}
+				onToggleUnscheduled={() => setUnscheduledOpen((prev) => !prev)}
+				onToggleDependencies={() => setShowDependencies((prev) => !prev)}
+				onToggleCycles={() => setShowCycles((prev) => !prev)}
+				onNewInitiative={() => setInitiativeEditor({ open: true, initiative: null })}
+				onNewMilestone={() => setMilestoneEditor({ open: true, milestone: null })}
+				onNewUpdate={() => setUpdateEditorOpen(true)}
+			/>
 
-					<div className="space-y-1">
-						{renderRows.length === 0 ? (
-							<p className="py-12 text-center text-sm text-muted-foreground">{t('tasks.timeline.empty')}</p>
+			<div className="flex min-h-0 flex-1 overflow-hidden">
+				<div className="min-h-0 min-w-0 flex-1 overflow-auto">
+					<div style={{ minWidth: TIMELINE_LEFT_COL_WIDTH + TIMELINE_TRACK_MIN_WIDTH }}>
+						<TimelineHeader
+							zoom={zoom}
+							range={range}
+							ticks={ticks}
+							scheduledCount={datedEntries.length}
+							milestones={milestones}
+							canWriteProjects={canWriteProjects}
+							onEditMilestone={(milestone) => setMilestoneEditor({ open: true, milestone })}
+							onJumpToDate={(date) => setAnchorDate(date)}
+						/>
+
+						<TimelineInitiativesBand
+							initiatives={initiatives}
+							range={range}
+							canManageInitiatives={canManageInitiatives}
+							onEditInitiative={(initiative) => setInitiativeEditor({ open: true, initiative })}
+							onJumpToDate={(date) => setAnchorDate(date)}
+						/>
+
+						{datedEntries.length === 0 ? (
+							<div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+								<p className="text-sm text-muted-foreground">{t('tasks.timeline.empty')}</p>
+								{unscheduledTasks.length > 0 ? (
+									<Button type="button" size="sm" tone="outline" onClick={() => setUnscheduledOpen(true)}>
+										{t('tasks.timeline.unscheduled-toggle', { count: unscheduledTasks.length })}
+									</Button>
+								) : null}
+							</div>
+						) : visibleEntries.length === 0 ? (
+							<div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
+								<CalendarSearch className="size-6 text-muted-foreground/70" aria-hidden />
+								<h2 className="text-sm font-semibold text-foreground">
+									{t('tasks.timeline.out-of-window-title')}
+								</h2>
+								<p className="max-w-sm text-xs text-muted-foreground">
+									{t('tasks.timeline.out-of-window-hint', {
+										count: datedEntries.length,
+										start: range.startDate,
+										end: range.endDate
+									})}
+								</p>
+								<Button type="button" size="sm" tone="outline" className="mt-1" onClick={handleFitAll}>
+									{t('tasks.timeline.jump-to-tasks')}
+								</Button>
+							</div>
 						) : (
-							<div className="grid grid-cols-[220px_1fr] gap-3">
-								<div className="space-y-1">
-									{renderRows.map(({ task }) => {
-										const status = statusesById.get(task.statusId)
-										return (
-											<div key={task.id} className="flex h-9 min-w-0 flex-col justify-center text-sm">
+							<div className="relative flex">
+								{/* Pinned left task hierarchy column */}
+								<div
+									className="sticky left-0 z-20 shrink-0 border-r border-border bg-background"
+									style={{ width: TIMELINE_LEFT_COL_WIDTH, minHeight: totalBodyHeight }}
+								>
+									{groupBlocks.map((block) => (
+										<div key={block.key}>
+											{isGrouped ? (
 												<button
 													type="button"
-													className="truncate text-left font-medium hover:underline"
-													onClick={() => selectTask(task.id, true)}
+													aria-expanded={!block.collapsed}
+													aria-label={t(
+														block.collapsed ? 'tasks.timeline.expand-group' : 'tasks.timeline.collapse-group',
+														{ group: block.label }
+													)}
+													onClick={() => toggleGroup(block.key)}
+													className="flex w-full items-center gap-1.5 border-b border-border/70 bg-surface-2/70 px-3 text-left text-xs font-semibold text-foreground hover:bg-surface-2"
+													style={{ height: TIMELINE_GROUP_HEADER_HEIGHT }}
 												>
-													{task.identifier} · {task.title}
+													{block.collapsed ? (
+														<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+													) : (
+														<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+													)}
+													<span className="truncate">{block.label}</span>
 												</button>
-												<div className="truncate text-xs text-muted-foreground">
-													{projectsById.get(task.projectId)?.name} · {status?.name}
-													{(relationCountByTask.get(task.id) ?? 0) > 0
-														? ` · ${t('tasks.timeline.dependencies', { count: relationCountByTask.get(task.id) ?? 0 })}`
-														: ''}
-												</div>
-											</div>
-										)
-									})}
-								</div>
-								<div className="relative min-w-0">
-									<svg
-										aria-hidden="true"
-										className="pointer-events-none absolute inset-0 z-0 h-full w-full overflow-visible text-muted-foreground/55"
-										viewBox={`0 0 1000 ${Math.max(renderRows.length * 40, 40)}`}
-										preserveAspectRatio="none"
-									>
-										<defs>
-											<marker
-												id="timeline-dependency-arrow"
-												markerWidth="7"
-												markerHeight="7"
-												refX="6"
-												refY="3.5"
-												orient="auto"
-											>
-												<path d="M0,0 L7,3.5 L0,7 Z" fill="currentColor" />
-											</marker>
-										</defs>
-										{connectors.map((connector) => {
-											const midpointX = connector.x1 + Math.max(24, Math.abs(connector.x2 - connector.x1) / 2)
-											return (
-												<path
-													key={connector.id}
-													d={`M ${connector.x1} ${connector.y1} H ${midpointX} V ${connector.y2} H ${connector.x2}`}
-													fill="none"
-													stroke="currentColor"
-													strokeWidth="1.5"
-													vectorEffect="non-scaling-stroke"
-													markerEnd="url(#timeline-dependency-arrow)"
-												/>
-											)
-										})}
-									</svg>
-									<div className="relative z-10 space-y-1">
-										{renderRows.map(({ task, span, geometry }) => {
-											const projectMilestones = milestones.filter(
-												(milestone) => milestone.projectId === task.projectId && milestone.targetDate
-											)
-											return (
-												<div key={task.id} className="relative h-9 rounded-md bg-muted/50">
-													{projectMilestones.map((milestone) => {
-														if (!milestone.targetDate) return null
-														const marker = timelineBarGeometry(
-															milestone.targetDate,
-															milestone.targetDate,
-															range
-														)
-														if (!marker) return null
-														return canWriteProjects ? (
-															<button
-																key={milestone.id}
-																type="button"
-																className="absolute top-1 size-2 rotate-45 rounded-xs bg-warning focus-visible:outline-2 focus-visible:outline-ring"
-																style={{ left: `${marker.leftPercent}%` }}
-																title={milestone.name}
-																onClick={() => setMilestoneEditor({ open: true, milestone })}
-															/>
-														) : (
-															<span
-																key={milestone.id}
-																className="absolute top-1 size-2 rotate-45 rounded-xs bg-warning"
-																style={{ left: `${marker.leftPercent}%` }}
-																title={milestone.name}
-															/>
-														)
-													})}
-													{span.startDate > span.dueDate ? (
-														<span
-															role="note"
-															className="absolute top-0 right-0 text-[10px] font-medium text-destructive"
-														>
-															{t('tasks.timeline.invalid-range')}
-														</span>
-													) : null}
+											) : null}
+
+											{block.rows.map(({ task, status, project }) => {
+												const depCount = relationCountByTask.get(task.id) ?? 0
+												return (
 													<div
+														key={task.id}
 														className={cn(
-															'absolute top-1.5 h-6 rounded-md border shadow-(--shadow-1)',
-															span.startDate > span.dueDate
-																? 'border-destructive bg-destructive/20'
-																: 'border-primary/30 bg-primary/85'
+															'flex items-center gap-2 border-b border-border/50 px-3 transition-colors duration-(--motion-duration-fast)',
+															hoveredTaskId === task.id && 'bg-accent/50'
 														)}
-														style={{
-															left: `${geometry.leftPercent}%`,
-															width: `max(${geometry.widthPercent}%, 3rem)`
-														}}
+														style={{ height: TIMELINE_ROW_HEIGHT }}
 													>
-														<button
-															type="button"
-															onPointerDown={(event) => beginDrag(task, 'move', event)}
-															onKeyDown={(event) => void handleDateKey(task, event)}
-															className="h-full w-full truncate px-2 text-left text-xs font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-ring"
-															title={`${span.startDate} — ${span.dueDate}`}
-														>
-															<span className="truncate">{task.identifier}</span>
-														</button>
-														<span
-															aria-hidden="true"
-															title={t('tasks.timeline.resize-start', { identifier: task.identifier })}
-															className="absolute top-0 left-0 h-full w-1.5 cursor-ew-resize bg-background/40"
-															onPointerDown={(event) => beginDrag(task, 'start', event)}
-														/>
-														<span
-															aria-hidden="true"
-															title={t('tasks.timeline.resize-end', { identifier: task.identifier })}
-															className="absolute top-0 right-0 h-full w-1.5 cursor-ew-resize bg-background/40"
-															onPointerDown={(event) => beginDrag(task, 'end', event)}
+														{status ? <StatusIcon category={status.category} /> : null}
+														<div className="min-w-0 flex-1">
+															<button
+																type="button"
+																onMouseEnter={() => setHoveredTaskId(task.id)}
+																onMouseLeave={() => setHoveredTaskId(null)}
+																onFocus={() => setHoveredTaskId(task.id)}
+																onBlur={() => setHoveredTaskId(null)}
+																onClick={() => selectTask(task.id, true)}
+																className="block w-full truncate text-left text-xs font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+															>
+																<span className="mr-1 font-mono text-[10px] text-muted-foreground">
+																	{task.identifier}
+																</span>
+																{task.title}
+															</button>
+															<div className="truncate text-[10px] text-muted-foreground">
+																{project?.name}
+																{status ? ` · ${status.name}` : ''}
+																{depCount > 0
+																	? ` · ${t('tasks.timeline.dependencies', { count: depCount })}`
+																	: ''}
+															</div>
+														</div>
+													</div>
+												)
+											})}
+										</div>
+									))}
+								</div>
+
+								{/* Scrollable timeline bar canvas */}
+								<section
+									ref={trackRef}
+									aria-label={t('tasks.timeline.canvas')}
+									onDragOver={handleTrackDragOver}
+									onDragLeave={handleTrackDragLeave}
+									onDrop={handleTrackDrop}
+									className={cn(
+										'relative min-w-0 flex-1 transition-colors duration-(--motion-duration-fast)',
+										dropTargetActive && 'bg-primary/5 ring-2 ring-inset ring-primary/45'
+									)}
+									style={{ minHeight: totalBodyHeight }}
+								>
+									{/* Background gridlines + weekend shading */}
+									<div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+										{ticks.cells.map((cell) => (
+											<div
+												key={cell.key}
+												className={cn(
+													'absolute inset-y-0 border-r border-border/40',
+													cell.isWeekend && 'bg-surface-2/50'
+												)}
+												style={{ left: `${cell.leftPercent}%`, width: `${cell.widthPercent}%` }}
+											/>
+										))}
+
+										{/* Cycle background bands */}
+										{visibleCycles.map(({ cycle, geometry }) => (
+											<div
+												key={cycle.id}
+												className={cn(
+													'absolute inset-y-0 border-x',
+													cycle.status === 'active'
+														? 'border-primary/25 bg-primary/[0.04]'
+														: 'border-border/50 bg-muted/20'
+												)}
+												style={{ left: `${geometry.leftPercent}%`, width: `${geometry.widthPercent}%` }}
+											>
+												<span className="sticky top-0 inline-block max-w-full truncate px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/80">
+													{cycle.name}
+												</span>
+											</div>
+										))}
+
+										{/* Milestone vertical dashed guide lines */}
+										{milestoneGuideLines.map((line) => (
+											<div
+												key={line.id}
+												className={cn(
+													'absolute inset-y-0 border-l border-dashed',
+													line.status === 'completed'
+														? 'border-(--success)/40'
+														: line.status === 'missed'
+															? 'border-destructive/40'
+															: 'border-(--warning)/45'
+												)}
+												style={{ left: `${line.leftPercent}%` }}
+											/>
+										))}
+
+										{/* Today vertical marker */}
+										{ticks.todayPercent !== null ? (
+											<div
+												className="absolute inset-y-0 w-px bg-primary/80"
+												style={{ left: `${ticks.todayPercent}%` }}
+											>
+												<span className="sr-only">{t('tasks.timeline.today-marker')}</span>
+											</div>
+										) : null}
+									</div>
+
+									{/* SVG Dependency overlay aligned to exact row centers */}
+									{showDependencies ? (
+										<TimelineDependencies
+											relations={relations}
+											rows={positionedRows}
+											totalHeight={totalBodyHeight}
+											hoveredTaskId={hoveredTaskId}
+										/>
+									) : null}
+
+									{/* Group headers + interactive task rows */}
+									<div className="relative z-20">
+										{groupBlocks.map((block) => (
+											<div key={block.key}>
+												{isGrouped ? (
+													<div
+														aria-hidden="true"
+														className="border-b border-border/70 bg-surface-2/40"
+														style={{ height: TIMELINE_GROUP_HEADER_HEIGHT }}
+													/>
+												) : null}
+
+												{block.rows.map((row) => (
+													<div
+														key={row.task.id}
+														className={cn(
+															'relative border-b border-border/50 transition-colors duration-(--motion-duration-fast)',
+															hoveredTaskId === row.task.id && 'bg-accent/25'
+														)}
+														style={{ height: TIMELINE_ROW_HEIGHT }}
+													>
+														<TimelineBar
+															row={row}
+															range={range}
+															todayIso={todayIso}
+															trackRef={trackRef}
+															lookups={lookups}
+															isPendingSync={pendingEntityIds?.has(row.task.id) ?? false}
+															dragPreview={dragPreview}
+															onDragPreviewChange={setDragPreview}
+															onHoverTask={setHoveredTaskId}
+															onOpenTask={(taskId) => selectTask(taskId, true)}
+															onCommitPatch={(task, patch, nextStart, nextDue) => {
+																void commitPatch(task, patch, nextStart, nextDue)
+															}}
 														/>
 													</div>
-												</div>
-											)
-										})}
+												))}
+											</div>
+										))}
 									</div>
-								</div>
+								</section>
 							</div>
 						)}
 					</div>
 				</div>
+
+				{unscheduledOpen ? (
+					<TimelineUnscheduledDrawer
+						tasks={unscheduledTasks}
+						statusesById={statusesById}
+						defaultDate={todayIso}
+						onClose={() => setUnscheduledOpen(false)}
+						onOpenTask={(taskId) => selectTask(taskId, true)}
+						onScheduleTask={(task, date) => {
+							void commitPatch(task, { startDate: date, dueDate: date }, date, date)
+						}}
+					/>
+				) : null}
 			</div>
+
+			<div className="flex items-center justify-between border-t border-border bg-surface-2/30 px-4 py-1.5 text-[11px] text-muted-foreground">
+				<span>{t('tasks.timeline.keyboard-help')}</span>
+				<span className="hidden tnum sm:inline">
+					{range.startDate} — {range.endDate}
+				</span>
+			</div>
+
 			<InitiativeDialog
 				open={initiativeEditor.open}
 				initiative={initiativeEditor.initiative}

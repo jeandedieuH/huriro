@@ -1,241 +1,318 @@
-import type { ProjectMilestoneDto, TaskDto, UpdateTaskBody } from '@huriro/contracts'
-import { calendarMonthGrid, todayIsoFromDate } from '@huriro/domain'
+import type {
+	ProjectDto,
+	ProjectMilestoneDto,
+	ProjectStatusDto,
+	TaskDto,
+	UpdateTaskBody
+} from '@huriro/contracts'
+import {
+	addDaysIso,
+	calendarMonthGrid,
+	calendarWeekDays,
+	isValidIsoDate,
+	localIsoDate,
+	moveCalendarTaskDate
+} from '@huriro/domain'
 import { t } from '@huriro/i18n'
-import { type KeyboardEvent, useMemo, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { DatePicker } from '@/components/ui/date-picker'
-import { cn } from '@/lib/utils'
+import { useSyncEngine } from '@huriro/sync-client'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUiStore } from '@/stores/ui-store'
+import { CalendarDayCell } from './calendar/calendar-day-cell'
+import { CalendarToolbar } from './calendar/calendar-toolbar'
+import {
+	bucketCalendarTasks,
+	bucketMilestonesByDate,
+	type CalendarMode,
+	type CalendarTaskEntry,
+	formatCalendarMonthHeading,
+	formatCalendarWeekHeading,
+	monthKeyParts,
+	weekdayHeadersForStart
+} from './calendar/calendar-types'
+import { CalendarUnscheduledPanel } from './calendar/calendar-unscheduled-panel'
+import { CalendarWeekView } from './calendar/calendar-week-view'
+import { MilestoneDialog } from './planning-dialogs'
+import type { TaskMetaLookups } from './task-meta'
 
 export interface TaskCalendarViewProps {
 	readonly tasks: readonly TaskDto[]
 	readonly milestones: readonly ProjectMilestoneDto[]
-	readonly onPatchTask: (id: string, patch: UpdateTaskBody) => Promise<unknown>
+	readonly statusesById?: ReadonlyMap<string, ProjectStatusDto> | undefined
+	readonly lookups?: TaskMetaLookups | undefined
+	readonly pendingEntityIds?: ReadonlySet<string> | undefined
+	readonly projects?: readonly ProjectDto[] | undefined
+	readonly canWriteProjects?: boolean | undefined
+	readonly preferredProjectId?: string | null | undefined
+	readonly initialDate?: string | undefined
+	readonly onPatchTask: (id: string, patch: Omit<UpdateTaskBody, 'version'>) => Promise<unknown>
 }
 
-function monthKeyParts(date: string): { year: number; monthIndex: number } {
-	const [year, month] = date.split('-').map(Number)
-	return { year: year ?? 1970, monthIndex: (month ?? 1) - 1 }
-}
-
-function addDaysIso(iso: string, days: number): string {
-	const [y, m, d] = iso.split('-').map(Number)
-	const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days))
-	return date.toISOString().slice(0, 10)
-}
-
-/** Month calendar for due dates; focused chips support ArrowLeft/ArrowRight date moves. */
-export function TaskCalendarView({ tasks, milestones, onPatchTask }: TaskCalendarViewProps) {
-	const today = todayIsoFromDate(new Date())
-	const [monthAnchor, setMonthAnchor] = useState(today)
-	const [expandedDates, setExpandedDates] = useState<ReadonlySet<string>>(new Set())
-	const [unscheduledDate, setUnscheduledDate] = useState<string>(today)
+/** Month/Week calendar for scheduled tasks and milestones with drag-and-drop and focus-safe keyboard moves. */
+export function TaskCalendarView({
+	tasks,
+	milestones,
+	statusesById,
+	lookups,
+	pendingEntityIds,
+	projects = [],
+	canWriteProjects = false,
+	preferredProjectId = null,
+	initialDate,
+	onPatchTask
+}: TaskCalendarViewProps) {
+	const engine = useSyncEngine()
 	const selectTask = useUiStore((s) => s.selectTask)
-	const { year, monthIndex } = monthKeyParts(monthAnchor)
-	const weeks = useMemo(() => calendarMonthGrid(year, monthIndex, 1), [year, monthIndex])
-	const byDate = useMemo(() => {
-		const map = new Map<string, TaskDto[]>()
-		for (const task of tasks) {
-			if (!task.dueDate || task.deletedAt !== null) continue
-			const list = map.get(task.dueDate) ?? []
-			list.push(task)
-			map.set(task.dueDate, list)
-		}
-		return map
-	}, [tasks])
-	const unscheduled = useMemo(() => tasks.filter((task) => task.deletedAt === null && !task.dueDate), [tasks])
-	const milestonesByDate = useMemo(() => {
-		const map = new Map<string, ProjectMilestoneDto[]>()
-		for (const milestone of milestones) {
-			if (!milestone.targetDate) continue
-			const list = map.get(milestone.targetDate) ?? []
-			list.push(milestone)
-			map.set(milestone.targetDate, list)
-		}
-		return map
-	}, [milestones])
+	const openCreateTask = useUiStore((s) => s.openCreateTask)
+	const pushToast = useUiStore((s) => s.pushToast)
 
-	function moveMonth(delta: number) {
-		setMonthAnchor(todayIsoFromDate(new Date(Date.UTC(year, monthIndex + delta, 1))))
-	}
+	const todayIso = useMemo(() => localIsoDate(new Date()), [])
+	const [mode, setMode] = useState<CalendarMode>('month')
+	const [weekStartsOn, setWeekStartsOn] = useState<0 | 1>(1)
+	const [anchorDate, setAnchorDate] = useState(() =>
+		initialDate && isValidIsoDate(initialDate) ? initialDate : todayIso
+	)
+	const [unscheduledOpen, setUnscheduledOpen] = useState(false)
+	const [announcement, setAnnouncement] = useState('')
+	const [milestoneEditor, setMilestoneEditor] = useState<{
+		open: boolean
+		milestone: ProjectMilestoneDto | null
+	}>({ open: false, milestone: null })
 
-	function toggleExpanded(date: string) {
-		setExpandedDates((current) => {
-			const next = new Set(current)
-			if (next.has(date)) next.delete(date)
-			else next.add(date)
-			return next
-		})
-	}
+	const rootRef = useRef<HTMLElement>(null)
+	const pendingFocusRef = useRef<{ readonly taskId: string; readonly targetDate: string } | null>(null)
 
-	async function handleChipKey(task: TaskDto, event: KeyboardEvent<HTMLButtonElement>) {
-		if (!task.dueDate) return
-		if (
-			event.key !== 'ArrowLeft' &&
-			event.key !== 'ArrowRight' &&
-			event.key !== 'Enter' &&
-			event.key !== ' '
-		) {
-			return
-		}
-		if (event.key === 'Enter' || event.key === ' ') {
-			if (event.target === event.currentTarget && event.key === 'Enter' && event.shiftKey) {
-				event.preventDefault()
-				selectTask(task.id, true)
+	const { year, monthIndex } = monthKeyParts(anchorDate)
+	const weeks = useMemo(
+		() => calendarMonthGrid(year, monthIndex, weekStartsOn),
+		[year, monthIndex, weekStartsOn]
+	)
+	const weekDates = useMemo(() => calendarWeekDays(anchorDate, weekStartsOn), [anchorDate, weekStartsOn])
+	const weekdayHeaders = useMemo(() => weekdayHeadersForStart(weekStartsOn), [weekStartsOn])
+
+	const { byDate, unscheduled } = useMemo(() => bucketCalendarTasks(tasks), [tasks])
+	const milestonesByDate = useMemo(() => bucketMilestonesByDate(milestones), [milestones])
+
+	// Restore focus only once the chip is mounted inside its new target date cell
+	// so intermediate period-switch renders cannot drop pending focus early.
+	useEffect(() => {
+		const pending = pendingFocusRef.current
+		if (!pending) return
+		const chip = rootRef.current?.querySelector<HTMLButtonElement>(
+			`[data-date="${pending.targetDate}"] [data-task-id="${pending.taskId}"]`
+		)
+		if (!chip) return
+		pendingFocusRef.current = null
+		chip.focus()
+	})
+
+	const movePeriod = useCallback(
+		(delta: number) => {
+			if (mode === 'week') {
+				setAnchorDate((current) => addDaysIso(current, delta * 7))
 				return
 			}
-			event.preventDefault()
-			selectTask(task.id, true)
-			return
-		}
-		event.preventDefault()
-		const days = event.key === 'ArrowLeft' ? -1 : 1
-		const next = addDaysIso(task.dueDate, days)
-		await onPatchTask(task.id, { dueDate: next, version: task.version })
-	}
+			const d = new Date(Date.UTC(year, monthIndex + delta, 1))
+			setAnchorDate(d.toISOString().slice(0, 10))
+		},
+		[mode, monthIndex, year]
+	)
+
+	const scheduleTaskToDate = useCallback(
+		async (task: TaskDto, targetDate: string, preserveFocus = false) => {
+			const nextDates = moveCalendarTaskDate(
+				{ startDate: task.startDate ?? null, dueDate: task.dueDate ?? null },
+				targetDate
+			)
+			if (preserveFocus) {
+				pendingFocusRef.current = { taskId: task.id, targetDate }
+			}
+			try {
+				await onPatchTask(task.id, {
+					startDate: nextDates.startDate,
+					dueDate: nextDates.dueDate
+				})
+				setAnnouncement(
+					t('tasks.calendar.moved-announcement', { identifier: task.identifier, date: targetDate })
+				)
+			} catch (err) {
+				pendingFocusRef.current = null
+				pushToast({
+					tone: 'danger',
+					title: t('tasks.calendar.update-failed'),
+					description: err instanceof Error ? err.message : undefined
+				})
+			}
+		},
+		[onPatchTask, pushToast]
+	)
+
+	const handleMoveTaskByDays = useCallback(
+		(entry: CalendarTaskEntry, deltaDays: number) => {
+			const targetDate = addDaysIso(entry.anchorDate, deltaDays)
+			// Follow the task if keyboard move crosses outside the active week/month view.
+			const inCurrentMonth =
+				monthKeyParts(targetDate).monthIndex === monthIndex && monthKeyParts(targetDate).year === year
+			if (mode === 'week' && !weekDates.includes(targetDate)) {
+				setAnchorDate(targetDate)
+			} else if (mode === 'month' && !inCurrentMonth) {
+				setAnchorDate(targetDate)
+			}
+			void scheduleTaskToDate(entry.task, targetDate, true)
+		},
+		[mode, monthIndex, scheduleTaskToDate, weekDates, year]
+	)
+
+	const handleDropTask = useCallback(
+		(taskId: string, targetDate: string) => {
+			const task = tasks.find((item) => item.id === taskId && item.deletedAt === null)
+			if (!task) return
+			void scheduleTaskToDate(task, targetDate, false)
+		},
+		[scheduleTaskToDate, tasks]
+	)
+
+	const handleQuickAdd = useCallback(
+		(date: string) => {
+			openCreateTask({ dueDate: date, projectId: preferredProjectId })
+		},
+		[openCreateTask, preferredProjectId]
+	)
+
+	const heading =
+		mode === 'month' ? formatCalendarMonthHeading(year, monthIndex) : formatCalendarWeekHeading(weekDates)
 
 	return (
-		<section aria-label={t('tasks.calendar.title')} className="flex h-full min-h-0 flex-col">
-			<div className="flex items-center gap-2 border-b border-border px-4 py-2">
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => moveMonth(-1)}
-				>
-					{t('tasks.timeline.previous')}
-				</button>
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => setMonthAnchor(today)}
-				>
-					{t('tasks.timeline.today')}
-				</button>
-				<button
-					type="button"
-					className="rounded-md border border-border px-2 py-1 text-xs"
-					onClick={() => moveMonth(1)}
-				>
-					{t('tasks.timeline.next')}
-				</button>
-				<h2 className="text-sm font-semibold">
-					{todayIsoFromDate(new Date(Date.UTC(year, monthIndex, 1))).slice(0, 7)}
-				</h2>
-				<span className="ml-auto text-xs text-muted-foreground">{t('tasks.calendar.keyboard-help')}</span>
+		<section
+			ref={rootRef}
+			aria-label={t('tasks.calendar.title')}
+			className="flex h-full min-h-0 flex-col bg-background"
+		>
+			<div aria-live="polite" className="sr-only">
+				{announcement}
 			</div>
-			<div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 overflow-y-auto">
-				{weeks.flat().map((date) => {
-					const inMonth = monthKeyParts(date).monthIndex === monthIndex
-					const dayTasks = byDate.get(date) ?? []
-					const expanded = expandedDates.has(date)
-					const visibleTasks = expanded ? dayTasks : dayTasks.slice(0, 4)
-					const dayMilestones = milestonesByDate.get(date) ?? []
-					return (
-						<div
-							key={date}
-							className={cn(
-								'min-h-28 border-r border-b border-border p-1.5',
-								!inMonth && 'bg-muted/30 text-muted-foreground'
-							)}
-						>
-							<div className="flex items-center justify-between text-xs">
-								<span
-									className={cn(
-										'font-medium',
-										date === today && 'rounded-full bg-primary px-1.5 text-primary-foreground'
-									)}
-								>
-									{Number(date.slice(8, 10))}
-								</span>
-								{dayMilestones.length > 0 ? (
-									<span
-										className="size-2 rotate-45 bg-warning"
-										title={dayMilestones.map((m) => m.name).join(', ')}
-									/>
-								) : null}
-							</div>
-							<div className="mt-1 space-y-1">
-								{visibleTasks.map((task) => (
-									<button
-										key={task.id}
-										type="button"
-										data-task-id={task.id}
-										onClick={() => selectTask(task.id, true)}
-										onKeyDown={(event) => void handleChipKey(task, event)}
-										className="block w-full truncate rounded border border-border bg-background px-1.5 py-0.5 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-										title={`${task.identifier} ${task.title} — ${task.dueDate}`}
-									>
-										<span className="font-medium">{task.identifier}</span> {task.title}
-									</button>
-								))}
-								{dayTasks.length > 4 ? (
-									<button
-										type="button"
-										className="text-xs text-primary hover:underline"
-										aria-expanded={expanded}
-										onClick={() => toggleExpanded(date)}
-									>
-										{expanded
-											? t('tasks.calendar.less')
-											: t('tasks.calendar.more', { count: dayTasks.length - 4 })}
-									</button>
-								) : null}
-							</div>
-						</div>
-					)
-				})}
-			</div>
-			<div className="border-t border-border p-3">
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-						{t('tasks.calendar.unscheduled', { count: unscheduled.length })}
-					</h3>
-					<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-						<span>{t('tasks.calendar.schedule-date')}</span>
-						<DatePicker
-							ariaLabel={t('tasks.calendar.schedule-date')}
-							value={unscheduledDate}
-							onChange={setUnscheduledDate}
-							className="h-7 w-36 px-2"
-						/>
-					</div>
-				</div>
-				{unscheduled.length === 0 ? (
-					<p className="text-xs text-muted-foreground">{t('tasks.calendar.no-unscheduled')}</p>
-				) : (
-					<ul className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-						{unscheduled.map((task) => (
-							<li
-								key={task.id}
-								className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-xs"
+
+			<CalendarToolbar
+				mode={mode}
+				heading={heading}
+				weekStartsOn={weekStartsOn}
+				unscheduledCount={unscheduled.length}
+				unscheduledOpen={unscheduledOpen}
+				onModeChange={setMode}
+				onWeekStartChange={setWeekStartsOn}
+				onPrevious={() => movePeriod(-1)}
+				onToday={() => setAnchorDate(todayIso)}
+				onNext={() => movePeriod(1)}
+				onToggleUnscheduled={() => setUnscheduledOpen((prev) => !prev)}
+			/>
+
+			<div className="flex min-h-0 flex-1 overflow-hidden">
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+					{mode === 'month' ? (
+						<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+							<table
+								aria-label={heading}
+								className="flex min-h-full w-full table-fixed border-collapse flex-col"
 							>
-								<button
-									type="button"
-									className="truncate hover:underline"
-									onClick={() => selectTask(task.id, true)}
-								>
-									<span className="font-mono text-muted-foreground">{task.identifier}</span> {task.title}
-								</button>
-								<Button
-									type="button"
-									size="sm"
-									tone="outline"
-									className="h-6 px-1.5 text-[10px]"
-									disabled={!unscheduledDate}
-									onClick={() =>
-										void onPatchTask(task.id, {
-											dueDate: unscheduledDate,
-											version: task.version
-										})
-									}
-								>
-									{t('tasks.calendar.schedule')}
-								</Button>
-							</li>
-						))}
-					</ul>
-				)}
+								{/* Weekday header row */}
+								<thead className="block shrink-0 border-b border-border bg-surface-2/60">
+									<tr className="grid grid-cols-7">
+										{weekdayHeaders.map((label, idx) => {
+											const isWeekendHeader = weekStartsOn === 1 ? idx >= 5 : idx === 0 || idx === 6
+											return (
+												<th
+													key={label}
+													scope="col"
+													className={
+														isWeekendHeader
+															? 'border-r border-border/50 px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/80 last:border-r-0'
+															: 'border-r border-border/50 px-2 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground last:border-r-0'
+													}
+												>
+													{label}
+												</th>
+											)
+										})}
+									</tr>
+								</thead>
+
+								{/* Six-week month grid */}
+								<tbody className="grid flex-1 grid-rows-6">
+									{weeks.map((week) => (
+										<tr key={week[0]} className="grid grid-cols-7">
+											{week.map((date) => {
+												const parts = monthKeyParts(date)
+												const inMonth = parts.monthIndex === monthIndex && parts.year === year
+												return (
+													<CalendarDayCell
+														key={date}
+														date={date}
+														inMonth={inMonth}
+														isToday={date === todayIso}
+														entries={byDate.get(date) ?? []}
+														milestones={milestonesByDate.get(date) ?? []}
+														statusesById={statusesById}
+														lookups={lookups}
+														pendingEntityIds={pendingEntityIds}
+														todayIso={todayIso}
+														canWriteProjects={canWriteProjects}
+														onOpenTask={(taskId) => selectTask(taskId, true)}
+														onMoveTaskByDays={handleMoveTaskByDays}
+														onDropTask={handleDropTask}
+														onQuickAdd={handleQuickAdd}
+														onEditMilestone={(milestone) => setMilestoneEditor({ open: true, milestone })}
+													/>
+												)
+											})}
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					) : (
+						<CalendarWeekView
+							weekDates={weekDates}
+							todayIso={todayIso}
+							byDate={byDate}
+							milestonesByDate={milestonesByDate}
+							statusesById={statusesById}
+							lookups={lookups}
+							pendingEntityIds={pendingEntityIds}
+							canWriteProjects={canWriteProjects}
+							onOpenTask={(taskId) => selectTask(taskId, true)}
+							onMoveTaskByDays={handleMoveTaskByDays}
+							onDropTask={handleDropTask}
+							onQuickAdd={handleQuickAdd}
+							onEditMilestone={(milestone) => setMilestoneEditor({ open: true, milestone })}
+						/>
+					)}
+				</div>
+
+				{unscheduledOpen ? (
+					<CalendarUnscheduledPanel
+						tasks={unscheduled}
+						statusesById={statusesById}
+						todayIso={todayIso}
+						onClose={() => setUnscheduledOpen(false)}
+						onOpenTask={(taskId) => selectTask(taskId, true)}
+						onScheduleTask={(task, targetDate) => void scheduleTaskToDate(task, targetDate, false)}
+					/>
+				) : null}
 			</div>
+
+			{canWriteProjects && projects.length > 0 ? (
+				<MilestoneDialog
+					open={milestoneEditor.open}
+					milestone={milestoneEditor.milestone}
+					projects={projects}
+					initialProjectId={preferredProjectId ?? projects[0]?.id ?? null}
+					onOpenChange={(open) => setMilestoneEditor((current) => ({ ...current, open }))}
+					onSubmit={async (projectId, input, milestoneId) => {
+						if (milestoneId) await engine.updateProjectMilestone(projectId, milestoneId, input)
+						else await engine.createProjectMilestone(projectId, input)
+					}}
+					onDelete={async (projectId, milestoneId) => engine.deleteProjectMilestone(projectId, milestoneId)}
+				/>
+			) : null}
 		</section>
 	)
 }

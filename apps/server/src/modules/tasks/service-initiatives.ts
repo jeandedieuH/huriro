@@ -24,7 +24,12 @@ import {
 	replaceInitiativeProjectEdges,
 	updateInitiativeRow
 } from './repo-planning'
-import { assertValidClientId, listAccessibleProjectIds, throwStaleVersion } from './service'
+import {
+	assertValidCalendarDate,
+	assertValidClientId,
+	listAccessibleProjectIds,
+	throwStaleVersion
+} from './service'
 
 function composeInitiative(
 	row: Omit<InitiativeDto, 'projectIds'>,
@@ -95,6 +100,7 @@ export async function createInitiative(
 ): Promise<{ data: InitiativeDto; cursor: number }> {
 	authorizeWorkspaceTaskAction(actor, 'initiative.manage')
 	assertValidClientId(input.id, 'initiative id')
+	assertValidCalendarDate(input.targetDate, 'targetDate')
 	const projectIds = input.projectIds ?? []
 	await validateInitiativeProjects(tx, actor, projectIds)
 	const position =
@@ -144,6 +150,7 @@ export async function updateInitiative(
 	input: UpdateInitiativeBody
 ): Promise<{ data: InitiativeDto; cursor: number }> {
 	authorizeWorkspaceTaskAction(actor, 'initiative.manage')
+	assertValidCalendarDate(input.targetDate, 'targetDate')
 	const current = await getInitiativeRow(tx, actor.workspaceId, initiativeId)
 	if (!current) throw new HttpError(404, 'not_found', 'Initiative not found')
 	if (current.version !== input.version)

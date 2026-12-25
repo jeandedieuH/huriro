@@ -60,6 +60,7 @@ export function CreateTaskDialog({
 }: CreateTaskDialogProps) {
 	const open = useUiStore((s) => s.createTaskOpen)
 	const setOpen = useUiStore((s) => s.setCreateTaskOpen)
+	const createTaskDefaults = useUiStore((s) => s.createTaskDefaults)
 	const activeProjectId = useUiStore((s) => s.activeProjectId)
 	const pushToast = useUiStore((s) => s.pushToast)
 	const engine = useSyncEngine()
@@ -89,7 +90,7 @@ export function CreateTaskDialog({
 
 	useEffect(() => {
 		if (!open) return
-		const pid = activeProjectId ?? projects[0]?.id ?? ''
+		const pid = createTaskDefaults?.projectId ?? activeProjectId ?? projects[0]?.id ?? ''
 		setProjectId(pid)
 		const proj = projects.find((p) => p.id === pid)
 		const projStatuses = statuses.filter((s) => s.projectId === pid)
@@ -98,15 +99,15 @@ export function CreateTaskDialog({
 		setCycleId('none')
 		setMilestoneId('none')
 		setParentId('none')
-		setStartDate('')
-		setDueDate('')
+		setStartDate(createTaskDefaults?.startDate ?? '')
+		setDueDate(createTaskDefaults?.dueDate ?? '')
 		setEstimate('')
 		setSelectedLabelIds([])
 		setTypeId('')
 		setPropertyValues({})
 		setSecondaryAssigneeIds([])
 		setSendToTriage(Boolean(defaultTriage && proj?.triageEnabled))
-	}, [open, activeProjectId, projects, statuses, defaultTriage])
+	}, [open, activeProjectId, createTaskDefaults, projects, statuses, defaultTriage])
 
 	const selectedProject = projects.find((p) => p.id === projectId)
 	const projectTaskTypes = useMemo(
@@ -369,8 +370,32 @@ export function CreateTaskDialog({
 							<label htmlFor="create-task-due-date" className="text-xs font-medium">
 								{t('tasks.create.due-date')}
 							</label>
-							<DatePicker id="create-task-due-date" value={dueDate} clearable onChange={setDueDate} />
+							<DatePicker
+								id="create-task-due-date"
+								value={dueDate}
+								invalid={Boolean(startDate && dueDate && startDate > dueDate)}
+								clearable
+								onChange={setDueDate}
+							/>
 						</div>
+
+						{startDate && dueDate && startDate > dueDate ? (
+							<div
+								role="alert"
+								className="col-span-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+							>
+								<span>{t('tasks.dates.invalid-range-warning')}</span>
+								<Button
+									type="button"
+									size="sm"
+									tone="ghost"
+									className="h-6 px-2 text-xs text-destructive hover:bg-destructive/15"
+									onClick={() => setDueDate(startDate)}
+								>
+									{t('tasks.dates.fix-range')}
+								</Button>
+							</div>
+						) : null}
 
 						{projectCycles.length > 0 || selectedProject?.cycleEnabled ? (
 							<div className="space-y-1">

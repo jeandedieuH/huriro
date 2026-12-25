@@ -248,6 +248,20 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 		return milestones.filter((m) => participating.has(m.projectId))
 	}, [activeProjectId, activeProjects, milestones])
 
+	// Initiatives and cycles follow the same active-project scope as milestones
+	// so unrelated roadmap items never leak into a single-project Timeline.
+	const scopedInitiatives = useMemo(() => {
+		if (activeProjectId) return initiatives.filter((i) => i.projectIds.includes(activeProjectId))
+		return initiatives
+	}, [activeProjectId, initiatives])
+
+	const scopedCycles = useMemo(() => {
+		if (activeProjectId)
+			return cycles.filter((c) => c.projectId === activeProjectId && c.startsAt && c.endsAt)
+		const participating = new Set(activeProjects.map((p) => p.id))
+		return cycles.filter((c) => participating.has(c.projectId) && c.startsAt && c.endsAt)
+	}, [activeProjectId, activeProjects, cycles])
+
 	// One membership definition across web, native and Docs: the shared
 	// evaluator consumes the active view as stored — arrays, labels, cycle and
 	// the AST included — or a synthesized definition from the filter bar.
@@ -848,13 +862,18 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							<TaskTimelineView
 								tasks={filteredTasks}
 								projects={activeProjects}
-								initiatives={initiatives}
+								initiatives={scopedInitiatives}
 								milestones={scopedMilestones}
 								relations={relations}
 								statusesById={statusesById}
 								canManageInitiatives={canManageInitiatives}
 								canWriteProjects={canWriteProjects}
 								preferredProjectId={activeProjectId}
+								lookups={taskLookups}
+								pendingEntityIds={pendingEntityIds}
+								cycles={scopedCycles}
+								groupBy={tasksDisplay.groupBy}
+								activeProjectId={activeProjectId}
 								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>
@@ -867,6 +886,12 @@ export function TasksWorkspace({ api, currentUserId }: TasksWorkspaceProps) {
 							<TaskCalendarView
 								tasks={filteredTasks}
 								milestones={scopedMilestones}
+								statusesById={statusesById}
+								lookups={taskLookups}
+								pendingEntityIds={pendingEntityIds}
+								projects={activeProjects}
+								canWriteProjects={canWriteProjects}
+								preferredProjectId={activeProjectId}
 								onPatchTask={(id, patch) => engine.updateTask(id, patch)}
 							/>
 						</Suspense>

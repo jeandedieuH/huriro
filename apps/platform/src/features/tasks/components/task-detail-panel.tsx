@@ -1066,10 +1066,34 @@ export function TaskDetailPanel({
 						<DatePicker
 							id="detail-task-due-date"
 							value={task.dueDate ?? ''}
+							invalid={Boolean(task.startDate && task.dueDate && task.startDate > task.dueDate)}
 							clearable
 							onChange={(val) => void onUpdateTask(task.id, { dueDate: val || null })}
 						/>
 					</div>
+
+					{task.startDate && task.dueDate && task.startDate > task.dueDate ? (
+						<div
+							role="alert"
+							className="col-span-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+						>
+							<span>{t('tasks.dates.invalid-range-warning')}</span>
+							<Button
+								type="button"
+								size="sm"
+								tone="ghost"
+								className="h-6 px-2 text-xs text-destructive hover:bg-destructive/15"
+								onClick={() =>
+									void onUpdateTask(task.id, {
+										startDate: task.dueDate,
+										dueDate: task.startDate
+									})
+								}
+							>
+								{t('tasks.dates.fix-range')}
+							</Button>
+						</div>
+					) : null}
 
 					<div className="col-span-2 space-y-1">
 						<label htmlFor="detail-task-estimate" className="font-medium text-muted-foreground">

@@ -88,7 +88,7 @@ export default function TasksTabScreen() {
 		} else if (params.viewId) {
 			setScope({ kind: 'view', id: params.viewId })
 			const layout = savedViews.find((v) => v.id === params.viewId)?.layout
-			if (layout === 'board' || layout === 'list') setViewMode(layout)
+			if (layout === 'board' || layout === 'list' || layout === 'calendar') setViewMode(layout)
 		} else if (params.moduleId) {
 			setScope({ kind: 'module', id: params.moduleId })
 		} else if (params.scope === 'triage') {
@@ -214,6 +214,12 @@ export default function TasksTabScreen() {
 		const participating = new Set(activeProjects.map((p) => p.id))
 		return statuses.filter((s) => participating.has(s.projectId))
 	}, [activeProjects, scope, statuses])
+
+	const scopedMilestones = useMemo(() => {
+		if (scope.kind === 'project') return milestones.filter((m) => m.projectId === scope.id)
+		const participating = new Set(activeProjects.map((p) => p.id))
+		return milestones.filter((m) => participating.has(m.projectId))
+	}, [activeProjects, milestones, scope])
 
 	const columns = useMemo(
 		() => boardColumns(scopedStatuses, scope.kind === 'project' ? scope.id : null),
@@ -578,6 +584,7 @@ export default function TasksTabScreen() {
 				<WeekCalendarView
 					tasks={scopedTasks}
 					statuses={statuses}
+					milestones={scopedMilestones}
 					lookups={taskLookups}
 					pendingIds={pendingIds}
 					onOpenTask={(task) => router.push(`/task/${task.id}` as never)}
