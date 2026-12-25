@@ -1005,25 +1005,28 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 		})
 		expect(subRes.status).toBe(201)
 
-		let capturedHeaders: Headers | null = null
-		let capturedBody: Uint8Array | null = null
+		// Store captured request fields on an object so TS does not narrow them to null across the async closure
+		const captured: { headers: Headers | null; body: Uint8Array | null } = {
+			headers: null,
+			body: null
+		}
 		const pushOutcome = await withWorkspace(db.app, { workspaceId: fixture.workspaceId }, (tx) =>
 			sendWebPushToUser(tx, fixture.workspaceId, fixture.memberBId, collapsed as never, {
 				vapid,
 				resolver,
 				fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
-					capturedHeaders = new Headers(init?.headers)
-					capturedBody = init?.body ? new Uint8Array(init.body as Uint8Array) : null
+					captured.headers = new Headers(init?.headers)
+					captured.body = init?.body ? new Uint8Array(init.body as Uint8Array) : null
 					return new Response('Gone', { status: 410 })
 				}) as unknown as typeof fetch
 			})
 		)
 		expect(pushOutcome.revoked).toBe(1)
-		expect(capturedHeaders?.get('content-encoding')).toBe('aes128gcm')
-		expect(capturedHeaders?.get('authorization')).toContain('vapid t=')
-		expect(capturedBody).not.toBeNull()
+		expect(captured.headers?.get('content-encoding')).toBe('aes128gcm')
+		expect(captured.headers?.get('authorization')).toContain('vapid t=')
+		expect(captured.body).not.toBeNull()
 		const decrypted = JSON.parse(
-			decryptWebPushPayload(capturedBody!, uaPriv, uaPub, uaAuth).toString('utf8')
+			decryptWebPushPayload(captured.body!, uaPriv, uaPub, uaAuth).toString('utf8')
 		) as { id: string; url: string }
 		expect(decrypted.id).toBe(collapsed!.id)
 		expect(decrypted.url).toBe(`/chat?channel=${encodeURIComponent(channelId)}`)
