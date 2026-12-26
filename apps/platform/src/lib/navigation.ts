@@ -82,6 +82,16 @@ export function sanitizeRedirectPath(raw: string | undefined): string {
 	return trimmed
 }
 
+/**
+ * Resolve where to send a user immediately after finishing onboarding or accepting
+ * an invite. Post-onboarding redirects must never bounce back onto `/onboarding?invite=...`.
+ */
+export function resolvePostOnboardingRedirect(redirectTo: string | undefined): string {
+	const target = sanitizeRedirectPath(redirectTo)
+	if (isOnboardingInviteUrl(target)) return '/'
+	return target
+}
+
 export function destinationFromPathname(pathname: string): AppDestination {
 	const seg = pathname.split('/')[1]
 	if (seg === 'inbox' || seg === 'mail') return 'inbox'

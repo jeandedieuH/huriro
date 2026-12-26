@@ -4,7 +4,11 @@ import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getStoredActiveWorkspaceId } from '@/lib/active-workspace'
 import { api } from '@/lib/http'
-import { isAllowedOnboardingPath, sanitizeRedirectPath } from '@/lib/navigation'
+import {
+	isAllowedOnboardingPath,
+	resolvePostOnboardingRedirect,
+	sanitizeRedirectPath
+} from '@/lib/navigation'
 import { expectNoViolations } from '@/lib/test-setup'
 import { ForgotPasswordForm } from './components/forgot-password-form'
 import { OnboardingForm } from './components/onboarding-form'
@@ -613,5 +617,14 @@ describe('auth forms', () => {
 		expect(sanitizeRedirectPath('/onboarding?invite=')).toBe('/')
 		expect(sanitizeRedirectPath('/sign-in')).toBe('/')
 		expect(sanitizeRedirectPath('//evil.com')).toBe('/')
+	})
+
+	it('resolvePostOnboardingRedirect prevents redirecting back to onboarding invite links', () => {
+		expect(resolvePostOnboardingRedirect('/onboarding?invite=tok123')).toBe('/')
+		expect(resolvePostOnboardingRedirect('/onboarding')).toBe('/')
+		expect(resolvePostOnboardingRedirect(undefined)).toBe('/')
+		expect(resolvePostOnboardingRedirect('//evil.com')).toBe('/')
+		expect(resolvePostOnboardingRedirect('/tasks')).toBe('/tasks')
+		expect(resolvePostOnboardingRedirect('/projects/ENG/tasks')).toBe('/projects/ENG/tasks')
 	})
 })

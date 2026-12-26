@@ -79,6 +79,7 @@ import {
 	registerProjectNavigator,
 	registerSettingsSectionNavigator,
 	registerTaskNavigator,
+	resolvePostOnboardingRedirect,
 	sanitizeRedirectPath
 } from '@/lib/navigation'
 import { buildSignedOAuthQuery, continueOAuth, isOAuthPagePathname } from '@/lib/oauth'
@@ -434,6 +435,12 @@ function RootComponent() {
 		if (phase.kind === 'onboarding') {
 			if (!isAllowedOnboardingPath(pathname, phase.needsSetup)) {
 				const redirectTarget = pendingRedirectRef.current ?? undefined
+				if (redirectTarget && isOnboardingInviteUrl(redirectTarget)) {
+					// Preserve the invite query parameter directly instead of nesting it under ?redirect=.
+					pendingRedirectRef.current = null
+					void navigate({ href: redirectTarget, replace: true })
+					return
+				}
 				void navigate({
 					to: '/onboarding',
 					...(redirectTarget ? { search: { redirect: redirectTarget } } : {}),
@@ -473,18 +480,24 @@ function RootComponent() {
 			preferPreview.current = false
 			return
 		}
-		const target = sanitizeRedirectPath(redirectTo)
-		pendingRedirectRef.current = target
-		preferPreview.current = false
-		if (phase.kind === 'ready' && isInviteOnboarding) {
-			// Already-signed-in user accepted an invite on /onboarding?invite=...;
-			// leave the invite URL so bootstrap remounts onto the newly pinned workspace.
-			const nextHref = target === `${pathname}${locationSearch}` ? '/' : target
+		if (pathname === '/onboarding') {
+			// Leave /onboarding (and any ?invite= token) after creating or joining a workspace.
+			const nextHref = resolvePostOnboardingRedirect(redirectTo)
 			pendingRedirectRef.current = null
+			preferPreview.current = false
+			if (phase.kind === 'ready') {
+				// Reload onto the newly pinned workspace so stale cross-workspace store state cannot linger.
+				window.location.replace(nextHref)
+				return
+			}
+			setPhase({ kind: 'booting' })
 			setBootAttempt((n) => n + 1)
 			void navigate({ href: nextHref, replace: true })
 			return
 		}
+		const target = sanitizeRedirectPath(redirectTo)
+		pendingRedirectRef.current = target
+		preferPreview.current = false
 		setBootAttempt((n) => n + 1)
 	}
 
