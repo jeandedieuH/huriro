@@ -22,10 +22,12 @@ import type { Queryable } from '@huriro/db'
 import {
 	type ActorContext,
 	checkFeatureEnabled,
+	computeReplyRecipients,
 	type DeploymentMode,
 	isPlausibleEmail,
 	normalizeEmail,
-	normalizeMailSubject
+	normalizeMailSubject,
+	resolveInboundReplyTarget
 } from '@huriro/domain'
 import { assertEntitlement, getWorkspaceEntitlements } from '../../api/entitlements'
 import { insertEntityLink } from '../../api/entity-links'
@@ -537,18 +539,39 @@ export async function applyMailMacro(
 				await insertEvent(tx, actor, conversationId, 'follow_up_set', { macroId, minutes: step.minutes })
 			} else if (step.action === 'insert_template' && step.value) {
 				const rendered = await renderMailTemplate(tx, actor, step.value, {})
-				const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.send')
-				const [identity] = await tx<{ id: string }[]>`
-						SELECT id FROM mail_identities
-						WHERE workspace_id = ${actor.workspaceId} AND account_id = ${conversation.accountId}
-						ORDER BY is_default DESC, created_at ASC LIMIT 1
-					`
-				if (identity && conversation.customerEmail) {
-					await upsertDraft(tx, actor, conversationId, {
-						identityId: identity.id,
-						recipients: { to: [{ email: conversation.customerEmail }] },
-						bodyText: rendered.bodyText
-					})
+				const { conversation, account } = await requireConversation(tx, actor, conversationId, 'mail.send')
+				const [identities, messages, existingDrafts] = await Promise.all([
+					repo.listMailIdentities(tx, actor.workspaceId, account.id),
+					repo.listConversationMessages(tx, actor.workspaceId, conversationId),
+					repo.listConversationDrafts(tx, actor.workspaceId, conversationId)
+				])
+				const identity = identities.find((i) => i.isDefault) ?? identities[0]
+				const ownAddresses = new Set<string>([
+					normalizeEmail(account.address),
+					...identities.map((i) => normalizeEmail(i.address))
+				])
+				const targets = computeReplyRecipients({
+					mode: 'reply',
+					conversationCustomerEmail: conversation.customerEmail,
+					messages,
+					ownAddresses
+				})
+				const existingDraft = [...existingDrafts]
+					.filter((d) => d.status === 'draft')
+					.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+					.at(-1)
+				if (identity && targets.to.length > 0) {
+					await upsertDraft(
+						tx,
+						actor,
+						conversationId,
+						{
+							identityId: existingDraft?.identityId ?? identity.id,
+							recipients: { to: targets.to },
+							bodyText: rendered.bodyText
+						},
+						existingDraft?.id
+					)
 				}
 			}
 		}
@@ -726,19 +749,47 @@ export async function splitConversation(
 	conversationId: string,
 	input: SplitConversationBody
 ): Promise<{ conversationId: string }> {
-	const { conversation } = await requireConversation(tx, actor, conversationId, 'mail.assign')
+	const { conversation, account } = await requireConversation(tx, actor, conversationId, 'mail.assign')
 	const [message] = await tx<
-		{ id: string; receivedAt: string; fromEmail: string | null; sentAt: string | null }[]
+		{
+			id: string
+			direction: 'inbound' | 'outbound'
+			receivedAt: string
+			fromAddr: { email: string; name?: string | null }
+			replyToAddrs: readonly { email: string; name?: string | null }[]
+			toAddrs: readonly { email: string; name?: string | null }[]
+			ccAddrs: readonly { email: string; name?: string | null }[]
+			sentAt: string | null
+		}[]
 	>`
-		SELECT id, received_at::text AS "receivedAt", from_addr->>'email' AS "fromEmail", sent_at::text AS "sentAt"
+		SELECT id, direction, received_at::text AS "receivedAt",
+			from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs",
+			to_addrs AS "toAddrs", cc_addrs AS "ccAddrs", sent_at::text AS "sentAt"
 		FROM mail_messages
 		WHERE workspace_id = ${actor.workspaceId} AND conversation_id = ${conversationId} AND id = ${input.messageId}
 	`
 	if (!message) throw new HttpError(404, 'not_found', 'Split message not found')
+	const identities = await repo.listMailIdentities(tx, actor.workspaceId, account.id)
+	const ownAddresses = new Set<string>([
+		normalizeEmail(account.address),
+		...identities.map((i) => normalizeEmail(i.address))
+	])
+	const resolvedTarget = resolveInboundReplyTarget({
+		from: message.fromAddr,
+		replyTo: message.replyToAddrs,
+		to: message.toAddrs,
+		cc: message.ccAddrs,
+		ownAddresses
+	})
+	const splitCustomerEmail =
+		resolvedTarget.customerAddress?.email ??
+		conversation.customerEmail ??
+		message.fromAddr?.email ??
+		'unknown@example.invalid'
 	const shell = await createConversationShell(tx, actor, {
 		inboxId: conversation.inboxId,
 		subject: input.subject ?? conversation.subject,
-		customerEmail: conversation.customerEmail ?? message.fromEmail ?? 'unknown@example.invalid',
+		customerEmail: splitCustomerEmail,
 		assigneeId: conversation.assigneeId ?? undefined,
 		accountId: conversation.accountId
 	})

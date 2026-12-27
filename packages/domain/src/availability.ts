@@ -119,7 +119,7 @@ function minutesOfHHMM(value: string): number | null {
 export function isValidIanaTimezone(value: string): boolean {
 	if (!value || value.length > 80) return false
 	try {
-		new Intl.DateTimeFormat('en-US', { timeZone: value }).format(0)
+		zonedFormatter(value).format(0)
 		return true
 	} catch {
 		return false
@@ -276,7 +276,15 @@ const WEEKDAY_BY_INTL: Record<string, WeekdayKey> = {
 	Sun: 'sun'
 }
 
-function zonedParts(at: Date, timezone: string): ZonedParts {
+const MAX_ZONED_FORMATTERS = 512
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
+
+// Intl.DateTimeFormat construction is disproportionately expensive in the
+// per-member availability loop. Timezones are user-controlled, so the cache is
+// bounded; clearing avoids unbounded growth while keeping hot zones cached.
+function zonedFormatter(timezone: string): Intl.DateTimeFormat {
+	const cached = zonedFormatters.get(timezone)
+	if (cached) return cached
 	const formatter = new Intl.DateTimeFormat('en-US', {
 		timeZone: timezone,
 		hour12: false,
@@ -287,6 +295,13 @@ function zonedParts(at: Date, timezone: string): ZonedParts {
 		hour: '2-digit',
 		minute: '2-digit'
 	})
+	if (zonedFormatters.size >= MAX_ZONED_FORMATTERS) zonedFormatters.clear()
+	zonedFormatters.set(timezone, formatter)
+	return formatter
+}
+
+function zonedParts(at: Date, timezone: string): ZonedParts {
+	const formatter = zonedFormatter(timezone)
 	const parts = formatter.formatToParts(at)
 	const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
 	const hour = Number(get('hour')) % 24
@@ -335,8 +350,6 @@ function isWithinWorkingHours(
 ): { within: boolean; nextStart: Date | null } {
 	if (!schedule.enabled) return { within: true, nextStart: null }
 	if (!isValidIanaTimezone(schedule.timezone)) return { within: true, nextStart: null }
-	const today = zonedParts(now, schedule.timezone)
-
 	for (let offset = 0; offset <= NEXT_AVAILABLE_HORIZON_DAYS; offset++) {
 		const probe = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000)
 		const local = zonedParts(probe, schedule.timezone)
@@ -366,7 +379,6 @@ function isWithinWorkingHours(
 			if (start > now) return { within: false, nextStart: start }
 		}
 	}
-	void today
 	return { within: false, nextStart: null }
 }
 

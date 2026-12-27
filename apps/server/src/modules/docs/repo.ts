@@ -28,6 +28,39 @@ export interface RawDocStateRow {
 	readonly updatedAt: string
 }
 
+interface DocPageVisibilityArgs {
+	readonly workspaceId: string
+	readonly userId: string
+	readonly isGuest: boolean
+}
+
+/**
+ * Shared doc-page ACL/teamspace predicate fragment. Sync's id-only access probe
+ * and the full listing MUST stay byte-for-byte semantically identical, so both
+ * interpolate this one fragment instead of maintaining parallel ACL SQL.
+ */
+function docPageVisibilityFilters(tx: Queryable, args: DocPageVisibilityArgs) {
+	const aclFilter = args.isGuest
+		? tx`AND can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')`
+		: tx`AND (dp.visibility = 'workspace' OR can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read'))`
+	const teamspaceAccessFilter = tx`AND (
+			dp.teamspace_id IS NULL
+			OR ts.visibility = 'open'
+			OR EXISTS (
+				SELECT 1 FROM teamspace_members tm
+				WHERE tm.workspace_id = dp.workspace_id
+					AND tm.teamspace_id = dp.teamspace_id
+					AND tm.user_id = ${args.userId}
+			)
+			OR can_read(dp.workspace_id, 'teamspace', dp.teamspace_id, ${args.userId}, 'read')
+			OR (
+				ts.visibility = 'closed'
+				AND can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
+			)
+		)`
+	return { aclFilter, teamspaceAccessFilter }
+}
+
 export async function listVisibleDocPages(
 	tx: Queryable,
 	args: {
@@ -98,9 +131,7 @@ export async function listVisibleDocPages(
 		`
 	}
 
-	const aclFilter = args.isGuest
-		? tx`AND can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')`
-		: tx`AND (dp.visibility = 'workspace' OR can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read'))`
+	const { aclFilter, teamspaceAccessFilter } = docPageVisibilityFilters(tx, args)
 
 	return tx<DocPageDto[]>`
 		SELECT
@@ -151,22 +182,46 @@ export async function listVisibleDocPages(
 			${parentFilter}
 			${teamspaceFilter}
 			${aclFilter}
-			AND (
-				dp.teamspace_id IS NULL
-				OR ts.visibility = 'open'
-				OR EXISTS (
-					SELECT 1 FROM teamspace_members tm
-					WHERE tm.workspace_id = dp.workspace_id
-						AND tm.teamspace_id = dp.teamspace_id
-						AND tm.user_id = ${args.userId}
-				)
-				OR can_read(dp.workspace_id, 'teamspace', dp.teamspace_id, ${args.userId}, 'read')
-				OR (
-					ts.visibility = 'closed'
-					AND can_read(dp.workspace_id, 'doc_page', dp.id, ${args.userId}, 'read')
-				)
-			)
+			${teamspaceAccessFilter}
 		ORDER BY dp.depth ASC, dp.position COLLATE "C" ASC, dp.id ASC
+	`
+}
+
+/**
+ * Id/archive-state-only projection of the includeArchived+includeTemplates
+ * visibility query, restricted to pages referenced by one change-feed page.
+ * Keeping the WHERE clause shared with listVisibleDocPages is the security
+ * invariant — this is a narrower SELECT list, never a different ACL.
+ */
+export async function listVisibleDocPageAccessRows(
+	tx: Queryable,
+	args: DocPageVisibilityArgs & {
+		readonly bypassAcl: boolean
+		readonly pageIds: readonly string[]
+	}
+): Promise<{ readonly id: string; readonly archivedAt: string | null }[]> {
+	if (args.pageIds.length === 0) return []
+	if (args.bypassAcl) {
+		return tx<{ id: string; archivedAt: string | null }[]>`
+			SELECT dp.id, dp.archived_at::text AS "archivedAt"
+			FROM doc_pages dp
+			WHERE dp.workspace_id = ${args.workspaceId}
+				AND dp.is_database_row = false
+				AND dp.canvas_channel_id IS NULL
+				AND dp.id = ANY(${[...args.pageIds]}::uuid[])
+		`
+	}
+	const { aclFilter, teamspaceAccessFilter } = docPageVisibilityFilters(tx, args)
+	return tx<{ id: string; archivedAt: string | null }[]>`
+		SELECT dp.id, dp.archived_at::text AS "archivedAt"
+		FROM doc_pages dp
+		LEFT JOIN teamspaces ts ON ts.workspace_id = dp.workspace_id AND ts.id = dp.teamspace_id
+		WHERE dp.workspace_id = ${args.workspaceId}
+			AND dp.is_database_row = false
+			AND dp.canvas_channel_id IS NULL
+			AND dp.id = ANY(${[...args.pageIds]}::uuid[])
+			${aclFilter}
+			${teamspaceAccessFilter}
 	`
 }
 

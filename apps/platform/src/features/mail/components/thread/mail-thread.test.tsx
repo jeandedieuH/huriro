@@ -1,11 +1,20 @@
-import type { MailConversationDto, MailMessageDto, MailTimelineDto } from '@huriro/contracts'
+import type {
+	MailConversationDto,
+	MailDraftDto,
+	MailIdentityDto,
+	MailMessageDto,
+	MailTimelineDto
+} from '@huriro/contracts'
 import { activateI18n } from '@huriro/i18n'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { WorkspaceProvider } from '@/lib/workspace'
+import { ComposeOutboundDialog } from '../compose-outbound-dialog'
 import { ConversationView } from '../conversation-view'
+import { ForwardDialog } from '../forward-dialog'
+import { findInvalidRecipientTokens, resolveRecipientList } from '../recipient-input'
 import {
 	buildMailSrcDoc,
 	countRemoteImages,
@@ -283,6 +292,320 @@ describe('MailHtmlFrame & MessageCard', () => {
 
 			await waitFor(() => {
 				expect((screen.getByPlaceholderText('Write a reply…') as HTMLTextAreaElement).value).toBe('')
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('populates To from Reply-To, excludes all own identities on Reply all, and clears Cc when switching back to Reply', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			const identities: MailIdentityDto[] = [
+				{
+					id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e50',
+					accountId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e02',
+					address: 'support@huriro.example',
+					displayName: 'Support',
+					isDefault: true,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				},
+				{
+					id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e51',
+					accountId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e02',
+					address: 'alias@huriro.example',
+					displayName: 'Alias',
+					isDefault: false,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				}
+			]
+			const tl: MailTimelineDto = {
+				conversation: makeConversation('018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e20', 'noreply@form.example'),
+				messages: [
+					makeMessage({
+						conversationId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e20',
+						fromAddr: { email: 'noreply@form.example', name: 'Web Form' },
+						replyToAddrs: [{ email: 'real@client.example', name: 'Real Client' }],
+						toAddrs: [{ email: 'support@huriro.example' }, { email: 'ops@client.example' }],
+						ccAddrs: [{ email: 'alias@huriro.example' }, { email: 'lead@client.example' }]
+					})
+				],
+				notes: [],
+				events: [],
+				drafts: [],
+				linkedTasks: [],
+				linkedDocs: []
+			}
+
+			render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<ConversationView
+							timeline={tl}
+							loading={false}
+							identities={identities}
+							currentUserId={boot.currentUserId}
+							lastSentDraftId={null}
+							lastSentAt={null}
+							undoWindowSeconds={10}
+							projects={[]}
+							onPatch={vi.fn(async () => {})}
+							onAddNote={vi.fn(async () => {})}
+							onSaveReplyDraft={vi.fn(async () => {
+								throw new Error('not used')
+							})}
+							onSendDraft={vi.fn(async () => {})}
+							onUndoSend={vi.fn(async () => {})}
+							onConvertToTask={vi.fn(async () => {})}
+						/>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+
+			// Default Reply targets Reply-To instead of noreply From.
+			expect(await screen.findByText('Real Client <real@client.example>')).toBeInTheDocument()
+
+			// Switch to Reply all — excludes both own identities and includes external parties.
+			fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
+			expect(screen.getByText('Web Form <noreply@form.example>')).toBeInTheDocument()
+			expect(screen.getByText('ops@client.example')).toBeInTheDocument()
+			expect(screen.getByText('lead@client.example')).toBeInTheDocument()
+			expect(screen.queryByText('alias@huriro.example')).not.toBeInTheDocument()
+
+			// Switch back to Reply — Cc recipients are cleared.
+			fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+			await waitFor(() => {
+				expect(screen.queryByText('ops@client.example')).not.toBeInTheDocument()
+				expect(screen.queryByText('lead@client.example')).not.toBeInTheDocument()
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('updates an existing draft via onUpdateReplyDraft when To/Cc/From change even with identical bodyText', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			const identityA: MailIdentityDto = {
+				id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e50',
+				accountId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e02',
+				address: 'support@huriro.example',
+				displayName: 'Support',
+				isDefault: true,
+				createdAt: '2026-12-20T10:00:00.000Z'
+			}
+			const existingDraft: MailDraftDto = {
+				id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e77',
+				conversationId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e20',
+				identityId: identityA.id,
+				createdBy: boot.currentUserId,
+				body: {},
+				bodyText: 'Draft reply text',
+				recipients: { to: [{ email: 'old@client.example', name: null }] },
+				inReplyToId: null,
+				scheduledSendAt: null,
+				status: 'draft',
+				lockedBy: null,
+				lockedUntil: null,
+				collabEnabled: false,
+				reviewStatus: 'none',
+				reviewerId: null,
+				reviewedAt: null,
+				reviewNote: null,
+				metadata: {},
+				version: 1,
+				createdAt: '2026-12-20T10:00:00.000Z',
+				updatedAt: '2026-12-20T10:00:00.000Z'
+			}
+			const tl: MailTimelineDto = {
+				conversation: makeConversation('018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e20', 'old@client.example'),
+				messages: [makeMessage({ conversationId: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e20' })],
+				notes: [],
+				events: [],
+				drafts: [existingDraft],
+				linkedTasks: [],
+				linkedDocs: []
+			}
+			const onUpdateReplyDraft = vi.fn(async (_draftId: string, body) => ({
+				...existingDraft,
+				recipients: body.recipients
+			}))
+			const onSaveReplyDraft = vi.fn(async () => {
+				throw new Error('should not create orphan draft')
+			})
+			const onSendDraft = vi.fn(async () => {})
+
+			render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<ConversationView
+							timeline={tl}
+							loading={false}
+							identities={[identityA]}
+							currentUserId={boot.currentUserId}
+							lastSentDraftId={null}
+							lastSentAt={null}
+							undoWindowSeconds={10}
+							projects={[]}
+							onPatch={vi.fn(async () => {})}
+							onAddNote={vi.fn(async () => {})}
+							onSaveReplyDraft={onSaveReplyDraft}
+							onUpdateReplyDraft={onUpdateReplyDraft}
+							onSendDraft={onSendDraft}
+							onUndoSend={vi.fn(async () => {})}
+							onConvertToTask={vi.fn(async () => {})}
+						/>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+
+			// Change To recipient without modifying body text.
+			fireEvent.click(await screen.findByRole('button', { name: 'Remove old@client.example' }))
+			const toInput = screen.getByLabelText('To')
+			fireEvent.change(toInput, { target: { value: 'New Lead <new@client.example>' } })
+			fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+			await waitFor(() => {
+				expect(onUpdateReplyDraft).toHaveBeenCalledTimes(1)
+				expect(onSaveReplyDraft).not.toHaveBeenCalled()
+				expect(onUpdateReplyDraft).toHaveBeenCalledWith(
+					existingDraft.id,
+					expect.objectContaining({
+						recipients: { to: [{ email: 'new@client.example', name: 'New Lead' }] }
+					})
+				)
+				expect(onSendDraft).toHaveBeenCalledWith(existingDraft.id)
+			})
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+})
+
+describe('recipient parsing and dialog From/validation behavior', () => {
+	it('parses Name <email> cleanly and flags invalid recipient tokens', () => {
+		expect(resolveRecipientList([], 'Jane Doe <JANE@example.com>, bob@example.com')).toEqual([
+			{ email: 'jane@example.com', name: 'Jane Doe' },
+			{ email: 'bob@example.com', name: null }
+		])
+		expect(findInvalidRecipientTokens('ok@example.com, not-an-email')).toEqual(['not-an-email'])
+	})
+
+	it('ComposeOutboundDialog defaults to isDefault identity, renders From selector, and blocks invalid draft recipients', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			const identities: MailIdentityDto[] = [
+				{
+					id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e60',
+					accountId: 'acct-1',
+					address: 'nondefault@huriro.example',
+					displayName: 'Non Default',
+					isDefault: false,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				},
+				{
+					id: '018f7c9e-7b2a-7c3d-8e4f-5a6b7c8d9e61',
+					accountId: 'acct-1',
+					address: 'primary@huriro.example',
+					displayName: 'Primary',
+					isDefault: true,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				}
+			]
+			const onSubmit = vi.fn(async () => {})
+			render(
+				<WorkspaceProvider boot={boot}>
+					<ComposeOutboundDialog
+						open={true}
+						onOpenChange={() => {}}
+						inboxes={[
+							{
+								id: 'inbox-1',
+								workspaceId: boot.workspaceId,
+								name: 'Support',
+								position: 'a0',
+								settings: {},
+								visibility: 'shared',
+								ownerUserId: null,
+								createdBy: boot.currentUserId,
+								openCount: 0,
+								createdAt: '2026-12-20T10:00:00.000Z'
+							}
+						]}
+						identities={identities}
+						onSubmit={onSubmit}
+					/>
+				</WorkspaceProvider>
+			)
+
+			const dialog = await screen.findByRole('dialog')
+			expect(within(dialog).getByLabelText('From').textContent).toContain('Primary <primary@huriro.example>')
+
+			fireEvent.change(within(dialog).getByLabelText('To'), {
+				target: { value: 'valid@client.example, bad-email' }
+			})
+			fireEvent.change(within(dialog).getByLabelText('Subject'), { target: { value: 'Hello' } })
+			fireEvent.change(within(dialog).getByLabelText('Message'), { target: { value: 'Hi!' } })
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Create draft' }))
+
+			expect(await within(dialog).findByRole('alert')).toHaveTextContent('Invalid email address')
+			expect(onSubmit).not.toHaveBeenCalled()
+		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('ForwardDialog defaults to preferredAccountId default identity and parses Name <email>', async () => {
+		const boot = await createPreviewWorkspace()
+		try {
+			const identities: MailIdentityDto[] = [
+				{
+					id: 'id-other-acct',
+					accountId: 'acct-other',
+					address: 'sales@huriro.example',
+					displayName: 'Sales',
+					isDefault: true,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				},
+				{
+					id: 'id-conv-acct',
+					accountId: 'acct-conv',
+					address: 'support@huriro.example',
+					displayName: 'Support',
+					isDefault: true,
+					createdAt: '2026-12-20T10:00:00.000Z'
+				}
+			]
+			const onSubmit = vi.fn(async () => {})
+			render(
+				<WorkspaceProvider boot={boot}>
+					<ForwardDialog
+						open={true}
+						onOpenChange={() => {}}
+						subject="Need help"
+						identities={identities}
+						preferredAccountId="acct-conv"
+						onSubmit={onSubmit}
+					/>
+				</WorkspaceProvider>
+			)
+
+			const dialog = await screen.findByRole('dialog')
+			expect(within(dialog).getByLabelText('From').textContent).toContain('Support <support@huriro.example>')
+
+			fireEvent.change(within(dialog).getByLabelText('To'), {
+				target: { value: 'Vendor Team <vendor@partner.example>' }
+			})
+			fireEvent.change(within(dialog).getByLabelText('Message'), { target: { value: 'FYI' } })
+			fireEvent.click(within(dialog).getByRole('button', { name: 'Create forward draft' }))
+
+			await waitFor(() => {
+				expect(onSubmit).toHaveBeenCalledWith(
+					expect.objectContaining({
+						identityId: 'id-conv-acct',
+						recipients: { to: [{ email: 'vendor@partner.example', name: 'Vendor Team' }] }
+					})
+				)
 			})
 		} finally {
 			boot.engine.dispose()

@@ -1,4 +1,5 @@
 import type { ContactDto, MailAddress } from '@huriro/contracts'
+import { parseEmailAddressInput, splitRecipientInput } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -17,23 +18,33 @@ export interface RecipientInputProps {
 	readonly className?: string | undefined
 }
 
-const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/**
+ * Return any non-empty tokens in `rawDraft` that cannot be parsed as valid email
+ * addresses so callers can surface an error instead of silently dropping them.
+ */
+export function findInvalidRecipientTokens(rawDraft: string): string[] {
+	const invalid: string[] = []
+	for (const piece of splitRecipientInput(rawDraft)) {
+		if (!parseEmailAddressInput(piece)) {
+			invalid.push(piece)
+		}
+	}
+	return invalid
+}
 
 /**
  * Merges already-committed recipient chips with any valid email remaining in
- * the raw text input so callers never drop typed addresses before submit.
+ * the raw text input (supporting `Name <email>` and quoted display names) so
+ * callers never drop typed addresses before submit.
  */
 export function resolveRecipientList(committed: readonly MailAddress[], rawDraft: string): MailAddress[] {
 	const seen = new Set(committed.map((r) => r.email.trim().toLowerCase()))
 	const result: MailAddress[] = [...committed]
-	for (const piece of rawDraft.split(/[,;\s]+/)) {
-		const trimmed = piece.trim()
-		if (SIMPLE_EMAIL_RE.test(trimmed)) {
-			const lower = trimmed.toLowerCase()
-			if (!seen.has(lower)) {
-				seen.add(lower)
-				result.push({ email: trimmed, name: null })
-			}
+	for (const piece of splitRecipientInput(rawDraft)) {
+		const parsed = parseEmailAddressInput(piece)
+		if (parsed && !seen.has(parsed.email)) {
+			seen.add(parsed.email)
+			result.push({ email: parsed.email, name: parsed.name })
 		}
 	}
 	return result
@@ -128,7 +139,9 @@ export function RecipientInput({
 				))}
 				<input
 					id={id}
-					type="email"
+					type="text"
+					inputMode="email"
+					autoComplete="email"
 					required={required && recipients.length === 0}
 					placeholder={recipients.length === 0 ? placeholder : undefined}
 					value={text}
@@ -140,11 +153,12 @@ export function RecipientInput({
 					onKeyDown={handleKeyDown}
 					onChange={(e) => {
 						const val = e.target.value
-						if (val.includes(',')) {
+						if (val.includes(',') || val.includes(';')) {
 							const merged = resolveRecipientList(recipients, val)
 							if (merged.length > recipients.length) {
 								onChange(merged)
-								setText('')
+								const invalid = findInvalidRecipientTokens(val)
+								setText(invalid.join(', '))
 								return
 							}
 						}

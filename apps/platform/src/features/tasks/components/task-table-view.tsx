@@ -142,6 +142,9 @@ export function TaskTableView({ tasks, statuses, labels, members, pendingEntityI
 	}, [display.groupBy, sortedRows, statusById])
 
 	const flatRows = useMemo(() => groupedRows.flatMap((g) => g.rows), [groupedRows])
+	// O(1) lookup for the spreadsheet-style row index — a per-row findIndex over
+	// flatRows made rendering quadratic in row count.
+	const rowIndexById = useMemo(() => new Map(flatRows.map((r, i) => [r.id, i] as const)), [flatRows])
 
 	useEffect(() => {
 		if (!focusCell) return
@@ -465,7 +468,7 @@ export function TaskTableView({ tasks, statuses, labels, members, pendingEntityI
 									)
 								}
 								for (const task of group.rows) {
-									const rowIndex = flatRows.findIndex((r) => r.id === task.id)
+									const rowIndex = rowIndexById.get(task.id) ?? -1
 									const checked = selectedTaskIds.includes(task.id)
 									rows.push(
 										<tr

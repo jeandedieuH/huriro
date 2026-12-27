@@ -122,6 +122,7 @@ import {
 	listDocCommentsForPage,
 	listDocVersionRows,
 	listSiblingDocPositions,
+	listVisibleDocPageAccessRows,
 	listVisibleDocPages,
 	resolveDocCommentRow,
 	saveFencedDocState,
@@ -235,6 +236,22 @@ export async function listAccessibleDocPages(
 		includeTemplates: query?.includeTemplates ?? false,
 		parentId: query?.parentId,
 		teamspaceId: query?.teamspaceId
+	})
+}
+
+/** Id/archive-state-only visibility rows for sync change-feed filtering. */
+export async function listAccessibleDocPageAccessRows(
+	tx: Queryable,
+	actor: ActorContext,
+	pageIds: readonly string[]
+): Promise<{ readonly id: string; readonly archivedAt: string | null }[]> {
+	if (actor.membership !== 'active' || pageIds.length === 0) return []
+	return listVisibleDocPageAccessRows(tx, {
+		workspaceId: actor.workspaceId,
+		userId: actor.userId,
+		isGuest: actor.roleKey === 'guest',
+		bypassAcl: isAdminDocBypass(actor),
+		pageIds
 	})
 }
 

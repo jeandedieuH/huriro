@@ -36,11 +36,16 @@ import {
 	type ActorContext,
 	attributionOf,
 	checkNumericLimit,
+	computeReplyRecipients,
 	type DeploymentMode,
+	dedupeMailAddresses,
+	extractExternalParticipantEmails,
 	generateKeyBetween,
 	isPlausibleEmail,
 	normalizeEmail,
-	normalizeMailSubject
+	normalizeMailSubject,
+	normalizeRfcMessageId,
+	resolveInboundReplyTarget
 } from '@huriro/domain'
 import { prosemirrorJsonToYDoc } from '@huriro/editor'
 import * as Y from 'yjs'
@@ -191,6 +196,7 @@ function toMessageDto(r: repo.MailMessageRow): MailMessageDto {
 		direction: r.direction,
 		rfcMessageId: r.rfcMessageId,
 		fromAddr: { email: r.fromAddr.email, name: r.fromAddr.name ?? null },
+		replyToAddrs: (r.replyToAddrs ?? []).map((a) => ({ email: a.email, name: a.name ?? null })),
 		toAddrs: r.toAddrs.map((a) => ({ email: a.email, name: a.name ?? null })),
 		ccAddrs: r.ccAddrs.map((a) => ({ email: a.email, name: a.name ?? null })),
 		subject: r.subject,
@@ -1339,14 +1345,32 @@ export async function upsertDraft(
 	if (!identity || identity.accountId !== account.id) {
 		throw new HttpError(422, 'validation_failed', 'Identity does not belong to this conversation account')
 	}
-	const recipients = {
-		to: body.recipients.to.map((a) => ({ email: normalizeEmail(a.email), name: a.name ?? null })),
-		cc: (body.recipients.cc ?? []).map((a) => ({ email: normalizeEmail(a.email), name: a.name ?? null })),
-		bcc: (body.recipients.bcc ?? []).map((a) => ({ email: normalizeEmail(a.email), name: a.name ?? null }))
-	}
-	for (const a of [...recipients.to, ...recipients.cc, ...recipients.bcc]) {
+	const rawTo = body.recipients.to.map((a) => ({ email: normalizeEmail(a.email), name: a.name ?? null }))
+	const rawCc = (body.recipients.cc ?? []).map((a) => ({
+		email: normalizeEmail(a.email),
+		name: a.name ?? null
+	}))
+	const rawBcc = (body.recipients.bcc ?? []).map((a) => ({
+		email: normalizeEmail(a.email),
+		name: a.name ?? null
+	}))
+	for (const a of [...rawTo, ...rawCc, ...rawBcc]) {
 		if (!isPlausibleEmail(a.email)) {
 			throw new HttpError(422, 'validation_failed', `Invalid recipient address: ${a.email.slice(0, 40)}`)
+		}
+	}
+	const recipients = {
+		to: dedupeMailAddresses(rawTo),
+		cc: dedupeMailAddresses(rawCc),
+		bcc: dedupeMailAddresses(rawBcc)
+	}
+	if (recipients.to.length === 0) {
+		throw new HttpError(422, 'validation_failed', 'At least one valid recipient is required')
+	}
+	if (body.inReplyToId) {
+		const replyMsg = await repo.getMailMessage(tx, actor.workspaceId, body.inReplyToId)
+		if (!replyMsg || replyMsg.conversationId !== conversationId) {
+			throw new HttpError(422, 'validation_failed', 'inReplyToId does not belong to this conversation')
 		}
 	}
 	const bodyDoc = body.body ?? {
@@ -1369,6 +1393,8 @@ export async function upsertDraft(
 				? { ...existingMeta, attachmentFileIds: body.attachmentFileIds }
 				: undefined
 		const row = await repo.updateMailDraft(tx, actor.workspaceId, draftId, {
+			identityId: body.identityId,
+			...(body.inReplyToId !== undefined ? { inReplyToId: body.inReplyToId } : {}),
 			body: bodyDoc,
 			bodyText: body.bodyText,
 			recipients: recipients as unknown as Record<string, unknown>,
@@ -2013,6 +2039,7 @@ export async function ingestRawMime(
 				inReplyTo: null,
 				referencesIds: [],
 				fromAddr: { email: 'unknown@invalid', name: null },
+				replyToAddrs: [],
 				toAddrs: [],
 				ccAddrs: [],
 				subject: '[unparseable message]',
@@ -2045,11 +2072,42 @@ export async function ingestRawMime(
 		if (existing) return null
 	}
 
+	const [account, identities] = await Promise.all([
+		repo.getMailAccount(tx, args.workspaceId, args.accountId),
+		repo.listMailIdentities(tx, args.workspaceId, args.accountId)
+	])
+	const ownAddresses = new Set<string>([
+		...(account ? [normalizeEmail(account.address)] : []),
+		...identities.map((i) => normalizeEmail(i.address))
+	])
+	const { direction, customerAddress } = resolveInboundReplyTarget({
+		from: parsed.from,
+		replyTo: parsed.replyTo,
+		to: parsed.to,
+		cc: parsed.cc,
+		ownAddresses
+	})
+	const externalParticipants = extractExternalParticipantEmails({
+		from: parsed.from,
+		replyTo: parsed.replyTo,
+		to: parsed.to,
+		cc: parsed.cc,
+		ownAddresses
+	})
+	const resolvedCustomerEmail =
+		customerAddress?.email ??
+		(parsed.from?.email && !ownAddresses.has(normalizeEmail(parsed.from.email))
+			? normalizeEmail(parsed.from.email)
+			: null)
+
 	const conversation = await findOrCreateConversation(tx, {
 		workspaceId: args.workspaceId,
 		accountId: args.accountId,
 		inboxId: args.inboxId,
-		parsed
+		parsed,
+		customerEmail: resolvedCustomerEmail,
+		externalParticipants,
+		ownAddresses
 	})
 
 	const rawKey = `mail-raw/${args.workspaceId}/${conversation.id}/${parsed.messageId ?? uuid7()}.eml`
@@ -2059,11 +2117,12 @@ export async function ingestRawMime(
 		workspaceId: args.workspaceId,
 		conversationId: conversation.id,
 		accountId: args.accountId,
-		direction: 'inbound',
+		direction,
 		rfcMessageId: parsed.messageId,
 		inReplyTo: parsed.inReplyTo,
 		referencesIds: parsed.references,
 		fromAddr: parsed.from ?? { email: 'unknown@invalid', name: null },
+		replyToAddrs: [...parsed.replyTo],
 		toAddrs: [...parsed.to],
 		ccAddrs: [...parsed.cc],
 		subject: parsed.subject || conversation.subject,
@@ -2076,6 +2135,7 @@ export async function ingestRawMime(
 		attachments: [],
 		authResults: parsed.authResults as unknown as Record<string, unknown> | null,
 		providerRef: args.providerRef ?? {},
+		sendState: direction === 'outbound' ? 'sent' : null,
 		createdBy: null
 	})
 	if (!msg) return null // dedupe raced — ON CONFLICT swallowed it
@@ -2128,11 +2188,27 @@ export async function ingestRawMime(
 		`
 	}
 
+	const existingCustomerNorm = normalizeEmail(conversation.customerEmail)
+	const existingCustomerIsOwn = !existingCustomerNorm || ownAddresses.has(existingCustomerNorm)
+	const nextCustomerEmail =
+		direction === 'inbound'
+			? (resolvedCustomerEmail ?? undefined)
+			: existingCustomerIsOwn
+				? (resolvedCustomerEmail ?? undefined)
+				: undefined
+
 	await repo.updateConversationAfterMessage(tx, args.workspaceId, conversation.id, {
 		lastMessageAt: msg.receivedAt,
-		customerEmail: parsed.from?.email ?? conversation.customerEmail,
+		customerEmail: nextCustomerEmail,
+		firstReplyAt:
+			direction === 'outbound' && !conversation.firstReplyAt
+				? (parsed.date?.toISOString() ?? msg.receivedAt)
+				: undefined,
 		// An inbound message on a snoozed/closed conversation re-opens it.
-		status: conversation.status === 'snoozed' || conversation.status === 'closed' ? 'open' : undefined
+		status:
+			direction === 'inbound' && (conversation.status === 'snoozed' || conversation.status === 'closed')
+				? 'open'
+				: undefined
 	})
 
 	await insertOutbox(
@@ -2155,8 +2231,8 @@ export async function ingestRawMime(
 		subject: parsed.subject || conversation.subject,
 		snippet: parsed.snippet,
 		bodyText: parsed.textBody?.slice(0, 8000) ?? '',
-		customerEmail: parsed.from?.email ?? null,
-		direction: 'inbound'
+		customerEmail: nextCustomerEmail ?? conversation.customerEmail ?? null,
+		direction
 	})
 	// ADR-0037: LAST write in the tx — the change-feed hint that makes inbound
 	// mail live for permissioned clients (previously inbound mail wrote no
@@ -2170,7 +2246,8 @@ export async function ingestRawMime(
 
 /**
  * Threading (§14.4): Message-Id link wins; else normalized-subject match on
- * the same account. Ambiguous → new conversation (never wrong-attach).
+ * the same account ONLY when external participants overlap. Ambiguous → new
+ * conversation (never attach Customer B's email onto Customer A's thread).
  */
 async function findOrCreateConversation(
 	tx: Queryable,
@@ -2179,12 +2256,17 @@ async function findOrCreateConversation(
 		readonly accountId: string
 		readonly inboxId: string
 		readonly parsed: ParsedMime
+		readonly customerEmail: string | null
+		readonly externalParticipants: ReadonlySet<string>
+		readonly ownAddresses: ReadonlySet<string>
 	}
 ): Promise<repo.MailConversationRow> {
 	const normalized = normalizeMailSubject(args.parsed.subject)
 
-	// 1. In-Reply-To / References direct hits on existing messages.
-	const refs = [args.parsed.inReplyTo, ...args.parsed.references].filter((r): r is string => !!r)
+	// 1. In-Reply-To / References direct hits on existing messages (most recent first).
+	const refs = [args.parsed.inReplyTo, ...[...args.parsed.references].reverse()].filter(
+		(r): r is string => !!r
+	)
 	for (const ref of refs) {
 		const parent = await repo.findMessageByRfcId(tx, args.workspaceId, args.accountId, ref)
 		if (parent) {
@@ -2193,10 +2275,28 @@ async function findOrCreateConversation(
 		}
 	}
 
-	// 2. Same account + same normalized subject → thread (RFC 8621 heuristic).
-	if (normalized) {
-		const candidate = await repo.findConversationByThreadKey(tx, args.workspaceId, args.accountId, normalized)
-		if (candidate) return candidate
+	// 2. Same account + same normalized subject + overlapping external participant.
+	if (normalized && args.externalParticipants.size > 0) {
+		const candidates = await repo.listConversationsByThreadKey(
+			tx,
+			args.workspaceId,
+			args.accountId,
+			normalized
+		)
+		for (const candidate of candidates) {
+			const candidateCustomer = normalizeEmail(candidate.customerEmail)
+			if (
+				candidateCustomer &&
+				!args.ownAddresses.has(candidateCustomer) &&
+				args.externalParticipants.has(candidateCustomer)
+			) {
+				return candidate
+			}
+			const participants = await repo.listConversationParticipantEmails(tx, args.workspaceId, candidate.id)
+			for (const ext of args.externalParticipants) {
+				if (participants.has(ext)) return candidate
+			}
+		}
 	}
 
 	return repo.insertMailConversation(tx, {
@@ -2205,7 +2305,7 @@ async function findOrCreateConversation(
 		accountId: args.accountId,
 		subject: args.parsed.subject || '(no subject)',
 		normalizedSubject: normalized || `(single-${uuid7()})`,
-		customerEmail: args.parsed.from?.email ?? null,
+		customerEmail: args.customerEmail ?? args.parsed.from?.email ?? null,
 		lastMessageAt: new Date().toISOString()
 	})
 }
@@ -2539,10 +2639,22 @@ export async function sendDueDraft(
 	}
 	const transport = deps.transportOverride ?? transportFor(account, creds, deps.cfg, accessToken)
 
-	const recipients = draft.recipients as {
-		to: { email: string; name?: string | null }[]
+	const rawRecipients = draft.recipients as {
+		to?: { email: string; name?: string | null }[]
 		cc?: { email: string; name?: string | null }[]
 		bcc?: { email: string; name?: string | null }[]
+	}
+	const recipients = {
+		to: dedupeMailAddresses(Array.isArray(rawRecipients.to) ? rawRecipients.to : []),
+		cc: dedupeMailAddresses(Array.isArray(rawRecipients.cc) ? rawRecipients.cc : []),
+		bcc: dedupeMailAddresses(Array.isArray(rawRecipients.bcc) ? rawRecipients.bcc : [])
+	}
+	if (recipients.to.length === 0) {
+		await repo.updateMailDraft(tx, workspaceId, draftId, {
+			status: 'draft',
+			scheduledSendAt: null
+		})
+		return false
 	}
 	const metaObj =
 		draft.metadata && typeof draft.metadata === 'object' && !Array.isArray(draft.metadata)
@@ -2575,6 +2687,9 @@ export async function sendDueDraft(
 	}
 	const rfcMessageId = `<${uuid7()}@${account.address.split('@')[1]}>`
 	let inReplyToMsg = draft.inReplyToId ? await repo.getMailMessage(tx, workspaceId, draft.inReplyToId) : null
+	if (inReplyToMsg && inReplyToMsg.conversationId !== conv.id) {
+		inReplyToMsg = null
+	}
 	// Fall back to the latest message with an RFC Message-Id so threading headers
 	// remain intact even if the draft was saved without an explicit inReplyToId.
 	if (!inReplyToMsg?.rfcMessageId) {
@@ -2594,19 +2709,26 @@ export async function sendDueDraft(
 	const sanitizedOutboundHtml = renderedHtml ? sanitizeMailHtml(renderedHtml) : null
 
 	const referenceChain = inReplyToMsg
-		? [...new Set([...inReplyToMsg.referencesIds, inReplyToMsg.rfcMessageId ?? ''].filter(Boolean))]
+		? [
+				...new Set(
+					[...inReplyToMsg.referencesIds, inReplyToMsg.rfcMessageId ?? '']
+						.map((id) => normalizeRfcMessageId(id))
+						.filter((id): id is string => id !== null)
+				)
+			]
 		: []
+	const normalizedInReplyTo = normalizeRfcMessageId(inReplyToMsg?.rfcMessageId)
 
 	try {
 		const result = await transport.send({
 			from: { email: identity.address, name: identity.displayName },
 			to: recipients.to,
-			cc: recipients.cc ?? [],
-			bcc: recipients.bcc ?? [],
+			cc: recipients.cc,
+			bcc: recipients.bcc,
 			subject: conv.subject,
 			textBody: finalBodyText,
 			htmlBody: renderedHtml || null,
-			inReplyTo: inReplyToMsg?.rfcMessageId ?? null,
+			inReplyTo: normalizedInReplyTo,
 			references: referenceChain,
 			messageId: rfcMessageId,
 			attachments: outboundAttachments
@@ -2617,11 +2739,12 @@ export async function sendDueDraft(
 			accountId: account.id,
 			direction: 'outbound',
 			rfcMessageId,
-			inReplyTo: inReplyToMsg?.rfcMessageId ?? null,
+			inReplyTo: normalizedInReplyTo,
 			referencesIds: referenceChain,
 			fromAddr: { email: identity.address, name: identity.displayName },
+			replyToAddrs: [],
 			toAddrs: recipients.to,
-			ccAddrs: recipients.cc ?? [],
+			ccAddrs: recipients.cc,
 			subject: conv.subject,
 			snippet: finalBodyText.replace(/\s+/g, ' ').trim().slice(0, 200),
 			sentAt: new Date().toISOString(),
@@ -2844,20 +2967,30 @@ export async function processMailOutboxEvent(
 				})
 				// Resolution-loop draft: deterministic server-generated first draft today;
 				// workspaces with AI enabled can replace this body through compose AI.
-				if (conv.customerEmail) {
-					const [identity] = await tx<{ id: string }[]>`
-						SELECT i.id
-						FROM mail_identities i
-						JOIN mail_conversations c ON c.workspace_id = i.workspace_id AND c.account_id = i.account_id
-						WHERE c.workspace_id = ${event.workspaceId} AND c.id = ${conv.id}
-						ORDER BY i.is_default DESC, i.created_at ASC LIMIT 1
-					`
-					if (identity) {
+				const convDetail = await repo.getMailConversation(tx, event.workspaceId, conv.id)
+				if (convDetail) {
+					const [acct, identities, convMessages] = await Promise.all([
+						repo.getMailAccount(tx, event.workspaceId, convDetail.accountId),
+						repo.listMailIdentities(tx, event.workspaceId, convDetail.accountId),
+						repo.listConversationMessages(tx, event.workspaceId, conv.id)
+					])
+					const identity = identities.find((i) => i.isDefault) ?? identities[0]
+					const ownAddresses = new Set<string>([
+						...(acct ? [normalizeEmail(acct.address)] : []),
+						...identities.map((i) => normalizeEmail(i.address))
+					])
+					const targets = computeReplyRecipients({
+						mode: 'reply',
+						conversationCustomerEmail: convDetail.customerEmail,
+						messages: convMessages,
+						ownAddresses
+					})
+					if (identity && targets.to.length > 0) {
 						await tx`
 							INSERT INTO mail_drafts (workspace_id, conversation_id, identity_id, recipients, body, body_text, status, metadata, created_by)
 							VALUES (
 								${event.workspaceId}, ${conv.id}, ${identity.id},
-								${tx.json({ to: [{ email: conv.customerEmail }] } as never)},
+								${tx.json({ to: targets.to, cc: [], bcc: [] } as never)},
 								'{}'::jsonb,
 								${`Hi,\n\nThe task linked to this conversation (${String(p['identifier'] ?? '')}: ${String(p['title'] ?? '')}) has been completed. Please let us know if anything still needs attention.\n\nBest regards`},
 								'draft', ${tx.json({ generatedBy: 'task_resolution_loop', taskId } as never)}, NULL
@@ -2948,11 +3081,20 @@ export async function createAgentDraftReply(
 		throw new HttpError(422, 'validation_failed', 'No sending identity is configured for this mail account')
 	}
 	const timeline = await repo.listConversationMessages(tx, actor.workspaceId, conversationId)
-	const latestInbound = [...timeline].reverse().find((m) => m.direction === 'inbound')
-	const fallbackRecipient = latestInbound?.fromAddr ?? timeline[0]?.fromAddr
-	if (!fallbackRecipient || !isPlausibleEmail(fallbackRecipient.email)) {
+	const ownAddresses = new Set<string>([
+		normalizeEmail(account.address),
+		...identities.map((i) => normalizeEmail(i.address))
+	])
+	const replyTargets = computeReplyRecipients({
+		mode: 'reply',
+		conversationCustomerEmail: conversation.customerEmail,
+		messages: timeline,
+		ownAddresses
+	})
+	if (replyTargets.to.length === 0) {
 		throw new HttpError(422, 'validation_failed', 'Could not determine reply recipient for conversation')
 	}
+	const latestInbound = [...timeline].reverse().find((m) => m.direction === 'inbound')
 	const bodyDoc = {
 		type: 'doc',
 		content: [{ type: 'paragraph', content: [{ type: 'text', text: input.bodyText }] }]
@@ -2965,7 +3107,7 @@ export async function createAgentDraftReply(
 		body: bodyDoc,
 		bodyText: input.bodyText,
 		recipients: {
-			to: [{ email: normalizeEmail(fallbackRecipient.email), name: fallbackRecipient.name ?? null }],
+			to: replyTargets.to,
 			cc: [],
 			bcc: []
 		},

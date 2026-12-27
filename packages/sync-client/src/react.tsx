@@ -3,10 +3,10 @@ import { eq, useLiveQuery } from '@tanstack/react-db'
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useEffect,
 	useRef,
-	useState,
 	useSyncExternalStore
 } from 'react'
 import type { HuriroSyncEngine, SyncEngineStatus, SyncEntityChange } from './engine'
@@ -69,27 +69,185 @@ export function usePendingMutations(): readonly QueuedMutation[] {
 	)
 }
 
-export function useCollectionItems<T extends { readonly id: string }>(
-	collection: Collection<T, string>
-): T[] {
-	const [items, setItems] = useState<T[]>(() => collection.toArray)
+interface SharedCollectionStore<T extends { readonly id: string }> {
+	snapshot: readonly T[] | null
+	subscriberCount: number
+	listeners: Set<() => void>
+	unsubscribeCollection: (() => void) | null
+	// Index over the current array snapshot for identity-stable row lookups.
+	// Rebuilt lazily only when the array snapshot identity changes.
+	rowIndex: Map<string, T> | null
+	rowIndexSource: readonly T[] | null
+}
 
-	useEffect(() => {
-		setItems(collection.toArray)
+type AnyRow = { readonly id: string }
+type AnyCollection = Collection<AnyRow, string>
+
+// Dozens of components subscribe to the same hot collections (notably tasks).
+// One store per collection means one TanStack subscription and one array copy
+// per change, instead of one of each per mounted component.
+const sharedCollectionStores = new WeakMap<AnyCollection, SharedCollectionStore<AnyRow>>()
+const EMPTY_COLLECTION_ITEMS: readonly never[] = []
+
+function itemsElementwiseEqual<T extends AnyRow>(a: readonly T[], b: readonly T[]): boolean {
+	if (a.length !== b.length) return false
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) return false
+	}
+	return true
+}
+
+function sharedStoreFor<T extends AnyRow>(collection: Collection<T, string>): SharedCollectionStore<T> {
+	const key = collection as unknown as AnyCollection
+	let store = sharedCollectionStores.get(key)
+	if (!store) {
+		store = {
+			snapshot: null,
+			subscriberCount: 0,
+			listeners: new Set(),
+			unsubscribeCollection: null,
+			rowIndex: null,
+			rowIndexSource: null
+		}
+		sharedCollectionStores.set(key, store)
+	}
+	return store as SharedCollectionStore<T>
+}
+
+function refreshSharedSnapshot<T extends AnyRow>(
+	collection: Collection<T, string>,
+	store: SharedCollectionStore<T>
+): readonly T[] {
+	const next = collection.toArray
+	if (store.snapshot && itemsElementwiseEqual(store.snapshot, next)) return store.snapshot
+	store.snapshot = next
+	return next
+}
+
+function subscribeSharedCollection<T extends AnyRow>(
+	collection: Collection<T, string>,
+	listener: () => void
+): () => void {
+	const store = sharedStoreFor(collection)
+	store.listeners.add(listener)
+	if (store.subscriberCount === 0) {
+		// Refresh before subscribing so a write that landed between render and
+		// the effect is included in the first subscribed snapshot.
+		refreshSharedSnapshot(collection, store)
 		// Explicit `includeInitialState: false` calls `markAllStateAsSeen()` in @tanstack/db so
 		// delete events for rows already present at mount time are not filtered out.
 		const sub = collection.subscribeChanges(
 			() => {
-				setItems(collection.toArray)
+				refreshSharedSnapshot(collection, store)
+				for (const notify of store.listeners) notify()
 			},
 			{ includeInitialState: false }
 		)
-		return () => {
-			sub.unsubscribe()
-		}
-	}, [collection])
+		store.unsubscribeCollection = () => sub.unsubscribe()
+	}
+	store.subscriberCount += 1
 
-	return items
+	return () => {
+		store.listeners.delete(listener)
+		store.subscriberCount -= 1
+		if (store.subscriberCount === 0) {
+			store.unsubscribeCollection?.()
+			store.unsubscribeCollection = null
+		}
+	}
+}
+
+function sharedCollectionSnapshot<T extends AnyRow>(collection: Collection<T, string>): readonly T[] {
+	const store = sharedStoreFor(collection)
+	// With no subscribers there is no live change feed, so read fresh on every
+	// snapshot request but retain the prior array when all row identities match.
+	if (store.subscriberCount === 0) return refreshSharedSnapshot(collection, store)
+	return store.snapshot ?? refreshSharedSnapshot(collection, store)
+}
+
+/**
+ * Identity-stable single-row snapshot derived from the shared array snapshot.
+ *
+ * collection.get(key) re-enriches rows with TanStack virtual props through a
+ * cache that does not guarantee identity stability for a live, subscribed
+ * collection — every call can return a fresh object, which makes
+ * useSyncExternalStore tear/loop forever. The array snapshot, in contrast, is
+ * already elementwise-stabilised, so row objects inside it keep their identity
+ * across renders. Row lookups are therefore served from a Map over that array,
+ * rebuilt once per actual collection change and shared by every consumer.
+ */
+function sharedCollectionRowSnapshot<T extends AnyRow>(
+	collection: Collection<T, string>,
+	key: string
+): T | null {
+	const arr = sharedCollectionSnapshot(collection)
+	const store = sharedStoreFor(collection)
+	if (store.rowIndexSource !== arr || !store.rowIndex) {
+		const index = new Map<string, T>()
+		for (const row of arr) index.set(collection.getKeyFromItem(row), row)
+		store.rowIndex = index as Map<string, AnyRow> as Map<string, T>
+		store.rowIndexSource = arr
+	}
+	return store.rowIndex.get(key) ?? null
+}
+
+export function useCollectionItems<T extends { readonly id: string }>(
+	collection: Collection<T, string>
+): readonly T[] {
+	const subscribe = useCallback(
+		(listener: () => void) => subscribeSharedCollection(collection, listener),
+		[collection]
+	)
+	const getSnapshot = useCallback(() => sharedCollectionSnapshot(collection), [collection])
+	const getServerSnapshot = useCallback(() => sharedCollectionSnapshot(collection), [collection])
+	return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+}
+
+/** Null-safe variant for provider-less stories/tests. */
+export function useOptionalCollectionItems<T extends { readonly id: string }>(
+	collection: Collection<T, string> | null
+): readonly T[] {
+	const subscribe = useCallback(
+		(listener: () => void) => (collection ? subscribeSharedCollection(collection, listener) : () => {}),
+		[collection]
+	)
+	const getSnapshot = useCallback(
+		() => (collection ? sharedCollectionSnapshot(collection) : EMPTY_COLLECTION_ITEMS),
+		[collection]
+	)
+	const getServerSnapshot = useCallback(() => EMPTY_COLLECTION_ITEMS, [])
+	return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+}
+
+/** Subscribe to one row by key while sharing the collection-level feed. */
+export function useCollectionItem<T extends { readonly id: string }>(
+	collection: Collection<T, string>,
+	id: string
+): T | null {
+	const subscribe = useCallback(
+		(listener: () => void) => subscribeSharedCollection(collection, listener),
+		[collection]
+	)
+	const getSnapshot = useCallback(() => sharedCollectionRowSnapshot(collection, id), [collection, id])
+	const getServerSnapshot = useCallback(() => sharedCollectionRowSnapshot(collection, id), [collection, id])
+	return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
+}
+
+/** Null-safe single-row variant for provider-less stories/tests. */
+export function useOptionalCollectionItem<T extends { readonly id: string }>(
+	collection: Collection<T, string> | null,
+	id: string | null
+): T | null {
+	const subscribe = useCallback(
+		(listener: () => void) => (collection ? subscribeSharedCollection(collection, listener) : () => {}),
+		[collection]
+	)
+	const getSnapshot = useCallback(
+		() => (collection && id ? sharedCollectionRowSnapshot(collection, id) : null),
+		[collection, id]
+	)
+	const getServerSnapshot = useCallback(() => null, [])
+	return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 }
 
 export interface UseSyncScopeResult {

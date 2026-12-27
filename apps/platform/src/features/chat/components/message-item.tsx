@@ -1,7 +1,7 @@
 import type { ChatMessageDto, ChatPollDto, ChatRichLinkDto, WorkspaceEmojiDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Bookmark, Bot, CornerDownRight, Forward, Pin } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -35,6 +35,9 @@ export interface MessageItemProps {
 	readonly isPinned?: boolean | undefined
 	readonly isSaved?: boolean | undefined
 	readonly messagesById?: ReadonlyMap<string, ChatMessageDto> | undefined
+	/** Resolved reply target — passing the object directly keeps each memoized
+	 *  item independent of the whole-message-map identity. */
+	readonly quotedMessage?: ChatMessageDto | undefined
 	readonly memberNamesById?: ReadonlyMap<string, string> | undefined
 	readonly workspaceEmojis?: readonly WorkspaceEmojiDto[] | undefined
 	readonly pollsById?: ReadonlyMap<string, ChatPollDto> | undefined
@@ -60,7 +63,7 @@ export interface MessageItemProps {
 	readonly onClickChannel?: ((channelName: string) => void) | undefined
 }
 
-export function MessageItem({
+export const MessageItem = memo(function MessageItem({
 	message,
 	currentUserId,
 	isThreadView,
@@ -69,6 +72,7 @@ export function MessageItem({
 	isPinned,
 	isSaved,
 	messagesById,
+	quotedMessage: quotedMessageProp,
 	memberNamesById,
 	workspaceEmojis = [],
 	pollsById,
@@ -139,7 +143,8 @@ export function MessageItem({
 		huddleId !== null &&
 		(activeHuddleId === huddleId || metadata?.['status'] === 'active') &&
 		metadata?.['ended'] !== true
-	const quotedMessage = message.replyToMessageId ? messagesById?.get(message.replyToMessageId) : undefined
+	const quotedMessage =
+		quotedMessageProp ?? (message.replyToMessageId ? messagesById?.get(message.replyToMessageId) : undefined)
 	const forwardedFrom = asRecord(metadata?.['forwardedFrom'])
 	const isBroadcast = Boolean(message.broadcastToChannel && message.threadParentId)
 	const hasContextBanner = Boolean(isPinned || isBroadcast || forwardedFrom)
@@ -427,4 +432,4 @@ export function MessageItem({
 			) : null}
 		</article>
 	)
-}
+})

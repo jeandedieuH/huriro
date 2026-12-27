@@ -243,10 +243,19 @@ export {
 	needsRebalance,
 	rebalanceKeys
 } from './fractional-index'
+export type { MailAddressLike, NormalizedMailAddress } from './mail'
 export {
+	computeReplyRecipients,
+	dedupeMailAddresses,
+	extractExternalParticipantEmails,
 	isPlausibleEmail,
 	normalizeEmail,
 	normalizeMailSubject,
+	normalizeRfcMessageId,
+	parseEmailAddressInput,
+	resolveInboundReplyTarget,
+	rfcMessageIdVariants,
+	splitRecipientInput,
 	threadingKeyMatches
 } from './mail'
 export type {

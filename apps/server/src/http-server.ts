@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import type { Server } from 'bun'
+import { compressResponse } from './http-compression'
 import type { RealtimeHandler, SocketData } from './realtime'
 
 export interface HttpFetchApp {
@@ -227,10 +228,11 @@ export function createUnifiedFetchHandler(
 		if (opts.realtime && srv && (url.pathname === '/ws' || url.pathname === '/collab')) {
 			return opts.realtime.fetch(req, srv)
 		}
-		if (staticHandler && (req.method === 'GET' || req.method === 'HEAD') && !isBackendPath(url.pathname)) {
-			return staticHandler(req)
-		}
-		return opts.app.fetch(req)
+		const response =
+			staticHandler && (req.method === 'GET' || req.method === 'HEAD') && !isBackendPath(url.pathname)
+				? await staticHandler(req)
+				: await opts.app.fetch(req)
+		return compressResponse(req, response)
 	}
 }
 
@@ -238,29 +240,19 @@ export function startUnifiedServer(opts: UnifiedServerOptions): {
 	readonly port: number
 	stop(): Promise<void>
 } {
-	const staticHandler = opts.staticDir
-		? createStaticAssetHandler(opts.staticDir, { resolvePublicDocHead: opts.resolvePublicDocHead })
-		: undefined
-
+	// Both realtime and plain HTTP go through the same handler so compression,
+	// static fallback, and backend routing cannot drift apart.
+	const fetchHandler = createUnifiedFetchHandler(opts)
 	const server = opts.realtime
 		? Bun.serve<SocketData>({
 				port: opts.port,
-				fetch: createUnifiedFetchHandler(opts),
+				fetch: fetchHandler,
 				websocket: opts.realtime.websocket
 			})
 		: Bun.serve({
 				port: opts.port,
-				fetch: async (req): Promise<Response> => {
-					const url = new URL(req.url)
-					if (
-						staticHandler &&
-						(req.method === 'GET' || req.method === 'HEAD') &&
-						!isBackendPath(url.pathname)
-					) {
-						return staticHandler(req)
-					}
-					return opts.app.fetch(req)
-				}
+				fetch: async (req): Promise<Response> =>
+					(await fetchHandler(req)) ?? new Response('Not found', { status: 404 })
 			})
 
 	return {

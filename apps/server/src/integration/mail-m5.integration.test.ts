@@ -465,4 +465,189 @@ describe('M5 shared inbox (PostgreSQL 19)', () => {
 		const badInbound = await postRawMime(app, '/api/v1/mail/inbound/mi_deadbeef', CUSTOMER_MIME)
 		expect(badInbound.status).toBe(404)
 	}, 30_000)
+
+	test('5. addressing safety: same subject across customers stays separate, Reply-To wins, self-sent is outbound, References-only threads, PATCH draft updates recipients', async () => {
+		if (!db) return
+		const fixture = await seedM1Fixture(db.owner)
+		const { app, pubsub, blobStorage, rootSecret } = createIntegrationServer(db, {
+			mail: { publicBaseUrl: 'http://localhost' }
+		})
+		const drain = () =>
+			drainOutboxOnce(db!.app, pubsub, {
+				blobStorage,
+				rootSecret,
+				mail: {},
+				onlyWorkspaceId: fixture.workspaceId
+			})
+
+		const acctRes = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/mail/accounts',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: {
+				provider: 'inbound_parse',
+				address: 'support@test.huriro.xyz',
+				displayName: 'Support',
+				visibility: 'workspace'
+			}
+		})
+		expect(acctRes.status).toBe(201)
+		const accountId = String(acctRes.json['id'])
+		const token = extractInboundToken(acctRes.json['inboundUrl'])
+
+		const id1 = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/mail/identities',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { accountId, address: 'support@test.huriro.xyz', displayName: 'Support', isDefault: true }
+		})
+		const id2 = await apiRequest(app, {
+			method: 'POST',
+			path: '/api/v1/mail/identities',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: { accountId, address: 'billing@test.huriro.xyz', displayName: 'Billing', isDefault: false }
+		})
+		expect(id1.status).toBe(201)
+		expect(id2.status).toBe(201)
+
+		// Customer A sends "Billing question"
+		await postRawMime(
+			app,
+			`/api/v1/mail/inbound/${token}`,
+			[
+				'From: Alice <alice@company-a.example>',
+				'To: Support <support@test.huriro.xyz>',
+				'Subject: Billing question',
+				'Message-Id: <alice-root@company-a.example>',
+				'',
+				'Alice question'
+			].join('\r\n')
+		)
+		// Customer B sends the exact same subject — MUST create a separate conversation
+		await postRawMime(
+			app,
+			`/api/v1/mail/inbound/${token}`,
+			[
+				'From: Bob <bob@company-b.example>',
+				'To: Support <support@test.huriro.xyz>',
+				'Subject: Billing question',
+				'Message-Id: <bob-root@company-b.example>',
+				'',
+				'Bob question'
+			].join('\r\n')
+		)
+		// Contact form with Reply-To
+		await postRawMime(
+			app,
+			`/api/v1/mail/inbound/${token}`,
+			[
+				'From: Web Form <noreply@form.example>',
+				'Reply-To: Real Customer <real@client.example>',
+				'To: Support <support@test.huriro.xyz>',
+				'Subject: Website inquiry',
+				'Message-Id: <form-1@form.example>',
+				'',
+				'Please contact me back.'
+			].join('\r\n')
+		)
+		// References-only reply to Alice (no In-Reply-To)
+		await postRawMime(
+			app,
+			`/api/v1/mail/inbound/${token}`,
+			[
+				'From: Alice <alice@company-a.example>',
+				'To: Support <support@test.huriro.xyz>',
+				'Subject: Re: Billing question',
+				'Message-Id: <alice-2@company-a.example>',
+				'References: <alice-root@company-a.example>',
+				'',
+				'Follow-up from Alice.'
+			].join('\r\n')
+		)
+		// Synced self-sent email to Alice — must be outbound and keep Alice as customerEmail
+		await postRawMime(
+			app,
+			`/api/v1/mail/inbound/${token}`,
+			[
+				'From: Support <support@test.huriro.xyz>',
+				'To: Alice <alice@company-a.example>',
+				'Subject: Re: Billing question',
+				'Message-Id: <support-reply@test.huriro.xyz>',
+				'In-Reply-To: <alice-2@company-a.example>',
+				'',
+				'We refunded the charge.'
+			].join('\r\n')
+		)
+		await drain()
+
+		const convList = await apiRequest(app, {
+			path: '/api/v1/mail/conversations',
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		const convs = convList.json['data'] as Record<string, unknown>[]
+		const billingConvs = convs.filter((c) => c['subject'] === 'Billing question')
+		expect(billingConvs).toHaveLength(2)
+		const aliceConv = billingConvs.find((c) => c['customerEmail'] === 'alice@company-a.example')!
+		const bobConv = billingConvs.find((c) => c['customerEmail'] === 'bob@company-b.example')!
+		expect(aliceConv).toBeTruthy()
+		expect(bobConv).toBeTruthy()
+		expect(aliceConv['id']).not.toBe(bobConv['id'])
+
+		// Alice's conversation has root + References-only reply + outbound self-sent reply
+		const aliceTl = await apiRequest(app, {
+			path: `/api/v1/mail/conversations/${aliceConv['id']}/timeline`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		const aliceMsgs = aliceTl.json['messages'] as Record<string, unknown>[]
+		expect(aliceMsgs).toHaveLength(3)
+		expect(
+			aliceMsgs.find((m) => m['rfcMessageId'] === '<support-reply@test.huriro.xyz>')?.['direction']
+		).toBe('outbound')
+
+		// Form inquiry stores Reply-To as customerEmail and exposes replyToAddrs
+		const formConv = convs.find((c) => c['subject'] === 'Website inquiry')!
+		expect(formConv['customerEmail']).toBe('real@client.example')
+		const formTl = await apiRequest(app, {
+			path: `/api/v1/mail/conversations/${formConv['id']}/timeline`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId
+		})
+		const formMsg = (formTl.json['messages'] as Record<string, unknown>[])[0]!
+		expect(formMsg['replyToAddrs']).toEqual([{ email: 'real@client.example', name: 'Real Customer' }])
+
+		// PATCH draft updates both recipients and identityId
+		const draft = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/mail/conversations/${formConv['id']}/drafts`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: {
+				identityId: id1.json['id'],
+				recipients: { to: [{ email: 'real@client.example' }] },
+				bodyText: 'Initial draft'
+			}
+		})
+		expect(draft.status).toBe(201)
+		const patched = await apiRequest(app, {
+			method: 'PATCH',
+			path: `/api/v1/mail/drafts/${draft.json['id']}`,
+			workspaceId: fixture.workspaceId,
+			userId: fixture.memberAId,
+			body: {
+				identityId: id2.json['id'],
+				recipients: { to: [{ email: 'corrected@client.example', name: 'Corrected' }] },
+				bodyText: 'Updated draft'
+			}
+		})
+		expect(patched.status).toBe(200)
+		expect(patched.json['identityId']).toBe(id2.json['id'])
+		expect((patched.json['recipients'] as Record<string, unknown>)['to']).toEqual([
+			{ email: 'corrected@client.example', name: 'Corrected' }
+		])
+	}, 30_000)
 })

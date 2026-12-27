@@ -197,6 +197,7 @@ export const MailMessageDto = Type.Object({
 	direction: Type.Union([Type.Literal('inbound'), Type.Literal('outbound')]),
 	rfcMessageId: Type.Union([Type.String(), Type.Null()]),
 	fromAddr: MailAddress,
+	replyToAddrs: Type.Optional(Type.Array(MailAddress)),
 	toAddrs: Type.Array(MailAddress),
 	ccAddrs: Type.Array(MailAddress),
 	subject: Type.Union([Type.String(), Type.Null()]),

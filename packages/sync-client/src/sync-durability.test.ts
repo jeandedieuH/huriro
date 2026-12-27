@@ -1,5 +1,11 @@
 import { describe, expect, jest, test } from 'bun:test'
-import type { ProjectDto, SyncChangeDto, SyncChangesResponse, SyncSnapshotResponse } from '@huriro/contracts'
+import type {
+	ProjectDto,
+	SyncChangeDto,
+	SyncChangesResponse,
+	SyncSnapshotResponse,
+	TaskDto
+} from '@huriro/contracts'
 import { HuriroSyncEngine, MemoryReplicaStorage, REPLICA_SCHEMA_VERSION, type SyncTransport } from './index'
 
 const WS_ID = '0190a0b1-9a9a-7000-8000-000000000001'
@@ -48,18 +54,66 @@ function makeProject(id: string, key: string, name: string): ProjectDto {
 	}
 }
 
+function makeTask(id: string, projectId: string, title = 'Seed task'): TaskDto {
+	return {
+		id,
+		workspaceId: WS_ID,
+		projectId,
+		projectKey: 'ALP',
+		number: 1,
+		identifier: 'ALP-1',
+		parentId: null,
+		cycleId: null,
+		title,
+		description: null,
+		descriptionText: '',
+		statusId: '0190a0b1-9a9a-7000-8000-000000000099',
+		priority: 0,
+		assigneeType: null,
+		assigneeId: null,
+		creatorId: USER_ID,
+		position: 'V',
+		startDate: null,
+		dueDate: null,
+		estimate: null,
+		closedAt: null,
+		triageStatus: 'none',
+		triageSnoozedUntil: null,
+		triageDeclinedReason: null,
+		sourceKind: 'manual',
+		labelIds: [],
+		createdAt: '2026-11-22T00:00:00Z',
+		updatedAt: '2026-11-22T00:00:00Z',
+		deletedAt: null,
+		version: 1
+	}
+}
+
+class CountingMemoryStorage extends MemoryReplicaStorage {
+	replicaWrites = 0
+	outboxWrites = 0
+
+	override async set(key: string, value: string): Promise<void> {
+		if (key === REPLICA_KEY) this.replicaWrites += 1
+		if (key === 'huriro:outbox:v1') this.outboxWrites += 1
+		await super.set(key, value)
+	}
+}
+
 interface FakeServer {
 	cursor: number
 	projects: ProjectDto[]
+	tasks: TaskDto[]
 	changes: SyncChangeDto[]
 	snapshotCalls: number
 	changeCalls: number
 }
 
-function makeServer(projects: ProjectDto[] = []): FakeServer {
+function makeServer(projects: ProjectDto[] = [], tasks: TaskDto[] = []): FakeServer {
 	return {
 		cursor: 1,
 		projects,
+		tasks,
 		changes: [],
 		snapshotCalls: 0,
 		changeCalls: 0
@@ -91,7 +145,7 @@ function makeTransport(server: FakeServer): SyncTransport {
 				projectStatuses: [],
 				labels: [],
 				cycles: [],
-				tasks: [],
+				tasks: server.tasks as unknown as Record<string, unknown>[],
 				savedViews: [],
 				notifications: [],
 				docPages: []
@@ -157,6 +211,9 @@ describe('sync durability regressions', () => {
 		await engine.syncNow()
 
 		expect(engine.collections.projects.toArray.map((p) => p.id).sort()).toEqual([p1.id, p2.id].sort())
+		// Delta persistence is intentionally debounced now; this durability test reads
+		// storage directly, so make the flush explicit rather than weakening assertions.
+		await engine.persistReplica()
 		const persisted = await readPersisted(storage)
 		expect(persisted.cursor).toBe(server.cursor)
 		expect(persisted.projects.map((p) => p.id).sort()).toEqual([p1.id, p2.id].sort())
@@ -330,6 +387,182 @@ describe('sync durability regressions', () => {
 			expect(engine.getStatus().pendingCount).toBe(0)
 		} finally {
 			engine.dispose()
+		}
+	})
+	test('20 concurrent mutations persist the outbox eagerly but coalesce replica writes', async () => {
+		const project = makeProject('0190a0b1-9a9a-7000-8000-000000000030', 'ALP', 'Alpha')
+		const tasks = Array.from({ length: 20 }, (_, i) =>
+			makeTask(`0190a0b1-9a9a-7000-8000-0000000001${String(i).padStart(2, '0')}`, project.id, `Seed ${i}`)
+		)
+		const server = makeServer([project], tasks)
+		const storage = new CountingMemoryStorage()
+		const engine = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			transport: makeTransport(server),
+			storage,
+			replicaPersistDelayMs: 20
+		})
+		try {
+			await engine.bootstrap()
+			storage.replicaWrites = 0
+			storage.outboxWrites = 0
+			engine.setOnline(false)
+
+			await Promise.all(tasks.map((task, i) => engine.updateTask(task.id, { title: `Concurrent edit ${i}` })))
+			expect(storage.outboxWrites).toBeGreaterThanOrEqual(20)
+			expect(engine.getPendingMutations()).toHaveLength(20)
+			expect(storage.replicaWrites).toBe(0)
+
+			await Bun.sleep(80)
+			expect(storage.replicaWrites).toBeGreaterThan(0)
+			expect(storage.replicaWrites).toBeLessThanOrEqual(2)
+		} finally {
+			engine.dispose()
+		}
+	})
+
+	test('crash before the scheduled replica flush still replays the edit from the durable outbox', async () => {
+		const project = makeProject('0190a0b1-9a9a-7000-8000-000000000032', 'ALP', 'Alpha')
+		const task = makeTask('0190a0b1-9a9a-7000-8000-000000000033', project.id, 'Before crash')
+		const server = makeServer([project], [task])
+		const storage = new MemoryReplicaStorage()
+		const crashed = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			transport: makeTransport(server),
+			storage,
+			replicaPersistDelayMs: 60_000
+		})
+		await crashed.bootstrap()
+		crashed.setOnline(false)
+		await crashed.updateTask(task.id, { title: 'Recovered offline edit' })
+
+		// No flush, no dispose: this is the crash boundary. Cancel the long test timer
+		// only after the replacement engine has booted so the process does not leak it.
+		const restarted = new HuriroSyncEngine({ workspaceId: WS_ID, currentUserId: USER_ID, storage })
+		await restarted.bootstrap()
+		;(crashed as unknown as { clearReplicaPersistTimers(): boolean }).clearReplicaPersistTimers()
+		crashed.dispose()
+		try {
+			expect(restarted.collections.tasks.get(task.id)?.title).toBe('Recovered offline edit')
+			expect(restarted.getPendingMutations()).toHaveLength(1)
+		} finally {
+			restarted.dispose()
+		}
+	})
+
+	test('revoke deltas persist immediately rather than waiting for the debounce', async () => {
+		const project = makeProject('0190a0b1-9a9a-7000-8000-000000000034', 'ALP', 'Alpha')
+		const server = makeServer([project])
+		const storage = new CountingMemoryStorage()
+		const engine = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			transport: makeTransport(server),
+			storage,
+			replicaPersistDelayMs: 500
+		})
+		try {
+			await engine.bootstrap()
+			storage.replicaWrites = 0
+			server.cursor += 1
+			server.changes.push({
+				cursor: server.cursor,
+				entity: 'project',
+				id: project.id,
+				action: 'revoke',
+				scope: [`project:${project.id}`],
+				data: { principalType: 'user', principalId: USER_ID },
+				changedAt: '2026-11-22T00:00:00Z'
+			})
+			await engine.syncNow()
+			expect(storage.replicaWrites).toBe(1)
+			await Bun.sleep(40)
+			expect(storage.replicaWrites).toBe(1)
+		} finally {
+			engine.dispose()
+		}
+	})
+
+	test('signOutAndWipe cancels a pending scheduled replica write', async () => {
+		jest.useFakeTimers()
+		const project = makeProject('0190a0b1-9a9a-7000-8000-000000000035', 'ALP', 'Alpha')
+		const task = makeTask('0190a0b1-9a9a-7000-8000-000000000036', project.id)
+		const server = makeServer([project], [task])
+		const storage = new MemoryReplicaStorage()
+		const engine = new HuriroSyncEngine({
+			workspaceId: WS_ID,
+			currentUserId: USER_ID,
+			transport: makeTransport(server),
+			storage,
+			replicaPersistDelayMs: 400
+		})
+		try {
+			await engine.bootstrap()
+			engine.setOnline(false)
+			await engine.updateTask(task.id, { title: 'must not be resurrected' })
+			await engine.signOutAndWipe()
+			jest.advanceTimersByTime(2_100)
+			await Promise.resolve()
+			expect(await storage.keys()).toEqual([])
+		} finally {
+			jest.useRealTimers()
+		}
+	})
+
+	test('visibility hidden and dispose flush a pending replica write', async () => {
+		const listeners = new Map<string, () => void>()
+		const fakeDocument = {
+			visibilityState: 'visible',
+			addEventListener(type: string, listener: () => void) {
+				listeners.set(type, listener)
+			},
+			removeEventListener(type: string) {
+				listeners.delete(type)
+			}
+		}
+		const hadDocument = typeof globalThis.document !== 'undefined'
+		const oldDocument = globalThis.document
+		;(globalThis as { document?: unknown }).document = fakeDocument
+		try {
+			for (const mode of ['hidden', 'dispose'] as const) {
+				const project = makeProject(
+					`0190a0b1-9a9a-7000-8000-0000000000${mode === 'hidden' ? '37' : '38'}`,
+					'ALP',
+					'Alpha'
+				)
+				const task = makeTask(
+					`0190a0b1-9a9a-7000-8000-0000000000${mode === 'hidden' ? '39' : '40'}`,
+					project.id
+				)
+				const server = makeServer([project], [task])
+				const storage = new CountingMemoryStorage()
+				const engine = new HuriroSyncEngine({
+					workspaceId: WS_ID,
+					currentUserId: USER_ID,
+					transport: makeTransport(server),
+					storage,
+					replicaPersistDelayMs: 60_000
+				})
+				await engine.bootstrap()
+				storage.replicaWrites = 0
+				engine.setOnline(false)
+				await engine.updateTask(task.id, { title: `${mode} flush` })
+				expect(storage.replicaWrites).toBe(0)
+				if (mode === 'hidden') {
+					fakeDocument.visibilityState = 'hidden'
+					listeners.get('visibilitychange')?.()
+				} else {
+					engine.dispose()
+				}
+				await Bun.sleep(10)
+				expect(storage.replicaWrites).toBe(1)
+				engine.dispose()
+			}
+		} finally {
+			if (hadDocument) (globalThis as { document?: unknown }).document = oldDocument
+			else delete (globalThis as { document?: unknown }).document
 		}
 	})
 })

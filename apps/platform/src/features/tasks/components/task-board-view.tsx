@@ -460,9 +460,12 @@ function BoardCard({
 	onDropCard,
 	onMoveTask
 }: BoardCardProps) {
-	const focusedTaskId = useUiStore((s) => s.focusedTaskId)
-	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
-	const selectedTaskIds = useUiStore((s) => s.selectedTaskIds)
+	// Derived boolean selectors (see task-list-view): a focus/selection move
+	// re-renders only the cards whose own flag actually flipped.
+	const isFocused = useUiStore((s) => s.focusedTaskId === task.id)
+	const isSelected = useUiStore((s) => s.selectedTaskId === task.id)
+	const isChecked = useUiStore((s) => s.selectedTaskIds.includes(task.id))
+	const anySelectionActive = useUiStore((s) => s.selectedTaskIds.length > 0)
 	const selectTask = useUiStore((s) => s.selectTask)
 	const setFocusedTaskId = useUiStore((s) => s.setFocusedTaskId)
 	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
@@ -474,13 +477,10 @@ function BoardCard({
 		.filter((s) => s.projectId === task.projectId)
 		.sort((a, b) => comparePositions(a.position, b.position))
 
-	const isFocused = focusedTaskId === task.id
-	const isSelected = selectedTaskId === task.id
-	const isChecked = selectedTaskIds.includes(task.id)
 	// Hover-reveal parity with the mail/task list pattern: checkboxes stay
 	// visible while any selection is active so the bulk-selection state of the
 	// board is scannable without scrubbing every card.
-	const revealCheckbox = isChecked || selectedTaskIds.length > 0
+	const revealCheckbox = isChecked || anySelectionActive
 
 	const taskType = resolveTaskType(task, lookups)
 

@@ -66,7 +66,7 @@ import {
 	createDocPage,
 	deleteDocPage,
 	getDocsSnapshotData,
-	listAccessibleDocPages,
+	listAccessibleDocPageAccessRows,
 	listVisibleTeamspaces,
 	moveDocPage,
 	updateDocPage
@@ -824,20 +824,43 @@ export async function getSyncChanges(
 	const { rows, hasMore } = await readChangeLogAfter(tx, actor.workspaceId, since, limit)
 	const nextCursor = rows.length > 0 ? rows[rows.length - 1]!.cursor : Math.max(since, lastCursor)
 
-	const [accessibleProjects, accessibleDocs, accessibleTeamspaceRows] = await Promise.all([
-		listAccessibleProjectIds(tx, actor),
-		listAccessibleDocPages(tx, actor, { includeArchived: true, includeTemplates: true }),
-		listVisibleTeamspaces(tx, actor, true)
-	])
+	// Access probes are proportional to what this page can possibly reference:
+	// empty pages need none; doc ACLs are fetched only for `doc_page:` ids present
+	// in the feed rows; teamspaces only when a teamspace row is present. Filtering
+	// semantics stay identical because unreferenced entities cannot pass the sets.
+	const pageHasDocRows = rows.some((r) => r.entityType === 'doc_page' || r.entityType === 'doc_comment')
+	const pageHasTeamspaceRows = rows.some((r) => r.entityType === 'teamspace')
+	const referencedDocPageIds = pageHasDocRows
+		? [
+				...new Set(
+					rows
+						.filter((r) => r.entityType === 'doc_page' || r.entityType === 'doc_comment')
+						.map((r) => extractDocPageIdFromScope(r.scope))
+						// A malformed scope must not fail the uuid[] cast and wedge the reader's feed.
+						.filter((id): id is string => id !== null && isUuid(id))
+				)
+			]
+		: []
+
+	let accessibleProjects = new Set<string>()
 	const accessibleDocPages = new Set<string>()
 	const accessibleArchivedDocPages = new Set<string>()
-	for (const doc of accessibleDocs) {
-		if (doc.archivedAt === null) accessibleDocPages.add(doc.id)
-		else accessibleArchivedDocPages.add(doc.id)
+	let accessibleTeamspaces = new Set<string>()
+	if (rows.length > 0) {
+		const [projectIds, accessibleDocs, accessibleTeamspaceRows] = await Promise.all([
+			listAccessibleProjectIds(tx, actor),
+			pageHasDocRows ? listAccessibleDocPageAccessRows(tx, actor, referencedDocPageIds) : Promise.resolve([]),
+			pageHasTeamspaceRows ? listVisibleTeamspaces(tx, actor, true) : Promise.resolve([])
+		])
+		accessibleProjects = projectIds
+		for (const doc of accessibleDocs) {
+			if (doc.archivedAt === null) accessibleDocPages.add(doc.id)
+			else accessibleArchivedDocPages.add(doc.id)
+		}
+		accessibleTeamspaces = new Set(
+			accessibleTeamspaceRows.filter((ts) => ts.archivedAt === null).map((ts) => ts.id)
+		)
 	}
-	const accessibleTeamspaces = new Set(
-		accessibleTeamspaceRows.filter((ts) => ts.archivedAt === null).map((ts) => ts.id)
-	)
 	// Archived project rows need read access even though they are excluded from
 	// the active snapshot sets; compute lazily only when the page carries project rows.
 	const readableProjects = rows.some(

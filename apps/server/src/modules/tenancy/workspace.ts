@@ -47,13 +47,19 @@ export function workspaceDerive(sql: Sql, auth: Auth | null) {
 			workspaceCtx,
 			inWorkspace: (fn) =>
 				withWorkspace(sql, { workspaceId, userId: session.userId, requestId }, async (tx) => {
-					const [ws] = await tx<{ suspendedAt: string | null; allowExportWhenSuspended: boolean }[]>`
-						SELECT
-							suspended_at::text AS "suspendedAt",
-							allow_export_when_suspended AS "allowExportWhenSuspended"
-						FROM workspaces
-						WHERE id = ${workspaceId}
-					`.catch(() => [])
+					// postgres.js pipelines both statements on the same transaction
+					// connection, saving one round trip per workspace request.
+					const [wsRows, actor] = await Promise.all([
+						tx<{ suspendedAt: string | null; allowExportWhenSuspended: boolean }[]>`
+							SELECT
+								suspended_at::text AS "suspendedAt",
+								allow_export_when_suspended AS "allowExportWhenSuspended"
+							FROM workspaces
+							WHERE id = ${workspaceId}
+						`.catch(() => []),
+						resolveActor(tx, { workspaceId, userId: session.userId, requestId })
+					])
+					const ws = wsRows[0]
 					if (ws?.suspendedAt && !(ws.allowExportWhenSuspended && isExportOrPortalBypassPath(pathname))) {
 						throw new HttpError(
 							403,
@@ -62,7 +68,7 @@ export function workspaceDerive(sql: Sql, auth: Auth | null) {
 							'This workspace has been suspended by Huriro Cloud operations. Contact support@huriro.xyz.'
 						)
 					}
-					return fn(tx, await resolveActor(tx, { workspaceId, userId: session.userId, requestId }))
+					return fn(tx, actor)
 				})
 		}
 	}

@@ -173,6 +173,7 @@ export const mailMessages = pgTable(
 		inReplyTo: text('in_reply_to'),
 		referencesIds: text('references_ids').array().notNull().default([]),
 		fromAddr: jsonb('from_addr').notNull(),
+		replyToAddrs: jsonb('reply_to_addrs').notNull().default([]),
 		toAddrs: jsonb('to_addrs').notNull().default([]),
 		ccAddrs: jsonb('cc_addrs').notNull().default([]),
 		subject: text('subject'),

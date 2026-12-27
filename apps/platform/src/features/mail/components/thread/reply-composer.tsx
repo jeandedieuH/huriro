@@ -51,10 +51,13 @@ export interface ReplyComposerProps {
 	readonly replyMode: 'reply' | 'reply_all'
 	readonly composerText: string
 	readonly showCcBcc: boolean
+	readonly toRecipients: MailAddress[]
+	readonly toDraft: string
 	readonly ccRecipients: MailAddress[]
 	readonly ccDraft: string
 	readonly bccRecipients: MailAddress[]
 	readonly bccDraft: string
+	readonly hasToRecipients: boolean
 	readonly attachments: readonly AttachedFileChip[]
 	readonly uploading: boolean
 	readonly collabActive: boolean
@@ -68,6 +71,8 @@ export interface ReplyComposerProps {
 	readonly onSetComposerText: (text: string) => void
 	readonly onSetIdentityId: (id: string) => void
 	readonly onToggleCcBcc: () => void
+	readonly onSetToRecipients: (next: MailAddress[]) => void
+	readonly onSetToDraft: (next: string) => void
 	readonly onSetCcRecipients: (next: MailAddress[]) => void
 	readonly onSetCcDraft: (next: string) => void
 	readonly onSetBccRecipients: (next: MailAddress[]) => void
@@ -115,10 +120,13 @@ export function ReplyComposer({
 	replyMode,
 	composerText,
 	showCcBcc,
+	toRecipients,
+	toDraft,
 	ccRecipients,
 	ccDraft,
 	bccRecipients,
 	bccDraft,
+	hasToRecipients,
 	attachments,
 	uploading,
 	collabActive,
@@ -132,6 +140,8 @@ export function ReplyComposer({
 	onSetComposerText,
 	onSetIdentityId,
 	onToggleCcBcc,
+	onSetToRecipients,
+	onSetToDraft,
 	onSetCcRecipients,
 	onSetCcDraft,
 	onSetBccRecipients,
@@ -153,7 +163,7 @@ export function ReplyComposer({
 		!busy &&
 		!uploading &&
 		composerText.trim().length > 0 &&
-		(isNote || (Boolean(effectiveIdentityId) && Boolean(conversation.customerEmail) && !reviewBlocked))
+		(isNote || (Boolean(effectiveIdentityId) && hasToRecipients && !reviewBlocked))
 
 	const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
 		const firstInline = inlineSnippetMatches[0]
@@ -263,10 +273,22 @@ export function ReplyComposer({
 					)}
 				</div>
 
-				{/* Recipient context row */}
-				{!isNote && conversation.customerEmail ? (
-					<div className="border-b border-border/50 px-3 py-1.5 text-xs text-muted-foreground">
-						{t('mail.composer.replying-to', { email: conversation.customerEmail })}
+				{/* Editable recipient row */}
+				{!isNote ? (
+					<div className="flex items-start gap-2 border-b border-border/50 px-3 py-1.5">
+						<label htmlFor="reply-to" className="pt-2 text-xs font-medium text-muted-foreground">
+							{t('mail.compose.to')}
+						</label>
+						<RecipientInput
+							id="reply-to"
+							className="min-w-0 flex-1"
+							recipients={toRecipients}
+							draftText={toDraft}
+							onDraftTextChange={onSetToDraft}
+							onChange={onSetToRecipients}
+							contacts={contacts}
+							placeholder={t('mail.compose.to-placeholder')}
+						/>
 					</div>
 				) : null}
 
@@ -431,7 +453,7 @@ export function ReplyComposer({
 								size="sm"
 								tone="outline"
 								type="button"
-								disabled={busy || !composerText.trim() || !effectiveIdentityId || !conversation.customerEmail}
+								disabled={busy || !composerText.trim() || !effectiveIdentityId || !hasToRecipients}
 								onClick={() => void onSaveDraft()}
 							>
 								{t('chat.message.save')}
@@ -440,11 +462,7 @@ export function ReplyComposer({
 						{!isNote && onScheduleSend ? (
 							<SendLaterPopover
 								disabled={
-									busy ||
-									!composerText.trim() ||
-									!effectiveIdentityId ||
-									!conversation.customerEmail ||
-									reviewBlocked
+									busy || !composerText.trim() || !effectiveIdentityId || !hasToRecipients || reviewBlocked
 								}
 								onSchedule={onScheduleSend}
 							/>

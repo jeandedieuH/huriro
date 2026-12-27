@@ -3,6 +3,8 @@ import { resolveEffectiveAvailability } from '@huriro/domain'
 import {
 	type HuriroSyncEngine,
 	PresenceActivityController,
+	useOptionalCollectionItem,
+	useOptionalCollectionItems,
 	useOptionalSyncEngine,
 	useSyncEngine,
 	useSyncStatus
@@ -12,11 +14,6 @@ import { subscribeDesktopIdleState } from '@/lib/desktop-bridge'
 import type { BootstrappedWorkspace } from '@/lib/sync-bootstrap'
 import { useOptionalWorkspace } from '@/lib/workspace'
 import { retainAvailabilityTicker, useAvailabilityStore } from '../store/availability-store'
-
-interface ObservableView<T> {
-	readonly toArray: T[]
-	subscribeChanges(callback: () => void, opts: { includeInitialState: boolean }): { unsubscribe(): void }
-}
 
 const inflightHydrations = new Map<string, Promise<void>>()
 
@@ -43,30 +40,23 @@ async function hydrateAvailabilityFromApi(
 	return promise
 }
 
-/** `useCollectionItems` with a null-safe collection for provider-less stories/tests. */
-function useOptionalCollectionItems<T extends { readonly id: string }>(
-	collection: ObservableView<T> | null
-): T[] {
-	const [items, setItems] = useState<T[]>(() => collection?.toArray ?? [])
-	useEffect(() => {
-		if (!collection) {
-			setItems([])
-			return
-		}
-		setItems(collection.toArray)
-		const sub = collection.subscribeChanges(() => setItems(collection.toArray), {
-			includeInitialState: false
-		})
-		return () => sub.unsubscribe()
-	}, [collection])
-	return items
+interface RecomputeCacheEntry {
+	readonly presence: 'online' | 'away' | 'offline'
+	readonly nowTick: number
+	readonly result: UserAvailabilityDto
 }
+
+// Rows are immutable replica objects. Keying the expensive domain resolution by
+// row lets every useUserAvailability consumer share the exact same result object.
+const recomputeCache = new WeakMap<UserAvailabilityDto, RecomputeCacheEntry>()
 
 function recompute(
 	row: UserAvailabilityDto,
 	presence: 'online' | 'away' | 'offline',
-	nowUtcIso: string
+	nowTick: number
 ): UserAvailabilityDto {
+	const cached = recomputeCache.get(row)
+	if (cached && cached.presence === presence && cached.nowTick === nowTick) return cached.result
 	const resolved = resolveEffectiveAvailability({
 		profile: {
 			userId: row.userId,
@@ -83,9 +73,9 @@ function recompute(
 		},
 		windows: row.windows,
 		livePresence: presence,
-		nowUtcIso
+		nowUtcIso: new Date(nowTick).toISOString()
 	})
-	return {
+	const result = {
 		...row,
 		effectiveState: resolved.state,
 		statusEmoji: resolved.statusEmoji,
@@ -98,24 +88,27 @@ function recompute(
 		localTimeLabel: resolved.localTimeLabel,
 		delegateUserId: resolved.delegateUserId
 	}
+	recomputeCache.set(row, { presence, nowTick, result })
+	return result
 }
 
-export function useWorkspaceAvailability() {
+/**
+ * Hydrate the current user's row from REST when an old local replica predates
+ * availability sync. The row lookup itself is O(1); inflight requests are
+ * module-deduped because many cards can mount simultaneously.
+ */
+function useAvailabilityHydration() {
 	const workspace = useOptionalWorkspace()
 	const engine = useOptionalSyncEngine()
 	const currentUserId = workspace?.currentUserId ?? ''
-	const rows = useOptionalCollectionItems<UserAvailabilityDto>(engine?.collections.userAvailability ?? null)
-	const livePresenceByUser = useAvailabilityStore((s) => s.livePresenceByUser)
-	const nowTick = useAvailabilityStore((s) => s.nowTick)
+	const myRow = useOptionalCollectionItem<UserAvailabilityDto>(
+		engine?.collections.userAvailability ?? null,
+		currentUserId.length > 0 ? currentUserId : null
+	)
 	const [hydrating, setHydrating] = useState(false)
 	const [hydrationError, setHydrationError] = useState<string | null>(null)
+	const hasMine = currentUserId.length > 0 && myRow !== null
 
-	useEffect(() => retainAvailabilityTicker(), [])
-
-	const hasMine = currentUserId.length > 0 && rows.some((row) => row.userId === currentUserId)
-
-	// Hydrate directly from REST if the local replica lacks the user's availability row
-	// (e.g. legacy cached snapshot or first load after an older schema).
 	useEffect(() => {
 		if (!workspace || !engine || !currentUserId || hasMine) return
 		let cancelled = false
@@ -135,16 +128,6 @@ export function useWorkspaceAvailability() {
 		}
 	}, [currentUserId, engine, hasMine, workspace])
 
-	const byUser = useMemo(() => {
-		const atIso = new Date(nowTick).toISOString()
-		const map = new Map<string, UserAvailabilityDto>()
-		for (const row of rows) {
-			const presence = livePresenceByUser[row.userId]?.status ?? 'offline'
-			map.set(row.userId, recompute(row, presence, atIso))
-		}
-		return map
-	}, [rows, livePresenceByUser, nowTick])
-
 	const refreshMyAvailability = useCallback(async () => {
 		if (!workspace || !engine || !currentUserId) return null
 		setHydrating(true)
@@ -159,6 +142,28 @@ export function useWorkspaceAvailability() {
 			setHydrating(false)
 		}
 	}, [currentUserId, engine, workspace])
+
+	return { currentUserId, hydrating, hydrationError, refreshMyAvailability }
+}
+
+export function useWorkspaceAvailability() {
+	const workspace = useOptionalWorkspace()
+	const engine = useOptionalSyncEngine()
+	const rows = useOptionalCollectionItems<UserAvailabilityDto>(engine?.collections.userAvailability ?? null)
+	const livePresenceByUser = useAvailabilityStore((s) => s.livePresenceByUser)
+	const nowTick = useAvailabilityStore((s) => s.nowTick)
+	const { currentUserId, hydrating, hydrationError, refreshMyAvailability } = useAvailabilityHydration()
+
+	useEffect(() => retainAvailabilityTicker(), [])
+
+	const byUser = useMemo(() => {
+		const map = new Map<string, UserAvailabilityDto>()
+		for (const row of rows) {
+			const presence = livePresenceByUser[row.userId]?.status ?? 'offline'
+			map.set(row.userId, recompute(row, presence, nowTick))
+		}
+		return map
+	}, [rows, livePresenceByUser, nowTick])
 
 	const updateMyAvailability = useCallback(
 		async (patch: UpdateMyAvailabilityBody) => {
@@ -187,9 +192,23 @@ export function useWorkspaceAvailability() {
 	}
 }
 
+/** O(1) per-user availability: one row lookup, one presence selector, one shared memoized resolve. */
 export function useUserAvailability(userId: string | null | undefined): UserAvailabilityDto | null {
-	const { byUser } = useWorkspaceAvailability()
-	return userId ? (byUser.get(userId) ?? null) : null
+	const engine = useOptionalSyncEngine()
+	useAvailabilityHydration()
+	const row = useOptionalCollectionItem<UserAvailabilityDto>(
+		engine?.collections.userAvailability ?? null,
+		userId ?? null
+	)
+	const presence = useAvailabilityStore((s) =>
+		userId ? (s.livePresenceByUser[userId]?.status ?? 'offline') : 'offline'
+	)
+	const nowTick = useAvailabilityStore((s) => s.nowTick)
+
+	useEffect(() => retainAvailabilityTicker(), [])
+
+	if (!userId || !row) return null
+	return recompute(row, presence, nowTick)
 }
 
 export function useMyAvailability(): UserAvailabilityDto | null {

@@ -93,6 +93,7 @@ export function MailWorkspace({
 	const patchConversation = useMailStore((s) => s.patchConversation)
 	const addNote = useMailStore((s) => s.addNote)
 	const saveReplyDraft = useMailStore((s) => s.saveReplyDraft)
+	const updateReplyDraft = useMailStore((s) => s.updateReplyDraft)
 	const sendDraft = useMailStore((s) => s.sendDraft)
 	const scheduleDraftSend = useMailStore((s) => s.scheduleDraftSend)
 	const undoSend = useMailStore((s) => s.undoSend)
@@ -619,6 +620,7 @@ export function MailWorkspace({
 							onPatch={(body) => patchConversation(api, activeConversationId, body)}
 							onAddNote={(bodyText) => addNote(api, activeConversationId, bodyText)}
 							onSaveReplyDraft={(body) => saveReplyDraft(api, activeConversationId, body)}
+							onUpdateReplyDraft={(draftId, body) => updateReplyDraft(api, draftId, body)}
 							onSendDraft={(draftId) => sendDraft(api, draftId)}
 							onScheduleSend={(draftId, scheduledSendAt, expectedVersion) =>
 								scheduleDraftSend(api, draftId, scheduledSendAt, expectedVersion)
@@ -709,6 +711,7 @@ export function MailWorkspace({
 					onOpenChange={setForwardOpen}
 					subject={activeConv.subject}
 					identities={identities}
+					preferredAccountId={activeConv.accountId}
 					contacts={contacts}
 					onSubmit={async (body) => {
 						await forwardConversation(api, activeConv.id, body)

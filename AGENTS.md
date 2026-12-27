@@ -19,6 +19,8 @@ A secure, self-hostable, modular workspace platform. Monorepo: Bun workspaces
 | `bun run check:shared-code`    | enforce `>= 60%` shared TypeScript client LOC in `packages/*`                                                                                                                                     |
 | `bun run dr:drill`             | disaster recovery rehearsal (`--live` runs PG19 restore & RLS drill)                                                                                                                              |
 | `bun run chaos:smoke`          | Valkey RESP2 pub/sub failover + API rate limiter smoke test                                                                                                                                       |
+| `bun run bench:client`         | client render/sync benchmark harness (`apps/platform/scripts/bench-client.ts`)                                                                                                                                           |
+| `bun run bench:g7`             | Gate G7 server benchmark — boot payload weight + bulk-task ingest p95 (`apps/server/scripts/g7-bench.ts`); on Windows/Docker Desktop add ~1.5 ms per query round trip when reasoning about budgets                            |
 | `bun test packages/test-utils` | RLS/integration suite (needs `DATABASE_URL` pointing at a `*_test` database — the dev DB is refused — or `HURIRO_TESTCONTAINERS=1`; if ryuk can't pull, also `TESTCONTAINERS_RYUK_DISABLED=true`) |
 
 ## Layout

@@ -256,13 +256,14 @@ export async function bulkUpdateTasks(
 		patch.assigneeId !== undefined ||
 		patch.assigneeType !== undefined ||
 		patch.cycleId !== undefined
+	let updatedRows: Awaited<ReturnType<typeof updateTasksSetColumns>> | null = null
 	if (hasColumnPatch) {
 		let closedAt: string | null | undefined
 		if (patch.statusId !== undefined) {
 			const st = await getStatusById(tx, actor.workspaceId, patch.statusId)
 			closedAt = st && closedCat(st.category) ? new Date().toISOString() : null
 		}
-		await updateTasksSetColumns(tx, {
+		updatedRows = await updateTasksSetColumns(tx, {
 			workspaceId: actor.workspaceId,
 			taskIds,
 			statusId: patch.statusId,
@@ -311,21 +312,27 @@ export async function bulkUpdateTasks(
 		}
 	}
 
-	// Re-read final state (rows already locked) for DTOs + new versions.
-	const finalRows = await lockTasksByIds(tx, {
-		workspaceId: actor.workspaceId,
-		taskIds,
-		includeDeleted: true
-	})
-	const finalLabels = await getLabelMapForTasks(tx, actor.workspaceId, taskIds)
-	// Status/priority-only bulk patches do not touch modules; reuse the
-	// pre-update map instead of paying a second ANY-array round trip on the
-	// hot 200-task path.
-	const modulesDirty =
-		addModuleIds.length > 0 ||
-		removeModuleIds.length > 0 ||
-		patch.delete === true ||
-		patch.projectId !== undefined
+	// Final row state for DTOs + new versions. The fast path reuses the
+	// UPDATE's own RETURNING rows instead of paying a second 200-row re-read
+	// round trip; only the per-task slow paths (project move / delete) mutate
+	// rows outside that statement and still need the re-read.
+	const usedSlowPath = patch.projectId !== undefined || patch.delete === true
+	const finalRows = usedSlowPath
+		? await lockTasksByIds(tx, {
+				workspaceId: actor.workspaceId,
+				taskIds,
+				includeDeleted: true
+			})
+		: (updatedRows ?? locked).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+	// Status/priority-only bulk patches touch neither labels nor modules; reuse
+	// the pre-update maps instead of paying two more ANY-array round trips on
+	// the hot 200-task path. The per-task slow paths can mutate both, so they
+	// always force the re-read.
+	const slowPathDirty = patch.delete === true || patch.projectId !== undefined
+	const labelsDirty =
+		(patch.addLabelIds?.length ?? 0) > 0 || (patch.removeLabelIds?.length ?? 0) > 0 || slowPathDirty
+	const finalLabels = labelsDirty ? await getLabelMapForTasks(tx, actor.workspaceId, taskIds) : preLabels
+	const modulesDirty = addModuleIds.length > 0 || removeModuleIds.length > 0 || slowPathDirty
 	const finalModules = modulesDirty ? await getTaskModuleMap(tx, actor.workspaceId, taskIds) : preModules
 	const data = finalRows.map((r) => ({
 		id: r.id,

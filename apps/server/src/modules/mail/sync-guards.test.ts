@@ -5,7 +5,7 @@ import { encryptSecret } from '../../api/crypto'
 import type { DnsResolver } from '../../api/egress'
 import { HttpError } from '../../api/error'
 import { MemoryBlobStorage } from '../files'
-import { createGmailPoller } from './providers'
+import { buildRfc822, createGmailPoller, createGmailTransport, createGraphTransport } from './providers'
 import type { MailAccountRow } from './repo'
 import { type MailModuleConfig, proxyMailImage, requestAccountSync, syncAccount } from './service'
 
@@ -595,5 +595,122 @@ describe('createGmailPoller quota-safe batching', () => {
 		expect(second.nextSyncState).toEqual({ historyId: '200' })
 		expect(historyCalls).toBe(1)
 		expect(fetched).toEqual(['m1', 'm2', 'm3'])
+	})
+})
+
+describe('createGmailPoller history label filtering', () => {
+	const rawMime = Buffer.from('From: a@example.com\r\nSubject: Hi\r\n\r\nBody').toString('base64url')
+
+	test('passes labelId=INBOX to history.list and excludes SENT, DRAFT, TRASH, and SPAM', async () => {
+		const historyUrls: string[] = []
+		const fetched: string[] = []
+		const labelsById: Record<string, string[]> = {
+			'm-sent': ['SENT'],
+			'm-draft': ['DRAFT'],
+			'm-trash': ['TRASH'],
+			'm-spam': ['SPAM'],
+			'm-inbox-spam': ['INBOX', 'SPAM'],
+			'm-ok': ['INBOX', 'CATEGORY_PERSONAL']
+		}
+		const fetchImpl = (async (input: string | URL | Request) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+			if (url.includes('/history?')) {
+				historyUrls.push(url)
+				return new Response(
+					JSON.stringify({
+						history: [
+							{
+								messagesAdded: Object.entries(labelsById).map(([id, labelIds]) => ({
+									message: { id, labelIds }
+								}))
+							}
+						],
+						historyId: '900'
+					}),
+					{ status: 200 }
+				)
+			}
+			const match = /\/messages\/([^?]+)\?format=raw/.exec(url)
+			if (match) {
+				const id = match[1] ?? ''
+				fetched.push(id)
+				return new Response(JSON.stringify({ raw: rawMime, labelIds: labelsById[id] ?? [] }), {
+					status: 200
+				})
+			}
+			return new Response('{}', { status: 500 })
+		}) as typeof fetch
+
+		const poller = createGmailPoller('fake-token', { fetchImpl, resolver: PUBLIC_DNS })
+		const batch = await poller.poll({
+			accountAddress: 'support@acme.com',
+			credentials: {},
+			syncState: { historyId: '100' },
+			maxMessages: 50
+		})
+
+		expect(historyUrls).toHaveLength(1)
+		expect(new URL(historyUrls[0]!).searchParams.get('labelId')).toBe('INBOX')
+		expect(fetched).toEqual(['m-ok'])
+		expect(batch.messages.map((m) => m.providerMessageId)).toEqual(['m-ok'])
+	})
+})
+
+describe('outbound MIME Bcc and Graph Base64 encoding', () => {
+	const sampleMail = {
+		from: { email: 'support@acme.com', name: 'Support' },
+		to: [{ email: 'jane@customer.example', name: 'Jane' }],
+		cc: [{ email: 'cc@customer.example', name: null }],
+		bcc: [{ email: 'audit@acme.com', name: null }],
+		subject: 'Re: Help',
+		textBody: 'Hello Jane',
+		htmlBody: '<p>Hello Jane</p>',
+		inReplyTo: '<prev@customer.example>',
+		references: ['<root@customer.example>', '<prev@customer.example>'],
+		messageId: '<reply@acme.com>',
+		attachments: []
+	}
+
+	test('buildRfc822 strips Bcc by default (SMTP) and keeps Bcc when requested (API transports)', async () => {
+		const smtpRaw = (await buildRfc822(sampleMail)).toString('utf8')
+		expect(smtpRaw).not.toMatch(/^Bcc:/im)
+
+		const apiRaw = (await buildRfc822(sampleMail, { keepBcc: true })).toString('utf8')
+		expect(apiRaw).toMatch(/^Bcc:\s*audit@acme\.com/im)
+		expect(apiRaw).toMatch(/^References:\s*<root@customer\.example>\s+<prev@customer\.example>/im)
+	})
+
+	test('createGmailTransport includes Bcc in base64url raw payload and reports all recipients accepted', async () => {
+		let capturedBody = ''
+		const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+			capturedBody = String(init?.body ?? '')
+			return new Response(JSON.stringify({ id: 'gmail-sent-1' }), { status: 200 })
+		}) as typeof fetch
+
+		const transport = createGmailTransport('tok', { fetchImpl, resolver: PUBLIC_DNS })
+		const res = await transport.send(sampleMail)
+		const parsed = JSON.parse(capturedBody) as { raw: string }
+		const decoded = Buffer.from(parsed.raw, 'base64url').toString('utf8')
+		expect(decoded).toMatch(/^Bcc:\s*audit@acme\.com/im)
+		expect(res.accepted).toEqual(['jane@customer.example', 'cc@customer.example', 'audit@acme.com'])
+	})
+
+	test('createGraphTransport sends Base64-encoded MIME including Bcc and reports all recipients accepted', async () => {
+		let capturedBody = ''
+		let capturedContentType = ''
+		const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+			capturedBody = String(init?.body ?? '')
+			const headers = new Headers(init?.headers)
+			capturedContentType = headers.get('content-type') ?? ''
+			return new Response(null, { status: 202 })
+		}) as typeof fetch
+
+		const transport = createGraphTransport('tok', { fetchImpl, resolver: PUBLIC_DNS })
+		const res = await transport.send(sampleMail)
+		expect(capturedContentType).toBe('text/plain')
+		const decoded = Buffer.from(capturedBody, 'base64').toString('utf8')
+		expect(decoded).toMatch(/^From:\s*Support <support@acme\.com>/im)
+		expect(decoded).toMatch(/^Bcc:\s*audit@acme\.com/im)
+		expect(res.accepted).toEqual(['jane@customer.example', 'cc@customer.example', 'audit@acme.com'])
 	})
 })

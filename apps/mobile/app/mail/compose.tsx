@@ -1,5 +1,5 @@
 import type { MailIdentityDto, MailInboxDto, MailTemplateDto } from '@huriro/contracts'
-import { isPlausibleEmail } from '@huriro/domain'
+import { parseEmailAddressInput } from '@huriro/domain'
 import { useRouter } from 'expo-router'
 import { ArrowLeft, Mail, Send } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
@@ -51,11 +51,12 @@ export default function MailComposeScreen() {
 		}
 	}, [runtime])
 
-	const emailValid = isPlausibleEmail(toEmail.trim())
+	const parsedTo = parseEmailAddressInput(toEmail)
+	const emailValid = parsedTo !== null
 	const canSend = emailValid && subject.trim().length > 0 && bodyText.trim().length > 0 && !sending
 
 	async function handleSend() {
-		if (!emailValid) {
+		if (!parsedTo) {
 			setError('Enter a valid recipient email address.')
 			return
 		}
@@ -71,7 +72,7 @@ export default function MailComposeScreen() {
 					inboxId: selectedInboxId,
 					identityId: selectedIdentityId,
 					subject: subject.trim(),
-					recipients: { to: [{ email: toEmail.trim() }] },
+					recipients: { to: [parsedTo] },
 					bodyText: bodyText.trim()
 				})
 				await runtime.api.sendMailDraft(created.draft.id, { undoSeconds: 5 })

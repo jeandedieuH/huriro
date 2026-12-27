@@ -199,6 +199,14 @@ export function MessageCard({
 								<dl className="grid grid-cols-[4rem_1fr] gap-x-2 gap-y-1.5">
 									<dt className="text-muted-foreground">{t('mail.composer.from')}</dt>
 									<dd className="break-all font-medium text-foreground">{formatAddress(message.fromAddr)}</dd>
+									{message.replyToAddrs && message.replyToAddrs.length > 0 ? (
+										<>
+											<dt className="text-muted-foreground">{t('mail.message.reply-to')}</dt>
+											<dd className="break-all text-foreground">
+												{message.replyToAddrs.map(formatAddress).join(', ')}
+											</dd>
+										</>
+									) : null}
 									{message.toAddrs.length > 0 ? (
 										<>
 											<dt className="text-muted-foreground">{t('mail.message.to')}</dt>

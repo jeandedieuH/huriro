@@ -25,7 +25,15 @@ export const useAvailabilityStore = create<AvailabilityStoreState>((set) => ({
 		for (const user of users) {
 			next[user.userId] = { status: user.status, lastSeenAt: user.lastSeenAt }
 		}
-		set({ livePresenceByUser: next })
+		set((state) => {
+			const current = state.livePresenceByUser
+			const sameKeys = Object.keys(current).length === Object.keys(next).length
+			// Heartbeats refresh lastSeenAt continuously, but the UI only reads
+			// status; avoid re-rendering every presence consumer for metadata noise.
+			const sameStatuses =
+				sameKeys && Object.entries(next).every(([id, entry]) => current[id]?.status === entry.status)
+			return sameStatuses ? state : { livePresenceByUser: next }
+		})
 	},
 	tick: () => set({ nowTick: Date.now() })
 }))

@@ -446,6 +446,78 @@ export function ChatWorkspace({
 		[api, pushToast, saveItem]
 	)
 
+	// Stable message-list handlers: MessageItem is memoized, so every callback
+	// passed down must keep its identity across re-renders (typing indicators,
+	// presence ticks, incoming messages) or the memoization is defeated.
+	const handleReplyInThread = useCallback(
+		(parentId: string) => void openThread(api, parentId),
+		[api, openThread]
+	)
+	const handleEditMessage = useCallback(
+		async (messageId: string, bodyText: string, version: number) => {
+			await editMessage(api, messageId, { bodyText, version })
+		},
+		[api, editMessage]
+	)
+	const handleDeleteMessage = useCallback(
+		(messageId: string) => deleteMessage(api, messageId),
+		[api, deleteMessage]
+	)
+	const handleToggleReaction = useCallback(
+		(messageId: string, emoji: string, reacted: boolean) => toggleReaction(api, messageId, emoji, reacted),
+		[api, toggleReaction]
+	)
+	const handlePinMessage = useCallback(
+		(messageId: string) =>
+			activeChannelId ? pinMessage(api, activeChannelId, messageId) : Promise.resolve(),
+		[api, activeChannelId, pinMessage]
+	)
+	const handleUnpinMessage = useCallback(
+		(messageId: string) =>
+			activeChannelId ? unpinMessage(api, activeChannelId, messageId) : Promise.resolve(),
+		[api, activeChannelId, unpinMessage]
+	)
+	const handleMarkUnreadFromHere = useCallback(
+		(seq: number) => {
+			if (activeChannelId) markUnreadFromMessage(activeChannelId, seq)
+		},
+		[activeChannelId, markUnreadFromMessage]
+	)
+	const handleVotePoll = useCallback(
+		(pollId: string, optionIds: readonly string[]) =>
+			activeChannelId ? votePoll(api, activeChannelId, pollId, optionIds) : Promise.resolve(),
+		[api, activeChannelId, votePoll]
+	)
+	const handleClosePoll = useCallback(
+		(pollId: string) => (activeChannelId ? closePoll(api, activeChannelId, pollId) : Promise.resolve()),
+		[api, activeChannelId, closePoll]
+	)
+	const handleClickChannel = useCallback(
+		(channelName: string) => {
+			const target = channels.find((c) => c.name === channelName)
+			if (target) void selectChannel(api, target.id)
+		},
+		[channels, api, selectChannel]
+	)
+	// The huddle handlers close over a wide swath of huddle/meeting state and are
+	// re-created every render; routing through a ref keeps the message-list props
+	// stable without rewriting them as dependency-acrobatic useCallbacks.
+	const huddleActionRef = useRef<(tier: 'voice' | 'video', requestedId?: string) => Promise<void>>(
+		async () => {}
+	)
+	const endHuddleRef = useRef<(huddleId: string) => Promise<void>>(async () => {})
+	const handleJoinHuddle = useCallback((huddleId: string) => huddleActionRef.current('voice', huddleId), [])
+	const handleEndHuddleStable = useCallback((huddleId: string) => endHuddleRef.current(huddleId), [])
+
+	// Memoized and hoist-above-the-early-return: this map is passed to every
+	// memoized MessageItem, so rebuilding it per render would re-render the
+	// whole list on every keystroke-sized store update.
+	const activeChannelPolls = activeChannelId ? pollsByChannel[activeChannelId] : undefined
+	const pollsById = useMemo(
+		() => new Map((activeChannelPolls ?? []).map((p) => [p.id, p] as const)),
+		[activeChannelPolls]
+	)
+
 	const handleAddToCanvas = useCallback(
 		async (msg: ChatMessageDto) => {
 			if (!activeChannel) return
@@ -683,8 +755,6 @@ export function ChatWorkspace({
 
 	const label = formatChannelLabel(activeChannel, currentUserId)
 	const messages = messagesByChannel[activeChannel.id] ?? []
-	const channelPolls = pollsByChannel[activeChannel.id] ?? []
-	const pollsById = new Map(channelPolls.map((p) => [p.id, p]))
 	const channelBookmarks = bookmarksByChannel[activeChannel.id] ?? []
 	const channelPins = pinsByChannel[activeChannel.id] ?? []
 	const pinnedMessageIds = new Set(channelPins.map((p) => p.messageId))
@@ -771,6 +841,9 @@ export function ChatWorkspace({
 			pushToast({ title: t('chat.huddle.end-failed'), tone: 'danger' })
 		}
 	}
+
+	huddleActionRef.current = handleHuddleAction
+	endHuddleRef.current = handleEndHuddle
 
 	const channelDraftText =
 		drafts.find((d) => d.channelId === activeChannel.id && !d.threadParentId)?.bodyText ?? ''
@@ -1130,36 +1203,25 @@ export function ChatWorkspace({
 							workspaceEmojis={workspaceEmojis}
 							pollsById={pollsById}
 							activeHuddleId={activeHuddle?.id ?? null}
-							onReply={(parentId) => void openThread(api, parentId)}
-							onEdit={async (messageId, bodyText, version) => {
-								await editMessage(api, messageId, { bodyText, version })
-							}}
-							onDelete={(messageId) => deleteMessage(api, messageId)}
-							onToggleReaction={(messageId, emoji, reacted) => toggleReaction(api, messageId, emoji, reacted)}
-							onPin={(messageId) => pinMessage(api, activeChannel.id, messageId)}
-							onUnpin={(messageId) => unpinMessage(api, activeChannel.id, messageId)}
-							onQuote={(msg) => setQuotingMessage(msg)}
+							onReply={handleReplyInThread}
+							onEdit={handleEditMessage}
+							onDelete={handleDeleteMessage}
+							onToggleReaction={handleToggleReaction}
+							onPin={handlePinMessage}
+							onUnpin={handleUnpinMessage}
+							onQuote={setQuotingMessage}
 							onSave={handleSaveMessage}
-							onForward={(msg) => setForwardingMessage(msg)}
+							onForward={setForwardingMessage}
 							onCreateTask={handleCreateTaskFromMessage}
 							onAddToCanvas={handleAddToCanvas}
-							onMarkUnreadFromHere={(seq) => markUnreadFromMessage(activeChannel.id, seq)}
+							onMarkUnreadFromHere={handleMarkUnreadFromHere}
 							onCopyLink={handleCopyPermalink}
 							onJumpToMessage={handleJumpToMessage}
-							onVotePoll={(pollId, optionIds) => votePoll(api, activeChannel.id, pollId, optionIds)}
-							onClosePoll={(pollId) => closePoll(api, activeChannel.id, pollId)}
-							onJoinHuddle={(huddleId) => void handleHuddleAction('voice', huddleId)}
-							onEndHuddle={
-								activeHuddle?.hostUserId === currentUserId
-									? async (huddleId) => {
-											await handleEndHuddle(huddleId)
-										}
-									: undefined
-							}
-							onClickChannel={(channelName) => {
-								const target = channels.find((c) => c.name === channelName)
-								if (target) void selectChannel(api, target.id)
-							}}
+							onVotePoll={handleVotePoll}
+							onClosePoll={handleClosePoll}
+							onJoinHuddle={handleJoinHuddle}
+							onEndHuddle={activeHuddle?.hostUserId === currentUserId ? handleEndHuddleStable : undefined}
+							onClickChannel={handleClickChannel}
 						/>
 					)}
 

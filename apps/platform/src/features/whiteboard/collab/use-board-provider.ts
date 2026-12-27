@@ -224,20 +224,53 @@ export function useBoardProvider({
 	const lastLiveStrokeSentRef = useRef(0)
 	const lastLaserSentRef = useRef(0)
 	const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const cursorFlushRef = useRef<{
+		timer: ReturnType<typeof setTimeout> | null
+		pending: { readonly x: number; readonly y: number } | null | undefined
+	}>({ timer: null, pending: undefined })
+	const viewportFlushRef = useRef<{
+		timer: ReturnType<typeof setTimeout> | null
+		pending: BoardCamera | undefined
+	}>({ timer: null, pending: undefined })
 
 	useEffect(() => {
 		return () => {
 			if (reactionTimerRef.current !== null) clearTimeout(reactionTimerRef.current)
+			if (cursorFlushRef.current.timer !== null) clearTimeout(cursorFlushRef.current.timer)
+			if (viewportFlushRef.current.timer !== null) clearTimeout(viewportFlushRef.current.timer)
 		}
 	}, [])
 
+	// Rate-limited awareness publishes with a trailing flush: dropping the
+	// final position mid-gesture froze remote cursors/viewports where the
+	// pointer stopped, so the last throttled value rides a trailing timer.
 	const publishCursor = useCallback(
 		(cursor: { readonly x: number; readonly y: number } | null) => {
 			const awareness = provider?.awareness
 			if (!awareness) return
 			const now = performance.now()
+			const elapsed = now - lastCursorSentRef.current
 			// Throttle cursor awareness updates to 30 Hz (whiteboard-plan §7).
-			if (cursor !== null && now - lastCursorSentRef.current < 33) return
+			if (cursor !== null && elapsed < 33) {
+				cursorFlushRef.current.pending = cursor
+				if (cursorFlushRef.current.timer === null) {
+					cursorFlushRef.current.timer = setTimeout(() => {
+						cursorFlushRef.current.timer = null
+						const pending = cursorFlushRef.current.pending
+						cursorFlushRef.current.pending = undefined
+						if (pending !== undefined) {
+							lastCursorSentRef.current = performance.now()
+							awareness.setLocalStateField('cursor', pending)
+						}
+					}, 33 - elapsed)
+				}
+				return
+			}
+			if (cursorFlushRef.current.timer !== null) {
+				clearTimeout(cursorFlushRef.current.timer)
+				cursorFlushRef.current.timer = null
+			}
+			cursorFlushRef.current.pending = undefined
 			lastCursorSentRef.current = now
 			awareness.setLocalStateField('cursor', cursor)
 		},
@@ -249,8 +282,28 @@ export function useBoardProvider({
 			const awareness = provider?.awareness
 			if (!awareness) return
 			const now = performance.now()
+			const elapsed = now - lastViewportSentRef.current
 			// Throttle viewport awareness updates to 10 Hz (whiteboard-plan §7).
-			if (now - lastViewportSentRef.current < 100) return
+			if (elapsed < 100) {
+				viewportFlushRef.current.pending = viewport
+				if (viewportFlushRef.current.timer === null) {
+					viewportFlushRef.current.timer = setTimeout(() => {
+						viewportFlushRef.current.timer = null
+						const pending = viewportFlushRef.current.pending
+						viewportFlushRef.current.pending = undefined
+						if (pending !== undefined) {
+							lastViewportSentRef.current = performance.now()
+							awareness.setLocalStateField('viewport', pending)
+						}
+					}, 100 - elapsed)
+				}
+				return
+			}
+			if (viewportFlushRef.current.timer !== null) {
+				clearTimeout(viewportFlushRef.current.timer)
+				viewportFlushRef.current.timer = null
+			}
+			viewportFlushRef.current.pending = undefined
 			lastViewportSentRef.current = now
 			awareness.setLocalStateField('viewport', viewport)
 		},

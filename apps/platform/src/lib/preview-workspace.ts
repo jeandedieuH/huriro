@@ -8961,6 +8961,8 @@ export function createPreviewApiBridge(
 					: {}
 			const updated: MailDraftDto = {
 				...existing,
+				identityId: body.identityId ?? existing.identityId,
+				inReplyToId: body.inReplyToId !== undefined ? body.inReplyToId : existing.inReplyToId,
 				bodyText: body.bodyText ?? existing.bodyText,
 				recipients: body.recipients ?? existing.recipients,
 				collabEnabled: body.collabEnabled ?? existing.collabEnabled,

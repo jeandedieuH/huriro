@@ -1,6 +1,7 @@
 import type {
 	ContactDto,
 	ContactOrganizationDto,
+	MailAddress,
 	MailConversationStatus,
 	MailDraftDto,
 	MailIdentityDto,
@@ -9,6 +10,12 @@ import type {
 	MailTemplateDto,
 	MailTimelineDto
 } from '@huriro/contracts'
+import {
+	computeReplyRecipients,
+	isPlausibleEmail,
+	normalizeEmail,
+	parseEmailAddressInput
+} from '@huriro/domain'
 import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -281,6 +288,7 @@ export default function MailThreadScreen() {
 
 	const [composerMode, setComposerMode] = useState<'reply' | 'note'>('reply')
 	const [draftText, setDraftText] = useState('')
+	const [replyToEmail, setReplyToEmail] = useState('')
 	const [activeDraft, setActiveDraft] = useState<MailDraftDto | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [aiBusy, setAiBusy] = useState(false)
@@ -301,8 +309,10 @@ export default function MailThreadScreen() {
 			if (runtime.isPreview) {
 				const preview = createPreviewTimeline(conversationId, engine.workspaceId, engine.currentUserId)
 				setTimeline(preview)
-				setActiveDraft(preview.drafts[0] ?? null)
-				setDraftText(preview.drafts[0]?.bodyText ?? '')
+				const previewDraft = preview.drafts[0] ?? null
+				setActiveDraft(previewDraft)
+				setDraftText(previewDraft?.bodyText ?? '')
+				setReplyToEmail(preview.conversation.customerEmail ?? '')
 				setTemplates([
 					{
 						id: 'tpl-1',
@@ -341,9 +351,13 @@ export default function MailThreadScreen() {
 
 			const tl = await runtime.api.getMailTimeline(conversationId)
 			setTimeline(tl)
-			const latestDraft = tl.drafts.find((d) => d.status === 'draft') ?? null
+			const latestDraft =
+				[...tl.drafts]
+					.filter((d) => d.status === 'draft')
+					.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+					.at(-1) ?? null
 			setActiveDraft(latestDraft)
-			if (latestDraft) setDraftText(latestDraft.bodyText)
+			setDraftText(latestDraft?.bodyText ?? '')
 
 			const [ids, tpls, macs] = await Promise.all([
 				runtime.api.listMailIdentities(tl.conversation.accountId).catch(() => []),
@@ -354,12 +368,36 @@ export default function MailThreadScreen() {
 			setTemplates(tpls)
 			setMacros(macs)
 
+			const ownAddresses = new Set(ids.map((i) => normalizeEmail(i.address)))
+			const draftToRaw = latestDraft?.recipients['to']
+			const draftToList: MailAddress[] = Array.isArray(draftToRaw)
+				? draftToRaw
+						.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+						.map((item) => ({
+							email: typeof item['email'] === 'string' ? item['email'] : '',
+							name: typeof item['name'] === 'string' ? item['name'] : null
+						}))
+						.filter((item) => isPlausibleEmail(normalizeEmail(item.email)))
+				: []
+			if (draftToList[0]) {
+				setReplyToEmail(draftToList[0].email)
+			} else {
+				const computed = computeReplyRecipients({
+					mode: 'reply',
+					conversationCustomerEmail: tl.conversation.customerEmail,
+					messages: tl.messages,
+					ownAddresses
+				})
+				setReplyToEmail(computed.to[0]?.email ?? tl.conversation.customerEmail ?? '')
+			}
+
 			if (tl.conversation.customerEmail) {
+				const customerNorm = normalizeEmail(tl.conversation.customerEmail)
 				const [contacts, orgs] = await Promise.all([
 					runtime.api.listMailContacts(tl.conversation.customerEmail).catch(() => []),
 					runtime.api.listMailOrganizations().catch(() => [])
 				])
-				const matched = contacts.find((c) => c.email === tl.conversation.customerEmail) ?? contacts[0] ?? null
+				const matched = contacts.find((c) => normalizeEmail(c.email) === customerNorm) ?? contacts[0] ?? null
 				setContact(matched)
 				if (matched?.organizationId) {
 					setOrganization(orgs.find((o) => o.id === matched.organizationId) ?? null)
@@ -444,15 +482,71 @@ export default function MailThreadScreen() {
 		if (runtime.isPreview) {
 			return activeDraft
 		}
-		const identityId = activeDraft?.identityId ?? identities[0]?.id
-		const recipientEmail = timeline.conversation.customerEmail
-		if (!identityId || !recipientEmail) return null
-		const saved = await runtime.api.upsertMailDraft(timeline.conversation.id, {
+		const defaultIdentity = identities.find((i) => i.isDefault) ?? identities[0]
+		const identityId =
+			(activeDraft?.identityId && identities.some((i) => i.id === activeDraft.identityId)
+				? activeDraft.identityId
+				: null) ?? defaultIdentity?.id
+		if (!identityId) {
+			setFeedbackBanner('No sending identity configured for this account')
+			return null
+		}
+		const ownAddresses = new Set(identities.map((i) => normalizeEmail(i.address)))
+		const fallbackRecipients = computeReplyRecipients({
+			mode: 'reply',
+			conversationCustomerEmail: timeline.conversation.customerEmail,
+			messages: timeline.messages,
+			ownAddresses
+		})
+		const parsedInput = replyToEmail.trim() ? parseEmailAddressInput(replyToEmail) : null
+		if (replyToEmail.trim() && !parsedInput) {
+			setFeedbackBanner('Enter a valid recipient email address')
+			return null
+		}
+
+		const parseExistingList = (raw: unknown): MailAddress[] =>
+			Array.isArray(raw)
+				? raw
+						.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+						.map((item) => ({
+							email: typeof item['email'] === 'string' ? item['email'] : '',
+							name: typeof item['name'] === 'string' ? item['name'] : null
+						}))
+						.filter((item) => isPlausibleEmail(normalizeEmail(item.email)))
+				: []
+
+		const existingTo = activeDraft ? parseExistingList(activeDraft.recipients['to']) : []
+		const existingCc = activeDraft ? parseExistingList(activeDraft.recipients['cc']) : []
+		const existingBcc = activeDraft ? parseExistingList(activeDraft.recipients['bcc']) : []
+		const primaryUnchanged =
+			parsedInput !== null &&
+			existingTo.length > 0 &&
+			normalizeEmail(existingTo[0]?.email) === parsedInput.email
+		const toList = primaryUnchanged
+			? existingTo
+			: parsedInput
+				? [parsedInput]
+				: existingTo.length > 0
+					? existingTo
+					: fallbackRecipients.to
+		if (toList.length === 0) {
+			setFeedbackBanner('Enter a valid recipient email address')
+			return null
+		}
+
+		const payload = {
 			identityId,
 			bodyText: draftText.trim(),
-			collabEnabled: true,
-			recipients: { to: [{ email: recipientEmail }] }
-		})
+			collabEnabled: activeDraft?.collabEnabled ?? true,
+			recipients: {
+				to: toList,
+				...(existingCc.length > 0 ? { cc: existingCc } : {}),
+				...(existingBcc.length > 0 ? { bcc: existingBcc } : {})
+			}
+		}
+		const saved = activeDraft
+			? await runtime.api.updateMailDraft(activeDraft.id, payload)
+			: await runtime.api.upsertMailDraft(timeline.conversation.id, payload)
 		setActiveDraft(saved)
 		return saved
 	}
@@ -504,6 +598,7 @@ export default function MailThreadScreen() {
 					})
 					setUndoDraftId(scheduledSendAt ? null : sent.id)
 					setFeedbackBanner(scheduledSendAt ? 'Reply scheduled' : 'Reply queued (5s undo)')
+					setActiveDraft(null)
 					setDraftText('')
 					await loadThread()
 				}
@@ -901,6 +996,33 @@ export default function MailThreadScreen() {
 							/>
 						</ScrollView>
 					</View>
+
+					{composerMode === 'reply' ? (
+						<View
+							className="flex-row items-center gap-2 rounded-xl px-3 py-1.5 border"
+							style={{
+								backgroundColor: colors.surfaceSecondary,
+								borderColor:
+									replyToEmail.trim() && !parseEmailAddressInput(replyToEmail) ? colors.danger : colors.border
+							}}
+						>
+							<Text className="text-xs font-semibold" style={{ color: colors.muted }}>
+								To:
+							</Text>
+							<TextInput
+								value={replyToEmail}
+								onChangeText={setReplyToEmail}
+								keyboardType="email-address"
+								autoCapitalize="none"
+								autoCorrect={false}
+								placeholder="recipient@company.com"
+								placeholderTextColor={colors.inkTertiary}
+								accessibilityLabel="Reply recipient email"
+								className="flex-1 text-xs py-1"
+								style={{ color: colors.foreground }}
+							/>
+						</View>
+					) : null}
 
 					<View className="flex-row items-end gap-2">
 						<TextInput

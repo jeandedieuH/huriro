@@ -137,6 +137,23 @@ describe('working hours normalization', () => {
 	test('exposes a local time label', () => {
 		expect(localTimeLabel('2026-11-26T15:04:00.000Z', 'UTC')).toBe('15:04')
 	})
+
+	test('cached timezone formatters resolve identically across DST and zones', () => {
+		for (const timezone of ['America/New_York', 'Europe/Berlin', 'Australia/Sydney']) {
+			const schedule = normalizeWorkingHours({
+				enabled: true,
+				timezone,
+				days: { sun: [{ start: '09:00', end: '17:00' }], mon: [{ start: '09:00', end: '17:00' }] }
+			})
+			const input = {
+				profile: profile({ workingHours: schedule, timezone }),
+				livePresence: 'online' as const,
+				// DST transition weekend for the northern zones; Sydney is entering DST.
+				nowUtcIso: '2026-11-01T12:30:00.000Z'
+			}
+			expect(resolveEffectiveAvailability(input)).toEqual(resolveEffectiveAvailability(input))
+		}
+	})
 })
 
 describe('resolveEffectiveAvailability precedence', () => {

@@ -15,6 +15,7 @@
  * This file is the target of the sanitizer fuzz corpus (§23 G5): any input
  * must produce safe output or throw `MimeParseError` — never crash the worker.
  */
+import { isPlausibleEmail, normalizeEmail, normalizeRfcMessageId } from '@huriro/domain'
 import { isSafeUrl } from '@huriro/editor'
 import { decodeWords } from 'postal-mime'
 
@@ -69,6 +70,7 @@ export interface ParsedMime {
 	readonly references: readonly string[]
 	readonly subject: string
 	readonly from: ParsedMailAddress | null
+	readonly replyTo: readonly ParsedMailAddress[]
 	readonly to: readonly ParsedMailAddress[]
 	readonly cc: readonly ParsedMailAddress[]
 	readonly date: Date | null
@@ -88,11 +90,18 @@ function decodeAddr(raw: string | undefined | null): ParsedMailAddress[] {
 	for (const token of raw.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
 		const t = token.trim()
 		if (!t) continue
-		const angle = /<([^>]+)>/.exec(t)
-		const email = (angle?.[1] ?? t.replace(/^"|"$/g, '')).trim()
-		if (!email.includes('@')) continue
-		const name = angle ? decodeWords(t.slice(0, angle.index).trim().replace(/^"|"$/g, '')) || null : null
-		out.push({ email: email.toLowerCase(), name })
+		const angle = /<([^<>]+)>/.exec(t)
+		const email = normalizeEmail(angle?.[1] ?? t.replace(/^"+|"+$/g, ''))
+		if (!isPlausibleEmail(email)) continue
+		const name = angle
+			? decodeWords(
+					t
+						.slice(0, angle.index)
+						.trim()
+						.replace(/^"+|"+$/g, '')
+				) || null
+			: null
+		out.push({ email, name })
 		if (out.length >= MAIL_PARSE_LIMITS.maxRecipients) break
 	}
 	return out
@@ -130,12 +139,16 @@ function parseHeaders(raw: string): Record<string, string> {
 
 function extractReferences(raw: string | undefined): string[] {
 	if (!raw) return []
-	return raw
-		.split(/\s+/)
-		.map((t) => t.trim())
-		.filter((t) => t.startsWith('<') && t.endsWith('>'))
-		.map((t) => t.slice(1, -1))
-		.slice(0, 50)
+	const seen = new Set<string>()
+	const out: string[] = []
+	for (const token of raw.split(/\s+/)) {
+		const normalized = normalizeRfcMessageId(token)
+		if (!normalized || seen.has(normalized)) continue
+		seen.add(normalized)
+		out.push(normalized)
+		if (out.length >= 50) break
+	}
+	return out
 }
 
 // Container tags whose opening tag, inner content, and closing tag are dropped.
@@ -614,6 +627,7 @@ interface PostalLike {
 		messageId?: string | undefined
 		subject?: string | undefined
 		from?: { address?: string | undefined; name?: string | undefined } | undefined
+		replyTo?: readonly { address?: string | undefined; name?: string | undefined }[] | undefined
 		to?: readonly { address?: string | undefined; name?: string | undefined }[] | undefined
 		cc?: readonly { address?: string | undefined; name?: string | undefined }[] | undefined
 		date?: string | undefined
@@ -689,16 +703,19 @@ export async function parseMime(raw: Uint8Array | string): Promise<ParsedMime> {
 		throw new MimeParseError('malformed', `MIME parse failed: ${(err as Error).message.slice(0, 120)}`)
 	}
 
-	const to = decodeAddr(undefined).concat(
-		(doc.to ?? [])
+	const normalizePostalList = (
+		list: readonly { address?: string | undefined; name?: string | undefined }[] | undefined
+	): ParsedMailAddress[] =>
+		(list ?? [])
 			.slice(0, MAIL_PARSE_LIMITS.maxRecipients)
-			.map((a) => ({ email: (a.address ?? '').toLowerCase(), name: a.name ?? null }))
-			.filter((a) => a.email.includes('@'))
-	)
-	const cc = (doc.cc ?? [])
-		.slice(0, MAIL_PARSE_LIMITS.maxRecipients)
-		.map((a) => ({ email: (a.address ?? '').toLowerCase(), name: a.name ?? null }))
-		.filter((a) => a.email.includes('@'))
+			.map((a) => ({ email: normalizeEmail(a.address), name: a.name ?? null }))
+			.filter((a) => isPlausibleEmail(a.email))
+
+	const parsedReplyTo = normalizePostalList(doc.replyTo)
+	const replyTo = parsedReplyTo.length > 0 ? parsedReplyTo : decodeAddr(rawHeaders['reply-to'])
+	const to = normalizePostalList(doc.to)
+	const cc = normalizePostalList(doc.cc)
+	const fromEmail = normalizeEmail(doc.from?.address)
 
 	const rawAttachments = doc.attachments ?? []
 	if (rawAttachments.length > MAIL_PARSE_LIMITS.maxAttachments) {
@@ -733,11 +750,13 @@ export async function parseMime(raw: Uint8Array | string): Promise<ParsedMime> {
 	const textBody = doc.text ? doc.text.slice(0, MAIL_PARSE_LIMITS.maxInlineHtmlBytes) : null
 
 	return {
-		messageId: doc.messageId ?? null,
-		inReplyTo: doc.inReplyTo ?? null,
+		messageId: normalizeRfcMessageId(doc.messageId),
+		inReplyTo: normalizeRfcMessageId(doc.inReplyTo),
 		references: extractReferences(doc.references),
 		subject: decodeWords(doc.subject ?? '').slice(0, 500),
-		from: doc.from?.address ? { email: doc.from.address.toLowerCase(), name: doc.from.name ?? null } : null,
+		from:
+			fromEmail && isPlausibleEmail(fromEmail) ? { email: fromEmail, name: doc.from?.name ?? null } : null,
+		replyTo,
 		to,
 		cc,
 		date: doc.date ? new Date(doc.date) : null,

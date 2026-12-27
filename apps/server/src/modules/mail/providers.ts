@@ -134,15 +134,23 @@ export function hashInboundToken(token: string): string {
 
 function fmtAddr(a: MailAddress): string {
 	const name = a.name?.replace(/["\\\r\n]/g, ' ').trim()
-	return name ? `"${name}" <${a.email}>` : `<${a.email}>`
+	const email = a.email.replace(/[\r\n<>]/g, '').trim()
+	return name ? `"${name}" <${email}>` : `<${email}>`
 }
 
 /**
  * Build a safe RFC 822 message. nodemailer's MailComposer handles encoding —
  * we still sanitize headers' worth of injection vectors up-front so a hostile
  * display name can never fold a header.
+ *
+ * Pass `{ keepBcc: true }` for API transports (Gmail/Graph) that read the
+ * `Bcc` header from the MIME payload and strip it before delivery; keep it
+ * `false` (default) for SMTP where Bcc rides the envelope only.
  */
-export function buildRfc822(mail: OutboundMail): Promise<Buffer> {
+export function buildRfc822(
+	mail: OutboundMail,
+	opts?: { readonly keepBcc?: boolean | undefined }
+): Promise<Buffer> {
 	const clean = (s: string) => s.replace(/[\r\n]/g, ' ').trim()
 	return new Promise((resolve, reject) => {
 		import('nodemailer/lib/mail-composer/index.js')
@@ -151,7 +159,9 @@ export function buildRfc822(mail: OutboundMail): Promise<Buffer> {
 					mod as {
 						default?: new (
 							opts: Record<string, unknown>
-						) => { compile(): { build(cb: (e: Error | null, b: Buffer) => void): void } }
+						) => {
+							compile(): { keepBcc?: boolean; build(cb: (e: Error | null, b: Buffer) => void): void }
+						}
 					}
 				).default
 				if (!Composer) return reject(new Error('nodemailer MailComposer unavailable'))
@@ -172,7 +182,11 @@ export function buildRfc822(mail: OutboundMail): Promise<Buffer> {
 						content: Buffer.from(a.content)
 					}))
 				})
-				composer.compile().build((err, buf) => (err ? reject(err) : resolve(buf)))
+				const compiled = composer.compile()
+				if (opts?.keepBcc === true) {
+					compiled.keepBcc = true
+				}
+				compiled.build((err, buf) => (err ? reject(err) : resolve(buf)))
 			})
 			.catch(reject)
 	})
@@ -226,7 +240,7 @@ export function createSmtpTransport(cfg: SmtpTransportConfig): MailTransport {
 export function createGmailTransport(accessToken: string, opts?: MailProviderRequestOptions): MailTransport {
 	return {
 		async send(mail) {
-			const raw = await buildRfc822(mail)
+			const raw = await buildRfc822(mail, { keepBcc: true })
 			const res = await safeProviderFetch(
 				'Gmail',
 				'gmail_send_failed',
@@ -252,16 +266,20 @@ export function createGmailTransport(accessToken: string, opts?: MailProviderReq
 			} catch {
 				// Empty/non-JSON success body is still a sent message.
 			}
-			return { providerMessageId: body.id ?? null, accepted: mail.to.map((a) => a.email), rejected: [] }
+			return {
+				providerMessageId: body.id ?? null,
+				accepted: [...mail.to, ...mail.cc, ...mail.bcc].map((a) => a.email),
+				rejected: []
+			}
 		}
 	}
 }
 
-/** Microsoft Graph sender (POST /me/sendMail with MIME item). */
+/** Microsoft Graph sender (POST /me/sendMail with Base64-encoded MIME payload). */
 export function createGraphTransport(accessToken: string, opts?: MailProviderRequestOptions): MailTransport {
 	return {
 		async send(mail) {
-			const raw = await buildRfc822(mail)
+			const raw = await buildRfc822(mail, { keepBcc: true })
 			const res = await safeProviderFetch(
 				'Microsoft Graph',
 				'graph_send_failed',
@@ -269,7 +287,8 @@ export function createGraphTransport(accessToken: string, opts?: MailProviderReq
 				{
 					method: 'POST',
 					headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'text/plain' },
-					body: raw.toString('utf8'),
+					// Microsoft Graph requires raw MIME with Content-Type: text/plain to be Base64-encoded.
+					body: raw.toString('base64'),
 					timeoutMs: 20_000,
 					maxBytes: 65_536
 				},
@@ -281,7 +300,11 @@ export function createGraphTransport(accessToken: string, opts?: MailProviderReq
 					providerErrorMessage('Microsoft Graph', res.status, res.bodyBytes)
 				)
 			}
-			return { providerMessageId: null, accepted: mail.to.map((a) => a.email), rejected: [] }
+			return {
+				providerMessageId: null,
+				accepted: [...mail.to, ...mail.cc, ...mail.bcc].map((a) => a.email),
+				rejected: []
+			}
 		}
 	}
 }
@@ -458,9 +481,14 @@ const GMAIL_NON_PRIMARY_CATEGORY_LABELS = new Set([
 ])
 const GMAIL_PRIMARY_ONLY_QUERY = '-category:promotions -category:social -category:updates -category:forums'
 
+const GMAIL_EXCLUDED_LABELS = new Set(['DRAFT', 'TRASH', 'SPAM'])
+
 function isGmailPrimaryMessage(labelIds: readonly string[] | undefined): boolean {
 	if (!labelIds || labelIds.length === 0) return true
-	return !labelIds.some((label) => GMAIL_NON_PRIMARY_CATEGORY_LABELS.has(label))
+	if (!labelIds.includes('INBOX')) return false
+	return !labelIds.some(
+		(label) => GMAIL_EXCLUDED_LABELS.has(label) || GMAIL_NON_PRIMARY_CATEGORY_LABELS.has(label)
+	)
 }
 
 function pushUniqueGmailIds(target: string[], seen: Set<string>, ids: readonly string[]): void {
@@ -530,6 +558,7 @@ export function createGmailPoller(accessToken: string, opts?: MailProviderReques
 							const qs = new URLSearchParams({
 								startHistoryId: committedHistoryId,
 								historyTypes: 'messageAdded',
+								labelId: 'INBOX',
 								maxResults: String(Math.min(limit, 500))
 							})
 							if (pageToken) qs.set('pageToken', pageToken)

@@ -130,7 +130,8 @@ describe('user availability sync collection & engine', () => {
 			transport
 		})
 		try {
-			engine.setOnline(true)
+			// The engine defaults online; an explicit setOnline(true) starts a racing
+			// pre-bootstrap sync now that replica persistence is debounced.
 			await engine.bootstrap()
 			expect(snapshotCalled).toBe(1)
 			expect(engine.getStatus().cursor).toBe(99)

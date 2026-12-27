@@ -22,7 +22,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useWorkspace } from '@/lib/workspace'
-import { RecipientInput, resolveRecipientList } from './recipient-input'
+import { findInvalidRecipientTokens, RecipientInput, resolveRecipientList } from './recipient-input'
 
 export interface ComposeOutboundDialogProps {
 	readonly open: boolean
@@ -54,8 +54,9 @@ export function ComposeOutboundDialog({
 }: ComposeOutboundDialogProps) {
 	const { api } = useWorkspace()
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
+	const defaultIdentity = identities.find((i) => i.isDefault) ?? identities[0] ?? null
 	const [inboxId, setInboxId] = useState(defaultInboxId ?? inboxes[0]?.id ?? '')
-	const [identityId, setIdentityId] = useState(identities[0]?.id ?? '')
+	const [identityId, setIdentityId] = useState(defaultIdentity?.id ?? '')
 	const [toRecipients, setToRecipients] = useState<MailAddress[]>([])
 	const [toDraft, setToDraft] = useState('')
 	const [showCcBcc, setShowCcBcc] = useState(false)
@@ -70,15 +71,19 @@ export function ComposeOutboundDialog({
 	const [followUpCondition, setFollowUpCondition] = useState<'if_no_reply' | 'always'>('if_no_reply')
 	const [subject, setSubject] = useState('')
 	const [bodyText, setBodyText] = useState('')
+	const [formError, setFormError] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 
 	useEffect(() => {
-		if (!inboxId && inboxes[0]) setInboxId(defaultInboxId ?? inboxes[0].id)
-	}, [defaultInboxId, inboxId, inboxes])
+		if (!open) return
+		setFormError(null)
+		setInboxId(defaultInboxId ?? inboxes[0]?.id ?? '')
+	}, [defaultInboxId, inboxes, open])
 
 	useEffect(() => {
-		if (!identityId && identities[0]) setIdentityId(identities[0].id)
-	}, [identities, identityId])
+		if (!defaultIdentity) return
+		setIdentityId((prev) => (identities.some((i) => i.id === prev) ? prev : defaultIdentity.id))
+	}, [defaultIdentity, identities])
 
 	const handleUploadFiles = async (files: FileList | null) => {
 		if (!files || files.length === 0 || uploading) return
@@ -99,7 +104,18 @@ export function ComposeOutboundDialog({
 	const handleSubmit = async (ev: React.FormEvent) => {
 		ev.preventDefault()
 		const resolvedInbox = inboxId || inboxes[0]?.id
-		const resolvedIdentity = identityId || identities[0]?.id
+		const resolvedIdentity =
+			(identityId && identities.some((i) => i.id === identityId) ? identityId : null) ?? defaultIdentity?.id
+		const invalid = [
+			...findInvalidRecipientTokens(toDraft),
+			...findInvalidRecipientTokens(ccDraft),
+			...findInvalidRecipientTokens(bccDraft)
+		]
+		if (invalid.length > 0) {
+			setFormError(t('mail.compose.invalid-recipient', { value: invalid[0] ?? '' }))
+			return
+		}
+		setFormError(null)
 		const toList = resolveRecipientList(toRecipients, toDraft)
 		const ccList = resolveRecipientList(ccRecipients, ccDraft)
 		const bccList = resolveRecipientList(bccRecipients, bccDraft)
@@ -171,6 +187,34 @@ export function ComposeOutboundDialog({
 									))}
 								</SelectContent>
 							</Select>
+						</div>
+					) : null}
+
+					{identities.length > 0 ? (
+						<div className="space-y-1">
+							<label htmlFor="compose-from" className="text-xs font-medium text-foreground">
+								{t('mail.composer.from')}
+							</label>
+							{identities.length > 1 ? (
+								<Select value={identityId} onValueChange={setIdentityId}>
+									<SelectTrigger id="compose-from" aria-label={t('mail.composer.from')}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{identities.map((i) => (
+											<SelectItem key={i.id} value={i.id}>
+												{i.displayName ? `${i.displayName} <${i.address}>` : i.address}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<p id="compose-from" className="text-xs text-muted-foreground">
+									{defaultIdentity?.displayName
+										? `${defaultIdentity.displayName} <${defaultIdentity.address}>`
+										: defaultIdentity?.address}
+								</p>
+							)}
 						</div>
 					) : null}
 
@@ -325,6 +369,12 @@ export function ComposeOutboundDialog({
 							</Badge>
 						))}
 					</div>
+
+					{formError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{formError}
+						</p>
+					) : null}
 
 					<DialogFooter>
 						<Button type="button" tone="outline" onClick={() => onOpenChange(false)}>

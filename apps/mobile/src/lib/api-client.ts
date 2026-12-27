@@ -992,6 +992,13 @@ export class HuriroMobileApiClient {
 		)
 	}
 
+	async updateMailDraft(draftId: string, body: UpsertMailDraftBody): Promise<MailDraftDto> {
+		return this.request<MailDraftDto>(`/api/v1/mail/drafts/${encodeURIComponent(draftId)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
 	async sendMailDraft(draftId: string, body?: SendMailDraftBody): Promise<MailDraftDto> {
 		return this.request<MailDraftDto>(`/api/v1/mail/drafts/${encodeURIComponent(draftId)}/send`, {
 			method: 'POST',

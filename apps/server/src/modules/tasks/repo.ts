@@ -105,11 +105,14 @@ export async function listReadableProjectIdsIncludingArchived(
 		readonly userId: string
 		readonly isGuest: boolean
 		readonly bypassAcl: boolean
+		/** Sync snapshots need active projects only; change-feed project rows include archived ones. */
+		readonly includeArchived?: boolean
 	}
 ): Promise<string[]> {
+	const archiveFilter = args.includeArchived === false ? tx`AND archived_at IS NULL` : tx``
 	if (args.bypassAcl) {
 		const rows = await tx<{ id: string }[]>`
-			SELECT id FROM projects WHERE workspace_id = ${args.workspaceId}
+			SELECT id FROM projects WHERE workspace_id = ${args.workspaceId} ${archiveFilter}
 		`
 		return rows.map((r) => r.id)
 	}
@@ -117,6 +120,7 @@ export async function listReadableProjectIdsIncludingArchived(
 		const rows = await tx<{ id: string }[]>`
 			SELECT id FROM projects
 			WHERE workspace_id = ${args.workspaceId}
+				${archiveFilter}
 				AND can_read(workspace_id, 'project', id, ${args.userId}, 'read')
 		`
 		return rows.map((r) => r.id)
@@ -124,6 +128,7 @@ export async function listReadableProjectIdsIncludingArchived(
 	const rows = await tx<{ id: string }[]>`
 		SELECT id FROM projects
 		WHERE workspace_id = ${args.workspaceId}
+			${archiveFilter}
 			AND (visibility = 'workspace' OR can_read(workspace_id, 'project', id, ${args.userId}, 'read'))
 	`
 	return rows.map((r) => r.id)
@@ -2269,6 +2274,12 @@ export async function lockTasksByIds(
  * One set-based UPDATE for the uniform bulk patch (status / priority /
  * assignee / cycle). All patched tasks must share the project when statusId
  * or cycleId is set — enforced by the service.
+ *
+ * The RETURNING feed the caller's DTOs directly, eliminating the separate
+ * re-read pass. projectKey rides a scalar subquery rather than a FROM join:
+ * the join made the planner nest all workspace projects OUTSIDE the id-array
+ * scan (10x probe amplification, ~50ms at 50k tasks scaling with project
+ * count), while the subquery is a hot pkey point lookup per row.
  */
 export async function updateTasksSetColumns(
 	tx: Queryable,
@@ -2298,16 +2309,14 @@ export async function updateTasksSetColumns(
 			cycle_id = CASE WHEN ${args.setCycle === true}
 				THEN ${args.cycleId ?? null}::uuid ELSE i.cycle_id END,
 			version = i.version + 1
-		FROM projects p
 		WHERE i.workspace_id = ${args.workspaceId}
 			AND i.id = ANY(${[...args.taskIds]}::uuid[])
 			AND i.deleted_at IS NULL
-			AND p.workspace_id = i.workspace_id AND p.id = i.project_id
 		RETURNING
 			i.id,
 			i.workspace_id AS "workspaceId",
 			i.project_id AS "projectId",
-			p.key AS "projectKey",
+			(SELECT p.key FROM projects p WHERE p.workspace_id = i.workspace_id AND p.id = i.project_id) AS "projectKey",
 			i.number,
 			i.parent_id AS "parentId",
 			i.cycle_id AS "cycleId",

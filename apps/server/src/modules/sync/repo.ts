@@ -16,16 +16,18 @@ export async function getWorkspaceCursorBounds(
 	tx: Queryable,
 	workspaceId: string
 ): Promise<{ readonly lastCursor: number; readonly minLogCursor: number | null }> {
-	const [seq] = await tx<{ lastCursor: string | number }[]>`
-		SELECT last_cursor AS "lastCursor"
-		FROM workspace_seq
-		WHERE workspace_id = ${workspaceId}
-	`
-	const [minRow] = await tx<{ minCursor: string | number | null }[]>`
-		SELECT MIN(cursor) AS "minCursor"
-		FROM change_log
-		WHERE workspace_id = ${workspaceId}
-	`
+	const [[seq], [minRow]] = await Promise.all([
+		tx<{ lastCursor: string | number }[]>`
+			SELECT last_cursor AS "lastCursor"
+			FROM workspace_seq
+			WHERE workspace_id = ${workspaceId}
+		`,
+		tx<{ minCursor: string | number | null }[]>`
+			SELECT MIN(cursor) AS "minCursor"
+			FROM change_log
+			WHERE workspace_id = ${workspaceId}
+		`
+	])
 	return {
 		lastCursor: seq ? Number(seq.lastCursor) : 0,
 		minLogCursor: minRow && minRow.minCursor !== null ? Number(minRow.minCursor) : null
@@ -84,6 +86,8 @@ export async function recordClientSyncCursor(
 		ON CONFLICT (workspace_id, client_id) DO UPDATE
 		SET cursor = GREATEST(sync_cursors.cursor, EXCLUDED.cursor),
 			updated_at = now()
+		WHERE sync_cursors.cursor < EXCLUDED.cursor
+			OR sync_cursors.updated_at < now() - interval '5 minutes'
 	`
 }
 

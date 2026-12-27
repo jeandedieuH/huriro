@@ -125,6 +125,9 @@ function RootNavigator() {
 				if (backgroundedAtRef.current === null) {
 					backgroundedAtRef.current = Date.now()
 				}
+				// Mobile has no pagehide/visibility flush; preserve the debounced
+				// replica before the OS can suspend or kill the process.
+				void runtime?.engine.persistReplica().catch(() => {})
 				return
 			}
 			if (nextState === 'active') {

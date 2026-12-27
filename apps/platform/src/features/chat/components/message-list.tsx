@@ -106,7 +106,7 @@ export function MessageList({
 								highlighted={highlightedMessageId === msg.id}
 								isPinned={pinnedMessageIds?.has(msg.id)}
 								isSaved={savedMessageIds?.has(msg.id)}
-								messagesById={messagesById}
+								quotedMessage={msg.replyToMessageId ? messagesById.get(msg.replyToMessageId) : undefined}
 								memberNamesById={memberNamesById}
 								workspaceEmojis={workspaceEmojis}
 								pollsById={pollsById}

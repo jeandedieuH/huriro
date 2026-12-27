@@ -14,14 +14,16 @@ import {
 	DialogHeader,
 	DialogTitle
 } from '@/components/ui/dialog'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useWorkspace } from '@/lib/workspace'
-import { RecipientInput, resolveRecipientList } from './recipient-input'
+import { findInvalidRecipientTokens, RecipientInput, resolveRecipientList } from './recipient-input'
 
 export interface ForwardDialogProps {
 	readonly open: boolean
 	readonly onOpenChange: (open: boolean) => void
 	readonly subject: string
 	readonly identities: readonly MailIdentityDto[]
+	readonly preferredAccountId?: string | undefined
 	readonly contacts?: readonly ContactDto[] | undefined
 	readonly onSubmit: (body: ForwardConversationBody) => Promise<void>
 }
@@ -40,12 +42,22 @@ export function ForwardDialog({
 	onOpenChange,
 	subject,
 	identities,
+	preferredAccountId,
 	contacts = [],
 	onSubmit
 }: ForwardDialogProps) {
 	const { api } = useWorkspace()
 	const fileInputRef = useRef<HTMLInputElement | null>(null)
-	const [identityId, setIdentityId] = useState(identities[0]?.id ?? '')
+	const preferredIdentities = preferredAccountId
+		? identities.filter((i) => i.accountId === preferredAccountId)
+		: []
+	const defaultIdentity =
+		preferredIdentities.find((i) => i.isDefault) ??
+		preferredIdentities[0] ??
+		identities.find((i) => i.isDefault) ??
+		identities[0] ??
+		null
+	const [identityId, setIdentityId] = useState(defaultIdentity?.id ?? '')
 	const [toRecipients, setToRecipients] = useState<MailAddress[]>([])
 	const [toDraft, setToDraft] = useState('')
 	const [showCcBcc, setShowCcBcc] = useState(false)
@@ -58,11 +70,16 @@ export function ForwardDialog({
 	const [scheduledSendAt, setScheduledSendAt] = useState('')
 	const [bodyText, setBodyText] = useState('')
 	const [includeHistory, setIncludeHistory] = useState(true)
+	const [formError, setFormError] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 
 	useEffect(() => {
-		if (!identityId && identities[0]) setIdentityId(identities[0].id)
-	}, [identities, identityId])
+		if (!open) return
+		setFormError(null)
+		if (defaultIdentity) {
+			setIdentityId(defaultIdentity.id)
+		}
+	}, [defaultIdentity, open])
 
 	const handleUploadFiles = async (files: FileList | null) => {
 		if (!files || files.length === 0 || uploading) return
@@ -82,7 +99,18 @@ export function ForwardDialog({
 
 	const handleSubmit = async (ev: React.FormEvent) => {
 		ev.preventDefault()
-		const resolvedIdentity = identityId || identities[0]?.id
+		const resolvedIdentity =
+			(identityId && identities.some((i) => i.id === identityId) ? identityId : null) ?? defaultIdentity?.id
+		const invalid = [
+			...findInvalidRecipientTokens(toDraft),
+			...findInvalidRecipientTokens(ccDraft),
+			...findInvalidRecipientTokens(bccDraft)
+		]
+		if (invalid.length > 0) {
+			setFormError(t('mail.compose.invalid-recipient', { value: invalid[0] ?? '' }))
+			return
+		}
+		setFormError(null)
 		const toList = resolveRecipientList(toRecipients, toDraft)
 		const ccList = resolveRecipientList(ccRecipients, ccDraft)
 		const bccList = resolveRecipientList(bccRecipients, bccDraft)
@@ -124,6 +152,34 @@ export function ForwardDialog({
 					<DialogDescription>{subject}</DialogDescription>
 				</DialogHeader>
 				<form onSubmit={(ev) => void handleSubmit(ev)} className="space-y-3">
+					{identities.length > 0 ? (
+						<div className="space-y-1">
+							<label htmlFor="forward-from" className="text-xs font-medium text-foreground">
+								{t('mail.composer.from')}
+							</label>
+							{identities.length > 1 ? (
+								<Select value={identityId} onValueChange={setIdentityId}>
+									<SelectTrigger id="forward-from" aria-label={t('mail.composer.from')}>
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{identities.map((i) => (
+											<SelectItem key={i.id} value={i.id}>
+												{i.displayName ? `${i.displayName} <${i.address}>` : i.address}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							) : (
+								<p id="forward-from" className="text-xs text-muted-foreground">
+									{defaultIdentity?.displayName
+										? `${defaultIdentity.displayName} <${defaultIdentity.address}>`
+										: defaultIdentity?.address}
+								</p>
+							)}
+						</div>
+					) : null}
+
 					<div className="space-y-1">
 						<div className="flex items-center justify-between">
 							<label htmlFor="forward-to" className="text-xs font-medium text-foreground">
@@ -246,6 +302,12 @@ export function ForwardDialog({
 							{t('mail.forward.include-history')}
 						</label>
 					</div>
+
+					{formError ? (
+						<p role="alert" className="text-xs text-destructive">
+							{formError}
+						</p>
+					) : null}
 
 					<DialogFooter>
 						<Button type="button" tone="outline" onClick={() => onOpenChange(false)}>

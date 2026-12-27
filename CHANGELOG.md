@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🐛 Enable meeting boards by default for active Unlimited workspaces, while respecting explicit overrides.
 - 🐛 Keep mobile microphone and camera controls in sync with the actual call when a device toggle fails.
 
+### Performance
+
+- ⚡ Tasks UI: memoized list rows and board cards with derived per-row store selectors — editing one task no longer re-renders the whole list (~40x faster single-task edit, ~100x faster keyboard focus moves in jsdom probes); the table view no longer scans rows quadratically for focus lookup.
+- ⚡ Chat: memoized message items with stabilized workspace handlers and per-author availability computed once per member instead of per message — presence ticks dropped from seconds to milliseconds at large member counts; fixed a `useSyncExternalStore` identity-churn render loop in the shared collection hooks.
+- ⚡ Sync client: replica persistence is debounced and batch-written (~78x cheaper per edit at 10k tasks), availability directory lookups are index-based, and initial workspace boot payloads are gzip-compressed server-side.
+- ⚡ Whiteboard: the React overlay layer now reuses an incrementally-maintained element mirror instead of re-parsing the whole board on every revision (O(board) per pen-stroke segment before), and cursor/viewport awareness publishes flush their trailing position instead of dropping it.
+- ⚡ Server: the bulk-task fast path removes a planner-defeating projects join (10x probe amplification at scale), reuses the UPDATE's own RETURNING rows instead of a second 200-row re-read, and skips unchanged label/module map re-reads — gate G7 bulk ingest p95 improved ~35% (374→242ms at 200 tasks/call over 50k tasks).
+
 ### Added
 
 - ✨ Start a video huddle from the chat header’s huddle options.

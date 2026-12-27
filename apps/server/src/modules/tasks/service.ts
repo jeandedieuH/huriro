@@ -318,8 +318,17 @@ export async function listAccessibleProjects(tx: Queryable, actor: ActorContext)
 }
 
 export async function listAccessibleProjectIds(tx: Queryable, actor: ActorContext): Promise<Set<string>> {
-	const visible = await listAccessibleProjects(tx, actor)
-	return new Set(visible.map((p) => p.id))
+	if (actor.membership !== 'active') return new Set()
+	// Id-only variant of listVisibleProjects' active-project predicates: the sync
+	// feed needs the set, not dozens of normalized project DTO columns.
+	const ids = await listReadableProjectIdsIncludingArchived(tx, {
+		workspaceId: actor.workspaceId,
+		userId: actor.userId,
+		isGuest: actor.roleKey === 'guest',
+		bypassAcl: isAdminProjectBypass(actor),
+		includeArchived: false
+	})
+	return new Set(ids)
 }
 
 /**

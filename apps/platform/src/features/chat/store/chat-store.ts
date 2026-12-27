@@ -1157,7 +1157,14 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 	applyPresence: (users) => {
 		const map: Record<string, ChatPresenceEntry> = {}
 		for (const u of users) map[u.userId] = u
-		set({ presenceByUser: map })
+		set((state) => {
+			const current = state.presenceByUser
+			const sameKeys = Object.keys(current).length === Object.keys(map).length
+			// Heartbeats only advance lastSeenAt; chat renders status alone.
+			const sameStatuses =
+				sameKeys && Object.entries(map).every(([id, entry]) => current[id]?.status === entry.status)
+			return sameStatuses ? state : { presenceByUser: map }
+		})
 	},
 
 	applyTyping: (ev) =>

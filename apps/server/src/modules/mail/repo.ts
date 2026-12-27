@@ -3,6 +3,7 @@
  * `withWorkspace`, so `workspace_id` is pinned by RLS and the composite FKs.
  */
 import type { Queryable } from '@huriro/db'
+import { normalizeEmail, rfcMessageIdVariants } from '@huriro/domain'
 import { MAIL_EVENTS } from './events'
 
 export interface MailAccountRow {
@@ -95,6 +96,7 @@ export interface MailMessageRow {
 	readonly inReplyTo: string | null
 	readonly referencesIds: readonly string[]
 	readonly fromAddr: { email: string; name?: string | null }
+	readonly replyToAddrs: readonly { email: string; name?: string | null }[]
 	readonly toAddrs: readonly { email: string; name?: string | null }[]
 	readonly ccAddrs: readonly { email: string; name?: string | null }[]
 	readonly subject: string | null
@@ -566,15 +568,15 @@ export async function getMailConversation(
 	return row ?? null
 }
 
-export async function findConversationByThreadKey(
+export async function listConversationsByThreadKey(
 	tx: Queryable,
 	workspaceId: string,
 	accountId: string,
 	normalizedSubject: string
-): Promise<MailConversationRow | null> {
-	// §14.4: same account + same normalized subject → candidate thread.
-	// Messages inside are checked for Message-Id linkage in service.
-	const [row] = await tx<MailConversationRow[]>`
+): Promise<MailConversationRow[]> {
+	// §14.4: same account + same normalized subject → candidate threads.
+	// Caller must verify external participant overlap before attaching.
+	return tx<MailConversationRow[]>`
 		SELECT id, workspace_id AS "workspaceId", inbox_id AS "inboxId", account_id AS "accountId",
 			subject, normalized_subject AS "normalizedSubject", status,
 			assignee_id AS "assigneeId", snoozed_until AS "snoozedUntil",
@@ -589,9 +591,43 @@ export async function findConversationByThreadKey(
 			AND normalized_subject = ${normalizedSubject}
 			AND merged_into_id IS NULL
 		ORDER BY last_message_at DESC
-		LIMIT 5
+		LIMIT 20
 	`
-	return row ?? null
+}
+
+/** Collect all normalized participant emails across a conversation's messages. */
+export async function listConversationParticipantEmails(
+	tx: Queryable,
+	workspaceId: string,
+	conversationId: string
+): Promise<Set<string>> {
+	const rows = await tx<
+		{
+			fromAddr: { email?: string } | null
+			replyToAddrs: readonly { email?: string }[] | null
+			toAddrs: readonly { email?: string }[] | null
+			ccAddrs: readonly { email?: string }[] | null
+		}[]
+	>`
+		SELECT from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs",
+			to_addrs AS "toAddrs", cc_addrs AS "ccAddrs"
+		FROM mail_messages
+		WHERE workspace_id = ${workspaceId} AND conversation_id = ${conversationId}
+	`
+	const emails = new Set<string>()
+	for (const row of rows) {
+		const list = [
+			...(row.fromAddr ? [row.fromAddr] : []),
+			...(Array.isArray(row.replyToAddrs) ? row.replyToAddrs : []),
+			...(Array.isArray(row.toAddrs) ? row.toAddrs : []),
+			...(Array.isArray(row.ccAddrs) ? row.ccAddrs : [])
+		]
+		for (const entry of list) {
+			const email = normalizeEmail(entry?.email)
+			if (email) emails.add(email)
+		}
+	}
+	return emails
 }
 
 /** Collect rfc_message_ids in a conversation (threading candidates). */
@@ -616,16 +652,22 @@ export async function findMessageByRfcId(
 	accountId: string,
 	rfcMessageId: string
 ): Promise<MailMessageRow | null> {
+	const variants = rfcMessageIdVariants(rfcMessageId)
+	if (variants.length === 0) return null
 	const [row] = await tx<MailMessageRow[]>`
 		SELECT id, workspace_id AS "workspaceId", conversation_id AS "conversationId", account_id AS "accountId",
 			direction, rfc_message_id AS "rfcMessageId", in_reply_to AS "inReplyTo",
-			references_ids AS "referencesIds", from_addr AS "fromAddr", to_addrs AS "toAddrs",
-			cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt", received_at AS "receivedAt",
-			raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml", body_text AS "bodyText",
-			attachments, auth_results AS "authResults", provider_ref AS "providerRef",
-			send_state AS "sendState", created_by AS "createdBy", created_at AS "createdAt"
+			references_ids AS "referencesIds", from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs",
+			to_addrs AS "toAddrs", cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt",
+			received_at AS "receivedAt", raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml",
+			body_text AS "bodyText", attachments, auth_results AS "authResults",
+			provider_ref AS "providerRef", send_state AS "sendState", created_by AS "createdBy",
+			created_at AS "createdAt"
 		FROM mail_messages
-		WHERE workspace_id = ${workspaceId} AND account_id = ${accountId} AND rfc_message_id = ${rfcMessageId}
+		WHERE workspace_id = ${workspaceId}
+			AND account_id = ${accountId}
+			AND rfc_message_id = ANY(${variants}::text[])
+		LIMIT 1
 	`
 	return row ?? null
 }
@@ -674,6 +716,7 @@ export async function insertMailMessage(
 		readonly inReplyTo: string | null
 		readonly referencesIds: readonly string[]
 		readonly fromAddr: { email: string; name?: string | null }
+		readonly replyToAddrs?: readonly { email: string; name?: string | null }[] | undefined
 		readonly toAddrs: readonly { email: string; name?: string | null }[]
 		readonly ccAddrs: readonly { email: string; name?: string | null }[]
 		readonly subject: string | null
@@ -693,17 +736,17 @@ export async function insertMailMessage(
 	const [row] = await tx<MailMessageRow[]>`
 		INSERT INTO mail_messages (
 			workspace_id, conversation_id, account_id, direction, rfc_message_id,
-			in_reply_to, references_ids, from_addr, to_addrs, cc_addrs, subject,
+			in_reply_to, references_ids, from_addr, reply_to_addrs, to_addrs, cc_addrs, subject,
 			snippet, sent_at, received_at, raw_blob_key, body_html, body_text,
 			attachments, auth_results, provider_ref, send_state, created_by
 		)
 		VALUES (
 			${args.workspaceId}, ${args.conversationId}, ${args.accountId}, ${args.direction},
 			${args.rfcMessageId}, ${args.inReplyTo}, ${args.referencesIds}::text[],
-			${tx.json(args.fromAddr as never)}, ${tx.json([...args.toAddrs] as never)},
-			${tx.json([...args.ccAddrs] as never)}, ${args.subject}, ${args.snippet},
-			${args.sentAt}, ${args.receivedAt}, ${args.rawBlobKey}, ${args.bodyHtml},
-			${args.bodyText}, ${tx.json([...args.attachments] as never)},
+			${tx.json(args.fromAddr as never)}, ${tx.json([...(args.replyToAddrs ?? [])] as never)},
+			${tx.json([...args.toAddrs] as never)}, ${tx.json([...args.ccAddrs] as never)},
+			${args.subject}, ${args.snippet}, ${args.sentAt}, ${args.receivedAt}, ${args.rawBlobKey},
+			${args.bodyHtml}, ${args.bodyText}, ${tx.json([...args.attachments] as never)},
 			${args.authResults ? tx.json(args.authResults as never) : null},
 			${tx.json(args.providerRef as never)}, ${args.sendState ?? null}, ${args.createdBy}
 		)
@@ -713,8 +756,8 @@ export async function insertMailMessage(
 		RETURNING id, workspace_id AS "workspaceId", conversation_id AS "conversationId",
 			account_id AS "accountId", direction, rfc_message_id AS "rfcMessageId",
 			in_reply_to AS "inReplyTo", references_ids AS "referencesIds",
-			from_addr AS "fromAddr", to_addrs AS "toAddrs", cc_addrs AS "ccAddrs",
-			subject, snippet, sent_at AS "sentAt", received_at AS "receivedAt",
+			from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs", to_addrs AS "toAddrs",
+			cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt", received_at AS "receivedAt",
 			raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml", body_text AS "bodyText",
 			attachments, auth_results AS "authResults", provider_ref AS "providerRef",
 			send_state AS "sendState", created_by AS "createdBy", created_at AS "createdAt"
@@ -800,11 +843,12 @@ export async function listConversationMessages(
 	return tx<MailMessageRow[]>`
 		SELECT id, workspace_id AS "workspaceId", conversation_id AS "conversationId", account_id AS "accountId",
 			direction, rfc_message_id AS "rfcMessageId", in_reply_to AS "inReplyTo",
-			references_ids AS "referencesIds", from_addr AS "fromAddr", to_addrs AS "toAddrs",
-			cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt", received_at AS "receivedAt",
-			raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml", body_text AS "bodyText",
-			attachments, auth_results AS "authResults", provider_ref AS "providerRef",
-			send_state AS "sendState", created_by AS "createdBy", created_at AS "createdAt"
+			references_ids AS "referencesIds", from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs",
+			to_addrs AS "toAddrs", cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt",
+			received_at AS "receivedAt", raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml",
+			body_text AS "bodyText", attachments, auth_results AS "authResults",
+			provider_ref AS "providerRef", send_state AS "sendState", created_by AS "createdBy",
+			created_at AS "createdAt"
 		FROM mail_messages
 		WHERE workspace_id = ${workspaceId} AND conversation_id = ${conversationId}
 		ORDER BY received_at ASC, created_at ASC
@@ -819,11 +863,12 @@ export async function getMailMessage(
 	const [row] = await tx<MailMessageRow[]>`
 		SELECT id, workspace_id AS "workspaceId", conversation_id AS "conversationId", account_id AS "accountId",
 			direction, rfc_message_id AS "rfcMessageId", in_reply_to AS "inReplyTo",
-			references_ids AS "referencesIds", from_addr AS "fromAddr", to_addrs AS "toAddrs",
-			cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt", received_at AS "receivedAt",
-			raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml", body_text AS "bodyText",
-			attachments, auth_results AS "authResults", provider_ref AS "providerRef",
-			send_state AS "sendState", created_by AS "createdBy", created_at AS "createdAt"
+			references_ids AS "referencesIds", from_addr AS "fromAddr", reply_to_addrs AS "replyToAddrs",
+			to_addrs AS "toAddrs", cc_addrs AS "ccAddrs", subject, snippet, sent_at AS "sentAt",
+			received_at AS "receivedAt", raw_blob_key AS "rawBlobKey", body_html AS "bodyHtml",
+			body_text AS "bodyText", attachments, auth_results AS "authResults",
+			provider_ref AS "providerRef", send_state AS "sendState", created_by AS "createdBy",
+			created_at AS "createdAt"
 		FROM mail_messages
 		WHERE workspace_id = ${workspaceId} AND id = ${messageId}
 	`
@@ -1020,6 +1065,8 @@ export async function updateMailDraft(
 	workspaceId: string,
 	draftId: string,
 	patch: {
+		readonly identityId?: string | undefined
+		readonly inReplyToId?: string | null | undefined
 		readonly body?: Record<string, unknown> | undefined
 		readonly bodyText?: string | undefined
 		readonly recipients?: Record<string, unknown> | undefined
@@ -1040,6 +1087,8 @@ export async function updateMailDraft(
 ): Promise<MailDraftRow | null> {
 	const [row] = await tx<MailDraftRow[]>`
 		UPDATE mail_drafts SET
+			identity_id    = COALESCE(${patch.identityId ?? null}::uuid, identity_id),
+			in_reply_to_id = CASE WHEN ${patch.inReplyToId !== undefined} THEN ${patch.inReplyToId ?? null}::uuid ELSE in_reply_to_id END,
 			body           = COALESCE(${patch.body ? tx.json(patch.body as never) : null}, body),
 			body_text      = COALESCE(${patch.bodyText ?? null}, body_text),
 			recipients     = COALESCE(${patch.recipients ? tx.json(patch.recipients as never) : null}, recipients),

@@ -43,6 +43,7 @@ import {
 	exportBoardSvgDownload
 } from './export/export-board'
 import { useBoardClipboard } from './hooks/use-board-clipboard'
+import { useBoardElements } from './hooks/use-board-elements'
 import { useBoardGestures } from './hooks/use-board-gestures'
 import { useBoardShortcuts } from './hooks/use-board-shortcuts'
 import {
@@ -291,10 +292,9 @@ export function BoardScreen({
 		return readBoardMeta(ydoc)
 	}, [revision, ydoc])
 
-	const elements = useMemo(() => {
-		void revision
-		return listBoardElements(ydoc)
-	}, [revision, ydoc])
+	// Incrementally-maintained mirror — the per-revision full reparse cost
+	// O(board) per pen-stroke segment during drawing; see the hook.
+	const elements = useBoardElements(ydoc)
 
 	const ghostProposals = useMemo(() => {
 		void revision

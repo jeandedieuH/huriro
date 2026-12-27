@@ -2,7 +2,7 @@ import type { ProjectStatusDto, TaskDto } from '@huriro/contracts'
 import { isTaskOverdue } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
 import { CalendarDays, Clock } from 'lucide-react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -239,7 +239,10 @@ function groupLabel(
 }
 
 // Exported for the closed-history section (§8.1) — one row style everywhere.
-export function TaskRow({
+// Memoized: in a 1k-row list an edit or focus move must re-render only the
+// affected rows. The comparator compares rollup by value because the grouping
+// pass rebuilds those small objects on every recompute.
+export const TaskRow = memo(function TaskRow({
 	task,
 	depth,
 	rollup,
@@ -259,17 +262,17 @@ export function TaskRow({
 	readonly remoteChanged?: boolean
 }) {
 	const density = useUiStore((s) => s.density)
-	const selectedTaskId = useUiStore((s) => s.selectedTaskId)
-	const focusedTaskId = useUiStore((s) => s.focusedTaskId)
-	const selectedTaskIds = useUiStore((s) => s.selectedTaskIds)
+	// Derived boolean selectors: zustand compares selector output with Object.is,
+	// so a focus/selection change re-renders only the rows whose own flag flipped
+	// rather than every row in the list (the id-valued slices change for all).
+	const isFocused = useUiStore((s) => s.focusedTaskId === task.id)
+	const isSelected = useUiStore((s) => s.selectedTaskId === task.id)
+	const isChecked = useUiStore((s) => s.selectedTaskIds.includes(task.id))
 	const selectTask = useUiStore((s) => s.selectTask)
 	const toggleMultiSelectTask = useUiStore((s) => s.toggleMultiSelectTask)
 	const rangeSelectTask = useUiStore((s) => s.rangeSelectTask)
 	const metaLookups = useMemo(() => lookups ?? createTaskMetaLookups({ membersById }), [lookups, membersById])
 
-	const isFocused = focusedTaskId === task.id
-	const isSelected = selectedTaskId === task.id
-	const isChecked = selectedTaskIds.includes(task.id)
 	const isCompact = density === 'compact'
 	const status = statusesById.get(task.statusId)
 	const taskType = resolveTaskType(task, metaLookups)
@@ -384,4 +387,32 @@ export function TaskRow({
 			</button>
 		</li>
 	)
+}, taskRowPropsEqual)
+
+interface TaskRowProps {
+	readonly task: TaskDto
+	readonly depth: number
+	readonly rollup?: { readonly done: number; readonly total: number } | undefined
+	readonly statusesById: ReadonlyMap<string, ProjectStatusDto>
+	readonly membersById: ReadonlyMap<string, WorkspaceMemberSummary>
+	readonly lookups?: TaskMetaLookups | undefined
+	readonly isPending: boolean
+	readonly remoteChanged?: boolean
+}
+
+function taskRowPropsEqual(prev: TaskRowProps, next: TaskRowProps): boolean {
+	if (
+		prev.task !== next.task ||
+		prev.depth !== next.depth ||
+		prev.statusesById !== next.statusesById ||
+		prev.membersById !== next.membersById ||
+		prev.lookups !== next.lookups ||
+		prev.isPending !== next.isPending ||
+		prev.remoteChanged !== next.remoteChanged
+	) {
+		return false
+	}
+	if (prev.rollup === next.rollup) return true
+	if (!prev.rollup || !next.rollup) return false
+	return prev.rollup.done === next.rollup.done && prev.rollup.total === next.rollup.total
 }

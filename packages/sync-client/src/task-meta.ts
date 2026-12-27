@@ -60,16 +60,28 @@ export function createTaskMetaData(input: TaskMetaDataInput = {}): TaskMetaData 
 
 export const EMPTY_TASK_META_DATA: TaskMetaData = createTaskMetaData()
 
+let taskDateFormatter: Intl.DateTimeFormat | null = null
+let taskDateWithYearFormatter: Intl.DateTimeFormat | null = null
+
+function getTaskDateFormatter(includeYear: boolean): Intl.DateTimeFormat {
+	if (includeYear) {
+		taskDateWithYearFormatter ??= new Intl.DateTimeFormat(undefined, {
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric'
+		})
+		return taskDateWithYearFormatter
+	}
+	taskDateFormatter ??= new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+	return taskDateFormatter
+}
+
 /** Short date label (`Nov 20`, plus the year when it is not the current one). */
 export function formatTaskDate(ymd: string): string {
 	const [year, month, day] = ymd.slice(0, 10).split('-').map(Number)
 	if (!year || !month || !day) return ymd
 	const date = new Date(year, month - 1, day)
-	return new Intl.DateTimeFormat(undefined, {
-		month: 'short',
-		day: 'numeric',
-		...(year !== new Date().getFullYear() ? { year: 'numeric' } : {})
-	}).format(date)
+	return getTaskDateFormatter(year !== new Date().getFullYear()).format(date)
 }
 
 export function resolveTaskType(

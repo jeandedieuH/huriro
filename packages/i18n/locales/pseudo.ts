@@ -2699,6 +2699,8 @@ export const pseudo = {
 	'mail.link-warning.copied': '⟪Cóópííééd⟫ ~~',
 	'mail.message.to': '⟪Tóó⟫ ~',
 	'mail.message.cc': '⟪Cc⟫ ~',
+	'mail.message.reply-to': '⟪Rééplýý-Tóó⟫ ~~~',
+	'mail.compose.invalid-recipient': '⟪Íínvààlííd éémààííl ààddrééss: {vààlúúéé}⟫ ~~~~~~~~~~~',
 	'mail.message.details': '⟪Mééssààgéé déétààííls⟫ ~~~~~',
 	'mail.message.show-quoted': '⟪Shóów qúúóótééd tééxt⟫ ~~~~~~',
 	'mail.message.hide-quoted': '⟪Híídéé qúúóótééd tééxt⟫ ~~~~~~',

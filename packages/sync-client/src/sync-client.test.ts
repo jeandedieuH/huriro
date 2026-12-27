@@ -1228,6 +1228,9 @@ describe('HuriroSyncEngine', () => {
 		expect(engine.collections.tasks.get(ghostTaskId)).toBeUndefined()
 
 		// Confirm persisted replica does not resurrect ghost records across reload.
+		// Replica writes are debounced after the flush; this test reads storage on the
+		// next engine, so flush explicitly instead of weakening the resurrection assertion.
+		await engine.persistReplica()
 		engine.dispose()
 		const reloaded = new HuriroSyncEngine({
 			workspaceId: WS_ID,

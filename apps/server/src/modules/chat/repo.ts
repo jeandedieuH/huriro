@@ -132,12 +132,17 @@ export async function listVisibleChannelsForUser(
 				COALESCE(
 					(
 						SELECT count(*)::int
-						FROM chat_messages m
-						WHERE m.workspace_id = c.workspace_id
-							AND m.channel_id = c.id
-							AND m.channel_seq IS NOT NULL
-							AND m.deleted_at IS NULL
-							AND m.channel_seq > COALESCE(rs.last_read_seq, 0)
+						FROM (
+							SELECT 1
+							FROM chat_messages m
+							WHERE m.workspace_id = c.workspace_id
+								AND m.channel_id = c.id
+								AND m.channel_seq IS NOT NULL
+								AND m.deleted_at IS NULL
+								AND m.channel_seq > COALESCE(rs.last_read_seq, 0)
+							-- The DTO caps at 999, so scanning/counting beyond that is pure waste.
+							LIMIT 999
+						) capped
 					),
 					0
 				)
@@ -220,12 +225,17 @@ export async function getChannelByIdForUser(
 				COALESCE(
 					(
 						SELECT count(*)::int
-						FROM chat_messages m
-						WHERE m.workspace_id = c.workspace_id
-							AND m.channel_id = c.id
-							AND m.channel_seq IS NOT NULL
-							AND m.deleted_at IS NULL
-							AND m.channel_seq > COALESCE(rs.last_read_seq, 0)
+						FROM (
+							SELECT 1
+							FROM chat_messages m
+							WHERE m.workspace_id = c.workspace_id
+								AND m.channel_id = c.id
+								AND m.channel_seq IS NOT NULL
+								AND m.deleted_at IS NULL
+								AND m.channel_seq > COALESCE(rs.last_read_seq, 0)
+							-- The DTO caps at 999, so scanning/counting beyond that is pure waste.
+							LIMIT 999
+						) capped
 					),
 					0
 				)

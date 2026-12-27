@@ -2567,6 +2567,8 @@ export const en = {
 	'mail.link-warning.copied': 'Copied',
 	'mail.message.to': 'To',
 	'mail.message.cc': 'Cc',
+	'mail.message.reply-to': 'Reply-To',
+	'mail.compose.invalid-recipient': 'Invalid email address: {value}',
 	'mail.message.details': 'Message details',
 	'mail.message.show-quoted': 'Show quoted text',
 	'mail.message.hide-quoted': 'Hide quoted text',

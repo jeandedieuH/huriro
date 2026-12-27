@@ -15,6 +15,7 @@ import type {
 	RequestDraftReviewBody,
 	UpsertMailDraftBody
 } from '@huriro/contracts'
+import { computeReplyRecipients, dedupeMailAddresses, normalizeEmail } from '@huriro/domain'
 import { t } from '@huriro/i18n'
 import { AlertCircle, Clock, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -29,7 +30,7 @@ import {
 	mergeProposalIntoComposerText
 } from './ai/scoped-mail-utils'
 import { useMailScopedAiAvailability } from './ai/use-mail-scoped-ai-availability'
-import { resolveRecipientList } from './recipient-input'
+import { findInvalidRecipientTokens, resolveRecipientList } from './recipient-input'
 import { MessageCard } from './thread/message-card'
 import { type AttachedFileChip, ReplyComposer } from './thread/reply-composer'
 import { ThreadHeader } from './thread/thread-header'
@@ -66,6 +67,57 @@ function parseAddressArray(raw: unknown): MailAddress[] {
 		.filter((addr) => addr.email.length > 0)
 }
 
+function addressListsEqual(a: readonly MailAddress[], b: readonly MailAddress[]): boolean {
+	const normA = dedupeMailAddresses(a)
+	const normB = dedupeMailAddresses(b)
+	if (normA.length !== normB.length) return false
+	return normA.every((item, idx) => item.email === normB[idx]?.email && item.name === normB[idx]?.name)
+}
+
+function draftMatchesComposer(args: {
+	readonly draft: MailDraftDto
+	readonly text: string
+	readonly identityId: string
+	readonly collabActive: boolean
+	readonly to: readonly MailAddress[]
+	readonly cc: readonly MailAddress[]
+	readonly bcc: readonly MailAddress[]
+	readonly attachmentIds: readonly string[]
+}): boolean {
+	const meta =
+		args.draft.metadata && typeof args.draft.metadata === 'object' && !Array.isArray(args.draft.metadata)
+			? (args.draft.metadata as Record<string, unknown>)
+			: {}
+	const existingAttIds = Array.isArray(meta['attachmentFileIds'])
+		? meta['attachmentFileIds'].filter((id): id is string => typeof id === 'string')
+		: []
+	const attachmentsMatch =
+		existingAttIds.length === args.attachmentIds.length &&
+		existingAttIds.every((id, idx) => id === args.attachmentIds[idx])
+
+	return (
+		args.draft.bodyText.trim() === args.text &&
+		args.draft.identityId === args.identityId &&
+		args.draft.collabEnabled === args.collabActive &&
+		attachmentsMatch &&
+		addressListsEqual(parseAddressArray(args.draft.recipients['to']), args.to) &&
+		addressListsEqual(parseAddressArray(args.draft.recipients['cc']), args.cc) &&
+		addressListsEqual(parseAddressArray(args.draft.recipients['bcc']), args.bcc)
+	)
+}
+
+function pickLatestDraft(drafts: readonly MailDraftDto[] | undefined): MailDraftDto | null {
+	if (!drafts) return null
+	let best: MailDraftDto | null = null
+	for (const d of drafts) {
+		if (d.status !== 'draft') continue
+		if (!best || d.updatedAt >= best.updatedAt) {
+			best = d
+		}
+	}
+	return best
+}
+
 export interface ConversationViewProps {
 	readonly timeline: MailTimelineDto | null
 	readonly loading: boolean
@@ -93,6 +145,9 @@ export interface ConversationViewProps {
 	) => Promise<void>
 	readonly onAddNote: (bodyText: string) => Promise<void>
 	readonly onSaveReplyDraft: (body: UpsertMailDraftBody) => Promise<MailDraftDto>
+	readonly onUpdateReplyDraft?:
+		| ((draftId: string, body: UpsertMailDraftBody) => Promise<MailDraftDto>)
+		| undefined
 	readonly onSendDraft: (draftId: string) => Promise<void>
 	readonly onScheduleSend?:
 		| ((draftId: string, scheduledSendAt: string, expectedVersion?: number) => Promise<void>)
@@ -147,6 +202,7 @@ export function ConversationView({
 	onPatch,
 	onAddNote,
 	onSaveReplyDraft,
+	onUpdateReplyDraft,
 	onSendDraft,
 	onScheduleSend,
 	onUndoSend,
@@ -180,6 +236,9 @@ export function ConversationView({
 	const [composerText, setComposerText] = useState('')
 	const [identityId, setIdentityId] = useState<string>('')
 	const [showCcBcc, setShowCcBcc] = useState(false)
+	const [toRecipients, setToRecipients] = useState<MailAddress[]>([])
+	const [toDraft, setToDraft] = useState('')
+	const [toDirty, setToDirty] = useState(false)
 	const [ccRecipients, setCcRecipients] = useState<MailAddress[]>([])
 	const [ccDraft, setCcDraft] = useState('')
 	const [bccRecipients, setBccRecipients] = useState<MailAddress[]>([])
@@ -208,6 +267,19 @@ export function ConversationView({
 		identityId && conversationIdentities.some((i) => i.id === identityId)
 			? identityId
 			: (defaultIdentity?.id ?? '')
+	const ownAddresses = useMemo(() => new Set(identities.map((i) => normalizeEmail(i.address))), [identities])
+	const defaultReplyTargets = useMemo(
+		() =>
+			conversation
+				? computeReplyRecipients({
+						mode: 'reply',
+						conversationCustomerEmail: conversation.customerEmail,
+						messages: timeline?.messages ?? [],
+						ownAddresses
+					})
+				: { to: [], cc: [] },
+		[conversation, ownAddresses, timeline?.messages]
+	)
 	const lastMessageId = timeline?.messages.at(-1)?.id ?? null
 	const messageIndexById = useMemo(
 		() => new Map((timeline?.messages ?? []).map((m, idx) => [m.id, idx])),
@@ -217,13 +289,14 @@ export function ConversationView({
 	const hasMultipleMessages = messageCount > 1
 	// Never render a previous conversation's proposal against the newly opened conversation.
 	const activeScopedRun = scopedRun?.conversationId === conversation?.id ? scopedRun : null
-	const activeDraft = timeline?.drafts.find((d) => d.status === 'draft') ?? null
+	const activeDraft = useMemo(() => pickLatestDraft(timeline?.drafts), [timeline?.drafts])
 	const scheduledDraft =
 		timeline?.drafts.find(
 			(d) => d.status === 'sending' && Boolean(d.scheduledSendAt) && d.id !== lastSentDraftId
 		) ?? null
 	const reviewBlocked = activeDraft?.reviewStatus === 'requested'
-	const [syncedDraftId, setSyncedDraftId] = useState<string | null>(activeDraft?.id ?? null)
+	const [syncedDraftId, setSyncedDraftId] = useState<string | null>(null)
+	const [syncedDraftConvId, setSyncedDraftConvId] = useState<string | null>(null)
 
 	// Reset composer state cleanly whenever switching conversations so unsent
 	// text, recipients, or attachments never bleed across customer threads.
@@ -242,6 +315,9 @@ export function ConversationView({
 			setIdentityId('')
 			setComposerText('')
 			setShowCcBcc(false)
+			setToRecipients(defaultReplyTargets.to)
+			setToDraft('')
+			setToDirty(false)
 			setCcRecipients([])
 			setCcDraft('')
 			setBccRecipients([])
@@ -250,29 +326,56 @@ export function ConversationView({
 			setCollabActive(false)
 			setError(null)
 			setSyncedDraftId(null)
+			setSyncedDraftConvId(nextConversationId)
 		}
 		previousConversationIdRef.current = nextConversationId
-	}, [conversation?.id, currentUserId, workspaceId])
+	}, [conversation?.id, currentUserId, defaultReplyTargets.to, workspaceId])
 
 	const activeDraftId = activeDraft?.id ?? null
-	if (activeDraftId !== syncedDraftId) {
+	const activeConvId = conversation?.id ?? null
+	if (activeConvId && (activeDraftId !== syncedDraftId || activeConvId !== syncedDraftConvId)) {
 		setSyncedDraftId(activeDraftId)
-		if (activeDraft?.bodyText && composerText === '') {
-			setComposerText(activeDraft.bodyText)
-		}
+		setSyncedDraftConvId(activeConvId)
 		if (activeDraft) {
+			if (activeDraft.bodyText && (activeConvId !== syncedDraftConvId || composerText === '')) {
+				setComposerText(activeDraft.bodyText)
+			}
+			const parsedTo = parseAddressArray(activeDraft.recipients['to'])
 			const parsedCc = parseAddressArray(activeDraft.recipients['cc'])
 			const parsedBcc = parseAddressArray(activeDraft.recipients['bcc'])
-			if (parsedCc.length > 0 || parsedBcc.length > 0) {
-				setCcRecipients(parsedCc)
-				setBccRecipients(parsedBcc)
-				setShowCcBcc(true)
+			setToRecipients(parsedTo.length > 0 ? parsedTo : defaultReplyTargets.to)
+			setToDraft('')
+			setToDirty(false)
+			setCcRecipients(parsedCc)
+			setCcDraft('')
+			setBccRecipients(parsedBcc)
+			setBccDraft('')
+			setShowCcBcc(parsedCc.length > 0 || parsedBcc.length > 0)
+			if (conversationIdentities.some((i) => i.id === activeDraft.identityId)) {
+				setIdentityId(activeDraft.identityId)
 			}
 			setCollabActive(activeDraft.collabEnabled)
 		} else {
+			setToRecipients(defaultReplyTargets.to)
+			setToDraft('')
+			setToDirty(false)
+			setCcRecipients([])
+			setCcDraft('')
+			setBccRecipients([])
+			setBccDraft('')
+			setShowCcBcc(false)
+			setReplyMode('reply')
 			setCollabActive(false)
 		}
 	}
+
+	// Keep default To synchronized when identities finish loading on a fresh reply.
+	useEffect(() => {
+		if (!conversation || activeDraft || toDirty || replyMode !== 'reply') return
+		setToRecipients((prev) =>
+			addressListsEqual(prev, defaultReplyTargets.to) ? prev : defaultReplyTargets.to
+		)
+	}, [activeDraft, conversation, defaultReplyTargets.to, replyMode, toDirty])
 
 	// React to keyboard shortcut triggers dispatched from MailWorkspace (§6.6).
 	useEffect(() => {
@@ -284,25 +387,36 @@ export function ConversationView({
 			}, 0)
 		}
 		if (shortcutSignal.kind === 'reply') {
+			const targets = computeReplyRecipients({
+				mode: 'reply',
+				conversationCustomerEmail: conv.customerEmail,
+				messages: timeline.messages,
+				ownAddresses
+			})
 			setComposerTab('reply')
 			setReplyMode('reply')
+			setToRecipients(targets.to)
+			setToDraft('')
+			setToDirty(false)
+			setCcRecipients([])
+			setCcDraft('')
+			setShowCcBcc((prev) => (bccRecipients.length > 0 || bccDraft.trim().length > 0 ? prev : false))
 			focusComposer()
 		} else if (shortcutSignal.kind === 'reply_all') {
+			const targets = computeReplyRecipients({
+				mode: 'reply_all',
+				conversationCustomerEmail: conv.customerEmail,
+				messages: timeline.messages,
+				ownAddresses
+			})
 			setComposerTab('reply')
 			setReplyMode('reply_all')
+			setToRecipients(targets.to)
+			setToDraft('')
+			setToDirty(false)
+			setCcRecipients(targets.cc)
+			setCcDraft('')
 			setShowCcBcc(true)
-			const latestMsg = timeline.messages.at(-1)
-			const ownEmail = defaultIdentity?.address.toLowerCase() ?? ''
-			const primaryEmail = (conv.customerEmail ?? '').toLowerCase()
-			if (latestMsg) {
-				const extra = [...latestMsg.toAddrs, ...latestMsg.ccAddrs]
-					.filter((a) => {
-						const low = a.email.toLowerCase()
-						return low !== ownEmail && low !== primaryEmail
-					})
-					.map((a) => ({ email: a.email, name: a.name ?? null }))
-				if (extra.length > 0) setCcRecipients(extra)
-			}
 			focusComposer()
 		} else if (shortcutSignal.kind === 'note') {
 			setComposerTab('note')
@@ -318,7 +432,7 @@ export function ConversationView({
 		} else if (shortcutSignal.kind === 'tag') {
 			setTagsSignal((n) => n + 1)
 		}
-	}, [defaultIdentity?.address, shortcutSignal, timeline])
+	}, [bccDraft, bccRecipients.length, ownAddresses, shortcutSignal, timeline])
 
 	// Undo-send window countdown (§14.5).
 	const undoRemaining = useMemo(() => {
@@ -358,13 +472,27 @@ export function ConversationView({
 		return null
 	}
 
+	const resolvedToList = resolveRecipientList(toRecipients, toDraft)
+	const resolvedCcList = resolveRecipientList(ccRecipients, ccDraft)
+	const resolvedBccList = resolveRecipientList(bccRecipients, bccDraft)
+	const hasToRecipients = resolvedToList.length > 0
+
 	const buildRecipients = () => {
-		const ccList = resolveRecipientList(ccRecipients, ccDraft)
-		const bccList = resolveRecipientList(bccRecipients, bccDraft)
+		const invalid = [
+			...findInvalidRecipientTokens(toDraft),
+			...findInvalidRecipientTokens(ccDraft),
+			...findInvalidRecipientTokens(bccDraft)
+		]
+		if (invalid.length > 0) {
+			throw new Error(t('mail.compose.invalid-recipient', { value: invalid[0] ?? '' }))
+		}
+		if (resolvedToList.length === 0) {
+			throw new Error(t('mail.compose.invalid-recipient', { value: toDraft.trim() || '' }))
+		}
 		return {
-			to: [{ email: conversation.customerEmail ?? '' }],
-			...(ccList.length > 0 ? { cc: ccList } : {}),
-			...(bccList.length > 0 ? { bcc: bccList } : {})
+			to: resolvedToList,
+			...(resolvedCcList.length > 0 ? { cc: resolvedCcList } : {}),
+			...(resolvedBccList.length > 0 ? { bcc: resolvedBccList } : {})
 		}
 	}
 
@@ -380,6 +508,32 @@ export function ConversationView({
 		...(attachments.length > 0 ? { attachmentFileIds: attachments.map((a) => a.id) } : {}),
 		...overrides
 	})
+
+	const persistDraft = async (
+		text: string,
+		overrides?: Partial<UpsertMailDraftBody>
+	): Promise<MailDraftDto> => {
+		const payload = buildDraftPayload(text, overrides)
+		if (activeDraft && activeDraft.status === 'draft' && onUpdateReplyDraft) {
+			return onUpdateReplyDraft(activeDraft.id, payload)
+		}
+		return onSaveReplyDraft(payload)
+	}
+
+	const resetAfterSend = () => {
+		setComposerText('')
+		setAttachments([])
+		setToRecipients(defaultReplyTargets.to)
+		setToDraft('')
+		setToDirty(false)
+		setCcRecipients([])
+		setCcDraft('')
+		setBccRecipients([])
+		setBccDraft('')
+		setShowCcBcc(false)
+		setReplyMode('reply')
+		setCollabActive(false)
+	}
 
 	const run = async (fn: () => Promise<void>) => {
 		setBusy(true)
@@ -428,18 +582,18 @@ export function ConversationView({
 
 	const saveDraftOnly = async () => {
 		const text = composerText.trim()
-		if (!text || !effectiveIdentityId || !conversation.customerEmail) return
+		if (!text || !effectiveIdentityId || !hasToRecipients) return
 		await run(async () => {
-			await onSaveReplyDraft(buildDraftPayload(text))
+			await persistDraft(text)
 		})
 	}
 
 	const toggleCollabDraft = async () => {
 		const next = !collabActive
 		setCollabActive(next)
-		if (effectiveIdentityId && conversation.customerEmail) {
+		if (effectiveIdentityId && hasToRecipients) {
 			await run(async () => {
-				await onSaveReplyDraft(buildDraftPayload(composerText.trim() || ' ', { collabEnabled: next }))
+				await persistDraft(composerText.trim() || ' ', { collabEnabled: next })
 			})
 		}
 	}
@@ -447,19 +601,24 @@ export function ConversationView({
 	const handleReplyModeSwitch = (mode: 'reply' | 'reply_all') => {
 		setComposerTab('reply')
 		setReplyMode(mode)
+		const targets = computeReplyRecipients({
+			mode,
+			conversationCustomerEmail: conversation.customerEmail,
+			messages: timeline.messages,
+			ownAddresses
+		})
+		setToRecipients(targets.to)
+		setToDraft('')
+		setToDirty(false)
 		if (mode === 'reply_all') {
 			setShowCcBcc(true)
-			const latestMsg = timeline.messages.at(-1)
-			const ownEmail = defaultIdentity?.address.toLowerCase() ?? ''
-			const primaryEmail = (conversation.customerEmail ?? '').toLowerCase()
-			if (latestMsg) {
-				const extra = [...latestMsg.toAddrs, ...latestMsg.ccAddrs]
-					.filter((a) => {
-						const low = a.email.toLowerCase()
-						return low !== ownEmail && low !== primaryEmail
-					})
-					.map((a) => ({ email: a.email, name: a.name ?? null }))
-				if (extra.length > 0) setCcRecipients(extra)
+			setCcRecipients(targets.cc)
+			setCcDraft('')
+		} else {
+			setCcRecipients([])
+			setCcDraft('')
+			if (bccRecipients.length === 0 && bccDraft.trim().length === 0) {
+				setShowCcBcc(false)
 			}
 		}
 	}
@@ -474,28 +633,37 @@ export function ConversationView({
 			})
 			return
 		}
-		if (reviewBlocked || !effectiveIdentityId || !conversation.customerEmail) return
+		if (reviewBlocked || !effectiveIdentityId || !hasToRecipients) return
 		await run(async () => {
-			const draft =
-				activeDraft && activeDraft.bodyText.trim() === text && attachments.length === 0
-					? activeDraft
-					: await onSaveReplyDraft(buildDraftPayload(text))
+			const recipients = buildRecipients()
+			const attachmentIds = attachments.map((a) => a.id)
+			const canSendDirectly =
+				activeDraft !== null &&
+				draftMatchesComposer({
+					draft: activeDraft,
+					text,
+					identityId: effectiveIdentityId,
+					collabActive,
+					to: recipients.to,
+					cc: recipients.cc ?? [],
+					bcc: recipients.bcc ?? [],
+					attachmentIds
+				})
+			const draft = canSendDirectly ? activeDraft : await persistDraft(text, { recipients })
 			await onSendDraft(draft.id)
-			setComposerText('')
-			setAttachments([])
+			resetAfterSend()
 		})
 	}
 
 	const handleScheduleLater = async (isoDateTime: string) => {
 		const text = composerText.trim()
-		if (!text || reviewBlocked || !effectiveIdentityId || !conversation.customerEmail || !onScheduleSend) {
+		if (!text || reviewBlocked || !effectiveIdentityId || !hasToRecipients || !onScheduleSend) {
 			return
 		}
 		await run(async () => {
-			const draft = await onSaveReplyDraft(buildDraftPayload(text))
+			const draft = await persistDraft(text)
 			await onScheduleSend(draft.id, isoDateTime, draft.version)
-			setComposerText('')
-			setAttachments([])
+			resetAfterSend()
 		})
 	}
 
@@ -650,10 +818,13 @@ export function ConversationView({
 				replyMode={replyMode}
 				composerText={composerText}
 				showCcBcc={showCcBcc}
+				toRecipients={toRecipients}
+				toDraft={toDraft}
 				ccRecipients={ccRecipients}
 				ccDraft={ccDraft}
 				bccRecipients={bccRecipients}
 				bccDraft={bccDraft}
+				hasToRecipients={hasToRecipients}
 				attachments={attachments}
 				uploading={uploading}
 				collabActive={collabActive}
@@ -667,6 +838,14 @@ export function ConversationView({
 				onSetComposerText={setComposerText}
 				onSetIdentityId={setIdentityId}
 				onToggleCcBcc={() => setShowCcBcc((v) => !v)}
+				onSetToRecipients={(next) => {
+					setToDirty(true)
+					setToRecipients(next)
+				}}
+				onSetToDraft={(next) => {
+					setToDirty(true)
+					setToDraft(next)
+				}}
 				onSetCcRecipients={setCcRecipients}
 				onSetCcDraft={setCcDraft}
 				onSetBccRecipients={setBccRecipients}

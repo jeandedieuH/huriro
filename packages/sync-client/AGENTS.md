@@ -15,7 +15,13 @@ Client local-first replication adapter over Huriro's change feed (§9.5).
   approvals, comments) use to refetch live. `onDegradedPoll` fires per poll
   tick for catch-up while the socket is down; `broadcastLocal`/`onLocalMessage`
   carry app-level cross-tab messages (chat read state).
-- `src/engine.ts` & `src/react.tsx` — `HuriroSyncEngine`, `SyncProvider`, `useLiveQuery`
+- `src/engine.ts` & `src/react.tsx` — `HuriroSyncEngine`, `SyncProvider`, `useLiveQuery`.
+  Replica persistence is either scheduled (mutations/delta batches share a 400ms
+  trailing debounce with a 2s max wait) or immediate/awaited at durability and
+  security boundaries (full snapshots, revocations, revoke-carrying deltas,
+  pagehide/hidden flush); `persistOutbox` remains the mutation durability guarantee.
+  `useCollectionItems` exposes ONE shared readonly snapshot per collection through
+  `useSyncExternalStore` — callers must copy before sorting/mutating.
 
 ## Never do
 

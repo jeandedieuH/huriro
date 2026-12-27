@@ -355,6 +355,8 @@ export interface HuriroSyncEngineOptions {
 	readonly onDocPresence?: ((pages: readonly WsDocPresencePage[]) => void) | undefined
 	/** Tier-2 scope byte budget (ADR-0031): 50 MB web default, 30 MB on mobile. */
 	readonly scopeQuotaBytes?: number | undefined
+	/** Trailing debounce for non-critical replica writes; durability-critical paths persist immediately. */
+	readonly replicaPersistDelayMs?: number | undefined
 	/** Notified when the LRU evicts a scope — the UI can resubscribe or go stale. */
 	readonly onScopeEvicted?: ((scope: string) => void) | undefined
 }
@@ -436,9 +438,15 @@ export class HuriroSyncEngine {
 	private offlineHandler: (() => void) | null = null
 	private visibilityHandler: (() => void) | null = null
 	private focusHandler: (() => void) | null = null
+	private pagehideHandler: (() => void) | null = null
 	private lastResumeAt = 0
 	private pendingScopeRegistryWrite: Promise<void> | null = null
 	private replicaPersistChain: Promise<void> = Promise.resolve()
+	private pendingReplicaPersist: { readonly promise: Promise<void>; started: boolean } | null = null
+	private replicaPersistTimer: ReturnType<typeof setTimeout> | null = null
+	private replicaPersistMaxTimer: ReturnType<typeof setTimeout> | null = null
+	private replicaPersistHalted = false
+	private readonly replicaPersistDelayMs: number
 
 	constructor(opts: HuriroSyncEngineOptions) {
 		this.workspaceId = opts.workspaceId
@@ -463,6 +471,7 @@ export class HuriroSyncEngine {
 		this.onTyping = opts.onTyping
 		this.onDocPresence = opts.onDocPresence
 		this.onScopeEvicted = opts.onScopeEvicted
+		this.replicaPersistDelayMs = opts.replicaPersistDelayMs ?? 400
 
 		// Tier-2 lazy scope hydration (§8.1, ADR-0031). Rows land in the SAME
 		// tasks collection as the core feed — version-guarded upserts keep
@@ -510,7 +519,7 @@ export class HuriroSyncEngine {
 			},
 			onEvict: (scope) => {
 				this.onScopeEvicted?.(scope)
-				void this.persistReplica()
+				this.scheduleReplicaPersist()
 			},
 			onRegistryChange: (entries) => {
 				void this.persistScopeRegistry(entries)
@@ -690,14 +699,20 @@ export class HuriroSyncEngine {
 			this.focusHandler = () => {
 				void this.resume()
 			}
+			this.pagehideHandler = () => {
+				this.flushScheduledReplicaPersist()
+			}
 			window.addEventListener('online', this.onlineHandler)
 			window.addEventListener('offline', this.offlineHandler)
 			window.addEventListener('focus', this.focusHandler)
+			window.addEventListener('pagehide', this.pagehideHandler)
 		}
 		if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
 			this.visibilityHandler = () => {
 				if (document.visibilityState === 'visible') {
 					void this.resume()
+				} else if (document.visibilityState === 'hidden') {
+					this.flushScheduledReplicaPersist()
 				}
 			}
 			document.addEventListener('visibilitychange', this.visibilityHandler)
@@ -1513,6 +1528,7 @@ export class HuriroSyncEngine {
 			}
 
 			let hasMore = true
+			let sawRevoke = false
 			while (hasMore && !this.disposed && this.online) {
 				// Active tier-2 scope subscriptions ride along on every delta pull
 				// (§8.1) — recomputed per page because scopes can activate while a
@@ -1526,6 +1542,7 @@ export class HuriroSyncEngine {
 					activeScopes.length > 0 ? activeScopes.join(',') : undefined
 				)
 				if (page.changes.length > 0) {
+					sawRevoke ||= page.changes.some((change) => change.action === 'revoke')
 					const { grantScopes, revokedDatabaseIds } = this.collections.applyChanges(page.changes)
 					for (const dbId of revokedDatabaseIds) {
 						this.scopedSync.forceDrop(`db:${dbId}`)
@@ -1544,7 +1561,12 @@ export class HuriroSyncEngine {
 				this.cursor = page.nextCursor
 				hasMore = page.hasMore
 			}
-			await this.persistReplica()
+			if (sawRevoke) {
+				// Revoked tenant data must leave local disk promptly.
+				await this.persistReplica()
+			} else {
+				this.scheduleReplicaPersist()
+			}
 			this.syncRetryAttempt = 0
 			this.clearSyncRetryTimer()
 		} catch (err) {
@@ -1614,7 +1636,7 @@ export class HuriroSyncEngine {
 			this.wsClient?.broadcastCursor(result.cursor)
 			await this.syncNow()
 		}
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 	}
 
@@ -1866,7 +1888,7 @@ export class HuriroSyncEngine {
 				)
 			}
 		}
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (rebased && this.online && this.transport) {
 			await this.flushOutbox()
@@ -1981,7 +2003,7 @@ export class HuriroSyncEngine {
 
 		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 
 		if (this.online && this.transport) {
@@ -2038,7 +2060,7 @@ export class HuriroSyncEngine {
 
 		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 
 		if (this.online && this.transport) {
@@ -2102,7 +2124,7 @@ export class HuriroSyncEngine {
 
 		this.collections.tasksManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 
 		if (this.online && this.transport) {
@@ -2129,7 +2151,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.tasksManaged.deleteMany([taskId])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) {
 			void this.flushOutbox()
@@ -2175,7 +2197,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.initiativesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2206,7 +2228,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.initiativesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2230,7 +2252,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.initiativesManaged.deleteMany([initiativeId])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2274,7 +2296,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.milestonesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2305,7 +2327,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.milestonesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2329,7 +2351,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.milestonesManaged.deleteMany([milestoneId])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2375,7 +2397,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.projectUpdatesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2467,7 +2489,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.projectsManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2525,7 +2547,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.projectsManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2569,7 +2591,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.viewsManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2635,7 +2657,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.userAvailabilityManaged.upsertMany([optimistic], { force: true })
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2643,14 +2665,14 @@ export class HuriroSyncEngine {
 
 	async syncUserAvailabilityRow(dto: UserAvailabilityDto): Promise<void> {
 		this.collections.userAvailabilityManaged.upsertMany([dto], { force: true })
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 	}
 
 	async syncUserAvailabilityRows(dtos: readonly UserAvailabilityDto[]): Promise<void> {
 		if (dtos.length === 0) return
 		this.collections.userAvailabilityManaged.upsertMany(dtos, { force: true })
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 	}
 
@@ -2673,7 +2695,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.notificationsManaged.upsertMany([{ ...current, readAt: nowIso }])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2762,7 +2784,7 @@ export class HuriroSyncEngine {
 
 		this.collections.docPagesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 		return optimistic
@@ -2816,7 +2838,7 @@ export class HuriroSyncEngine {
 
 		this.collections.docPagesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2877,7 +2899,7 @@ export class HuriroSyncEngine {
 
 		this.collections.docPagesManaged.upsertMany([optimistic])
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2901,7 +2923,7 @@ export class HuriroSyncEngine {
 		})
 		this.collections.purgeDocPageScope(pageId)
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -2921,7 +2943,7 @@ export class HuriroSyncEngine {
 		})
 		args.applyOptimistic()
 		await persistOutbox
-		await this.persistReplica()
+		this.scheduleReplicaPersist()
 		this.emit()
 		if (this.online && this.transport) void this.flushOutbox()
 	}
@@ -3353,16 +3375,66 @@ export class HuriroSyncEngine {
 		this.emit()
 	}
 
+	private clearReplicaPersistTimers(): boolean {
+		const pending = this.replicaPersistTimer !== null || this.replicaPersistMaxTimer !== null
+		if (this.replicaPersistTimer !== null) clearTimeout(this.replicaPersistTimer)
+		if (this.replicaPersistMaxTimer !== null) clearTimeout(this.replicaPersistMaxTimer)
+		this.replicaPersistTimer = null
+		this.replicaPersistMaxTimer = null
+		return pending
+	}
+
+	private flushScheduledReplicaPersist(): void {
+		if (!this.clearReplicaPersistTimers()) return
+		void this.persistReplica().catch(() => {})
+	}
+
+	private scheduleReplicaPersist(): void {
+		if (this.disposed || this.replicaPersistHalted) return
+		if (this.replicaPersistTimer !== null) clearTimeout(this.replicaPersistTimer)
+		this.replicaPersistTimer = setTimeout(() => {
+			this.flushScheduledReplicaPersist()
+		}, this.replicaPersistDelayMs)
+		// Continuous writes must not starve persistence behind an endlessly
+		// resetting trailing debounce; the max timer preserves a 2s outer bound.
+		this.replicaPersistMaxTimer ??= setTimeout(() => {
+			this.flushScheduledReplicaPersist()
+		}, 2_000)
+	}
+
+	/**
+	 * Persist a consistent cursor+rows snapshot. Ordinary mutations schedule this
+	 * because exportState is synchronous, so cursor and rows are always a
+	 * consistent pair; a crash before the write leaves an older cursor beside
+	 * older rows, unacked edits replay from the durable outbox, and acked edits
+	 * are redelivered by the delta feed. Full snapshots and revocations still
+	 * await this directly because they are the durability/security boundary.
+	 */
 	async persistReplica(): Promise<void> {
+		if (this.replicaPersistHalted) return
+		this.clearReplicaPersistTimers()
+		const pending = this.pendingReplicaPersist
+		if (pending && !pending.started) return pending.promise
+
+		const token = { started: false, promise: Promise.resolve() }
 		const next = this.replicaPersistChain
 			.catch(() => {})
 			.then(async () => {
+				token.started = true
+				if (this.replicaPersistHalted) return
 				// Never persist an advanced cursor beside rows known to be missing;
 				// cursor 0 forces one authoritative snapshot on the next boot/sync.
 				const cursor = this.collections.hasLostState() ? 0 : this.cursor
 				const state = this.collections.exportState(cursor)
 				await this.storage.set(REPLICA_KEY, JSON.stringify(state))
 			})
+			.finally(() => {
+				if (this.pendingReplicaPersist === token) {
+					this.pendingReplicaPersist = null
+				}
+			})
+		token.promise = next
+		this.pendingReplicaPersist = token
 		this.replicaPersistChain = next
 		return next
 	}
@@ -3389,18 +3461,26 @@ export class HuriroSyncEngine {
 		const promise = this.scopedSync.subscribe(scope)
 		// Persist hydrated rows once paging completes so offline restarts render
 		// them immediately; failures leave the replica untouched.
-		void promise.then(() => this.persistReplica()).catch(() => {})
+		void promise
+			.then(() => {
+				this.scheduleReplicaPersist()
+			})
+			.catch(() => {})
 		return promise
 	}
 
 	releaseScope(scope: string): void {
 		this.scopedSync.release(scope)
-		void this.persistReplica()
+		this.scheduleReplicaPersist()
 	}
 
 	refreshScope(scope: string): Promise<void> {
 		const promise = this.scopedSync.refresh(scope)
-		void promise.then(() => this.persistReplica()).catch(() => {})
+		void promise
+			.then(() => {
+				this.scheduleReplicaPersist()
+			})
+			.catch(() => {})
 		return promise
 	}
 
@@ -3410,7 +3490,7 @@ export class HuriroSyncEngine {
 
 	unpinScope(scope: string): void {
 		this.scopedSync.unpin(scope)
-		void this.persistReplica()
+		this.scheduleReplicaPersist()
 	}
 
 	/** Scopes threaded into `/sync/changes` — ready plus boot-restored stale ones. */
@@ -3431,6 +3511,11 @@ export class HuriroSyncEngine {
 	}
 
 	async signOutAndWipe(): Promise<void> {
+		// Stop scheduled/queued replica writes before disposal and before the
+		// storage wipe; an in-flight write is still awaited below so it cannot
+		// land after clear().
+		this.replicaPersistHalted = true
+		this.clearReplicaPersistTimers()
 		this.dispose()
 		this.lastFlushError = null
 		this.lastSyncError = null
@@ -3452,6 +3537,9 @@ export class HuriroSyncEngine {
 	}
 
 	dispose(): void {
+		if (this.replicaPersistTimer !== null || this.replicaPersistMaxTimer !== null) {
+			this.flushScheduledReplicaPersist()
+		}
 		this.disposed = true
 		this.clearRetryTimer()
 		this.clearSyncRetryTimer()
@@ -3461,6 +3549,7 @@ export class HuriroSyncEngine {
 			if (this.onlineHandler) window.removeEventListener('online', this.onlineHandler)
 			if (this.offlineHandler) window.removeEventListener('offline', this.offlineHandler)
 			if (this.focusHandler) window.removeEventListener('focus', this.focusHandler)
+			if (this.pagehideHandler) window.removeEventListener('pagehide', this.pagehideHandler)
 		}
 		if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
 			if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
