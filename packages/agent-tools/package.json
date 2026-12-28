@@ -17,7 +17,7 @@
 	"dependencies": {
 		"@huriro/contracts": "workspace:*",
 		"@huriro/domain": "workspace:*",
-		"typebox": "1.4.10"
+		"typebox": "1.4.12"
 	},
 	"scripts": {
 		"lint": "biome check .",

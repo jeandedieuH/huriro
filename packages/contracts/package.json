@@ -15,7 +15,7 @@
 		}
 	},
 	"dependencies": {
-		"typebox": "1.4.10"
+		"typebox": "1.4.12"
 	},
 	"scripts": {
 		"lint": "biome check .",
