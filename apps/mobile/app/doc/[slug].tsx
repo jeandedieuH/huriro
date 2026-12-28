@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Share, Text, View } from 'react-native'
 import type { StyleState } from 'react-native-enriched-markdown'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { DocCoverBanner } from '../../src/components/docs/doc-cover-banner'
 import { extractMarkdownHeadings, verificationBadgeMeta } from '../../src/components/docs/doc-helpers'
 import {
 	DocMarkdownEditor,
@@ -636,13 +637,11 @@ export default function DocReaderEditorScreen() {
 					keyboardShouldPersistTaps="handled"
 					automaticallyAdjustKeyboardInsets
 				>
-					{activePage.coverGradient ? (
-						<View className="h-16 px-4 justify-end pb-2" style={{ backgroundColor: `${colors.accent}1a` }}>
-							<Text className="text-[11px] font-mono uppercase" style={{ color: colors.accent }}>
-								/{activePage.slug}
-							</Text>
-						</View>
-					) : null}
+					<DocCoverBanner
+						coverGradient={activePage.coverGradient}
+						coverPositionY={activePage.coverPositionY}
+						compact={isEditing}
+					/>
 
 					{saveError ? (
 						<View

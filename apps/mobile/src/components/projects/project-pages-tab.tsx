@@ -136,9 +136,6 @@ export function ProjectPagesTab({ project, pages, allDocs, onChanged }: ProjectP
 								<Text numberOfLines={1} className="text-sm font-medium" style={{ color: colors.foreground }}>
 									{page.title}
 								</Text>
-								<Text numberOfLines={1} className="text-[11px] font-mono" style={{ color: colors.muted }}>
-									/{page.slug}
-								</Text>
 							</View>
 							{page.pinned ? <Pin size={13} color={colors.accent} /> : null}
 						</Pressable>

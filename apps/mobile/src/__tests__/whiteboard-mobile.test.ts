@@ -181,4 +181,14 @@ describe('Mobile whiteboard W5 helpers & isolation', () => {
 			expect(src).not.toContain("'use dom'")
 		}
 	})
+
+	it('keeps horizontal ScrollView content containers unconstrained so the tool dock scrolls', () => {
+		const src = readFileSync(
+			join(import.meta.dir, '../components/whiteboard/mobile-board-screen.tsx'),
+			'utf8'
+		)
+		// flex-1 on contentContainerClassName clamps a horizontal ScrollView to its viewport width
+		expect(src).not.toMatch(/contentContainerClassName="[^"]*\bflex-1\b[^"]*"/)
+		expect(src).toMatch(/<ScrollView[\s\S]*?horizontal[\s\S]*?className="flex-1 min-w-0"/)
+	})
 })

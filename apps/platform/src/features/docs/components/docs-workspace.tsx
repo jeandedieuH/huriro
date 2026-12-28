@@ -149,6 +149,7 @@ export function DocsWorkspace({
 	const loadSeqRef = useRef(0)
 	const createdSlugToIdRef = useRef<Map<string, string>>(new Map())
 	const seenLoadedPageIdRef = useRef<string | null>(null)
+	const skipNextLoadSlugRef = useRef<string | null>(null)
 	const loadPageDetail = useCallback(
 		async (slug: string) => {
 			const seq = ++loadSeqRef.current
@@ -244,8 +245,9 @@ export function DocsWorkspace({
 				(change.entity === 'doc_page' && change.id === detail.page.id)),
 		() => {
 			if (!detail) return
+			const latestSlug = engine.collections.docPages.get(detail.page.id)?.slug ?? detail.page.slug
 			void api
-				.getDocBySlug(detail.page.slug)
+				.getDocBySlug(latestSlug)
 				.then((loaded) => {
 					// Refresh metadata/capabilities (lock, verification, share) without
 					// touching stateBase64 — the live collab room owns document content.
@@ -291,7 +293,24 @@ export function DocsWorkspace({
 		}
 	}, [detail, docPages])
 
+	// When renaming an untitled page regenerates its slug server-side, keep the
+	// active route and detail metadata aligned without remounting or hijacking
+	// navigation to another page.
 	useEffect(() => {
+		if (!detail || !activeSlug || detail.page.slug !== activeSlug) return
+		const synced = docPages.find((p) => p.id === detail.page.id && p.archivedAt === null)
+		if (!synced || synced.slug === detail.page.slug) return
+		skipNextLoadSlugRef.current = synced.slug
+		setDetail((prev) => (prev && prev.page.id === synced.id ? { ...prev, page: synced } : prev))
+		selectSlug(synced.slug)
+	}, [activeSlug, detail, docPages, selectSlug])
+
+	useEffect(() => {
+		if (skipNextLoadSlugRef.current !== null) {
+			const shouldSkip = skipNextLoadSlugRef.current === activeSlug
+			skipNextLoadSlugRef.current = null
+			if (shouldSkip) return
+		}
 		if (!activeSlug) {
 			loadSeqRef.current += 1
 			setDetail(null)

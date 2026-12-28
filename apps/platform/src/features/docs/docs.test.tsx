@@ -633,4 +633,145 @@ describe('DocsWorkspace', () => {
 			engine.dispose()
 		}
 	})
+
+	it('updates activeSlug without remounting when renaming a placeholder doc regenerates its slug', async () => {
+		const previewBoot = await createPreviewWorkspace()
+		const wsId = generateUuidV7()
+		const userId = generateUuidV7()
+		const docId = generateUuidV7()
+		const nowIso = '2026-12-28T08:00:00Z'
+		const initialDoc: DocPageDto = {
+			id: docId,
+			workspaceId: wsId,
+			parentId: null,
+			path: docId,
+			depth: 0,
+			slug: 'untitled-514ece',
+			title: 'Untitled',
+			icon: null,
+			visibility: 'workspace',
+			isTemplate: false,
+			isFavorite: false,
+			position: 'V',
+			createdBy: userId,
+			archivedAt: null,
+			createdAt: nowIso,
+			updatedAt: nowIso,
+			version: 1,
+			byteSize: 0
+		}
+		const renamedDoc: DocPageDto = {
+			...initialDoc,
+			title: 'Development Project plans',
+			slug: 'development-project-plans',
+			version: 2
+		}
+
+		const transport: SyncTransport = {
+			async fetchSnapshot() {
+				return {
+					cursor: 1,
+					serverTime: nowIso,
+					projects: [],
+					projectStatuses: [],
+					labels: [],
+					cycles: [],
+					tasks: [],
+					savedViews: [],
+					notifications: [],
+					docPages: [initialDoc]
+				}
+			},
+			async fetchChanges(since) {
+				return { changes: [], nextCursor: since, hasMore: false, serverTime: nowIso }
+			},
+			async sendBatch() {
+				return { cursor: 1, results: [] }
+			}
+		}
+
+		const engine = new HuriroSyncEngine({
+			workspaceId: wsId,
+			currentUserId: userId,
+			storage: new MemoryReplicaStorage(),
+			transport
+		})
+		await engine.bootstrap()
+
+		const onSelectSlug = vi.fn()
+		const getDocBySlug = vi.fn(async (slug: string) => ({
+			page: slug === renamedDoc.slug ? renamedDoc : initialDoc,
+			stateBase64: '',
+			stateVectorBase64: '',
+			byteSize: 0,
+			plainText: '',
+			headings: [],
+			comments: [],
+			canWrite: true,
+			canShare: true
+		}))
+		const liveApi = {
+			...previewBoot.api,
+			async listMembers() {
+				return []
+			},
+			async listDocVersions() {
+				return []
+			},
+			getDocBySlug
+		}
+
+		const { rerender, unmount } = render(
+			<TooltipProvider>
+				<SyncProvider engine={engine}>
+					<WorkspaceProvider boot={previewBoot}>
+						<DocsWorkspace
+							api={liveApi}
+							currentUserId={userId}
+							isPreview={false}
+							activeSlug="untitled-514ece"
+							onSelectSlug={onSelectSlug}
+						/>
+					</WorkspaceProvider>
+				</SyncProvider>
+			</TooltipProvider>
+		)
+
+		try {
+			await waitFor(() => {
+				expect(screen.getByDisplayValue('Untitled')).toBeInTheDocument()
+			})
+			expect(getDocBySlug).toHaveBeenCalledTimes(1)
+
+			// Simulate the server upsert returning the regenerated slug.
+			engine.collections.docPagesManaged.upsertMany([renamedDoc])
+			await waitFor(() => {
+				expect(onSelectSlug).toHaveBeenCalledWith('development-project-plans')
+			})
+
+			rerender(
+				<TooltipProvider>
+					<SyncProvider engine={engine}>
+						<WorkspaceProvider boot={previewBoot}>
+							<DocsWorkspace
+								api={liveApi}
+								currentUserId={userId}
+								isPreview={false}
+								activeSlug="development-project-plans"
+								onSelectSlug={onSelectSlug}
+							/>
+						</WorkspaceProvider>
+					</SyncProvider>
+				</TooltipProvider>
+			)
+
+			// Slug sync must skip re-fetching so EditorShell stays mounted without a skeleton flash.
+			expect(getDocBySlug).toHaveBeenCalledTimes(1)
+			expect(screen.getByDisplayValue('Development Project plans')).toBeInTheDocument()
+		} finally {
+			unmount()
+			engine.dispose()
+			previewBoot.engine.dispose()
+		}
+	})
 })

@@ -92,6 +92,7 @@ import {
 	authorizeLoadedDocPage,
 	authorizeWorkspaceDocAction,
 	ensureUniqueDocSlug,
+	isPlaceholderDocSlug,
 	requireDocPageAccess,
 	slugifyDocTitle,
 	throwStaleVersion
@@ -704,10 +705,22 @@ export async function updateDocPage(
 		)
 	}
 
+	// When a page still carries an auto-generated placeholder slug (e.g. `untitled-514ece`)
+	// and gets a meaningful title without an explicit slug override, derive its real slug.
+	const shouldRegenerateSlug =
+		input.slug === undefined &&
+		input.title !== undefined &&
+		input.title !== page.title &&
+		!page.canvasChannelId &&
+		isPlaceholderDocSlug(page.slug) &&
+		slugifyDocTitle(input.title) !== 'untitled'
+
 	const nextSlug =
 		input.slug !== undefined && input.slug !== page.slug
 			? await ensureUniqueDocSlug(tx, actor.workspaceId, input.slug, input.title ?? page.title, page.id)
-			: page.slug
+			: shouldRegenerateSlug
+				? await ensureUniqueDocSlug(tx, actor.workspaceId, undefined, input.title ?? page.title, page.id)
+				: page.slug
 
 	const nextVisibility = input.visibility ?? page.visibility
 	const nextArchivedAt =

@@ -1,12 +1,26 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { DocDatabasePropertyDto, DocDatabaseRowDto, DocPageDto } from '@huriro/contracts'
+import {
+	DOC_COVER_GRADIENTS,
+	type DocDatabasePropertyDto,
+	type DocDatabaseRowDto,
+	type DocPageDto
+} from '@huriro/contracts'
+import { activateI18n, t } from '@huriro/i18n'
 import {
 	filterAndSortDatabaseRows,
 	formatPropertyValue,
 	groupRowsForBoard
 } from '../components/databases/database-helpers'
+import {
+	clampCoverPositionY,
+	getMobileCoverPreset,
+	MOBILE_COVER_PRESETS,
+	resolveCoverLayerOffsetPct,
+	resolveCoverTokenColor,
+	sanitizeSvgIdPrefix
+} from '../components/docs/cover-presets'
 import { buildDocTree, extractMarkdownHeadings, verificationBadgeMeta } from '../components/docs/doc-helpers'
 import {
 	computeSlaBadge,
@@ -338,5 +352,83 @@ describe('Huriro Mobile Phase 2 Rich Collaboration', () => {
 		expect(screenSource).toContain('DocMarkdownReader')
 		expect(screenSource).toContain('DocMarkdownEditor')
 		expect(screenSource).not.toContain('doc-dom-editor')
+	})
+
+	test('mobile doc cover presets cover all contract gradients and remove the raw slug placeholder banner', () => {
+		activateI18n('en')
+		const lightPalette = {
+			isDark: false,
+			surface: '#ffffff',
+			foreground: '#1d1f24',
+			surfaceSecondary: '#f1f2f4',
+			accent: '#d91f56',
+			info: '#008fd6',
+			success: '#25984d',
+			warning: '#dfa11a',
+			danger: '#d73431'
+		}
+		const darkPalette = {
+			...lightPalette,
+			isDark: true,
+			surface: '#141517',
+			foreground: '#f1f2f4',
+			surfaceSecondary: '#1d1e21'
+		}
+
+		for (const id of DOC_COVER_GRADIENTS) {
+			const preset = getMobileCoverPreset(id)
+			expect(preset).toBeDefined()
+			expect(preset?.id).toBe(id)
+			expect(MOBILE_COVER_PRESETS[id].labelKey).toBe(`docs.cover.gradient.${id}`)
+			expect(t(MOBILE_COVER_PRESETS[id].labelKey).length).toBeGreaterThan(0)
+
+			if (preset?.baseTint) {
+				expect(resolveCoverTokenColor(preset.baseTint.token, lightPalette)).toMatch(/^#/)
+				expect(resolveCoverTokenColor(preset.baseTint.token, darkPalette)).toMatch(/^#/)
+			}
+			for (const stop of preset?.linear?.stops ?? []) {
+				expect(resolveCoverTokenColor(stop.token, lightPalette)).toMatch(/^#/)
+				expect(resolveCoverTokenColor(stop.token, darkPalette)).toMatch(/^#/)
+			}
+			for (const radial of preset?.radials ?? []) {
+				expect(resolveCoverTokenColor(radial.token, lightPalette)).toMatch(/^#/)
+				expect(resolveCoverTokenColor(radial.token, darkPalette)).toMatch(/^#/)
+			}
+		}
+
+		expect(getMobileCoverPreset(null)).toBeNull()
+		expect(getMobileCoverPreset(undefined)).toBeNull()
+		expect(getMobileCoverPreset('nonexistent-preset')).toBeNull()
+
+		expect(clampCoverPositionY(undefined)).toBe(50)
+		expect(clampCoverPositionY(Number.NaN)).toBe(50)
+		expect(clampCoverPositionY(-20)).toBe(0)
+		expect(clampCoverPositionY(150)).toBe(100)
+		expect(resolveCoverLayerOffsetPct(0, false)).toBe(0)
+		expect(resolveCoverLayerOffsetPct(50, false)).toBe(-40)
+		expect(resolveCoverLayerOffsetPct(100, false)).toBe(-80)
+		expect(resolveCoverLayerOffsetPct(80, true)).toBe(0)
+		expect(sanitizeSvgIdPrefix(':r1a:')).toBe('r1a')
+		expect(sanitizeSvgIdPrefix(':::')).toBe('doc-cover')
+
+		const screenSource = readFileSync(join(import.meta.dir, '../../app/doc/[slug].tsx'), 'utf8')
+		expect(screenSource).toContain('DocCoverBanner')
+		expect(screenSource).not.toContain('/{activePage.slug}')
+	})
+
+	test('docs tab Page Tree renders one icon slot instead of stacking fallback icon and emoji', () => {
+		const docsSource = readFileSync(join(import.meta.dir, '../../app/(tabs)/docs.tsx'), 'utf8')
+		const projectPagesSource = readFileSync(
+			join(import.meta.dir, '../components/projects/project-pages-tab.tsx'),
+			'utf8'
+		)
+		// Leaf rows previously rendered a fallback FileText/LayoutGrid outside the Pressable
+		// and item.page.icon inside it, producing duplicate icons next to titled emojis.
+		expect(docsSource).toMatch(
+			/item\.page\.icon \? \(\s*<Text className="text-sm">\{item\.page\.icon\}<\/Text>\s*\) : item\.page\.pageKind === 'whiteboard' \? \(/
+		)
+		expect(docsSource.match(/item\.page\.icon/g)).toHaveLength(2)
+		expect(docsSource).not.toContain('/{item.page.slug}')
+		expect(projectPagesSource).not.toContain('/{page.slug}')
 	})
 })

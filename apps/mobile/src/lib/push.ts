@@ -86,21 +86,20 @@ export async function configureMobileNotifications(): Promise<void> {
 			const { Platform } = await import('react-native')
 			if (Platform.OS === 'android') {
 				const importance = Notifications.AndroidImportance
+				// Omit `sound` so Android keeps the system default notification tone;
+				// passing `'default'` makes expo-notifications look for a res/raw/default asset.
 				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.DEFAULT, {
 					name: 'General',
-					importance: importance.DEFAULT,
-					sound: 'default'
+					importance: importance.DEFAULT
 				})
 				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.CHAT, {
 					name: 'Chat & Direct Messages',
 					importance: importance.HIGH,
-					sound: 'default',
 					vibrationPattern: [0, 200, 100, 200]
 				})
 				await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNELS.URGENT, {
 					name: 'Mentions, Approvals & Meetings',
 					importance: importance.MAX,
-					sound: 'default',
 					vibrationPattern: [0, 250, 150, 250],
 					enableLights: true
 				})

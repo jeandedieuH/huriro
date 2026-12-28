@@ -307,15 +307,7 @@ export default function DocsTabScreen() {
 										<ChevronRight size={15} color={colors.muted} />
 									)}
 								</Pressable>
-							) : (
-								<View className="w-6 items-center justify-center me-1">
-									{item.page.pageKind === 'whiteboard' ? (
-										<LayoutGrid size={14} color={colors.accent} />
-									) : (
-										<FileText size={14} color={colors.muted} />
-									)}
-								</View>
-							)}
+							) : null}
 
 							<Pressable
 								accessibilityRole="button"
@@ -326,7 +318,15 @@ export default function DocsTabScreen() {
 								className="flex-1 flex-row items-center justify-between gap-2"
 							>
 								<View className="flex-row items-center gap-2 flex-1">
-									{item.page.icon ? <Text className="text-sm">{item.page.icon}</Text> : null}
+									<View className="w-6 items-center justify-center">
+										{item.page.icon ? (
+											<Text className="text-sm">{item.page.icon}</Text>
+										) : item.page.pageKind === 'whiteboard' ? (
+											<LayoutGrid size={14} color={colors.accent} />
+										) : (
+											<FileText size={14} color={colors.muted} />
+										)}
+									</View>
 									<View className="flex-1">
 										<Text
 											numberOfLines={1}
@@ -334,9 +334,6 @@ export default function DocsTabScreen() {
 											style={{ color: colors.foreground }}
 										>
 											{item.page.title}
-										</Text>
-										<Text numberOfLines={1} className="text-[11px] font-mono" style={{ color: colors.muted }}>
-											/{item.page.slug}
 										</Text>
 									</View>
 								</View>

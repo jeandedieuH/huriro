@@ -289,10 +289,12 @@ export function MobileBoardScreen({
 					borderTopColor: colors.border
 				}}
 			>
+				{/* Keep flex-1 on ScrollView (not contentContainer) so content sizes to all tools and scrolls horizontally */}
 				<ScrollView
 					horizontal
 					showsHorizontalScrollIndicator={false}
-					contentContainerClassName="gap-1.5 items-center flex-1"
+					className="flex-1 min-w-0"
+					contentContainerClassName="gap-1.5 items-center pe-1"
 				>
 					{TOOL_ITEMS.map((item) => {
 						const disabled = isReadOnly && !item.readOnlyAllowed
@@ -326,7 +328,7 @@ export function MobileBoardScreen({
 					})}
 				</ScrollView>
 
-				<View className="flex-row items-center gap-1">
+				<View className="flex-row items-center gap-1 shrink-0">
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel="Zoom out"

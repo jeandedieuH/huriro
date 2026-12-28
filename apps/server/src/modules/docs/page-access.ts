@@ -45,6 +45,17 @@ export function throwStaleVersion(
 	})
 }
 
+const PLACEHOLDER_DOC_SLUG_RE =
+	/^(?:untitled(?:-(?:board|page|subpage))?(?:-(?:[0-9a-f]{6,8}|[0-9]+))?|(?:doc|board|sub)-(?:[0-9a-f]{6,8}|[0-9]{10,}))$/
+
+/**
+ * Matches auto-generated slugs assigned before a page has a real title
+ * (web `buildUniqueSlug`, mobile timestamp slugs, or fallback `untitled`).
+ */
+export function isPlaceholderDocSlug(slug: string): boolean {
+	return PLACEHOLDER_DOC_SLUG_RE.test(slug)
+}
+
 export function slugifyDocTitle(title: string): string {
 	const slug = title
 		.toLowerCase()

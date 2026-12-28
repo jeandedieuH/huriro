@@ -40,28 +40,28 @@ function TabletNavigationRail({
 			key: 'inbox',
 			label: t('mobile.tabs.inbox'),
 			badge: unreadCount,
-			renderIcon: (color) => <Inbox size={20} color={color} />
+			renderIcon: (color) => <Inbox size={16} color={color} />
 		},
 		{
 			key: 'tasks',
 			label: t('mobile.tabs.tasks'),
-			renderIcon: (color) => <CheckSquare size={20} color={color} />
-		},
-		{
-			key: 'chat',
-			label: t('mobile.tabs.chat'),
-			renderIcon: (color) => <MessageSquare size={20} color={color} />
+			renderIcon: (color) => <CheckSquare size={16} color={color} />
 		},
 		{
 			key: 'docs',
 			label: t('mobile.tabs.docs'),
-			renderIcon: (color) => <FileText size={20} color={color} />
+			renderIcon: (color) => <FileText size={16} color={color} />
+		},
+		{
+			key: 'chat',
+			label: t('mobile.tabs.chat'),
+			renderIcon: (color) => <MessageSquare size={16} color={color} />
 		}
 	]
 
 	return (
 		<View
-			className="w-[72px] items-center justify-between border-e py-3"
+			className="w-18 items-center justify-between border-e py-3"
 			style={{
 				paddingTop: Math.max(insets.top, 12) + 4,
 				paddingBottom: Math.max(insets.bottom, 12),
@@ -108,7 +108,7 @@ function TabletNavigationRail({
 									{item.label}
 								</Text>
 								{item.badge && item.badge > 0 ? (
-									<View className="absolute top-1 end-1">
+									<View className="absolute top-1 inset-e-1">
 										<CountBadge count={item.badge} />
 									</View>
 								) : null}
@@ -244,19 +244,20 @@ function TabLayoutInner() {
 							}}
 						/>
 						<Tabs.Screen
-							name="chat"
-							options={{
-								title: t('mobile.tabs.chat'),
-								tabBarIcon: ({ color, size }) => <MessageSquare size={size} color={color} />
-							}}
-						/>
-						<Tabs.Screen
 							name="docs"
 							options={{
 								title: t('mobile.tabs.docs'),
 								tabBarIcon: ({ color, size }) => <FileText size={size} color={color} />
 							}}
 						/>
+						<Tabs.Screen
+							name="chat"
+							options={{
+								title: t('mobile.tabs.chat'),
+								tabBarIcon: ({ color, size }) => <MessageSquare size={size} color={color} />
+							}}
+						/>
+						
 					</Tabs>
 				</View>
 
