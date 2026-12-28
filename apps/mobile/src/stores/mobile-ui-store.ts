@@ -15,6 +15,7 @@ export interface MobileUiState {
 	readonly isPreview: boolean
 	readonly isOnline: boolean
 	readonly registeredPush: MobilePushTokenDto | null
+	readonly pendingApprovalsCount: number
 	readonly lastActiveTab: MobileTabKey
 	readonly density: DensityMode
 	readonly contrast: ContrastTier
@@ -30,6 +31,7 @@ export interface MobileUiState {
 	readonly setSession: (session: MobileAuthSession | null, isPreview?: boolean) => void
 	readonly setOnline: (online: boolean) => void
 	readonly setRegisteredPush: (push: MobilePushTokenDto | null) => void
+	readonly setPendingApprovalsCount: (count: number) => void
 	readonly setLastActiveTab: (tab: MobileTabKey) => void
 	readonly setDensity: (density: DensityMode) => void
 	readonly setContrast: (contrast: ContrastTier) => void
@@ -51,6 +53,7 @@ export const useMobileUiStore = create<MobileUiState>((set) => ({
 	isPreview: false,
 	isOnline: true,
 	registeredPush: null,
+	pendingApprovalsCount: 0,
 	lastActiveTab: 'inbox',
 	density: 'comfortable',
 	contrast: 'standard',
@@ -63,9 +66,11 @@ export const useMobileUiStore = create<MobileUiState>((set) => ({
 	activeContextLabel: null,
 	aiInitialPrompt: null,
 	peekUserId: null,
-	setSession: (session, isPreview = false) => set({ session, isPreview }),
+	setSession: (session, isPreview = false) => set({ session, isPreview, pendingApprovalsCount: 0 }),
 	setOnline: (isOnline) => set({ isOnline }),
 	setRegisteredPush: (registeredPush) => set({ registeredPush }),
+	setPendingApprovalsCount: (count) =>
+		set({ pendingApprovalsCount: Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0 }),
 	setLastActiveTab: (lastActiveTab) => set({ lastActiveTab }),
 	setDensity: (density) => set({ density }),
 	setContrast: (contrast) => set({ contrast }),

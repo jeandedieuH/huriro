@@ -1,12 +1,24 @@
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { BlurView } from 'expo-blur'
 import { Redirect, Tabs, useRouter } from 'expo-router'
 import { CheckSquare, FileText, Inbox, MessageSquare, Search, Settings, Sparkles } from 'lucide-react-native'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { GlobalSheets, OfflinePill, QuickCaptureFab, TopChrome } from '../../src/components/shell'
+import {
+	type ChatTabBadgeSummary,
+	computeChatTabBadges,
+	computeInboxTabBadges,
+	GlobalSheets,
+	type InboxTabBadgeSummary,
+	OfflinePill,
+	QuickCaptureFab,
+	type TabBadgeTone,
+	TopChrome
+} from '../../src/components/shell'
 import { CountBadge, TileMark } from '../../src/components/ui'
+import { useMobileChatState } from '../../src/lib/chat-hooks'
 import { hapticSelection } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { TABULAR_NUMS_STYLE, useHuriroColors } from '../../src/lib/theme'
@@ -19,10 +31,12 @@ const ANDROID_TAB_BAR_CLEARANCE = 80
 
 function TabletNavigationRail({
 	activeTab,
-	unreadCount
+	inboxBadge,
+	chatBadge
 }: {
 	readonly activeTab: MobileTabKey
-	readonly unreadCount: number
+	readonly inboxBadge: InboxTabBadgeSummary
+	readonly chatBadge: ChatTabBadgeSummary
 }) {
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
@@ -33,13 +47,17 @@ function TabletNavigationRail({
 	const navItems: Array<{
 		readonly key: MobileTabKey
 		readonly label: string
+		readonly accessibilityLabel?: string
 		readonly badge?: number
+		readonly badgeTone?: TabBadgeTone
 		readonly renderIcon: (color: string) => React.ReactNode
 	}> = [
 		{
 			key: 'inbox',
 			label: t('mobile.tabs.inbox'),
-			badge: unreadCount,
+			accessibilityLabel: inboxBadge.accessibilityLabel,
+			badge: inboxBadge.totalCount,
+			badgeTone: inboxBadge.tone,
 			renderIcon: (color) => <Inbox size={16} color={color} />
 		},
 		{
@@ -55,6 +73,9 @@ function TabletNavigationRail({
 		{
 			key: 'chat',
 			label: t('mobile.tabs.chat'),
+			accessibilityLabel: chatBadge.accessibilityLabel,
+			badge: chatBadge.totalCount,
+			badgeTone: chatBadge.tone,
 			renderIcon: (color) => <MessageSquare size={16} color={color} />
 		}
 	]
@@ -91,7 +112,7 @@ function TabletNavigationRail({
 							<Pressable
 								key={item.key}
 								accessibilityRole="tab"
-								accessibilityLabel={item.label}
+								accessibilityLabel={item.accessibilityLabel ?? item.label}
 								accessibilityState={{ selected: active }}
 								onPress={() => {
 									void hapticSelection()
@@ -109,7 +130,7 @@ function TabletNavigationRail({
 								</Text>
 								{item.badge && item.badge > 0 ? (
 									<View className="absolute top-1 inset-e-1">
-										<CountBadge count={item.badge} />
+										<CountBadge count={item.badge} tone={item.badgeTone ?? 'primary'} />
 									</View>
 								) : null}
 							</Pressable>
@@ -156,7 +177,9 @@ function TabletNavigationRail({
 }
 
 function TabLayoutInner() {
+	const { runtime } = useMobileRuntime()
 	const engine = useSyncEngine()
+	const chatState = useMobileChatState()
 	const colors = useHuriroColors()
 	const { width } = useWindowDimensions()
 	const isTablet = width >= 768
@@ -164,13 +187,42 @@ function TabLayoutInner() {
 	const lastActiveTab = useMobileUiStore((s) => s.lastActiveTab)
 	const setLastActiveTab = useMobileUiStore((s) => s.setLastActiveTab)
 	const openSheet = useMobileUiStore((s) => s.openSheet)
+	const pendingApprovalsCount = useMobileUiStore((s) => s.pendingApprovalsCount)
+	const setPendingApprovalsCount = useMobileUiStore((s) => s.setPendingApprovalsCount)
+
+	// Hydrate pending approvals before Inbox is opened (preview mode updates the store in Inbox).
+	const refreshPendingApprovals = useCallback(() => {
+		if (!runtime || runtime.isPreview) return
+		void runtime.api
+			.listApprovals('pending')
+			.then((list) => setPendingApprovalsCount(list.length))
+			.catch(() => {})
+	}, [runtime, setPendingApprovalsCount])
+
+	useEffect(() => {
+		refreshPendingApprovals()
+	}, [refreshPendingApprovals])
+
+	useSyncInvalidation((change) => change.entity === 'agent_approval', refreshPendingApprovals)
 
 	const notifications = useCollectionItems(engine.collections.notifications)
-	const unreadCount = notifications.filter((n) => n.archivedAt === null && n.readAt === null).length
+	const inboxLabel = t('mobile.tabs.inbox')
+	const chatLabel = t('mobile.tabs.chat')
+
+	const inboxBadge = useMemo(
+		() => computeInboxTabBadges(notifications, pendingApprovalsCount, inboxLabel),
+		[notifications, pendingApprovalsCount, inboxLabel]
+	)
+	const chatBadge = useMemo(
+		() => computeChatTabBadges(chatState.channels, chatState.subscribedThreads, chatLabel),
+		[chatState.channels, chatState.subscribedThreads, chatLabel]
+	)
 
 	return (
 		<View className="flex-1 flex-row" style={{ backgroundColor: colors.background }}>
-			{isTablet ? <TabletNavigationRail activeTab={lastActiveTab} unreadCount={unreadCount} /> : null}
+			{isTablet ? (
+				<TabletNavigationRail activeTab={lastActiveTab} inboxBadge={inboxBadge} chatBadge={chatBadge} />
+			) : null}
 
 			<View className="flex-1">
 				<TopChrome activePillar={lastActiveTab} showWorkspacePill={!isTablet} />
@@ -226,11 +278,12 @@ function TabLayoutInner() {
 						<Tabs.Screen
 							name="inbox"
 							options={{
-								title: t('mobile.tabs.inbox'),
-								...(unreadCount > 0 ? { tabBarBadge: unreadCount } : {}),
+								title: inboxLabel,
+								tabBarAccessibilityLabel: inboxBadge.accessibilityLabel,
+								...(inboxBadge.label ? { tabBarBadge: inboxBadge.label } : {}),
 								tabBarBadgeStyle: {
-									backgroundColor: colors.accent,
-									color: colors.accentForeground,
+									backgroundColor: inboxBadge.tone === 'ai' ? colors.ai : colors.accent,
+									color: inboxBadge.tone === 'ai' ? '#06141a' : colors.accentForeground,
 									...TABULAR_NUMS_STYLE
 								},
 								tabBarIcon: ({ color, size }) => <Inbox size={size} color={color} />
@@ -253,7 +306,14 @@ function TabLayoutInner() {
 						<Tabs.Screen
 							name="chat"
 							options={{
-								title: t('mobile.tabs.chat'),
+								title: chatLabel,
+								tabBarAccessibilityLabel: chatBadge.accessibilityLabel,
+								...(chatBadge.label ? { tabBarBadge: chatBadge.label } : {}),
+								tabBarBadgeStyle: {
+									backgroundColor: colors.accent,
+									color: colors.accentForeground,
+									...TABULAR_NUMS_STYLE
+								},
 								tabBarIcon: ({ color, size }) => <MessageSquare size={size} color={color} />
 							}}
 						/>

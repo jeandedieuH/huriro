@@ -15,12 +15,14 @@ import { Container } from '../../src/components/app/container'
 import { AgentApprovalCard } from '../../src/components/inbox/agent-approval-card'
 import { ForMeRow } from '../../src/components/inbox/for-me-row'
 import { MailListView } from '../../src/components/inbox/mail-list-view'
+import { computeInboxTabBadges } from '../../src/components/shell'
 import { CountBadge, EmptyStateView, FlashList, ModalSheet, Pill } from '../../src/components/ui'
 import { hapticSuccess } from '../../src/lib/haptics'
 import { resolvePushHintTarget } from '../../src/lib/push'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
 import { MOBILE_PREVIEW_USER_ID, MOBILE_PREVIEW_WS_ID } from '../../src/lib/workspace-bootstrap'
+import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 type ForMeFilter = 'all' | 'unread' | 'mentions' | 'assigned' | 'approvals'
 
@@ -52,10 +54,12 @@ export default function InboxTabScreen() {
 	const engine = useSyncEngine()
 	const { runtime } = useMobileRuntime()
 	const colors = useHuriroColors()
+	const setPendingApprovalsCount = useMobileUiStore((s) => s.setPendingApprovalsCount)
 
 	const [tab, setTab] = useState<'for-me' | 'mail'>('for-me')
 	const [filter, setFilter] = useState<ForMeFilter>('all')
 	const [approvals, setApprovals] = useState<AgentApprovalDto[]>([])
+	const [approvalsLoaded, setApprovalsLoaded] = useState(false)
 	const [approvalError, setApprovalError] = useState<string | null>(null)
 	const [decidingId, setDecidingId] = useState<string | null>(null)
 	const [hasMailInboxes, setHasMailInboxes] = useState(true)
@@ -75,17 +79,26 @@ export default function InboxTabScreen() {
 		if (!runtime) return
 		if (runtime.isPreview) {
 			setApprovals([createPreviewApproval()])
+			setApprovalsLoaded(true)
 			return
 		}
 		void runtime.api
 			.listApprovals('pending')
-			.then(setApprovals)
+			.then((list) => {
+				setApprovals(list)
+				setApprovalsLoaded(true)
+			})
 			.catch(() => {})
 	}, [runtime])
 
 	useEffect(() => {
 		loadApprovals()
 	}, [loadApprovals])
+
+	useEffect(() => {
+		if (!approvalsLoaded) return
+		setPendingApprovalsCount(approvals.length)
+	}, [approvals.length, approvalsLoaded, setPendingApprovalsCount])
 
 	useSyncInvalidation((change) => change.entity === 'agent_approval', loadApprovals)
 
@@ -199,7 +212,11 @@ export default function InboxTabScreen() {
 	}, [allNotifications, filter])
 
 	const visibleApprovals = filter === 'all' || filter === 'approvals' ? approvals : []
-	const unreadCount = allNotifications.filter((n) => n.readAt === null).length
+	const inboxBadges = useMemo(
+		() => computeInboxTabBadges(allNotifications, approvals.length),
+		[allNotifications, approvals.length]
+	)
+	const unreadCount = inboxBadges.unreadCount
 
 	async function handleOpenNotification(item: NotificationDto) {
 		await engine.markNotificationRead(item.id)
@@ -317,8 +334,32 @@ export default function InboxTabScreen() {
 								active={filter === 'unread'}
 								onPress={() => setFilter('unread')}
 							/>
-							<Pill label="Mentions" active={filter === 'mentions'} onPress={() => setFilter('mentions')} />
-							<Pill label="Assigned" active={filter === 'assigned'} onPress={() => setFilter('assigned')} />
+							<Pill
+								label="Mentions"
+								active={filter === 'mentions'}
+								trailingIcon={
+									inboxBadges.mentionCount > 0 ? (
+										<CountBadge
+											count={inboxBadges.mentionCount}
+											tone={filter === 'mentions' ? 'neutral' : 'primary'}
+										/>
+									) : undefined
+								}
+								onPress={() => setFilter('mentions')}
+							/>
+							<Pill
+								label="Assigned"
+								active={filter === 'assigned'}
+								trailingIcon={
+									inboxBadges.assignedCount > 0 ? (
+										<CountBadge
+											count={inboxBadges.assignedCount}
+											tone={filter === 'assigned' ? 'neutral' : 'primary'}
+										/>
+									) : undefined
+								}
+								onPress={() => setFilter('assigned')}
+							/>
 							<Pill
 								label="Approvals"
 								tone={approvals.length > 0 ? 'ai' : 'default'}
