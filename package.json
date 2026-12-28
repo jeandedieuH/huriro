@@ -13,10 +13,6 @@
 		"url": "https://github.com/jeandedieuH/huriro/issues"
 	},
 	"type": "module",
-	"enriched-markdown": {
-		"enableCodeHighlight": true,
-		"enableMath": true
-	},
 	"workspaces": [
 		"apps/*",
 		"packages/*"
@@ -32,6 +28,7 @@
 		"typecheck": "turbo typecheck",
 		"test": "turbo test",
 		"update": "turbo update",
+		"postinstall": "bun apps/mobile/scripts/fetch-enriched-markdown-assets.ts --if-eas",
 		"gen": "turbo run gen",
 		"gen:check": "turbo run gen:check",
 		"check:boundaries": "dependency-cruiser apps packages --config packages/config/dependency-cruiser.cjs",

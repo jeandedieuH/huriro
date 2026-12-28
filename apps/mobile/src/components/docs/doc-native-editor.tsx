@@ -29,10 +29,10 @@ export interface DocMarkdownEditorProps {
 	readonly onSaveMarkdown?: (markdown: string) => void | Promise<void>
 }
 
-// Math/code-highlight native assets are opted out in package.json for now
-// (see root `enriched-markdown` block); flip latexMath on once enableMath is enabled.
+// Both enableCodeHighlight and enableMath are enabled in apps/mobile/package.json;
+// native assets are restored by scripts/fetch-enriched-markdown-assets.ts.
 const READER_MD4C_FLAGS = {
-	latexMath: false,
+	latexMath: true,
 	admonitions: true
 } as const
 
