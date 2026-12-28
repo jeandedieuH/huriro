@@ -90,6 +90,7 @@ export {
 } from './richtext'
 export { isSafeUrl, sanitizeHtml, sanitizeProseMirrorJson } from './sanitize'
 export {
+	BOARD_TEXT_SYNC_ORIGIN,
 	type BoardMiniExtensionsOptions,
 	createBoardMiniExtensions,
 	createHeadlessProseMirrorSchema,

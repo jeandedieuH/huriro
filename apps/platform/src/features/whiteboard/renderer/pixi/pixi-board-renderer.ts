@@ -1,3 +1,5 @@
+import { comparePositions } from '@huriro/domain'
+import { t } from '@huriro/i18n'
 import {
 	type BoardElement,
 	type BoardOpsPreviewState,
@@ -15,6 +17,7 @@ import {
 	getShapeGeometry,
 	getStickyPaletteEntry,
 	getTransformHandlePositions,
+	isBoundConnectorEnd,
 	listBoardElements,
 	type Point,
 	previewGhostProposalElements,
@@ -122,6 +125,11 @@ interface CachedPeerNode {
 	readonly badge: Container
 	readonly name: string
 	readonly color: string
+	curX: number
+	curY: number
+	targetX: number
+	targetY: number
+	initialized: boolean
 }
 
 const DIRTY_SPATIAL = 1
@@ -143,6 +151,7 @@ export class PixiBoardRenderer implements BoardRenderer {
 	private readonly spatial = new BoardSpatialIndex()
 	private elements: BoardElement[] = []
 	private elementsById = new Map<string, BoardElement>()
+	private readonly connectorsByTargetId = new Map<string, Set<string>>()
 	private readonly viewCache = new Map<string, CachedElementView>()
 	private readonly mountedIds = new Set<string>()
 	private readonly imageTextureCache = new Map<string, Texture>()
@@ -179,6 +188,8 @@ export class PixiBoardRenderer implements BoardRenderer {
 		localReactions: []
 	}
 	private transientTransforms: ReadonlyMap<string, TransientTransform> | null = null
+	private remoteLiveTransforms: Map<string, TransientTransform> = new Map()
+	private lastRemoteLiveTransformsSig = ''
 	private peers: readonly BoardPeer[] = []
 	private lastBucket = 1
 	private lastLodLow = false
@@ -189,6 +200,7 @@ export class PixiBoardRenderer implements BoardRenderer {
 	private destroyed = false
 	private dirtyFlags = 0
 	private rafId: number | null = null
+	private cursorAnimRafId: number | null = null
 
 	constructor(opts: PixiBoardRendererOptions = {}) {
 		this.onContextLostFatal = opts.onContextLostFatal
@@ -275,7 +287,9 @@ export class PixiBoardRenderer implements BoardRenderer {
 		if (this.dirtyElementIds.size === 0 || this.dirtyElementIds.size >= 100) {
 			this.fullSpatialRebuildNeeded = true
 		}
-		this.scheduleDirty(DIRTY_SPATIAL | DIRTY_VIEWS | DIRTY_INTERACTION)
+		const flags =
+			DIRTY_SPATIAL | DIRTY_VIEWS | DIRTY_INTERACTION | (this.peers.length > 0 ? DIRTY_PRESENCE : 0)
+		this.scheduleDirty(flags)
 	}
 
 	private readonly handleContextLost = (ev: Event) => {
@@ -354,7 +368,9 @@ export class PixiBoardRenderer implements BoardRenderer {
 		colorHexCache.clear()
 		if (this.app) {
 			this.syncStaticLayer(true)
+			this.renderGhostLayer()
 			this.renderInteraction()
+			this.renderPresence()
 		}
 	}
 
@@ -372,12 +388,34 @@ export class PixiBoardRenderer implements BoardRenderer {
 
 	setTransientTransforms(transforms: ReadonlyMap<string, TransientTransform> | null): void {
 		this.transientTransforms = transforms && transforms.size > 0 ? transforms : null
-		this.scheduleDirty(DIRTY_VIEWS | DIRTY_INTERACTION)
+		this.scheduleDirty(DIRTY_VIEWS | DIRTY_INTERACTION | (this.peers.length > 0 ? DIRTY_PRESENCE : 0))
 	}
 
 	setPeers(peers: readonly BoardPeer[]): void {
 		this.peers = peers
-		this.scheduleDirty(DIRTY_PRESENCE)
+		const nextRemote = new Map<string, TransientTransform>()
+		for (const peer of peers) {
+			if (!peer.state.liveTransforms) continue
+			for (const [id, tr] of Object.entries(peer.state.liveTransforms)) {
+				if (!nextRemote.has(id)) {
+					nextRemote.set(id, tr)
+				}
+			}
+		}
+		const nextSig =
+			nextRemote.size === 0
+				? ''
+				: [...nextRemote.entries()]
+						.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+						.map(
+							([id, tr]) =>
+								`${id}:${tr.x.toFixed(1)},${tr.y.toFixed(1)},${tr.w ?? ''},${tr.h ?? ''},${tr.rotation ?? ''}`
+						)
+						.join('|')
+		const transformsChanged = nextSig !== this.lastRemoteLiveTransformsSig
+		this.lastRemoteLiveTransformsSig = nextSig
+		this.remoteLiveTransforms = nextRemote
+		this.scheduleDirty(DIRTY_PRESENCE | (transformsChanged ? DIRTY_VIEWS | DIRTY_INTERACTION : 0))
 	}
 
 	setLocalPreview(preview: BoardOpsPreviewState | null): void {
@@ -465,6 +503,10 @@ export class PixiBoardRenderer implements BoardRenderer {
 			cancelAnimationFrame(this.rafId)
 			this.rafId = null
 		}
+		if (this.cursorAnimRafId !== null && typeof cancelAnimationFrame === 'function') {
+			cancelAnimationFrame(this.cursorAnimRafId)
+			this.cursorAnimRafId = null
+		}
 		this.elementsMap?.unobserveDeep(this.handleElementsDeepChange)
 		this.elementsMap = null
 		this.ghostMap?.unobserveDeep(this.handleGhostDeepChange)
@@ -496,7 +538,8 @@ export class PixiBoardRenderer implements BoardRenderer {
 	}
 
 	private getEffectiveElement(el: BoardElement): BoardElement {
-		const tr = this.transientTransforms?.get(el.id)
+		// Local drag/resize always wins over remote live transforms on contention.
+		const tr = this.transientTransforms?.get(el.id) ?? this.remoteLiveTransforms.get(el.id)
 		if (!tr) return el
 		return {
 			...el,
@@ -509,11 +552,13 @@ export class PixiBoardRenderer implements BoardRenderer {
 	}
 
 	private getEffectiveLookup(): ReadonlyMap<string, BoardElement> {
-		if (!this.transientTransforms || this.transientTransforms.size === 0) {
+		const hasLocal = Boolean(this.transientTransforms && this.transientTransforms.size > 0)
+		const hasRemote = this.remoteLiveTransforms.size > 0
+		if (!hasLocal && !hasRemote) {
 			return this.elementsById
 		}
 		const map = new Map(this.elementsById)
-		for (const [id, tr] of this.transientTransforms.entries()) {
+		for (const [id, tr] of this.remoteLiveTransforms.entries()) {
 			const base = map.get(id)
 			if (!base) continue
 			map.set(id, {
@@ -525,26 +570,71 @@ export class PixiBoardRenderer implements BoardRenderer {
 				rotation: tr.rotation ?? base.rotation
 			})
 		}
+		if (this.transientTransforms) {
+			for (const [id, tr] of this.transientTransforms.entries()) {
+				const base = map.get(id)
+				if (!base) continue
+				map.set(id, {
+					...base,
+					x: tr.x,
+					y: tr.y,
+					w: tr.w ?? base.w,
+					h: tr.h ?? base.h,
+					rotation: tr.rotation ?? base.rotation
+				})
+			}
+		}
 		return map
+	}
+
+	private indexConnectorTargets(el: BoardElement): void {
+		if (el.type !== 'connector') return
+		for (const end of [el.start, el.end]) {
+			if (!isBoundConnectorEnd(end)) continue
+			let bucket = this.connectorsByTargetId.get(end.elementId)
+			if (!bucket) {
+				bucket = new Set()
+				this.connectorsByTargetId.set(end.elementId, bucket)
+			}
+			bucket.add(el.id)
+		}
+	}
+
+	private unindexConnectorTargets(el: BoardElement): void {
+		if (el.type !== 'connector') return
+		for (const end of [el.start, el.end]) {
+			if (!isBoundConnectorEnd(end)) continue
+			const bucket = this.connectorsByTargetId.get(end.elementId)
+			if (!bucket) continue
+			bucket.delete(el.id)
+			if (bucket.size === 0) this.connectorsByTargetId.delete(end.elementId)
+		}
 	}
 
 	private rebuildSpatialIndex(): void {
 		if (!this.ydoc) return
 		this.elements = listBoardElements(this.ydoc)
 		this.elementsById = new Map(this.elements.map((el) => [el.id, el]))
+		this.connectorsByTargetId.clear()
+		for (const el of this.elements) {
+			this.indexConnectorTargets(el)
+		}
 		this.spatial.load(this.elements)
 	}
 
 	private applyIncrementalSpatialUpdates(): void {
 		if (!this.elementsMap) return
 		let needsSort = false
+		const affectedTargets = new Set<string>()
 		for (const id of this.dirtyElementIds) {
 			const yEl = this.elementsMap.get(id)
 			const prev = this.elementsById.get(id)
 			if (!yEl) {
 				if (prev) {
+					this.unindexConnectorTargets(prev)
 					this.elementsById.delete(id)
 					this.spatial.remove(id)
+					affectedTargets.add(id)
 					needsSort = true
 				}
 				continue
@@ -552,22 +642,41 @@ export class PixiBoardRenderer implements BoardRenderer {
 			const parsed = readBoardElement(id, yEl)
 			if (!parsed) {
 				if (prev) {
+					this.unindexConnectorTargets(prev)
 					this.elementsById.delete(id)
 					this.spatial.remove(id)
+					affectedTargets.add(id)
 					needsSort = true
 				}
 				continue
+			}
+			if (prev) {
+				this.unindexConnectorTargets(prev)
 			}
 			if (!prev || prev.z !== parsed.z) {
 				needsSort = true
 			}
 			this.elementsById.set(id, parsed)
+			this.indexConnectorTargets(parsed)
 			this.spatial.upsert(parsed, this.elementsById)
+			affectedTargets.add(id)
+		}
+		// Re-index any connectors bound to moved/updated/deleted target elements so they
+		// never drop out of spatial viewport queries after a remote update.
+		for (const targetId of affectedTargets) {
+			const boundConnectors = this.connectorsByTargetId.get(targetId)
+			if (!boundConnectors) continue
+			for (const connId of boundConnectors) {
+				if (this.dirtyElementIds.has(connId)) continue
+				const conn = this.elementsById.get(connId)
+				if (conn) this.spatial.upsert(conn, this.elementsById)
+			}
 		}
 		if (needsSort) {
-			this.elements = [...this.elementsById.values()].sort((a, b) =>
-				a.z === b.z ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.z < b.z ? -1 : 1
-			)
+			this.elements = [...this.elementsById.values()].sort((a, b) => {
+				const cmp = comparePositions(a.z, b.z)
+				return cmp !== 0 ? cmp : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+			})
 		} else {
 			for (let i = 0; i < this.elements.length; i++) {
 				const cur = this.elements[i]!
@@ -661,12 +770,19 @@ export class PixiBoardRenderer implements BoardRenderer {
 		}
 
 		const visibleSet = new Set(this.spatial.queryViewport(this.getVisibleViewportRect()))
-		// Ensure transiently transformed elements stay visible even if dragged past original spatial bounds
-		if (this.transientTransforms) {
-			for (const id of this.transientTransforms.keys()) {
-				visibleSet.add(id)
+		// Ensure locally and remotely dragged elements (plus their bound connectors) stay
+		// visible even if dragged past original spatial bounds.
+		const keepVisible = (id: string) => {
+			visibleSet.add(id)
+			const boundConnectors = this.connectorsByTargetId.get(id)
+			if (boundConnectors) {
+				for (const connId of boundConnectors) visibleSet.add(connId)
 			}
 		}
+		if (this.transientTransforms) {
+			for (const id of this.transientTransforms.keys()) keepVisible(id)
+		}
+		for (const id of this.remoteLiveTransforms.keys()) keepVisible(id)
 
 		const erasingSet = this.interaction.erasingIds?.length ? new Set(this.interaction.erasingIds) : null
 
@@ -1495,7 +1611,12 @@ export class PixiBoardRenderer implements BoardRenderer {
 			cursorG,
 			badge,
 			name: peer.state.user.name,
-			color: peer.state.user.color
+			color: peer.state.user.color,
+			curX: 0,
+			curY: 0,
+			targetX: 0,
+			targetY: 0,
+			initialized: false
 		}
 		this.peerCursorNodes.set(peer.clientId, created)
 		return created
@@ -1549,6 +1670,61 @@ export class PixiBoardRenderer implements BoardRenderer {
 		this.ghostLayer.addChild(halo)
 	}
 
+	private scheduleCursorAnimation(): void {
+		if (this.destroyed || this.cursorAnimRafId !== null || typeof requestAnimationFrame !== 'function') {
+			return
+		}
+		const tick = () => {
+			this.cursorAnimRafId = null
+			if (this.destroyed) return
+			let moving = false
+			const invZoom = 1 / Math.max(0.1, this.camera.zoom)
+			for (const node of this.peerCursorNodes.values()) {
+				if (!node.root.visible || !node.initialized) continue
+				const dx = node.targetX - node.curX
+				const dy = node.targetY - node.curY
+				if (Math.hypot(dx, dy) < 0.35) {
+					node.curX = node.targetX
+					node.curY = node.targetY
+				} else {
+					node.curX += dx * 0.32
+					node.curY += dy * 0.32
+					moving = true
+				}
+				node.root.position.set(node.curX, node.curY)
+				node.root.scale.set(invZoom)
+			}
+			if (moving) {
+				this.cursorAnimRafId = requestAnimationFrame(tick)
+			}
+		}
+		this.cursorAnimRafId = requestAnimationFrame(tick)
+	}
+
+	private renderPeerPill(
+		g: Graphics,
+		text: string,
+		x: number,
+		y: number,
+		colorHex: number,
+		invZoom: number
+	): void {
+		const badge = new Text({
+			text,
+			resolution: 2,
+			style: { fontSize: 10, fontWeight: '600', fill: 0xffffff }
+		})
+		badge.anchor.set(0, 1)
+		badge.scale.set(invZoom)
+		const pw = badge.width + 10 * invZoom
+		const ph = 16 * invZoom
+		const py = y - 4 * invZoom
+		g.roundRect(x, py - ph, pw, ph, 4 * invZoom)
+		g.fill({ color: colorHex })
+		badge.position.set(x + 5 * invZoom, py - 2 * invZoom)
+		this.presenceLabelsLayer.addChild(badge)
+	}
+
 	private renderPresence(): void {
 		const g = this.presenceGraphics
 		g.clear()
@@ -1556,7 +1732,10 @@ export class PixiBoardRenderer implements BoardRenderer {
 			child.destroy({ children: true })
 		}
 		const invZoom = 1 / Math.max(0.1, this.camera.zoom)
+		const lookup = this.getEffectiveLookup()
 		const activePeerIds = new Set(this.peers.map((p) => p.clientId))
+		const reduced = prefersReducedMotion()
+		let needsCursorAnim = false
 
 		// Clean up departed peers
 		for (const [cid, node] of this.peerCursorNodes.entries()) {
@@ -1568,13 +1747,30 @@ export class PixiBoardRenderer implements BoardRenderer {
 
 		for (const peer of this.peers) {
 			const peerHex = cssColorToNumber(peer.state.user.color, 0x3b82f6)
+			const editingId = peer.state.editingElementId ?? null
 
-			// Remote selections
+			// Remote selections with a compact peer name pill on the primary selected element
+			let labeledSelection = false
 			for (const id of peer.state.selection) {
-				const el = this.elementsById.get(id)
-				if (!el) continue
+				const el = lookup.get(id)
+				if (!el || id === editingId) continue
 				this.drawRotatedRect(g, el, el.rotation)
-				g.stroke({ width: 1.5 * invZoom, color: peerHex, alpha: 0.75 })
+				g.stroke({ width: 1.5 * invZoom, color: peerHex, alpha: 0.78 })
+				if (!labeledSelection) {
+					labeledSelection = true
+					this.renderPeerPill(g, peer.state.user.name, el.x, el.y, peerHex, invZoom)
+				}
+			}
+
+			// Remote inline text editing highlight + "<Name> · Editing" pill
+			if (editingId) {
+				const editedEl = lookup.get(editingId)
+				if (editedEl) {
+					this.drawRotatedRect(g, editedEl, editedEl.rotation)
+					g.stroke({ width: 2.25 * invZoom, color: peerHex, alpha: 0.95 })
+					const editingLabel = `${peer.state.user.name} · ${t('whiteboard.peers.editing')}`
+					this.renderPeerPill(g, editingLabel, editedEl.x, editedEl.y, peerHex, invZoom)
+				}
 			}
 
 			// Remote live stroke
@@ -1597,8 +1793,8 @@ export class PixiBoardRenderer implements BoardRenderer {
 				this.drawLaserTrail(g, peer.state.laser, invZoom)
 			}
 
-			// Remote ephemeral reaction
-			if (peer.state.reaction && Date.now() - peer.state.reaction.at < 3000) {
+			// Remote ephemeral reaction (expired using receiver-local time in useBoardProvider)
+			if (peer.state.reaction) {
 				const r = peer.state.reaction
 				const txt = new Text({
 					text: r.emoji,
@@ -1611,15 +1807,31 @@ export class PixiBoardRenderer implements BoardRenderer {
 				this.presenceLabelsLayer.addChild(txt)
 			}
 
-			// Cached peer cursor node (cheap GPU position + scale update)
+			// Cached peer cursor node with smooth interpolation (or instant under reduced motion)
 			const cursorNode = this.getOrCreatePeerNode(peer)
 			if (peer.state.cursor) {
 				cursorNode.root.visible = true
-				cursorNode.root.position.set(peer.state.cursor.x, peer.state.cursor.y)
+				cursorNode.targetX = peer.state.cursor.x
+				cursorNode.targetY = peer.state.cursor.y
+				if (!cursorNode.initialized || reduced) {
+					cursorNode.curX = cursorNode.targetX
+					cursorNode.curY = cursorNode.targetY
+					cursorNode.initialized = true
+				} else if (
+					Math.hypot(cursorNode.targetX - cursorNode.curX, cursorNode.targetY - cursorNode.curY) >= 0.35
+				) {
+					needsCursorAnim = true
+				}
+				cursorNode.root.position.set(cursorNode.curX, cursorNode.curY)
 				cursorNode.root.scale.set(invZoom)
 			} else {
 				cursorNode.root.visible = false
+				cursorNode.initialized = false
 			}
+		}
+
+		if (needsCursorAnim) {
+			this.scheduleCursorAnimation()
 		}
 	}
 }

@@ -1978,7 +1978,12 @@ export async function persistCollabDocumentState(
 		readonly authorUserIds: readonly string[]
 		readonly actorId: string | null
 	}
-): Promise<{ readonly fenced: boolean; readonly currentEpoch: number; readonly cursor: number | null }> {
+): Promise<{
+	readonly fenced: boolean
+	readonly currentEpoch: number
+	readonly cursor: number | null
+	readonly commentOrphansChanged?: boolean
+}> {
 	const [page] = await tx<
 		{
 			id: string
@@ -2110,8 +2115,9 @@ export async function persistCollabDocumentState(
 		})
 	}
 
+	let commentOrphansChanged = false
 	if (isWhiteboard) {
-		await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
+		commentOrphansChanged = await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
 		await reconcileBoardEntityLinks(tx, {
 			workspaceId: args.workspaceId,
 			pageId: args.pageId,
@@ -2119,7 +2125,7 @@ export async function persistCollabDocumentState(
 			actorId: args.actorId
 		})
 	} else {
-		await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
+		commentOrphansChanged = await syncCommentAnchorOrphanStates(tx, args.workspaceId, args.pageId, args.ydoc)
 		await syncDocSuggestionsFromYDoc(tx, {
 			workspaceId: args.workspaceId,
 			pageId: args.pageId,
@@ -2186,7 +2192,7 @@ export async function persistCollabDocumentState(
 				actorId: args.actorId
 			})
 
-	return { fenced: false, currentEpoch: args.leaseEpoch, cursor }
+	return { fenced: false, currentEpoch: args.leaseEpoch, cursor, commentOrphansChanged }
 }
 
 async function syncCommentAnchorOrphanStates(
@@ -2194,7 +2200,8 @@ async function syncCommentAnchorOrphanStates(
 	workspaceId: string,
 	pageId: string,
 	ydoc: Y.Doc
-): Promise<void> {
+): Promise<boolean> {
+	let changed = false
 	const comments = await listDocCommentsForPage(tx, workspaceId, pageId)
 	const boardElements = getBoardElementsMap(ydoc)
 	for (const c of comments) {
@@ -2203,6 +2210,7 @@ async function syncCommentAnchorOrphanStates(
 			const orphaned = !boardElements.has(c.boardElementId)
 			if (orphaned !== c.anchorOrphaned) {
 				await setDocCommentAnchorOrphaned(tx, workspaceId, c.id, orphaned)
+				changed = true
 			}
 			continue
 		}
@@ -2211,8 +2219,10 @@ async function syncCommentAnchorOrphanStates(
 		const orphaned = resolved.status === 'orphaned'
 		if (orphaned !== c.anchorOrphaned) {
 			await setDocCommentAnchorOrphaned(tx, workspaceId, c.id, orphaned)
+			changed = true
 		}
 	}
+	return changed
 }
 
 // ---------- Versions & Non-Destructive Restore (§10.4) ----------
@@ -2236,22 +2246,37 @@ export async function createNamedDocVersion(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
-	label: string
+	label: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
 ): Promise<{ readonly data: DocVersionDto }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
-	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
-	const stateBytes = stateRow
-		? new Uint8Array(stateRow.state)
-		: page.pageKind === 'whiteboard'
-			? createEmptyBoardState().state
-			: createEmptyYDocState().state
-	const plainText = stateRow?.plainText ?? ''
+	const liveSnapshot = opts?.collabBridge?.isRoomLoaded?.(actor.workspaceId, page.id)
+		? opts.collabBridge.readYDocSnapshot?.(actor.workspaceId, page.id)
+		: null
+	const stateRow = liveSnapshot ? null : await getDocStateRow(tx, actor.workspaceId, page.id)
+	const stateBytes = liveSnapshot
+		? liveSnapshot
+		: stateRow
+			? new Uint8Array(stateRow.state)
+			: page.pageKind === 'whiteboard'
+				? createEmptyBoardState().state
+				: createEmptyYDocState().state
+	let plainText = stateRow?.plainText ?? ''
 	let previewSvg: string | null = null
 	if (page.pageKind === 'whiteboard') {
 		const ydoc = new Y.Doc()
 		try {
 			Y.applyUpdate(ydoc, stateBytes)
 			previewSvg = renderBoardThumbnailSvg(ydoc)
+			if (liveSnapshot) plainText = extractBoardText(ydoc).plainText
+		} finally {
+			ydoc.destroy()
+		}
+	} else if (liveSnapshot) {
+		const ydoc = new Y.Doc()
+		try {
+			Y.applyUpdate(ydoc, stateBytes)
+			plainText = extractDocumentContent(ydoc).plainText
 		} finally {
 			ydoc.destroy()
 		}

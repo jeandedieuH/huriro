@@ -1,6 +1,7 @@
 import { t } from '@huriro/i18n'
 import {
 	boardTimerRemainingMs,
+	clearBoardSummon,
 	clearBoardTimer,
 	pauseBoardTimer,
 	readBoardTimer,
@@ -18,6 +19,7 @@ export interface BoardFacilitationPanelProps {
 	readonly ydoc: Y.Doc
 	readonly revision: number
 	readonly camera: BoardCamera
+	readonly viewportSize: { readonly width: number; readonly height: number }
 	readonly currentUserId: string
 	readonly isReadOnly: boolean
 }
@@ -58,12 +60,23 @@ export function BoardFacilitationPanel({
 	ydoc,
 	revision,
 	camera,
+	viewportSize,
 	currentUserId,
 	isReadOnly
 }: BoardFacilitationPanelProps) {
 	const [expanded, setExpanded] = useState(false)
 	const [now, setNow] = useState(() => Date.now())
 	const signalledTimerRef = useRef<string | null>(null)
+	const summonClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+	useEffect(() => {
+		return () => {
+			if (summonClearTimerRef.current !== null) {
+				clearTimeout(summonClearTimerRef.current)
+				summonClearTimerRef.current = null
+			}
+		}
+	}, [])
 
 	const timer = useMemo(() => {
 		void revision
@@ -77,9 +90,9 @@ export function BoardFacilitationPanel({
 	}, [timer])
 
 	useEffect(() => {
-		if (!timer) return
+		if (!timer || (timer.pausedAt !== null && timer.pausedAt !== undefined)) return
 		const key = `${timer.startedAt}:${timer.durationMs}`
-		const remaining = boardTimerRemainingMs(timer, Date.now())
+		const remaining = boardTimerRemainingMs(timer, now)
 		if (remaining <= 0 && signalledTimerRef.current !== key) {
 			signalledTimerRef.current = key
 			playTimerEndSignal()
@@ -87,7 +100,7 @@ export function BoardFacilitationPanel({
 		if (remaining > 0 && signalledTimerRef.current !== key) {
 			signalledTimerRef.current = null
 		}
-	}, [timer])
+	}, [timer, now])
 
 	const remaining = timer ? boardTimerRemainingMs(timer, now) : null
 	const activePause = timer?.pausedAt !== null && timer?.pausedAt !== undefined
@@ -158,13 +171,26 @@ export function BoardFacilitationPanel({
 						size="sm"
 						tone="ghost"
 						className="h-7 gap-1 px-2 text-xs"
-						onClick={() =>
+						onClick={() => {
 							writeBoardSummon(ydoc, {
 								userId: currentUserId,
-								viewport: { x: camera.x, y: camera.y, zoom: camera.zoom },
+								viewport: {
+									x: camera.x,
+									y: camera.y,
+									zoom: camera.zoom,
+									width: viewportSize.width,
+									height: viewportSize.height
+								},
 								at: Date.now()
 							})
-						}
+							if (summonClearTimerRef.current !== null) {
+								clearTimeout(summonClearTimerRef.current)
+							}
+							summonClearTimerRef.current = setTimeout(() => {
+								summonClearTimerRef.current = null
+								clearBoardSummon(ydoc)
+							}, 4500)
+						}}
 					>
 						<Megaphone className="size-3.5" aria-hidden />
 						<span>{t('whiteboard.summon.bring-everyone')}</span>

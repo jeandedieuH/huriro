@@ -146,3 +146,7 @@ export const BoardGhostProposalParam = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	proposalId: Type.String({ minLength: 1, maxLength: 128 })
 })
+
+export const BoardGhostAcceptQuery = Type.Object({
+	appliedLocally: Type.Optional(Type.String())
+})

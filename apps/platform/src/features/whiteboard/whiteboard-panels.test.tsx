@@ -1,7 +1,14 @@
 import { activateI18n } from '@huriro/i18n'
 import { SyncProvider } from '@huriro/sync-client'
-import { applyBoardTemplate, createEmptyBoardYDoc, listBoardElements } from '@huriro/whiteboard'
-import { fireEvent, render, screen } from '@testing-library/react'
+import {
+	applyBoardTemplate,
+	createElement,
+	createEmptyBoardYDoc,
+	listBoardElements,
+	readBoardSummon,
+	startBoardTimer
+} from '@huriro/whiteboard'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
@@ -11,6 +18,7 @@ import { BoardGhostBar } from './ai/board-ghost-bar'
 import { BoardCommentsPanel } from './panels/board-comments-panel'
 import { BoardContextMenu } from './panels/board-context-menu'
 import { BoardExportDialog } from './panels/board-export-dialog'
+import { BoardFacilitationPanel } from './panels/board-facilitation-panel'
 import { BoardImportDialog } from './panels/board-import-dialog'
 import { BoardInspector } from './panels/board-inspector'
 import { BoardMinimap } from './panels/board-minimap'
@@ -18,6 +26,7 @@ import { BoardOutlinePanel } from './panels/board-outline-panel'
 import { BoardSelectionBar } from './panels/board-selection-bar'
 import { BoardTemplatesDialog } from './panels/board-templates-dialog'
 import { BoardToolbar } from './panels/board-toolbar'
+import { BoardVotingPanel } from './panels/board-voting-panel'
 import { WhiteboardPublicViewer } from './public-viewer'
 import { useBoardStore } from './stores/use-board-store'
 
@@ -377,6 +386,194 @@ describe('Whiteboard W2 interactive panels & a11y', () => {
 			fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
 			expect(onDiscard).toHaveBeenCalledWith('ghost-1')
 			expect(screen.getByRole('region', { name: 'Public Architecture Snapshot' })).toBeInTheDocument()
+		} finally {
+			ydoc.destroy()
+			boot.engine.dispose()
+		}
+	})
+
+	it('renders toolbar realtime status states, +N collaborator popover with Editing badge, and minimap peer viewports', async () => {
+		const ydoc = createEmptyBoardYDoc()
+		const peers = Array.from({ length: 6 }, (_, i) => ({
+			clientId: i + 1,
+			state: {
+				user: { id: `u-${i}`, name: `Peer ${i}`, color: '#2563eb' },
+				cursor: { x: 100 + i * 20, y: 120 },
+				selection: [],
+				viewport: i === 0 ? { x: -40, y: -20, zoom: 1, width: 640, height: 480 } : { x: 0, y: 0, zoom: 1 },
+				tool: 'select',
+				...(i === 5 ? { editingElementId: 'el-1' } : {})
+			}
+		}))
+
+		const baseProps = {
+			title: 'Realtime Board',
+			isReadOnly: false,
+			canComment: true,
+			canUndo: false,
+			canRedo: false,
+			commentCount: 0,
+			peers,
+			onUndo: vi.fn(),
+			onRedo: vi.fn(),
+			onUploadImage: vi.fn(),
+			onTriggerReaction: vi.fn()
+		}
+
+		const { rerender, container } = render(
+			<TooltipProvider>
+				<div className="relative h-96 w-full">
+					<BoardToolbar {...baseProps} connStatus="connected" unsyncedChanges={2} />
+					<BoardMinimap
+						elements={[]}
+						camera={{ x: 0, y: 0, zoom: 1 }}
+						viewportSize={{ width: 1280, height: 800 }}
+						peers={peers}
+						onPanToWorld={vi.fn()}
+						onZoomToFit={vi.fn()}
+					/>
+				</div>
+			</TooltipProvider>
+		)
+
+		expect(screen.getByText('Saving…')).toBeInTheDocument()
+		// Peer 0 renders a viewport rect; other peers without dimensions render cursor dots
+		expect(container.querySelectorAll('circle').length).toBeGreaterThanOrEqual(1)
+
+		fireEvent.click(screen.getByRole('button', { name: '+1 more collaborators' }))
+		expect(await screen.findByText('Peer 5')).toBeInTheDocument()
+		expect(screen.getByText('Editing')).toBeInTheDocument()
+
+		rerender(
+			<TooltipProvider>
+				<BoardToolbar {...baseProps} connStatus="offline" isSynced={false} unsyncedChanges={1} />
+			</TooltipProvider>
+		)
+		expect(screen.getByText('Offline (unsaved)')).toBeInTheDocument()
+
+		rerender(
+			<TooltipProvider>
+				<BoardToolbar {...baseProps} connStatus="offline" accessRevoked />
+			</TooltipProvider>
+		)
+		expect(screen.getByText('Access revoked')).toBeInTheDocument()
+		ydoc.destroy()
+	})
+
+	it('writes viewport dimensions on facilitator summon and triggers timer chime on expiry', async () => {
+		const ydoc = createEmptyBoardYDoc()
+		const vibrate = vi.fn()
+		const origVibrate = navigator.vibrate
+		Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+
+		try {
+			startBoardTimer(ydoc, { durationMs: 50, by: 'u1', now: Date.now() - 100 })
+			render(
+				<BoardFacilitationPanel
+					ydoc={ydoc}
+					revision={1}
+					camera={{ x: 50, y: 80, zoom: 1.25 }}
+					viewportSize={{ width: 1440, height: 900 }}
+					currentUserId="u1"
+					isReadOnly={false}
+				/>
+			)
+			fireEvent.click(screen.getByRole('button', { name: 'Bring everyone' }))
+			const summon = readBoardSummon(ydoc)
+			expect(summon?.viewport).toEqual({ x: 50, y: 80, zoom: 1.25, width: 1440, height: 900 })
+			await waitFor(() => expect(vibrate).toHaveBeenCalled())
+		} finally {
+			Object.defineProperty(navigator, 'vibrate', { value: origVibrate, configurable: true })
+			ydoc.destroy()
+		}
+	})
+
+	it('fetches voting status on mount, refreshes on voteSignalSeq, and skips locked stickies when sorting', async () => {
+		const boot = await createPreviewWorkspace()
+		const ydoc = createEmptyBoardYDoc()
+		const unlockedA = createElement(ydoc, { id: 's-a', type: 'sticky', x: 0, y: 0, w: 120, h: 120 })
+		const unlockedB = createElement(ydoc, { id: 's-b', type: 'sticky', x: 160, y: 0, w: 120, h: 120 })
+		const lockedId = createElement(ydoc, {
+			id: 's-lock',
+			type: 'sticky',
+			x: 500,
+			y: 500,
+			w: 120,
+			h: 120,
+			locked: true
+		})
+		const elements = listBoardElements(ydoc)
+		const onStatusChange = vi.fn()
+		const onStopUndoCapture = vi.fn()
+		const listBoardVoteSessions = vi.fn(async () => [
+			{
+				id: '018f7c9e-0000-7000-8000-000000000088',
+				pageId: '018f7c9e-0000-7000-8000-000000000099',
+				title: 'Prioritize',
+				votesPerUser: 3,
+				anonymous: true,
+				status: 'revealed' as const,
+				frameElementId: null,
+				createdBy: boot.currentUserId,
+				createdAt: new Date().toISOString(),
+				revealedAt: new Date().toISOString(),
+				closedAt: null,
+				myVotes: [],
+				results: [
+					{ elementId: unlockedA, voteCount: 1, voterIds: null },
+					{ elementId: unlockedB, voteCount: 5, voterIds: null },
+					{ elementId: lockedId, voteCount: 9, voterIds: null }
+				],
+				totalVotes: 15,
+				voterCount: 3
+			}
+		])
+		boot.api.listBoardVoteSessions = listBoardVoteSessions
+
+		try {
+			const { rerender } = render(
+				<BoardVotingPanel
+					ydoc={ydoc}
+					pageId="018f7c9e-0000-7000-8000-000000000099"
+					api={boot.api}
+					elements={elements}
+					canWrite
+					canComment
+					origin="huriro:board-local"
+					open={false}
+					voteSignalSeq={0}
+					connStatus="connected"
+					onStopUndoCapture={onStopUndoCapture}
+					onStatusChange={onStatusChange}
+				/>
+			)
+			await waitFor(() => expect(listBoardVoteSessions).toHaveBeenCalledTimes(1))
+			await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith('revealed'))
+
+			rerender(
+				<BoardVotingPanel
+					ydoc={ydoc}
+					pageId="018f7c9e-0000-7000-8000-000000000099"
+					api={boot.api}
+					elements={elements}
+					canWrite
+					canComment
+					origin="huriro:board-local"
+					open={true}
+					voteSignalSeq={1}
+					connStatus="connected"
+					onStopUndoCapture={onStopUndoCapture}
+					onStatusChange={onStatusChange}
+				/>
+			)
+			await waitFor(() => expect(listBoardVoteSessions.mock.calls.length).toBeGreaterThanOrEqual(2))
+			fireEvent.click(await screen.findByRole('button', { name: 'Sort stickies by votes' }))
+
+			const after = new Map(listBoardElements(ydoc).map((el) => [el.id, el]))
+			expect(after.get(lockedId)?.x).toBe(500)
+			expect(after.get(lockedId)?.y).toBe(500)
+			expect(after.get(unlockedB)?.x).toBe(0)
+			expect(onStopUndoCapture).toHaveBeenCalledTimes(1)
 		} finally {
 			ydoc.destroy()
 			boot.engine.dispose()

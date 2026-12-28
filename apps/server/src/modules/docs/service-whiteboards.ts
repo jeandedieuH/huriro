@@ -632,7 +632,8 @@ function collectEntityCardRefs(ydoc: Y.Doc): { readonly entityType: string; read
 export async function getWhiteboardPeekMetadata(
 	tx: Queryable,
 	actor: ActorContext,
-	pageId: string
+	pageId: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
 ): Promise<{
 	readonly elementCount: number
 	readonly previewSvg: string | null
@@ -643,10 +644,10 @@ export async function getWhiteboardPeekMetadata(
 	if (page.pageKind !== 'whiteboard') {
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 	}
-	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const bytes = await loadBoardYDocState(tx, actor, page.id, opts?.collabBridge)
 	const ydoc = new Y.Doc()
 	try {
-		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		Y.applyUpdate(ydoc, bytes)
 		const elements = listBoardElements(ydoc)
 		let lastEditorId: string | null = null
 		let lastEditedAt: number | null = null
@@ -677,16 +678,17 @@ export async function exportWhiteboardSvg(
 		readonly frameId?: string | undefined
 		readonly transparent?: boolean | undefined
 		readonly resolveCards?: BoardCardBatchResolver | undefined
+		readonly collabBridge?: CollabDirectBridge | undefined
 	}
 ): Promise<string> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
 	if (page.pageKind !== 'whiteboard') {
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 	}
-	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const bytes = await loadBoardYDocState(tx, actor, page.id, opts?.collabBridge)
 	const ydoc = new Y.Doc()
 	try {
-		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		Y.applyUpdate(ydoc, bytes)
 		const labels = new Map<string, string>()
 		if (opts?.resolveCards) {
 			const cards = await opts.resolveCards(tx, actor, collectEntityCardRefs(ydoc))
@@ -714,16 +716,17 @@ export async function exportWhiteboardPdfHtml(
 		readonly dark?: boolean | undefined
 		readonly autoPrint?: boolean | undefined
 		readonly resolveCards?: BoardCardBatchResolver | undefined
+		readonly collabBridge?: CollabDirectBridge | undefined
 	}
 ): Promise<string> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
 	if (page.pageKind !== 'whiteboard') {
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 	}
-	const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+	const bytes = await loadBoardYDocState(tx, actor, page.id, opts?.collabBridge)
 	const ydoc = new Y.Doc()
 	try {
-		Y.applyUpdate(ydoc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		Y.applyUpdate(ydoc, bytes)
 		const labels = new Map<string, string>()
 		if (opts?.resolveCards) {
 			const cards = await opts.resolveCards(tx, actor, collectEntityCardRefs(ydoc))
@@ -910,7 +913,10 @@ export async function acceptBoardGhostProposal(
 	actor: ActorContext,
 	pageId: string,
 	proposalId: string,
-	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+	opts?: {
+		readonly collabBridge?: CollabDirectBridge | undefined
+		readonly appliedLocally?: boolean | undefined
+	}
 ): Promise<{ readonly accepted: boolean; readonly opsCount: number; readonly cursor: number }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	if (page.pageKind !== 'whiteboard') {
@@ -929,10 +935,17 @@ export async function acceptBoardGhostProposal(
 			origin,
 			actor.userId,
 			(liveDoc) => {
+				if (opts.appliedLocally) {
+					// Connected clients apply the proposal optimistically through Yjs; avoid
+					// replaying ops if HTTP arrives ahead of the WebSocket frame.
+					const discarded = discardGhostProposal(liveDoc, proposalId, origin)
+					outcome = { accepted: discarded, opsCount: 0 }
+					return
+				}
 				outcome = acceptGhostProposal(liveDoc, proposalId, origin)
 			}
 		)
-	} else {
+	} else if (!opts?.appliedLocally) {
 		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
 		const ydoc = new Y.Doc()
 		try {

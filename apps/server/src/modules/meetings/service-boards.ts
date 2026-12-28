@@ -2,7 +2,7 @@ import type { MeetingBoardDto, MeetingBoardGuestTicketDto } from '@huriro/contra
 import { type Queryable, uuid7 } from '@huriro/db'
 import type { ActorContext } from '@huriro/domain'
 import { isWorkspaceLimitsExempt } from '../../api/entitlements'
-import { insertEntityLink } from '../../api/entity-links'
+import { deleteEntityLink, insertEntityLink } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import {
 	createWhiteboardPage,
@@ -177,14 +177,14 @@ export async function createMeetingBoard(
 	actor: ActorContext,
 	meetingId: string,
 	input: { readonly title?: string | undefined }
-): Promise<{ readonly data: MeetingBoardDto }> {
+): Promise<{ readonly data: MeetingBoardDto; readonly cursor: number }> {
 	const meeting = await assertMeetingParticipant(tx, actor, meetingId)
 	const created = await createWhiteboardPage(tx, actor, {
 		title: input.title ?? `${meeting.title} board`,
 		visibility: 'private'
 	})
 	const page = created.data
-	await insertEntityLink(tx, {
+	const linkRes = await insertEntityLink(tx, {
 		workspaceId: actor.workspaceId,
 		sourceType: 'meeting',
 		sourceId: meetingId,
@@ -232,7 +232,8 @@ export async function createMeetingBoard(
 			attachedBy: actor.userId,
 			createdAt: page.createdAt,
 			canWrite: true
-		}
+		},
+		cursor: Math.max(created.cursor, linkRes.cursor ?? 0)
 	}
 }
 
@@ -241,13 +242,13 @@ export async function attachMeetingBoard(
 	actor: ActorContext,
 	meetingId: string,
 	pageId: string
-): Promise<{ readonly data: MeetingBoardDto }> {
+): Promise<{ readonly data: MeetingBoardDto; readonly cursor: number }> {
 	await assertMeetingParticipant(tx, actor, meetingId)
 	const access = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	if (access.page.pageKind !== 'whiteboard') {
 		throw new HttpError(422, 'validation_failed', 'Only whiteboard pages can be shared to a meeting')
 	}
-	await insertEntityLink(tx, {
+	const linkRes = await insertEntityLink(tx, {
 		workspaceId: actor.workspaceId,
 		sourceType: 'meeting',
 		sourceId: meetingId,
@@ -276,7 +277,8 @@ export async function attachMeetingBoard(
 			attachedBy: actor.userId,
 			createdAt: new Date().toISOString(),
 			canWrite: access.canWrite
-		}
+		},
+		cursor: linkRes.cursor ?? 0
 	}
 }
 
@@ -285,20 +287,30 @@ export async function detachMeetingBoard(
 	actor: ActorContext,
 	meetingId: string,
 	pageId: string
-): Promise<{ readonly detached: boolean }> {
+): Promise<{ readonly detached: boolean; readonly cursor: number }> {
 	await assertMeetingParticipant(tx, actor, meetingId)
 	await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	const rows = await tx<{ id: string }[]>`
-		DELETE FROM entity_links
+		SELECT id
+		FROM entity_links
 		WHERE workspace_id = ${actor.workspaceId}
 			AND source_type = 'meeting'
 			AND source_id = ${meetingId}
 			AND target_type = 'doc_page'
 			AND target_id = ${pageId}
 			AND relation_kind IN ('originated_from', 'references')
-		RETURNING id
 	`
-	if (rows.length > 0) {
+	let deletedCount = 0
+	for (const row of rows) {
+		const deleted = await deleteEntityLink(tx, {
+			workspaceId: actor.workspaceId,
+			linkId: row.id,
+			actorId: actor.principalId
+		})
+		if (deleted) deletedCount += 1
+	}
+	let cursor = 0
+	if (deletedCount > 0) {
 		await emitMeetingAuditAndOutbox(tx, {
 			workspaceId: actor.workspaceId,
 			actorType: actor.kind === 'agent' ? 'agent' : 'user',
@@ -309,8 +321,12 @@ export async function detachMeetingBoard(
 			eventType: MEETINGS_EVENTS.MeetingBoardDetached,
 			payload: { meetingId, pageId }
 		})
+		const [seq] = await tx<{ lastCursor: string | number }[]>`
+			SELECT last_cursor AS "lastCursor" FROM workspace_seq WHERE workspace_id = ${actor.workspaceId}
+		`
+		cursor = seq ? Number(seq.lastCursor) : 0
 	}
-	return { detached: rows.length > 0 }
+	return { detached: deletedCount > 0, cursor }
 }
 
 /** Tasks the single-use, meeting-scoped read-only collab ticket used by admitted external guests. */

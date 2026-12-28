@@ -1,6 +1,6 @@
 import { WhiteboardEmbedExtension } from '@huriro/editor'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { ExternalLink, Plus, Presentation } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -31,8 +31,15 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const [newTitle, setNewTitle] = useState('')
 	const [previewSvg, setPreviewSvg] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
+	const [refreshSeq, setRefreshSeq] = useState(0)
+
+	useSyncInvalidation(
+		(change) => Boolean(pageId) && change.entity === 'doc_page' && change.id === pageId,
+		() => setRefreshSeq((seq) => seq + 1)
+	)
 
 	useEffect(() => {
+		void refreshSeq
 		setTitle(selected?.title ?? '')
 		if (!api?.peekEntity || !pageId) {
 			setPreviewSvg(null)
@@ -53,7 +60,7 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 		return () => {
 			cancelled = true
 		}
-	}, [api, pageId, selected?.title])
+	}, [api, pageId, selected?.title, refreshSeq])
 
 	async function createBoard() {
 		if (!api?.createWhiteboard) return

@@ -1,4 +1,9 @@
-import type { BoardConnectorEnd, BoardElementStyle, BoardShapeKind } from '@huriro/contracts'
+import type {
+	BoardConnectorEnd,
+	BoardElementStyle,
+	BoardLiveTransform,
+	BoardShapeKind
+} from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	type BoardElement,
@@ -150,6 +155,22 @@ type GestureState =
 			readonly points: Array<readonly [number, number]>
 	  }
 
+function toLiveTransforms(
+	transforms: ReadonlyMap<string, TransientTransform>
+): Record<string, BoardLiveTransform> {
+	const out: Record<string, BoardLiveTransform> = {}
+	for (const [id, t] of transforms.entries()) {
+		out[id] = {
+			x: t.x,
+			y: t.y,
+			...(t.w !== undefined ? { w: t.w } : {}),
+			...(t.h !== undefined ? { h: t.h } : {}),
+			...(t.rotation !== undefined ? { rotation: t.rotation } : {})
+		}
+	}
+	return out
+}
+
 function cursorForResizeCorner(corner: ResizeCorner, rotationDeg: number): string {
 	const baseAngles: Record<ResizeCorner, number> = {
 		n: 0,
@@ -202,6 +223,9 @@ export interface UseBoardGesturesOptions {
 	readonly setPendingPin: (pin: PendingBoardComment | null) => void
 	readonly stopFollowingOnManualNav: () => void
 	readonly publishCursor: (cursor: { readonly x: number; readonly y: number } | null) => void
+	readonly publishLiveTransforms?:
+		| ((transforms: Readonly<Record<string, BoardLiveTransform>> | null) => void)
+		| undefined
 	readonly publishLiveStroke: (
 		stroke: {
 			readonly tool: 'pen' | 'highlighter'
@@ -255,6 +279,7 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 		setPendingPin,
 		stopFollowingOnManualNav,
 		publishCursor,
+		publishLiveTransforms,
 		publishLiveStroke,
 		publishLaser,
 		stopUndoCapture,
@@ -288,8 +313,14 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 			if (laserClearTimerRef.current !== null) {
 				clearTimeout(laserClearTimerRef.current)
 			}
+			publishLiveTransforms?.(null)
 		}
-	}, [])
+	}, [publishLiveTransforms])
+
+	useEffect(() => {
+		if (!isReadOnly) return
+		publishLiveTransforms?.(null)
+	}, [isReadOnly, publishLiveTransforms])
 
 	const applyLiveCamera = useCallback(
 		(next: BoardCamera) => {
@@ -1018,6 +1049,7 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 					transforms.set(id, { x: pos.x + dx, y: pos.y + dy })
 				}
 				rendererRef.current?.setTransientTransforms(transforms)
+				publishLiveTransforms?.(toLiveTransforms(transforms))
 				snapGuidesRef.current = snapped.guides
 				pushInteractionOverlay()
 				return
@@ -1035,7 +1067,9 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 					}
 				)
 				gestureRef.current = { ...g, lastBox: nextBox }
-				rendererRef.current?.setTransientTransforms(new Map([[g.elementId, nextBox]]))
+				const transforms = new Map([[g.elementId, nextBox]])
+				rendererRef.current?.setTransientTransforms(transforms)
+				publishLiveTransforms?.(toLiveTransforms(transforms))
 				return
 			}
 
@@ -1059,15 +1093,16 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 					})
 				}
 				rendererRef.current?.setTransientTransforms(transforms)
+				publishLiveTransforms?.(toLiveTransforms(transforms))
 				return
 			}
 
 			if (g.mode === 'rotate') {
 				const angle = computeRotationAngle(g.center, { x: wx, y: wy }, ev.shiftKey)
 				gestureRef.current = { ...g, lastRotation: angle }
-				rendererRef.current?.setTransientTransforms(
-					new Map([[g.elementId, { x: g.origPos.x, y: g.origPos.y, rotation: angle }]])
-				)
+				const transforms = new Map([[g.elementId, { x: g.origPos.x, y: g.origPos.y, rotation: angle }]])
+				rendererRef.current?.setTransientTransforms(transforms)
+				publishLiveTransforms?.(toLiveTransforms(transforms))
 				pushInteractionOverlay({
 					activeRotation: { elementId: g.elementId, angle, center: g.center }
 				})
@@ -1224,6 +1259,7 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 			publishCursor,
 			publishLaser,
 			publishLiveStroke,
+			publishLiveTransforms,
 			pushInteractionOverlay,
 			rendererRef,
 			screenToWorld,
@@ -1249,6 +1285,7 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 			snapGuidesRef.current = []
 			dropTargetFrameRef.current = null
 			hoveredAnchorRef.current = null
+			publishLiveTransforms?.(null)
 			setStageCursor(tool === 'hand' || spaceHeldRef.current ? 'grab' : 'default')
 
 			if (g.mode === 'drag') {
@@ -1459,6 +1496,10 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 							type: 'connector',
 							start: g.startEnd,
 							end,
+							x: Math.min(g.startPoint.x, g.curPoint.x),
+							y: Math.min(g.startPoint.y, g.curPoint.y),
+							w: Math.max(1, Math.abs(g.curPoint.x - g.startPoint.x)),
+							h: Math.max(1, Math.abs(g.curPoint.y - g.startPoint.y)),
 							route: connectorRoute,
 							startArrow: connectorStartArrow,
 							endArrow: connectorEndArrow,
@@ -1540,6 +1581,7 @@ export function useBoardGestures(opts: UseBoardGesturesOptions) {
 			penWidth,
 			publishLaser,
 			publishLiveStroke,
+			publishLiveTransforms,
 			pushInteractionOverlay,
 			rendererRef,
 			screenToWorld,

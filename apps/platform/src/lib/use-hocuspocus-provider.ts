@@ -9,6 +9,9 @@ export interface UseHocuspocusProviderOptions {
 	readonly document: Y.Doc
 	readonly getToken: () => Promise<string>
 	readonly onStatus?: ((status: WebSocketStatus) => void) | undefined
+	readonly onClose?: ((event: { readonly code: number; readonly reason: string }) => void) | undefined
+	/** Stop automatic reconnection on permanent access revocation (`4003`). Defaults to true. */
+	readonly stopReconnectOnRevoke?: boolean | undefined
 }
 
 interface ProviderInstance {
@@ -30,16 +33,20 @@ export function useHocuspocusProvider({
 	documentName,
 	document,
 	getToken,
-	onStatus
+	onStatus,
+	onClose,
+	stopReconnectOnRevoke = true
 }: UseHocuspocusProviderOptions): HocuspocusProvider | null {
 	const [instance, setInstance] = useState<ProviderInstance | null>(null)
 	const getTokenRef = useRef(getToken)
 	const onStatusRef = useRef(onStatus)
+	const onCloseRef = useRef(onClose)
 
 	useEffect(() => {
 		getTokenRef.current = getToken
 		onStatusRef.current = onStatus
-	}, [getToken, onStatus])
+		onCloseRef.current = onClose
+	}, [getToken, onClose, onStatus])
 
 	useEffect(() => {
 		if (!enabled || typeof window === 'undefined' || typeof WebSocket === 'undefined') return
@@ -50,7 +57,20 @@ export function useHocuspocusProvider({
 		const url = `${proto}//${window.location.host}/collab`
 		// Hocuspocus only honours autoConnect when the websocket provider is
 		// constructed explicitly; url-only provider construction always connects.
-		const websocketProvider = new HocuspocusProviderWebsocket({ url, autoConnect: false })
+		const websocketProvider = new HocuspocusProviderWebsocket({
+			url,
+			autoConnect: false,
+			onClose: ({ event }) => {
+				const code = event?.code ?? 0
+				const reason = event?.reason ?? ''
+				if (!cancelled) onCloseRef.current?.({ code, reason })
+				// Permanent access revocation (4003) should not keep hammering /collab-ticket;
+				// lease evictions (4009) and transient disconnects still reconnect automatically.
+				if (stopReconnectOnRevoke && code === 4003) {
+					websocketProvider.disconnect?.()
+				}
+			}
+		})
 		const provider = new HocuspocusProvider({
 			name: documentName,
 			document,
@@ -79,7 +99,7 @@ export function useHocuspocusProvider({
 			provider.destroy()
 			websocketProvider.destroy()
 		}
-	}, [document, documentName, enabled])
+	}, [document, documentName, enabled, stopReconnectOnRevoke])
 
 	if (!enabled) return null
 	if (instance?.documentName !== documentName || instance.document !== document) return null

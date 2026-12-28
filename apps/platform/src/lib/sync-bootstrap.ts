@@ -753,9 +753,10 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				body: JSON.stringify(body)
 			})
 		},
-		async acceptBoardGhostProposal(pageId, proposalId) {
+		async acceptBoardGhostProposal(pageId, proposalId, opts) {
+			const qs = opts?.appliedLocally ? '?appliedLocally=1' : ''
 			return apiFetch<{ accepted: boolean; opsCount: number }>(
-				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/ghost/${encodeURIComponent(proposalId)}/accept`,
+				`/api/v1/docs/pages/${encodeURIComponent(pageId)}/board/ghost/${encodeURIComponent(proposalId)}/accept${qs}`,
 				{ method: 'POST' }
 			)
 		},

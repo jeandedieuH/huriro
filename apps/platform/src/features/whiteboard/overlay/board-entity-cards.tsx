@@ -1,7 +1,7 @@
 import type { BoardCardDto } from '@huriro/contracts'
 import { taskWebHref } from '@huriro/contracts/task-links'
 import { t } from '@huriro/i18n'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import type { BoardElement } from '@huriro/whiteboard'
 import { ExternalLink, LockKeyhole } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -55,8 +55,10 @@ export interface BoardEntityCardsOverlayProps {
 export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: BoardEntityCardsOverlayProps) {
 	const engine = useSyncEngine()
 	const tasks = useCollectionItems(engine.collections.tasks)
+	const projectStatuses = useCollectionItems(engine.collections.projectStatuses)
 	const docs = useCollectionItems(engine.collections.docPages)
 	const [serverCards, setServerCards] = useState<ReadonlyMap<string, BoardCardDto>>(new Map())
+	const [refreshSeq, setRefreshSeq] = useState(0)
 
 	const cards = useMemo(
 		() =>
@@ -81,8 +83,22 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 		.map((r) => refKey(r.entityType, r.entityId))
 		.sort()
 		.join(',')
+	const hasExternalCards = useMemo(
+		() => refs.some((r) => r.entityType !== 'task' && r.entityType !== 'doc_page'),
+		[refs]
+	)
+
+	useSyncInvalidation(
+		(change) =>
+			hasExternalCards &&
+			(change.entity === 'mail_conversation' ||
+				change.entity === 'chat_channel' ||
+				change.entity === 'chat_message'),
+		() => setRefreshSeq((seq) => seq + 1)
+	)
 
 	useEffect(() => {
+		void refreshSeq
 		if (!api.getBoardCards || refsKey.length === 0) {
 			setServerCards(new Map())
 			return
@@ -108,9 +124,10 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			cancelled = true
 		}
 		// refsKey is the stable representation of refs; including refs itself would re-run every render.
-	}, [api, pageId, refsKey])
+	}, [api, pageId, refsKey, refreshSeq])
 
 	const resolved = useMemo(() => {
+		const statusesById = new Map(projectStatuses.map((s) => [s.id, s]))
 		const map = new Map<string, BoardCardDto>()
 		for (const ref of refs) {
 			const key = refKey(ref.entityType, ref.entityId)
@@ -118,11 +135,13 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			if (ref.entityType === 'task') {
 				const task = tasks.find((i) => i.id === ref.entityId)
 				if (task) {
+					const status = statusesById.get(task.statusId)
 					local = {
 						...ref,
 						visible: true,
 						title: task.title,
 						subtitle: task.identifier,
+						...(status ? { status: { kind: status.category, label: status.name } } : {}),
 						deepLink: taskWebHref(engine.workspaceId, task.identifier),
 						updatedAt: task.updatedAt
 					}
@@ -142,12 +161,14 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			}
 			const server = serverCards.get(key)
 			if (server && local) {
-				// Replica rows are live; keep server-side status/assignee metadata but
-				// let title/subtitle/deep-link update immediately on sync deltas.
+				// Replica rows are live; keep server-side assignee/extra metadata while
+				// letting title/subtitle/status/deep-link update immediately on sync deltas.
+				const mergedStatus = local.status ?? server.status
 				map.set(key, {
 					...server,
 					title: local.title ?? null,
 					subtitle: local.subtitle ?? null,
+					...(mergedStatus ? { status: mergedStatus } : {}),
 					deepLink: local.deepLink ?? null,
 					updatedAt: local.updatedAt ?? null
 				})
@@ -156,7 +177,7 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 			}
 		}
 		return map
-	}, [docs, tasks, refs, serverCards, engine.workspaceId])
+	}, [docs, projectStatuses, tasks, refs, serverCards, engine.workspaceId])
 
 	if (cards.length === 0) return null
 
@@ -178,7 +199,13 @@ export function BoardEntityCardsOverlay({ elements, camera, api, pageId }: Board
 						key={el.id}
 						data-entity-card-id={el.id}
 						className="pointer-events-none absolute z-10 overflow-hidden rounded-lg border border-border/90 bg-card text-card-foreground shadow-sm"
-						style={{ left: sx, top: sy, width: sw, height: sh }}
+						style={{
+							left: sx,
+							top: sy,
+							width: sw,
+							height: sh,
+							transform: el.rotation !== 0 ? `rotate(${el.rotation}deg)` : undefined
+						}}
 					>
 						<div className="flex h-full flex-col p-2" style={{ fontSize: Math.max(9, 12 * camera.zoom) }}>
 							<div className="flex min-w-0 items-start gap-1.5">

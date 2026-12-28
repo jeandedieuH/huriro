@@ -10,6 +10,7 @@ import {
 	boardToPdfHtml,
 	createElement,
 	createEmptyBoardYDoc,
+	diffBoardElementsToOps,
 	discardGhostProposal,
 	excalidrawToBoard,
 	getBoardElementsMap,
@@ -21,6 +22,7 @@ import {
 	miroToBoard,
 	previewBoardOps,
 	previewGhostProposalElements,
+	repairBoardInvariants,
 	validateAndClampProposalOps,
 	writeGhostProposal
 } from './index'
@@ -281,6 +283,141 @@ describe('W5 ghost layer', () => {
 
 		undoManager.destroy()
 		doc.destroy()
+	})
+
+	test('writeGhostProposal assigns deterministic ids so concurrent accepts converge cleanly', () => {
+		const docA = createEmptyBoardYDoc()
+		const docB = createEmptyBoardYDoc()
+		writeGhostProposal(docA, {
+			id: 'prop-det',
+			kind: 'propose',
+			summary: 'No explicit ids',
+			ops: [
+				{ op: 'create', element: { type: 'sticky', x: 10, y: 20, w: 160, h: 120 }, text: 'One' },
+				{ op: 'create', element: { type: 'sticky', x: 200, y: 20, w: 160, h: 120 }, text: 'Two' }
+			],
+			createdBy: 'ai',
+			createdAt: 100
+		})
+		Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA))
+
+		acceptGhostProposal(docA, 'prop-det', 'huriro:local')
+		acceptGhostProposal(docB, 'prop-det', 'huriro:local')
+		Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB))
+		Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA))
+
+		const idsA = listBoardElements(docA)
+			.map((el) => el.id)
+			.sort()
+		const idsB = listBoardElements(docB)
+			.map((el) => el.id)
+			.sort()
+		expect(idsA).toEqual(['prop-det:el:0', 'prop-det:el:1'])
+		expect(idsB).toEqual(idsA)
+		docA.destroy()
+		docB.destroy()
+	})
+
+	test('repairBoardInvariants skips writes on healthy boards and fixes dangling/cyclic/duplicate invariants', () => {
+		const doc = createEmptyBoardYDoc()
+		const frameId = createElement(doc, { id: 'f1', type: 'frame', x: 0, y: 0, w: 300, h: 200 })
+		const stickyId = createElement(doc, { id: 's1', type: 'sticky', x: 10, y: 10, parentId: frameId })
+		createElement(doc, {
+			id: 'c1',
+			type: 'connector',
+			start: { elementId: stickyId, anchor: { x: 1, y: 0.5 } },
+			end: { x: 250, y: 50 }
+		})
+
+		let updates = 0
+		const onUpdate = () => {
+			updates += 1
+		}
+		doc.on('update', onUpdate)
+		expect(repairBoardInvariants(doc, 'huriro:repair')).toBe(false)
+		expect(updates).toBe(0)
+
+		// Introduce cyclic parentId, dangling connector end, and duplicate z key
+		const map = getBoardElementsMap(doc)
+		doc.transact(() => {
+			const fMap = map.get(frameId) as Y.Map<unknown>
+			const sMap = map.get(stickyId) as Y.Map<unknown>
+			const cMap = map.get('c1') as Y.Map<unknown>
+			fMap.set('parentId', stickyId)
+			sMap.set('z', fMap.get('z'))
+			cMap.set('end', { elementId: 'missing-el', anchor: { x: 0, y: 0.5 } })
+		})
+
+		updates = 0
+		expect(repairBoardInvariants(doc, 'huriro:repair')).toBe(true)
+		expect(updates).toBe(1)
+		expect(repairBoardInvariants(doc, 'huriro:repair')).toBe(false)
+
+		const byId = new Map(listBoardElements(doc).map((el) => [el.id, el]))
+		expect(byId.get(frameId)?.parentId).toBeNull()
+		expect(byId.get(stickyId)?.z).not.toBe(byId.get(frameId)?.z)
+		const repairedConn = byId.get('c1')
+		expect(repairedConn?.type === 'connector' && 'elementId' in repairedConn.end).toBe(false)
+		doc.off('update', onUpdate)
+		doc.destroy()
+	})
+
+	test('diffBoardElementsToOps emits create, update, text, stroke, delete, and type-change ops', () => {
+		const docA = createEmptyBoardYDoc()
+		const docB = createEmptyBoardYDoc()
+		createElement(docA, { id: 'stay-move', type: 'sticky', x: 0, y: 0, w: 100, h: 80, text: 'Before' })
+		createElement(docA, { id: 'remove-me', type: 'shape', x: 10, y: 10, w: 50, h: 50 })
+		createElement(docA, { id: 'morph-me', type: 'shape', x: 20, y: 20, w: 60, h: 60 })
+
+		createElement(docB, { id: 'stay-move', type: 'sticky', x: 40, y: 30, w: 100, h: 80, text: 'After' })
+		createElement(docB, { id: 'morph-me', type: 'sticky', x: 20, y: 20, w: 120, h: 120, text: 'Morphed' })
+		createElement(docB, {
+			id: 'added-stroke',
+			type: 'stroke',
+			x: 0,
+			y: 0,
+			w: 20,
+			h: 10,
+			points: [
+				[0, 0, 0.5],
+				[20, 10, 0.8]
+			]
+		})
+
+		const snapshot = (d: Y.Doc) => {
+			const elements = listBoardElements(d)
+			const texts = new Map<string, string>()
+			for (const el of elements) {
+				const txt = getElementPlainText(d, el.id)
+				if (txt) texts.set(el.id, txt)
+			}
+			return { elements, texts }
+		}
+
+		const a = snapshot(docA)
+		const b = snapshot(docB)
+		const ops = diffBoardElementsToOps(a.elements, a.texts, b.elements, b.texts)
+
+		expect(ops.some((op) => op.op === 'delete' && op.ids.includes('remove-me'))).toBe(true)
+		expect(ops.some((op) => op.op === 'update' && op.id === 'stay-move' && op.text === 'After')).toBe(true)
+		expect(ops.some((op) => op.op === 'delete' && op.ids.includes('morph-me'))).toBe(true)
+		expect(ops.some((op) => op.op === 'create' && op.element['id'] === 'morph-me')).toBe(true)
+		const strokeCreate = ops.find((op) => op.op === 'create' && op.element['id'] === 'added-stroke')
+		expect(strokeCreate?.op === 'create' && typeof strokeCreate.element['pointsBase64'] === 'string').toBe(
+			true
+		)
+
+		// Applying ops onto docA converges to docB elements & text
+		applyBoardOps(docA, ops, 'huriro:sync')
+		expect(
+			listBoardElements(docA)
+				.map((e) => e.id)
+				.sort()
+		).toEqual(['added-stroke', 'morph-me', 'stay-move'])
+		expect(getElementPlainText(docA, 'stay-move')).toBe('After')
+		expect(getElementPlainText(docA, 'morph-me')).toBe('Morphed')
+		docA.destroy()
+		docB.destroy()
 	})
 })
 

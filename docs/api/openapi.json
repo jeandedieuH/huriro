@@ -26451,6 +26451,14 @@
 							"minLength": 1,
 							"maxLength": 128
 						}
+					},
+					{
+						"name": "appliedLocally",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						}
 					}
 				],
 				"operationId": "postApiV1DocsPagesByIdBoardGhostByProposalIdAccept"

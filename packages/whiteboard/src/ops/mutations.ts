@@ -597,42 +597,64 @@ export function applyBoardOps(doc: Y.Doc, ops: readonly BoardOp[], origin = 'hur
  * 2. Break any `parentId` cycles or dangling `parentId` references.
  * 3. Ensure every element has a valid, unique fractional `z` index.
  */
-export function repairBoardInvariants(doc: Y.Doc, origin = 'huriro:repair'): void {
+export function repairBoardInvariants(doc: Y.Doc, origin = 'huriro:repair'): boolean {
 	const map = getBoardElementsMap(doc)
 	const elements = listBoardElements(doc)
 	const byId = new Map(elements.map((el) => [el.id, el]))
 
-	doc.transact(() => {
-		// 1. Connector bindings & parentId integrity
-		for (const el of elements) {
-			const yEl = map.get(el.id)
-			if (!(yEl instanceof Y.Map)) continue
+	const detachStarts: Array<{ id: string; point: { x: number; y: number } }> = []
+	const detachEnds: Array<{ id: string; point: { x: number; y: number } }> = []
+	const clearParents: string[] = []
 
-			if (el.type === 'connector') {
-				if (isBoundConnectorEnd(el.start) && !byId.has(el.start.elementId)) {
-					yEl.set('start', { x: el.x, y: el.y })
-				}
-				if (isBoundConnectorEnd(el.end) && !byId.has(el.end.elementId)) {
-					yEl.set('end', { x: el.x + el.w, y: el.y + el.h })
-				}
+	for (const el of elements) {
+		if (el.type === 'connector') {
+			if (isBoundConnectorEnd(el.start) && !byId.has(el.start.elementId)) {
+				detachStarts.push({ id: el.id, point: { x: el.x, y: el.y } })
 			}
-
-			if (el.parentId !== null) {
-				if (!byId.has(el.parentId) || wouldCreateParentCycle(doc, el.id, el.parentId)) {
-					yEl.set('parentId', null)
-				}
+			if (isBoundConnectorEnd(el.end) && !byId.has(el.end.elementId)) {
+				detachEnds.push({ id: el.id, point: { x: el.x + el.w, y: el.y + el.h } })
 			}
 		}
 
-		// 2. Deterministic z-index uniqueness if concurrent creates collided on the same key
-		const seenZ = new Set<string>()
-		let hasCollisionOrInvalid = false
-		for (const el of elements) {
-			if (!isValidPositionKey(el.z) || seenZ.has(el.z)) {
-				hasCollisionOrInvalid = true
-				break
+		if (el.parentId !== null) {
+			if (!byId.has(el.parentId) || wouldCreateParentCycle(doc, el.id, el.parentId)) {
+				clearParents.push(el.id)
 			}
-			seenZ.add(el.z)
+		}
+	}
+
+	const seenZ = new Set<string>()
+	let hasCollisionOrInvalid = false
+	for (const el of elements) {
+		if (!isValidPositionKey(el.z) || seenZ.has(el.z)) {
+			hasCollisionOrInvalid = true
+			break
+		}
+		seenZ.add(el.z)
+	}
+
+	// Fast path: healthy boards produce zero Yjs transactions or phantom updates.
+	if (
+		detachStarts.length === 0 &&
+		detachEnds.length === 0 &&
+		clearParents.length === 0 &&
+		!hasCollisionOrInvalid
+	) {
+		return false
+	}
+
+	doc.transact(() => {
+		for (const item of detachStarts) {
+			const yEl = map.get(item.id)
+			if (yEl instanceof Y.Map) yEl.set('start', item.point)
+		}
+		for (const item of detachEnds) {
+			const yEl = map.get(item.id)
+			if (yEl instanceof Y.Map) yEl.set('end', item.point)
+		}
+		for (const id of clearParents) {
+			const yEl = map.get(id)
+			if (yEl instanceof Y.Map) yEl.set('parentId', null)
 		}
 		if (hasCollisionOrInvalid && elements.length > 0) {
 			const freshKeys = rebalanceKeys(elements.length)
@@ -645,6 +667,7 @@ export function repairBoardInvariants(doc: Y.Doc, origin = 'huriro:repair'): voi
 			}
 		}
 	}, origin)
+	return true
 }
 
 /**
@@ -1042,4 +1065,102 @@ export function resizeElementsGroup(
 			yEl.set('h', nh)
 		}
 	}, origin)
+}
+
+const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+	let out = ''
+	for (let i = 0; i < bytes.length; i += 3) {
+		const a = bytes[i] ?? 0
+		const b = i + 1 < bytes.length ? (bytes[i + 1] ?? 0) : 0
+		const c = i + 2 < bytes.length ? (bytes[i + 2] ?? 0) : 0
+		const triplet = (a << 16) | (b << 8) | c
+		out += BASE64_CHARS[(triplet >> 18) & 0x3f]
+		out += BASE64_CHARS[(triplet >> 12) & 0x3f]
+		out += i + 1 < bytes.length ? BASE64_CHARS[(triplet >> 6) & 0x3f] : '='
+		out += i + 2 < bytes.length ? BASE64_CHARS[triplet & 0x3f] : '='
+	}
+	return out
+}
+
+function serializeElementRecord(el: BoardElement): Record<string, unknown> {
+	if (el.type === 'stroke') {
+		const { points, ...rest } = el
+		return { ...rest, pointsBase64: uint8ArrayToBase64(points) }
+	}
+	return { ...(el as unknown as Record<string, unknown>) }
+}
+
+/**
+ * Compute minimal wire `BoardOp`s that transition `beforeElements` into `afterElements`.
+ * Pure TypeScript (no DOM/Buffer globals) so mobile clients can sync Y.UndoManager steps.
+ */
+export function diffBoardElementsToOps(
+	beforeElements: readonly BoardElement[],
+	beforeTexts: ReadonlyMap<string, string>,
+	afterElements: readonly BoardElement[],
+	afterTexts: ReadonlyMap<string, string>
+): BoardOp[] {
+	const beforeById = new Map(beforeElements.map((el) => [el.id, el]))
+	const afterById = new Map(afterElements.map((el) => [el.id, el]))
+	const ops: BoardOp[] = []
+
+	for (const afterEl of afterElements) {
+		const beforeEl = beforeById.get(afterEl.id)
+		const afterText = afterTexts.get(afterEl.id) ?? ''
+		if (!beforeEl) {
+			ops.push({
+				op: 'create',
+				element: serializeElementRecord(afterEl),
+				...(afterText ? { text: afterText } : {})
+			})
+			continue
+		}
+
+		const beforeText = beforeTexts.get(afterEl.id) ?? ''
+		const patch: Record<string, unknown> = {}
+		const beforeRec = serializeElementRecord(beforeEl)
+		const afterRec = serializeElementRecord(afterEl)
+
+		if (beforeEl.type !== afterEl.type) {
+			// Element kind changed in place (rare, e.g., sticky conversion): replace cleanly.
+			ops.push({ op: 'delete', ids: [afterEl.id] })
+			ops.push({
+				op: 'create',
+				element: afterRec,
+				...(afterText ? { text: afterText } : {})
+			})
+			continue
+		}
+
+		for (const [key, val] of Object.entries(afterRec)) {
+			if (key === 'id' || key === 'type') continue
+			if (JSON.stringify(beforeRec[key]) !== JSON.stringify(val)) {
+				patch[key] = val
+			}
+		}
+
+		const textChanged = beforeText !== afterText
+		if (Object.keys(patch).length > 0 || textChanged) {
+			ops.push({
+				op: 'update',
+				id: afterEl.id,
+				patch,
+				...(textChanged ? { text: afterText } : {})
+			})
+		}
+	}
+
+	const deletedIds: string[] = []
+	for (const beforeEl of beforeElements) {
+		if (!afterById.has(beforeEl.id)) {
+			deletedIds.push(beforeEl.id)
+		}
+	}
+	if (deletedIds.length > 0) {
+		ops.push({ op: 'delete', ids: deletedIds })
+	}
+
+	return ops
 }

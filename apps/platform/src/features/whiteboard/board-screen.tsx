@@ -6,13 +6,13 @@ import type {
 	DocPageDto
 } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { useSyncInvalidation } from '@huriro/sync-client'
 import {
 	acceptGhostProposal,
 	applyBoardProposalOps,
 	applyBoardTemplate,
 	type BoardElement,
 	type BoardOpsPreviewState,
-	clearBoardSummon,
 	computeNonOverlappingTemplateOffset,
 	createElement,
 	createEmptyBoardState,
@@ -22,6 +22,7 @@ import {
 	isElementEffectivelyLocked,
 	listBoardElements,
 	listGhostProposals,
+	projectViewportForViewer,
 	readBoardMeta,
 	readBoardSummon,
 	replaceBoardContent,
@@ -81,6 +82,7 @@ export interface BoardScreenProps {
 	readonly api: TaskApiBridge
 	readonly isPreview: boolean
 	readonly forceReadOnly?: boolean | undefined
+	readonly disableLocalPersistence?: boolean | undefined
 	readonly userDisplayName: string
 	readonly currentUserId: string
 	readonly pages?: readonly DocPageDto[] | undefined
@@ -123,6 +125,7 @@ export function BoardScreen({
 	api,
 	isPreview,
 	forceReadOnly = false,
+	disableLocalPersistence = false,
 	userDisplayName,
 	currentUserId,
 	pages = [],
@@ -135,6 +138,8 @@ export function BoardScreen({
 	const rendererRef = useRef<BoardRenderer | null>(null)
 	const spaceHeldRef = useRef(false)
 	const appliedElementDeepLinkRef = useRef<string | null>(null)
+	const commentRefreshSeqRef = useRef(0)
+	const localReactionTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
 
 	const [webglBroken, setWebglBroken] = useState(() => !hasWebGL2Support())
 	const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 })
@@ -146,6 +151,7 @@ export function BoardScreen({
 	const [convertStickiesOpen, setConvertStickiesOpen] = useState(false)
 	const [contextMenu, setContextMenu] = useState<BoardContextMenuState | null>(null)
 	const [votingStatus, setVotingStatus] = useState<string | undefined>(undefined)
+	const [voteSignalSeq, setVoteSignalSeq] = useState(0)
 	const [flags, setFlags] = useState<Record<string, boolean>>({})
 	const [scopedAiPreview, setScopedAiPreview] = useState<BoardOpsPreviewState | null>(null)
 	const scopedAiPreviewRef = useRef<BoardOpsPreviewState | null>(null)
@@ -185,6 +191,7 @@ export function BoardScreen({
 	const setSnapEnabled = useBoardStore((s) => s.setSnapEnabled)
 	const setSelectedIds = useBoardStore((s) => s.setSelectedIds)
 	const setEditingElementId = useBoardStore((s) => s.setEditingElementId)
+	const setIsReadOnly = useBoardStore((s) => s.setIsReadOnly)
 	const setFollowingClientId = useBoardStore((s) => s.setFollowingClientId)
 	const setShowOutline = useBoardStore((s) => s.setShowOutline)
 	const setShowComments = useBoardStore((s) => s.setShowComments)
@@ -197,9 +204,45 @@ export function BoardScreen({
 	const announce = useBoardStore((s) => s.announce)
 	const resetForPage = useBoardStore((s) => s.resetForPage)
 
+	const refreshComments = useCallback(() => {
+		if (isPreview || !api.getDocDetail) return
+		const seq = ++commentRefreshSeqRef.current
+		void api
+			.getDocDetail(detail.page.id)
+			.then((loaded) => {
+				if (commentRefreshSeqRef.current !== seq) return
+				setComments(loaded.comments ?? [])
+			})
+			.catch(() => {
+				// Keep the last rendered comment list if a background refresh fails.
+			})
+	}, [api, detail.page.id, isPreview])
+
+	const handleBoardSignal = useCallback(
+		(kind: 'comments' | 'votes') => {
+			if (kind === 'comments') {
+				refreshComments()
+				return
+			}
+			setVoteSignalSeq((prev) => prev + 1)
+		},
+		[refreshComments]
+	)
+
+	const handleLimitExceeded = useCallback((code: 'board_too_large' | 'board_element_limit') => {
+		useUiStore.getState().pushToast({
+			tone: 'danger',
+			title:
+				code === 'board_element_limit' ? t('whiteboard.limit.max-elements') : t('whiteboard.limit.too-large')
+		})
+	}, [])
+
 	const {
 		ydoc,
 		connStatus,
+		isSynced,
+		unsyncedChanges,
+		accessRevoked,
 		isReadOnly,
 		canUndo,
 		canRedo,
@@ -211,6 +254,7 @@ export function BoardScreen({
 		publishCursor,
 		publishViewport,
 		publishSelectionAndTool,
+		publishLiveTransforms,
 		publishLiveStroke,
 		publishLaser,
 		publishReaction
@@ -219,13 +263,33 @@ export function BoardScreen({
 		api,
 		isPreview,
 		forceReadOnly,
+		disableLocalPersistence,
 		userDisplayName,
-		currentUserId
+		currentUserId,
+		onBoardSignal: handleBoardSignal,
+		onLimitExceeded: handleLimitExceeded
 	})
+
+	useSyncInvalidation(
+		(c) =>
+			!isPreview &&
+			!disableLocalPersistence &&
+			((c.entity === 'doc_comment' && c.scope.includes(`doc_page:${detail.page.id}`)) ||
+				(c.entity === 'doc_page' && c.id === detail.page.id)),
+		refreshComments
+	)
 
 	useEffect(() => {
 		setComments(detail.comments ?? [])
 	}, [detail.comments])
+
+	useEffect(() => {
+		const timers = localReactionTimersRef.current
+		return () => {
+			for (const timer of timers) clearTimeout(timer)
+			timers.clear()
+		}
+	}, [])
 
 	useEffect(() => {
 		let cancelled = false
@@ -245,10 +309,25 @@ export function BoardScreen({
 		}
 	}, [setIsBoardActive, setPaletteCallbacks])
 
+	const isReadOnlyRef = useRef(isReadOnly)
+	isReadOnlyRef.current = isReadOnly
+
+	// Reset camera/selection only when switching pages, not on live ACL flips.
 	useEffect(() => {
 		void detail.page.id
-		resetForPage(isReadOnly)
-	}, [detail.page.id, isReadOnly, resetForPage])
+		resetForPage(isReadOnlyRef.current)
+	}, [detail.page.id, resetForPage])
+
+	useEffect(() => {
+		setIsReadOnly(isReadOnly)
+		if (!isReadOnly) return
+		setEditingElementId(null)
+		setPendingPin(null)
+		const currentTool = useBoardStore.getState().tool
+		if (currentTool !== 'select' && currentTool !== 'hand' && currentTool !== 'laser') {
+			setTool('select')
+		}
+	}, [isReadOnly, setEditingElementId, setIsReadOnly, setTool])
 
 	useEffect(() => {
 		const el = stageRef.current
@@ -379,6 +458,22 @@ export function BoardScreen({
 	)
 
 	const elementsById = useMemo(() => new Map(elements.map((el) => [el.id, el])), [elements])
+
+	// Prune remote-deleted selections and close inline editor when deleted or locked.
+	useEffect(() => {
+		if (selectedIds.length > 0) {
+			const next = selectedIds.filter((id) => elementsById.has(id))
+			if (next.length !== selectedIds.length) {
+				setSelectedIds(next)
+			}
+		}
+		if (editingElementId) {
+			const target = elementsById.get(editingElementId)
+			if (!target || isElementEffectivelyLocked(target, elementsById)) {
+				setEditingElementId(null)
+			}
+		}
+	}, [editingElementId, elementsById, selectedIds, setEditingElementId, setSelectedIds])
 
 	const childPages = useMemo(
 		() =>
@@ -545,6 +640,7 @@ export function BoardScreen({
 		setPendingPin,
 		stopFollowingOnManualNav,
 		publishCursor,
+		publishLiveTransforms,
 		publishLiveStroke,
 		publishLaser,
 		stopUndoCapture,
@@ -589,8 +685,8 @@ export function BoardScreen({
 
 	useEffect(() => {
 		rendererRef.current?.setCamera(camera)
-		publishViewport(camera)
-	}, [camera, publishViewport])
+		publishViewport({ ...camera, width: viewportSize.width, height: viewportSize.height })
+	}, [camera, publishViewport, viewportSize.height, viewportSize.width])
 
 	useEffect(() => {
 		pushInteractionOverlay()
@@ -601,7 +697,7 @@ export function BoardScreen({
 		rendererRef.current?.setPeers(peers)
 	}, [peers])
 
-	// Follow mode: mirror target peer's viewport smoothly (or instant under prefers-reduced-motion)
+	// Follow mode: re-project peer viewport center to local screen size and smoothly interpolate.
 	useEffect(() => {
 		if (followingClientId === null) return
 		const target = peers.find((p) => p.clientId === followingClientId)
@@ -609,42 +705,68 @@ export function BoardScreen({
 			setFollowingClientId(null)
 			return
 		}
-		const dest = target.state.viewport
+		const dest = projectViewportForViewer(target.state.viewport, viewportSize, clampZoom)
 		const reduced =
 			typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-		if (reduced) {
+		if (reduced || typeof requestAnimationFrame !== 'function') {
 			setCamera(dest)
 			return
 		}
-		setCamera((prev) => ({
-			x: prev.x + (dest.x - prev.x) * 0.45,
-			y: prev.y + (dest.y - prev.y) * 0.45,
-			zoom: clampZoom(prev.zoom + (dest.zoom - prev.zoom) * 0.45)
-		}))
-	}, [followingClientId, peers, setCamera, setFollowingClientId])
+		let rafId: number | null = null
+		const step = () => {
+			let settled = false
+			setCamera((prev) => {
+				const dx = dest.x - prev.x
+				const dy = dest.y - prev.y
+				const dz = dest.zoom - prev.zoom
+				if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(dz) < 0.002) {
+					settled = true
+					return dest
+				}
+				return {
+					x: prev.x + dx * 0.22,
+					y: prev.y + dy * 0.22,
+					zoom: clampZoom(prev.zoom + dz * 0.22)
+				}
+			})
+			if (!settled) {
+				rafId = requestAnimationFrame(step)
+			}
+		}
+		rafId = requestAnimationFrame(step)
+		return () => {
+			if (rafId !== null) cancelAnimationFrame(rafId)
+		}
+	}, [followingClientId, peers, setCamera, setFollowingClientId, viewportSize])
 
-	// One-shot shared facilitator viewport summon
+	// One-shot shared facilitator viewport summon; seed initial watermark from doc so
+	// late joiners do not jump to an old summon.
 	const lastSummonAtRef = useRef(0)
+	useEffect(() => {
+		lastSummonAtRef.current = readBoardSummon(ydoc)?.at ?? 0
+	}, [ydoc])
+
 	useEffect(() => {
 		void revision
 		const summon = readBoardSummon(ydoc)
 		if (!summon || summon.at <= lastSummonAtRef.current) return
-		if (Date.now() - summon.at > 10_000) return
 		lastSummonAtRef.current = summon.at
-		if (summon.userId !== currentUserId) {
-			setFollowingClientId(null)
-			setCamera({
-				x: summon.viewport.x,
-				y: summon.viewport.y,
-				zoom: clampZoom(summon.viewport.zoom)
-			})
-			const peerName = peers.find((peer) => peer.state.user.id === summon.userId)?.state.user.name
-			announce(t('whiteboard.summon.announcement', { name: peerName ?? userDisplayName }))
-			return
-		}
-		const timeout = window.setTimeout(() => clearBoardSummon(ydoc), 4500)
-		return () => window.clearTimeout(timeout)
-	}, [announce, currentUserId, peers, revision, setCamera, setFollowingClientId, userDisplayName, ydoc])
+		if (summon.userId === currentUserId) return
+		setFollowingClientId(null)
+		setCamera(projectViewportForViewer(summon.viewport, viewportSize, clampZoom))
+		const peerName = peers.find((peer) => peer.state.user.id === summon.userId)?.state.user.name
+		announce(t('whiteboard.summon.announcement', { name: peerName ?? userDisplayName }))
+	}, [
+		announce,
+		currentUserId,
+		peers,
+		revision,
+		setCamera,
+		setFollowingClientId,
+		userDisplayName,
+		viewportSize,
+		ydoc
+	])
 
 	// `#el-<elementId>` deep links select and center their target once loaded.
 	useEffect(() => {
@@ -680,9 +802,11 @@ export function BoardScreen({
 			const id = `${Date.now()}-${Math.random()}`
 			setLocalReactions((prev) => [...prev, { id, emoji, x: wx, y: wy, at: Date.now() }])
 			publishReaction(emoji, wx, wy)
-			setTimeout(() => {
+			const timer = setTimeout(() => {
+				localReactionTimersRef.current.delete(timer)
 				setLocalReactions((prev) => prev.filter((r) => r.id !== id))
 			}, 2500)
+			localReactionTimersRef.current.add(timer)
 		},
 		[camera.x, camera.y, camera.zoom, publishReaction, viewportSize.height, viewportSize.width]
 	)
@@ -760,7 +884,14 @@ export function BoardScreen({
 				{liveAnnouncement}
 			</div>
 
-			{isReadOnly ? (
+			{accessRevoked ? (
+				<div
+					role="alert"
+					className="z-20 border-b border-destructive/40 bg-destructive/10 px-4 py-1.5 text-center text-xs text-destructive"
+				>
+					{t('whiteboard.access-revoked-banner')}
+				</div>
+			) : isReadOnly ? (
 				<div
 					role="status"
 					className="z-20 border-b border-border bg-muted/70 px-4 py-1.5 text-center text-xs text-muted-foreground"
@@ -930,6 +1061,9 @@ export function BoardScreen({
 				<BoardToolbar
 					title={detail.page.title}
 					connStatus={connStatus}
+					isSynced={isSynced}
+					unsyncedChanges={unsyncedChanges}
+					accessRevoked={accessRevoked}
 					isReadOnly={isReadOnly}
 					canComment={detail.canComment !== false}
 					canUndo={canUndo}
@@ -975,6 +1109,7 @@ export function BoardScreen({
 					ydoc={ydoc}
 					revision={revision}
 					camera={camera}
+					viewportSize={viewportSize}
 					currentUserId={currentUserId}
 					isReadOnly={isReadOnly}
 				/>
@@ -984,10 +1119,13 @@ export function BoardScreen({
 					pageId={detail.page.id}
 					api={api}
 					elements={elements}
-					canWrite={detail.canWrite && !isReadOnly}
+					canWrite={!isReadOnly}
 					canComment={detail.canComment !== false}
 					origin={LOCAL_BOARD_ORIGIN}
 					open={showVoting}
+					voteSignalSeq={voteSignalSeq}
+					connStatus={connStatus}
+					onStopUndoCapture={stopUndoCapture}
 					onOpenChange={setShowVoting}
 					onStatusChange={setVotingStatus}
 				/>
@@ -998,7 +1136,9 @@ export function BoardScreen({
 					onAccept={(proposalId) => {
 						acceptGhostProposal(ydoc, proposalId, LOCAL_BOARD_ORIGIN)
 						stopUndoCapture()
-						void api.acceptBoardGhostProposal?.(detail.page.id, proposalId)
+						void api.acceptBoardGhostProposal?.(detail.page.id, proposalId, {
+							appliedLocally: connStatus === 'connected'
+						})
 					}}
 					onDiscard={(proposalId) => {
 						discardGhostProposal(ydoc, proposalId, LOCAL_BOARD_ORIGIN)
@@ -1078,6 +1218,7 @@ export function BoardScreen({
 						elements={elements}
 						camera={camera}
 						viewportSize={viewportSize}
+						peers={peers}
 						onPanToWorld={panToWorldPoint}
 						onZoomToFit={() => fitToElements(elements)}
 					/>

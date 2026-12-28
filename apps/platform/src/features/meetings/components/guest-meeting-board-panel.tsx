@@ -144,6 +144,7 @@ export function GuestMeetingBoardPanel({
 				api={apiAdapter}
 				isPreview={false}
 				forceReadOnly
+				disableLocalPersistence
 				userDisplayName={displayName}
 				currentUserId={requestId}
 			/>

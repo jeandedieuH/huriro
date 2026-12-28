@@ -11,19 +11,33 @@ const providerMock = vi.hoisted(() => ({
 		destroy: ReturnType<typeof vi.fn>
 	}[],
 	websocketInstances: [] as {
-		configuration: { url: string; autoConnect: boolean }
+		configuration: {
+			url: string
+			autoConnect: boolean
+			onClose?: (data: { event: { code: number; reason: string } }) => void
+		}
 		connect: ReturnType<typeof vi.fn>
+		disconnect: ReturnType<typeof vi.fn>
 		destroy: ReturnType<typeof vi.fn>
 	}[]
 }))
 
 vi.mock('@hocuspocus/provider', () => {
 	class FakeHocuspocusProviderWebsocket {
-		configuration: { url: string; autoConnect: boolean }
+		configuration: {
+			url: string
+			autoConnect: boolean
+			onClose?: (data: { event: { code: number; reason: string } }) => void
+		}
 		connect = vi.fn()
+		disconnect = vi.fn()
 		destroy = vi.fn()
 
-		constructor(configuration: { url: string; autoConnect: boolean }) {
+		constructor(configuration: {
+			url: string
+			autoConnect: boolean
+			onClose?: (data: { event: { code: number; reason: string } }) => void
+		}) {
 			this.configuration = configuration
 			providerMock.websocketInstances.push(this as never)
 		}
@@ -51,12 +65,14 @@ function Probe(props: {
 	readonly document: Y.Doc
 	readonly renders: unknown[]
 	readonly enabled?: boolean
+	readonly onClose?: (info: { readonly code: number; readonly reason: string }) => void
 }) {
 	const provider = useHocuspocusProvider({
 		enabled: props.enabled ?? true,
 		documentName: props.documentName,
 		document: props.document,
-		getToken: async () => 'ticket'
+		getToken: async () => 'ticket',
+		onClose: props.onClose
 	})
 	props.renders.push(provider)
 	return null
@@ -135,5 +151,30 @@ describe('useHocuspocusProvider', () => {
 		view.unmount()
 		firstDoc.destroy()
 		secondDoc.destroy()
+	})
+
+	it('forwards onClose and stops reconnecting only on 4003 revocation', async () => {
+		const ydoc = new Y.Doc()
+		const onClose = vi.fn()
+		const renders: unknown[] = []
+		const view = render(<Probe documentName="ws:doc" document={ydoc} renders={renders} onClose={onClose} />)
+		await flushConnectTimer()
+
+		const ws = providerMock.websocketInstances[0]
+		expect(ws).toBeDefined()
+
+		ws?.configuration.onClose?.({ event: { code: 4009, reason: 'collab_lease_lost' } })
+		expect(onClose).toHaveBeenCalledWith({ code: 4009, reason: 'collab_lease_lost' })
+		expect(ws?.disconnect).not.toHaveBeenCalled()
+
+		ws?.configuration.onClose?.({ event: { code: 1006, reason: 'abnormal' } })
+		expect(ws?.disconnect).not.toHaveBeenCalled()
+
+		ws?.configuration.onClose?.({ event: { code: 4003, reason: 'access_revoked' } })
+		expect(onClose).toHaveBeenCalledWith({ code: 4003, reason: 'access_revoked' })
+		expect(ws?.disconnect).toHaveBeenCalledTimes(1)
+
+		view.unmount()
+		ydoc.destroy()
 	})
 })

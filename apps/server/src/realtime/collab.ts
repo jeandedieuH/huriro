@@ -23,6 +23,7 @@ import {
 	BOARD_SIZE_MAX_BYTES,
 	countBoardElements,
 	isBoardYDoc,
+	repairBoardInvariants,
 	replaceBoardContent,
 	upgradeBoard
 } from '@huriro/whiteboard'
@@ -222,6 +223,20 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		}
 	}
 
+	function syncConnectionWriteAccess(conn: ActiveCollabConnection, canWrite: boolean, reason: string): void {
+		const nextReadOnly = conn.guest ? true : !canWrite
+		if (nextReadOnly === conn.readOnly) return
+		conn.readOnly = nextReadOnly
+		const doc = hocuspocus.documents.get(conn.documentName)
+		if (!doc) return
+		for (const c of doc.getConnections()) {
+			if (c.socketId === conn.socketId) {
+				c.readOnly = nextReadOnly
+				c.sendStateless(JSON.stringify({ t: 'permission', readOnly: nextReadOnly, reason }))
+			}
+		}
+	}
+
 	async function recheckCollabConnections(
 		workspaceId: string,
 		targetUserId: string,
@@ -253,17 +268,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 					removeActiveConnection(conn.socketId)
 					continue
 				}
-				if (!access.canWrite && !conn.readOnly) {
-					conn.readOnly = true
-					const doc = hocuspocus.documents.get(conn.documentName)
-					if (doc) {
-						for (const c of doc.getConnections()) {
-							if (c.socketId === conn.socketId) {
-								c.readOnly = true
-							}
-						}
-					}
-				}
+				syncConnectionWriteAccess(conn, access.canWrite, reason)
 			} catch {
 				conn.ws.close(4003, reason)
 				removeActiveConnection(conn.socketId)
@@ -282,6 +287,12 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 				// it only re-validates live collab connections in place.
 				if (ev.type === 'collab_reauth') {
 					void recheckCollabConnections(ev.workspaceId, ev.userId ?? '*', ev.reason, ev.pageId)
+				}
+				if (ev.type === 'collab_signal') {
+					const doc = hocuspocus.documents.get(`${ev.workspaceId}:${ev.pageId}`)
+					if (doc) {
+						doc.broadcastStateless(JSON.stringify({ t: 'board_signal', kind: ev.kind }))
+					}
 				}
 			})
 		: () => {}
@@ -326,15 +337,7 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 										removeActiveConnection(conn.socketId)
 										return
 									}
-									if (!access.canWrite && !conn.readOnly) {
-										conn.readOnly = true
-										const doc = hocuspocus.documents.get(conn.documentName)
-										if (doc) {
-											for (const c of doc.getConnections()) {
-												if (c.socketId === conn.socketId) c.readOnly = true
-											}
-										}
-									}
+									syncConnectionWriteAccess(conn, access.canWrite, 'access_changed')
 								}
 							).catch(() => {})
 						}
@@ -532,15 +535,20 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		},
 
 		async beforeSync(data) {
-			// Block oversized sync/update payloads before merging into room memory.
+			// Block oversized sync/update payloads and board element overflow before merging into room memory.
 			if ((data.type === 1 || data.type === 2) && !data.connection.readOnly) {
 				const room = rooms.get(data.documentName)
 				const maxBytes = room?.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
 				const errCode = room?.pageKind === 'whiteboard' ? 'board_too_large' : 'doc_too_large'
 				if (data.payload.byteLength > maxBytes) {
+					data.connection.sendStateless(JSON.stringify({ t: 'limit_exceeded', code: errCode }))
 					throw new Error(errCode)
 				}
-				if (room && room.lastByteSize + data.payload.byteLength > maxBytes) {
+				const checkBytes = Boolean(room && room.lastByteSize + data.payload.byteLength > maxBytes)
+				const checkElements = Boolean(
+					room?.pageKind === 'whiteboard' && countBoardElements(data.document) >= BOARD_MAX_ELEMENTS - 100
+				)
+				if (checkBytes || checkElements) {
 					const testDoc = new Y.Doc()
 					try {
 						Y.applyUpdate(testDoc, Y.encodeStateAsUpdate(data.document))
@@ -549,8 +557,15 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 						} catch {
 							// Ignore malformed payload here; MessageReceiver validates below.
 						}
-						if (Y.encodeStateAsUpdate(testDoc).byteLength > maxBytes) {
+						if (checkBytes && Y.encodeStateAsUpdate(testDoc).byteLength > maxBytes) {
+							data.connection.sendStateless(JSON.stringify({ t: 'limit_exceeded', code: errCode }))
 							throw new Error(errCode)
+						}
+						if (checkElements && countBoardElements(testDoc) > BOARD_MAX_ELEMENTS) {
+							data.connection.sendStateless(
+								JSON.stringify({ t: 'limit_exceeded', code: 'board_element_limit' })
+							)
+							throw new Error('board_element_limit')
 						}
 					} finally {
 						testDoc.destroy()
@@ -660,6 +675,10 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		const primaryActorId =
 			lastContext?.userId && isUuid(lastContext.userId) ? lastContext.userId : (authors[0] ?? null)
 
+		if (room.pageKind === 'whiteboard') {
+			repairBoardInvariants(document, 'huriro:repair')
+		}
+
 		const maxBytes = room.pageKind === 'whiteboard' ? BOARD_SIZE_MAX_BYTES : DOCUMENT_SIZE_MAX_BYTES
 		const stateSize = Y.encodeStateAsUpdate(document).byteLength
 		if (stateSize > maxBytes) {
@@ -755,6 +774,9 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		room.lastByteSize = stateSize
 		if (deps.pubsub && res.cursor !== null) {
 			await deps.pubsub.publishCursor(room.workspaceId, res.cursor)
+		}
+		if (res.commentOrphansChanged) {
+			void deps.pubsub?.publishCollabSignal?.(room.workspaceId, room.pageId, 'comments').catch(() => {})
 		}
 	}
 

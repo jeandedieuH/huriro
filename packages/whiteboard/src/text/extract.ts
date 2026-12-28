@@ -1,9 +1,9 @@
 import type { DocHeadingDto } from '@huriro/contracts'
-import { createBoardMiniExtensions } from '@huriro/editor'
+import { BOARD_TEXT_SYNC_ORIGIN, createBoardMiniExtensions } from '@huriro/editor'
 import * as Y from 'yjs'
 import { type BoardElement, getBoardElementsMap, listBoardElements } from '../schema/board-doc'
 
-export { createBoardMiniExtensions }
+export { BOARD_TEXT_SYNC_ORIGIN, createBoardMiniExtensions }
 
 function extractXmlNodeText(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
 	if (node instanceof Y.XmlText) {

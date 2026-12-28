@@ -36,6 +36,12 @@ export type PubSubEvent =
 			readonly reason: string
 	  }
 	| {
+			readonly type: 'collab_signal'
+			readonly workspaceId: string
+			readonly pageId: string
+			readonly kind: 'comments' | 'votes'
+	  }
+	| {
 			readonly type: 'presence'
 			readonly workspaceId: string
 			readonly userId: string
@@ -69,6 +75,7 @@ export interface RealtimePubSub {
 		workspaceId: string,
 		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
 	): Promise<void>
+	publishCollabSignal?(workspaceId: string, pageId: string, kind: 'comments' | 'votes'): Promise<void>
 	publishPresence?(
 		workspaceId: string,
 		userId: string,
@@ -117,6 +124,11 @@ export class InProcessPubSub implements RealtimePubSub {
 		opts: { readonly pageId?: string; readonly userId?: string; readonly reason: string }
 	): Promise<void> {
 		const ev: PubSubEvent = { type: 'collab_reauth', workspaceId, ...opts }
+		for (const h of this.handlers) h(ev)
+	}
+
+	async publishCollabSignal(workspaceId: string, pageId: string, kind: 'comments' | 'votes'): Promise<void> {
+		const ev: PubSubEvent = { type: 'collab_signal', workspaceId, pageId, kind }
 		for (const h of this.handlers) h(ev)
 	}
 
@@ -188,6 +200,7 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 					| { t: 'm'; w: string; ch: string; r: number; s: number }
 					| { t: 'r'; w: string; u: string; r: string }
 					| { t: 'cr'; w: string; p?: string; u?: string; r: string }
+					| { t: 'cs'; w: string; p: string; k: 'comments' | 'votes' }
 					| { t: 'p'; w: string; u: string; st: 'online' | 'away' | 'offline'; ts: number; o?: string }
 					| { t: 'y'; w: string; ch: string; u: string; un: number; o?: string }
 					| { t: 'dp'; w: string; p: string; u: readonly string[]; o?: string }
@@ -217,6 +230,15 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 							pageId: parsed.p,
 							userId: parsed.u,
 							reason: parsed.r
+						})
+					}
+				} else if (parsed.t === 'cs') {
+					for (const h of this.handlers) {
+						h({
+							type: 'collab_signal',
+							workspaceId: parsed.w,
+							pageId: parsed.p,
+							kind: parsed.k
 						})
 					}
 				} else if (parsed.t === 'p') {
@@ -283,6 +305,16 @@ export class PostgresNotifyPubSub implements RealtimePubSub {
 			p: opts.pageId,
 			u: opts.userId,
 			r: opts.reason
+		})
+		await this.sql.notify(NOTIFY_CHANNEL, payload)
+	}
+
+	async publishCollabSignal(workspaceId: string, pageId: string, kind: 'comments' | 'votes'): Promise<void> {
+		const payload = JSON.stringify({
+			t: 'cs',
+			w: workspaceId,
+			p: pageId,
+			k: kind
 		})
 		await this.sql.notify(NOTIFY_CHANNEL, payload)
 	}
@@ -696,6 +728,10 @@ export class ValkeyPubSub implements RealtimePubSub {
 		return this.publishEvent({ type: 'collab_reauth', workspaceId, ...opts })
 	}
 
+	publishCollabSignal(workspaceId: string, pageId: string, kind: 'comments' | 'votes'): Promise<void> {
+		return this.publishEvent({ type: 'collab_signal', workspaceId, pageId, kind })
+	}
+
 	publishPresence(
 		workspaceId: string,
 		userId: string,
@@ -813,6 +849,13 @@ export class ResilientPubSub implements RealtimePubSub {
 		return this.publishWithFailover(
 			() => this.primary.publishCollabReauth?.(workspaceId, opts),
 			() => this.fallback.publishCollabReauth?.(workspaceId, opts)
+		)
+	}
+
+	publishCollabSignal(workspaceId: string, pageId: string, kind: 'comments' | 'votes'): Promise<void> {
+		return this.publishWithFailover(
+			() => this.primary.publishCollabSignal?.(workspaceId, pageId, kind),
+			() => this.fallback.publishCollabSignal?.(workspaceId, pageId, kind)
 		)
 	}
 

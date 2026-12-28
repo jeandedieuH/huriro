@@ -290,20 +290,34 @@ export function meetingsModule(
 			.post(
 				'/meetings/:id/boards',
 				{ params: MeetingIdParam, body: CreateMeetingBoardBody },
-				async ({ params, body, inWorkspace, set }) => {
+				async ({ params, body, inWorkspace, workspaceCtx, set }) => {
 					const result = await inWorkspace((tx, actor) => createMeetingBoard(tx, actor, params.id, body))
+					if (result.cursor > 0) await deps?.pubsub?.publishCursor(workspaceCtx.workspaceId, result.cursor)
 					set.status = 201
-					return result
+					return { data: result.data }
 				}
 			)
 			.post(
 				'/meetings/:id/boards/attach',
 				{ params: MeetingIdParam, body: AttachMeetingBoardBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => attachMeetingBoard(tx, actor, params.id, body.pageId))
+				async ({ params, body, inWorkspace, workspaceCtx }) => {
+					const result = await inWorkspace((tx, actor) =>
+						attachMeetingBoard(tx, actor, params.id, body.pageId)
+					)
+					if (result.cursor > 0) await deps?.pubsub?.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { data: result.data }
+				}
 			)
-			.delete('/meetings/:id/boards/:pageId', { params: MeetingBoardParam }, ({ params, inWorkspace }) =>
-				inWorkspace((tx, actor) => detachMeetingBoard(tx, actor, params.id, params.pageId))
+			.delete(
+				'/meetings/:id/boards/:pageId',
+				{ params: MeetingBoardParam },
+				async ({ params, inWorkspace, workspaceCtx }) => {
+					const result = await inWorkspace((tx, actor) =>
+						detachMeetingBoard(tx, actor, params.id, params.pageId)
+					)
+					if (result.cursor > 0) await deps?.pubsub?.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					return { detached: result.detached }
+				}
 			)
 			.get('/meetings/:id', { params: MeetingIdParam }, ({ params, inWorkspace }) =>
 				inWorkspace((tx, actor) => getMeetingDetail(tx, actor, params.id))

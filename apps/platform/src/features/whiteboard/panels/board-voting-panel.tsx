@@ -1,6 +1,11 @@
 import type { BoardVoteSessionDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
-import { type BoardElement, getElementPlainText, moveElements } from '@huriro/whiteboard'
+import {
+	type BoardElement,
+	getElementPlainText,
+	isElementEffectivelyLocked,
+	moveElements
+} from '@huriro/whiteboard'
 import { BarChart3, Eye, Plus, Vote, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type * as Y from 'yjs'
@@ -18,6 +23,9 @@ export interface BoardVotingPanelProps {
 	readonly canComment: boolean
 	readonly origin: string
 	readonly open?: boolean | undefined
+	readonly voteSignalSeq?: number | undefined
+	readonly connStatus?: string | undefined
+	readonly onStopUndoCapture?: (() => void) | undefined
 	readonly onOpenChange?: ((open: boolean) => void) | undefined
 	readonly onStatusChange?: ((status: string | undefined) => void) | undefined
 }
@@ -52,6 +60,9 @@ export function BoardVotingPanel({
 	canComment,
 	origin,
 	open: openProp,
+	voteSignalSeq = 0,
+	connStatus,
+	onStopUndoCapture,
 	onOpenChange,
 	onStatusChange
 }: BoardVotingPanelProps) {
@@ -82,12 +93,23 @@ export function BoardVotingPanel({
 		}
 	}, [api, pageId])
 
+	// Fetch once on mount so the toolbar open-vote indicator lights up without opening the panel.
+	useEffect(() => {
+		void refresh()
+	}, [refresh])
+
+	// Server broadcasts `collab_signal` ('votes') on session open/reveal/close (never on casts).
+	useEffect(() => {
+		if (voteSignalSeq > 0) void refresh()
+	}, [voteSignalSeq, refresh])
+
 	useEffect(() => {
 		if (!open) return
 		void refresh()
-		const interval = window.setInterval(() => void refresh(), 4000)
+		if (connStatus === 'connected') return
+		const interval = window.setInterval(() => void refresh(), 15_000)
 		return () => window.clearInterval(interval)
-	}, [open, refresh])
+	}, [connStatus, open, refresh])
 
 	const session = useMemo(
 		() =>
@@ -136,7 +158,7 @@ export function BoardVotingPanel({
 	function sortStickiesByVotes() {
 		if (!session) return
 		const ranked = candidates
-			.filter((el) => el.type === 'sticky')
+			.filter((el) => el.type === 'sticky' && !isElementEffectivelyLocked(el, elementsById))
 			.map((el) => ({ el, votes: resultByElement.get(el.id)?.voteCount ?? 0 }))
 			.sort((a, b) => b.votes - a.votes || a.el.y - b.el.y || a.el.x - b.el.x)
 		if (ranked.length < 2) return
@@ -152,6 +174,7 @@ export function BoardVotingPanel({
 			})),
 			origin
 		)
+		onStopUndoCapture?.()
 	}
 
 	if (!api.listBoardVoteSessions) return null

@@ -1,12 +1,14 @@
 import { t } from '@huriro/i18n'
 import { type BoardElement, getElementBounds } from '@huriro/whiteboard'
 import { type PointerEvent as ReactPointerEvent, useMemo, useRef } from 'react'
+import type { BoardPeer } from '../collab/use-board-provider'
 import type { BoardCamera } from '../stores/use-board-store'
 
 export interface BoardMinimapProps {
 	readonly elements: readonly BoardElement[]
 	readonly camera: BoardCamera
 	readonly viewportSize: { readonly width: number; readonly height: number }
+	readonly peers?: readonly BoardPeer[] | undefined
 	readonly onPanToWorld: (worldX: number, worldY: number) => void
 	readonly onZoomToFit: () => void
 }
@@ -18,6 +20,7 @@ export function BoardMinimap({
 	elements,
 	camera,
 	viewportSize,
+	peers = [],
 	onPanToWorld,
 	onZoomToFit
 }: BoardMinimapProps) {
@@ -116,6 +119,39 @@ export function BoardMinimap({
 							fillOpacity={el.type === 'frame' ? 0 : 0.45}
 							stroke={el.type === 'frame' ? 'var(--border)' : 'none'}
 							strokeWidth={1}
+						/>
+					)
+				})}
+				{peers.map((peer) => {
+					const vp = peer.state.viewport
+					if (vp.width && vp.height && vp.zoom > 0) {
+						const px = -vp.x / vp.zoom
+						const py = -vp.y / vp.zoom
+						const pw = vp.width / vp.zoom
+						const ph = vp.height / vp.zoom
+						return (
+							<rect
+								key={peer.clientId}
+								x={(px - layout.minX) * layout.scale}
+								y={(py - layout.minY) * layout.scale}
+								width={Math.max(4, pw * layout.scale)}
+								height={Math.max(4, ph * layout.scale)}
+								rx={1.5}
+								fill="none"
+								stroke={peer.state.user.color}
+								strokeOpacity={0.75}
+								strokeWidth={1.25}
+							/>
+						)
+					}
+					if (!peer.state.cursor) return null
+					return (
+						<circle
+							key={peer.clientId}
+							cx={(peer.state.cursor.x - layout.minX) * layout.scale}
+							cy={(peer.state.cursor.y - layout.minY) * layout.scale}
+							r={2.5}
+							fill={peer.state.user.color}
 						/>
 					)
 				})}

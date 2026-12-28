@@ -1,5 +1,6 @@
 import type { DocPageDetailDto, MeetingBoardDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { useOptionalSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { Plus, RefreshCw, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -38,39 +39,61 @@ export function MeetingBoardPanel({
 	const [busy, setBusy] = useState(false)
 	const refreshSeqRef = useRef(0)
 
-	const refresh = useCallback(async () => {
-		if (!api.listMeetingBoards) return
-		const refreshSeq = ++refreshSeqRef.current
-		setListStatus('loading')
-		setListErrorStatus(null)
-		setMutationError(false)
-		try {
-			const rows = await api.listMeetingBoards(meetingId)
-			if (refreshSeqRef.current !== refreshSeq) return
-			setBoards(rows)
-			setListStatus('ready')
-			setSelectedPageId((current) => {
-				if (current && rows.some((board) => board.pageId === current)) return current
-				return rows[0]?.pageId ?? null
-			})
-			if (rows.length === 0) {
-				setDetail(null)
-				setDetailStatus('ready')
-			} else {
-				setDetailAttempt((attempt) => attempt + 1)
+	const refresh = useCallback(
+		async (opts?: { readonly silent?: boolean }) => {
+			if (!api.listMeetingBoards) return
+			const silent = opts?.silent === true
+			const refreshSeq = ++refreshSeqRef.current
+			if (!silent) {
+				setListStatus('loading')
+				setListErrorStatus(null)
+				setMutationError(false)
 			}
-		} catch (err) {
-			if (refreshSeqRef.current !== refreshSeq) return
-			setListErrorStatus((err as { status?: number }).status ?? null)
-			setListStatus('error')
-			setDetail(null)
-			setDetailStatus('error')
-		}
-	}, [api, meetingId])
+			try {
+				const rows = await api.listMeetingBoards(meetingId)
+				if (refreshSeqRef.current !== refreshSeq) return
+				setBoards(rows)
+				setListStatus('ready')
+				setSelectedPageId((current) => {
+					if (current && rows.some((board) => board.pageId === current)) return current
+					return rows[0]?.pageId ?? null
+				})
+				if (rows.length === 0) {
+					setDetail(null)
+					setDetailStatus('ready')
+				} else if (!silent) {
+					setDetailAttempt((attempt) => attempt + 1)
+				}
+			} catch (err) {
+				if (refreshSeqRef.current !== refreshSeq || silent) return
+				setListErrorStatus((err as { status?: number }).status ?? null)
+				setListStatus('error')
+				setDetail(null)
+				setDetailStatus('error')
+			}
+		},
+		[api, meetingId]
+	)
 
 	useEffect(() => {
 		void refresh()
 	}, [refresh])
+
+	// Live meeting-board attach/detach updates via the entity_link sync scope (null-safe when no SyncProvider is mounted).
+	const syncEngine = useOptionalSyncEngine()
+	useEffect(() => {
+		if (!syncEngine || isPreview) return
+		const scope = `links:meeting:${meetingId}`
+		void syncEngine.subscribeScope(scope).catch(() => {})
+		return () => syncEngine.releaseScope(scope)
+	}, [isPreview, meetingId, syncEngine])
+	useSyncInvalidation(
+		(change) =>
+			!isPreview && change.entity === 'entity_link' && change.scope.includes(`links:meeting:${meetingId}`),
+		() => {
+			void refresh({ silent: true })
+		}
+	)
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: detailAttempt intentionally retries an inaccessible board detail.
 	useEffect(() => {
@@ -170,7 +193,6 @@ export function MeetingBoardPanel({
 				detail={detail}
 				api={api}
 				isPreview={isPreview}
-				forceReadOnly={!detail.canWrite}
 				userDisplayName={userDisplayName}
 				currentUserId={currentUserId}
 			/>

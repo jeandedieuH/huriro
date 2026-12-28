@@ -134,13 +134,25 @@ export function writeGhostProposal(
 	origin = 'huriro:ai:ghost'
 ): void {
 	const validated = validateAndClampProposalOps(proposal.ops)
+	// Assign deterministic IDs to create ops missing an explicit ID so concurrent
+	// accept calls (client optimistic + server HTTP) converge idempotently instead
+	// of duplicating elements.
+	const normalizedOps: BoardOp[] = validated.ops.map((op, idx) => {
+		if (op.op !== 'create') return op
+		const existingId = op.element['id']
+		if (typeof existingId === 'string' && existingId.trim().length > 0) return op
+		return {
+			...op,
+			element: { ...op.element, id: `${proposal.id}:el:${idx}` }
+		}
+	})
 	doc.transact(() => {
 		const ghostMap = getBoardGhostMap(doc)
 		const entry = new Y.Map<unknown>()
 		entry.set('id', proposal.id)
 		entry.set('kind', proposal.kind)
 		entry.set('summary', proposal.summary)
-		entry.set('opsJson', JSON.stringify(validated.ops))
+		entry.set('opsJson', JSON.stringify(normalizedOps))
 		entry.set('createdBy', proposal.createdBy)
 		entry.set('createdAt', proposal.createdAt)
 		if (proposal.prompt) entry.set('prompt', proposal.prompt)

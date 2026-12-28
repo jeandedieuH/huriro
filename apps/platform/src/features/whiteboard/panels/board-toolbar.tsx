@@ -50,6 +50,9 @@ import { type BoardTool, useBoardStore } from '../stores/use-board-store'
 export interface BoardToolbarProps {
 	readonly title: string
 	readonly connStatus: string
+	readonly isSynced?: boolean | undefined
+	readonly unsyncedChanges?: number | undefined
+	readonly accessRevoked?: boolean | undefined
 	readonly isReadOnly: boolean
 	readonly canComment: boolean
 	readonly canUndo: boolean
@@ -167,6 +170,9 @@ function ShapeMiniGlyph({ kind }: { readonly kind: BoardShapeKind }) {
 export function BoardToolbar({
 	title,
 	connStatus,
+	isSynced = true,
+	unsyncedChanges = 0,
+	accessRevoked = false,
 	isReadOnly,
 	canComment,
 	canUndo,
@@ -246,12 +252,17 @@ export function BoardToolbar({
 	const announce = useBoardStore((s) => s.announce)
 
 	const zoomPct = Math.round(camera.zoom * 100)
-	const statusLabel =
-		connStatus === 'connected'
-			? t('whiteboard.status.connected')
+	const statusState = accessRevoked
+		? { tone: 'danger' as const, label: t('whiteboard.status.revoked') }
+		: connStatus === 'connected'
+			? unsyncedChanges > 0
+				? { tone: 'secondary' as const, label: t('whiteboard.status.saving') }
+				: { tone: 'success' as const, label: t('whiteboard.status.connected') }
 			: connStatus === 'connecting'
-				? t('whiteboard.status.connecting')
-				: t('whiteboard.status.offline')
+				? { tone: 'secondary' as const, label: t('whiteboard.status.connecting') }
+				: unsyncedChanges > 0 || !isSynced
+					? { tone: 'secondary' as const, label: t('whiteboard.status.offline-unsaved') }
+					: { tone: 'secondary' as const, label: t('whiteboard.status.offline') }
 
 	const followedPeer = peers.find((p) => p.clientId === followingClientId) ?? null
 	const showToolOptionsSubbar =
@@ -272,7 +283,7 @@ export function BoardToolbar({
 			<div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex items-center justify-between gap-2">
 				<div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-border/80 bg-card/90 px-3 py-1.5 shadow-sm backdrop-blur-md">
 					<span className="max-w-44 truncate text-sm font-medium text-foreground">{title}</span>
-					<Badge tone={connStatus === 'connected' ? 'success' : 'secondary'}>{statusLabel}</Badge>
+					<Badge tone={statusState.tone}>{statusState.label}</Badge>
 					{isReadOnly ? (
 						<Badge tone="warning" className="gap-1">
 							<Lock className="size-3" aria-hidden />
@@ -499,6 +510,62 @@ export function BoardToolbar({
 							</button>
 						)
 					})}
+
+					{peers.length > 5 ? (
+						<Popover>
+							<PopoverTrigger asChild>
+								<button
+									type="button"
+									aria-label={t('whiteboard.peers.more', { count: peers.length - 5 })}
+									className="flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold text-foreground ring-2 ring-background hover:bg-accent"
+								>
+									+{peers.length - 5}
+								</button>
+							</PopoverTrigger>
+							<PopoverContent side="bottom" align="end" className="w-56 p-1.5">
+								<ul className="max-h-64 space-y-0.5 overflow-y-auto">
+									{peers.map((peer) => {
+										const following = peer.clientId === followingClientId
+										return (
+											<li key={peer.clientId}>
+												<button
+													type="button"
+													onClick={() => {
+														const next = following ? null : peer.clientId
+														setFollowingClientId(next)
+														announce(
+															next !== null
+																? t('whiteboard.a11y.following', { name: peer.state.user.name })
+																: t('whiteboard.a11y.stopped-following')
+														)
+													}}
+													className={cn(
+														'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent',
+														following && 'bg-accent font-medium'
+													)}
+												>
+													<span
+														className="flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+														style={{ backgroundColor: peer.state.user.color }}
+													>
+														{peer.state.user.name.slice(0, 1).toUpperCase()}
+													</span>
+													<span className="min-w-0 flex-1 truncate text-foreground">
+														{peer.state.user.name}
+													</span>
+													{peer.state.editingElementId ? (
+														<span className="shrink-0 text-[10px] text-muted-foreground">
+															{t('whiteboard.peers.editing')}
+														</span>
+													) : null}
+												</button>
+											</li>
+										)
+									})}
+								</ul>
+							</PopoverContent>
+						</Popover>
+					) : null}
 
 					{showVotingButton ? (
 						<Button

@@ -8,6 +8,7 @@ import { Table, TableRow } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import type { Schema } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
+import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import { common, createLowlight } from 'lowlight'
 import type * as Y from 'yjs'
 import {
@@ -212,6 +213,12 @@ export function createHeadlessProseMirrorSchema(): Schema {
 	}
 	return cachedSchema
 }
+
+/**
+ * Transaction origin emitted by TipTap's Yjs binding when editing board element
+ * text fragments; tracked by board `Y.UndoManager` so inline text edits undo cleanly.
+ */
+export const BOARD_TEXT_SYNC_ORIGIN = ySyncPluginKey
 
 export interface BoardMiniExtensionsOptions {
 	readonly fragment?: Y.XmlFragment | null | undefined

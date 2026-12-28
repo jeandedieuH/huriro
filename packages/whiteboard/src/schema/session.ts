@@ -9,15 +9,54 @@ export interface BoardTimerState {
 	readonly pausedAt: number | null
 }
 
+export interface BoardViewportState {
+	readonly x: number
+	readonly y: number
+	readonly zoom: number
+	readonly width?: number | undefined
+	readonly height?: number | undefined
+}
+
 /** One-shot facilitator summon payload; clients clear it after they converge. */
 export interface BoardSummonState {
 	readonly userId: string
-	readonly viewport: {
-		readonly x: number
-		readonly y: number
-		readonly zoom: number
-	}
+	readonly viewport: BoardViewportState
 	readonly at: number
+}
+
+/**
+ * Re-project a peer's screen-space viewport onto a viewer's canvas size so the
+ * shared world center stays framed across mismatched monitors and split panes.
+ */
+export function projectViewportForViewer(
+	remote: BoardViewportState,
+	localSize: { readonly width: number; readonly height: number },
+	clampZoom: (zoom: number) => number = (z) => Math.max(0.1, Math.min(4, z))
+): { readonly x: number; readonly y: number; readonly zoom: number } {
+	if (
+		typeof remote.width === 'number' &&
+		Number.isFinite(remote.width) &&
+		remote.width > 0 &&
+		typeof remote.height === 'number' &&
+		Number.isFinite(remote.height) &&
+		remote.height > 0 &&
+		Number.isFinite(localSize.width) &&
+		localSize.width > 0 &&
+		Number.isFinite(localSize.height) &&
+		localSize.height > 0
+	) {
+		const worldCx = (remote.width / 2 - remote.x) / remote.zoom
+		const worldCy = (remote.height / 2 - remote.y) / remote.zoom
+		const rawScale = Math.min(localSize.width / remote.width, localSize.height / remote.height)
+		const scaleFactor = Math.max(0.5, Math.min(1.5, rawScale))
+		const nextZoom = clampZoom(remote.zoom * scaleFactor)
+		return {
+			x: localSize.width / 2 - worldCx * nextZoom,
+			y: localSize.height / 2 - worldCy * nextZoom,
+			zoom: nextZoom
+		}
+	}
+	return { x: remote.x, y: remote.y, zoom: clampZoom(remote.zoom) }
 }
 
 const TIMER_KEY = 'timer'
@@ -108,6 +147,10 @@ export function readBoardSummon(doc: Y.Doc): BoardSummonState | null {
 	const x = viewport ? finiteNumber(viewport['x']) : null
 	const y = viewport ? finiteNumber(viewport['y']) : null
 	const zoom = viewport ? finiteNumber(viewport['zoom']) : null
+	const widthRaw = viewport ? viewport['width'] : undefined
+	const heightRaw = viewport ? viewport['height'] : undefined
+	const width = widthRaw !== undefined ? finiteNumber(widthRaw) : null
+	const height = heightRaw !== undefined ? finiteNumber(heightRaw) : null
 	const at = finiteNumber(raw['at'])
 	const userId = raw['userId']
 	if (
@@ -121,15 +164,41 @@ export function readBoardSummon(doc: Y.Doc): BoardSummonState | null {
 	) {
 		return null
 	}
-	return { userId, viewport: { x, y, zoom }, at }
+	return {
+		userId,
+		viewport: {
+			x,
+			y,
+			zoom,
+			...(width !== null && width > 0 ? { width } : {}),
+			...(height !== null && height > 0 ? { height } : {})
+		},
+		at
+	}
 }
 
 export function writeBoardSummon(doc: Y.Doc, summon: BoardSummonState, origin = 'huriro:summon'): void {
 	if (!summon.userId || summon.viewport.zoom <= 0) return
+	const width =
+		summon.viewport.width !== undefined && Number.isFinite(summon.viewport.width) && summon.viewport.width > 0
+			? summon.viewport.width
+			: undefined
+	const height =
+		summon.viewport.height !== undefined &&
+		Number.isFinite(summon.viewport.height) &&
+		summon.viewport.height > 0
+			? summon.viewport.height
+			: undefined
 	doc.transact(() => {
 		getBoardSessionMap(doc).set(SUMMON_KEY, {
 			userId: summon.userId,
-			viewport: { ...summon.viewport },
+			viewport: {
+				x: summon.viewport.x,
+				y: summon.viewport.y,
+				zoom: summon.viewport.zoom,
+				...(width !== undefined ? { width } : {}),
+				...(height !== undefined ? { height } : {})
+			},
 			at: summon.at
 		})
 	}, origin)

@@ -81,6 +81,7 @@ export {
 	convertStickyToEntityCard,
 	createElement,
 	deleteElements,
+	diffBoardElementsToOps,
 	distributeElements,
 	duplicateElements,
 	findEnclosingFrame,
@@ -145,10 +146,12 @@ export {
 export {
 	type BoardSummonState,
 	type BoardTimerState,
+	type BoardViewportState,
 	boardTimerRemainingMs,
 	clearBoardSummon,
 	clearBoardTimer,
 	pauseBoardTimer,
+	projectViewportForViewer,
 	readBoardSummon,
 	readBoardTimer,
 	resumeBoardTimer,
@@ -175,6 +178,7 @@ export {
 	renderBoardTemplatePreviewSvg
 } from './templates/index'
 export {
+	BOARD_TEXT_SYNC_ORIGIN,
 	createBoardMiniExtensions,
 	type ExtractedBoardText,
 	extractBoardText,

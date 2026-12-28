@@ -307,6 +307,15 @@ export const CreateWhiteboardBody = Type.Object({
 })
 export type CreateWhiteboardBody = Static<typeof CreateWhiteboardBody>
 
+export const BoardLiveTransform = Type.Object({
+	x: Type.Number(),
+	y: Type.Number(),
+	w: Type.Optional(Type.Number()),
+	h: Type.Optional(Type.Number()),
+	rotation: Type.Optional(Type.Number())
+})
+export type BoardLiveTransform = Static<typeof BoardLiveTransform>
+
 export const BoardAwarenessState = Type.Object({
 	user: Type.Object({
 		id: Type.String(),
@@ -324,9 +333,12 @@ export const BoardAwarenessState = Type.Object({
 	viewport: Type.Object({
 		x: Type.Number(),
 		y: Type.Number(),
-		zoom: Type.Number()
+		zoom: Type.Number(),
+		width: Type.Optional(Type.Number({ minimum: 1 })),
+		height: Type.Optional(Type.Number({ minimum: 1 }))
 	}),
 	tool: Type.String(),
+	liveTransforms: Type.Optional(Type.Record(Type.String(), BoardLiveTransform)),
 	liveStroke: Type.Optional(
 		Type.Object({
 			tool: BoardStrokeTool,

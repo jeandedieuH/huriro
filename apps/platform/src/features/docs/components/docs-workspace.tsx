@@ -690,7 +690,8 @@ export function DocsWorkspace({
 								key={detail.page.id}
 								detail={{
 									...detail,
-									page: activePageSummary ?? detail.page
+									page: activePageSummary ?? detail.page,
+									comments
 								}}
 								api={api}
 								isPreview={isPreview}

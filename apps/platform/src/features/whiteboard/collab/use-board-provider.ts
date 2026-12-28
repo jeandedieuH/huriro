@@ -1,14 +1,23 @@
-import type { BoardAwarenessState, DocPageDetailDto } from '@huriro/contracts'
-import { createEmptyBoardState, getBoardElementsMap, getBoardMetaMap, upgradeBoard } from '@huriro/whiteboard'
+import type { BoardAwarenessState, BoardLiveTransform, DocPageDetailDto } from '@huriro/contracts'
+import {
+	BOARD_TEXT_SYNC_ORIGIN,
+	type BoardViewportState,
+	createEmptyBoardState,
+	getBoardElementsMap,
+	getBoardMetaMap,
+	upgradeBoard
+} from '@huriro/whiteboard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
 import { colorForUser } from '@/features/docs/components/presence/presence-color'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useHocuspocusProvider } from '@/lib/use-hocuspocus-provider'
-import type { BoardCamera } from '../stores/use-board-store'
 
 export const LOCAL_BOARD_ORIGIN = 'huriro:board-local'
+
+const REMOTE_REACTION_TTL_MS = 2600
+const MAX_LIVE_TRANSFORMS = 50
 
 export interface BoardPeer {
 	readonly clientId: number
@@ -20,9 +29,12 @@ export interface UseBoardProviderOptions {
 	readonly api: TaskApiBridge
 	readonly isPreview: boolean
 	readonly forceReadOnly?: boolean | undefined
+	readonly disableLocalPersistence?: boolean | undefined
 	readonly userDisplayName: string
 	readonly currentUserId: string
 	readonly onElementsRevision?: (() => void) | undefined
+	readonly onBoardSignal?: ((kind: 'comments' | 'votes') => void) | undefined
+	readonly onLimitExceeded?: ((code: 'board_too_large' | 'board_element_limit') => void) | undefined
 }
 
 function base64ToUint8Array(b64: string): Uint8Array {
@@ -40,16 +52,37 @@ export function useBoardProvider({
 	api,
 	isPreview,
 	forceReadOnly = false,
+	disableLocalPersistence = false,
 	userDisplayName,
 	currentUserId,
-	onElementsRevision
+	onElementsRevision,
+	onBoardSignal,
+	onLimitExceeded
 }: UseBoardProviderOptions) {
 	const [connStatus, setConnStatus] = useState<string>(isPreview ? 'offline' : 'connecting')
-	const [liveReadOnly, setLiveReadOnly] = useState(false)
+	const [liveReadOnly, setLiveReadOnly] = useState<boolean | null>(null)
+	const [accessRevoked, setAccessRevoked] = useState(false)
+	const [isSynced, setIsSynced] = useState(isPreview)
+	const [unsyncedChanges, setUnsyncedChanges] = useState(0)
 	const [canUndo, setCanUndo] = useState(false)
 	const [canRedo, setCanRedo] = useState(false)
 	const [peers, setPeers] = useState<readonly BoardPeer[]>([])
 	const [revision, setRevision] = useState(0)
+
+	const onBoardSignalRef = useRef(onBoardSignal)
+	const onLimitExceededRef = useRef(onLimitExceeded)
+	useEffect(() => {
+		onBoardSignalRef.current = onBoardSignal
+		onLimitExceededRef.current = onLimitExceeded
+	}, [onBoardSignal, onLimitExceeded])
+
+	useEffect(() => {
+		void detail.page.id
+		setLiveReadOnly(null)
+		setAccessRevoked(false)
+		setIsSynced(isPreview)
+		setUnsyncedChanges(0)
+	}, [detail.page.id, isPreview])
 
 	const lastSeededStateRef = useRef<string>(detail.stateBase64)
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-seeded intentionally via effect below
@@ -58,13 +91,16 @@ export function useBoardProvider({
 		const raw = base64ToUint8Array(detail.stateBase64)
 		if (raw.byteLength > 0) {
 			Y.applyUpdate(doc, raw, 'huriro:seed')
-		} else {
+			upgradeBoard(doc, 'huriro:seed')
+		} else if (isPreview) {
+			// Only synthesize an empty board in offline preview mode; live clients wait
+			// for Hocuspocus sync so a random clientID never LWW-overwrites room meta.
 			Y.applyUpdate(doc, createEmptyBoardState().state, 'huriro:seed')
+			upgradeBoard(doc, 'huriro:seed')
 		}
-		upgradeBoard(doc, 'huriro:seed')
 		lastSeededStateRef.current = detail.stateBase64
 		return doc
-	}, [detail.page.id])
+	}, [detail.page.id, isPreview])
 
 	const destroyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	useEffect(() => {
@@ -89,13 +125,46 @@ export function useBoardProvider({
 		}
 	}, [detail.stateBase64, ydoc])
 
+	const persistenceRef = useRef<IndexeddbPersistence | null>(null)
 	useEffect(() => {
-		if (typeof indexedDB === 'undefined') return
+		if (isPreview || disableLocalPersistence || typeof indexedDB === 'undefined') {
+			persistenceRef.current = null
+			return
+		}
 		const persistence = new IndexeddbPersistence(`huriro-board:${detail.page.id}`, ydoc)
+		persistenceRef.current = persistence
 		return () => {
+			if (persistenceRef.current === persistence) persistenceRef.current = null
 			void persistence.destroy()
 		}
-	}, [detail.page.id, ydoc])
+	}, [detail.page.id, disableLocalPersistence, isPreview, ydoc])
+
+	const handleProviderClose = useCallback(
+		({ code }: { readonly code: number; readonly reason: string }) => {
+			if (code === 4003) {
+				setAccessRevoked(true)
+				setLiveReadOnly(true)
+				setIsSynced(false)
+				if (!isPreview && !disableLocalPersistence && typeof indexedDB !== 'undefined') {
+					const persistence = persistenceRef.current
+					persistenceRef.current = null
+					const deleteDb = () => {
+						try {
+							indexedDB.deleteDatabase(`huriro-board:${detail.page.id}`)
+						} catch {
+							// Best-effort purge of revoked board replica
+						}
+					}
+					if (persistence) {
+						void persistence.destroy().finally(deleteDb)
+					} else {
+						deleteDb()
+					}
+				}
+			}
+		},
+		[detail.page.id, disableLocalPersistence, isPreview]
+	)
 
 	const provider = useHocuspocusProvider({
 		enabled: !isPreview,
@@ -103,34 +172,73 @@ export function useBoardProvider({
 		document: ydoc,
 		getToken: async () => {
 			const issued = await api.issueCollabTicket(detail.page.id)
-			if (issued.permission === 'read') setLiveReadOnly(true)
+			setLiveReadOnly(issued.permission === 'read')
 			return issued.ticket
 		},
-		onStatus: setConnStatus
+		onStatus: setConnStatus,
+		onClose: handleProviderClose
 	})
 
-	// Detect live permission downgrade on Hocuspocus authentication/close
+	// Detect live permission transitions, sync status, server board signals, and limit errors.
 	useEffect(() => {
-		if (!provider) return
-		const onAuthFailed = () => setLiveReadOnly(true)
-		const onSynced = () => {
-			const config = (provider as unknown as { configuration?: { readOnly?: boolean } }).configuration
-			if (config?.readOnly) setLiveReadOnly(true)
+		if (!provider?.on) return
+		const onAuthenticated = ({ scope }: { readonly scope?: string }) => {
+			setAccessRevoked(false)
+			setLiveReadOnly(scope === 'readonly')
 		}
+		const onAuthFailed = () => setLiveReadOnly(true)
+		const onSynced = ({ state }: { readonly state?: boolean }) => {
+			setIsSynced(Boolean(state))
+		}
+		const onDisconnect = () => setIsSynced(false)
+		const onUnsyncedChanges = ({ number }: { readonly number?: number }) => {
+			if (typeof number === 'number') setUnsyncedChanges(number)
+		}
+		const onStateless = ({ payload }: { readonly payload?: string }) => {
+			if (typeof payload !== 'string' || !payload) return
+			let parsed: Record<string, unknown>
+			try {
+				parsed = JSON.parse(payload) as Record<string, unknown>
+			} catch {
+				return
+			}
+			if (parsed['t'] === 'permission') {
+				setLiveReadOnly(Boolean(parsed['readOnly']))
+			} else if (parsed['t'] === 'board_signal') {
+				const kind = parsed['kind']
+				if (kind === 'comments' || kind === 'votes') {
+					onBoardSignalRef.current?.(kind)
+				}
+			} else if (parsed['t'] === 'limit_exceeded') {
+				const code = parsed['code']
+				if (code === 'board_too_large' || code === 'board_element_limit') {
+					onLimitExceededRef.current?.(code)
+				}
+			}
+		}
+
+		provider.on('authenticated', onAuthenticated)
 		provider.on('authenticationFailed', onAuthFailed)
 		provider.on('synced', onSynced)
+		provider.on('disconnect', onDisconnect)
+		provider.on('unsyncedChanges', onUnsyncedChanges)
+		provider.on('stateless', onStateless)
 		return () => {
+			provider.off('authenticated', onAuthenticated)
 			provider.off('authenticationFailed', onAuthFailed)
 			provider.off('synced', onSynced)
+			provider.off('disconnect', onDisconnect)
+			provider.off('unsyncedChanges', onUnsyncedChanges)
+			provider.off('stateless', onStateless)
 		}
 	}, [provider])
 
-	// Per-user Y.UndoManager scoped to elements and meta, tracking only local edits.
+	// Per-user Y.UndoManager scoped to elements and meta, tracking local canvas ops AND TipTap text edits.
 	const undoManager = useMemo(() => {
 		const elementsMap = getBoardElementsMap(ydoc)
 		const metaMap = getBoardMetaMap(ydoc)
 		return new Y.UndoManager([elementsMap, metaMap], {
-			trackedOrigins: new Set([LOCAL_BOARD_ORIGIN])
+			trackedOrigins: new Set<unknown>([LOCAL_BOARD_ORIGIN, BOARD_TEXT_SYNC_ORIGIN])
 		})
 	}, [ydoc])
 
@@ -175,7 +283,7 @@ export function useBoardProvider({
 		}
 	}, [onElementsRevision, ydoc])
 
-	// Awareness state & peer subscription
+	// Awareness state & peer subscription (with receiver-local reaction expiry to avoid clock skew).
 	useEffect(() => {
 		const awareness = provider?.awareness
 		if (!awareness) {
@@ -188,33 +296,99 @@ export function useBoardProvider({
 			name: userDisplayName,
 			color: userColor
 		})
+
+		const reactionArrivals = new Map<string, number>()
+		let reactionExpiryTimer: ReturnType<typeof setTimeout> | null = null
+
 		const updatePeers = () => {
+			if (reactionExpiryTimer !== null) {
+				clearTimeout(reactionExpiryTimer)
+				reactionExpiryTimer = null
+			}
+			const now = Date.now()
+			const seenReactionKeys = new Set<string>()
+			let earliestExpiry: number | null = null
 			const next: BoardPeer[] = []
+
 			for (const [clientId, raw] of awareness.getStates().entries()) {
 				if (clientId === awareness.clientID) continue
 				if (!raw || typeof raw !== 'object') continue
 				const st = raw as Partial<BoardAwarenessState>
 				if (!st.user) continue
+
+				let activeReaction: BoardAwarenessState['reaction'] | undefined
+				if (st.reaction && typeof st.reaction.emoji === 'string') {
+					const rKey = `${clientId}:${st.reaction.emoji}:${st.reaction.x}:${st.reaction.y}:${st.reaction.at}`
+					seenReactionKeys.add(rKey)
+					let receivedAt = reactionArrivals.get(rKey)
+					if (receivedAt === undefined) {
+						receivedAt = now
+						reactionArrivals.set(rKey, receivedAt)
+					}
+					const expiresAt = receivedAt + REMOTE_REACTION_TTL_MS
+					if (now < expiresAt) {
+						activeReaction = st.reaction
+						if (earliestExpiry === null || expiresAt < earliestExpiry) {
+							earliestExpiry = expiresAt
+						}
+					}
+				}
+
+				const rawVp = st.viewport
+				const viewport: BoardAwarenessState['viewport'] = rawVp
+					? {
+							x: typeof rawVp.x === 'number' && Number.isFinite(rawVp.x) ? rawVp.x : 0,
+							y: typeof rawVp.y === 'number' && Number.isFinite(rawVp.y) ? rawVp.y : 0,
+							zoom:
+								typeof rawVp.zoom === 'number' && Number.isFinite(rawVp.zoom) && rawVp.zoom > 0
+									? rawVp.zoom
+									: 1,
+							...(typeof rawVp.width === 'number' && Number.isFinite(rawVp.width) && rawVp.width > 0
+								? { width: rawVp.width }
+								: {}),
+							...(typeof rawVp.height === 'number' && Number.isFinite(rawVp.height) && rawVp.height > 0
+								? { height: rawVp.height }
+								: {})
+						}
+					: { x: 0, y: 0, zoom: 1 }
+
+				const liveTransforms =
+					st.liveTransforms && typeof st.liveTransforms === 'object' && !Array.isArray(st.liveTransforms)
+						? (st.liveTransforms as Record<string, BoardLiveTransform>)
+						: undefined
+
 				next.push({
 					clientId,
 					state: {
 						user: st.user,
 						cursor: st.cursor ?? null,
 						selection: Array.isArray(st.selection) ? st.selection : [],
-						viewport: st.viewport ?? { x: 0, y: 0, zoom: 1 },
+						viewport,
 						tool: typeof st.tool === 'string' ? st.tool : 'select',
+						...(liveTransforms ? { liveTransforms } : {}),
 						...(st.liveStroke ? { liveStroke: st.liveStroke } : {}),
 						...(Array.isArray(st.laser) ? { laser: st.laser } : {}),
-						...(st.reaction ? { reaction: st.reaction } : {}),
+						...(activeReaction ? { reaction: activeReaction } : {}),
 						...(st.editingElementId !== undefined ? { editingElementId: st.editingElementId } : {})
 					}
 				})
 			}
+
+			for (const key of [...reactionArrivals.keys()]) {
+				if (!seenReactionKeys.has(key)) reactionArrivals.delete(key)
+			}
+
 			setPeers(next)
+
+			if (earliestExpiry !== null) {
+				reactionExpiryTimer = setTimeout(updatePeers, Math.max(25, earliestExpiry - now + 20))
+			}
 		}
+
 		updatePeers()
 		awareness.on('change', updatePeers)
 		return () => {
+			if (reactionExpiryTimer !== null) clearTimeout(reactionExpiryTimer)
 			awareness.off('change', updatePeers)
 		}
 	}, [currentUserId, provider, userDisplayName])
@@ -222,6 +396,7 @@ export function useBoardProvider({
 	const lastCursorSentRef = useRef(0)
 	const lastViewportSentRef = useRef(0)
 	const lastLiveStrokeSentRef = useRef(0)
+	const lastLiveTransformsSentRef = useRef(0)
 	const lastLaserSentRef = useRef(0)
 	const reactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const cursorFlushRef = useRef<{
@@ -230,19 +405,53 @@ export function useBoardProvider({
 	}>({ timer: null, pending: undefined })
 	const viewportFlushRef = useRef<{
 		timer: ReturnType<typeof setTimeout> | null
-		pending: BoardCamera | undefined
+		pending: BoardViewportState | undefined
+	}>({ timer: null, pending: undefined })
+	const liveStrokeFlushRef = useRef<{
+		timer: ReturnType<typeof setTimeout> | null
+		pending: BoardAwarenessState['liveStroke'] | null | undefined
+	}>({ timer: null, pending: undefined })
+	const liveTransformsFlushRef = useRef<{
+		timer: ReturnType<typeof setTimeout> | null
+		pending: Record<string, BoardLiveTransform> | null | undefined
+	}>({ timer: null, pending: undefined })
+	const laserFlushRef = useRef<{
+		timer: ReturnType<typeof setTimeout> | null
+		pending: readonly (readonly [number, number])[] | null | undefined
 	}>({ timer: null, pending: undefined })
 
 	useEffect(() => {
+		void provider
 		return () => {
-			if (reactionTimerRef.current !== null) clearTimeout(reactionTimerRef.current)
-			if (cursorFlushRef.current.timer !== null) clearTimeout(cursorFlushRef.current.timer)
-			if (viewportFlushRef.current.timer !== null) clearTimeout(viewportFlushRef.current.timer)
+			if (reactionTimerRef.current !== null) {
+				clearTimeout(reactionTimerRef.current)
+				reactionTimerRef.current = null
+			}
+			if (cursorFlushRef.current.timer !== null) {
+				clearTimeout(cursorFlushRef.current.timer)
+				cursorFlushRef.current.timer = null
+			}
+			if (viewportFlushRef.current.timer !== null) {
+				clearTimeout(viewportFlushRef.current.timer)
+				viewportFlushRef.current.timer = null
+			}
+			if (liveStrokeFlushRef.current.timer !== null) {
+				clearTimeout(liveStrokeFlushRef.current.timer)
+				liveStrokeFlushRef.current.timer = null
+			}
+			if (liveTransformsFlushRef.current.timer !== null) {
+				clearTimeout(liveTransformsFlushRef.current.timer)
+				liveTransformsFlushRef.current.timer = null
+			}
+			if (laserFlushRef.current.timer !== null) {
+				clearTimeout(laserFlushRef.current.timer)
+				laserFlushRef.current.timer = null
+			}
 		}
-	}, [])
+	}, [provider])
 
 	// Rate-limited awareness publishes with a trailing flush: dropping the
-	// final position mid-gesture froze remote cursors/viewports where the
+	// final position mid-gesture froze remote cursors/viewports/drags where the
 	// pointer stopped, so the last throttled value rides a trailing timer.
 	const publishCursor = useCallback(
 		(cursor: { readonly x: number; readonly y: number } | null) => {
@@ -278,7 +487,7 @@ export function useBoardProvider({
 	)
 
 	const publishViewport = useCallback(
-		(viewport: BoardCamera) => {
+		(viewport: BoardViewportState) => {
 			const awareness = provider?.awareness
 			if (!awareness) return
 			const now = performance.now()
@@ -321,6 +530,47 @@ export function useBoardProvider({
 		[provider]
 	)
 
+	const publishLiveTransforms = useCallback(
+		(transforms: Record<string, BoardLiveTransform> | null) => {
+			const awareness = provider?.awareness
+			if (!awareness) return
+			let capped: Record<string, BoardLiveTransform> | null = transforms
+			if (transforms !== null) {
+				const entries = Object.entries(transforms)
+				if (entries.length === 0) {
+					capped = null
+				} else if (entries.length > MAX_LIVE_TRANSFORMS) {
+					capped = Object.fromEntries(entries.slice(0, MAX_LIVE_TRANSFORMS))
+				}
+			}
+			const now = performance.now()
+			const elapsed = now - lastLiveTransformsSentRef.current
+			if (capped !== null && elapsed < 33) {
+				liveTransformsFlushRef.current.pending = capped
+				if (liveTransformsFlushRef.current.timer === null) {
+					liveTransformsFlushRef.current.timer = setTimeout(() => {
+						liveTransformsFlushRef.current.timer = null
+						const pending = liveTransformsFlushRef.current.pending
+						liveTransformsFlushRef.current.pending = undefined
+						if (pending !== undefined) {
+							lastLiveTransformsSentRef.current = performance.now()
+							awareness.setLocalStateField('liveTransforms', pending ?? undefined)
+						}
+					}, 33 - elapsed)
+				}
+				return
+			}
+			if (liveTransformsFlushRef.current.timer !== null) {
+				clearTimeout(liveTransformsFlushRef.current.timer)
+				liveTransformsFlushRef.current.timer = null
+			}
+			liveTransformsFlushRef.current.pending = undefined
+			lastLiveTransformsSentRef.current = now
+			awareness.setLocalStateField('liveTransforms', capped ?? undefined)
+		},
+		[provider]
+	)
+
 	const publishLiveStroke = useCallback(
 		(
 			liveStroke: {
@@ -332,11 +582,29 @@ export function useBoardProvider({
 		) => {
 			const awareness = provider?.awareness
 			if (!awareness) return
-			if (liveStroke !== null) {
-				const now = performance.now()
-				if (now - lastLiveStrokeSentRef.current < 33) return
-				lastLiveStrokeSentRef.current = now
+			const now = performance.now()
+			const elapsed = now - lastLiveStrokeSentRef.current
+			if (liveStroke !== null && elapsed < 33) {
+				liveStrokeFlushRef.current.pending = liveStroke as BoardAwarenessState['liveStroke']
+				if (liveStrokeFlushRef.current.timer === null) {
+					liveStrokeFlushRef.current.timer = setTimeout(() => {
+						liveStrokeFlushRef.current.timer = null
+						const pending = liveStrokeFlushRef.current.pending
+						liveStrokeFlushRef.current.pending = undefined
+						if (pending !== undefined) {
+							lastLiveStrokeSentRef.current = performance.now()
+							awareness.setLocalStateField('liveStroke', pending ?? undefined)
+						}
+					}, 33 - elapsed)
+				}
+				return
 			}
+			if (liveStrokeFlushRef.current.timer !== null) {
+				clearTimeout(liveStrokeFlushRef.current.timer)
+				liveStrokeFlushRef.current.timer = null
+			}
+			liveStrokeFlushRef.current.pending = undefined
+			lastLiveStrokeSentRef.current = now
 			awareness.setLocalStateField('liveStroke', liveStroke ?? undefined)
 		},
 		[provider]
@@ -347,7 +615,27 @@ export function useBoardProvider({
 			const awareness = provider?.awareness
 			if (!awareness) return
 			const now = performance.now()
-			if (points !== null && now - lastLaserSentRef.current < 33) return
+			const elapsed = now - lastLaserSentRef.current
+			if (points !== null && elapsed < 33) {
+				laserFlushRef.current.pending = points
+				if (laserFlushRef.current.timer === null) {
+					laserFlushRef.current.timer = setTimeout(() => {
+						laserFlushRef.current.timer = null
+						const pending = laserFlushRef.current.pending
+						laserFlushRef.current.pending = undefined
+						if (pending !== undefined) {
+							lastLaserSentRef.current = performance.now()
+							awareness.setLocalStateField('laser', pending ?? undefined)
+						}
+					}, 33 - elapsed)
+				}
+				return
+			}
+			if (laserFlushRef.current.timer !== null) {
+				clearTimeout(laserFlushRef.current.timer)
+				laserFlushRef.current.timer = null
+			}
+			laserFlushRef.current.pending = undefined
 			lastLaserSentRef.current = now
 			awareness.setLocalStateField('laser', points ?? undefined)
 		},
@@ -362,7 +650,7 @@ export function useBoardProvider({
 			if (reactionTimerRef.current !== null) clearTimeout(reactionTimerRef.current)
 			reactionTimerRef.current = setTimeout(() => {
 				reactionTimerRef.current = null
-				provider?.awareness?.setLocalStateField('reaction', undefined)
+				awareness.setLocalStateField('reaction', undefined)
 			}, 2500)
 		},
 		[provider]
@@ -380,12 +668,16 @@ export function useBoardProvider({
 		undoManager.stopCapturing()
 	}, [undoManager])
 
-	const isReadOnly = forceReadOnly || !detail.canWrite || Boolean(detail.page.isLocked) || liveReadOnly
+	const effectiveCanWrite = liveReadOnly !== null ? !liveReadOnly : detail.canWrite
+	const isReadOnly = forceReadOnly || Boolean(detail.page.isLocked) || accessRevoked || !effectiveCanWrite
 
 	return {
 		ydoc,
 		provider,
 		connStatus,
+		isSynced,
+		unsyncedChanges,
+		accessRevoked,
 		isReadOnly,
 		canUndo,
 		canRedo,
@@ -397,6 +689,7 @@ export function useBoardProvider({
 		publishCursor,
 		publishViewport,
 		publishSelectionAndTool,
+		publishLiveTransforms,
 		publishLiveStroke,
 		publishLaser,
 		publishReaction

@@ -257,7 +257,6 @@ function TabLayoutInner() {
 								tabBarIcon: ({ color, size }) => <MessageSquare size={size} color={color} />
 							}}
 						/>
-						
 					</Tabs>
 				</View>
 

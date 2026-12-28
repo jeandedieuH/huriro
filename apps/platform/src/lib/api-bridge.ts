@@ -631,7 +631,8 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	aiSummarizeBoard?(body: BoardAiSummarizeBody): Promise<BoardAiSummarizeResponse>
 	acceptBoardGhostProposal?(
 		pageId: string,
-		proposalId: string
+		proposalId: string,
+		opts?: { readonly appliedLocally?: boolean | undefined }
 	): Promise<{ readonly accepted: boolean; readonly opsCount: number }>
 	discardBoardGhostProposal?(pageId: string, proposalId: string): Promise<{ readonly discarded: boolean }>
 	exportBoardPdfHtml?(

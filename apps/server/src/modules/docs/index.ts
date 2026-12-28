@@ -19,6 +19,7 @@ import { authorizeWorkspaceDocAction } from './page-access'
 import {
 	AddTeamspaceMemberBody,
 	BoardCardsQuery,
+	BoardGhostAcceptQuery,
 	BoardGhostProposalParam,
 	BoardOpsBody,
 	BoardPdfHtmlExportQuery,
@@ -657,18 +658,22 @@ export function docsModule(
 			.post(
 				'/docs/pages/:id/board/vote-sessions',
 				{ params: PageIdParam, body: CreateBoardVoteSessionBody },
-				({ params, body, inWorkspace, set }) =>
-					inWorkspace(async (tx, actor) => {
-						const result = await createBoardVoteSession(tx, actor, params.id, body)
-						set.status = 201
-						return result
-					})
+				async ({ params, body, workspaceCtx, inWorkspace, set }) => {
+					const result = await inWorkspace((tx, actor) =>
+						createBoardVoteSession(tx, actor, params.id, body, { collabBridge })
+					)
+					set.status = 201
+					await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'votes')
+					return result
+				}
 			)
 			.post(
 				'/docs/pages/:id/board/vote-sessions/:sessionId/votes',
 				{ params: BoardVoteSessionParam, body: CastBoardVoteBody },
 				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) => castBoardVote(tx, actor, params.id, params.sessionId, body.elementId))
+					inWorkspace((tx, actor) =>
+						castBoardVote(tx, actor, params.id, params.sessionId, body.elementId, { collabBridge })
+					)
 			)
 			.delete(
 				'/docs/pages/:id/board/vote-sessions/:sessionId/votes/:elementId',
@@ -681,10 +686,13 @@ export function docsModule(
 			.post(
 				'/docs/pages/:id/board/vote-sessions/:sessionId/actions',
 				{ params: BoardVoteSessionParam, body: BoardVoteSessionActionBody },
-				({ params, body, inWorkspace }) =>
-					inWorkspace((tx, actor) =>
+				async ({ params, body, workspaceCtx, inWorkspace }) => {
+					const result = await inWorkspace((tx, actor) =>
 						updateBoardVoteSessionStatus(tx, actor, params.id, params.sessionId, body.action)
 					)
+					await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'votes')
+					return result
+				}
 			)
 			.get(
 				'/docs/pages/:id/board/cards',
@@ -754,6 +762,7 @@ export function docsModule(
 					const svg = await inWorkspace((tx, actor) =>
 						exportWhiteboardSvg(tx, actor, params.id, {
 							...(integrations?.resolveBoardCards ? { resolveCards: integrations.resolveBoardCards } : {}),
+							collabBridge,
 							dark: query.dark === '1' || query.dark === 'true',
 							transparent: query.transparent === '1' || query.transparent === 'true',
 							frameId: query.frameId
@@ -778,6 +787,7 @@ export function docsModule(
 					const html = await inWorkspace((tx, actor) =>
 						exportWhiteboardPdfHtml(tx, actor, params.id, {
 							...(integrations?.resolveBoardCards ? { resolveCards: integrations.resolveBoardCards } : {}),
+							collabBridge,
 							dark: query.dark === '1' || query.dark === 'true',
 							autoPrint: query.autoPrint === '1' || query.autoPrint === 'true'
 						})
@@ -793,10 +803,14 @@ export function docsModule(
 			)
 			.post(
 				'/docs/pages/:id/board/ghost/:proposalId/accept',
-				{ params: BoardGhostProposalParam },
-				async ({ params, workspaceCtx, inWorkspace }) => {
+				{ params: BoardGhostProposalParam, query: BoardGhostAcceptQuery },
+				async ({ params, query, workspaceCtx, inWorkspace }) => {
+					const appliedLocally = query.appliedLocally === '1' || query.appliedLocally === 'true'
 					const res = await inWorkspace((tx, actor) =>
-						acceptBoardGhostProposal(tx, actor, params.id, params.proposalId, { collabBridge })
+						acceptBoardGhostProposal(tx, actor, params.id, params.proposalId, {
+							collabBridge,
+							appliedLocally
+						})
 					)
 					if (pubsub && res.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, res.cursor)
 					return { accepted: res.accepted, opsCount: res.opsCount }
@@ -1203,7 +1217,7 @@ export function docsModule(
 				{ params: PageIdParam, body: CreateDocVersionBody },
 				async ({ params, body, inWorkspace, set }) => {
 					const result = await inWorkspace((tx, actor) =>
-						createNamedDocVersion(tx, actor, params.id, body.label)
+						createNamedDocVersion(tx, actor, params.id, body.label, { collabBridge })
 					)
 					set.status = 201
 					return result.data
@@ -1253,6 +1267,9 @@ export function docsModule(
 					if (!res.replayed && pubsub && res.body.cursor > 0) {
 						await pubsub.publishCursor(workspaceCtx.workspaceId, res.body.cursor)
 					}
+					if (!res.replayed) {
+						await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'comments')
+					}
 					return res.body.data
 				}
 			)
@@ -1264,6 +1281,7 @@ export function docsModule(
 						updateDocComment(tx, actor, params.id, params.commentId, body)
 					)
 					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'comments')
 					return result.data
 				}
 			)
@@ -1275,6 +1293,7 @@ export function docsModule(
 						resolveDocComment(tx, actor, params.id, params.commentId, body)
 					)
 					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'comments')
 					return result.data
 				}
 			)
@@ -1286,6 +1305,7 @@ export function docsModule(
 						deleteDocComment(tx, actor, params.id, params.commentId)
 					)
 					if (pubsub && result.cursor > 0) await pubsub.publishCursor(workspaceCtx.workspaceId, result.cursor)
+					await pubsub?.publishCollabSignal?.(workspaceCtx.workspaceId, params.id, 'comments')
 					return { deleted: true, id: result.id }
 				}
 			)

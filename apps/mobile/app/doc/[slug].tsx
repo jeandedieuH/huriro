@@ -1,5 +1,5 @@
 import type { DocCommentDto, DocPageDetailDto, DocSuggestionDto, DocVersionDto } from '@huriro/contracts'
-import { useCollectionItems, useSyncEngine } from '@huriro/sync-client'
+import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
 	ArrowLeft,
@@ -16,7 +16,11 @@ import { Pressable, ScrollView, Share, Text, View } from 'react-native'
 import type { StyleState } from 'react-native-enriched-markdown'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { DocCoverBanner } from '../../src/components/docs/doc-cover-banner'
-import { extractMarkdownHeadings, verificationBadgeMeta } from '../../src/components/docs/doc-helpers'
+import {
+	extractMarkdownHeadings,
+	mergeSyncedDocPage,
+	verificationBadgeMeta
+} from '../../src/components/docs/doc-helpers'
 import {
 	DocMarkdownEditor,
 	type DocMarkdownEditorHandle,
@@ -49,6 +53,9 @@ export default function DocReaderEditorScreen() {
 		() => pages.find((p) => p.slug === slug || p.id === slug) ?? null,
 		[pages, slug]
 	)
+	const replicaPageRef = useRef(replicaPage)
+	replicaPageRef.current = replicaPage
+	const loadSeqRef = useRef(0)
 
 	const [detail, setDetail] = useState<DocPageDetailDto | null>(null)
 	const [markdown, setMarkdown] = useState('')
@@ -71,11 +78,13 @@ export default function DocReaderEditorScreen() {
 
 	const loadDoc = useCallback(async () => {
 		if (!slug || !runtime) return
+		const seq = ++loadSeqRef.current
+		const currentReplicaPage = replicaPageRef.current
 		setLoading(true)
 		try {
 			if (runtime.isPreview) {
 				const fallbackMd = [
-					`# ${replicaPage?.title ?? 'Engineering Handbook'}`,
+					`# ${currentReplicaPage?.title ?? 'Engineering Handbook'}`,
 					'',
 					'Reader-first mobile documentation powered by `@huriro/editor` and local SQLite sync.',
 					'',
@@ -85,19 +94,19 @@ export default function DocReaderEditorScreen() {
 					'- Native keyboard-docked formatting toolbar'
 				].join('\n')
 				setMarkdown((prev) => prev || fallbackMd)
-				if (replicaPage) {
+				if (currentReplicaPage) {
 					setDetail({
-						page: replicaPage,
+						page: currentReplicaPage,
 						stateBase64: '',
 						stateVectorBase64: '',
-						byteSize: replicaPage.byteSize,
+						byteSize: currentReplicaPage.byteSize,
 						plainText: fallbackMd,
 						headings: [],
 						comments: [
 							{
 								id: 'preview-comment-1',
 								workspaceId: engine.workspaceId,
-								pageId: replicaPage.id,
+								pageId: currentReplicaPage.id,
 								parentId: null,
 								authorType: 'user',
 								authorId: engine.currentUserId,
@@ -110,8 +119,8 @@ export default function DocReaderEditorScreen() {
 								bodyText: 'Verified cold start on iOS Simulator and Android emulator.',
 								resolvedAt: null,
 								resolvedBy: null,
-								createdAt: replicaPage.createdAt,
-								updatedAt: replicaPage.updatedAt,
+								createdAt: currentReplicaPage.createdAt,
+								updatedAt: currentReplicaPage.updatedAt,
 								deletedAt: null,
 								version: 1
 							}
@@ -126,7 +135,7 @@ export default function DocReaderEditorScreen() {
 							{
 								id: 'preview-sugg-1',
 								workspaceId: engine.workspaceId,
-								pageId: replicaPage.id,
+								pageId: currentReplicaPage.id,
 								groupId: 'grp-1',
 								kind: 'replace',
 								authorType: 'agent',
@@ -137,8 +146,8 @@ export default function DocReaderEditorScreen() {
 								status: 'open',
 								resolvedBy: null,
 								resolvedAt: null,
-								createdAt: replicaPage.createdAt,
-								updatedAt: replicaPage.updatedAt,
+								createdAt: currentReplicaPage.createdAt,
+								updatedAt: currentReplicaPage.updatedAt,
 								version: 1
 							}
 						]
@@ -147,7 +156,7 @@ export default function DocReaderEditorScreen() {
 						{
 							id: 'preview-comment-1',
 							workspaceId: engine.workspaceId,
-							pageId: replicaPage.id,
+							pageId: currentReplicaPage.id,
 							parentId: null,
 							authorType: 'user',
 							authorId: engine.currentUserId,
@@ -160,8 +169,8 @@ export default function DocReaderEditorScreen() {
 							bodyText: 'Verified cold start on iOS Simulator and Android emulator.',
 							resolvedAt: null,
 							resolvedBy: null,
-							createdAt: replicaPage.createdAt,
-							updatedAt: replicaPage.updatedAt,
+							createdAt: currentReplicaPage.createdAt,
+							updatedAt: currentReplicaPage.updatedAt,
 							deletedAt: null,
 							version: 1
 						}
@@ -170,7 +179,7 @@ export default function DocReaderEditorScreen() {
 						{
 							id: 'preview-sugg-1',
 							workspaceId: engine.workspaceId,
-							pageId: replicaPage.id,
+							pageId: currentReplicaPage.id,
 							groupId: 'grp-1',
 							kind: 'replace',
 							authorType: 'agent',
@@ -181,8 +190,8 @@ export default function DocReaderEditorScreen() {
 							status: 'open',
 							resolvedBy: null,
 							resolvedAt: null,
-							createdAt: replicaPage.createdAt,
-							updatedAt: replicaPage.updatedAt,
+							createdAt: currentReplicaPage.createdAt,
+							updatedAt: currentReplicaPage.updatedAt,
 							version: 1
 						}
 					])
@@ -193,36 +202,71 @@ export default function DocReaderEditorScreen() {
 			const fetched = /^[0-9a-f-]{36}$/i.test(slug)
 				? await runtime.api.getDocById(slug)
 				: await runtime.api.getDocBySlug(slug)
+			if (seq !== loadSeqRef.current) return
 			setDetail(fetched)
 			setComments(fetched.comments)
 			setSuggestions(fetched.suggestions ?? [])
 			const exported = await runtime.api.exportDocMarkdown(fetched.page.id).catch(() => null)
+			if (seq !== loadSeqRef.current) return
 			setMarkdown(exported?.markdown ?? fetched.plainText)
 			const vers = await runtime.api.listDocVersions(fetched.page.id).catch(() => [])
+			if (seq !== loadSeqRef.current) return
 			setVersions(vers)
 		} catch {
-			if (replicaPage) {
-				setMarkdown((prev) => prev || `# ${replicaPage.title}\n`)
+			if (seq === loadSeqRef.current && currentReplicaPage) {
+				setMarkdown((prev) => prev || `# ${currentReplicaPage.title}\n`)
 			}
 		} finally {
-			setLoading(false)
+			if (seq === loadSeqRef.current) {
+				setLoading(false)
+			}
 		}
-	}, [engine.currentUserId, engine.workspaceId, replicaPage, runtime, slug])
+		// Keep replicaPage out of deps: whiteboard ops and doc saves bump doc_pages.updated_at
+		// via sync, and re-running loadDoc sets loading=true which unmounts BoardSkiaView.
+	}, [engine.currentUserId, engine.workspaceId, runtime, slug])
 
 	useEffect(() => {
 		void loadDoc()
 	}, [loadDoc])
 
+	const detailPageId = detail?.page.id ?? null
+	// Sync metadata updates (title, lock, updatedAt) in place without touching stateBase64 or remounting.
+	useEffect(() => {
+		if (!detailPageId || !replicaPage || replicaPage.id !== detailPageId) return
+		setDetail((prev) => mergeSyncedDocPage(prev, replicaPage))
+	}, [detailPageId, replicaPage])
+
+	// Refresh comments & remote board updates silently without setting loading=true (which unmounts Skia).
+	useSyncInvalidation(
+		(c) =>
+			Boolean(detailPageId) &&
+			((c.entity === 'doc_comment' && c.scope.includes(`doc_page:${detailPageId}`)) ||
+				(c.entity === 'doc_page' && c.id === detailPageId)),
+		() => {
+			if (!detailPageId || !runtime || runtime.isPreview) return
+			void runtime.api
+				.getDocById(detailPageId)
+				.then((fetched) => {
+					setDetail(fetched)
+					setComments(fetched.comments)
+				})
+				.catch(() => {
+					// Preserve current board view on transient refresh errors.
+				})
+		}
+	)
+
 	const activePage = detail?.page ?? replicaPage
+	const activePageTitle = activePage?.title ?? null
 	const childPages = useMemo(
 		() => (activePage ? pages.filter((p) => p.parentId === activePage.id && p.archivedAt === null) : []),
 		[activePage, pages]
 	)
 	useEffect(() => {
-		if (!activePage) return
-		setActiveContextLabel(`Doc: ${activePage.title}`)
+		if (!activePageTitle) return
+		setActiveContextLabel(`Doc: ${activePageTitle}`)
 		return () => setActiveContextLabel(null)
-	}, [activePage, setActiveContextLabel])
+	}, [activePageTitle, setActiveContextLabel])
 
 	async function handleAddSubpage() {
 		if (!activePage || busy) return

@@ -1,4 +1,5 @@
 import type { BoardOp, DocCommentDto, DocPageDetailDto, DocPageDto } from '@huriro/contracts'
+import { useSyncEngine } from '@huriro/sync-client'
 import { STICKY_PALETTE_TOKENS } from '@huriro/whiteboard'
 import {
 	ArrowLeft,
@@ -17,10 +18,10 @@ import {
 	ZoomIn,
 	ZoomOut
 } from 'lucide-react-native'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { hapticLight, hapticSelection, hapticSuccess } from '../../lib/haptics'
+import { hapticLight, hapticMedium, hapticSelection, hapticSuccess } from '../../lib/haptics'
 import { useMobileRuntime } from '../../lib/runtime-context'
 import { useHuriroColors } from '../../lib/theme'
 import { DocCommentsSheet } from '../docs/doc-sheets'
@@ -33,6 +34,12 @@ import {
 	type MobileBoardTool
 } from './board-helpers'
 import { type BoardCommandSignal, BoardSkiaView } from './board-skia-view'
+import {
+	countPendingBoardOps,
+	deletePendingBoardOps,
+	enqueuePendingBoardOps,
+	listPendingBoardOps
+} from './board-sqlite-cache'
 
 export interface MobileBoardScreenProps {
 	readonly page: DocPageDto
@@ -74,10 +81,11 @@ export function MobileBoardScreen({
 }: MobileBoardScreenProps) {
 	const insets = useSafeAreaInsets()
 	const colors = useHuriroColors()
+	const engine = useSyncEngine()
 	const { runtime } = useMobileRuntime()
 
 	const isReadOnly = Boolean(page.isLocked) || detail?.canWrite === false
-	const [tool, setTool] = useState<MobileBoardTool>(isReadOnly ? 'pan' : 'select')
+	const [tool, setTool] = useState<MobileBoardTool>('pan')
 	const [stickyColor, setStickyColor] = useState<string>(MOBILE_DEFAULT_STICKY_COLOR)
 	const [penColor, setPenColor] = useState<string>(MOBILE_PEN_COLORS[0])
 	const [penWidth, setPenWidth] = useState<number>(4)
@@ -88,13 +96,73 @@ export function MobileBoardScreen({
 	const [commandSignal, setCommandSignal] = useState<BoardCommandSignal | undefined>(undefined)
 	const [showStyleSheet, setShowStyleSheet] = useState(false)
 	const [showComments, setShowComments] = useState(false)
-	const [followingPeer, setFollowingPeer] = useState(false)
+	const [pendingOpsCount, setPendingOpsCount] = useState(0)
+	const [isFlushingOps, setIsFlushingOps] = useState(false)
+	const [isOnline, setIsOnline] = useState(() => engine.getStatus().online)
+	const flushingRef = useRef(false)
+	const mountedRef = useRef(true)
 	const [pendingPin, setPendingPin] = useState<
 		{ readonly x: number; readonly y: number; readonly elementId?: string } | undefined
 	>(undefined)
 	const [busyComment, setBusyComment] = useState(false)
 
+	useEffect(() => {
+		mountedRef.current = true
+		return () => {
+			mountedRef.current = false
+		}
+	}, [])
+
 	const activeCommentsCount = comments.filter((c) => c.deletedAt === null && c.resolvedAt === null).length
+
+	const flushPendingOps = useCallback(async () => {
+		if (!runtime || runtime.isPreview || isReadOnly || flushingRef.current) return
+		if (!engine.getStatus().online) {
+			const count = await countPendingBoardOps(page.id)
+			if (mountedRef.current) setPendingOpsCount(count)
+			return
+		}
+		flushingRef.current = true
+		if (mountedRef.current) setIsFlushingOps(true)
+		try {
+			while (mountedRef.current && engine.getStatus().online) {
+				const queued = await listPendingBoardOps(page.id)
+				if (queued.length === 0) break
+				let failed = false
+				for (const row of queued) {
+					try {
+						await runtime.api.applyBoardOps(page.id, row.ops)
+						await deletePendingBoardOps([row.id])
+					} catch {
+						// Stop in order to preserve causal op sequence; retry on next online transition.
+						failed = true
+						break
+					}
+				}
+				if (failed) break
+			}
+			const remaining = await countPendingBoardOps(page.id)
+			if (mountedRef.current) setPendingOpsCount(remaining)
+		} finally {
+			flushingRef.current = false
+			if (mountedRef.current) setIsFlushingOps(false)
+		}
+	}, [engine, isReadOnly, page.id, runtime])
+
+	useEffect(() => {
+		void countPendingBoardOps(page.id).then(setPendingOpsCount)
+		void flushPendingOps()
+		let prevOnline = engine.getStatus().online
+		const unsubscribe = engine.subscribe(() => {
+			const nextOnline = engine.getStatus().online
+			setIsOnline(nextOnline)
+			if (!prevOnline && nextOnline) {
+				void flushPendingOps()
+			}
+			prevOnline = nextOnline
+		})
+		return unsubscribe
+	}, [engine, flushPendingOps, page.id])
 
 	function dispatchCommand(command: BoardCommandSignal['command']) {
 		setCommandSignal((prev) => ({ seq: (prev?.seq ?? 0) + 1, command }))
@@ -134,8 +202,13 @@ export function MobileBoardScreen({
 
 	function handleStateChange(_stateBase64: string, ops: readonly BoardOp[]) {
 		if (!runtime || runtime.isPreview || isReadOnly || ops.length === 0) return
-		void runtime.api.applyBoardOps(page.id, ops).catch(() => {
-			// Offline edits remain safely cached in the native expo-sqlite board store
+		// Always enqueue into SQLite first so ops flush in strict FIFO causal order.
+		void enqueuePendingBoardOps(page.id, ops).then(async () => {
+			const count = await countPendingBoardOps(page.id)
+			if (mountedRef.current) setPendingOpsCount(count)
+			if (engine.getStatus().online) {
+				void flushPendingOps()
+			}
 		})
 	}
 
@@ -231,14 +304,15 @@ export function MobileBoardScreen({
 							setShowComments(true)
 						}}
 					/>
-					<Pill
-						label={followingPeer ? 'Following' : 'Follow'}
-						active={followingPeer}
-						onPress={() => {
-							void hapticSelection()
-							setFollowingPeer((v) => !v)
-						}}
-					/>
+					{pendingOpsCount > 0 ? (
+						<StatusBadge
+							label={
+								isOnline && isFlushingOps
+									? `Syncing (${pendingOpsCount})`
+									: `Pending offline (${pendingOpsCount})`
+							}
+						/>
+					) : null}
 				</ScrollView>
 			</View>
 
@@ -270,6 +344,7 @@ export function MobileBoardScreen({
 					onHaptic={(kind) => {
 						if (kind === 'selection') void hapticSelection()
 						else if (kind === 'light') void hapticLight()
+						else if (kind === 'medium') void hapticMedium()
 						else void hapticSuccess()
 					}}
 					onCreateComment={(pin) => {

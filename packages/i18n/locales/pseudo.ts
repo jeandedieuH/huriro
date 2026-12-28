@@ -3035,7 +3035,18 @@ export const pseudo = {
 		'⟪Pííck àà tóóóól béélóów óór clííck àànýýwhééréé tóó stààrt skéétchííng íídééààs.⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'whiteboard.status.connected': '⟪Líívéé⟫ ~',
 	'whiteboard.status.connecting': '⟪Cóónnééctííng…⟫ ~~~~',
+	'whiteboard.status.saving': '⟪Sààvííng…⟫ ~~',
 	'whiteboard.status.offline': '⟪Óófflíínéé⟫ ~~',
+	'whiteboard.status.offline-unsaved': '⟪Óófflíínéé (úúnsààvééd)⟫ ~~~~~~',
+	'whiteboard.status.revoked': '⟪Ààccééss réévóókééd⟫ ~~~~~',
+	'whiteboard.access-revoked-banner':
+		'⟪Ýýóóúúr ààccééss tóó thíís whíítéébóóààrd hààs ééndééd. Réécóónnééct óór ààsk ààn éédíítóór fóór ààccééss.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'whiteboard.peers.more': '⟪+{cóóúúnt} móóréé cóóllààbóórààtóórs⟫ ~~~~~~~~~',
+	'whiteboard.peers.editing': '⟪Éédíítííng⟫ ~~',
+	'whiteboard.limit.too-large':
+		'⟪Whíítéébóóààrd rééààchééd ííts 40 MB síízéé líímíít. Réémóóvéé úúnúúsééd éélééméénts bééfóóréé ààddííng móóréé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'whiteboard.limit.max-elements':
+		'⟪Whíítéébóóààrd rééààchééd théé 50,000 éélééméént líímíít.⟫ ~~~~~~~~~~~~~~~',
 	'whiteboard.text-placeholder': '⟪Týýpéé hééréé…⟫ ~~~~',
 	'whiteboard.tool.connector': '⟪Cóónnééctóór (C)⟫ ~~~~~',
 	'whiteboard.tool.frame': '⟪Frààméé (F)⟫ ~~~',

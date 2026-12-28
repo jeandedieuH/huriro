@@ -2892,7 +2892,17 @@ export const en = {
 	'whiteboard.empty-hint': 'Pick a tool below or click anywhere to start sketching ideas.',
 	'whiteboard.status.connected': 'Live',
 	'whiteboard.status.connecting': 'Connecting…',
+	'whiteboard.status.saving': 'Saving…',
 	'whiteboard.status.offline': 'Offline',
+	'whiteboard.status.offline-unsaved': 'Offline (unsaved)',
+	'whiteboard.status.revoked': 'Access revoked',
+	'whiteboard.access-revoked-banner':
+		'Your access to this whiteboard has ended. Reconnect or ask an editor for access.',
+	'whiteboard.peers.more': '+{count} more collaborators',
+	'whiteboard.peers.editing': 'Editing',
+	'whiteboard.limit.too-large':
+		'Whiteboard reached its 40 MB size limit. Remove unused elements before adding more.',
+	'whiteboard.limit.max-elements': 'Whiteboard reached the 50,000 element limit.',
 	'whiteboard.text-placeholder': 'Type here…',
 	// Whiteboards W2 Pro tooling
 	/* Tool label: connector line between elements (shortcut C) */

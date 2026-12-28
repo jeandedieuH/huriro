@@ -9,9 +9,39 @@ import type { ActorContext } from '@huriro/domain'
 import { createEmptyBoardState, listBoardElements } from '@huriro/whiteboard'
 import * as Y from 'yjs'
 import { HttpError } from '../../api/error'
+import type { CollabDirectBridge } from './collab-ticket'
 import { DOCS_EVENTS } from './events'
 import { requireDocPageAccess } from './page-access'
 import { auditDocsAction, emitDocsEvent, getDocStateRow } from './repo'
+
+async function loadBoardStateBytes(
+	tx: Queryable,
+	workspaceId: string,
+	pageId: string,
+	collabBridge?: CollabDirectBridge
+): Promise<Uint8Array> {
+	if (collabBridge?.isRoomLoaded?.(workspaceId, pageId)) {
+		const live = collabBridge.readYDocSnapshot?.(workspaceId, pageId)
+		if (live) return live
+	}
+	const stateRow = await getDocStateRow(tx, workspaceId, pageId)
+	return stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state
+}
+
+function isDescendantOfFrame(
+	element: { readonly id: string; readonly parentId: string | null },
+	frameElementId: string,
+	byId: ReadonlyMap<string, { readonly id: string; readonly parentId: string | null }>
+): boolean {
+	let parentId = element.parentId
+	const visited = new Set<string>([element.id])
+	while (parentId && !visited.has(parentId)) {
+		if (parentId === frameElementId) return true
+		visited.add(parentId)
+		parentId = byId.get(parentId)?.parentId ?? null
+	}
+	return false
+}
 
 interface VoteSessionRow {
 	readonly id: string
@@ -172,18 +202,20 @@ async function assertVoteElementExists(
 	workspaceId: string,
 	pageId: string,
 	elementId: string,
-	frameElementId: string | null
+	frameElementId: string | null,
+	collabBridge?: CollabDirectBridge
 ): Promise<void> {
-	const stateRow = await getDocStateRow(tx, workspaceId, pageId)
+	const stateBytes = await loadBoardStateBytes(tx, workspaceId, pageId, collabBridge)
 	const doc = new Y.Doc()
 	try {
-		Y.applyUpdate(doc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+		Y.applyUpdate(doc, stateBytes)
 		const elements = listBoardElements(doc)
-		const element = elements.find((candidate) => candidate.id === elementId)
+		const byId = new Map(elements.map((candidate) => [candidate.id, candidate]))
+		const element = byId.get(elementId)
 		if (!element || element.type === 'frame') {
 			throw new HttpError(422, 'validation_failed', 'Vote target must be an existing non-frame board element')
 		}
-		if (frameElementId && element.parentId !== frameElementId) {
+		if (frameElementId && !isDescendantOfFrame(element, frameElementId, byId)) {
 			throw new HttpError(422, 'validation_failed', 'Vote target is outside the session frame')
 		}
 	} finally {
@@ -217,16 +249,17 @@ export async function createBoardVoteSession(
 	tx: Queryable,
 	actor: ActorContext,
 	pageId: string,
-	input: CreateBoardVoteSessionBody
+	input: CreateBoardVoteSessionBody,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
 ): Promise<{ readonly data: BoardVoteSessionDto }> {
 	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.write')
 	if (page.pageKind !== 'whiteboard')
 		throw new HttpError(422, 'validation_failed', 'Target page is not a whiteboard')
 	if (input.frameElementId) {
-		const stateRow = await getDocStateRow(tx, actor.workspaceId, page.id)
+		const stateBytes = await loadBoardStateBytes(tx, actor.workspaceId, page.id, opts?.collabBridge)
 		const doc = new Y.Doc()
 		try {
-			Y.applyUpdate(doc, stateRow ? new Uint8Array(stateRow.state) : createEmptyBoardState().state)
+			Y.applyUpdate(doc, stateBytes)
 			const frame = listBoardElements(doc).find((el) => el.id === input.frameElementId)
 			if (frame?.type !== 'frame') {
 				throw new HttpError(
@@ -272,13 +305,21 @@ export async function castBoardVote(
 	actor: ActorContext,
 	pageId: string,
 	sessionId: string,
-	elementId: string
+	elementId: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
 ): Promise<{ readonly data: BoardVoteSessionDto }> {
 	await requireDocPageAccess(tx, actor, pageId, 'doc.comment')
 	const session = await loadSession(tx, actor.workspaceId, pageId, sessionId, true)
 	if (!session) throw new HttpError(404, 'not_found', 'Vote session not found')
 	if (session.status !== 'open') throw new HttpError(409, 'vote_session_closed', 'Vote session is not open')
-	await assertVoteElementExists(tx, actor.workspaceId, pageId, elementId, session.frame_element_id)
+	await assertVoteElementExists(
+		tx,
+		actor.workspaceId,
+		pageId,
+		elementId,
+		session.frame_element_id,
+		opts?.collabBridge
+	)
 
 	const existing = await tx<{ id: string }[]>`
 		SELECT id FROM whiteboard_votes
