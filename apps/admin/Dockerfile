@@ -19,13 +19,15 @@ COPY packages/test-utils/package.json packages/test-utils/
 COPY packages/ui/package.json packages/ui/
 COPY packages/whiteboard/package.json packages/whiteboard/
 COPY apps/admin/package.json apps/admin/
+COPY apps/desktop/package.json apps/desktop/
 COPY apps/docs/package.json apps/docs/
 COPY apps/marketing/package.json apps/marketing/
 COPY apps/mobile/package.json apps/mobile/
 COPY apps/platform/package.json apps/platform/
 COPY apps/server/package.json apps/server/
 
-RUN bun install --frozen-lockfile
+# Skip root postinstall (mobile EAS asset fetcher, no-op outside EAS and excluded by .dockerignore; aligns with §19.6).
+RUN bun install --frozen-lockfile --ignore-scripts
 
 COPY packages ./packages
 # dist/ is excluded from the Docker context; rebuild the token artifacts from source.

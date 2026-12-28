@@ -23,6 +23,7 @@ COPY packages/test-utils/package.json packages/test-utils/
 COPY packages/ui/package.json packages/ui/
 COPY packages/whiteboard/package.json packages/whiteboard/
 COPY apps/admin/package.json apps/admin/
+COPY apps/desktop/package.json apps/desktop/
 COPY apps/docs/package.json apps/docs/
 COPY apps/marketing/package.json apps/marketing/
 COPY apps/mobile/package.json apps/mobile/
@@ -30,7 +31,8 @@ COPY apps/platform/package.json apps/platform/
 COPY apps/server/package.json apps/server/
 
 FROM manifests AS web-builder
-RUN bun install --frozen-lockfile
+# Skip root postinstall (mobile EAS asset fetcher, no-op outside EAS and excluded by .dockerignore; aligns with §19.6).
+RUN bun install --frozen-lockfile --ignore-scripts
 COPY packages ./packages
 # dist/ is excluded from the Docker context; rebuild the token artifacts from source.
 RUN bun run --cwd packages/design-tokens gen
@@ -39,13 +41,13 @@ RUN bun run --cwd apps/platform build \
 	&& bun -e 'import { existsSync, readFileSync } from "node:fs"; const html = readFileSync("apps/platform/.output/public/index.html", "utf8"); const refs = [...new Set([...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))]; if (!refs.some((r) => r.endsWith(".css"))) throw new Error("No CSS asset in index.html"); for (const r of refs) { if (!existsSync("apps/platform/.output/public" + r)) throw new Error("Missing built asset: " + r); }'
 
 FROM manifests AS server-builder
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --ignore-scripts
 COPY packages ./packages
 COPY apps/server ./apps/server
 RUN bun run --cwd apps/server build
 
 FROM manifests AS prod-deps
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
 FROM oven/bun:1.5.0-slim
 WORKDIR /app
