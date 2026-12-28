@@ -21,6 +21,7 @@ export interface VendorTask {
 	readonly scriptPath: string
 	readonly args: readonly string[]
 	readonly requiredPaths: readonly string[]
+	readonly requiredTools?: readonly string[]
 }
 
 const VALID_PLATFORMS = new Set<string>(['android', 'ios', 'all'])
@@ -98,18 +99,21 @@ export function readEnrichedMarkdownFlags(pkgJson: Readonly<Record<string, unkno
 /**
  * Build the exact upstream vendoring commands for the resolved package root.
  * RaTeX XCFramework is Apple-only (Android math comes from Maven
- * `io.github.erweixin:ratex-android`), so Android builds skip that download.
+ * `io.github.erweixin:ratex-android`), so Android builds and non-macOS `--platform all`
+ * runs skip that download (Windows/Linux cannot run CocoaPods and Windows lacks `unzip`).
  */
 export function buildVendorTasks({
 	pkgRoot,
 	platform,
 	flags,
-	force = false
+	force = false,
+	hostPlatform = process.platform
 }: {
 	readonly pkgRoot: string
 	readonly platform: TargetPlatform
 	readonly flags: EnrichedMarkdownFlags
 	readonly force?: boolean
+	readonly hostPlatform?: NodeJS.Platform
 }): VendorTask[] {
 	const tasks: VendorTask[] = []
 	const forceArgs = force ? ['--force'] : []
@@ -127,21 +131,36 @@ export function buildVendorTasks({
 				join(pkgRoot, 'cpp/highlight/grammar-versions.json'),
 				...forceArgs
 			],
-			requiredPaths: [join(vendorDir, 'grammars/.stamp')]
+			requiredPaths: [join(vendorDir, 'grammars/.stamp')],
+			requiredTools: ['tar']
 		})
 	}
 
-	if (flags.enableMath && platform !== 'android') {
+	const shouldFetchRatex =
+		flags.enableMath && (platform === 'ios' || (platform === 'all' && hostPlatform === 'darwin'))
+	if (shouldFetchRatex) {
 		const iosVendor = join(pkgRoot, 'ios/vendor')
 		tasks.push({
 			label: 'RaTeX iOS XCFramework',
 			scriptPath: join(pkgRoot, 'vendor-ratex.mjs'),
 			args: ['--manifest', join(pkgRoot, 'ratex-version.json'), '--output', iosVendor, ...forceArgs],
-			requiredPaths: [join(iosVendor, '.stamp'), join(iosVendor, 'RaTeX.xcframework/Info.plist')]
+			requiredPaths: [join(iosVendor, '.stamp'), join(iosVendor, 'RaTeX.xcframework/Info.plist')],
+			requiredTools: ['tar', 'unzip']
 		})
 	}
 
 	return tasks
+}
+
+function assertToolAvailable(tool: string, label: string): void {
+	const probe = spawnSync(tool, tool === 'unzip' ? ['-v'] : ['--version'], { stdio: 'ignore' })
+	if (probe.error && (probe.error as NodeJS.ErrnoException).code === 'ENOENT') {
+		const hint =
+			tool === 'unzip'
+				? ' Install `unzip` (or add Git for Windows `usr/bin` to PATH), or run iOS builds on macOS/EAS.'
+				: ''
+		throw new Error(`${LOG_PREFIX} Required command "${tool}" was not found on PATH for ${label}.${hint}`)
+	}
 }
 
 function runVendorScript(scriptPath: string, args: readonly string[]): void {
@@ -185,6 +204,12 @@ function main(): void {
 		force: options.force
 	})
 
+	if (flags.enableMath && targetPlatform === 'all' && process.platform !== 'darwin') {
+		console.log(
+			`${LOG_PREFIX} Skipping RaTeX iOS XCFramework on ${process.platform} (Apple-only; Android uses Maven ratex-android).`
+		)
+	}
+
 	if (tasks.length === 0) {
 		console.log(`${LOG_PREFIX} No native assets enabled for platform "${targetPlatform}".`)
 		return
@@ -194,6 +219,14 @@ function main(): void {
 	for (const task of tasks) {
 		if (!existsSync(task.scriptPath)) {
 			throw new Error(`${LOG_PREFIX} Missing upstream script for ${task.label}: ${task.scriptPath}`)
+		}
+		// Fail fast before downloading large archives when upstream extractor tools are missing.
+		const alreadyPresent =
+			!options.force && task.requiredPaths.every((requiredPath) => existsSync(requiredPath))
+		if (!alreadyPresent) {
+			for (const tool of task.requiredTools ?? []) {
+				assertToolAvailable(tool, task.label)
+			}
 		}
 		console.log(`${LOG_PREFIX} Restoring ${task.label}...`)
 		runVendorScript(task.scriptPath, task.args)

@@ -70,26 +70,45 @@ describe('fetch-enriched-markdown-assets', () => {
 		})
 	})
 
-	test('buildVendorTasks skips iOS-only RaTeX XCFramework on Android and requires stamps', () => {
+	test('buildVendorTasks skips iOS-only RaTeX XCFramework on Android and non-macOS all runs', () => {
 		const pkgRoot = '/tmp/pkg'
 		const androidTasks = buildVendorTasks({
 			pkgRoot,
 			platform: 'android',
-			flags: { enableCodeHighlight: true, enableMath: true }
+			flags: { enableCodeHighlight: true, enableMath: true },
+			hostPlatform: 'darwin'
 		})
 		expect(androidTasks.map((t) => t.label)).toEqual(['tree-sitter grammars'])
 		expect(androidTasks[0]?.args).toContain('--from-npm')
 		expect(androidTasks[0]?.requiredPaths).toEqual([join(pkgRoot, 'cpp/highlight/vendor/grammars/.stamp')])
 
+		const winAllTasks = buildVendorTasks({
+			pkgRoot,
+			platform: 'all',
+			flags: { enableCodeHighlight: true, enableMath: true },
+			hostPlatform: 'win32'
+		})
+		expect(winAllTasks.map((t) => t.label)).toEqual(['tree-sitter grammars'])
+
+		const macAllTasks = buildVendorTasks({
+			pkgRoot,
+			platform: 'all',
+			flags: { enableCodeHighlight: true, enableMath: true },
+			hostPlatform: 'darwin'
+		})
+		expect(macAllTasks.map((t) => t.label)).toEqual(['tree-sitter grammars', 'RaTeX iOS XCFramework'])
+
 		const iosTasks = buildVendorTasks({
 			pkgRoot,
 			platform: 'ios',
 			flags: { enableCodeHighlight: true, enableMath: true },
-			force: true
+			force: true,
+			hostPlatform: 'win32'
 		})
 		expect(iosTasks.map((t) => t.label)).toEqual(['tree-sitter grammars', 'RaTeX iOS XCFramework'])
 		expect(iosTasks[0]?.args).toContain('--force')
 		expect(iosTasks[1]?.args).toContain('--force')
+		expect(iosTasks[1]?.requiredTools).toEqual(['tar', 'unzip'])
 		expect(iosTasks[1]?.requiredPaths).toEqual([
 			join(pkgRoot, 'ios/vendor/.stamp'),
 			join(pkgRoot, 'ios/vendor/RaTeX.xcframework/Info.plist')
@@ -99,7 +118,8 @@ describe('fetch-enriched-markdown-assets', () => {
 			buildVendorTasks({
 				pkgRoot,
 				platform: 'all',
-				flags: { enableCodeHighlight: false, enableMath: false }
+				flags: { enableCodeHighlight: false, enableMath: false },
+				hostPlatform: 'darwin'
 			})
 		).toEqual([])
 	})
