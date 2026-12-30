@@ -171,7 +171,7 @@ export function SuggestionReviewPanel({
 											aria-label={t('docs.suggestions.accept')}
 											onClick={() => void onDecide(s.groupId, 'accept')}
 										>
-											<Check className="size-3.5 text-(--success)" aria-hidden />
+											<Check className="size-3.5 text-success" aria-hidden />
 										</Button>
 										<Button
 											type="button"
@@ -192,7 +192,7 @@ export function SuggestionReviewPanel({
 								</p>
 							) : null}
 							{s.afterText ? (
-								<p className="rounded bg-(--success)/10 px-1.5 py-1 text-(--success)">{s.afterText}</p>
+								<p className="rounded bg-(--success)/10 px-1.5 py-1 text-success">{s.afterText}</p>
 							) : null}
 						</li>
 					))}

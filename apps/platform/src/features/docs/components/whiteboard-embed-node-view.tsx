@@ -116,10 +116,10 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 							<img
 								src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewSvg)}`}
 								alt=""
-								className="aspect-[16/8] w-full border-b border-border/70 object-cover"
+								className="aspect-16/8 w-full border-b border-border/70 object-cover"
 							/>
 						) : (
-							<div className="flex aspect-[16/8] w-full items-center justify-center border-b border-border/70 bg-muted/35">
+							<div className="flex aspect-16/8 w-full items-center justify-center border-b border-border/70 bg-muted/35">
 								<Presentation className="size-8 text-muted-foreground" aria-hidden />
 							</div>
 						)}
