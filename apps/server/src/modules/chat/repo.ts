@@ -909,15 +909,22 @@ export async function upsertPendingLinkPreview(
 	urlHash: string
 ): Promise<{ readonly id: string; readonly needsFetch: boolean }> {
 	const [existing] = await tx<
-		{ readonly id: string; readonly status: string; readonly expiresAt: string | null }[]
+		{
+			readonly id: string
+			readonly status: string
+			readonly expiresAt: string | null
+			readonly errorDetail: string | null
+		}[]
 	>`
-		SELECT id, status, expires_at::text AS "expiresAt"
+		SELECT id, status, expires_at::text AS "expiresAt", error_detail AS "errorDetail"
 		FROM chat_link_previews
 		WHERE workspace_id = ${workspaceId} AND url_hash = ${urlHash}
 	`
 	if (existing) {
 		const expired = existing.expiresAt !== null && new Date(existing.expiresAt).getTime() <= Date.now()
-		return { id: existing.id, needsFetch: existing.status === 'pending' || expired }
+		const legacySizeBlock =
+			existing.status === 'blocked' && existing.errorDetail?.startsWith('Response exceed') === true
+		return { id: existing.id, needsFetch: existing.status === 'pending' || expired || legacySizeBlock }
 	}
 	const [inserted] = await tx<{ readonly id: string }[]>`
 		INSERT INTO chat_link_previews (workspace_id, url, url_hash, status)
@@ -955,6 +962,7 @@ export async function getLinkPreviewByUrlHash(
 			readonly url: string
 			readonly status: string
 			readonly expiresAt: string | null
+			readonly errorDetail: string | null
 	  }
 	| undefined
 > {
@@ -964,9 +972,10 @@ export async function getLinkPreviewByUrlHash(
 			readonly url: string
 			readonly status: string
 			readonly expiresAt: string | null
+			readonly errorDetail: string | null
 		}[]
 	>`
-		SELECT id, url, status, expires_at::text AS "expiresAt"
+		SELECT id, url, status, expires_at::text AS "expiresAt", error_detail AS "errorDetail"
 		FROM chat_link_previews
 		WHERE workspace_id = ${workspaceId} AND url_hash = ${urlHash}
 	`

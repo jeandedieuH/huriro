@@ -400,19 +400,17 @@ function decodeHtmlEntities(raw: string): string {
 
 function extractMetaContent(html: string, keys: readonly string[]): string {
 	for (const key of keys) {
-		const reA = new RegExp(
-			`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["'][^>]*>`,
-			'i'
-		)
-		const mA = reA.exec(html)
-		if (mA?.[1]) return decodeHtmlEntities(mA[1])
-
-		const reB = new RegExp(
-			`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["'][^>]*>`,
-			'i'
-		)
-		const mB = reB.exec(html)
-		if (mB?.[1]) return decodeHtmlEntities(mB[1])
+		const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+		const patterns = [
+			new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]*content="([^"]*)"[^>]*>`, 'i'),
+			new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]*content='([^']*)'[^>]*>`, 'i'),
+			new RegExp(`<meta[^>]+content="([^"]*)"[^>]*(?:property|name)=["']${escaped}["'][^>]*>`, 'i'),
+			new RegExp(`<meta[^>]+content='([^']*)'[^>]*(?:property|name)=["']${escaped}["'][^>]*>`, 'i')
+		]
+		for (const re of patterns) {
+			const m = re.exec(html)
+			if (m?.[1]) return decodeHtmlEntities(m[1])
+		}
 	}
 	return ''
 }
@@ -484,13 +482,23 @@ export async function unfurlBookmarkUrl(
 	try {
 		response = await safeEgressFetch(rawUrl, {
 			method: 'GET',
-			maxBytes: 128 * 1024,
-			timeoutMs: 4_000,
-			headers: { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
+			maxBytes: 2 * 1024 * 1024,
+			truncateOnMaxBytes: true,
+			stopAfterCaseInsensitive: '</head>',
+			shouldReadBody: (res) => {
+				if (res.status < 200 || res.status >= 300) return false
+				const ct = res.headers.get('content-type')?.toLowerCase() ?? ''
+				return ct === '' || ct.includes('text/html') || ct.includes('application/xhtml+xml')
+			},
+			timeoutMs: 8_000,
+			headers: {
+				accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+				'user-agent': 'Mozilla/5.0 (compatible; HuriroBot/1.0)'
+			},
 			...egressOpts
 		})
 	} catch (err) {
-		if (err instanceof SsrfBlockedError) {
+		if (err instanceof SsrfBlockedError && err.category === 'policy') {
 			throw new HttpError(400, 'ssrf_blocked', err.message)
 		}
 		throw new HttpError(502, 'egress_failed', 'Failed to fetch bookmark metadata')

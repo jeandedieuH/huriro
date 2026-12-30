@@ -30,6 +30,21 @@ export interface SafeEgressOptions {
 	readonly resolver?: DnsResolver | undefined
 	readonly fetcher?: typeof fetch | undefined
 	/**
+	 * When true, stream at most `maxBytes` and return a truncated prefix instead of
+	 * rejecting large public pages (used by HTML OpenGraph unfurlers).
+	 */
+	readonly truncateOnMaxBytes?: boolean | undefined
+	/**
+	 * Stop streaming early once this ASCII case-insensitive sentinel is seen
+	 * (e.g. `</head>` for HTML metadata unfurling), minimizing bandwidth/latency.
+	 */
+	readonly stopAfterCaseInsensitive?: string | undefined
+	/**
+	 * Optional predicate evaluated after response headers arrive. Returning false
+	 * cancels the response body immediately without downloading bytes.
+	 */
+	readonly shouldReadBody?: ((res: Response) => boolean) | undefined
+	/**
 	 * Skip private/loopback IP blocking. ONLY for admin-configured targets
 	 * (the AI provider base_url for local Ollama — §11.3); attacker-influenced
 	 * URLs (unfurls, webhooks) must never set this.
@@ -42,12 +57,23 @@ export interface SafeEgressResponse {
 	readonly headers: Headers
 	readonly bodyBytes: Uint8Array
 	readonly finalUrl: string
+	/** True when `truncateOnMaxBytes` stopped reading at `maxBytes`. */
+	readonly truncated: boolean
 }
 
+/**
+ * Distinguishes true SSRF/security-policy rejections (`policy`) from transient
+ * DNS failures (`dns`) and operational transfer/redirect caps (`limit`).
+ */
+export type EgressBlockCategory = 'policy' | 'dns' | 'limit'
+
 export class SsrfBlockedError extends Error {
-	constructor(message: string) {
+	readonly category: EgressBlockCategory
+
+	constructor(message: string, category: EgressBlockCategory = 'policy') {
 		super(message)
 		this.name = 'SsrfBlockedError'
+		this.category = category
 	}
 }
 
@@ -220,10 +246,10 @@ export async function validateAndResolveEgressUrl(
 	try {
 		resolvedList = await resolver(rawHost)
 	} catch {
-		throw new SsrfBlockedError(`DNS resolution failed for "${rawHost}"`)
+		throw new SsrfBlockedError(`DNS resolution failed for "${rawHost}"`, 'dns')
 	}
 	if (resolvedList.length === 0) {
-		throw new SsrfBlockedError(`DNS returned no addresses for "${rawHost}"`)
+		throw new SsrfBlockedError(`DNS returned no addresses for "${rawHost}"`, 'dns')
 	}
 
 	for (const addr of resolvedList) {
@@ -238,30 +264,70 @@ export async function validateAndResolveEgressUrl(
 	}
 }
 
-async function readBoundedBody(res: Response, maxBytes: number): Promise<Uint8Array> {
-	const contentLength = res.headers.get('content-length')
-	if (contentLength) {
-		const declared = Number.parseInt(contentLength, 10)
-		if (Number.isFinite(declared) && declared > maxBytes) {
-			throw new SsrfBlockedError(`Response exceeds maximum size of ${maxBytes} bytes`)
+async function readBoundedBody(
+	res: Response,
+	maxBytes: number,
+	opts?: {
+		readonly truncateOnMaxBytes?: boolean | undefined
+		readonly stopAfterCaseInsensitive?: string | undefined
+	}
+): Promise<{ readonly bytes: Uint8Array; readonly truncated: boolean }> {
+	const truncate = opts?.truncateOnMaxBytes === true
+	if (!truncate) {
+		const contentLength = res.headers.get('content-length')
+		if (contentLength) {
+			const declared = Number.parseInt(contentLength, 10)
+			if (Number.isFinite(declared) && declared > maxBytes) {
+				throw new SsrfBlockedError(`Response exceeds maximum size of ${maxBytes} bytes`, 'limit')
+			}
 		}
 	}
 
-	if (!res.body) return new Uint8Array(0)
+	if (!res.body) return { bytes: new Uint8Array(0), truncated: false }
+	const needle = opts?.stopAfterCaseInsensitive ? opts.stopAfterCaseInsensitive.toLowerCase() : null
+	const tailLimit = needle ? Math.max(0, needle.length - 1) : 0
+	const latin1 = needle ? new TextDecoder('latin1') : null
+	let rollingTail = ''
+
 	const reader = res.body.getReader()
 	const chunks: Uint8Array[] = []
 	let total = 0
+	let truncated = false
 	try {
 		while (true) {
 			const { done, value } = await reader.read()
 			if (done) break
 			if (!value) continue
-			total += value.byteLength
-			if (total > maxBytes) {
+
+			const remaining = maxBytes - total
+			if (value.byteLength > remaining) {
+				if (!truncate) {
+					await reader.cancel().catch(() => {})
+					throw new SsrfBlockedError(`Response exceeded maximum size of ${maxBytes} bytes`, 'limit')
+				}
+				if (remaining > 0) {
+					chunks.push(value.subarray(0, remaining))
+					total += remaining
+				}
+				truncated = true
 				await reader.cancel().catch(() => {})
-				throw new SsrfBlockedError(`Response exceeded maximum size of ${maxBytes} bytes`)
+				break
 			}
+
 			chunks.push(value)
+			total += value.byteLength
+
+			if (needle && latin1) {
+				// Combine a tiny tail from the previous chunk so sentinels spanning
+				// chunk boundaries (e.g. `</he` + `ad>`) are still detected.
+				const chunkLower = latin1.decode(value).toLowerCase()
+				const windowStr = rollingTail + chunkLower
+				if (windowStr.includes(needle)) {
+					await reader.cancel().catch(() => {})
+					break
+				}
+				rollingTail = tailLimit > 0 ? windowStr.slice(-tailLimit) : ''
+			}
 		}
 	} finally {
 		reader.releaseLock()
@@ -273,7 +339,7 @@ async function readBoundedBody(res: Response, maxBytes: number): Promise<Uint8Ar
 		merged.set(c, offset)
 		offset += c.byteLength
 	}
-	return merged
+	return { bytes: merged, truncated }
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
@@ -347,10 +413,10 @@ export async function safeEgressFetch(
 		if (res.status >= 300 && res.status < 400) {
 			const location = res.headers.get('location')
 			if (!location) {
-				throw new SsrfBlockedError(`Redirect status ${res.status} without Location header`)
+				throw new SsrfBlockedError(`Redirect status ${res.status} without Location header`, 'limit')
 			}
 			if (hop === maxRedirects) {
-				throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+				throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`, 'limit')
 			}
 			currentUrl = new URL(location, cleanUrl).toString()
 			if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
@@ -360,16 +426,31 @@ export async function safeEgressFetch(
 			continue
 		}
 
-		const bodyBytes = await readBoundedBody(res, maxBytes)
+		if (opts.shouldReadBody && !opts.shouldReadBody(res)) {
+			await res.body?.cancel().catch(() => {})
+			return {
+				status: res.status,
+				headers: res.headers,
+				bodyBytes: new Uint8Array(0),
+				finalUrl: cleanUrl,
+				truncated: false
+			}
+		}
+
+		const { bytes: bodyBytes, truncated } = await readBoundedBody(res, maxBytes, {
+			truncateOnMaxBytes: opts.truncateOnMaxBytes,
+			stopAfterCaseInsensitive: opts.stopAfterCaseInsensitive
+		})
 		return {
 			status: res.status,
 			headers: res.headers,
 			bodyBytes,
-			finalUrl: cleanUrl
+			finalUrl: cleanUrl,
+			truncated
 		}
 	}
 
-	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`, 'limit')
 }
 
 /**
@@ -411,10 +492,10 @@ export async function safeEgressStreamFetch(rawUrl: string, opts: SafeEgressOpti
 		if (res.status >= 300 && res.status < 400) {
 			const location = res.headers.get('location')
 			if (!location) {
-				throw new SsrfBlockedError(`Redirect status ${res.status} without Location header`)
+				throw new SsrfBlockedError(`Redirect status ${res.status} without Location header`, 'limit')
 			}
 			if (hop === maxRedirects) {
-				throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+				throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`, 'limit')
 			}
 			currentUrl = new URL(location, cleanUrl).toString()
 			if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
@@ -427,5 +508,5 @@ export async function safeEgressStreamFetch(rawUrl: string, opts: SafeEgressOpti
 		return res
 	}
 
-	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`)
+	throw new SsrfBlockedError(`Exceeded maximum of ${maxRedirects} redirects`, 'limit')
 }

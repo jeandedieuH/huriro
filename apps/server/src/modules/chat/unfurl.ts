@@ -24,6 +24,15 @@ export interface ChatUnfurlOptions {
 }
 
 const CHAT_UNFURL_CONSUMER = 'chat-unfurl'
+const UNFURL_MAX_BYTES = 2 * 1024 * 1024
+const UNFURL_TIMEOUT_MS = 8_000
+const UNFURL_USER_AGENT = 'Mozilla/5.0 (compatible; HuriroBot/1.0)'
+
+function isHtmlContentType(res: Response): boolean {
+	if (res.status < 200 || res.status >= 300) return false
+	const ct = res.headers.get('content-type')?.toLowerCase() ?? ''
+	return ct === '' || ct.includes('text/html') || ct.includes('application/xhtml+xml')
+}
 
 function sha256Hex(value: string): string {
 	return createHash('sha256').update(value).digest('hex')
@@ -31,26 +40,31 @@ function sha256Hex(value: string): string {
 
 function decodeHtmlEntities(raw: string): string {
 	return raw
+		.replace(/&#x([0-9a-f]+);/gi, (match, hex: string) => {
+			const cp = Number.parseInt(hex, 16)
+			return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match
+		})
+		.replace(/&#(\d+);/g, (match, dec: string) => {
+			const cp = Number.parseInt(dec, 10)
+			return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match
+		})
 		.replace(/&amp;/gi, '&')
 		.replace(/&lt;/gi, '<')
 		.replace(/&gt;/gi, '>')
 		.replace(/&quot;/gi, '"')
-		.replace(/&#39;/gi, "'")
-		.replace(/&#x27;/gi, "'")
+		.replace(/&apos;/gi, "'")
 		.trim()
 }
 
 function readMetaTag(html: string, key: string): string | null {
 	const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+	// Match double- and single-quoted content separately so apostrophes inside
+	// double-quoted titles/descriptions (e.g. `content="Don't miss"`) survive.
 	const patterns = [
-		new RegExp(
-			`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']{1,1000})["'][^>]*>`,
-			'i'
-		),
-		new RegExp(
-			`<meta[^>]+content=["']([^"']{1,1000})["'][^>]+(?:property|name)=["']${escaped}["'][^>]*>`,
-			'i'
-		)
+		new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content="([^"]{1,1000})"[^>]*>`, 'i'),
+		new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content='([^']{1,1000})'[^>]*>`, 'i'),
+		new RegExp(`<meta[^>]+content="([^"]{1,1000})"[^>]+(?:property|name)=["']${escaped}["'][^>]*>`, 'i'),
+		new RegExp(`<meta[^>]+content='([^']{1,1000})'[^>]+(?:property|name)=["']${escaped}["'][^>]*>`, 'i')
 	]
 	for (const re of patterns) {
 		const m = re.exec(html)
@@ -59,7 +73,7 @@ function readMetaTag(html: string, key: string): string | null {
 	return null
 }
 
-function extractOpenGraph(
+export function extractOpenGraph(
 	html: string,
 	fallbackUrl: string
 ): {
@@ -114,6 +128,117 @@ function extractOpenGraph(
 	return { title, description, siteName, imageUrl, canonicalUrl }
 }
 
+export interface UnfurlOutcome {
+	readonly status: 'ok' | 'blocked' | 'failed'
+	readonly canonicalUrl: string | null
+	readonly title: string
+	readonly description: string
+	readonly siteName: string
+	readonly imageUrl: string | null
+	readonly errorDetail: string | null
+	readonly ttlHours: number
+}
+
+/**
+ * Fetch and extract OpenGraph preview metadata through the SSRF-safe egress proxy.
+ * Large HTML pages (e.g. YouTube) stream up to `UNFURL_MAX_BYTES` and stop early
+ * after `</head>` instead of being misclassified as security policy blocks.
+ */
+export async function fetchChatLinkPreview(url: string, opts?: ChatUnfurlOptions): Promise<UnfurlOutcome> {
+	try {
+		const res = await safeEgressFetch(url, {
+			method: 'GET',
+			timeoutMs: UNFURL_TIMEOUT_MS,
+			maxBytes: UNFURL_MAX_BYTES,
+			truncateOnMaxBytes: true,
+			stopAfterCaseInsensitive: '</head>',
+			shouldReadBody: isHtmlContentType,
+			headers: {
+				accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+				'user-agent': UNFURL_USER_AGENT
+			},
+			...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
+			...(opts?.resolver ? { resolver: opts.resolver } : {})
+		})
+
+		if (res.status < 200 || res.status >= 300) {
+			return {
+				status: 'failed',
+				canonicalUrl: null,
+				title: '',
+				description: '',
+				siteName: '',
+				imageUrl: null,
+				errorDetail: `HTTP ${res.status}`,
+				ttlHours: 1
+			}
+		}
+
+		if (res.bodyBytes.byteLength === 0) {
+			return {
+				status: 'failed',
+				canonicalUrl: null,
+				title: '',
+				description: '',
+				siteName: '',
+				imageUrl: null,
+				errorDetail: 'Non-HTML or empty response',
+				ttlHours: 1
+			}
+		}
+
+		const html = new TextDecoder('utf-8', { fatal: false }).decode(res.bodyBytes)
+		const og = extractOpenGraph(html, res.finalUrl)
+		if (!og.title && !og.description && !og.imageUrl) {
+			return {
+				status: 'failed',
+				canonicalUrl: null,
+				title: '',
+				description: '',
+				siteName: '',
+				imageUrl: null,
+				errorDetail: 'No preview metadata found',
+				ttlHours: 1
+			}
+		}
+
+		return {
+			status: 'ok',
+			canonicalUrl: og.canonicalUrl ?? (isSafeUrl(res.finalUrl) ? res.finalUrl : null),
+			title: og.title,
+			description: og.description,
+			siteName: og.siteName,
+			imageUrl: og.imageUrl,
+			errorDetail: null,
+			ttlHours: 24
+		}
+	} catch (err) {
+		// Only true SSRF/security-policy rejections should display the security warning.
+		if (err instanceof SsrfBlockedError && err.category === 'policy') {
+			return {
+				status: 'blocked',
+				canonicalUrl: null,
+				title: '',
+				description: '',
+				siteName: '',
+				imageUrl: null,
+				errorDetail: err.message.slice(0, 240),
+				ttlHours: 24
+			}
+		}
+		return {
+			status: 'failed',
+			canonicalUrl: null,
+			title: '',
+			description: '',
+			siteName: '',
+			imageUrl: null,
+			errorDetail: (err instanceof Error ? err.message : 'Preview fetch failed').slice(0, 240),
+			ttlHours: 1
+		}
+	}
+}
+
 export async function processChatLinkPreviewOutboxEvent(
 	app: Sql,
 	event: {
@@ -152,7 +277,10 @@ export async function processChatLinkPreviewOutboxEvent(
 				const row = await getLinkPreviewByUrlHash(tx, event.workspaceId!, sha256Hex(url))
 				if (!row) continue
 				const expired = row.expiresAt !== null && new Date(row.expiresAt).getTime() <= Date.now()
-				if (row.status === 'pending' || expired) {
+				// Re-fetch legacy rows falsely marked blocked by the previous 512 KB size cap.
+				const legacySizeBlock =
+					row.status === 'blocked' && row.errorDetail?.startsWith('Response exceed') === true
+				if (row.status === 'pending' || expired || legacySizeBlock) {
 					todo.push({ id: row.id, url: row.url })
 				}
 			}
@@ -162,84 +290,11 @@ export async function processChatLinkPreviewOutboxEvent(
 
 	if (pending.length === 0) return 0
 
-	const results: {
-		readonly previewId: string
-		readonly status: 'ok' | 'blocked' | 'failed'
-		readonly canonicalUrl: string | null
-		readonly title: string
-		readonly description: string
-		readonly siteName: string
-		readonly imageUrl: string | null
-		readonly errorDetail: string | null
-		readonly ttlHours: number
-	}[] = []
+	const results: (UnfurlOutcome & { readonly previewId: string })[] = []
 
 	for (const item of pending) {
-		try {
-			const res = await safeEgressFetch(item.url, {
-				method: 'GET',
-				timeoutMs: 4_000,
-				maxBytes: 512_000,
-				headers: { accept: 'text/html,application/xhtml+xml' },
-				...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
-				...(opts?.resolver ? { resolver: opts.resolver } : {})
-			})
-
-			if (res.status < 200 || res.status >= 300) {
-				results.push({
-					previewId: item.id,
-					status: 'failed',
-					canonicalUrl: null,
-					title: '',
-					description: '',
-					siteName: '',
-					imageUrl: null,
-					errorDetail: `HTTP ${res.status}`,
-					ttlHours: 1
-				})
-				continue
-			}
-
-			const html = new TextDecoder('utf-8', { fatal: false }).decode(res.bodyBytes)
-			const og = extractOpenGraph(html, res.finalUrl)
-			results.push({
-				previewId: item.id,
-				status: 'ok',
-				canonicalUrl: og.canonicalUrl ?? (isSafeUrl(res.finalUrl) ? res.finalUrl : null),
-				title: og.title,
-				description: og.description,
-				siteName: og.siteName,
-				imageUrl: og.imageUrl,
-				errorDetail: null,
-				ttlHours: 24
-			})
-		} catch (err) {
-			if (err instanceof SsrfBlockedError) {
-				results.push({
-					previewId: item.id,
-					status: 'blocked',
-					canonicalUrl: null,
-					title: '',
-					description: '',
-					siteName: '',
-					imageUrl: null,
-					errorDetail: err.message.slice(0, 240),
-					ttlHours: 24
-				})
-			} else {
-				results.push({
-					previewId: item.id,
-					status: 'failed',
-					canonicalUrl: null,
-					title: '',
-					description: '',
-					siteName: '',
-					imageUrl: null,
-					errorDetail: (err instanceof Error ? err.message : 'Preview fetch failed').slice(0, 240),
-					ttlHours: 1
-				})
-			}
-		}
+		const outcome = await fetchChatLinkPreview(item.url, opts)
+		results.push({ previewId: item.id, ...outcome })
 	}
 
 	const signals = await withWorkspace(app, { workspaceId: event.workspaceId }, async (tx) => {
