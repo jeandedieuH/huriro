@@ -83,12 +83,15 @@ export const BookmarkCardExtension = Node.create({
 			insertBookmarkCard:
 				(attrs) =>
 				({ commands }) => {
-					if (!isSafeUrl(attrs.url)) return false
+					const rawUrl = attrs.url.trim()
+					// Empty URL is allowed so "/bookmark" can insert an unconfigured card
+					// that prompts the writer for a URL; non-empty URLs must pass isSafeUrl.
+					if (rawUrl.length > 0 && !isSafeUrl(rawUrl)) return false
 					return commands.insertContent({
 						type: this.name,
 						attrs: {
-							url: attrs.url,
-							title: attrs.title ?? attrs.url,
+							url: rawUrl,
+							title: attrs.title ?? rawUrl,
 							description: attrs.description ?? '',
 							siteName: attrs.siteName ?? '',
 							faviconUrl: safeAttrUrl(attrs.faviconUrl),

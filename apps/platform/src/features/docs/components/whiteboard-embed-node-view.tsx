@@ -2,13 +2,15 @@ import { WhiteboardEmbedExtension } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
-import { ExternalLink, Plus, Presentation } from 'lucide-react'
+import { ExternalLink, Pencil, Plus, Presentation } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { navigateToDoc } from '@/lib/navigation'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
+import { useUiStore } from '@/stores/ui-store'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 interface WhiteboardEmbedOptions {
 	readonly api?: TaskApiBridge | undefined
@@ -20,6 +22,7 @@ interface WhiteboardEmbedOptions {
 function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const { api, parentPageId } = props.extension.options as WhiteboardEmbedOptions
 	const engine = useSyncEngine()
+	const pushToast = useUiStore((s) => s.pushToast)
 	const pages = useCollectionItems(engine.collections.docPages)
 	const pageId = String(props.node.attrs['pageId'] ?? '')
 	const boards = useMemo(
@@ -31,6 +34,7 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const [newTitle, setNewTitle] = useState('')
 	const [previewSvg, setPreviewSvg] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
+	const [editing, setEditing] = useState(!pageId)
 	const [refreshSeq, setRefreshSeq] = useState(0)
 
 	useSyncInvalidation(
@@ -63,7 +67,7 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	}, [api, pageId, selected?.title, refreshSeq])
 
 	async function createBoard() {
-		if (!api?.createWhiteboard) return
+		if (!api?.createWhiteboard || !props.editor.isEditable || busy) return
 		setBusy(true)
 		try {
 			const page = await api.createWhiteboard({
@@ -71,6 +75,13 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 				...(parentPageId ? { parentId: parentPageId } : {})
 			})
 			props.updateAttributes({ pageId: page.id })
+			setNewTitle('')
+			setEditing(false)
+		} catch (error) {
+			pushToast({
+				tone: 'danger',
+				title: error instanceof Error ? error.message : t('docs.whiteboard-embed.create-error')
+			})
 		} finally {
 			setBusy(false)
 		}
@@ -82,9 +93,19 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	}
 
 	return (
-		<NodeViewWrapper className="my-3" data-whiteboard-embed="true">
-			{pageId ? (
-				<div className="group overflow-hidden rounded-xl border border-border bg-card shadow-(--shadow-1)">
+		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
+			contentEditable={false}
+			className="my-3"
+			data-whiteboard-embed="true"
+		>
+			{!pageId && !props.editor.isEditable ? (
+				<div className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+					<Presentation className="size-4 shrink-0" aria-hidden />
+					<span>{t('docs.whiteboard-embed.empty-readonly')}</span>
+				</div>
+			) : pageId && !editing ? (
+				<div className="group relative overflow-hidden rounded-xl border border-border bg-card shadow-(--shadow-1)">
 					<button
 						type="button"
 						className="block w-full text-left"
@@ -109,15 +130,40 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 							<ExternalLink className="size-4 shrink-0 text-muted-foreground" aria-hidden />
 						</span>
 					</button>
+					{props.editor.isEditable ? (
+						<Button
+							type="button"
+							size="icon"
+							tone="secondary"
+							aria-label={t('docs.whiteboard-embed.change')}
+							className="absolute top-2 right-2 size-7 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+							onClick={() => setEditing(true)}
+						>
+							<Pencil className="size-3.5" aria-hidden />
+						</Button>
+					) : null}
 				</div>
 			) : (
 				<div className="space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3">
-					<div className="flex items-center gap-2 text-sm font-medium">
-						<Presentation className="size-4 text-muted-foreground" aria-hidden />
-						{t('docs.whiteboard-embed.title')}
+					<div className="flex items-center justify-between gap-2 text-sm font-medium">
+						<span className="flex items-center gap-2">
+							<Presentation className="size-4 text-muted-foreground" aria-hidden />
+							{t('docs.whiteboard-embed.title')}
+						</span>
+						{pageId ? (
+							<Button type="button" size="sm" tone="ghost" onClick={() => setEditing(false)}>
+								{t('common.cancel')}
+							</Button>
+						) : null}
 					</div>
 					{boards.length > 0 ? (
-						<Select onValueChange={(value) => props.updateAttributes({ pageId: value })}>
+						<Select
+							value={pageId || undefined}
+							onValueChange={(value) => {
+								props.updateAttributes({ pageId: value })
+								setEditing(false)
+							}}
+						>
 							<SelectTrigger aria-label={t('docs.whiteboard-embed.select')}>
 								<SelectValue placeholder={t('docs.whiteboard-embed.select')} />
 							</SelectTrigger>

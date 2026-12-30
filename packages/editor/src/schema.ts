@@ -19,6 +19,7 @@ import {
 	CalloutExtension,
 	ColumnExtension,
 	ColumnsExtension,
+	type ColumnsLabels,
 	CommentAnchorMark,
 	EmbedExtension,
 	EntityMentionExtension,
@@ -82,6 +83,8 @@ export interface HuriroExtensionsOptions {
 	readonly placeholder?: string | undefined
 	/** Localized node-view labels for the collapsible toggle (§17.8). */
 	readonly toggleLabels?: { readonly arrow: string; readonly summary: string } | undefined
+	/** Localized node-view labels for multi-column controls (§17.8). */
+	readonly columnsLabels?: ColumnsLabels | undefined
 	readonly suggestionAuthor?:
 		| { readonly authorType: SuggestionAuthorType; readonly authorId: string }
 		| undefined
@@ -121,6 +124,7 @@ export function createHuriroExtensions(options: HuriroExtensionsOptions = {}): E
 			allowBase64: false
 		}),
 		Placeholder.configure({
+			includeChildren: true,
 			placeholder: ({ node }) => {
 				if (node.type.name === 'heading') {
 					const level = Number(node.attrs['level'] ?? 1)
@@ -134,7 +138,9 @@ export function createHuriroExtensions(options: HuriroExtensionsOptions = {}): E
 		BlockIdExtension,
 		BlockStyleExtension,
 		ColumnExtension,
-		ColumnsExtension,
+		ColumnsExtension.configure({
+			labels: options.columnsLabels ?? {}
+		}),
 		pick(CalloutExtension),
 		ToggleExtension.configure({
 			arrowLabel: options.toggleLabels?.arrow ?? 'Toggle collapsible section',

@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useHocuspocusProvider } from '@/lib/use-hocuspocus-provider'
 import { useUiStore } from '@/stores/ui-store'
+import { nodeViewBlockAttrs } from './node-view-attrs'
+import { colorForUser } from './presence/presence-color'
 
 export interface SyncedBlockNodeViewOptions {
 	readonly api?: TaskApiBridge | undefined
@@ -106,7 +108,7 @@ function SyncedBlockSubEditor({
 				ydoc,
 				field: 'default',
 				provider: provider ?? undefined,
-				user: provider ? { name: userDisplayName, color: 'var(--primary)' } : undefined,
+				user: provider ? { name: userDisplayName, color: colorForUser(userDisplayName) } : undefined,
 				placeholder: t('docs.synced.empty')
 			}).filter((ext) => ext.name !== 'syncedBlock'),
 		[provider, userDisplayName, ydoc]
@@ -210,7 +212,7 @@ function SyncedBlockNodeView(props: NodeViewProps) {
 		} catch (err) {
 			pushToast({
 				tone: 'danger',
-				title: err instanceof Error ? err.message : 'Failed to create synced block'
+				title: err instanceof Error ? err.message : t('docs.button.action-failed')
 			})
 		} finally {
 			setBusy(false)
@@ -220,46 +222,64 @@ function SyncedBlockNodeView(props: NodeViewProps) {
 	if (!syncedBlockId) {
 		return (
 			<NodeViewWrapper
+				{...nodeViewBlockAttrs(props.node)}
 				data-synced-block="true"
 				contentEditable={false}
 				className="my-3 space-y-2 rounded-lg border border-dashed border-border bg-card/50 p-3"
 			>
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<span className="text-xs font-medium text-foreground">{t('docs.synced.badge')}</span>
-					{props.editor.isEditable ? (
-						<Button type="button" size="sm" disabled={busy} onClick={() => void handleCreateNew()}>
-							{t('docs.slash.synced-block')}
-						</Button>
-					) : null}
-				</div>
-				{availableBlocks.length > 0 && props.editor.isEditable ? (
-					<div className="flex flex-wrap gap-1.5">
-						{availableBlocks.map((b) => (
+				{!props.editor.isEditable ? (
+					<div className="flex items-center gap-2 text-xs text-muted-foreground">
+						<RefreshCw className="size-3.5 shrink-0" aria-hidden />
+						<span>{t('docs.synced.empty-readonly')}</span>
+					</div>
+				) : (
+					<>
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<span className="text-xs font-medium text-foreground">{t('docs.synced.badge')}</span>
 							<Button
-								key={b.id}
 								type="button"
 								size="sm"
-								tone="outline"
-								className="h-7 text-xs"
-								onClick={() =>
-									props.updateAttributes({
-										syncedBlockId: b.id,
-										title: b.title,
-										fallbackText: b.plainText
-									})
-								}
+								disabled={busy || !opts.api}
+								onClick={() => void handleCreateNew()}
 							>
-								{b.title}
+								{t('docs.slash.synced-block')}
 							</Button>
-						))}
-					</div>
-				) : null}
+						</div>
+						{availableBlocks.length > 0 ? (
+							<div className="flex flex-wrap gap-1.5">
+								{availableBlocks.map((b) => (
+									<Button
+										key={b.id}
+										type="button"
+										size="sm"
+										tone="outline"
+										className="h-7 text-xs"
+										onClick={() =>
+											props.updateAttributes({
+												syncedBlockId: b.id,
+												title: b.title,
+												fallbackText: b.plainText
+											})
+										}
+									>
+										{b.title}
+									</Button>
+								))}
+							</div>
+						) : null}
+					</>
+				)}
 			</NodeViewWrapper>
 		)
 	}
 
 	return (
-		<NodeViewWrapper data-synced-block="true" data-synced-block-id={syncedBlockId}>
+		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
+			data-synced-block="true"
+			data-synced-block-id={syncedBlockId}
+			contentEditable={false}
+		>
 			<SyncedBlockSubEditor
 				syncedBlockId={syncedBlockId}
 				title={title}
@@ -297,7 +317,11 @@ export function createSyncedBlockNodeViewExtension(opts: SyncedBlockNodeViewOpti
 			}
 		},
 		addNodeView() {
-			return ReactNodeViewRenderer(SyncedBlockNodeView)
+			// Isolate nested ProseMirror editor events from the outer editor while
+			// still allowing outer drag-and-drop on the wrapper.
+			return ReactNodeViewRenderer(SyncedBlockNodeView, {
+				stopEvent: ({ event }) => !event.type.startsWith('drag') && event.type !== 'drop'
+			})
 		}
 	})
 }

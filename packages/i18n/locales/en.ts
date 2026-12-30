@@ -4628,7 +4628,36 @@ export const en = {
 	'ai.scoped.chat.thread-scope': 'Thread',
 	'ai.scoped.chat.never-post': 'AI never posts messages. Review and insert the draft yourself.',
 	'ai.scoped.chat.unread-range': '{count} unread messages',
-	'ai.scoped.chat.message-link': 'Open message'
+	'ai.scoped.chat.message-link': 'Open message',
+	// Docs editor block controls (columns, embeds, bookmarks, buttons, whiteboards, linked views)
+	'docs.columns.resize': 'Resize column {left} and {right}',
+	'docs.columns.add': 'Add column',
+	'docs.columns.remove': 'Remove column',
+	'docs.columns.equalize': 'Equalize columns',
+	'docs.columns.unwrap': 'Unwrap columns',
+	'docs.embed.placeholder': 'Paste image, video, audio, PDF, Figma, or Loom URL (https://…)',
+	'docs.embed.empty-readonly': 'No media embedded yet',
+	'docs.embed.image-error': 'Could not load image preview',
+	'docs.bookmark.empty-readonly': 'No bookmark configured',
+	'docs.bookmark.unfurl-fallback': 'Preview unavailable — saved link card',
+	'docs.bookmark.invalid-url': 'Enter a valid http:// or https:// URL',
+	'docs.whiteboard-embed.change': 'Change whiteboard',
+	'docs.whiteboard-embed.empty-readonly': 'No whiteboard selected',
+	'docs.whiteboard-embed.create-error': 'Could not create whiteboard',
+	'docs.button.action-append': 'Append template block',
+	'docs.button.action-automation': 'Trigger automation webhook',
+	'docs.button.automation-rule-id': 'Automation rule ID',
+	'docs.button.automation-rule-placeholder': 'Paste automation rule ID…',
+	'docs.button.tone': 'Button style',
+	'docs.button.tone-primary': 'Primary',
+	'docs.button.tone-secondary': 'Secondary',
+	'docs.button.tone-outline': 'Outline',
+	'docs.button.action-failed': 'Action failed',
+	'docs.synced.empty-readonly': 'No synced block selected',
+	'databases.linked.change': 'Change linked view',
+	'databases.linked.empty-readonly': 'No linked view selected',
+	'databases.linked.none-available': 'No databases available yet',
+	'databases.linked.no-task-views': 'No saved task views yet'
 } as const
 
 export type MessageId = keyof typeof en

@@ -1,40 +1,62 @@
 import { MermaidBlockExtension, type MermaidViewMode } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { nodeViewBlockAttrs } from './node-view-attrs'
+
+function detectDarkTheme(): boolean {
+	return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+}
 
 function MermaidNodeView(props: NodeViewProps) {
 	const code = String(props.node.attrs['code'] ?? '')
 	const alt = String(props.node.attrs['alt'] ?? 'Architecture diagram')
-	const viewModeAttr = props.node.attrs['viewMode']
-	const viewMode: MermaidViewMode =
-		viewModeAttr === 'code' || viewModeAttr === 'diagram' ? viewModeAttr : 'split'
+	const persistedModeAttr = props.node.attrs['viewMode']
+	const persistedMode: MermaidViewMode =
+		persistedModeAttr === 'code' || persistedModeAttr === 'diagram' ? persistedModeAttr : 'split'
+	const [localReadOnlyMode, setLocalReadOnlyMode] = useState<MermaidViewMode | null>(null)
+	const viewMode = props.editor.isEditable ? persistedMode : (localReadOnlyMode ?? persistedMode)
 
 	const [svgHtml, setSvgHtml] = useState('')
 	const [renderError, setRenderError] = useState<string | null>(null)
+	const [isDark, setIsDark] = useState(detectDarkTheme)
+	const hasRenderedOnceRef = useRef(false)
+
+	useEffect(() => {
+		if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return
+		const observer = new MutationObserver(() => {
+			setIsDark(detectDarkTheme())
+		})
+		observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+		return () => observer.disconnect()
+	}, [])
 
 	useEffect(() => {
 		let cancelled = false
-		async function render() {
-			const mod = await import('./mermaid-renderer')
-			const res = await mod.renderMermaidSvg(code)
-			if (cancelled) return
-			if (res.ok) {
-				setRenderError(null)
-				setSvgHtml(res.svg)
-			} else {
-				setRenderError(res.error)
-				setSvgHtml('')
-			}
-		}
-		void render()
+		const delay = hasRenderedOnceRef.current ? 180 : 0
+		const timer = window.setTimeout(() => {
+			void (async () => {
+				const mod = await import('./mermaid-renderer')
+				const res = await mod.renderMermaidSvg(code, isDark ? 'dark' : 'neutral')
+				if (cancelled) return
+				hasRenderedOnceRef.current = true
+				if (res.ok) {
+					setRenderError(null)
+					setSvgHtml(res.svg)
+				} else {
+					setRenderError(res.error)
+					setSvgHtml('')
+				}
+			})()
+		}, delay)
 		return () => {
 			cancelled = true
+			window.clearTimeout(timer)
 		}
-	}, [code])
+	}, [code, isDark])
 
 	const modes: readonly { readonly id: MermaidViewMode; readonly label: string }[] = [
 		{ id: 'diagram', label: t('docs.mermaid.preview') },
@@ -55,6 +77,7 @@ function MermaidNodeView(props: NodeViewProps) {
 
 	return (
 		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
 			data-mermaid-block="true"
 			contentEditable={false}
 			className="my-4 rounded-xl border border-border/80 bg-card/80 p-3.5"
@@ -68,8 +91,13 @@ function MermaidNodeView(props: NodeViewProps) {
 							size="sm"
 							tone={viewMode === m.id ? 'secondary' : 'ghost'}
 							className="h-6 px-2 text-xs"
-							disabled={!props.editor.isEditable}
-							onClick={() => props.updateAttributes({ viewMode: m.id })}
+							onClick={() => {
+								if (props.editor.isEditable) {
+									props.updateAttributes({ viewMode: m.id })
+								} else {
+									setLocalReadOnlyMode(m.id)
+								}
+							}}
 						>
 							{m.label}
 						</Button>

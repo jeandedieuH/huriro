@@ -1,4 +1,5 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 
 declare module '@tiptap/core' {
 	interface Commands<ReturnType> {
@@ -96,6 +97,27 @@ export const ToggleHeadingExtension = Node.create({
 				dom.setAttribute('data-level', String(level))
 				arrow.setAttribute('aria-expanded', open ? 'true' : 'false')
 				content.hidden = !open
+
+				const blockId = node.attrs['blockId']
+				if (typeof blockId === 'string' && blockId.length > 0) {
+					dom.setAttribute('data-block-id', blockId)
+					dom.setAttribute('id', `block-${blockId}`)
+				} else {
+					dom.removeAttribute('data-block-id')
+					dom.removeAttribute('id')
+				}
+				const textTone = node.attrs['textTone']
+				if (typeof textTone === 'string' && textTone !== 'default') {
+					dom.setAttribute('data-text-tone', textTone)
+				} else {
+					dom.removeAttribute('data-text-tone')
+				}
+				const bgTone = node.attrs['bgTone']
+				if (typeof bgTone === 'string' && bgTone !== 'default') {
+					dom.setAttribute('data-bg-tone', bgTone)
+				} else {
+					dom.removeAttribute('data-bg-tone')
+				}
 			}
 			syncAttrs()
 
@@ -110,20 +132,41 @@ export const ToggleHeadingExtension = Node.create({
 				updateNodeAttrs({ open: !(node.attrs['open'] !== false) })
 			}
 			const onArrowMouseDown = (ev: Event) => ev.preventDefault()
+			const onSummaryInput = () => {
+				if (!editor.isEditable) return
+				const value = summaryInput.value
+				if (value.trim().length > 0 && value !== node.attrs['summary']) {
+					updateNodeAttrs({ summary: value })
+				}
+			}
 			const onSummaryChange = () => {
 				if (!editor.isEditable) return
 				const value = summaryInput.value.trim() || 'Toggle heading'
+				if (summaryInput.value !== value) summaryInput.value = value
 				if (value !== node.attrs['summary']) updateNodeAttrs({ summary: value })
 			}
 			const onSummaryKeydown = (ev: KeyboardEvent) => {
 				if (ev.key === 'Enter') {
 					ev.preventDefault()
-					summaryInput.blur()
+					onSummaryChange()
+					const pos = getPos()
+					if (typeof pos === 'number') {
+						const tr = view.state.tr
+						if (node.attrs['open'] === false) {
+							tr.setNodeMarkup(pos, undefined, { ...node.attrs, open: true })
+						}
+						tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, pos + 1))))
+						view.dispatch(tr.scrollIntoView())
+						view.focus()
+					} else {
+						summaryInput.blur()
+					}
 				}
 			}
 
 			arrow.addEventListener('click', onArrowClick)
 			arrow.addEventListener('mousedown', onArrowMouseDown)
+			summaryInput.addEventListener('input', onSummaryInput)
 			summaryInput.addEventListener('change', onSummaryChange)
 			summaryInput.addEventListener('keydown', onSummaryKeydown)
 
@@ -151,6 +194,7 @@ export const ToggleHeadingExtension = Node.create({
 				destroy() {
 					arrow.removeEventListener('click', onArrowClick)
 					arrow.removeEventListener('mousedown', onArrowMouseDown)
+					summaryInput.removeEventListener('input', onSummaryInput)
 					summaryInput.removeEventListener('change', onSummaryChange)
 					summaryInput.removeEventListener('keydown', onSummaryKeydown)
 				}

@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 interface ButtonBlockExtensionOptions {
 	readonly api?: TaskApiBridge | undefined
@@ -74,7 +75,7 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 		} catch (err) {
 			pushToast({
 				tone: 'danger',
-				title: err instanceof Error ? err.message : 'Action failed'
+				title: err instanceof Error ? err.message : t('docs.button.action-failed')
 			})
 		} finally {
 			setBusy(false)
@@ -83,6 +84,7 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 
 	return (
 		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
 			data-button-block="true"
 			contentEditable={false}
 			className="my-2 flex items-center gap-2"
@@ -119,6 +121,23 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 							className="h-8 text-xs"
 						/>
 						<Select
+							value={tone}
+							onValueChange={(v) =>
+								props.updateAttributes({
+									tone: v === 'secondary' || v === 'outline' ? v : 'primary'
+								})
+							}
+						>
+							<SelectTrigger aria-label={t('docs.button.tone')} className="h-8 text-xs">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="primary">{t('docs.button.tone-primary')}</SelectItem>
+								<SelectItem value="secondary">{t('docs.button.tone-secondary')}</SelectItem>
+								<SelectItem value="outline">{t('docs.button.tone-outline')}</SelectItem>
+							</SelectContent>
+						</Select>
+						<Select
 							value={actionKind}
 							onValueChange={(v) =>
 								props.updateAttributes({
@@ -130,8 +149,8 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value="append_template">Append template block</SelectItem>
-								<SelectItem value="run_automation">Trigger automation webhook</SelectItem>
+								<SelectItem value="append_template">{t('docs.button.action-append')}</SelectItem>
+								<SelectItem value="run_automation">{t('docs.button.action-automation')}</SelectItem>
 							</SelectContent>
 						</Select>
 						{actionKind === 'append_template' ? (
@@ -141,7 +160,17 @@ function ButtonBlockNodeView(props: NodeViewProps) {
 								rows={3}
 								className="min-h-16 font-mono text-xs"
 							/>
-						) : null}
+						) : (
+							<Input
+								aria-label={t('docs.button.automation-rule-id')}
+								placeholder={t('docs.button.automation-rule-placeholder')}
+								value={automationRuleId ?? ''}
+								onChange={(ev) =>
+									props.updateAttributes({ automationRuleId: ev.target.value.trim() || null })
+								}
+								className="h-8 font-mono text-xs"
+							/>
+						)}
 					</PopoverContent>
 				</Popover>
 			) : null}

@@ -1,4 +1,5 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 
 declare module '@tiptap/core' {
 	interface Commands<ReturnType> {
@@ -87,12 +88,34 @@ export const ToggleExtension = Node.create({
 			header.append(arrow, summaryInput)
 			dom.append(header, content)
 
-			const syncOpenState = (open: boolean) => {
+			const syncDomAttrs = () => {
+				const open = node.attrs['open'] !== false
 				dom.setAttribute('data-open', open ? 'true' : 'false')
 				arrow.setAttribute('aria-expanded', open ? 'true' : 'false')
 				content.hidden = !open
+
+				const blockId = node.attrs['blockId']
+				if (typeof blockId === 'string' && blockId.length > 0) {
+					dom.setAttribute('data-block-id', blockId)
+					dom.setAttribute('id', `block-${blockId}`)
+				} else {
+					dom.removeAttribute('data-block-id')
+					dom.removeAttribute('id')
+				}
+				const textTone = node.attrs['textTone']
+				if (typeof textTone === 'string' && textTone !== 'default') {
+					dom.setAttribute('data-text-tone', textTone)
+				} else {
+					dom.removeAttribute('data-text-tone')
+				}
+				const bgTone = node.attrs['bgTone']
+				if (typeof bgTone === 'string' && bgTone !== 'default') {
+					dom.setAttribute('data-bg-tone', bgTone)
+				} else {
+					dom.removeAttribute('data-bg-tone')
+				}
 			}
-			syncOpenState(node.attrs['open'] !== false)
+			syncDomAttrs()
 
 			const updateNodeAttrs = (attrs: Record<string, unknown>) => {
 				const pos = getPos()
@@ -109,20 +132,41 @@ export const ToggleExtension = Node.create({
 			// Keep the click from stealing the editor's selection.
 			const onArrowMouseDown = (event: Event) => event.preventDefault()
 
+			const onSummaryInput = () => {
+				if (!editor.isEditable) return
+				const value = summaryInput.value
+				if (value.trim().length > 0 && value !== node.attrs['summary']) {
+					updateNodeAttrs({ summary: value })
+				}
+			}
 			const onSummaryChange = () => {
 				if (!editor.isEditable) return
 				const value = summaryInput.value.trim() || 'Details'
+				if (summaryInput.value !== value) summaryInput.value = value
 				if (value !== node.attrs['summary']) updateNodeAttrs({ summary: value })
 			}
 			const onSummaryKeydown = (event: KeyboardEvent) => {
 				if (event.key === 'Enter') {
 					event.preventDefault()
-					summaryInput.blur()
+					onSummaryChange()
+					const pos = getPos()
+					if (typeof pos === 'number') {
+						const tr = view.state.tr
+						if (node.attrs['open'] === false) {
+							tr.setNodeMarkup(pos, undefined, { ...node.attrs, open: true })
+						}
+						tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, pos + 1))))
+						view.dispatch(tr.scrollIntoView())
+						view.focus()
+					} else {
+						summaryInput.blur()
+					}
 				}
 			}
 
 			arrow.addEventListener('click', onArrowClick)
 			arrow.addEventListener('mousedown', onArrowMouseDown)
+			summaryInput.addEventListener('input', onSummaryInput)
 			summaryInput.addEventListener('change', onSummaryChange)
 			summaryInput.addEventListener('keydown', onSummaryKeydown)
 
@@ -132,7 +176,7 @@ export const ToggleExtension = Node.create({
 				update(updatedNode) {
 					if (updatedNode.type.name !== 'toggle') return false
 					node = updatedNode
-					syncOpenState(node.attrs['open'] !== false)
+					syncDomAttrs()
 					summaryInput.readOnly = !editor.isEditable
 					const summary = String(node.attrs['summary'] ?? 'Details')
 					// Don't clobber the field while the user is editing it.
@@ -152,6 +196,7 @@ export const ToggleExtension = Node.create({
 				destroy() {
 					arrow.removeEventListener('click', onArrowClick)
 					arrow.removeEventListener('mousedown', onArrowMouseDown)
+					summaryInput.removeEventListener('input', onSummaryInput)
 					summaryInput.removeEventListener('change', onSummaryChange)
 					summaryInput.removeEventListener('keydown', onSummaryKeydown)
 				}

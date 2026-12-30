@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { TableCell, TableHeader } from '@tiptap/extension-table'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import type { EditorState } from '@tiptap/pm/state'
+import { type EditorState, TextSelection } from '@tiptap/pm/state'
 
 export const TABLE_CELL_TONES = ['default', 'muted', 'info', 'success', 'warning', 'danger'] as const
 export type TableCellTone = (typeof TABLE_CELL_TONES)[number]
@@ -154,6 +154,7 @@ export const TableUpgradesExtension = Extension.create({
 					const tableNode = $from.node(tableDepth)
 					const rowNode = $from.node(rowDepth)
 					const rowIndex = $from.index(tableDepth)
+					const colIndex = $from.index(rowDepth)
 					const nextIndex = rowIndex + direction
 					if (nextIndex < 0 || nextIndex >= tableNode.childCount) return false
 					if (dispatch) {
@@ -163,6 +164,12 @@ export const TableUpgradesExtension = Extension.create({
 						const neighbor = tableNode.child(nextIndex)
 						const insertPos = direction === -1 ? rowPos - neighbor.nodeSize : rowPos + neighbor.nodeSize
 						tr.insert(insertPos, rowNode)
+						// Keep selection inside the moved row at the same column so repeated drags move the same row.
+						let cellPos = insertPos + 1
+						for (let c = 0; c < Math.min(colIndex, rowNode.childCount - 1); c++) {
+							cellPos += rowNode.child(c).nodeSize
+						}
+						tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, cellPos + 1))))
 						dispatch(tr.scrollIntoView())
 					}
 					return true
@@ -174,6 +181,7 @@ export const TableUpgradesExtension = Extension.create({
 					if (!parts) return false
 					const { $from, tableDepth, rowDepth } = parts
 					const tableNode = $from.node(tableDepth)
+					const rowIndex = $from.index(tableDepth)
 					const colIndex = $from.index(rowDepth)
 					const nextIndex = colIndex + direction
 					if (nextIndex < 0) return false
@@ -203,6 +211,17 @@ export const TableUpgradesExtension = Extension.create({
 						const tablePos = $from.before(tableDepth)
 						const nextTable = tableNode.type.create(tableNode.attrs, movedRows)
 						const tr = state.tr.replaceWith(tablePos, tablePos + tableNode.nodeSize, nextTable)
+						// Keep selection inside the moved column at the same row so repeated drags track it.
+						let targetRowPos = tablePos + 1
+						for (let r = 0; r < rowIndex; r++) {
+							targetRowPos += nextTable.child(r).nodeSize
+						}
+						const movedRow = nextTable.child(rowIndex)
+						let cellPos = targetRowPos + 1
+						for (let c = 0; c < nextIndex; c++) {
+							cellPos += movedRow.child(c).nodeSize
+						}
+						tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, cellPos + 1))))
 						dispatch(tr.scrollIntoView())
 					}
 					return true

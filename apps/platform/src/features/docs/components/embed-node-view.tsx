@@ -1,13 +1,14 @@
 import { EmbedExtension, type EmbedKind, isSafeUrl } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
-import { ExternalLink, File as FileIcon, Pencil, Upload } from 'lucide-react'
+import { ExternalLink, File as FileIcon, ImageOff, Pencil, Upload } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { TaskApiBridge } from '@/lib/sync-bootstrap'
 import { useUiStore } from '@/stores/ui-store'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 interface EmbedExtensionOptions {
 	readonly api?: TaskApiBridge | undefined
@@ -27,7 +28,7 @@ function kindFromContentType(contentType: string): EmbedKind {
 	return 'file'
 }
 
-function kindFromUrl(url: string): EmbedKind {
+export function kindFromUrl(url: string): EmbedKind {
 	const clean = url.split('?')[0]?.toLowerCase() ?? ''
 	if (/\.(mp4|webm|mov|m4v)$/.test(clean)) return 'video'
 	if (/\.(mp3|wav|ogg|m4a|flac)$/.test(clean)) return 'audio'
@@ -65,6 +66,30 @@ export function isAllowedIframeUrl(kind: 'figma' | 'loom', rawUrl: string): bool
 	}
 }
 
+/** Convert standard Figma/Loom share links into their embeddable iframe endpoints. */
+export function toProviderIframeSrc(kind: 'figma' | 'loom', rawUrl: string): string {
+	try {
+		const parsed = new URL(rawUrl)
+		if (kind === 'figma') {
+			if (parsed.hostname.toLowerCase() === 'embed.figma.com' || parsed.pathname.startsWith('/embed')) {
+				return parsed.toString()
+			}
+			return `https://www.figma.com/embed?embed_host=share&url=${encodeURIComponent(parsed.toString())}`
+		}
+		if (kind === 'loom') {
+			if (parsed.pathname.startsWith('/share/')) {
+				const next = new URL(parsed.toString())
+				next.pathname = parsed.pathname.replace(/^\/share\//, '/embed/')
+				return next.toString()
+			}
+			return parsed.toString()
+		}
+	} catch {
+		// fall through
+	}
+	return rawUrl
+}
+
 function embedSource(url: string, fileId: string | null): string {
 	if (fileId) return fileUrl(fileId)
 	return isSafeUrl(url) ? url : ''
@@ -84,16 +109,31 @@ function EmbedNodeView(props: NodeViewProps) {
 	const [editing, setEditing] = useState(!src)
 	const [draftUrl, setDraftUrl] = useState(url)
 	const [draftKind, setDraftKind] = useState<EmbedKind>(kind)
+	const [kindManuallySelected, setKindManuallySelected] = useState(false)
 	const [uploading, setUploading] = useState(false)
+	const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
 	const inputRef = useRef<HTMLInputElement | null>(null)
+	const imageBroken = brokenSrc === src && src.length > 0
+
+	function handleDraftUrlChange(nextUrl: string) {
+		setDraftUrl(nextUrl)
+		if (!kindManuallySelected) {
+			const detected = kindFromUrl(nextUrl.trim())
+			if (detected !== 'link' || draftKind !== 'file') {
+				setDraftKind(detected)
+			}
+		}
+	}
 
 	function saveUrl(ev?: FormEvent) {
 		ev?.preventDefault()
 		const clean = draftUrl.trim()
 		if (!isSafeUrl(clean)) return
-		const nextKind = draftKind === 'link' ? kindFromUrl(clean) : draftKind
-		props.updateAttributes({ url: clean, fileId: null, kind: nextKind, title: title || clean })
+		const nextKind = kindManuallySelected && draftKind !== 'link' ? draftKind : kindFromUrl(clean)
+		const nextTitle = clean !== url ? clean : title || clean
+		props.updateAttributes({ url: clean, fileId: null, kind: nextKind, title: nextTitle })
 		setEditing(false)
+		setKindManuallySelected(false)
 	}
 
 	function upload(file: File) {
@@ -109,6 +149,7 @@ function EmbedNodeView(props: NodeViewProps) {
 					title: uploaded.filename
 				})
 				setEditing(false)
+				setKindManuallySelected(false)
 			})
 			.catch((err) => {
 				pushToast({
@@ -148,13 +189,36 @@ function EmbedNodeView(props: NodeViewProps) {
 			</object>
 		)
 	} else if (kind === 'image') {
-		player = (
-			<img src={src} alt={label} loading="lazy" className="max-h-128 w-full rounded-lg object-contain" />
+		player = imageBroken ? (
+			<a
+				href={src}
+				target="_blank"
+				rel="noopener noreferrer"
+				className="flex items-center gap-3 rounded-lg border border-border/80 bg-card p-3 text-muted-foreground no-underline hover:bg-muted/40"
+			>
+				<ImageOff className="size-5 shrink-0" aria-hidden />
+				<span className="min-w-0 flex-1">
+					<span className="block truncate font-medium text-foreground text-sm">
+						{t('docs.embed.image-error')}
+					</span>
+					<span className="block truncate text-xs">{label}</span>
+				</span>
+				<ExternalLink className="size-4 shrink-0" aria-hidden />
+			</a>
+		) : (
+			<img
+				src={src}
+				alt={label}
+				loading="lazy"
+				onError={() => setBrokenSrc(src)}
+				className="max-h-128 w-full rounded-lg object-contain"
+			/>
 		)
 	} else if ((kind === 'figma' || kind === 'loom') && isAllowedIframeUrl(kind, src)) {
+		const iframeSrc = toProviderIframeSrc(kind, src)
 		player = (
 			<iframe
-				src={src}
+				src={iframeSrc}
 				title={label}
 				loading="lazy"
 				allowFullScreen
@@ -183,8 +247,18 @@ function EmbedNodeView(props: NodeViewProps) {
 	}
 
 	return (
-		<NodeViewWrapper data-embed="true" contentEditable={false} className="group my-3">
-			{editing || !src ? (
+		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
+			data-embed="true"
+			contentEditable={false}
+			className="group my-3"
+		>
+			{!src && !props.editor.isEditable ? (
+				<div className="flex items-center gap-2 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 text-xs text-muted-foreground">
+					<FileIcon className="size-4 shrink-0" aria-hidden />
+					<span>{t('docs.embed.empty-readonly')}</span>
+				</div>
+			) : editing || !src ? (
 				<form
 					onSubmit={saveUrl}
 					className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3"
@@ -192,11 +266,18 @@ function EmbedNodeView(props: NodeViewProps) {
 					<Input
 						aria-label={t('docs.embed.url')}
 						value={draftUrl}
-						onChange={(event) => setDraftUrl(event.target.value)}
+						placeholder={t('docs.embed.placeholder')}
+						onChange={(event) => handleDraftUrlChange(event.target.value)}
 						readOnly={!props.editor.isEditable}
 						className="h-8 min-w-56 flex-1 text-xs"
 					/>
-					<Select value={draftKind} onValueChange={(value) => setDraftKind(value as EmbedKind)}>
+					<Select
+						value={draftKind}
+						onValueChange={(value) => {
+							setDraftKind(value as EmbedKind)
+							setKindManuallySelected(true)
+						}}
+					>
 						<SelectTrigger aria-label={t('docs.embed.kind')} className="h-8 w-32 text-xs">
 							<SelectValue />
 						</SelectTrigger>
@@ -233,6 +314,19 @@ function EmbedNodeView(props: NodeViewProps) {
 								<Upload className="size-3.5" aria-hidden />
 								{uploading ? t('docs.embed.uploading') : t('docs.embed.upload')}
 							</Button>
+							{src ? (
+								<Button
+									type="button"
+									size="sm"
+									tone="ghost"
+									onClick={() => {
+										setEditing(false)
+										setKindManuallySelected(false)
+									}}
+								>
+									{t('common.cancel')}
+								</Button>
+							) : null}
 						</>
 					) : null}
 				</form>
@@ -249,6 +343,7 @@ function EmbedNodeView(props: NodeViewProps) {
 							onClick={() => {
 								setDraftUrl(url)
 								setDraftKind(kind)
+								setKindManuallySelected(false)
 								setEditing(true)
 							}}
 						>

@@ -5,6 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 const CODE_LANGUAGES: readonly { readonly value: string; readonly label: string }[] = [
 	{ value: 'plain', label: 'Plain text' },
@@ -76,6 +77,7 @@ function CodeBlockNodeView(props: NodeViewProps) {
 
 	return (
 		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
 			data-code-block="true"
 			className="group/code my-3.5 overflow-hidden rounded-xl border border-border/80 bg-(--surface-2)"
 		>

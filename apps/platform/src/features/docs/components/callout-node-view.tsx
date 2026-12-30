@@ -5,6 +5,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Info, Lightbulb } from 'luci
 import { type ComponentType, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 interface CalloutToneMeta {
 	readonly id: CalloutTone
@@ -59,6 +60,7 @@ function CalloutNodeView(props: NodeViewProps) {
 
 	return (
 		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
 			data-callout="true"
 			data-callout-tone={tone}
 			className="my-3 flex items-start gap-3 rounded-xl px-4 py-3"

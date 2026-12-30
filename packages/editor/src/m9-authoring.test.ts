@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { EditorState, type Transaction } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state'
 import * as Y from 'yjs'
 import {
 	applyAllSuggestionsDecisionToYDoc,
 	applySuggestionDecisionToYDoc,
 	BlockStyleExtension,
+	BookmarkCardExtension,
+	ColumnsExtension,
 	createHeadlessProseMirrorSchema,
 	encodeTextAnchor,
 	extractDocumentContent,
@@ -12,6 +14,7 @@ import {
 	flattenOrphanedSuggestions,
 	markdownToProseMirrorJson,
 	normalizeColumnWidths,
+	type ProseMirrorNodeJson,
 	proposeSuggestionOnYDoc,
 	proseMirrorJsonToDocxParts,
 	proseMirrorJsonToMarkdown,
@@ -20,6 +23,7 @@ import {
 	renderStandaloneHtmlDocument,
 	resolveTextAnchor,
 	sanitizeHtml,
+	TableUpgradesExtension,
 	ydocToMarkdown,
 	ydocToProseMirrorJson
 } from './index'
@@ -84,6 +88,59 @@ describe('@huriro/editor M9 authoring schema & blocks', () => {
 		expect(exported).toContain('$E = mc^2$')
 		expect(exported).toContain('```mermaid')
 		expect(exported).toContain('$$')
+	})
+
+	test('parses inline math containing LaTeX escapes and Markdown punctuation without breaking', () => {
+		const md = [
+			'- **4-Tier Cosmetic Grading Rubric:**',
+			'  - **Premium (A+):** Flawless appearance, $\\ge 90\\%$ OEM battery.',
+			'  - **Excellent (A):** invisible at $\\ge 20\\text{ cm}$; $\\ge 80\\%$ battery.',
+			'',
+			'Subscripts $a_i + b_i = c * d$, sets $\\{x \\in \\mathbb{R} \\mid x < 10\\}$, and price $\\text{cost} = \\$100$.',
+			'',
+			'> [!NOTE] Target SLA $\\ge 99.9\\%$ uptime.',
+			'',
+			'Currency $5 and $10, range $5-$10, escaped \\$100 and \\$200, and code `$HOME` and `$PATH` stay plain text.',
+			'',
+			'Mixed currency $5-$10 with ($\\ge 80\\%$) and CJK 当$x > 0$时.'
+		].join('\n')
+
+		const json = markdownToProseMirrorJson(md, 'm9-math-escapes')
+
+		function collectMathInline(nodes: readonly ProseMirrorNodeJson[] | undefined): string[] {
+			if (!nodes) return []
+			const found: string[] = []
+			for (const node of nodes) {
+				if (node.type === 'mathInline') {
+					found.push(String(node.attrs?.['latex'] ?? ''))
+				}
+				if (node.content) {
+					found.push(...collectMathInline(node.content))
+				}
+			}
+			return found
+		}
+
+		expect(collectMathInline(json.content)).toEqual([
+			'\\ge 90\\%',
+			'\\ge 20\\text{ cm}',
+			'\\ge 80\\%',
+			'a_i + b_i = c * d',
+			'\\{x \\in \\mathbb{R} \\mid x < 10\\}',
+			'\\text{cost} = \\$100',
+			'\\ge 99.9\\%',
+			'\\ge 80\\%',
+			'x > 0'
+		])
+
+		const exported = proseMirrorJsonToMarkdown(json)
+		expect(exported).toContain('$\\ge 90\\%$')
+		expect(exported).toContain('$\\ge 80\\%$')
+		expect(exported).toContain('$a_i + b_i = c * d$')
+		expect(exported).toContain('$\\text{cost} = \\$100$')
+		expect(exported).toContain('Currency $5 and $10')
+		expect(exported).toContain('range $5-$10')
+		expect(exported).toContain('`$HOME`')
 	})
 
 	test('extracts toggleHeading, backlinks, and syncedBlockIds from Y.Doc', () => {
@@ -1052,5 +1109,263 @@ describe('@huriro/editor rich HTML, Markdown, redaction & DOCX exports', () => {
 		expect(parts['word/document.xml']).toContain('<w:hyperlink r:id="rId3">')
 		expect(parts['word/document.xml']).toContain('<w:tbl>')
 		expect(parts['word/_rels/document.xml.rels']).toContain('Target="https://huriro.xyz"')
+	})
+})
+
+describe('@huriro/editor production block hardening (columns, bookmarks, atom ops, tables)', () => {
+	type CommandFactory = (...args: never[]) => (props: unknown) => boolean
+
+	function getExtensionCommands<T extends { config: { addCommands?: unknown } }>(
+		ext: T,
+		name: string
+	): Record<string, CommandFactory> {
+		const fn = ext.config.addCommands as
+			| ((this: Record<string, unknown>) => Record<string, CommandFactory>)
+			| undefined
+		const cmds = fn?.call({
+			name,
+			options: {},
+			storage: {},
+			editor: {} as never,
+			type: null as never,
+			parent: undefined
+		})
+		if (!cmds) throw new Error(`Missing commands for ${name}`)
+		return cmds
+	}
+
+	function invokeCmd(
+		cmds: Record<string, CommandFactory>,
+		cmdName: string,
+		props: unknown,
+		...args: unknown[]
+	): boolean {
+		const factory = cmds[cmdName]
+		if (!factory) throw new Error(`Missing command ${cmdName}`)
+		return factory(...(args as never[]))(props)
+	}
+
+	test('setColumns replaces blank paragraph, preserves existing text, resizes instead of nesting, and merges content when shrinking', () => {
+		const schema = createHeadlessProseMirrorSchema()
+		const cmds = getExtensionCommands(ColumnsExtension, 'columns')
+		const run = (state: EditorState, cmdName: string, ...args: unknown[]) => {
+			let next = state
+			const ok = invokeCmd(
+				cmds,
+				cmdName,
+				{
+					state,
+					dispatch: (tr: Transaction) => {
+						next = state.apply(tr)
+					}
+				},
+				...args
+			)
+			return { ok, state: next }
+		}
+
+		// 1. Blank paragraph -> cleanly replaced with 2-column layout (no stray empty paragraph).
+		let state = EditorState.create({
+			schema,
+			doc: schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph' }] })
+		})
+		state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1)))
+		let res = run(state, 'setColumns', 2)
+		expect(res.ok).toBe(true)
+		state = res.state
+		expect(state.doc.childCount).toBe(1)
+		expect(state.doc.child(0).type.name).toBe('columns')
+		expect(state.doc.child(0).childCount).toBe(2)
+		expect(state.doc.child(0).attrs['widths']).toEqual([50, 50])
+
+		// 2. Calling setColumns(3) inside existing columns resizes rather than nesting.
+		res = run(state, 'setColumns', 3)
+		expect(res.ok).toBe(true)
+		state = res.state
+		expect(state.doc.childCount).toBe(1)
+		expect(state.doc.child(0).childCount).toBe(3)
+
+		// Put text into column 3, then shrink to 2 columns — content must merge into column 2.
+		const colsNode = state.doc.child(0)
+		const col3TextPos = 1 + colsNode.child(0).nodeSize + colsNode.child(1).nodeSize + 2
+		state = state.apply(state.tr.insertText('Keep me', col3TextPos))
+		res = run(state, 'removeColumn')
+		expect(res.ok).toBe(true)
+		state = res.state
+		expect(state.doc.child(0).childCount).toBe(2)
+		expect(state.doc.child(0).child(1).textContent).toContain('Keep me')
+
+		// 3. exitColumns creates a trailing paragraph after columns.
+		res = run(state, 'exitColumns')
+		expect(res.ok).toBe(true)
+		state = res.state
+		expect(state.doc.childCount).toBe(2)
+		expect(state.doc.child(1).type.name).toBe('paragraph')
+
+		// 4. Calling setColumns(2) on a non-empty paragraph moves its content into column 1.
+		let nonEmpty = EditorState.create({
+			schema,
+			doc: schema.nodeFromJSON({
+				type: 'doc',
+				content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Existing copy' }] }]
+			})
+		})
+		nonEmpty = nonEmpty.apply(nonEmpty.tr.setSelection(TextSelection.create(nonEmpty.doc, 2)))
+		res = run(nonEmpty, 'setColumns', 2)
+		expect(res.ok).toBe(true)
+		expect(res.state.doc.child(0).type.name).toBe('columns')
+		expect(res.state.doc.child(0).child(0).textContent).toBe('Existing copy')
+		expect(res.state.doc.child(0).childCount).toBe(2)
+	})
+
+	test('BookmarkCardExtension allows empty URL for interactive insertion while rejecting unsafe schemes', () => {
+		const cmds = getExtensionCommands(BookmarkCardExtension, 'bookmarkCard')
+		const inserted: unknown[] = []
+		const fakeProps = {
+			commands: {
+				insertContent: (payload: unknown) => {
+					inserted.push(payload)
+					return true
+				}
+			}
+		}
+
+		expect(invokeCmd(cmds, 'insertBookmarkCard', fakeProps, { url: '' })).toBe(true)
+		expect(inserted).toHaveLength(1)
+
+		expect(invokeCmd(cmds, 'insertBookmarkCard', fakeProps, { url: 'javascript:alert(1)' })).toBe(false)
+		expect(inserted).toHaveLength(1)
+	})
+
+	test('BlockStyleExtension deletes, duplicates, and moves atom blocks and columns blocks cleanly', () => {
+		const schema = createHeadlessProseMirrorSchema()
+		const cmds = getExtensionCommands(BlockStyleExtension, 'blockStyle')
+		let state = EditorState.create({
+			schema,
+			doc: schema.nodeFromJSON({
+				type: 'doc',
+				content: [
+					{ type: 'paragraph', content: [{ type: 'text', text: 'Top' }] },
+					{
+						type: 'columns',
+						attrs: { widths: [50, 50] },
+						content: [
+							{
+								type: 'column',
+								content: [{ type: 'paragraph', content: [{ type: 'text', text: 'L' }] }]
+							},
+							{
+								type: 'column',
+								content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R' }] }]
+							}
+						]
+					},
+					{ type: 'bookmarkCard', attrs: { url: 'https://example.com', title: 'Ex' } }
+				]
+			})
+		})
+		const dispatch = (tr: Transaction) => {
+			state = state.apply(tr)
+		}
+
+		// Delete the entire columns block by position (pos = top paragraph size).
+		const colsPos = state.doc.child(0).nodeSize
+		expect(invokeCmd(cmds, 'deleteBlockAt', { state, dispatch }, colsPos)).toBe(true)
+		expect(state.doc.childCount).toBe(2)
+		expect(state.doc.child(1).type.name).toBe('bookmarkCard')
+
+		// NodeSelection on atom block supports moveCurrentBlockUp & deleteCurrentBlock.
+		const bookmarkPos = state.doc.child(0).nodeSize
+		state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, bookmarkPos)))
+		expect(invokeCmd(cmds, 'moveCurrentBlockUp', { state, dispatch })).toBe(true)
+		expect(state.doc.child(0).type.name).toBe('bookmarkCard')
+		expect(state.selection instanceof NodeSelection).toBe(true)
+
+		expect(invokeCmd(cmds, 'deleteCurrentBlock', { state, dispatch })).toBe(true)
+		expect(state.doc.childCount).toBe(1)
+		expect(state.doc.child(0).textContent).toBe('Top')
+	})
+
+	test('TableUpgradesExtension preserves selection in moved row and moved column across consecutive moves', () => {
+		const schema = createHeadlessProseMirrorSchema()
+		const cmds = getExtensionCommands(TableUpgradesExtension, 'tableUpgrades')
+		let state = EditorState.create({
+			schema,
+			doc: schema.nodeFromJSON({
+				type: 'doc',
+				content: [
+					{
+						type: 'table',
+						content: [
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1C1' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1C2' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1C3' }] }]
+									}
+								]
+							},
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R2C1' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R2C2' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R2C3' }] }]
+									}
+								]
+							},
+							{
+								type: 'tableRow',
+								content: [
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R3C1' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R3C2' }] }]
+									},
+									{
+										type: 'tableCell',
+										content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R3C3' }] }]
+									}
+								]
+							}
+						]
+					}
+				]
+			})
+		})
+		const dispatch = (tr: Transaction) => {
+			state = state.apply(tr)
+		}
+		// Place cursor in R1C1.
+		state = state.apply(state.tr.setSelection(TextSelection.near(state.doc.resolve(4))))
+		// Move row 1 down twice -> R1 should end up as row 3.
+		expect(invokeCmd(cmds, 'moveCurrentTableRow', { state, dispatch }, 1)).toBe(true)
+		expect(invokeCmd(cmds, 'moveCurrentTableRow', { state, dispatch }, 1)).toBe(true)
+		expect(state.doc.child(0).child(2).child(0).textContent).toBe('R1C1')
+
+		// Move col 1 right twice -> C1 should end up as col 3.
+		expect(invokeCmd(cmds, 'moveCurrentTableColumn', { state, dispatch }, 1)).toBe(true)
+		expect(invokeCmd(cmds, 'moveCurrentTableColumn', { state, dispatch }, 1)).toBe(true)
+		expect(state.doc.child(0).child(2).child(2).textContent).toBe('R1C1')
 	})
 })

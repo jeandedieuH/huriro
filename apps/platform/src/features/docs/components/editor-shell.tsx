@@ -416,6 +416,13 @@ export function EditorShell({
 				suggestionAuthor: { authorType: 'user', authorId },
 				placeholder: t('docs.editor.placeholder'),
 				toggleLabels: { arrow: t('docs.editor.toggle-arrow'), summary: t('docs.editor.toggle-summary') },
+				columnsLabels: {
+					resize: (left, right) => t('docs.columns.resize', { left, right }),
+					addColumn: t('docs.columns.add'),
+					removeColumn: t('docs.columns.remove'),
+					equalize: t('docs.columns.equalize'),
+					unwrap: t('docs.columns.unwrap')
+				},
 				nodeViewOverrides: [
 					CalloutNodeViewExtension,
 					CodeBlockNodeViewExtension,
@@ -518,7 +525,21 @@ export function EditorShell({
 		const spacer = bottomSpacerRef.current
 		if (!spacer || !editor || editor.isDestroyed || !effectiveEditable) return
 		const handleSpacerClick = (ev: MouseEvent) => {
-			if (ev.target === spacer && !editor.isDestroyed) editor.commands.focus('end')
+			if (ev.target !== spacer || editor.isDestroyed) return
+			const lastNode = editor.state.doc.lastChild
+			// If the document ends on a container or atom (e.g. columns, table, embed),
+			// append a fresh paragraph so clicking below lets the writer continue seamlessly.
+			if (lastNode?.type.name !== 'paragraph' || lastNode.content.size > 0) {
+				const endPos = editor.state.doc.content.size
+				editor
+					.chain()
+					.focus()
+					.insertContentAt(endPos, { type: 'paragraph' })
+					.setTextSelection(endPos + 1)
+					.run()
+				return
+			}
+			editor.commands.focus('end')
 		}
 		spacer.addEventListener('click', handleSpacerClick)
 		return () => spacer.removeEventListener('click', handleSpacerClick)

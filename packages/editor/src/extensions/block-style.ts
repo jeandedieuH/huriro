@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
-import { type EditorState, TextSelection } from '@tiptap/pm/state'
+import type { Node as PmNode } from '@tiptap/pm/model'
+import { type EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 
 export const SEMANTIC_TONES = ['default', 'muted', 'primary', 'info', 'success', 'warning', 'danger'] as const
 export type SemanticTone = (typeof SEMANTIC_TONES)[number]
@@ -23,17 +24,43 @@ declare module '@tiptap/core' {
 		blockStyle: {
 			setBlockTextTone: (tone: SemanticTone) => ReturnType
 			setBlockBgTone: (tone: SemanticTone) => ReturnType
+			setBlockTextToneAt: (pos: number, tone: SemanticTone) => ReturnType
+			setBlockBgToneAt: (pos: number, tone: SemanticTone) => ReturnType
 			moveCurrentBlockUp: () => ReturnType
 			moveCurrentBlockDown: () => ReturnType
+			moveBlockUpAt: (pos: number) => ReturnType
+			moveBlockDownAt: (pos: number) => ReturnType
 			moveBlock: (fromPos: number, targetPos: number) => ReturnType
 			duplicateCurrentBlock: () => ReturnType
+			duplicateBlockAt: (pos: number) => ReturnType
 			deleteCurrentBlock: () => ReturnType
+			deleteBlockAt: (pos: number) => ReturnType
 		}
 	}
 }
 
-function findTopOrContainerBlock(state: EditorState) {
-	const { $from } = state.selection
+interface LocatedBlock {
+	readonly parent: PmNode
+	readonly parentDepth: number
+	readonly index: number
+	readonly pos: number
+	readonly node: PmNode
+}
+
+function findTopOrContainerBlock(state: EditorState): LocatedBlock | null {
+	const { selection } = state
+	if (selection instanceof NodeSelection && selection.node.isBlock) {
+		const $pos = state.doc.resolve(selection.from)
+		const parentDepth = $pos.depth
+		return {
+			parent: $pos.node(parentDepth),
+			parentDepth,
+			index: $pos.index(parentDepth),
+			pos: selection.from,
+			node: selection.node
+		}
+	}
+	const { $from } = selection
 	if ($from.depth === 0) return null
 	// Move the direct child of the closest container (`doc` or `column` or `toggle`).
 	let targetDepth = 1
@@ -55,6 +82,71 @@ function findTopOrContainerBlock(state: EditorState) {
 	const pos = $from.before(targetDepth)
 	const node = $from.node(targetDepth)
 	return { parent, parentDepth, index, pos, node }
+}
+
+function findBlockAtPos(state: EditorState, pos: number): LocatedBlock | null {
+	if (pos < 0 || pos >= state.doc.content.size) return null
+	const node = state.doc.nodeAt(pos)
+	if (!node?.isBlock) return null
+	const $pos = state.doc.resolve(pos)
+	const parentDepth = $pos.depth
+	return {
+		parent: $pos.node(parentDepth),
+		parentDepth,
+		index: $pos.index(parentDepth),
+		pos,
+		node
+	}
+}
+
+function selectMovedBlock(doc: PmNode, pos: number, node: PmNode) {
+	if (node.isAtom) {
+		try {
+			return NodeSelection.create(doc, pos)
+		} catch {
+			// fall through to nearest text selection
+		}
+	}
+	const selPos = Math.min(doc.content.size, pos + 1)
+	return TextSelection.near(doc.resolve(selPos))
+}
+
+function applyMoveBlockDirection(state: EditorState, found: LocatedBlock, direction: -1 | 1) {
+	const nextIndex = found.index + direction
+	if (nextIndex < 0 || nextIndex >= found.parent.childCount) return null
+	const neighbor = found.parent.child(nextIndex)
+	const tr = state.tr
+	tr.delete(found.pos, found.pos + found.node.nodeSize)
+	const insertPos = direction === -1 ? found.pos - neighbor.nodeSize : found.pos + neighbor.nodeSize
+	tr.insert(insertPos, found.node)
+	tr.setSelection(selectMovedBlock(tr.doc, insertPos, found.node))
+	return tr.scrollIntoView()
+}
+
+function applyDuplicateBlock(state: EditorState, found: LocatedBlock) {
+	// Clear blockId so BlockIdExtension assigns a fresh unique ID to the copy.
+	const attrs = { ...found.node.attrs, blockId: null }
+	const copy = found.node.type.create(attrs, found.node.content, found.node.marks)
+	const insertPos = found.pos + found.node.nodeSize
+	const tr = state.tr.insert(insertPos, copy)
+	tr.setSelection(selectMovedBlock(tr.doc, insertPos, copy))
+	return tr.scrollIntoView()
+}
+
+function applyDeleteBlock(state: EditorState, found: LocatedBlock) {
+	// Keep containers with `block+` content valid when removing their only child.
+	if (found.parent.childCount === 1) {
+		const para = state.schema.nodes['paragraph']?.create()
+		if (para) {
+			const tr = state.tr.replaceWith(found.pos, found.pos + found.node.nodeSize, para)
+			tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, found.pos + 1))))
+			return tr.scrollIntoView()
+		}
+	}
+	const tr = state.tr.delete(found.pos, found.pos + found.node.nodeSize)
+	const selPos = Math.max(0, Math.min(tr.doc.content.size, found.pos))
+	tr.setSelection(TextSelection.near(tr.doc.resolve(selPos)))
+	return tr.scrollIntoView()
 }
 
 export const BlockStyleExtension = Extension.create({
@@ -126,38 +218,64 @@ export const BlockStyleExtension = Extension.create({
 					}
 					return false
 				},
+			setBlockTextToneAt:
+				(pos, tone) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found || !STYLED_BLOCK_TYPES.includes(found.node.type.name)) return false
+					if (dispatch) {
+						dispatch(state.tr.setNodeMarkup(found.pos, undefined, { ...found.node.attrs, textTone: tone }))
+					}
+					return true
+				},
+			setBlockBgToneAt:
+				(pos, tone) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found || !STYLED_BLOCK_TYPES.includes(found.node.type.name)) return false
+					if (dispatch) {
+						dispatch(state.tr.setNodeMarkup(found.pos, undefined, { ...found.node.attrs, bgTone: tone }))
+					}
+					return true
+				},
 			moveCurrentBlockUp:
 				() =>
 				({ state, dispatch }) => {
 					const found = findTopOrContainerBlock(state)
-					if (!found || found.index <= 0) return false
-					const prevNode = found.parent.child(found.index - 1)
-					const prevPos = found.pos - prevNode.nodeSize
-					if (dispatch) {
-						const tr = state.tr
-						tr.delete(found.pos, found.pos + found.node.nodeSize)
-						tr.insert(prevPos, found.node as never)
-						const selPos = Math.min(tr.doc.content.size, prevPos + 1)
-						tr.setSelection(TextSelection.near(tr.doc.resolve(selPos)))
-						dispatch(tr.scrollIntoView())
-					}
+					if (!found) return false
+					const tr = applyMoveBlockDirection(state, found, -1)
+					if (!tr) return false
+					if (dispatch) dispatch(tr)
 					return true
 				},
 			moveCurrentBlockDown:
 				() =>
 				({ state, dispatch }) => {
 					const found = findTopOrContainerBlock(state)
-					if (!found || found.index >= found.parent.childCount - 1) return false
-					const nextNode = found.parent.child(found.index + 1)
-					if (dispatch) {
-						const tr = state.tr
-						tr.delete(found.pos, found.pos + found.node.nodeSize)
-						const insertPos = found.pos + nextNode.nodeSize
-						tr.insert(insertPos, found.node as never)
-						const selPos = Math.min(tr.doc.content.size, insertPos + 1)
-						tr.setSelection(TextSelection.near(tr.doc.resolve(selPos)))
-						dispatch(tr.scrollIntoView())
-					}
+					if (!found) return false
+					const tr = applyMoveBlockDirection(state, found, 1)
+					if (!tr) return false
+					if (dispatch) dispatch(tr)
+					return true
+				},
+			moveBlockUpAt:
+				(pos) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found) return false
+					const tr = applyMoveBlockDirection(state, found, -1)
+					if (!tr) return false
+					if (dispatch) dispatch(tr)
+					return true
+				},
+			moveBlockDownAt:
+				(pos) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found) return false
+					const tr = applyMoveBlockDirection(state, found, 1)
+					if (!tr) return false
+					if (dispatch) dispatch(tr)
 					return true
 				},
 			moveBlock:
@@ -174,9 +292,8 @@ export const BlockStyleExtension = Extension.create({
 						tr.delete(fromPos, fromPos + node.nodeSize)
 						const insertPos = clampedTarget > fromPos ? clampedTarget - node.nodeSize : clampedTarget
 						const safeInsertPos = Math.max(0, Math.min(tr.doc.content.size, insertPos))
-						tr.insert(safeInsertPos, node as never)
-						const selPos = Math.min(tr.doc.content.size, safeInsertPos + 1)
-						tr.setSelection(TextSelection.near(tr.doc.resolve(selPos)))
+						tr.insert(safeInsertPos, node)
+						tr.setSelection(selectMovedBlock(tr.doc, safeInsertPos, node))
 						dispatch(tr.scrollIntoView())
 					}
 					return true
@@ -186,25 +303,15 @@ export const BlockStyleExtension = Extension.create({
 				({ state, dispatch }) => {
 					const found = findTopOrContainerBlock(state)
 					if (!found) return false
-					if (dispatch) {
-						// Clear blockId so BlockIdExtension tasks a fresh unique ID to the copy.
-						const attrs = { ...found.node.attrs, blockId: null }
-						const copy = (
-							found.node as unknown as {
-								type: { create: (a: Record<string, unknown>, c: unknown, m: unknown) => unknown }
-								content: unknown
-								marks: unknown
-							}
-						).type.create(
-							attrs,
-							(found.node as unknown as { content: unknown }).content,
-							(found.node as unknown as { marks: unknown }).marks
-						)
-						const insertPos = found.pos + found.node.nodeSize
-						const tr = state.tr.insert(insertPos, copy as never)
-						tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(tr.doc.content.size, insertPos + 1))))
-						dispatch(tr.scrollIntoView())
-					}
+					if (dispatch) dispatch(applyDuplicateBlock(state, found))
+					return true
+				},
+			duplicateBlockAt:
+				(pos) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found) return false
+					if (dispatch) dispatch(applyDuplicateBlock(state, found))
 					return true
 				},
 			deleteCurrentBlock:
@@ -212,16 +319,15 @@ export const BlockStyleExtension = Extension.create({
 				({ state, dispatch }) => {
 					const found = findTopOrContainerBlock(state)
 					if (!found) return false
-					if (dispatch) {
-						if (found.parent.type.name === 'doc' && found.parent.childCount === 1) {
-							const para = state.schema.nodes['paragraph']?.create()
-							if (para) {
-								dispatch(state.tr.replaceWith(found.pos, found.pos + found.node.nodeSize, para))
-							}
-						} else {
-							dispatch(state.tr.delete(found.pos, found.pos + found.node.nodeSize))
-						}
-					}
+					if (dispatch) dispatch(applyDeleteBlock(state, found))
+					return true
+				},
+			deleteBlockAt:
+				(pos) =>
+				({ state, dispatch }) => {
+					const found = findBlockAtPos(state, pos)
+					if (!found) return false
+					if (dispatch) dispatch(applyDeleteBlock(state, found))
 					return true
 				}
 		}

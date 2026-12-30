@@ -271,7 +271,7 @@ export function getSlashItems(): SlashItem[] {
 				applyBlock(editor, range, (chain) =>
 					chain.insertContent({
 						type: 'embed',
-						attrs: { url: '', kind: 'file', title: '', fileId: null }
+						attrs: { url: '', kind: 'link', title: '', fileId: null }
 					})
 				)
 		},

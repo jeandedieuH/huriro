@@ -6,6 +6,7 @@ export { CalloutExtension, type CalloutTone } from './callout'
 export {
 	ColumnExtension,
 	ColumnsExtension,
+	type ColumnsLabels,
 	MAX_COLUMNS,
 	MIN_COLUMN_WIDTH_PCT,
 	MIN_COLUMNS,

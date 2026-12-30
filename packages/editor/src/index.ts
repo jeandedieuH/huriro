@@ -22,6 +22,7 @@ export {
 	type CalloutTone,
 	ColumnExtension,
 	ColumnsExtension,
+	type ColumnsLabels,
 	CommentAnchorMark,
 	EmbedExtension,
 	type EmbedKind,

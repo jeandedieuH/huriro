@@ -10,6 +10,7 @@ import type { Editor } from '@tiptap/react'
 import {
 	ArrowDown,
 	ArrowUp,
+	Columns2,
 	Copy,
 	FileInput,
 	GripVertical,
@@ -339,8 +340,68 @@ export function BlockGutterMenu({
 
 	function focusHoveredBlock() {
 		if (!editor || !hoveredBlock) return
+		const node = editor.state.doc.nodeAt(hoveredBlock.pos)
+		if (node?.isAtom) {
+			editor.commands.setNodeSelection(hoveredBlock.pos)
+			return
+		}
 		const targetPos = Math.min(editor.state.doc.content.size, hoveredBlock.pos + 1)
 		editor.commands.setTextSelection(targetPos)
+	}
+
+	function handleMoveBlockUp() {
+		if (!editor) return
+		if (hoveredBlock) {
+			editor.chain().focus().moveBlockUpAt(hoveredBlock.pos).run()
+			return
+		}
+		editor.chain().focus().moveCurrentBlockUp().run()
+	}
+
+	function handleMoveBlockDown() {
+		if (!editor) return
+		if (hoveredBlock) {
+			editor.chain().focus().moveBlockDownAt(hoveredBlock.pos).run()
+			return
+		}
+		editor.chain().focus().moveCurrentBlockDown().run()
+	}
+
+	function handleDuplicateBlock() {
+		if (!editor) return
+		if (hoveredBlock) {
+			editor.chain().focus().duplicateBlockAt(hoveredBlock.pos).run()
+			return
+		}
+		editor.chain().focus().duplicateCurrentBlock().run()
+	}
+
+	function handleDeleteBlock() {
+		if (!editor) return
+		if (hoveredBlock) {
+			editor.chain().focus().deleteBlockAt(hoveredBlock.pos).run()
+			setHoveredBlock(null)
+			return
+		}
+		editor.chain().focus().deleteCurrentBlock().run()
+	}
+
+	function handleSetBgTone(tone: SemanticTone) {
+		if (!editor) return
+		if (hoveredBlock) {
+			const applied = editor.chain().focus().setBlockBgToneAt(hoveredBlock.pos, tone).run()
+			if (applied) return
+		}
+		editor.chain().focus().setBlockBgTone(tone).run()
+	}
+
+	function handleSetTextTone(tone: SemanticTone) {
+		if (!editor) return
+		if (hoveredBlock) {
+			const applied = editor.chain().focus().setBlockTextToneAt(hoveredBlock.pos, tone).run()
+			if (applied) return
+		}
+		editor.chain().focus().setBlockTextTone(tone).run()
 	}
 
 	function handleAddBlockBelow() {
@@ -357,7 +418,12 @@ export function BlockGutterMenu({
 
 	function handleCopyBlockLink() {
 		if (!editor) return
-		const blockId = getSelectedBlockId(editor)
+		const hoveredNode = hoveredBlock ? editor.state.doc.nodeAt(hoveredBlock.pos) : null
+		const hoveredId =
+			typeof hoveredNode?.attrs['blockId'] === 'string' && hoveredNode.attrs['blockId'].length > 0
+				? hoveredNode.attrs['blockId']
+				: null
+		const blockId = hoveredId ?? getSelectedBlockId(editor)
 		if (!blockId) return
 		const url =
 			typeof window !== 'undefined'
@@ -371,11 +437,13 @@ export function BlockGutterMenu({
 
 	function handleStartBlockComment() {
 		if (!editor || !hoveredBlock) return
-		const from = Math.min(hoveredBlock.pos + 1, editor.state.doc.content.size)
-		const to = Math.max(
-			from,
-			Math.min(hoveredBlock.pos + hoveredBlock.nodeSize - 1, editor.state.doc.content.size)
-		)
+		const node = editor.state.doc.nodeAt(hoveredBlock.pos)
+		const from = node?.isAtom
+			? hoveredBlock.pos
+			: Math.min(hoveredBlock.pos + 1, editor.state.doc.content.size)
+		const to = node?.isAtom
+			? Math.min(hoveredBlock.pos + hoveredBlock.nodeSize, editor.state.doc.content.size)
+			: Math.max(from, Math.min(hoveredBlock.pos + hoveredBlock.nodeSize - 1, editor.state.doc.content.size))
 		const selectedText = editor.state.doc.textBetween(from, to, ' ')
 		const anchor = ydoc ? encodeProseMirrorAnchor(editor.state, ydoc, from, to) : null
 		onStartAnchoredComment?.(anchor, selectedText)
@@ -490,23 +558,32 @@ export function BlockGutterMenu({
 		ev.dataTransfer.setData('text/plain', String(hoveredBlock.pos))
 	}
 
+	const hoveredNodeType = hoveredBlock ? editor.state.doc.nodeAt(hoveredBlock.pos)?.type.name : null
+	const isColumnsTarget = hoveredNodeType === 'columns' || editor.isActive('columns')
+
 	const dropdownContent = (
 		<DropdownMenuContent
 			align="start"
 			className="max-h-96 w-60 overflow-y-auto rounded-xl border-border/90 bg-popover/98 p-1.5 shadow-(--shadow-3) backdrop-blur-md"
 		>
-			<DropdownMenuItem onSelect={() => editor.chain().focus().moveCurrentBlockUp().run()}>
+			<DropdownMenuItem onSelect={handleMoveBlockUp}>
 				<ArrowUp className="size-3.5 text-muted-foreground" aria-hidden />
 				<span>{t('docs.block.move-up')}</span>
 			</DropdownMenuItem>
-			<DropdownMenuItem onSelect={() => editor.chain().focus().moveCurrentBlockDown().run()}>
+			<DropdownMenuItem onSelect={handleMoveBlockDown}>
 				<ArrowDown className="size-3.5 text-muted-foreground" aria-hidden />
 				<span>{t('docs.block.move-down')}</span>
 			</DropdownMenuItem>
-			<DropdownMenuItem onSelect={() => editor.chain().focus().duplicateCurrentBlock().run()}>
+			<DropdownMenuItem onSelect={handleDuplicateBlock}>
 				<Copy className="size-3.5 text-muted-foreground" aria-hidden />
 				<span>{t('docs.block.duplicate')}</span>
 			</DropdownMenuItem>
+			{isColumnsTarget ? (
+				<DropdownMenuItem onSelect={() => editor.chain().focus().unwrapColumns().run()}>
+					<Columns2 className="size-3.5 text-muted-foreground" aria-hidden />
+					<span>{t('docs.columns.unwrap')}</span>
+				</DropdownMenuItem>
+			) : null}
 			<DropdownMenuItem onSelect={handleCopyBlockLink}>
 				<Link2 className="size-3.5 text-muted-foreground" aria-hidden />
 				<span>{t('docs.block.copy-link')}</span>
@@ -606,7 +683,7 @@ export function BlockGutterMenu({
 						type="button"
 						aria-label={`${t('docs.block.bg-tone')}: ${TONE_LABELS[tone]()}`}
 						onClick={() => {
-							editor.chain().focus().setBlockBgTone(tone).run()
+							handleSetBgTone(tone)
 							setOpen(false)
 						}}
 						className={cn('size-5 rounded-md border transition-transform hover:scale-110', BG_TONE_DOT[tone])}
@@ -622,7 +699,7 @@ export function BlockGutterMenu({
 						type="button"
 						aria-label={`${t('docs.block.text-tone')}: ${TONE_LABELS[tone]()}`}
 						onClick={() => {
-							editor.chain().focus().setBlockTextTone(tone).run()
+							handleSetTextTone(tone)
 							setOpen(false)
 						}}
 						className={cn(
@@ -636,10 +713,7 @@ export function BlockGutterMenu({
 			</div>
 
 			<DropdownMenuSeparator />
-			<DropdownMenuItem
-				className="text-destructive"
-				onSelect={() => editor.chain().focus().deleteCurrentBlock().run()}
-			>
+			<DropdownMenuItem className="text-destructive" onSelect={handleDeleteBlock}>
 				<Trash2 className="size-3.5" aria-hidden />
 				<span>{t('docs.block.delete')}</span>
 			</DropdownMenuItem>

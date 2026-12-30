@@ -98,7 +98,14 @@ export const MathBlockExtension = Node.create({
 			new InputRule({
 				find: /^\$\$\s$/,
 				handler: ({ state, range }) => {
+					const $from = state.doc.resolve(range.from)
 					const node = this.type.create({ latex: '\\sum_{i=1}^{n} x_i' })
+					// Replace the enclosing empty paragraph rather than inserting a block atom
+					// inside paragraph inline content (which ProseMirror rejects or splits).
+					if ($from.depth >= 1 && $from.parent.type.name === 'paragraph' && $from.parentOffset === 0) {
+						state.tr.replaceWith($from.before(), $from.after(), node)
+						return
+					}
 					state.tr.replaceWith(range.from, range.to, node)
 				}
 			})

@@ -1,4 +1,4 @@
-import { Lexer, type Token, type Tokens } from 'marked'
+import { Marked, type Token, type TokenizerExtension, type Tokens } from 'marked'
 import * as Y from 'yjs'
 import type { CalloutTone } from './extensions'
 import { isSafeUrl, sanitizeHtml } from './sanitize'
@@ -115,9 +115,62 @@ function withMarks(nodes: ProseMirrorNodeJson[], mark: ProseMirrorMarkJson): Pro
 	})
 }
 
+interface MathInlineToken extends Tokens.Generic {
+	readonly type: 'mathInline'
+	readonly raw: string
+	readonly text: string
+}
+
+// Match single-dollar inline math ($...$) during lexing before marked's built-in
+// escape/emphasis/html rules run, so LaTeX punctuation escapes (`\%`, `\$`, `\{`)
+// and math operators (`_`, `*`, `<`, `>`) are not split into separate tokens.
+// Delimiter guards follow Pandoc/GFM conventions: no whitespace immediately inside
+// `$`, no unescaped backticks (prevents swallowing inline code spans), no `$$`
+// display delimiters, and no ASCII alphanumeric or `\` immediately after the
+// closing `$` (prevents currency like `$5-$10` or `$10 ($x$)` false positives).
+const INLINE_MATH_TOKEN_RE = /^\$(?!\$)(?!\s)((?:\\.|[^$\\\n`])+?)(?<!\s)\$(?![\\$A-Za-z0-9])/
+
+const mathInlineExtension: TokenizerExtension = {
+	name: 'mathInline',
+	level: 'inline',
+	start(src: string): number | undefined {
+		let idx = src.indexOf('$')
+		while (idx !== -1) {
+			// Skip `$$` (or longer) runs so display-math delimiters stay intact.
+			if (src[idx + 1] === '$') {
+				while (src[idx] === '$') idx++
+				idx = src.indexOf('$', idx)
+				continue
+			}
+			// Skip backslash-escaped currency (`\$`).
+			let backslashes = 0
+			for (let k = idx - 1; k >= 0 && src[k] === '\\'; k--) backslashes++
+			if (backslashes % 2 === 1) {
+				idx = src.indexOf('$', idx + 1)
+				continue
+			}
+			return idx
+		}
+		return undefined
+	},
+	tokenizer(src: string): MathInlineToken | undefined {
+		const match = INLINE_MATH_TOKEN_RE.exec(src)
+		if (!match) return undefined
+		const latex = match[1]?.trim() ?? ''
+		if (!latex) return undefined
+		return {
+			type: 'mathInline',
+			raw: match[0],
+			text: latex
+		}
+	}
+}
+
+const markdownParser = new Marked({ gfm: true, breaks: false })
+markdownParser.use({ extensions: [mathInlineExtension] })
+
 // `issue` is the pre-0041 persisted spelling; it parses back to `task`.
 const MENTION_PATTERN = /@\[([^\]]+)\]\((person|task|issue|doc):([^)]+)\)/g
-const INLINE_MATH_PATTERN = /(?<!\$)\$([^$\n]+)\$(?!\$)/g
 
 function parseTextWithMentions(rawText: string): ProseMirrorNodeJson[] {
 	const out: ProseMirrorNodeJson[] = []
@@ -126,7 +179,7 @@ function parseTextWithMentions(rawText: string): ProseMirrorNodeJson[] {
 	let match = MENTION_PATTERN.exec(rawText)
 	while (match !== null) {
 		if (match.index > lastIndex) {
-			out.push(...parseInlineMathRuns(rawText.slice(lastIndex, match.index)))
+			out.push({ type: 'text', text: rawText.slice(lastIndex, match.index) })
 		}
 		const label = match[1] ?? ''
 		const rawEntityType = match[2] ?? 'person'
@@ -140,33 +193,9 @@ function parseTextWithMentions(rawText: string): ProseMirrorNodeJson[] {
 		match = MENTION_PATTERN.exec(rawText)
 	}
 	if (lastIndex < rawText.length) {
-		out.push(...parseInlineMathRuns(rawText.slice(lastIndex)))
-	}
-	return out.filter((n) => n.type !== 'text' || (n.text && n.text.length > 0))
-}
-
-function parseInlineMathRuns(rawText: string): ProseMirrorNodeJson[] {
-	const out: ProseMirrorNodeJson[] = []
-	let lastIndex = 0
-	INLINE_MATH_PATTERN.lastIndex = 0
-	let match = INLINE_MATH_PATTERN.exec(rawText)
-	while (match !== null) {
-		if (match.index > lastIndex) {
-			out.push({ type: 'text', text: rawText.slice(lastIndex, match.index) })
-		}
-		const latex = match[1]?.trim() ?? ''
-		if (latex) {
-			out.push({ type: 'mathInline', attrs: { latex } })
-		} else {
-			out.push({ type: 'text', text: match[0] })
-		}
-		lastIndex = match.index + match[0].length
-		match = INLINE_MATH_PATTERN.exec(rawText)
-	}
-	if (lastIndex < rawText.length) {
 		out.push({ type: 'text', text: rawText.slice(lastIndex) })
 	}
-	return out
+	return out.filter((n) => n.type !== 'text' || (n.text && n.text.length > 0))
 }
 
 function inlineTokensToNodes(tokens: readonly Token[] | undefined): ProseMirrorNodeJson[] {
@@ -182,6 +211,11 @@ function inlineTokensToNodes(tokens: readonly Token[] | undefined): ProseMirrorN
 				} else if (t.text) {
 					nodes.push(...parseTextWithMentions(t.text))
 				}
+				break
+			}
+			case 'mathInline': {
+				const math = tok as MathInlineToken
+				if (math.text) nodes.push({ type: 'mathInline', attrs: { latex: math.text } })
 				break
 			}
 			case 'escape': {
@@ -361,7 +395,7 @@ function blockTokensToNodes(
 					if (m) {
 						const tone = mapCalloutTone(m[1] ?? 'NOTE')
 						const strippedText = (first as Tokens.Paragraph).text.replace(CALLOUT_TAG_RE, '')
-						const firstParaTokens = Lexer.lexInline(strippedText)
+						const firstParaTokens = markdownParser.Lexer.lexInline(strippedText, markdownParser.defaults)
 						const rest = blockTokensToNodes(bq.tokens.slice(1), counter, seed)
 						const firstInline = inlineTokensToNodes(firstParaTokens)
 						const calloutBlockId = deterministicBlockId(seed, counter.idx++)
@@ -487,7 +521,7 @@ export function markdownToProseMirrorJson(
 	markdown: string,
 	seed = 'md'
 ): { readonly type: 'doc'; readonly content: ProseMirrorNodeJson[] } {
-	const tokens = Lexer.lex(markdown, { gfm: true, breaks: false })
+	const tokens = markdownParser.lexer(markdown)
 	const counter = { idx: 0 }
 	const content = blockTokensToNodes(tokens, counter, seed)
 	return {

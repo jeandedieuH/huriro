@@ -1,9 +1,11 @@
 import { TocBlockExtension } from '@huriro/editor'
 import { t } from '@huriro/i18n'
+import type { Editor } from '@tiptap/core'
 import { type NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import { ListTree } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { nodeViewBlockAttrs } from './node-view-attrs'
 
 interface TocHeadingEntry {
 	readonly id: string
@@ -11,9 +13,9 @@ interface TocHeadingEntry {
 	readonly text: string
 }
 
-function collectEditorHeadings(props: NodeViewProps, maxLevel: number): TocHeadingEntry[] {
+function collectEditorHeadings(editor: Editor, maxLevel: number): TocHeadingEntry[] {
 	const items: TocHeadingEntry[] = []
-	props.editor.state.doc.descendants((node) => {
+	editor.state.doc.descendants((node) => {
 		if (node.type.name === 'heading' || node.type.name === 'toggleHeading') {
 			const level = Number(node.attrs['level'] ?? 1)
 			const blockId = String(node.attrs['blockId'] ?? '')
@@ -30,9 +32,15 @@ function collectEditorHeadings(props: NodeViewProps, maxLevel: number): TocHeadi
 	return items
 }
 
+function escapeCssAttr(value: string): string {
+	return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+		? CSS.escape(value)
+		: value.replace(/["\\]/g, '\\$&')
+}
+
 function scrollToBlock(blockId: string) {
 	if (typeof document === 'undefined') return
-	const target = document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)
+	const target = document.querySelector(`[data-block-id="${escapeCssAttr(blockId)}"]`)
 	if (target instanceof HTMLElement) {
 		target.scrollIntoView({ behavior: 'smooth', block: 'center' })
 		target.classList.add('huriro-block-flash')
@@ -42,21 +50,24 @@ function scrollToBlock(blockId: string) {
 
 function TocNodeView(props: NodeViewProps) {
 	const maxLevel = Number(props.node.attrs['maxLevel']) === 2 ? 2 : 3
-	const [headings, setHeadings] = useState<TocHeadingEntry[]>(() => collectEditorHeadings(props, maxLevel))
+	const [headings, setHeadings] = useState<TocHeadingEntry[]>(() =>
+		collectEditorHeadings(props.editor, maxLevel)
+	)
 
 	useEffect(() => {
 		const refresh = () => {
-			setHeadings(collectEditorHeadings(props, maxLevel))
+			setHeadings(collectEditorHeadings(props.editor, maxLevel))
 		}
 		refresh()
 		props.editor.on('update', refresh)
 		return () => {
 			props.editor.off('update', refresh)
 		}
-	}, [maxLevel, props])
+	}, [maxLevel, props.editor])
 
 	return (
 		<NodeViewWrapper
+			{...nodeViewBlockAttrs(props.node)}
 			data-toc="true"
 			contentEditable={false}
 			className="group my-3 rounded-xl border border-border/70 bg-(--surface-2)/70 p-3.5 text-sm"
