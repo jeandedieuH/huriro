@@ -5,6 +5,7 @@ import {
 	Bold,
 	ChevronDown,
 	Code,
+	GitPullRequestDraft,
 	Italic,
 	Link2,
 	MessageSquarePlus,
@@ -30,8 +31,10 @@ export interface FloatingToolbarProps {
 	readonly editor: Editor | null
 	readonly canWrite: boolean
 	readonly canComment: boolean
+	readonly suggestingMode?: boolean | undefined
 	readonly onAddComment: () => void
 	readonly onRewriteSelection?: (() => void) | undefined
+	readonly onSuggestSelection?: (() => void) | undefined
 }
 
 const TONE_LABELS: Record<SemanticTone, () => string> = {
@@ -103,8 +106,10 @@ export function FloatingToolbar({
 	editor,
 	canWrite,
 	canComment,
+	suggestingMode = false,
 	onAddComment,
-	onRewriteSelection
+	onRewriteSelection,
+	onSuggestSelection
 }: FloatingToolbarProps) {
 	const [linkOpen, setLinkOpen] = useState(false)
 	const [colorOpen, setColorOpen] = useState(false)
@@ -216,7 +221,9 @@ export function FloatingToolbar({
 		setLinkUrl('')
 	}
 
-	const showWriteControls = canWrite && !isInsideCodeBlock
+	const showWriteControls = canWrite && !suggestingMode && !isInsideCodeBlock
+	const showAiRewrite = Boolean(canWrite && !isInsideCodeBlock && onRewriteSelection)
+	const showCommenterSuggest = Boolean(canComment && !canWrite && !isInsideCodeBlock && onSuggestSelection)
 
 	return (
 		<div
@@ -278,7 +285,7 @@ export function FloatingToolbar({
 						</DropdownMenuContent>
 					</DropdownMenu>
 
-					{onRewriteSelection ? (
+					{showAiRewrite ? (
 						<Button
 							type="button"
 							size="sm"
@@ -477,9 +484,39 @@ export function FloatingToolbar({
 				</>
 			) : null}
 
+			{!showWriteControls && showAiRewrite ? (
+				<Button
+					type="button"
+					size="sm"
+					tone="ghost"
+					aria-label={t('ai.scoped.docs.rewrite')}
+					onMouseDown={(ev) => ev.preventDefault()}
+					onClick={onRewriteSelection}
+					className="h-7 gap-1 px-2 text-xs font-medium"
+				>
+					<Sparkles className="size-3.5" aria-hidden />
+					<span>{t('ai.scoped.docs.rewrite')}</span>
+				</Button>
+			) : null}
+
 			{canComment ? (
 				<>
-					{showWriteControls ? <Separator orientation="vertical" className="mx-0.5 h-4" /> : null}
+					{showWriteControls || showAiRewrite ? (
+						<Separator orientation="vertical" className="mx-0.5 h-4" />
+					) : null}
+					{showCommenterSuggest ? (
+						<Button
+							type="button"
+							size="sm"
+							tone="ghost"
+							onMouseDown={(ev) => ev.preventDefault()}
+							onClick={onSuggestSelection}
+							className="h-7 gap-1 px-2 text-xs"
+						>
+							<GitPullRequestDraft className="size-3.5" aria-hidden />
+							<span>{t('docs.suggestions.propose-title')}</span>
+						</Button>
+					) : null}
 					<Button
 						type="button"
 						size="sm"

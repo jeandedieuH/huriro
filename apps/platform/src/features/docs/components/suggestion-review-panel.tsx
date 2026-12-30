@@ -1,17 +1,24 @@
 import type { DocSuggestionDto, DocSuggestionKind, ProposeDocSuggestionBody } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Check, X } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
+export interface DraftSuggestionTarget {
+	readonly text: string
+	readonly blockId: string | null
+	readonly seq: number
+}
+
 export interface SuggestionReviewPanelProps {
 	readonly suggestions: readonly DocSuggestionDto[]
 	readonly canWrite: boolean
 	readonly canComment: boolean
+	readonly draftTarget?: DraftSuggestionTarget | null | undefined
 	readonly onDecide: (groupId: string, decision: 'accept' | 'reject') => Promise<void>
 	readonly onDecideAll: (decision: 'accept' | 'reject') => Promise<void>
 	readonly onPropose: (body: ProposeDocSuggestionBody) => Promise<void>
@@ -21,6 +28,7 @@ export function SuggestionReviewPanel({
 	suggestions,
 	canWrite,
 	canComment,
+	draftTarget = null,
 	onDecide,
 	onDecideAll,
 	onPropose
@@ -29,6 +37,12 @@ export function SuggestionReviewPanel({
 	const [targetText, setTargetText] = useState('')
 	const [replacementText, setReplacementText] = useState('')
 	const [busy, setBusy] = useState(false)
+
+	useEffect(() => {
+		if (!draftTarget?.text.trim()) return
+		setKind('replace')
+		setTargetText(draftTarget.text)
+	}, [draftTarget])
 
 	const openSuggestions = suggestions.filter((s) => s.status === 'open')
 	const resolvedSuggestions = suggestions.filter((s) => s.status !== 'open')
@@ -40,10 +54,13 @@ export function SuggestionReviewPanel({
 		const cleanReplacement = replacementText.trim()
 		if (kind === 'insert' && !cleanReplacement) return
 		if ((kind === 'delete' || kind === 'replace') && !cleanTarget) return
+		const anchorBlockId =
+			draftTarget?.blockId && cleanTarget === draftTarget.text.trim() ? draftTarget.blockId : undefined
 		setBusy(true)
 		try {
 			await onPropose({
 				kind,
+				...(anchorBlockId ? { anchorBlockId } : {}),
 				...(cleanTarget ? { targetText: cleanTarget } : {}),
 				...(cleanReplacement ? { replacementText: cleanReplacement } : {})
 			})

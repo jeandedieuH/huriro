@@ -86,6 +86,9 @@ export interface EditorShellProps {
 	readonly onClearVerification?: (() => Promise<void>) | undefined
 	readonly onSplitPage: (title: string) => Promise<void>
 	readonly onStartAnchoredComment: (anchor: EncodedAnchor | null, selectedText: string) => void
+	readonly onStartSuggestionFromSelection?:
+		| ((selectedText: string, anchorBlockId: string | null) => void)
+		| undefined
 	readonly onHeadingsChange: (headings: DocHeadingDto[]) => void
 }
 
@@ -144,6 +147,7 @@ export function EditorShell({
 	onClearVerification,
 	onSplitPage,
 	onStartAnchoredComment,
+	onStartSuggestionFromSelection,
 	onHeadingsChange
 }: EditorShellProps) {
 	const storeActivePanel = useUiStore((s) => s.activeDocSidePanel)
@@ -564,6 +568,19 @@ export function EditorShell({
 		onStartAnchoredComment(encoded, selected)
 	}
 
+	function handleSuggestSelection() {
+		if (!editor || editor.isDestroyed || !onStartSuggestionFromSelection) return
+		const scoped = captureDocsScopedSelection(editor, detail.page.id)
+		if (scoped) {
+			onStartSuggestionFromSelection(scoped.targetText, scoped.blockId)
+			return
+		}
+		const { from, to } = editor.state.selection
+		const selected = editor.state.doc.textBetween(from, to, ' ').trim()
+		if (!selected) return
+		onStartSuggestionFromSelection(selected, null)
+	}
+
 	function handleCommitTitle() {
 		const clean = titleDraft.trim()
 		if (clean && clean !== detail.page.title && effectiveEditable) {
@@ -706,7 +723,7 @@ export function EditorShell({
 				>
 					<BlockGutterMenu
 						editor={editor}
-						canWrite={effectiveEditable}
+						canWrite={effectiveEditable && !suggestingMode}
 						containerRef={canvasRef}
 						ydoc={ydoc}
 						onStartAnchoredComment={onStartAnchoredComment}
@@ -716,7 +733,11 @@ export function EditorShell({
 							await api.appendDocPage(targetPageId, { nodes: [...nodes], origin: 'block-menu:move' })
 						}}
 					/>
-					<TableToolbar editor={editor} canWrite={effectiveEditable} containerRef={canvasRef} />
+					<TableToolbar
+						editor={editor}
+						canWrite={effectiveEditable && !suggestingMode}
+						containerRef={canvasRef}
+					/>
 
 					<div
 						data-font-style={detail.page.fontStyle ?? 'sans'}
@@ -805,8 +826,12 @@ export function EditorShell({
 				editor={editor}
 				canWrite={effectiveEditable}
 				canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
+				suggestingMode={suggestingMode}
 				onAddComment={handleStartComment}
 				onRewriteSelection={effectiveEditable ? handleRewriteSelection : undefined}
+				onSuggestSelection={
+					!effectiveEditable && onStartSuggestionFromSelection ? handleSuggestSelection : undefined
+				}
 			/>
 			<LinkPreviewCard editor={editor} />
 		</div>

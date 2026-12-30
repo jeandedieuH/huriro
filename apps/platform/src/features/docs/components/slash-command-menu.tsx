@@ -1,4 +1,4 @@
-import { isChangeOrigin } from '@huriro/editor'
+import { isChangeOrigin, isSuggestionModeEnabled } from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { Extension } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
@@ -189,8 +189,8 @@ export function createSlashCommandExtension(options?: SlashCommandExtensionOptio
 					// Only open for locally-typed "/" — remote collab transactions (which
 					// carry the ySyncPluginKey meta) must never trigger a local popup.
 					shouldShow: ({ transaction }) => !isChangeOrigin(transaction),
-					// Read-only viewers get no insert affordance.
-					allow: ({ editor }) => editor.isEditable,
+					// Read-only viewers and Suggestion Mode get no direct block-insert popup.
+					allow: ({ editor }) => editor.isEditable && !isSuggestionModeEnabled(editor),
 					render: () => {
 						let renderer: ReactRenderer | undefined
 						let unmount: (() => void) | undefined

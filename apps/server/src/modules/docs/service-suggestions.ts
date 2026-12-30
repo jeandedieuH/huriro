@@ -10,6 +10,7 @@ import {
 	applyAllSuggestionsDecisionToYDoc,
 	applySuggestionDecisionToYDoc,
 	createEmptyYDocState,
+	type ExtractedSuggestionSummary,
 	extractDocumentContent,
 	extractSuggestionsFromYDoc,
 	proposeSuggestionOnYDoc
@@ -412,12 +413,14 @@ export async function decideDocSuggestion(
 	})
 
 	let mutated = false
+	let matchedSummary: ExtractedSuggestionSummary | undefined
 	await collabBridge?.applyYDocTransform?.(
 		workspaceId,
 		pageId,
 		`huriro:suggestion:${decision}:${pre.actorId}`,
 		pre.userId,
 		(liveDoc) => {
+			matchedSummary = extractSuggestionsFromYDoc(liveDoc).find((s) => s.groupId === groupId)
 			mutated = applySuggestionDecisionToYDoc(liveDoc, groupId, decision)
 		}
 	)
@@ -428,13 +431,38 @@ export async function decideDocSuggestion(
 
 	return inWorkspace(async (tx, actor) => {
 		const status = decision === 'accept' ? 'accepted' : 'rejected'
-		const updated = await updateDocSuggestionDecisionRow(tx, {
+		let updated = await updateDocSuggestionDecisionRow(tx, {
 			workspaceId: actor.workspaceId,
 			pageId: pre.page.id,
 			groupId,
 			status,
 			resolvedBy: actor.userId
 		})
+		if (!updated && mutated) {
+			// Inline suggestion decided in a live room before the debounced store
+			// indexed it into Postgres: record its resolved row instead of 404ing.
+			const authorId =
+				matchedSummary && UUID_RE.test(matchedSummary.authorId) ? matchedSummary.authorId : actor.userId
+			await upsertDocSuggestionRow(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: pre.page.id,
+				groupId,
+				kind: matchedSummary?.kind ?? 'insert',
+				authorType: matchedSummary?.authorType ?? 'user',
+				authorId,
+				anchorBlockId: matchedSummary?.anchorBlockId ?? null,
+				beforeText: matchedSummary?.beforeText ?? '',
+				afterText: matchedSummary?.afterText ?? '',
+				status: 'open'
+			})
+			updated = await updateDocSuggestionDecisionRow(tx, {
+				workspaceId: actor.workspaceId,
+				pageId: pre.page.id,
+				groupId,
+				status,
+				resolvedBy: actor.userId
+			})
+		}
 		if (!updated) {
 			throw new HttpError(404, 'not_found', 'Suggestion not found on document')
 		}
@@ -513,31 +541,57 @@ export async function decideAllDocSuggestions(
 		}
 	})
 
-	// Capture the affected group ids inside the transform callback, before the
-	// decision is applied — zero race window against concurrent edits.
-	let affectedGroupIds: string[] = []
+	// Capture the affected suggestion summaries inside the transform callback,
+	// before the decision is applied — zero race window against concurrent edits.
+	let affectedSummaries: ExtractedSuggestionSummary[] = []
 	await collabBridge?.applyYDocTransform?.(
 		workspaceId,
 		pageId,
 		`huriro:suggestion:${decision}-all:${pre.actorId}`,
 		pre.userId,
 		(liveDoc) => {
-			affectedGroupIds = extractSuggestionsFromYDoc(liveDoc).map((sug) => sug.groupId)
+			affectedSummaries = extractSuggestionsFromYDoc(liveDoc)
 			applyAllSuggestionsDecisionToYDoc(liveDoc, decision)
 		}
 	)
 
 	return inWorkspace(async (tx, actor) => {
 		const status = decision === 'accept' ? 'accepted' : 'rejected'
+		const summaryByGroup = new Map(affectedSummaries.map((s) => [s.groupId, s]))
 		let count = 0
-		for (const gid of [...new Set([...pre.openGroupIds, ...affectedGroupIds])]) {
-			const res = await updateDocSuggestionDecisionRow(tx, {
+		for (const gid of [...new Set([...pre.openGroupIds, ...affectedSummaries.map((s) => s.groupId)])]) {
+			let res = await updateDocSuggestionDecisionRow(tx, {
 				workspaceId: actor.workspaceId,
 				pageId: pre.page.id,
 				groupId: gid,
 				status,
 				resolvedBy: actor.userId
 			})
+			if (!res) {
+				const summary = summaryByGroup.get(gid)
+				if (summary) {
+					const authorId = UUID_RE.test(summary.authorId) ? summary.authorId : actor.userId
+					await upsertDocSuggestionRow(tx, {
+						workspaceId: actor.workspaceId,
+						pageId: pre.page.id,
+						groupId: gid,
+						kind: summary.kind,
+						authorType: summary.authorType,
+						authorId,
+						anchorBlockId: summary.anchorBlockId,
+						beforeText: summary.beforeText,
+						afterText: summary.afterText,
+						status: 'open'
+					})
+					res = await updateDocSuggestionDecisionRow(tx, {
+						workspaceId: actor.workspaceId,
+						pageId: pre.page.id,
+						groupId: gid,
+						status,
+						resolvedBy: actor.userId
+					})
+				}
+			}
 			if (res) count += 1
 		}
 		const bulk = await bulkUpdateOpenDocSuggestionsRow(tx, {

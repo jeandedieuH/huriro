@@ -29,6 +29,7 @@ export {
 	EntityMentionExtension,
 	HuriroTableCell,
 	HuriroTableHeader,
+	isSuggestionModeEnabled,
 	LinkedViewBlockExtension,
 	MAX_COLUMNS,
 	MathBlockExtension,

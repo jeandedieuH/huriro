@@ -21,6 +21,7 @@ export { MathBlockExtension, MathInlineExtension } from './math'
 export { MermaidBlockExtension, type MermaidViewMode } from './mermaid-block'
 export { ReferenceBlockExtension, type ReferenceEntityType } from './reference-block'
 export {
+	isSuggestionModeEnabled,
 	type SuggestionAuthorType,
 	SuggestionDeleteMark,
 	SuggestionInsertMark,

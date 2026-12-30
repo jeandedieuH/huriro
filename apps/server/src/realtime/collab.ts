@@ -675,7 +675,10 @@ export function createCollabRuntime(deps: CollabRuntimeDeps): CollabRuntime {
 		const primaryActorId =
 			lastContext?.userId && isUuid(lastContext.userId) ? lastContext.userId : (authors[0] ?? null)
 
-		if (room.pageKind === 'whiteboard') {
+		// Skip synthetic repair ops during shutdown flush: connections are already
+		// closed, so mutating the Y.Doc here would persist ops clients never received.
+		// Repairs run and broadcast normally on active-session stores.
+		if (room.pageKind === 'whiteboard' && !flushingOnShutdown) {
 			repairBoardInvariants(document, 'huriro:repair')
 		}
 

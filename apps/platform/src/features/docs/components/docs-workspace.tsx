@@ -8,11 +8,17 @@ import type {
 	SetDocVerificationBody,
 	UpdateDocPageBody
 } from '@huriro/contracts'
-import type { EncodedAnchor } from '@huriro/editor'
+import {
+	applyAllSuggestionsDecisionToYDoc,
+	applySuggestionDecisionToYDoc,
+	type EncodedAnchor,
+	extractSuggestionsFromYDoc
+} from '@huriro/editor'
 import { t } from '@huriro/i18n'
 import { generateUuidV7, useCollectionItems, useSyncEngine, useSyncInvalidation } from '@huriro/sync-client'
 import { FilePlus2, FileText, PenTool, Star, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type * as Y from 'yjs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -28,7 +34,7 @@ import { CreateDocDialog } from './create-doc-dialog'
 import { DocImportDialog } from './doc-import-dialog'
 import { DocShareDialog } from './doc-share-dialog'
 import { buildUniqueSlug } from './sidebar/docs-sidebar-tree'
-import { SuggestionReviewPanel } from './suggestion-review-panel'
+import { type DraftSuggestionTarget, SuggestionReviewPanel } from './suggestion-review-panel'
 import { TocRail } from './toc-rail'
 import { VersionTimelinePanel } from './version-timeline-panel'
 
@@ -98,8 +104,11 @@ export function DocsWorkspace({
 	const [loadError, setLoadError] = useState<string | null>(null)
 	const [draftAnchor, setDraftAnchor] = useState<EncodedAnchor | null>(null)
 	const [draftQuote, setDraftQuote] = useState<string | null>(null)
+	const [draftSuggestionTarget, setDraftSuggestionTarget] = useState<DraftSuggestionTarget | null>(null)
 	const [exportDialogOpen, setExportDialogOpen] = useState(false)
 	const [whiteboardsEnabled, setWhiteboardsEnabled] = useState(isPreview)
+	const liveYDocRef = useRef<{ readonly pageId: string; readonly ydoc: Y.Doc } | null>(null)
+	const localSuggestionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
 	useEffect(() => {
 		let cancelled = false
@@ -463,11 +472,86 @@ export function DocsWorkspace({
 		}
 	}
 
+	const detailPageId = detail?.page.id ?? null
+	const detailWorkspaceId = detail?.page.workspaceId ?? null
+
+	useEffect(() => {
+		if (liveYDocRef.current?.pageId !== detailPageId) {
+			liveYDocRef.current = null
+		}
+		setDraftSuggestionTarget(null)
+		if (localSuggestionTimerRef.current !== null) {
+			clearTimeout(localSuggestionTimerRef.current)
+			localSuggestionTimerRef.current = null
+		}
+		return () => {
+			if (localSuggestionTimerRef.current !== null) {
+				clearTimeout(localSuggestionTimerRef.current)
+				localSuggestionTimerRef.current = null
+			}
+		}
+	}, [detailPageId])
+
+	const handleLocalYDocUpdate = useCallback(
+		(ydoc: Y.Doc) => {
+			if (!detailPageId || !detailWorkspaceId) return
+			liveYDocRef.current = { pageId: detailPageId, ydoc }
+			if (localSuggestionTimerRef.current !== null) {
+				clearTimeout(localSuggestionTimerRef.current)
+			}
+			const pageId = detailPageId
+			const workspaceId = detailWorkspaceId
+			localSuggestionTimerRef.current = setTimeout(() => {
+				localSuggestionTimerRef.current = null
+				if (liveYDocRef.current?.pageId !== pageId) return
+				const extracted = extractSuggestionsFromYDoc(ydoc)
+				setSuggestions((prev) => {
+					const resolved = prev.filter((s) => s.status !== 'open')
+					const prevOpenByGroup = new Map(prev.filter((s) => s.status === 'open').map((s) => [s.groupId, s]))
+					const nextOpen: DocSuggestionDto[] = extracted.map((g) => {
+						const existing = prevOpenByGroup.get(g.groupId)
+						if (existing) {
+							return {
+								...existing,
+								kind: g.kind,
+								anchorBlockId: g.anchorBlockId,
+								beforeText: g.beforeText,
+								afterText: g.afterText
+							}
+						}
+						const ts = g.createdAt || new Date().toISOString()
+						return {
+							id: `local:${g.groupId}`,
+							workspaceId,
+							pageId,
+							groupId: g.groupId,
+							kind: g.kind,
+							authorType: g.authorType,
+							authorId: g.authorId || currentUserId,
+							anchorBlockId: g.anchorBlockId,
+							beforeText: g.beforeText,
+							afterText: g.afterText,
+							status: 'open',
+							resolvedBy: null,
+							resolvedAt: null,
+							createdAt: ts,
+							updatedAt: ts,
+							version: 1
+						}
+					})
+					return [...nextOpen, ...resolved]
+				})
+			}, 120)
+		},
+		[currentUserId, detailPageId, detailWorkspaceId]
+	)
+
 	async function handleProposeSuggestion(body: ProposeDocSuggestionBody) {
 		if (!detail) return
 		try {
 			const created = await api.proposeDocSuggestion(detail.page.id, body)
 			setSuggestions((prev) => [created, ...prev.filter((s) => s.groupId !== created.groupId)])
+			setDraftSuggestionTarget(null)
 			const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
 			if (refreshed) setDetail(refreshed)
 		} catch (err) {
@@ -478,8 +562,22 @@ export function DocsWorkspace({
 	async function handleDecideSuggestion(groupId: string, decision: 'accept' | 'reject') {
 		if (!detail) return
 		try {
+			if (isPreview && liveYDocRef.current?.pageId === detail.page.id) {
+				applySuggestionDecisionToYDoc(liveYDocRef.current.ydoc, groupId, decision)
+			}
 			const updated = await api.decideDocSuggestion(detail.page.id, groupId, decision)
-			setSuggestions((prev) => prev.map((s) => (s.groupId === groupId ? updated : s)))
+			setSuggestions((prev) =>
+				prev.map((s) =>
+					s.groupId === groupId
+						? {
+								...updated,
+								kind: updated.beforeText || updated.afterText ? updated.kind : s.kind,
+								beforeText: updated.beforeText || s.beforeText,
+								afterText: updated.afterText || s.afterText
+							}
+						: s
+				)
+			)
 			const refreshed = await api.getDocDetail(detail.page.id).catch(() => null)
 			if (refreshed) setDetail(refreshed)
 		} catch (err) {
@@ -490,13 +588,21 @@ export function DocsWorkspace({
 	async function handleDecideAllSuggestions(decision: 'accept' | 'reject') {
 		if (!detail) return
 		try {
+			if (isPreview && liveYDocRef.current?.pageId === detail.page.id) {
+				applyAllSuggestionsDecisionToYDoc(liveYDocRef.current.ydoc, decision)
+			}
 			await api.decideAllDocSuggestions(detail.page.id, decision)
 			const [refreshed, latestSuggestions] = await Promise.all([
 				api.getDocDetail(detail.page.id).catch(() => null),
 				api.listDocSuggestions(detail.page.id).catch(() => suggestions)
 			])
 			if (refreshed) setDetail(refreshed)
-			setSuggestions(latestSuggestions)
+			if (isPreview) {
+				const nextStatus = decision === 'accept' ? 'accepted' : 'rejected'
+				setSuggestions((prev) => prev.map((s) => (s.status === 'open' ? { ...s, status: nextStatus } : s)))
+			} else {
+				setSuggestions(latestSuggestions)
+			}
 		} catch (err) {
 			pushToast({ tone: 'danger', title: err instanceof Error ? err.message : t('error.title') })
 		}
@@ -721,6 +827,7 @@ export function DocsWorkspace({
 								onAddChildWhiteboard={() => void handleAddChildWhiteboard()}
 								openCommentCount={openCommentCount}
 								openSuggestionCount={openSuggestionCount}
+								onLocalYDocUpdate={handleLocalYDocUpdate}
 								onSelectSlug={selectSlug}
 								onUpdateTitle={async (title) => {
 									try {
@@ -768,6 +875,14 @@ export function DocsWorkspace({
 									setDraftAnchor(anchor)
 									setDraftQuote(selectedText || null)
 									setActivePanel('comments')
+								}}
+								onStartSuggestionFromSelection={(selectedText, anchorBlockId) => {
+									setDraftSuggestionTarget((prev) => ({
+										text: selectedText,
+										blockId: anchorBlockId,
+										seq: (prev?.seq ?? 0) + 1
+									}))
+									setActivePanel('suggestions')
 								}}
 								onHeadingsChange={setHeadings}
 							/>
@@ -879,6 +994,7 @@ export function DocsWorkspace({
 									suggestions={suggestions}
 									canWrite={detail.canWrite && !detail.page.isLocked}
 									canComment={(detail.canComment ?? detail.canWrite) && !detail.page.isLocked}
+									draftTarget={draftSuggestionTarget}
 									onPropose={handleProposeSuggestion}
 									onDecide={handleDecideSuggestion}
 									onDecideAll={handleDecideAllSuggestions}
