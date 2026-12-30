@@ -17,6 +17,10 @@ interface WhiteboardEmbedOptions {
 	readonly parentPageId?: string | undefined
 }
 
+function detectDarkTheme(): boolean {
+	return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+}
+
 /** App-level renderer for the framework-free whiteboard embed atom. Metadata
  * is resolved per viewer; the document stores only the target page/frame ids. */
 function WhiteboardEmbedNodeView(props: NodeViewProps) {
@@ -25,6 +29,7 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const pushToast = useUiStore((s) => s.pushToast)
 	const pages = useCollectionItems(engine.collections.docPages)
 	const pageId = String(props.node.attrs['pageId'] ?? '')
+	const frameId = String(props.node.attrs['frameId'] ?? '')
 	const boards = useMemo(
 		() => pages.filter((page) => page.pageKind === 'whiteboard' && page.archivedAt === null),
 		[pages]
@@ -36,6 +41,16 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const [busy, setBusy] = useState(false)
 	const [editing, setEditing] = useState(!pageId)
 	const [refreshSeq, setRefreshSeq] = useState(0)
+	const [isDark, setIsDark] = useState(detectDarkTheme)
+
+	useEffect(() => {
+		if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return
+		const observer = new MutationObserver(() => {
+			setIsDark(detectDarkTheme())
+		})
+		observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+		return () => observer.disconnect()
+	}, [])
 
 	useSyncInvalidation(
 		(change) => Boolean(pageId) && change.entity === 'doc_page' && change.id === pageId,
@@ -45,26 +60,52 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	useEffect(() => {
 		void refreshSeq
 		setTitle(selected?.title ?? '')
-		if (!api?.peekEntity || !pageId) {
+		if (!pageId) {
 			setPreviewSvg(null)
 			return
 		}
 		let cancelled = false
-		void api
-			.peekEntity('doc_page', pageId)
-			.then((peek) => {
-				if (cancelled || !peek) return
-				setTitle((current) => current || peek.title)
-				const svg = peek.meta['boardPreviewSvg']
-				setPreviewSvg(typeof svg === 'string' && svg ? svg : null)
-			})
-			.catch(() => {
-				if (!cancelled) setPreviewSvg(null)
-			})
+
+		// Fetch full visibility-scoped SVG (with sticky notes, frame titles, banners,
+		// dark-mode styling, and optional frameId scoping) rather than the stripped thumbnail.
+		const svgPromise = api?.exportBoardSvg
+			? api.exportBoardSvg(pageId, { dark: isDark, ...(frameId ? { frameId } : {}) })
+			: null
+
+		if (svgPromise) {
+			void svgPromise
+				.then((svg) => {
+					if (!cancelled) setPreviewSvg(svg?.trim().startsWith('<svg') ? svg : null)
+				})
+				.catch(() => {
+					if (!cancelled) setPreviewSvg(null)
+				})
+		}
+
+		// Resolve title when the board is not yet in the local collection, and serve
+		// as fallback SVG source when an api bridge does not expose exportBoardSvg.
+		if (api?.peekEntity && (!selected?.title || !svgPromise)) {
+			void api
+				.peekEntity('doc_page', pageId)
+				.then((peek) => {
+					if (cancelled || !peek) return
+					setTitle((current) => current || peek.title)
+					if (!svgPromise) {
+						const svg = peek.meta['boardPreviewSvg']
+						setPreviewSvg(typeof svg === 'string' && svg ? svg : null)
+					}
+				})
+				.catch(() => {
+					if (!cancelled && !svgPromise) setPreviewSvg(null)
+				})
+		} else if (!svgPromise) {
+			setPreviewSvg(null)
+		}
+
 		return () => {
 			cancelled = true
 		}
-	}, [api, pageId, selected?.title, refreshSeq])
+	}, [api, pageId, frameId, selected?.title, refreshSeq, isDark])
 
 	async function createBoard() {
 		if (!api?.createWhiteboard || !props.editor.isEditable || busy) return
@@ -116,10 +157,10 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 							<img
 								src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewSvg)}`}
 								alt=""
-								className="aspect-16/8 w-full border-b border-border/70 object-cover"
+								className="block aspect-16/9 w-full border-b border-border/70 bg-muted/25 object-contain"
 							/>
 						) : (
-							<div className="flex aspect-16/8 w-full items-center justify-center border-b border-border/70 bg-muted/35">
+							<div className="flex aspect-16/9 w-full items-center justify-center border-b border-border/70 bg-muted/35">
 								<Presentation className="size-8 text-muted-foreground" aria-hidden />
 							</div>
 						)}

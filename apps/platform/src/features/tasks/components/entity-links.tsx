@@ -86,7 +86,7 @@ export function EntityPeek({
 							<img
 								src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(card.meta['boardPreviewSvg']))}`}
 								alt=""
-								className="mb-2 h-24 w-full rounded-md border border-border/70 object-cover"
+								className="mb-2 h-24 w-full rounded-md border border-border/70 bg-muted/25 object-contain"
 							/>
 						) : null}
 						<div className="flex items-center gap-2">

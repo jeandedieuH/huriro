@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import * as Y from 'yjs'
 import {
 	applyBoardOps,
+	applyBoardTemplate,
 	BOARD_THUMBNAIL_MAX_BYTES,
 	BoardSpatialIndex,
 	boardToSvg,
@@ -183,5 +184,43 @@ describe('@huriro/whiteboard core', () => {
 		replaceBoardContent(doc, snapBytes)
 		expect(countBoardElements(doc)).toBe(3)
 		expect(getElementPlainText(doc, 's1')).toBe('Ship W1 whiteboards')
+	})
+
+	test('boardToSvg renders sticky notes, banner text, inside-frame headers, word-wrapping, and dark-mode contrast', () => {
+		const doc = createEmptyBoardYDoc({ background: 'dots' })
+		applyBoardTemplate(doc, 'affinity-map')
+
+		const lightSvg = boardToSvg(doc, { dark: false })
+		expect(lightSvg).toContain('preserveAspectRatio="xMidYMid meet"')
+		expect(lightSvg).toContain('Brainstorm &amp; Affinity Map')
+		expect(lightSvg).toContain('Inbox (Unsorted)')
+		expect(lightSvg).toContain('Theme A: Onboarding')
+		expect(lightSvg).toContain('Theme B: Performance')
+		expect(lightSvg).toContain('Add sample dates to DBs')
+		expect(lightSvg).toContain('Show formula tooltips')
+		expect(lightSvg).toContain('Interactive empty states')
+		expect(lightSvg).toContain('Lazy-load gallery chunk')
+		// Frame custom colors & inside-frame header placement (y = 86 + 21 = 107)
+		expect(lightSvg).toContain('fill="#fefce8"')
+		expect(lightSvg).toContain('y="107.0"')
+
+		// Dark mode adapts light-mode #0f172a banner text so it stays visible on #0f172a background
+		const darkSvg = boardToSvg(doc, { dark: true })
+		expect(darkSvg).toContain('style="background:#0f172a"')
+		expect(darkSvg).toContain('fill="#f8fafc"')
+		expect(darkSvg).not.toMatch(/<text[^>]*fill="#0f172a"/)
+
+		// Long sticky note text wraps into multiple tspans instead of overflowing horizontally
+		applyBoardOps(doc, [
+			{
+				op: 'create',
+				element: { id: 'long-sticky', type: 'sticky', x: 40, y: 520, w: 180, h: 120 },
+				text: 'Earlier design handoff before sprint kickoff with full wrap coverage'
+			}
+		])
+		const wrappedSvg = boardToSvg(doc)
+		expect(wrappedSvg).toContain('Earlier design handoff')
+		expect(wrappedSvg).toContain('dy="20.3"')
+		doc.destroy()
 	})
 })

@@ -392,4 +392,56 @@ describe('editor blocks', () => {
 			editor.destroy()
 		}
 	})
+
+	it('renders embedded whiteboard with sticky note, frame, and banner text uncropped', async () => {
+		const boot = await createPreviewWorkspace(new MemoryReplicaStorage())
+		const board = await boot.api.createWhiteboard({
+			title: 'Campaign Brainstorm',
+			templateId: 'affinity-map',
+			includeSampleContent: true
+		})
+
+		const exportSpy = vi.spyOn(boot.api, 'exportBoardSvg')
+		const editor = new Editor({
+			extensions: createHuriroExtensions({
+				collaborative: false,
+				nodeViewOverrides: [createWhiteboardEmbedNodeViewExtension(boot.api)]
+			}),
+			content: {
+				type: 'doc',
+				content: [{ type: 'whiteboardEmbed', attrs: { pageId: board.id, frameId: '' } }]
+			}
+		})
+
+		const { container, unmount } = render(
+			<SyncProvider engine={boot.engine}>
+				<WorkspaceProvider boot={boot}>
+					<EditorContent editor={editor} />
+				</WorkspaceProvider>
+			</SyncProvider>
+		)
+
+		try {
+			await waitFor(() => {
+				const img = container.querySelector('[data-whiteboard-embed="true"] img')
+				expect(img).not.toBeNull()
+			})
+
+			expect(exportSpy).toHaveBeenCalledWith(board.id, { dark: false })
+			const img = container.querySelector('[data-whiteboard-embed="true"] img') as HTMLImageElement
+			expect(img.className).toContain('object-contain')
+			expect(img.className).not.toContain('object-cover')
+
+			const decodedSvg = decodeURIComponent(img.src.replace('data:image/svg+xml;charset=utf-8,', ''))
+			expect(decodedSvg).toContain('Brainstorm &amp; Affinity Map')
+			expect(decodedSvg).toContain('Inbox (Unsorted)')
+			expect(decodedSvg).toContain('Add sample dates to DBs')
+			expect(decodedSvg).toContain('Show formula tooltips')
+			expect(decodedSvg).toContain('Interactive empty states')
+			expect(decodedSvg).toContain('Lazy-load gallery chunk')
+		} finally {
+			unmount()
+			editor.destroy()
+		}
+	})
 })

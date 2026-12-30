@@ -766,6 +766,24 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				{ method: 'DELETE' }
 			)
 		},
+		async exportBoardSvg(pageId, opts) {
+			const params = new URLSearchParams()
+			if (opts?.dark) params.set('dark', '1')
+			if (opts?.frameId) params.set('frameId', opts.frameId)
+			if (opts?.transparent) params.set('transparent', '1')
+			const qs = params.toString()
+			const url = `/api/v1/docs/pages/${encodeURIComponent(pageId)}/board.svg${qs ? `?${qs}` : ''}`
+			const res = await fetch(url, {
+				method: 'GET',
+				credentials: 'include',
+				headers: {
+					'x-huriro-client': 'huriro-web',
+					'x-workspace-id': workspaceId
+				}
+			})
+			if (!res.ok) throw new Error(`SVG export failed (${res.status})`)
+			return res.text()
+		},
 		async exportBoardPdfHtml(pageId, opts) {
 			const params = new URLSearchParams()
 			if (opts?.dark) params.set('dark', '1')

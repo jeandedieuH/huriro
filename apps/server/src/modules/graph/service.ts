@@ -19,6 +19,7 @@ import {
 import { HttpError } from '../../api/error'
 import { getChatMessageEndpoint } from '../chat'
 import {
+	type CollabDirectBridge,
 	getWhiteboardPeekMetadata,
 	listAccessibleDocPages,
 	listVisibleTeamspaces,
@@ -175,7 +176,8 @@ export async function peekEntity(
 	tx: Queryable,
 	actor: ActorContext,
 	type: EntityType,
-	id: string
+	id: string,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
 ): Promise<PeekCardDto> {
 	if (UNSUPPORTED_IN_M7.has(type)) {
 		throw new HttpError(422, 'validation_failed', 'Entity type does not support peek yet')
@@ -208,7 +210,10 @@ export async function peekEntity(
 
 		if (type === 'doc_page') {
 			const { page } = await requireDocPageAccess(tx, actor, id, 'doc.read')
-			const boardMeta = page.pageKind === 'whiteboard' ? await getWhiteboardPeekMetadata(tx, actor, id) : null
+			const boardMeta =
+				page.pageKind === 'whiteboard'
+					? await getWhiteboardPeekMetadata(tx, actor, id, { collabBridge: opts?.collabBridge })
+					: null
 			return {
 				type,
 				id,

@@ -24,6 +24,7 @@ import {
 	BOARD_MAX_ELEMENTS,
 	BOARD_SIZE_MAX_BYTES,
 	BOARD_SIZE_WARN_BYTES,
+	BOARD_THUMBNAIL_MAX_BYTES,
 	boardToMarkdownOutline,
 	boardToPdfHtml,
 	boardToSvg,
@@ -657,9 +658,20 @@ export async function getWhiteboardPeekMetadata(
 				lastEditorId = el.createdBy || null
 			}
 		}
+		let previewSvg: string | null = null
+		if (elements.length > 0) {
+			// Render readable full SVG (with sticky/frame/text content) for authorized
+			// peeks; fall back to the simplified thumbnail if the board exceeds 256 KB.
+			// Entity cards default to 'Private item' because no cardLabelResolver is passed.
+			const richSvg = boardToSvg(ydoc)
+			previewSvg =
+				Buffer.byteLength(richSvg, 'utf8') <= BOARD_THUMBNAIL_MAX_BYTES
+					? richSvg
+					: renderBoardThumbnailSvg(ydoc)
+		}
 		return {
 			elementCount: elements.length,
-			previewSvg: elements.length > 0 ? renderBoardThumbnailSvg(ydoc) : null,
+			previewSvg,
 			lastEditorId,
 			lastEditedAt
 		}

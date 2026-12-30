@@ -526,7 +526,7 @@ export function createApp(deps: AppDeps) {
 					)
 				)
 				.use(docDatabasesModule(sql, auth, pubsub))
-				.use(graphModule(sql, auth, pubsub))
+				.use(graphModule(sql, auth, pubsub, { collabBridge }))
 				.use(syncModule(sql, auth, pubsub))
 				.use(searchModule(sql, auth))
 				.use(filesModule(sql, auth, blobStorage, scanOpts, mode))

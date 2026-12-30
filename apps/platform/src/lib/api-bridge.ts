@@ -635,6 +635,14 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		opts?: { readonly appliedLocally?: boolean | undefined }
 	): Promise<{ readonly accepted: boolean; readonly opsCount: number }>
 	discardBoardGhostProposal?(pageId: string, proposalId: string): Promise<{ readonly discarded: boolean }>
+	exportBoardSvg?(
+		pageId: string,
+		opts?: {
+			readonly dark?: boolean | undefined
+			readonly frameId?: string | undefined
+			readonly transparent?: boolean | undefined
+		}
+	): Promise<string>
 	exportBoardPdfHtml?(
 		pageId: string,
 		opts?: { readonly dark?: boolean | undefined; readonly autoPrint?: boolean | undefined }

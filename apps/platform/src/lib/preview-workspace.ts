@@ -208,11 +208,13 @@ import {
 } from '@huriro/sync-client'
 import {
 	applyBoardTemplate,
+	boardToSvg,
 	createElement,
 	createEmptyBoardState,
 	createEmptyBoardYDoc,
 	extractBoardText,
 	getBuiltinBoardTemplate,
+	listBoardElements,
 	replaceBoardContent
 } from '@huriro/whiteboard'
 import * as Y from 'yjs'
@@ -6529,6 +6531,36 @@ export function createPreviewApiBridge(
 		async discardBoardGhostProposal() {
 			return { discarded: true }
 		},
+		async exportBoardSvg(pageId, opts) {
+			const page = findPreviewPage(pageId)
+			if (!page || page.archivedAt !== null || page.pageKind !== 'whiteboard') {
+				const err = new Error('Whiteboard not found') as Error & { status?: number }
+				err.status = 404
+				throw err
+			}
+			const st = ensurePreviewDocState(page)
+			const ydoc = new Y.Doc()
+			try {
+				Y.applyUpdate(ydoc, st.state)
+				return boardToSvg(ydoc, {
+					dark: opts?.dark,
+					transparent: opts?.transparent,
+					...(opts?.frameId ? { scope: 'frame' as const, frameId: opts.frameId } : {}),
+					cardLabelResolver: (entityType, entityId) => {
+						if (entityType === 'task') {
+							const row = engine.collections.tasks.get(entityId)
+							return row ? `${row.identifier} ${row.title}` : null
+						}
+						if (entityType === 'doc_page') {
+							return engine.collections.docPages.get(entityId)?.title ?? null
+						}
+						return null
+					}
+				})
+			} finally {
+				ydoc.destroy()
+			}
+		},
 		async exportBoardPdfHtml(_pageId, opts) {
 			return `<!doctype html><html><body><h1>Whiteboard PDF (${opts?.dark ? 'Dark' : 'Light'})</h1></body></html>`
 		},
@@ -10973,6 +11005,44 @@ export function createPreviewApiBridge(
 						...(status ? { status: { kind: 'status' as const, label: status.name } } : {}),
 						meta: {},
 						updatedAt: row.updatedAt
+					}
+				}
+			}
+			if (type === 'doc_page') {
+				const page = findPreviewPage(id)
+				if (page && page.archivedAt === null) {
+					let boardMeta: {
+						readonly boardElementCount: number
+						readonly boardPreviewSvg: string | null
+					} | null = null
+					if (page.pageKind === 'whiteboard') {
+						const st = ensurePreviewDocState(page)
+						const ydoc = new Y.Doc()
+						try {
+							Y.applyUpdate(ydoc, st.state)
+							const count = listBoardElements(ydoc).length
+							boardMeta = {
+								boardElementCount: count,
+								boardPreviewSvg: count > 0 ? boardToSvg(ydoc) : null
+							}
+						} finally {
+							ydoc.destroy()
+						}
+					}
+					return {
+						type,
+						id,
+						title: page.title,
+						subtitle: page.path,
+						meta: {
+							slug: page.slug,
+							path: page.path,
+							visibility: page.visibility,
+							parentId: page.parentId,
+							pageKind: page.pageKind,
+							...(boardMeta ?? {})
+						},
+						updatedAt: page.updatedAt
 					}
 				}
 			}

@@ -8,6 +8,7 @@ import { Elysia } from 'elysia'
 import { withIdempotency } from '../../api/context'
 import { HttpError } from '../../api/error'
 import type { RealtimePubSub } from '../../realtime/pubsub'
+import type { CollabDirectBridge } from '../docs'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import {
@@ -61,7 +62,12 @@ export async function restoreEntityLink(
 	}
 }
 
-export function graphModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub) {
+export function graphModule(
+	sql: Sql,
+	auth: Auth | null,
+	pubsub?: RealtimePubSub,
+	opts?: { readonly collabBridge?: CollabDirectBridge | undefined }
+) {
 	return new Elysia({ name: 'huriro.graph' })
 		.derive(workspaceDerive(sql, auth))
 		.get('/graph/knowledge', { query: KnowledgeGraphQuery }, ({ query, inWorkspace }) =>
@@ -97,6 +103,8 @@ export function graphModule(sql: Sql, auth: Auth | null, pubsub?: RealtimePubSub
 			inWorkspace(async (tx, actor) => ({ data: await listEntityLinksFor(tx, actor, query.type, query.id) }))
 		)
 		.get('/graph/peek', { query: GraphPeekQuery }, ({ query, inWorkspace }) =>
-			inWorkspace((tx, actor) => peekEntity(tx, actor, query.type, query.id))
+			inWorkspace((tx, actor) =>
+				peekEntity(tx, actor, query.type, query.id, { collabBridge: opts?.collabBridge })
+			)
 		)
 }
