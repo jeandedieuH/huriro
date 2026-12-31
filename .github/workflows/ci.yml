@@ -112,7 +112,7 @@ jobs:
       - name: Clear stale Docker Hub credentials
         if: steps.dockerhub.outputs.enabled != 'true'
         run: docker logout docker.io || true
-      - name: build + up
+      - name: build + pull
         run: |
           for attempt in 1 2 3; do
             if docker compose -f infra/compose/compose.yml build; then
@@ -127,14 +127,14 @@ jobs:
           done
           cp -r "$GITHUB_WORKSPACE/infra" /tmp/huriro-smoke/infra
           for attempt in 1 2 3; do
-            if docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml up -d; then
+            if docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml pull --ignore-buildable; then
               break
             fi
             if [ "${attempt}" -eq 3 ]; then
-              echo "docker compose up failed after 3 attempts"
+              echo "docker compose pull failed after 3 attempts"
               exit 1
             fi
-            echo "docker compose up failed (attempt ${attempt}); retrying..."
+            echo "docker compose pull failed (attempt ${attempt}); retrying..."
             sleep $((attempt * 15))
           done
       - name: api becomes healthy
@@ -142,10 +142,16 @@ jobs:
           COMPOSE="docker compose -f /tmp/huriro-smoke/infra/compose/compose.yml"
           # Gate on the containers' own healthchecks first: postgres (pg_isready)
           # and huriro (`bun dist/index.js health`) run inside their own network
-          # namespaces, so this never depends on cross-container DNS.
+          # namespaces, so this never depends on cross-container DNS. Run `up`
+          # only once here — calling `up -d` in the prior step and again with
+          # `--wait` can recreate caddy and race on host port 0.0.0.0:443.
           if ! $COMPOSE up -d --wait --wait-timeout 300; then
             echo "::error::stack did not become healthy"
-            $COMPOSE ps
+            $COMPOSE ps -a
+            echo "--- containers ---"
+            docker ps -a || true
+            echo "--- listeners on :80/:443 ---"
+            (sudo ss -tulpn 2>/dev/null || ss -tulpn 2>/dev/null || true) | grep -E ':(80|443)\b' || true
             $COMPOSE logs
             exit 1
           fi
