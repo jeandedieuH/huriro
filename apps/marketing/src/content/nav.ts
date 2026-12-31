@@ -1,5 +1,5 @@
 import type { MarketingMessageId } from '@huriro/i18n/marketing'
-import { docs, repo } from '@/lib/site-urls'
+import { contactEmail, docs, repo } from '@/lib/site-urls'
 
 /**
  * Header + footer link model. Labels are marketing-catalog message ids —
@@ -32,16 +32,14 @@ export interface FooterColumn {
 	readonly links: readonly NavLink[]
 }
 
-// Company and product-history targets remain placeholders until those pages
-// are written; legal pages (/legal/*) are live and prerendered.
+// Point to published destinations only; there are no standalone company routes.
 export const footerColumns: readonly FooterColumn[] = [
 	{
 		titleId: 'footer.product',
 		links: [
 			{ id: 'nav.features', href: '/features' },
 			{ id: 'nav.pricing', href: '/pricing' },
-			{ id: 'footer.changelog', href: '/changelog' }, // placeholder — later work (§13)
-			{ id: 'footer.roadmap', href: '/roadmap' } // placeholder — later work (§13)
+			{ id: 'footer.changelog', href: `${repo()}/blob/main/CHANGELOG.md`, external: true }
 		]
 	},
 	{
@@ -58,9 +56,8 @@ export const footerColumns: readonly FooterColumn[] = [
 	{
 		titleId: 'footer.company',
 		links: [
-			{ id: 'footer.about', href: '/about' }, // placeholder — later work (§13)
-			{ id: 'footer.contact', href: '/contact' }, // placeholder — later work (§13)
-			{ id: 'footer.brand', href: '/brand' } // placeholder — later work (§13)
+			{ id: 'footer.about', href: `${repo()}#readme`, external: true },
+			{ id: 'footer.contact', href: contactEmail(), external: true }
 		]
 	},
 	{

@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - ✨ Start a video huddle from the chat header’s huddle options.
+- ✨ Marketing site visual refresh: hand-painted valley artwork (generated, self-hosted WebP) behind the hero and dusk final CTA, an interactive Board/List/Timeline workspace preview with assignee filter, a lazily-loaded “Watch demo” product tour dialog, generated team portraits inside product mocks, a studio illustration on /features, and a clearer pricing hero with plan-card highlights — all copy stays live HTML through the i18n catalog.
 
 ## [1.0.0] - 2026-12-14
 

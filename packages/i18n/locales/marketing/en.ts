@@ -15,6 +15,7 @@ export const marketingEn = {
 	'nav.start-trial': 'Start free trial',
 	'nav.open-menu': 'Open menu',
 	'nav.close-menu': 'Close menu',
+	'nav.mobile': 'Mobile navigation',
 	'nav.skip-to-content': 'Skip to content',
 	// mega menu
 	'menu.pillar.tasks': 'Tasks',
@@ -64,13 +65,14 @@ export const marketingEn = {
 	'cta.self-host-guide': 'Read the self-host guide',
 	'cta.compare-plans': 'Compare plans',
 	// landing S1 — hero
-	'landing.hero.badge': 'Open source · Self-host or cloud',
-	'landing.hero.title.start': 'The workspace where your team’s work',
-	'landing.hero.title.accent': 'meets.',
+	// The accent completes the headline on its second line.
+	'landing.hero.title.start': 'One workspace for',
+	'landing.hero.title.accent': 'your whole team.',
 	'landing.hero.lede':
-		'Tasks, docs, chat, and a shared inbox in one local-first workspace, with AI agents that follow your team’s rules.',
-	'landing.hero.trust':
-		'Free up to 3 seats · Pro $15/mo (25 seats) · Business $50/mo (unlimited) · Free to self-host',
+		'Huriro brings tasks, docs, chat, and email together in one open-source workspace. Use our cloud or host it yourself.',
+	'landing.hero.demo.open': 'Watch demo',
+	'landing.hero.demo.title': 'A day in Huriro',
+	'landing.hero.demo.loading': 'Loading demo…',
 	'landing.hero.demo.summary':
 		'Animated product tour: a task moves to done, a teammate types in a shared doc, an email becomes a task, and an agent proposes a change that a human approves.',
 	'landing.hero.demo.pause': 'Pause demo',
@@ -79,6 +81,32 @@ export const marketingEn = {
 	'landing.hero.demo.approve': 'Approve',
 	'landing.hero.demo.attribution': 'by Agent on behalf of Uwase',
 	'landing.hero.demo.proposal': 'Assign ENG-143 to Kalisa · set priority High',
+	// Interactive example project, with three views of the same tasks.
+	'preview.label': 'Interactive workspace preview',
+	'preview.workspace': 'Workspace',
+	'preview.projects': 'Projects',
+	'preview.launch': 'Product launch',
+	'preview.views': 'Project view',
+	'preview.board': 'Board',
+	'preview.list': 'List',
+	'preview.timeline': 'Timeline',
+	'preview.filter': 'Filter by assignee',
+	'preview.all': 'Filter',
+	'preview.everyone': 'All assignees',
+	'preview.todo': 'To do',
+	'preview.progress': 'In progress',
+	'preview.done': 'Done',
+	'preview.week': 'Week {number}',
+	'preview.design': 'Design',
+	'preview.marketing': 'Marketing',
+	'preview.engineering': 'Engineering',
+	'preview.copy': 'Write launch email',
+	'preview.review': 'Review mobile layouts',
+	'preview.page': 'Design landing page',
+	'preview.analytics': 'Set up analytics',
+	'preview.research': 'Customer interviews',
+	'preview.assets': 'Create brand guidelines',
+	'preview.comments': 'Comments: {count}',
 	// landing S2 — import strip
 	'landing.import.title': 'Bring your work with you.',
 	'landing.import.guide': 'guide',
@@ -86,22 +114,22 @@ export const marketingEn = {
 	'landing.import.play': 'Play importer marquee',
 	// landing S3 — consolidation
 	'landing.consolidation.eyebrow': 'Consolidation',
-	'landing.consolidation.title': 'Four tools. Four bills. Four permission models.',
+	'landing.consolidation.title': 'One bill instead of four.',
 	'landing.consolidation.lede':
 		'Every tool your team rents adds a bill, a login, and a new place to lose context. Huriro replaces the bundle.',
 	'landing.consolidation.tool.tasks': 'Task tracker',
 	'landing.consolidation.tool.wiki': 'Wiki',
 	'landing.consolidation.tool.chat': 'Chat',
 	'landing.consolidation.tool.helpdesk': 'Help desk',
-	'landing.consolidation.merged': '$10 / workspace',
+	'landing.consolidation.merged': 'Cloud Pro · $15 / workspace / month',
 	'landing.consolidation.proof.permissions': 'One permission model',
-	'landing.consolidation.proof.search': 'One search box (⌘K)',
+	'landing.consolidation.proof.search': 'One search box',
 	'landing.consolidation.proof.bill': 'One bill',
 	// landing S4 — pillars showcase
 	'landing.pillars.eyebrow': 'The four pillars',
-	'landing.pillars.title': 'One workspace, four ways to work.',
+	'landing.pillars.title': 'Four ways to work together.',
 	'landing.pillars.lede':
-		'Each pillar is full depth on its own. Together they share one search, one permission model, and one graph.',
+		'Find a conversation, its project brief, and the tasks it led to with a single search.',
 	'landing.pillars.tasks.desc':
 		'Boards, lists, and timelines that stay in sync because they are the same data. Keyboard-first, so planning never waits for the mouse.',
 	'landing.pillars.docs.desc':
@@ -128,7 +156,7 @@ export const marketingEn = {
 	'landing.pillars.explore': 'Explore {pillar}',
 	// landing S5 — connected graph
 	'landing.connected.eyebrow': 'Connected',
-	'landing.connected.title': 'Everything links to everything.',
+	'landing.connected.title': 'Follow a request from inbox to release.',
 	'landing.connected.lede':
 		'An email becomes a task, the task references a spec, the spec threads into chat — one graph, no copy-paste.',
 	'landing.connected.caption': 'Hover any reference in Huriro to peek at it. No more tab archaeology.',
@@ -211,18 +239,20 @@ export const marketingEn = {
 	// landing S11 — final CTA (shared)
 	'final-cta.title': 'Bring your team together.',
 	'final-cta.story': 'Huriro comes from ihuriro, Kinyarwanda for the meeting place.',
-	'final-cta.palette-hint': 'or press ⌘K to look around',
+	'final-cta.palette-hint': 'Explore with {shortcut}',
 	// features page
-	'features.hero.title': 'Everything your team needs. Nothing it has to wait for.',
+	'features.hero.title': 'From first idea',
+	'features.hero.accent': 'to launch.',
 	'features.hero.lede':
-		'One workspace for tasks, docs, chat, and customer email — open source, local-first, with agents built in.',
+		'Turn a customer email into a task, draft the brief together, and discuss it in chat. Huriro keeps the whole project connected, even offline.',
 	// pricing page
-	'pricing.hero.title': 'Simple workspace pricing. Guests always free.',
+	'pricing.hero.title': 'Pay per workspace,',
+	'pricing.hero.accent': 'not per seat.',
 	'pricing.hero.lede':
-		'Self-host Huriro for free, start on Cloud Free (3 seats), or scale with Pro ($15/mo for 25 seats + 3,000 audio mins) and Business ($50/mo for unlimited seats + 10,000 audio & 2,500 video mins).',
+		'Self-host for free or start on Huriro Cloud with up to 3 team members for free. Guests never count toward your seat limit.',
 	// 404
 	'notfound.title': 'This page doesn’t exist.',
-	'notfound.body': 'The link may be broken, or the page moved. Press ⌘K to look around.',
+	'notfound.body': 'The link may be broken, or the page may have moved.',
 	'notfound.back': 'Back to home',
 	// command palette
 	'palette.open': 'Open command palette',
@@ -247,6 +277,7 @@ export const marketingEn = {
 	'landing.claim.sync-cross-device': 'Changes sync across devices in under a second',
 	'landing.claim.selfhost-install': 'Self-host install in ten minutes',
 	'pricing.billing.label': 'Billing',
+	'pricing.rwf.price': 'RWF at checkout',
 	'pricing.billing.monthly': 'Monthly',
 	'pricing.billing.annual': 'Annual',
 	'pricing.billing.annual-save': '2 months free',

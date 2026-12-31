@@ -7,11 +7,11 @@ export interface LogoProps extends Pick<TileMarkProps, 'activePillar'> {
 }
 
 /** Mark + wordmark lockup. The wordmark is text, not an image — it localizes and themes for free. */
-export function Logo({ size = 26, activePillar, className }: LogoProps) {
+export function Logo({ size = 31, activePillar, className }: LogoProps) {
 	return (
-		<span className={cn('inline-flex items-center gap-1.5', className)}>
+		<span className={cn('inline-flex items-center gap-2', className)}>
 			<TileMark size={size} activePillar={activePillar} />
-			<span className="text-lg font-semibold tracking-tight text-foreground">Huriro</span>
+			<span className="text-[1.4375rem] font-bold tracking-[-0.04em] text-foreground">Huriro</span>
 		</span>
 	)
 }

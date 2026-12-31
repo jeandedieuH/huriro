@@ -98,22 +98,22 @@ export function FeaturesSubnav() {
 	return (
 		<nav
 			aria-label={mt('features.nav.aria')}
-			className="sticky top-14 z-30 border-b border-hairline bg-canvas/80 py-2.5 backdrop-blur-md md:top-16"
+			className="sticky top-16 z-(--z-raised) border-y border-hairline bg-canvas/95 py-1.5 backdrop-blur-md md:top-18"
 		>
 			<div
 				ref={scrollerRef}
 				className="features-subnav-scroller mx-auto max-w-300 overflow-x-auto px-6 md:px-8"
 			>
-				<ul className="flex w-max items-center gap-1 md:w-auto md:flex-wrap">
+				<ul className="flex w-max items-center gap-1 xl:w-auto xl:justify-between">
 					{FEATURE_NAV_IDS.map((id) => (
 						<li key={id} className="shrink-0">
 							<a
 								href={`#${id}`}
 								aria-current={active === id ? 'true' : undefined}
 								className={cn(
-									'inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition-colors',
+									'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm transition-colors',
 									active === id
-										? 'bg-accent font-medium text-accent-foreground'
+										? 'bg-brand-ink/10 font-medium text-brand-ink'
 										: 'text-muted-foreground hover:bg-accent/60 hover:text-accent-foreground'
 								)}
 							>

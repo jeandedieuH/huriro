@@ -61,7 +61,21 @@
 	}
 	html {
 		scroll-behavior: smooth;
+		scroll-padding-top: 4.5rem;
 		overflow-x: clip;
+	}
+	html.dark {
+		color-scheme: dark;
+	}
+	::selection {
+		background: color-mix(in oklch, var(--primary) 22%, transparent);
+		color: var(--foreground);
+	}
+	button:not(:disabled), [role='tab'], select {
+		cursor: pointer;
+	}
+	a, button, select {
+		touch-action: manipulation;
 	}
 	body {
 		@apply bg-canvas text-foreground font-sans antialiased;
@@ -90,6 +104,108 @@
 	p {
 		text-wrap: pretty;
 	}
+}
+
+@layer components {
+	.display-title {
+		@apply text-display-xl font-semibold;
+		letter-spacing: -0.04em;
+		line-height: 1.02;
+		font-optical-sizing: auto;
+	}
+	.display-title em {
+		@apply font-serif font-normal text-brand-ink;
+		letter-spacing: -0.025em;
+		font-size: 1.12em;
+		line-height: 0.94;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.action:active {
+			transform: scale(.98);
+		}
+		@media (hover: hover) and (pointer: fine) {
+			.action:hover:not(:active) {
+				transform: translateY(-2px);
+			}
+		}
+		[data-enter] {
+			animation: mk-enter var(--mk-duration-reveal) var(--mk-ease-showcase) backwards;
+		}
+		[data-enter='preview'] {
+			animation-delay: 80ms;
+		}
+	}
+}
+
+.action {
+	@apply min-h-12 rounded-xl px-6 text-[0.9375rem] font-semibold;
+	box-shadow: var(--shadow-1);
+	transition: background-color var(--motion-duration-base), color var(--motion-duration-base),
+		transform var(--motion-duration-fast) var(--mk-ease-showcase);
+}
+
+@keyframes mk-enter {
+	from {
+		opacity: .75;
+		transform: translateY(12px);
+	}
+}
+
+/* Keep the valley horizon just behind the actions, independently of the
+   preview's height. The sky blends into the header in either theme. */
+.valley {
+	position: absolute;
+	inset: 0 0 auto;
+	width: 100%;
+	height: calc(100% + 18rem);
+	pointer-events: none;
+	z-index: -1;
+	mask-image: linear-gradient(transparent, black 26%, black 88%, transparent);
+}
+.valley img {
+	width: 100%;
+	height: 100%;
+}
+.dark .valley {
+	mask-image: linear-gradient(transparent, rgb(0 0 0 / .14) 42%, black 75%, transparent);
+}
+@media (width < 48rem) {
+	.valley + [data-enter] .display-title {
+		font-size: clamp(2rem, .375rem + 8.6vw, 4rem);
+	}
+	.valley {
+		inset-block-start: auto;
+		bottom: -9rem;
+		height: 21rem;
+		mask-image: linear-gradient(transparent, black 34%, black 78%, transparent);
+	}
+	.dark .valley {
+		mask-image: linear-gradient(transparent, rgb(0 0 0 / .12) 34%, black 62%, transparent);
+	}
+}
+@media (width < 26rem) {
+	.action {
+		padding-inline: .875rem;
+		font-size: .875rem;
+	}
+}
+@media (width < 22rem) {
+	.action {
+		padding-inline: .625rem;
+		gap: .25rem;
+	}
+}
+@media (48rem <= width < 65rem) {
+	.valley + [data-enter] .display-title {
+		font-size: clamp(3rem, 1rem + 5.2vw, 4.5rem);
+	}
+}
+
+.workspace-frame {
+	box-shadow: var(--shadow-1), 0 24px 72px -16px color-mix(in oklch, var(--foreground) 23%, transparent);
+}
+.dark .workspace-frame {
+	box-shadow: var(--mk-shadow-float);
 }
 
 /* Features subnav: horizontal overflow stays scrollable without showing the
@@ -208,19 +324,11 @@
 	}
 }
 
-/* JS fallback path — the hook adds .reveal-in when the element enters. */
+/* Without view timelines, keep prerendered content readable even before JS. */
 @media (prefers-reduced-motion: no-preference) {
 	@supports not (animation-timeline: view()) {
-		.reveal {
-			opacity: 0;
-			transform: translateY(12px);
-			transition:
-				opacity var(--duration-reveal, 600ms) var(--ease-showcase),
-				transform var(--duration-reveal, 600ms) var(--ease-showcase);
-		}
 		.reveal.reveal-in {
-			opacity: 1;
-			transform: translateY(0);
+			animation: mk-enter var(--mk-duration-reveal) var(--mk-ease-showcase);
 		}
 	}
 }

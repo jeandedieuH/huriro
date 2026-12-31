@@ -7,6 +7,7 @@ import { MoveFreely, PricingFaq } from '@/components/sections/pricing/pricing-ex
 import { FinalCta } from '@/components/shared/final-cta'
 import { Section } from '@/components/shared/section'
 import { SectionHeading } from '@/components/shared/section-heading'
+import { Valley } from '@/components/shared/valley'
 import {
 	type Billing,
 	CLOUD_TIERS,
@@ -55,17 +56,22 @@ function PricingPage() {
 	return (
 		<>
 			<PricingJsonLd />
-			<Section className="pt-16 md:pt-24">
-				<h1 className="reveal max-w-3xl text-display-xl font-semibold leading-[1.02] tracking-[-0.035em]">
-					{mt('pricing.hero.title')}
-				</h1>
-				<p className="reveal mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-					{mt('pricing.hero.lede')}
-				</p>
-				<div className="mt-12">
+			<section className="relative isolate">
+				<div className="relative px-5 pt-12 pb-9 text-center lg:pt-16">
+					<Valley />
+					<div data-enter="intro">
+						<h1 className="display-title md:text-[clamp(3rem,5vw,4.5rem)]">
+							{mt('pricing.hero.title')} <em className="inline-block">{mt('pricing.hero.accent')}</em>
+						</h1>
+						<p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-balance text-foreground/80 md:text-lg">
+							{mt('pricing.hero.lede')}
+						</p>
+					</div>
+				</div>
+				<div data-enter="preview" className="relative mx-auto max-w-[1200px] px-4 md:px-8">
 					<PlanCards billing={billing} currency={currency} />
 				</div>
-			</Section>
+			</section>
 
 			<Section>
 				<SectionHeading
@@ -93,7 +99,7 @@ function PricingPage() {
 				</div>
 			</Section>
 
-			<Section>
+			<Section className="bg-surface-2">
 				<SectionHeading
 					eyebrow={mt('pricing.calc.eyebrow')}
 					title={mt('pricing.calc.title')}
@@ -124,9 +130,9 @@ function PricingPage() {
 			</Section>
 
 			<Section className="py-16 md:py-24">
-				<div id="faq" className="scroll-mt-24">
+				<div id="faq" className="grid gap-8 lg:grid-cols-[1fr_1.5fr]">
 					<SectionHeading title={mt('pricing.faq.title')} />
-					<div className="mt-10 max-w-3xl">
+					<div className="max-w-3xl">
 						<PricingFaq />
 					</div>
 				</div>

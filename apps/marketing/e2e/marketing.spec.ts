@@ -60,7 +60,7 @@ for (const route of ROUTES) {
 			if (route !== '/no-such-page') {
 				// CTAs point at the platform sign-up
 				const cta = page.getByRole('link', { name: 'Start free trial' }).first()
-				await expect(cta).toHaveAttribute('href', /^https:\/\/platform\.huriro\.app\//)
+				await expect(cta).toHaveAttribute('href', /^https:\/\/app\.huriro\.xyz\//)
 				await expectNoHorizontalOverflow(page, [320, 390])
 			}
 

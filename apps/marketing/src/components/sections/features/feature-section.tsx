@@ -36,23 +36,30 @@ export function FeatureSection({ section, flip, persona, media }: FeatureSection
 		: section.capabilities
 
 	return (
-		<Section id={section.id} className="scroll-mt-28 border-t border-hairline/60 first:border-t-0">
-			<div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-14">
+		<Section
+			id={section.id}
+			className={cn(
+				'scroll-mt-16',
+				flip && 'bg-surface-2',
+				section.id === 'tasks' && 'pt-7 md:pt-10 lg:pt-12'
+			)}
+		>
+			<div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
 				<div className={cn('min-w-0', flip && 'lg:order-2')}>
 					<p className="text-sm font-medium text-brand-ink">{mt(section.eyebrowId)}</p>
-					<h2 className="mt-3 max-w-lg text-display-lg font-semibold leading-[1.05] tracking-[-0.025em]">
+					<h2 className="mt-3 max-w-lg text-display-lg font-semibold leading-[1.07] tracking-[-0.035em]">
 						{mt(section.titleId)}
 					</h2>
 					<p className="mt-4 max-w-md text-lg leading-relaxed text-muted-foreground">{mt(section.ledeId)}</p>
-					<ul className="mt-8 grid gap-x-6 gap-y-5 sm:grid-cols-2">
+					<ul className="mt-8 grid gap-5 sm:grid-cols-2">
 						{sorted.map((cap) => {
 							const highlighted = persona != null && cap.personas?.includes(persona) === true
 							return (
 								<li
 									key={cap.titleId}
 									className={cn(
-										'rounded-lg border p-3.5 transition-colors',
-										highlighted ? 'border-brand-ink/35 bg-brand-ink/5' : 'border-transparent'
+										'border-t pt-3 transition-colors',
+										highlighted ? 'border-brand-ink text-brand-ink' : 'border-hairline'
 									)}
 								>
 									<p className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -72,7 +79,12 @@ export function FeatureSection({ section, flip, persona, media }: FeatureSection
 				</div>
 
 				{/* visual + hotspots — decorative; hotspot content duplicates the capability copy */}
-				<div className={cn('relative min-w-0', flip && 'lg:order-1')}>
+				<div
+					className={cn(
+						'relative min-w-0 rounded-2xl bg-linear-to-br from-brand-ink/8 via-brand-ink/4 to-warning/10 p-3 sm:p-7',
+						flip && 'lg:order-1'
+					)}
+				>
 					<div aria-hidden>
 						{media ?? (
 							<AppFrame>
@@ -86,8 +98,8 @@ export function FeatureSection({ section, flip, persona, media }: FeatureSection
 								<TooltipTrigger asChild>
 									<button
 										type="button"
-										aria-label={mt('features.hotspot.aria')}
-										className="absolute z-10 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-brand-ink/40 bg-card text-[11px] font-semibold text-brand-ink shadow-sm transition-transform hover:scale-110"
+										aria-label={`${mt('features.hotspot.aria')} ${i + 1}: ${mt(spot.titleId)}`}
+										className="absolute z-10 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-brand-ink/40 bg-card text-xs font-semibold text-brand-ink shadow-sm transition-transform after:absolute after:-inset-2 motion-safe:hover:scale-110"
 										style={{ insetInlineStart: `${spot.x}%`, top: `${spot.y}%` }}
 									>
 										{i + 1}

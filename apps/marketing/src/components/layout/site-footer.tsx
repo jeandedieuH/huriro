@@ -10,7 +10,7 @@ import { footerColumns, type NavLink } from '@/content/nav'
 
 function FooterLink({ link }: { readonly link: NavLink }) {
 	const className =
-		'inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors duration-(--motion-duration-fast) hover:text-foreground'
+		'inline-flex min-h-11 w-fit items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-brand-ink md:min-h-8'
 	if (link.external) {
 		return (
 			<a href={link.href} target="_blank" rel="noreferrer" className={className}>
@@ -37,14 +37,14 @@ export function SiteFooter() {
 				aria-hidden
 			/>
 			<div className="relative mx-auto max-w-[1200px] px-6 py-16 md:px-8">
-				<div className="grid gap-10 md:grid-cols-[1.2fr_repeat(4,1fr)]">
-					<div className="flex flex-col gap-3">
+				<div className="grid grid-cols-2 gap-x-5 gap-y-8 md:grid-cols-[1.45fr_repeat(4,1fr)] lg:gap-10">
+					<div className="col-span-2 flex flex-col gap-3 md:col-span-1">
 						<Logo />
-						<p className="max-w-52 text-sm leading-relaxed text-muted-foreground">{mt('footer.etymology')}</p>
+						<p className="max-w-72 text-sm leading-relaxed text-muted-foreground">{mt('footer.etymology')}</p>
 					</div>
 					{footerColumns.map((column) => (
-						<nav key={column.titleId} aria-label={mt(column.titleId)} className="flex flex-col gap-2.5">
-							<p className="text-sm font-medium text-foreground">{mt(column.titleId)}</p>
+						<nav key={column.titleId} aria-label={mt(column.titleId)} className="flex flex-col">
+							<p className="mb-2 text-sm font-semibold text-foreground">{mt(column.titleId)}</p>
 							{column.links.map((link) => (
 								<FooterLink key={link.id} link={link} />
 							))}

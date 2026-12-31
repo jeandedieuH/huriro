@@ -3,6 +3,7 @@ import { Button } from '@huriro/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@huriro/ui/sheet'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
+import { Logo } from '@/components/brand/logo'
 import { pillars } from '@/content/nav'
 import { docs, repo, signIn, signUp } from '@/lib/site-urls'
 import { useUiStore } from '@/stores/ui-store'
@@ -20,9 +21,20 @@ export function MobileNav() {
 
 	return (
 		<Sheet open={open} onOpenChange={setOpen}>
-			<SheetContent side="right" closeLabel={mt('nav.close-menu')} className="p-4">
-				<SheetTitle className="sr-only">{mt('nav.open-menu')}</SheetTitle>
-				<nav className="flex flex-1 flex-col gap-1 pt-8" aria-label="Mobile">
+			<SheetContent
+				side="right"
+				closeLabel={mt('nav.close-menu')}
+				className="w-full overflow-y-auto p-5 [&>button]:grid [&>button]:size-11 [&>button]:place-items-center"
+				aria-describedby={undefined}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault()
+					document.getElementById('mobile-nav-trigger')?.focus({ preventScroll: true })
+				}}
+			>
+				<SheetTitle>
+					<Logo />
+				</SheetTitle>
+				<nav className="flex flex-1 flex-col gap-1 py-5" aria-label={mt('nav.mobile')}>
 					<Link to="/" onClick={close} className={linkClass}>
 						{mt('palette.nav.home')}
 					</Link>

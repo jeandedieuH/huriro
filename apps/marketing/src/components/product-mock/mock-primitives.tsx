@@ -12,15 +12,36 @@ import { cn } from '@/lib/utils'
 export interface Person {
 	readonly name: string
 	readonly initials: string
+	readonly portrait?: string
 	/** tailwind bg class for the avatar chip — muted, theme-aware */
 	readonly chip: string
 }
 
 export const PEOPLE = {
-	amara: { name: 'Amara', initials: 'A', chip: 'bg-brand-ink/25 text-brand-ink' },
-	kalisa: { name: 'Kalisa', initials: 'K', chip: 'bg-foreground/15 text-foreground' },
-	uwase: { name: 'Uwase', initials: 'U', chip: 'bg-foreground/12 text-foreground' },
-	jean: { name: 'Jean', initials: 'J', chip: 'bg-brand-ink/18 text-brand-ink' },
+	amara: {
+		name: 'Amara',
+		initials: 'A',
+		chip: 'bg-brand-ink/25 text-brand-ink',
+		portrait: '/images/amara.webp'
+	},
+	kalisa: {
+		name: 'Kalisa',
+		initials: 'K',
+		chip: 'bg-foreground/15 text-foreground',
+		portrait: '/images/kalisa.webp'
+	},
+	uwase: {
+		name: 'Uwase',
+		initials: 'U',
+		chip: 'bg-foreground/12 text-foreground',
+		portrait: '/images/uwase.webp'
+	},
+	jean: {
+		name: 'Jean',
+		initials: 'J',
+		chip: 'bg-brand-ink/18 text-brand-ink',
+		portrait: '/images/jean.webp'
+	},
 	keza: { name: 'Keza', initials: 'K', chip: 'bg-foreground/10 text-foreground' }
 } as const satisfies Record<string, Person>
 
@@ -44,7 +65,17 @@ export function Avatar({
 				className
 			)}
 		>
-			{person.initials}
+			{person.portrait ? (
+				<img
+					src={person.portrait}
+					alt={person.name}
+					width={80}
+					height={80}
+					className="size-full rounded-full"
+				/>
+			) : (
+				person.initials
+			)}
 		</span>
 	)
 }

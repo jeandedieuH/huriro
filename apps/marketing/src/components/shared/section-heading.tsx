@@ -15,8 +15,10 @@ export function SectionHeading({ eyebrow, title, lede, align = 'start', classNam
 	return (
 		<div className={cn('flex flex-col gap-4', align === 'center' && 'items-center text-center', className)}>
 			{eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
-			<h2 className="max-w-2xl text-display-lg font-semibold leading-[1.05] tracking-[-0.025em]">{title}</h2>
-			{lede ? <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">{lede}</p> : null}
+			<h2 className="max-w-3xl text-display-lg font-semibold leading-[1.07] tracking-[-0.035em]">{title}</h2>
+			{lede ? (
+				<p className="max-w-xl text-base leading-relaxed text-muted-foreground md:text-lg">{lede}</p>
+			) : null}
 		</div>
 	)
 }

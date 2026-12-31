@@ -6,10 +6,10 @@ export interface SectionProps extends HTMLAttributes<HTMLElement> {
 	readonly wide?: boolean
 }
 
-/** Section rhythm: 128px desktop / 80px mobile vertical padding (§4.5). */
+/** Keep long product pages compact on small screens and align all section edges. */
 export function Section({ wide, className, children, ...props }: SectionProps) {
 	return (
-		<section className={cn('py-20 md:py-32', className)} {...props}>
+		<section className={cn('py-14 md:py-22 lg:py-24', className)} {...props}>
 			<div className={cn('mx-auto px-6 md:px-8', wide ? 'max-w-[1360px]' : 'max-w-[1200px]')}>{children}</div>
 		</section>
 	)

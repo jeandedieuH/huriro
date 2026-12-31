@@ -44,7 +44,7 @@ export function ConsolidationSection() {
 				</div>
 
 				{/* merged price tag — the scroll keyframes fade it in as cards assemble */}
-				<div className="assemble-merge mx-auto mt-6 w-max rounded-full border border-brand-ink/30 bg-brand-ink/10 px-4 py-1.5">
+				<div className="assemble-merge mx-auto mt-6 w-max max-w-full rounded-full border border-brand-ink/30 bg-brand-ink/10 px-4 py-1.5 text-center">
 					<span className="tnum font-mono text-sm font-semibold text-brand-ink">
 						{mt('landing.consolidation.merged')}
 					</span>

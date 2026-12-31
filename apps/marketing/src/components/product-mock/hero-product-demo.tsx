@@ -83,8 +83,7 @@ export function HeroProductDemo() {
 
 	return (
 		<div ref={rootRef} className="relative">
-			{/* visually hidden summary for AT — the demo itself is decorative */}
-			<p className="sr-only">{mt('landing.hero.demo.summary')}</p>
+			{/* The dialog description provides a text alternative to this scene. */}
 			<div aria-hidden>
 				<AppFrame>
 					<DemoScene beat={clock.beat} progress={clock.progress} />
@@ -97,7 +96,7 @@ export function HeroProductDemo() {
 					type="button"
 					onClick={clock.toggle}
 					aria-label={clock.running ? mt('landing.hero.demo.pause') : mt('landing.hero.demo.play')}
-					className="inline-flex size-7 items-center justify-center rounded-full border border-hairline bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+					className="inline-flex size-11 items-center justify-center rounded-full border border-hairline bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
 				>
 					{clock.running ? <Pause className="size-3" aria-hidden /> : <Play className="size-3" aria-hidden />}
 				</button>
@@ -153,7 +152,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 						</p>
 						<div
 							className={cn(
-								'transition-all duration-700 ease-(--ease-showcase)',
+								'transition-all duration-700 ease-showcase',
 								(at(0) && landed) || past(0) ? '-translate-y-1 opacity-0' : 'translate-y-0 opacity-100'
 							)}
 						>
@@ -175,7 +174,7 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 						</p>
 						<div
 							className={cn(
-								'transition-all duration-700 ease-(--ease-showcase)',
+								'transition-all duration-700 ease-showcase',
 								(at(0) && landed) || past(0) ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
 							)}
 						>
@@ -209,10 +208,10 @@ function DemoScene({ beat = 0, progress = 0, finalFrame = false, ...rest }: Demo
 					loses a pending change.{' '}
 					<span className="text-foreground">
 						{(at(1) || past(1)) &&
-							'Cap at five attempts'.slice(0, at(1) ? Math.floor(Math.min(progress, 1) * 20) : 20)}
+							'Cap at five attempts'.slice(0, at(1) && !finalFrame ? Math.floor(progress * 20) : 20)}
 					</span>
-					{(at(1) || past(1)) && (
-						<span className="ms-px inline-block h-3 w-px animate-pulse bg-brand-ink align-text-bottom" />
+					{at(1) && !finalFrame && (
+						<span className="ms-px inline-block h-3 w-px bg-brand-ink align-text-bottom" />
 					)}
 				</p>
 				<p className="mt-1.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
