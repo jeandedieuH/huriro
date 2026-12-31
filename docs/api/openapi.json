@@ -31987,6 +31987,22 @@
 				"operationId": "getApiV1Search"
 			}
 		},
+		"/api/v1/files/{id}/download": {
+			"get": {
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				],
+				"operationId": "getApiV1FilesByIdDownload"
+			}
+		},
 		"/api/v1/files/uploads": {
 			"post": {
 				"requestBody": {
@@ -32124,22 +32140,6 @@
 					}
 				],
 				"operationId": "getApiV1FilesById"
-			}
-		},
-		"/api/v1/files/{id}/download": {
-			"get": {
-				"parameters": [
-					{
-						"name": "id",
-						"in": "path",
-						"required": true,
-						"schema": {
-							"type": "string",
-							"format": "uuid"
-						}
-					}
-				],
-				"operationId": "getApiV1FilesByIdDownload"
 			}
 		},
 		"/api/v1/chat/channels": {
