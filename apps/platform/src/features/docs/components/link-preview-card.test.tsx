@@ -39,9 +39,25 @@ async function clickLink(editor: Editor) {
 	await act(async () => {
 		editor.commands.setTextSelection(8)
 	})
-	await act(async () => {
-		fireEvent.click(anchorElement())
+	// jsdom lacks document.elementFromPoint, which ProseMirror calls via
+	// posAtCoords when clicking inside a read-only editor. Scope the stub to
+	// this click so axe-core's modal detection polyfill stays unaffected.
+	const previousDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+	Object.defineProperty(document, 'elementFromPoint', {
+		configurable: true,
+		value: () => null
 	})
+	try {
+		await act(async () => {
+			fireEvent.click(anchorElement())
+		})
+	} finally {
+		if (previousDescriptor) {
+			Object.defineProperty(document, 'elementFromPoint', previousDescriptor)
+		} else {
+			Reflect.deleteProperty(document, 'elementFromPoint')
+		}
+	}
 }
 
 afterEach(() => {
