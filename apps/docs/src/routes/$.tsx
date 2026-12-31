@@ -5,27 +5,27 @@ import { Suspense, use } from 'react'
 import { useMDXComponents } from '@/components/mdx'
 import { docs } from '@/lib/collections'
 import { baseOptions } from '@/lib/layout.shared'
+import { parseDocsSlugs, resolveDocsPage } from '@/lib/manifest'
 import { buildHead } from '@/lib/seo'
-import { source } from '@/lib/source'
 
 export const Route = createFileRoute('/$')({
 	component: Page,
 	loader: async ({ params }) => {
-		const slugs = params._splat?.split('/') ?? []
-		const page = source.getPage(slugs)
+		const slugs = parseDocsSlugs(params._splat)
+		const page = await resolveDocsPage(slugs)
 		if (!page) throw notFound()
 
-		// Keep the loader fully isomorphic: the content manifest and plain page
-		// tree are already client-serializable, so static navigation never needs a
-		// server function endpoint after deployment.
+		// Keep the loader fully isomorphic: the prerendered manifest resolves slugs
+		// and the sidebar tree in the browser, while the MDX chunk loads lazily via
+		// fumadocs-mdx's browser runtime without any server function endpoint.
 		const entry = docs.getPage(page.path)
 		await entry?.preload()
 		return {
 			path: page.path,
 			url: page.url,
-			title: entry?.title ?? 'Documentation',
-			description: entry?.description,
-			pageTree: source.getPageTree()
+			title: entry?.title ?? page.title,
+			description: entry?.description ?? page.description,
+			pageTree: page.pageTree
 		}
 	},
 	head: ({ loaderData }) => {
@@ -38,7 +38,15 @@ export const Route = createFileRoute('/$')({
 	}
 })
 
-function Content({ path }: { readonly path: string }) {
+function Content({
+	path,
+	title,
+	description
+}: {
+	readonly path: string
+	readonly title: string
+	readonly description?: string | undefined
+}) {
 	const page = docs.getPage(path)
 	if (!page) throw new Error(`unknown page: ${path}`)
 
@@ -47,8 +55,8 @@ function Content({ path }: { readonly path: string }) {
 
 	return (
 		<DocsPage toc={toc}>
-			<DocsTitle>{page.title}</DocsTitle>
-			<DocsDescription>{page.description}</DocsDescription>
+			<DocsTitle>{page.title ?? title}</DocsTitle>
+			<DocsDescription>{page.description ?? description}</DocsDescription>
 			<DocsBody>
 				<MDX components={useMDXComponents()} />
 			</DocsBody>
@@ -62,7 +70,7 @@ function Page() {
 	return (
 		<DocsLayout {...baseOptions()} tree={data.pageTree}>
 			<Suspense>
-				<Content path={data.path} />
+				<Content path={data.path} title={data.title} description={data.description} />
 			</Suspense>
 		</DocsLayout>
 	)

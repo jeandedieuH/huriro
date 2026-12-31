@@ -635,6 +635,10 @@ export const en = {
 		'Show a system notification for mentions, assignments and direct messages when this tab is in the background.',
 	'settings.notifications.desktop.enable': 'Enable desktop notifications',
 	'settings.notifications.desktop.enabled': 'Desktop notifications on',
+	'settings.notifications.desktop.test-send': 'Send test notification',
+	'settings.notifications.desktop.test-sent': 'Test desktop notification sent.',
+	'settings.notifications.desktop.test-failed':
+		'Could not display desktop notification. Check your OS notification settings for Huriro.',
 	'settings.notifications.desktop.denied':
 		'Notifications are blocked by the browser. Enable them in your browser site settings.',
 	'settings.notifications.desktop.unsupported': 'This browser does not support desktop notifications.',

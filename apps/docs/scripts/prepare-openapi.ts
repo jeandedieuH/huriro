@@ -56,6 +56,7 @@ const SURFACES = {
 			'teamspaces',
 			'settings',
 			'me',
+			'users',
 			'auth',
 			'identity',
 			'scim'

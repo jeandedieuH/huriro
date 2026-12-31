@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { isDesktopApp } from '@/lib/desktop-bridge'
+import { isDesktopApp, showDesktopNotificationViaBridge } from '@/lib/desktop-bridge'
 import {
 	type BrowserNotificationPermission,
 	getBrowserNotificationPermission,
@@ -23,7 +23,10 @@ import {
 	unsubscribeCurrentBrowserFromWebPush
 } from '@/lib/web-push'
 import { useWorkspace } from '@/lib/workspace'
-import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
+import {
+	selectDesktopNotificationsEnabled,
+	useDesktopNotificationsStore
+} from '@/stores/desktop-notifications-store'
 import { useUiStore } from '@/stores/ui-store'
 import {
 	SettingsCard,
@@ -58,8 +61,9 @@ export function NotificationsSettingsPanel() {
 	const webPushSupported = isWebPushSupported()
 	// ADR-0037: per-device desktop-notification opt-in — independent of the
 	// server-side prefs form (local only, never POSTed).
-	const desktopEnabled = useDesktopNotificationsStore((s) => s.enabled)
+	const desktopEnabled = useDesktopNotificationsStore(selectDesktopNotificationsEnabled)
 	const setDesktopEnabled = useDesktopNotificationsStore((s) => s.setEnabled)
+	const [sendingTestDesktop, setSendingTestDesktop] = useState(false)
 
 	const [prefs, setPrefs] = useState<NotificationPreferencesDto | null>(null)
 	const [savedPrefs, setSavedPrefs] = useState<NotificationPreferencesDto | null>(null)
@@ -190,6 +194,27 @@ export function NotificationsSettingsPanel() {
 			pushToast({ tone: 'success', title: t('settings.notifications.push-browser-disabled') })
 		} finally {
 			setTogglingBrowserPush(false)
+		}
+	}
+
+	async function handleSendTestDesktopNotification() {
+		if (!desktopApp || sendingTestDesktop) return
+		setSendingTestDesktop(true)
+		try {
+			const delivered = await showDesktopNotificationViaBridge({
+				title: 'Huriro',
+				body: t('settings.notifications.desktop.test-sent'),
+				routePath: '/settings?section=notifications',
+				category: 'general'
+			})
+			pushToast({
+				tone: delivered ? 'success' : 'warning',
+				title: delivered
+					? t('settings.notifications.desktop.test-sent')
+					: t('settings.notifications.desktop.test-failed')
+			})
+		} finally {
+			setSendingTestDesktop(false)
 		}
 	}
 
@@ -498,42 +523,60 @@ export function NotificationsSettingsPanel() {
 							{/* ADR-0037: per-device opt-in. Inside Electron Desktop native OS
 								notifications run via IPC — never call browser Notification.requestPermission(). */}
 							<div className="mt-2.5">
-								<label
-									htmlFor="notif-desktop"
-									className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/50"
-								>
-									<Checkbox
-										id="notif-desktop"
-										checked={desktopEnabled}
-										onCheckedChange={(checked) => {
-											if (checked !== true) {
-												setDesktopEnabled(false)
-												return
-											}
-											if (desktopApp) {
-												setDesktopEnabled(true)
-												return
-											}
-											if (typeof Notification === 'undefined') {
-												pushToast({ tone: 'warning', title: t('settings.notifications.desktop.unsupported') })
-												return
-											}
-											void Notification.requestPermission().then((perm) => {
-												setBrowserPermission(perm)
-												if (perm === 'granted') {
-													setDesktopEnabled(true)
-												} else {
-													pushToast({ tone: 'warning', title: t('settings.notifications.desktop.denied') })
+								<div className="flex flex-wrap items-center gap-2">
+									<label
+										htmlFor="notif-desktop"
+										className="flex flex-1 cursor-pointer items-center gap-3 rounded-lg border border-border bg-surface-2/40 px-3.5 py-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/50"
+									>
+										<Checkbox
+											id="notif-desktop"
+											checked={desktopEnabled}
+											onCheckedChange={(checked) => {
+												if (checked !== true) {
+													setDesktopEnabled(false)
+													return
 												}
-											})
-										}}
-									/>
-									<span>
-										{desktopEnabled
-											? t('settings.notifications.desktop.enabled')
-											: t('settings.notifications.desktop.enable')}
-									</span>
-								</label>
+												if (desktopApp) {
+													setDesktopEnabled(true)
+													return
+												}
+												if (typeof Notification === 'undefined') {
+													pushToast({
+														tone: 'warning',
+														title: t('settings.notifications.desktop.unsupported')
+													})
+													return
+												}
+												void Notification.requestPermission().then((perm) => {
+													setBrowserPermission(perm)
+													if (perm === 'granted') {
+														setDesktopEnabled(true)
+													} else {
+														pushToast({ tone: 'warning', title: t('settings.notifications.desktop.denied') })
+													}
+												})
+											}}
+										/>
+										<span>
+											{desktopEnabled
+												? t('settings.notifications.desktop.enabled')
+												: t('settings.notifications.desktop.enable')}
+										</span>
+									</label>
+									{desktopApp ? (
+										<Button
+											type="button"
+											size="sm"
+											tone="outline"
+											loading={sendingTestDesktop}
+											disabled={!desktopEnabled}
+											onClick={() => void handleSendTestDesktopNotification()}
+										>
+											<Send className="size-3.5" aria-hidden />
+											<span>{t('settings.notifications.desktop.test-send')}</span>
+										</Button>
+									) : null}
+								</div>
 								<p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
 									{t('settings.notifications.desktop.desc')}
 								</p>

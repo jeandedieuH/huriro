@@ -69,3 +69,41 @@ test('API reference exposes grouped surface navigation and no playground', async
 	await expect(page.getByRole('heading', { name: /work management/i }).first()).toBeVisible()
 	await expect(page.getByText('OpenAPI Playground')).toHaveCount(0)
 })
+
+test('client-side navigation across docs routes works without reloading', async ({ page }) => {
+	const errors = await collectConsoleErrors(page)
+	await page.goto('/', { waitUntil: 'networkidle' })
+
+	// Navigate from the homepage to Quickstart via SPA link.
+	await page.getByRole('link', { name: /start the quickstart/i }).click()
+	await expect(page).toHaveURL(/\/quickstart$/)
+	await expect(page.getByRole('heading', { name: 'Quickstart', level: 1 })).toBeVisible()
+
+	// Navigate through an in-content link to a nested page without full reload.
+	await page.getByRole('link', { name: 'installation', exact: true }).click()
+	await expect(page).toHaveURL(/\/self-host\/install$/)
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+	await expect(page.getByText(/this documentation page does not exist/i)).toHaveCount(0)
+
+	// Navigate through the sidebar tree populated by the static manifest.
+	await page
+		.getByRole('link', { name: /configure environment and secrets/i })
+		.first()
+		.click()
+	await expect(page).toHaveURL(/\/self-host\/configure$/)
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+
+	// Navigate via the top nav bar to an index route and into an OpenAPI page.
+	await page.getByRole('link', { name: 'API', exact: true }).first().click()
+	await expect(page).toHaveURL(/\/api$/)
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+
+	await page
+		.getByRole('link', { name: /work management/i })
+		.first()
+		.click()
+	await expect(page).toHaveURL(/\/api\/reference\/work$/)
+	await expect(page.getByRole('heading', { name: /work management/i }).first()).toBeVisible()
+
+	expect(errors).toEqual([])
+})

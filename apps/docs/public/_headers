@@ -14,3 +14,6 @@
 
 /search-index
   Cache-Control: public, max-age=300
+
+/docs-manifest.json
+  Cache-Control: public, max-age=300

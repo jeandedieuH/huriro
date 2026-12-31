@@ -845,7 +845,11 @@ export function createDesktopWindowManager(options: DesktopWindowManagerOptions)
 
 		const partition = ensurePartitionSecurity(server.id)
 		const nextView = new WebContentsView({
-			webPreferences: createHardenedWebPreferences(options.preloadIndexPath, partition)
+			webPreferences: {
+				...createHardenedWebPreferences(options.preloadIndexPath, partition),
+				// Keep backgrounded/tray-hidden hosted tabs responsive for realtime sync & notifications.
+				backgroundThrottling: false
+			}
 		})
 		warmViews.set(tab.id, nextView)
 		webContentsToTabId.set(nextView.webContents.id, tab.id)

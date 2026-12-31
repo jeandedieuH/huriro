@@ -29,7 +29,8 @@ export default defineConfig({
 			},
 			pages: [
 				{ path: '/404', sitemap: { exclude: true } },
-				{ path: '/search-index', sitemap: { exclude: true } }
+				{ path: '/search-index', sitemap: { exclude: true } },
+				{ path: '/docs-manifest.json', sitemap: { exclude: true } }
 			],
 			sitemap: { enabled: true, host: env.VITE_SITE_URL }
 		}),

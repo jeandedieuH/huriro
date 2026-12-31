@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as R404RouteImport } from './routes/404'
+import { Route as DocsManifestDotjsonRouteImport } from './routes/docs-manifest[.]json'
 import { Route as SearchIndexRouteImport } from './routes/search-index'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const R404Route = R404RouteImport.update({
   path: '/404',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsManifestDotjsonRoute = DocsManifestDotjsonRouteImport.update({
+  id: '/docs-manifest.json',
+  path: '/docs-manifest.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SearchIndexRoute = SearchIndexRouteImport.update({
   id: '/search-index',
   path: '/search-index',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/404': typeof R404Route
+  '/docs-manifest.json': typeof DocsManifestDotjsonRoute
   '/search-index': typeof SearchIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/404': typeof R404Route
+  '/docs-manifest.json': typeof DocsManifestDotjsonRoute
   '/search-index': typeof SearchIndexRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/404': typeof R404Route
+  '/docs-manifest.json': typeof DocsManifestDotjsonRoute
   '/search-index': typeof SearchIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/$' | '/404' | '/search-index'
+  fullPaths: '/' | '/$' | '/404' | '/docs-manifest.json' | '/search-index'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/$' | '/404' | '/search-index'
-  id: '__root__' | '/' | '/$' | '/404' | '/search-index'
+  to: '/' | '/$' | '/404' | '/docs-manifest.json' | '/search-index'
+  id: '__root__' | '/' | '/$' | '/404' | '/docs-manifest.json' | '/search-index'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
   R404Route: typeof R404Route
+  DocsManifestDotjsonRoute: typeof DocsManifestDotjsonRoute
   SearchIndexRoute: typeof SearchIndexRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof R404RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs-manifest.json': {
+      id: '/docs-manifest.json'
+      path: '/docs-manifest.json'
+      fullPath: '/docs-manifest.json'
+      preLoaderRoute: typeof DocsManifestDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/search-index': {
       id: '/search-index'
       path: '/search-index'
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   R404Route: R404Route,
+  DocsManifestDotjsonRoute: DocsManifestDotjsonRoute,
   SearchIndexRoute: SearchIndexRoute,
 }
 export const routeTree = rootRouteImport

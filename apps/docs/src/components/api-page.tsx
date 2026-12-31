@@ -1,7 +1,10 @@
 'use client'
 
+import { createShikiHighlighter } from 'fumadocs-core/highlight/shiki'
 import type { Document } from 'fumadocs-openapi'
-import { createOpenAPIPage } from 'fumadocs-openapi/ui'
+import { createOpenAPIPageBase } from 'fumadocs-openapi/ui/base'
+import { createHighlighter } from 'shiki'
+import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 type JsonModule = { readonly default: Document }
 
@@ -16,8 +19,28 @@ async function loadDocument(id: string) {
 	return (await load()).default
 }
 
-const BaseOpenAPIPage = createOpenAPIPage({
+// Use Shiki's pure-JS regex engine instead of the default Oniguruma WASM engine
+// so client-side navigation to OpenAPI pages complies with our strict CSP
+// (`script-src 'self'`, without `'wasm-unsafe-eval'`).
+const highlighter = createShikiHighlighter(
+	() =>
+		createHighlighter({
+			themes: [],
+			langs: [],
+			engine: createJavaScriptRegexEngine({ forgiving: true })
+		}),
+	{
+		themes: {
+			light: 'github-light',
+			dark: 'github-dark'
+		},
+		defaultColor: false
+	}
+)
+
+const BaseOpenAPIPage = createOpenAPIPageBase({
 	loadDocument,
+	highlighter,
 	playground: { enabled: false }
 })
 

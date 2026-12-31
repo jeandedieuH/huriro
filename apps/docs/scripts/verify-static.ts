@@ -55,6 +55,7 @@ for (const required of [
 	'mcp/tools/index.html',
 	'errors/stale_version/index.html',
 	'search-index',
+	'docs-manifest.json',
 	'pages.json'
 ]) {
 	check(isFile(`${OUTPUT}/${required}`), `${required} exists`)
@@ -93,10 +94,25 @@ if (isFile(`${OUTPUT}/_headers`)) {
 	check(file('_headers').includes("script-src 'self'"), 'CSP script-src is present')
 	check(!file('_headers').includes('__INLINE_SCRIPT_HASHES__'), 'CSP hash placeholder was replaced')
 }
+if (isFile(`${OUTPUT}/docs-manifest.json`)) {
+	const manifest = JSON.parse(file('docs-manifest.json')) as {
+		readonly pages?: Record<string, { readonly path?: string; readonly url?: string }>
+		readonly pageTree?: { readonly children?: unknown[] }
+	}
+	check(
+		manifest.pages?.['quickstart']?.path === 'quickstart.mdx',
+		'docs manifest contains quickstart page mapping'
+	)
+	check(
+		Array.isArray(manifest.pageTree?.children) && manifest.pageTree.children.length > 0,
+		'docs manifest contains non-empty page tree'
+	)
+}
 if (isFile(`${OUTPUT}/sitemap.xml`)) {
 	const sitemap = file('sitemap.xml')
 	check(sitemap.includes('https://docs.huriro.xyz/quickstart'), 'sitemap contains quickstart')
 	check(!sitemap.includes('/search-index'), 'search index is excluded from sitemap')
+	check(!sitemap.includes('/docs-manifest.json'), 'docs manifest is excluded from sitemap')
 }
 
 if (failed) process.exit(1)

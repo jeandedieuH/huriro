@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'bun:test'
 import { redactNotificationWhenLocked } from './app-lock-policy'
 import {
+	buildElectronNotificationOptions,
+	buildFallbackNotificationOptions,
 	buildNotificationSpec,
 	createPendingNotificationQueue,
 	getNotificationCapabilities,
+	hasRichNotificationOptions,
+	MAX_WINDOWS_TOAST_IDENTIFIER_LEN,
 	sanitizeNotificationRoute,
 	shouldFocusBeforeNotificationAction
 } from './notifications-policy'
@@ -131,5 +135,34 @@ describe('createPendingNotificationQueue', () => {
 		expect(spec.body).toBe('Unlock Huriro to view notification')
 		expect(spec.hasReply).toBe(false)
 		expect(spec.actions).toEqual([])
+	})
+
+	it('clamps Windows toast Tag/Group identifiers to 64 chars and produces a minimal fallback spec', () => {
+		const longId = `notif-${'a'.repeat(100)}`
+		const longServerId = `srv-${'b'.repeat(80)}`
+		const spec = buildNotificationSpec(
+			{
+				notificationId: longId,
+				title: 'New DM',
+				body: 'Ping',
+				category: 'chat',
+				hasReply: true,
+				routePath: '/chat?channel=dm-1'
+			},
+			'win32'
+		)
+		const winOpts = buildElectronNotificationOptions(
+			spec,
+			{ serverId: longServerId, serverLabel: 'Huriro Cloud' },
+			'win32'
+		)
+		expect(winOpts.id?.length).toBe(MAX_WINDOWS_TOAST_IDENTIFIER_LEN)
+		expect(winOpts.groupId?.length).toBe(MAX_WINDOWS_TOAST_IDENTIFIER_LEN)
+		expect(winOpts.groupTitle).toBe('Huriro Cloud')
+		expect(winOpts.hasReply).toBe(true)
+		expect(hasRichNotificationOptions(winOpts)).toBe(true)
+
+		const fallback = buildFallbackNotificationOptions(spec)
+		expect(fallback).toEqual({ title: 'New DM', body: 'Ping', silent: false })
 	})
 })

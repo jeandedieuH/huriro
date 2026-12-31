@@ -14,6 +14,8 @@ import type {
 
 export const MAX_NOTIFICATION_ACTIONS = 3
 export const DEFAULT_NOTIFICATION_QUEUE_LIMIT = 50
+/** WinRT `ToastNotification.Tag` and `Group` reject strings longer than 64 characters. */
+export const MAX_WINDOWS_TOAST_IDENTIFIER_LEN = 64
 
 export function sanitizeNotificationRoute(routePath?: string): string | null {
 	if (!routePath) return null
@@ -110,6 +112,91 @@ export function shouldFocusBeforeNotificationAction(
 ): boolean {
 	if (action.id === 'review' || action.id === 'open') return true
 	return requireFocusForDestructive && action.destructive === true
+}
+
+export interface ElectronNotificationOptionsSpec {
+	readonly id?: string
+	readonly groupId?: string
+	readonly groupTitle?: string
+	readonly title: string
+	readonly body: string
+	readonly silent: boolean
+	readonly urgency: 'normal' | 'critical'
+	readonly hasReply?: boolean
+	readonly replyPlaceholder?: string
+	readonly actions?: ReadonlyArray<{ readonly type: 'button'; readonly text: string }>
+}
+
+function clampWindowsToastIdentifier(
+	value: string | undefined,
+	platform: NodeJS.Platform
+): string | undefined {
+	if (!value) return undefined
+	const trimmed = value.trim()
+	if (!trimmed) return undefined
+	if (platform === 'win32') {
+		return trimmed.slice(0, MAX_WINDOWS_TOAST_IDENTIFIER_LEN)
+	}
+	return trimmed
+}
+
+/**
+ * Build platform-safe `Electron.NotificationConstructorOptions` from a resolved spec.
+ * Clamps Windows WinRT `Tag`/`Group` identifiers to 64 chars so `show()` never fails
+ * with `E_INVALIDARG` on long notification IDs.
+ */
+export function buildElectronNotificationOptions(
+	spec: NotificationSpec,
+	meta: { readonly serverId?: string | undefined; readonly serverLabel?: string | undefined },
+	platform: NodeJS.Platform
+): ElectronNotificationOptionsSpec {
+	const id = clampWindowsToastIdentifier(spec.notificationId, platform)
+	const groupId = clampWindowsToastIdentifier(meta.serverId, platform)
+	const groupTitle = groupId && meta.serverLabel ? meta.serverLabel.trim().slice(0, 120) : undefined
+	return {
+		...(id ? { id } : {}),
+		...(groupId ? { groupId } : {}),
+		...(groupTitle ? { groupTitle } : {}),
+		title: spec.title,
+		body: spec.body,
+		silent: spec.silent,
+		urgency: spec.urgency,
+		...(spec.hasReply ? { hasReply: true, replyPlaceholder: spec.replyPlaceholder } : {}),
+		...(spec.actions.length > 0
+			? {
+					actions: spec.actions.map((action) => ({
+						type: 'button' as const,
+						text: action.label
+					}))
+				}
+			: {})
+	}
+}
+
+/**
+ * Minimal fallback options used when the OS rejects rich interactive toast
+ * properties (`hasReply`, `actions`, `groupId`, or `id`).
+ */
+export function buildFallbackNotificationOptions(spec: NotificationSpec): {
+	readonly title: string
+	readonly body: string
+	readonly silent: boolean
+} {
+	return {
+		title: spec.title,
+		body: spec.body,
+		silent: spec.silent
+	}
+}
+
+export function hasRichNotificationOptions(options: ElectronNotificationOptionsSpec): boolean {
+	return Boolean(
+		options.id ||
+			options.groupId ||
+			options.groupTitle ||
+			options.hasReply ||
+			(options.actions && options.actions.length > 0)
+	)
 }
 
 export type PendingNotificationItem =

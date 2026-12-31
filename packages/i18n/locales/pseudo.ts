@@ -683,6 +683,10 @@ export const pseudo = {
 		'⟪Shóów àà sýýstéém nóótíífíícààtííóón fóór mééntííóóns, ààssíígnméénts àànd díírééct mééssààgéés whéén thíís tààb íís íín théé bààckgróóúúnd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'settings.notifications.desktop.enable': '⟪Éénààbléé déésktóóp nóótíífíícààtííóóns⟫ ~~~~~~~~~~',
 	'settings.notifications.desktop.enabled': '⟪Déésktóóp nóótíífíícààtííóóns óón⟫ ~~~~~~~~',
+	'settings.notifications.desktop.test-send': '⟪Séénd téést nóótíífíícààtííóón⟫ ~~~~~~~~',
+	'settings.notifications.desktop.test-sent': '⟪Téést déésktóóp nóótíífíícààtííóón séént.⟫ ~~~~~~~~~~~',
+	'settings.notifications.desktop.test-failed':
+		'⟪Cóóúúld nóót díísplààýý déésktóóp nóótíífíícààtííóón. Chééck ýýóóúúr ÓóS nóótíífíícààtííóón sééttííngs fóór Húúrííróó.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'settings.notifications.desktop.denied':
 		'⟪Nóótíífíícààtííóóns ààréé blóóckééd býý théé bróówséér. Éénààbléé théém íín ýýóóúúr bróówséér síítéé sééttííngs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'settings.notifications.desktop.unsupported':

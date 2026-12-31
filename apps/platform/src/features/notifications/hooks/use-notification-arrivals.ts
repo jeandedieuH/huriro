@@ -25,10 +25,14 @@ import {
 } from '@/features/notifications/notification-routing'
 import { getDesktopBridge, showDesktopNotificationViaBridge } from '@/lib/desktop-bridge'
 import { useWorkspace } from '@/lib/workspace'
-import { useDesktopNotificationsStore } from '@/stores/desktop-notifications-store'
+import { isDesktopNotificationsEnabled } from '@/stores/desktop-notifications-store'
 import { useUiStore } from '@/stores/ui-store'
 
 const MAX_SEEN_KEYS = 500
+const MAX_DESKTOP_TITLE_LEN = 140
+const MAX_DESKTOP_BODY_LEN = 500
+const MAX_DESKTOP_ROUTE_LEN = 512
+const MAX_DESKTOP_NOTIF_ID_LEN = 128
 
 function trackSeenKey(seen: Set<string>, key: string): boolean {
 	if (seen.has(key)) return false
@@ -94,21 +98,38 @@ export function useNotificationArrivals(): void {
 				const isDesktop = getDesktopBridge() !== null
 				const isUnfocused =
 					document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus())
-				const desktopOptIn = useDesktopNotificationsStore.getState().enabled
+				const desktopOptIn = isDesktopNotificationsEnabled()
 				const urgent = isUrgentNotification(n)
 
+				const pushArrivalToast = () => {
+					useUiStore.getState().pushToast({
+						tone: urgent ? 'warning' : 'default',
+						title: n.title,
+						description: n.body || undefined,
+						actionLabel: t('notifications.arrival.open'),
+						onAction: onOpen
+					})
+				}
+
 				// Electron desktop: route through native OS Notification when hidden or unfocused.
+				// Clamp fields to DesktopNotificationInputSchema bounds so IPC validation never drops alerts.
 				if (isDesktop && isUnfocused && desktopOptIn) {
 					const category = desktopCategoryForNotification(n)
 					const hasReply = category === 'chat' && notificationChatChannelId(n) !== null
+					const safeTitle = n.title.trim().slice(0, MAX_DESKTOP_TITLE_LEN) || 'Huriro'
+					const safeBody = (n.body ?? '').slice(0, MAX_DESKTOP_BODY_LEN)
+					const safeRoutePath = routePath.length <= MAX_DESKTOP_ROUTE_LEN ? routePath : undefined
+					const safeNotificationId = n.id.trim().slice(0, MAX_DESKTOP_NOTIF_ID_LEN) || undefined
 					void showDesktopNotificationViaBridge({
-						notificationId: n.id,
-						title: n.title,
-						body: n.body,
-						routePath,
+						...(safeNotificationId ? { notificationId: safeNotificationId } : {}),
+						title: safeTitle,
+						body: safeBody,
+						...(safeRoutePath ? { routePath: safeRoutePath } : {}),
 						urgent,
 						category,
 						...(hasReply ? { hasReply: true, replyPlaceholder: 'Reply…' } : {})
+					}).then((delivered) => {
+						if (!delivered) pushArrivalToast()
 					})
 					continue
 				}
@@ -120,13 +141,7 @@ export function useNotificationArrivals(): void {
 					continue
 				}
 
-				useUiStore.getState().pushToast({
-					tone: urgent ? 'warning' : 'default',
-					title: n.title,
-					description: n.body || undefined,
-					actionLabel: t('notifications.arrival.open'),
-					onAction: onOpen
-				})
+				pushArrivalToast()
 			}
 		})
 

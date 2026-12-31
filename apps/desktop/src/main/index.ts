@@ -815,6 +815,9 @@ if (!gotLock) {
 					serverLabel: originatingServer?.label,
 					isAppLocked: appLockController.getState().locked,
 					onUrgent: () => tray?.notifyUrgent(manager.getMainWindow()),
+					onFailed: (error) => {
+						mainLogs.push('warn', 'notifications', `Native notification failed: ${error}`)
+					},
 					onActivate: ({ serverId, routePath }) => {
 						const targetServerId = originatingServerId ?? serverId
 						const activeId = registry.getActive()?.id
