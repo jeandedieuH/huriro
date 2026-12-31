@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { type Sql, withWorkspace } from '@huriro/db'
 import { isSafeUrl } from '@huriro/editor'
 import { type DnsResolver, SsrfBlockedError, safeEgressFetch } from '../../api/egress'
+import { tryFetchYouTubeOEmbed } from '../../api/oembed'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import { CHAT_EVENTS } from './events'
 import {
@@ -145,6 +146,27 @@ export interface UnfurlOutcome {
  * after `</head>` instead of being misclassified as security policy blocks.
  */
 export async function fetchChatLinkPreview(url: string, opts?: ChatUnfurlOptions): Promise<UnfurlOutcome> {
+	const egressTransport = {
+		...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
+		...(opts?.resolver ? { resolver: opts.resolver } : {})
+	}
+
+	// Prefer YouTube's official oEmbed API for video URLs: datacenter/EU IPs often
+	// receive YouTube's empty `- YouTube` shell or geo-localized GDPR consent page.
+	const oembed = await tryFetchYouTubeOEmbed(url, egressTransport)
+	if (oembed) {
+		return {
+			status: 'ok',
+			canonicalUrl: isSafeUrl(oembed.canonicalUrl) ? oembed.canonicalUrl : null,
+			title: oembed.title,
+			description: oembed.description,
+			siteName: oembed.siteName,
+			imageUrl: oembed.imageUrl,
+			errorDetail: null,
+			ttlHours: 24
+		}
+	}
+
 	try {
 		const res = await safeEgressFetch(url, {
 			method: 'GET',
@@ -155,10 +177,10 @@ export async function fetchChatLinkPreview(url: string, opts?: ChatUnfurlOptions
 			shouldReadBody: isHtmlContentType,
 			headers: {
 				accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+				'accept-language': 'en-US,en;q=0.9',
 				'user-agent': UNFURL_USER_AGENT
 			},
-			...(opts?.fetchImpl ? { fetcher: opts.fetchImpl } : {}),
-			...(opts?.resolver ? { resolver: opts.resolver } : {})
+			...egressTransport
 		})
 
 		if (res.status < 200 || res.status >= 300) {
@@ -277,10 +299,12 @@ export async function processChatLinkPreviewOutboxEvent(
 				const row = await getLinkPreviewByUrlHash(tx, event.workspaceId!, sha256Hex(url))
 				if (!row) continue
 				const expired = row.expiresAt !== null && new Date(row.expiresAt).getTime() <= Date.now()
-				// Re-fetch legacy rows falsely marked blocked by the previous 512 KB size cap.
+				// Re-fetch legacy rows falsely marked blocked by the previous 512 KB size cap
+				// or cached as YouTube's empty `- YouTube` shell before oEmbed support.
 				const legacySizeBlock =
 					row.status === 'blocked' && row.errorDetail?.startsWith('Response exceed') === true
-				if (row.status === 'pending' || expired || legacySizeBlock) {
+				const emptyYouTubeShell = row.status === 'ok' && row.title === '- YouTube'
+				if (row.status === 'pending' || expired || legacySizeBlock || emptyYouTubeShell) {
 					todo.push({ id: row.id, url: row.url })
 				}
 			}

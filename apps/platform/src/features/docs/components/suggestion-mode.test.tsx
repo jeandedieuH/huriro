@@ -225,7 +225,7 @@ describe('Inline Suggestion Mode authoring & guards', () => {
 			const pastedNode = editor.state.schema.text('new', [boldMark.create()])
 			const slice = new Slice(paragraphNode.create(null, pastedNode).content, 0, 0)
 			const pasteEvent = new Event('paste', { cancelable: true }) as ClipboardEvent
-			const handled = editor.view.someProp('handlePaste', (fn) => fn(editor.view, pasteEvent, slice))
+			const handled = editor.view.someProp('handlePaste', (fn) => fn(editor.view, pasteEvent, slice, false))
 			expect(handled).toBe(true)
 
 			const suggestions = extractSuggestionsFromYDoc(ydoc)

@@ -26,6 +26,7 @@ import { type SafeEgressOptions, SsrfBlockedError, safeEgressFetch } from '../..
 import { deleteEntityLink, insertEntityLink, listEntityLinksBySource } from '../../api/entity-links'
 import { HttpError } from '../../api/error'
 import { log } from '../../api/observability'
+import { tryFetchYouTubeOEmbed } from '../../api/oembed'
 import type { RealtimePubSub } from '../../realtime/pubsub'
 import { DOCS_EVENTS } from './events'
 import { assertPageUnlocked, assertWithinMaxDocSize, requireDocPageAccess } from './page-access'
@@ -478,6 +479,18 @@ export async function unfurlBookmarkUrl(
 	rawUrl: string,
 	egressOpts?: SafeEgressOptions
 ): Promise<BookmarkMetadataDto> {
+	const oembed = await tryFetchYouTubeOEmbed(rawUrl, egressOpts)
+	if (oembed) {
+		return {
+			url: oembed.canonicalUrl,
+			title: oembed.title,
+			description: oembed.description,
+			siteName: oembed.siteName,
+			faviconUrl: 'https://www.youtube.com/favicon.ico',
+			imageUrl: resolveSafePublicMediaUrl(oembed.imageUrl ?? '', oembed.canonicalUrl)
+		}
+	}
+
 	let response: Awaited<ReturnType<typeof safeEgressFetch>>
 	try {
 		response = await safeEgressFetch(rawUrl, {
@@ -493,6 +506,7 @@ export async function unfurlBookmarkUrl(
 			timeoutMs: 8_000,
 			headers: {
 				accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+				'accept-language': 'en-US,en;q=0.9',
 				'user-agent': 'Mozilla/5.0 (compatible; HuriroBot/1.0)'
 			},
 			...egressOpts
