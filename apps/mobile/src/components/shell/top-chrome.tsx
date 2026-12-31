@@ -7,7 +7,7 @@ import { hapticSelection } from '../../lib/haptics'
 import { useHuriroColors } from '../../lib/theme'
 import { useMobileAvailabilityStore } from '../../stores/availability-store'
 import { type MobileTabKey, useMobileUiStore } from '../../stores/mobile-ui-store'
-import { MobileAvailabilityDot } from '../availability/mobile-availability-dot'
+import { UserAvatar } from '../ui/avatar'
 import { TileMark } from '../ui/tile-mark'
 
 interface TopChromeProps {
@@ -31,12 +31,8 @@ export function TopChrome({ activePillar = 'inbox', showWorkspacePill = true }: 
 	const workspaceLabel = isPreview
 		? 'Huriro Demo'
 		: (session?.workspaceName ?? session?.workspaceId.slice(0, 8) ?? 'Workspace')
-	const displayName = session?.displayName ?? 'Huriro Preview'
-	const initials = displayName
-		.split(/\s+/)
-		.slice(0, 2)
-		.map((part) => part.charAt(0).toUpperCase())
-		.join('')
+	const displayName = myAvailability?.displayName ?? session?.displayName ?? 'Huriro Preview'
+	const avatarUrl = myAvailability?.avatarUrl ?? session?.avatarUrl ?? null
 
 	const effectiveState = myAvailability
 		? resolveEffectiveAvailability({
@@ -127,29 +123,14 @@ export function TopChrome({ activePillar = 'inbox', showWorkspacePill = true }: 
 					<Sparkles size={17} color={colors.ai} />
 				</Pressable>
 
-				<Pressable
-					accessibilityRole="button"
+				<UserAvatar
+					name={displayName}
+					avatarUrl={avatarUrl}
+					size={40}
+					availability={effectiveState}
 					accessibilityLabel={`Account and availability (${displayName})`}
-					hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-					onPress={() => {
-						void hapticSelection()
-						openSheet('account')
-					}}
-					className="h-10 w-10 rounded-full items-center justify-center relative"
-					style={({ pressed }) => ({
-						backgroundColor: colors.surfaceSecondary,
-						borderWidth: 1,
-						borderColor: colors.border,
-						opacity: pressed ? 0.8 : 1
-					})}
-				>
-					<Text className="text-xs font-bold" style={{ color: colors.foreground }}>
-						{initials || 'H'}
-					</Text>
-					<View className="absolute -bottom-0.5 -inset-e-0.5">
-						<MobileAvailabilityDot state={effectiveState} size={10} />
-					</View>
-				</Pressable>
+					onPress={() => openSheet('account')}
+				/>
 			</View>
 		</View>
 	)

@@ -11,6 +11,7 @@ export interface MobileAuthSession {
 	readonly userId: string
 	readonly email: string
 	readonly displayName: string
+	readonly avatarUrl?: string | null | undefined
 	/** Denormalized for the settings UI — absent on sessions saved before multi-workspace support. */
 	readonly workspaceName?: string | undefined
 	readonly workspaceSlug?: string | undefined
@@ -90,6 +91,7 @@ export class MobileAuthStore {
 				userId: parsed.userId,
 				email: typeof parsed.email === 'string' ? parsed.email : '',
 				displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'User',
+				avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : null,
 				workspaceName: typeof parsed.workspaceName === 'string' ? parsed.workspaceName : undefined
 			}
 		} catch {

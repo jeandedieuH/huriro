@@ -184,6 +184,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 		descriptionId: 'settings.desc.availability',
 		icon: CalendarClock,
 		keywords: [
+			'profile',
+			'photo',
+			'avatar',
+			'picture',
+			'name',
 			'availability',
 			'status',
 			'dnd',

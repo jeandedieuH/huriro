@@ -92,3 +92,24 @@ export const CreateScimTokenResponse = Type.Object({
 	secret: Type.String()
 })
 export type CreateScimTokenResponse = Static<typeof CreateScimTokenResponse>
+
+/** Maximum accepted size for a user profile avatar upload (5 MB). */
+export const AVATAR_MAX_BYTES = 5 * 1024 * 1024
+
+/** Raster image MIME types accepted for user profile avatars (SVG intentionally excluded). */
+export const AVATAR_ALLOWED_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
+export type AvatarAllowedContentType = (typeof AVATAR_ALLOWED_CONTENT_TYPES)[number]
+
+/** Instance-level profile shape for the authenticated user (`/api/v1/me/profile`). */
+export const UserProfileDto = Type.Object({
+	id: Type.String({ format: 'uuid' }),
+	email: Type.String(),
+	displayName: Type.String(),
+	avatarUrl: Type.Union([Type.String(), Type.Null()])
+})
+export type UserProfileDto = Static<typeof UserProfileDto>
+
+export const UpdateMyProfileBody = Type.Object({
+	displayName: Type.Optional(Type.String({ minLength: 1, maxLength: 120 }))
+})
+export type UpdateMyProfileBody = Static<typeof UpdateMyProfileBody>

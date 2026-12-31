@@ -14,6 +14,7 @@ import { useWorkspace } from '@/lib/workspace'
 import { AvailabilityStatusCard } from './availability/availability-status-card'
 import { AvailabilityWindowsCard } from './availability/availability-windows-card'
 import { AvailabilityWorkingHoursCard } from './availability/availability-working-hours-card'
+import { ProfileSettingsCard } from './profile/profile-settings-card'
 import { SettingsNotice, SettingsSkeleton } from './settings-primitives'
 
 /** Settings > Personal > Availability panel backed by both local replica and direct REST API. */
@@ -132,6 +133,7 @@ export function AvailabilitySettingsPanel() {
 				</SettingsNotice>
 			) : null}
 
+			<ProfileSettingsCard />
 			<AvailabilityStatusCard profile={effectiveProfile} onSave={handleSaveProfile} />
 			<AvailabilityWorkingHoursCard profile={effectiveProfile} onSave={handleSaveProfile} />
 			<AvailabilityWindowsCard

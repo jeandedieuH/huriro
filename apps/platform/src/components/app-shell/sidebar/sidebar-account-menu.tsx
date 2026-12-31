@@ -1,14 +1,17 @@
 import { t } from '@huriro/i18n'
 import { Keyboard, LogOut, Moon, Settings, Sun } from 'lucide-react'
 import { useState } from 'react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AccountAvailabilitySection, MyAvailabilityDotBadge } from '@/features/availability'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { cn } from '@/lib/utils'
 
 export interface SidebarAccountMenuProps {
 	readonly userName?: string | undefined
+	readonly userAvatarUrl?: string | null | undefined
 	readonly isPreview?: boolean | undefined
 	readonly theme?: 'light' | 'dark' | undefined
 	readonly onToggleTheme?: (() => void) | undefined
@@ -39,6 +42,7 @@ function getUserInitials(name?: string): string {
  */
 export function SidebarAccountMenu({
 	userName,
+	userAvatarUrl,
 	isPreview = false,
 	theme = 'light',
 	onToggleTheme,
@@ -49,6 +53,7 @@ export function SidebarAccountMenu({
 	const [open, setOpen] = useState(false)
 	const displayName = userName ?? t('shell.profile')
 	const initials = getUserInitials(userName)
+	const resolvedAvatar = resolveAvatarUrl(userAvatarUrl)
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -60,7 +65,12 @@ export function SidebarAccountMenu({
 							aria-label={t('shell.user-menu')}
 							className="relative flex size-9 items-center justify-center rounded-xl border border-sidebar-border/80 bg-sidebar-icon-well text-xs font-semibold text-sidebar-foreground outline-none transition-colors duration-(--motion-duration-fast) hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 						>
-							<span>{initials}</span>
+							<Avatar className="size-full rounded-[11px]">
+								{resolvedAvatar ? <AvatarImage src={resolvedAvatar} alt="" /> : null}
+								<AvatarFallback className="rounded-[11px] bg-transparent text-xs font-semibold text-sidebar-foreground">
+									{initials}
+								</AvatarFallback>
+							</Avatar>
 							<MyAvailabilityDotBadge className="pointer-events-none absolute -end-0.5 -bottom-0.5 ring-2 ring-sidebar-rail" />
 						</button>
 					</PopoverTrigger>
@@ -83,9 +93,12 @@ export function SidebarAccountMenu({
 			>
 				{/* Profile header */}
 				<div className="flex items-center gap-2.5 pb-2.5">
-					<span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-muted text-xs font-semibold text-foreground">
-						{initials}
-					</span>
+					<Avatar className="size-8 shrink-0 rounded-xl border border-border/80">
+						{resolvedAvatar ? <AvatarImage src={resolvedAvatar} alt="" /> : null}
+						<AvatarFallback className="rounded-xl bg-muted text-xs font-semibold text-foreground">
+							{initials}
+						</AvatarFallback>
+					</Avatar>
 					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-1.5">
 							<p className="truncate text-sm font-semibold text-foreground">{displayName}</p>

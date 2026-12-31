@@ -502,7 +502,13 @@ export default function ChatTabScreen() {
 											}}
 										>
 											<View className="flex-row items-center gap-2.5 flex-1">
-												<UserAvatar name={label} size={28} availability={peerAvailability} />
+												<UserAvatar
+													name={label}
+													userId={peerId}
+													avatarUrl={peerProfile?.avatarUrl}
+													size={28}
+													availability={peerAvailability}
+												/>
 												<Text
 													numberOfLines={1}
 													className={

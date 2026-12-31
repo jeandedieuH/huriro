@@ -2,8 +2,10 @@ import type { UserAvailabilityDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import { Clock, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { cn } from '@/lib/utils'
 import { AVAILABILITY_STATE_LABEL_ID, availabilityStateTone } from '../availability-state'
 import { useUserAvailability } from '../hooks/use-availability'
@@ -19,22 +21,35 @@ function formatWindow(iso: string): string {
 	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
 }
 
+function initialsOf(name: string): string {
+	const parts = name.trim().split(/\s+/).slice(0, 2)
+	return parts.map((part) => part[0]?.toUpperCase() ?? '').join('') || '?'
+}
+
 function UserAvailabilityPopoverBody({ availability }: { readonly availability: UserAvailabilityDto }) {
 	const delegate = useUserAvailability(availability.delegateUserId)
 	const tone = availabilityStateTone(availability.effectiveState)
 	const activeWindow = availability.windows.find(
 		(window) => Date.parse(window.startsAt) <= Date.now() && Date.parse(window.endsAt) > Date.now()
 	)
+	const displayName = availability.displayName ?? availability.userId
+	const resolvedAvatar = resolveAvatarUrl(availability.avatarUrl)
 
 	return (
 		<>
 			<div className="flex items-start justify-between gap-3">
-				<div className="min-w-0">
-					<p className="truncate font-semibold text-sm">{availability.displayName ?? availability.userId}</p>
-					<p className="text-muted-foreground text-xs">
-						{t('availability.hover.local-time')}{' '}
-						<span className="tabular-nums">{availability.localTimeLabel ?? '—'}</span>
-					</p>
+				<div className="flex min-w-0 items-center gap-2.5">
+					<Avatar className="size-9 shrink-0 border border-border">
+						{resolvedAvatar ? <AvatarImage src={resolvedAvatar} alt="" /> : null}
+						<AvatarFallback className="text-xs font-semibold">{initialsOf(displayName)}</AvatarFallback>
+					</Avatar>
+					<div className="min-w-0">
+						<p className="truncate font-semibold text-sm">{displayName}</p>
+						<p className="text-muted-foreground text-xs">
+							{t('availability.hover.local-time')}{' '}
+							<span className="tabular-nums">{availability.localTimeLabel ?? '—'}</span>
+						</p>
+					</div>
 				</div>
 				<Badge className={tone.badge}>{t(AVAILABILITY_STATE_LABEL_ID[availability.effectiveState])}</Badge>
 			</div>

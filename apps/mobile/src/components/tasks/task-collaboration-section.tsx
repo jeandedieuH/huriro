@@ -201,7 +201,7 @@ export function TaskCollaborationSection({ task }: TaskCollaborationSectionProps
 							>
 								<View className="flex-row items-center justify-between gap-2">
 									<View className="flex-row items-center gap-2 flex-1">
-										<UserAvatar name={authorName} size={22} />
+										<UserAvatar name={authorName} userId={comment.authorId} size={22} />
 										<Text
 											numberOfLines={1}
 											className="text-xs font-semibold"

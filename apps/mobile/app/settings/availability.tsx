@@ -13,6 +13,7 @@ import {
 	AvailabilityActionButton,
 	AvailabilityErrorText
 } from '../../src/components/availability/availability-ui'
+import { ProfilePhotoCard } from '../../src/components/availability/profile-photo-card'
 import { QuickAvailabilityCard } from '../../src/components/availability/quick-availability-card'
 import { StatusSettingsCard } from '../../src/components/availability/status-settings-card'
 import { useMobileAvailabilityActions } from '../../src/components/availability/use-availability-actions'
@@ -234,6 +235,7 @@ export default function AvailabilitySettingsScreen() {
 		<Container edges={['bottom']} padding="md" gap={16}>
 			<Stack.Screen options={{ title: t('availability.title') }} />
 			<AvailabilityErrorText message={loadError} />
+			<ProfilePhotoCard />
 			<QuickAvailabilityCard showSettingsLink={false} />
 			<StatusSettingsCard profile={myAvailability} onSave={handleSaveProfile} />
 			<WorkingHoursSettingsCard profile={myAvailability} onSave={handleSaveProfile} />

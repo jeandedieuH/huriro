@@ -168,6 +168,7 @@ import type {
 	UpdateMyAvailabilityBody,
 	UserAvailabilityDto,
 	UserGroupDto,
+	UserProfileDto,
 	UserWorkspaceProfileDto,
 	VerifyFlutterwaveIntentResponse,
 	WebhookDeliveryDto,
@@ -399,6 +400,7 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 					displayName: string
 					email: string
 					roleKey: string
+					avatarUrl?: string | null
 					status?: 'active' | 'suspended'
 				}[]
 			}>('/api/v1/members')
@@ -407,6 +409,7 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				displayName: m.displayName,
 				email: m.email,
 				role: m.roleKey,
+				...(m.avatarUrl !== undefined ? { avatarUrl: m.avatarUrl } : {}),
 				...(m.status ? { status: m.status } : {})
 			}))
 		},
@@ -2756,6 +2759,47 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 				`/api/v1/meetings/calendar/connections/${encodeURIComponent(id)}/sync`,
 				{ method: 'POST' }
 			)
+		},
+		async getMyProfile() {
+			return apiFetch<UserProfileDto>('/api/v1/me/profile')
+		},
+		async updateMyProfile(body) {
+			return apiFetch<UserProfileDto>('/api/v1/me/profile', {
+				method: 'PATCH',
+				body: JSON.stringify(body)
+			})
+		},
+		async uploadMyAvatar(file, contentType) {
+			const bytes =
+				file instanceof Uint8Array
+					? file
+					: file instanceof ArrayBuffer
+						? new Uint8Array(file)
+						: new Uint8Array(await file.arrayBuffer())
+			const res = await api.request({
+				url: '/api/v1/me/avatar',
+				method: 'PUT',
+				headers: {
+					'content-type':
+						contentType ?? (file instanceof Blob && file.type ? file.type : 'application/octet-stream')
+				},
+				data: bytes
+			})
+			if (res.status < 200 || res.status >= 300) {
+				const parsed =
+					res.data && typeof res.data === 'object'
+						? (res.data as { detail?: string; title?: string; code?: string })
+						: undefined
+				const msg = parsed?.detail ?? parsed?.title ?? `Avatar upload failed (${res.status})`
+				const err = new Error(msg) as Error & { status?: number; code?: string }
+				err.status = res.status
+				if (parsed?.code) err.code = parsed.code
+				throw err
+			}
+			return res.data as UserProfileDto
+		},
+		async deleteMyAvatar() {
+			return apiFetch<UserProfileDto>('/api/v1/me/avatar', { method: 'DELETE' })
 		}
 	}
 }
@@ -2851,17 +2895,29 @@ export async function bootstrapWorkspace(opts?: {
 			let userId = PREVIEW_USER_ID
 			let userEmail = ''
 			let userDisplayName = 'User'
-			const [sessionRes, setupState] = await Promise.all([
+			let userAvatarUrl: string | null = null
+			const [sessionRes, profileRes, setupState] = await Promise.all([
 				api.get('/api/auth/get-session').catch(() => null),
+				api.get('/api/v1/me/profile').catch(() => null),
 				fetchSetupState()
 			])
 			if (sessionRes && sessionRes.status < 300) {
 				const sessionJson = sessionRes.data as {
-					user?: { id?: string; email?: string; name?: string }
+					user?: { id?: string; email?: string; name?: string; image?: string | null }
 				}
 				if (sessionJson.user?.id) userId = sessionJson.user.id
 				if (sessionJson.user?.email) userEmail = sessionJson.user.email
 				if (sessionJson.user?.name) userDisplayName = sessionJson.user.name
+				if (sessionJson.user?.image !== undefined) userAvatarUrl = sessionJson.user.image ?? null
+			}
+			// Prefer the live DB profile over Better Auth's 5-minute cookie cache so
+			// newly uploaded or cleared avatars show up immediately on refresh.
+			if (profileRes && profileRes.status >= 200 && profileRes.status < 300 && profileRes.data) {
+				const profileJson = profileRes.data as Partial<UserProfileDto>
+				if (profileJson.id) userId = profileJson.id
+				if (profileJson.email) userEmail = profileJson.email
+				if (profileJson.displayName) userDisplayName = profileJson.displayName
+				if (profileJson.avatarUrl !== undefined) userAvatarUrl = profileJson.avatarUrl ?? null
 			}
 
 			// Multi-workspace: boot the stored selection when still a valid
@@ -2920,6 +2976,7 @@ export async function bootstrapWorkspace(opts?: {
 				workspaceName: workspace.name,
 				currentUserId: userId,
 				userDisplayName,
+				userAvatarUrl,
 				isPreview: false,
 				mode: setupState.mode,
 				workspaces: payload.data,

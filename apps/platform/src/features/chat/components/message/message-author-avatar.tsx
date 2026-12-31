@@ -1,6 +1,8 @@
 import type { UserAvailabilityDto } from '@huriro/contracts'
 import { Bot } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { AvailabilityDot, UserAvailabilityCard } from '@/features/availability'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { cn } from '@/lib/utils'
 import { getAuthorAvatarTone, getAuthorInitials } from './message-utils'
 
@@ -8,6 +10,7 @@ export interface MessageAuthorAvatarProps {
 	readonly authorId: string
 	readonly authorName: string
 	readonly authorType: 'user' | 'agent'
+	readonly avatarUrl?: string | null | undefined
 	readonly availability?: UserAvailabilityDto | null | undefined
 	readonly presenceOnline?: boolean | undefined
 }
@@ -17,6 +20,7 @@ export function MessageAuthorAvatar({
 	authorId,
 	authorName,
 	authorType,
+	avatarUrl,
 	availability,
 	presenceOnline = false
 }: MessageAuthorAvatarProps) {
@@ -31,16 +35,20 @@ export function MessageAuthorAvatar({
 		)
 	}
 
+	const resolvedAvatar = resolveAvatarUrl(avatarUrl ?? availability?.avatarUrl)
 	const avatarInner = (
 		<>
-			<span
-				className={cn(
-					'flex size-9 items-center justify-center rounded-xl text-xs font-semibold tracking-tight ring-1 ring-inset select-none',
-					getAuthorAvatarTone(authorId)
-				)}
-			>
-				{getAuthorInitials(authorName)}
-			</span>
+			<Avatar className="size-9 rounded-xl">
+				{resolvedAvatar ? <AvatarImage src={resolvedAvatar} alt="" /> : null}
+				<AvatarFallback
+					className={cn(
+						'rounded-xl text-xs font-semibold tracking-tight ring-1 ring-inset select-none',
+						getAuthorAvatarTone(authorId)
+					)}
+				>
+					{getAuthorInitials(authorName)}
+				</AvatarFallback>
+			</Avatar>
 			{availability ? (
 				<AvailabilityDot
 					state={availability.effectiveState}

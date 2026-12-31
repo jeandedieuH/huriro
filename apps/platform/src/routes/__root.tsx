@@ -692,7 +692,7 @@ function GlobalShortcutsBridge() {
 
 function WorkspaceFrame() {
 	const navigate = useNavigate()
-	const { api, isPreview, userDisplayName, workspaceName } = useWorkspace()
+	const { api, isPreview, userDisplayName, userAvatarUrl, workspaceName } = useWorkspace()
 	const engine = useSyncEngine()
 	const notifications = useCollectionItems(engine.collections.notifications)
 	const pathname = useRouterState({ select: (s) => s.location.pathname })
@@ -958,6 +958,7 @@ function WorkspaceFrame() {
 				isPreview={isPreview}
 				theme={theme}
 				userName={userDisplayName}
+				userAvatarUrl={userAvatarUrl}
 				aiAssistantOpen={aiAssistantOpen}
 				{...featureSlot}
 				onSelectNav={(dest) => setDestination(dest)}

@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { cn } from '@/lib/utils'
 import { useUserAvailability } from '../hooks/use-availability'
 import { AvailabilityDot } from './availability-dot'
@@ -33,10 +34,11 @@ export function UserAvatarWithAvailability({
 	className
 }: UserAvatarWithAvailabilityProps) {
 	const availability = useUserAvailability(userId)
+	const resolvedAvatar = resolveAvatarUrl(avatarUrl ?? availability?.avatarUrl)
 	const avatar = (
 		<span className={cn('relative inline-flex shrink-0', className)}>
 			<Avatar className={AVATAR_SIZE[size]}>
-				{avatarUrl ? <AvatarImage src={avatarUrl} alt="" /> : null}
+				{resolvedAvatar ? <AvatarImage src={resolvedAvatar} alt="" /> : null}
 				<AvatarFallback>{initials(name)}</AvatarFallback>
 			</Avatar>
 			{availability ? (

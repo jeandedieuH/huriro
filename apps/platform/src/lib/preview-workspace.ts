@@ -1575,18 +1575,22 @@ export function createPreviewApiBridge(
 	const PREVIEW_USER_ADA_ID = '0190a0b1-0000-7000-8000-000000000003'
 	const PREVIEW_CHAN_GENERAL_ID = '0190a0b1-0000-7000-8000-000000000801'
 	const PREVIEW_CHAN_ENG_ID = '0190a0b1-0000-7000-8000-000000000802'
+	let previewUserDisplayName = 'Hagen (Owner)'
+	let previewUserAvatarUrl: string | null = null
 	const previewMembers: WorkspaceMemberSummary[] = [
 		{
 			userId: PREVIEW_USER_ID,
-			displayName: 'Hagen (Owner)',
+			displayName: previewUserDisplayName,
 			email: 'hagen@huriro.local',
-			role: 'owner'
+			role: 'owner',
+			avatarUrl: previewUserAvatarUrl
 		},
 		{
 			userId: PREVIEW_USER_ADA_ID,
 			displayName: 'Ada Lovelace',
 			email: 'ada@huriro.local',
-			role: 'admin'
+			role: 'admin',
+			avatarUrl: null
 		}
 	]
 	const previewNow = '2026-11-22T12:15:00Z'
@@ -11879,6 +11883,64 @@ export function createPreviewApiBridge(
 		async disconnectCalendarConnection() {},
 		async syncCalendarConnection() {
 			return { syncedEvents: 0 }
+		},
+		async getMyProfile() {
+			return {
+				id: PREVIEW_USER_ID,
+				email: 'hagen@huriro.local',
+				displayName: previewUserDisplayName,
+				avatarUrl: previewUserAvatarUrl
+			}
+		},
+		async updateMyProfile(body) {
+			if (body.displayName?.trim()) {
+				previewUserDisplayName = body.displayName.trim()
+				const self = previewMembers[0]
+				if (self) {
+					previewMembers[0] = { ...self, displayName: previewUserDisplayName }
+				}
+			}
+			return {
+				id: PREVIEW_USER_ID,
+				email: 'hagen@huriro.local',
+				displayName: previewUserDisplayName,
+				avatarUrl: previewUserAvatarUrl
+			}
+		},
+		async uploadMyAvatar(file, contentType) {
+			const bytes =
+				file instanceof Uint8Array
+					? file
+					: file instanceof ArrayBuffer
+						? new Uint8Array(file)
+						: new Uint8Array(await file.arrayBuffer())
+			let binary = ''
+			for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i] ?? 0)
+			const mime = contentType ?? (file instanceof Blob && file.type ? file.type : 'image/png')
+			previewUserAvatarUrl = `data:${mime};base64,${btoa(binary)}`
+			const self = previewMembers[0]
+			if (self) {
+				previewMembers[0] = { ...self, avatarUrl: previewUserAvatarUrl }
+			}
+			return {
+				id: PREVIEW_USER_ID,
+				email: 'hagen@huriro.local',
+				displayName: previewUserDisplayName,
+				avatarUrl: previewUserAvatarUrl
+			}
+		},
+		async deleteMyAvatar() {
+			previewUserAvatarUrl = null
+			const self = previewMembers[0]
+			if (self) {
+				previewMembers[0] = { ...self, avatarUrl: null }
+			}
+			return {
+				id: PREVIEW_USER_ID,
+				email: 'hagen@huriro.local',
+				displayName: previewUserDisplayName,
+				avatarUrl: null
+			}
 		}
 	}
 }
@@ -11902,6 +11964,7 @@ export async function createPreviewWorkspace(
 		workspaceName: 'Huriro Preview',
 		currentUserId: PREVIEW_USER_ID,
 		userDisplayName: 'Hagen (Owner)',
+		userAvatarUrl: null,
 		isPreview: true,
 		mode: opts?.mode ?? 'selfhost',
 		// Preview boots without a server: a single fake membership, no creation.

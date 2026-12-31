@@ -343,6 +343,7 @@ import type {
 	UpdateMeetingBody,
 	UpdateMessageBody,
 	UpdateMyAvailabilityBody,
+	UpdateMyProfileBody,
 	UpdateNotificationPreferencesBody,
 	UpdateProjectBody,
 	UpdateProjectModuleBody,
@@ -369,6 +370,7 @@ import type {
 	UpsertStreamByokBody,
 	UserAvailabilityDto,
 	UserGroupDto,
+	UserProfileDto,
 	UserWorkspaceProfileDto,
 	VerifyFlutterwaveIntentResponse,
 	VotePollBody,
@@ -391,6 +393,7 @@ export interface WorkspaceMemberSummary {
 	readonly displayName: string
 	readonly email: string
 	readonly role: string
+	readonly avatarUrl?: string | null | undefined
 	readonly status?: 'active' | 'suspended' | undefined
 }
 
@@ -1134,6 +1137,10 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 		status: 'active' | 'suspended'
 	): Promise<{ readonly userId: string; readonly status: 'active' | 'suspended' }>
 	removeMember?(userId: string): Promise<{ readonly removed: boolean; readonly userId: string }>
+	getMyProfile?(): Promise<UserProfileDto>
+	updateMyProfile?(body: UpdateMyProfileBody): Promise<UserProfileDto>
+	uploadMyAvatar?(file: Blob | ArrayBuffer | Uint8Array, contentType?: string): Promise<UserProfileDto>
+	deleteMyAvatar?(): Promise<UserProfileDto>
 }
 
 export interface CreateInvitationResponse {
@@ -1162,6 +1169,7 @@ export interface BootstrappedWorkspace {
 	readonly workspaceName: string
 	readonly currentUserId: string
 	readonly userDisplayName: string
+	readonly userAvatarUrl?: string | null | undefined
 	readonly isPreview: boolean
 	readonly mode: 'selfhost' | 'cloud'
 	/** All active memberships of the signed-in user — powers the sidebar switcher. */

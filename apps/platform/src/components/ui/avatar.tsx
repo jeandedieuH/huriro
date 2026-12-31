@@ -11,7 +11,9 @@ export function Avatar({ className, ...props }: AvatarPrimitive.AvatarProps) {
 }
 
 export function AvatarImage({ className, ...props }: AvatarPrimitive.AvatarImageProps) {
-	return <AvatarPrimitive.Image className={cn('aspect-square size-full', className)} {...props} />
+	return (
+		<AvatarPrimitive.Image className={cn('aspect-square size-full object-cover', className)} {...props} />
+	)
 }
 
 export function AvatarFallback({ className, ...props }: AvatarPrimitive.AvatarFallbackProps) {

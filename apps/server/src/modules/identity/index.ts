@@ -15,6 +15,7 @@ import { Type } from 'typebox'
 import { HttpError } from '../../api/error'
 import { type Auth, getEnabledSocialProviders, type SocialProviderId } from './auth'
 import { desktopAuthHandoffModule } from './desktop-handoff'
+import { type AvatarMediaDeps, userProfileModule } from './profile'
 
 export type { AgentAudience, VerifiedAgentCredential } from './agent-bearer'
 export {
@@ -33,6 +34,14 @@ export {
 	extractBetterAuthSessionCookie,
 	sanitizeDesktopRedirectPath
 } from './desktop-handoff'
+export {
+	type AvatarBlobStorage,
+	type AvatarMediaDeps,
+	buildManagedAvatarUrl,
+	extractManagedAvatarStorageKey,
+	mimeTypeForAvatarFile,
+	userProfileModule
+} from './profile'
 export {
 	generateScimToken,
 	hashScimToken,
@@ -55,9 +64,14 @@ const ProvidersResponse = Type.Object({
 	desktopHandoff: Type.Boolean()
 })
 
-/** Public auth capability discovery so the client only enables configured OAuth flows. */
-export function identityModule(auth: Auth | null) {
-	return new Elysia({ name: 'huriro.identity' })
+export interface IdentityModuleOpts {
+	readonly sql?: Sql | undefined
+	readonly media?: AvatarMediaDeps | undefined
+}
+
+/** Public auth capability discovery, desktop handoff, and instance-level user profile/avatar routes. */
+export function identityModule(auth: Auth | null, opts?: IdentityModuleOpts) {
+	const base = new Elysia({ name: 'huriro.identity' })
 		.get(
 			'/auth/providers',
 			{ response: ProvidersResponse },
@@ -67,6 +81,18 @@ export function identityModule(auth: Auth | null) {
 			})
 		)
 		.use(desktopAuthHandoffModule(auth))
+
+	if (opts?.sql && opts.media) {
+		return base.use(
+			userProfileModule({
+				sql: opts.sql,
+				auth,
+				media: opts.media,
+				resolveSession: requireSession
+			})
+		)
+	}
+	return base
 }
 
 export interface AuthSession {

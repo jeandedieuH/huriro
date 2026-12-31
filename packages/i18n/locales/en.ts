@@ -4657,7 +4657,30 @@ export const en = {
 	'databases.linked.change': 'Change linked view',
 	'databases.linked.empty-readonly': 'No linked view selected',
 	'databases.linked.none-available': 'No databases available yet',
-	'databases.linked.no-task-views': 'No saved task views yet'
+	'databases.linked.no-task-views': 'No saved task views yet',
+	// User profile & avatar settings
+	'settings.profile.card-title': 'Profile & photo',
+	'settings.profile.card-desc':
+		'Customize how teammates recognize you across chat, tasks, docs, and meetings.',
+	'settings.profile.photo-label': 'Profile photo',
+	'settings.profile.photo-hint':
+		'PNG, JPEG, WebP, or GIF up to 5 MB. Clear your photo anytime to fall back to your initials.',
+	'settings.profile.upload': 'Upload photo',
+	'settings.profile.change': 'Change photo',
+	'settings.profile.uploading': 'Uploading…',
+	'settings.profile.remove': 'Remove photo',
+	'settings.profile.removing': 'Removing…',
+	'settings.profile.display-name': 'Display name',
+	'settings.profile.display-name-placeholder': 'Your name',
+	'settings.profile.save-name': 'Save name',
+	'settings.profile.saving': 'Saving…',
+	'settings.profile.photo-updated': 'Profile photo updated.',
+	'settings.profile.photo-removed': 'Profile photo removed.',
+	'settings.profile.name-updated': 'Display name updated.',
+	'settings.profile.invalid-type': 'Choose a PNG, JPEG, WebP, or GIF image.',
+	'settings.profile.too-large': 'Image must be 5 MB or smaller.',
+	'settings.profile.upload-failed': 'Could not update profile photo.',
+	'settings.profile.name-failed': 'Could not update display name.'
 } as const
 
 export type MessageId = keyof typeof en

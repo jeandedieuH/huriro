@@ -4,6 +4,7 @@ import { Elysia } from 'elysia'
 import type { Auth } from '../identity'
 import { workspaceDerive } from '../tenancy'
 import { parseByteRange } from './range'
+import { scanBufferForMalware, sniffContentType, stripImageMetadata } from './scanner'
 import { FileIdParam, InitUploadBody } from './schema'
 import {
 	finalizeFileUpload,
@@ -17,18 +18,28 @@ import {
 	sanitizeDisplayFilename,
 	storeQuarantinedFileBytes
 } from './service'
-import { type BlobStorage, FilesystemBlobStorage, MemoryBlobStorage, S3BlobStorage } from './storage'
+import {
+	type BlobStorage,
+	FilesystemBlobStorage,
+	isMissingBlobError,
+	MemoryBlobStorage,
+	S3BlobStorage
+} from './storage'
 
 export {
 	type BlobStorage,
 	FilesystemBlobStorage,
 	getFilesByIdsForAttachment,
 	ingestInboundAttachmentFile,
+	isMissingBlobError,
 	loadCleanFileForPublicAsset,
 	MemoryBlobStorage,
 	processFileQuarantineOutboxEvent,
 	S3BlobStorage,
-	sanitizeDisplayFilename
+	sanitizeDisplayFilename,
+	scanBufferForMalware,
+	sniffContentType,
+	stripImageMetadata
 }
 
 export function filesModule(

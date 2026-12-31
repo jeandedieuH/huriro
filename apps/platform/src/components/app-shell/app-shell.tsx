@@ -23,6 +23,7 @@ export interface AppShellProps {
 	readonly isPreview?: boolean | undefined
 	readonly theme?: 'light' | 'dark' | undefined
 	readonly userName?: string | undefined
+	readonly userAvatarUrl?: string | null | undefined
 	readonly featureTitle?: string | undefined
 	readonly featureSidebar?: ReactNode | undefined
 	readonly featureHeaderAction?: ReactNode | undefined
@@ -63,6 +64,7 @@ export function AppShell({
 	isPreview,
 	theme,
 	userName,
+	userAvatarUrl,
 	featureTitle,
 	featureSidebar,
 	featureHeaderAction,
@@ -115,6 +117,7 @@ export function AppShell({
 		isPreview,
 		theme,
 		userName,
+		userAvatarUrl,
 		featureTitle,
 		featureSidebar,
 		featureHeaderAction,

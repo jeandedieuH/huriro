@@ -467,10 +467,18 @@ export function parseAndVerifySamlResponseXml(
 async function provisionSsoUserInWorkspace(
 	tx: Queryable,
 	provider: SsoProviderRow,
-	identity: { readonly email: string; readonly displayName: string },
+	identity: {
+		readonly email: string
+		readonly displayName: string
+		readonly avatarUrl?: string | null | undefined
+	},
 	mode: DeploymentMode = 'selfhost'
 ): Promise<{ readonly userId: string; readonly email: string; readonly membershipCreated: boolean }> {
 	const email = identity.email.trim().toLowerCase()
+	const safeAvatarUrl =
+		typeof identity.avatarUrl === 'string' && /^https:\/\/.{4,2000}$/i.test(identity.avatarUrl.trim())
+			? identity.avatarUrl.trim()
+			: null
 	const domain = email.split('@')[1] ?? ''
 	if (provider.verifiedDomains.length > 0 && !provider.verifiedDomains.includes(domain)) {
 		throw new HttpError(403, 'forbidden', 'Email domain is not authorized for this SSO provider')
@@ -482,14 +490,17 @@ async function provisionSsoUserInWorkspace(
 	if (!user) {
 		const id = uuid7()
 		;[user] = await tx<{ id: string; email: string }[]>`
-			INSERT INTO users (id, email, display_name, email_verified)
-			VALUES (${id}, ${email}, ${identity.displayName || email}, true)
+			INSERT INTO users (id, email, display_name, avatar_url, email_verified)
+			VALUES (${id}, ${email}, ${identity.displayName || email}, ${safeAvatarUrl}, true)
 			RETURNING id, email::text AS email
 		`
 	} else {
 		await tx`
-			UPDATE users SET email_verified = true, updated_at = now()
-			WHERE id = ${user.id} AND email_verified = false
+			UPDATE users
+			SET email_verified = true,
+				avatar_url = COALESCE(avatar_url, ${safeAvatarUrl}),
+				updated_at = now()
+			WHERE id = ${user.id} AND (email_verified = false OR (avatar_url IS NULL AND ${safeAvatarUrl}::text IS NOT NULL))
 		`
 	}
 	if (!user) throw new Error('Failed to upsert SSO user')
@@ -720,6 +731,7 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 				const profile = JSON.parse(new TextDecoder().decode(res.bodyBytes)) as {
 					email?: string
 					name?: string
+					picture?: string
 				}
 				if (!profile.email) {
 					throw new HttpError(422, 'validation_failed', 'OIDC response missing email claim')
@@ -730,7 +742,8 @@ export function ssoPublicModule(sql: Sql, opts: SsoModuleOpts) {
 						provider,
 						{
 							email: profile.email ?? '',
-							displayName: profile.name ?? profile.email ?? ''
+							displayName: profile.name ?? profile.email ?? '',
+							avatarUrl: profile.picture ?? null
 						},
 						opts.mode ?? 'selfhost'
 					)

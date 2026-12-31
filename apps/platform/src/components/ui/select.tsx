@@ -10,7 +10,7 @@ export function SelectTrigger({ className, children, ...props }: SelectPrimitive
 	return (
 		<SelectPrimitive.Trigger
 			className={cn(
-				'group flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-(--shadow-1)',
+				'group flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-(--shadow-1)',
 				'placeholder:text-muted-foreground focus-visible:border-ring data-[state=open]:border-ring disabled:cursor-not-allowed disabled:opacity-50',
 				'[&>span]:min-w-0 [&>span]:truncate',
 				className

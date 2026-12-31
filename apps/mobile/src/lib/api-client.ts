@@ -152,6 +152,7 @@ import type {
 	UpdateDocPageBody,
 	UpdateMessageBody,
 	UpdateMyAvailabilityBody,
+	UpdateMyProfileBody,
 	UpdateNotificationPreferencesBody,
 	UpdateProjectModuleBody,
 	UpdateTaskCommentBody,
@@ -161,6 +162,7 @@ import type {
 	UpsertMailDraftBody,
 	UserAvailabilityDto,
 	UserGroupDto,
+	UserProfileDto,
 	UserWorkspaceProfileDto,
 	VotePollBody,
 	WorkspaceEmojiDto
@@ -198,6 +200,7 @@ export interface MobileWorkspaceMemberSummary {
 	readonly displayName: string
 	readonly email: string
 	readonly role: string
+	readonly avatarUrl?: string | null | undefined
 	readonly status?: 'active' | 'suspended' | undefined
 }
 
@@ -311,6 +314,31 @@ export class HuriroMobileApiClient {
 		return { uri: this.absoluteUrl(pathOrUrl), headers: this.authHeaders() }
 	}
 
+	/**
+	 * Resolve a user avatar URL into an `<Image source>` object.
+	 * Attaches Huriro bearer auth headers ONLY for Huriro-hosted `/api/v1/users/...`
+	 * paths (never leaks bearer tokens to external OAuth hosts like Google/GitHub).
+	 */
+	resolveAvatarSource(
+		avatarUrl: string | null | undefined
+	): { readonly uri: string; readonly headers?: Record<string, string> } | null {
+		if (!avatarUrl) return null
+		const trimmed = avatarUrl.trim()
+		if (!trimmed) return null
+		if (trimmed.startsWith('/')) {
+			if (trimmed.startsWith('//')) return null
+			return { uri: this.absoluteUrl(trimmed), headers: this.authHeaders() }
+		}
+		if (/^https?:\/\//i.test(trimmed)) {
+			const sameServer =
+				this.serverUrl.length > 0 && trimmed.toLowerCase().startsWith(`${this.serverUrl.toLowerCase()}/`)
+			return sameServer ? { uri: trimmed, headers: this.authHeaders() } : { uri: trimmed }
+		}
+		if (/^(file|content|ph):/i.test(trimmed)) return { uri: trimmed }
+		if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) return { uri: trimmed }
+		return null
+	}
+
 	async listWorkspaces(): Promise<MobileWorkspaceListResult> {
 		const res = await this.request<{
 			data: { id: string; slug: string; name: string; roleKey: string }[]
@@ -342,6 +370,7 @@ export class HuriroMobileApiClient {
 				displayName: string
 				email: string
 				roleKey: string
+				avatarUrl?: string | null
 				status?: 'active' | 'suspended'
 			}>
 		}>('/api/v1/members')
@@ -350,6 +379,7 @@ export class HuriroMobileApiClient {
 			displayName: member.displayName,
 			email: member.email,
 			role: member.roleKey,
+			...(member.avatarUrl !== undefined ? { avatarUrl: member.avatarUrl } : {}),
 			...(member.status ? { status: member.status } : {})
 		}))
 	}
@@ -1903,6 +1933,46 @@ export class HuriroMobileApiClient {
 		return this.request<DocPageDto>('/api/v1/docs/whiteboards', {
 			method: 'POST',
 			body: JSON.stringify(body)
+		})
+	}
+
+	async getMyProfile(): Promise<UserProfileDto> {
+		return this.request<UserProfileDto>('/api/v1/me/profile')
+	}
+
+	async updateMyProfile(body: UpdateMyProfileBody): Promise<UserProfileDto> {
+		return this.request<UserProfileDto>('/api/v1/me/profile', {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		})
+	}
+
+	async uploadMyAvatar(bytes: Uint8Array, contentType = 'application/octet-stream'): Promise<UserProfileDto> {
+		const res = await this.http.request({
+			url: '/api/v1/me/avatar',
+			method: 'PUT',
+			headers: {
+				...this.authHeaders(),
+				'content-type': contentType
+			},
+			data: bytes
+		})
+		if (res.status < 200 || res.status >= 300) {
+			let code = 'http_error'
+			let message = `Avatar upload failed (${res.status})`
+			if (res.data && typeof res.data === 'object') {
+				const errBody = res.data as { code?: string; title?: string; detail?: string }
+				if (errBody.code) code = errBody.code
+				if (errBody.detail || errBody.title) message = errBody.detail ?? errBody.title ?? message
+			}
+			throw new MobileApiError(res.status, code, message)
+		}
+		return res.data as UserProfileDto
+	}
+
+	async deleteMyAvatar(): Promise<UserProfileDto> {
+		return this.request<UserProfileDto>('/api/v1/me/avatar', {
+			method: 'DELETE'
 		})
 	}
 }

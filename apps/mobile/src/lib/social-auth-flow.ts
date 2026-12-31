@@ -168,6 +168,7 @@ export interface SocialSessionBody {
 		readonly id: string
 		readonly email?: string | undefined
 		readonly name?: string | undefined
+		readonly image?: string | null | undefined
 	}
 }
 

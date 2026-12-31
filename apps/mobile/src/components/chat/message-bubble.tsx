@@ -192,6 +192,7 @@ export function MessageBubble({
 				) : (
 					<UserAvatar
 						name={authorName}
+						userId={message.authorType === 'user' ? message.authorId : null}
 						size={32}
 						availability={availability}
 						onPress={message.authorType === 'user' ? () => openTeammatePeek(message.authorId) : undefined}

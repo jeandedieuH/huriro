@@ -11,6 +11,7 @@ export interface ResolveMobileAuthBootstrapInput {
 		readonly id?: string | undefined
 		readonly email?: string | undefined
 		readonly name?: string | undefined
+		readonly image?: string | null | undefined
 	}
 	readonly fallbackEmail?: string | undefined
 	readonly fallbackName?: string | undefined
@@ -68,6 +69,7 @@ export async function resolveMobileAuthBootstrap(
 				userId: input.user.id,
 				email: resolvedEmail,
 				displayName,
+				avatarUrl: input.user.image ?? null,
 				workspaceName: action.workspaceName
 			}
 		}

@@ -25,10 +25,28 @@ export function ChannelMembersDialog({
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 
+	const channelId = channel?.id ?? null
+
 	useEffect(() => {
-		if (!open) return
-		void api.listMembers().then((list) => setWorkspaceMembers(list))
-	}, [api, open])
+		if (!open || !channelId) return
+		let cancelled = false
+		setSelectedUserId('')
+		setError(null)
+		// listChannels() omits members for non-DM channels, so refresh the channel
+		// detail on open alongside workspace candidates to avoid showing an empty list.
+		void refreshChannelDetail(api, channelId).catch(() => {})
+		void api
+			.listMembers()
+			.then((list) => {
+				if (!cancelled) setWorkspaceMembers(list)
+			})
+			.catch((err) => {
+				if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load workspace members')
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [api, channelId, open, refreshChannelDetail])
 
 	if (!channel) return null
 
@@ -71,11 +89,12 @@ export function ChannelMembersDialog({
 					<DialogTitle>{t('chat.members.title')}</DialogTitle>
 				</DialogHeader>
 
-				<div className="space-y-3">
+				<div className="min-w-0 space-y-3">
 					{channel.kind !== 'dm' && candidates.length > 0 ? (
-						<div className="flex gap-2">
+						<div className="flex min-w-0 items-center gap-2">
 							<Select value={selectedUserId} onValueChange={setSelectedUserId}>
-								<SelectTrigger aria-label={t('chat.members.add-label')} className="flex-1">
+								{/* min-w-0 lets long display names truncate instead of overflowing the dialog */}
+								<SelectTrigger aria-label={t('chat.members.add-label')} className="min-w-0 flex-1">
 									<SelectValue placeholder={t('chat.members.add-label')} />
 								</SelectTrigger>
 								<SelectContent>
@@ -87,8 +106,8 @@ export function ChannelMembersDialog({
 								</SelectContent>
 							</Select>
 							<Button
-								size="sm"
 								type="button"
+								className="shrink-0"
 								disabled={!selectedUserId}
 								loading={busy}
 								onClick={() => void handleAdd()}
@@ -108,17 +127,20 @@ export function ChannelMembersDialog({
 						{currentMembers.map((m) => (
 							<div
 								key={m.principalId}
-								className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs"
+								className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs"
 							>
-								<div className="flex items-center gap-2">
-									<span className="font-medium">{m.displayName ?? m.principalId.slice(0, 8)}</span>
-									<Badge tone="secondary">{m.role}</Badge>
+								<div className="flex min-w-0 items-center gap-2">
+									<span className="truncate font-medium">{m.displayName ?? m.principalId.slice(0, 8)}</span>
+									<Badge tone="secondary" className="shrink-0">
+										{m.role}
+									</Badge>
 								</div>
 								{channel.kind !== 'dm' ? (
 									<Button
 										size="icon"
 										tone="ghost"
 										type="button"
+										className="shrink-0"
 										aria-label={t('chat.members.remove')}
 										onClick={() => void handleRemove(m.principalId)}
 									>

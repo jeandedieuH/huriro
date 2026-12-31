@@ -11,9 +11,10 @@ import {
 	type TaskMetaDataInput
 } from '@huriro/sync-client'
 import { Ban, Bot, CalendarClock, CalendarDays, Flag, Gauge, Layers, RefreshCw, Users } from 'lucide-react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { ColorSwatch, colorTokenChipClass } from '@/components/ui/color-picker'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import type { WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { cn } from '@/lib/utils'
 
@@ -141,6 +142,10 @@ export function TaskMetaItems({
 	readonly lookups: TaskMetaLookups
 }) {
 	const assigneeLabel = resolveTaskAssigneeLabel(task, lookups)
+	const assigneeAvatarUrl =
+		task.assigneeType !== 'agent' && task.assigneeId
+			? resolveAvatarUrl(lookups.membersById.get(task.assigneeId)?.avatarUrl)
+			: null
 	const secondaryCount = (task.secondaryAssigneeIds ?? []).length
 	const cycle = task.cycleId ? lookups.cyclesById.get(task.cycleId) : undefined
 	const milestone = task.milestoneId ? lookups.milestonesById.get(task.milestoneId) : undefined
@@ -161,6 +166,7 @@ export function TaskMetaItems({
 						</span>
 					) : (
 						<Avatar className="size-5" aria-hidden>
+							{assigneeAvatarUrl ? <AvatarImage src={assigneeAvatarUrl} alt="" /> : null}
 							<AvatarFallback className="text-[10px]">{initialsOf(assigneeLabel)}</AvatarFallback>
 						</Avatar>
 					)}

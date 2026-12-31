@@ -319,8 +319,10 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/mail/templates/{id}`
 - `/api/v1/mail/templates/{id}/render`
 - `/api/v1/mail/webhook/{token}`
+- `/api/v1/me/avatar`
 - `/api/v1/me/connected-apps`
 - `/api/v1/me/connected-apps/{id}`
+- `/api/v1/me/profile`
 - `/api/v1/meetings`
 - `/api/v1/meetings/calendar/callback/{provider}`
 - `/api/v1/meetings/calendar/connect/{provider}`
@@ -486,6 +488,7 @@ OpenAPI document: `docs/api/openapi.json`. Auth and conventions: `docs/api/llms.
 - `/api/v1/teamspaces/{id}`
 - `/api/v1/teamspaces/{id}/members`
 - `/api/v1/teamspaces/{id}/members/{userId}`
+- `/api/v1/users/{userId}/avatar/{avatarFile}`
 - `/api/v1/views`
 - `/api/v1/views/{id}`
 - `/api/v1/views/{id}/favorite`

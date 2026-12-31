@@ -234,6 +234,20 @@ export function setChatReadBroadcaster(fn: ((channelId: string, lastReadSeq: num
 // ADR-0037: trailing-debounce exact-count channel list refetches. Chat
 // signals arrive per message; bursting them into one fetch per 1.5 s keeps
 // unread/mention counts accurate without a fetch per message.
+export function mergeChannelSummaries(
+	prev: readonly ChatChannelDto[],
+	next: readonly ChatChannelDto[]
+): ChatChannelDto[] {
+	// listChannels() only populates `members` for DMs; keep any previously loaded
+	// member list for non-DM channels until getChannel() refreshes it.
+	const prevById = new Map(prev.map((c) => [c.id, c]))
+	return next.map((ch) => {
+		if (ch.members !== undefined) return ch
+		const existing = prevById.get(ch.id)
+		return existing?.members !== undefined ? { ...ch, members: existing.members } : ch
+	})
+}
+
 let channelListRefreshTimer: ReturnType<typeof setTimeout> | null = null
 function scheduleChannelListRefresh(
 	api: TaskApiBridge,
@@ -244,7 +258,7 @@ function scheduleChannelListRefresh(
 		channelListRefreshTimer = null
 		void api
 			.listChannels()
-			.then((channels) => set({ channels }))
+			.then((channels) => set((s) => ({ channels: mergeChannelSummaries(s.channels, channels) })))
 			.catch(() => {})
 		// Thread replies move `rev` but not `lastMsgSeq`, so exact thread unread
 		// counts can only come from a refetch — ride the same debounce window.
@@ -298,7 +312,11 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 			const currentActive = get().activeChannelId
 			const stillExists = currentActive ? channels.some((c) => c.id === currentActive) : false
 			const nextActive = stillExists ? currentActive : (channels[0]?.id ?? null)
-			set({ channels, activeChannelId: nextActive, loading: false })
+			set((s) => ({
+				channels: mergeChannelSummaries(s.channels, channels),
+				activeChannelId: nextActive,
+				loading: false
+			}))
 			void get().loadChatV2Metadata(api)
 			if (nextActive && !get().messagesByChannel[nextActive]) {
 				await get().selectChannel(api, nextActive)
@@ -1233,7 +1251,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 		}
 		const channels = await api.listChannels().catch(() => null)
 		if (!channels) return
-		set({ channels })
+		set((s) => ({ channels: mergeChannelSummaries(s.channels, channels) }))
 		if (activeId && get().activeChannelId === activeId) {
 			const active = channels.find((c) => c.id === activeId)
 			if (active && active.lastMsgSeq > active.lastReadSeq) {

@@ -95,6 +95,8 @@ export default function WorkspaceAdminSettingsScreen() {
 						<View className="flex-row items-center gap-2.5 flex-1">
 							<UserAvatar
 								name={m.displayName ?? m.handle ?? 'Member'}
+								userId={m.userId}
+								avatarUrl={m.avatarUrl}
 								size={30}
 								availability={m.effectiveState}
 							/>

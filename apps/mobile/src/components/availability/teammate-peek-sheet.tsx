@@ -72,7 +72,13 @@ export function TeammatePeekSheet() {
 		>
 			<View className="gap-4">
 				<View className="flex-row items-center gap-3.5">
-					<UserAvatar name={displayName} size={52} availability={state} />
+					<UserAvatar
+						name={displayName}
+						userId={peekUserId}
+						avatarUrl={profile?.avatarUrl}
+						size={52}
+						availability={state}
+					/>
 					<View className="flex-1 gap-1">
 						{resolved?.statusText ? (
 							<Text className="text-sm font-medium" style={{ color: colors.foreground }}>

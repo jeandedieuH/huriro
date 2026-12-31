@@ -2,7 +2,7 @@ import { type Action, SYSTEM_ROLES, type SystemRoleKey } from '@huriro/domain'
 import { type MessageId, t } from '@huriro/i18n'
 import { Check, Minus, Search, Shield, Trash2, UserPlus, Users, UserX } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,7 @@ import {
 } from '@/features/availability/availability-state'
 import { useUserAvailability } from '@/features/availability/hooks/use-availability'
 import type { WorkspaceInvitationSummary, WorkspaceMemberSummary } from '@/lib/api-bridge'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { useWorkspace } from '@/lib/workspace'
 import { useUiStore } from '@/stores/ui-store'
 import {
@@ -318,6 +319,7 @@ export function MembersSettingsPanel() {
 										{filteredMembers.map((member) => {
 											const isSelf = member.userId === currentUserId
 											const tone = ROLE_BADGE_TONES[member.role] ?? 'outline'
+											const memberAvatar = resolveAvatarUrl(member.avatarUrl)
 											return (
 												<li
 													key={member.userId}
@@ -325,6 +327,7 @@ export function MembersSettingsPanel() {
 												>
 													<div className="flex min-w-0 items-center gap-3">
 														<Avatar className="size-9 border border-border">
+															{memberAvatar ? <AvatarImage src={memberAvatar} alt="" /> : null}
 															<AvatarFallback>{getInitials(member.displayName)}</AvatarFallback>
 														</Avatar>
 														<div className="min-w-0">

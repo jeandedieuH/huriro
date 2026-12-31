@@ -902,6 +902,230 @@
 				"operationId": "postApiV1AuthDesktopExchange"
 			}
 		},
+		"/api/v1/me/profile": {
+			"get": {
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"id",
+										"email",
+										"displayName",
+										"avatarUrl"
+									],
+									"properties": {
+										"id": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"email": {
+											"type": "string"
+										},
+										"displayName": {
+											"type": "string"
+										},
+										"avatarUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "getApiV1MeProfile"
+			},
+			"patch": {
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"displayName": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 120
+									}
+								}
+							}
+						},
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"displayName": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 120
+									}
+								}
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"displayName": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 120
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"id",
+										"email",
+										"displayName",
+										"avatarUrl"
+									],
+									"properties": {
+										"id": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"email": {
+											"type": "string"
+										},
+										"displayName": {
+											"type": "string"
+										},
+										"avatarUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "patchApiV1MeProfile"
+			}
+		},
+		"/api/v1/me/avatar": {
+			"put": {
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"id",
+										"email",
+										"displayName",
+										"avatarUrl"
+									],
+									"properties": {
+										"id": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"email": {
+											"type": "string"
+										},
+										"displayName": {
+											"type": "string"
+										},
+										"avatarUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "putApiV1MeAvatar"
+			},
+			"delete": {
+				"responses": {
+					"200": {
+						"description": "Response for status 200",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"id",
+										"email",
+										"displayName",
+										"avatarUrl"
+									],
+									"properties": {
+										"id": {
+											"type": "string",
+											"format": "uuid"
+										},
+										"email": {
+											"type": "string"
+										},
+										"displayName": {
+											"type": "string"
+										},
+										"avatarUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"operationId": "deleteApiV1MeAvatar"
+			}
+		},
+		"/api/v1/users/{userId}/avatar/{avatarFile}": {
+			"get": {
+				"parameters": [
+					{
+						"name": "userId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "avatarFile",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"operationId": "getApiV1UsersByUserIdAvatarByAvatarFile"
+			}
+		},
 		"/api/v1/identity/sso/discover": {
 			"post": {
 				"requestBody": {

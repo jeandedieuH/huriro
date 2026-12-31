@@ -373,6 +373,8 @@ export function SecondaryAssigneesPickerSheet({
 								<View className="flex-row items-center gap-2.5 flex-1">
 									<UserAvatar
 										name={name}
+										userId={member.userId}
+										avatarUrl={member.avatarUrl}
 										size={26}
 										availability={resolveMobileAvailability(
 											member,

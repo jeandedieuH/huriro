@@ -13,8 +13,10 @@ import {
 	SlidersHorizontal,
 	Users
 } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { resolveAvatarUrl } from '@/lib/avatar-url'
 import { useWorkspace } from '@/lib/workspace'
 import { type SettingsSection, useUiStore } from '@/stores/ui-store'
 import {
@@ -34,7 +36,8 @@ function getWorkspaceMonogram(name: string): string {
 }
 
 export function GeneralSettingsPanel() {
-	const { workspaceName, userDisplayName, isPreview, mode } = useWorkspace()
+	const { workspaceName, userDisplayName, userAvatarUrl, isPreview, mode } = useWorkspace()
+	const resolvedUserAvatar = resolveAvatarUrl(userAvatarUrl)
 	const engine = useSyncEngine()
 	const syncStatus = useSyncStatus()
 	const setSettingsSection = useUiStore((s) => s.setSettingsSection)
@@ -158,7 +161,18 @@ export function GeneralSettingsPanel() {
 				/>
 				<SettingsCardBody className="divide-y divide-border/70">
 					<SettingsRow label={t('settings.general.signed-in-as')}>
-						<span className="text-sm font-medium text-foreground">{userDisplayName}</span>
+						<div className="flex items-center gap-2.5">
+							<Avatar className="size-6 border border-border">
+								{resolvedUserAvatar ? <AvatarImage src={resolvedUserAvatar} alt={userDisplayName} /> : null}
+								<AvatarFallback className="text-[10px]">
+									{getWorkspaceMonogram(userDisplayName)}
+								</AvatarFallback>
+							</Avatar>
+							<span className="text-sm font-medium text-foreground">{userDisplayName}</span>
+							<Button type="button" size="sm" tone="ghost" onClick={() => setSettingsSection('availability')}>
+								{t('settings.profile.change')}
+							</Button>
+						</div>
 					</SettingsRow>
 					<SettingsRow label={t('settings.general.sync-status')}>
 						{!syncStatus.online ? (

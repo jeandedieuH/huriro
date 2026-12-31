@@ -177,7 +177,8 @@ export async function fetchBetterAuthSession(serverUrl: string): Promise<SocialS
 					user: {
 						id: data.user.id,
 						email: data.user.email,
-						name: data.user.name
+						name: data.user.name,
+						image: data.user.image ?? null
 					}
 				}
 			}

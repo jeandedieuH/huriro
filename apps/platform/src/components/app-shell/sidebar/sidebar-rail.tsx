@@ -35,6 +35,7 @@ export interface SidebarRailProps {
 	readonly isPreview?: boolean | undefined
 	readonly theme?: 'light' | 'dark' | undefined
 	readonly userName?: string | undefined
+	readonly userAvatarUrl?: string | null | undefined
 	readonly collapsed?: boolean | undefined
 	readonly hasContextualPanel?: boolean | undefined
 	readonly isMobileDrawer?: boolean | undefined
@@ -95,6 +96,7 @@ export function SidebarRail({
 	isPreview = false,
 	theme = 'light',
 	userName,
+	userAvatarUrl,
 	collapsed = false,
 	hasContextualPanel = false,
 	isMobileDrawer = false,
@@ -328,6 +330,7 @@ export function SidebarRail({
 
 				<SidebarAccountMenu
 					userName={userName}
+					userAvatarUrl={userAvatarUrl}
 					isPreview={isPreview}
 					theme={theme}
 					onToggleTheme={onToggleTheme}

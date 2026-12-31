@@ -225,6 +225,7 @@ export function TaskMetaItems({ task, lookups }: { readonly task: TaskDto; reado
 					) : assigneeId ? (
 						<UserAvatar
 							name={assigneeLabel}
+							userId={assigneeId}
 							size={20}
 							availability={assigneeState}
 							accessibilityLabel={`View profile for ${assigneeLabel}`}

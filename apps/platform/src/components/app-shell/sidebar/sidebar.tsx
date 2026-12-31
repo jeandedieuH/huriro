@@ -20,6 +20,7 @@ export interface SidebarProps {
 	readonly isPreview?: boolean | undefined
 	readonly theme?: 'light' | 'dark' | undefined
 	readonly userName?: string | undefined
+	readonly userAvatarUrl?: string | null | undefined
 	readonly featureTitle?: string | undefined
 	readonly featureSidebar?: ReactNode | undefined
 	readonly featureHeaderAction?: ReactNode | undefined
@@ -55,6 +56,7 @@ export function Sidebar({
 	isPreview = false,
 	theme = 'light',
 	userName,
+	userAvatarUrl,
 	featureTitle,
 	featureSidebar,
 	featureHeaderAction,
@@ -95,6 +97,7 @@ export function Sidebar({
 						isPreview={isPreview}
 						theme={theme}
 						userName={userName}
+						userAvatarUrl={userAvatarUrl}
 						collapsed={collapsed}
 						hasContextualPanel={hasContextualPanel}
 						isMobileDrawer={isMobileDrawer}

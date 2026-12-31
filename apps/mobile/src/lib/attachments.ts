@@ -1,3 +1,4 @@
+import { AVATAR_ALLOWED_CONTENT_TYPES, AVATAR_MAX_BYTES } from '@huriro/contracts'
 import type { HuriroMobileApiClient } from './api-client'
 
 interface DocumentPickerAsset {
@@ -9,6 +10,7 @@ interface DocumentPickerAsset {
 
 interface DocumentPickerModule {
 	readonly getDocumentAsync?: (options?: {
+		readonly type?: string | readonly string[]
 		readonly multiple?: boolean
 		readonly copyToCacheDirectory?: boolean
 	}) => Promise<{
@@ -67,4 +69,38 @@ export async function pickAndUploadAttachment(
 		bytes
 	})
 	return { fileId: uploaded.id, filename: uploaded.filename }
+}
+
+/**
+ * Opens the native picker filtered to raster avatar image types, validates size,
+ * and returns the local URI + raw bytes ready for `/api/v1/me/avatar`.
+ */
+export async function pickAvatarImage(): Promise<{
+	readonly uri: string
+	readonly contentType: string
+	readonly bytes: Uint8Array
+} | null> {
+	const modName = 'expo-document-picker'
+	const picker = (await import(modName)) as DocumentPickerModule
+	if (!picker.getDocumentAsync) throw new Error('File picker is not available on this device')
+	const result = await picker.getDocumentAsync({
+		type: [...AVATAR_ALLOWED_CONTENT_TYPES],
+		multiple: false,
+		copyToCacheDirectory: true
+	})
+	if (result.canceled) return null
+	const asset = result.assets?.[0]
+	if (!asset) return null
+	const contentType = asset.mimeType?.trim().toLowerCase() || 'image/png'
+	if (!(AVATAR_ALLOWED_CONTENT_TYPES as readonly string[]).includes(contentType)) {
+		throw new Error('Choose a PNG, JPEG, WebP, or GIF image.')
+	}
+	if (asset.size !== undefined && asset.size > AVATAR_MAX_BYTES) {
+		throw new Error('Image must be 5 MB or smaller.')
+	}
+	const bytes = await readLocalFileBytes(asset.uri)
+	if (bytes.byteLength > AVATAR_MAX_BYTES) {
+		throw new Error('Image must be 5 MB or smaller.')
+	}
+	return { uri: asset.uri, contentType, bytes }
 }

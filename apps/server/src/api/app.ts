@@ -24,7 +24,15 @@ import { type BillingModuleConfig, billingModule, billingWebhookPublicModule } f
 import { chatModule } from '../modules/chat'
 import { docDatabasesModule } from '../modules/doc-databases'
 import { type CollabDirectBridge, docsModule, docsPublicModule } from '../modules/docs'
-import { type BlobStorage, filesModule, MemoryBlobStorage } from '../modules/files'
+import {
+	type BlobStorage,
+	filesModule,
+	isMissingBlobError,
+	MemoryBlobStorage,
+	scanBufferForMalware,
+	sniffContentType,
+	stripImageMetadata
+} from '../modules/files'
 import { governanceModule } from '../modules/governance'
 import { graphModule, resolveEntityCards, restoreEntityLink } from '../modules/graph'
 import {
@@ -489,7 +497,19 @@ export function createApp(deps: AppDeps) {
 					}
 					assertCookieCsrf(request, deps.allowedOrigins)
 				})
-				.use(identityModule(auth))
+				.use(
+					identityModule(auth, {
+						sql,
+						media: {
+							storage: blobStorage,
+							sniffContentType,
+							stripImageMetadata,
+							scanBufferForMalware,
+							isMissingBlobError,
+							scanOpts
+						}
+					})
+				)
 				.use(
 					ssoPublicModule(sql, {
 						rootSecret,

@@ -4902,5 +4902,27 @@ export const pseudo = {
 	'databases.linked.change': '⟪Chààngéé líínkééd vííééw⟫ ~~~~~~',
 	'databases.linked.empty-readonly': '⟪Nóó líínkééd vííééw séélééctééd⟫ ~~~~~~~~',
 	'databases.linked.none-available': '⟪Nóó dààtààbààséés ààvààíílààbléé ýýéét⟫ ~~~~~~~~~',
-	'databases.linked.no-task-views': '⟪Nóó sààvééd tààsk vííééws ýýéét⟫ ~~~~~~~~'
+	'databases.linked.no-task-views': '⟪Nóó sààvééd tààsk vííééws ýýéét⟫ ~~~~~~~~',
+	'settings.profile.card-title': '⟪Próófííléé & phóótóó⟫ ~~~~~',
+	'settings.profile.card-desc':
+		'⟪Cúústóómíízéé hóów tééààmmààtéés réécóógníízéé ýýóóúú ààcróóss chààt, tààsks, dóócs, àànd méééétííngs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'settings.profile.photo-label': '⟪Próófííléé phóótóó⟫ ~~~~~',
+	'settings.profile.photo-hint':
+		'⟪PNG, JPÉéG, WéébP, óór GÍíF úúp tóó 5 MB. Clééààr ýýóóúúr phóótóó àànýýtííméé tóó fààll bààck tóó ýýóóúúr ííníítííààls.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+	'settings.profile.upload': '⟪Úúplóóààd phóótóó⟫ ~~~~',
+	'settings.profile.change': '⟪Chààngéé phóótóó⟫ ~~~~',
+	'settings.profile.uploading': '⟪Úúplóóààdííng…⟫ ~~~~',
+	'settings.profile.remove': '⟪Réémóóvéé phóótóó⟫ ~~~~',
+	'settings.profile.removing': '⟪Réémóóvííng…⟫ ~~~',
+	'settings.profile.display-name': '⟪Díísplààýý nààméé⟫ ~~~~',
+	'settings.profile.display-name-placeholder': '⟪Ýýóóúúr nààméé⟫ ~~~',
+	'settings.profile.save-name': '⟪Sààvéé nààméé⟫ ~~~',
+	'settings.profile.saving': '⟪Sààvííng…⟫ ~~',
+	'settings.profile.photo-updated': '⟪Próófííléé phóótóó úúpdààtééd.⟫ ~~~~~~~~',
+	'settings.profile.photo-removed': '⟪Próófííléé phóótóó réémóóvééd.⟫ ~~~~~~~~',
+	'settings.profile.name-updated': '⟪Díísplààýý nààméé úúpdààtééd.⟫ ~~~~~~~',
+	'settings.profile.invalid-type': '⟪Chóóóóséé àà PNG, JPÉéG, WéébP, óór GÍíF íímààgéé.⟫ ~~~~~~~~~~~~~~',
+	'settings.profile.too-large': '⟪Íímààgéé múúst béé 5 MB óór smààlléér.⟫ ~~~~~~~~~~~',
+	'settings.profile.upload-failed': '⟪Cóóúúld nóót úúpdààtéé próófííléé phóótóó.⟫ ~~~~~~~~~~~',
+	'settings.profile.name-failed': '⟪Cóóúúld nóót úúpdààtéé díísplààýý nààméé.⟫ ~~~~~~~~~~~'
 } as const

@@ -225,6 +225,8 @@ export function AssigneePickerSheet({
 							<View className="flex-row items-center gap-3 flex-1">
 								<UserAvatar
 									name={name}
+									userId={member.userId}
+									avatarUrl={member.avatarUrl}
 									size={28}
 									availability={resolveMobileAvailability(
 										member,
