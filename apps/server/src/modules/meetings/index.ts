@@ -1,5 +1,6 @@
 import type { Queryable, Sql } from '@huriro/db'
 import { withWorkspace } from '@huriro/db'
+import type { ActorContext } from '@huriro/domain'
 import { Elysia } from 'elysia'
 import { HttpError } from '../../api/error'
 import type { EmailPipeline } from '../../email'
@@ -33,6 +34,7 @@ import {
 	MeetingControlBody,
 	MeetingIdParam,
 	PostMeetingChatBody,
+	PublicBoardTicketQuery,
 	PublicCodeParam,
 	PublicKnockStatusParam,
 	UpdateMeetingBody,
@@ -74,6 +76,17 @@ import {
 	verifyAdmittedGuestAccess
 } from './waiting-room'
 import { ingestStreamWebhook } from './webhooks'
+
+export type MirrorMeetingChatToChannelFn = (
+	tx: Queryable,
+	actor: ActorContext,
+	input: {
+		readonly channelId: string
+		readonly messageId: string | null
+		readonly bodyText: string
+		readonly attachmentFileIds?: readonly string[] | undefined
+	}
+) => Promise<{ readonly channelMessageId: string; readonly cursor: number } | null>
 
 export type { MeetingsModuleConfig } from './byok'
 export {
@@ -199,8 +212,8 @@ export function meetingsPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
 		)
 		.post(
 			'/public/meetings/:code/knock/:requestId/board-ticket',
-			{ params: PublicKnockStatusParam },
-			async ({ params, request }) => {
+			{ params: PublicKnockStatusParam, query: PublicBoardTicketQuery },
+			async ({ params, query, request }) => {
 				const access = await verifyAdmittedGuestAccess(
 					sql,
 					params.code,
@@ -212,7 +225,8 @@ export function meetingsPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
 						workspaceId: access.workspaceId,
 						meetingId: access.meetingId,
 						guestRequestId: params.requestId,
-						ticketSecret: cfg.collabTicketSecret ?? 'huriro-dev-collab'
+						ticketSecret: cfg.collabTicketSecret ?? 'huriro-dev-collab',
+						pageId: query.pageId
 					})
 				)
 			}
@@ -221,6 +235,12 @@ export function meetingsPublicModule(sql: Sql, cfg: MeetingsModuleConfig) {
 			'/public/meetings/:code/knock/:requestId/chat',
 			{ params: PublicKnockStatusParam, body: PostMeetingChatBody },
 			async ({ params, body, request, set }) => {
+				if (body.attachmentFileIds && body.attachmentFileIds.length > 0) {
+					throw new HttpError(403, 'forbidden', 'External guests cannot upload workspace file attachments')
+				}
+				if (body.bodyText.trim().length === 0) {
+					throw new HttpError(422, 'validation_failed', 'Message text cannot be blank')
+				}
 				const access = await verifyAdmittedGuestAccess(
 					sql,
 					params.code,
@@ -245,7 +265,11 @@ export function meetingsModule(
 	sql: Sql,
 	auth: Auth | null,
 	cfg: MeetingsModuleConfig,
-	deps?: { readonly pubsub?: RealtimePubSub | undefined; readonly email?: EmailPipeline | undefined }
+	deps?: {
+		readonly pubsub?: RealtimePubSub | undefined
+		readonly email?: EmailPipeline | undefined
+		readonly mirrorMeetingChatToChannel?: MirrorMeetingChatToChannelFn | undefined
+	}
 ) {
 	const provider = createGetStreamVideoProvider({ fetchImpl: cfg.fetchImpl, resolver: cfg.resolver })
 
@@ -428,21 +452,46 @@ export function meetingsModule(
 			.post(
 				'/meetings/:id/chat',
 				{ params: MeetingIdParam, body: PostMeetingChatBody },
-				async ({ params, body, inWorkspace, set }) => {
-					const msg = await inWorkspace(async (tx, actor) => {
+				async ({ params, body, inWorkspace, workspaceCtx, set }) => {
+					const { msg, cursor } = await inWorkspace(async (tx, actor) => {
 						authorizeMeetingsJoin(actor)
 						const meeting = await getMeetingRow(tx, actor.workspaceId, params.id)
 						if (!meeting) throw new HttpError(404, 'not_found', 'Meeting not found')
+						const trimmed = body.bodyText.trim()
+						const attachmentFileIds = body.attachmentFileIds?.length ? body.attachmentFileIds : undefined
+						if (trimmed.length === 0 && !attachmentFileIds) {
+							throw new HttpError(
+								422,
+								'validation_failed',
+								'Message text or at least one attachment is required'
+							)
+						}
 						const [u] = await tx<{ displayName: string | null }[]>`
-						SELECT display_name AS "displayName" FROM users WHERE id = ${actor.userId}
-					`
-						return postIsolatedMeetingChat(tx, {
+							SELECT display_name AS "displayName" FROM users WHERE id = ${actor.userId}
+						`
+						// When the meeting is attached to a workspace channel, DM, or thread,
+						// mirror the message and its attachments into the main conversation in one tx.
+						const mirrored =
+							meeting.channelId && deps?.mirrorMeetingChatToChannel
+								? await deps.mirrorMeetingChatToChannel(tx, actor, {
+										channelId: meeting.channelId,
+										messageId: meeting.messageId,
+										bodyText: trimmed,
+										attachmentFileIds
+									})
+								: null
+						const saved = await postIsolatedMeetingChat(tx, {
 							workspaceId: actor.workspaceId,
 							meetingId: params.id,
+							senderUserId: actor.userId,
+							channelMessageId: mirrored?.channelMessageId ?? null,
 							senderName: u?.displayName ?? 'Workspace Member',
-							bodyText: body.bodyText
+							bodyText: trimmed,
+							attachmentFileIds
 						})
+						return { msg: saved, cursor: mirrored?.cursor ?? 0 }
 					})
+					if (cursor > 0) await deps?.pubsub?.publishCursor(workspaceCtx.workspaceId, cursor)
 					set.status = 201
 					return msg
 				}

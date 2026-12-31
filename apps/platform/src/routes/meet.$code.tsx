@@ -7,7 +7,7 @@ import type {
 import { t } from '@huriro/i18n'
 import { createFileRoute } from '@tanstack/react-router'
 import { Clock, Lock, ShieldCheck, Video } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -97,31 +97,30 @@ function PublicGuestMeetingRoute() {
 		}
 	}, [code, knockSession])
 
+	const loadGuestChat = useCallback(async () => {
+		if (knockSession?.status !== 'admitted' || !admittedJoin) return
+		try {
+			const res = await fetch(
+				`/api/v1/public/meetings/${encodeURIComponent(code)}/knock/${encodeURIComponent(knockSession.requestId)}/chat`,
+				{ headers: { 'x-huriro-guest-token': knockSession.knockToken } }
+			)
+			if (!res.ok) return
+			const data = (await res.json()) as { messages: MeetingChatMessageDto[] }
+			setChatMessages(data.messages)
+		} catch {
+			// Ignore transient chat poll errors
+		}
+	}, [admittedJoin, code, knockSession])
+
 	// Poll isolated in-meeting chat once admitted.
 	useEffect(() => {
 		if (knockSession?.status !== 'admitted' || !admittedJoin) return
-		const session = knockSession
-		let cancelled = false
-		async function loadChat() {
-			try {
-				const res = await fetch(
-					`/api/v1/public/meetings/${encodeURIComponent(code)}/knock/${encodeURIComponent(session.requestId)}/chat`,
-					{ headers: { 'x-huriro-guest-token': session.knockToken } }
-				)
-				if (!res.ok || cancelled) return
-				const data = (await res.json()) as { messages: MeetingChatMessageDto[] }
-				if (!cancelled) setChatMessages(data.messages)
-			} catch {
-				// Ignore transient chat poll errors
-			}
-		}
-		void loadChat()
-		const timer = setInterval(() => void loadChat(), 4000)
+		void loadGuestChat()
+		const timer = setInterval(() => void loadGuestChat(), 4000)
 		return () => {
-			cancelled = true
 			clearInterval(timer)
 		}
-	}, [admittedJoin, code, knockSession])
+	}, [admittedJoin, knockSession, loadGuestChat])
 
 	async function handleKnock(ev: React.FormEvent) {
 		ev.preventDefault()
@@ -193,6 +192,7 @@ function PublicGuestMeetingRoute() {
 						setAdmittedJoin(null)
 						setKnockSession(null)
 					}}
+					onRefreshChat={loadGuestChat}
 					onSendChat={async (bodyText) => {
 						const res = await fetch(
 							`/api/v1/public/meetings/${encodeURIComponent(code)}/knock/${encodeURIComponent(knockSession.requestId)}/chat`,
@@ -207,16 +207,22 @@ function PublicGuestMeetingRoute() {
 						)
 						if (!res.ok) throw new Error('Guest meeting chat send failed')
 						const msg = (await res.json()) as MeetingChatMessageDto
-						setChatMessages((prev) => [...prev, msg])
+						setChatMessages((prev) =>
+							prev.some((existing) => existing.id === msg.id) ? prev : [...prev, msg]
+						)
+						return msg
 					}}
-					boardPanel={
+					boardPanel={(boardArgs) => (
 						<GuestMeetingBoardPanel
 							code={code}
 							requestId={knockSession.requestId}
 							knockToken={knockSession.knockToken}
 							displayName={displayName.trim() || t('meetings.public.guest')}
+							activePageId={boardArgs.activePageId}
+							startedByName={boardArgs.startedByName}
+							onHideLocal={boardArgs.onHideLocal}
 						/>
-					}
+					)}
 				/>
 			</Suspense>
 		)

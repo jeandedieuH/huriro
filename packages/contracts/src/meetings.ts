@@ -1,4 +1,5 @@
 import { type Static, Type } from 'typebox'
+import { ChatAttachmentDto } from './chat'
 
 export const MeetingKind = Type.Union([
 	Type.Literal('huddle'),
@@ -137,6 +138,7 @@ export const CreateMeetingBody = Type.Object({
 	title: Type.String({ minLength: 1, maxLength: 200 }),
 	description: Type.Optional(Type.String({ maxLength: 4000 })),
 	channelId: Type.Optional(Type.String({ format: 'uuid' })),
+	messageId: Type.Optional(Type.String({ format: 'uuid' })),
 	linkedDocId: Type.Optional(Type.String({ format: 'uuid' })),
 	linkedTaskId: Type.Optional(Type.String({ format: 'uuid' })),
 	scheduledStartAt: Type.Optional(Type.String()),
@@ -267,14 +269,18 @@ export type MeetingGuestRequestDto = Static<typeof MeetingGuestRequestDto>
 export const MeetingChatMessageDto = Type.Object({
 	id: Type.String({ format: 'uuid' }),
 	meetingId: Type.String({ format: 'uuid' }),
+	senderUserId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+	channelMessageId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
 	senderName: Type.String(),
 	bodyText: Type.String(),
+	attachments: Type.Optional(Type.Array(ChatAttachmentDto)),
 	createdAt: Type.String()
 })
 export type MeetingChatMessageDto = Static<typeof MeetingChatMessageDto>
 
 export const PostMeetingChatBody = Type.Object({
-	bodyText: Type.String({ minLength: 1, maxLength: 4000 })
+	bodyText: Type.String({ maxLength: 4000 }),
+	attachmentFileIds: Type.Optional(Type.Array(Type.String({ format: 'uuid' }), { maxItems: 10 }))
 })
 export type PostMeetingChatBody = Static<typeof PostMeetingChatBody>
 

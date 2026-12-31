@@ -2725,10 +2725,15 @@ export function createLiveApiBridge(workspaceId: string): Omit<TaskApiBridge, ke
 			)
 			return res.messages
 		},
-		async postMeetingChat(id, bodyText) {
+		async postMeetingChat(id, bodyText, opts) {
 			return apiFetch<MeetingChatMessageDto>(`/api/v1/meetings/${encodeURIComponent(id)}/chat`, {
 				method: 'POST',
-				body: JSON.stringify({ bodyText })
+				body: JSON.stringify({
+					bodyText,
+					...(opts?.attachmentFileIds && opts.attachmentFileIds.length > 0
+						? { attachmentFileIds: [...opts.attachmentFileIds] }
+						: {})
+				})
 			})
 		},
 		async listCalendarConnections() {

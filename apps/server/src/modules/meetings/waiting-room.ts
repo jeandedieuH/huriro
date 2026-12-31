@@ -9,6 +9,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
+	ChatAttachmentDto,
 	GuestKnockBody,
 	GuestKnockResponseDto,
 	GuestStatusResponseDto,
@@ -26,6 +27,7 @@ import {
 	type GuestRequestStatus
 } from '@huriro/domain'
 import { HttpError } from '../../api/error'
+import { getFilesByIdsForAttachment } from '../files'
 import { type MeetingsModuleConfig, resolveStreamCredentials } from './byok'
 import { MEETINGS_EVENTS } from './events'
 import { authorizeMeetingsHost } from './policy'
@@ -420,15 +422,49 @@ export async function decideGuestRequest(
 	return updated
 }
 
+interface MeetingChatRow {
+	readonly id: string
+	readonly meetingId: string
+	readonly senderUserId: string | null
+	readonly channelMessageId: string | null
+	readonly senderName: string
+	readonly bodyText: string
+	readonly createdAt: string
+}
+
+interface MeetingChatAttachmentJoinRow {
+	readonly meetingChatMessageId: string
+	readonly fileId: string
+	readonly filename: string
+	readonly contentType: string
+	readonly byteSize: number
+	readonly scanStatus: ChatAttachmentDto['scanStatus']
+}
+
+function toChatAttachmentDto(
+	row: Omit<MeetingChatAttachmentJoinRow, 'meetingChatMessageId'>
+): ChatAttachmentDto {
+	return {
+		fileId: row.fileId,
+		filename: row.filename,
+		contentType: row.contentType,
+		byteSize: Number(row.byteSize),
+		scanStatus: row.scanStatus,
+		downloadUrl: `/api/v1/files/${encodeURIComponent(row.fileId)}/download`
+	}
+}
+
 export async function listIsolatedMeetingChat(
 	tx: Queryable,
 	workspaceId: string,
 	meetingId: string
 ): Promise<MeetingChatMessageDto[]> {
-	return tx<MeetingChatMessageDto[]>`
+	const rows = await tx<MeetingChatRow[]>`
 		SELECT
 			id,
 			meeting_id AS "meetingId",
+			sender_user_id AS "senderUserId",
+			channel_message_id AS "channelMessageId",
 			sender_name AS "senderName",
 			body_text AS "bodyText",
 			created_at::text AS "createdAt"
@@ -437,6 +473,32 @@ export async function listIsolatedMeetingChat(
 		ORDER BY created_at ASC
 		LIMIT 200
 	`
+	if (rows.length === 0) return []
+	const messageIds = rows.map((row) => row.id)
+	const attachmentRows = await tx<MeetingChatAttachmentJoinRow[]>`
+		SELECT
+			a.meeting_chat_message_id AS "meetingChatMessageId",
+			f.id AS "fileId",
+			f.filename,
+			f.content_type AS "contentType",
+			f.byte_size AS "byteSize",
+			f.scan_status AS "scanStatus"
+		FROM meeting_chat_message_attachments a
+		JOIN files f ON f.workspace_id = a.workspace_id AND f.id = a.file_id
+		WHERE a.workspace_id = ${workspaceId}
+			AND a.meeting_chat_message_id = ANY(${messageIds}::uuid[])
+		ORDER BY a.position ASC, a.created_at ASC
+	`
+	const attachmentsByMessage = new Map<string, ChatAttachmentDto[]>()
+	for (const att of attachmentRows) {
+		const list = attachmentsByMessage.get(att.meetingChatMessageId) ?? []
+		list.push(toChatAttachmentDto(att))
+		attachmentsByMessage.set(att.meetingChatMessageId, list)
+	}
+	return rows.map((row) => ({
+		...row,
+		attachments: attachmentsByMessage.get(row.id) ?? []
+	}))
 }
 
 export async function postIsolatedMeetingChat(
@@ -445,27 +507,77 @@ export async function postIsolatedMeetingChat(
 		readonly workspaceId: string
 		readonly meetingId: string
 		readonly senderParticipantId?: string | null
+		readonly senderUserId?: string | null
+		readonly channelMessageId?: string | null
 		readonly senderName: string
 		readonly bodyText: string
+		readonly attachmentFileIds?: readonly string[] | undefined
 	}
 ): Promise<MeetingChatMessageDto> {
-	const [row] = await tx<MeetingChatMessageDto[]>`
+	const trimmedBody = args.bodyText.trim()
+	const attachmentIds = [...new Set(args.attachmentFileIds ?? [])]
+	if (trimmedBody.length === 0 && attachmentIds.length === 0) {
+		throw new HttpError(422, 'validation_failed', 'Message text or at least one attachment is required')
+	}
+
+	let attachments: ChatAttachmentDto[] = []
+	if (attachmentIds.length > 0) {
+		const files = await getFilesByIdsForAttachment(tx, args.workspaceId, attachmentIds)
+		if (files.length !== attachmentIds.length) {
+			throw new HttpError(404, 'not_found', 'One or more attachment files do not exist')
+		}
+		const byId = new Map(files.map((file) => [file.id, file]))
+		const orderedFiles = attachmentIds.map((fileId) => byId.get(fileId)).filter((file) => file !== undefined)
+		for (const file of orderedFiles) {
+			if (file.scanStatus === 'infected' || file.scanStatus === 'failed') {
+				throw new HttpError(403, 'file_infected', `Attachment "${file.filename}" failed security scan`)
+			}
+		}
+		attachments = orderedFiles.map((file) =>
+			toChatAttachmentDto({
+				fileId: file.id,
+				filename: file.filename,
+				contentType: file.contentType,
+				byteSize: file.byteSize,
+				scanStatus: file.scanStatus
+			})
+		)
+	}
+
+	const [row] = await tx<MeetingChatRow[]>`
 		INSERT INTO meeting_chat_messages (
-			workspace_id, meeting_id, sender_participant_id, sender_name, body_text
+			workspace_id, meeting_id, sender_participant_id, sender_user_id, channel_message_id, sender_name, body_text
 		)
 		VALUES (
 			${args.workspaceId}, ${args.meetingId}, ${args.senderParticipantId ?? null},
-			${args.senderName}, ${args.bodyText.trim()}
+			${args.senderUserId ?? null}, ${args.channelMessageId ?? null},
+			${args.senderName}, ${trimmedBody}
 		)
 		RETURNING
 			id,
 			meeting_id AS "meetingId",
+			sender_user_id AS "senderUserId",
+			channel_message_id AS "channelMessageId",
 			sender_name AS "senderName",
 			body_text AS "bodyText",
 			created_at::text AS "createdAt"
 	`
 	if (!row) throw new Error('Failed to post in-meeting message')
-	return row
+
+	for (const [position, fileId] of attachmentIds.entries()) {
+		await tx`
+			INSERT INTO meeting_chat_message_attachments (
+				workspace_id, meeting_chat_message_id, file_id, position
+			)
+			VALUES (${args.workspaceId}, ${row.id}, ${fileId}, ${position})
+			ON CONFLICT (workspace_id, meeting_chat_message_id, file_id) DO NOTHING
+		`
+	}
+
+	return {
+		...row,
+		attachments
+	}
 }
 
 export async function verifyAdmittedGuestAccess(

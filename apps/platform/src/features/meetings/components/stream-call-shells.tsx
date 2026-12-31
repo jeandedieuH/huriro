@@ -1,13 +1,16 @@
 import { t } from '@huriro/i18n'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
+	Hand,
 	Loader2,
 	Maximize2,
+	MessageSquare,
 	Mic,
 	MicOff,
 	Minimize2,
 	MonitorUp,
 	PhoneOff,
+	StickyNote,
 	Video,
 	VideoOff,
 	Volume2
@@ -210,6 +213,10 @@ export function MiniBarShell(args: {
 	readonly isMuted?: boolean
 	readonly isCameraOn?: boolean
 	readonly isSharing?: boolean
+	readonly hasRemoteScreenShare?: boolean
+	readonly hasActiveWhiteboard?: boolean
+	readonly unreadChatCount?: number
+	readonly raisedHandCount?: number
 	readonly audioBlocked?: boolean
 	readonly micPending?: boolean
 	readonly cameraPending?: boolean
@@ -238,6 +245,35 @@ export function MiniBarShell(args: {
 						· {args.participantCount}
 					</p>
 				</div>
+				{(args.unreadChatCount ?? 0) > 0 ||
+				(args.raisedHandCount ?? 0) > 0 ||
+				args.hasActiveWhiteboard ||
+				args.hasRemoteScreenShare ? (
+					<div className="flex items-center gap-1">
+						{(args.unreadChatCount ?? 0) > 0 ? (
+							<Badge tone="default" className="gap-1 px-1.5 py-0 text-[10px]">
+								<MessageSquare className="size-2.5" aria-hidden />
+								{(args.unreadChatCount ?? 0) > 9 ? '9+' : args.unreadChatCount}
+							</Badge>
+						) : null}
+						{(args.raisedHandCount ?? 0) > 0 ? (
+							<Badge tone="warning" className="gap-1 px-1.5 py-0 text-[10px]">
+								<Hand className="size-2.5" aria-hidden />
+								{args.raisedHandCount}
+							</Badge>
+						) : null}
+						{args.hasActiveWhiteboard ? (
+							<Badge tone="secondary" className="gap-1 px-1.5 py-0 text-[10px]">
+								<StickyNote className="size-2.5" aria-hidden />
+							</Badge>
+						) : null}
+						{args.hasRemoteScreenShare ? (
+							<Badge tone="secondary" className="gap-1 px-1.5 py-0 text-[10px]">
+								<MonitorUp className="size-2.5" aria-hidden />
+							</Badge>
+						) : null}
+					</div>
+				) : null}
 				<div className="flex flex-wrap items-center gap-1.5">
 					{args.audioBlocked && args.onResumeAudio ? (
 						<Button

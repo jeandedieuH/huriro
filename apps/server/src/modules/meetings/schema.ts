@@ -46,6 +46,10 @@ export const PublicKnockStatusParam = Type.Object({
 	requestId: Type.String({ format: 'uuid' })
 })
 
+export const PublicBoardTicketQuery = Type.Object({
+	pageId: Type.Optional(Type.String({ format: 'uuid' }))
+})
+
 export const CalendarProviderParam = Type.Object({
 	provider: CalendarProviderKind
 })

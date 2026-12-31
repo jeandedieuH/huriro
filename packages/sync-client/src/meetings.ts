@@ -60,7 +60,11 @@ export interface SharedMeetingsApi {
 	admitMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
 	denyMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
 	listMeetingChat(id: string): Promise<MeetingChatMessageDto[]>
-	postMeetingChat(id: string, bodyText: string): Promise<MeetingChatMessageDto>
+	postMeetingChat(
+		id: string,
+		bodyText: string,
+		opts?: { readonly attachmentFileIds?: readonly string[] | undefined }
+	): Promise<MeetingChatMessageDto>
 	startAndJoinChannelHuddle(
 		channelId: string,
 		opts?: { readonly tier?: MeetingTier | undefined }
@@ -171,10 +175,15 @@ export function createSharedMeetingsApi(request: MeetingsJsonRequester): SharedM
 			)
 			return res.messages ?? []
 		},
-		async postMeetingChat(id, bodyText) {
+		async postMeetingChat(id, bodyText, opts) {
 			return request<MeetingChatMessageDto>(`/api/v1/meetings/${encodeURIComponent(id)}/chat`, {
 				method: 'POST',
-				body: JSON.stringify({ bodyText })
+				body: JSON.stringify({
+					bodyText,
+					...(opts?.attachmentFileIds && opts.attachmentFileIds.length > 0
+						? { attachmentFileIds: [...opts.attachmentFileIds] }
+						: {})
+				})
 			})
 		},
 		async startAndJoinChannelHuddle(channelId, opts) {

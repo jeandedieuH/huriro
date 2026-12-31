@@ -11851,12 +11851,22 @@ export function createPreviewApiBridge(
 		async listMeetingChat(): Promise<MeetingChatMessageDto[]> {
 			return []
 		},
-		async postMeetingChat(id, bodyText): Promise<MeetingChatMessageDto> {
+		async postMeetingChat(id, bodyText, opts): Promise<MeetingChatMessageDto> {
 			return {
 				id: generateUuidV7(),
 				meetingId: id,
+				senderUserId: PREVIEW_USER_ID,
+				channelMessageId: null,
 				senderName: 'Hagen (Owner)',
 				bodyText,
+				attachments: (opts?.attachmentFileIds ?? []).map((fileId) => ({
+					fileId,
+					filename: 'attachment',
+					contentType: 'application/octet-stream',
+					byteSize: 0,
+					scanStatus: 'clean' as const,
+					downloadUrl: `/api/v1/files/${encodeURIComponent(fileId)}/download`
+				})),
 				createdAt: new Date().toISOString()
 			}
 		},

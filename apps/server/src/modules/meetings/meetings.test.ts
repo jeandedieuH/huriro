@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { createHmac } from 'node:crypto'
+import type { Queryable } from '@huriro/db'
 import { buildMeetingIcsInvite } from './ics'
 import { createGetStreamVideoProvider, verifyStreamWebhookSignature } from './stream-provider'
-import { hashPasscode, hashSecretToken, verifyPasscodeHash } from './waiting-room'
+import {
+	hashPasscode,
+	hashSecretToken,
+	listIsolatedMeetingChat,
+	postIsolatedMeetingChat,
+	verifyPasscodeHash
+} from './waiting-room'
 import { extractWorkspaceIdFromCallCid } from './webhooks'
 
 describe('GetStream Video Provider', () => {
@@ -483,5 +490,147 @@ describe('Waiting room passcodes, tokens & .ics', () => {
 		expect(ics).toContain('DTSTART:20261202T140000Z')
 		expect(ics).toContain('ATTENDEE;RSVP=TRUE:mailto:guest@example.com')
 		expect(ics).toContain('END:VCALENDAR')
+	})
+})
+
+describe('Meeting chat attachments & hydration', () => {
+	const WS_ID = '01950000-0000-7000-8000-000000005101'
+	const MEETING_ID = '01950000-0000-7000-8000-000000005102'
+	const USER_ID = '01950000-0000-7000-8000-000000005103'
+	const FILE_ID = '01950000-0000-7000-8000-000000005104'
+	const MSG_ID = '01950000-0000-7000-8000-000000005105'
+	const CHANNEL_MSG_ID = '01950000-0000-7000-8000-000000005106'
+
+	function createChatTx(opts: { readonly fileScanStatus?: 'clean' | 'infected' | 'missing' } = {}) {
+		const insertedAttachmentFileIds: string[] = []
+		const txFn = async (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
+			const q = strings.join(' ? ').replace(/\s+/g, ' ').trim()
+			if (q.includes('FROM files') && q.includes('WHERE workspace_id')) {
+				if (opts.fileScanStatus === 'missing') return []
+				return [
+					{
+						id: FILE_ID,
+						filename: 'architecture.png',
+						contentType: 'image/png',
+						byteSize: 4096,
+						scanStatus: opts.fileScanStatus ?? 'clean'
+					}
+				]
+			}
+			if (q.includes('INSERT INTO meeting_chat_messages')) {
+				return [
+					{
+						id: MSG_ID,
+						meetingId: MEETING_ID,
+						senderUserId: USER_ID,
+						channelMessageId: CHANNEL_MSG_ID,
+						senderName: 'Ada Lovelace',
+						bodyText: String(values[5] ?? ''),
+						createdAt: '2026-12-31T12:00:00.000Z'
+					}
+				]
+			}
+			if (q.includes('INSERT INTO meeting_chat_message_attachments')) {
+				insertedAttachmentFileIds.push(String(values[2] ?? ''))
+				return []
+			}
+			if (q.includes('FROM meeting_chat_messages')) {
+				return [
+					{
+						id: MSG_ID,
+						meetingId: MEETING_ID,
+						senderUserId: USER_ID,
+						channelMessageId: CHANNEL_MSG_ID,
+						senderName: 'Ada Lovelace',
+						bodyText: 'See attached',
+						createdAt: '2026-12-31T12:00:00.000Z'
+					}
+				]
+			}
+			if (q.includes('FROM meeting_chat_message_attachments')) {
+				return [
+					{
+						meetingChatMessageId: MSG_ID,
+						fileId: FILE_ID,
+						filename: 'architecture.png',
+						contentType: 'image/png',
+						byteSize: 4096,
+						scanStatus: 'clean'
+					}
+				]
+			}
+			return []
+		}
+		return {
+			tx: Object.assign(txFn, { json: (v: unknown) => v }) as unknown as Queryable,
+			insertedAttachmentFileIds
+		}
+	}
+
+	test('rejects blank messages without attachments', async () => {
+		const { tx } = createChatTx()
+		await expect(
+			postIsolatedMeetingChat(tx, {
+				workspaceId: WS_ID,
+				meetingId: MEETING_ID,
+				senderName: 'Ada',
+				bodyText: '   '
+			})
+		).rejects.toMatchObject({ status: 422, code: 'validation_failed' })
+	})
+
+	test('allows attachment-only messages, stores attachment join rows, and hydrates downloadUrl', async () => {
+		const { tx, insertedAttachmentFileIds } = createChatTx()
+		const msg = await postIsolatedMeetingChat(tx, {
+			workspaceId: WS_ID,
+			meetingId: MEETING_ID,
+			senderUserId: USER_ID,
+			channelMessageId: CHANNEL_MSG_ID,
+			senderName: 'Ada Lovelace',
+			bodyText: '',
+			attachmentFileIds: [FILE_ID]
+		})
+		expect(insertedAttachmentFileIds).toEqual([FILE_ID])
+		expect(msg.channelMessageId).toBe(CHANNEL_MSG_ID)
+		expect(msg.attachments).toEqual([
+			{
+				fileId: FILE_ID,
+				filename: 'architecture.png',
+				contentType: 'image/png',
+				byteSize: 4096,
+				scanStatus: 'clean',
+				downloadUrl: `/api/v1/files/${FILE_ID}/download`
+			}
+		])
+	})
+
+	test('rejects missing or infected attachment files', async () => {
+		await expect(
+			postIsolatedMeetingChat(createChatTx({ fileScanStatus: 'missing' }).tx, {
+				workspaceId: WS_ID,
+				meetingId: MEETING_ID,
+				senderName: 'Ada',
+				bodyText: 'File',
+				attachmentFileIds: [FILE_ID]
+			})
+		).rejects.toMatchObject({ status: 404, code: 'not_found' })
+
+		await expect(
+			postIsolatedMeetingChat(createChatTx({ fileScanStatus: 'infected' }).tx, {
+				workspaceId: WS_ID,
+				meetingId: MEETING_ID,
+				senderName: 'Ada',
+				bodyText: 'File',
+				attachmentFileIds: [FILE_ID]
+			})
+		).rejects.toMatchObject({ status: 403, code: 'file_infected' })
+	})
+
+	test('lists meeting chat messages with hydrated attachments', async () => {
+		const { tx } = createChatTx()
+		const msgs = await listIsolatedMeetingChat(tx, WS_ID, MEETING_ID)
+		expect(msgs).toHaveLength(1)
+		expect(msgs[0]?.attachments).toHaveLength(1)
+		expect(msgs[0]?.attachments?.[0]?.filename).toBe('architecture.png')
 	})
 })

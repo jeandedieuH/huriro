@@ -337,6 +337,7 @@ export async function issueMeetingBoardGuestTicket(
 		readonly meetingId: string
 		readonly guestRequestId: string
 		readonly ticketSecret: string
+		readonly pageId?: string | undefined
 	}
 ): Promise<MeetingBoardGuestTicketDto> {
 	const [access] = await tx<{ status: string; meetingStatus: string }[]>`
@@ -358,7 +359,7 @@ export async function issueMeetingBoardGuestTicket(
 	}
 	await assertWhiteboardMeetingsEnabled(tx, args.workspaceId)
 	const boards = await listLinkedBoardRows(tx, args.workspaceId, args.meetingId)
-	const board = boards[0]
+	const board = (args.pageId ? boards.find((row) => row.pageId === args.pageId) : undefined) ?? boards[0]
 	if (!board) throw new HttpError(404, 'not_found', 'Meeting has no shared whiteboard')
 
 	const jti = uuid7()

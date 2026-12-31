@@ -21,12 +21,13 @@ import {
 } from '../modules/automations'
 import { availabilityModule } from '../modules/availability'
 import { type BillingModuleConfig, billingModule, billingWebhookPublicModule } from '../modules/billing'
-import { chatModule } from '../modules/chat'
+import { chatModule, sendMessage } from '../modules/chat'
 import { docDatabasesModule } from '../modules/doc-databases'
 import { type CollabDirectBridge, docsModule, docsPublicModule } from '../modules/docs'
 import {
 	type BlobStorage,
 	filesModule,
+	getFilesByIdsForAttachment,
 	isMissingBlobError,
 	MemoryBlobStorage,
 	scanBufferForMalware,
@@ -60,6 +61,7 @@ import { setupStatus, tenancyModule, workspaceDerive } from '../modules/tenancy'
 import { webhooksModule } from '../modules/webhooks'
 import type { PresenceRegistry } from '../realtime/presence-registry'
 import type { RealtimePubSub } from '../realtime/pubsub'
+import { readWorkspaceCursor } from './changelog'
 import { assertCookieCsrf } from './context'
 import { resolveRootEnvelopeSecret } from './crypto'
 import type { DnsResolver } from './egress'
@@ -551,7 +553,46 @@ export function createApp(deps: AppDeps) {
 				.use(searchModule(sql, auth))
 				.use(filesModule(sql, auth, blobStorage, scanOpts, mode))
 				.use(chatModule(sql, auth, pubsub, { enabled: true, meetingsConfig: meetingsCfg }))
-				.use(meetingsModule(sql, auth, meetingsCfg, { pubsub, email: deps.email }))
+				.use(
+					meetingsModule(sql, auth, meetingsCfg, {
+						pubsub,
+						email: deps.email,
+						// Mirror in-meeting chat messages & attachments into the attached channel/DM/thread
+						// inside the same DB tx without introducing a meetings -> chat circular import.
+						mirrorMeetingChatToChannel: async (tx, actor, input) => {
+							let threadParentId: string | undefined
+							if (input.messageId) {
+								const [anchor] = await tx<
+									{ id: string; threadParentId: string | null; deletedAt: string | null }[]
+								>`
+									SELECT id, thread_parent_id AS "threadParentId", deleted_at::text AS "deletedAt"
+									FROM chat_messages
+									WHERE workspace_id = ${actor.workspaceId}
+										AND channel_id = ${input.channelId}
+										AND id = ${input.messageId}
+									LIMIT 1
+								`
+								if (anchor && !anchor.deletedAt) {
+									threadParentId = anchor.threadParentId ?? anchor.id
+								}
+							}
+							let effectiveBodyText = input.bodyText.trim()
+							if (!effectiveBodyText && input.attachmentFileIds && input.attachmentFileIds.length > 0) {
+								const files = await getFilesByIdsForAttachment(tx, actor.workspaceId, input.attachmentFileIds)
+								effectiveBodyText = files.map((file) => file.filename).join(', ') || 'Shared an attachment'
+							}
+							const sent = await sendMessage(tx, actor, input.channelId, {
+								bodyText: effectiveBodyText,
+								...(threadParentId ? { threadParentId, broadcastToChannel: true } : {}),
+								...(input.attachmentFileIds && input.attachmentFileIds.length > 0
+									? { attachmentFileIds: [...input.attachmentFileIds] }
+									: {})
+							})
+							const cursor = await readWorkspaceCursor(tx, actor.workspaceId)
+							return { channelMessageId: sent.data.id, cursor }
+						}
+					})
+				)
 				.use(
 					notificationsModule(sql, auth, pubsub, {
 						...(deps.vapid ? { vapid: deps.vapid } : {}),

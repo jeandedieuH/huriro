@@ -167,6 +167,7 @@ export const TENANT_TABLES = [
 	'meeting_participants',
 	'meeting_guest_requests',
 	'meeting_chat_messages',
+	'meeting_chat_message_attachments',
 	'meeting_usage_ledger',
 	'calendar_connections',
 	'calendar_event_mappings',

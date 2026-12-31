@@ -6,6 +6,7 @@ import {
 	integer,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -13,6 +14,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { chatChannels, chatMessages } from './chat'
 import { docPages } from './docs'
+import { files } from './files'
 import { users } from './identity'
 import { tasks } from './tasks'
 import { workspaces } from './tenancy'
@@ -183,6 +185,8 @@ export const meetingChatMessages = pgTable(
 			.references(() => workspaces.id, { onDelete: 'cascade' }),
 		meetingId: uuid('meeting_id').notNull(),
 		senderParticipantId: uuid('sender_participant_id'),
+		senderUserId: uuid('sender_user_id').references(() => users.id, { onDelete: 'set null' }),
+		channelMessageId: uuid('channel_message_id'),
 		senderName: text('sender_name').notNull(),
 		bodyText: text('body_text').notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -198,7 +202,38 @@ export const meetingChatMessages = pgTable(
 			columns: [t.workspaceId, t.senderParticipantId],
 			foreignColumns: [meetingParticipants.workspaceId, meetingParticipants.id],
 			name: 'fk_meeting_chat_messages_sender'
+		}).onDelete('set null'),
+		foreignKey({
+			columns: [t.workspaceId, t.channelMessageId],
+			foreignColumns: [chatMessages.workspaceId, chatMessages.id],
+			name: 'fk_meeting_chat_messages_channel_msg'
 		}).onDelete('set null')
+	]
+)
+
+export const meetingChatMessageAttachments = pgTable(
+	'meeting_chat_message_attachments',
+	{
+		workspaceId: uuid('workspace_id')
+			.notNull()
+			.references(() => workspaces.id, { onDelete: 'cascade' }),
+		meetingChatMessageId: uuid('meeting_chat_message_id').notNull(),
+		fileId: uuid('file_id').notNull(),
+		position: integer('position').notNull().default(0),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.meetingChatMessageId, t.fileId] }),
+		foreignKey({
+			columns: [t.workspaceId, t.meetingChatMessageId],
+			foreignColumns: [meetingChatMessages.workspaceId, meetingChatMessages.id],
+			name: 'fk_meeting_chat_msg_attachments_msg'
+		}).onDelete('cascade'),
+		foreignKey({
+			columns: [t.workspaceId, t.fileId],
+			foreignColumns: [files.workspaceId, files.id],
+			name: 'fk_meeting_chat_msg_attachments_file'
+		}).onDelete('cascade')
 	]
 )
 

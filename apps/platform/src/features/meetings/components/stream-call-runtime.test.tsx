@@ -1,5 +1,5 @@
 import { activateI18n } from '@huriro/i18n'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { expectNoViolations } from '@/lib/test-setup'
 import { StreamCallRuntime } from './stream-call-runtime'
@@ -22,12 +22,21 @@ const sdk = vi.hoisted(() => {
 		selectCamera: vi.fn(async (_deviceId: string | undefined) => undefined),
 		selectSpeaker: vi.fn((_deviceId: string) => undefined),
 		sendReaction: vi.fn(async () => undefined),
+		sendCustomEvent: vi.fn(async () => undefined),
 		resumeAudio: vi.fn(() => undefined),
-		reactionListener: null as null | ((event: { reaction: { type: string } }) => void),
+		listeners: new Map<string, Set<(event: unknown) => void>>(),
+		reactionListener: null as
+			| null
+			| ((event: { reaction: { type: string; user?: { id?: string; name?: string } } }) => void),
+		customListener: null as
+			| null
+			| ((event: { custom: Record<string, unknown>; user?: { id?: string; name?: string } }) => void),
+		screenShareSessionIds: new Set<string>(),
 		call: null as null | {
 			join: ReturnType<typeof vi.fn>
 			leave: ReturnType<typeof vi.fn>
 			sendReaction: ReturnType<typeof vi.fn>
+			sendCustomEvent: ReturnType<typeof vi.fn>
 			resumeAudio: ReturnType<typeof vi.fn>
 			on: ReturnType<typeof vi.fn>
 		},
@@ -74,19 +83,29 @@ vi.mock('@stream-io/video-react-sdk', () => {
 		StreamCall: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 		ParticipantView: ({
 			participant,
-			muteAudio
+			muteAudio,
+			trackType
 		}: {
 			participant: { sessionId?: string }
 			muteAudio?: boolean
+			trackType?: string
 		}) => (
-			<div data-testid={`participant-${participant.sessionId ?? 'unknown'}`}>
+			<div
+				data-testid={
+					trackType === 'screenShareTrack'
+						? `screen-share-${participant.sessionId ?? 'unknown'}`
+						: `participant-${participant.sessionId ?? 'unknown'}`
+				}
+				data-track-type={trackType ?? 'videoTrack'}
+			>
 				{muteAudio ? null : <span data-testid="participant-inline-audio" />}
 			</div>
 		),
 		ParticipantsAudio: ({ participants }: { participants: unknown[] }) => (
 			<div data-testid="participants-audio">{participants.length}</div>
 		),
-		hasScreenShare: () => false,
+		hasScreenShare: (p: { sessionId?: string }) =>
+			Boolean(p?.sessionId && sdk.screenShareSessionIds.has(p.sessionId)),
 		hasAudio: () => true,
 		useCall: () => sdk.call,
 		CallingState: {
@@ -185,7 +204,10 @@ describe('StreamCallRuntime', () => {
 		sdk.selectCamera.mockClear()
 		sdk.selectSpeaker.mockClear()
 		sdk.sendReaction.mockClear()
+		sdk.sendCustomEvent.mockClear()
 		sdk.resumeAudio.mockClear()
+		sdk.listeners.clear()
+		sdk.screenShareSessionIds.clear()
 		sdk.call = {
 			join: vi.fn(async () => {
 				if (sdk.joinReject) throw new Error('edge unavailable')
@@ -194,11 +216,26 @@ describe('StreamCallRuntime', () => {
 				sdk.leaveCalls += 1
 			}),
 			sendReaction: sdk.sendReaction,
+			sendCustomEvent: sdk.sendCustomEvent,
 			resumeAudio: sdk.resumeAudio,
-			on: vi.fn((_event: string, listener: (event: { reaction: { type: string } }) => void) => {
-				sdk.reactionListener = listener
+			on: vi.fn((event: string, listener: (payload: unknown) => void) => {
+				const set = sdk.listeners.get(event) ?? new Set()
+				set.add(listener)
+				sdk.listeners.set(event, set)
+				if (event === 'call.reaction_new') {
+					sdk.reactionListener = listener as typeof sdk.reactionListener
+				}
+				if (event === 'custom') {
+					sdk.customListener = listener as typeof sdk.customListener
+				}
 				return () => {
-					sdk.reactionListener = null
+					set.delete(listener)
+					if (event === 'call.reaction_new' && sdk.reactionListener === listener) {
+						sdk.reactionListener = null
+					}
+					if (event === 'custom' && sdk.customListener === listener) {
+						sdk.customListener = null
+					}
 				}
 			})
 		}
@@ -233,6 +270,7 @@ describe('StreamCallRuntime', () => {
 		sdk.hooks.selectedSpeaker = 'spk-1'
 		sdk.hooks.speakerSelectionSupported = true
 		sdk.reactionListener = null
+		sdk.customListener = null
 	})
 
 	it('renders the explicit offline preview without touching the SDK', async () => {
@@ -358,7 +396,9 @@ describe('StreamCallRuntime', () => {
 		render(<StreamCallRuntime {...props()} />)
 		await screen.findByTestId('participants-audio')
 		expect(sdk.reactionListener).toBeTypeOf('function')
-		sdk.reactionListener?.({ reaction: { type: 'clap' } })
+		act(() => {
+			sdk.reactionListener?.({ reaction: { type: 'clap' } })
+		})
 		expect(await screen.findByText('👏')).toBeInTheDocument()
 	})
 
@@ -462,5 +502,217 @@ describe('StreamCallRuntime', () => {
 		expect(await screen.findByRole('status')).toHaveTextContent(
 			'Audio output could not be switched. Check the device, then retry.'
 		)
+	})
+
+	it('renders shared screen prominently for everyone alongside participant filmstrip', async () => {
+		sdk.joinReject = false
+		sdk.hooks.participants = [
+			{
+				sessionId: 'local-1',
+				userId: 'user-1',
+				name: 'Ada Lovelace',
+				isSpeaking: false,
+				isLocalParticipant: true
+			},
+			{ sessionId: 'remote-1', userId: 'remote-user', name: 'Rae Remote', isSpeaking: true }
+		]
+		sdk.hooks.remote = [sdk.hooks.participants[1]!]
+		sdk.screenShareSessionIds.add('remote-1')
+
+		render(<StreamCallRuntime {...props()} />)
+
+		expect(await screen.findByTestId('screen-share-spotlight')).toBeInTheDocument()
+		expect(screen.getByText('Rae Remote is sharing their screen')).toBeInTheDocument()
+		expect(screen.getByTestId('screen-share-remote-1')).toHaveAttribute('data-track-type', 'screenShareTrack')
+		// Camera tiles remain visible in the filmstrip alongside the spotlight.
+		expect(screen.getByTestId('participant-local-1')).toBeInTheDocument()
+		expect(screen.getByTestId('participant-remote-1')).toBeInTheDocument()
+	})
+
+	it('opens the whiteboard prominently for all participants when a shared session starts and closes when stopped', async () => {
+		sdk.joinReject = false
+		render(
+			<StreamCallRuntime
+				{...props({
+					boardPanel: (boardArgs) => (
+						<div data-testid="shared-board-content">
+							<span>Board: {boardArgs.activePageId ?? 'none'}</span>
+							<span>Presenter: {boardArgs.startedByName ?? 'none'}</span>
+						</div>
+					)
+				})}
+			/>
+		)
+		await screen.findByTestId('participants-audio')
+		expect(screen.queryByTestId('shared-board-content')).not.toBeInTheDocument()
+
+		act(() => {
+			sdk.customListener?.({
+				custom: {
+					type: 'huriro.whiteboard.start',
+					pageId: '01950000-0000-7000-8000-000000004001',
+					title: 'Architecture Diagram',
+					startedByUserId: 'remote-user',
+					startedByName: 'Rae Remote'
+				},
+				user: { id: 'remote-user', name: 'Rae Remote' }
+			})
+		})
+
+		expect(await screen.findByTestId('shared-board-content')).toBeInTheDocument()
+		expect(screen.getByText('Board: 01950000-0000-7000-8000-000000004001')).toBeInTheDocument()
+		expect(screen.getByText('Presenter: Rae Remote')).toBeInTheDocument()
+		expect(screen.getByText('Rae Remote started a whiteboard session')).toBeInTheDocument()
+
+		act(() => {
+			sdk.customListener?.({
+				custom: {
+					type: 'huriro.whiteboard.stop',
+					stoppedByUserId: 'remote-user',
+					stoppedByName: 'Rae Remote'
+				}
+			})
+		})
+		await waitFor(() => expect(screen.queryByTestId('shared-board-content')).not.toBeInTheDocument())
+	})
+
+	it('provides a multi-icon reaction picker and ignores non-allowlisted reaction payloads', async () => {
+		sdk.joinReject = false
+		render(<StreamCallRuntime {...props()} />)
+		await screen.findByTestId('participants-audio')
+
+		fireEvent.click(screen.getByRole('button', { name: 'React' }))
+		const rocketButton = await screen.findByRole('button', { name: 'Rocket' })
+		fireEvent.click(rocketButton)
+
+		await waitFor(() => expect(sdk.sendReaction).toHaveBeenCalledWith({ type: 'rocket', emoji_code: '🚀' }))
+		expect(await screen.findByTestId('floating-reactions-overlay')).toHaveTextContent('🚀')
+
+		// Untrusted reaction types never reach the DOM.
+		sdk.reactionListener?.({ reaction: { type: '<script>alert(1)</script>' } })
+		expect(screen.queryByText(/<script>/)).not.toBeInTheDocument()
+	})
+
+	it('supports raising and lowering hands with FIFO queue ordering and host lower-all control', async () => {
+		sdk.joinReject = false
+		render(<StreamCallRuntime {...props({ isHost: true })} />)
+		await screen.findByTestId('participants-audio')
+
+		fireEvent.click(screen.getByRole('button', { name: 'Raise hand' }))
+		expect(sdk.sendCustomEvent).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: 'huriro.hand.raise',
+				userId: 'user-1',
+				userName: 'Ada Lovelace'
+			})
+		)
+		expect(screen.getByRole('button', { name: 'Lower hand' })).toHaveAttribute('aria-pressed', 'true')
+
+		// Remote participant raises hand as well.
+		act(() => {
+			sdk.customListener?.({
+				custom: {
+					type: 'huriro.hand.raise',
+					userId: 'remote-user',
+					userName: 'Rae Remote',
+					raisedAt: Date.now() + 500
+				}
+			})
+		})
+
+		const queueTrigger = await screen.findByRole('button', { name: 'Raised hands' })
+		expect(queueTrigger).toHaveTextContent('2 raised')
+		fireEvent.click(queueTrigger)
+
+		const lowerAllBtn = await screen.findByRole('button', { name: 'Lower all hands' })
+		expect(screen.getAllByText('Rae Remote').length).toBeGreaterThanOrEqual(2)
+		fireEvent.click(lowerAllBtn)
+		expect(sdk.sendCustomEvent).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'huriro.hand.lower_all', byUserId: 'user-1' })
+		)
+		await waitFor(() =>
+			expect(screen.queryByRole('button', { name: 'Raised hands' })).not.toBeInTheDocument()
+		)
+	})
+
+	it('shows unread chat badge and notification when closed, clears on open, and sends file attachments', async () => {
+		sdk.joinReject = false
+		const onSendChat = vi.fn(async (bodyText: string, attachmentFileIds?: readonly string[]) => ({
+			id: '01950000-0000-7000-8000-000000009002',
+			meetingId: '01950000-0000-7000-8000-000000001001',
+			senderUserId: 'user-1',
+			senderName: 'Ada Lovelace',
+			bodyText,
+			attachments: (attachmentFileIds ?? []).map((fileId) => ({
+				fileId,
+				filename: 'spec.pdf',
+				contentType: 'application/pdf',
+				byteSize: 2048,
+				scanStatus: 'clean' as const,
+				downloadUrl: `/api/v1/files/${fileId}/download`
+			})),
+			createdAt: new Date().toISOString()
+		}))
+		const onUploadChatFile = vi.fn(async (file: File) => ({
+			id: '01950000-0000-7000-8000-000000009999',
+			workspaceId: '01950000-0000-7000-8000-000000000001',
+			uploadedBy: 'user-1',
+			filename: file.name,
+			contentType: file.type || 'application/pdf',
+			declaredContentType: file.type || 'application/pdf',
+			byteSize: file.size,
+			checksum: 'abc',
+			scanStatus: 'clean' as const,
+			scanDetail: null,
+			reencoded: false,
+			createdAt: new Date().toISOString(),
+			scannedAt: new Date().toISOString(),
+			promotedAt: new Date().toISOString()
+		}))
+
+		const baseProps = props({
+			isLinkedToConversation: true,
+			chatMessages: [],
+			onSendChat,
+			onUploadChatFile
+		})
+		const view = render(<StreamCallRuntime {...baseProps} />)
+		await screen.findByTestId('participants-audio')
+
+		// Incoming foreign chat message while chat drawer is closed increments badge & shows toast.
+		view.rerender(
+			<StreamCallRuntime
+				{...baseProps}
+				chatMessages={[
+					{
+						id: '01950000-0000-7000-8000-000000009001',
+						meetingId: '01950000-0000-7000-8000-000000001001',
+						senderUserId: 'remote-user',
+						senderName: 'Rae Remote',
+						bodyText: 'Check out the slide deck',
+						attachments: [],
+						createdAt: new Date().toISOString()
+					}
+				]}
+			/>
+		)
+
+		expect(await screen.findByTestId('meeting-chat-unread-badge')).toHaveTextContent('1')
+		expect(screen.getByText('New message from Rae Remote')).toBeInTheDocument()
+
+		// Opening chat clears the unread badge and shows synced-to-thread indicator.
+		fireEvent.click(screen.getByRole('button', { name: /^Chat/ }))
+		await waitFor(() => expect(screen.queryByTestId('meeting-chat-unread-badge')).not.toBeInTheDocument())
+		expect(screen.getByText('Synced to thread')).toBeInTheDocument()
+
+		// Attach a file and send.
+		const fileInput = screen.getByLabelText('Attach file', { selector: 'input[type="file"]' })
+		const pdf = new File(['hello'], 'spec.pdf', { type: 'application/pdf' })
+		fireEvent.change(fileInput, { target: { files: [pdf] } })
+		await waitFor(() => expect(onUploadChatFile).toHaveBeenCalledTimes(1))
+		expect(await screen.findByText('spec.pdf')).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+		await waitFor(() => expect(onSendChat).toHaveBeenCalledWith('', ['01950000-0000-7000-8000-000000009999']))
 	})
 })

@@ -13,17 +13,27 @@ import {
 	useCall,
 	useCallStateHooks
 } from '@stream-io/video-react-sdk'
-import type { StreamCallRuntimeProps } from './stream-call-runtime-types'
+import type { MeetingBoardRenderArgs, StreamCallRuntimeProps } from './stream-call-runtime-types'
 import '@stream-io/video-react-sdk/dist/css/styles.css'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
 	setDesktopCallActive,
 	subscribeDesktopCallPipAction,
 	updateDesktopCallPipState
 } from '@/lib/desktop-bridge'
 import { normalizeCallDevices } from './call-device-menus'
-import { FullStageShell } from './stream-call-full-stage'
-import { ParticipantGrid } from './stream-call-participants'
+import {
+	type FloatingReaction,
+	type MeetingCustomEvent,
+	type MeetingNotificationItem,
+	type MeetingReactionSpec,
+	parseMeetingCustomEvent,
+	type RaisedHandEntry,
+	resolveAllowedReaction,
+	type SharedWhiteboardSession
+} from './stage/meeting-events'
+import { FullStageShell, type StageFocusMode } from './stream-call-full-stage'
+import { isParticipantSharingScreen, ParticipantGrid } from './stream-call-participants'
 import {
 	ConnectingCallShell,
 	EndedCallShell,
@@ -39,6 +49,11 @@ interface CallSession {
 }
 type ConnectionStatus = 'connecting' | 'failed' | 'connected'
 
+const MAX_FLOATING_REACTIONS = 24
+const MAX_NOTIFICATIONS = 3
+const REACTION_LIFETIME_MS = 3200
+const NOTIFICATION_LIFETIME_MS = 4500
+
 function isOfflinePreview(props: StreamCallRuntimeProps): boolean {
 	return props.isPreview === true || props.join.token === 'preview-token'
 }
@@ -47,6 +62,25 @@ async function disposeSession(session: CallSession): Promise<void> {
 	// Order matters: leave the SFU session before tearing down the websocket user.
 	await session.call.leave().catch(() => {})
 	await session.client.disconnectUser().catch(() => {})
+}
+
+function sendCallCustomEventSafe(call: StreamCallInstance | undefined, payload: MeetingCustomEvent): void {
+	if (!call || typeof call.sendCustomEvent !== 'function') return
+	void call.sendCustomEvent(payload).catch(() => {})
+}
+
+function upsertRaisedHand(list: readonly RaisedHandEntry[], next: RaisedHandEntry): RaisedHandEntry[] {
+	const existing = list.find((entry) => entry.userId === next.userId)
+	if (existing) {
+		return list
+			.map((entry) =>
+				entry.userId === next.userId
+					? { ...entry, userName: next.userName, raisedAt: Math.min(entry.raisedAt, next.raisedAt) }
+					: entry
+			)
+			.sort((a, b) => a.raisedAt - b.raisedAt)
+	}
+	return [...list, next].sort((a, b) => a.raisedAt - b.raisedAt)
 }
 
 export function StreamCallRuntime(props: StreamCallRuntimeProps) {
@@ -214,9 +248,468 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 	const camera = useCameraState({ optimisticUpdates: false })
 	const speaker = useSpeakerState()
 	const share = useScreenShareState({ optimisticUpdates: false })
+
 	const [deviceError, setDeviceError] = useState<string | null>(null)
 	const [deviceSwitchPending, setDeviceSwitchPending] = useState<'mic' | 'camera' | null>(null)
 	const [callStartedAtMs] = useState(() => Date.now())
+
+	// Collaboration states kept above the minimized/expanded split so badges & state survive minimize.
+	const [chatOpen, setChatOpen] = useState(false)
+	const [unreadChatCount, setUnreadChatCount] = useState(0)
+	const [boardVisible, setBoardVisible] = useState(false)
+	const [sharedWhiteboard, setSharedWhiteboard] = useState<SharedWhiteboardSession | null>(null)
+	const [stageFocus, setStageFocus] = useState<StageFocusMode>('participants')
+	const [raisedHands, setRaisedHands] = useState<RaisedHandEntry[]>([])
+	const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([])
+	const [tileReactionsByUserId, setTileReactionsByUserId] = useState<Map<string, string>>(() => new Map())
+	const [notifications, setNotifications] = useState<MeetingNotificationItem[]>([])
+
+	const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
+	const reactionSeqRef = useRef(0)
+	const recentLocalReactionsRef = useRef<Map<string, number>>(new Map())
+	const seenChatIdsRef = useRef<Set<string>>(new Set((props.chatMessages ?? []).map((msg) => msg.id)))
+	const seenSharerSessionIdsRef = useRef<Set<string>>(new Set())
+	const seenParticipantUserIdsRef = useRef<Set<string>>(new Set())
+	const stateRequestedRef = useRef(false)
+	const latestSharedWhiteboardRef = useRef<SharedWhiteboardSession | null>(null)
+	const latestRaisedHandsRef = useRef<readonly RaisedHandEntry[]>([])
+	const chatOpenRef = useRef(chatOpen)
+	const minimizedRef = useRef(props.minimized)
+	const onRefreshChatRef = useRef(props.onRefreshChat)
+	const onNotifyMinimizedRef = useRef(props.onNotifyMinimized)
+
+	latestSharedWhiteboardRef.current = sharedWhiteboard
+	latestRaisedHandsRef.current = raisedHands
+	chatOpenRef.current = chatOpen
+	minimizedRef.current = props.minimized
+	onRefreshChatRef.current = props.onRefreshChat
+	onNotifyMinimizedRef.current = props.onNotifyMinimized
+
+	const scheduleCleanup = useCallback((fn: () => void, ms: number) => {
+		const id = setTimeout(() => {
+			timersRef.current.delete(id)
+			fn()
+		}, ms)
+		timersRef.current.add(id)
+	}, [])
+
+	useEffect(() => {
+		return () => {
+			for (const timer of timersRef.current) clearTimeout(timer)
+			timersRef.current.clear()
+		}
+	}, [])
+
+	const pushNotification = useCallback(
+		(notice: Omit<MeetingNotificationItem, 'id'>) => {
+			if (minimizedRef.current) {
+				onNotifyMinimizedRef.current?.({ title: notice.title, description: notice.body })
+				return
+			}
+			const id = `notice-${++reactionSeqRef.current}`
+			setNotifications((prev) => [...prev.slice(-(MAX_NOTIFICATIONS - 1)), { ...notice, id }])
+			scheduleCleanup(() => {
+				setNotifications((prev) => prev.filter((item) => item.id !== id))
+			}, NOTIFICATION_LIFETIME_MS)
+		},
+		[scheduleCleanup]
+	)
+
+	const dismissNotification = useCallback((id: string) => {
+		setNotifications((prev) => prev.filter((item) => item.id !== id))
+	}, [])
+
+	const spawnReaction = useCallback(
+		(spec: MeetingReactionSpec, senderUserId: string | null, senderName: string) => {
+			const seq = ++reactionSeqRef.current
+			const id = `rx-${seq}`
+			// Deterministic pleasant horizontal spread across 14%..86% of the stage width.
+			const offsetPct = 14 + ((seq * 29) % 72)
+			const item: FloatingReaction = {
+				id,
+				type: spec.type,
+				emoji: spec.emoji,
+				senderUserId,
+				senderName,
+				offsetPct
+			}
+			setFloatingReactions((prev) => [...prev.slice(-(MAX_FLOATING_REACTIONS - 1)), item])
+			if (senderUserId) {
+				setTileReactionsByUserId((prev) => {
+					const next = new Map(prev)
+					next.set(senderUserId, spec.emoji)
+					return next
+				})
+			}
+			scheduleCleanup(() => {
+				setFloatingReactions((prev) => prev.filter((candidate) => candidate.id !== id))
+				if (senderUserId) {
+					setTileReactionsByUserId((prev) => {
+						if (prev.get(senderUserId) !== spec.emoji) return prev
+						const next = new Map(prev)
+						next.delete(senderUserId)
+						return next
+					})
+				}
+			}, REACTION_LIFETIME_MS)
+		},
+		[scheduleCleanup]
+	)
+
+	// Screen share detection across all participants (local + remote).
+	const screenSharers = useMemo(() => participants.filter(isParticipantSharingScreen), [participants])
+	const hasAnyScreenShare = screenSharers.length > 0
+	const hasRemoteScreenShare = useMemo(
+		() => screenSharers.some((p) => !p.isLocalParticipant && p.userId !== props.join.userId),
+		[props.join.userId, screenSharers]
+	)
+
+	// Automatically focus screen share & notify when a new participant starts presenting.
+	useEffect(() => {
+		const activeIds = new Set(screenSharers.map((p) => p.sessionId))
+		for (const sharer of screenSharers) {
+			if (!seenSharerSessionIdsRef.current.has(sharer.sessionId)) {
+				setStageFocus('screen_share')
+				const isSelf = sharer.isLocalParticipant || sharer.userId === props.join.userId
+				if (!isSelf) {
+					pushNotification({
+						kind: 'screen_share',
+						title: t('meetings.screen-share.started-notification', {
+							name: sharer.name || sharer.userId
+						})
+					})
+				}
+			}
+		}
+		seenSharerSessionIdsRef.current = activeIds
+		if (screenSharers.length === 0) {
+			setStageFocus((current) =>
+				current === 'screen_share' ? (boardVisible ? 'whiteboard' : 'participants') : current
+			)
+		}
+	}, [boardVisible, props.join.userId, pushNotification, screenSharers])
+
+	// Auto-clear raised hands when a participant who was present leaves the call.
+	useEffect(() => {
+		const currentUserIds = new Set(participants.map((p) => p.userId))
+		const departed: string[] = []
+		for (const prevUserId of seenParticipantUserIdsRef.current) {
+			if (!currentUserIds.has(prevUserId) && prevUserId !== props.join.userId) {
+				departed.push(prevUserId)
+			}
+		}
+		for (const uid of currentUserIds) seenParticipantUserIdsRef.current.add(uid)
+		if (departed.length > 0) {
+			const departedSet = new Set(departed)
+			setRaisedHands((prev) => prev.filter((entry) => !departedSet.has(entry.userId)))
+		}
+	}, [participants, props.join.userId])
+
+	// Track unread chat messages & fire notifications when chat is closed or call is minimized.
+	useEffect(() => {
+		const msgs = props.chatMessages ?? []
+		let addedUnread = 0
+		let latestForeign: { readonly senderName: string; readonly preview: string } | null = null
+
+		for (const msg of msgs) {
+			if (seenChatIdsRef.current.has(msg.id)) continue
+			seenChatIdsRef.current.add(msg.id)
+			const isSelf =
+				(msg.senderUserId !== undefined && msg.senderUserId === props.join.userId) ||
+				(msg.senderUserId === undefined && msg.senderName === props.join.userName)
+			if (isSelf) continue
+			if (!chatOpen || props.minimized) {
+				addedUnread += 1
+				const attachmentCount = msg.attachments?.length ?? 0
+				const preview =
+					msg.bodyText.trim() ||
+					(attachmentCount > 0 ? t('meetings.chat.attachment-count', { count: attachmentCount }) : '')
+				latestForeign = { senderName: msg.senderName, preview }
+			}
+		}
+
+		if (addedUnread > 0) {
+			setUnreadChatCount((count) => count + addedUnread)
+			if (latestForeign) {
+				pushNotification({
+					kind: 'chat',
+					title: t('meetings.chat.new-message-notification', { sender: latestForeign.senderName }),
+					body: latestForeign.preview,
+					action: 'open_chat'
+				})
+			}
+		}
+	}, [
+		chatOpen,
+		props.chatMessages,
+		props.join.userId,
+		props.join.userName,
+		props.minimized,
+		pushNotification
+	])
+
+	// Clear unread badge as soon as the user views the open chat drawer while expanded.
+	useEffect(() => {
+		if (chatOpen && !props.minimized) {
+			setUnreadChatCount(0)
+		}
+	}, [chatOpen, props.minimized])
+
+	// Request active whiteboard & raised-hand state from peers once joined.
+	useEffect(() => {
+		if (!call || callingState !== CallingState.JOINED || stateRequestedRef.current) return
+		stateRequestedRef.current = true
+		sendCallCustomEventSafe(call, {
+			type: 'huriro.state.request',
+			requesterId: props.join.userId
+		})
+	}, [call, callingState, props.join.userId])
+
+	// Subscribe to Stream reaction events (strictly allowlisted).
+	useEffect(() => {
+		if (!call) return
+		return call.on('call.reaction_new', ({ reaction }) => {
+			const allowed = resolveAllowedReaction(reaction.type)
+			if (!allowed) return
+			const senderId = reaction.user?.id ?? null
+			// Skip self-echo when we already rendered the reaction optimistically.
+			if (senderId === props.join.userId) {
+				const lastLocalAt = recentLocalReactionsRef.current.get(allowed.type) ?? 0
+				if (Date.now() - lastLocalAt < 1500) return
+			}
+			const senderName = reaction.user?.name?.trim() || senderId || props.title
+			spawnReaction(allowed, senderId, senderName)
+		})
+	}, [call, props.join.userId, props.title, spawnReaction])
+
+	// Subscribe to Stream custom events for hand raising, shared whiteboard sessions, and real-time chat sync.
+	useEffect(() => {
+		if (!call) return
+		return call.on('custom', (event) => {
+			const parsed = parseMeetingCustomEvent(event.custom, {
+				id: event.user?.id,
+				name: event.user?.name
+			})
+			if (!parsed) return
+
+			switch (parsed.type) {
+				case 'huriro.hand.raise': {
+					const alreadyRaised = latestRaisedHandsRef.current.some((entry) => entry.userId === parsed.userId)
+					setRaisedHands((prev) =>
+						upsertRaisedHand(prev, {
+							userId: parsed.userId,
+							userName: parsed.userName,
+							raisedAt: parsed.raisedAt
+						})
+					)
+					if (!alreadyRaised && parsed.userId !== props.join.userId) {
+						pushNotification({
+							kind: 'hand',
+							title: t('meetings.hand.raised-notification', { name: parsed.userName })
+						})
+					}
+					break
+				}
+				case 'huriro.hand.lower': {
+					setRaisedHands((prev) => prev.filter((entry) => entry.userId !== parsed.userId))
+					break
+				}
+				case 'huriro.hand.lower_user': {
+					setRaisedHands((prev) => prev.filter((entry) => entry.userId !== parsed.targetUserId))
+					break
+				}
+				case 'huriro.hand.lower_all': {
+					setRaisedHands([])
+					break
+				}
+				case 'huriro.whiteboard.start': {
+					const prevBoard = latestSharedWhiteboardRef.current
+					const isNewSession = !prevBoard || prevBoard.pageId !== parsed.pageId
+					setSharedWhiteboard({
+						pageId: parsed.pageId,
+						title: parsed.title,
+						startedByUserId: parsed.startedByUserId,
+						startedByName: parsed.startedByName
+					})
+					setBoardVisible(true)
+					setStageFocus('whiteboard')
+					if (isNewSession && parsed.startedByUserId !== props.join.userId) {
+						pushNotification({
+							kind: 'whiteboard',
+							title: t('meetings.board.started-notification', { name: parsed.startedByName }),
+							body: parsed.title,
+							action: 'open_board'
+						})
+					}
+					break
+				}
+				case 'huriro.whiteboard.select': {
+					setSharedWhiteboard((prev) => ({
+						pageId: parsed.pageId,
+						title: parsed.title,
+						startedByUserId: prev?.startedByUserId ?? parsed.selectedByUserId,
+						startedByName: prev?.startedByName ?? parsed.selectedByName
+					}))
+					setBoardVisible(true)
+					setStageFocus('whiteboard')
+					break
+				}
+				case 'huriro.whiteboard.stop': {
+					setSharedWhiteboard(null)
+					setBoardVisible(false)
+					setStageFocus((current) => (current === 'whiteboard' ? 'participants' : current))
+					break
+				}
+				case 'huriro.chat.new': {
+					// Trigger an immediate API refresh so attachments & server-authoritative rows arrive instantly.
+					void onRefreshChatRef.current?.()
+					break
+				}
+				case 'huriro.state.request': {
+					if (parsed.requesterId === props.join.userId) return
+					// Re-emit our own raised hand if currently raised.
+					const myHand = latestRaisedHandsRef.current.find((entry) => entry.userId === props.join.userId)
+					if (myHand) {
+						sendCallCustomEventSafe(call, {
+							type: 'huriro.hand.raise',
+							userId: myHand.userId,
+							userName: myHand.userName,
+							raisedAt: myHand.raisedAt
+						})
+					}
+					// Re-emit the active shared whiteboard session if we started it (or are host).
+					const board = latestSharedWhiteboardRef.current
+					if (board && (board.startedByUserId === props.join.userId || props.isHost)) {
+						sendCallCustomEventSafe(call, {
+							type: 'huriro.whiteboard.start',
+							pageId: board.pageId,
+							title: board.title,
+							startedByUserId: board.startedByUserId,
+							startedByName: board.startedByName
+						})
+					}
+					break
+				}
+			}
+		})
+	}, [call, props.isHost, props.join.userId, pushNotification])
+
+	const isMyHandRaised = raisedHands.some((entry) => entry.userId === props.join.userId)
+
+	function toggleHandRaise() {
+		if (isMyHandRaised) {
+			setRaisedHands((prev) => prev.filter((entry) => entry.userId !== props.join.userId))
+			sendCallCustomEventSafe(call, {
+				type: 'huriro.hand.lower',
+				userId: props.join.userId
+			})
+			return
+		}
+		const raisedAt = Date.now()
+		setRaisedHands((prev) =>
+			upsertRaisedHand(prev, {
+				userId: props.join.userId,
+				userName: props.join.userName,
+				raisedAt
+			})
+		)
+		sendCallCustomEventSafe(call, {
+			type: 'huriro.hand.raise',
+			userId: props.join.userId,
+			userName: props.join.userName,
+			raisedAt
+		})
+	}
+
+	function lowerUserHand(targetUserId: string) {
+		if (!props.isHost && targetUserId !== props.join.userId) return
+		setRaisedHands((prev) => prev.filter((entry) => entry.userId !== targetUserId))
+		sendCallCustomEventSafe(call, {
+			type: 'huriro.hand.lower_user',
+			targetUserId,
+			byUserId: props.join.userId
+		})
+	}
+
+	function lowerAllHands() {
+		if (!props.isHost) return
+		setRaisedHands([])
+		sendCallCustomEventSafe(call, {
+			type: 'huriro.hand.lower_all',
+			byUserId: props.join.userId
+		})
+	}
+
+	async function handleSendReaction(spec: MeetingReactionSpec) {
+		if (!call) return
+		recentLocalReactionsRef.current.set(spec.type, Date.now())
+		await call.sendReaction({ type: spec.type, emoji_code: spec.emoji })
+		spawnReaction(spec, props.join.userId, props.join.userName)
+	}
+
+	async function handleSendChat(bodyText: string, attachmentFileIds?: readonly string[]) {
+		if (!props.onSendChat) return
+		const sent = await props.onSendChat(bodyText, attachmentFileIds)
+		if (sent && typeof sent === 'object' && 'id' in sent) {
+			seenChatIdsRef.current.add(sent.id)
+			sendCallCustomEventSafe(call, {
+				type: 'huriro.chat.new',
+				messageId: sent.id,
+				senderUserId: props.join.userId,
+				senderName: props.join.userName,
+				previewText: bodyText.trim().slice(0, 140),
+				attachmentCount: attachmentFileIds?.length ?? 0
+			})
+		} else {
+			sendCallCustomEventSafe(call, {
+				type: 'huriro.chat.new',
+				messageId: `chat-${Date.now()}`,
+				senderUserId: props.join.userId,
+				senderName: props.join.userName,
+				previewText: bodyText.trim().slice(0, 140),
+				attachmentCount: attachmentFileIds?.length ?? 0
+			})
+		}
+	}
+
+	const boardRenderArgs: MeetingBoardRenderArgs = {
+		activePageId: sharedWhiteboard?.pageId ?? null,
+		startedByName: sharedWhiteboard?.startedByName ?? null,
+		canManageSession: props.isHost || sharedWhiteboard?.startedByUserId === props.join.userId,
+		onBoardActivated: ({ pageId, title }) => {
+			const nextSession: SharedWhiteboardSession = {
+				pageId,
+				title,
+				startedByUserId: sharedWhiteboard?.startedByUserId ?? props.join.userId,
+				startedByName: sharedWhiteboard?.startedByName ?? props.join.userName
+			}
+			setSharedWhiteboard(nextSession)
+			setBoardVisible(true)
+			setStageFocus('whiteboard')
+			sendCallCustomEventSafe(call, {
+				type: 'huriro.whiteboard.start',
+				pageId,
+				title,
+				startedByUserId: props.join.userId,
+				startedByName: props.join.userName
+			})
+		},
+		onHideLocal: () => {
+			setBoardVisible(false)
+			setStageFocus(hasAnyScreenShare ? 'screen_share' : 'participants')
+		},
+		onEndForAll: () => {
+			setSharedWhiteboard(null)
+			setBoardVisible(false)
+			setStageFocus(hasAnyScreenShare ? 'screen_share' : 'participants')
+			sendCallCustomEventSafe(call, {
+				type: 'huriro.whiteboard.stop',
+				stoppedByUserId: props.join.userId,
+				stoppedByName: props.join.userName
+			})
+		}
+	}
+
 	const pipActionHandlersRef = useRef({
 		toggleMic: () => {},
 		muteMic: () => {},
@@ -460,6 +953,10 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 					isMuted={mic.isMute}
 					isCameraOn={!camera.isMute}
 					isSharing={!share.isMute}
+					hasRemoteScreenShare={hasRemoteScreenShare}
+					hasActiveWhiteboard={Boolean(sharedWhiteboard)}
+					unreadChatCount={unreadChatCount}
+					raisedHandCount={raisedHands.length}
 					audioBlocked={blocked}
 					micPending={mic.isTogglePending}
 					cameraPending={camera.isTogglePending}
@@ -490,9 +987,44 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 					cameras={cameras}
 					selectedCameraId={camera.selectedDevice}
 					participantCount={participants.length}
+					participants={participants}
 					callingStateLabel={statusLabel}
 					audioBlocked={blocked}
 					deviceError={permissionError}
+					hasScreenShare={hasAnyScreenShare}
+					stageFocus={stageFocus}
+					onSelectStageFocus={setStageFocus}
+					boardVisible={boardVisible}
+					onToggleBoardVisible={() => {
+						setBoardVisible((open) => {
+							const next = !open
+							setStageFocus(next ? 'whiteboard' : hasAnyScreenShare ? 'screen_share' : 'participants')
+							return next
+						})
+					}}
+					sharedWhiteboard={sharedWhiteboard}
+					boardRenderArgs={boardRenderArgs}
+					chatOpen={chatOpen}
+					onToggleChatOpen={() => setChatOpen((open) => !open)}
+					unreadChatCount={unreadChatCount}
+					floatingReactions={floatingReactions}
+					tileReactionsByUserId={tileReactionsByUserId}
+					onSendReaction={handleSendReaction}
+					raisedHands={raisedHands}
+					isHandRaised={isMyHandRaised}
+					onToggleHandRaise={toggleHandRaise}
+					onLowerUserHand={lowerUserHand}
+					onLowerAllHands={lowerAllHands}
+					notifications={notifications}
+					onDismissNotification={dismissNotification}
+					onNotificationAction={(action) => {
+						if (action === 'open_chat') setChatOpen(true)
+						if (action === 'open_board') {
+							setBoardVisible(true)
+							setStageFocus('whiteboard')
+						}
+					}}
+					onSendChat={props.onSendChat ? handleSendChat : undefined}
 					onToggleMic={() => void toggleMic()}
 					onToggleCamera={() => void toggleCamera()}
 					onToggleScreenShare={() => void toggleScreenShare()}
@@ -501,7 +1033,14 @@ function ConnectedStreamCall(props: StreamCallRuntimeProps & { readonly onConnec
 					onSelectSpeaker={selectSpeaker}
 					onResumeAudio={() => call?.resumeAudio()}
 					stageContent={
-						<ParticipantGrid participants={participants} videoEnabled={props.join.capabilities.allowCamera} />
+						<ParticipantGrid
+							participants={participants}
+							videoEnabled={props.join.capabilities.allowCamera}
+							localUserId={props.join.userId}
+							raisedHands={raisedHands}
+							tileReactionsByUserId={tileReactionsByUserId}
+							onStopLocalShare={!share.isMute ? () => void toggleScreenShare() : undefined}
+						/>
 					}
 				/>
 			)}

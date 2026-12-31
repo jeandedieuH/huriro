@@ -823,7 +823,11 @@ export interface TaskApiBridge extends TaskAdvancedApiBridge {
 	admitMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
 	denyMeetingGuest(id: string, requestId: string): Promise<MeetingGuestRequestDto>
 	listMeetingChat(id: string): Promise<MeetingChatMessageDto[]>
-	postMeetingChat(id: string, bodyText: string): Promise<MeetingChatMessageDto>
+	postMeetingChat(
+		id: string,
+		bodyText: string,
+		opts?: { readonly attachmentFileIds?: readonly string[] | undefined }
+	): Promise<MeetingChatMessageDto>
 	listCalendarConnections(): Promise<CalendarConnectionDto[]>
 	startCalendarConnect(
 		provider: CalendarProviderKind,

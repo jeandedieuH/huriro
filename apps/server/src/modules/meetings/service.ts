@@ -238,6 +238,20 @@ export async function createMeeting(
 
 	if (body.channelId) {
 		await assertChannelMembership(tx, actor, body.channelId)
+		if (body.messageId) {
+			const [msg] = await tx<{ id: string }[]>`
+				SELECT id
+				FROM chat_messages
+				WHERE workspace_id = ${actor.workspaceId}
+					AND channel_id = ${body.channelId}
+					AND id = ${body.messageId}
+					AND deleted_at IS NULL
+				LIMIT 1
+			`
+			if (!msg) throw new HttpError(404, 'not_found', 'Attached thread message not found in channel')
+		}
+	} else if (body.messageId) {
+		throw new HttpError(422, 'validation_failed', 'messageId requires channelId')
 	}
 
 	const provider =
@@ -255,14 +269,14 @@ export async function createMeeting(
 	const [inserted] = await tx<{ id: string }[]>`
 		INSERT INTO meetings (
 			id, workspace_id, kind, tier, status, media_provider,
-			external_call_type, external_call_cid, channel_id, linked_doc_id, linked_task_id,
+			external_call_type, external_call_cid, channel_id, message_id, linked_doc_id, linked_task_id,
 			title, description, scheduled_start_at, scheduled_end_at, timezone,
 			allow_external_guests, waiting_room_enabled, passcode_hash, public_code,
 			host_user_id, started_at, created_by
 		)
 		VALUES (
 			${meetingId}, ${actor.workspaceId}, ${kind}, ${tier}, ${status}, 'getstream',
-			${callIds.callType}, ${callIds.callCid}, ${body.channelId ?? null},
+			${callIds.callType}, ${callIds.callCid}, ${body.channelId ?? null}, ${body.messageId ?? null},
 			${body.linkedDocId ?? null}, ${body.linkedTaskId ?? null},
 			${body.title.trim()}, ${body.description?.trim() ?? ''},
 			${body.scheduledStartAt ?? null}, ${body.scheduledEndAt ?? null},
