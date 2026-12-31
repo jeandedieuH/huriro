@@ -164,6 +164,19 @@ export {
 	type SyncTransport
 } from './engine'
 export {
+	type FloatingReaction,
+	MEETING_REACTIONS,
+	type MeetingCustomEvent,
+	type MeetingNotificationItem,
+	type MeetingReactionSpec,
+	mergeMeetingChatMessages,
+	parseMeetingCustomEvent,
+	type RaisedHandEntry,
+	resolveAllowedReaction,
+	type SharedWhiteboardSession,
+	upsertRaisedHand
+} from './meeting-events'
+export {
 	buildInstantMeetingPayload,
 	buildMeetingShareMessage,
 	buildPreviewCallSession,

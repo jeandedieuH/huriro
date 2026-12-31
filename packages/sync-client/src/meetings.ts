@@ -4,7 +4,9 @@ import type {
 	CalendarProviderKind,
 	ChatHuddleJoinDto,
 	ChatHuddleSessionDto,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
+	MeetingBoardDto,
 	MeetingChatMessageDto,
 	MeetingControlBody,
 	MeetingDto,
@@ -31,6 +33,7 @@ export interface SharedActiveCallSession {
 	readonly userId: string
 	readonly userName?: string | undefined
 	readonly token: string
+	readonly channelId?: string | null | undefined
 	readonly canManage: boolean
 	readonly isPreview: boolean
 }
@@ -65,6 +68,10 @@ export interface SharedMeetingsApi {
 		bodyText: string,
 		opts?: { readonly attachmentFileIds?: readonly string[] | undefined }
 	): Promise<MeetingChatMessageDto>
+	listMeetingBoards(id: string): Promise<MeetingBoardDto[]>
+	createMeetingBoard(id: string, body?: CreateMeetingBoardBody): Promise<MeetingBoardDto>
+	attachMeetingBoard(id: string, pageId: string): Promise<MeetingBoardDto>
+	detachMeetingBoard(id: string, pageId: string): Promise<void>
 	startAndJoinChannelHuddle(
 		channelId: string,
 		opts?: { readonly tier?: MeetingTier | undefined }
@@ -186,6 +193,38 @@ export function createSharedMeetingsApi(request: MeetingsJsonRequester): SharedM
 				})
 			})
 		},
+		async listMeetingBoards(id) {
+			const res = await request<{ data: MeetingBoardDto[] }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards`
+			)
+			return res.data ?? []
+		},
+		async createMeetingBoard(id, body = {}) {
+			const res = await request<{ data: MeetingBoardDto }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards`,
+				{
+					method: 'POST',
+					body: JSON.stringify(body)
+				}
+			)
+			return res.data
+		},
+		async attachMeetingBoard(id, pageId) {
+			const res = await request<{ data: MeetingBoardDto }>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards/attach`,
+				{
+					method: 'POST',
+					body: JSON.stringify({ pageId })
+				}
+			)
+			return res.data
+		},
+		async detachMeetingBoard(id, pageId) {
+			await request<unknown>(
+				`/api/v1/meetings/${encodeURIComponent(id)}/boards/${encodeURIComponent(pageId)}`,
+				{ method: 'DELETE' }
+			)
+		},
 		async startAndJoinChannelHuddle(channelId, opts) {
 			const tier = opts?.tier ?? 'voice'
 			const huddle = await request<ChatHuddleSessionDto>('/api/v1/chat/huddles', {
@@ -234,7 +273,8 @@ export function createSharedMeetingsApi(request: MeetingsJsonRequester): SharedM
 export function toActiveCallSessionFromJoin(
 	joined: MeetingJoinTokenDto,
 	title: string,
-	canManage: boolean
+	canManage: boolean,
+	channelId?: string | null
 ): SharedActiveCallSession {
 	return {
 		meetingId: joined.meetingId,
@@ -247,6 +287,7 @@ export function toActiveCallSessionFromJoin(
 		userId: joined.userId,
 		userName: joined.userName,
 		token: joined.token,
+		...(channelId !== undefined ? { channelId } : {}),
 		canManage,
 		isPreview: false
 	}
@@ -255,7 +296,8 @@ export function toActiveCallSessionFromJoin(
 export function toActiveCallSessionFromHuddle(
 	huddle: ChatHuddleJoinDto,
 	title: string,
-	canManage = true
+	canManage = true,
+	channelId?: string | null
 ): SharedActiveCallSession {
 	return {
 		meetingId: huddle.huddleId,
@@ -268,6 +310,7 @@ export function toActiveCallSessionFromHuddle(
 		userId: huddle.userId,
 		userName: huddle.userName,
 		token: huddle.token,
+		...(channelId !== undefined ? { channelId } : {}),
 		canManage,
 		isPreview: false
 	}
@@ -277,6 +320,7 @@ export function buildPreviewCallSession(args: {
 	readonly meetingId: string
 	readonly title: string
 	readonly tier: MeetingTier
+	readonly channelId?: string | null | undefined
 	readonly canManage?: boolean | undefined
 }): SharedActiveCallSession {
 	return {
@@ -289,6 +333,7 @@ export function buildPreviewCallSession(args: {
 		callId: args.meetingId,
 		userId: 'preview-user',
 		token: 'preview',
+		...(args.channelId !== undefined ? { channelId: args.channelId } : {}),
 		canManage: Boolean(args.canManage),
 		isPreview: true
 	}

@@ -83,7 +83,8 @@ export default function MeetingsIndexScreen() {
 			await startOrJoinMeeting(runtime.api, {
 				meetingId: meeting.id,
 				title: meeting.title,
-				canManage: false,
+				channelId: meeting.channelId ?? null,
+				canManage: meeting.hostUserId === runtime.engine.currentUserId,
 				isPreview: runtime.isPreview
 			})
 			void hapticSelection()

@@ -298,6 +298,7 @@ export default function ChatThreadScreen() {
 			await useMobileMeetingsStore.getState().joinChannelHuddleById(runtime.api, {
 				huddleId: huddle.id,
 				title: `#${labelName} huddle`,
+				channelId: resolvedChannelId,
 				tier: huddle.tier ?? 'voice',
 				isPreview: runtime.isPreview
 			})

@@ -483,6 +483,7 @@ export function ChatRoomView({
 			await useMobileMeetingsStore.getState().joinChannelHuddleById(runtime.api, {
 				huddleId: huddle.id,
 				title: `#${displayName} huddle`,
+				channelId,
 				tier: huddle.tier ?? 'voice',
 				isPreview: runtime.isPreview
 			})
@@ -509,6 +510,7 @@ export function ChatRoomView({
 			await useMobileMeetingsStore.getState().joinChannelHuddleById(runtime.api, {
 				huddleId: created.id,
 				title: `#${displayName} huddle`,
+				channelId,
 				tier: created.tier ?? tier,
 				isPreview: runtime.isPreview
 			})

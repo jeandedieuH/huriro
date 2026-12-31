@@ -50,6 +50,7 @@ import type {
 	CreateDmBody,
 	CreateDocCommentBody,
 	CreateMailNoteBody,
+	CreateMeetingBoardBody,
 	CreateMeetingBody,
 	CreateOutboundConversationBody,
 	CreatePollBody,
@@ -98,6 +99,8 @@ import type {
 	MailTagDto,
 	MailTemplateDto,
 	MailTimelineDto,
+	MeetingBoardDto,
+	MeetingChatMessageDto,
 	MeetingDto,
 	MeetingJoinTokenDto,
 	MeetingQuotaDto,
@@ -1553,6 +1556,34 @@ export class HuriroMobileApiClient {
 		return this.meetingsApi().startAndJoinChannelHuddle(channelId, {
 			tier: body?.audioOnly === false ? 'video' : 'voice'
 		})
+	}
+
+	listMeetingChat(id: string): Promise<MeetingChatMessageDto[]> {
+		return this.meetingsApi().listMeetingChat(id)
+	}
+
+	postMeetingChat(
+		id: string,
+		bodyText: string,
+		opts?: { readonly attachmentFileIds?: readonly string[] | undefined }
+	): Promise<MeetingChatMessageDto> {
+		return this.meetingsApi().postMeetingChat(id, bodyText, opts)
+	}
+
+	listMeetingBoards(id: string): Promise<MeetingBoardDto[]> {
+		return this.meetingsApi().listMeetingBoards(id)
+	}
+
+	createMeetingBoard(id: string, body?: CreateMeetingBoardBody): Promise<MeetingBoardDto> {
+		return this.meetingsApi().createMeetingBoard(id, body)
+	}
+
+	attachMeetingBoard(id: string, pageId: string): Promise<MeetingBoardDto> {
+		return this.meetingsApi().attachMeetingBoard(id, pageId)
+	}
+
+	detachMeetingBoard(id: string, pageId: string): Promise<void> {
+		return this.meetingsApi().detachMeetingBoard(id, pageId)
 	}
 
 	/** Read-only meetings & huddles quota/tier status — web checkout only (ADR-0024). */

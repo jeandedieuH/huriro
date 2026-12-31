@@ -10,6 +10,20 @@ import type { HuriroMobileApiClient } from '../lib/api-client'
 
 export type MobileActiveCallSession = SharedActiveCallSession
 
+export interface MobileCallBadges {
+	readonly unreadChatCount: number
+	readonly raisedHandCount: number
+	readonly hasActiveWhiteboard: boolean
+	readonly hasActiveScreenShare: boolean
+}
+
+const EMPTY_BADGES: MobileCallBadges = {
+	unreadChatCount: 0,
+	raisedHandCount: 0,
+	hasActiveWhiteboard: false,
+	hasActiveScreenShare: false
+}
+
 interface MobileMeetingsState {
 	readonly meetings: readonly MeetingDto[]
 	readonly quota: MeetingQuotaDto | null
@@ -19,6 +33,7 @@ interface MobileMeetingsState {
 	readonly muted: boolean
 	readonly cameraOff: boolean
 	readonly speakerOn: boolean
+	readonly badges: MobileCallBadges
 	loadMeetings: (api: HuriroMobileApiClient) => Promise<void>
 	loadQuota: (api: HuriroMobileApiClient) => Promise<void>
 	startOrJoinMeeting: (
@@ -26,6 +41,7 @@ interface MobileMeetingsState {
 		args: {
 			readonly meetingId: string
 			readonly title: string
+			readonly channelId?: string | null | undefined
 			readonly canManage?: boolean | undefined
 			readonly isPreview?: boolean | undefined
 		}
@@ -44,6 +60,7 @@ interface MobileMeetingsState {
 		args: {
 			readonly huddleId: string
 			readonly title: string
+			readonly channelId?: string | null | undefined
 			readonly tier?: 'voice' | 'video' | undefined
 			readonly isPreview?: boolean | undefined
 		}
@@ -54,6 +71,7 @@ interface MobileMeetingsState {
 	setMuted: (muted: boolean) => void
 	setCameraOff: (cameraOff: boolean) => void
 	setSpeakerOn: (speakerOn: boolean) => void
+	setBadges: (patch: Partial<MobileCallBadges>) => void
 	clearCall: () => void
 }
 
@@ -66,6 +84,7 @@ export const useMobileMeetingsStore = create<MobileMeetingsState>((set, get) => 
 	muted: false,
 	cameraOff: false,
 	speakerOn: true,
+	badges: EMPTY_BADGES,
 	loadMeetings: async (api) => {
 		set({ loading: true })
 		try {
@@ -84,14 +103,16 @@ export const useMobileMeetingsStore = create<MobileMeetingsState>((set, get) => 
 			: toActiveCallSessionFromJoin(
 					await api.joinMeeting(args.meetingId),
 					args.title,
-					Boolean(args.canManage)
+					Boolean(args.canManage),
+					args.channelId
 				)
 		set({
 			activeCall: session,
 			minimized: false,
 			muted: false,
 			cameraOff: session.tier === 'voice',
-			speakerOn: session.tier === 'video'
+			speakerOn: session.tier === 'video',
+			badges: EMPTY_BADGES
 		})
 	},
 	startOrJoinChannelHuddle: async (api, args) => {
@@ -101,15 +122,22 @@ export const useMobileMeetingsStore = create<MobileMeetingsState>((set, get) => 
 					meetingId: `huddle-${args.channelId}`,
 					title: args.title,
 					tier: audioOnly ? 'voice' : 'video',
+					channelId: args.channelId,
 					canManage: true
 				})
-			: toActiveCallSessionFromHuddle(await api.joinChannelHuddle(args.channelId, { audioOnly }), args.title)
+			: toActiveCallSessionFromHuddle(
+					await api.joinChannelHuddle(args.channelId, { audioOnly }),
+					args.title,
+					true,
+					args.channelId
+				)
 		set({
 			activeCall: session,
 			minimized: false,
 			muted: false,
 			cameraOff: session.tier === 'voice',
-			speakerOn: session.tier !== 'voice'
+			speakerOn: session.tier !== 'voice',
+			badges: EMPTY_BADGES
 		})
 	},
 	joinChannelHuddleById: async (api, args) => {
@@ -118,30 +146,38 @@ export const useMobileMeetingsStore = create<MobileMeetingsState>((set, get) => 
 					meetingId: args.huddleId,
 					title: args.title,
 					tier: args.tier ?? 'voice',
+					channelId: args.channelId,
 					canManage: true
 				})
-			: toActiveCallSessionFromHuddle(await api.joinChatHuddle(args.huddleId), args.title)
+			: toActiveCallSessionFromHuddle(
+					await api.joinChatHuddle(args.huddleId),
+					args.title,
+					true,
+					args.channelId
+				)
 		set({
 			activeCall: session,
 			minimized: false,
 			muted: false,
 			cameraOff: session.tier === 'voice',
-			speakerOn: session.tier !== 'voice'
+			speakerOn: session.tier !== 'voice',
+			badges: EMPTY_BADGES
 		})
 	},
 	leaveActiveCall: async (api) => {
 		const active = get().activeCall
-		set({ activeCall: null, minimized: false })
+		set({ activeCall: null, minimized: false, badges: EMPTY_BADGES })
 		if (active && !active.isPreview) await api.leaveMeeting(active.meetingId).catch(() => {})
 	},
 	endActiveCall: async (api) => {
 		const active = get().activeCall
-		set({ activeCall: null, minimized: false })
+		set({ activeCall: null, minimized: false, badges: EMPTY_BADGES })
 		if (active && !active.isPreview) await api.endMeeting(active.meetingId).catch(() => {})
 	},
 	setMinimized: (minimized) => set({ minimized }),
 	setMuted: (muted) => set({ muted }),
 	setCameraOff: (cameraOff) => set({ cameraOff }),
 	setSpeakerOn: (speakerOn) => set({ speakerOn }),
-	clearCall: () => set({ activeCall: null, minimized: false })
+	setBadges: (patch) => set((state) => ({ badges: { ...state.badges, ...patch } })),
+	clearCall: () => set({ activeCall: null, minimized: false, badges: EMPTY_BADGES })
 }))

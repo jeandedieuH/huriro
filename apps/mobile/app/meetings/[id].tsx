@@ -68,6 +68,7 @@ export default function MeetingDetailScreen() {
 			await startOrJoinMeeting(runtime.api, {
 				meetingId: id,
 				title: meeting?.title ?? 'Huriro Meeting',
+				channelId: meeting?.channelId ?? null,
 				canManage: meeting?.hostUserId === runtime.engine.currentUserId,
 				isPreview: runtime.isPreview
 			})
