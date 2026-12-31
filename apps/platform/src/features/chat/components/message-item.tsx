@@ -382,7 +382,7 @@ export const MessageItem = memo(function MessageItem({
 					)}
 
 					<MessageRichLinks richLinks={message.richLinks} onSelectRichLink={handleSelectRichLink} />
-					<MessageAttachments attachments={message.attachments} />
+					<MessageAttachments attachments={message.attachments} workspaceId={message.workspaceId} />
 					<MessageLinkPreviews linkPreviews={message.linkPreviews} />
 
 					<MessageReactionsBar

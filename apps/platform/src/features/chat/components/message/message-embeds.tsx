@@ -13,14 +13,19 @@ import {
 	FileText,
 	Headphones,
 	Mail,
-	Mic,
 	ShieldAlert,
 	Video
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { formatByteSize, formatMessageTime, getAuthorInitials } from './message-utils'
+import {
+	formatByteSize,
+	formatMessageTime,
+	getAuthorInitials,
+	resolveChatAttachmentUrl
+} from './message-utils'
+import { VoiceNotePlayer } from './voice-note-player'
 
 export interface MessageQuoteBlockProps {
 	readonly quotedMessage: ChatMessageDto
@@ -107,10 +112,11 @@ export function MessageRichLinks({ richLinks, onSelectRichLink }: MessageRichLin
 
 export interface MessageAttachmentsProps {
 	readonly attachments: readonly ChatAttachmentDto[]
+	readonly workspaceId?: string | undefined
 }
 
-/** Elevated media players (video, audio, non-SVG images) and file attachment cards. */
-export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
+/** Elevated media players (video, inline voice notes, non-SVG images) and file attachment cards. */
+export function MessageAttachments({ attachments, workspaceId }: MessageAttachmentsProps) {
 	if (attachments.length === 0) return null
 
 	return (
@@ -118,6 +124,8 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 			{attachments.map((att) => {
 				const safeToRender = att.scanStatus === 'clean' || att.scanStatus === 'unscanned'
 				const lowerType = att.contentType.toLowerCase()
+				const inlineUrl = resolveChatAttachmentUrl(att.downloadUrl, { workspaceId, inline: true })
+				const downloadHref = resolveChatAttachmentUrl(att.downloadUrl, { workspaceId })
 
 				if (safeToRender && lowerType.startsWith('video/')) {
 					return (
@@ -129,7 +137,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 								controls
 								playsInline
 								preload="metadata"
-								src={att.downloadUrl}
+								src={inlineUrl}
 								aria-label={att.filename}
 								className="max-h-72 w-full bg-background object-contain"
 							>
@@ -146,7 +154,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 									</div>
 								</div>
 								<a
-									href={att.downloadUrl}
+									href={downloadHref}
 									download={att.filename}
 									className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
 								>
@@ -159,40 +167,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 				}
 
 				if (safeToRender && lowerType.startsWith('audio/')) {
-					return (
-						<div
-							key={att.fileId}
-							className="w-full max-w-md rounded-xl border border-border/80 bg-card p-3 text-xs shadow-(--shadow-1)"
-						>
-							<div className="flex items-center justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-2">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary">
-										<Mic className="size-4" aria-hidden />
-									</span>
-									<div className="min-w-0">
-										<p className="truncate font-medium text-foreground">{att.filename}</p>
-										<p className="text-[11px] text-muted-foreground tnum">{formatByteSize(att.byteSize)}</p>
-									</div>
-								</div>
-								<a
-									href={att.downloadUrl}
-									download={att.filename}
-									className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
-								>
-									<Download className="size-3.5" aria-hidden />
-									<span>{t('chat.message.attachment-download')}</span>
-								</a>
-							</div>
-							{/* biome-ignore lint/a11y/useMediaCaption: user-recorded voice clips have no static WebVTT caption track */}
-							<audio
-								controls
-								preload="metadata"
-								src={att.downloadUrl}
-								aria-label={att.filename}
-								className="mt-2.5 h-9 w-full"
-							/>
-						</div>
-					)
+					return <VoiceNotePlayer key={att.fileId} attachment={att} workspaceId={workspaceId} />
 				}
 
 				if (safeToRender && lowerType.startsWith('image/') && lowerType !== 'image/svg+xml') {
@@ -202,7 +177,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 							className="max-w-sm overflow-hidden rounded-xl border border-border/80 bg-card shadow-(--shadow-1)"
 						>
 							<img
-								src={att.downloadUrl}
+								src={inlineUrl}
 								alt={att.filename}
 								loading="lazy"
 								className="max-h-64 w-full object-cover"
@@ -213,7 +188,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 									<p className="text-[11px] text-muted-foreground tnum">{formatByteSize(att.byteSize)}</p>
 								</div>
 								<a
-									href={att.downloadUrl}
+									href={downloadHref}
 									download={att.filename}
 									className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
 								>
@@ -239,7 +214,7 @@ export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
 						</div>
 						{safeToRender ? (
 							<a
-								href={att.downloadUrl}
+								href={downloadHref}
 								download={att.filename}
 								className="ms-1 inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
 							>

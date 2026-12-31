@@ -1066,7 +1066,7 @@ export async function hydrateRawMessages(
 				f.id AS "fileId",
 				f.filename,
 				f.content_type AS "contentType",
-				f.byte_size AS "byteSize",
+				f.byte_size::double precision AS "byteSize",
 				f.scan_status AS "scanStatus"
 			FROM chat_message_attachments a
 			JOIN files f ON f.workspace_id = a.workspace_id AND f.id = a.file_id
@@ -1138,9 +1138,9 @@ export async function hydrateRawMessages(
 			fileId: a.fileId,
 			filename: a.filename,
 			contentType: a.contentType,
-			byteSize: a.byteSize,
+			byteSize: Number(a.byteSize),
 			scanStatus: a.scanStatus,
-			downloadUrl: `/api/v1/files/${a.fileId}/download`
+			downloadUrl: `/api/v1/files/${a.fileId}/download?workspaceId=${encodeURIComponent(workspaceId)}`
 		})
 		attachmentsByMsg.set(a.messageId, list)
 	}

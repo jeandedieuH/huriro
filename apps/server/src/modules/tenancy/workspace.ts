@@ -35,13 +35,17 @@ function isExportOrPortalBypassPath(pathname: string): boolean {
 	)
 }
 
-export function workspaceDerive(sql: Sql, auth: Auth | null) {
+export function workspaceDerive(
+	sql: Sql,
+	auth: Auth | null,
+	opts?: { readonly allowQueryWorkspaceId?: boolean | undefined }
+) {
 	return async ({ request, store }: { request: Request; store: unknown }): Promise<WorkspaceScope> => {
 		// requestId is written by the app's observability hooks (onRequest);
 		// the store isn't in this transform's parameter type, hence the cast.
 		const requestId = (store as { requestId?: string } | undefined)?.requestId ?? 'req_unknown'
 		const pathname = new URL(request.url).pathname
-		const workspaceCtx = await requireWorkspaceRequest(auth, request, requestId, sql)
+		const workspaceCtx = await requireWorkspaceRequest(auth, request, requestId, sql, opts)
 		const { workspaceId, session } = workspaceCtx
 		return {
 			workspaceCtx,

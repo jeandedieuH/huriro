@@ -50,7 +50,8 @@ export async function requireWorkspaceRequest(
 	auth: Auth | null,
 	request: Request,
 	requestId: string,
-	sql?: Sql
+	sql?: Sql,
+	opts?: { readonly allowQueryWorkspaceId?: boolean | undefined }
 ): Promise<WorkspaceRequestContext> {
 	if (!auth) throw new HttpError(501, 'not_implemented', 'Auth not configured')
 
@@ -66,7 +67,16 @@ export async function requireWorkspaceRequest(
 
 	const session = await requireSession(auth, request, sql)
 
-	const workspaceId = request.headers.get('x-workspace-id')?.trim()
+	// Browser-initiated media/download GETs (<audio>, <video>, <img>, <a download>)
+	// cannot attach custom headers, so opted-in routes accept `?workspaceId=<uuid>`
+	// while preserving strict X-Workspace-Id precedence whenever the header is present.
+	const headerWorkspaceId = request.headers.get('x-workspace-id')
+	const workspaceId =
+		headerWorkspaceId !== null
+			? headerWorkspaceId.trim()
+			: opts?.allowQueryWorkspaceId
+				? new URL(request.url).searchParams.get('workspaceId')?.trim()
+				: undefined
 	if (!workspaceId || !isUuid(workspaceId)) {
 		throw new HttpError(400, 'workspace_required', 'Valid X-Workspace-Id header is required')
 	}

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "apps/platform/src/features/chat/components/message/message-embeds.tsx"
+        ],
+        "createdAt": "2026-12-31T15:00:08.940Z",
+        "reason": "Pre-existing semantic blockquote reply-quote bar in MessageQuoteBlock (untouched by voice note change)"
+      }
+    ]
+  }
+}

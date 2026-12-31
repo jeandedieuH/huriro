@@ -952,6 +952,13 @@ export const pseudo = {
 	'chat.message.attachment-pending': '⟪Scàànnííng…⟫ ~~~',
 	'chat.message.attachment-infected': '⟪Blóóckééd býý qúúààrààntíínéé⟫ ~~~~~~~',
 	'chat.message.attachment-download': '⟪Dóównlóóààd⟫ ~~~',
+	'chat.voice-note.label': '⟪Vóóíícéé nóótéé⟫ ~~~~',
+	'chat.voice-note.play': '⟪Plààýý vóóíícéé nóótéé⟫ ~~~~~',
+	'chat.voice-note.pause': '⟪Pààúúséé vóóíícéé nóótéé⟫ ~~~~~~',
+	'chat.voice-note.seek': '⟪Séééék vóóíícéé nóótéé⟫ ~~~~~',
+	'chat.voice-note.speed': '⟪Plààýýbààck spééééd {rààtéé}x⟫ ~~~~~~~~',
+	'chat.voice-note.load-error': '⟪Úúnààbléé tóó plààýý vóóíícéé nóótéé.⟫ ~~~~~~~~~',
+	'chat.voice-note.retry': '⟪Réétrýý⟫ ~~',
 	'chat.thread.title': '⟪Thrééààd⟫ ~~',
 	'chat.thread.empty':
 		'⟪Nóó rééplííéés ýýéét. Stààrt àà fóócúúsééd dííscúússííóón hééréé.⟫ ~~~~~~~~~~~~~~~~~',

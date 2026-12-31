@@ -1,5 +1,6 @@
 import type { ChatMessageDto, ChatReactionSummaryDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
+import { API_BASE } from '@/lib/http'
 
 export const QUICK_REACTIONS = ['👍', '🎉', '❤️', '👀', '🚀'] as const
 export const DOCK_QUICK_REACTIONS = ['👍', '🎉', '❤️'] as const
@@ -100,11 +101,53 @@ export function formatDayDividerLabel(iso: string, now = new Date()): string {
 }
 
 export function formatByteSize(bytes: number): string {
-	if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-	if (bytes < 1024) return `${Math.round(bytes)} B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, '')} KB`
-	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`
-	return `${(bytes / (1024 * 1024 * 1024)).toFixed(1).replace(/\.0$/, '')} GB`
+	// Coerce numeric strings defensively (e.g. cached bigint payloads from older sync entries).
+	const numeric = Number(bytes)
+	if (!Number.isFinite(numeric) || numeric <= 0) return '0 B'
+	if (numeric < 1024) return `${Math.round(numeric)} B`
+	if (numeric < 1024 * 1024) return `${(numeric / 1024).toFixed(1).replace(/\.0$/, '')} KB`
+	if (numeric < 1024 * 1024 * 1024) return `${(numeric / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`
+	return `${(numeric / (1024 * 1024 * 1024)).toFixed(1).replace(/\.0$/, '')} GB`
+}
+
+export interface ResolveAttachmentUrlOptions {
+	readonly workspaceId?: string | undefined
+	readonly inline?: boolean | undefined
+}
+
+/**
+ * Resolves a workspace file attachment URL for browser media elements (`<audio>`,
+ * `<video>`, `<img>`) and download links. Appends `workspaceId` (because native HTML
+ * elements cannot send `X-Workspace-Id` headers) and `inline=1` for inline streaming
+ * when requested, while leaving `blob:`, `data:`, and external URLs untouched.
+ */
+export function resolveChatAttachmentUrl(downloadUrl: string, options?: ResolveAttachmentUrlOptions): string {
+	if (!downloadUrl) return downloadUrl
+	if (/^(blob|data):/i.test(downloadUrl)) return downloadUrl
+
+	const isRelativeApiPath = downloadUrl.startsWith('/')
+	if (!isRelativeApiPath && !/^https?:\/\//i.test(downloadUrl)) {
+		return downloadUrl
+	}
+
+	const base = isRelativeApiPath && API_BASE ? `${API_BASE.replace(/\/$/, '')}${downloadUrl}` : downloadUrl
+	const isAbsolute = /^https?:\/\//i.test(base)
+
+	try {
+		const parsed = new URL(base, 'http://huriro.local')
+		const isFileDownloadPath = parsed.pathname.includes('/api/v1/files/')
+		if (isFileDownloadPath) {
+			if (options?.workspaceId && !parsed.searchParams.has('workspaceId')) {
+				parsed.searchParams.set('workspaceId', options.workspaceId)
+			}
+			if (options?.inline && !parsed.searchParams.has('inline')) {
+				parsed.searchParams.set('inline', '1')
+			}
+		}
+		return isAbsolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`
+	} catch {
+		return base
+	}
 }
 
 export function formatReactionTooltip(

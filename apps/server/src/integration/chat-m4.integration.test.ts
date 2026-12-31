@@ -615,10 +615,38 @@ describe('M4 chat, quarantine files, notifications, importers, webhooks & GitHub
 			})
 		)
 		expect(dlRes.status).toBe(200)
+		expect(dlRes.headers.get('content-disposition')).toContain('attachment;')
 		expect(dlRes.headers.get('content-security-policy')).toBe('sandbox')
 		expect(dlRes.headers.get('x-content-type-options')).toBe('nosniff')
 		const downloadedText = Buffer.from(await dlRes.arrayBuffer()).toString('latin1')
 		expect(downloadedText.includes('SecretGPSLocation')).toBe(false)
+
+		// (d) Browser <audio>/<img>/<video> inline media requests pass ?workspaceId=&inline=1
+		// without custom headers and receive inline disposition with sandbox + nosniff.
+		const inlineRes = await app.handle(
+			new Request(
+				`http://localhost/api/v1/files/${pngId}/download?workspaceId=${fixture.workspaceId}&inline=1`,
+				{
+					headers: {
+						'x-test-user-id': fixture.memberBId
+					}
+				}
+			)
+		)
+		expect(inlineRes.status).toBe(200)
+		expect(inlineRes.headers.get('content-disposition')).toContain('inline;')
+		expect(inlineRes.headers.get('content-security-policy')).toBe('sandbox')
+		expect(inlineRes.headers.get('x-content-type-options')).toBe('nosniff')
+
+		// (e) Non-download file metadata endpoints still strictly require X-Workspace-Id header.
+		const metaWithoutHeader = await app.handle(
+			new Request(`http://localhost/api/v1/files/${pngId}?workspaceId=${fixture.workspaceId}`, {
+				headers: {
+					'x-test-user-id': fixture.memberBId
+				}
+			})
+		)
+		expect(metaWithoutHeader.status).toBe(400)
 	})
 
 	test('5. SSRF-safe OpenGraph unfurl populates public previews and blocks 169.254.169.254', async () => {

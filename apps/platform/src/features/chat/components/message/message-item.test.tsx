@@ -5,7 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { expectNoViolations } from '@/lib/test-setup'
 import { MessageItem, type MessageItemProps } from '../message-item'
-import { formatByteSize, getAuthorInitials, shouldGroupMessages } from './message-utils'
+import {
+	formatByteSize,
+	getAuthorInitials,
+	resolveChatAttachmentUrl,
+	shouldGroupMessages
+} from './message-utils'
 
 activateI18n('en')
 
@@ -341,13 +346,21 @@ describe('MessageItem', () => {
 		const { container, props, rerender } = renderMessage({ message: safeMediaMsg })
 		expect(container.querySelector('video[controls]')).toHaveAttribute(
 			'src',
-			'/api/v1/files/0190a0b1-0000-7000-8000-000000000711/download'
+			`/api/v1/files/0190a0b1-0000-7000-8000-000000000711/download?workspaceId=${WORKSPACE_ID}&inline=1`
 		)
-		expect(container.querySelector('audio[controls]')).toHaveAttribute(
+		const voiceCard = screen.getByTestId('voice-note-player')
+		expect(voiceCard.querySelector('audio')).toHaveAttribute(
 			'src',
-			'/api/v1/files/0190a0b1-0000-7000-8000-000000000712/download'
+			`/api/v1/files/0190a0b1-0000-7000-8000-000000000712/download?workspaceId=${WORKSPACE_ID}&inline=1`
 		)
-		expect(screen.getByAltText('preview.png')).toBeInTheDocument()
+		// Voice notes play inline within the thread — no download anchor or native audio download chrome.
+		expect(voiceCard.querySelector('audio[controls]')).toBeNull()
+		expect(voiceCard.querySelector('a[download]')).toBeNull()
+		expect(screen.getByRole('button', { name: t('chat.voice-note.play') })).toBeInTheDocument()
+		expect(screen.getByAltText('preview.png')).toHaveAttribute(
+			'src',
+			`/api/v1/files/0190a0b1-0000-7000-8000-000000000713/download?workspaceId=${WORKSPACE_ID}&inline=1`
+		)
 		await expectNoViolations(container)
 
 		const unsafeMediaMsg = makeMessage({
@@ -390,5 +403,76 @@ describe('MessageItem', () => {
 		expect(screen.getByText(t('chat.message.attachment-pending'))).toBeInTheDocument()
 		expect(screen.getByText(t('chat.message.attachment-infected'))).toBeInTheDocument()
 		await expectNoViolations(container)
+	})
+
+	it('plays, pauses, cycles speed, and formats recorded voice notes inline without a download button', async () => {
+		const voiceMsg = makeMessage({
+			attachments: [
+				{
+					fileId: '0190a0b1-0000-7000-8000-000000000799',
+					filename: 'audio-clip-20261231-131844.webm',
+					contentType: 'audio/webm',
+					byteSize: '49152' as unknown as number,
+					scanStatus: 'clean',
+					downloadUrl: '/api/v1/files/0190a0b1-0000-7000-8000-000000000799/download'
+				}
+			]
+		})
+
+		const { container } = renderMessage({ message: voiceMsg })
+		const voiceCard = screen.getByTestId('voice-note-player')
+		const audio = voiceCard.querySelector('audio') as HTMLAudioElement
+
+		expect(screen.getByText(t('chat.voice-note.label'))).toBeInTheDocument()
+		expect(screen.getByText(/48 KB/)).toBeInTheDocument()
+		expect(voiceCard.querySelector('a')).toBeNull()
+
+		Object.defineProperty(audio, 'duration', { value: 14, configurable: true })
+		const playSpy = vi.spyOn(audio, 'play').mockImplementation(async () => {
+			fireEvent.play(audio)
+		})
+		const pauseSpy = vi.spyOn(audio, 'pause').mockImplementation(() => {
+			fireEvent.pause(audio)
+		})
+
+		fireEvent.loadedMetadata(audio)
+		expect(screen.getByText('0:14')).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.voice-note.play') }))
+		await waitFor(() => {
+			expect(playSpy).toHaveBeenCalledTimes(1)
+			expect(screen.getByRole('button', { name: t('chat.voice-note.pause') })).toBeInTheDocument()
+		})
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.voice-note.speed', { rate: '1' }) }))
+		expect(audio.playbackRate).toBe(1.5)
+		expect(
+			screen.getByRole('button', { name: t('chat.voice-note.speed', { rate: '1.5' }) })
+		).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.voice-note.pause') }))
+		expect(pauseSpy).toHaveBeenCalledTimes(1)
+		expect(screen.getByRole('button', { name: t('chat.voice-note.play') })).toBeInTheDocument()
+
+		await expectNoViolations(container)
+	})
+
+	it('resolves attachment URLs and coerces bigint byte sizes safely', () => {
+		expect(formatByteSize('65536' as unknown as number)).toBe('64 KB')
+		expect(
+			resolveChatAttachmentUrl('/api/v1/files/abc/download', {
+				workspaceId: WORKSPACE_ID,
+				inline: true
+			})
+		).toBe(`/api/v1/files/abc/download?workspaceId=${WORKSPACE_ID}&inline=1`)
+		expect(
+			resolveChatAttachmentUrl(`/api/v1/files/abc/download?workspaceId=${WORKSPACE_ID}`, {
+				workspaceId: WORKSPACE_ID,
+				inline: true
+			})
+		).toBe(`/api/v1/files/abc/download?workspaceId=${WORKSPACE_ID}&inline=1`)
+		expect(resolveChatAttachmentUrl('blob:http://localhost/clip', { workspaceId: WORKSPACE_ID })).toBe(
+			'blob:http://localhost/clip'
+		)
 	})
 })
