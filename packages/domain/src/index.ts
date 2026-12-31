@@ -268,14 +268,17 @@ export type {
 	MeetingQuotaEvaluation,
 	MeetingQuotaInput,
 	MeetingStatus,
-	MeetingTier
+	MeetingTier,
+	PlanIncludedCallingMinutes
 } from './meetings'
 export {
 	canTransitionGuestRequest,
 	computeSafeMaxDurationSeconds,
 	evaluateMeetingQuota,
 	findActiveCalendarBusyBlock,
-	resolveMediaTierEntitlement
+	PLAN_INCLUDED_CALLING_MINUTES,
+	resolveMediaTierEntitlement,
+	resolvePlanIncludedMeetingMinutes
 } from './meetings'
 export type { Action, SystemRoleKey } from './permissions'
 export {

@@ -127,18 +127,160 @@ describe('evaluateMeetingQuota', () => {
 		const exhausted = evaluateMeetingQuota({
 			mode: 'cloud',
 			byokConfigured: false,
-			workspacePlan: 'pro',
+			workspacePlan: 'free',
 			workspacePlanStatus: 'active',
 			addonTier: 'video',
 			addonStatus: 'active',
 			monthlyIncludedMinutes: 1000,
 			periodMinutesUsed: 1500,
-			topupMinutesBalance: 500,
+			topupMinutesBalance: 0,
 			requestedTier: 'video'
 		})
 		expect(exhausted.allowed).toBe(false)
 		expect(exhausted.reason).toBe('quota_exhausted')
 		expect(exhausted.capped100Pct).toBe(true)
+	})
+
+	test('cloud pro includes 3,000 audio-only minutes free and still requires add-on for video', () => {
+		const proVoice = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'pro',
+			workspacePlanStatus: 'active',
+			addonTier: 'none',
+			addonStatus: 'inactive',
+			monthlyIncludedMinutes: 0,
+			periodMinutesUsed: 500,
+			periodAudioMinutesUsed: 500,
+			periodVideoMinutesUsed: 0,
+			topupMinutesBalance: 0,
+			requestedTier: 'voice'
+		})
+		expect(proVoice).toMatchObject({
+			allowed: true,
+			reason: 'ok',
+			effectiveTierLimit: 'voice',
+			planIncludedAudioMinutes: 3000,
+			planIncludedVideoMinutes: 0,
+			audioIncludedMinutes: 3000,
+			audioRemainingMinutes: 2500,
+			remainingMinutes: 2500
+		})
+
+		const proVideoBlocked = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'pro',
+			workspacePlanStatus: 'active',
+			addonTier: 'none',
+			addonStatus: 'inactive',
+			monthlyIncludedMinutes: 0,
+			periodMinutesUsed: 0,
+			periodAudioMinutesUsed: 0,
+			periodVideoMinutesUsed: 0,
+			topupMinutesBalance: 0,
+			requestedTier: 'video'
+		})
+		expect(proVideoBlocked).toMatchObject({
+			allowed: false,
+			reason: 'video_addon_required',
+			effectiveTierLimit: 'voice'
+		})
+
+		// Stacking Voice Huddles add-on (+2,500) on Pro yields 5,500 audio mins
+		const proPlusVoiceAddon = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'pro',
+			workspacePlanStatus: 'active',
+			addonTier: 'voice',
+			addonStatus: 'active',
+			monthlyIncludedMinutes: 2500,
+			periodMinutesUsed: 3200,
+			periodAudioMinutesUsed: 3200,
+			periodVideoMinutesUsed: 0,
+			topupMinutesBalance: 0,
+			requestedTier: 'voice'
+		})
+		expect(proPlusVoiceAddon).toMatchObject({
+			allowed: true,
+			audioIncludedMinutes: 5500,
+			audioRemainingMinutes: 2300,
+			remainingMinutes: 2300
+		})
+	})
+
+	test('cloud business includes 10,000 audio and 2,500 video minutes independently', () => {
+		const bizAudio = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'business',
+			workspacePlanStatus: 'active',
+			addonTier: 'none',
+			addonStatus: 'inactive',
+			monthlyIncludedMinutes: 0,
+			periodMinutesUsed: 5500,
+			periodAudioMinutesUsed: 3000,
+			periodVideoMinutesUsed: 2500,
+			topupMinutesBalance: 0,
+			requestedTier: 'voice'
+		})
+		expect(bizAudio).toMatchObject({
+			allowed: true,
+			reason: 'ok',
+			effectiveTierLimit: 'video',
+			planIncludedAudioMinutes: 10000,
+			planIncludedVideoMinutes: 2500,
+			audioIncludedMinutes: 10000,
+			audioRemainingMinutes: 7000,
+			videoIncludedMinutes: 2500,
+			videoRemainingMinutes: 0,
+			remainingMinutes: 7000
+		})
+
+		const bizVideoExhausted = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'business',
+			workspacePlanStatus: 'active',
+			addonTier: 'none',
+			addonStatus: 'inactive',
+			monthlyIncludedMinutes: 0,
+			periodMinutesUsed: 5500,
+			periodAudioMinutesUsed: 3000,
+			periodVideoMinutesUsed: 2500,
+			topupMinutesBalance: 0,
+			requestedTier: 'video'
+		})
+		expect(bizVideoExhausted).toMatchObject({
+			allowed: false,
+			reason: 'quota_exhausted',
+			videoRemainingMinutes: 0,
+			audioRemainingMinutes: 7000,
+			capped100Pct: true
+		})
+
+		// Stacking Meetings & Video add-on (+3,000) on Business yields 5,500 video mins
+		const bizPlusVideoAddon = evaluateMeetingQuota({
+			mode: 'cloud',
+			byokConfigured: false,
+			workspacePlan: 'business',
+			workspacePlanStatus: 'active',
+			addonTier: 'video',
+			addonStatus: 'active',
+			monthlyIncludedMinutes: 3000,
+			periodMinutesUsed: 2600,
+			periodAudioMinutesUsed: 0,
+			periodVideoMinutesUsed: 2600,
+			topupMinutesBalance: 0,
+			requestedTier: 'video'
+		})
+		expect(bizPlusVideoAddon).toMatchObject({
+			allowed: true,
+			videoIncludedMinutes: 5500,
+			videoRemainingMinutes: 2900,
+			remainingMinutes: 2900
+		})
 	})
 
 	test('cloud limitsExempt allows voice and video calls without add-on or minute balance', () => {

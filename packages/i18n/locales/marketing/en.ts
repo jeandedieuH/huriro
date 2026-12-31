@@ -70,7 +70,7 @@ export const marketingEn = {
 	'landing.hero.lede':
 		'Tasks, docs, chat, and a shared inbox in one local-first workspace, with AI agents that follow your team’s rules.',
 	'landing.hero.trust':
-		'Free up to 5 seats · Pro $15/mo (25 seats) · Business $50/mo (unlimited) · Free to self-host',
+		'Free up to 3 seats · Pro $15/mo (25 seats) · Business $50/mo (unlimited) · Free to self-host',
 	'landing.hero.demo.summary':
 		'Animated product tour: a task moves to done, a teammate types in a shared doc, an email becomes a task, and an agent proposes a change that a human approves.',
 	'landing.hero.demo.pause': 'Pause demo',
@@ -206,7 +206,7 @@ export const marketingEn = {
 	'pricing-teaser.cloud.price': 'From $15',
 	'pricing-teaser.cloud.per': '/ workspace / month',
 	'pricing-teaser.cloud.annual': 'Pro $15 (25 seats) · Business $50 (unlimited)',
-	'pricing-teaser.cloud.trial': 'Free tier up to 5 seats — guests are free',
+	'pricing-teaser.cloud.trial': 'Free tier up to 3 seats (incl. owner) — guests are free',
 	'pricing-teaser.cloud.members': '2 months free on annual billing ($150 / $500)',
 	// landing S11 — final CTA (shared)
 	'final-cta.title': 'Bring your team together.',
@@ -219,7 +219,7 @@ export const marketingEn = {
 	// pricing page
 	'pricing.hero.title': 'Simple workspace pricing. Guests always free.',
 	'pricing.hero.lede':
-		'Self-host Huriro for free, start on Cloud Free (5 seats), or scale with Pro ($15/mo for 25 seats) and Business ($50/mo for unlimited seats).',
+		'Self-host Huriro for free, start on Cloud Free (3 seats), or scale with Pro ($15/mo for 25 seats + 3,000 audio mins) and Business ($50/mo for unlimited seats + 10,000 audio & 2,500 video mins).',
 	// 404
 	'notfound.title': 'This page doesn’t exist.',
 	'notfound.body': 'The link may be broken, or the page moved. Press ⌘K to look around.',
@@ -270,10 +270,10 @@ export const marketingEn = {
 	'pricing.cloud.not-per-seat.body':
 		'Flat price for up to 25 active team members. Guests never count toward your seat limit.',
 	'pricing.cloud.f1': 'Up to 25 team seats — guests are always free',
-	'pricing.cloud.f2': '100 GB storage, 25 MB uploads & all features unlocked',
+	'pricing.cloud.f2': '100 GB storage, 25 MB uploads & 3,000 audio calling mins/mo included',
 	'pricing.cloud.f3': '10,000 automation runs/mo, 25 webhooks, 365-day audit log',
 	'pricing.cloud.f4': 'Managed updates, automated backups, and monitoring',
-	'pricing.cloud.trial': 'Start free up to 5 seats (Free tier)',
+	'pricing.cloud.trial': 'Start free up to 3 seats (Free tier)',
 	'pricing.cloud.payment': 'Card via Polar · Africa Mobile Money via Flutterwave',
 	'pricing.business.name': 'Huriro Cloud Business',
 	'pricing.business.badge': 'Unlimited seats',
@@ -283,33 +283,34 @@ export const marketingEn = {
 	'pricing.business.per.annual': '/ workspace / year',
 	'pricing.business.tagline': 'For growing teams that never want to count seats',
 	'pricing.business.f1': 'Unlimited team seats & unlimited guests',
-	'pricing.business.f2': '500 GB storage, 25 MB uploads & all features unlocked',
+	'pricing.business.f2': '500 GB storage, 25 MB uploads & 10,000 audio + 2,500 video mins/mo included',
 	'pricing.business.f3': '50,000 automation runs/mo, 100 webhooks, unlimited audit log',
 	'pricing.business.f4': 'Managed updates, automated backups, and priority support',
 	'pricing.business.payment': 'Card via Polar · Africa Mobile Money via Flutterwave',
 	'pricing.tiers.eyebrow': 'Cloud plans & add-ons',
 	'pricing.tiers.title': 'Start free, scale cleanly, add calling & AI only if you need them',
 	'pricing.tiers.lede':
-		'Every Cloud workspace starts on Free (5 non-guest seats, 1 GB storage). Upgrade to Pro ($15/mo or $150/yr for 25 seats), Business ($50/mo or $500/yr for unlimited seats), or add standalone Meetings and Cloud AI packs.',
+		'Every Cloud workspace starts on Free (3 non-guest seats incl. owner, 1 GB storage). Upgrade to Pro ($15/mo or $150/yr for 25 seats + 3,000 audio mins/mo), Business ($50/mo or $500/yr for unlimited seats + 10,000 audio & 2,500 video mins/mo), or add standalone calling and Cloud AI packs.',
 	'pricing.tier.free.name': 'Free',
 	'pricing.tier.free.price': '$0 / mo',
 	'pricing.tier.free.desc':
-		'5 non-guest seats (guests free), 1 GB storage, 10 MB files, 1 shared inbox & mailbox, 3 automations (250 runs/mo), 2 webhooks, 2 API keys, 1 agent, 14-day doc history, 7-day audit log.',
+		'3 non-guest seats incl. owner (guests free), 1 GB storage, 10 MB files, 1 shared inbox & mailbox, 3 automations (250 runs/mo), 2 webhooks, 2 API keys, 1 agent, 14-day doc history, 7-day audit log.',
 	'pricing.tier.pro.name': 'Pro',
 	'pricing.tier.pro.price': '$15 / workspace / mo ($150 / yr)',
 	'pricing.tier.pro.desc':
-		'25 non-guest seats (guests free), 100 GB storage, 25 MB files, unlimited automations (10k runs/mo), 25 webhooks, full mail SLAs & macros, SSO, legal holds, password-protected shares, 365-day audit log & exports.',
+		'25 non-guest seats (guests free), 100 GB storage, 25 MB files, 3,000 audio-only calling mins/mo included free, unlimited automations (10k runs/mo), 25 webhooks, full mail SLAs & macros, SSO, legal holds, password-protected shares, 365-day audit log & exports.',
 	'pricing.tier.business.name': 'Business',
 	'pricing.tier.business.price': '$50 / workspace / mo ($500 / yr)',
 	'pricing.tier.business.desc':
-		'Unlimited seats & guests, 500 GB storage, 25 MB files, 50k automation runs/mo, 100 webhooks, full mail SLAs & macros, SSO, legal holds, password-protected shares, unlimited history & audit log.',
+		'Unlimited seats & guests, 500 GB storage, 25 MB files, 10,000 audio + 2,500 video calling mins/mo included free, 50k automation runs/mo, 100 webhooks, full mail SLAs & macros, SSO, legal holds, password-protected shares, unlimited history & audit log.',
 	'pricing.tier.enterprise.name': 'Enterprise',
 	'pricing.tier.enterprise.price': 'Custom',
 	'pricing.tier.enterprise.desc':
 		'Unlimited seats, 10 TB storage, unlimited automation runs & webhooks, dedicated SLAs and procurement invoicing. Contact sales.',
-	'pricing.addons.title': 'Standalone add-ons (Free & Pro)',
-	'pricing.addons.meetings.voice': 'Voice Huddles: $5/mo · 2,500 participant-mins (managed GetStream)',
-	'pricing.addons.meetings.video': 'Meetings & Video: $15/mo · 3,000 participant-mins + screenshare & guests',
+	'pricing.addons.title': 'Standalone add-ons (Free, Pro & Business)',
+	'pricing.addons.meetings.voice':
+		'Additional Voice Huddles: $2/mo · 2,500 participant-mins (managed GetStream)',
+	'pricing.addons.meetings.video': 'Meetings & Video: $10/mo · 3,000 participant-mins + screenshare & guests',
 	'pricing.addons.meetings.topup': 'Minute Top-Up: $10 one-time · +2,500 non-expiring participant-mins',
 	'pricing.addons.ai.starter': 'AI Starter: $10/mo · 10,000 Smart Credits (Vercel AI Gateway)',
 	'pricing.addons.ai.pro': 'AI Pro: $25/mo · 28,000 Smart Credits (free cache hits & embeddings)',
@@ -325,7 +326,7 @@ export const marketingEn = {
 	'pricing.calc.huriro': 'Huriro Cloud',
 	'pricing.calc.tier.pro': 'Pro · up to 25 seats',
 	'pricing.calc.tier.business': 'Business · unlimited seats',
-	'pricing.calc.free-note': 'Teams up to 5 non-guest seats can start on Cloud Free ($0).',
+	'pricing.calc.free-note': 'Teams up to 3 non-guest seats (incl. owner) can start on Cloud Free ($0).',
 	'pricing.calc.per-month': '/ mo',
 	'pricing.calc.per-year': '/ yr',
 	'pricing.calc.savings': 'You save',
@@ -387,7 +388,7 @@ export const marketingEn = {
 		'Same code, same features. Self-hosted runs on your servers for free; on Cloud we run, update, back up, and monitor it for you.',
 	'pricing.faq.q3': 'Is there a free plan?',
 	'pricing.faq.a3':
-		'Yes. Huriro Cloud includes a Free tier for up to 5 non-guest seats (guests are free) and 1 GB of storage.',
+		'Yes. Huriro Cloud includes a Free tier for up to 3 non-guest seats including the owner (guests are free) and 1 GB of storage.',
 	'pricing.faq.q4': 'Do you offer annual billing?',
 	'pricing.faq.a4':
 		'Yes: two months free on annual billing — Pro is $150/year and Business is $500/year per workspace.',
@@ -843,7 +844,7 @@ export const marketingEn = {
 		'Workspace owners control membership, roles, retention policies, exports, and billing. Prestige Tech Ltd follows owner instructions for workspace administration.',
 	'legal.terms.plans.title': 'Plans, add-ons, and Cloud billing',
 	'legal.terms.plans.p1':
-		'Huriro Cloud offers a Free tier (capped at 5 seats and 1 GB storage) and a Pro plan ($10/workspace/month or $100/year). Optional standalone add-ons include Voice Huddles, Meetings & Video (GetStream), and Cloud AI Smart Credits (Vercel AI Gateway), subject to published usage quotas.',
+		'Huriro Cloud offers a Free tier (capped at 3 non-guest seats including the owner and 1 GB storage), Pro ($15/workspace/month or $150/year, 25 seats, 3,000 audio-only calling minutes/month), and Business ($50/workspace/month or $500/year, unlimited seats, 10,000 audio + 2,500 video calling minutes/month). Optional standalone add-ons include Additional Voice Huddles ($2/mo per 2,500 participant-mins), Meetings & Video ($10/mo per 3,000 participant-mins + screenshare & guests), and Cloud AI Smart Credits (Vercel AI Gateway), subject to published usage quotas.',
 	'legal.terms.plans.p2':
 		'Payments are processed on the web only via Polar (cards and digital wallets) or Flutterwave (Africa Mobile Money prepaid passes). Mobile apps never process in-app purchases or billing changes.',
 	'legal.terms.plans.p3':

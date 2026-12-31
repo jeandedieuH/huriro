@@ -239,7 +239,7 @@ describe('workspace limit exemption enforcement', () => {
 })
 
 describe('workspace seat-tier pricing catalog & downgrade guard', () => {
-	test('resolveCheckoutItemSpec defaults to $15/$150 Pro and $50/$500 Business', () => {
+	test('resolveCheckoutItemSpec defaults to $15/$150 Pro, $50/$500 Business, $2/$20 Voice, and $10/$100 Video', () => {
 		const cfg = { mode: 'cloud' as const }
 		expect(resolveCheckoutItemSpec('pro_monthly', cfg)).toMatchObject({
 			item: 'pro_monthly',
@@ -260,6 +260,30 @@ describe('workspace seat-tier pricing catalog & downgrade guard', () => {
 			item: 'business_annual',
 			interval: 'annual',
 			usdCents: 50_000
+		})
+		expect(resolveCheckoutItemSpec('addon_voice_monthly', cfg)).toMatchObject({
+			item: 'addon_voice_monthly',
+			interval: 'monthly',
+			usdCents: 200,
+			allowance: 2500
+		})
+		expect(resolveCheckoutItemSpec('addon_voice_annual', cfg)).toMatchObject({
+			item: 'addon_voice_annual',
+			interval: 'annual',
+			usdCents: 2000,
+			allowance: 2500
+		})
+		expect(resolveCheckoutItemSpec('addon_video_monthly', cfg)).toMatchObject({
+			item: 'addon_video_monthly',
+			interval: 'monthly',
+			usdCents: 1000,
+			allowance: 3000
+		})
+		expect(resolveCheckoutItemSpec('addon_video_annual', cfg)).toMatchObject({
+			item: 'addon_video_annual',
+			interval: 'annual',
+			usdCents: 10_000,
+			allowance: 3000
 		})
 	})
 

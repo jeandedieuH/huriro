@@ -13,13 +13,16 @@ export interface MeetingRow extends MeetingDto {
 }
 
 export interface AddonEntitlementRow {
-	readonly workspacePlan: 'free' | 'pro' | 'enterprise'
+	readonly workspacePlan: 'free' | 'pro' | 'business' | 'enterprise'
 	readonly workspacePlanStatus: string
+	readonly workspacePlanGracePeriodActive: boolean
 	readonly limitsExempt: boolean
 	readonly addonTier: AddonTier
 	readonly addonStatus: AddonStatus
 	readonly monthlyIncludedMinutes: number
 	readonly periodMinutesUsed: number
+	readonly periodAudioMinutesUsed: number
+	readonly periodVideoMinutesUsed: number
 	readonly topupMinutesBalance: number
 	readonly warned80PctAt: string | null
 	readonly capped100PctAt: string | null
@@ -31,8 +34,21 @@ export async function getAddonEntitlementRow(
 	workspaceId: string
 ): Promise<AddonEntitlementRow> {
 	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
-	const [sub] = await tx<{ plan: 'free' | 'pro' | 'enterprise'; status: string }[]>`
-		SELECT plan, status
+	const [sub] = await tx<
+		{
+			plan: 'free' | 'pro' | 'business' | 'enterprise'
+			status: string
+			provider: string
+			gracePeriodEndsAt: string | null
+			manualOverrideExpiresAt: string | null
+		}[]
+	>`
+		SELECT
+			plan,
+			status,
+			provider,
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
+			manual_override_expires_at::text AS "manualOverrideExpiresAt"
 		FROM billing_subscriptions
 		WHERE workspace_id = ${workspaceId}
 	`
@@ -42,9 +58,12 @@ export async function getAddonEntitlementRow(
 			addonStatus: AddonStatus
 			monthlyIncludedMinutes: number
 			periodMinutesUsed: number
+			periodAudioMinutesUsed: number
+			periodVideoMinutesUsed: number
 			topupMinutesBalance: number
 			warned80PctAt: string | null
 			capped100PctAt: string | null
+			usagePeriodStart: string | null
 			currentPeriodStart: string | null
 		}[]
 	>`
@@ -53,24 +72,45 @@ export async function getAddonEntitlementRow(
 			status AS "addonStatus",
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
+			period_audio_minutes_used AS "periodAudioMinutesUsed",
+			period_video_minutes_used AS "periodVideoMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
 			warned_80_pct_at::text AS "warned80PctAt",
 			capped_100_pct_at::text AS "capped100PctAt",
+			usage_period_start::text AS "usagePeriodStart",
 			current_period_start::text AS "currentPeriodStart"
 		FROM billing_addon_subscriptions
 		WHERE workspace_id = ${workspaceId}
 	`
+
+	const nowMs = Date.now()
+	const manualExpiresMs = sub?.manualOverrideExpiresAt ? Date.parse(sub.manualOverrideExpiresAt) : Number.NaN
+	const manualExpired =
+		sub?.provider === 'manual' && Number.isFinite(manualExpiresMs) && manualExpiresMs <= nowMs
+	const graceEndsMs = sub?.gracePeriodEndsAt ? Date.parse(sub.gracePeriodEndsAt) : Number.NaN
+	const workspacePlanGracePeriodActive = !manualExpired && Number.isFinite(graceEndsMs) && graceEndsMs > nowMs
+
+	const currentMonthPrefix = new Date(nowMs).toISOString().slice(0, 7)
+	const addonStatus = addon?.addonStatus ?? 'inactive'
+	const stalePlanOnlyMonth =
+		addonStatus !== 'active' &&
+		addon?.usagePeriodStart != null &&
+		addon.usagePeriodStart.slice(0, 7) !== currentMonthPrefix
+
 	return {
-		workspacePlan: sub?.plan ?? 'free',
-		workspacePlanStatus: sub?.status ?? 'active',
+		workspacePlan: manualExpired ? 'free' : (sub?.plan ?? 'free'),
+		workspacePlanStatus: manualExpired ? 'canceled' : (sub?.status ?? 'active'),
+		workspacePlanGracePeriodActive,
 		limitsExempt,
 		addonTier: addon?.addonTier ?? 'none',
-		addonStatus: addon?.addonStatus ?? 'inactive',
+		addonStatus,
 		monthlyIncludedMinutes: addon?.monthlyIncludedMinutes ?? 0,
-		periodMinutesUsed: addon?.periodMinutesUsed ?? 0,
+		periodMinutesUsed: stalePlanOnlyMonth ? 0 : (addon?.periodMinutesUsed ?? 0),
+		periodAudioMinutesUsed: stalePlanOnlyMonth ? 0 : (addon?.periodAudioMinutesUsed ?? 0),
+		periodVideoMinutesUsed: stalePlanOnlyMonth ? 0 : (addon?.periodVideoMinutesUsed ?? 0),
 		topupMinutesBalance: addon?.topupMinutesBalance ?? 0,
-		warned80PctAt: addon?.warned80PctAt ?? null,
-		capped100PctAt: addon?.capped100PctAt ?? null,
+		warned80PctAt: stalePlanOnlyMonth ? null : (addon?.warned80PctAt ?? null),
+		capped100PctAt: stalePlanOnlyMonth ? null : (addon?.capped100PctAt ?? null),
 		currentPeriodStart: addon?.currentPeriodStart ?? null
 	}
 }

@@ -6,6 +6,7 @@
  * - Idempotent via `stream_webhook_events` + `meeting_usage_ledger` unique index.
  */
 import { isUuid, type Sql, withSystem, withWorkspace } from '@huriro/db'
+import { evaluateMeetingQuota, type MeetingTier } from '@huriro/domain'
 import { isWorkspaceLimitsExempt } from '../../api/entitlements'
 import { HttpError } from '../../api/error'
 import { type MeetingsModuleConfig, resolveStreamCredentials } from './byok'
@@ -152,7 +153,7 @@ export async function ingestStreamWebhook(
 				RETURNING id
 			`
 			if (ledgerInserted.length > 0 && args.cfg.mode === 'cloud') {
-				await accrueCloudAddonMinutes(tx, workspaceId, meeting.id, minutesBilled)
+				await accrueCloudAddonMinutes(tx, workspaceId, meeting.id, meeting.tier, minutesBilled)
 			}
 		}
 
@@ -202,70 +203,168 @@ async function accrueCloudAddonMinutes(
 	tx: Parameters<Parameters<typeof withWorkspace>[2]>[0],
 	workspaceId: string,
 	meetingId: string,
+	mediaTier: MeetingTier,
 	minutesBilled: number
 ): Promise<void> {
 	const limitsExempt = await isWorkspaceLimitsExempt(tx, workspaceId)
+	const audioDelta = mediaTier === 'voice' ? minutesBilled : 0
+	const videoDelta = mediaTier === 'video' ? minutesBilled : 0
+
+	// Always ensure a billing_addon_subscriptions row exists so Pro/Business plan-included
+	// calling minutes are metered even when no standalone add-on was purchased.
+	await tx`
+		INSERT INTO billing_addon_subscriptions (workspace_id, usage_period_start)
+		VALUES (${workspaceId}, date_trunc('month', now()))
+		ON CONFLICT (workspace_id) DO NOTHING
+	`
+
 	if (limitsExempt) {
-		// Record period_minutes_used for ops telemetry without draining top-up balance or firing quota caps.
-		await tx`
-			INSERT INTO billing_addon_subscriptions (workspace_id)
-			VALUES (${workspaceId})
-			ON CONFLICT (workspace_id) DO NOTHING
-		`
 		await tx`
 			UPDATE billing_addon_subscriptions
 			SET
 				period_minutes_used = period_minutes_used + ${minutesBilled},
+				period_audio_minutes_used = period_audio_minutes_used + ${audioDelta},
+				period_video_minutes_used = period_video_minutes_used + ${videoDelta},
+				usage_period_start = COALESCE(usage_period_start, date_trunc('month', now())),
 				version = version + 1
 			WHERE workspace_id = ${workspaceId}
 		`
 		return
 	}
 
+	const [sub] = await tx<
+		{
+			plan: 'free' | 'pro' | 'business' | 'enterprise'
+			status: string
+			provider: string
+			gracePeriodEndsAt: string | null
+			manualOverrideExpiresAt: string | null
+		}[]
+	>`
+		SELECT
+			plan,
+			status,
+			provider,
+			grace_period_ends_at::text AS "gracePeriodEndsAt",
+			manual_override_expires_at::text AS "manualOverrideExpiresAt"
+		FROM billing_subscriptions
+		WHERE workspace_id = ${workspaceId}
+	`
+
 	const [addon] = await tx<
 		{
 			id: string
+			addonTier: 'none' | 'voice' | 'video'
+			addonStatus: 'inactive' | 'active' | 'past_due' | 'canceled'
 			monthlyIncludedMinutes: number
 			periodMinutesUsed: number
+			periodAudioMinutesUsed: number
+			periodVideoMinutesUsed: number
 			topupMinutesBalance: number
 			warned80PctAt: string | null
 			capped100PctAt: string | null
+			usagePeriodStart: string | null
 		}[]
 	>`
 		SELECT
 			id,
+			addon_tier AS "addonTier",
+			status AS "addonStatus",
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
+			period_audio_minutes_used AS "periodAudioMinutesUsed",
+			period_video_minutes_used AS "periodVideoMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
 			warned_80_pct_at::text AS "warned80PctAt",
-			capped_100_pct_at::text AS "capped100PctAt"
+			capped_100_pct_at::text AS "capped100PctAt",
+			usage_period_start::text AS "usagePeriodStart"
 		FROM billing_addon_subscriptions
 		WHERE workspace_id = ${workspaceId}
 		FOR UPDATE
 	`
 	if (!addon) return
 
-	// Consume included monthly minutes first; overflow draws down prepaid top-up balance.
-	const includedRemaining = Math.max(0, addon.monthlyIncludedMinutes - addon.periodMinutesUsed)
-	const topupConsumed = Math.max(0, minutesBilled - includedRemaining)
-	const nextPeriodUsed = addon.periodMinutesUsed + minutesBilled
+	const nowMs = Date.now()
+	const currentMonthPrefix = new Date(nowMs).toISOString().slice(0, 7)
+	const rollMonth =
+		addon.addonStatus !== 'active' &&
+		addon.usagePeriodStart != null &&
+		addon.usagePeriodStart.slice(0, 7) !== currentMonthPrefix
+
+	const baseAudioUsed = rollMonth ? 0 : addon.periodAudioMinutesUsed
+	const baseVideoUsed = rollMonth ? 0 : addon.periodVideoMinutesUsed
+	const basePeriodUsed = rollMonth ? 0 : addon.periodMinutesUsed
+	const baseWarnedAt = rollMonth ? null : addon.warned80PctAt
+	const baseCappedAt = rollMonth ? null : addon.capped100PctAt
+
+	const manualExpiresMs = sub?.manualOverrideExpiresAt ? Date.parse(sub.manualOverrideExpiresAt) : Number.NaN
+	const manualExpired =
+		sub?.provider === 'manual' && Number.isFinite(manualExpiresMs) && manualExpiresMs <= nowMs
+	const graceEndsMs = sub?.gracePeriodEndsAt ? Date.parse(sub.gracePeriodEndsAt) : Number.NaN
+	const workspacePlan = manualExpired ? 'free' : (sub?.plan ?? 'free')
+	const workspacePlanStatus = manualExpired ? 'canceled' : (sub?.status ?? 'active')
+	const workspacePlanGracePeriodActive = !manualExpired && Number.isFinite(graceEndsMs) && graceEndsMs > nowMs
+
+	// Evaluate remaining included monthly allowance for this tier BEFORE this call so overflow drains top-up cleanly.
+	const beforeEval = evaluateMeetingQuota({
+		mode: 'cloud',
+		byokConfigured: false,
+		limitsExempt: false,
+		workspacePlan,
+		workspacePlanStatus,
+		workspacePlanGracePeriodActive,
+		addonTier: addon.addonTier,
+		addonStatus: addon.addonStatus,
+		monthlyIncludedMinutes: addon.monthlyIncludedMinutes,
+		periodMinutesUsed: basePeriodUsed,
+		periodAudioMinutesUsed: baseAudioUsed,
+		periodVideoMinutesUsed: baseVideoUsed,
+		topupMinutesBalance: 0,
+		requestedTier: mediaTier
+	})
+	const includedRemainingBefore = beforeEval.remainingMinutes
+	const topupConsumed = Math.max(0, minutesBilled - includedRemainingBefore)
+
+	const nextAudioUsed = baseAudioUsed + audioDelta
+	const nextVideoUsed = baseVideoUsed + videoDelta
+	const nextPeriodUsed = nextAudioUsed + nextVideoUsed
 	const nextTopup = Math.max(0, addon.topupMinutesBalance - topupConsumed)
-	const totalPool = addon.monthlyIncludedMinutes + addon.topupMinutesBalance
-	const ratio = totalPool > 0 ? nextPeriodUsed / totalPool : 1
-	const crossed80 = !addon.warned80PctAt && ratio >= 0.8
-	const crossed100 = !addon.capped100PctAt && nextPeriodUsed >= addon.monthlyIncludedMinutes + nextTopup
+
+	const afterEval = evaluateMeetingQuota({
+		mode: 'cloud',
+		byokConfigured: false,
+		limitsExempt: false,
+		workspacePlan,
+		workspacePlanStatus,
+		workspacePlanGracePeriodActive,
+		addonTier: addon.addonTier,
+		addonStatus: addon.addonStatus,
+		monthlyIncludedMinutes: addon.monthlyIncludedMinutes,
+		periodMinutesUsed: nextPeriodUsed,
+		periodAudioMinutesUsed: nextAudioUsed,
+		periodVideoMinutesUsed: nextVideoUsed,
+		topupMinutesBalance: nextTopup,
+		requestedTier: mediaTier
+	})
+
+	const crossed80 = !baseWarnedAt && afterEval.warn80Pct
+	const crossed100 = !baseCappedAt && afterEval.capped100Pct
+	const nextWarnedIso = baseWarnedAt ?? (crossed80 ? new Date(nowMs).toISOString() : null)
+	const nextCappedIso = afterEval.capped100Pct ? (baseCappedAt ?? new Date(nowMs).toISOString()) : null
 
 	await tx`
 		UPDATE billing_addon_subscriptions
 		SET
 			period_minutes_used = ${nextPeriodUsed},
+			period_audio_minutes_used = ${nextAudioUsed},
+			period_video_minutes_used = ${nextVideoUsed},
 			topup_minutes_balance = ${nextTopup},
-			warned_80_pct_at = COALESCE(warned_80_pct_at, ${crossed80 ? new Date().toISOString() : null}),
-			capped_100_pct_at = CASE
-				WHEN ${crossed100} THEN now()
-				WHEN ${nextPeriodUsed < addon.monthlyIncludedMinutes + nextTopup} THEN NULL
-				ELSE capped_100_pct_at
+			usage_period_start = CASE
+				WHEN ${rollMonth} OR usage_period_start IS NULL THEN date_trunc('month', now())
+				ELSE usage_period_start
 			END,
+			warned_80_pct_at = ${nextWarnedIso}::timestamptz,
+			capped_100_pct_at = ${nextCappedIso}::timestamptz,
 			version = version + 1
 		WHERE workspace_id = ${workspaceId} AND id = ${addon.id}
 	`
@@ -278,7 +377,13 @@ async function accrueCloudAddonMinutes(
 			targetType: 'billing_addon_subscription',
 			targetId: addon.id,
 			eventType: MEETINGS_EVENTS.QuotaWarned80,
-			payload: { workspaceId, meetingId, periodMinutesUsed: nextPeriodUsed, totalPool }
+			payload: {
+				workspaceId,
+				meetingId,
+				mediaTier,
+				periodMinutesUsed: nextPeriodUsed,
+				totalPool: afterEval.totalPoolMinutes
+			}
 		})
 	}
 	if (crossed100) {
@@ -289,7 +394,13 @@ async function accrueCloudAddonMinutes(
 			targetType: 'billing_addon_subscription',
 			targetId: addon.id,
 			eventType: MEETINGS_EVENTS.QuotaCapped100,
-			payload: { workspaceId, meetingId, periodMinutesUsed: nextPeriodUsed, totalPool }
+			payload: {
+				workspaceId,
+				meetingId,
+				mediaTier,
+				periodMinutesUsed: nextPeriodUsed,
+				totalPool: afterEval.totalPoolMinutes
+			}
 		})
 	}
 }

@@ -369,19 +369,20 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 			}
 		})
 
-		// ADR-0046 excludes guests from seat counts, so wsA starts with 4 active
-		// non-guest seats (owner, admin, memberA, memberB) + 1 guest + 1 suspended.
-		// Reactivating the suspended member fills the 5th Free seat.
-		const reactivateFifth = await apiRequest(app, {
+		// Cloud Free tier caps non-guest seats at 3 (including owner). wsA already has 4 active
+		// non-guest seats (owner, admin, memberA, memberB) + 1 guest + 1 suspended, so reactivating
+		// the suspended member or inviting another non-guest seat is blocked with 402 seat_limit_exceeded.
+		const reactivateBlocked = await apiRequest(app, {
 			method: 'PATCH',
 			path: `/api/v1/members/${fx.suspendedId}/status`,
 			workspaceId: fx.workspaceId,
 			userId: fx.ownerId,
 			body: { status: 'active' }
 		})
-		expect(reactivateFifth.status).toBe(200)
+		expect(reactivateBlocked.status).toBe(402)
+		expect(reactivateBlocked.json['code']).toBe('seat_limit_exceeded')
 
-		// Cloud Free tier 5-seat limit blocks 6th non-guest seat invite before upgrading (wsA now has 5 active seats)
+		// Cloud Free tier 3-seat limit blocks new non-guest seat invites before upgrading
 		const freeSeatBlocked = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/invitations',
@@ -390,14 +391,14 @@ describe('M6 Mobile Push, Cloud Billing (Polar + Flutterwave), & Governance (PG1
 			email: fx.ownerEmail,
 			body: {
 				workspaceId: fx.workspaceId,
-				email: `sixth-seat-${runTag}@test.huriro.xyz`,
+				email: `fourth-seat-${runTag}@test.huriro.xyz`,
 				role: 'member'
 			}
 		})
 		expect(freeSeatBlocked.status).toBe(402)
 		expect(freeSeatBlocked.json['code']).toBe('seat_limit_exceeded')
 
-		// Guests are excluded from seat limits on ALL plans (including Free at 5/5)
+		// Guests are excluded from seat limits on ALL plans (including Free at/above 3/3)
 		const guestInviteAllowed = await apiRequest(app, {
 			method: 'POST',
 			path: '/api/v1/invitations',

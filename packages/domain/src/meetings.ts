@@ -10,16 +10,50 @@ export type GuestRequestStatus = 'waiting' | 'admitted' | 'denied' | 'expired'
 export type AddonTier = 'none' | 'voice' | 'video'
 export type AddonStatus = 'inactive' | 'active' | 'past_due' | 'canceled'
 
+export interface PlanIncludedCallingMinutes {
+	readonly audioMinutes: number
+	readonly videoMinutes: number
+}
+
+/** Monthly participant-minutes included free with each Cloud base plan. */
+export const PLAN_INCLUDED_CALLING_MINUTES: Readonly<
+	Record<'free' | 'pro' | 'business' | 'enterprise', PlanIncludedCallingMinutes>
+> = {
+	free: { audioMinutes: 0, videoMinutes: 0 },
+	pro: { audioMinutes: 3_000, videoMinutes: 0 },
+	business: { audioMinutes: 10_000, videoMinutes: 2_500 },
+	enterprise: { audioMinutes: 10_000, videoMinutes: 2_500 }
+}
+
+/**
+ * Resolves monthly calling participant-minutes included free with a Cloud base plan.
+ * Returns zero when the paid plan is inactive or soft-frozen outside its grace period.
+ */
+export function resolvePlanIncludedMeetingMinutes(
+	plan: 'free' | 'pro' | 'business' | 'enterprise',
+	status: string,
+	gracePeriodActive = false
+): PlanIncludedCallingMinutes {
+	const paidActive =
+		(plan === 'pro' || plan === 'business' || plan === 'enterprise') &&
+		(status === 'active' || status === 'trialing' || (status === 'past_due' && gracePeriodActive))
+	if (!paidActive) return PLAN_INCLUDED_CALLING_MINUTES.free
+	return PLAN_INCLUDED_CALLING_MINUTES[plan]
+}
+
 export interface MeetingQuotaInput {
 	readonly mode: 'selfhost' | 'cloud'
 	readonly byokConfigured: boolean
 	readonly limitsExempt?: boolean | undefined
 	readonly workspacePlan: 'free' | 'pro' | 'business' | 'enterprise'
 	readonly workspacePlanStatus: string
+	readonly workspacePlanGracePeriodActive?: boolean | undefined
 	readonly addonTier: AddonTier
 	readonly addonStatus: AddonStatus
 	readonly monthlyIncludedMinutes: number
 	readonly periodMinutesUsed: number
+	readonly periodAudioMinutesUsed?: number | undefined
+	readonly periodVideoMinutesUsed?: number | undefined
 	readonly topupMinutesBalance: number
 	readonly requestedTier: MeetingTier
 }
@@ -39,6 +73,14 @@ export interface MeetingQuotaEvaluation {
 	readonly usageRatio: number
 	readonly warn80Pct: boolean
 	readonly capped100Pct: boolean
+	readonly planIncludedAudioMinutes: number
+	readonly planIncludedVideoMinutes: number
+	readonly audioIncludedMinutes: number
+	readonly audioMinutesUsed: number
+	readonly audioRemainingMinutes: number
+	readonly videoIncludedMinutes: number
+	readonly videoMinutesUsed: number
+	readonly videoRemainingMinutes: number
 }
 
 /** Evaluates whether a workspace can start or join a huddle/meeting at `requestedTier`. */
@@ -52,7 +94,15 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 			remainingMinutes: 0,
 			usageRatio: 0,
 			warn80Pct: false,
-			capped100Pct: false
+			capped100Pct: false,
+			planIncludedAudioMinutes: 0,
+			planIncludedVideoMinutes: 0,
+			audioIncludedMinutes: 0,
+			audioMinutesUsed: 0,
+			audioRemainingMinutes: 0,
+			videoIncludedMinutes: 0,
+			videoMinutesUsed: 0,
+			videoRemainingMinutes: 0
 		}
 	}
 
@@ -65,16 +115,34 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 			remainingMinutes: 0,
 			usageRatio: 0,
 			warn80Pct: false,
-			capped100Pct: false
+			capped100Pct: false,
+			planIncludedAudioMinutes: 0,
+			planIncludedVideoMinutes: 0,
+			audioIncludedMinutes: 0,
+			audioMinutesUsed: 0,
+			audioRemainingMinutes: 0,
+			videoIncludedMinutes: 0,
+			videoMinutesUsed: 0,
+			videoRemainingMinutes: 0
 		}
 	}
 
-	const totalPoolMinutes = Math.max(0, input.monthlyIncludedMinutes) + Math.max(0, input.topupMinutesBalance)
-	const used = Math.max(0, input.periodMinutesUsed)
-	const remainingMinutes = Math.max(0, totalPoolMinutes - used)
+	const planIncluded = resolvePlanIncludedMeetingMinutes(
+		input.workspacePlan,
+		input.workspacePlanStatus,
+		Boolean(input.workspacePlanGracePeriodActive)
+	)
+	const addonActive = input.addonStatus === 'active' && input.addonTier !== 'none'
+	const addonMinutes = addonActive ? Math.max(0, input.monthlyIncludedMinutes) : 0
+	const addonAudioMinutes = addonActive && input.addonTier === 'voice' ? addonMinutes : 0
+	const addonVideoMinutes = addonActive && input.addonTier === 'video' ? addonMinutes : 0
 
-	// Both Free and Pro/Enterprise workspaces can buy Meetings add-ons standalone on Cloud.
-	if (input.addonStatus !== 'active' || input.addonTier === 'none') {
+	const audioIncludedMinutes = planIncluded.audioMinutes + addonAudioMinutes
+	const videoIncludedMinutes = planIncluded.videoMinutes + addonVideoMinutes
+	const hasVoiceAccess = audioIncludedMinutes > 0 || (addonActive && input.addonTier === 'video')
+	const hasVideoAccess = videoIncludedMinutes > 0
+
+	if (!hasVoiceAccess && !hasVideoAccess) {
 		return {
 			allowed: false,
 			reason: 'addon_required',
@@ -83,36 +151,115 @@ export function evaluateMeetingQuota(input: MeetingQuotaInput): MeetingQuotaEval
 			remainingMinutes: 0,
 			usageRatio: 0,
 			warn80Pct: false,
-			capped100Pct: false
+			capped100Pct: false,
+			planIncludedAudioMinutes: 0,
+			planIncludedVideoMinutes: 0,
+			audioIncludedMinutes: 0,
+			audioMinutesUsed: 0,
+			audioRemainingMinutes: 0,
+			videoIncludedMinutes: 0,
+			videoMinutesUsed: 0,
+			videoRemainingMinutes: 0
 		}
 	}
 
-	if (input.requestedTier === 'video' && input.addonTier !== 'video') {
+	// Support split audio/video usage counters while staying backwards-compatible with single-counter callers.
+	let audioMinutesUsed: number
+	let videoMinutesUsed: number
+	if (input.periodAudioMinutesUsed !== undefined || input.periodVideoMinutesUsed !== undefined) {
+		audioMinutesUsed = Math.max(0, input.periodAudioMinutesUsed ?? 0)
+		videoMinutesUsed = Math.max(0, input.periodVideoMinutesUsed ?? 0)
+	} else {
+		const legacyUsed = Math.max(0, input.periodMinutesUsed)
+		if (addonActive && input.addonTier === 'video' && planIncluded.audioMinutes === 0) {
+			audioMinutesUsed = 0
+			videoMinutesUsed = legacyUsed
+		} else if (input.requestedTier === 'video') {
+			audioMinutesUsed = 0
+			videoMinutesUsed = legacyUsed
+		} else {
+			audioMinutesUsed = legacyUsed
+			videoMinutesUsed = 0
+		}
+	}
+
+	const topup = Math.max(0, input.topupMinutesBalance)
+	const dedicatedAudioRemaining = Math.max(0, audioIncludedMinutes - audioMinutesUsed)
+	const audioOverflowAfterDedicated = Math.max(0, audioMinutesUsed - audioIncludedMinutes)
+	const rawVideoMonthlyRemaining = Math.max(0, videoIncludedMinutes - videoMinutesUsed)
+
+	// A paid Meetings & Video add-on unlocks both video and voice, so voice overflow can draw from its unused minutes.
+	let videoMonthlyRemaining = rawVideoMonthlyRemaining
+	let audioMonthlyRemaining = dedicatedAudioRemaining
+	let audioSpillIntoVideoAddon = 0
+	if (addonActive && input.addonTier === 'video') {
+		const spillableAddonVideo = Math.min(addonVideoMinutes, rawVideoMonthlyRemaining)
+		audioSpillIntoVideoAddon = Math.min(spillableAddonVideo, audioOverflowAfterDedicated)
+		videoMonthlyRemaining = Math.max(0, rawVideoMonthlyRemaining - audioSpillIntoVideoAddon)
+		audioMonthlyRemaining =
+			dedicatedAudioRemaining + Math.max(0, spillableAddonVideo - audioSpillIntoVideoAddon)
+	}
+
+	const audioRemainingMinutes = hasVoiceAccess ? audioMonthlyRemaining + topup : 0
+	const videoRemainingMinutes = hasVideoAccess ? videoMonthlyRemaining + topup : 0
+	const effectiveTierLimit: AddonTier = hasVideoAccess ? 'video' : 'voice'
+
+	if (input.requestedTier === 'video' && !hasVideoAccess) {
 		return {
 			allowed: false,
 			reason: 'video_addon_required',
-			effectiveTierLimit: input.addonTier,
-			totalPoolMinutes,
-			remainingMinutes,
+			effectiveTierLimit,
+			totalPoolMinutes: audioIncludedMinutes + topup,
+			remainingMinutes: audioRemainingMinutes,
 			usageRatio: 0,
 			warn80Pct: false,
-			capped100Pct: false
+			capped100Pct: false,
+			planIncludedAudioMinutes: planIncluded.audioMinutes,
+			planIncludedVideoMinutes: planIncluded.videoMinutes,
+			audioIncludedMinutes,
+			audioMinutesUsed,
+			audioRemainingMinutes,
+			videoIncludedMinutes,
+			videoMinutesUsed,
+			videoRemainingMinutes
 		}
 	}
 
-	const usageRatio = totalPoolMinutes > 0 ? used / totalPoolMinutes : 1
+	const tierRemaining = input.requestedTier === 'video' ? videoRemainingMinutes : audioRemainingMinutes
+	const tierMonthlyIncluded =
+		input.requestedTier === 'video'
+			? videoIncludedMinutes
+			: audioIncludedMinutes > 0
+				? audioIncludedMinutes + (addonActive && input.addonTier === 'video' ? addonVideoMinutes : 0)
+				: addonVideoMinutes
+	const tierUsed =
+		input.requestedTier === 'video'
+			? videoMinutesUsed + audioSpillIntoVideoAddon
+			: audioIncludedMinutes > 0
+				? audioMinutesUsed + (addonActive && input.addonTier === 'video' ? videoMinutesUsed : 0)
+				: audioMinutesUsed + videoMinutesUsed
+	const totalPoolMinutes = tierMonthlyIncluded + topup
+	const usageRatio = totalPoolMinutes > 0 ? Math.min(1, tierUsed / totalPoolMinutes) : 1
 	const warn80Pct = totalPoolMinutes > 0 && usageRatio >= 0.8
-	const capped100Pct = remainingMinutes <= 0
+	const capped100Pct = tierRemaining <= 0
 
 	return {
 		allowed: !capped100Pct,
 		reason: capped100Pct ? 'quota_exhausted' : 'ok',
-		effectiveTierLimit: input.addonTier,
+		effectiveTierLimit,
 		totalPoolMinutes,
-		remainingMinutes,
+		remainingMinutes: tierRemaining,
 		usageRatio,
 		warn80Pct,
-		capped100Pct
+		capped100Pct,
+		planIncludedAudioMinutes: planIncluded.audioMinutes,
+		planIncludedVideoMinutes: planIncluded.videoMinutes,
+		audioIncludedMinutes,
+		audioMinutesUsed,
+		audioRemainingMinutes,
+		videoIncludedMinutes,
+		videoMinutesUsed,
+		videoRemainingMinutes
 	}
 }
 

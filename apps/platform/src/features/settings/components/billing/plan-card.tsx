@@ -130,7 +130,9 @@ export function PlanCard({
 							{isExempt ? 'Unlimited Plan' : currentPriceDisplay}
 						</p>
 						<p className="mt-0.5 text-[11px] text-muted-foreground">
-							{isExempt ? 'All features & quotas unlocked' : 'Free tier: 5 seats · 1 GB · 10 MB/file'}
+							{isExempt
+								? 'All features & quotas unlocked'
+								: 'Free tier: 3 seats (incl. owner) · 1 GB · 10 MB/file'}
 						</p>
 					</div>
 
@@ -236,6 +238,10 @@ export function PlanCard({
 									</li>
 									<li className="flex items-center gap-1.5">
 										<Check className="size-3 text-primary" aria-hidden />
+										3,000 audio-only calling mins/mo included free
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
 										10k automation runs/mo · 25 webhooks · 365d audit
 									</li>
 									<li className="flex items-center gap-1.5">
@@ -274,6 +280,10 @@ export function PlanCard({
 									<li className="flex items-center gap-1.5">
 										<Check className="size-3 text-primary" aria-hidden />
 										500 GB storage · 25 MB files
+									</li>
+									<li className="flex items-center gap-1.5">
+										<Check className="size-3 text-primary" aria-hidden />
+										10,000 audio + 2,500 video calling mins/mo included free
 									</li>
 									<li className="flex items-center gap-1.5">
 										<Check className="size-3 text-primary" aria-hidden />

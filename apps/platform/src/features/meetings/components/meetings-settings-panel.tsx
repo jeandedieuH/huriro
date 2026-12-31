@@ -106,15 +106,25 @@ export function MeetingsSettingsPanel() {
 					title={isCloud ? 'Huddles & Meetings (Managed Cloud)' : 'GetStream Video & Huddles'}
 					description={
 						isCloud
-							? 'Huriro Cloud runs calling on managed infrastructure. Voice Huddles and Video Meetings add-ons work on both Free and Pro plans.'
+							? 'Huriro Cloud runs calling on managed infrastructure. Pro includes 3,000 audio mins/mo, Business includes 10,000 audio + 2,500 video mins/mo, and standalone add-ons work on any plan.'
 							: 'Self-hosted instances use BYOK GetStream Video credentials (encrypted at rest; $100/mo free credits on GetStream).'
 					}
 					badge={
 						isCloud ? (
-							<Badge tone={quota?.addonStatus === 'active' ? 'success' : 'secondary'}>
+							<Badge
+								tone={
+									quota?.addonStatus === 'active' || quota?.canStartVoice || quota?.canStartVideo
+										? 'success'
+										: 'secondary'
+								}
+							>
 								{quota?.addonTier && quota.addonTier !== 'none'
 									? `${quota.addonTier} (${quota.addonStatus})`
-									: 'No active add-on'}
+									: quota?.canStartVideo
+										? 'Plan included (Audio + Video)'
+										: quota?.canStartVoice
+											? 'Plan included (Audio)'
+											: 'No active add-on'}
 							</Badge>
 						) : (
 							<Badge tone={config?.enabled ? 'default' : 'secondary'}>
@@ -131,10 +141,17 @@ export function MeetingsSettingsPanel() {
 								<span>
 									{quota?.limitsExempt ? (
 										<strong>Unlimited (Voice &amp; Video enabled)</strong>
+									) : quota?.addonTier && quota.addonTier !== 'none' ? (
+										<>
+											Active add-on: <strong>{quota.addonTier}</strong> ({quota.addonStatus})
+										</>
+									) : quota?.canStartVideo ? (
+										<strong>Plan included (Audio + Video enabled)</strong>
+									) : quota?.canStartVoice ? (
+										<strong>Plan included (Audio-only enabled)</strong>
 									) : (
 										<>
-											Active add-on: <strong>{quota?.addonTier ?? 'none'}</strong> (
-											{quota?.addonStatus ?? 'inactive'})
+											Active add-on: <strong>none</strong> (inactive)
 										</>
 									)}
 								</span>
@@ -142,7 +159,9 @@ export function MeetingsSettingsPanel() {
 							<p className="text-muted-foreground tnum">
 								{quota?.limitsExempt
 									? `Usage this period: ${(quota.periodMinutesUsed ?? 0).toLocaleString()} participant-minutes (Unlimited).`
-									: `Usage this period: ${(quota?.periodMinutesUsed ?? 0).toLocaleString()} / ${((quota?.monthlyIncludedMinutes ?? 0) + (quota?.topupMinutesBalance ?? 0)).toLocaleString()} participant-minutes. Remaining: ${(quota?.remainingMinutes ?? 0).toLocaleString()} mins.`}
+									: (quota?.audioIncludedMinutes ?? 0) > 0 && (quota?.videoIncludedMinutes ?? 0) > 0
+										? `Audio: ${(quota?.audioMinutesUsed ?? 0).toLocaleString()} / ${(quota?.audioIncludedMinutes ?? 0).toLocaleString()} mins · Video: ${(quota?.videoMinutesUsed ?? 0).toLocaleString()} / ${(quota?.videoIncludedMinutes ?? 0).toLocaleString()} mins${(quota?.topupMinutesBalance ?? 0) > 0 ? ` · Top-up: ${(quota?.topupMinutesBalance ?? 0).toLocaleString()} mins` : ''}.`
+										: `Usage this period: ${(quota?.periodMinutesUsed ?? 0).toLocaleString()} / ${((quota?.monthlyIncludedMinutes ?? 0) + (quota?.topupMinutesBalance ?? 0)).toLocaleString()} participant-minutes. Remaining: ${(quota?.remainingMinutes ?? 0).toLocaleString()} mins.`}
 							</p>
 							{!quota?.limitsExempt ? (
 								<Button type="button" size="sm" onClick={() => setSettingsSection('billing')}>

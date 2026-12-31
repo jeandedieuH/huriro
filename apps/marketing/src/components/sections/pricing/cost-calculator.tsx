@@ -162,7 +162,7 @@ export function CostCalculator({ billing }: CostCalculatorProps) {
 						<p className="tnum mt-0.5 font-mono text-xs text-muted-foreground">
 							{formatUsd(huriro.yearlyUsd)} {mt('pricing.calc.per-year')}
 						</p>
-						{team <= 5 ? (
+						{team <= 3 ? (
 							<p className="mt-1 text-xs text-muted-foreground">{mt('pricing.calc.free-note')}</p>
 						) : null}
 					</div>

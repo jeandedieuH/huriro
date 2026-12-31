@@ -18,9 +18,9 @@ describe('workspace entitlements', () => {
 		expect(checkStorageAndFileLimit(ent, 999_999_999_999, 25_000_000).allowed).toBe(true)
 	})
 
-	test('cloud free enforces 5 seats, 1 GB storage, 10 MB file, and feature caps', () => {
+	test('cloud free enforces 3 seats (incl. owner), 1 GB storage, 10 MB file, and feature caps', () => {
 		const ent = resolveWorkspaceEntitlements({ mode: 'cloud', plan: 'free', status: 'active' })
-		expect(ent.seatLimit).toBe(5)
+		expect(ent.seatLimit).toBe(3)
 		expect(ent.storageLimitBytes).toBe(1_073_741_824)
 		expect(ent.maxFileBytes).toBe(10_485_760)
 		expect(ent.ssoScim).toBe(false)
@@ -28,9 +28,9 @@ describe('workspace entitlements', () => {
 		expect(ent.legalHolds).toBe(false)
 		expect(ent.passwordPublicShares).toBe(false)
 
-		expect(checkSeatLimit(ent, 4, 1).allowed).toBe(true)
-		expect(checkSeatLimit(ent, 5, 1)).toMatchObject({ allowed: false, code: 'seat_limit_exceeded' })
-		expect(checkSeatLimit(ent, 5, 1)).toMatchObject({
+		expect(checkSeatLimit(ent, 2, 1).allowed).toBe(true)
+		expect(checkSeatLimit(ent, 3, 1)).toMatchObject({ allowed: false, code: 'seat_limit_exceeded' })
+		expect(checkSeatLimit(ent, 3, 1)).toMatchObject({
 			reason: expect.stringContaining('$15/mo')
 		})
 
@@ -79,7 +79,7 @@ describe('workspace entitlements', () => {
 		})
 		expect(frozen.effectivePlan).toBe('free')
 		expect(frozen.isSoftFrozen).toBe(true)
-		expect(frozen.seatLimit).toBe(5)
+		expect(frozen.seatLimit).toBe(3)
 	})
 
 	test('cloud business and enterprise provide unlimited seats and scaled quotas', () => {

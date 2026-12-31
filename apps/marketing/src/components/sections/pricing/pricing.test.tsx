@@ -78,7 +78,7 @@ describe('PlanCards', () => {
 		expect(screen.getByText('$0')).toBeInTheDocument()
 		expect(screen.getByText('$15')).toBeInTheDocument()
 		expect(screen.getByText('$50')).toBeInTheDocument()
-		expect(screen.getByText('Start free up to 5 seats (Free tier)')).toBeInTheDocument()
+		expect(screen.getByText('Start free up to 3 seats (Free tier)')).toBeInTheDocument()
 		// never claim SSO/SCIM or "no credit card"
 		expect(container.textContent).not.toMatch(/credit card/i)
 		expect(container.textContent).not.toMatch(/SCIM/)

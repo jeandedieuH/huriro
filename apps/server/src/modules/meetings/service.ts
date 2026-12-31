@@ -83,10 +83,13 @@ async function checkQuotaForTier(
 		limitsExempt: ent.limitsExempt,
 		workspacePlan: ent.workspacePlan,
 		workspacePlanStatus: ent.workspacePlanStatus,
+		workspacePlanGracePeriodActive: ent.workspacePlanGracePeriodActive,
 		addonTier: ent.addonTier,
 		addonStatus: ent.addonStatus,
 		monthlyIncludedMinutes: ent.monthlyIncludedMinutes,
 		periodMinutesUsed: ent.periodMinutesUsed,
+		periodAudioMinutesUsed: ent.periodAudioMinutesUsed,
+		periodVideoMinutesUsed: ent.periodVideoMinutesUsed,
 		topupMinutesBalance: ent.topupMinutesBalance,
 		requestedTier
 	})
@@ -138,13 +141,13 @@ function throwQuotaHttpError(reason: ReturnType<typeof evaluateMeetingQuota>['re
 			throw new HttpError(
 				402,
 				'forbidden',
-				'Activate the Voice Huddles or Meetings & Video add-on in Workspace Billing to use calling'
+				'Upgrade to Pro/Business or activate the Voice Huddles or Meetings & Video add-on in Workspace Billing to use calling'
 			)
 		case 'video_addon_required':
 			throw new HttpError(
 				402,
 				'forbidden',
-				'Video calling, screen sharing, and external meetings require the Meetings & Video add-on'
+				'Video calling, screen sharing, and external meetings require the Business plan or the Meetings & Video add-on'
 			)
 		case 'quota_exhausted':
 			throw new HttpError(
@@ -164,21 +167,40 @@ export async function getMeetingsQuotaSummary(
 ): Promise<MeetingQuotaDto> {
 	const { ent, evalResult: voiceEval } = await checkQuotaForTier(tx, actor, 'voice', cfg)
 	const { evalResult: videoEval } = await checkQuotaForTier(tx, actor, 'video', cfg)
+	const totalIncludedMinutes = voiceEval.audioIncludedMinutes + videoEval.videoIncludedMinutes
+	const dedicatedAudioMonthlyRem = Math.max(0, voiceEval.audioIncludedMinutes - voiceEval.audioMinutesUsed)
+	const videoMonthlyRem = Math.max(0, videoEval.videoRemainingMinutes - ent.topupMinutesBalance)
+	const totalRemainingMinutes =
+		voiceEval.allowed || videoEval.allowed
+			? dedicatedAudioMonthlyRem + videoMonthlyRem + ent.topupMinutesBalance
+			: 0
 	return {
 		mode: cfg.mode,
 		byokConfigured: voiceEval.effectiveTierLimit === 'byok',
 		addonTier: ent.addonTier,
 		addonStatus: ent.addonStatus,
-		monthlyIncludedMinutes: ent.monthlyIncludedMinutes,
+		monthlyIncludedMinutes: totalIncludedMinutes,
 		periodMinutesUsed: ent.periodMinutesUsed,
 		topupMinutesBalance: ent.topupMinutesBalance,
-		remainingMinutes: voiceEval.remainingMinutes,
+		remainingMinutes: totalRemainingMinutes,
+		planIncludedAudioMinutes: voiceEval.planIncludedAudioMinutes,
+		planIncludedVideoMinutes: voiceEval.planIncludedVideoMinutes,
+		audioIncludedMinutes: voiceEval.audioIncludedMinutes,
+		audioMinutesUsed: voiceEval.audioMinutesUsed,
+		audioRemainingMinutes: voiceEval.audioRemainingMinutes,
+		videoIncludedMinutes: videoEval.videoIncludedMinutes,
+		videoMinutesUsed: videoEval.videoMinutesUsed,
+		videoRemainingMinutes: videoEval.videoRemainingMinutes,
 		limitsExempt: ent.limitsExempt,
-		warn80Pct: voiceEval.warn80Pct,
-		capped100Pct: voiceEval.capped100Pct,
+		warn80Pct: voiceEval.warn80Pct || videoEval.warn80Pct,
+		capped100Pct:
+			!ent.limitsExempt &&
+			(totalIncludedMinutes > 0 || ent.topupMinutesBalance > 0) &&
+			!voiceEval.allowed &&
+			!videoEval.allowed,
 		canStartVoice: voiceEval.allowed,
 		canStartVideo: videoEval.allowed,
-		reason: videoEval.allowed ? 'ok' : voiceEval.reason
+		reason: videoEval.allowed || voiceEval.allowed ? 'ok' : voiceEval.reason
 	}
 }
 
@@ -969,10 +991,13 @@ export async function runIdleMeetingsSweepOnce(
 					limitsExempt: ent.limitsExempt,
 					workspacePlan: ent.workspacePlan,
 					workspacePlanStatus: ent.workspacePlanStatus,
+					workspacePlanGracePeriodActive: ent.workspacePlanGracePeriodActive,
 					addonTier: ent.addonTier,
 					addonStatus: ent.addonStatus,
 					monthlyIncludedMinutes: ent.monthlyIncludedMinutes,
 					periodMinutesUsed: ent.periodMinutesUsed,
+					periodAudioMinutesUsed: ent.periodAudioMinutesUsed,
+					periodVideoMinutesUsed: ent.periodVideoMinutesUsed,
 					topupMinutesBalance: ent.topupMinutesBalance,
 					requestedTier: meeting.tier
 				})

@@ -12,7 +12,7 @@ export interface PricingTeaserProps {
 /**
  * S10 Pricing teaser (§6.1) — shared with the features/pricing pages. Two
  * compact cards; the Cloud card gets the aurora. Truthful copy only: Free up
- * to 5 non-guest seats, Pro $15/mo (25 seats), Business $50/mo (unlimited).
+ * to 3 non-guest seats (incl. owner), Pro $15/mo (25 seats), Business $50/mo (unlimited).
  */
 export function PricingTeaser({ className }: PricingTeaserProps) {
 	return (

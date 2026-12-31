@@ -63,7 +63,7 @@ export const marketingPseudo = {
 	'landing.hero.lede':
 		'⟪Tààsks, dóócs, chààt, àànd àà shààrééd íínbóóx íín óónéé lóócààl-fíírst wóórkspààcéé, wííth ÀàÍí ààgéénts thààt fóóllóów ýýóóúúr tééààm’s rúúléés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.hero.trust':
-		'⟪Fréééé úúp tóó 5 sééààts · Próó $15/móó (25 sééààts) · Búúsíínééss $50/móó (úúnlíímíítééd) · Fréééé tóó séélf-hóóst⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Fréééé úúp tóó 3 sééààts · Próó $15/móó (25 sééààts) · Búúsíínééss $50/móó (úúnlíímíítééd) · Fréééé tóó séélf-hóóst⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.hero.demo.summary':
 		'⟪Ààníímààtééd próódúúct tóóúúr: àà tààsk móóvéés tóó dóónéé, àà tééààmmààtéé týýpéés íín àà shààrééd dóóc, ààn éémààííl béécóóméés àà tààsk, àànd ààn ààgéént próópóóséés àà chààngéé thààt àà húúmààn ààppróóvéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'landing.hero.demo.pause': '⟪Pààúúséé déémóó⟫ ~~~~',
@@ -205,7 +205,8 @@ export const marketingPseudo = {
 	'pricing-teaser.cloud.price': '⟪Fróóm $15⟫ ~~~',
 	'pricing-teaser.cloud.per': '⟪/ wóórkspààcéé / móónth⟫ ~~~~~~~',
 	'pricing-teaser.cloud.annual': '⟪Próó $15 (25 sééààts) · Búúsíínééss $50 (úúnlíímíítééd)⟫ ~~~~~~~~~~~~~~~~',
-	'pricing-teaser.cloud.trial': '⟪Fréééé tííéér úúp tóó 5 sééààts — gúúéésts ààréé fréééé⟫ ~~~~~~~~~~~~~~',
+	'pricing-teaser.cloud.trial':
+		'⟪Fréééé tííéér úúp tóó 3 sééààts (ííncl. óównéér) — gúúéésts ààréé fréééé⟫ ~~~~~~~~~~~~~~~~~~~',
 	'pricing-teaser.cloud.members': '⟪2 móónths fréééé óón àànnúúààl bííllííng ($150 / $500)⟫ ~~~~~~~~~~~~~~~~',
 	'final-cta.title': '⟪Brííng ýýóóúúr tééààm tóógééthéér.⟫ ~~~~~~~~~',
 	'final-cta.story':
@@ -217,7 +218,7 @@ export const marketingPseudo = {
 		'⟪Óónéé wóórkspààcéé fóór tààsks, dóócs, chààt, àànd cúústóóméér éémààííl — óópéén sóóúúrcéé, lóócààl-fíírst, wííth ààgéénts búúíílt íín.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.hero.title': '⟪Síímpléé wóórkspààcéé príícííng. Gúúéésts ààlwààýýs fréééé.⟫ ~~~~~~~~~~~~~~~~',
 	'pricing.hero.lede':
-		'⟪Séélf-hóóst Húúrííróó fóór fréééé, stààrt óón Clóóúúd Fréééé (5 sééààts), óór scààléé wííth Próó ($15/móó fóór 25 sééààts) àànd Búúsíínééss ($50/móó fóór úúnlíímíítééd sééààts).⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Séélf-hóóst Húúrííróó fóór fréééé, stààrt óón Clóóúúd Fréééé (3 sééààts), óór scààléé wííth Próó ($15/móó fóór 25 sééààts + 3,000 ààúúdííóó mííns) àànd Búúsíínééss ($50/móó fóór úúnlíímíítééd sééààts + 10,000 ààúúdííóó & 2,500 víídééóó mííns).⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'notfound.title': '⟪Thíís pààgéé dóóéésn’t ééxííst.⟫ ~~~~~~~~',
 	'notfound.body':
 		'⟪Théé líínk mààýý béé bróókéén, óór théé pààgéé móóvééd. Prééss ⌘K tóó lóóóók ààróóúúnd.⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
@@ -269,12 +270,12 @@ export const marketingPseudo = {
 		'⟪Flààt príícéé fóór úúp tóó 25 ààctíívéé tééààm méémbéérs. Gúúéésts néévéér cóóúúnt tóówààrd ýýóóúúr sééààt líímíít.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.cloud.f1': '⟪Úúp tóó 25 tééààm sééààts — gúúéésts ààréé ààlwààýýs fréééé⟫ ~~~~~~~~~~~~~~~',
 	'pricing.cloud.f2':
-		'⟪100 GB stóórààgéé, 25 MB úúplóóààds & ààll fééààtúúréés úúnlóóckééd⟫ ~~~~~~~~~~~~~~~~~~~',
+		'⟪100 GB stóórààgéé, 25 MB úúplóóààds & 3,000 ààúúdííóó cààllííng mííns/móó íínclúúdééd⟫ ~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.cloud.f3':
 		'⟪10,000 ààúútóómààtííóón rúúns/móó, 25 wéébhóóóóks, 365-dààýý ààúúdíít lóóg⟫ ~~~~~~~~~~~~~~~~~~~~',
 	'pricing.cloud.f4':
 		'⟪Màànààgééd úúpdààtéés, ààúútóómààtééd bààckúúps, àànd móóníítóórííng⟫ ~~~~~~~~~~~~~~~~~~',
-	'pricing.cloud.trial': '⟪Stààrt fréééé úúp tóó 5 sééààts (Fréééé tííéér)⟫ ~~~~~~~~~~~~~',
+	'pricing.cloud.trial': '⟪Stààrt fréééé úúp tóó 3 sééààts (Fréééé tííéér)⟫ ~~~~~~~~~~~~~',
 	'pricing.cloud.payment':
 		'⟪Cààrd vííàà Póólààr · Ààfríícàà Móóbííléé Móónééýý vííàà Flúúttéérwààvéé⟫ ~~~~~~~~~~~~~~~~~~',
 	'pricing.business.name': '⟪Húúrííróó Clóóúúd Búúsíínééss⟫ ~~~~~~~',
@@ -287,7 +288,7 @@ export const marketingPseudo = {
 		'⟪Fóór gróówííng tééààms thààt néévéér wàànt tóó cóóúúnt sééààts⟫ ~~~~~~~~~~~~~~~~~',
 	'pricing.business.f1': '⟪Úúnlíímíítééd tééààm sééààts & úúnlíímíítééd gúúéésts⟫ ~~~~~~~~~~~~~~',
 	'pricing.business.f2':
-		'⟪500 GB stóórààgéé, 25 MB úúplóóààds & ààll fééààtúúréés úúnlóóckééd⟫ ~~~~~~~~~~~~~~~~~~~',
+		'⟪500 GB stóórààgéé, 25 MB úúplóóààds & 10,000 ààúúdííóó + 2,500 víídééóó mííns/móó íínclúúdééd⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.business.f3':
 		'⟪50,000 ààúútóómààtííóón rúúns/móó, 100 wéébhóóóóks, úúnlíímíítééd ààúúdíít lóóg⟫ ~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.business.f4':
@@ -298,28 +299,28 @@ export const marketingPseudo = {
 	'pricing.tiers.title':
 		'⟪Stààrt fréééé, scààléé clééàànlýý, ààdd cààllííng & ÀàÍí óónlýý ííf ýýóóúú nééééd théém⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.tiers.lede':
-		'⟪Éévéérýý Clóóúúd wóórkspààcéé stààrts óón Fréééé (5 nóón-gúúéést sééààts, 1 GB stóórààgéé). Úúpgrààdéé tóó Próó ($15/móó óór $150/ýýr fóór 25 sééààts), Búúsíínééss ($50/móó óór $500/ýýr fóór úúnlíímíítééd sééààts), óór ààdd stààndààlóónéé Méééétííngs àànd Clóóúúd ÀàÍí pààcks.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Éévéérýý Clóóúúd wóórkspààcéé stààrts óón Fréééé (3 nóón-gúúéést sééààts ííncl. óównéér, 1 GB stóórààgéé). Úúpgrààdéé tóó Próó ($15/móó óór $150/ýýr fóór 25 sééààts + 3,000 ààúúdííóó mííns/móó), Búúsíínééss ($50/móó óór $500/ýýr fóór úúnlíímíítééd sééààts + 10,000 ààúúdííóó & 2,500 víídééóó mííns/móó), óór ààdd stààndààlóónéé cààllííng àànd Clóóúúd ÀàÍí pààcks.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.tier.free.name': '⟪Fréééé⟫ ~',
 	'pricing.tier.free.price': '⟪$0 / móó⟫ ~~',
 	'pricing.tier.free.desc':
-		'⟪5 nóón-gúúéést sééààts (gúúéésts fréééé), 1 GB stóórààgéé, 10 MB fííléés, 1 shààrééd íínbóóx & mààíílbóóx, 3 ààúútóómààtííóóns (250 rúúns/móó), 2 wéébhóóóóks, 2 ÀàPÍí kééýýs, 1 ààgéént, 14-dààýý dóóc híístóórýý, 7-dààýý ààúúdíít lóóg.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪3 nóón-gúúéést sééààts ííncl. óównéér (gúúéésts fréééé), 1 GB stóórààgéé, 10 MB fííléés, 1 shààrééd íínbóóx & mààíílbóóx, 3 ààúútóómààtííóóns (250 rúúns/móó), 2 wéébhóóóóks, 2 ÀàPÍí kééýýs, 1 ààgéént, 14-dààýý dóóc híístóórýý, 7-dààýý ààúúdíít lóóg.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.tier.pro.name': '⟪Próó⟫ ~',
 	'pricing.tier.pro.price': '⟪$15 / wóórkspààcéé / móó ($150 / ýýr)⟫ ~~~~~~~~~~~',
 	'pricing.tier.pro.desc':
-		'⟪25 nóón-gúúéést sééààts (gúúéésts fréééé), 100 GB stóórààgéé, 25 MB fííléés, úúnlíímíítééd ààúútóómààtííóóns (10k rúúns/móó), 25 wéébhóóóóks, fúúll mààííl SLÀàs & mààcróós, SSÓó, léégààl hóólds, pààsswóórd-próótééctééd shààréés, 365-dààýý ààúúdíít lóóg & ééxpóórts.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪25 nóón-gúúéést sééààts (gúúéésts fréééé), 100 GB stóórààgéé, 25 MB fííléés, 3,000 ààúúdííóó-óónlýý cààllííng mííns/móó íínclúúdééd fréééé, úúnlíímíítééd ààúútóómààtííóóns (10k rúúns/móó), 25 wéébhóóóóks, fúúll mààííl SLÀàs & mààcróós, SSÓó, léégààl hóólds, pààsswóórd-próótééctééd shààréés, 365-dààýý ààúúdíít lóóg & ééxpóórts.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.tier.business.name': '⟪Búúsíínééss⟫ ~~~',
 	'pricing.tier.business.price': '⟪$50 / wóórkspààcéé / móó ($500 / ýýr)⟫ ~~~~~~~~~~~',
 	'pricing.tier.business.desc':
-		'⟪Úúnlíímíítééd sééààts & gúúéésts, 500 GB stóórààgéé, 25 MB fííléés, 50k ààúútóómààtííóón rúúns/móó, 100 wéébhóóóóks, fúúll mààííl SLÀàs & mààcróós, SSÓó, léégààl hóólds, pààsswóórd-próótééctééd shààréés, úúnlíímíítééd híístóórýý & ààúúdíít lóóg.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Úúnlíímíítééd sééààts & gúúéésts, 500 GB stóórààgéé, 25 MB fííléés, 10,000 ààúúdííóó + 2,500 víídééóó cààllííng mííns/móó íínclúúdééd fréééé, 50k ààúútóómààtííóón rúúns/móó, 100 wéébhóóóóks, fúúll mààííl SLÀàs & mààcróós, SSÓó, léégààl hóólds, pààsswóórd-próótééctééd shààréés, úúnlíímíítééd híístóórýý & ààúúdíít lóóg.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.tier.enterprise.name': '⟪Ééntéérprííséé⟫ ~~~~',
 	'pricing.tier.enterprise.price': '⟪Cúústóóm⟫ ~~',
 	'pricing.tier.enterprise.desc':
 		'⟪Úúnlíímíítééd sééààts, 10 TB stóórààgéé, úúnlíímíítééd ààúútóómààtííóón rúúns & wéébhóóóóks, déédíícààtééd SLÀàs àànd próócúúrééméént íínvóóíícííng. Cóóntààct sààléés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
-	'pricing.addons.title': '⟪Stààndààlóónéé ààdd-óóns (Fréééé & Próó)⟫ ~~~~~~~~~~~',
+	'pricing.addons.title': '⟪Stààndààlóónéé ààdd-óóns (Fréééé, Próó & Búúsíínééss)⟫ ~~~~~~~~~~~~~~',
 	'pricing.addons.meetings.voice':
-		'⟪Vóóíícéé Húúddléés: $5/móó · 2,500 pààrtíícíípàànt-mííns (màànààgééd GéétStrééààm)⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Ààddíítííóónààl Vóóíícéé Húúddléés: $2/móó · 2,500 pààrtíícíípàànt-mííns (màànààgééd GéétStrééààm)⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.addons.meetings.video':
-		'⟪Méééétííngs & Víídééóó: $15/móó · 3,000 pààrtíícíípàànt-mííns + scréééénshààréé & gúúéésts⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Méééétííngs & Víídééóó: $10/móó · 3,000 pààrtíícíípàànt-mííns + scréééénshààréé & gúúéésts⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.addons.meetings.topup':
 		'⟪Míínúútéé Tóóp-Úúp: $10 óónéé-tííméé · +2,500 nóón-ééxpíírííng pààrtíícíípàànt-mííns⟫ ~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.addons.ai.starter':
@@ -341,7 +342,7 @@ export const marketingPseudo = {
 	'pricing.calc.tier.pro': '⟪Próó · úúp tóó 25 sééààts⟫ ~~~~~~~',
 	'pricing.calc.tier.business': '⟪Búúsíínééss · úúnlíímíítééd sééààts⟫ ~~~~~~~~~',
 	'pricing.calc.free-note':
-		'⟪Tééààms úúp tóó 5 nóón-gúúéést sééààts cààn stààrt óón Clóóúúd Fréééé ($0).⟫ ~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Tééààms úúp tóó 3 nóón-gúúéést sééààts (ííncl. óównéér) cààn stààrt óón Clóóúúd Fréééé ($0).⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.calc.per-month': '⟪/ móó⟫ ~',
 	'pricing.calc.per-year': '⟪/ ýýr⟫ ~',
 	'pricing.calc.savings': '⟪Ýýóóúú sààvéé⟫ ~~~',
@@ -406,7 +407,7 @@ export const marketingPseudo = {
 		'⟪Sààméé cóódéé, sààméé fééààtúúréés. Séélf-hóóstééd rúúns óón ýýóóúúr séérvéérs fóór fréééé; óón Clóóúúd wéé rúún, úúpdààtéé, bààck úúp, àànd móóníítóór íít fóór ýýóóúú.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.faq.q3': '⟪Íís thééréé àà fréééé plààn?⟫ ~~~~~~~',
 	'pricing.faq.a3':
-		'⟪Ýýéés. Húúrííróó Clóóúúd íínclúúdéés àà Fréééé tííéér fóór úúp tóó 5 nóón-gúúéést sééààts (gúúéésts ààréé fréééé) àànd 1 GB óóf stóórààgéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Ýýéés. Húúrííróó Clóóúúd íínclúúdéés àà Fréééé tííéér fóór úúp tóó 3 nóón-gúúéést sééààts íínclúúdííng théé óównéér (gúúéésts ààréé fréééé) àànd 1 GB óóf stóórààgéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'pricing.faq.q4': '⟪Dóó ýýóóúú óófféér àànnúúààl bííllííng?⟫ ~~~~~~~~~~',
 	'pricing.faq.a4':
 		'⟪Ýýéés: twóó móónths fréééé óón àànnúúààl bííllííng — Próó íís $150/ýýééààr àànd Búúsíínééss íís $500/ýýééààr péér wóórkspààcéé.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
@@ -928,7 +929,7 @@ export const marketingPseudo = {
 		'⟪Wóórkspààcéé óównéérs cóóntróól méémbéérshííp, róóléés, réétééntííóón póólíícííéés, ééxpóórts, àànd bííllííng. Prééstíígéé Tééch Ltd fóóllóóws óównéér íínstrúúctííóóns fóór wóórkspààcéé ààdmííníístrààtííóón.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'legal.terms.plans.title': '⟪Plààns, ààdd-óóns, àànd Clóóúúd bííllííng⟫ ~~~~~~~~~~~~',
 	'legal.terms.plans.p1':
-		'⟪Húúrííróó Clóóúúd óófféérs àà Fréééé tííéér (cààppééd ààt 5 sééààts àànd 1 GB stóórààgéé) àànd àà Próó plààn ($10/wóórkspààcéé/móónth óór $100/ýýééààr). Óóptííóónààl stààndààlóónéé ààdd-óóns íínclúúdéé Vóóíícéé Húúddléés, Méééétííngs & Víídééóó (GéétStrééààm), àànd Clóóúúd ÀàÍí Smààrt Créédííts (Véércéél ÀàÍí Gààtééwààýý), súúbjééct tóó púúblííshééd úúsààgéé qúúóótààs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Húúrííróó Clóóúúd óófféérs àà Fréééé tííéér (cààppééd ààt 3 nóón-gúúéést sééààts íínclúúdííng théé óównéér àànd 1 GB stóórààgéé), Próó ($15/wóórkspààcéé/móónth óór $150/ýýééààr, 25 sééààts, 3,000 ààúúdííóó-óónlýý cààllííng míínúútéés/móónth), àànd Búúsíínééss ($50/wóórkspààcéé/móónth óór $500/ýýééààr, úúnlíímíítééd sééààts, 10,000 ààúúdííóó + 2,500 víídééóó cààllííng míínúútéés/móónth). Óóptííóónààl stààndààlóónéé ààdd-óóns íínclúúdéé Ààddíítííóónààl Vóóíícéé Húúddléés ($2/móó péér 2,500 pààrtíícíípàànt-mííns), Méééétííngs & Víídééóó ($10/móó péér 3,000 pààrtíícíípàànt-mííns + scréééénshààréé & gúúéésts), àànd Clóóúúd ÀàÍí Smààrt Créédííts (Véércéél ÀàÍí Gààtééwààýý), súúbjééct tóó púúblííshééd úúsààgéé qúúóótààs.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'legal.terms.plans.p2':
 		'⟪Pààýýméénts ààréé próócééssééd óón théé wééb óónlýý vííàà Póólààr (cààrds àànd díígíítààl wààllééts) óór Flúúttéérwààvéé (Ààfríícàà Móóbííléé Móónééýý préépààííd pààsséés). Móóbííléé ààpps néévéér próócééss íín-ààpp púúrchààséés óór bííllííng chààngéés.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'legal.terms.plans.p3':

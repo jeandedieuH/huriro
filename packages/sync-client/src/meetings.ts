@@ -372,12 +372,15 @@ export function formatMeetingQuotaBanner(quota: MeetingQuotaDto): {
 	const headline = quota.capped100Pct
 		? 'Monthly meeting minutes reached (manage on web)'
 		: !quota.canStartVoice && !quota.canStartVideo
-			? 'Huddles & Meetings require an add-on or BYOK'
+			? 'Huddles & Meetings require Pro/Business or a calling add-on'
 			: 'Meeting quota above 80%'
+	const hasSplitPools = (quota.audioIncludedMinutes ?? 0) > 0 && (quota.videoIncludedMinutes ?? 0) > 0
 	const detail =
 		quota.mode === 'selfhost'
 			? `Self-hosted BYOK · ${quota.periodMinutesUsed} min tracked this period`
-			: `${quota.periodMinutesUsed} / ${totalPool} participant-min used (${quota.remainingMinutes} left)`
+			: hasSplitPools
+				? `Audio: ${(quota.audioMinutesUsed ?? 0).toLocaleString()} / ${(quota.audioIncludedMinutes ?? 0).toLocaleString()} min · Video: ${(quota.videoMinutesUsed ?? 0).toLocaleString()} / ${(quota.videoIncludedMinutes ?? 0).toLocaleString()} min${quota.topupMinutesBalance > 0 ? ` (+${quota.topupMinutesBalance.toLocaleString()} top-up)` : ''}`
+				: `${quota.periodMinutesUsed} / ${totalPool} participant-min used (${quota.remainingMinutes} left)`
 	return { shouldWarn, headline, detail, tierBadge }
 }
 

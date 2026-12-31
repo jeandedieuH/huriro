@@ -205,6 +205,25 @@ export async function upsertBillingSubscriptionFromSettlement(
 		SET plan = ${args.plan}
 		WHERE id = ${args.workspaceId}
 	`
+
+	// Reset plan-included calling usage when a paid base plan enters a new billing period
+	// and no active standalone calling add-on manages a separate billing period.
+	if (args.currentPeriodStart && args.status === 'active' && args.plan !== 'free') {
+		await tx`
+			UPDATE billing_addon_subscriptions
+			SET
+				period_minutes_used = 0,
+				period_audio_minutes_used = 0,
+				period_video_minutes_used = 0,
+				warned_80_pct_at = NULL,
+				capped_100_pct_at = NULL,
+				usage_period_start = ${args.currentPeriodStart}::timestamptz,
+				version = version + 1
+			WHERE workspace_id = ${args.workspaceId}
+				AND status <> 'active'
+				AND usage_period_start IS DISTINCT FROM ${args.currentPeriodStart}::timestamptz
+		`
+	}
 	return row
 }
 
@@ -398,7 +417,10 @@ export interface BillingAddonRow {
 	readonly currency: BillingCurrency
 	readonly monthlyIncludedMinutes: number
 	readonly periodMinutesUsed: number
+	readonly periodAudioMinutesUsed: number
+	readonly periodVideoMinutesUsed: number
 	readonly topupMinutesBalance: number
+	readonly usagePeriodStart: string | null
 	readonly currentPeriodStart: string | null
 	readonly currentPeriodEnd: string | null
 	readonly gracePeriodEndsAt: string | null
@@ -421,7 +443,10 @@ export async function getBillingAddonRow(
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
+			period_audio_minutes_used AS "periodAudioMinutesUsed",
+			period_video_minutes_used AS "periodVideoMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
+			usage_period_start::text AS "usagePeriodStart",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
 			grace_period_ends_at::text AS "gracePeriodEndsAt",
@@ -453,14 +478,16 @@ export async function upsertBillingAddonFromSettlement(
 		INSERT INTO billing_addon_subscriptions (
 			workspace_id, addon_tier, status, provider, provider_subscription_id,
 			billing_interval, currency, monthly_included_minutes, current_period_start,
-			current_period_end, grace_period_ends_at, renewal_reminder_stage, cancel_at_period_end
+			current_period_end, grace_period_ends_at, renewal_reminder_stage, cancel_at_period_end,
+			usage_period_start
 		)
 		VALUES (
 			${args.workspaceId}, ${args.addonTier}, ${args.status}, ${args.provider},
 			${args.providerSubscriptionId}, ${args.billingInterval}, ${args.currency},
 			${args.monthlyIncludedMinutes}, ${args.currentPeriodStart}::timestamptz,
 			${args.currentPeriodEnd}::timestamptz, ${args.gracePeriodEndsAt ?? null}::timestamptz,
-			NULL, ${args.cancelAtPeriodEnd}
+			NULL, ${args.cancelAtPeriodEnd},
+			COALESCE(${args.currentPeriodStart}::timestamptz, date_trunc('month', now()))
 		)
 		ON CONFLICT (workspace_id) DO UPDATE
 		SET
@@ -477,6 +504,18 @@ export async function upsertBillingAddonFromSettlement(
 				THEN 0
 				ELSE billing_addon_subscriptions.period_minutes_used
 			END,
+			period_audio_minutes_used = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
+				THEN 0
+				ELSE billing_addon_subscriptions.period_audio_minutes_used
+			END,
+			period_video_minutes_used = CASE
+				WHEN EXCLUDED.current_period_start IS NOT NULL
+					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
+				THEN 0
+				ELSE billing_addon_subscriptions.period_video_minutes_used
+			END,
 			warned_80_pct_at = CASE
 				WHEN EXCLUDED.current_period_start IS NOT NULL
 					AND EXCLUDED.current_period_start IS DISTINCT FROM billing_addon_subscriptions.current_period_start
@@ -489,6 +528,7 @@ export async function upsertBillingAddonFromSettlement(
 				THEN NULL
 				ELSE billing_addon_subscriptions.capped_100_pct_at
 			END,
+			usage_period_start = COALESCE(EXCLUDED.current_period_start, billing_addon_subscriptions.usage_period_start),
 			current_period_start = COALESCE(EXCLUDED.current_period_start, billing_addon_subscriptions.current_period_start),
 			current_period_end = COALESCE(EXCLUDED.current_period_end, billing_addon_subscriptions.current_period_end),
 			grace_period_ends_at = EXCLUDED.grace_period_ends_at,
@@ -506,7 +546,10 @@ export async function upsertBillingAddonFromSettlement(
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
+			period_audio_minutes_used AS "periodAudioMinutesUsed",
+			period_video_minutes_used AS "periodVideoMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
+			usage_period_start::text AS "usagePeriodStart",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
 			grace_period_ends_at::text AS "gracePeriodEndsAt",
@@ -546,7 +589,10 @@ export async function creditBillingTopupMinutes(
 			currency,
 			monthly_included_minutes AS "monthlyIncludedMinutes",
 			period_minutes_used AS "periodMinutesUsed",
+			period_audio_minutes_used AS "periodAudioMinutesUsed",
+			period_video_minutes_used AS "periodVideoMinutesUsed",
 			topup_minutes_balance AS "topupMinutesBalance",
+			usage_period_start::text AS "usagePeriodStart",
 			current_period_start::text AS "currentPeriodStart",
 			current_period_end::text AS "currentPeriodEnd",
 			grace_period_ends_at::text AS "gracePeriodEndsAt",

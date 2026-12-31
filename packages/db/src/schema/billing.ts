@@ -42,7 +42,7 @@ export const billingSubscriptions = pgTable(
 		billingInterval: text('billing_interval', { enum: ['monthly', 'annual'] })
 			.notNull()
 			.default('monthly'),
-		seatLimit: integer('seat_limit').default(5),
+		seatLimit: integer('seat_limit').default(3),
 		storageLimitBytes: bigint('storage_limit_bytes', { mode: 'number' }).notNull().default(1_073_741_824),
 		currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
 		currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
@@ -107,7 +107,10 @@ export const billingAddonSubscriptions = pgTable(
 		currency: text('currency').notNull().default('USD'),
 		monthlyIncludedMinutes: integer('monthly_included_minutes').notNull().default(0),
 		periodMinutesUsed: integer('period_minutes_used').notNull().default(0),
+		periodAudioMinutesUsed: integer('period_audio_minutes_used').notNull().default(0),
+		periodVideoMinutesUsed: integer('period_video_minutes_used').notNull().default(0),
 		topupMinutesBalance: integer('topup_minutes_balance').notNull().default(0),
+		usagePeriodStart: timestamp('usage_period_start', { withTimezone: true }),
 		warned80PctAt: timestamp('warned_80_pct_at', { withTimezone: true }),
 		capped100PctAt: timestamp('capped_100_pct_at', { withTimezone: true }),
 		currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),

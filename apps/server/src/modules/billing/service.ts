@@ -20,7 +20,8 @@ import {
 	evaluateAiCreditQuota,
 	evaluateMeetingQuota,
 	getFlutterwaveCountrySpec,
-	listFlutterwaveCountries
+	listFlutterwaveCountries,
+	resolvePlanIncludedMeetingMinutes
 } from '@huriro/domain'
 import { withIdempotency } from '../../api/context'
 import { getWorkspaceEntitlements, isWorkspaceLimitsExempt } from '../../api/entitlements'
@@ -166,19 +167,41 @@ export async function getWorkspaceBillingSummary(
 		cfg.businessAnnualUsdCents ?? BILLING_DEFAULTS.businessAnnualUsdCents
 	)
 
-	const quotaEval = evaluateMeetingQuota({
-		mode: 'cloud',
+	const currentMonthPrefix = new Date().toISOString().slice(0, 7)
+	const stalePlanOnlyMonth =
+		addonRow &&
+		addonRow.status !== 'active' &&
+		addonRow.usagePeriodStart &&
+		addonRow.usagePeriodStart.slice(0, 7) !== currentMonthPrefix
+	const effectiveAudioUsed = stalePlanOnlyMonth ? 0 : (addonRow?.periodAudioMinutesUsed ?? 0)
+	const effectiveVideoUsed = stalePlanOnlyMonth ? 0 : (addonRow?.periodVideoMinutesUsed ?? 0)
+	const effectivePeriodUsed = stalePlanOnlyMonth
+		? 0
+		: (addonRow?.periodMinutesUsed ?? effectiveAudioUsed + effectiveVideoUsed)
+	const topupBalance = addonRow?.topupMinutesBalance ?? 0
+
+	const quotaBase = {
+		mode: 'cloud' as const,
 		byokConfigured: false,
 		limitsExempt: entitlements.limitsExempt,
 		workspacePlan: subscription.plan,
 		workspacePlanStatus: subscription.status,
-		addonTier: addonRow?.addonTier ?? 'none',
-		addonStatus: addonRow?.status ?? 'inactive',
+		workspacePlanGracePeriodActive: entitlements.inGracePeriod,
+		addonTier: addonRow?.addonTier ?? ('none' as const),
+		addonStatus: addonRow?.status ?? ('inactive' as const),
 		monthlyIncludedMinutes: addonRow?.monthlyIncludedMinutes ?? 0,
-		periodMinutesUsed: addonRow?.periodMinutesUsed ?? 0,
-		topupMinutesBalance: addonRow?.topupMinutesBalance ?? 0,
-		requestedTier: addonRow?.addonTier === 'video' ? 'video' : 'voice'
-	})
+		periodMinutesUsed: effectivePeriodUsed,
+		periodAudioMinutesUsed: effectiveAudioUsed,
+		periodVideoMinutesUsed: effectiveVideoUsed,
+		topupMinutesBalance: topupBalance
+	}
+	const voiceEval = evaluateMeetingQuota({ ...quotaBase, requestedTier: 'voice' })
+	const videoEval = evaluateMeetingQuota({ ...quotaBase, requestedTier: 'video' })
+	const totalIncludedMinutes = voiceEval.audioIncludedMinutes + videoEval.videoIncludedMinutes
+	const dedicatedAudioMonthlyRem = Math.max(0, voiceEval.audioIncludedMinutes - voiceEval.audioMinutesUsed)
+	const videoMonthlyRem = Math.max(0, videoEval.videoRemainingMinutes - topupBalance)
+	const totalRemainingMinutes =
+		voiceEval.allowed || videoEval.allowed ? dedicatedAudioMonthlyRem + videoMonthlyRem + topupBalance : 0
 
 	const addon: BillingAddonSummaryDto = {
 		addonTier: addonRow?.addonTier ?? 'none',
@@ -186,12 +209,23 @@ export async function getWorkspaceBillingSummary(
 		provider: addonRow?.provider ?? 'polar',
 		billingInterval: addonRow?.billingInterval ?? 'monthly',
 		currency: addonRow?.currency ?? 'USD',
-		monthlyIncludedMinutes: addonRow?.monthlyIncludedMinutes ?? 0,
-		periodMinutesUsed: addonRow?.periodMinutesUsed ?? 0,
-		topupMinutesBalance: addonRow?.topupMinutesBalance ?? 0,
-		remainingMinutes: quotaEval.remainingMinutes,
-		warn80Pct: quotaEval.warn80Pct,
-		capped100Pct: quotaEval.capped100Pct,
+		monthlyIncludedMinutes: totalIncludedMinutes,
+		periodMinutesUsed: effectivePeriodUsed,
+		topupMinutesBalance: topupBalance,
+		remainingMinutes: totalRemainingMinutes,
+		planIncludedAudioMinutes: voiceEval.planIncludedAudioMinutes,
+		planIncludedVideoMinutes: voiceEval.planIncludedVideoMinutes,
+		audioIncludedMinutes: voiceEval.audioIncludedMinutes,
+		audioMinutesUsed: voiceEval.audioMinutesUsed,
+		audioRemainingMinutes: voiceEval.audioRemainingMinutes,
+		videoIncludedMinutes: videoEval.videoIncludedMinutes,
+		videoMinutesUsed: videoEval.videoMinutesUsed,
+		videoRemainingMinutes: videoEval.videoRemainingMinutes,
+		warn80Pct: voiceEval.warn80Pct || videoEval.warn80Pct,
+		capped100Pct:
+			(voiceEval.audioIncludedMinutes > 0 || videoEval.videoIncludedMinutes > 0) &&
+			!voiceEval.allowed &&
+			!videoEval.allowed,
 		currentPeriodStart: addonRow?.currentPeriodStart ?? null,
 		currentPeriodEnd: addonRow?.currentPeriodEnd ?? null,
 		gracePeriodEndsAt: addonRow?.gracePeriodEndsAt ?? null,
@@ -394,16 +428,24 @@ export async function createBillingCheckout(
 		}
 	}
 
-	// Top-up minute packs require an active Meetings add-on; AI top-ups work standalone!
+	// Top-up minute packs require active calling access (Pro/Business included calling OR an active Meetings add-on).
 	if (spec.item === 'topup_minutes') {
 		const addon = await withWorkspace(sql, { workspaceId: actor.workspaceId, userId: actor.userId }, (tx) =>
 			getBillingAddonRow(tx, actor.workspaceId)
 		)
-		if (!addon || addon.status !== 'active' || addon.addonTier === 'none') {
+		const graceEndsMs = existing.gracePeriodEndsAt ? Date.parse(existing.gracePeriodEndsAt) : Number.NaN
+		const planIncluded = resolvePlanIncludedMeetingMinutes(
+			existing.plan,
+			existing.status,
+			Number.isFinite(graceEndsMs) && graceEndsMs > Date.now()
+		)
+		const hasPlanCalling = planIncluded.audioMinutes > 0 || planIncluded.videoMinutes > 0
+		const hasActiveAddon = Boolean(addon && addon.status === 'active' && addon.addonTier !== 'none')
+		if (!hasPlanCalling && !hasActiveAddon) {
 			throw new HttpError(
 				409,
 				'conflict',
-				'Activate a Voice Huddles or Video Meetings add-on before buying extra minutes.'
+				'Upgrade to Pro/Business or activate a Voice Huddles / Meetings & Video add-on before buying extra minutes.'
 			)
 		}
 	}

@@ -28,19 +28,19 @@ export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMom
 	}[] = [
 		{
 			item: interval === 'annual' ? 'addon_voice_annual' : 'addon_voice_monthly',
-			title: 'Voice Huddles',
+			title: 'Additional Voice Huddles',
 			detail:
 				interval === 'annual'
-					? `$${((addon?.quotes.voiceAnnualUsdCents ?? 5000) / 100).toFixed(2)}/yr · ${(addon?.quotes.voiceIncludedMinutes ?? 2500).toLocaleString()} mins/mo`
-					: `$${((addon?.quotes.voiceAddonUsdCents ?? 500) / 100).toFixed(2)}/mo · ${(addon?.quotes.voiceIncludedMinutes ?? 2500).toLocaleString()} audio mins`
+					? `$${((addon?.quotes.voiceAnnualUsdCents ?? 2000) / 100).toFixed(2)}/yr · ${(addon?.quotes.voiceIncludedMinutes ?? 2500).toLocaleString()} participant-mins/mo`
+					: `$${((addon?.quotes.voiceAddonUsdCents ?? 200) / 100).toFixed(2)}/mo · ${(addon?.quotes.voiceIncludedMinutes ?? 2500).toLocaleString()} participant-mins`
 		},
 		{
 			item: interval === 'annual' ? 'addon_video_annual' : 'addon_video_monthly',
 			title: 'Meetings & Video',
 			detail:
 				interval === 'annual'
-					? `$${((addon?.quotes.videoAnnualUsdCents ?? 15000) / 100).toFixed(2)}/yr · ${(addon?.quotes.videoIncludedMinutes ?? 3000).toLocaleString()} mins/mo`
-					: `$${((addon?.quotes.videoAddonUsdCents ?? 1500) / 100).toFixed(2)}/mo · ${(addon?.quotes.videoIncludedMinutes ?? 3000).toLocaleString()} video mins + screenshare`
+					? `$${((addon?.quotes.videoAnnualUsdCents ?? 10000) / 100).toFixed(2)}/yr · ${(addon?.quotes.videoIncludedMinutes ?? 3000).toLocaleString()} participant-mins/mo + screenshare & guests`
+					: `$${((addon?.quotes.videoAddonUsdCents ?? 1000) / 100).toFixed(2)}/mo · ${(addon?.quotes.videoIncludedMinutes ?? 3000).toLocaleString()} participant-mins + screenshare & guests`
 		},
 		{
 			item: 'topup_minutes',
@@ -84,15 +84,27 @@ export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMom
 					headingId="settings-addons-meetings-heading"
 					icon={<Video className="size-4" />}
 					title="Meetings & Huddles Add-On (GetStream)"
-					description="Available to both Free and Pro workspaces. Hard-capped participant-minute pools with managed Huriro calling."
+					description="Pro includes 3,000 audio mins/mo and Business includes 10,000 audio + 2,500 video mins/mo free. Add standalone pools on Free, Pro, or Business."
 					badge={
 						isExempt ? (
 							<Badge tone="success">Unlimited</Badge>
 						) : (
-							<Badge tone={addon?.status === 'active' ? 'success' : 'secondary'}>
+							<Badge
+								tone={
+									addon?.status === 'active' ||
+									(addon?.planIncludedAudioMinutes ?? 0) > 0 ||
+									(addon?.planIncludedVideoMinutes ?? 0) > 0
+										? 'success'
+										: 'secondary'
+								}
+							>
 								{addon?.addonTier && addon.addonTier !== 'none'
 									? `${addon.addonTier} (${addon.status})`
-									: 'Inactive'}
+									: (addon?.planIncludedVideoMinutes ?? 0) > 0
+										? 'Plan included (Audio + Video)'
+										: (addon?.planIncludedAudioMinutes ?? 0) > 0
+											? 'Plan included (Audio)'
+											: 'Inactive'}
 							</Badge>
 						)
 					}
@@ -109,10 +121,19 @@ export function AddonsCard({ summary, interval, busy, onPolarCheckout, onOpenMom
 						<>
 							{addon ? (
 								<div className="rounded-lg border border-border bg-surface-2/40 p-3 text-xs">
-									<p className="font-medium text-foreground tnum">
-										Participant-minutes used: {addon.periodMinutesUsed.toLocaleString()} /{' '}
-										{(addon.monthlyIncludedMinutes + addon.topupMinutesBalance).toLocaleString()}
-									</p>
+									{(addon.audioIncludedMinutes ?? 0) > 0 && (addon.videoIncludedMinutes ?? 0) > 0 ? (
+										<p className="font-medium text-foreground tnum">
+											Audio: {(addon.audioMinutesUsed ?? 0).toLocaleString()} /{' '}
+											{(addon.audioIncludedMinutes ?? 0).toLocaleString()} mins · Video:{' '}
+											{(addon.videoMinutesUsed ?? 0).toLocaleString()} /{' '}
+											{(addon.videoIncludedMinutes ?? 0).toLocaleString()} mins
+										</p>
+									) : (
+										<p className="font-medium text-foreground tnum">
+											Participant-minutes used: {addon.periodMinutesUsed.toLocaleString()} /{' '}
+											{(addon.monthlyIncludedMinutes + addon.topupMinutesBalance).toLocaleString()}
+										</p>
+									)}
 									<p className="mt-1 text-muted-foreground tnum">
 										Remaining: {addon.remainingMinutes.toLocaleString()} mins (Top-up:{' '}
 										{addon.topupMinutesBalance.toLocaleString()})

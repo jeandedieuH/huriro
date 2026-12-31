@@ -72,7 +72,7 @@ export const CLOUD_FREE_LIMITS: WorkspaceEntitlements = {
 	limitsExempt: false,
 	isSoftFrozen: false,
 	inGracePeriod: false,
-	seatLimit: 5,
+	seatLimit: 3,
 	storageLimitBytes: 1_073_741_824, // 1 GiB
 	maxFileBytes: 10_485_760, // 10 MiB
 	mailInboxesLimit: 1,

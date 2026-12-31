@@ -41,7 +41,7 @@ export const Route = createFileRoute('/pricing')({
 		buildHead({
 			title: 'Pricing · Huriro',
 			description:
-				'Self-host Huriro for free, start on Cloud Free (5 seats), or upgrade to Pro ($15/mo, 25 seats) or Business ($50/mo, unlimited seats). Guests are always free.',
+				'Self-host Huriro for free, start on Cloud Free (3 seats), or upgrade to Pro ($15/mo, 25 seats, 3,000 audio mins) or Business ($50/mo, unlimited seats, 10,000 audio + 2,500 video mins). Guests are always free.',
 			path: '/pricing'
 		}),
 	component: PricingPage
@@ -171,21 +171,24 @@ function PricingJsonLd() {
 				name: 'Huriro Cloud Free',
 				price: '0',
 				priceCurrency: 'USD',
-				description: 'Managed hosting for up to 5 non-guest seats and 1 GB storage. Guests are free.'
+				description:
+					'Managed hosting for up to 3 non-guest seats (incl. owner) and 1 GB storage. Guests are free.'
 			},
 			{
 				'@type': 'Offer',
 				name: 'Huriro Cloud Pro',
 				price: '15',
 				priceCurrency: 'USD',
-				description: 'Managed hosting for up to 25 non-guest seats and 100 GB storage. $15/mo or $150/yr.'
+				description:
+					'Managed hosting for up to 25 non-guest seats, 100 GB storage, and 3,000 audio-only calling mins/mo. $15/mo or $150/yr.'
 			},
 			{
 				'@type': 'Offer',
 				name: 'Huriro Cloud Business',
 				price: '50',
 				priceCurrency: 'USD',
-				description: 'Managed hosting with unlimited seats and 500 GB storage. $50/mo or $500/yr.'
+				description:
+					'Managed hosting with unlimited seats, 500 GB storage, and 10,000 audio + 2,500 video calling mins/mo. $50/mo or $500/yr.'
 			}
 		]
 	}

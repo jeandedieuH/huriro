@@ -1274,7 +1274,7 @@ export const pseudo = {
 	'settings.sidebar.governance': '⟪Príívààcýý & góóvéérnààncéé⟫ ~~~~~~~',
 	'settings.billing.title': '⟪Bííllííng & súúbscrííptííóón⟫ ~~~~~~~~',
 	'settings.billing.desc':
-		'⟪Clóóúúd Próó ($10/móó óór $100/ýýr) àànd óóptííóónààl Méééétííngs & Clóóúúd ÀàÍí ààdd-óóns. Pààýý ííntéérnààtííóónààllýý vííàà Póólààr óór ààcróóss Ààfríícàà vííàà Flúúttéérwààvéé Móóbííléé Móónééýý.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+		'⟪Clóóúúd Próó ($15/móó, 25 sééààts, 3,000 ààúúdííóó mííns), Búúsíínééss ($50/móó, úúnlíímíítééd sééààts, 10,000 ààúúdííóó + 2,500 víídééóó mííns), àànd óóptííóónààl cààllííng & Clóóúúd ÀàÍí ààdd-óóns.⟫ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
 	'settings.billing.plan': '⟪Cúúrréént plààn⟫ ~~~~',
 	'settings.billing.status': '⟪Stààtúús⟫ ~~',
 	'settings.billing.seats': '⟪Ààctíívéé sééààts⟫ ~~~~',
@@ -1285,7 +1285,7 @@ export const pseudo = {
 	'settings.billing.fx-rate': '⟪Ééxchààngéé rààtéé: 1 ÚúSD = {rààtéé} RWF ({sóóúúrcéé})⟫ ~~~~~~~~~~~~~~~',
 	'settings.billing.provider-polar': '⟪Ííntéérnààtííóónààl Cààrd / Ààppléé Pààýý (Póólààr)⟫ ~~~~~~~~~~~~~',
 	'settings.billing.provider-flutterwave': '⟪Ààfríícàà Móóbííléé Móónééýý (Flúúttéérwààvéé)⟫ ~~~~~~~~~~~~',
-	'settings.billing.upgrade-polar': '⟪Úúpgrààdéé vííàà Póólààr ($10 ÚúSD)⟫ ~~~~~~~~~',
+	'settings.billing.upgrade-polar': '⟪Úúpgrààdéé vííàà Póólààr ($15 ÚúSD)⟫ ~~~~~~~~~',
 	'settings.billing.pay-momo': '⟪Pààýý {ààmóóúúnt} {cúúrrééncýý} vííàà Móóbííléé Móónééýý⟫ ~~~~~~~~~~~~~~',
 	'settings.billing.momo-phone': '⟪Móóbííléé Móónééýý phóónéé núúmbéér⟫ ~~~~~~~~~',
 	'settings.billing.momo-method': '⟪Móóbííléé Móónééýý néétwóórk⟫ ~~~~~~~',

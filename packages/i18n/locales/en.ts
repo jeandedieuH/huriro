@@ -1197,7 +1197,7 @@ export const en = {
 	'settings.sidebar.governance': 'Privacy & governance',
 	'settings.billing.title': 'Billing & subscription',
 	'settings.billing.desc':
-		'Cloud Pro ($10/mo or $100/yr) and optional Meetings & Cloud AI add-ons. Pay internationally via Polar or across Africa via Flutterwave Mobile Money.',
+		'Cloud Pro ($15/mo, 25 seats, 3,000 audio mins), Business ($50/mo, unlimited seats, 10,000 audio + 2,500 video mins), and optional calling & Cloud AI add-ons.',
 	'settings.billing.plan': 'Current plan',
 	'settings.billing.status': 'Status',
 	'settings.billing.seats': 'Active seats',
@@ -1208,7 +1208,7 @@ export const en = {
 	'settings.billing.fx-rate': 'Exchange rate: 1 USD = {rate} RWF ({source})',
 	'settings.billing.provider-polar': 'International Card / Apple Pay (Polar)',
 	'settings.billing.provider-flutterwave': 'Africa Mobile Money (Flutterwave)',
-	'settings.billing.upgrade-polar': 'Upgrade via Polar ($10 USD)',
+	'settings.billing.upgrade-polar': 'Upgrade via Polar ($15 USD)',
 	'settings.billing.pay-momo': 'Pay {amount} {currency} via Mobile Money',
 	'settings.billing.momo-phone': 'Mobile Money phone number',
 	'settings.billing.momo-method': 'Mobile Money network',

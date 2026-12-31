@@ -201,16 +201,22 @@ export function MeetingsScheduleView() {
 							>
 								{quota.limitsExempt
 									? t('meetings.quota.unlimited')
-									: quota.addonTier === 'none'
-										? t('meetings.quota.no-addon')
-										: t('meetings.quota.addon', { tier: quota.addonTier })}
+									: quota.addonTier !== 'none'
+										? t('meetings.quota.addon', { tier: quota.addonTier })
+										: quota.canStartVideo
+											? 'Plan: Audio + Video'
+											: quota.canStartVoice
+												? 'Plan: Audio'
+												: t('meetings.quota.no-addon')}
 							</Badge>
 							{!quota.limitsExempt ? (
 								<span className="text-muted-foreground">
-									{t('meetings.quota.minutes-used', {
-										used: quota.periodMinutesUsed.toLocaleString(),
-										total: (quota.monthlyIncludedMinutes + quota.topupMinutesBalance).toLocaleString()
-									})}
+									{(quota.audioIncludedMinutes ?? 0) > 0 && (quota.videoIncludedMinutes ?? 0) > 0
+										? `Audio: ${(quota.audioMinutesUsed ?? 0).toLocaleString()} / ${(quota.audioIncludedMinutes ?? 0).toLocaleString()} · Video: ${(quota.videoMinutesUsed ?? 0).toLocaleString()} / ${(quota.videoIncludedMinutes ?? 0).toLocaleString()} mins`
+										: t('meetings.quota.minutes-used', {
+												used: quota.periodMinutesUsed.toLocaleString(),
+												total: (quota.monthlyIncludedMinutes + quota.topupMinutesBalance).toLocaleString()
+											})}
 								</span>
 							) : null}
 						</div>

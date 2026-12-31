@@ -75,7 +75,7 @@ export const PLAN_LIMITS: Record<
 	BillingPlan,
 	{ readonly seatLimit: number | null; readonly storageLimitBytes: number }
 > = {
-	free: { seatLimit: 5, storageLimitBytes: 1_073_741_824 },
+	free: { seatLimit: 3, storageLimitBytes: 1_073_741_824 },
 	pro: { seatLimit: 25, storageLimitBytes: 107_374_182_400 },
 	business: { seatLimit: null, storageLimitBytes: 536_870_912_000 },
 	enterprise: { seatLimit: null, storageLimitBytes: 10_995_116_277_760 }
@@ -86,11 +86,11 @@ export const BILLING_DEFAULTS = {
 	proAnnualUsdCents: 15_000,
 	businessMonthlyUsdCents: 5000,
 	businessAnnualUsdCents: 50_000,
-	voiceMonthlyUsdCents: 500,
-	voiceAnnualUsdCents: 5000,
+	voiceMonthlyUsdCents: 200,
+	voiceAnnualUsdCents: 2000,
 	voiceIncludedMinutes: 2500,
-	videoMonthlyUsdCents: 1500,
-	videoAnnualUsdCents: 15_000,
+	videoMonthlyUsdCents: 1000,
+	videoAnnualUsdCents: 10_000,
 	videoIncludedMinutes: 3000,
 	topupMinutesUsdCents: 1000,
 	topupPackMinutes: 2500,

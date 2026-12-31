@@ -502,8 +502,8 @@ export const serverSchemas = {
 		.int()
 		.min(100)
 		.max(1_000_000)
-		.default(500)
-		.describe('Monthly Cloud Voice Huddles add-on price in USD cents (default 500 = $5/workspace)'),
+		.default(200)
+		.describe('Monthly Cloud Voice Huddles add-on price in USD cents (default 200 = $2/workspace)'),
 	BILLING_VOICE_INCLUDED_MINUTES: z.coerce
 		.number()
 		.int()
@@ -516,22 +516,22 @@ export const serverSchemas = {
 		.int()
 		.min(100)
 		.max(10_000_000)
-		.default(5000)
-		.describe('Annual Cloud Voice Huddles add-on price in USD cents (default 5000 = $50/yr)'),
+		.default(2000)
+		.describe('Annual Cloud Voice Huddles add-on price in USD cents (default 2000 = $20/yr)'),
 	BILLING_VIDEO_ADDON_USD_CENTS: z.coerce
 		.number()
 		.int()
 		.min(100)
 		.max(1_000_000)
-		.default(1500)
-		.describe('Monthly Cloud Meetings & Video add-on price in USD cents (default 1500 = $15/workspace)'),
+		.default(1000)
+		.describe('Monthly Cloud Meetings & Video add-on price in USD cents (default 1000 = $10/workspace)'),
 	BILLING_VIDEO_ANNUAL_USD_CENTS: z.coerce
 		.number()
 		.int()
 		.min(100)
 		.max(10_000_000)
-		.default(15000)
-		.describe('Annual Cloud Meetings & Video add-on price in USD cents (default 15000 = $150/yr)'),
+		.default(10000)
+		.describe('Annual Cloud Meetings & Video add-on price in USD cents (default 10000 = $100/yr)'),
 	BILLING_VIDEO_INCLUDED_MINUTES: z.coerce
 		.number()
 		.int()
