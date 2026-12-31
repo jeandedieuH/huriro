@@ -37,7 +37,7 @@
 		"axios": "^1.23.0",
 		"better-auth": "1.7.32",
 		"croner": "11.2.1",
-		"elysia": "2.0.0-rc.3",
+		"elysia": "2.0.0-rc.13",
 		"fflate": "0.8.4",
 		"imapflow": "^2.15.2",
 		"lib0": "0.2.121",
