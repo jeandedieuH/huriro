@@ -444,6 +444,13 @@ describe('MessageItem', () => {
 			expect(screen.getByRole('button', { name: t('chat.voice-note.pause') })).toBeInTheDocument()
 		})
 
+		// Advancing playback updates elapsed/total readout and fills waveform progress bars.
+		Object.defineProperty(audio, 'currentTime', { value: 7, writable: true, configurable: true })
+		fireEvent.timeUpdate(audio)
+		expect(screen.getByText('0:07 / 0:14')).toBeInTheDocument()
+		const filledBars = voiceCard.querySelectorAll('span.bg-primary')
+		expect(filledBars.length).toBeGreaterThan(10)
+
 		fireEvent.click(screen.getByRole('button', { name: t('chat.voice-note.speed', { rate: '1' }) }))
 		expect(audio.playbackRate).toBe(1.5)
 		expect(
@@ -455,6 +462,64 @@ describe('MessageItem', () => {
 		expect(screen.getByRole('button', { name: t('chat.voice-note.play') })).toBeInTheDocument()
 
 		await expectNoViolations(container)
+	})
+
+	it('decodes WebM duration via OfflineAudioContext when audio.duration is Infinity so progress works', async () => {
+		const fakePcm = new Float32Array(2800).map((_, i) => Math.sin(i / 20))
+		const fakeBuffer = {
+			duration: 10,
+			numberOfChannels: 1,
+			length: fakePcm.length,
+			getChannelData: () => fakePcm
+		} as unknown as AudioBuffer
+		const decodeAudioData = vi.fn().mockResolvedValue(fakeBuffer)
+		const origOffline = globalThis.OfflineAudioContext
+		const origFetch = globalThis.fetch
+
+		globalThis.OfflineAudioContext = vi.fn(function mockOfflineAudioContext() {
+			return { decodeAudioData }
+		}) as unknown as typeof OfflineAudioContext
+		globalThis.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer
+		}) as unknown as typeof fetch
+
+		try {
+			const webmMsg = makeMessage({
+				attachments: [
+					{
+						fileId: '0190a0b1-0000-7000-8000-000000000798',
+						filename: 'audio-clip-20261231-230000.webm',
+						contentType: 'audio/webm',
+						byteSize: 24576,
+						scanStatus: 'clean',
+						downloadUrl: '/api/v1/files/0190a0b1-0000-7000-8000-000000000798/download'
+					}
+				]
+			})
+
+			renderMessage({ message: webmMsg })
+			const voiceCard = screen.getByTestId('voice-note-player')
+			const audio = voiceCard.querySelector('audio') as HTMLAudioElement
+
+			// Simulate Chromium MediaRecorder WebM reporting Infinity duration.
+			Object.defineProperty(audio, 'duration', { value: Number.POSITIVE_INFINITY, configurable: true })
+			fireEvent.loadedMetadata(audio)
+
+			await waitFor(() => {
+				expect(screen.getByText('0:10')).toBeInTheDocument()
+			})
+
+			Object.defineProperty(audio, 'currentTime', { value: 5, writable: true, configurable: true })
+			fireEvent.timeUpdate(audio)
+			expect(screen.getByText('0:05 / 0:10')).toBeInTheDocument()
+			const seekSlider = screen.getByRole('slider', { name: t('chat.voice-note.seek') })
+			expect(seekSlider).not.toBeDisabled()
+			expect(seekSlider).toHaveValue('5')
+		} finally {
+			globalThis.OfflineAudioContext = origOffline
+			globalThis.fetch = origFetch
+		}
 	})
 
 	it('resolves attachment URLs and coerces bigint byte sizes safely', () => {

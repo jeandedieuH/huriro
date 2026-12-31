@@ -7,11 +7,22 @@ import { formatByteSize, resolveChatAttachmentUrl } from './message-utils'
 
 const PLAYBACK_RATES = [1, 1.5, 2] as const
 const WAVEFORM_BAR_COUNT = 28
+const MAX_DECODE_BYTES = 10 * 1024 * 1024 // Skip eager PCM decode for clips > 10 MiB
+const MAX_CACHE_ENTRIES = 64
 const GENERATED_CLIP_RE = /^audio-clip-\d{8}-\d{6}\.[a-z0-9]+$/i
+
+interface DecodedVoiceMeta {
+	readonly duration: number
+	readonly peaks: readonly number[]
+}
 
 // Track the single currently-playing voice note across messages and threads so
 // starting a new clip pauses the previous one automatically.
 let activeVoiceAudio: HTMLAudioElement | null = null
+
+// Cache decoded WebM/Opus duration and real waveform peaks per resolved URL so
+// re-mounts or channel switches never re-fetch or re-decode the same clip.
+const decodedVoiceCache = new Map<string, DecodedVoiceMeta>()
 
 export interface VoiceNotePlayerProps {
 	readonly attachment: ChatAttachmentDto
@@ -26,8 +37,8 @@ function formatVoiceTime(seconds: number): string {
 	return `${mins}:${String(secs).padStart(2, '0')}`
 }
 
-/** Deterministic waveform bar heights (24..100%) keyed by fileId for immediate visual layout. */
-function buildWaveformBars(seedKey: string): number[] {
+/** Deterministic waveform bar heights (24..100%) keyed by fileId until real peaks decode. */
+function buildFallbackWaveformBars(seedKey: string): number[] {
 	let state = 2166136261
 	for (let i = 0; i < seedKey.length; i++) {
 		state ^= seedKey.charCodeAt(i)
@@ -44,6 +55,91 @@ function buildWaveformBars(seedKey: string): number[] {
 	return bars
 }
 
+function extractWaveformPeaks(buffer: AudioBuffer, barCount: number): number[] {
+	if (buffer.numberOfChannels === 0 || buffer.length === 0) return []
+	const channel = buffer.getChannelData(0)
+	const blockSize = Math.max(1, Math.floor(channel.length / barCount))
+	const rawPeaks: number[] = []
+	let maxPeak = 0
+
+	for (let i = 0; i < barCount; i++) {
+		const start = i * blockSize
+		const end = i === barCount - 1 ? channel.length : Math.min(channel.length, start + blockSize)
+		const step = Math.max(1, Math.floor((end - start) / 200))
+		let peak = 0
+		for (let j = start; j < end; j += step) {
+			const abs = Math.abs(channel[j] ?? 0)
+			if (abs > peak) peak = abs
+		}
+		rawPeaks.push(peak)
+		if (peak > maxPeak) maxPeak = peak
+	}
+
+	if (maxPeak <= 0.001) return []
+	return rawPeaks.map((p) => Math.max(18, Math.min(100, Math.round((p / maxPeak) * 100))))
+}
+
+function createDecodeContext(): BaseAudioContext | null {
+	if (typeof OfflineAudioContext !== 'undefined') {
+		return new OfflineAudioContext(1, 1, 44100)
+	}
+	if (typeof AudioContext !== 'undefined') {
+		return new AudioContext()
+	}
+	return null
+}
+
+async function decodeVoiceMetadata(url: string, signal: AbortSignal): Promise<DecodedVoiceMeta | null> {
+	const cached = decodedVoiceCache.get(url)
+	if (cached) return cached
+	if (typeof fetch !== 'function') return null
+
+	const ctx = createDecodeContext()
+	if (!ctx) return null
+
+	try {
+		const res = await fetch(url, { credentials: 'include', signal })
+		if (!res.ok) return null
+		const arrayBuffer = await res.arrayBuffer()
+		if (signal.aborted || arrayBuffer.byteLength === 0) return null
+
+		const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0))
+		if (signal.aborted || !Number.isFinite(audioBuffer.duration) || audioBuffer.duration <= 0) {
+			return null
+		}
+
+		const meta: DecodedVoiceMeta = {
+			duration: audioBuffer.duration,
+			peaks: extractWaveformPeaks(audioBuffer, WAVEFORM_BAR_COUNT)
+		}
+		if (decodedVoiceCache.size >= MAX_CACHE_ENTRIES) {
+			const oldestKey = decodedVoiceCache.keys().next().value
+			if (oldestKey) decodedVoiceCache.delete(oldestKey)
+		}
+		decodedVoiceCache.set(url, meta)
+		return meta
+	} catch {
+		return null
+	} finally {
+		if ('close' in ctx && typeof ctx.close === 'function') {
+			void ctx.close().catch(() => {})
+		}
+	}
+}
+
+function resolveFiniteDuration(el: HTMLAudioElement): number {
+	if (Number.isFinite(el.duration) && el.duration > 0) return el.duration
+	if (el.seekable && el.seekable.length > 0) {
+		const end = el.seekable.end(el.seekable.length - 1)
+		if (Number.isFinite(end) && end > 0 && end < 1e7) return end
+	}
+	if (el.buffered && el.buffered.length > 0 && el.readyState >= 3) {
+		const end = el.buffered.end(el.buffered.length - 1)
+		if (Number.isFinite(end) && end > 0 && end < 1e7) return end
+	}
+	return 0
+}
+
 function isCrossOriginMediaUrl(url: string): boolean {
 	if (typeof window === 'undefined' || !/^https?:\/\//i.test(url)) return false
 	try {
@@ -56,19 +152,12 @@ function isCrossOriginMediaUrl(url: string): boolean {
 /**
  * Inline voice note player for chat channels and threads.
  * Plays directly within the message without exposing download affordances,
- * resolves workspace-scoped inline media URLs, and handles Chromium WebM
- * clips whose duration header is missing (`Infinity`).
+ * decodes exact WebM/Opus duration and waveform peaks via Web Audio so
+ * MediaRecorder clips (which omit EBML Duration) always display smooth
+ * playback progress and support seeking.
  */
 export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProps) {
 	const audioRef = useRef<HTMLAudioElement | null>(null)
-	const probingDurationRef = useRef(false)
-
-	const [isPlaying, setIsPlaying] = useState(false)
-	const [isLoading, setIsLoading] = useState(false)
-	const [currentTime, setCurrentTime] = useState(0)
-	const [duration, setDuration] = useState(0)
-	const [rateIndex, setRateIndex] = useState(0)
-	const [hasError, setHasError] = useState(false)
 
 	const mediaUrl = useMemo(
 		() => resolveChatAttachmentUrl(attachment.downloadUrl, { workspaceId, inline: true }),
@@ -78,22 +167,37 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 		() => (isCrossOriginMediaUrl(mediaUrl) ? 'use-credentials' : undefined),
 		[mediaUrl]
 	)
-	const waveformBars = useMemo(() => buildWaveformBars(attachment.fileId), [attachment.fileId])
+	const fallbackBars = useMemo(() => buildFallbackWaveformBars(attachment.fileId), [attachment.fileId])
+
+	const initialCached = decodedVoiceCache.get(mediaUrl)
+	const [isPlaying, setIsPlaying] = useState(false)
+	const [isLoading, setIsLoading] = useState(false)
+	const [currentTime, setCurrentTime] = useState(0)
+	const [elementDuration, setElementDuration] = useState(0)
+	const [decodedMeta, setDecodedMeta] = useState<DecodedVoiceMeta | null>(initialCached ?? null)
+	const [rateIndex, setRateIndex] = useState(0)
+	const [hasError, setHasError] = useState(false)
 
 	const playbackRate = PLAYBACK_RATES[rateIndex] ?? 1
 	const isRecordedClip = GENERATED_CLIP_RE.test(attachment.filename)
 	const titleLabel = isRecordedClip ? t('chat.voice-note.label') : attachment.filename
-	const sizeText = Number(attachment.byteSize) > 0 ? formatByteSize(attachment.byteSize) : null
+	const byteSize = Number(attachment.byteSize)
+	const sizeText = Number.isFinite(byteSize) && byteSize > 0 ? formatByteSize(byteSize) : null
+
+	const waveformBars = decodedMeta && decodedMeta.peaks.length > 0 ? decodedMeta.peaks : fallbackBars
+	// Prefer exact decoded duration when available (Chromium MediaRecorder WebM clips
+	// report Infinity on <audio>), falling back to the media element's own duration.
+	const duration = decodedMeta && decodedMeta.duration > 0 ? decodedMeta.duration : elementDuration
 	const progressRatio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
 
 	// Reset playback state if the underlying media URL changes and pause on unmount.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: mediaUrl change resets local player state
 	useEffect(() => {
-		probingDurationRef.current = false
+		const cached = decodedVoiceCache.get(mediaUrl) ?? null
 		setIsPlaying(false)
 		setIsLoading(false)
 		setCurrentTime(0)
-		setDuration(0)
+		setElementDuration(0)
+		setDecodedMeta(cached)
 		setHasError(false)
 
 		return () => {
@@ -107,6 +211,43 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 		}
 	}, [mediaUrl])
 
+	// Decode WebM/Opus duration and real waveform peaks off-the-main-audio-device via
+	// OfflineAudioContext so progress and seeking work even when <audio>.duration is Infinity.
+	useEffect(() => {
+		if (decodedVoiceCache.has(mediaUrl)) return undefined
+		if (Number.isFinite(byteSize) && byteSize > MAX_DECODE_BYTES) return undefined
+
+		const controller = new AbortController()
+		void decodeVoiceMetadata(mediaUrl, controller.signal).then((meta) => {
+			if (!controller.signal.aborted && meta) {
+				setDecodedMeta(meta)
+			}
+		})
+
+		return () => {
+			controller.abort()
+		}
+	}, [mediaUrl, byteSize])
+
+	// Drive smooth 60fps progress updates while playing (native `timeupdate` only fires ~4Hz).
+	useEffect(() => {
+		if (!isPlaying) return undefined
+		let rafId = 0
+		const tick = () => {
+			const el = audioRef.current
+			if (el) {
+				setCurrentTime(el.currentTime)
+				const resolved = resolveFiniteDuration(el)
+				if (resolved > 0) {
+					setElementDuration((prev) => Math.max(resolved, prev))
+				}
+			}
+			rafId = requestAnimationFrame(tick)
+		}
+		rafId = requestAnimationFrame(tick)
+		return () => cancelAnimationFrame(rafId)
+	}, [isPlaying])
+
 	async function handleTogglePlay() {
 		const el = audioRef.current
 		if (!el) return
@@ -119,11 +260,6 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 		if (hasError) {
 			setHasError(false)
 			el.load()
-		}
-
-		if (probingDurationRef.current) {
-			probingDurationRef.current = false
-			el.currentTime = 0
 		}
 
 		if (activeVoiceAudio && activeVoiceAudio !== el) {
@@ -186,47 +322,19 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 				aria-label={attachment.filename}
 				className="sr-only"
 				onLoadedMetadata={(ev) => {
-					const el = ev.currentTarget
-					if (Number.isFinite(el.duration) && el.duration > 0) {
-						setDuration(el.duration)
-						return
-					}
-					// Chromium MediaRecorder WebM clips omit the EBML Duration element and report
-					// Infinity until seeked past the end. Perform a silent paused probe once.
-					if (el.duration === Number.POSITIVE_INFINITY && el.paused && !probingDurationRef.current) {
-						probingDurationRef.current = true
-						try {
-							el.currentTime = 1e101
-						} catch {
-							probingDurationRef.current = false
-						}
-					}
+					const resolved = resolveFiniteDuration(ev.currentTarget)
+					if (resolved > 0) setElementDuration(resolved)
 				}}
 				onDurationChange={(ev) => {
-					const el = ev.currentTarget
-					if (Number.isFinite(el.duration) && el.duration > 0) {
-						setDuration(el.duration)
-						if (probingDurationRef.current) {
-							probingDurationRef.current = false
-							el.currentTime = 0
-							setCurrentTime(0)
-						}
-					}
+					const resolved = resolveFiniteDuration(ev.currentTarget)
+					if (resolved > 0) setElementDuration(resolved)
 				}}
 				onTimeUpdate={(ev) => {
 					const el = ev.currentTarget
-					if (probingDurationRef.current) {
-						if (Number.isFinite(el.duration) && el.duration > 0) {
-							probingDurationRef.current = false
-							setDuration(el.duration)
-							el.currentTime = 0
-							setCurrentTime(0)
-						}
-						return
-					}
 					setCurrentTime(el.currentTime)
-					if (Number.isFinite(el.duration) && el.duration > 0) {
-						setDuration(el.duration)
+					const resolved = resolveFiniteDuration(el)
+					if (resolved > 0) {
+						setElementDuration((prev) => Math.max(resolved, prev))
 					}
 				}}
 				onPlay={() => {
@@ -246,20 +354,10 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 					setIsLoading(false)
 				}}
 				onEnded={(ev) => {
-					if (probingDurationRef.current) {
-						probingDurationRef.current = false
-						if (Number.isFinite(ev.currentTarget.duration) && ev.currentTarget.duration > 0) {
-							setDuration(ev.currentTarget.duration)
-						}
-						ev.currentTarget.currentTime = 0
-						setCurrentTime(0)
-						return
-					}
 					const el = ev.currentTarget
-					if (Number.isFinite(el.duration) && el.duration > 0) {
-						setDuration(el.duration)
-					} else if (el.currentTime > 0) {
-						setDuration((prev) => Math.max(prev, el.currentTime))
+					const finalDuration = Math.max(resolveFiniteDuration(el), el.currentTime)
+					if (finalDuration > 0) {
+						setElementDuration((prev) => Math.max(prev, finalDuration))
 					}
 					setIsPlaying(false)
 					setIsLoading(false)
@@ -270,7 +368,6 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 					}
 				}}
 				onError={() => {
-					probingDurationRef.current = false
 					setIsPlaying(false)
 					setIsLoading(false)
 					setHasError(true)
@@ -299,8 +396,8 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 				<div className="min-w-0 flex-1">
 					<div className="relative flex h-7 items-center gap-[3px]">
 						{waveformBars.map((heightPct, idx) => {
-							const barRatio = (idx + 1) / waveformBars.length
-							const filled = progressRatio > 0 && barRatio <= progressRatio
+							const barStart = idx / waveformBars.length
+							const filled = progressRatio > 0 && barStart < progressRatio
 							return (
 								<span
 									// biome-ignore lint/suspicious/noArrayIndexKey: fixed-length decorative waveform bars
@@ -314,11 +411,18 @@ export function VoiceNotePlayer({ attachment, workspaceId }: VoiceNotePlayerProp
 								/>
 							)
 						})}
+						{progressRatio > 0 ? (
+							<span
+								aria-hidden
+								style={{ left: `${progressRatio * 100}%` }}
+								className="pointer-events-none absolute top-0.5 bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-primary"
+							/>
+						) : null}
 						<input
 							type="range"
 							min={0}
 							max={duration > 0 ? duration : 100}
-							step={0.1}
+							step={0.05}
 							value={duration > 0 ? Math.min(currentTime, duration) : 0}
 							disabled={duration <= 0}
 							aria-label={t('chat.voice-note.seek')}
