@@ -26,7 +26,7 @@ import { ErrorState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { WhiteboardScreen } from '@/features/whiteboard'
-import { navigateToDestination, navigateToDoc, navigateToProject } from '@/lib/navigation'
+import { navigateToChat, navigateToDestination, navigateToDoc, navigateToProject } from '@/lib/navigation'
 import type { TaskApiBridge, WorkspaceMemberSummary } from '@/lib/sync-bootstrap'
 import { type DocSidePanel, useUiStore } from '@/stores/ui-store'
 import { CommentThreadPanel } from './comment-thread-panel'
@@ -144,7 +144,7 @@ export function DocsWorkspace({
 
 	const activePageSummary = useMemo(() => {
 		if (!activeSlug) return null
-		return docPages.find((p) => p.slug === activeSlug && p.archivedAt === null) ?? null
+		return docPages.find((p) => p.slug === activeSlug && p.archivedAt === null && !p.canvasChannelId) ?? null
 	}, [activeSlug, docPages])
 
 	const selectSlug = useCallback(
@@ -215,6 +215,17 @@ export function DocsWorkspace({
 				}
 
 				if (seq !== loadSeqRef.current) return
+				// Chat-owned canvases and boards are private to their channel/DM and
+				// must never render inside Docs — redirect straight into Chat instead.
+				if (loaded.page.canvasChannelId) {
+					setDetail(null)
+					navigateToChat(
+						loaded.page.canvasChannelId,
+						undefined,
+						loaded.page.pageKind === 'whiteboard' ? 'board' : 'canvas'
+					)
+					return
+				}
 				createdSlugToIdRef.current.delete(slug)
 				createdSlugToIdRef.current.delete(targetSlug)
 				setDetail(loaded)
@@ -619,7 +630,7 @@ export function DocsWorkspace({
 	const recentPages = useMemo(
 		() =>
 			docPages
-				.filter((p) => p.archivedAt === null && !p.isTemplate)
+				.filter((p) => p.archivedAt === null && !p.isTemplate && !p.canvasChannelId)
 				.sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || b.updatedAt.localeCompare(a.updatedAt))
 				.slice(0, 6),
 		[docPages]

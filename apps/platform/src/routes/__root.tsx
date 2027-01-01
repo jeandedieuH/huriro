@@ -231,14 +231,15 @@ function RootComponent() {
 				...(hash ? { hash } : {})
 			})
 		})
-		registerChatNavigator((channelId, messageId) => {
+		registerChatNavigator((channelId, messageId, view) => {
 			void navigate({
 				to: '/chat',
-				...(channelId || messageId
+				...(channelId || messageId || view
 					? {
 							search: {
 								...(channelId ? { channel: channelId } : {}),
-								...(messageId ? { message: messageId } : {})
+								...(messageId ? { message: messageId } : {}),
+								...(view ? { view } : {})
 							}
 						}
 					: {})

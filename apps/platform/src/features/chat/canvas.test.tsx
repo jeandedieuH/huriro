@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DocsSidebarNav } from '@/features/docs/components/docs-sidebar-nav'
+import { DocsWorkspace } from '@/features/docs/components/docs-workspace'
+import { registerChatNavigator } from '@/lib/navigation'
 import { createPreviewWorkspace } from '@/lib/sync-bootstrap'
 import { expectNoViolations } from '@/lib/test-setup'
 import { WorkspaceProvider } from '@/lib/workspace'
@@ -73,10 +75,12 @@ describe('Channel Canvas redesign', () => {
 				{ timeout: 5000 }
 			)
 
-			// Channel canvas must NEVER appear in DocsSidebarNav or engine docPages collection
+			// Channel canvas must NEVER appear in DocsSidebarNav or engine docPages collection,
+			// and must never offer an "Open in Docs" button.
 			const docsNav = screen.getByRole('navigation', { name: 'Workspace pages' })
 			expect(within(docsNav).queryByText('#general Canvas')).not.toBeInTheDocument()
 			expect(boot.engine.collections.docPages.toArray.some((p) => p.title === '#general Canvas')).toBe(false)
+			expect(screen.queryByRole('button', { name: 'Open in Docs' })).not.toBeInTheDocument()
 
 			// Toggle Split -> Full canvas -> Split: the ProseMirror DOM element stays mounted (same reference)
 			const pmBefore = container.querySelector('.ProseMirror')
@@ -289,6 +293,66 @@ describe('Channel Canvas redesign', () => {
 				expect(screen.queryByRole('img', { name: 'Aurora' })).not.toBeInTheDocument()
 			})
 		} finally {
+			boot.engine.dispose()
+		}
+	})
+
+	it('redirects direct /docs/:slug visits for chat canvases and boards back to Chat and keeps them out of Docs', async () => {
+		const boot = await createPreviewWorkspace()
+		const chatNav = vi.fn()
+		registerChatNavigator(chatNav)
+		try {
+			const channels = await boot.api.listChannels()
+			const targetChannel = channels[0]
+			if (!targetChannel) throw new Error('Expected preview channel')
+			const canvas = await boot.api.ensureChannelCanvas(targetChannel.id, { kind: 'doc' })
+			const board = await boot.api.ensureChannelCanvas(targetChannel.id, { kind: 'whiteboard' })
+
+			// Neither canvas nor board ever enters engine.collections.docPages
+			expect(boot.engine.collections.docPages.toArray.some((p) => p.id === canvas.pageId)).toBe(false)
+			expect(boot.engine.collections.docPages.toArray.some((p) => p.id === board.pageId)).toBe(false)
+
+			const { rerender } = render(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<SyncProvider engine={boot.engine}>
+							<DocsWorkspace
+								api={boot.api}
+								currentUserId={boot.currentUserId}
+								isPreview
+								activeSlug={canvas.slug}
+							/>
+						</SyncProvider>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+
+			await waitFor(() => {
+				expect(chatNav).toHaveBeenCalledWith(targetChannel.id, undefined, 'canvas')
+			})
+			expect(screen.queryByDisplayValue(canvas.title)).not.toBeInTheDocument()
+
+			chatNav.mockClear()
+			rerender(
+				<TooltipProvider>
+					<WorkspaceProvider boot={boot}>
+						<SyncProvider engine={boot.engine}>
+							<DocsWorkspace
+								api={boot.api}
+								currentUserId={boot.currentUserId}
+								isPreview
+								activeSlug={board.slug}
+							/>
+						</SyncProvider>
+					</WorkspaceProvider>
+				</TooltipProvider>
+			)
+
+			await waitFor(() => {
+				expect(chatNav).toHaveBeenCalledWith(targetChannel.id, undefined, 'board')
+			})
+		} finally {
+			registerChatNavigator(null)
 			boot.engine.dispose()
 		}
 	})

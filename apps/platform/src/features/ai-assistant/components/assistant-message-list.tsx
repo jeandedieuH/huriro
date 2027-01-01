@@ -7,7 +7,7 @@ import type {
 import { t } from '@huriro/i18n'
 import { ExternalLink, Sparkles } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { navigateToDestination } from '@/lib/navigation'
+import { navigateToChat, navigateToDestination, navigateToDoc } from '@/lib/navigation'
 import { useUiStore } from '@/stores/ui-store'
 import { ScopedAiMarkdown } from '../scoped'
 import { AssistantActionCards } from './assistant-action-cards'
@@ -43,6 +43,25 @@ export function AssistantMessageList({
 			return
 		}
 		if (citation.entityType === 'doc_page') {
+			if (citation.deepLink.startsWith('/chat')) {
+				const url = new URL(citation.deepLink, 'http://localhost')
+				const chan = url.searchParams.get('channel') ?? undefined
+				const msgId = url.searchParams.get('message') ?? undefined
+				const rawView = url.searchParams.get('view')
+				const view =
+					rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+						? rawView
+						: undefined
+				navigateToChat(chan, msgId, view)
+				return
+			}
+			if (citation.deepLink.startsWith('/docs/')) {
+				const [slugPart, hashPart] = citation.deepLink.slice('/docs/'.length).split('#')
+				if (slugPart) {
+					navigateToDoc(slugPart, hashPart)
+					return
+				}
+			}
 			navigateToDestination('docs')
 			return
 		}

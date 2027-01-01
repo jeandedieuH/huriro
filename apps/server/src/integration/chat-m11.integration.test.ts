@@ -849,5 +849,53 @@ describe('M11 chat Slack parity (PostgreSQL 19)', () => {
 		})
 		expect(recreated.status).toBe(200)
 		expect(recreated.json['pageId']).not.toBe(cBeta.json['pageId'])
+
+		// 8. A DM/channel can hold BOTH an active Canvas (doc) AND an active Board (whiteboard)
+		// simultaneously; both stay excluded from Docs, cannot be favorited in Docs, clean up cleanly
+		// on delete, and resolve search deep links back to Chat rather than /docs.
+		const dmBoard = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/chat/channels/${dmId}/canvas`,
+			workspaceId: ws,
+			userId: a,
+			body: { kind: 'whiteboard', title: 'DM Secret Board 882' }
+		})
+		expect(dmBoard.status).toBe(200)
+		expect(dmBoard.json['pageKind']).toBe('whiteboard')
+		const dmBoardPageId = String(dmBoard.json['pageId'])
+		expect(dmBoardPageId).not.toBe(dmPageId)
+
+		const docsAfterDmBoard = await apiRequest(app, {
+			path: '/api/v1/docs',
+			workspaceId: ws,
+			userId: a
+		})
+		expect(docsAfterDmBoard.status).toBe(200)
+		const dmDocsRows = (docsAfterDmBoard.json['data'] ?? []) as Record<string, unknown>[]
+		expect(dmDocsRows.some((d) => d['id'] === dmPageId || d['id'] === dmBoardPageId)).toBe(false)
+
+		const favDenied = await apiRequest(app, {
+			method: 'POST',
+			path: `/api/v1/docs/${dmBoardPageId}/favorite`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(favDenied.status).toBe(422)
+
+		// Delete DM board clears whiteboard_page_id and permits fresh re-creation.
+		const delBoard = await apiRequest(app, {
+			method: 'DELETE',
+			path: `/api/v1/docs/${dmBoardPageId}`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(delBoard.status).toBe(200)
+		const afterDelBoard = await apiRequest(app, {
+			path: `/api/v1/chat/channels/${dmId}/canvas?kind=whiteboard`,
+			workspaceId: ws,
+			userId: a
+		})
+		expect(afterDelBoard.status).toBe(200)
+		expect(afterDelBoard.json['exists']).toBe(false)
 	})
 })

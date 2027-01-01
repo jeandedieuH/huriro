@@ -29,6 +29,7 @@ import {
 import type { MobileWorkspaceMemberSummary } from '../../../src/lib/api-client'
 import { pickAndUploadAttachment } from '../../../src/lib/attachments'
 import { useMobileChatState } from '../../../src/lib/chat-hooks'
+import { parseHuriroDeepLink } from '../../../src/lib/deep-links'
 import { hapticSelection, hapticSuccess } from '../../../src/lib/haptics'
 import { useMobileRuntime } from '../../../src/lib/runtime-context'
 import { useHuriroColors } from '../../../src/lib/theme'
@@ -321,6 +322,13 @@ export default function ChatThreadScreen() {
 		if (link.kind === 'task') {
 			router.push(`/task/${link.entityId ?? link.ref}` as never)
 		} else if (link.kind === 'doc_page') {
+			if (link.deepLink?.startsWith('/chat')) {
+				const target = parseHuriroDeepLink(link.deepLink)
+				if (target) {
+					router.push(target.href as never)
+					return
+				}
+			}
 			router.push(`/doc/${link.ref}` as never)
 		} else {
 			router.push(`/mail/${link.entityId ?? link.ref}` as never)

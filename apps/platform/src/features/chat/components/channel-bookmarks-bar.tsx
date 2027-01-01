@@ -44,6 +44,18 @@ function openBookmarkUrl(url: string) {
 		navigateToMail()
 		return
 	}
+	if (trimmed.startsWith('/chat?')) {
+		const url = new URL(trimmed, 'http://localhost')
+		const chan = url.searchParams.get('channel') ?? undefined
+		const msgId = url.searchParams.get('message') ?? undefined
+		const rawView = url.searchParams.get('view')
+		const view =
+			rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+				? rawView
+				: undefined
+		navigateToChat(chan, msgId, view)
+		return
+	}
 	if (trimmed.startsWith('/chat')) {
 		const parts = trimmed.split('/').filter(Boolean)
 		navigateToChat(parts[1], parts[2])

@@ -31,7 +31,7 @@ export interface BoardTemplatesDialogProps {
 	readonly isCurrentTemplate: boolean
 	readonly onInsertBuiltin: (templateId: string, includeSampleContent?: boolean) => void
 	readonly onInsertWorkspace: (pageId: string) => Promise<void>
-	readonly onSaveAsTemplate: () => Promise<void>
+	readonly onSaveAsTemplate?: (() => Promise<void>) | undefined
 }
 
 export function BoardTemplatesDialog({
@@ -52,7 +52,10 @@ export function BoardTemplatesDialog({
 	const [includeSample, setIncludeSample] = useState(true)
 
 	const workspaceTemplates = useMemo(
-		() => allPages.filter((p) => p.pageKind === 'whiteboard' && p.isTemplate && p.archivedAt === null),
+		() =>
+			allPages.filter(
+				(p) => p.pageKind === 'whiteboard' && p.isTemplate && p.archivedAt === null && !p.canvasChannelId
+			),
 		[allPages]
 	)
 
@@ -79,7 +82,7 @@ export function BoardTemplatesDialog({
 							<DialogTitle>{t('whiteboard.templates.title')}</DialogTitle>
 							<DialogDescription>{t('templates.gallery.board-subtitle')}</DialogDescription>
 						</div>
-						{!isReadOnly ? (
+						{!isReadOnly && onSaveAsTemplate ? (
 							<Button
 								type="button"
 								size="sm"

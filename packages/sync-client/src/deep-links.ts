@@ -128,6 +128,15 @@ export function parseHuriroDeepLink(rawUrl: string | null | undefined): HuriroDe
 	if (parts.length === 1) {
 		if (section === 'inbox') return { kind: 'inbox', href: '/(tabs)/inbox' }
 		if (section === 'projects') return { kind: 'projects', href: '/projects' }
+		if (section === 'chat' || section === 'channels') {
+			const channel = query.get('channel')?.trim()
+			if (channel && isValidSegment(channel)) {
+				const msg = query.get('message')?.trim()
+				const suffix = msg && isValidSegment(msg) ? `?messageId=${encodeURIComponent(msg)}` : ''
+				return { kind: 'chat', channelId: channel, href: `/chat/${channel}${suffix}` }
+			}
+			return null
+		}
 		if (section === 'ai' || section === 'assistant') {
 			const rawPrompt = query.get('prompt')?.trim() ?? ''
 			const prompt = rawPrompt ? rawPrompt.slice(0, 2000) : ''
@@ -243,6 +252,13 @@ export function resolvePushHintTarget(
 		return channelId ? parseHuriroDeepLink(`/chat/${channelId}`) : { kind: 'inbox', href: '/(tabs)/inbox' }
 	}
 	if (entityType === 'doc_page') {
+		const channelId =
+			typeof meta?.['channelId'] === 'string' && meta['channelId'].trim()
+				? (meta['channelId'] as string).trim()
+				: null
+		if (channelId) {
+			return parseHuriroDeepLink(`/chat/${channelId}`)
+		}
 		const slug =
 			typeof meta?.['slug'] === 'string' && meta['slug'].trim() ? (meta['slug'] as string).trim() : entityId
 		return parseHuriroDeepLink(`/docs/${slug}`)

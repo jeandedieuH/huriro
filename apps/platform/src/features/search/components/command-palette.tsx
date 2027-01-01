@@ -365,9 +365,21 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 					hint: hit.snippet.slice(0, 48),
 					onRun: () => {
 						if (hit.entityType === 'doc_page') {
-							const withoutPrefix = hit.deepLink.replace(/^\/docs\//, '')
-							const [slugPart, hashPart] = withoutPrefix.split('#')
-							navigateToDoc(slugPart || hit.identifier || hit.entityId, hashPart)
+							if (hit.deepLink.startsWith('/chat')) {
+								const url = new URL(hit.deepLink, 'http://localhost')
+								const chan = url.searchParams.get('channel') ?? undefined
+								const msgId = url.searchParams.get('message') ?? undefined
+								const rawView = url.searchParams.get('view')
+								const view =
+									rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+										? rawView
+										: undefined
+								navigateToChat(chan, msgId, view)
+							} else {
+								const withoutPrefix = hit.deepLink.replace(/^\/docs\//, '')
+								const [slugPart, hashPart] = withoutPrefix.split('#')
+								navigateToDoc(slugPart || hit.identifier || hit.entityId, hashPart)
+							}
 						} else if (hit.entityType === 'message') {
 							const url = new URL(hit.deepLink, 'http://localhost')
 							const chan = url.searchParams.get('channel') ?? undefined
@@ -409,7 +421,7 @@ export function CommandPalette({ api }: CommandPaletteProps) {
 			}
 
 			for (const doc of localDocs) {
-				if (doc.archivedAt !== null || mergedIds.has(doc.id)) continue
+				if (doc.archivedAt !== null || doc.canvasChannelId || mergedIds.has(doc.id)) continue
 				if (
 					searchTerm.length === 0 ||
 					doc.title.toLowerCase().includes(searchTerm) ||

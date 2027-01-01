@@ -304,7 +304,6 @@ export function ChannelCanvasPanel({
 				}}
 				onToggleDrawer={handleToggleDrawer}
 				onExportMarkdown={handleExportMarkdown}
-				onOpenInDocs={() => navigateToDoc(detail.page.slug)}
 				onToggleLayout={() => onSetLayout(layout === 'split' ? 'canvas' : 'split')}
 				onClose={() => onSetLayout('messages')}
 			/>

@@ -58,6 +58,7 @@ import {
 import type { MobileWorkspaceMemberSummary } from '../../src/lib/api-client'
 import { pickAndUploadAttachment } from '../../src/lib/attachments'
 import { useMobileChatState } from '../../src/lib/chat-hooks'
+import { parseHuriroDeepLink } from '../../src/lib/deep-links'
 import { hapticLight, hapticSelection, hapticSuccess } from '../../src/lib/haptics'
 import { useMobileRuntime } from '../../src/lib/runtime-context'
 import { useHuriroColors } from '../../src/lib/theme'
@@ -371,6 +372,13 @@ export function ChatRoomView({
 		if (link.kind === 'task') {
 			router.push(`/task/${link.entityId ?? link.ref}` as never)
 		} else if (link.kind === 'doc_page') {
+			if (link.deepLink?.startsWith('/chat')) {
+				const target = parseHuriroDeepLink(link.deepLink)
+				if (target) {
+					router.push(target.href as never)
+					return
+				}
+			}
 			router.push(`/doc/${link.ref}` as never)
 		} else {
 			router.push(`/mail/${link.entityId ?? link.ref}` as never)
@@ -533,20 +541,19 @@ export function ChatRoomView({
 		void hapticSelection()
 		const title = `#${displayName} Board`
 		if (runtime.isPreview) {
-			const existing = runtime.engine.collections.docPages.toArray.find((p) => p.pageKind === 'whiteboard')
-			if (existing) {
-				router.push(`/doc/${existing.slug}` as never)
-				return
-			}
-			void runtime.engine
-				.createDocPage({ title, pageKind: 'whiteboard' })
-				.then((created) => router.push(`/doc/${created.slug}` as never))
-				.catch((err) => showNotice(err instanceof Error ? err.message : 'Unable to open board'))
+			// Keep preview channel boards strictly scoped to Chat — never insert into engine.collections.docPages.
+			router.push(
+				`/doc/board-${encodeURIComponent(channelId)}?fromChannel=${encodeURIComponent(channelId)}&boardKind=whiteboard&title=${encodeURIComponent(title)}` as never
+			)
 			return
 		}
 		void runtime.api
 			.ensureChannelWhiteboard(channelId, title)
-			.then((board) => router.push(`/doc/${board.slug}` as never))
+			.then((board) =>
+				router.push(
+					`/doc/${encodeURIComponent(board.slug)}?fromChannel=${encodeURIComponent(channelId)}` as never
+				)
+			)
 			.catch((err) => showNotice(err instanceof Error ? err.message : 'Unable to open board'))
 	}
 
@@ -758,7 +765,14 @@ export function ChatRoomView({
 								if (bookmark.targetType === 'task' && bookmark.targetId) {
 									router.push(`/task/${bookmark.targetId}` as never)
 								} else if (bookmark.targetType === 'doc_page' && bookmark.url) {
-									router.push((bookmark.url.startsWith('/') ? bookmark.url : `/doc/${bookmark.url}`) as never)
+									const target = bookmark.url.startsWith('/chat') ? parseHuriroDeepLink(bookmark.url) : null
+									if (target) {
+										router.push(target.href as never)
+									} else {
+										router.push(
+											(bookmark.url.startsWith('/') ? bookmark.url : `/doc/${bookmark.url}`) as never
+										)
+									}
 								} else {
 									openBookmarkUrl(bookmark.url)
 								}

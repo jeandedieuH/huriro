@@ -142,6 +142,8 @@ export async function executeSearchQuery(
 			title: string
 			snippet: string
 			metadata: Record<string, unknown>
+			canvasChannelId: string | null
+			pageKind: 'doc' | 'whiteboard' | null
 			score: number
 			updatedAt: string
 		}[]
@@ -156,6 +158,8 @@ export async function executeSearchQuery(
 				sd.title,
 				sd.body,
 				sd.metadata,
+				dp.canvas_channel_id,
+				dp.page_kind,
 				sd.tsv,
 				sd.updated_at,
 				CASE
@@ -376,6 +380,8 @@ export async function executeSearchQuery(
 				title,
 				body,
 				metadata,
+				canvas_channel_id,
+				page_kind,
 				updated_at,
 				exact_boost,
 				ROW_NUMBER() OVER (ORDER BY fts_rank DESC, updated_at DESC) AS r_fts,
@@ -390,6 +396,8 @@ export async function executeSearchQuery(
 			identifier,
 			title,
 			metadata,
+			canvas_channel_id AS "canvasChannelId",
+			page_kind AS "pageKind",
 			CASE
 				WHEN ${textQuery} <> '' THEN ts_headline(
 					'simple',
@@ -413,11 +421,17 @@ export async function executeSearchQuery(
 		} else if (r.entityType === 'task') {
 			deepLink = taskWebHref(args.workspaceId, r.identifier ?? r.entityId)
 		} else if (r.entityType === 'doc_page') {
-			const slug =
-				typeof r.metadata?.['slug'] === 'string' ? r.metadata['slug'] : (r.identifier ?? r.entityId)
-			const blockId = findMatchedBlockId(r.metadata, textQuery)
-			const isBoard = r.metadata?.['pageKind'] === 'whiteboard'
-			deepLink = `/docs/${slug}${blockId ? (isBoard ? `#el-${blockId}` : `#block-${blockId}`) : ''}`
+			if (r.canvasChannelId) {
+				// Chat canvases & boards live strictly in Chat, never under /docs.
+				const view = (r.pageKind ?? r.metadata?.['pageKind']) === 'whiteboard' ? 'board' : 'canvas'
+				deepLink = `/chat?channel=${r.canvasChannelId}&view=${view}`
+			} else {
+				const slug =
+					typeof r.metadata?.['slug'] === 'string' ? r.metadata['slug'] : (r.identifier ?? r.entityId)
+				const blockId = findMatchedBlockId(r.metadata, textQuery)
+				const isBoard = (r.pageKind ?? r.metadata?.['pageKind']) === 'whiteboard'
+				deepLink = `/docs/${slug}${blockId ? (isBoard ? `#el-${blockId}` : `#block-${blockId}`) : ''}`
+			}
 		} else if (r.entityType === 'message') {
 			const channelId =
 				typeof r.metadata?.['channelId'] === 'string' ? r.metadata['channelId'] : r.containerId

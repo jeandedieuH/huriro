@@ -75,9 +75,24 @@ describe('parseHuriroDeepLink (native)', () => {
 		expect(res?.kind).toBe('task')
 		if (res?.kind === 'task') expect(res.id).toBe('ENG-5')
 	})
-	test('unrelated paths still parse or reject as before', () => {
+	test('unrelated paths and query-form chat deep links parse or reject safely', () => {
 		expect(parseHuriroDeepLink('javascript:alert(1)')).toBeNull()
 		expect(parseHuriroDeepLink('/chat/aa-bb')?.kind).toBe('chat')
+		expect(parseHuriroDeepLink('/chat?channel=ch-1&view=canvas')).toEqual({
+			kind: 'chat',
+			channelId: 'ch-1',
+			href: '/chat/ch-1'
+		})
+		expect(parseHuriroDeepLink('/chat?channel=ch-1&view=board')).toEqual({
+			kind: 'chat',
+			channelId: 'ch-1',
+			href: '/chat/ch-1'
+		})
+		expect(parseHuriroDeepLink('/chat?channel=ch-1&message=msg-9')).toEqual({
+			kind: 'chat',
+			channelId: 'ch-1',
+			href: '/chat/ch-1?messageId=msg-9'
+		})
 	})
 	test('approval deep links target the dedicated native approval screen with workspace hint', () => {
 		expect(parseHuriroDeepLink(`/approvals/${UUID}?workspace=${WS}`)).toEqual({

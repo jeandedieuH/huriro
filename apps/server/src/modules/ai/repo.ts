@@ -401,6 +401,9 @@ export interface SemanticHitRow {
 	readonly title: string
 	readonly snippet: string
 	readonly distance: number
+	readonly slug: string | null
+	readonly canvasChannelId: string | null
+	readonly pageKind: 'doc' | 'whiteboard' | null
 }
 
 /**
@@ -442,7 +445,10 @@ export async function vectorSearch(
 			sd.entity_id AS "entityId",
 			sd.title,
 			left(coalesce(nullif(sd.body, ''), sd.title), 280) AS snippet,
-			knn.dist::float8 AS distance
+			knn.dist::float8 AS distance,
+			dp.slug,
+			dp.canvas_channel_id AS "canvasChannelId",
+			dp.page_kind AS "pageKind"
 		FROM knn
 		JOIN search_documents sd
 			ON sd.workspace_id = $2
@@ -455,37 +461,91 @@ export async function vectorSearch(
 			AND dp.workspace_id = sd.workspace_id AND dp.id = sd.entity_id AND dp.archived_at IS NULL
 		LEFT JOIN teamspaces ts
 			ON ts.workspace_id = dp.workspace_id AND ts.id = dp.teamspace_id
+		LEFT JOIN chat_channels canvas_cc
+			ON dp.canvas_channel_id IS NOT NULL
+			AND canvas_cc.workspace_id = dp.workspace_id
+			AND canvas_cc.id = dp.canvas_channel_id
 		WHERE (sd.entity_type <> 'doc_page' OR dp.id IS NOT NULL)
 			AND (
-				$5
-				OR (
+				(
 					sd.entity_type = 'doc_page'
 					AND dp.id IS NOT NULL
 					AND (
-						($4 = false AND dp.visibility = 'workspace')
-						OR can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
-					)
-					AND (
-						$5
-						OR dp.teamspace_id IS NULL
-						OR ts.visibility = 'open'
-						OR EXISTS (
-							SELECT 1 FROM teamspace_members tm
-							WHERE tm.workspace_id = dp.workspace_id
-								AND tm.teamspace_id = dp.teamspace_id
-								AND tm.user_id = $3
+						(
+							dp.canvas_channel_id IS NULL
+							AND (
+								$5
+								OR ($4 = false AND dp.visibility = 'workspace')
+								OR can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
+							)
+							AND (
+								$5
+								OR dp.teamspace_id IS NULL
+								OR ts.visibility = 'open'
+								OR EXISTS (
+									SELECT 1 FROM teamspace_members tm
+									WHERE tm.workspace_id = dp.workspace_id
+										AND tm.teamspace_id = dp.teamspace_id
+										AND tm.user_id = $3
+								)
+								OR can_read(sd.workspace_id, 'teamspace', dp.teamspace_id, $3, 'read')
+								OR (
+									ts.visibility = 'closed'
+									AND can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
+								)
+							)
 						)
-						OR can_read(sd.workspace_id, 'teamspace', dp.teamspace_id, $3, 'read')
 						OR (
-							ts.visibility = 'closed'
-							AND can_read(sd.workspace_id, 'doc_page', dp.id, $3, 'read')
+							dp.canvas_channel_id IS NOT NULL
+							AND canvas_cc.id IS NOT NULL
+							AND (
+								(
+									canvas_cc.kind = 'dm'
+									AND EXISTS (
+										SELECT 1 FROM chat_channel_members ccm
+										WHERE ccm.workspace_id = canvas_cc.workspace_id
+											AND ccm.channel_id = canvas_cc.id
+											AND ccm.principal_type = 'user'
+											AND ccm.principal_id = $3
+									)
+								)
+								OR (
+									canvas_cc.kind = 'private'
+									AND (
+										$5
+										OR EXISTS (
+											SELECT 1 FROM chat_channel_members ccm
+											WHERE ccm.workspace_id = canvas_cc.workspace_id
+												AND ccm.channel_id = canvas_cc.id
+												AND ccm.principal_type = 'user'
+												AND ccm.principal_id = $3
+										)
+										OR can_read(sd.workspace_id, 'channel', canvas_cc.id, $3, 'read')
+									)
+								)
+								OR (
+									canvas_cc.kind = 'public'
+									AND (
+										$4 = false
+										OR EXISTS (
+											SELECT 1 FROM chat_channel_members ccm
+											WHERE ccm.workspace_id = canvas_cc.workspace_id
+												AND ccm.channel_id = canvas_cc.id
+												AND ccm.principal_type = 'user'
+												AND ccm.principal_id = $3
+										)
+										OR can_read(sd.workspace_id, 'channel', canvas_cc.id, $3, 'read')
+									)
+								)
+							)
 						)
 					)
 				)
 				OR (
 					sd.entity_type <> 'doc_page'
 					AND (
-						($4 = false AND (proj.id IS NULL OR proj.visibility = 'workspace'
+						$5
+						OR ($4 = false AND (proj.id IS NULL OR proj.visibility = 'workspace'
 							OR can_read(sd.workspace_id, 'project', proj.id, $3, 'read')))
 						OR ($4 = true AND proj.id IS NOT NULL
 							AND can_read(sd.workspace_id, 'project', proj.id, $3, 'read'))

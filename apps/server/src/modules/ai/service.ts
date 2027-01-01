@@ -732,7 +732,11 @@ export async function semanticSearch(
 			snippet: r.snippet,
 			score: 1 - r.distance,
 			deepLink:
-				r.entityType === 'doc_page' ? `/docs/${r.entityId}` : taskWebHref(actor.workspaceId, r.entityId)
+				r.entityType === 'doc_page'
+					? r.canvasChannelId
+						? `/chat?channel=${r.canvasChannelId}&view=${r.pageKind === 'whiteboard' ? 'board' : 'canvas'}`
+						: `/docs/${r.slug ?? r.entityId}`
+					: taskWebHref(actor.workspaceId, r.entityId)
 		}))
 	}
 }

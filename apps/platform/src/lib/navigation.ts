@@ -199,9 +199,10 @@ export function navigateToProject(
 	appPathNavigateFn?.(projectHref(key, section, opts))
 }
 
+type ChatViewMode = 'messages' | 'split' | 'canvas' | 'board'
 type NavigateFn = (dest: AppDestination) => void
 type DocNavigateFn = (slug: string, hash?: string) => void
-type ChatNavigateFn = (channelId?: string, messageId?: string) => void
+type ChatNavigateFn = (channelId?: string, messageId?: string, view?: ChatViewMode) => void
 type MailNavigateFn = (conversationId?: string) => void
 type SettingsSectionNavigateFn = (section: string) => void
 let navigateFn: NavigateFn | null = null
@@ -242,9 +243,9 @@ export function navigateToDoc(slug: string, hash?: string) {
 	}
 }
 
-export function navigateToChat(channelId?: string, messageId?: string) {
+export function navigateToChat(channelId?: string, messageId?: string, view?: ChatViewMode) {
 	if (chatNavigateFn) {
-		chatNavigateFn(channelId, messageId)
+		chatNavigateFn(channelId, messageId, view)
 	} else {
 		navigateFn?.('chat')
 	}

@@ -40,7 +40,17 @@ import { useHuriroColors } from '../../src/lib/theme'
 import { useMobileUiStore } from '../../src/stores/mobile-ui-store'
 
 export default function DocReaderEditorScreen() {
-	const { slug } = useLocalSearchParams<{ slug: string }>()
+	const {
+		slug,
+		fromChannel,
+		boardKind,
+		title: previewTitle
+	} = useLocalSearchParams<{
+		slug: string
+		fromChannel?: string
+		boardKind?: string
+		title?: string
+	}>()
 	const router = useRouter()
 	const insets = useSafeAreaInsets()
 	const colors = useHuriroColors()
@@ -83,6 +93,62 @@ export default function DocReaderEditorScreen() {
 		setLoading(true)
 		try {
 			if (runtime.isPreview) {
+				if (currentReplicaPage?.canvasChannelId && currentReplicaPage.canvasChannelId !== fromChannel) {
+					router.replace(`/chat/${encodeURIComponent(currentReplicaPage.canvasChannelId)}` as never)
+					return
+				}
+				if (fromChannel && boardKind === 'whiteboard') {
+					const nowIso = new Date().toISOString()
+					setDetail({
+						page: {
+							id: `preview-board-${fromChannel}`,
+							workspaceId: engine.workspaceId,
+							parentId: null,
+							teamspaceId: null,
+							path: `preview-board-${fromChannel}`,
+							depth: 0,
+							slug,
+							title: previewTitle ?? 'Channel Board',
+							icon: '🧩',
+							coverFileId: null,
+							coverGradient: null,
+							coverPositionY: 50,
+							fontStyle: 'sans',
+							fullWidth: false,
+							smallText: false,
+							isLocked: false,
+							lockedBy: null,
+							lockedAt: null,
+							visibility: 'private',
+							pageKind: 'whiteboard',
+							isTemplate: false,
+							isFavorite: false,
+							canvasChannelId: fromChannel,
+							position: 'a0',
+							createdBy: engine.currentUserId,
+							archivedAt: null,
+							createdAt: nowIso,
+							updatedAt: nowIso,
+							version: 1,
+							byteSize: 0
+						},
+						stateBase64: '',
+						stateVectorBase64: '',
+						byteSize: 0,
+						plainText: '',
+						headings: [],
+						comments: [],
+						canWrite: true,
+						canComment: true,
+						canShare: false,
+						canVerify: false,
+						canPublish: false,
+						verification: null,
+						publicShare: null,
+						suggestions: []
+					})
+					return
+				}
 				const fallbackMd = [
 					`# ${currentReplicaPage?.title ?? 'Engineering Handbook'}`,
 					'',
@@ -203,6 +269,12 @@ export default function DocReaderEditorScreen() {
 				? await runtime.api.getDocById(slug)
 				: await runtime.api.getDocBySlug(slug)
 			if (seq !== loadSeqRef.current) return
+			// Chat-owned canvases and boards are only accessible from their owning
+			// channel/DM — redirect back to Chat if opened directly via Docs.
+			if (fetched.page.canvasChannelId && fetched.page.canvasChannelId !== fromChannel) {
+				router.replace(`/chat/${encodeURIComponent(fetched.page.canvasChannelId)}` as never)
+				return
+			}
 			setDetail(fetched)
 			setComments(fetched.comments)
 			setSuggestions(fetched.suggestions ?? [])
@@ -223,7 +295,7 @@ export default function DocReaderEditorScreen() {
 		}
 		// Keep replicaPage out of deps: whiteboard ops and doc saves bump doc_pages.updated_at
 		// via sync, and re-running loadDoc sets loading=true which unmounts BoardSkiaView.
-	}, [engine.currentUserId, engine.workspaceId, runtime, slug])
+	}, [boardKind, engine.currentUserId, engine.workspaceId, fromChannel, previewTitle, router, runtime, slug])
 
 	useEffect(() => {
 		void loadDoc()
@@ -713,37 +785,39 @@ export default function DocReaderEditorScreen() {
 						)}
 					</View>
 
-					{/* Nested Subpages */}
-					<View className="px-4 pt-6 gap-2">
-						<View className="flex-row items-center justify-between">
-							<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
-								Subpages ({childPages.length})
-							</Text>
-							{!activePage.isLocked && detail?.canWrite !== false ? (
-								<Pill label="+ Subpage" tone="primary" onPress={() => void handleAddSubpage()} />
-							) : null}
-						</View>
-						{childPages.map((child) => (
-							<Pressable
-								key={child.id}
-								accessibilityRole="button"
-								onPress={() => router.push(`/doc/${child.slug}` as never)}
-								className="flex-row items-center gap-2.5 rounded-2xl px-3.5 py-3 border"
-								style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-							>
-								<Text className="text-sm">
-									{child.icon ?? (child.pageKind === 'whiteboard' ? '🧩' : '📄')}
+					{/* Nested Subpages (hidden for chat-owned canvases) */}
+					{!activePage.canvasChannelId ? (
+						<View className="px-4 pt-6 gap-2">
+							<View className="flex-row items-center justify-between">
+								<Text className="text-xs font-bold uppercase tracking-wider" style={{ color: colors.muted }}>
+									Subpages ({childPages.length})
 								</Text>
-								<Text
-									numberOfLines={1}
-									className="text-sm font-medium flex-1"
-									style={{ color: colors.foreground }}
+								{!activePage.isLocked && detail?.canWrite !== false ? (
+									<Pill label="+ Subpage" tone="primary" onPress={() => void handleAddSubpage()} />
+								) : null}
+							</View>
+							{childPages.map((child) => (
+								<Pressable
+									key={child.id}
+									accessibilityRole="button"
+									onPress={() => router.push(`/doc/${child.slug}` as never)}
+									className="flex-row items-center gap-2.5 rounded-2xl px-3.5 py-3 border"
+									style={{ backgroundColor: colors.surface, borderColor: colors.border }}
 								>
-									{child.title}
-								</Text>
-							</Pressable>
-						))}
-					</View>
+									<Text className="text-sm">
+										{child.icon ?? (child.pageKind === 'whiteboard' ? '🧩' : '📄')}
+									</Text>
+									<Text
+										numberOfLines={1}
+										className="text-sm font-medium flex-1"
+										style={{ color: colors.foreground }}
+									>
+										{child.title}
+									</Text>
+								</Pressable>
+							))}
+						</View>
+					) : null}
 				</ScrollView>
 			)}
 
@@ -804,7 +878,9 @@ export default function DocReaderEditorScreen() {
 				isLocked={Boolean(activePage?.isLocked)}
 				markdownPreview={markdownExport}
 				publicShare={detail?.publicShare ?? null}
-				canPublish={Boolean(detail?.canPublish && runtime && !runtime.isPreview)}
+				canPublish={Boolean(
+					!activePage?.canvasChannelId && detail?.canPublish && runtime && !runtime.isPreview
+				)}
 				onVerify={() => void handleVerifyPage()}
 				onToggleLock={() => void handleToggleLock()}
 				onCreateCheckpoint={(lbl) => void handleCreateCheckpoint(lbl)}

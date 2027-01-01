@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { UserAvailabilityCard, useUserAvailability } from '@/features/availability'
-import { navigateToDoc } from '@/lib/navigation'
+import { navigateToChat, navigateToDoc } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
 import { useChatStore } from '../store/chat-store'
@@ -165,6 +165,18 @@ export const MessageItem = memo(function MessageItem({
 			setDestination('tasks')
 			selectTask(rl.entityId, true)
 		} else if (rl.kind === 'doc_page') {
+			if (rl.deepLink.startsWith('/chat')) {
+				const url = new URL(rl.deepLink, 'http://localhost')
+				const chan = url.searchParams.get('channel') ?? undefined
+				const msgId = url.searchParams.get('message') ?? undefined
+				const rawView = url.searchParams.get('view')
+				const view =
+					rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+						? rawView
+						: undefined
+				navigateToChat(chan, msgId, view)
+				return
+			}
 			navigateToDoc(rl.ref)
 		}
 	}

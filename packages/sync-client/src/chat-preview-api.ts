@@ -973,36 +973,43 @@ export function createPreviewChatApi(opts?: PreviewChatApiOptions): SharedChatAp
 			}
 			return updateMessageEverywhere(forwarded)
 		},
-		async getChannelCanvas(channelId: string): Promise<ChatChannelCanvasResponse> {
-			requireChannel(channelId)
-			const canvas = canvasByChannel.get(channelId)
+		async getChannelCanvas(
+			channelId: string,
+			kind: 'doc' | 'whiteboard' = 'doc'
+		): Promise<ChatChannelCanvasResponse> {
+			const channel = requireChannel(channelId)
+			const canvas = canvasByChannel.get(`${channelId}:${kind}`)
 			if (!canvas) return { exists: false, canCreate: true, canvas: null, detail: null }
-			const detail = buildCanvasDetail(canvas)
+			const detail = buildCanvasDetail(canvas, channelId, channel.kind)
 			return { exists: true, canCreate: false, canvas, detail }
 		},
 		async ensureChannelCanvas(channelId: string, body?: EnsureChannelCanvasBody) {
-			requireChannel(channelId)
-			const existing = canvasByChannel.get(channelId)
-			if (existing) return existing
 			const channel = requireChannel(channelId)
+			const kind = body?.kind ?? 'doc'
+			const key = `${channelId}:${kind}`
+			const existing = canvasByChannel.get(key)
+			if (existing) return existing
+			const label = channel.kind === 'dm' ? 'Direct Message' : `#${channel.name ?? 'channel'}`
 			const canvas: ChatCanvasDto = {
 				pageId: generateUuidV7(),
-				pageKind: body?.kind ?? 'doc',
-				slug: `canvas-${channelId.slice(-6)}`,
-				title: body?.title ?? `#${channel.name ?? 'channel'} Canvas`,
+				pageKind: kind,
+				slug: `${kind === 'whiteboard' ? 'board' : 'canvas'}-${channelId.slice(-6)}`,
+				title: body?.title ?? (kind === 'whiteboard' ? `${label} Board` : `${label} Canvas`),
 				created: true
 			}
-			canvasByChannel.set(channelId, canvas)
+			canvasByChannel.set(key, canvas)
 			return canvas
 		},
 		async appendDocPage(pageId: string, markdown: string) {
 			const entry = [...canvasByChannel.entries()].find(([, c]) => c.pageId === pageId)
+			const channelId = entry?.[0]?.split(':')[0] ?? null
+			const channel = channelId ? channels.find((c) => c.id === channelId) : undefined
 			const canvas = entry?.[1] ?? {
 				pageId,
 				slug: 'canvas-preview',
 				title: 'Channel Canvas'
 			}
-			const detail = buildCanvasDetail({ ...canvas, pageId }, markdown)
+			const detail = buildCanvasDetail({ ...canvas, pageId }, channelId, channel?.kind ?? 'public', markdown)
 			return detail
 		},
 		async getActiveChannelHuddle(channelId: string) {
@@ -1062,7 +1069,12 @@ export function createPreviewChatApi(opts?: PreviewChatApiOptions): SharedChatAp
 		}
 	}
 
-	function buildCanvasDetail(canvas: ChatCanvasDto, markdown = ''): DocPageDetailDto {
+	function buildCanvasDetail(
+		canvas: ChatCanvasDto,
+		channelId: string | null = null,
+		channelKind: 'public' | 'private' | 'dm' = 'public',
+		markdown = ''
+	): DocPageDetailDto {
 		return {
 			page: {
 				id: canvas.pageId,
@@ -1070,8 +1082,9 @@ export function createPreviewChatApi(opts?: PreviewChatApiOptions): SharedChatAp
 				slug: canvas.slug,
 				title: canvas.title,
 				parentPageId: null,
+				canvasChannelId: channelId,
 				pageKind: canvas.pageKind ?? 'doc',
-				visibility: 'workspace',
+				visibility: channelKind === 'public' ? 'workspace' : 'private',
 				isLocked: false,
 				icon: null,
 				position: '1',
@@ -1089,7 +1102,8 @@ export function createPreviewChatApi(opts?: PreviewChatApiOptions): SharedChatAp
 			comments: [],
 			canWrite: true,
 			canComment: true,
-			canShare: true,
+			canShare: false,
+			canPublish: false,
 			verification: null,
 			publicShare: null,
 			suggestions: []

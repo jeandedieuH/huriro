@@ -117,6 +117,20 @@ describe('buildNotificationRoutePath', () => {
 				metadata: { deepLink: '/docs/spec#comment-9', slug: 'spec' }
 			})
 		).toBe('/docs/spec#comment-9')
+		expect(
+			buildNotificationRoutePath({
+				entityType: 'doc_page',
+				entityId: 'canvas-1',
+				metadata: { deepLink: '/chat?channel=ch-9&view=canvas', channelId: 'ch-9', pageKind: 'doc' }
+			})
+		).toBe('/chat?channel=ch-9&view=canvas')
+		expect(
+			buildNotificationRoutePath({
+				entityType: 'doc_page',
+				entityId: 'board-1',
+				metadata: { channelId: 'ch-9', pageKind: 'whiteboard' }
+			})
+		).toBe('/chat?channel=ch-9&view=board')
 		expect(buildNotificationRoutePath({ entityType: 'channel', entityId: 'ch-1', metadata: {} })).toBe(
 			'/chat?channel=ch-1'
 		)

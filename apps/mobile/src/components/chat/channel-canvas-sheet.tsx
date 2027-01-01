@@ -71,7 +71,9 @@ export function ChannelCanvasSheet({ visible, channelId, channelName, onClose }:
 			})
 			void hapticSuccess()
 			onClose()
-			router.push(`/doc/${created.slug}` as never)
+			router.push(
+				`/doc/${encodeURIComponent(created.slug)}?fromChannel=${encodeURIComponent(channelId)}` as never
+			)
 		} catch (err) {
 			setErrorText(err instanceof Error ? err.message : 'Unable to create channel canvas')
 		} finally {
@@ -138,17 +140,19 @@ export function ChannelCanvasSheet({ visible, channelId, channelName, onClose }:
 
 						<Pressable
 							accessibilityRole="button"
-							accessibilityLabel="Open in Doc Editor"
+							accessibilityLabel="Open Canvas"
 							onPress={() => {
 								void hapticSelection()
 								onClose()
-								router.push(`/doc/${canvas.slug}` as never)
+								router.push(
+									`/doc/${encodeURIComponent(canvas.slug)}?fromChannel=${encodeURIComponent(channelId)}` as never
+								)
 							}}
 							className="h-12 rounded-2xl flex-row items-center justify-center gap-2"
 							style={{ backgroundColor: colors.accent }}
 						>
 							<Text className="text-sm font-semibold" style={{ color: colors.accentForeground }}>
-								Open in Doc Editor
+								Open Canvas
 							</Text>
 							<ArrowUpRight size={16} color={colors.accentForeground} />
 						</Pressable>

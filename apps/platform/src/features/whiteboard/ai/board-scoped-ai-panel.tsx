@@ -61,7 +61,7 @@ export interface BoardScopedAiPanelProps {
 	readonly onLocalPreviewChange: (preview: BoardOpsPreviewState | null) => void
 	readonly onApplyProposal: (proposal: BoardGhostProposalDto) => void
 	readonly onInsertSummary: (markdown: string) => boolean
-	readonly onCreateDocFromSummary: (markdown: string) => Promise<boolean>
+	readonly onCreateDocFromSummary?: ((markdown: string) => Promise<boolean>) | undefined
 }
 
 function summarizeBoardScopedResult(result: AiScopedResultDto): string {
@@ -286,34 +286,35 @@ export function BoardScopedAiPanel({
 		</div>
 	) : undefined
 
-	const createDocControl = textResult ? (
-		<div className="space-y-1">
-			<Button
-				type="button"
-				size="sm"
-				tone="outline"
-				disabled={docActionBusy || !reviewText.trim() || session.status !== 'ready'}
-				onClick={() => {
-					setDocActionBusy(true)
-					setDocActionError(false)
-					void onCreateDocFromSummary(reviewText)
-						.then((created) => {
-							if (created) handleDiscard()
-							else setDocActionError(true)
-						})
-						.catch(() => setDocActionError(true))
-						.finally(() => setDocActionBusy(false))
-				}}
-			>
-				{t('whiteboard.ai.create-doc')}
-			</Button>
-			{docActionError ? (
-				<p role="alert" className="text-xs text-destructive">
-					{t('ai.scoped.whiteboard.create-doc-error')}
-				</p>
-			) : null}
-		</div>
-	) : null
+	const createDocControl =
+		textResult && onCreateDocFromSummary ? (
+			<div className="space-y-1">
+				<Button
+					type="button"
+					size="sm"
+					tone="outline"
+					disabled={docActionBusy || !reviewText.trim() || session.status !== 'ready'}
+					onClick={() => {
+						setDocActionBusy(true)
+						setDocActionError(false)
+						void onCreateDocFromSummary(reviewText)
+							.then((created) => {
+								if (created) handleDiscard()
+								else setDocActionError(true)
+							})
+							.catch(() => setDocActionError(true))
+							.finally(() => setDocActionBusy(false))
+					}}
+				>
+					{t('whiteboard.ai.create-doc')}
+				</Button>
+				{docActionError ? (
+					<p role="alert" className="text-xs text-destructive">
+						{t('ai.scoped.whiteboard.create-doc-error')}
+					</p>
+				) : null}
+			</div>
+		) : null
 
 	const applyFailed = failedApplyResult !== null && failedApplyResult === session.result
 

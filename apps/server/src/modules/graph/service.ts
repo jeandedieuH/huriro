@@ -225,6 +225,7 @@ export async function peekEntity(
 					visibility: page.visibility,
 					parentId: page.parentId,
 					pageKind: page.pageKind,
+					canvasChannelId: page.canvasChannelId ?? null,
 					...(boardMeta
 						? {
 								boardElementCount: boardMeta.elementCount,
@@ -280,6 +281,14 @@ function entityDeepLink(workspaceId: string, type: EntityType, id: string, peek:
 		return taskWebHref(workspaceId, identifier)
 	}
 	if (type === 'doc_page') {
+		const canvasChannelId =
+			typeof peek.meta['canvasChannelId'] === 'string' && peek.meta['canvasChannelId']
+				? peek.meta['canvasChannelId']
+				: null
+		if (canvasChannelId) {
+			const view = peek.meta['pageKind'] === 'whiteboard' ? 'board' : 'canvas'
+			return `/chat?channel=${canvasChannelId}&view=${view}`
+		}
 		const slug = typeof peek.meta['slug'] === 'string' ? peek.meta['slug'] : id
 		return `/docs/${slug}`
 	}

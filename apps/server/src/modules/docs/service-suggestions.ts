@@ -50,6 +50,8 @@ export async function syncDocSuggestionsFromYDoc(
 		readonly pageId: string
 		readonly pageTitle: string
 		readonly pageCreatedBy: string
+		readonly canvasChannelId?: string | null | undefined
+		readonly pageKind?: 'doc' | 'whiteboard' | undefined
 		readonly ydoc: Y.Doc
 		readonly fallbackActorId: string | null
 	}
@@ -82,6 +84,8 @@ export async function syncDocSuggestionsFromYDoc(
 					pageId: args.pageId,
 					pageTitle: args.pageTitle,
 					pageCreatedBy: args.pageCreatedBy,
+					canvasChannelId: args.canvasChannelId ?? null,
+					pageKind: args.pageKind ?? 'doc',
 					suggestionId: res.row.id,
 					groupId: s.groupId,
 					kind: s.kind,
@@ -166,6 +170,8 @@ export async function proposeDocSuggestionInTx(
 			pageId: page.id,
 			pageTitle: page.title,
 			pageCreatedBy: page.createdBy,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			ydoc,
 			fallbackActorId: actor.userId
 		})

@@ -31,7 +31,10 @@ function WhiteboardEmbedNodeView(props: NodeViewProps) {
 	const pageId = String(props.node.attrs['pageId'] ?? '')
 	const frameId = String(props.node.attrs['frameId'] ?? '')
 	const boards = useMemo(
-		() => pages.filter((page) => page.pageKind === 'whiteboard' && page.archivedAt === null),
+		() =>
+			pages.filter(
+				(page) => page.pageKind === 'whiteboard' && page.archivedAt === null && !page.canvasChannelId
+			),
 		[pages]
 	)
 	const selected = boards.find((page) => page.id === pageId)

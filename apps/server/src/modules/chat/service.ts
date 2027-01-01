@@ -181,13 +181,16 @@ async function resolveRichLinksForViewer(
 				if (!docCache.has(token.ref)) {
 					try {
 						const doc = await getDocPageBySlugDetail(tx, actor, token.ref)
+						const deepLink = doc.page.canvasChannelId
+							? `/chat?channel=${doc.page.canvasChannelId}&view=${doc.page.pageKind === 'whiteboard' ? 'board' : 'canvas'}`
+							: `/docs/${doc.page.slug}`
 						docCache.set(token.ref, {
 							kind: 'doc_page',
 							ref: doc.page.slug,
 							entityId: doc.page.id,
 							title: doc.page.title,
 							subtitle: null,
-							deepLink: `/docs/${doc.page.slug}`
+							deepLink
 						})
 					} catch {
 						docCache.set(token.ref, null)

@@ -1086,13 +1086,15 @@ export function BoardScreen({
 					onRedo={redo}
 					onUploadImage={(file) => void uploadAndInsertImage(file)}
 					onTriggerReaction={handleTriggerReaction}
-					subpages={childPages}
-					onSelectPage={onSelectSlug}
-					canAddSubpage={detail.canWrite && !detail.page.isLocked && !forceReadOnly}
+					subpages={detail.page.canvasChannelId ? [] : childPages}
+					onSelectPage={detail.page.canvasChannelId ? undefined : onSelectSlug}
+					canAddSubpage={
+						!detail.page.canvasChannelId && detail.canWrite && !detail.page.isLocked && !forceReadOnly
+					}
 					whiteboardsEnabled={whiteboardsEnabled}
-					onAddSubpage={onAddChildPage}
-					onAddWhiteboard={onAddChildWhiteboard}
-					canShare={detail.canShare || Boolean(detail.canPublish)}
+					onAddSubpage={detail.page.canvasChannelId ? undefined : onAddChildPage}
+					onAddWhiteboard={detail.page.canvasChannelId ? undefined : onAddChildWhiteboard}
+					canShare={!detail.page.canvasChannelId && (detail.canShare || Boolean(detail.canPublish))}
 					hasLivePublicShare={Boolean(
 						detail.publicShare &&
 							!detail.publicShare.isExpired &&
@@ -1160,7 +1162,7 @@ export function BoardScreen({
 					onLocalPreviewChange={handleScopedAiPreviewChange}
 					onApplyProposal={handleApplyScopedAiProposal}
 					onInsertSummary={handleInsertScopedAiSummary}
-					onCreateDocFromSummary={handleCreateDocFromScopedSummary}
+					onCreateDocFromSummary={detail.page.canvasChannelId ? undefined : handleCreateDocFromScopedSummary}
 				/>
 
 				{showOutline ? (
@@ -1278,12 +1280,16 @@ export function BoardScreen({
 							srcDoc.destroy()
 						}
 					}}
-					onSaveAsTemplate={async () => {
-						await api.updateDocPage(detail.page.id, {
-							isTemplate: true,
-							version: detail.page.version
-						})
-					}}
+					onSaveAsTemplate={
+						detail.page.canvasChannelId
+							? undefined
+							: async () => {
+									await api.updateDocPage(detail.page.id, {
+										isTemplate: true,
+										version: detail.page.version
+									})
+								}
+					}
 				/>
 
 				<ConvertStickiesDialog

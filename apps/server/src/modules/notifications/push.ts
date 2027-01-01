@@ -132,8 +132,13 @@ export function buildNotificationRoutePath(
 	}
 	if (notification.entityType === 'doc_page') {
 		const deepLink = typeof meta['deepLink'] === 'string' ? meta['deepLink'] : null
-		if (deepLink?.startsWith('/docs/') && !deepLink.startsWith('//')) {
+		if ((deepLink?.startsWith('/docs/') || deepLink?.startsWith('/chat')) && !deepLink.startsWith('//')) {
 			return deepLink
+		}
+		const channelId = typeof meta['channelId'] === 'string' && meta['channelId'] ? meta['channelId'] : null
+		if (channelId) {
+			const view = meta['pageKind'] === 'whiteboard' ? 'board' : 'canvas'
+			return `/chat?channel=${encodeURIComponent(channelId)}&view=${view}`
 		}
 		const slug = typeof meta['slug'] === 'string' && meta['slug'] ? meta['slug'] : null
 		return slug ? `/docs/${encodeURIComponent(slug)}` : '/docs'

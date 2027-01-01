@@ -611,7 +611,9 @@ export async function buildAssistantContextAndCitations(
 					entityId: d.page.id,
 					label: d.page.title,
 					snippet: md.markdown.slice(0, 800),
-					deepLink: `/docs/${d.page.slug}`
+					deepLink: d.page.canvasChannelId
+						? `/chat?channel=${d.page.canvasChannelId}&view=${d.page.pageKind === 'whiteboard' ? 'board' : 'canvas'}`
+						: `/docs/${d.page.slug}`
 				})
 			} else if (req.contextType === 'mail_conversation') {
 				const t = await getConversationTimeline(tx, actor, req.contextId)
@@ -1067,7 +1069,9 @@ export async function runContextualAiAction(
 				entityType: 'doc_page',
 				entityId: detail.page.id,
 				label: detail.page.title,
-				deepLink: `/docs/${detail.page.slug}`
+				deepLink: detail.page.canvasChannelId
+					? `/chat?channel=${detail.page.canvasChannelId}&view=${detail.page.pageKind === 'whiteboard' ? 'board' : 'canvas'}`
+					: `/docs/${detail.page.slug}`
 			})
 		} else if (body.action === 'chat.catch_up') {
 			if (!body.entityId) throw new HttpError(422, 'validation_failed', 'entityId is required')

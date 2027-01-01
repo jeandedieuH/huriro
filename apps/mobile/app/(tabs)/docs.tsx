@@ -28,7 +28,9 @@ export default function DocsTabScreen() {
 	const { runtime } = useMobileRuntime()
 	const colors = useHuriroColors()
 
-	const pages = useCollectionItems(engine.collections.docPages).filter((d) => d.archivedAt === null)
+	const pages = useCollectionItems(engine.collections.docPages).filter(
+		(d) => d.archivedAt === null && !d.canvasChannelId
+	)
 	const syncedTeamspaces = useCollectionItems(engine.collections.teamspaces).filter(
 		(t) => t.archivedAt === null
 	)

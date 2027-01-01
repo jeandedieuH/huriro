@@ -135,13 +135,23 @@ function taskCitation(actor: ActorContext, task: TaskDto, snippet?: string): AiA
 	}
 }
 
-function docCitation(pageId: string, slug: string, title: string, snippet?: string): AiAssistantCitationDto {
+function docCitation(
+	pageId: string,
+	slug: string,
+	title: string,
+	snippet?: string,
+	canvasChannelId?: string | null,
+	pageKind?: 'doc' | 'whiteboard' | null
+): AiAssistantCitationDto {
+	const deepLink = canvasChannelId
+		? `/chat?channel=${encodeURIComponent(canvasChannelId)}&view=${pageKind === 'whiteboard' ? 'board' : 'canvas'}`
+		: `/docs/${encodeURIComponent(slug)}`
 	return {
 		entityType: 'doc_page',
 		entityId: pageId,
 		label: title.slice(0, 300),
 		...(snippet ? { snippet: clip(snippet, 800) } : {}),
-		deepLink: `/docs/${encodeURIComponent(slug)}`
+		deepLink
 	}
 }
 
@@ -209,7 +219,10 @@ async function loadLinkedReferences(
 			})
 			citations.push(taskCitation(actor, detail.task, detail.task.descriptionText))
 		} else {
-			const md = await exportDocPageMarkdown(tx, actor, ref.entityId)
+			const [detail, md] = await Promise.all([
+				getDocPageDetail(tx, actor, ref.entityId),
+				exportDocPageMarkdown(tx, actor, ref.entityId)
+			])
 			truncated ||= md.markdown.length > 6000
 			documents.push({
 				key: `reference:doc:${md.pageId}`,
@@ -218,7 +231,16 @@ async function loadLinkedReferences(
 				label: `Explicit reference ${md.title}`,
 				text: `# ${md.title}\n\n${clip(md.markdown, 6000)}`
 			})
-			citations.push(docCitation(md.pageId, md.slug, md.title, md.markdown))
+			citations.push(
+				docCitation(
+					md.pageId,
+					md.slug,
+					md.title,
+					md.markdown,
+					detail.page.canvasChannelId,
+					detail.page.pageKind
+				)
+			)
 		}
 	}
 	return { documents, citations, truncated }
@@ -623,7 +645,16 @@ export async function loadDocPageScope(
 					text
 				}
 			],
-			citations: [docCitation(detail.page.id, detail.page.slug, detail.page.title, md.markdown)],
+			citations: [
+				docCitation(
+					detail.page.id,
+					detail.page.slug,
+					detail.page.title,
+					md.markdown,
+					detail.page.canvasChannelId,
+					detail.page.pageKind
+				)
+			],
 			coverage: coverage(
 				`Document ${detail.page.title}`,
 				1 + detail.comments.length,
@@ -768,7 +799,16 @@ export async function loadDocSelectionScope(
 	return withLinked(
 		{
 			documents,
-			citations: [docCitation(detail.page.id, detail.page.slug, detail.page.title, input.targetText)],
+			citations: [
+				docCitation(
+					detail.page.id,
+					detail.page.slug,
+					detail.page.title,
+					input.targetText,
+					detail.page.canvasChannelId,
+					detail.page.pageKind
+				)
+			],
 			coverage: coverage(`Selection in ${detail.page.title}`, 1, 1, md.markdown.length > 6000, [
 				md.markdown.length > 6000 ? 'surrounding page context clipped' : ''
 			]),
@@ -821,7 +861,16 @@ export async function loadWhiteboardScope(
 					].join('\n')
 				}
 			],
-			citations: [docCitation(board.page.id, board.page.slug, board.page.title, board.outline)],
+			citations: [
+				docCitation(
+					board.page.id,
+					board.page.slug,
+					board.page.title,
+					board.outline,
+					board.page.canvasChannelId,
+					board.page.pageKind
+				)
+			],
 			coverage: coverage(
 				input.elementIds?.length
 					? `${input.elementIds.length} selected whiteboard element(s)`

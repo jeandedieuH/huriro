@@ -75,7 +75,14 @@ export function notificationRoutePath(
 	}
 	if (n.entityType === 'doc_page') {
 		const deepLink = typeof meta['deepLink'] === 'string' ? meta['deepLink'] : null
-		if (deepLink?.startsWith('/docs/') && !deepLink.startsWith('//')) return deepLink
+		if ((deepLink?.startsWith('/docs/') || deepLink?.startsWith('/chat')) && !deepLink.startsWith('//')) {
+			return deepLink
+		}
+		const channelId = typeof meta['channelId'] === 'string' && meta['channelId'] ? meta['channelId'] : null
+		if (channelId) {
+			const view = meta['pageKind'] === 'whiteboard' ? 'board' : 'canvas'
+			return `/chat?channel=${encodeURIComponent(channelId)}&view=${view}`
+		}
 		const slug =
 			typeof meta['slug'] === 'string' && meta['slug']
 				? meta['slug']
@@ -135,6 +142,23 @@ export function openNotificationTarget(
 	}
 	if (n.entityType === 'doc_page') {
 		const deepLink = typeof meta['deepLink'] === 'string' ? meta['deepLink'] : null
+		if (deepLink?.startsWith('/chat') && !deepLink.startsWith('//')) {
+			const url = new URL(deepLink, 'http://localhost')
+			const chan = url.searchParams.get('channel') ?? undefined
+			const msgId = url.searchParams.get('message') ?? undefined
+			const rawView = url.searchParams.get('view')
+			const view =
+				rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+					? rawView
+					: undefined
+			navigateToChat(chan, msgId, view)
+			return
+		}
+		const channelId = typeof meta['channelId'] === 'string' && meta['channelId'] ? meta['channelId'] : null
+		if (channelId) {
+			navigateToChat(channelId, undefined, meta['pageKind'] === 'whiteboard' ? 'board' : 'canvas')
+			return
+		}
 		if (deepLink?.startsWith('/docs/') && !deepLink.startsWith('//')) {
 			const [slug, hash] = deepLink.slice('/docs/'.length).split('#', 2)
 			if (slug) {

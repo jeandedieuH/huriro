@@ -89,7 +89,17 @@ function asActorType(raw: unknown): 'user' | 'agent' | 'system' {
 	return raw === 'agent' ? 'agent' : raw === 'user' ? 'user' : 'system'
 }
 
+function channelCanvasDeepLink(p: Record<string, unknown>): string | null {
+	const channelId =
+		typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+	if (!channelId) return null
+	const view = p['pageKind'] === 'whiteboard' ? 'board' : 'canvas'
+	return `/chat?channel=${channelId}&view=${view}`
+}
+
 function docNotificationDeepLink(p: Record<string, unknown>): string | null {
+	const chatLink = channelCanvasDeepLink(p)
+	if (chatLink) return chatLink
 	const slug =
 		typeof p['pageSlug'] === 'string' ? p['pageSlug'] : typeof p['slug'] === 'string' ? p['slug'] : null
 	if (!slug) return null
@@ -101,10 +111,13 @@ function docNotificationDeepLink(p: Record<string, unknown>): string | null {
 }
 
 function boardMentionDeepLink(
+	p: Record<string, unknown>,
 	slug: string | null,
 	targets: readonly { handle?: unknown; elementId?: unknown }[],
 	handles: readonly string[]
 ): string | null {
+	const chatLink = channelCanvasDeepLink(p)
+	if (chatLink) return chatLink
 	if (!slug) return null
 	for (const handle of handles) {
 		const target = targets.find(
@@ -118,6 +131,23 @@ function boardMentionDeepLink(
 	return first && typeof first.elementId === 'string'
 		? `/docs/${slug}#el-${first.elementId}`
 		: `/docs/${slug}`
+}
+
+/**
+ * When a doc event originates from a chat-owned canvas or whiteboard, restrict
+ * recipients strictly to users who have access to that channel/DM so private
+ * channel and DM canvases never leak notifications to outsiders.
+ */
+async function resolveAllowedCanvasRecipients(
+	tx: Queryable,
+	workspaceId: string,
+	p: Record<string, unknown>
+): Promise<ReadonlySet<string> | null> {
+	const channelId =
+		typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+	if (!channelId) return null
+	const ctx = await getChannelNotificationContext(tx, workspaceId, channelId, null)
+	return new Set(ctx?.candidateUserIds ?? [])
 }
 
 export async function processNotificationOutboxEvent(
@@ -311,13 +341,19 @@ export async function processNotificationOutboxEvent(
 	} else if (event.eventType === 'docs.comment.created.v1') {
 		const pageId = typeof p['pageId'] === 'string' ? p['pageId'] : null
 		if (pageId) {
+			const allowedRecipients = await resolveAllowedCanvasRecipients(tx, event.workspaceId, p)
 			const handles = Array.isArray(p['mentions'])
 				? p['mentions'].filter((h): h is string => typeof h === 'string')
 				: []
 			const mentionedIds = await resolveWorkspaceUserIdsByHandles(tx, event.workspaceId, handles)
-			const mentionedSet = new Set(mentionedIds.filter((id) => id !== actorId))
+			const mentionedSet = new Set(
+				mentionedIds.filter((id) => id !== actorId && (!allowedRecipients || allowedRecipients.has(id)))
+			)
 			const pageTitle = String(p['pageTitle'] ?? 'Document')
 			const pageSlug = typeof p['pageSlug'] === 'string' ? p['pageSlug'] : null
+			const canvasChannelId =
+				typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+			const pageKind = typeof p['pageKind'] === 'string' ? p['pageKind'] : 'doc'
 
 			for (const uid of mentionedSet) {
 				createdNotifications.push(
@@ -333,6 +369,7 @@ export async function processNotificationOutboxEvent(
 						body: String(p['bodyText'] ?? '').slice(0, 240),
 						metadata: {
 							slug: pageSlug,
+							...(canvasChannelId ? { channelId: canvasChannelId, pageKind } : {}),
 							commentId: p['commentId'] ?? null,
 							boardElementId: p['boardElementId'] ?? null,
 							deepLink: docNotificationDeepLink(p)
@@ -342,7 +379,12 @@ export async function processNotificationOutboxEvent(
 			}
 
 			const pageOwner = typeof p['pageCreatedBy'] === 'string' ? p['pageCreatedBy'] : null
-			if (pageOwner && pageOwner !== actorId && !mentionedSet.has(pageOwner)) {
+			if (
+				pageOwner &&
+				pageOwner !== actorId &&
+				!mentionedSet.has(pageOwner) &&
+				(!allowedRecipients || allowedRecipients.has(pageOwner))
+			) {
 				createdNotifications.push(
 					await insertNotificationRow(tx, {
 						workspaceId: event.workspaceId,
@@ -356,6 +398,7 @@ export async function processNotificationOutboxEvent(
 						body: String(p['bodyText'] ?? '').slice(0, 240),
 						metadata: {
 							slug: pageSlug,
+							...(canvasChannelId ? { channelId: canvasChannelId, pageKind } : {}),
 							commentId: p['commentId'] ?? null,
 							boardElementId: p['boardElementId'] ?? null,
 							deepLink: docNotificationDeepLink(p)
@@ -367,7 +410,17 @@ export async function processNotificationOutboxEvent(
 	} else if (event.eventType === 'docs.comment.resolved.v1') {
 		const pageId = typeof p['pageId'] === 'string' ? p['pageId'] : null
 		const commentAuthorId = typeof p['commentAuthorId'] === 'string' ? p['commentAuthorId'] : null
-		if (pageId && commentAuthorId && p['resolved'] === true && commentAuthorId !== actorId) {
+		const allowedRecipients = pageId ? await resolveAllowedCanvasRecipients(tx, event.workspaceId, p) : null
+		if (
+			pageId &&
+			commentAuthorId &&
+			p['resolved'] === true &&
+			commentAuthorId !== actorId &&
+			(!allowedRecipients || allowedRecipients.has(commentAuthorId))
+		) {
+			const canvasChannelId =
+				typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+			const pageKind = typeof p['pageKind'] === 'string' ? p['pageKind'] : 'doc'
 			createdNotifications.push(
 				await insertNotificationRow(tx, {
 					workspaceId: event.workspaceId,
@@ -381,7 +434,9 @@ export async function processNotificationOutboxEvent(
 					body: '',
 					metadata: {
 						slug: typeof p['pageSlug'] === 'string' ? p['pageSlug'] : null,
-						commentId: p['commentId'] ?? null
+						...(canvasChannelId ? { channelId: canvasChannelId, pageKind } : {}),
+						commentId: p['commentId'] ?? null,
+						deepLink: docNotificationDeepLink(p)
 					}
 				})
 			)
@@ -389,6 +444,7 @@ export async function processNotificationOutboxEvent(
 	} else if (event.eventType === 'docs.state.saved.v1') {
 		const pageId = typeof p['pageId'] === 'string' ? p['pageId'] : null
 		if (pageId) {
+			const allowedRecipients = await resolveAllowedCanvasRecipients(tx, event.workspaceId, p)
 			const directUserIds = Array.isArray(p['newMentionUserIds'])
 				? p['newMentionUserIds'].filter((id): id is string => typeof id === 'string')
 				: []
@@ -396,7 +452,14 @@ export async function processNotificationOutboxEvent(
 				? p['newMentionHandles'].filter((h): h is string => typeof h === 'string')
 				: []
 			const resolvedIds = await resolveWorkspaceUserIdsByHandles(tx, event.workspaceId, handles)
-			const recipients = new Set([...directUserIds, ...resolvedIds].filter((id) => id !== actorId))
+			const recipients = new Set(
+				[...directUserIds, ...resolvedIds].filter(
+					(id) => id !== actorId && (!allowedRecipients || allowedRecipients.has(id))
+				)
+			)
+			const canvasChannelId =
+				typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+			const pageKind = typeof p['pageKind'] === 'string' ? p['pageKind'] : 'doc'
 			for (const uid of recipients) {
 				createdNotifications.push(
 					await insertNotificationRow(tx, {
@@ -411,7 +474,9 @@ export async function processNotificationOutboxEvent(
 						body: String(p['plainText'] ?? '').slice(0, 240),
 						metadata: {
 							slug: typeof p['slug'] === 'string' ? p['slug'] : null,
+							...(canvasChannelId ? { channelId: canvasChannelId, pageKind } : {}),
 							deepLink: boardMentionDeepLink(
+								p,
 								typeof p['slug'] === 'string' ? p['slug'] : null,
 								Array.isArray(p['boardMentionTargets']) ? p['boardMentionTargets'] : [],
 								handles
@@ -700,8 +765,18 @@ export async function processNotificationOutboxEvent(
 	} else if (event.eventType === 'docs.suggestion.created.v1') {
 		const pageId = typeof p['pageId'] === 'string' ? p['pageId'] : null
 		const pageCreatedBy = typeof p['pageCreatedBy'] === 'string' ? p['pageCreatedBy'] : null
-		if (pageId && pageCreatedBy && pageCreatedBy !== actorId) {
+		const allowedRecipients = pageId ? await resolveAllowedCanvasRecipients(tx, event.workspaceId, p) : null
+		if (
+			pageId &&
+			pageCreatedBy &&
+			pageCreatedBy !== actorId &&
+			(!allowedRecipients || allowedRecipients.has(pageCreatedBy))
+		) {
 			const pageTitle = String(p['pageTitle'] ?? 'Document')
+			const canvasChannelId =
+				typeof p['canvasChannelId'] === 'string' && p['canvasChannelId'] ? p['canvasChannelId'] : null
+			const pageKind = typeof p['pageKind'] === 'string' ? p['pageKind'] : 'doc'
+			const chatLink = channelCanvasDeepLink(p)
 			createdNotifications.push(
 				await insertNotificationRow(tx, {
 					workspaceId: event.workspaceId,
@@ -714,6 +789,8 @@ export async function processNotificationOutboxEvent(
 					title: `New suggested edit on ${pageTitle}`,
 					body: '',
 					metadata: {
+						...(canvasChannelId ? { channelId: canvasChannelId, pageKind } : {}),
+						...(chatLink ? { deepLink: chatLink } : {}),
 						suggestionId: p['suggestionId'] ?? null,
 						groupId: p['groupId'] ?? null,
 						kind: p['kind'] ?? null

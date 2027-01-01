@@ -592,6 +592,8 @@ export async function createDocPage(
 			title: page.title,
 			slug: page.slug,
 			visibility: page.visibility,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			plainText: extracted.plainText,
 			headings: extracted.headings,
 			blocks: extracted.blocks,
@@ -872,10 +874,12 @@ export async function updateDocPage(
 	if (isNewlyArchived && updated.canvasChannelId) {
 		await tx`
 			UPDATE chat_channels
-			SET canvas_page_id = NULL
+			SET
+				canvas_page_id = CASE WHEN canvas_page_id = ${updated.id} THEN NULL ELSE canvas_page_id END,
+				whiteboard_page_id = CASE WHEN whiteboard_page_id = ${updated.id} THEN NULL ELSE whiteboard_page_id END
 			WHERE workspace_id = ${actor.workspaceId}
 				AND id = ${updated.canvasChannelId}
-				AND canvas_page_id = ${updated.id}
+				AND (canvas_page_id = ${updated.id} OR whiteboard_page_id = ${updated.id})
 		`
 	}
 	const changePayload: Record<string, unknown> = {
@@ -1243,10 +1247,12 @@ export async function deleteDocPage(
 	if (page.canvasChannelId) {
 		await tx`
 			UPDATE chat_channels
-			SET canvas_page_id = NULL
+			SET
+				canvas_page_id = CASE WHEN canvas_page_id = ${page.id} THEN NULL ELSE canvas_page_id END,
+				whiteboard_page_id = CASE WHEN whiteboard_page_id = ${page.id} THEN NULL ELSE whiteboard_page_id END
 			WHERE workspace_id = ${actor.workspaceId}
 				AND id = ${page.canvasChannelId}
-				AND canvas_page_id = ${page.id}
+				AND (canvas_page_id = ${page.id} OR whiteboard_page_id = ${page.id})
 		`
 	}
 	const archivedIds = archived.map((r) => r.id)
@@ -1326,7 +1332,14 @@ export async function setDocFavorite(
 	pageId: string,
 	favorite: boolean
 ): Promise<{ readonly data: DocPageDto }> {
-	await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	const { page } = await requireDocPageAccess(tx, actor, pageId, 'doc.read')
+	if (page.canvasChannelId) {
+		throw new HttpError(
+			422,
+			'validation_failed',
+			'Channel canvases and boards live in Chat and cannot be favorited in Docs'
+		)
+	}
 	await setDocFavoriteRow(tx, actor.workspaceId, actor.userId, pageId, favorite)
 	const refreshed = await getDocPageById(tx, actor.workspaceId, pageId, actor.userId)
 	if (!refreshed) throw new HttpError(404, 'not_found', 'Document page not found')
@@ -1481,6 +1494,8 @@ export async function appendToDocPage(
 			pageId: page.id,
 			pageTitle: page.title,
 			pageCreatedBy: page.createdBy ?? actor.userId,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			ydoc,
 			fallbackActorId: actor.userId
 		})
@@ -1496,6 +1511,7 @@ export async function appendToDocPage(
 				title: page.title,
 				slug: page.slug,
 				visibility: page.visibility,
+				canvasChannelId: page.canvasChannelId ?? null,
 				pageKind: page.pageKind,
 				plainText: extracted.plainText,
 				headings: extracted.headings,
@@ -1629,6 +1645,8 @@ export async function replaceDocPageContent(
 			pageId: page.id,
 			pageTitle: page.title,
 			pageCreatedBy: page.createdBy ?? actor.userId,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			ydoc,
 			fallbackActorId: actor.userId
 		})
@@ -1647,6 +1665,8 @@ export async function replaceDocPageContent(
 			title: page.title,
 			slug: page.slug,
 			visibility: page.visibility,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			plainText: extracted.plainText,
 			headings: extracted.headings,
 			blocks: extracted.blocks,
@@ -2131,6 +2151,8 @@ export async function persistCollabDocumentState(
 			pageId: args.pageId,
 			pageTitle: page.title,
 			pageCreatedBy: page.createdBy,
+			canvasChannelId: page.canvasChannelId ?? null,
+			pageKind: page.pageKind,
 			ydoc: args.ydoc,
 			fallbackActorId: safeActorId
 		})
@@ -2168,6 +2190,7 @@ export async function persistCollabDocumentState(
 			slug: page.slug,
 			visibility: page.visibility,
 			pageKind: page.pageKind,
+			canvasChannelId: page.canvasChannelId ?? null,
 			plainText: extracted.plainText,
 			headings: extracted.headings,
 			blocks: extracted.blocks,
@@ -2573,6 +2596,7 @@ export async function createDocComment(
 			boardX: comment.boardX,
 			boardY: comment.boardY,
 			pageKind: page.pageKind,
+			canvasChannelId: page.canvasChannelId ?? null,
 			actorType: comment.authorType,
 			actorId: actor.principalId
 		}
@@ -2702,6 +2726,8 @@ export async function resolveDocComment(
 			pageId: page.id,
 			pageTitle: page.title,
 			pageSlug: page.slug,
+			pageKind: page.pageKind,
+			canvasChannelId: page.canvasChannelId ?? null,
 			commentId: updated.id,
 			commentAuthorId: updated.authorId,
 			resolved: input.resolved,

@@ -6625,9 +6625,14 @@ export function createPreviewApiBridge(
 				updatedAt: nowTs
 			}
 			if (nextArchivedAt && updated.canvasChannelId) {
-				previewChannels = previewChannels.map((c) =>
-					c.id === updated.canvasChannelId && c.canvasPageId === updated.id ? { ...c, canvasPageId: null } : c
-				)
+				previewChannels = previewChannels.map((c) => {
+					if (c.id !== updated.canvasChannelId) return c
+					return {
+						...c,
+						...(c.canvasPageId === updated.id ? { canvasPageId: null } : {}),
+						...(c.whiteboardPageId === updated.id ? { whiteboardPageId: null } : {})
+					}
+				})
 			}
 			await savePreviewPage(updated)
 			return updated
@@ -8104,7 +8109,8 @@ export function createPreviewApiBridge(
 				throw err
 			}
 			const label = c.kind === 'dm' ? 'Direct Message' : c.name ? `#${c.name}` : 'Channel'
-			const title = body?.title?.trim() || `${label} Canvas`
+			const title =
+				body?.title?.trim() || (requestedKind === 'whiteboard' ? `${label} Board` : `${label} Canvas`)
 			const icon = body?.icon !== undefined ? body.icon : (template?.icon ?? '📋')
 			const markdown = body?.markdown !== undefined ? body.markdown : (template?.markdown ?? '')
 			const id = generateUuidV7()

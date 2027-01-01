@@ -2,7 +2,6 @@ import type { DocCoverGradient, DocPageDto } from '@huriro/contracts'
 import { t } from '@huriro/i18n'
 import {
 	Download,
-	ExternalLink,
 	History,
 	Image as ImageIcon,
 	ListTree,
@@ -38,7 +37,6 @@ export interface CanvasHeaderBarProps {
 	readonly onToggleLock: () => Promise<void>
 	readonly onToggleDrawer: (drawer: CanvasDrawerTab) => void
 	readonly onExportMarkdown: () => Promise<void>
-	readonly onOpenInDocs: () => void
 	readonly onToggleLayout: () => void
 	readonly onClose: () => void
 }
@@ -59,7 +57,6 @@ export function CanvasHeaderBar({
 	onToggleLock,
 	onToggleDrawer,
 	onExportMarkdown,
-	onOpenInDocs,
 	onToggleLayout,
 	onClose
 }: CanvasHeaderBarProps) {
@@ -228,17 +225,6 @@ export function CanvasHeaderBar({
 					onClick={() => void onExportMarkdown()}
 				>
 					<Download className="size-3.5" aria-hidden />
-				</Button>
-
-				<Button
-					size="icon"
-					tone="ghost"
-					type="button"
-					aria-label={t('chat.canvas.open-in-docs')}
-					title={t('chat.canvas.open-in-docs')}
-					onClick={onOpenInDocs}
-				>
-					<ExternalLink className="size-3.5" aria-hidden />
 				</Button>
 
 				<Button

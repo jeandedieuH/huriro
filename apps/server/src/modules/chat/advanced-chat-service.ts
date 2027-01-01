@@ -1190,7 +1190,7 @@ export async function ensureChannelCanvas(
 	if (selectedExisting) {
 		const detail = await getDocPageDetail(tx, actor, selectedExisting.pageId)
 		return {
-			canvas: { ...selectedExisting, created: false, detail }
+			canvas: { ...selectedExisting, pageKind: requestedKind, created: false, detail }
 		}
 	}
 
@@ -1207,7 +1207,8 @@ export async function ensureChannelCanvas(
 	}
 
 	const label = channel.kind === 'dm' ? 'Direct Message' : channel.name ? `#${channel.name}` : 'Channel'
-	const title = input?.title?.trim() || `${label} Canvas`
+	const defaultTitle = requestedKind === 'whiteboard' ? `${label} Board` : `${label} Canvas`
+	const title = input?.title?.trim() || defaultTitle
 	const icon = input?.icon !== undefined ? input.icon : (template?.icon ?? '📋')
 	const markdown = input?.markdown !== undefined ? input.markdown : (template?.markdown ?? '')
 

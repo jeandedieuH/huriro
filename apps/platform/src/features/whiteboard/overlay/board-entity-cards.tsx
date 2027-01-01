@@ -19,6 +19,16 @@ function refKey(entityType: string, entityId: string): string {
 
 function openCardLink(card: BoardCardDto): void {
 	if (card.entityType === 'doc_page') {
+		if (card.deepLink?.startsWith('/chat')) {
+			const url = new URL(card.deepLink, window.location.origin)
+			const rawView = url.searchParams.get('view')
+			const view =
+				rawView === 'canvas' || rawView === 'board' || rawView === 'split' || rawView === 'messages'
+					? rawView
+					: undefined
+			navigateToChat(url.searchParams.get('channel') ?? undefined, undefined, view)
+			return
+		}
 		const slug = card.deepLink?.startsWith('/docs/')
 			? card.deepLink.slice('/docs/'.length).split(/[?#]/)[0]
 			: null

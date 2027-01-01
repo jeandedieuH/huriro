@@ -206,6 +206,7 @@ export async function writeBoardOps(
 				slug: page.slug,
 				visibility: page.visibility,
 				pageKind: page.pageKind,
+				canvasChannelId: page.canvasChannelId ?? null,
 				plainText: extracted.plainText,
 				headings: extracted.headings,
 				blocks: extracted.blocks,
