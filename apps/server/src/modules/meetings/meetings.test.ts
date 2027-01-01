@@ -599,7 +599,7 @@ describe('Meeting chat attachments & hydration', () => {
 				contentType: 'image/png',
 				byteSize: 4096,
 				scanStatus: 'clean',
-				downloadUrl: `/api/v1/files/${FILE_ID}/download`
+				downloadUrl: `/api/v1/files/${FILE_ID}/download?workspaceId=${WS_ID}`
 			}
 		])
 	})

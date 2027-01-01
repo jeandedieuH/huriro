@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ChatImageAttachment } from '@/features/chat/components/message/image-attachment'
+import { VoiceNotePlayer } from '@/features/chat/components/message/voice-note-player'
 import { cn } from '@/lib/utils'
 
 interface StagedMeetingAttachment {
@@ -47,6 +49,11 @@ function revokePreviewUrls(items: readonly StagedMeetingAttachment[]) {
 
 function MeetingMessageAttachments({ attachments }: { readonly attachments: readonly ChatAttachmentDto[] }) {
 	if (attachments.length === 0) return null
+	const safeImages = attachments.filter((item) => {
+		const safe = item.scanStatus === 'clean' || item.scanStatus === 'unscanned'
+		const lower = item.contentType.toLowerCase()
+		return safe && lower.startsWith('image/') && lower !== 'image/svg+xml'
+	})
 	return (
 		<div className="mt-1.5 space-y-1.5">
 			{attachments.map((att) => {
@@ -66,40 +73,11 @@ function MeetingMessageAttachments({ attachments }: { readonly attachments: read
 				}
 
 				if (lowerType.startsWith('image/') && lowerType !== 'image/svg+xml') {
-					return (
-						<div
-							key={att.fileId}
-							className="overflow-hidden rounded-lg border border-border/70 bg-background"
-						>
-							<img
-								src={att.downloadUrl}
-								alt={att.filename}
-								loading="lazy"
-								className="max-h-40 w-full object-contain bg-muted/20"
-							/>
-							<div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px]">
-								<span className="truncate font-medium text-foreground">{att.filename}</span>
-								<a
-									href={att.downloadUrl}
-									download={att.filename}
-									aria-label={att.filename}
-									className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
-								>
-									<Download className="size-3" aria-hidden />
-								</a>
-							</div>
-						</div>
-					)
+					return <ChatImageAttachment key={att.fileId} attachment={att} gallery={safeImages} compact />
 				}
 
 				if (lowerType.startsWith('audio/')) {
-					return (
-						<div key={att.fileId} className="rounded-lg border border-border/70 bg-background p-1.5">
-							<p className="mb-1 truncate text-[11px] font-medium text-foreground">{att.filename}</p>
-							{/* biome-ignore lint/a11y/useMediaCaption: uploaded audio attachment in meeting chat */}
-							<audio controls preload="metadata" src={att.downloadUrl} className="h-7 w-full" />
-						</div>
-					)
+					return <VoiceNotePlayer key={att.fileId} attachment={att} />
 				}
 
 				return (

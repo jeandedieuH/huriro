@@ -442,6 +442,7 @@ interface MeetingChatAttachmentJoinRow {
 }
 
 function toChatAttachmentDto(
+	workspaceId: string,
 	row: Omit<MeetingChatAttachmentJoinRow, 'meetingChatMessageId'>
 ): ChatAttachmentDto {
 	return {
@@ -450,7 +451,7 @@ function toChatAttachmentDto(
 		contentType: row.contentType,
 		byteSize: Number(row.byteSize),
 		scanStatus: row.scanStatus,
-		downloadUrl: `/api/v1/files/${encodeURIComponent(row.fileId)}/download`
+		downloadUrl: `/api/v1/files/${encodeURIComponent(row.fileId)}/download?workspaceId=${encodeURIComponent(workspaceId)}`
 	}
 }
 
@@ -481,7 +482,7 @@ export async function listIsolatedMeetingChat(
 			f.id AS "fileId",
 			f.filename,
 			f.content_type AS "contentType",
-			f.byte_size AS "byteSize",
+			f.byte_size::double precision AS "byteSize",
 			f.scan_status AS "scanStatus"
 		FROM meeting_chat_message_attachments a
 		JOIN files f ON f.workspace_id = a.workspace_id AND f.id = a.file_id
@@ -492,7 +493,7 @@ export async function listIsolatedMeetingChat(
 	const attachmentsByMessage = new Map<string, ChatAttachmentDto[]>()
 	for (const att of attachmentRows) {
 		const list = attachmentsByMessage.get(att.meetingChatMessageId) ?? []
-		list.push(toChatAttachmentDto(att))
+		list.push(toChatAttachmentDto(workspaceId, att))
 		attachmentsByMessage.set(att.meetingChatMessageId, list)
 	}
 	return rows.map((row) => ({
@@ -534,7 +535,7 @@ export async function postIsolatedMeetingChat(
 			}
 		}
 		attachments = orderedFiles.map((file) =>
-			toChatAttachmentDto({
+			toChatAttachmentDto(args.workspaceId, {
 				fileId: file.id,
 				filename: file.filename,
 				contentType: file.contentType,

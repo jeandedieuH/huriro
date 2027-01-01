@@ -19,6 +19,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { ChatImageAttachment } from './image-attachment'
 import {
 	formatByteSize,
 	formatMessageTime,
@@ -115,9 +116,15 @@ export interface MessageAttachmentsProps {
 	readonly workspaceId?: string | undefined
 }
 
-/** Elevated media players (video, inline voice notes, non-SVG images) and file attachment cards. */
+/** Elevated media players (video, inline voice notes, zoomable non-SVG images) and file attachment cards. */
 export function MessageAttachments({ attachments, workspaceId }: MessageAttachmentsProps) {
 	if (attachments.length === 0) return null
+
+	const safeImages = attachments.filter((item) => {
+		const safe = item.scanStatus === 'clean' || item.scanStatus === 'unscanned'
+		const lower = item.contentType.toLowerCase()
+		return safe && lower.startsWith('image/') && lower !== 'image/svg+xml'
+	})
 
 	return (
 		<div className="mt-2 flex flex-wrap gap-2">
@@ -172,31 +179,12 @@ export function MessageAttachments({ attachments, workspaceId }: MessageAttachme
 
 				if (safeToRender && lowerType.startsWith('image/') && lowerType !== 'image/svg+xml') {
 					return (
-						<div
+						<ChatImageAttachment
 							key={att.fileId}
-							className="max-w-sm overflow-hidden rounded-xl border border-border/80 bg-card shadow-(--shadow-1)"
-						>
-							<img
-								src={inlineUrl}
-								alt={att.filename}
-								loading="lazy"
-								className="max-h-64 w-full object-cover"
-							/>
-							<div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-1.5 text-xs">
-								<div className="min-w-0">
-									<p className="truncate font-medium text-foreground">{att.filename}</p>
-									<p className="text-[11px] text-muted-foreground tnum">{formatByteSize(att.byteSize)}</p>
-								</div>
-								<a
-									href={downloadHref}
-									download={att.filename}
-									className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
-								>
-									<Download className="size-3.5" aria-hidden />
-									<span>{t('chat.message.attachment-download')}</span>
-								</a>
-							</div>
-						</div>
+							attachment={att}
+							gallery={safeImages}
+							workspaceId={workspaceId}
+						/>
 					)
 				}
 

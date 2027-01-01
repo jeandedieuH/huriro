@@ -361,6 +361,8 @@ describe('MessageItem', () => {
 			'src',
 			`/api/v1/files/0190a0b1-0000-7000-8000-000000000713/download?workspaceId=${WORKSPACE_ID}&inline=1`
 		)
+		const imageCard = screen.getByTestId('image-attachment')
+		expect(imageCard.querySelector('a[download]')).toBeNull()
 		await expectNoViolations(container)
 
 		const unsafeMediaMsg = makeMessage({
@@ -520,6 +522,55 @@ describe('MessageItem', () => {
 			globalThis.OfflineAudioContext = origOffline
 			globalThis.fetch = origFetch
 		}
+	})
+
+	it('opens chat images in a zoomable inline lightbox with gallery navigation and no download button', async () => {
+		const multiImageMsg = makeMessage({
+			attachments: [
+				{
+					fileId: '0190a0b1-0000-7000-8000-000000000781',
+					filename: 'IMG_0465.png',
+					contentType: 'image/png',
+					byteSize: 614_093,
+					scanStatus: 'clean',
+					downloadUrl: '/api/v1/files/0190a0b1-0000-7000-8000-000000000781/download'
+				},
+				{
+					fileId: '0190a0b1-0000-7000-8000-000000000782',
+					filename: 'IMG_0466.png',
+					contentType: 'image/png',
+					byteSize: 128 * 1024,
+					scanStatus: 'clean',
+					downloadUrl: '/api/v1/files/0190a0b1-0000-7000-8000-000000000782/download'
+				}
+			]
+		})
+
+		const { container } = renderMessage({ message: multiImageMsg })
+		const cards = screen.getAllByTestId('image-attachment')
+		expect(cards).toHaveLength(2)
+		for (const card of cards) {
+			expect(card.querySelector('a')).toBeNull()
+		}
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.image.view-full', { name: 'IMG_0465.png' }) }))
+		const lightbox = await screen.findByTestId('image-lightbox')
+		expect(lightbox).toBeInTheDocument()
+		expect(screen.getByText(/1 \/ 2/)).toBeInTheDocument()
+		expect(screen.getByText('100%')).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.image.zoom-in') }))
+		expect(screen.getByText('150%')).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('chat.image.next') }))
+		expect(screen.getByText(/2 \/ 2/)).toBeInTheDocument()
+		expect(screen.getByText('100%')).toBeInTheDocument()
+
+		fireEvent.click(screen.getByRole('button', { name: t('common.close') }))
+		await waitFor(() => {
+			expect(screen.queryByTestId('image-lightbox')).toBeNull()
+		})
+		await expectNoViolations(container)
 	})
 
 	it('resolves attachment URLs and coerces bigint byte sizes safely', () => {
